@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Web;
 using OpenDreamShared;
 using OpenDreamShared.Interface.Descriptors;
+using OpenDreamShared.Interface.DMF;
 using OpenDreamClient.Resources;
 using OpenDreamClient.Resources.ResourceTypes;
 using OpenDreamShared.Dream;
@@ -116,6 +117,66 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             window.addEventListener("load", function() {
                 (new Image()).src = "byond://odloaded";
             });
+        })();
+        </script>
+        """;
+
+    // BYOND 516's window.BYOND API. Requests go as image loads: unlike navigations, they do not cancel each other.
+    private const string BrowserByondApiShim = """
+        <script>
+        (function() {
+            if (window.__opendreamByondApi)
+                return;
+            window.__opendreamByondApi = true;
+            if (window.BYOND)
+                return;
+
+            var next = 0;
+            function hyphen(key) {
+                return String(key).replace(/[A-Z]/g, function(c) { return "-" + c.toLowerCase(); });
+            }
+            function send(url) {
+                (new Image()).src = url;
+            }
+            function enc(value) {
+                return encodeURIComponent(value === null || value === undefined ? "" : String(value));
+            }
+
+            window.BYOND = {
+                winget: function(id, props) {
+                    var list = Array.isArray(props) ? props : [props === undefined || props === null ? "*" : props];
+                    var property = list.map(hyphen).join(",");
+                    return new Promise(function(resolve) {
+                        var callback = "__opendreamWinget" + (++next);
+                        window[callback] = function(value) {
+                            delete window[callback];
+                            resolve(value);
+                        };
+                        send("byond://odwinget?id=" + enc(id) + "&property=" + enc(property) + "&callback=" + callback);
+                    });
+                },
+                winset: function(id, props) {
+                    if (id === null || id === undefined || id === "")
+                        return; // BYOND does nothing without an id
+                    var parts = ["id=" + enc(id)];
+                    for (var key in props) {
+                        if (Object.prototype.hasOwnProperty.call(props, key))
+                            parts.push(enc(hyphen(key)) + "=" + enc(props[key]));
+                    }
+                    send("byond://odwinset?" + parts.join("&"));
+                },
+                command: function(command) {
+                    send("byond://odwinset?command=" + enc(command));
+                },
+                topic: function(params) {
+                    var parts = [];
+                    for (var key in params) {
+                        if (Object.prototype.hasOwnProperty.call(params, key))
+                            parts.push(enc(key) + "=" + enc(params[key]));
+                    }
+                    send("byond://odtopic?" + parts.join("&"));
+                }
+            };
         })();
         </script>
         """;
@@ -751,7 +812,8 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         if (html.Contains("window.__opendreamStorageShim", StringComparison.Ordinal) &&
             html.Contains("window.__opendreamGeometryShim", StringComparison.Ordinal) &&
             html.Contains("window.__opendreamErrorShim", StringComparison.Ordinal) &&
-            html.Contains("window.__opendreamLoadShim", StringComparison.Ordinal))
+            html.Contains("window.__opendreamLoadShim", StringComparison.Ordinal) &&
+            html.Contains("window.__opendreamByondApi", StringComparison.Ordinal))
             return new MemoryStream(Encoding.UTF8.GetBytes(html));
 
         var shims = string.Empty;
@@ -760,6 +822,8 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             shims += BrowserErrorShim;
         if (!html.Contains("window.__opendreamLoadShim", StringComparison.Ordinal))
             shims += BrowserLoadShim;
+        if (!html.Contains("window.__opendreamByondApi", StringComparison.Ordinal))
+            shims += BrowserByondApiShim;
         if (!skipStorageShim && !html.Contains("window.__opendreamStorageShim", StringComparison.Ordinal))
             shims += BrowserStorageShim;
         if (!_cfg.GetCVar(OpenDreamCVars.DisableBrowserGeometryShim) &&
@@ -890,13 +954,20 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     }
 
     public override void Output(string value, string? jsFunction) {
-        if (jsFunction == null) return;
+        // Text with no function is the new page, as browse() to this control
+        if (jsFunction == null) {
+            SetFileSource(_dreamResource.CreateCacheFile($"output_{ControlDescriptor.Id.Value}_{++_outputPages}.html", value));
+            return;
+        }
 
         InjectScript(BrowserBridgeScript.FormatOutputCall(jsFunction, value), "output");
     }
 
+    private static int _outputPages;
+
     public void SetFileSource(ResPath? filepath) {
         if (filepath != null) {
+            _webView.AlwaysActive = true; // A hidden popup's browser was shut down, see ShutdownBrowser()
             // hostname must be the localhost IP for TGUI to work properly
             _webView.Url = "http://127.0.0.1/" + filepath;
         } else {
@@ -965,7 +1036,12 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                         HandleNativeDragBeacon(newUri.Query);
                         return;
                     default: {
-                        var msg = new MsgTopic { Query = newUri.Query };
+                        var url = context.Url;
+                        if (url.Contains('#')) // BYOND sends no topic for a link with a fragment
+                            break;
+
+                        var queryStart = url.IndexOf('?');
+                        var msg = new MsgTopic { Query = queryStart >= 0 ? url[queryStart..] : newUri.Query };
                         _netManager.ClientSendMessage(msg);
                         break;
                     }
@@ -998,6 +1074,24 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                         _taskManager.RunOnMainThread(() => PageLoaded?.Invoke());
                         context.DoCancel();
                         return;
+                    case "odwinget": { // window.BYOND, see BrowserByondApiShim
+                        var query = newUri.Query;
+                        _taskManager.RunOnMainThread(() => HandleEmbeddedWinget(query));
+                        context.DoCancel();
+                        return;
+                    }
+                    case "odwinset": {
+                        var query = newUri.Query;
+                        _taskManager.RunOnMainThread(() => HandleEmbeddedWinset(query));
+                        context.DoCancel();
+                        return;
+                    }
+                    case "odtopic": {
+                        var query = newUri.Query;
+                        _taskManager.RunOnMainThread(() => _netManager.ClientSendMessage(new MsgTopic { Query = query }));
+                        context.DoCancel();
+                        return;
+                    }
                 }
             }
 
@@ -1135,28 +1229,20 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         // Also replace ';' with '&' because they're both usable here
         var queryParams = HttpUtility.ParseQueryString(query.Substring(1).Replace(';', '&'));
 
-        // We need to extract the control element (if one was included).
-        // BYOND's browser helpers use "id" here, older OpenDream callers used "element".
-        string? element = queryParams.Get("element") ?? queryParams.Get("id");
-        queryParams.Remove("element");
+        // The control is "id". BYOND does not know "element", so it is a property name like any other.
+        string? element = queryParams.Get("id");
         queryParams.Remove("id");
 
-        // Wrap each parameter in quotes so the entire value is used
+        // Each value goes in quotes, so a decoded "&" or ";" stays in the value
+        var winsets = new List<string>();
         foreach (var paramKey in queryParams.AllKeys) {
-            if (paramKey == null)
+            if (paramKey == null || queryParams[paramKey] is not { } paramValue)
                 continue;
 
-            var paramValue = queryParams[paramKey];
-            if (paramValue == null)
-                continue;
-
-            queryParams.Set(paramKey, $"\"{paramValue}\"");
+            winsets.Add($"{paramKey}=\"{paramValue.Replace("\\", "\\\\").Replace("\"", "\\\"")}\"");
         }
 
-        // Reassemble the query params without element then convert to winset syntax
-        var modifiedQuery = queryParams.ToString();
-        modifiedQuery = HttpUtility.UrlDecode(modifiedQuery);
-        modifiedQuery = modifiedQuery!.Replace('&', ';'); // TODO: More robust parsing
+        var modifiedQuery = string.Join(';', winsets);
 
         // We can finally call winset
         InterfaceManager.WinSet(element, modifiedQuery);
@@ -1173,10 +1259,11 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         // Also replace ';' with '&' because they're both usable here
         var queryParams = HttpUtility.ParseQueryString(query.Substring(1).Replace(';', '&'));
 
-        if (queryParams.Get("id") is not { } elementId ||
-            queryParams.Get("property") is not { } property ||
+        // No id is a global winget, such as "windows"
+        var elementId = queryParams.Get("id") ?? string.Empty;
+        if (queryParams.Get("property") is not { } property ||
             queryParams.Get("callback") is not { } callback) {
-            _sawmill.Error($"Required arg 'id', 'property', or 'callback' not provided in embedded winget ({query})");
+            _sawmill.Error($"Required arg 'property' or 'callback' not provided in embedded winget ({query})");
             return;
         }
 
@@ -1189,39 +1276,105 @@ internal sealed partial class ControlBrowser : InterfaceControl {
 
         // Multiple properties can be queried in a single winget with "&property=size,view-size"
         var properties = property.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        var jsonBuilder = new StringBuilder(); // Build the JSON object that the callback receives
-
-        if (properties.Length == 1 && properties[0] == "*") {
-            jsonBuilder.Append(InterfaceManager.WinGet(elementId, "*", forceJson: true));
+        string json;
+        if (outputSizeOnly) {
+            json = $"{{ \"size\": \"{HttpUtility.JavaScriptStringEncode(InterfaceManager.WinGet(elementId, "size"))}\" }}";
+        } else if (properties.Length == 1 && properties[0] == "*" && !elementId.Contains(',') && !elementId.EndsWith(".*")) {
+            json = InterfaceManager.WinGet(elementId, "*", forceJson: true);
         } else {
-            jsonBuilder.Append("{ ");
-            foreach (var wingetting in properties) {
-                if (jsonBuilder.Length > 2)
-                    jsonBuilder.Append(", ");
-
-                jsonBuilder.Append('"');
-                jsonBuilder.Append(HttpUtility.JavaScriptStringEncode(wingetting));
-                jsonBuilder.Append("\": ");
-                var result = InterfaceManager.WinGet(elementId, wingetting, forceJson: !outputSizeOnly);
-
-                // The result is spliced into a JS object literal, so anything that is not
-                // actually JSON must be quoted - an unquoted "400,120" is a syntax error
-                // that kills the whole injected script, uncatchably.
-                var treatAsJson = !outputSizeOnly && LooksLikeJson(result);
-
-                jsonBuilder.Append(string.IsNullOrEmpty(result)
-                    ? "\"\""
-                    : treatAsJson
-                        ? result
-                        : $"\"{HttpUtility.JavaScriptStringEncode(result)}\"");
-            }
-
-            jsonBuilder.Append(" }");
+            json = BuildWingetJson(elementId, properties);
         }
 
         // Execute the callback
-        var json = jsonBuilder.ToString();
         InjectScript(BrowserBridgeScript.WrapInjectedCall(callback, json), "winget-callback");
+    }
+
+    /// <summary>
+    /// A winget result as BYOND gives a browser: a key per property, "element.property" keys for more than one
+    /// element, typed values, and no key for a property the element does not have.
+    /// </summary>
+    private string BuildWingetJson(string elementIds, string[] properties) {
+        var ids = new List<string>();
+        foreach (var id in elementIds.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)) {
+            if (!id.EndsWith(".*", StringComparison.Ordinal)) {
+                ids.Add(id);
+                continue;
+            }
+
+            // "window.*" is the window and each of its controls
+            var windowId = id[..^2];
+            ids.Add(windowId);
+            if (InterfaceManager.FindElementWithId(windowId) is ControlWindow window)
+                foreach (var control in window.ChildControls)
+                    ids.Add($"{windowId}.{control.Id.Value}");
+        }
+
+        var prefixed = ids.Count != 1 || elementIds.Contains(".*", StringComparison.Ordinal);
+        var json = new StringBuilder("{");
+        void Add(string key, string value) {
+            if (json.Length > 1)
+                json.Append(',');
+            json.Append('"').Append(HttpUtility.JavaScriptStringEncode(key)).Append("\":").Append(value);
+        }
+
+        if (ids.Count == 0) { // Global wingets, such as "windows"
+            foreach (var property in properties)
+                Add(property, $"\"{HttpUtility.JavaScriptStringEncode(InterfaceManager.WinGet("", property))}\"");
+        }
+
+        foreach (var id in ids) {
+            var element = InterfaceManager.FindElementWithId(id);
+            if (element == null) {
+                foreach (var property in properties)
+                    Add(prefixed ? $"{id}.{property}" : property, "\"\"");
+                continue;
+            }
+
+            foreach (var property in properties) {
+                if (!element.TryGetProperty(property, out var value))
+                    continue;
+
+                Add(prefixed ? $"{id}.{property}" : property, WingetValueJson(element, property, value));
+            }
+        }
+
+        return json.Append('}').ToString();
+    }
+
+    private static string WingetValueJson(InterfaceElement element, string property, IDMFProperty value) {
+        switch (value) {
+            case DMFPropertyBool b:
+                return b.Value ? "true" : "false";
+            case DMFPropertyNum n:
+                return n.AsRaw();
+            case DMFPropertySize size:
+                return $"{{\"x\":{size.X},\"y\":{size.Y}}}";
+            case DMFPropertyPos pos:
+                return $"{{\"x\":{pos.X},\"y\":{pos.Y}}}";
+            case DMFPropertyVec2 vec:
+                return $"{{\"x\":{vec.X},\"y\":{vec.Y}}}";
+            case DMFPropertyColor color: {
+                // "none" is the control's default color
+                var isDefault = color.Value == Color.Transparent;
+                var shown = isDefault ? DefaultColor(element, property) : color.Value;
+                var css = shown.ToHexNoAlpha().ToLowerInvariant();
+                var text = isDefault ? "none" : color.AsRaw();
+                return $"{{\"value\":\"{text}\",{(isDefault ? "\"isDefault\":true," : "")}\"red\":{shown.RByte},\"green\":{shown.GByte}," +
+                       $"\"blue\":{shown.BByte},\"alpha\":{shown.AByte},\"css\":\"{css}\"}}";
+            }
+            default:
+                return $"\"{HttpUtility.JavaScriptStringEncode(value.AsRaw())}\"";
+        }
+    }
+
+    /// <summary>The color a control shows for "none"</summary>
+    private static Color DefaultColor(InterfaceElement element, string property) {
+        var isMap = element is ControlMap;
+        return property switch {
+            "background-color" => isMap ? Color.Black : new Color(240, 240, 240),
+            "text-color" => isMap ? Color.White : Color.Black,
+            _ => Color.Black
+        };
     }
 
     private void OnShowEvent() {

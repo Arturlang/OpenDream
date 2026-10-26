@@ -44,10 +44,9 @@ internal sealed class ControlTab(ControlDescriptor controlDescriptor, ControlWin
     public override bool TryGetProperty(string property, [NotNullWhen(true)] out IDMFProperty? value) {
         switch (property) {
             case "current-tab":
-                var currentTab = _tab.GetChild(_tab.CurrentTab);
-
-                // The use of First() is kinda bad but hopefully this isn't large or performance critical
-                value = _tabs.First(tab => tab.UIElement == currentTab).Id;
+                // No tabs, or a tab that is gone, is no current tab
+                var currentTab = _tab.CurrentTab >= 0 && _tab.CurrentTab < _tab.ChildCount ? _tab.GetChild(_tab.CurrentTab) : null;
+                value = _tabs.FirstOrDefault(tab => tab.UIElement == currentTab)?.Id ?? new DMFPropertyString(string.Empty);
                 return true;
             default:
                 return base.TryGetProperty(property, out value);

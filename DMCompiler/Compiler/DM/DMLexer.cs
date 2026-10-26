@@ -20,7 +20,7 @@ public sealed class DMLexer : TokenLexer {
         "Hers", "hers",
         "icon",
         "improper", "proper",
-        "red", "blue", "green", "black", "yellow", "navy", "teal", "cyan",
+        "red", "blue", "green", "black", "yellow", "navy", "teal", "cyan", "white",
         "bold", "b",
         "italic",
         "..."

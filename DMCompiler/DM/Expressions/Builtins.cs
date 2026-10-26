@@ -678,7 +678,11 @@ internal sealed class CallStatement : DMExpression {
     public override void EmitPushValue(ExpressionContext ctx) {
         var argumentInfo = _procArgs.EmitArguments(ctx, null);
 
-        _b?.EmitPushValue(ctx);
+        // The runtime always pops two values. A null proc name marks call(a).
+        if (_b != null)
+            _b.EmitPushValue(ctx);
+        else
+            ctx.Proc.PushNull();
         _a.EmitPushValue(ctx);
         ctx.Proc.CallStatement(argumentInfo.Type, argumentInfo.StackSize);
     }

@@ -76,7 +76,11 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             foreach (var sprite in Sprites) {
                 var positionOffset = -worldAABB.BottomLeft;
 
-                if (sprite.HasRenderSource && overlay.RenderSourceLookup.TryGetValue(sprite.RenderSource!, out var renderSourceTexture)) {
+                if (sprite.HasRenderSource) {
+                    // A render_source with no render_target to match draws nothing
+                    if (!overlay.RenderSourceLookup.TryGetValue(sprite.RenderSource!, out var renderSourceTexture))
+                        continue;
+
                     sprite.TextureOverride = renderSourceTexture.Texture;
                 }
 
@@ -125,7 +129,8 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
 
         handle.UseShader(overlay.BlockColorInstance);
         foreach (var sprite in Sprites) {
-            if (sprite.MouseOpacity == MouseOpacity.Transparent || sprite.ShouldPassMouse) {
+            if (sprite.MouseOpacity == MouseOpacity.Transparent || sprite.ShouldPassMouse ||
+                (sprite.HasRenderSource && !overlay.RenderSourceLookup.ContainsKey(sprite.RenderSource!))) {
                 if (stats != null) {
                     if (sprite.ShouldPassMouse)
                         stats.SpritePassMouse++;

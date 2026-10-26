@@ -47,6 +47,7 @@ internal sealed class BrowsePopup {
         WindowElement.CreateChildControls();
 
         _window = new ChromelessBrowseWindow(name, size, WindowElement.UIElement, titlebar, canClose);
+        _size = size;
         _window.OnClose += OnWindowClosed;
         _window.OnResized += OnWindowResized;
 
@@ -125,6 +126,45 @@ internal sealed class BrowsePopup {
         _window.Close();
     }
 
+    /// <summary>
+    /// browse(null) on a popup: BYOND keeps the window, hidden, with its size and options. The page is unloaded,
+    /// so its scripts stop.
+    /// </summary>
+    public void Hide() {
+        if (_closed)
+            return;
+
+        _visibilitySet = true; // Stays hidden until a new page is sent
+        _hiddenByClose = true;
+        SetVisible(false);
+        Browser.ShutdownBrowser(); // A hidden browser that stays active holds CEF resources
+    }
+
+    /// <summary>A browse() to a popup that was closed takes the new size. One still open keeps its size.</summary>
+    public void Reopen(Vector2i size) {
+        if (!_hiddenByClose)
+            return;
+
+        _hiddenByClose = false;
+        if (size.X > 0 && size.Y > 0)
+            SetSize(size);
+    }
+
+    private bool _hiddenByClose;
+
+    /// <summary>The size browse() or a winset gave the page area</summary>
+    private Vector2i _size;
+
+    // The options browse() gave, as winget() gives them back
+    private bool _titlebar = true, _canClose = true, _canMinimize = true;
+
+    public void ApplyOptions(bool titlebar, bool canClose, bool canResize, bool canMinimize) {
+        _titlebar = titlebar;
+        _canClose = canClose;
+        _canMinimize = canMinimize;
+        _window.Resizable = canResize;
+    }
+
     public void SetProperty(string property, string value) {
         switch (property) {
             case "pos":
@@ -157,17 +197,35 @@ internal sealed class BrowsePopup {
                 return true;
             case "size":
             case "inner-size":
-            case "outer-size":
-                value = new DMFPropertySize(_window.Size - new Vector2(0, _window.TitlebarHeight));
+            case "outer-size": {
+                // A window that is not laid out yet has no size, so it gives the size it was given
+                var size = _window.Size - new Vector2(0, _window.TitlebarHeight);
+                value = new DMFPropertySize(size.X > 0 && size.Y > 0 ? size : _size);
                 return true;
+            }
             case "is-visible":
-                value = new DMFPropertyBool(_window.Visible && _window.IsOpen);
+                // BYOND shows a popup at once. Here it waits for its page, so the page can hide itself without a
+                // flash, but it counts as visible meanwhile.
+                var showing = !_visibilitySet && !_closed && !_hiddenByClose;
+                value = new DMFPropertyBool((_window.Visible && _window.IsOpen) || showing);
                 return true;
             case "can-resize":
                 value = new DMFPropertyBool(_window.Resizable);
                 return true;
             case "can-close":
-                value = new DMFPropertyBool(true);
+                value = new DMFPropertyBool(_canClose);
+                return true;
+            case "can-minimize":
+                value = new DMFPropertyBool(_canMinimize);
+                return true;
+            case "titlebar":
+                value = new DMFPropertyBool(_titlebar);
+                return true;
+            case "type": // A browse() popup is a window of its own, not a pane
+                value = new DMFPropertyString("MAIN");
+                return true;
+            case "is-pane":
+                value = new DMFPropertyBool(false);
                 return true;
             default:
                 return WindowElement.TryGetProperty(property, out value);
@@ -180,6 +238,7 @@ internal sealed class BrowsePopup {
     }
 
     private void SetSize(Vector2i size) {
+        _size = new Vector2i(Math.Max(size.X, 150), Math.Max(size.Y, 50));
         size = new Vector2i(Math.Max(size.X, 150), Math.Max(size.Y, 50));
         _window.SetSize = size + new Vector2(0, _window.TitlebarHeight);
         // Engine plumbing, not a content winset: fully-anchored controls ignore manual

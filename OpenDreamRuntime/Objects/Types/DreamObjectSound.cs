@@ -1,56 +1,45 @@
 ﻿namespace OpenDreamRuntime.Objects.Types;
 
-public sealed class DreamObjectSound : DreamObject {
-    public ushort Channel, Volume;
-    public float Offset;
-    public byte Repeat { get; set => field = Math.Clamp(value, (byte)0, (byte)2); }
-    public DreamValue File;
-
-    public DreamObjectSound(DreamObjectDefinition objectDefinition) : base(objectDefinition) {
-        if (objectDefinition.TryGetVariable("channel", out var channel)) {
-            channel.TryGetValueAsInteger(out var channelValue);
-            Channel = (ushort)channelValue;
-        }
-
-        if (objectDefinition.TryGetVariable("volume", out var volume)) {
-            volume.TryGetValueAsInteger(out var volumeValue);
-            Volume = (ushort)volumeValue;
-        }
-
-        if (objectDefinition.TryGetVariable("offset", out var offset)) {
-            offset.TryGetValueAsFloat(out Offset);
-        }
-
-        if (objectDefinition.TryGetVariable("repeat", out var repeat)) {
-            Repeat = (byte)repeat.UnsafeGetValueAsFloat();
-        }
-
-        objectDefinition.TryGetVariable("file", out File);
-    }
-
-    protected override bool TryGetVar(string varName, out DreamValue value) {
-        switch (varName) {
-            case "channel": value = new(Channel); return true;
-            case "volume": value = new(Volume); return true;
-            case "offset": value = new(Offset); return true;
-            case "repeat": value = new(Repeat); return true;
-            case "file": File.IncRef(); value = File; return true;
-            default: return base.TryGetVar(varName, out value);
+/// <summary>
+/// BYOND keeps /sound vars as given, with no clamp or type change.
+/// These getters change the values only for what the client gets.
+/// </summary>
+public sealed class DreamObjectSound(DreamObjectDefinition objectDefinition) : DreamObject(objectDefinition) {
+    /// <summary>0 is "any free channel". A value out of 1 to 1024 also gives 0.</summary>
+    public ushort Channel {
+        get {
+            var channel = GetFloatVar("channel");
+            return channel is >= 1 and <= 1024 ? (ushort)channel : (ushort)0;
         }
     }
 
-    protected override void SetVar(string varName, DreamValue value) {
-        switch (varName) {
-            case "channel": Channel = (ushort)value.UnsafeGetValueAsFloat(); break;
-            case "volume": Volume = (ushort)value.UnsafeGetValueAsFloat(); break;
-            case "offset": Offset = value.UnsafeGetValueAsFloat(); break;
-            case "repeat": Repeat = (byte)value.UnsafeGetValueAsFloat(); break;
-            case "file":
-                value.IncRef();
-                File.DecRef();
-                File = value;
-                break;
-            default: base.SetVar(varName, value); break;
+    public ushort Volume {
+        get {
+            var volume = GetFloatVar("volume");
+            return float.IsNaN(volume) ? (ushort)0 : (ushort)Math.Clamp(volume, 0f, 100f);
         }
+    }
+
+    public float Offset {
+        get {
+            var offset = GetFloatVar("offset");
+            return float.IsFinite(offset) && offset > 0 ? offset : 0f;
+        }
+    }
+
+    /// <summary>0 is no repeat, 2 is repeat forwards and backwards, any other true value is 1.</summary>
+    public byte Repeat {
+        get {
+            var repeat = GetFloatVar("repeat");
+            if (repeat == 0 || float.IsNaN(repeat))
+                return 0;
+
+            return repeat == 2 ? (byte)2 : (byte)1;
+        }
+    }
+
+    private float GetFloatVar(string varName) {
+        using var value = GetVariable(varName);
+        return value.TryGetValueAsFloat(out var result) ? result : 0f;
     }
 }

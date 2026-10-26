@@ -56,7 +56,7 @@ var listContents = new Dictionary<long, DuplicateStat>();
 var emptyListOwners = new Dictionary<(string Type, string Var), ListOwnerStat>();
 var defaultValued = new Dictionary<(string Type, string Var), ListOwnerStat>();
 var definitionDefaults = new Dictionary<ulong, Dictionary<string, long>>();
-var slotNameCache = new Dictionary<ulong, string[]>();
+var slotNameCache = new Dictionary<ulong, SlotNames>();
 var listOwnerByAddress = new Dictionary<ulong, (string Type, string Var)>();
 // Most duplicated lists are not held by a variable directly - they are the inner list of
 // an assoc list, like the source list ADD_TRAIT puts inside _status_traits. Remembering
@@ -132,7 +132,7 @@ foreach (var obj in heap.EnumerateObjects()) {
     stat.SelfBytes += (long)obj.Size;
 
     // Instance vars are slot arrays: _varSlots holds sorted slot ids into the definition's
-    // _slotNames, _varValues the matching values, and _varCount how many are live. Only vars
+    // var layout, _varValues the matching values, and _varCount how many are live. Only vars
     // this instance has actually set are stored; the defaults live on the definition.
     var varCount = obj.ReadField<int>("_varCount");
     var slotsObj = obj.ReadObjectField("_varSlots");
@@ -151,7 +151,7 @@ foreach (var obj in heap.EnumerateObjects()) {
         ClrValueType value;
         try {
             var slot = slotArray.GetValue<int>(i);
-            name = slot >= 0 && slot < slotNames.Length ? slotNames[slot] : null;
+            name = slotNames.NameOf(slot);
             value = valueArray.GetStructValue(i);
         } catch {
             break;
@@ -194,7 +194,7 @@ foreach (var obj in heap.EnumerateObjects()) {
         // Storing what the type already declares is a write that bought nothing: free on
         // BYOND, here it takes a slot the instance would otherwise not need.
         if (definition.IsValid && !definition.IsNull) {
-            var defaults = DefaultsFor(definition, definitionDefaults);
+            var defaults = DefaultsFor(definition, definitionDefaults, slotNameCache);
             if (defaults is not null && defaults.TryGetValue(name, out var declared) &&
                 declared == ValueKey(value, null)) {
                 ref var wasted = ref System.Runtime.InteropServices.CollectionsMarshal
@@ -239,35 +239,60 @@ static long ValueKey(ClrValueType holder, string field) {
     }
 }
 
-// A definition's slot names, indexed by slot id. Read once per definition: every instance
-// of a type shares them.
-static string[] SlotNamesFor(ClrObject definition, Dictionary<ulong, string[]> cache) {
+// A definition's slot names. Read once per definition: every instance of a type shares them.
+// Declared slots are dense from 0 and come from the definition's _layout chain (each VarLayout
+// holds the _names it adds after _base). Vars set at runtime without a declaration have slots
+// from ExtraSlotBase, named by the definition's _extraNames.
+static SlotNames SlotNamesFor(ClrObject definition, Dictionary<ulong, SlotNames> cache) {
     if (!definition.IsValid || definition.IsNull)
-        return Array.Empty<string>();
+        return SlotNames.Empty;
     if (cache.TryGetValue(definition.Address, out var cached))
         return cached;
 
-    var names = Array.Empty<string>();
+    var declared = Array.Empty<string>();
+    var extra = Array.Empty<string>();
     try {
-        var list = definition.ReadObjectField("_slotNames");
-        if (list.IsValid && !list.IsNull) {
-            var size = list.ReadField<int>("_size");
-            var items = list.ReadObjectField("_items").AsArray();
-            names = new string[size];
-            for (var i = 0; i < size && i < items.Length; i++) {
-                var item = items.GetObjectValue(i);
-                names[i] = item.IsValid && !item.IsNull ? item.AsString(512) : null;
-            }
+        var layouts = new List<ClrObject>();
+        var layout = definition.ReadObjectField("_layout");
+        while (layout.IsValid && !layout.IsNull) {
+            layouts.Add(layout);
+            layout = layout.ReadObjectField("Parent");
         }
+
+        layouts.Reverse();
+        var names = new List<string>();
+        foreach (var l in layouts)
+            names.AddRange(ReadStringList(l.ReadObjectField("_names")));
+
+        declared = names.ToArray();
+        extra = ReadStringList(definition.ReadObjectField("_extraNames"));
     } catch {
         // An unreadable definition just loses its var names
     }
 
-    cache[definition.Address] = names;
+    var result = new SlotNames(declared, extra);
+    cache[definition.Address] = result;
+    return result;
+}
+
+static string[] ReadStringList(ClrObject list) {
+    if (!list.IsValid || list.IsNull)
+        return Array.Empty<string>();
+
+    var size = list.ReadField<int>("_size");
+    var items = list.ReadObjectField("_items").AsArray();
+    var names = new string[size];
+    for (var i = 0; i < size && i < items.Length; i++) {
+        var item = items.GetObjectValue(i);
+        names[i] = item.IsValid && !item.IsNull ? item.AsString(512) : null;
+    }
+
     return names;
 }
 
-static Dictionary<string, long> DefaultsFor(ClrObject definition, Dictionary<ulong, Dictionary<string, long>> cache) {
+// Initial values by declared slot: _pages holds pages of 16 DreamValues, indexed by slot.
+static Dictionary<string, long> DefaultsFor(ClrObject definition, Dictionary<ulong, Dictionary<string, long>> cache,
+                                            Dictionary<ulong, SlotNames> slotNameCache) {
     if (cache.TryGetValue(definition.Address, out var cached))
         return cached;
 
@@ -275,26 +300,25 @@ static Dictionary<string, long> DefaultsFor(ClrObject definition, Dictionary<ulo
     cache[definition.Address] = defaults;
 
     try {
-        var vars = definition.ReadObjectField("Variables");
-        if (!vars.IsValid || vars.IsNull)
+        var names = SlotNamesFor(definition, slotNameCache).Declared;
+        var pagesObj = definition.ReadObjectField("_pages");
+        if (!pagesObj.IsValid || pagesObj.IsNull)
             return defaults;
 
-        var entries = vars.ReadObjectField("_entries");
-        if (!entries.IsValid || entries.IsNull)
-            return defaults;
-
-        var count = vars.ReadField<int>("_count");
-        var array = entries.AsArray();
-
-        for (var i = 0; i < count && i < array.Length; i++) {
-            var entry = array.GetStructValue(i);
-            var key = entry.ReadObjectField("key");
-            if (!key.IsValid || key.IsNull)
+        var pages = pagesObj.AsArray();
+        for (var p = 0; p < pages.Length; p++) {
+            var page = pages.GetObjectValue(p);
+            if (!page.IsValid || page.IsNull)
                 continue;
 
-            var name = key.AsString(512);
-            if (name is not null)
-                defaults[name] = ValueKey(entry, "value");
+            var values = page.AsArray();
+            for (var i = 0; i < values.Length; i++) {
+                var slot = p * 16 + i;
+                if (slot >= names.Length)
+                    break;
+                if (names[slot] is { } name)
+                    defaults[name] = ValueKey(values.GetStructValue(i), null);
+            }
         }
     } catch {
         // Partial defaults are still useful.
@@ -805,4 +829,18 @@ struct TypeStat {
 
 struct VarStat {
     public long Count, Bytes;
+}
+
+record SlotNames(string[] Declared, string[] Extra) {
+    // Matches DreamObjectDefinition.ExtraSlotBase
+    private const int ExtraSlotBase = 1 << 24;
+
+    public static readonly SlotNames Empty = new(Array.Empty<string>(), Array.Empty<string>());
+
+    public string NameOf(int slot) {
+        if (slot >= ExtraSlotBase)
+            return slot - ExtraSlotBase < Extra.Length ? Extra[slot - ExtraSlotBase] : null;
+
+        return slot >= 0 && slot < Declared.Length ? Declared[slot] : null;
+    }
 }

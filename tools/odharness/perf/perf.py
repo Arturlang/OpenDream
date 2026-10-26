@@ -1,0 +1,462 @@
+"""Quick performance and memory comparison of OpenDream and BYOND. See README.md.
+
+    python -I perf.py micro [--budget S] [--only a,b] [--engines byond,od] [--save NAME] [--baseline NAME]
+    python -I perf.py tgmc [--game DIR] [--idle S] [--compile auto|yes|no] [--engines byond,od] [--dump]
+                           [--save NAME] [--baseline NAME]
+"""
+import json, os, re, shutil, statistics, subprocess, sys, threading, time
+from pathlib import Path
+
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE.parent / "parity"))
+import odh  # noqa: E402
+import procmem  # noqa: E402
+import procs  # noqa: E402
+
+OUT = HERE.parent / "out" / "perf"
+BUILD = OUT / "build"
+SAMPLE_SECS = 0.05
+ENGINES = ("byond", "od")
+SERVER_KEY = {"od": "od_server", "byond": "by_server"}
+
+
+def opt(a, name, default=None):
+    return a[a.index(name) + 1] if name in a else default
+
+
+class Sampler:
+    """Samples private memory and CPU time of one process on a thread, so slow work in the caller does not
+    leave gaps. mark() names the current step; each sample is kept with the step it was taken in."""
+
+    def __init__(self, pid, interval=SAMPLE_SECS, before=None):
+        self.pid, self.interval, self.before = pid, interval, before
+        self.samples = []  # (time, step, MB, cpu s)
+        self.step = None
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+
+    def _loop(self):
+        while not self._stop.is_set():
+            if self.before:
+                self.before(self)
+            mb = procmem.private_mb(self.pid)
+            if mb is not None:
+                self.samples.append((time.time(), self.step, mb, procmem.cpu_seconds(self.pid) or 0.0))
+            self._stop.wait(self.interval)
+
+    def mark(self, step):
+        self.step = step
+
+    def stop(self):
+        self._stop.set()
+        self._thread.join()
+
+    def mb(self, step):
+        return [s[2] for s in self.samples if s[1] == step]
+
+    @property
+    def peak(self):
+        return max((s[2] for s in self.samples), default=0.0)
+
+    def last(self):
+        return self.samples[-1] if self.samples else (time.time(), None, 0.0, 0.0)
+
+
+def spawn_server(engine, cwd, dmb_or_json, log, params=""):
+    if engine == "od":
+        args = [str(odh.OD / "bin/Content.Server/OpenDreamServer.exe"), "--cvar", f"net.port={procs.OD_PORT}",
+                "--cvar", f"opendream.topic_port={procs.OD_TOPIC}", "--cvar", f"opendream.json_path={dmb_or_json}"]
+        if params:
+            args += ["--cvar", f"opendream.world_params={params}"]
+    else:
+        args = [str(odh.BYOND / "dreamdaemon.exe"), str(dmb_or_json), str(procs.BY_PORT), "-trusted", "-invisible"]
+        if params:
+            args += ["-params", params]
+    pid = odh.spawn(args, log, cwd)
+    procs.remember(SERVER_KEY[engine], pid)
+    return pid
+
+
+def compile_od(d, dme):
+    t0 = time.time()
+    p = subprocess.Popen([str(odh.OD / "bin/DMCompiler/DMCompiler.exe"), "--suppress-unimplemented", dme], cwd=d,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    s = Sampler(p.pid, 0.25)
+    out = p.communicate()[0]
+    s.stop()
+    if p.returncode:
+        raise SystemExit("OD compile failed:\n" + out[-3000:])
+    return time.time() - t0, s.peak
+
+
+def compile_byond(d, dme):
+    t0 = time.time()
+    p = subprocess.Popen([str(odh.BYOND / "dm.exe"), dme], cwd=d, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         text=True, encoding="utf-8", errors="replace")
+    s = Sampler(p.pid, 0.25)
+    out = p.communicate()[0]
+    s.stop()
+    if not re.search(r"\b0 errors", out):
+        raise SystemExit("BYOND compile failed:\n" + out[-3000:])
+    return time.time() - t0, s.peak
+
+
+def save(kind, label, data):
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / f"{kind}_{label}.json").write_text(json.dumps(data, indent=1))
+
+
+def load_saved(kind, label):
+    f = OUT / f"{kind}_{label}.json"
+    if not f.exists():
+        raise SystemExit(f"no saved {kind} results named {label} ({f})")
+    return json.loads(f.read_text())
+
+
+# --- micro -------------------------------------------------------------------------------------------------
+
+def micro_build(a):
+    d = BUILD / "micro"
+    if d.exists():
+        shutil.rmtree(d)
+    shutil.copytree(HERE / "micro", d)
+    shutil.copy(HERE.parent / "parity" / "fixtures" / "test.dmi", d / "test.dmi")
+    cfg = f"budget={opt(a, '--budget', '0.3')}&settle={opt(a, '--settle', '5')}"
+    if "--only" in a:
+        cfg += "&only=" + opt(a, "--only")
+    (d / "perf_config.txt").write_text(cfg)
+    compile_byond(d, "scene.dme")
+    compile_od(d, "scene.dme")
+    return d
+
+
+class Progress:
+    """Reads the world's progress file on the sampler thread, so each sample has the step it was taken in."""
+
+    def __init__(self, path):
+        self.path, self.pos, self.lines = path, 0, []
+        self.changed = time.time()
+
+    def __call__(self, sampler):
+        try:
+            with open(self.path, "rb") as f:
+                f.seek(self.pos)
+                data = f.read()
+        except OSError:
+            return
+        # Only whole lines; the world may be part way through a write
+        data = data[:data.rfind(b"\n") + 1]
+        if not data:
+            return
+        self.pos += len(data)
+        self.changed = time.time()
+        for line in data.decode("utf-8", "replace").splitlines():
+            if not line:
+                continue
+            f = line.split("\t")
+            self.lines.append((time.time(), sampler.last()[2], f))
+            if f[0] in ("B", "M", "A", "H"):
+                sampler.mark((f[0], f[1]))
+            elif f[0] in ("T", "R"):
+                sampler.mark(None)
+
+
+def micro_run(engine, d):
+    prog = d / f"progress_{engine}.txt"
+    if prog.exists():
+        prog.unlink()
+    t0 = time.time()
+    pid = spawn_server(engine, d, d / ("scene.json" if engine == "od" else "scene.dmb"), OUT / f"micro_{engine}.log")
+    progress = Progress(prog)
+    s = Sampler(pid, before=progress)
+    res = {"time": {}, "mem": {}}
+    try:
+        while not any(f[0] == "#DONE" for _, _, f in progress.lines):
+            if time.time() - progress.changed > 60 or procmem.private_mb(pid) is None:
+                last = progress.lines[-1][2] if progress.lines else ["nothing"]
+                print(f"  {engine}: stopped after {last} (see {OUT / f'micro_{engine}.log'})")
+                break
+            time.sleep(0.1)
+    finally:
+        s.stop()
+        _, _, _, cpu = s.last()
+        procs.stop()
+    gc_kib = {}
+    for when, mb_now, f in progress.lines:
+        if f[0] == "#START":
+            res["start_s"], res["start_mb"] = when - t0, mb_now
+        elif f[0] == "T":
+            mb = s.mb(("B", f[1]))
+            res["time"][f[1]] = {"iters": int(float(f[2])), "ms": float(f[3]), "ds": float(f[4]),
+                                 "us": 1000 * float(f[3]) / max(float(f[2]), 1),
+                                 "peak_mb": max(mb, default=0.0), "grow_mb": (mb[-1] - mb[0]) if mb else 0.0}
+        elif f[0] == "G":
+            gc_kib[(f[1], f[2])] = float(f[3])
+        elif f[0] == "H":
+            if (f[1], "base") in gc_kib and (f[1], "held") in gc_kib:
+                # OD: exact managed heap after a full collection. Private bytes keeps freed heap, so it is noisy.
+                mb = (gc_kib[(f[1], "held")] - gc_kib[(f[1], "base")]) / 1024
+            else:
+                base, held = s.mb(("M", f[1])), s.mb(("H", f[1]))
+                if not (base and held):
+                    continue
+                mb = statistics.median(held) - statistics.median(base)
+            res["mem"][f[1]] = {"count": int(f[2]), "mb": mb}
+    res.update(wall_s=time.time() - t0, cpu_s=cpu, peak_mb=s.peak)
+    # Net bytes per item: the list slot cost from "_slots" comes off every other case
+    slots = res["mem"].pop("_slots", None)
+    per_slot = slots["mb"] / slots["count"] if slots else 0.0
+    for m in res["mem"].values():
+        m["bytes"] = (m["mb"] - per_slot * m["count"]) * 2**20 / m["count"]
+    return res
+
+
+def ratio(a, b):
+    return a / b if b else float("nan")
+
+
+def micro_report(res, base=None):
+    by, od = res.get("byond", {}), res.get("od", {})
+    lines = []
+    for e, r in res.items():
+        lines.append(f"{e:5}: world start {r.get('start_s', 0):5.1f}s at {r.get('start_mb', 0):6.0f} MB, "
+                     f"whole run {r['wall_s']:5.1f}s wall, {r['cpu_s']:5.1f}s CPU, peak {r['peak_mb']:6.0f} MB")
+    bcol = "  OD vs base" if base else ""
+    lines += ["", f"{'case':28} {'BYOND us':>10} {'OD us':>10} {'OD/BYOND':>9} {'BYOND MB':>9} {'OD MB':>8} {'OD grow':>8}{bcol}"]
+    names = list(dict.fromkeys(list(by.get("time", {})) + list(od.get("time", {}))))
+    for n in names:
+        b, o = by.get("time", {}).get(n), od.get("time", {}).get(n)
+        r = ratio(o["us"], b["us"]) if b and o else float("nan")
+        row = (f"{n:28} {b['us'] if b else float('nan'):10.3f} {o['us'] if o else float('nan'):10.3f} {r:9.2f} "
+               f"{b['peak_mb'] if b else 0:9.0f} {o['peak_mb'] if o else 0:8.0f} {o['grow_mb'] if o else 0:+8.0f}")
+        if base and o and n in base.get("od", {}).get("time", {}):
+            br = ratio(o["us"], base["od"]["time"][n]["us"])
+            row += f"  {br:9.2f}" + ("  <-- slower" if br > 1.5 else "  faster" if br < 0.67 else "")
+        if r > 3:
+            row += "  <-- OD slow"
+        lines.append(row)
+    lines += ["", f"{'held objects':28} {'BYOND B/each':>12} {'OD B/each':>10} {'OD/BYOND':>9}{bcol}"]
+    names = list(dict.fromkeys(list(by.get("mem", {})) + list(od.get("mem", {}))))
+    for n in names:
+        b, o = by.get("mem", {}).get(n), od.get("mem", {}).get(n)
+        row = (f"{n:28} {b['bytes'] if b else float('nan'):12.0f} {o['bytes'] if o else float('nan'):10.0f} "
+               f"{ratio(o['bytes'], b['bytes']) if b and o else float('nan'):9.2f}")
+        if base and o and n in base.get("od", {}).get("mem", {}):
+            row += f"  {ratio(o['bytes'], base['od']['mem'][n]['bytes']):9.2f}"
+        lines.append(row)
+    return "\n".join(lines)
+
+
+def cmd_micro(a):
+    engines = opt(a, "--engines", ",".join(ENGINES)).split(",")
+    base = load_saved("micro", opt(a, "--baseline")) if "--baseline" in a else None
+    procs.stop()
+    t0 = time.time()
+    d = micro_build(a)
+    print(f"built in {time.time() - t0:.0f}s", flush=True)
+    res = {}
+    for e in engines:
+        res[e] = micro_run(e, d)
+        print(f"{e}: {len(res[e]['time'])} timed, {len(res[e]['mem'])} memory cases in {res[e]['wall_s']:.0f}s", flush=True)
+    save("micro", opt(a, "--save", "latest"), res)
+    text = micro_report(res, base)
+    (OUT / "micro.txt").write_text(text, encoding="utf-8")
+    print("\n" + text + f"\n\nsaved {OUT / 'micro.txt'}")
+
+
+# --- tgmc --------------------------------------------------------------------------------------------------
+
+SOURCE_DIRS = ("code", "interface", "modular_RUtils", "_maps", "maps")
+INIT_RX = re.compile(r"Initializations complete within ([\d.]+) second")
+
+
+def newest_source(game, dme):
+    newest = (game / dme).stat().st_mtime
+    for sub in SOURCE_DIRS:
+        for root, _, files in os.walk(game / sub):
+            for f in files:
+                if f.endswith((".dm", ".dme", ".dmm", ".dmf")):
+                    newest = max(newest, os.stat(os.path.join(root, f)).st_mtime)
+    return newest
+
+
+def od_compiler_mtime():
+    d = odh.OD / "bin/DMCompiler"
+    files = [d / "DMCompiler.dll", d / "DMCompiler.exe", *(d / "DMStandard").rglob("*.dm")]
+    return max(f.stat().st_mtime for f in files if f.exists())
+
+
+def tgmc_compile(game, dme, engines, mode):
+    out = {}
+    src = newest_source(game, dme) if mode == "auto" else 0
+    stem = dme[:-4]
+    for e in engines:
+        target = game / (f"{stem}.json" if e == "od" else f"{stem}.dmb")
+        # A compiler build changes DMCompiler.dll and DMStandard, not always the exe
+        tool = od_compiler_mtime() if e == "od" else 0
+        fresh = target.exists() and target.stat().st_mtime > max(src, tool)
+        if mode == "no" or (mode == "auto" and fresh):
+            continue
+        print(f"{e}: compiling {dme}", flush=True)
+        secs, peak = (compile_od if e == "od" else compile_byond)(game, dme)
+        out[e] = {"compile_s": secs, "compile_peak_mb": peak}
+        print(f"{e}: compiled in {secs:.0f}s, compiler peak {peak:.0f} MB", flush=True)
+    return out
+
+
+def tgmc_run(engine, game, dme, idle, dump):
+    logdir = game / "data" / "logs" / f"odperf_{engine}"
+    if logdir.exists():
+        shutil.rmtree(logdir, ignore_errors=True)
+    stem = dme[:-4]
+    log = OUT / f"tgmc_{engine}.log"
+    t0 = time.time()
+    pid = spawn_server(engine, game, game / (f"{stem}.json" if engine == "od" else f"{stem}.dmb"), log,
+                       f"log-directory=odperf_{engine}")
+    s = Sampler(pid, 0.25)
+    s.mark("init")
+    res = {}
+    try:
+        while True:
+            text = ""
+            for f in (log, logdir / "runtime.log"):
+                try:
+                    text += f.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    pass
+            m = INIT_RX.search(text)
+            if m:
+                _, _, mb, cpu = s.last()
+                res.update(boot_s=time.time() - t0, init_reported_s=float(m.group(1)), init_mb=mb,
+                           init_peak_mb=s.peak, init_cpu_s=cpu)
+                break
+            if not odh.alive(pid) or time.time() - t0 > 900:
+                raise SystemExit(f"{engine}: no 'Initializations complete' (see {log} and {logdir})")
+            time.sleep(0.5)
+        print(f"{engine}: initialized in {res['boot_s']:.0f}s at {res['init_mb']:.0f} MB; idling {idle}s", flush=True)
+        s.mark("idle")
+        _, _, _, cpu0 = s.last()
+        time.sleep(idle)
+        _, _, mb, cpu1 = s.last()
+        idle_mb = s.mb("idle")
+        res.update(idle_cpu_pct=100 * (cpu1 - cpu0) / idle, idle_end_mb=mb,
+                   idle_peak_mb=max(idle_mb, default=mb), peak_mb=s.peak)
+        if dump and engine == "od":
+            res["heap_report"] = str(heap_audit(pid))
+    finally:
+        s.stop()
+        procs.stop()
+    return res
+
+
+def heap_audit(pid):
+    """Dumps the OpenDream server and attributes the managed heap to DM types and vars (DMHeapAudit)."""
+    dmp, report = OUT / "tgmc_od.dmp", OUT / "tgmc_od_heap.txt"
+    if dmp.exists():
+        dmp.unlink()
+    print("od: writing a process dump for DMHeapAudit", flush=True)
+    subprocess.run(["dotnet-dump", "collect", "-p", str(pid), "-o", str(dmp)], check=True, capture_output=True)
+    procs.stop()
+    print("od: running DMHeapAudit (about a minute)", flush=True)
+    subprocess.run([str(odh.OD / "bin/DMHeapAudit/DMHeapAudit.exe"), str(dmp), str(report)], check=True)
+    # DMHeapAudit charges only DM objects. The CLR type totals show the engine side too.
+    clr_stats(dmp, OUT / "tgmc_od_clr.txt")
+    dmp.unlink()
+    return report
+
+
+def clr_stats(dmp, out, top=60):
+    """Writes the largest CLR types in a dump (SOS dumpheap -stat) to out and returns the lines."""
+    r = subprocess.run(["dotnet-dump", "analyze", str(dmp), "-c", "dumpheap -stat -live", "-c", "exit"],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    rows = []
+    for line in r.stdout.splitlines():
+        m = re.match(r"\s*[0-9a-f]+\s+([\d,]+)\s+([\d,]+)\s+(.+)$", line)
+        if m:
+            rows.append((int(m.group(2).replace(",", "")), int(m.group(1).replace(",", "")), m.group(3).strip()))
+    rows.sort(reverse=True)
+    total = sum(r[0] for r in rows)
+    lines = [f"CLR heap {total / 2**20:,.0f} MiB in {sum(r[1] for r in rows):,} objects", "",
+             f"{'MiB':>9} {'count':>11} {'B each':>8}  type"]
+    lines += [f"{b / 2**20:9.1f} {n:11,} {b // max(n, 1):8}  {t}" for b, n, t in rows[:top]]
+    out.write_text("\n".join(lines), encoding="utf-8")
+    return lines
+
+
+def cmd_heap(a):
+    """heap <dir> [--wait TEXT] [--top N]: compiles a small DM project in dir with OD, boots it, waits for
+    TEXT in world.log (default HELD READY), dumps the server and prints the largest CLR types."""
+    d = Path(a[0]).resolve()
+    dme = next(d.glob("*.dme")).name
+    wait, top = opt(a, "--wait", "HELD READY"), int(opt(a, "--top", "40"))
+    procs.stop()
+    compile_od(d, dme)
+    log = OUT / "heap_od.log"
+    pid = spawn_server("od", d, d / (dme[:-4] + ".json"), log)
+    try:
+        line, secs = odh.wait_log(log, re.escape(wait), 300, pid)
+        print(f"ready in {secs:.0f}s at {procmem.private_mb(pid):.0f} MB private", flush=True)
+        dmp = OUT / "heap_od.dmp"
+        if dmp.exists():
+            dmp.unlink()
+        subprocess.run(["dotnet-dump", "collect", "-p", str(pid), "-o", str(dmp)], check=True, capture_output=True)
+    finally:
+        procs.stop()
+    lines = clr_stats(dmp, OUT / "heap_od_clr.txt", top)
+    dmp.unlink()
+    print("\n".join(lines) + f"\n\nsaved {OUT / 'heap_od_clr.txt'}")
+
+
+def tgmc_report(res, base=None):
+    rows = [("compile s", "compile_s", "{:.0f}"), ("compiler peak MB", "compile_peak_mb", "{:.0f}"),
+            ("boot to init s", "boot_s", "{:.0f}"), ("init (game's own figure) s", "init_reported_s", "{:.1f}"),
+            ("MB at init", "init_mb", "{:.0f}"), ("peak MB during init", "init_peak_mb", "{:.0f}"),
+            ("CPU s to init", "init_cpu_s", "{:.0f}"), ("idle CPU % of a core", "idle_cpu_pct", "{:.1f}"),
+            ("MB after idle", "idle_end_mb", "{:.0f}"), ("peak MB", "peak_mb", "{:.0f}")]
+    bcol = f" {'OD base':>9}" if base else ""
+    lines = [f"{'':28} {'BYOND':>9} {'OD':>9} {'OD/BYOND':>9}{bcol}"]
+    for label, key, fmt in rows:
+        b, o = res.get("byond", {}).get(key), res.get("od", {}).get(key)
+        if b is None and o is None:
+            continue
+        cell = lambda v: (fmt.format(v) if v is not None else "-").rjust(9)
+        row = f"{label:28} {cell(b)} {cell(o)} {ratio(o, b) if b and o else float('nan'):9.2f}"
+        if base:
+            row += f" {cell(base.get('od', {}).get(key))}"
+        lines.append(row)
+    if "heap_report" in res.get("od", {}):
+        lines.append(f"\nOD heap by DM type: {res['od']['heap_report']}")
+    return "\n".join(lines)
+
+
+def cmd_tgmc(a):
+    game = Path(opt(a, "--game", r"E:\GithubRepos\TerraGov-Marine-Corps")).resolve()
+    dme = opt(a, "--dme", "tgmc.dme")
+    engines = opt(a, "--engines", ",".join(ENGINES)).split(",")
+    idle = float(opt(a, "--idle", "20"))
+    base = load_saved("tgmc", opt(a, "--baseline")) if "--baseline" in a else None
+    procs.stop()
+    res = {e: {} for e in engines}
+    for e, r in tgmc_compile(game, dme, engines, opt(a, "--compile", "auto")).items():
+        res[e].update(r)
+    for e in engines:
+        res[e].update(tgmc_run(e, game, dme, idle, "--dump" in a))
+    save("tgmc", opt(a, "--save", "latest"), res)
+    text = tgmc_report(res, base)
+    (OUT / "tgmc.txt").write_text(text, encoding="utf-8")
+    print("\n" + text + f"\n\nsaved {OUT / 'tgmc.txt'}")
+
+
+def main(a):
+    cmds = {"micro": cmd_micro, "tgmc": cmd_tgmc, "heap": cmd_heap}
+    if not a or a[0] not in cmds:
+        raise SystemExit(__doc__)
+    cmds[a[0]](a[1:])
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

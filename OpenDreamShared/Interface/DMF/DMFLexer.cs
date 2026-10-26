@@ -3,7 +3,8 @@ using System.Text;
 
 namespace OpenDreamShared.Interface.DMF;
 
-public sealed class DMFLexer(string source) {
+/// <param name="urlDecode">Unquoted values are URL-decoded, as winset() does</param>
+public sealed class DMFLexer(string source, bool urlDecode = false) {
     public enum TokenType {
         Error,
 
@@ -37,10 +38,15 @@ public sealed class DMFLexer(string source) {
     /// </summary>
     private bool _parsingAttributeName = true;
 
+    /// <summary>Whether the last token was "=", so a value comes next</summary>
+    private bool _afterEquals;
+
     private bool AtEndOfSource => _currentSourceIndex >= source.Length;
 
     public Token NextToken() {
         char c = GetCurrent();
+        bool afterEquals = _afterEquals;
+        _afterEquals = false;
 
         while (c is ' ' or '\r' or '\t') // Skip these
             c = Advance();
@@ -52,7 +58,7 @@ public sealed class DMFLexer(string source) {
                 Advance();
                 _parsingAttributeName = true;
                 return new(TokenType.Newline, c);
-            case '.':
+            case '.' when !afterEquals: // A value can start with it, such as ".output x"
                 Advance();
                 _parsingAttributeName = true; // Still parsing an attribute name, the last one was actually an element name!
                 return new(TokenType.Period, c);
@@ -62,6 +68,7 @@ public sealed class DMFLexer(string source) {
                 return new(TokenType.Semicolon, c);
             case '=':
                 Advance();
+                _afterEquals = true;
                 _parsingAttributeName = false;
                 return new(TokenType.Equals, c);
             case '\'': // TODO: Single-quoted values probably refer to resources and shouldn't be treated as strings
@@ -146,12 +153,42 @@ public sealed class DMFLexer(string source) {
                 } else {
                     tokenType = TokenType.Value;
                     _parsingAttributeName = true;
+                    if (urlDecode)
+                        text = UrlDecode(text);
                 }
 
                 return new(tokenType, text);
             }
         }
     }
+
+    /// <summary>"+" becomes a space and "%xx" becomes its byte. Bytes are UTF-8.</summary>
+    private static string UrlDecode(string text) {
+        if (text.IndexOfAny(['%', '+']) == -1)
+            return text;
+
+        var bytes = new System.Collections.Generic.List<byte>(text.Length);
+        for (int i = 0; i < text.Length; i++) {
+            char c = text[i];
+            if (c == '+') {
+                bytes.Add((byte)' ');
+            } else if (c == '%' && i + 2 < text.Length && HexValue(text[i + 1]) >= 0 && HexValue(text[i + 2]) >= 0) {
+                bytes.Add((byte)(HexValue(text[i + 1]) * 16 + HexValue(text[i + 2])));
+                i += 2;
+            } else {
+                bytes.AddRange(Encoding.UTF8.GetBytes(c.ToString()));
+            }
+        }
+
+        return Encoding.UTF8.GetString(bytes.ToArray());
+    }
+
+    private static int HexValue(char c) => c switch {
+        >= '0' and <= '9' => c - '0',
+        >= 'a' and <= 'f' => c - 'a' + 10,
+        >= 'A' and <= 'F' => c - 'A' + 10,
+        _ => -1
+    };
 
     private char GetCurrent() {
         return !AtEndOfSource ? source[_currentSourceIndex] : '\0';

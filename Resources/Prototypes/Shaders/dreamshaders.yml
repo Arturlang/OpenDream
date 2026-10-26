@@ -109,11 +109,12 @@
 - type: shader
   id: angular_blur
   kind: source
-  path: "/Shaders/empty.swsl"
+  path: "/Shaders/angularblur.swsl"
   params:
     x: 0
     y: 0
-    size: 1   
+    size: 1
+    offset: 0   
 
 - type: shader
   id: bloom
@@ -148,21 +149,17 @@
 - type: shader
   id: layer
   kind: source
-  path: "/Shaders/empty.swsl"
+  path: "/Shaders/layer.swsl"
   params:
     x: 0
-    y: 0   
-    icon: 0
-    render_source: 0
+    y: 0
     flags: 0
-    color: 0
-    transform: 0
-    blend_mode: 0
+    blend: 0
 
 - type: shader
   id: motion_blur
   kind: source
-  path: "/Shaders/empty.swsl"
+  path: "/Shaders/motionblur.swsl"
   params:
     x: 0
     y: 0
@@ -170,11 +167,12 @@
 - type: shader
   id: radial_blur
   kind: source
-  path: "/Shaders/empty.swsl"
+  path: "/Shaders/radialblur.swsl"
   params:
     x: 0
     y: 0
     size: 0
+    offset: 0
 
 - type: shader
   id: rays
@@ -207,7 +205,7 @@
 - type: shader
   id: wave
   kind: source
-  path: "/Shaders/empty.swsl"
+  path: "/Shaders/wave.swsl"
   params:
     x: 0
     y: 0   

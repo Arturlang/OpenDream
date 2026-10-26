@@ -199,7 +199,8 @@ public sealed partial class DreamConnection {
             MapFormat = _dreamManager.WorldInstance.MapFormat,
             ShowPopupMenus = Client!.ShowPopupMenus,
             CursorResource = Client!.CursorIcon?.Id ?? 0,
-            Fps = Client!.Fps
+            Fps = Client!.Fps,
+            ClientColor = Client!.Color
         };
 
         Session?.Channel.SendMessage(msg);
@@ -264,7 +265,9 @@ public sealed partial class DreamConnection {
     }
 
     public void HandleMsgTopic(MsgTopic pTopic) {
-        var hrefList = DreamProcNativeRoot.Params2List(_objectTree, HttpUtility.UrlDecode(pTopic.Query));
+        // href is the query without its "?", and params2list() decodes it once
+        var href = pTopic.Query.StartsWith('?') ? pTopic.Query[1..] : pTopic.Query;
+        var hrefList = DreamProcNativeRoot.Params2List(_objectTree, href);
         using var srcRefValue = hrefList.GetValue(new DreamValue("src"));
         var src = DreamValue.Null;
 
@@ -272,7 +275,7 @@ public sealed partial class DreamConnection {
             src = _refManager.LocateRef(srcRef);
         }
 
-        Client?.SpawnProc("Topic", usr: Mob, new(pTopic.Query), new(hrefList), src).Dispose();
+        Client?.SpawnProc("Topic", usr: Mob, new(href), new(hrefList), src).Dispose();
         src.Dispose();
         hrefList.DecRef();
     }
@@ -291,7 +294,7 @@ public sealed partial class DreamConnection {
                 }
             };
 
-            var file = sound.File;
+            using var file = sound.GetVariable("file");
             if (!file.TryGetValueAsDreamResource(out var soundResource)) {
                 if (file.TryGetValueAsString(out var soundPath)) {
                     soundResource = _resourceManager.LoadResource(soundPath);
@@ -571,8 +574,8 @@ public sealed partial class DreamConnection {
         string? window = null;
         string? file = null;
         bool display = true;
-        bool titlebar = true, canClose = true;
-        Vector2i size = (480, 480);
+        bool titlebar = true, canClose = true, canResize = true, canMinimize = true;
+        Vector2i size = (400, 400); // BYOND's popup size when browse() gives none
 
         if (options != null) {
             foreach (string option in options.Split(',', ';', '&')) {
@@ -593,6 +596,10 @@ public sealed partial class DreamConnection {
                         titlebar = value != "0" && !value.Equals("false", StringComparison.OrdinalIgnoreCase);
                     } else if (key is "can_close" or "can-close") {
                         canClose = value != "0" && !value.Equals("false", StringComparison.OrdinalIgnoreCase);
+                    } else if (key is "can_resize" or "can-resize") {
+                        canResize = value != "0" && !value.Equals("false", StringComparison.OrdinalIgnoreCase);
+                    } else if (key is "can_minimize" or "can-minimize") {
+                        canMinimize = value != "0" && !value.Equals("false", StringComparison.OrdinalIgnoreCase);
                     } else if (key == "size") {
                         string[] sizeSeparated = value.Split("x", 2);
 
@@ -609,6 +616,8 @@ public sealed partial class DreamConnection {
             Display = display,
             Titlebar = titlebar,
             CanClose = canClose,
+            CanResize = canResize,
+            CanMinimize = canMinimize,
             HtmlSource = body,
             BodyData = bodyData
         };

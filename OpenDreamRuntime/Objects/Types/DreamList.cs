@@ -18,21 +18,24 @@ public class DreamList : DreamObject, IDreamList {
 
     public virtual bool IsAssociative => _associativeValues is { Count: > 0 };
 
-    private readonly List<DreamValue> _values;
+    // Null until the first value comes. Most lists stay empty or small, so do not pay for an empty List.
+    private List<DreamValue>? _values;
     private Dictionary<DreamValue, DreamValue>? _associativeValues;
     private HashSet<DreamValue>? _valueSet;
-
-    #if TOOLS
-    private ProfilerMemory? _tracyContentsMemoryId;
-    #endif
 
     public DreamList(DreamObjectDefinition listDef, int size) : base(listDef) {
         if (size >= DreamManager.ListPoolThreshold && ListPool.TryPop(out var poppedValues)) {
             _values = poppedValues;
             _values.EnsureCapacity(size);
-        } else {
+        } else if (size > 0) {
             _values = new List<DreamValue>(size);
         }
+    }
+
+    /// <summary>The values, made on first use. Starts with room for one value, as most lists stay small.</summary>
+    private List<DreamValue> Values {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _values ??= new List<DreamValue>(1);
     }
 
     /// <summary>
@@ -96,16 +99,19 @@ public class DreamList : DreamObject, IDreamList {
 
     // Hold on to large lists for reuse later
     protected override void HandleDeletion() {
-        foreach (var value in _values)
-            value.DecRef();
+        if (_values != null)
+            foreach (var value in _values)
+                value.DecRef();
         if (_associativeValues != null)
             foreach (var assocValue in _associativeValues.Values)
                 assocValue.DecRef();
 
-        if (_values.Capacity > DreamManager.ListPoolThreshold && ListPool.Count < DreamManager.ListPoolSize) {
+        if (_values != null && _values.Capacity > DreamManager.ListPoolThreshold && ListPool.Count < DreamManager.ListPoolSize) {
             _values.Clear();
             _valueSet?.Clear();
             ListPool.Push(_values);
+            // The pool owns it now. Do not let this deleted list share it with the next list.
+            _values = null;
         }
 
         base.HandleDeletion();
@@ -114,20 +120,23 @@ public class DreamList : DreamObject, IDreamList {
     public IDreamList CreateCopy(int start = 1, int end = 0) {
         if (start == 0) ++start; //start being 0 and start being 1 are equivalent
 
-        var values = GetValues();
-        if (end > values.Count + 1 || start > values.Count + 1) throw new DMException("list index out of bounds");
-        if (end == 0) end = values.Count + 1;
+        // Subtypes give their values through GetValues(). An empty plain list has none to give.
+        var values = _values == null && GetType() == typeof(DreamList) ? null : GetValues();
+        var count = values?.Count ?? 0;
+        if (end > count + 1 || start > count + 1) throw new DMException("list index out of bounds");
+        if (end == 0) end = count + 1;
         if (end <= start)
             return new DreamList(ObjectDefinition, 0);
 
-        List<DreamValue> copyValues = values.GetRange(start - 1, end - start);
+        List<DreamValue> copyValues = values!.GetRange(start - 1, end - start);
 
         Dictionary<DreamValue, DreamValue>? associativeValues = null;
-        if (_associativeValues != null) {
-            associativeValues = new(end - start);
+        if (_associativeValues is { Count: > 0 }) {
             foreach (var key in copyValues) {
-                if (_associativeValues.TryGetValue(key, out var value))
+                if (_associativeValues.TryGetValue(key, out var value)) {
+                    associativeValues ??= new(Math.Min(_associativeValues.Count, copyValues.Count));
                     associativeValues[key] = value;
+                }
             }
         }
 
@@ -139,20 +148,24 @@ public class DreamList : DreamObject, IDreamList {
     /// </summary>
     [Obsolete("Deprecated. Use EnumerateValues() instead.")]
     public virtual List<DreamValue> GetValues() {
-        return _values;
+        // Callers can keep this and see later changes, so it must be the real list
+        return _values ??= new List<DreamValue>();
     }
 
     public virtual IEnumerable<DreamValue> EnumerateValues() {
-        return _values;
+        return (IEnumerable<DreamValue>?)_values ?? Array.Empty<DreamValue>();
     }
 
     public virtual DreamValue[] CopyToArray() {
         return GetType() == typeof(DreamList)
-            ? _values.ToArray()
+            ? _values?.ToArray() ?? []
             : EnumerateValues().ToArray();
     }
 
     public IEnumerable<KeyValuePair<DreamValue, DreamValue>> EnumerateAssocValues() {
+        if (_values == null)
+            yield break;
+
         foreach (var value in _values) {
             if (_associativeValues?.TryGetValue(value, out var associativeValue) is true) {
                 yield return new(value, associativeValue);
@@ -176,10 +189,11 @@ public class DreamList : DreamObject, IDreamList {
     [MustDisposeResource]
     public virtual DreamValue GetValue(DreamValue key) {
         if (key.TryGetValueAsInteger(out int keyInteger)) {
-            if (keyInteger < 1 || keyInteger > _values.Count)
+            var values = _values;
+            if (values == null || keyInteger < 1 || keyInteger > values.Count)
                 return DreamValue.Null;
 
-            var value = _values[keyInteger - 1]; //1-indexed
+            var value = values[keyInteger - 1]; //1-indexed
 
             value.IncRef();
             return value;
@@ -198,12 +212,13 @@ public class DreamList : DreamObject, IDreamList {
             if (keyInteger < 1)
                 return;
 
-            while (keyInteger > _values.Count) {
-                _values.Add(DreamValue.Null);
+            var values = Values;
+            while (keyInteger > values.Count) {
+                values.Add(DreamValue.Null);
             }
 
             value.IncRef();
-            var replaced = _values[keyInteger - 1];
+            var replaced = values[keyInteger - 1];
 
             // Replacing an item drops its association, even when another copy of it is still in the list. Left behind,
             // L[key] = x would later find the stale association and update it without ever putting key back in the
@@ -212,7 +227,7 @@ public class DreamList : DreamObject, IDreamList {
                 replacedAssociation.DecRef();
 
             replaced.DecRef();
-            _values[keyInteger - 1] = value;
+            values[keyInteger - 1] = value;
             _valueSet = null;
         } else {
             if (_associativeValues?.TryGetValue(key, out var oldValue) is true) {
@@ -223,13 +238,19 @@ public class DreamList : DreamObject, IDreamList {
                 return;
             }
 
+            if (_associativeValues == null) {
+                // An empty list with room was made with a size, as an assoc list literal is.
+                // Make room for all its keys now. The cap keeps a large pooled list from asking too much.
+                var capacity = _values is { Count: 0 } values ? Math.Clamp(values.Capacity, 1, 256) : 1;
+                _associativeValues = new Dictionary<DreamValue, DreamValue>(capacity);
+            }
+
             if (!ContainsValue(key)) {
-                _values.Add(key);
+                Values.Add(key);
                 _valueSet?.Add(key);
                 key.IncRef();
             }
 
-            _associativeValues ??= new Dictionary<DreamValue, DreamValue>(1);
             value.IncRef();
             _associativeValues[key] = value;
         }
@@ -238,7 +259,7 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     public virtual void RemoveValue(DreamValue value) {
-        int valueIndex = _values.LastIndexOf(value);
+        int valueIndex = _values?.LastIndexOf(value) ?? -1;
 
         if (valueIndex != -1) {
             if (_associativeValues?.TryGetValue(value, out var associatedValue) is true)  {
@@ -246,7 +267,7 @@ public class DreamList : DreamObject, IDreamList {
                 _associativeValues.Remove(value);
             }
 
-            _values.RemoveAt(valueIndex);
+            _values!.RemoveAt(valueIndex);
             _valueSet = null;
             value.DecRef();
         }
@@ -255,7 +276,7 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     public virtual void AddValue(DreamValue value) {
-        _values.Add(value);
+        Values.Add(value);
         _valueSet?.Add(value);
         value.IncRef();
         UpdateTracyContentsMemory();
@@ -266,13 +287,17 @@ public class DreamList : DreamObject, IDreamList {
         if (_valueSet != null)
             return _valueSet.Contains(value);
 
-        if (_values.Count >= 64) {
-            _valueSet = new HashSet<DreamValue>(_values);
+        var values = _values;
+        if (values == null)
+            return false;
+
+        if (values.Count >= 64) {
+            _valueSet = new HashSet<DreamValue>(values);
             return _valueSet.Contains(value);
         }
 
-        for (int i = 0; i < _values.Count; i++) {
-            if (_values[i].Equals(value))
+        for (int i = 0; i < values.Count; i++) {
+            if (values[i].Equals(value))
                 return true;
         }
 
@@ -283,14 +308,37 @@ public class DreamList : DreamObject, IDreamList {
         return _associativeValues != null && _associativeValues.ContainsKey(value);
     }
 
+    /// <summary>The position of value, or 0. A list matches a list with the same items, as in BYOND.</summary>
     public virtual int FindValue(DreamValue value, int start = 1, int end = 0) {
+        if (_values == null)
+            return 0;
         if (end == 0 || end > _values.Count) end = _values.Count + 1;
 
+        value.TryGetValueAsDreamList(out var valueList);
+        value.TryGetValueAsDreamObject<DreamObjectVector>(out var valueVector);
         for (int i = start; i < end; i++) {
             if (_values[i - 1].Equals(value)) return i;
+            if (valueVector != null && _values[i - 1].TryGetValueAsDreamObject<DreamObjectVector>(out var itemVector) && itemVector.SameAs(valueVector))
+                return i;
+            if (valueList != null && _values[i - 1].TryGetValueAsDreamList(out var itemList) && SameItems(itemList, valueList))
+                return i;
         }
 
         return 0;
+    }
+
+    private static bool SameItems(DreamList a, DreamList b) {
+        if (a.GetLength() != b.GetLength())
+            return false;
+
+        using var enumeratorA = a.EnumerateValues().GetEnumerator();
+        using var enumeratorB = b.EnumerateValues().GetEnumerator();
+        while (enumeratorA.MoveNext() && enumeratorB.MoveNext()) {
+            if (!enumeratorA.Current.Equals(enumeratorB.Current))
+                return false;
+        }
+
+        return true;
     }
 
     public virtual void Cut(int start = 1, int end = 0) {
@@ -299,11 +347,13 @@ public class DreamList : DreamObject, IDreamList {
             0 => 1,
             _ => start
         };
-        if (end == 0 || end > (_values.Count + 1)) end = _values.Count + 1;
+        var count = _values?.Count ?? 0;
+        if (end == 0 || end > (count + 1)) end = count + 1;
 
+        // When end > start, the range is in the list, so _values is not null
         if (_associativeValues != null) {
             for (int i = start; i < end; i++) {
-                var key = _values[i - 1];
+                var key = _values![i - 1];
 
                 if (_associativeValues.Remove(key, out var assocValue)) {
                     assocValue.DecRef();
@@ -313,18 +363,18 @@ public class DreamList : DreamObject, IDreamList {
 
         if (end > start) {
             for (int i = start; i < end; i++) {
-                _values[i - 1].DecRef();
+                _values![i - 1].DecRef();
             }
 
-            _values.RemoveRange(start - 1, end - start);
+            _values!.RemoveRange(start - 1, end - start);
             _valueSet = null;
         }
 
         UpdateTracyContentsMemory();
     }
 
-    public void Insert(int index, DreamValue value) {
-        _values.Insert(index - 1, value);
+    public virtual void Insert(int index, DreamValue value) {
+        Values.Insert(index - 1, value);
         _valueSet = null;
         value.IncRef();
         UpdateTracyContentsMemory();
@@ -333,7 +383,7 @@ public class DreamList : DreamObject, IDreamList {
     public void Swap(int index1, int index2) {
         // Exchanged in place: associations belong to the keys and move with them. Going through SetValue would drop
         // them, since replacing an item by index discards its association.
-        if (index1 >= 1 && index2 >= 1 && index1 <= _values.Count && index2 <= _values.Count) {
+        if (_values != null && index1 >= 1 && index2 >= 1 && index1 <= _values.Count && index2 <= _values.Count) {
             (_values[index1 - 1], _values[index2 - 1]) = (_values[index2 - 1], _values[index1 - 1]);
             _valueSet = null;
             return;
@@ -346,10 +396,11 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     public void Resize(int size) {
-        if (size > _values.Count) {
-            _values.EnsureCapacity(size);
+        var count = _values?.Count ?? 0;
+        if (size > count) {
+            (_values ??= new List<DreamValue>(size)).EnsureCapacity(size);
 
-            for (int i = _values.Count; i < size; i++) {
+            for (int i = count; i < size; i++) {
                 AddValue(DreamValue.Null);
             }
         } else {
@@ -365,17 +416,23 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     public virtual int GetLength() {
-        return _values.Count;
+        return _values?.Count ?? 0;
     }
 
     public DreamList Union(DreamList other) {
-        DreamList newList = new DreamList(ObjectDefinition, _values.Union(other.EnumerateValues()).ToList(), null);
-        foreach ((DreamValue key, DreamValue value) in GetAssociativeValues()) {
-            newList.SetValue(key, value);
+        var ownValues = (IEnumerable<DreamValue>?)_values ?? Array.Empty<DreamValue>();
+        DreamList newList = new DreamList(ObjectDefinition, ownValues.Union(other.EnumerateValues()).ToList(), null);
+        // Read the fields, not GetAssociativeValues(), which would add an empty table to a list without one
+        if (_associativeValues != null) {
+            foreach ((DreamValue key, DreamValue value) in _associativeValues) {
+                newList.SetValue(key, value);
+            }
         }
 
-        foreach ((DreamValue key, DreamValue value) in other.GetAssociativeValues()) {
-            newList.SetValue(key, value);
+        if (other._associativeValues != null) {
+            foreach ((DreamValue key, DreamValue value) in other._associativeValues) {
+                newList.SetValue(key, value);
+            }
         }
 
         return newList;
@@ -413,11 +470,14 @@ public class DreamList : DreamObject, IDreamList {
     [Conditional("TOOLS")]
     private void UpdateTracyContentsMemory() {
         #if TOOLS
-        var valueCount = _values.Count + (_associativeValues?.Count ?? 0);
+        if (!Profiler.IsActivated())
+            return;
+
+        var valueCount = (_values?.Count ?? 0) + (_associativeValues?.Count ?? 0);
         var totalSize = Unsafe.SizeOf<DreamList>() + valueCount * Unsafe.SizeOf<DreamValue>();
 
-        _tracyContentsMemoryId?.ReleaseMemory();
-        _tracyContentsMemoryId = Profiler.BeginMemoryZone((ulong)totalSize, "/list contents");
+        TracyContentsMemoryId?.ReleaseMemory();
+        TracyContentsMemoryId = Profiler.BeginMemoryZone((ulong)totalSize, "/list contents");
         #endif
     }
 
@@ -565,14 +625,16 @@ public class DreamList : DreamObject, IDreamList {
         var firstValues = EnumerateValues().ToList();
         var secondValues = secondList.EnumerateValues().ToList();
 
-        var firstListAssoc = GetAssociativeValues();
-        var secondListAssoc = secondList.GetAssociativeValues();
+        // Read the fields, not GetAssociativeValues(), which would add an empty table to a list without one
+        var firstListAssoc = _associativeValues;
+        var secondListAssoc = secondList._associativeValues;
 
         for (var i = 0; i < firstValues.Count; i++) {
             // Starting with 516, equivalence checks assoc values
             if (IsAssociative || secondList.IsAssociative) {
-                if(!firstListAssoc.TryGetValue(firstValues[i], out var firstAssocVal)) firstAssocVal = DreamValue.Null;
-                if(!secondListAssoc.TryGetValue(firstValues[i], out var secondAssocVal)) secondAssocVal = DreamValue.Null;
+                DreamValue firstAssocVal, secondAssocVal;
+                if (firstListAssoc == null || !firstListAssoc.TryGetValue(firstValues[i], out firstAssocVal)) firstAssocVal = DreamValue.Null;
+                if (secondListAssoc == null || !secondListAssoc.TryGetValue(firstValues[i], out secondAssocVal)) secondAssocVal = DreamValue.Null;
                 if (!firstAssocVal.Equals(secondAssocVal))
                     return DreamValue.False;
             }
@@ -843,6 +905,7 @@ public sealed class ClientVerbsList : DreamList {
 
 // atom's verbs list
 // Keeps track of an appearance's verbs (atom.verbs, mutable_appearance.verbs, etc)
+// BYOND lists verbs newest first: the appearance keeps them in the order they came, and this list shows them reversed
 public sealed class VerbsList(DreamObjectTree objectTree, AtomManager atomManager, DreamObjectAtom atom) : DreamList(objectTree.List.ObjectDefinition, 0) {
     public override DreamValue GetValue(DreamValue key) {
         if (VerbSystem == null)
@@ -854,7 +917,7 @@ public sealed class VerbsList(DreamObjectTree objectTree, AtomManager atomManage
         if (index < 1 || index > verbs.Length)
             throw new DMException($"Out of bounds index on verbs list: {index}");
 
-        return new DreamValue(VerbSystem.GetVerb(verbs[index - 1]));
+        return new DreamValue(VerbSystem.GetVerb(verbs[^index]));
     }
 
     [Obsolete("Deprecated. Use EnumerateValues() instead.")]
@@ -867,11 +930,8 @@ public sealed class VerbsList(DreamObjectTree objectTree, AtomManager atomManage
         if (VerbSystem == null)
             yield break;
 
-        foreach (var verbId in appearance.Verbs) {
-            var verb = VerbSystem.GetVerb(verbId);
-
-            yield return new(verb);
-        }
+        for (var i = appearance.Verbs.Length - 1; i >= 0; i--)
+            yield return new(VerbSystem.GetVerb(appearance.Verbs[i]));
     }
 
     public override bool ContainsValue(DreamValue value) {
@@ -901,6 +961,22 @@ public sealed class VerbsList(DreamObjectTree objectTree, AtomManager atomManage
         });
     }
 
+    public override void Insert(int index, DreamValue value) {
+        if (!value.TryGetValueAsProc(out var verb))
+            throw new DMException($"Cannot add {value} to verbs list");
+
+        atomManager.UpdateAppearance(atom, appearance => {
+            if (!verb.VerbId.HasValue)
+                VerbSystem?.RegisterVerb(verb);
+            if (!verb.VerbId.HasValue || appearance.Verbs.Contains(verb.VerbId.Value))
+                return;
+
+            // Shown position index is stored position count - (index - 1), as the list is shown reversed
+            var storedIndex = Math.Clamp(appearance.Verbs.Count - (index - 1), 0, appearance.Verbs.Count);
+            appearance.Verbs.Insert(storedIndex, verb.VerbId.Value);
+        });
+    }
+
     public override void RemoveValue(DreamValue value) {
         if (!value.TryGetValueAsProc(out var verb))
             return;
@@ -921,7 +997,8 @@ public sealed class VerbsList(DreamObjectTree objectTree, AtomManager atomManage
             int count = appearance.Verbs.Count + 1;
             if (end == 0 || end > count) end = count;
 
-            appearance.Verbs.RemoveRange(start - 1, end - start);
+            // Shown positions start..end-1 are stored positions count-end..count-start, from 0
+            appearance.Verbs.RemoveRange(count - end, end - start);
         });
     }
 
@@ -944,7 +1021,7 @@ public sealed class VerbsList(DreamObjectTree objectTree, AtomManager atomManage
         var verbs = GetVerbs();
         if (end == 0 || end > verbs.Length) end = verbs.Length;
         for (var i = start; i <= end; i++) {
-            if (verbs[i - 1] == verbId)
+            if (verbs[^i] == verbId)
                 return i;
         }
 
@@ -1021,6 +1098,7 @@ public sealed class DreamOverlaysList(DreamObjectDefinition listDef, DreamObject
             return;
         }
 
+        // A value that is not an overlay, such as null or a number, still adds an entry, as in BYOND
         var overlayAppearance = CreateOverlayAppearance(AtomManager, value, AtomManager.MustGetAppearance(owner).Icon);
         var immutableOverlay = appearanceSystem.AddAppearance(overlayAppearance ?? MutableAppearance.Default);
         overlayAppearance?.Dispose();
@@ -1039,12 +1117,11 @@ public sealed class DreamOverlaysList(DreamObjectDefinition listDef, DreamObject
     public void ReplaceWith(DreamValue value) {
         if (appearanceSystem == null) {
             ClearOverlayRefs();
+            // A value that is not a list clears the overlays, as in BYOND
             if (value.TryGetValueAsDreamList(out var headlessValueList)) {
                 foreach (DreamValue overlayValue in headlessValueList.EnumerateValues()) {
                     _overlayRefs.Add(CreateOverlayRef(overlayValue));
                 }
-            } else if (!value.IsNull) {
-                _overlayRefs.Add(CreateOverlayRef(value));
             }
 
             return;
@@ -1058,8 +1135,6 @@ public sealed class DreamOverlaysList(DreamObjectDefinition listDef, DreamObject
             foreach (DreamValue overlayValue in valueList.EnumerateValues()) {
                 AddReplacementOverlay(overlayValue, ownerAppearance.Icon, replacementOverlays, replacementRefs);
             }
-        } else if (!value.IsNull) {
-            AddReplacementOverlay(value, ownerAppearance.Icon, replacementOverlays, replacementRefs);
         }
 
         AtomManager.UpdateAppearance(owner, appearance => {
@@ -1081,9 +1156,9 @@ public sealed class DreamOverlaysList(DreamObjectDefinition listDef, DreamObject
             return;
         }
 
-        MutableAppearance? overlayAppearance = CreateOverlayAppearance(AtomManager, value, AtomManager.MustGetAppearance(owner).Icon);
-        if (overlayAppearance == null)
-            return;
+        // A value that is not an overlay removes the blank entry that += added for it
+        MutableAppearance overlayAppearance = CreateOverlayAppearance(AtomManager, value, AtomManager.MustGetAppearance(owner).Icon)
+                                              ?? MutableAppearance.Get();
 
         AtomManager.UpdateAppearance(owner, appearance => {
             var overlaysList = GetOverlaysList(appearance);
@@ -1119,9 +1194,13 @@ public sealed class DreamOverlaysList(DreamObjectDefinition listDef, DreamObject
         isUnderlays ? appearance.Underlays : appearance.Overlays;
 
     private void AddReplacementOverlay(DreamValue value, int? defaultIcon, List<ImmutableAppearance> replacementOverlays, List<DreamValue> replacementRefs) {
+        // Unlike +=, an assigned list leaves out values that are not overlays
         var overlayAppearance = CreateOverlayAppearance(AtomManager, value, defaultIcon);
-        var immutableOverlay = appearanceSystem!.AddAppearance(overlayAppearance ?? MutableAppearance.Default);
-        overlayAppearance?.Dispose();
+        if (overlayAppearance == null)
+            return;
+
+        var immutableOverlay = appearanceSystem!.AddAppearance(overlayAppearance);
+        overlayAppearance.Dispose();
         replacementOverlays.Add(immutableOverlay);
         replacementRefs.Add(CreateOverlayRef(value));
     }
@@ -1160,9 +1239,9 @@ public sealed class DreamOverlaysList(DreamObjectDefinition listDef, DreamObject
         MutableAppearance overlay;
 
         if (value.TryGetValueAsString(out var iconState)) {
+            // No icon: the client draws it with the parent's icon, as BYOND does
             overlay = MutableAppearance.Get();
             overlay.IconState = iconState;
-            overlay.Icon ??= defaultIcon;
         } else if (atomManager.TryCreateAppearanceFrom(value, out var overlayAppearance)) {
             overlay = overlayAppearance;
         } else {
@@ -1329,7 +1408,8 @@ public sealed class DreamFilterList(DreamObjectDefinition listDef, DreamObject o
                 FilterType = color.FilterType,
                 FilterName = color.FilterName,
                 Color = new ColorMatrix(color.Color),
-                Space = color.Space
+                Space = color.Space,
+                SetVars = color.SetVars
             };
         }
 
@@ -1381,15 +1461,10 @@ public sealed class DreamFilterList(DreamObjectDefinition listDef, DreamObject o
             if (index < 1 || index > appearance.Filters.Count)
                 throw new DMException($"Cannot index {index} on filter list");
 
-            DreamFilter oldFilter = appearance.Filters[index - 1];
-
-            DreamObjectFilter.FilterAttachedTo.Remove(oldFilter);
-
             if (filter == null) { // Setting an index to null is the same as removing it ("filters[1] = null")
                 appearance.Filters.RemoveAt(index - 1);
             } else {
                 appearance.Filters[index - 1] = filter;
-                DreamObjectFilter.FilterAttachedTo[filter] = this;
             }
         });
     }
@@ -1410,6 +1485,7 @@ public sealed class DreamFilterList(DreamObjectDefinition listDef, DreamObject o
 
         DreamObjectFilter filterObject = ObjectTree.CreateObject<DreamObjectFilter>(ObjectTree.Filter);
         filterObject.Filter = appearance.Filters[filterIndex - 1];
+        filterObject.AttachedTo = this;
         return new DreamValue(filterObject);
     }
 
@@ -1424,6 +1500,7 @@ public sealed class DreamFilterList(DreamObjectDefinition listDef, DreamObject o
         foreach (var filter in appearance.Filters) {
             DreamObjectFilter filterObject = ObjectTree.CreateObject<DreamObjectFilter>(ObjectTree.Filter);
             filterObject.Filter = filter;
+            filterObject.AttachedTo = this;
 
             yield return new DreamValue(filterObject);
             filterObject.DecRef();
@@ -1433,21 +1510,27 @@ public sealed class DreamFilterList(DreamObjectDefinition listDef, DreamObject o
     public override void SetValue(DreamValue key, DreamValue value, bool allowGrowth = false) {
         if (!value.TryGetValueAsDreamObject<DreamObjectFilter>(out var filterObject) && !value.IsNull)
             throw new DMException($"Cannot set value of filter list to {value}");
-        if (!key.TryGetValueAsInteger(out var filterIndex) || filterIndex < 1)
+
+        // A name replaces the filter with that name. A name that is not there does nothing.
+        int filterIndex;
+        if (key.TryGetValueAsString(out var filterName)) {
+            filterIndex = GetIndexOfFilter(filterName) + 1;
+            if (filterIndex < 1)
+                return;
+        } else if (!key.TryGetValueAsInteger(out filterIndex) || filterIndex < 1) {
             throw new DMException($"Invalid index into filter list: {key}");
+        }
 
         SetFilter(filterIndex, filterObject?.Filter);
     }
 
     public override void AddValue(DreamValue value) {
-        if (value.IsNull) // "filters += null" is just ignored
-            return;
+        // A value that is not a filter, such as null, is ignored
         if (!value.TryGetValueAsDreamObject<DreamObjectFilter>(out var filterObject))
-            throw new DMException($"Cannot add {value} to filter list");
+            return;
 
         DreamFilter copy = CopyFilter(filterObject.Filter);
 
-        DreamObjectFilter.FilterAttachedTo[copy] = this;
         AtomManager.UpdateAppearance(owner, appearance => {
             appearance.Filters.Add(copy);
         });
@@ -1465,7 +1548,6 @@ public sealed class DreamFilterList(DreamObjectDefinition listDef, DreamObject o
             return;
 
         AtomManager.UpdateAppearance(owner, appearance => {
-            DreamObjectFilter.FilterAttachedTo.Remove(appearance.Filters[filterIndex]);
             appearance.Filters.RemoveAt(filterIndex);
         });
     }
@@ -2028,18 +2110,22 @@ internal sealed class ProcArgsList(DreamObjectDefinition listDef, ProcState stat
     }
 }
 
-// Savefile Dir List - always synced with Savefiles currentDir. Only stores keys.
+// Savefile Dir List - always synced with the savefile's current directory. Only stores keys, in the order they were made.
+// Directories whose names start with "." (where objects are stored) are not listed.
 public sealed class SavefileDirList(DreamObjectDefinition listDef, DreamObjectSavefile backedSaveFile) : DreamList(listDef, 0) {
+    private List<string> Names => backedSaveFile.CurrentDir.ChildNames.Where(name => !name.StartsWith('.')).ToList();
+
+    /// <summary>A number past either end gives null. Other indexes are an error, as in BYOND.</summary>
     public override DreamValue GetValue(DreamValue key) {
         if (!key.TryGetValueAsInteger(out var index))
-            throw new DMException($"Invalid index on savefile dir list: {key}");
-        if (index < 1 || index > backedSaveFile.CurrentDir.Count)
-            throw new DMException($"Out of bounds index on savefile dir list: {index}");
-        return new DreamValue(backedSaveFile.CurrentDir.Keys.ElementAt(index - 1));
+            throw new DMException("bad index");
+        if (index < 1 || index > Names.Count)
+            return DreamValue.Null;
+        return new DreamValue(Names[index - 1]);
     }
 
     public override bool ContainsValue(DreamValue value) {
-        return value.TryGetValueAsString(out var str) && backedSaveFile.CurrentDir.ContainsKey(str);
+        return value.TryGetValueAsString(out var str) && backedSaveFile.HasDir(str);
     }
 
     [Obsolete("Deprecated. Use EnumerateValues() instead.")]
@@ -2048,42 +2134,43 @@ public sealed class SavefileDirList(DreamObjectDefinition listDef, DreamObjectSa
     }
 
     public override IEnumerable<DreamValue> EnumerateValues() {
-        foreach (string value in backedSaveFile.CurrentDir.Keys.OrderBy(x => x))
+        foreach (string value in Names)
             yield return new DreamValue(value);
     }
 
+    /// <summary>Renames the directory at index, which keeps its place.</summary>
     public override void SetValue(DreamValue key, DreamValue value, bool allowGrowth = false) {
         if (!key.TryGetValueAsInteger(out var index))
-            throw new DMException($"Invalid index on savefile dir list: {key}");
-        if (!value.TryGetValueAsString(out var valueStr))
-            throw new DMException($"Invalid value on savefile dir name: {value}");
-        if (index < 1 || index > backedSaveFile.CurrentDir.Count)
-            throw new DMException($"Out of bounds index on savefile dir list: {index}");
+            throw new DMException("bad index");
+        var names = Names;
+        if (!value.TryGetValueAsString(out var valueStr) || index < 1 || index > names.Count)
+            return;
 
-        backedSaveFile.RenameSavefileValue(backedSaveFile.CurrentDir.Keys.ElementAt(index - 1), valueStr);
+        backedSaveFile.RenameSavefileDir(names[index - 1], valueStr);
     }
 
     public override void AddValue(DreamValue value) {
-        if (!value.TryGetValueAsString(out var valueStr))
-            throw new DMException($"Invalid value on savefile dir name: {value}");
-        backedSaveFile.AddSavefileDir(valueStr);
+        if (value.TryGetValueAsString(out var valueStr))
+            backedSaveFile.AddSavefileDir(valueStr);
     }
 
     public override void RemoveValue(DreamValue value) {
-        if (!value.TryGetValueAsString(out var valueStr))
-            throw new DMException($"Invalid value on savefile dir name: {value}");
-        backedSaveFile.RemoveSavefileValue(valueStr);
+        if (value.TryGetValueAsString(out var valueStr))
+            backedSaveFile.RemoveSavefileDir(valueStr);
     }
 
     public override void Cut(int start = 1, int end = 0) {
-        throw new DMException("Cannot cut savefile dir list"); //BYOND actually throws undefined proc for this
+        backedSaveFile.ClearSavefileDirs();
     }
 
     public override int GetLength() {
-        return backedSaveFile.CurrentDir.Count;
+        return Names.Count;
     }
 
     public override int FindValue(DreamValue value, int start = 1, int end = 0) {
-        throw new NotImplementedException($".Find() is not yet implemented on {GetType()}");
+        if (!value.TryGetValueAsString(out var name))
+            return 0;
+        int index = Names.IndexOf(name);
+        return index < 0 ? 0 : index + 1;
     }
 }

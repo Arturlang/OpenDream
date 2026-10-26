@@ -115,6 +115,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     public bool ShowPopupMenus { get; private set; } = true;
+
+    /// <summary>client.color: a color matrix over the whole view, except for NO_CLIENT_COLOR</summary>
+    public OpenDreamShared.Dream.ColorMatrix ClientColor { get; private set; } = OpenDreamShared.Dream.ColorMatrix.Identity;
     public int IconSize { get; private set; }
     public MapFormat MapFormat { get; private set; }
 
@@ -303,25 +306,29 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         var display = pBrowse.Display;
         var titlebar = pBrowse.Titlebar;
         var canClose = pBrowse.CanClose;
+        var canResize = pBrowse.CanResize;
+        var canMinimize = pBrowse.CanMinimize;
 
         if (display && window != null && (htmlSource != null || bodyData != null))
             _pendingBrowseWindows.Add(window);
 
-        RunOnMainThread(() => Browse(window, htmlSource, bodyData, size, file, display, titlebar, canClose));
+        RunOnMainThread(() => Browse(window, htmlSource, bodyData, size, file, display, titlebar, canClose, canResize, canMinimize));
     }
 
-    private void Browse(string? windowId, string? htmlSource, byte[]? bodyData, Vector2i size, string? fileName = null, bool display = true, bool titlebar = true, bool canClose = true) {
-        BrowseInternal(windowId, htmlSource, bodyData, size, fileName, display, titlebar, canClose);
+    private void Browse(string? windowId, string? htmlSource, byte[]? bodyData, Vector2i size, string? fileName = null, bool display = true, bool titlebar = true, bool canClose = true, bool canResize = true, bool canMinimize = true) {
+        BrowseInternal(windowId, htmlSource, bodyData, size, fileName, display, titlebar, canClose, canResize, canMinimize);
     }
 
-    private void BrowseInternal(string? windowId, string? htmlSource, byte[]? bodyData, Vector2i size, string? fileName = null, bool display = true, bool titlebar = true, bool canClose = true) {
+    private void BrowseInternal(string? windowId, string? htmlSource, byte[]? bodyData, Vector2i size, string? fileName = null, bool display = true, bool titlebar = true, bool canClose = true, bool canResize = true, bool canMinimize = true) {
         var referencedElement = (windowId != null) ? FindElementWithId(windowId) : DefaultWindow;
 
         if (htmlSource == null && bodyData == null && referencedElement != null) {
             // Closing the referenced window or browser
             if (referencedElement is ControlWindow window) {
                 if (windowId != null && _browsePopups.TryGetValue(windowId, out var popup)) {
-                    popup.Close();
+                    // The popup stays, hidden, and a later browse() to this id shows it again
+                    popup.Hide();
+                    return;
                 } else {
                     window.CloseChildWindow();
                 }
@@ -383,8 +390,12 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 }
             }
 
-            if (windowId != null && _browsePopups.TryGetValue(windowId, out var targetPopup))
+            if (windowId != null && _browsePopups.TryGetValue(windowId, out var targetPopup)) {
+                // A popup that is used again keeps its size, but takes the new options
+                targetPopup.Reopen(size);
+                targetPopup.ApplyOptions(titlebar, canClose, canResize, canMinimize);
                 targetPopup.PageSent();
+            }
 
             if (outputBrowser == null) {
                 if (windowId != null) {
@@ -421,15 +432,27 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             InterfaceElement? element = FindElementWithId(controlId);
             bool browseWindow = _pendingBrowseWindows.Contains(controlId) || _knownBrowseWindows.Contains(controlId);
             bool pendingBrowseWindow = element == null && browseWindow;
+
+            // A browse() popup is a MAIN window, and "popup.browser" is its browser
+            // The popup's own window element has no type, so the popup comes first
+            string? popupType = null;
+            if (_browsePopups.ContainsKey(controlId))
+                popupType = "MAIN";
+            else if (controlId.EndsWith(".browser", StringComparison.Ordinal) && _browsePopups.ContainsKey(controlId[..^".browser".Length]))
+                popupType = "BROWSER";
+
             MsgPromptResponse response = new() {
                 PromptId = promptId,
                 Type = DreamValueType.Text,
-                Value = element?.Type.Value ?? (pendingBrowseWindow ? "MAIN" : string.Empty)
+                Value = popupType ?? element?.TypeName ?? (pendingBrowseWindow ? "MAIN" : string.Empty)
             };
 
             _netManager.ClientSendMessage(response);
         });
     }
+
+    // Wingets wait for the UI to lay out first: a winget queued in one frame is answered in the frame after the next
+    private List<Action> _wingetsDue = new(), _wingetsQueued = new();
 
     private void RxWinGet(MsgWinGet message) {
         var controlId = message.ControlId;
@@ -437,15 +460,24 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         var promptId = message.PromptId;
 
         // Run this later to ensure any pending UI measurements have occured
-        RunOnMainThread(() => _timerManager.AddTimer(new Timer(100, false, () => {
+        RunOnMainThread(() => _wingetsQueued.Add(() => {
+            // Always answer, or the server waits for the reply forever
+            string value;
+            try {
+                value = WinGet(controlId, queryValue, forceSnowflake:true);
+            } catch (Exception e) {
+                _sawmill.Error($"Error in winget of \"{queryValue}\" on \"{controlId}\": {e}");
+                value = string.Empty;
+            }
+
             MsgPromptResponse response = new() {
                 PromptId = promptId,
                 Type = DreamValueType.Text,
-                Value = WinGet(controlId, queryValue, forceSnowflake:true)
+                Value = value
             };
 
             _netManager.ClientSendMessage(response);
-        })));
+        }));
     }
 
     private void RxMeasureText(MsgMeasureText message) {
@@ -551,8 +583,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         var showPopupMenus = msg.ShowPopupMenus;
         var cursorResource = msg.CursorResource;
         var fps = msg.Fps;
+        var clientColor = msg.ClientColor;
 
         RunOnMainThread(() => {
+            ClientColor = clientColor;
             // BYOND draws at client.fps, so a game asking for 60 doesn't render 240 frames on a 240Hz monitor
             _gameController.ContentMaxFps = fps;
             UpdateClientInfo(iconSize, view, mapFormat, showPopupMenus, cursorResource);
@@ -640,6 +674,14 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     public void FrameUpdate(FrameEventArgs frameEventArgs) {
+        if (_wingetsDue.Count > 0) {
+            foreach (var winget in _wingetsDue)
+                winget();
+            _wingetsDue.Clear();
+        }
+
+        (_wingetsDue, _wingetsQueued) = (_wingetsQueued, _wingetsDue);
+
         var currentEye = _eyeManager.CurrentEye;
         UpdateCameraPan(currentEye);
 
@@ -683,16 +725,28 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         } else {
             string elementId = split[0];
 
-            // ":[element]" returns the default element of that type
-            switch (elementId) {
-                case ":map":
-                    return DefaultMap;
-                case ":info":
-                    return DefaultInfo;
-                case ":window":
-                    return DefaultWindow;
-                case ":output":
-                    return DefaultOutput;
+            // ":[type]" returns the default element of that type, or the first one
+            if (elementId.StartsWith(':')) {
+                var type = elementId[1..].ToLowerInvariant();
+                switch (type) {
+                    case "map":
+                        return DefaultMap;
+                    case "info":
+                        return DefaultInfo;
+                    case "window" or "main":
+                        return DefaultWindow;
+                    case "output":
+                        return DefaultOutput;
+                }
+
+                foreach (ControlWindow window in Windows.Values) {
+                    foreach (InterfaceControl element in window.ChildControls) {
+                        if (element.Type.Value.Equals(type, StringComparison.OrdinalIgnoreCase))
+                            return element;
+                    }
+                }
+
+                return null;
             }
 
             foreach (ControlWindow window in Windows.Values) {
@@ -718,6 +772,16 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
                 if (macroSet.Macros.TryGetValue(elementId, out var macroElement))
                     return macroElement;
+            }
+
+            foreach (ControlWindow window in Windows.Values) {
+                if (window.Id.Value.Equals(elementId, StringComparison.OrdinalIgnoreCase))
+                    return window;
+
+                foreach (InterfaceControl element in window.ChildControls) {
+                    if (element.Id.Value.Equals(elementId, StringComparison.OrdinalIgnoreCase))
+                        return element;
+                }
             }
         }
 
@@ -783,6 +847,16 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     public void RunCommand(string fullCommand, bool repeating = false, NetEntity? atomContext = null, string? atomRefContext = null) {
+        // Each line is a command
+        if (fullCommand?.Contains('\n') == true) {
+            foreach (var line in fullCommand.Split('\n')) {
+                if (line.Length > 0)
+                    RunCommand(line, repeating, atomContext, atomRefContext);
+            }
+
+            return;
+        }
+
         switch (fullCommand) {
             case not null when fullCommand.StartsWith(".quit"):
                 _gameController.Shutdown(".quit used");
@@ -808,13 +882,18 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 break;
 
             case not null when fullCommand.StartsWith(".output"): {
-                string[] args = fullCommand.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                if (args.Length != 3) {
-                    _sawmill.Error($".output command was executed with {args.Length - 1} args instead of 2");
+                // .output control text: the text is the rest of the command, and may be empty
+                string[] args = HandleEmbeddedWinget(null, fullCommand, out _).Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
+                if (args.Length < 2) {
+                    _sawmill.Error(".output command was executed without a control");
                     break;
                 }
 
-                Output(args[1], args[2]);
+                var text = args.Length > 2 ? args[2] : string.Empty;
+                if (text.Length >= 2 && text[0] == '"' && text[^1] == '"')
+                    text = text[1..^1];
+
+                Output(args[1], text);
                 break;
             }
 
@@ -854,62 +933,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                         verbSystem.ExecuteVerb(verbSrc, verbId);
                     }
                 } else { // Attempt to parse the given arguments
-                    List<string> args = new List<string>();
-                    StringBuilder currentArg = new();
-                    bool stringCapture = false;
-                    for (int i = 0; i < argsRaw[1].Length; i++) {
-                        if (argsRaw[1][i] == '"') {
-                            currentArg.Append('"');
-                            if (stringCapture) {
-                                var result = HandleEmbeddedWinget(null, currentArg.ToString(), out var hadWinget);
-
-                                // 64x64 or 64,64 gets split into two "64 64" args
-                                if (hadWinget && result.Split(['x', ',']) is {Length: 2} wingetSplit &&
-                                    float.TryParse(wingetSplit[0], out _) && float.TryParse(wingetSplit[1], out _)) {
-                                    args.Add(wingetSplit[0]);
-                                    args.Add(wingetSplit[1]);
-                                } else {
-                                    args.Add(result);
-                                }
-
-                                currentArg.Clear();
-                            }
-
-                            stringCapture = !stringCapture;
-                            continue;
-                        }
-
-                        if (argsRaw[1][i] == ' ' && !stringCapture) {
-                            var result = HandleEmbeddedWinget(null, currentArg.ToString(), out var hadWinget);
-
-                            // 64x64 or 64,64 gets split into two "64 64" args
-                            if (hadWinget && result.Split(['x', ',']) is {Length: 2} wingetSplit &&
-                                float.TryParse(wingetSplit[0], out _) && float.TryParse(wingetSplit[1], out _)) {
-                                args.Add(wingetSplit[0]);
-                                args.Add(wingetSplit[1]);
-                            } else {
-                                args.Add(result);
-                            }
-
-                            currentArg.Clear();
-                            continue;
-                        }
-
-                        currentArg.Append(argsRaw[1][i]);
-                    }
-
-                    if (currentArg.ToString() is { } arg && !string.IsNullOrEmpty(arg)) {
-                        var result = HandleEmbeddedWinget(null, arg, out var hadWinget);
-
-                        // 64x64 or 64,64 gets split into two "64 64" args
-                        if (hadWinget && result.Split(['x', ',']) is {Length: 2} wingetSplit &&
-                            float.TryParse(wingetSplit[0], out _) && float.TryParse(wingetSplit[1], out _)) {
-                            args.Add(wingetSplit[0]);
-                            args.Add(wingetSplit[1]);
-                        } else {
-                            args.Add(result);
-                        }
-                    }
+                    // A command_text argument alone takes the rest of the line as it is
+                    var args = verbInfo.Arguments is [{ Types: DreamValueType.CommandText }]
+                        ? new List<string> { ExpandCommandEmbeds(fullCommand[(fullCommand.IndexOf(' ') + 1)..]) }
+                        : ParseCommandArguments(ExpandCommandEmbeds(argsRaw[1]));
 
                     if (args.Count != verbInfo.Arguments.Length) {
                         _sawmill.Error(
@@ -945,6 +972,100 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         }
     }
 
+    /// <summary>
+    /// Puts the value of each [[element.property]] or [[element.property as format]] in a command.
+    /// The default format is "arg", or "escaped" when the embed is all of a quoted string.
+    /// In a quoted string, the value is escaped so it stays one argument, as in BYOND.
+    /// </summary>
+    private string ExpandCommandEmbeds(string command) {
+        var result = new StringBuilder(command.Length);
+        bool inString = false;
+        for (int i = 0; i < command.Length; i++) {
+            char c = command[i];
+            if (c == '\\' && i + 1 < command.Length) {
+                result.Append(c).Append(command[++i]);
+                continue;
+            }
+
+            if (c == '"')
+                inString = !inString;
+
+            int end;
+            if (c != '[' || i + 1 >= command.Length || command[i + 1] != '[' || (end = command.IndexOf("]]", i + 2, StringComparison.Ordinal)) == -1) {
+                result.Append(c);
+                continue;
+            }
+
+            string inner = command.Substring(i + 2, end - i - 2);
+            string format = "arg";
+            int asPos = inner.IndexOf(" as ", StringComparison.Ordinal);
+            if (asPos >= 0) {
+                format = inner[(asPos + 4)..].Trim();
+                inner = inner[..asPos];
+            } else if (inString && i > 0 && command[i - 1] == '"' && end + 2 < command.Length && command[end + 2] == '"') {
+                format = "escaped";
+            }
+
+            string value = EmbedValue(inner, format);
+            bool selfEscaped = format is "escaped" or "json-dm";
+            result.Append(inString && !selfEscaped ? value.Replace("\\", "\\\\").Replace("\"", "\\\"") : value);
+            i = end + 1;
+        }
+
+        return result.ToString();
+    }
+
+    /// <summary>
+    /// The value of "element.property" in the format. The element id can have dots too ("window.element"),
+    /// and so can the property ("size.x"). The longest element id that exists is used.
+    /// </summary>
+    private string EmbedValue(string path, string format) {
+        for (int dot = path.LastIndexOf('.'); dot > 0; dot = path.LastIndexOf('.', dot - 1)) {
+            if (FindElementWithId(path[..dot]) != null || _browsePopups.ContainsKey(path[..dot]))
+                return WinGet(path[..dot], path[(dot + 1)..] + " as " + format);
+        }
+
+        return path.Contains('.') ? string.Empty : WinGet("", path + " as " + format);
+    }
+
+    /// <summary>Splits command arguments at spaces outside quotes. Quoted arguments lose their quotes and escapes.</summary>
+    private static List<string> ParseCommandArguments(string text) {
+        var args = new List<string>();
+        var current = new StringBuilder();
+        bool inString = false, hasArg = false;
+        for (int i = 0; i < text.Length; i++) {
+            char c = text[i];
+            if (inString) {
+                if (c == '\\' && i + 1 < text.Length) {
+                    current.Append(text[++i]);
+                } else if (c == '"') {
+                    inString = false;
+                } else {
+                    current.Append(c);
+                }
+
+                continue;
+            }
+
+            if (c == '"') {
+                inString = true;
+                hasArg = true;
+            } else if (c == ' ') {
+                if (hasArg)
+                    args.Add(current.ToString());
+                current.Clear();
+                hasArg = false;
+            } else {
+                current.Append(c);
+                hasArg = true;
+            }
+        }
+
+        if (hasArg)
+            args.Add(current.ToString());
+        return args;
+    }
+
     public void StopRepeatingCommand(string command) {
         string[] argsRaw = command.Split(' ', 2, StringSplitOptions.TrimEntries);
         string parsedCommand = argsRaw[0].ToLowerInvariant(); // Case-insensitive
@@ -967,6 +1088,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             if(endPos == -1)
                 break;
             string inner = result.Substring(startPos+2, endPos-startPos-2);
+            if (inner == "*") { // Filled in by the control when it runs the command
+                startPos = result.IndexOf("[[", endPos, StringComparison.Ordinal);
+                continue;
+            }
+
             string[] elementSplit = inner.Split('.');
             string innerControlId = controlId ?? "";
             if(elementSplit.Length > 1){
@@ -977,7 +1103,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             string innerResult = WinGet(innerControlId, inner);
             hadWinget = true;
             result = result.Substring(0, startPos) + innerResult + result.Substring(endPos+2);
-            startPos = result.IndexOf("[[", StringComparison.Ordinal);
+            startPos = result.IndexOf("[[", startPos + innerResult.Length, StringComparison.Ordinal);
         }
 
         return result;
@@ -986,7 +1112,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     public void WinSet(string? controlId, string winsetParams) {
         DMFParser parser;
         try{
-            var lexer = new DMFLexer(winsetParams);
+            var lexer = new DMFLexer(winsetParams, urlDecode: true);
             parser = new DMFParser(lexer, _serializationManager);
         } catch (Exception e) {
             _sawmill.Error($"Error parsing winset: {e}");
@@ -1023,7 +1149,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
                 if (elementId == null) {
                     if (winSet.Attribute == "command") {
-                        RunCommand(HandleEmbeddedWinget(controlId, winSet.Value, out _));
+                        RunCommand(winSet.Value); // The command fills in its own embedded wingets
                     } else if (winSet.Attribute == "browser-options") {
                         HandleBrowserOptions(winSet.Value);
                     } else {
@@ -1080,7 +1206,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             if (CheckParserErrors())
                 return;
 
-            if (attributes.TryGetValue("parent", out var parentId) && string.IsNullOrEmpty(parentId)) {
+            if (attributes.TryGetValue("parent", out var parentId) && (string.IsNullOrEmpty(parentId) || parentId.Equals("none", StringComparison.OrdinalIgnoreCase))) {
                 // BYOND uses parent="" to detach/remove an element. If the element was already
                 // gone, there is nothing left to do.
                 if (element == null)
@@ -1128,13 +1254,51 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         return false;
     }
 
+    /// <summary>A value in a winget() result with more than one value: as url_encode(), with "+" for a space</summary>
+    private static string ParamsEncode(string value) {
+        var builder = new StringBuilder(value.Length);
+        foreach (var b in Encoding.UTF8.GetBytes(value)) {
+            if (b is (>= (byte)'A' and <= (byte)'Z') or (>= (byte)'a' and <= (byte)'z') or (>= (byte)'0' and <= (byte)'9') or (byte)'-' or (byte)'_' or (byte)'.')
+                builder.Append((char)b);
+            else if (b == (byte)' ')
+                builder.Append('+');
+            else
+                builder.Append('%').Append(b.ToString("x2"));
+        }
+
+        return builder.ToString();
+    }
+
     public string WinGet(string controlId, string queryValue, bool forceJson = false, bool forceSnowflake = false) {
+        // Property names ignore case. "size.x" and "pos.y" are one number of the value.
+        bool TryGetPropertyPath(InterfaceElement element, string name, out IDMFProperty property) {
+            name = name.Trim().ToLowerInvariant();
+            if (element.TryGetProperty(name, out property!))
+                return true;
+
+            if (name.Length > 2 && name[^2] == '.' && name[^1] is 'x' or 'y' && element.TryGetProperty(name[..^2], out var whole)) {
+                Vector2i? vector = whole switch {
+                    DMFPropertySize size => size.Vector,
+                    DMFPropertyPos pos => pos.Vector,
+                    DMFPropertyVec2 vec => vec.Vector,
+                    _ => null
+                };
+
+                if (vector != null) {
+                    property = new DMFPropertyNum(name[^1] == 'x' ? vector.Value.X : vector.Value.Y);
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         bool ParseAndTryGet(InterfaceElement element, string query, out string result) {
             //parse "as blah" from query if it's there
             string[] querySplit = query.Split(" as ");
             IDMFProperty propResult;
             if(querySplit.Length != 2) //must be "thing as blah" or "thing". Anything else is invalid.
-                if(element.TryGetProperty(query, out propResult!)){
+                if(TryGetPropertyPath(element, query, out propResult!)){
                     result = forceJson ? propResult.AsJson() : forceSnowflake ? propResult.AsSnowflake() : propResult.AsRaw();
                     return true;
                 } else {
@@ -1142,7 +1306,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                     return false;
                 }
             else{
-                if(!element.TryGetProperty(querySplit[0], out propResult!)) {
+                if(!TryGetPropertyPath(element, querySplit[0], out propResult!)) {
                     result = "";
                     return false;
                 }
@@ -1177,17 +1341,16 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                     case "raw":
                         result = propResult.AsRaw();
                         break;
-                    default:
-                        _sawmill.Error($"Invalid winget query function \"{querySplit[1]}\" in \"{query}\"");
-                        result = "";
-                        return false;
+                    default: // An unknown format is "arg"
+                        result = propResult.AsArg();
+                        break;
                 }
 
                 return true;
             }
         }
 
-        string GetProperty(string elementId) {
+        string GetProperty(string elementId, string query) {
             if (_browsePopups.TryGetValue(elementId, out var popup)) {
                 string FormatPopupProperty(IDMFProperty? property) {
                     if (property == null)
@@ -1204,23 +1367,23 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                     return forceSnowflake ? property.AsSnowflake() : property.AsRaw();
                 }
 
-                var popupMultiQuery = queryValue.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                var popupMultiQuery = query.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                 if (popupMultiQuery.Length > 1) {
                     var result = "";
-                    foreach (var query in popupMultiQuery) {
-                        if (!popup.TryGetProperty(query, out var queryResult))
-                            _sawmill.Error($"Could not winget property {query} on browse popup {elementId}");
+                    foreach (var oneQuery in popupMultiQuery) {
+                        if (!popup.TryGetProperty(oneQuery, out var queryResult))
+                            _sawmill.Error($"Could not winget property {oneQuery} on browse popup {elementId}");
 
-                        result += query + "=" + FormatPopupProperty(queryResult) + ";";
+                        result += oneQuery + "=" + (forceJson ? FormatPopupProperty(queryResult) : ParamsEncode(FormatPopupProperty(queryResult))) + ";";
                     }
 
                     return result.TrimEnd(';');
                 }
 
-                if (popup.TryGetProperty(queryValue, out var value))
+                if (popup.TryGetProperty(query, out var value))
                     return FormatPopupProperty(value);
 
-                _sawmill.Error($"Could not winget property {queryValue} on browse popup {elementId}");
+                _sawmill.Error($"Could not winget property {query} on browse popup {elementId}");
                 return string.Empty;
             }
 
@@ -1230,20 +1393,20 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 return string.Empty;
             }
 
-            var multiQuery = queryValue.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var multiQuery = query.Split([';', '&'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             if(multiQuery.Length > 1) {
                 var result = "";
-                foreach(var query in multiQuery) {
-                    if (!ParseAndTryGet(element, query, out var queryResult))
-                        _sawmill.Error($"Could not winget property {query} on {element.Id}");
-                    result += query+"="+queryResult + ";";
+                foreach(var oneQuery in multiQuery) {
+                    if (!ParseAndTryGet(element, oneQuery, out var queryResult))
+                        _sawmill.Error($"Could not winget property {oneQuery} on {element.Id}");
+                    result += oneQuery + "=" + (forceJson ? queryResult : ParamsEncode(queryResult)) + ";";
                 }
 
                 return result.TrimEnd(';');
-            } else if (ParseAndTryGet(element, queryValue, out var value))
+            } else if (ParseAndTryGet(element, query, out var value))
                 return value;
 
-            _sawmill.Error($"Could not winget property {queryValue} on {element.Id}");
+            _sawmill.Error($"Could not winget property {query} on {element.Id}");
             return string.Empty;
         }
 
@@ -1280,11 +1443,12 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 return [elementId];
 
             var parentId = elementId[..^2];
+            // "window.*" is the window and its controls
             if (Windows.TryGetValue(parentId, out var window))
-                return window.ChildControls.Select(control => $"{parentId}.{control.Id.Value}");
+                return window.ChildControls.Select(control => $"{parentId}.{control.Id.Value}").Prepend(parentId);
 
             if (Menus.TryGetValue(parentId, out var menu))
-                return menu.MenuElementsById.Keys.Select(menuElementId => $"{parentId}.{menuElementId}");
+                return menu.MenuElementsById.Keys.Select(menuElementId => $"{parentId}.{menuElementId}").Prepend(parentId);
 
             if (MacroSets.TryGetValue(parentId, out var macroSet))
                 return macroSet.Macros.Keys.Select(macroId => $"{parentId}.{macroId}");
@@ -1293,8 +1457,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             return [];
         }
 
+        // Element ids are not trimmed: " lbl" is not "lbl"
         var elementIds = controlId
-            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Split(';', StringSplitOptions.RemoveEmptyEntries)
             .SelectMany(ExpandElementId)
             .ToArray();
 
@@ -1343,8 +1508,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 // The server will actually never query this because it can predict the answer to be "true"
                 // But also have it here in case a local winget ever wants it
                 "hwmode" => "true",
-                "windows" => string.Join(';',
-                        Windows.Where(pair => !pair.Value.WindowDescriptor.IsPane.Value).Select(pair => pair.Key)),
+                "windows" => string.Join(';', // A browse() popup is a window, though its window element is a pane
+                        Windows.Where(pair => !pair.Value.WindowDescriptor.IsPane.Value || _browsePopups.ContainsKey(pair.Key)).Select(pair => pair.Key)),
                 "panes" => string.Join(';',
                         Windows.Where(pair => pair.Value.WindowDescriptor.IsPane.Value).Select(pair => pair.Key)),
                 "menus" => string.Join(';', Menus.Keys),
@@ -1360,23 +1525,30 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             } else {
                 return forceJson ? $"\"{HttpUtility.JavaScriptStringEncode(queryResult)}\"" : queryResult;
             }
-        } else if (elementIds.Length == 1) {
-            return GetProperty(elementIds[0]);
+        } else if (elementIds.Length == 1 && !controlId.Contains(".*", StringComparison.Ordinal)) {
+            // A wildcard keeps "element.property" keys even when it finds one element
+            return GetProperty(elementIds[0], queryValue);
         }
 
-        var result = new StringBuilder(elementIds.Length * 6 - 1);
+        // Each element and property is "element.property=value", with the values encoded as in list2params()
+        // An element that does not exist, or a property the element does not have, is left out
+        var queries = queryValue.Split([';', '&'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var result = new StringBuilder();
+        foreach (var elementId in elementIds) {
+            var element = FindElementWithId(elementId);
+            if (element == null && !_browsePopups.ContainsKey(elementId))
+                continue;
 
-        for (int i = 0; i < elementIds.Length; i++) {
-            var elementId = elementIds[i];
+            foreach (var query in queries) {
+                if (element != null && !TryGetPropertyPath(element, query.Split(" as ")[0], out _))
+                    continue;
 
-            result.Append(elementId);
-            result.Append('.');
-            result.Append(queryValue);
-            result.Append('=');
-            result.Append(GetProperty(elementId));
+                if (result.Length > 0)
+                    result.Append(';');
 
-            if (i != elementIds.Length - 1)
-                result.Append(';');
+                result.Append(elementId).Append('.').Append(query).Append('=');
+                result.Append(forceJson ? GetProperty(elementId, query) : ParamsEncode(GetProperty(elementId, query)));
+            }
         }
 
         return result.ToString();
@@ -1389,7 +1561,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         if (control != null) {
             string[] split = control.Split(":");
 
-            interfaceElement = (InterfaceControl?)FindElementWithId(split[0]);
+            // ":browser:function" is the default control of a type, then the function
+            if (control.StartsWith(':') && split.Length > 1)
+                split = [":" + split[1], .. split[2..]];
+
+            interfaceElement = FindElementWithId(split[0]) as InterfaceControl;
             if (interfaceElement == null &&
                 split[0].EndsWith(".browser", StringComparison.Ordinal)) {
                 string browserControlId = split[0][..^".browser".Length];
@@ -1695,6 +1871,7 @@ public interface IDreamInterfaceManager {
     void UpdateDefaultMapScreenBounds(ScreenLocationBounds bounds);
 
     public bool ShowPopupMenus { get; }
+    public OpenDreamShared.Dream.ColorMatrix ClientColor { get; }
     public int IconSize { get; }
     public MapFormat MapFormat { get; }
     public CursorHolder Cursors { get; }

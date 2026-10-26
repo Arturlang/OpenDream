@@ -166,16 +166,16 @@
 #define MASK_SWAP		(1<<1)
 
 //filter(type="layer", ...) flags arg
-#define FILTER_OVERLAY	0
-#define FILTER_UNDERLAY	1
+#define FILTER_OVERLAY	1
+#define FILTER_UNDERLAY	2
 
 //filter(type="outline", ...) flags arg
 #define OUTLINE_SHARP	(1<<0)
 #define OUTLINE_SQUARE	(1<<1)
 
 //filter(type="wave", ...) flags arg
-#define WAVE_BOUNDED	(1<<0)
-#define WAVE_SIDEWAYS	(1<<1)
+#define WAVE_SIDEWAYS	(1<<0)
+#define WAVE_BOUNDED	(1<<1)
 
 //see mouse handling
 #define MOUSE_INACTIVE_POINTER 0

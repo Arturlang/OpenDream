@@ -155,7 +155,7 @@ public sealed partial class DreamObjectTree {
     // through every special type check below each time
     private enum ObjectKind : byte {
         Unclassified, List, AssocList, Savefile, DatabaseQuery, Database, Matrix, Sound, Regex, Image, Icon,
-        Filter, Mob, Movable, Area, Atom, Particles, Client, Turf, Exception, Callee, Vector, Generator, Datum
+        Filter, Mob, Movable, Area, Atom, Particles, Client, Turf, Exception, Callee, Vector, Pixloc, Generator, Datum
     }
 
     private ObjectKind Classify(TreeEntry type) {
@@ -182,6 +182,7 @@ public sealed partial class DreamObjectTree {
         if (def.IsSubtypeOf(Exception)) return ObjectKind.Exception;
         if (def.IsSubtypeOf(Callee)) return ObjectKind.Callee;
         if (def.IsSubtypeOf(Vector)) return ObjectKind.Vector;
+        if (def.IsSubtypeOf(PixLoc)) return ObjectKind.Pixloc;
         if (def.IsSubtypeOf(Generator)) return ObjectKind.Generator;
         return ObjectKind.Datum;
     }
@@ -214,6 +215,7 @@ public sealed partial class DreamObjectTree {
             ObjectKind.Exception => new DreamObjectException(def),
             ObjectKind.Callee => new DreamObjectCallee(def),
             ObjectKind.Vector => new DreamObjectVector(def),
+            ObjectKind.Pixloc => new DreamObjectPixloc(def),
             ObjectKind.Generator => new DreamObjectGenerator(def),
             _ => new DreamObject(def)
         };
@@ -422,11 +424,9 @@ public sealed partial class DreamObjectTree {
             }
 
             if (jsonType.Verbs != null) {
-                definition.Verbs ??= new(jsonType.Verbs.Count);
-
                 foreach (var verbName in jsonType.Verbs) {
                     var verb = definition.GetProc(verbName);
-                    definition.Verbs[verb.Name] = verb.Id;
+                    definition.SetVerb(verb.Name, verb.Id);
                 }
             }
 
@@ -447,10 +447,10 @@ public sealed partial class DreamObjectTree {
         // Fifth pass: Set atom's name and text
         foreach (TreeEntry type in GetAllDescendants(Atom)) {
             if (type.ObjectDefinition.Variables["name"].IsNull)
-                type.ObjectDefinition.Variables["name"] = new(type.Name.Replace("_", " "));
+                type.ObjectDefinition.SetVariableDefinition("name", new(type.Name.Replace("_", " ")));
 
             if (type.ObjectDefinition.Variables["text"].IsNull && type.ObjectDefinition.Variables["name"].TryGetValueAsString(out var name)) {
-                type.ObjectDefinition.Variables["text"] = new DreamValue(string.IsNullOrEmpty(name) ? string.Empty : name[..1]);
+                type.ObjectDefinition.SetVariableDefinition("text", new DreamValue(string.IsNullOrEmpty(name) ? string.Empty : name[..1]));
             }
         }
 
@@ -473,30 +473,25 @@ public sealed partial class DreamObjectTree {
                 objectDefinition.SetVariableDefinition(jsonVariable.Key, value);
 
                 // The nearest type that sets a var decides whether its initial value is a runtime one
-                if (jsonObject.RuntimeInitVariables?.Contains(jsonVariable.Key) == true)
-                    (objectDefinition.RuntimeInitVariables ??= new()).Add(jsonVariable.Key);
-                else
-                    objectDefinition.RuntimeInitVariables?.Remove(jsonVariable.Key);
+                objectDefinition.SetRuntimeInitVariable(jsonVariable.Key, jsonObject.RuntimeInitVariables?.Contains(jsonVariable.Key) == true);
             }
         }
 
         if (jsonObject.GlobalVariables != null) {
             foreach (KeyValuePair<string, int> jsonGlobalVariable in jsonObject.GlobalVariables) {
-                objectDefinition.GlobalVariables.Add(jsonGlobalVariable.Key, jsonGlobalVariable.Value);
+                objectDefinition.AddGlobalVariable(jsonGlobalVariable.Key, jsonGlobalVariable.Value);
             }
         }
 
         if (jsonObject.ConstVariables != null) {
-            objectDefinition.ConstVariables ??= new();
             foreach (string jsonConstVariable in jsonObject.ConstVariables) {
-                objectDefinition.ConstVariables.Add(jsonConstVariable);
+                objectDefinition.AddConstVariable(jsonConstVariable);
             }
         }
 
         if(jsonObject.TmpVariables != null) {
-            objectDefinition.TmpVariables ??= new();
             foreach (string jsonTmpVariable in jsonObject.TmpVariables) {
-                objectDefinition.TmpVariables.Add(jsonTmpVariable);
+                objectDefinition.AddTmpVariable(jsonTmpVariable);
             }
         }
     }

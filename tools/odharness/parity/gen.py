@@ -534,11 +534,15 @@ def emit_cases(s, excluded):
     return "\n".join(out), spans
 
 
-def generate(name, excludes=None):
-    """Writes build/<name>/<engine>/ for both engines. excludes: {engine: set(case ids)}."""
+def generate(name, excludes=None, only=None, out_name=None):
+    """Writes build/<out_name or name>/<engine>/ for both engines. excludes: {engine: set(case ids)}.
+    only: proc-name globs. Then only the matching cases are written (the quick mode of run.py)."""
     excludes = excludes or {}
     s = load_suite(name)
-    root = BUILD / name
+    if only:
+        import fnmatch
+        s.order = [c for c in s.order if any(fnmatch.fnmatchcase(s.cases[c][0], p) for p in only)]
+    root = BUILD / (out_name or name)
     spans = None
     for engine in ("byond", "od"):
         d = root / engine

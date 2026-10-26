@@ -1,5 +1,4 @@
 using System.Data;
-using System.IO;
 using Microsoft.Data.Sqlite;
 using OpenDreamRuntime.Procs;
 
@@ -8,19 +7,20 @@ namespace OpenDreamRuntime.Objects.Types;
 public sealed class DreamObjectDatabase(DreamObjectDefinition objectDefinition) : DreamObject(objectDefinition) {
     private SqliteConnection? _connection;
 
-    private string? _errorMessage;
-    private int? _errorCode;
+    private string _errorMessage = string.Empty;
+    private int _errorCode;
 
     public override void Initialize(DreamProcArguments args) {
         base.Initialize(args);
 
-        if (!args.GetArgument(0).TryGetValueAsString(out var filename)) {
-            return;
+        var fileArgument = args.GetArgument(0);
+        if (!fileArgument.TryGetValueAsString(out var filename)) {
+            if (!fileArgument.TryGetValueAsDreamResource(out var resource) || resource.ResourcePath == null)
+                return;
+            filename = resource.ResourcePath;
         }
 
-        if(Open(filename)) return;
-
-        throw new DMCrashRuntime("Unable to open database.");
+        Open(filename);
     }
 
     protected override void HandleDeletion() {
@@ -28,34 +28,33 @@ public sealed class DreamObjectDatabase(DreamObjectDefinition objectDefinition) 
         base.HandleDeletion();
     }
 
+    /// <summary>A connection to the SQLite database in filename, made if it does not exist, or null.</summary>
+    public static SqliteConnection? OpenConnection(string filename) {
+        var connectionString = new SqliteConnectionStringBuilder {
+            DataSource = filename,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Pooling = false
+        }.ToString();
+
+        var connection = new SqliteConnection(connectionString);
+        try {
+            connection.Open();
+            return connection;
+        } catch (SqliteException exception) {
+            Logger.GetSawmill("opendream.db").Error($"Failed to open database {filename} - {exception}");
+            connection.Dispose();
+            return null;
+        }
+    }
+
     /// <summary>
     /// Establish the connection to our SQLite database
     /// </summary>
     /// <param name="filename">The path to the SQLite file</param>
     public bool Open(string filename) {
-        if (_connection?.State == ConnectionState.Open) {
-            Close();
-        }
-
-        filename = SanitizeFilename(filename);
-
-        _connection = new SqliteConnection($"Data Source={filename};Mode=ReadWriteCreate;Pooling=false");
-
-        try {
-            _connection.Open();
-            return true;
-        } catch (SqliteException exception) {
-            Logger.GetSawmill("opendream.db").Error($"Failed to open database {filename} - {exception}");
-            return false;
-        }
-    }
-
-    private static string SanitizeFilename(string filename) {
-        foreach (var character in Path.GetInvalidFileNameChars()) {
-            filename = filename.Replace(character.ToString(), "");
-        }
-
-        return filename.Replace("=", "").Replace(";", "");
+        Close();
+        _connection = OpenConnection(filename);
+        return _connection != null;
     }
 
     /// <summary>
@@ -82,18 +81,19 @@ public sealed class DreamObjectDatabase(DreamObjectDefinition objectDefinition) 
         _errorMessage = message;
     }
 
-    public int? GetErrorCode() {
+    public int GetErrorCode() {
         return _errorCode;
     }
 
-    public string? GetErrorMessage() {
+    public string GetErrorMessage() {
         return _errorMessage;
     }
 
     /// <summary>
-    /// Closes the current SQLite connection, if it is established.
+    /// Closes the current SQLite connection, if it is established, and releases the file.
     /// </summary>
     public void Close() {
-        _connection?.Close();
+        _connection?.Dispose();
+        _connection = null;
     }
 }

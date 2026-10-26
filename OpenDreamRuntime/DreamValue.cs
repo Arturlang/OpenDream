@@ -463,18 +463,21 @@ public struct DreamValue : IDisposable, IEquatable<DreamValue> {
                     return str;
                 }
 
-                if (floatValue > 16777216f) {
-                    return floatValue.ToString("g6");
+                if (float.IsNaN(floatValue)) return float.IsNegative(floatValue) ? "-nan(ind)" : "nan"; // As MSVC prints them
+                if (floatValue == 0) return "0"; // BYOND shows -0 as 0
+
+                // The cutoffs apply to both signs, so -1000000 shows all its digits like 1000000
+                float magnitude = Math.Abs(floatValue);
+                if (magnitude > 16777216f) {
+                    return floatValue.ToString("g6", CultureInfo.InvariantCulture);
                 }
 
                 // ReSharper disable once CompareOfFloatsByEqualityOperator
-                if (floatValue >= 1000000 && ((int)floatValue == floatValue)) {
-                    return floatValue.ToString("g8");
+                if (magnitude >= 1000000 && ((int)floatValue == floatValue)) {
+                    return floatValue.ToString("g8", CultureInfo.InvariantCulture);
                 }
 
-                if (float.IsNaN(floatValue)) return "nan";
-
-                return floatValue.ToString("g6");
+                return floatValue.ToString("g6", CultureInfo.InvariantCulture);
 
             case DreamValueType.DreamResource:
                 var rsc = MustGetValueAsDreamResource();
@@ -490,7 +493,7 @@ public struct DreamValue : IDisposable, IEquatable<DreamValue> {
             case DreamValueType.DreamObject: {
                 TryGetValueAsDreamObject(out var dreamObject);
 
-                return dreamObject?.GetDisplayName() ?? string.Empty;
+                return dreamObject?.GetTextName() ?? string.Empty;
             }
             case DreamValueType.Appearance:
                 return string.Empty;

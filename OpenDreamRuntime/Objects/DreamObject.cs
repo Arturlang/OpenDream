@@ -82,39 +82,72 @@ public class DreamObject {
     private DreamValue[]? _varValues;
     private int _varCount;
 
+    /// <summary>
+    /// Fields that few objects use. They are kept here, not on the object, to make each object smaller.
+    /// Made on first use.
+    /// </summary>
+    private sealed class RareFields {
+        public string? Tag;
+
+        //handle to the list of vars on this object so that it's only created once and refs to object.vars are consistent
+        public DreamListVars? VarsList;
+
 #if TOOLS
-    protected ProfilerMemory? TracyMemoryId;
+        public ProfilerMemory? TracyMemory;
+        public ProfilerMemory? TracyContentsMemory;
+#endif
+    }
+
+    private RareFields? _rare;
+
+#if TOOLS
+    protected ProfilerMemory? TracyMemoryId {
+        get => _rare?.TracyMemory;
+        set {
+            if (value != null || _rare != null)
+                (_rare ??= new()).TracyMemory = value;
+        }
+    }
+
+    /// <summary>Tracy memory zone for the contents of a list</summary>
+    protected ProfilerMemory? TracyContentsMemoryId {
+        get => _rare?.TracyContentsMemory;
+        set {
+            if (value != null || _rare != null)
+                (_rare ??= new()).TracyContentsMemory = value;
+        }
+    }
 #endif
 
-    //handle to the list of vars on this object so that it's only created once and refs to object.vars are consistent
-    private DreamListVars? _varsList;
-
     private string? Tag {
-        get;
+        get => _rare?.Tag;
         set {
+            var oldTag = _rare?.Tag;
+
             // Even if we're setting it to the same string we still need to remove it
-            if (!string.IsNullOrEmpty(field)) {
-                var list = DreamRefManager.Tags[field];
+            if (!string.IsNullOrEmpty(oldTag)) {
+                var list = DreamRefManager.Tags[oldTag];
 
                 if (list.Count > 1) {
                     list.Remove(this);
                 } else {
-                    DreamRefManager.Tags.Remove(field);
+                    DreamRefManager.Tags.Remove(oldTag);
                 }
             }
 
-            field = value;
+            if (value != null || _rare != null)
+                (_rare ??= new()).Tag = value;
 
             // Now we add it (if it's a string)
-            if (!string.IsNullOrEmpty(field)) {
-                if (DreamRefManager.Tags.TryGetValue(field, out var list)) {
+            if (!string.IsNullOrEmpty(value)) {
+                if (DreamRefManager.Tags.TryGetValue(value, out var list)) {
                     list.Add(this);
                 } else {
                     var newList = new List<DreamObject> {
                         this
                     };
 
-                    DreamRefManager.Tags.Add(field, newList);
+                    DreamRefManager.Tags.Add(value, newList);
                 }
             }
         }
@@ -149,9 +182,11 @@ public class DreamObject {
         _varSlots = null;
         _varValues = null;
         _varCount = 0;
-        _varsList?.DecRef();
-        _varsList?.Delete();
-        _varsList = null;
+        if (_rare?.VarsList is { } varsList) {
+            varsList.DecRef();
+            varsList.Delete();
+            _rare!.VarsList = null;
+        }
 
         ObjectDefinition = null!;
 
@@ -325,8 +360,14 @@ public class DreamObject {
         return ~low;
     }
 
-    private bool TryGetInstanceVariable(string name, out DreamValue value) {
-        if (_varCount > 0 && ObjectDefinition.TryGetVarSlot(name, out var slot)) {
+    /// <summary>The value this instance set, else the type's initial value. One slot lookup for both.</summary>
+    private bool TryGetInstanceOrDefault(string name, out DreamValue value) {
+        if (!ObjectDefinition.TryGetVarSlot(name, out var slot)) {
+            value = default;
+            return false;
+        }
+
+        if (_varCount > 0) {
             var index = IndexOfSlot(slot);
             if (index >= 0) {
                 value = _varValues![index];
@@ -334,8 +375,7 @@ public class DreamObject {
             }
         }
 
-        value = default;
-        return false;
+        return ObjectDefinition.TryGetSlotDefault(slot, out value);
     }
 
     /// <summary>
@@ -391,9 +431,9 @@ public class DreamObject {
 
                 return true;
             case "vars":
-                _varsList ??= new DreamListVars(ObjectTree.List.ObjectDefinition, this);
-                _varsList.IncRef();
-                value = new(_varsList);
+                var varsList = (_rare ??= new()).VarsList ??= new DreamListVars(ObjectTree.List.ObjectDefinition, this);
+                varsList.IncRef();
+                value = new(varsList);
                 return true;
             case "tag":
                 value = (Tag != null) ? new(Tag) : DreamValue.Null;
@@ -401,8 +441,7 @@ public class DreamObject {
             default:
                 var success =
                     (ObjectDefinition.GlobalVariables.TryGetValue(varName, out var globalIndex) && ObjectDefinition.DreamManager.Globals.TryGetValue(globalIndex, out value)) ||
-                    TryGetInstanceVariable(varName, out value) ||
-                    (ObjectDefinition.Variables.TryGetValue(varName, out value));
+                    TryGetInstanceOrDefault(varName, out value);
 
                 value.IncRef();
                 return success;
@@ -591,7 +630,7 @@ public class DreamObject {
         var name = GetRawName();
         bool isProper = StringIsProper(name);
         name = StringFormatDecoder.RemoveFormatting(name); // TODO: Care about other formatting macros for obj names beyond \proper & \improper
-        if(!isProper) {
+        if(isProper) {
             return name;
         }
 
@@ -603,6 +642,19 @@ public class DreamObject {
             default:
                 return name;
         }
+    }
+
+    /// <summary>
+    /// The object as text, as in "[O]" or jointext(). As in BYOND, an atom with an improper name gets "the" (or "The" at
+    /// the start of a text).
+    /// </summary>
+    public virtual string GetTextName(bool atTextStart = false) {
+        if (this is not DreamObjectAtom)
+            return GetDisplayName();
+
+        return GetDisplayName(atTextStart
+            ? StringFormatEncoder.FormatSuffix.UpperDefiniteArticle
+            : StringFormatEncoder.FormatSuffix.LowerDefiniteArticle);
     }
 
     /// <summary>
@@ -620,7 +672,7 @@ public class DreamObject {
 
         if (this is DreamObjectAtom) {
             if (AtomManager.TryGetAppearance(this, out var appearance))
-                name = appearance.Name;
+                name = appearance.Name ?? string.Empty;
         } else if (TryGetVariable("name", out DreamValue nameVar)) {
             if (nameVar.TryGetValueAsString(out var nameVarStr))
                 name = nameVarStr;

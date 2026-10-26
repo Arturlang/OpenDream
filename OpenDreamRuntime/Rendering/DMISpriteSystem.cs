@@ -12,9 +12,13 @@ public sealed partial class DMISpriteSystem : EntitySystem {
     }
 
     private void GetComponentState(EntityUid uid, DMISpriteComponent component, ref ComponentGetState args) {
-        uint? appearanceId = (component.Appearance != null)
-            ? _appearance.AddAppearance(component.Appearance).MustGetId()
-            : null;
+        uint? appearanceId = null;
+        if (component.Appearance != null) {
+            // Keep the shared copy, so atoms that look the same hold one appearance.
+            // Not done on each change: that costs a lookup for every var set.
+            component.Appearance = _appearance.AddAppearance(component.Appearance);
+            appearanceId = component.Appearance.MustGetId();
+        }
 
         args.State = new SharedDMISpriteComponent.DMISpriteComponentState(appearanceId, component.ScreenLocation, component.BoundOffset);
     }

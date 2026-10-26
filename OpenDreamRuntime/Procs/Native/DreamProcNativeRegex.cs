@@ -1,6 +1,4 @@
-﻿using System.Text.RegularExpressions;
-using System.Threading.Tasks;
-using OpenDreamRuntime.Objects;
+﻿using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
 
 namespace OpenDreamRuntime.Procs.Native {
@@ -10,7 +8,7 @@ namespace OpenDreamRuntime.Procs.Native {
         [DreamProcParameter("start", Type = DreamValue.DreamValueTypeFlag.Float | DreamValue.DreamValueTypeFlag.DreamObject)] // BYOND docs say these are uppercase, they're not
         [DreamProcParameter("end", DefaultValue = 0, Type = DreamValue.DreamValueTypeFlag.Float)]
         public static DreamValue NativeProc_Find(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
-            return NativeProc_FindImpl(bundle, src);
+            return FindImpl(bundle, (DreamObjectRegex)src!, false);
         }
 
         [DreamProc("Find_char")]
@@ -18,104 +16,7 @@ namespace OpenDreamRuntime.Procs.Native {
         [DreamProcParameter("start", Type = DreamValue.DreamValueTypeFlag.Float | DreamValue.DreamValueTypeFlag.DreamObject)]
         [DreamProcParameter("end", DefaultValue = 0, Type = DreamValue.DreamValueTypeFlag.Float)]
         public static DreamValue NativeProc_FindChar(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
-            return NativeProc_FindImpl(bundle, src);
-        }
-
-        private static DreamValue NativeProc_FindImpl(NativeProc.Bundle bundle, DreamObject? src) {
-            DreamObjectRegex dreamRegex = (DreamObjectRegex)src!;
-            DreamValue haystack = bundle.GetArgument(0, "haystack");
-
-            if (!haystack.TryGetValueAsString(out var haystackString)) {
-                haystackString = string.Empty;
-            }
-
-            int next = GetNext(src!, bundle.GetArgument(1, "start"), dreamRegex.IsGlobal, haystackString);
-            int end = bundle.GetArgument(2, "end").TryGetValueAsInteger(out var endValue) ? endValue : 0;
-
-            dreamRegex.SetVariable("text", haystack);
-
-            if (end == 0) end = haystackString.Length;
-            if (haystackString.Length < next - 1) {
-                if (dreamRegex.IsGlobal) {
-                    dreamRegex.SetVariable("next", DreamValue.Null);
-                }
-
-                return new DreamValue(0);
-            }
-
-            return dreamRegex.FindHelper(haystackString, Math.Clamp(next - 1, 0, haystackString.Length), end - next + 1);
-        }
-
-        public static DreamValue RegexReplace(DreamObject regexInstance, DreamValue haystack, DreamValue replace, int start, int end) {
-            DreamObjectRegex regex = (DreamObjectRegex)regexInstance;
-
-            if (!haystack.TryGetValueAsString(out var haystackString)) {
-                return DreamValue.Null;
-            }
-
-            string haystackSubstring = haystackString;
-            if (end != 0) haystackSubstring = haystackString.Substring(0, end - start);
-
-            if (replace.TryGetValueAsProc(out DreamProc? replaceProc)) {
-                return DoProcReplace(replaceProc);
-            }
-
-            if (replace.TryGetValueAsString(out var replaceString)) {
-                return DoTextReplace(replaceString);
-            }
-
-            throw new ArgumentException("Replacement argument must be a string or a proc");
-
-            DreamValue DoProcReplace(DreamProc proc) {
-                var currentStart = Math.Max(start - 1, 0);
-                var currentHaystack = haystackSubstring;
-                while (currentStart < currentHaystack.Length) {
-                    var match = regex.Regex.Match(currentHaystack, currentStart);
-                    if (!match.Success) break;
-
-                    var groups = match.Groups;
-                    var args = new DreamValue[groups.Count];
-                    for (int i = 0; i < groups.Count; i++) {
-                        args[i] = i == 0 ? new DreamValue(groups[i].Value) : DreamObjectRegex.CaptureGroupToDreamValue(groups[i]);
-                    }
-
-                    // TODO: src is the regex string
-                    // TODO: We need to add this to our current thread instead of spawning a new one
-                    // TODO: This call needs to immediately die upon sleeping
-                    using var result = proc.Spawn(regexInstance, new DreamProcArguments(args));
-
-                    var replacement = result.Stringify();
-                    currentHaystack = regex.Regex.Replace(currentHaystack, replacement, 1, currentStart);
-                    currentStart = match.Index + Math.Max(replacement.Length, 1);
-
-                    if (!regex.IsGlobal) {
-                        regex.SetVariable("next", new DreamValue(currentStart + 1));
-                        break;
-                    }
-                }
-
-                var replaced = currentHaystack;
-                if (end != 0) replaced += haystackString.Substring(end - start + 1);
-
-                regexInstance.SetVariable("text", new DreamValue(replaced));
-                return new DreamValue(replaced);
-            }
-
-            DreamValue DoTextReplace(string replacement) {
-                if(!regex.IsGlobal) {
-                    var match = regex.Regex.Match(haystackString, Math.Clamp(start - 1, 0, haystackSubstring.Length));
-                    if (!match.Success) return new DreamValue(haystackString);
-                    regexInstance.SetVariable("next", new DreamValue(match.Index + Math.Max(replacement.Length, 1) + 1));
-                }
-
-                string replaced = regex.Regex.Replace(haystackSubstring, replacement, regex.IsGlobal ? -1 : 1,
-                    Math.Clamp(start - 1, 0, haystackSubstring.Length));
-
-                if (end != 0) replaced += haystackString.Substring(end - start + 1);
-
-                regexInstance.SetVariable("text", new DreamValue(replaced));
-                return new DreamValue(replaced);
-            }
+            return FindImpl(bundle, (DreamObjectRegex)src!, true);
         }
 
         [DreamProc("Replace")]
@@ -124,7 +25,7 @@ namespace OpenDreamRuntime.Procs.Native {
         [DreamProcParameter("start", DefaultValue = 1, Type = DreamValue.DreamValueTypeFlag.Float)] // BYOND docs say these are uppercase, they're not
         [DreamProcParameter("end", DefaultValue = 0, Type = DreamValue.DreamValueTypeFlag.Float)]
         public static DreamValue NativeProc_Replace(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
-            return NativeProc_ReplaceImpl(bundle, src);
+            return ReplaceImpl(bundle, (DreamObjectRegex)src!, false);
         }
 
         [DreamProc("Replace_char")]
@@ -133,45 +34,66 @@ namespace OpenDreamRuntime.Procs.Native {
         [DreamProcParameter("start", DefaultValue = 1, Type = DreamValue.DreamValueTypeFlag.Float)]
         [DreamProcParameter("end", DefaultValue = 0, Type = DreamValue.DreamValueTypeFlag.Float)]
         public static DreamValue NativeProc_ReplaceChar(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
-            return NativeProc_ReplaceImpl(bundle, src);
+            return ReplaceImpl(bundle, (DreamObjectRegex)src!, true);
         }
 
-        private static DreamValue NativeProc_ReplaceImpl(NativeProc.Bundle bundle, DreamObject? src) {
-            DreamValue haystack = bundle.GetArgument(0, "haystack");
-            DreamValue replacement = bundle.GetArgument(1, "replacement");
-            int start = bundle.GetArgument(2, "start").TryGetValueAsInteger(out var startValue) ? startValue : 1;
-            int end = bundle.GetArgument(3, "end").TryGetValueAsInteger(out var endValue) ? endValue : 0;
+        private static DreamValue FindImpl(NativeProc.Bundle bundle, DreamObjectRegex regex, bool codePoints) {
+            if (!bundle.GetArgument(0, "haystack").TryGetValueAsString(out var haystack))
+                return new DreamValue(0);
 
-            return RegexReplace(src!, haystack, replacement, start, end);
+            int length = TextUnits.UnitLength(haystack, codePoints);
+            int? next = Continuation(regex, haystack);
+            int start = next ?? PositionArgument(bundle, 1, 1);
+            int end = PositionArgument(bundle, 2, 0);
+            return new DreamValue(regex.Find(haystack, NormalizeStart(start, length), NormalizeEnd(end, length), codePoints));
         }
 
-        private static int GetNext(DreamObject regexInstance, DreamValue startParam, bool isGlobal, string haystackString) {
-            if (startParam.IsNull) {
-                using var textVar = regexInstance.GetVariable("text");
-                if (isGlobal && textVar.TryGetValueAsString(out string? lastHaystack) && lastHaystack == haystackString) {
-                    using var nextVar = regexInstance.GetVariable("next");
+        private static DreamValue ReplaceImpl(NativeProc.Bundle bundle, DreamObjectRegex regex, bool codePoints) {
+            if (!bundle.GetArgument(0, "haystack").TryGetValueAsString(out var haystack))
+                return DreamValue.Null;
 
-                    return nextVar.TryGetValueAsInteger(out var next) ? next : 1;
-                } else {
-                    return 1;
-                }
-            } else {
-                if (!startParam.TryGetValueAsInteger(out var start))
-                    return 1;
+            int length = TextUnits.UnitLength(haystack, codePoints);
+            int start = PositionArgument(bundle, 2, 1);
+            int end = PositionArgument(bundle, 3, 0);
+            var replacement = bundle.Arguments.Length > 1 ? bundle.Arguments[1] : DreamValue.Null;
+            return new DreamValue(regex.Replace(haystack, replacement, NormalizeStart(start, length), NormalizeEnd(end, length), codePoints));
+        }
 
-                using var textVar = regexInstance.GetVariable("text");
-                if (isGlobal && textVar.TryGetValueAsString(out string? lastHaystack) && lastHaystack == haystackString) {
-                    using var indexVar = regexInstance.GetVariable("index");
-                    using var nextVar = regexInstance.GetVariable("next");
+        /// <summary>A global regex searching the same text again continues from next, whatever Start is.</summary>
+        public static int? Continuation(DreamObjectRegex regex, string haystack) {
+            if (!regex.IsGlobal)
+                return null;
 
-                    if (indexVar.TryGetValueAsInteger(out var index) && index == start &&
-                        nextVar.TryGetValueAsInteger(out var next)) {
-                        return next;
-                    }
-                }
+            using var text = regex.GetVariable("text");
+            if (!text.TryGetValueAsString(out var lastHaystack) || lastHaystack != haystack)
+                return null;
 
-                return start;
-            }
+            using var next = regex.GetVariable("next");
+            return next.TryGetValueAsInteger(out var nextValue) ? nextValue : null;
+        }
+
+        /// <summary>An omitted or null position takes the default. Other values that are not numbers are 0.</summary>
+        private static int PositionArgument(NativeProc.Bundle bundle, int argument, int defaultValue) {
+            if (bundle.Arguments.Length <= argument || bundle.Arguments[argument].IsNull)
+                return defaultValue;
+            if (!bundle.Arguments[argument].TryGetValueAsFloat(out float value) || float.IsNaN(value))
+                return 0;
+
+            return (int)Math.Clamp(value, -1e9f, 1e9f);
+        }
+
+        /// <summary>Start 0 is the end of the text. A negative Start counts back from the end.</summary>
+        public static int NormalizeStart(int start, int length) {
+            if (start == 0)
+                return length + 1;
+            return start < 0 ? Math.Max(start + length + 1, 1) : start;
+        }
+
+        /// <summary>End 0 is the end of the text. A negative End counts back from the end.</summary>
+        public static int NormalizeEnd(int end, int length) {
+            if (end <= 0)
+                end += length + 1;
+            return Math.Clamp(end, 1, length + 1);
         }
     }
 }

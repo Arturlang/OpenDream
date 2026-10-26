@@ -1,0 +1,53 @@
+blend_mode none;
+light_mode unshaded;
+uniform highp float x;
+uniform highp float y;
+uniform highp int flags; // FILTER_UNDERLAY = 2 draws the layer under the image
+uniform highp int blend; // blend_mode: 2 add, 3 subtract, 4 multiply, 5 inset overlay, others overlay
+uniform highp vec4 layer_color;
+uniform sampler2D layer_texture;
+uniform highp vec4 layer_rect; // The layer's frame in layer_texture: left, bottom, right, top in UV
+uniform highp vec2 layer_size; // The layer's size in pixels
+uniform highp vec4 inverse_linear; // Inverse of the layer transform: a, b, d, e
+uniform highp vec2 inverse_offset; // Inverse of the layer transform: c, f
+
+// The layer, centred on the image, moved by x and y and drawn through its transform. Outside it is transparent.
+highp vec4 sample_layer(highp vec2 uv) {
+    highp vec2 input_size = vec2(textureSize(TEXTURE, 0));
+    highp vec2 p = uv * input_size - input_size / 2.0 - vec2(x, y);
+    p = vec2(inverse_linear.x * p.x + inverse_linear.y * p.y, inverse_linear.z * p.x + inverse_linear.w * p.y) + inverse_offset;
+    highp vec2 layer_pixel = p + layer_size / 2.0;
+    if (layer_pixel.x < 0.0 || layer_pixel.y < 0.0 || layer_pixel.x >= layer_size.x || layer_pixel.y >= layer_size.y)
+        return vec4(0.0);
+
+    highp vec2 t = layer_pixel / layer_size;
+    return texture(layer_texture, vec2(mix(layer_rect.x, layer_rect.z, t.x), mix(layer_rect.y, layer_rect.w, t.y))) * layer_color;
+}
+
+// The top color drawn on the bottom color, both straight alpha
+highp vec4 draw_over(highp vec4 top, highp vec4 bottom) {
+    highp vec3 rgb = top.rgb;
+    if (blend == 2)
+        rgb = min(bottom.rgb + top.rgb, 1.0);
+    else if (blend == 3)
+        rgb = max(bottom.rgb - top.rgb, 0.0);
+    else if (blend == 4)
+        rgb = bottom.rgb * top.rgb;
+
+    if (blend == 5) // Inset overlay: only where the bottom is
+        top.a *= bottom.a;
+
+    highp float alpha = top.a + bottom.a * (1.0 - top.a);
+    if (alpha <= 0.0)
+        return vec4(0.0);
+    if (blend == 2 || blend == 3 || blend == 4) // These change the bottom color, so they keep its alpha
+        return vec4(mix(bottom.rgb, rgb, top.a), bottom.a);
+
+    return vec4((rgb * top.a + bottom.rgb * bottom.a * (1.0 - top.a)) / alpha, alpha);
+}
+
+void fragment() {
+    highp vec4 image_color = zTexture(UV);
+    highp vec4 layer = sample_layer(UV);
+    COLOR = (flags & 2) == 2 ? draw_over(image_color, layer) : draw_over(layer, image_color);
+}

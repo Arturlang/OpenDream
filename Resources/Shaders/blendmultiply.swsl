@@ -29,11 +29,14 @@ void fragment() {
                 oldColor[2] * colorMatrix[3][2] + 
                 oldColor[3] * colorMatrix[3][3];
     COLOR = COLOR + offsetVector;
-    // The (DstColor, 1-srcAlpha) blend lerps correctly only with premultiplied RGB:
-    // premultiply straight sources; render-target sources already are.
+    // The blend is (DstColor, 1-srcAlpha). Render-target sources are premultiplied.
+    // For straight sources BYOND multiplies RGB by the alpha var (MODULATE.a) but not by
+    // the icon's own alpha, and skips fully clear pixels.
     if (isPlaneMaster) {
         COLOR *= premultAlpha;
     } else {
-        COLOR.rgb *= COLOR.a;
+        if (COLOR.a <= 0.0)
+            discard;
+        COLOR.rgb *= MODULATE.a;
     }
 }

@@ -118,6 +118,8 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
         if (msg.ResourceId.HasValue) {
             _resourceManager.LoadResourceAsync<ResourceSound>(msg.ResourceId.Value,
                 sound => PlaySound(msg.SoundData, msg.Format!.Value, sound));
+        } else if (msg.SoundData.Channel == 0) { // No file on channel 0 stops all channels
+            StopAllChannels();
         } else {
             StopChannel(msg.SoundData.Channel);
         }

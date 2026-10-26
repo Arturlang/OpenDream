@@ -73,6 +73,9 @@ public sealed class DMASTCallParameter(Location location, DMASTExpression value,
     : DMASTNode(location) {
     public DMASTExpression Value = value;
     public readonly DMASTExpression? Key = key;
+
+    /// <summary>True for an argument that is empty, as the second one of f(1,,3)</summary>
+    public bool IsEmpty { get; init; }
 }
 
 public sealed class DMASTDefinitionParameter(

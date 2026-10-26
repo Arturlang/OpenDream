@@ -27,7 +27,7 @@ namespace OpenDreamShared.Dream;
 public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
     private uint? _registeredId;
 
-    [ViewVariables] public readonly string Name = MutableAppearance.Default.Name;
+    [ViewVariables] public readonly string? Name = MutableAppearance.Default.Name;
     [ViewVariables] public readonly string? Desc = MutableAppearance.Default.Desc;
     [ViewVariables] public readonly int? Icon = MutableAppearance.Default.Icon;
     [ViewVariables] public readonly string? IconState = MutableAppearance.Default.IconState;
@@ -63,6 +63,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
     [ViewVariables] public bool MouseDropZone = MutableAppearance.Default.MouseDropZone;
     [ViewVariables] public int MouseOverPointer = MutableAppearance.Default.MouseOverPointer;
     [ViewVariables] public int MouseDropPointer = MutableAppearance.Default.MouseDropPointer;
+    [ViewVariables] public VisFlags VisFlags = MutableAppearance.Default.VisFlags;
 
     /// <summary> The Transform property of this appearance, in [a,d,b,e,c,f] order</summary>
     [ViewVariables] public readonly float[] Transform = MutableAppearance.Default.Transform;
@@ -113,6 +114,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         MouseDropZone = appearance.MouseDropZone;
         MouseOverPointer = appearance.MouseOverPointer;
         MouseDropPointer = appearance.MouseDropPointer;
+        VisFlags = appearance.VisFlags;
 
         Overlays = appearance.Overlays.ToArray();
         Underlays = appearance.Underlays.ToArray();
@@ -192,6 +194,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         if (immutableAppearance.MouseDropZone != MouseDropZone) return false;
         if (immutableAppearance.MouseOverPointer != MouseOverPointer) return false;
         if (immutableAppearance.MouseDropPointer != MouseDropPointer) return false;
+        if (immutableAppearance.VisFlags != VisFlags) return false;
 
         for (int i = 0; i < Filters.Length; i++) {
             if (immutableAppearance.Filters[i] != Filters[i]) return false;
@@ -268,6 +271,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         hashCode.Add(MouseDropZone);
         hashCode.Add(MouseOverPointer);
         hashCode.Add(MouseDropPointer);
+        hashCode.Add(VisFlags);
 
         foreach (ImmutableAppearance overlay in Overlays) {
             hashCode.Add(overlay.GetHashCode());
@@ -484,6 +488,10 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
                     MouseDropPointer = buffer.ReadVariableInt32();
                     break;
                 }
+                case IconAppearanceProperty.VisFlags: {
+                    VisFlags = (VisFlags)buffer.ReadVariableInt32();
+                    break;
+                }
                 default:
                     throw new Exception($"Invalid property {property}");
             }
@@ -531,6 +539,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         result.MouseDropZone = MouseDropZone;
         result.MouseOverPointer = MouseOverPointer;
         result.MouseDropPointer = MouseDropPointer;
+        result.VisFlags = VisFlags;
 
         result.Overlays.EnsureCapacity(Overlays.Length);
         result.Underlays.EnsureCapacity(Underlays.Length);
@@ -557,7 +566,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
 
         if (Name != MutableAppearance.Default.Name) {
             buffer.Write((byte)IconAppearanceProperty.Name);
-            buffer.Write(Name);
+            buffer.Write(Name ?? string.Empty);
         }
 
         if (Desc != MutableAppearance.Default.Desc) {
@@ -774,6 +783,11 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         if (MouseDropPointer != MutableAppearance.Default.MouseDropPointer) {
             buffer.Write((byte)IconAppearanceProperty.MouseDropPointer);
             buffer.WriteVariableInt32(MouseDropPointer);
+        }
+
+        if (VisFlags != MutableAppearance.Default.VisFlags) {
+            buffer.Write((byte)IconAppearanceProperty.VisFlags);
+            buffer.WriteVariableInt32((int)VisFlags);
         }
 
         buffer.Write((byte)IconAppearanceProperty.End);

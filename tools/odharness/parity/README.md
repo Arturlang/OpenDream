@@ -111,6 +111,9 @@ Render pages:
 - `render.py` finds the map by the magenta corner markers and checks the page code tile. Then it compares
   each cell. A cell passes when the share of pixels with a channel difference over 24 is under `tol[0]`
   and the mean difference is under `tol[1]` (default 2% and 3.0).
+- Render pages are taken when both clients show the page code and two shots in a row are the same, so a page
+  takes under a second. `--settle S` is the longest wait for a page that keeps changing (animations).
+  Shots use `winshot.py` (PrintWindow from Python); `win32.ps1 shot` is the fallback.
 
 Browser probes:
 - `s.probe`: `js` is the body of an async function. The return value is recorded as JSON.

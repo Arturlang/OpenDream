@@ -11,12 +11,15 @@ internal static class DreamProcNativeGenerator {
         var genObj = (DreamObjectGenerator)src!;
 
         switch (genObj.Generator) {
+            // Generators use the numbers of rand(), so rand_seed() sets them too
+            case GeneratorColor colorGen:
+                return new DreamValue(colorGen.Generate(bundle.DreamManager.Random));
             case IGeneratorNum numGen: {
-                var result = numGen.Generate(IoCManager.Resolve<IRobustRandom>());
+                var result = numGen.Generate(bundle.DreamManager.Random);
                 return new DreamValue(result);
             }
             case IGeneratorVector vecGen: {
-                var rand = IoCManager.Resolve<IRobustRandom>();
+                var rand = bundle.DreamManager.Random;
                 var resultObj = vecGen.PrefersVector3
                     ? DreamObjectVector.CreateFromValue(vecGen.GenerateVector3(rand), bundle.ObjectTree)
                     : DreamObjectVector.CreateFromValue(vecGen.GenerateVector2(rand), bundle.ObjectTree);

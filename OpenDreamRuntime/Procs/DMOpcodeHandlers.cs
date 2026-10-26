@@ -417,16 +417,12 @@ namespace OpenDreamRuntime.Procs {
             }
         }
 
+        private static readonly (int Value, string Numeral)[] RomanNumerals = [
+            (1000, "m"), (900, "cm"), (500, "d"), (400, "cd"), (100, "c"), (90, "xc"),
+            (50, "l"), (40, "xl"), (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")
+        ];
+
         private static void ToRoman(ref StringBuilder formattedString, ReadOnlySpan<DreamValue> interps, int nextInterpIndex, bool upperCase) {
-            char[] arr;
-            if(upperCase) {
-                arr = new[] { 'M', 'D', 'C', 'L', 'X', 'V', 'I' };
-            } else {
-                arr = new[] { 'm', 'd', 'c', 'l', 'x', 'v', 'i' };
-            }
-
-            int[] numArr = new[] { 1000, 500, 100, 50, 10, 5, 1 };
-
             if(!interps[nextInterpIndex].TryGetValueAsFloat(out float value)) {
                 return;
             }
@@ -447,15 +443,9 @@ namespace OpenDreamRuntime.Procs {
             }
 
             var intValue = (int)value;
-            var i = 0;
-
-            while (intValue != 0) {
-                if(intValue >= numArr[i]) {
-                    intValue -= numArr[i];
-                    formattedString.Append(arr[i]);
-                } else {
-                    i++;
-                }
+            foreach (var (numeralValue, numeral) in RomanNumerals) {
+                for (; intValue >= numeralValue; intValue -= numeralValue)
+                    formattedString.Append(upperCase ? numeral.ToUpperInvariant() : numeral);
             }
         }
 
@@ -481,7 +471,7 @@ namespace OpenDreamRuntime.Procs {
                     //Interp values
                     case FormatSuffix.StringifyWithArticle:{
                         // TODO: use postPrefix for \th interpolation
-                        formattedString.Append(StringifyForInterpolation(interps[nextInterpIndex], state));
+                        formattedString.Append(StringifyForInterpolation(interps[nextInterpIndex], state, formattedString.Length == 0));
                         prevInterpIndex = nextInterpIndex;
                         nextInterpIndex++;
                         continue;
@@ -502,7 +492,8 @@ namespace OpenDreamRuntime.Procs {
                             } else {
                                 formattedString.Append(dreamObject.GetNameUnformatted());
                             }
-                        } else if (interps[nextInterpIndex].TryGetValueAsString(out var interpStr)) {
+                        } else if (postPrefix is not (FormatSuffix.LowerRoman or FormatSuffix.UpperRoman) &&
+                                   interps[nextInterpIndex].TryGetValueAsString(out var interpStr)) {
                             formattedString.Append(StringFormatDecoder.RemoveFormatting(interpStr));
                         }
 
@@ -543,6 +534,8 @@ namespace OpenDreamRuntime.Procs {
 
                                 objectName.Dispose();
                             }
+                        } else if (interps[nextInterpIndex].TryGetValueAsString(out var textValue) && !DreamObject.StringIsProper(textValue)) {
+                            formattedString.Append(formatType == FormatSuffix.UpperDefiniteArticle ? "The " : "the ");
                         }
 
                         continue;
@@ -624,20 +617,13 @@ namespace OpenDreamRuntime.Procs {
                             // Need to call stringy to make sure its the right length to cut
                             formattedString.Length -= interps[prevInterpIndex].Stringify().Length;
                             formattedString.Append(ordinalNumber);
-                            switch (ordinalNumber) {
-                                case 1:
-                                    formattedString.Append("st");
-                                    break;
-                                case 2:
-                                    formattedString.Append("nd");
-                                    break;
-                                case 3:
-                                    formattedString.Append("rd");
-                                    break;
-                                default:
-                                    formattedString.Append("th");
-                                    break;
-                            }
+                            int lastDigits = ordinalNumber % 100;
+                            formattedString.Append(lastDigits is < 0 or (>= 11 and <= 13) ? "th" : (lastDigits % 10) switch {
+                                1 => "st",
+                                2 => "nd",
+                                3 => "rd",
+                                _ => "th"
+                            });
                         } else if (interp.IsNull) {
                             formattedString.Append("0th");
                         } else if(interp.TryGetValueAsString(out var interpString)) {
@@ -704,12 +690,12 @@ namespace OpenDreamRuntime.Procs {
             return ProcStatus.Continue;
         }
 
-        private static string StringifyForInterpolation(DreamValue value, DMProcState state) {
+        private static string StringifyForInterpolation(DreamValue value, DMProcState state, bool atTextStart) {
             if (!value.TryGetValueAsDreamObject<DreamObject>(out var dreamObject))
                 return value.Stringify();
 
             if (!dreamObject.TryOperatorStringify(state, out var operatorResult))
-                return value.Stringify();
+                return dreamObject.GetTextName(atTextStart);
 
             string result = operatorResult.Stringify();
             operatorResult.Dispose();
@@ -957,6 +943,13 @@ namespace OpenDreamRuntime.Procs {
             if (first.TryGetValueAsDreamResource(out _) || first.TryGetValueAsDreamObject<DreamObjectIcon>(out _)) {
                 result = IconOperation(state, BlendType.Add, first, second);
             } else if (first.TryGetValueAsDreamObject(out var firstObj)) {
+                if (firstObj is DreamObjectPixloc) {
+                    // Assigned back, so an atom's pixloc += moves the atom
+                    var appended = firstObj.OperatorAppend(second);
+                    state.AssignReference(reference, appended);
+                    return appended;
+                }
+
                 if (firstObj != null) {
                     state.PopReference(reference);
                     return firstObj.OperatorAppend(second);
@@ -1301,6 +1294,9 @@ namespace OpenDreamRuntime.Procs {
 
                     state.Push(new DreamValue(first.MustGetValueAsFloat() / secondFloat));
                     break;
+                case DreamValue.DreamValueType.Float when second.TryGetValueAsDreamObject<DreamObjectVector>(out _):
+                    state.Push(first); // A number divided by a vector stays the same, as in BYOND
+                    break;
                 case DreamValue.DreamValueType.DreamObject:
                     var result = first.MustGetValueAsDreamObject()!.OperatorDivide(second, state);
 
@@ -1320,6 +1316,9 @@ namespace OpenDreamRuntime.Procs {
             using var first = state.GetReferenceValue(reference, peek: true);
 
             if (first.TryGetValueAsFloat(out var firstFloat) || first.IsNull) {
+                if (second.TryGetValueAsDreamObject<DreamObjectVector>(out _))
+                    throw new DMException($"Undefined operation: {first.Stringify()} /= {second}");
+
                 var secondFloat = second.UnsafeGetValueAsFloat(); // Non-numbers are always treated as 0 here
                 DreamValue result = new DreamValue(firstFloat / secondFloat);
                 state.AssignReference(reference, result);
@@ -1372,7 +1371,8 @@ namespace OpenDreamRuntime.Procs {
             using var second = state.Pop();
             using var first = state.Pop();
 
-            state.Push(ModulusValues(first, second));
+            using var result = ModulusValues(first, second);
+            state.Push(result);
             return ProcStatus.Continue;
         }
 
@@ -1380,7 +1380,8 @@ namespace OpenDreamRuntime.Procs {
             using var second = state.Pop();
             using var first = state.Pop();
 
-            state.Push(ModulusModulusValues(first, second));
+            using var result = ModulusModulusValues(first, second);
+            state.Push(result);
             return ProcStatus.Continue;
         }
 
@@ -1388,7 +1389,7 @@ namespace OpenDreamRuntime.Procs {
             using var second = state.Pop();
             var reference = state.ReadReference();
             using var first = state.GetReferenceValue(reference, peek: true);
-            var result = ModulusValues(first, second);
+            using var result = ModulusValues(first, second, inPlace: true);
 
             state.AssignReference(reference, result);
             state.Push(result);
@@ -1399,7 +1400,7 @@ namespace OpenDreamRuntime.Procs {
             using var second = state.Pop();
             var reference = state.ReadReference();
             using var first = state.GetReferenceValue(reference, peek: true);
-            var result = ModulusModulusValues(first, second);
+            using var result = ModulusModulusValues(first, second, inPlace: true);
 
             state.AssignReference(reference, result);
             state.Push(result);
@@ -1450,9 +1451,20 @@ namespace OpenDreamRuntime.Procs {
 
         public static ProcStatus Negate(DMProcState state) {
             using var first = state.Pop();
+            if (first.TryGetValueAsDreamObject<DreamObjectVector>(out var vector)) {
+                using var negated = new DreamValue(vector.Negated());
+                state.Push(negated);
+                return ProcStatus.Continue;
+            }
+
+            if (first.TryGetValueAsDreamObject<DreamObjectPixloc>(out _)) {
+                state.Push(new DreamValue(-0f)); // As BYOND
+                return ProcStatus.Continue;
+            }
+
             float value = first.UnsafeGetValueAsFloat();
 
-            state.Push(new DreamValue(-value));
+            state.Push(new DreamValue(value == 0 ? 0 : -value)); // BYOND gives 0, not -0
             return ProcStatus.Continue;
         }
 
@@ -1477,9 +1489,14 @@ namespace OpenDreamRuntime.Procs {
             DreamValue result;
             switch (first.Type) {
                 case DreamValue.DreamValueType.DreamObject when !first.IsNull: {
-                    using var opResult = first.MustGetValueAsDreamObject()!.OperatorRemove(second);
+                    var firstObject = first.MustGetValueAsDreamObject()!;
+                    using var opResult = firstObject.OperatorRemove(second);
 
-                    state.PopReference(reference);
+                    // Assigned back, so an atom's pixloc -= moves the atom
+                    if (firstObject is DreamObjectPixloc)
+                        state.AssignReference(reference, opResult);
+                    else
+                        state.PopReference(reference);
                     state.Push(opResult);
                     return ProcStatus.Continue;
                 }
@@ -1749,6 +1766,8 @@ namespace OpenDreamRuntime.Procs {
         public static ProcStatus CallStatement(DMProcState state) {
             var argumentsInfo = state.ReadProcArguments();
             using var source = state.Pop();
+            // Null for call(a), where a is a proc reference
+            using var procId = state.Pop();
 
             switch (source.Type) {
                 case DreamValue.DreamValueType.DreamObject: {
@@ -1759,7 +1778,6 @@ namespace OpenDreamRuntime.Procs {
                         return CallExtLoaded(state, externalProc, arguments);
                     }
 
-                    using var procId = state.Pop();
                     DreamProc? proc = null;
 
                     switch (procId.Type) {
@@ -1788,8 +1806,18 @@ namespace OpenDreamRuntime.Procs {
                     return state.Call(proc, state.Instance, arguments);
                 }
                 case DreamValue.DreamValueType.String:
+                    // BYOND does not look up a proc by name in call("name")
+                    if (procId.IsNull) {
+                        // Clear the arguments from the stack. An arglist gives its own error, which BYOND does not show.
+                        try {
+                            state.PopProcArguments(null, argumentsInfo).Dispose();
+                        } catch (DMException) { }
+
+                        throw new DMException("bad proc");
+                    }
+
                     // DLL Invoke
-                    return CallExt(state, source, argumentsInfo);
+                    return CallExt(state, source, procId, argumentsInfo);
 
                 default:
                     throw new DMException($"Call statement has an invalid source ({source})");
@@ -1975,15 +2003,24 @@ namespace OpenDreamRuntime.Procs {
 
         public static ProcStatus Sqrt(DMProcState state) {
             float a = state.UnsafePopAsFloat();
+            if (a < 0)
+                throw new DMException($"illegal: sqrt({(float.IsInfinity(a) ? "-inf" : a.ToString("F6", System.Globalization.CultureInfo.InvariantCulture))})");
+
             float result = SharedOperations.Sqrt(a);
 
             state.Push(new DreamValue(result));
             return ProcStatus.Continue;
         }
 
+        /// <summary>log(base, X). Values that are not numbers are 0. X and the base must not be 0 or less, and the base not 1.</summary>
         public static ProcStatus Log(DMProcState state) {
-            float baseValue = state.UnsafePopAsFloat();
-            float value = state.UnsafePopAsFloat();
+            using var baseArg = state.Pop();
+            using var valueArg = state.Pop();
+            valueArg.TryGetValueAsFloat(out var value);
+            baseArg.TryGetValueAsFloat(out var baseValue);
+            if (value <= 0 || baseValue <= 0 || baseValue == 1)
+                throw new DMException($"log({DreamProcNativeHelpers.FormatSignificant(baseValue, 6)},{DreamProcNativeHelpers.FormatSignificant(value, 6)}) is not computable");
+
             float result = SharedOperations.Log(value, baseValue);
 
             state.Push(new DreamValue(result));
@@ -1991,7 +2028,11 @@ namespace OpenDreamRuntime.Procs {
         }
 
         public static ProcStatus LogE(DMProcState state) {
-            float y = state.UnsafePopAsFloat();
+            using var arg = state.Pop();
+            arg.TryGetValueAsFloat(out var y);
+            if (y <= 0)
+                throw new DMException($"log({DreamProcNativeHelpers.FormatSignificant(y, 6)}) is not computable");
+
             float result = SharedOperations.Log(y);
 
             state.Push(new DreamValue(result));
@@ -2080,12 +2121,13 @@ namespace OpenDreamRuntime.Procs {
             using var d = state.Pop();
             using var l = state.Pop();
 
-            if (!l.TryGetValueAsDreamObject<DreamObjectAtom>(out var loc)) {
+            // An area has no step. A dir that is not a number is 0.
+            if (!l.TryGetValueAsDreamObject<DreamObjectAtom>(out var loc) || loc is DreamObjectArea) {
                 state.Push(DreamValue.Null);
                 return ProcStatus.Continue;
             }
 
-            var dir = d.IsNull ? 0 : d.MustGetValueAsInteger();
+            d.TryGetValueAsInteger(out var dir);
 
             state.Push(new(DreamProcNativeHelpers.GetStep(state.Proc.AtomManager, state.Proc.DreamMapManager, loc, (AtomDirection)dir)));
             return ProcStatus.Continue;
@@ -2101,6 +2143,17 @@ namespace OpenDreamRuntime.Procs {
         public static ProcStatus GetDir(DMProcState state) {
             using var loc2R = state.Pop();
             using var loc1R = state.Pop();
+
+            // Pixlocs compare their pixel positions
+            if (loc1R.TryGetValueAsDreamObject<DreamObjectPixloc>(out var pixloc1) &&
+                loc2R.TryGetValueAsDreamObject<DreamObjectPixloc>(out var pixloc2)) {
+                float dx = pixloc2.X - pixloc1.X, dy = pixloc2.Y - pixloc1.Y;
+                var pixlocDir = (dy > 0 ? AtomDirection.North : dy < 0 ? AtomDirection.South : AtomDirection.None) |
+                                (dx > 0 ? AtomDirection.East : dx < 0 ? AtomDirection.West : AtomDirection.None);
+
+                state.Push(new DreamValue((int)pixlocDir));
+                return ProcStatus.Continue;
+            }
 
             if (!loc1R.TryGetValueAsDreamObject<DreamObjectAtom>(out var loc1)) {
                 state.Push(new DreamValue(0));
@@ -2118,85 +2171,78 @@ namespace OpenDreamRuntime.Procs {
 
         public static ProcStatus Gradient(DMProcState state) {
             var argumentInfo = state.ReadProcArguments();
+            DreamValue result;
 
-            DreamValue gradientIndex = default, gradientColorSpace = DreamValue.Null;
-            List<DreamValue> gradientValues = new();
-
-            // Arguments need specially handled due to the fact that index can be either a keyed arg or the last arg
-            // This is kinda ridiculous...
+            // With named arguments the index must be named too
             if (argumentInfo.Type == DMCallArgumentsType.FromStackKeyed) {
                 var stack = state.PopCount(argumentInfo.StackSize);
-                var argumentCount = argumentInfo.StackSize / 2;
-
-                gradientValues.EnsureCapacity(argumentCount - 1);
-                for (int i = 0; i < argumentCount; i++) {
-                    using var argumentKey = stack[i * 2];
-                    using var argumentValue = stack[i * 2 + 1];
-
-                    if (argumentKey.TryGetValueAsString(out var argumentKeyStr)) {
-                        if (argumentKeyStr == "index") {
-                            gradientIndex = argumentValue;
-                            continue;
-                        }
-
-                        if (argumentKeyStr == "space") {
-                            gradientColorSpace = argumentValue;
-                            continue;
-                        }
+                try {
+                    var items = new List<DreamValue>(stack.Length / 2);
+                    DreamValue? index = null, space = null;
+                    for (int i = 0; i < stack.Length; i += 2) {
+                        stack[i].TryGetValueAsString(out var key);
+                        if (key == "index")
+                            index = stack[i + 1];
+                        else if (key == "space")
+                            space = stack[i + 1];
+                        else
+                            items.Add(stack[i + 1]);
                     }
 
-                    if (i == argumentCount - 1 && gradientIndex == default) {
-                        gradientIndex = argumentValue;
-                        continue;
+                    // gradient(list, index) takes its index by position and its space from the list
+                    if (items.Count > 0 && items[0].TryGetValueAsDreamList(out _)) {
+                        index = items.Count > 1 ? items[1] : null;
+                        space = null;
+                        items.RemoveRange(1, items.Count - 1);
                     }
 
-                    gradientValues.Add(argumentValue);
+                    if (index is not { } indexValue)
+                        throw new DMException("missing index");
+                    result = CalculateGradient(items, space ?? DreamValue.Null, indexValue);
+                } finally {
+                    foreach (var value in stack)
+                        value.Dispose();
                 }
             } else if (argumentInfo.Type == DMCallArgumentsType.FromArgumentList) {
-                using var argListStack = state.Pop();
-                if (!argListStack.TryGetValueAsDreamList(out var argList))
+                using var argListValue = state.Pop();
+                if (!argListValue.TryGetValueAsDreamList(out var argList))
                     throw new DMException("Invalid gradient() arguments");
 
-                var argListValues = argList.EnumerateValues().ToList();
-
-                gradientValues.EnsureCapacity(argListValues.Count - 1);
-                for (int i = 0; i < argListValues.Count; i++) {
-                    var value = argListValues[i];
-
-                    if (value.TryGetValueAsString(out var argumentKey)) {
-                        if (argumentKey == "index") {
-                            gradientIndex = argList.GetValue(value);
-                            continue;
-                        }
-
-                        if (argumentKey == "space") {
-                            gradientColorSpace = argList.GetValue(value);
-                            continue;
-                        }
+                var items = new List<DreamValue>();
+                DreamValue? index = null, space = null;
+                bool keyed = false;
+                foreach (var value in argList.EnumerateValues()) {
+                    value.TryGetValueAsString(out var key);
+                    if (key == "index" && argList.ContainsKey(value)) {
+                        index = argList.GetValue(value);
+                        keyed = true;
+                    } else if (key == "space" && argList.ContainsKey(value)) {
+                        space = argList.GetValue(value);
+                        keyed = true;
+                    } else {
+                        items.Add(value);
                     }
-
-                    if (i == argListValues.Count - 1 && gradientIndex == default) {
-                        gradientIndex = value;
-                        continue;
-                    }
-
-                    gradientValues.Add(value);
                 }
+
+                // Without named arguments the last one is the index, as in a plain call
+                if (!keyed && items.Count > 0) {
+                    index = items[^1];
+                    items.RemoveAt(items.Count - 1);
+                }
+
+                if (index is not { } indexValue)
+                    throw new DMException("missing index");
+                result = CalculateGradient(items, space ?? DreamValue.Null, indexValue);
             } else {
                 using var arguments = state.PopProcArguments(null, argumentInfo);
+                var items = new List<DreamValue>(arguments.Count);
+                for (int i = 0; i < arguments.Count - 1; i++)
+                    items.Add(arguments.Values[i]);
 
-                gradientIndex = arguments.Values[^1];
-                for (int i = 0; i < arguments.Count - 1; i++) {
-                    gradientValues.Add(arguments.Values[i]);
-                }
+                result = CalculateGradient(items, DreamValue.Null, arguments.Count > 0 ? arguments.Values[^1] : DreamValue.Null);
             }
 
-            if (gradientIndex == default)
-                throw new DMException("No gradient index given");
-
-            state.Push(CalculateGradient(gradientValues, gradientColorSpace, gradientIndex));
-            gradientColorSpace.Dispose();
-            gradientIndex.Dispose();
+            state.Push(result);
             return ProcStatus.Continue;
         }
 
@@ -2211,7 +2257,7 @@ namespace OpenDreamRuntime.Procs {
             var values = new (string?, float?)[arguments.Count];
             for (int i = 0; i < argumentsArray.Length; i++) {
                 var arg = argumentsArray[i];
-                var argValue = arg.Value.UnsafeGetValueAsFloat();
+                float? argValue = arg.Value.IsNull ? null : arg.Value.UnsafeGetValueAsFloat();
 
                 if (arg.Key.TryGetValueAsString(out var argName)) {
                     values[i] = (argName, argValue);
@@ -2508,27 +2554,47 @@ namespace OpenDreamRuntime.Procs {
             return ProcStatus.Continue;
         }
 
+        /// <summary>
+        /// pick(w1; v1, w2; v2, ...). A weight that is not a number is 0. At least one weight must not be 0.
+        /// A pick past every cumulative weight, as with NaN or infinite weights, takes the last value.
+        /// </summary>
         public static ProcStatus PickWeighted(DMProcState state) {
             int count = state.ReadInt();
 
-            (DreamValue Value, float CumulativeWeight)[] values = new (DreamValue, float)[count];
-            float totalWeight = 0;
-            for (int i = 0; i < count; i++) {
-                using var value = state.Pop();
-                using var weightStack = state.Pop();
-                if (!weightStack.TryGetValueAsFloat(out var weight))
-                    weight = 100;
-
-                totalWeight += weight;
-                values[i] = (value, totalWeight);
+            // The stack has the last pair on top
+            var values = new DreamValue[count];
+            var weights = new float[count];
+            for (int i = count - 1; i >= 0; i--) {
+                values[i] = state.Pop();
+                using var weightValue = state.Pop();
+                weights[i] = weightValue.TryGetValueAsFloat(out var weight) ? weight : 0;
             }
 
-            double pick = state.DreamManager.Random.NextFloat() * totalWeight;
-            for (int i = 0; i < values.Length; i++) {
-                if (pick < values[i].CumulativeWeight) {
-                    state.Push(values[i].Value);
+            float totalWeight = 0;
+            foreach (var weight in weights)
+                totalWeight += weight;
+
+            if (totalWeight == 0) {
+                foreach (var value in values)
+                    value.Dispose();
+                throw new DMException("At least one element must have non-zero probability");
+            }
+
+            float pick = state.DreamManager.Random.NextFloat() * totalWeight;
+            int chosen = count - 1;
+            float cumulative = 0;
+            for (int i = 0; i < count; i++) {
+                cumulative += weights[i];
+                if (pick < cumulative) {
+                    chosen = i;
                     break;
                 }
+            }
+
+            state.Push(values[chosen]);
+            for (int i = 0; i < count; i++) {
+                if (i != chosen)
+                    values[i].Dispose();
             }
 
             return ProcStatus.Continue;
@@ -2541,7 +2607,9 @@ namespace OpenDreamRuntime.Procs {
                 using var value = state.Pop();
 
                 List<DreamValue> values;
-                if (value.TryGetValueAsDreamList(out var list)) {
+                if (value.TryGetValueAsIDreamList(out var list)) {
+                    if (list is not DreamList)
+                        throw new DMException("cannot read from list");
                     values = list.EnumerateValues().ToList();
                 } else {
                     state.Push(value);
@@ -2572,7 +2640,6 @@ namespace OpenDreamRuntime.Procs {
             using var probability = state.Pop();
 
             if (probability.TryGetValueAsFloat(out float probabilityValue)) {
-                probabilityValue = Math.Clamp(probabilityValue / 100, 0, 1);
                 int result = state.DreamManager.Random.Prob(probabilityValue) ? 1 : 0;
 
                 state.Push(new DreamValue(result));
@@ -2646,11 +2713,15 @@ namespace OpenDreamRuntime.Procs {
             using var right = state.Pop();
 
             if (leftRef.Type == DMReference.Type.ListIndex) {
-                state.GetIndexReferenceValues(leftRef, out _, out var indexing, peek: true);
+                state.GetIndexReferenceValues(leftRef, out var outputIndex, out var indexing, peek: true);
 
                 if (indexing.TryGetValueAsDreamObject<DreamObjectSavefile>(out _)) {
                     // Savefiles get some special treatment.
-                    // "savefile[A] << B" is the same as "savefile[A] = B"
+                    // "savefile[A] << B" is the same as "savefile[A] = B", but an A that is not text does nothing
+                    if (!outputIndex.TryGetValueAsString(out _)) {
+                        state.PopReference(leftRef);
+                        return ProcStatus.Continue;
+                    }
 
                     state.AssignReference(leftRef, right);
                     return ProcStatus.Continue;
@@ -3209,7 +3280,27 @@ namespace OpenDreamRuntime.Procs {
             }
         }
 
-        private static DreamValue ModulusValues(DreamValue first, DreamValue second) {
+        /// <summary>% and %% of a vector, or of a pixloc as vector(x, y). Only a vector changes in place.</summary>
+        private static bool TryVectorModulus(DreamValue first, DreamValue second, bool fractional, bool inPlace, out DreamValue result) {
+            if (first.TryGetValueAsDreamObject<DreamObjectVector>(out var vector)) {
+                result = vector.Modulus(second, fractional, inPlace);
+                return true;
+            }
+
+            if (first.TryGetValueAsDreamObject<DreamObjectPixloc>(out var pixloc)) {
+                result = pixloc.Modulus(second, fractional);
+                return true;
+            }
+
+            result = default;
+            return false;
+        }
+
+        [MustDisposeResource]
+        private static DreamValue ModulusValues(DreamValue first, DreamValue second, bool inPlace = false) {
+            if (TryVectorModulus(first, second, false, inPlace, out var vectorResult))
+                return vectorResult;
+
             if (first.TryGetValueAsInteger(out var firstInt) || first.IsNull) {
                 if (second.TryGetValueAsInteger(out var secondInt)) {
                     return new DreamValue(firstInt % secondInt);
@@ -3219,7 +3310,11 @@ namespace OpenDreamRuntime.Procs {
             throw new DMException($"Invalid modulus operation on {first} and {second}");
         }
 
-        private static DreamValue ModulusModulusValues(DreamValue first, DreamValue second) {
+        [MustDisposeResource]
+        private static DreamValue ModulusModulusValues(DreamValue first, DreamValue second, bool inPlace = false) {
+            if (TryVectorModulus(first, second, true, inPlace, out var vectorResult))
+                return vectorResult;
+
             if (first.TryGetValueAsFloat(out var firstFloat) && second.TryGetValueAsFloat(out var secondFloat)) {
                 // BYOND docs say that A %% B is equivalent to B * fract(A/B)
                 // BREAKING CHANGE: The floating point precision is slightly different between OD and BYOND, giving slightly different values
@@ -3231,141 +3326,151 @@ namespace OpenDreamRuntime.Procs {
             throw new DMException("Invalid modulusmodulus operation on " + first + " and " + second);
         }
 
-        private static DreamValue CalculateGradient(List<DreamValue> gradientValues, DreamValue colorSpaceValue, DreamValue indexValue) {
-            if (gradientValues.Count == 1) {
-                if (!gradientValues[0].TryGetValueAsDreamList(out var gradientList))
-                    throw new DMException("Invalid gradient() values; expected either a list or at least 2 values");
-
-                gradientValues = gradientList.EnumerateValues().ToList();
-            }
-
-            if (!indexValue.TryGetValueAsFloat(out float index))
-                throw new FormatException("Failed to parse index as float");
-
-            colorSpaceValue.TryGetValueAsInteger(out var colorSpace);
-
-            bool loop = gradientValues.Contains(new("loop"));
-
-            // true: look for int: false look for color
-            bool colorOrInt = true;
-
-            float workingFloat = 0;
-            float maxValue = 1;
-            float minValue = 0;
-            float leftBound = 0;
-            float rightBound = 1;
-
-            Color? left = null;
-            Color? right = null;
-
-            foreach (DreamValue value in gradientValues) {
-                if (colorOrInt && value.TryGetValueAsFloat(out float flt)) { // Int
-                    colorOrInt = false;
-                    workingFloat = flt;
-                    maxValue = Math.Max(maxValue, flt);
-                    minValue = Math.Min(minValue, flt);
-                    continue; // Successful parse
-                }
-
-                if (!value.TryGetValueAsString(out string? strValue)) {
-                    strValue = "#00000000";
-                }
-
-                if (strValue == "loop") continue;
-
-                if (!ColorHelpers.TryParseColor(strValue, out Color color))
-                    color = new(0, 0, 0, 0);
-
-                if (loop && index >= maxValue) {
-                    index %= maxValue;
-                }
-
-                if (workingFloat >= index) {
-                    right = color;
-                    rightBound = workingFloat;
-                    break;
-                } else {
-                    left = color;
-                    leftBound = workingFloat;
-                }
-
-                if (colorOrInt) {
-                    workingFloat = 1;
-                }
-
-                colorOrInt = true;
-            }
-
-            // Convert the index to a 0-1 range
-            float normalized = (index - leftBound) / (rightBound - leftBound);
-
-            // Cheap way to make sure the gradient works at the extremes (eg 1 and 0)
-            if (!left.HasValue || (right.HasValue && normalized.Equals(1f)) || (right.HasValue && normalized == 0)) {
-                if (right?.AByte == 255) {
-                    return new DreamValue(right.Value.ToHexNoAlpha().ToLower());
-                }
-
-                return new DreamValue(right?.ToHex().ToLower() ?? "#00000000");
-            } else if (!right.HasValue) {
-                if (left.Value.AByte == 255) {
-                    return new DreamValue(left.Value.ToHexNoAlpha().ToLower());
-                }
-
-                return new DreamValue(left.Value.ToHex().ToLower());
-            } else if (!left.HasValue && !right.HasValue) {
-                throw new InvalidOperationException("Failed to find any colors");
-            }
-
-            Color returnVal;
-            switch (colorSpace) {
-                case 0: // RGB
-                    returnVal = Color.InterpolateBetween(left.GetValueOrDefault(), right.GetValueOrDefault(), normalized);
-                    break;
-                case 1 or 2: // HSV/HSL
-                    Vector4 vec1 = Color.ToHsv(left.GetValueOrDefault());
-                    Vector4 vec2 = Color.ToHsv(right.GetValueOrDefault());
-
-                    // Some precision is lost when converting back to HSV at very small values this fixes that issue
-                    if (normalized < 0.05f) {
-                        normalized += 0.001f;
+        /// <summary>
+        /// gradient() as in BYOND. A number before a color is its position, and a number with no color is a transparent stop.
+        /// Colors without a position are spaced evenly between their neighbors, from 0 to 1.
+        /// </summary>
+        private static DreamValue CalculateGradient(List<DreamValue> items, DreamValue spaceValue, DreamValue indexValue) {
+            // gradient(list, index): the items and the space come from the list, and an index that is not a number or list is 0
+            bool listForm = items.Count > 0 && items[0].TryGetValueAsDreamList(out _);
+            if (listForm && items.Count > 1)
+                throw new DMException(items[0].MustGetValueAsDreamList().GetLength() == 0 ? "bad gradient" : "missing index");
+            if (listForm) {
+                var list = items[0].MustGetValueAsDreamList();
+                items = new List<DreamValue>();
+                foreach (var value in list.EnumerateValues()) {
+                    if (value.TryGetValueAsString(out var key) && key == "space" && list.ContainsKey(value)) {
+                        spaceValue = list.GetValue(value);
+                        continue;
                     }
 
-                    // This time it's overshooting
-                    // dw these numbers are insanely arbitrary
-                    if(normalized > 0.9f) {
-                        normalized -= 0.00445f;
-                    }
-
-                    float newHue;
-                    float delta = vec2.X - vec1.X;
-                    if (vec1.X > vec2.X) {
-                        (vec1.X, vec2.X) = (vec2.X, vec1.X);
-                        delta = -delta;
-                        normalized = 1 - normalized;
-                    }
-
-                    if (delta > 0.5f) { // 180deg
-                        vec1.X += 1f; // 360deg
-                        newHue = (vec1.X + normalized * (vec2.X - vec1.X)) % 1; // 360deg
-                    } else {
-                        newHue = vec1.X + normalized * delta;
-                    }
-
-                    Vector4 holder = new(
-                        newHue,
-                        vec1.Y + normalized * (vec2.Y - vec1.Y),
-                        vec1.Z + normalized * (vec2.Z - vec1.Z),
-                        vec1.W + normalized * (vec2.W - vec1.W));
-
-                    returnVal = Color.FromHsv(holder);
-                    break;
-                default:
-                    throw new NotSupportedException("Cannot interpolate colorspace");
+                    items.Add(value);
+                }
             }
 
-            if (returnVal.AByte == 255)
-                return new DreamValue(returnVal.ToHexNoAlpha().ToLower());
-            return new DreamValue(returnVal.ToHex().ToLower());
+            float index;
+            if (indexValue.TryGetValueAsFloat(out var indexFloat))
+                index = indexFloat;
+            else if (listForm)
+                index = 0;
+            else
+                throw new DMException("missing index");
+
+            var transparent = new Color(0, 0, 0, 0);
+            var positions = new List<float?>();
+            var colors = new List<Color>();
+            bool loop = false;
+            float? pending = null;
+            foreach (var item in items) {
+                if (item.TryGetValueAsFloat(out var position)) {
+                    if (pending != null) {
+                        positions.Add(pending);
+                        colors.Add(transparent);
+                    }
+
+                    pending = position;
+                    continue;
+                }
+
+                item.TryGetValueAsString(out var text);
+                if (text == "loop") {
+                    loop = true;
+                    continue;
+                }
+
+                if (pending == null && text == null)
+                    continue;
+
+                positions.Add(pending);
+                colors.Add(text != null && DreamProcNativeRoot.TryParseRgb2NumColor(text, out var color, out _) ? color : transparent);
+                pending = null;
+            }
+
+            if (pending != null) {
+                positions.Add(pending);
+                colors.Add(transparent);
+            }
+
+            if (positions.Count == 0)
+                throw new DMException("bad gradient");
+
+            positions[0] ??= 0;
+            positions[^1] ??= Math.Max(1, positions.Max() ?? 1);
+            for (int i = 1; i < positions.Count; i++) {
+                if (positions[i] != null)
+                    continue;
+
+                int known = i + 1;
+                while (positions[known] == null)
+                    known++;
+
+                float start = positions[i - 1]!.Value, end = positions[known]!.Value;
+                for (int j = i; j < known; j++)
+                    positions[j] = start + (end - start) * (j - i + 1) / (known - i + 1);
+            }
+
+            // Stops go in order of position. The sort is stable, and NaN goes last.
+            var order = Enumerable.Range(0, positions.Count)
+                .OrderBy(i => float.IsNaN(positions[i]!.Value) ? float.PositiveInfinity : positions[i]!.Value).ToArray();
+            positions = order.Select(i => positions[i]).ToList();
+            colors = order.Select(i => colors[i]).ToList();
+
+            // A loop repeats from 0, or the first position if it is negative, to the last position, at least every 1
+            if (loop) {
+                float low = Math.Min(positions[0]!.Value, 0);
+                index = low + (index - low) % Math.Max(positions[^1]!.Value - low, 1);
+            }
+
+            if (float.IsNaN(index))
+                return new DreamValue("#00000000");
+
+            int stop = 0;
+            if (index >= positions[0]) {
+                while (stop + 1 < positions.Count && index >= positions[stop + 1])
+                    stop++;
+            }
+
+            float left = positions[stop]!.Value;
+            if (stop + 1 == positions.Count || !(index > left) || !(positions[stop + 1] > left))
+                return new DreamValue(GradientHex(colors[stop].RByte, colors[stop].GByte, colors[stop].BByte, colors[stop].AByte));
+
+            float t = (index - left) / (positions[stop + 1]!.Value - left);
+            Color a = colors[stop], b = colors[stop + 1];
+            byte alpha = Lerp(a.AByte, b.AByte, t);
+            spaceValue.TryGetValueAsFloat(out var spaceFloat);
+            var space = SharedOperations.ToColorSpace(spaceFloat);
+            if (space == SharedOperations.ColorSpace.RGB)
+                return new DreamValue(GradientHex(Lerp(a.RByte, b.RByte, t), Lerp(a.GByte, b.GByte, t), Lerp(a.BByte, b.BByte, t), alpha));
+
+            var (h1, s1, v1) = ToColorSpace(space, a);
+            var (h2, s2, v2) = ToColorSpace(space, b);
+            // The hue takes the short way around. At 180 degrees it goes down.
+            double delta = h2 - h1;
+            if (delta >= 180)
+                delta -= 360;
+            else if (delta < -180)
+                delta += 360;
+
+            double hue = ((h1 + delta * t) % 360 + 360) % 360;
+            var (r, g, bl) = SharedOperations.ToRgb(space, hue, s1 + (s2 - s1) * t, v1 + (v2 - v1) * t);
+            return new DreamValue(GradientHex(r, g, bl, alpha));
+
+            // BYOND adds the float difference and truncates
+            static byte Lerp(byte from, byte to, float t) {
+                float difference = (to - from) * t;
+                return (byte)Math.Clamp((int)(from + difference), 0, 255);
+            }
+
+            static string GradientHex(byte r, byte g, byte b, byte a) =>
+                a == 255 ? $"#{r:x2}{g:x2}{b:x2}" : $"#{r:x2}{g:x2}{b:x2}{a:x2}";
+
+            static (double, double, double) ToColorSpace(SharedOperations.ColorSpace space, Color color) {
+                if (space == SharedOperations.ColorSpace.HCY)
+                    return SharedOperations.RgbToHcy(color.R, color.G, color.B);
+
+                var vector = space == SharedOperations.ColorSpace.HSV ? Color.ToHsv(color) : Color.ToHsl(color);
+                return (vector.X * 360, vector.Y * 100, vector.Z * 100);
+            }
         }
 
         private static DreamValue IconOperation(DMProcState state, BlendType blendType, DreamValue icon, DreamValue blend) {

@@ -4,7 +4,7 @@
 	var/animate_movement = FORWARD_STEPS
 	var/list/locs = null
 	var/glide_size = 0
-	var/step_size
+	var/step_size = 32
 	var/tmp/bound_x
 	var/tmp/bound_y
 	var/tmp/bound_width
@@ -17,13 +17,31 @@
 
 	proc/Bump(atom/Obstacle)
 
+	// Returns 32 for a slide to a turf next to this one, and 1 for other moves
 	proc/Move(atom/NewLoc, Dir=0) as num
-		if (isnull(NewLoc) || loc == NewLoc)
+		// The direction is set before the move, also when the move fails. Without Dir, it is from x and y alone.
+		// A Dir that is not a number is 0.
+		if (!isnum(Dir))
+			Dir = 0
+		if (Dir)
+			dir = Dir & 255
+		if (isnull(NewLoc))
 			return FALSE
+		if (loc == NewLoc)
+			return TRUE
+		if (!Dir && isturf(loc) && isturf(NewLoc))
+			var/new_dir = 0
+			if (NewLoc.x > loc.x)
+				new_dir |= EAST
+			else if (NewLoc.x < loc.x)
+				new_dir |= WEST
+			if (NewLoc.y > loc.y)
+				new_dir |= NORTH
+			else if (NewLoc.y < loc.y)
+				new_dir |= SOUTH
+			if (new_dir)
+				dir = new_dir
 
-		if (Dir != 0)
-			dir = Dir
-		
 		var/area/oldarea = isarea(loc?.loc) ? loc.loc : null
 		var/area/newarea = isarea(NewLoc.loc) ? NewLoc.loc : null
 		var/consider_area = (oldarea != newarea)
@@ -35,28 +53,27 @@
 			// Area second
 			if (consider_area && !isnull(oldarea) && !oldarea.Exit(src, NewLoc))
 				return FALSE
-			// Ensure the atoms on the turf also permit this exit
-			for (var/atom/movable/exiting in loc)
-				if (exiting != src)
-					if (!exiting.Uncross(src))
-						return FALSE
 
+		__od_set_blocker(src, null)
 		var/loc_entered = NewLoc.Enter(src, loc)
 		var/area_entered = !consider_area || isnull(newarea) || newarea.Enter(src, loc)
 		if (!loc_entered || !area_entered)
+			// Bump the atom that refused, or the turf when an Enter() override refused
+			var/atom/blocker = __od_take_blocker(src)
 			if (!area_entered)
 				src.Bump(newarea)
-			if (!loc_entered)
-				for (var/atom/content in NewLoc.contents)
-					src.Bump(content)
-					
+			else if (blocker)
+				src.Bump(blocker)
+			else if (isturf(NewLoc))
+				src.Bump(NewLoc)
+
 			return FALSE
 		else
 			var/atom/oldloc = loc
 			loc = NewLoc
 
 			// First, call Exited() on the old turf and Uncrossed() on its contents
-			oldloc?.Exited(src, loc)
+			oldloc?.Exited(src, NewLoc)
 			for (var/atom/movable/uncrossed in oldloc)
 				uncrossed.Uncrossed(src)
 			
@@ -74,4 +91,6 @@
 			if (consider_area)
 				newarea?.Entered(src, oldloc)
 
+			if (isturf(oldloc) && isturf(loc) && oldloc.z == loc.z && max(abs(oldloc.x - loc.x), abs(oldloc.y - loc.y)) == 1)
+				return 32
 			return TRUE

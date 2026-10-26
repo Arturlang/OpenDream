@@ -25,7 +25,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
 
     private static Stack<MutableAppearance> _mutableAppearancePool = new();
 
-    [ViewVariables] public string Name = string.Empty;
+    [ViewVariables] public string? Name; // Null is not "": BYOND keeps them apart
     [ViewVariables] public string? Desc = string.Empty;
     [ViewVariables] public int? Icon;
     [ViewVariables] public string? IconState;
@@ -59,6 +59,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
     [ViewVariables] public bool MouseDropZone;
     [ViewVariables] public int MouseOverPointer;
     [ViewVariables] public int MouseDropPointer;
+    [ViewVariables] public VisFlags VisFlags;
 
     /// <summary>
     /// Used by atoms to mark what mouse events are enabled. Doesn't mean anything outside the context of atoms.
@@ -148,6 +149,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         MouseDropZone = appearance.MouseDropZone;
         MouseOverPointer = appearance.MouseOverPointer;
         MouseDropPointer = appearance.MouseDropPointer;
+        VisFlags = appearance.VisFlags;
 
         Overlays.Clear();
         Underlays.Clear();
@@ -208,6 +210,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         if (MouseDropZone != appearance.MouseDropZone) return false;
         if (MouseOverPointer != appearance.MouseOverPointer) return false;
         if (MouseDropPointer != appearance.MouseDropPointer) return false;
+        if (VisFlags != appearance.VisFlags) return false;
 
         for (int i = 0; i < Filters.Count; i++) {
             if (appearance.Filters[i] != Filters[i]) return false;
@@ -302,6 +305,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         hashCode.Add(MouseDropZone);
         hashCode.Add(MouseOverPointer);
         hashCode.Add(MouseDropPointer);
+        hashCode.Add(VisFlags);
 
         foreach (var overlay in Overlays) {
             hashCode.Add(overlay.GetHashCode());
@@ -342,7 +346,9 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
             Color = Color.White;
         }
 
-        Alpha = (byte)(Color.A * 255);
+        // The color's alpha is the alpha var, as in BYOND. Keeping it in Color too would apply it twice.
+        Alpha = (byte)Math.Round(Color.A * 255);
+        Color = Color.WithAlpha(1f);
     }
 
     /// <summary>
@@ -352,6 +358,11 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         if (TryRepresentMatrixAsRgbaColor(matrix, out var matrixColor)) {
             Color = matrixColor.Value;
             ColorMatrix = ColorMatrix.Identity;
+            if (Color.A < 1f) { // As for a color text, the alpha goes to the alpha var
+                Alpha = (byte)Math.Round(Color.A * 255);
+                Color = Color.WithAlpha(1f);
+            }
+
             return;
         }
 
@@ -384,6 +395,19 @@ public enum AppearanceFlags {
     PixelScale = 512,
     PassMouse = 1024,
     TileMover = 2048
+}
+
+[Flags]
+public enum VisFlags {
+    None = 0,
+    InheritIcon = 1,
+    InheritIconState = 2,
+    InheritDir = 4,
+    InheritLayer = 8,
+    InheritPlane = 16,
+    InheritId = 32,
+    Underlay = 64,
+    Hide = 128
 }
 
 [Flags] //kinda, but only EASE_IN and EASE_OUT are used as bitflags, everything else is an enum
@@ -462,6 +486,7 @@ public enum IconAppearanceProperty : byte {
         MouseDropZone,
         MouseOverPointer,
         MouseDropPointer,
+        VisFlags,
         Id,
         End
     }

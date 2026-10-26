@@ -33,10 +33,12 @@ public static class BrowserBridgeScript {
     }
 
     public static string FormatOutputArguments(string value) {
+        // As BYOND: "&" and ";" both split arguments, and an empty last part is dropped ("" is no arguments)
         var result = new StringBuilder();
-        var parts = value.Split('&');
+        var parts = value.Split(['&', ';']);
+        var count = parts[^1].Length == 0 ? parts.Length - 1 : parts.Length;
 
-        for (var i = 0; i < parts.Length; i++) {
+        for (var i = 0; i < count; i++) {
             if (i > 0)
                 result.Append(',');
 

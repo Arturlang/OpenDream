@@ -8,6 +8,69 @@ light_mode unshaded;
 uniform lowp mat4 colorMatrix;
 uniform lowp vec4 offsetVector; // The final row of the 4x5 matrix it kinda is
 uniform bool isPlaneMaster; // True when the source is an already-premultiplied render target
+uniform highp int colorSpace; // The color filter's space: 0 RGB, 1 HSV, 2 HSL, 3 HCY. Hue is 0 to 1.
+
+// The RGB of a hue at full chroma
+highp vec3 hue_rgb(highp float h) {
+    highp float s = mod(h * 6.0, 6.0);
+    highp float x = 1.0 - abs(mod(s, 2.0) - 1.0);
+    if (s < 1.0) return vec3(1.0, x, 0.0);
+    if (s < 2.0) return vec3(x, 1.0, 0.0);
+    if (s < 3.0) return vec3(0.0, 1.0, x);
+    if (s < 4.0) return vec3(0.0, x, 1.0);
+    if (s < 5.0) return vec3(x, 0.0, 1.0);
+    return vec3(1.0, 0.0, x);
+}
+
+highp float rgb_hue(highp vec3 c, highp float maxC, highp float chroma) {
+    if (chroma <= 0.0) return 0.0;
+    highp float h;
+    if (maxC == c.r) h = (c.g - c.b) / chroma;
+    else if (maxC == c.g) h = (c.b - c.r) / chroma + 2.0;
+    else h = (c.r - c.g) / chroma + 4.0;
+    return mod(h / 6.0, 1.0);
+}
+
+const highp vec3 LUMA = vec3(0.299, 0.587, 0.114);
+
+highp vec3 to_space(highp vec3 c) {
+    highp float maxC = max(c.r, max(c.g, c.b));
+    highp float minC = min(c.r, min(c.g, c.b));
+    highp float chroma = maxC - minC;
+    highp float h = rgb_hue(c, maxC, chroma);
+    if (colorSpace == 1)
+        return vec3(h, maxC > 0.0 ? chroma / maxC : 0.0, maxC);
+    if (colorSpace == 2) {
+        highp float l = (maxC + minC) / 2.0;
+        highp float d = 1.0 - abs(2.0 * l - 1.0);
+        return vec3(h, d > 0.0 ? chroma / d : 0.0, l);
+    }
+
+    // HCY: chroma is relative to the largest chroma the hue can have at this luma
+    highp float y = dot(c, LUMA);
+    if (chroma <= 0.0) return vec3(0.0, 0.0, y);
+    highp float hueLuma = dot(hue_rgb(h), LUMA);
+    chroma *= y < hueLuma ? hueLuma / y : (1.0 - hueLuma) / (1.0 - y);
+    return vec3(h, chroma, y);
+}
+
+highp vec3 from_space(highp vec3 c) {
+    highp vec3 hue = hue_rgb(c.x);
+    if (colorSpace == 1) {
+        highp float chroma = c.z * c.y;
+        return hue * chroma + (c.z - chroma);
+    }
+    if (colorSpace == 2) {
+        highp float chroma = (1.0 - abs(2.0 * c.z - 1.0)) * c.y;
+        return hue * chroma + (c.z - chroma / 2.0);
+    }
+
+    highp float hueLuma = dot(hue, LUMA);
+    highp float maxChroma = hueLuma <= 0.0 ? 1.0 : min(c.z / hueLuma, hueLuma >= 1.0 ? 1.0 : (1.0 - c.z) / (1.0 - hueLuma));
+    highp float chroma = c.y * maxChroma;
+    return hue * chroma + (c.z - chroma * hueLuma);
+}
+
 void fragment() {
     // The world pipeline stores raw sRGB bytes: no conversion on sample or write.
     highp vec4 oldColor = zTexture(UV);
@@ -17,26 +80,33 @@ void fragment() {
     if (isPlaneMaster && oldColor.a > 0.0001) {
         oldColor.rgb /= oldColor.a;
     }
-    COLOR[0] =  oldColor[0] * colorMatrix[0][0] + 
-                oldColor[1] * colorMatrix[0][1] + 
-                oldColor[2] * colorMatrix[0][2] + 
+    if (colorSpace != 0)
+        oldColor.rgb = to_space(oldColor.rgb);
+
+    COLOR[0] =  oldColor[0] * colorMatrix[0][0] +
+                oldColor[1] * colorMatrix[0][1] +
+                oldColor[2] * colorMatrix[0][2] +
                 oldColor[3] * colorMatrix[0][3];
-				
-    COLOR[1] =  oldColor[0] * colorMatrix[1][0] + 
-                oldColor[1] * colorMatrix[1][1] + 
-                oldColor[2] * colorMatrix[1][2] + 
+
+    COLOR[1] =  oldColor[0] * colorMatrix[1][0] +
+                oldColor[1] * colorMatrix[1][1] +
+                oldColor[2] * colorMatrix[1][2] +
                 oldColor[3] * colorMatrix[1][3];
-				
-    COLOR[2] =  oldColor[0] * colorMatrix[2][0] + 
-                oldColor[1] * colorMatrix[2][1] + 
-                oldColor[2] * colorMatrix[2][2] + 
+
+    COLOR[2] =  oldColor[0] * colorMatrix[2][0] +
+                oldColor[1] * colorMatrix[2][1] +
+                oldColor[2] * colorMatrix[2][2] +
                 oldColor[3] * colorMatrix[2][3];
-				
-    COLOR[3] =  oldColor[0] * colorMatrix[3][0] + 
-                oldColor[1] * colorMatrix[3][1] + 
-                oldColor[2] * colorMatrix[3][2] + 
+
+    COLOR[3] =  oldColor[0] * colorMatrix[3][0] +
+                oldColor[1] * colorMatrix[3][1] +
+                oldColor[2] * colorMatrix[3][2] +
                 oldColor[3] * colorMatrix[3][3];
     COLOR = COLOR + offsetVector;
+
+    // Space values are clamped before they go back to RGB: hue does not wrap
+    if (colorSpace != 0)
+        COLOR.rgb = from_space(clamp(COLOR.rgb, 0.0, 1.0));
     if (isPlaneMaster) {
         COLOR.rgb *= COLOR.a;
     }

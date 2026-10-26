@@ -1,0 +1,25 @@
+blend_mode none;
+light_mode unshaded;
+
+uniform highp float x;
+uniform highp float y;
+uniform highp float size; // Blur per pixel of distance from the centre
+uniform highp float offset;
+
+// Averages along the line to the centre, (x, y) from the middle of the image. UV is y-up.
+void fragment() {
+    highp vec2 texSize = 1.0 / TEXTURE_PIXEL_SIZE;
+    highp vec2 pixel = UV * texSize;
+    highp vec2 fromCentre = pixel - (texSize / 2.0 + vec2(x, y));
+    const highp float SAMPLES = 24.0;
+    highp vec3 rgb = vec3(0.0);
+    highp float alpha = 0.0;
+    for (highp float i = 0.0; i <= SAMPLES; i++) {
+        highp float t = (i / SAMPLES - 0.5) * size + offset * size;
+        highp vec4 c = zTexture((pixel + fromCentre * t) / texSize);
+        rgb += c.rgb * c.a;
+        alpha += c.a;
+    }
+
+    COLOR = alpha > 0.0 ? vec4(rgb / alpha, alpha / (SAMPLES + 1.0)) : vec4(0.0);
+}

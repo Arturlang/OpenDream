@@ -73,14 +73,34 @@ class Live:
         for e in self.engines:
             self.wait_line(e, "#CLIENT", 180)
         self.place()
+        self._watch_memory()
+
+    def _watch_memory(self):
+        """Samples the OpenDream server and client every second, for procmem's log and the peaks printed at stop."""
+        import threading
+        import procmem
+        self._mem = {name: procmem.Watch(f"{self.suite} {name}") for name in ("od_server", "od_client") if "od" in self.engines}
+        self._mem_stop = threading.Event()
+
+        def loop():
+            while not self._mem_stop.wait(1.0):
+                for name, watch in self._mem.items():
+                    watch.note(procs.pid(name))
+
+        threading.Thread(target=loop, daemon=True).start()
 
     def stop(self):
+        if getattr(self, "_mem_stop", None):
+            self._mem_stop.set()
+            for watch in self._mem.values():
+                if watch.peak:
+                    print(f"{watch.label}: peak {watch.peak:.0f} MB private", flush=True)
         for e in self.engines:
             try:
                 self.cmd(e, cmd="quit")
             except Exception:
                 pass
-        time.sleep(1)
+        time.sleep(0.3)
         procs.stop()
 
     def place(self):
@@ -92,7 +112,7 @@ class Live:
                     odh.ps("place", pid, "-W", w, "-H", h, "-X", 0 if e == "od" else w, "-Y", 0)
                     break
                 except SystemExit:
-                    time.sleep(1)
+                    time.sleep(0.3)
 
     def client_pid(self, engine):
         return procs.pid("od_client" if engine == "od" else "by_client")
@@ -150,5 +170,10 @@ class Live:
         SHOTS.mkdir(parents=True, exist_ok=True)
         pid = self.client_pid(engine)
         f = SHOTS / f"{self.suite}_{name}_{engine}.png"
-        odh.ps("shot", pid, "-Out", f)
+        try:
+            # In process: starting PowerShell for each shot cost about 0.6 s
+            import winshot
+            winshot.capture(pid, odh.TITLE or None).save(f)
+        except Exception:
+            odh.ps("shot", pid, "-Out", f)
         return f

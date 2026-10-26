@@ -15,6 +15,8 @@ namespace OpenDreamShared.Network.Messages {
         /// Popup chrome, from browse()'s titlebar and can_close options
         public bool Titlebar = true;
         public bool CanClose = true;
+        public bool CanResize = true;
+        public bool CanMinimize = true;
         public Vector2i Size;
 
         public override void ReadFromBuffer(NetIncomingMessage buffer, IRobustSerializer serializer) {
@@ -25,6 +27,8 @@ namespace OpenDreamShared.Network.Messages {
             Display = buffer.ReadBoolean();
             Titlebar = buffer.ReadBoolean();
             CanClose = buffer.ReadBoolean();
+            CanResize = buffer.ReadBoolean();
+            CanMinimize = buffer.ReadBoolean();
             buffer.ReadPadBits();
 
             if (hasWindow)
@@ -49,6 +53,8 @@ namespace OpenDreamShared.Network.Messages {
             buffer.Write(Display);
             buffer.Write(Titlebar);
             buffer.Write(CanClose);
+            buffer.Write(CanResize);
+            buffer.Write(CanMinimize);
             buffer.WritePadBits();
 
             if (Window != null)

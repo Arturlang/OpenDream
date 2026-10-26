@@ -185,8 +185,10 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     /// <param name="commandName">Command-name to look for</param>
     /// <returns>The ID, target, and verb information if a verb was found</returns>
     public (int Id, ClientObjectReference Src, VerbInfo VerbInfo)? FindVerbWithCommandName(string commandName) {
+        // "my_verb" is the command "my-verb". The underscore form still works.
+        commandName = commandName.Replace('_', '-');
         foreach (var verb in GetExecutableVerbs(true)) {
-            if (verb.VerbInfo.GetCommandName() == commandName)
+            if (verb.VerbInfo.GetCommandName().Replace('_', '-') == commandName)
                 return verb;
         }
 

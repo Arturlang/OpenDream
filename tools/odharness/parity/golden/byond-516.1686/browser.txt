@@ -31,7 +31,7 @@ js#1ae5f00ff9	j:{"mainwindow.type":"MAIN","mainwindow.map.type":"MAP","mainwindo
 js#99e44d5db4	j:{"size":""}
 js#ecf767c860	j:{"size":"","type":""}
 js#b87077123b	j:{"windows":"mainwindow"}
-js#10638093f4	j:{"windows":"mainwindow","panes":"mainwindow","menus":"","macros":""}
+js#10638093f4	j:{"windows":"mainwindow","panes":"","menus":"","macros":""}
 js#2aa72a6d50	j:{"windows":"mainwindow"}
 js#a0e7550a12	j:["anchor1","anchor2","auto-format","background-color","border","drop-zone","flash","font-family","font-size","font-style","inner-background-color","is-default","is-disabled","is-transparent","is-visible","on-hide","on-show","on-size","pos","right-click","runtime","saved-params","show-history","show-url","size","text-color","type","use-title"]
 js#454476aa36	j:["anchor1","anchor2","background-color","border","drop-zone","flash","font-family","font-size","font-style","icon-size","is-default","is-disabled","is-transparent","is-visible","letterbox","on-hide","on-show","on-size","pos","right-click","runtime","saved-params","size","style","text-color","text-mode","type","view-size","zoom","zoom-mode"]
@@ -92,7 +92,7 @@ js#f7181c606c	j:{"type":"MAP"}
 js#b1a695fdde	j:{"mainwindow.type":"MAIN","mainwindow.map.type":"MAP","mainwindow.probe.type":"BROWSER"}
 js#893ef67418	j:{"size":""}
 js#39b4bf8c3c	j:{"windows":"mainwindow"}
-js#6b49ac71dc	j:{"windows":"mainwindow","panes":"mainwindow","menus":"","macros":""}
+js#6b49ac71dc	j:{"windows":"mainwindow","panes":"","menus":"mainwindow","macros":""}
 js#efb0e8b6fa	j:["anchor1","anchor2","auto-format","background-color","border","drop-zone","flash","font-family","font-size","font-style","inner-background-color","is-default","is-disabled","is-transparent","is-visible","on-hide","on-show","on-size","pos","right-click","runtime","saved-params","show-history","show-url","size","text-color","type","use-title"]
 js#2f79dace24	j:[1,"object"]
 js#3ed7aebffb	j:{"type":"BROWSER"}
@@ -104,15 +104,15 @@ js#41b8c2634b	j:{"after":{"title":"é😀"},"restored":{"title":"parity"}}
 js#083ecac660	j:{"after":{"title":"parity"},"restored":{"title":"parity"}}
 js#e06c34aaba	j:{"after":{"title":"parity"},"restored":{"title":"parity"}}
 js#24a1ac8211	j:{"after":{"size":{"x":640,"y":480}},"restored":{"size":{"x":640,"y":480}}}
-rt#b571015254	j:[["exists:MAIN","browser:BROWSER","visible:true"]]
-rt#c8df0921df	j:[["size:200x150","inner-size:200x150","type:MAIN","can-close:true","can-resize:true","can-minimize:true","titlebar:true","is-pane:false"],["exists:MAIN","browser:BROWSER","visible:true"],["exists:MAIN","browser:BROWSER","visible:false"]]
-rt#3a2b08d47b	j:[["size:400x400","inner-size:400x400","type:MAIN","can-close:true","can-resize:true","can-minimize:true","titlebar:true","is-pane:false"],["exists:MAIN","browser:BROWSER","visible:false"],["exists:MAIN","browser:BROWSER","visible:true"]]
-rt#01781a2246	j:[["size:200x150","inner-size:200x150","type:MAIN","can-close:false","can-resize:true","can-minimize:true","titlebar:true","is-pane:false"],["exists:MAIN","browser:BROWSER","visible:false"],["exists:MAIN","browser:BROWSER","visible:true"]]
-rt#103dcdcdf4	j:[["size:200x150","inner-size:200x150","type:MAIN","can-close:true","can-resize:false","can-minimize:true","titlebar:true","is-pane:false"],["exists:MAIN","browser:BROWSER","visible:false"],["exists:MAIN","browser:BROWSER","visible:true"]]
-rt#25f7056184	j:[["size:200x150","inner-size:200x150","type:MAIN","can-close:true","can-resize:true","can-minimize:true","titlebar:false","is-pane:false"],["exists:MAIN","browser:BROWSER","visible:false"],["exists:MAIN","browser:BROWSER","visible:true"]]
-rt#5809842464	j:[["size:200x150","inner-size:200x150","type:MAIN","can-close:false","can-resize:false","can-minimize:false","titlebar:false","is-pane:false"],["exists:MAIN","browser:BROWSER","visible:false"],["exists:MAIN","browser:BROWSER","visible:true"]]
-rt#71d1cdc27d	j:[["size:200x150","inner-size:200x150","type:MAIN","can-close:true","can-resize:true","can-minimize:true","titlebar:true","is-pane:false"],["exists:MAIN","browser:BROWSER","visible:false"],["exists:MAIN","browser:BROWSER","visible:true"]]
-rt#bd82d7d4d9	j:[["size:210x120","inner-size:210x120","type:MAIN","can-close:true","can-resize:false","can-minimize:true","titlebar:true","is-pane:false"],["size:220x130","can-close:false"],["exists:MAIN","browser:BROWSER","visible:false"],["exists:MAIN","browser:BROWSER","visible:false"]]
+rt#b571015254	j:[["exists:MAIN","browser:BROWSER","visible:true"],["size:200x150","inner-size:200x150","type:MAIN","can-close:true","can-resize:true","can-minimize:true","titlebar:true","is-pane:false"],["exists:MAIN","browser:BROWSER","visible:false"]]
+rt#c8df0921df	j:[["exists:MAIN","browser:BROWSER","visible:true"],["size:400x400","inner-size:400x400","type:MAIN","can-close:true","can-resize:true","can-minimize:true","titlebar:true","is-pane:false"],["exists:MAIN","browser:BROWSER","visible:false"]]
+rt#3a2b08d47b	j:[["exists:MAIN","browser:BROWSER","visible:true"],["size:200x150","inner-size:200x150","type:MAIN","can-close:false","can-resize:true","can-minimize:true","titlebar:true","is-pane:false"],["exists:MAIN","browser:BROWSER","visible:false"]]
+rt#01781a2246	j:[["exists:MAIN","browser:BROWSER","visible:true"],["size:200x150","inner-size:200x150","type:MAIN","can-close:true","can-resize:false","can-minimize:true","titlebar:true","is-pane:false"],["exists:MAIN","browser:BROWSER","visible:false"]]
+rt#103dcdcdf4	j:[["exists:MAIN","browser:BROWSER","visible:true"],["size:200x150","inner-size:200x150","type:MAIN","can-close:true","can-resize:true","can-minimize:true","titlebar:false","is-pane:false"],["exists:MAIN","browser:BROWSER","visible:false"]]
+rt#25f7056184	j:[["exists:MAIN","browser:BROWSER","visible:true"],["size:200x150","inner-size:200x150","type:MAIN","can-close:false","can-resize:false","can-minimize:false","titlebar:false","is-pane:false"],["exists:MAIN","browser:BROWSER","visible:false"]]
+rt#5809842464	j:[["exists:MAIN","browser:BROWSER","visible:true"],["size:200x150","inner-size:200x150","type:MAIN","can-close:true","can-resize:true","can-minimize:true","titlebar:true","is-pane:false"],["exists:MAIN","browser:BROWSER","visible:false"]]
+rt#71d1cdc27d	j:[["exists:MAIN","browser:BROWSER","visible:true"],["size:210x120","inner-size:210x120","type:MAIN","can-close:true","can-resize:false","can-minimize:true","titlebar:true","is-pane:false"],["exists:MAIN","browser:BROWSER","visible:false"]]
+rt#bd82d7d4d9	j:[["size:220x130","can-close:false"],["exists:MAIN","browser:BROWSER","visible:false"]]
 rt#829ab02a76	j:[["title:browser x t"]]
 rt#a97fc0766c	j:[["type:BROWSER","parent:browser_x_pb","is-default:false","anchor1:0,0","anchor2:100,100"]]
 rt#cccd674a1e	j:[["browser_x_pw.type=MAIN;browser_x_pw.browser.type=BROWSER"]]

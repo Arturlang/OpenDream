@@ -143,12 +143,7 @@ internal static class DreamProcNativeMatrix {
     /// <summary> Turns a given matrix a given amount of degrees clockwise. </summary>
     /// <returns> Returns a new matrix which has been rotated </returns>
     public static DreamValue _NativeProc_TurnInternal(DreamObjectTree objectTree, DreamObjectMatrix src, float angle) {
-        var (angleSin, angleCos) = ((float, float))Math.SinCos(Math.PI / 180.0 * angle);
-        if (float.IsSubnormal(angleSin)) // FIXME: Think of a better solution to bad results for some angles.
-            angleSin = 0;
-        if (float.IsSubnormal(angleCos))
-            angleCos = 0;
-
+        var (angleSin, angleCos) = DreamObjectMatrix.RotationSinCos(angle);
         var rotationMatrix = DreamObjectMatrix.MakeMatrix(objectTree ,angleCos, angleSin, 0, -angleSin, angleCos, 0);
         DreamObjectMatrix.MultiplyMatrix(src, rotationMatrix);
         rotationMatrix.DecRef();
