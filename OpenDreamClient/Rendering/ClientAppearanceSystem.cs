@@ -79,6 +79,12 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     private readonly Dictionary<uint, List<Action<ImmutableAppearance>>> _appearanceLoadCallbacks = new();
     private readonly Dictionary<uint, DreamIcon> _turfIcons = new();
     private readonly Dictionary<DreamFilter, ShaderInstance> _filterShaders = new();
+
+    // The filters used this frame. Kept apart from the filters: a key that changes breaks the dictionary.
+    private readonly HashSet<DreamFilter> _usedFilters = new();
+
+    // The frame of each icon used by an alpha or layer filter: texture, y-up UV rect, size in pixels
+    private readonly Dictionary<int, (Texture Texture, Box2 Rect, Vector2 Size)> _iconFrames = new();
     private readonly Dictionary<(int X, int Y, int Z), Flick> _turfFlicks = new();
     private readonly Dictionary<EntityUid, Flick> _movableFlicks = new();
     private bool _receivedAllAppearancesMsg;
@@ -115,6 +121,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         _appearanceLoadCallbacks.Clear();
         _turfIcons.Clear();
         _filterShaders.Clear();
+        _iconFrames.Clear();
         _turfFlicks.Clear();
         _movableFlicks.Clear();
     }
@@ -266,16 +273,48 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     }
 
     public void ResetFilterUsageFlags() {
-        foreach (DreamFilter key in _filterShaders.Keys) {
-            key.Used = false;
-        }
+        _usedFilters.Clear();
     }
 
     public void CleanUpUnusedFilters() {
         foreach (DreamFilter key in _filterShaders.Keys) {
-            if (!key.Used)
+            if (!_usedFilters.Contains(key))
                 _filterShaders.Remove(key);
         }
+    }
+
+    /// <summary>False while a resource the filter needs is still loading. Its result must be drawn again later.</summary>
+    public bool IsFilterReady(DreamFilter filter) {
+        return filter switch {
+            DreamFilterAlpha { Icon: not 0, RenderSource: null or "" } alpha => _iconFrames.ContainsKey(alpha.Icon),
+            DreamFilterLayer { Icon: not 0, RenderSource: null or "" } layer => _iconFrames.ContainsKey(layer.Icon),
+            _ => true
+        };
+    }
+
+    /// <summary>
+    /// The first state's first frame of an icon, for a filter. False while the icon loads; it is ready on a later frame.
+    /// </summary>
+    private bool TryGetIconFrame(int icon, out (Texture Texture, Box2 Rect, Vector2 Size) iconFrame) {
+        if (_iconFrames.TryGetValue(icon, out iconFrame))
+            return true;
+
+        _dreamResourceManager.LoadResourceAsync<DMIResource>(icon, rsc => {
+            var stateName = System.Linq.Enumerable.FirstOrDefault(rsc.Description.States.Keys);
+            var frames = rsc.GetState(stateName)?.GetFrames(AtomDirection.South);
+            if (frames is not { Length: > 0 })
+                return;
+
+            // The frame in y-up UV, as AtlasTexture does it
+            var frame = frames[0];
+            var (width, height) = frame.SourceTexture.Size;
+            var region = frame.SubRegion;
+            var rect = new Box2(region.Left / width, (height - region.Bottom) / height,
+                region.Right / width, (height - region.Top) / height);
+            _iconFrames[rsc.Id] = (frame.SourceTexture, rect, frame.Size);
+        });
+
+        return false;
     }
 
     public ShaderInstance GetFilterShader(DreamFilter filter, Dictionary<string, IRenderTexture> renderSourceLookup) {
@@ -289,6 +328,10 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                     instance.SetParameter("flags",alpha.Flags);
                     break;
                 case DreamFilterAngularBlur angularBlur:
+                    instance.SetParameter("x", angularBlur.X);
+                    instance.SetParameter("y", angularBlur.Y);
+                    instance.SetParameter("size", angularBlur.Size);
+                    instance.SetParameter("offset", angularBlur.Offset);
                     break;
                 case DreamFilterBloom bloom:
                     break;
@@ -299,7 +342,8 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                     //Since SWSL doesn't support 4x5 matrices, we need to get a bit silly.
                     instance.SetParameter("colorMatrix", color.Color.GetMatrix4());
                     instance.SetParameter("offsetVector", color.Color.GetOffsetVector());
-                    //TODO: Support the alternative colour mappings.
+                    // Spaces BYOND does not know are RGB
+                    instance.SetParameter("colorSpace", color.Space is >= 0 and <= 3 ? (int)color.Space : 0);
                     break;
                 }
                 case DreamFilterDisplace displace:
@@ -314,9 +358,31 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                     instance.SetParameter("shadow_color", dropShadow.Color);
                     // TODO: offset
                     break;
-                case DreamFilterLayer layer:
+                case DreamFilterLayer layer: {
+                    instance.SetParameter("x", layer.X);
+                    instance.SetParameter("y", layer.Y);
+                    instance.SetParameter("flags", (int)layer.Flags);
+                    instance.SetParameter("blend", (int)layer.BlendMode);
+                    instance.SetParameter("layer_color", new Vector4(layer.Color.R, layer.Color.G, layer.Color.B, layer.Color.A));
+
+                    // The shader maps the image back into the layer, so it needs the inverse transform.
+                    // Transform holds BYOND's matrix(a, b, c, d, e, f) as M11 = a, M12 = d, M21 = b, M22 = e, M31 = c, M32 = f.
+                    var t = layer.Transform;
+                    float det = t.M11 * t.M22 - t.M21 * t.M12;
+                    if (MathF.Abs(det) < 0.0001f) {
+                        instance.SetParameter("inverse_linear", new Vector4(0, 0, 0, 0));
+                        instance.SetParameter("inverse_offset", new Vector2(float.MaxValue, float.MaxValue));
+                    } else {
+                        float ia = t.M22 / det, ib = -t.M21 / det, id = -t.M12 / det, ie = t.M11 / det;
+                        instance.SetParameter("inverse_linear", new Vector4(ia, ib, id, ie));
+                        instance.SetParameter("inverse_offset", new Vector2(-(ia * t.M31 + ib * t.M32), -(id * t.M31 + ie * t.M32)));
+                    }
+
                     break;
+                }
                 case DreamFilterMotionBlur motionBlur:
+                    instance.SetParameter("x", motionBlur.X);
+                    instance.SetParameter("y", motionBlur.Y);
                     break;
                 case DreamFilterOutline outline:
                     instance.SetParameter("size", outline.Size);
@@ -324,12 +390,23 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                     instance.SetParameter("flags", outline.Flags);
                     break;
                 case DreamFilterRadialBlur radialBlur:
+                    instance.SetParameter("x", radialBlur.X);
+                    instance.SetParameter("y", radialBlur.Y);
+                    instance.SetParameter("size", radialBlur.Size);
+                    instance.SetParameter("offset", radialBlur.Offset);
                     break;
                 case DreamFilterRays rays:
                     break;
                 case DreamFilterRipple ripple:
                     break;
                 case DreamFilterWave wave:
+                    instance.SetParameter("x", wave.X);
+                    instance.SetParameter("y", wave.Y);
+                    instance.SetParameter("size", wave.Size);
+                    instance.SetParameter("offset", wave.Offset);
+                    instance.SetParameter("flags", (int)wave.Flags);
+                    // The shader needs the room this filter adds each side, as BYOND measures the wave across it
+                    instance.SetParameter("pad", (Vector2)wave.CalculateRequiredRenderSpace(Vector2i.Zero, _ => Vector2i.Zero) / 2);
                     break;
                 case DreamFilterGreyscale greyscale:
                     break;
@@ -339,14 +416,36 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         // Texture parameters need reset because different render targets can be used each frame
         switch (filter) {
             case DreamFilterAlpha alpha:
-                if (!string.IsNullOrEmpty(alpha.RenderSource) && renderSourceLookup.TryGetValue(alpha.RenderSource, out var renderSourceTexture))
-                    instance.SetParameter("mask_texture", renderSourceTexture.Texture);
-                else if (alpha.Icon != 0) {
-                    _dreamResourceManager.LoadResourceAsync<DMIResource>(alpha.Icon, rsc => {
-                        instance.SetParameter("mask_texture", rsc.Texture);
-                    });
+                // The mask is one frame: all of a render target, or the first state's first frame of an icon
+                void SetMask(Texture texture, Box2 rect, Vector2 size) {
+                    instance.SetParameter("mask_texture", texture);
+                    instance.SetParameter("mask_rect", new Vector4(rect.Left, rect.Bottom, rect.Right, rect.Top));
+                    instance.SetParameter("mask_size", size);
+                    instance.SetParameter("mask_flip", 0f);
+                }
+
+                if (!string.IsNullOrEmpty(alpha.RenderSource) && renderSourceLookup.TryGetValue(alpha.RenderSource, out var renderSourceTexture)) {
+                    SetMask(renderSourceTexture.Texture, new Box2(0, 0, 1, 1), renderSourceTexture.Size);
+                } else if (alpha.Icon != 0 && TryGetIconFrame(alpha.Icon, out var mask)) {
+                    SetMask(mask.Texture, mask.Rect, mask.Size);
                 } else {
-                    instance.SetParameter("mask_texture", Texture.Transparent);
+                    SetMask(Texture.Transparent, new Box2(0, 0, 1, 1), Vector2.One);
+                }
+
+                break;
+            case DreamFilterLayer layer:
+                void SetLayer(Texture texture, Box2 rect, Vector2 size) {
+                    instance.SetParameter("layer_texture", texture);
+                    instance.SetParameter("layer_rect", new Vector4(rect.Left, rect.Bottom, rect.Right, rect.Top));
+                    instance.SetParameter("layer_size", size);
+                }
+
+                if (!string.IsNullOrEmpty(layer.RenderSource) && renderSourceLookup.TryGetValue(layer.RenderSource, out var layerSource)) {
+                    SetLayer(layerSource.Texture, new Box2(0, 0, 1, 1), layerSource.Size);
+                } else if (layer.Icon != 0 && TryGetIconFrame(layer.Icon, out var layerFrame)) {
+                    SetLayer(layerFrame.Texture, layerFrame.Rect, layerFrame.Size);
+                } else {
+                    SetLayer(Texture.Transparent, new Box2(0, 0, 1, 1), Vector2.One);
                 }
 
                 break;
@@ -364,7 +463,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                 break;
         }
 
-        filter.Used = true;
+        _usedFilters.Add(filter);
         _filterShaders[filter] = instance;
         return instance;
     }
@@ -413,7 +512,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                 if (!TryGetAppearance(reference, out var appearance))
                     break;
 
-                return StringFormatDecoder.RemoveFormatting(appearance.Name);
+                return StringFormatDecoder.RemoveFormatting(appearance.Name ?? string.Empty);
         }
 
         return "<unknown>";

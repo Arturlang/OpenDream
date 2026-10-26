@@ -53,15 +53,15 @@
 	var/maptext_height = 32 
 	var/maptext_x = 0
 	var/maptext_y = 0
-	var/step_x
-	var/step_y
+	var/step_x = 0
+	var/step_y = 0
 	var/render_source
 	var/tmp/mouse_drag_pointer 
 	var/tmp/mouse_drop_pointer = MOUSE_ACTIVE_POINTER
 	var/tmp/mouse_over_pointer
 	var/mouse_drop_zone = FALSE
 	var/render_target
-	var/vis_flags
+	var/vis_flags = 0
 	var/pixloc/pixloc
 
 	proc/Click(location, control, params)

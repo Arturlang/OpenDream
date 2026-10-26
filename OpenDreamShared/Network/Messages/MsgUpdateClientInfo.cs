@@ -19,6 +19,8 @@ public sealed class MsgUpdateClientInfo : NetMessage {
     public bool ShowPopupMenus;
     /// <summary>client.fps: the frame rate the client renders at, 0 for its own default</summary>
     public int Fps;
+    /// <summary>client.color as a color matrix</summary>
+    public ColorMatrix ClientColor = ColorMatrix.Identity;
 
     public override void ReadFromBuffer(NetIncomingMessage buffer, IRobustSerializer serializer) {
         IconSize = buffer.ReadInt32();
@@ -27,6 +29,12 @@ public sealed class MsgUpdateClientInfo : NetMessage {
         ShowPopupMenus = buffer.ReadBoolean();
         CursorResource = buffer.ReadInt32();
         Fps = buffer.ReadInt32();
+        var values = new float[20];
+        for (int i = 0; i < values.Length; i++)
+            values[i] = buffer.ReadFloat();
+        ClientColor = new ColorMatrix(values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7],
+            values[8], values[9], values[10], values[11], values[12], values[13], values[14], values[15],
+            values[16], values[17], values[18], values[19]);
     }
 
     public override void WriteToBuffer(NetOutgoingMessage buffer, IRobustSerializer serializer) {
@@ -37,5 +45,7 @@ public sealed class MsgUpdateClientInfo : NetMessage {
         buffer.Write(ShowPopupMenus);
         buffer.Write(CursorResource);
         buffer.Write(Fps);
+        foreach (var value in ClientColor.GetValues())
+            buffer.Write(value);
     }
 }

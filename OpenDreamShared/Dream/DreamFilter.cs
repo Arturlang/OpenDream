@@ -24,6 +24,10 @@ public partial record DreamFilter {
     [ViewVariables(VVAccess.ReadOnly), DataField("name")]
     public string? FilterName;
 
+    /// <summary>One bit for each var that DM gave a value. A var without a value reads as BYOND's default.</summary>
+    [ViewVariables(VVAccess.ReadOnly), DataField("__set")]
+    public int SetVars;
+
     private static readonly Dictionary<string, Type> FilterTypes = new() {
         ["alpha"] = typeof(DreamFilterAlpha),
         ["angular_blur"] = typeof(DreamFilterAngularBlur),
@@ -87,6 +91,30 @@ public partial record DreamFilter {
             case DreamFilterOutline outline:
                 requiredSpace += new Vector2(outline.Size) * 2;
                 break;
+            case DreamFilterLayer layer:
+                requiredSpace += Vector2.Abs(new(layer.X, layer.Y)) * 2;
+                if (!string.IsNullOrEmpty(layer.RenderSource))
+                    requiredSpace = Vector2.Max(requiredSpace, textureSizeCallback(layer.RenderSource));
+                break;
+            case DreamFilterMotionBlur motionBlur:
+                requiredSpace += Vector2.Abs(new(motionBlur.X, motionBlur.Y)) * 2;
+                break;
+            case DreamFilterWave wave: {
+                // Room for the displacement, along it only. WAVE_BOUNDED (2) keeps the image in its bounds.
+                // The wave shader reads this back: BYOND measures the wave across the padded image.
+                var length = MathF.Sqrt(wave.X * wave.X + wave.Y * wave.Y);
+                if (((int)wave.Flags & 2) != 0 || length == 0)
+                    break;
+
+                // WAVE_SIDEWAYS (1) turns the displacement 90 degrees, so the axes swap
+                var dir = new Vector2(wave.X, wave.Y) / length;
+                if (((int)wave.Flags & 1) != 0)
+                    dir = new Vector2(dir.Y, dir.X);
+
+                requiredSpace.X += MathF.Ceiling(MathF.Abs(wave.Size * dir.X)) * 2;
+                requiredSpace.Y += MathF.Ceiling(MathF.Abs(wave.Size * dir.Y)) * 2;
+                break;
+            }
         }
 
         return (Vector2i)requiredSpace;
@@ -107,6 +135,7 @@ public sealed partial record DreamFilterAngularBlur : DreamFilter {
     [ViewVariables, DataField("x")] public float X;
     [ViewVariables, DataField("y")] public float Y;
     [ViewVariables, DataField("size")] public float Size = 1f;
+    [ViewVariables, DataField("offset")] public float Offset;
 }
 
 [Serializable, NetSerializable]
@@ -136,6 +165,7 @@ public sealed partial record DreamFilterDisplace : DreamFilter {
     [ViewVariables, DataField("size")] public float Size = 1f;
     [ViewVariables, DataField("icon")] public int Icon; // Icon resource ID
     [ViewVariables, DataField("render_source")] public string RenderSource = ""; // String that will require special processing
+    [ViewVariables, DataField("flags")] public float Flags;
 }
 
 [Serializable, NetSerializable]
@@ -153,8 +183,8 @@ public sealed partial record DreamFilterLayer : DreamFilter {
     [ViewVariables, DataField("y")] public float Y;
     [ViewVariables, DataField("icon")] public int Icon; // Icon resource ID
     [ViewVariables, DataField("render_source")] public string RenderSource = ""; // String that will require special processing
-    [ViewVariables, DataField("flags")] public float Flags; // Default is FILTER_OVERLAY = 0
-    [ViewVariables, DataField("color")] public Color Color = Color.Black.WithAlpha(128); // Shit needs to be string or color matrix, because of course one has to be special
+    [ViewVariables, DataField("flags")] public float Flags; // FILTER_UNDERLAY (2) draws the layer under the image
+    [ViewVariables, DataField("color")] public Color Color = Color.White; // No color. BYOND also takes a color matrix here.
     [ViewVariables, DataField("transform")] public Matrix3x2 Transform = Matrix3x2.Identity;
     [ViewVariables, DataField("blend_mode")] public float BlendMode;
 }
@@ -176,7 +206,8 @@ public sealed partial record DreamFilterOutline : DreamFilter {
 public sealed partial record DreamFilterRadialBlur : DreamFilter {
     [ViewVariables, DataField("x")] public float X;
     [ViewVariables, DataField("y")] public float Y;
-    [ViewVariables, DataField("size")] public float Size = 0.01f;
+    [ViewVariables, DataField("size")] public float Size = 1f; // BYOND's default, though its reference says 0.01
+    [ViewVariables, DataField("offset")] public float Offset;
 }
 
 [Serializable, NetSerializable]

@@ -103,11 +103,13 @@ public sealed partial class WindowDescriptor : ControlDescriptor {
     public WindowDescriptor(string id, List<ControlDescriptor>? controlDescriptors = null) {
         ControlDescriptors = controlDescriptors ?? new();
         Id = new DMFPropertyString(id);
+        SavedParams = new("pos;size;is-minimized;is-maximized");
     }
 
     [UsedImplicitly]
     public WindowDescriptor() {
         ControlDescriptors = new();
+        SavedParams = new("pos;size;is-minimized;is-maximized");
     }
 
     public override ControlDescriptor? CreateChildDescriptor(ISerializationManager serializationManager, MappingDataNode attributes) {
@@ -178,6 +180,10 @@ public sealed partial class WindowDescriptor : ControlDescriptor {
 }
 
 public sealed partial class ControlDescriptorChild : ControlDescriptor {
+    public ControlDescriptorChild() {
+        SavedParams = new("splitter");
+    }
+
     [DataField("lock")]
     public DMFPropertyString Lock = new("none");
     [DataField("is-vert")]
@@ -195,6 +201,10 @@ public sealed partial class ControlDescriptorChild : ControlDescriptor {
 }
 
 public sealed partial class ControlDescriptorInput : ControlDescriptor {
+    [DataField("on-focus")]
+    public DMFPropertyString OnFocus = new("");
+    [DataField("on-blur")]
+    public DMFPropertyString OnBlur = new("");
     [DataField("multi-line")]
     public DMFPropertyBool MultiLine = new(false);
     [DataField("is-password")]
@@ -208,6 +218,10 @@ public sealed partial class ControlDescriptorInput : ControlDescriptor {
 }
 
 public sealed partial class ControlDescriptorButton : ControlDescriptor {
+    public ControlDescriptorButton() {
+        SavedParams = new("is-checked");
+    }
+
     [DataField("is-flat")]
     public DMFPropertyBool IsFlat = new(false);
     [DataField("is-checked")]
@@ -225,6 +239,10 @@ public sealed partial class ControlDescriptorButton : ControlDescriptor {
 }
 
 public sealed partial class ControlDescriptorOutput : ControlDescriptor {
+    public ControlDescriptorOutput() {
+        SavedParams = new("max-lines");
+    }
+
     [DataField("legacy-size")]
     public DMFPropertyBool LegacySize = new(false);
     [DataField("style")]
@@ -242,6 +260,12 @@ public sealed partial class ControlDescriptorOutput : ControlDescriptor {
 }
 
 public sealed partial class ControlDescriptorInfo : ControlDescriptor {
+    [DataField("has-stats")]
+    public DMFPropertyBool HasStats = new(true);
+    [DataField("has-verbs")]
+    public DMFPropertyBool HasVerbs = new(true);
+    [DataField("on-tab")]
+    public DMFPropertyString OnTab = new("");
     [DataField("multi-line")]
     public DMFPropertyBool MultiLine = new(true);
     [DataField("highlight-color")]
@@ -270,6 +294,11 @@ public sealed partial class ControlDescriptorInfo : ControlDescriptor {
 }
 
 public sealed partial class ControlDescriptorMap : ControlDescriptor {
+    public ControlDescriptorMap() {
+        SavedParams = new("zoom;letterbox;zoom-mode");
+        TextColor = new(Color.Transparent); // "none": BYOND's map draws white text by default
+    }
+
     [DataField("view-size")]
     public DMFPropertyNum ViewSize = new(0);
     [DataField("style")]
@@ -296,6 +325,8 @@ public sealed partial class ControlDescriptorMap : ControlDescriptor {
 }
 
 public sealed partial class ControlDescriptorBrowser : ControlDescriptor {
+    [DataField("inner-background-color")]
+    public DMFPropertyColor InnerBackgroundColor = new(Color.Transparent);
     [DataField("show-history")]
     public DMFPropertyBool ShowHistory = new(false);
     [DataField("show-url")]
@@ -311,6 +342,10 @@ public sealed partial class ControlDescriptorBrowser : ControlDescriptor {
 }
 
 public sealed partial class ControlDescriptorLabel : ControlDescriptor {
+    [DataField("allow-html")]
+    public DMFPropertyBool AllowHtml = new(false);
+    [DataField("letterbox")]
+    public DMFPropertyBool Letterbox = new(true);
     [DataField("text")]
     public DMFPropertyString Text = new("");
     [DataField("align")]

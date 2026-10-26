@@ -27,7 +27,7 @@
 	var/mouse_drop_pointer = 1 
 	var/mouse_drop_zone = 0 
 	var/mouse_opacity = 1
-	var/name = "image"
+	var/name = null
 	var/opacity = 0
 	var/list/overlays = null
 	var/override = 0

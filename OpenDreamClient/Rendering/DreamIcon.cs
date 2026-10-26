@@ -54,6 +54,22 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     private AtomDirection _direction;
     private string? _iconState;
 
+    /// <summary>The parent's icon, for an overlay without an icon of its own</summary>
+    private int? _parentIcon;
+
+    /// <summary>The icon drawn: the appearance's own, or the parent's for an overlay that has only an icon_state</summary>
+    private int? _effectiveIcon;
+
+    /// <summary>The vis_flags that make this icon use the icon, icon_state or dir of its vis_contents parent</summary>
+    private VisFlags _visInherit;
+    private int? _visIcon;
+    private string? _visIconState;
+    private AtomDirection _visDir;
+
+    public AtomDirection Direction => _direction;
+    public string? IconState => _iconState;
+    public int? EffectiveIcon => _effectiveIcon;
+
     // TODO: We could cache these per-appearance instead of per-atom
     public IRenderTexture? CachedTexture {
         get => _cachedTexture;
@@ -72,13 +88,32 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     private int _appearanceAnimationsLoops;
     private Box2? _cachedAABB;
     private bool _textureDirty = true;
+    private ColorMatrix _cachedColorMatrix = ColorMatrix.Identity;
+    private float _cachedAlpha = 1f;
     private bool _animationComplete;
     private IRenderTexture? _cachedTexture;
     private TimeSpan _animationStartTime;
 
     public DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfaceManager interfaceManager, IGameTiming gameTiming, IClyde clyde, ClientAppearanceSystem appearanceSystem, uint appearanceId,
-        AtomDirection? parentDir = null, string? parentIconState = null) : this(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem) {
+        AtomDirection? parentDir = null, string? parentIconState = null, int? parentIcon = null) : this(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem) {
+        _parentIcon = parentIcon;
         SetAppearance(appearanceId, parentDir, parentIconState);
+    }
+
+    /// <summary>
+    /// Makes an icon for a vis_contents member that uses the icon, icon_state or dir of its parent.
+    /// <paramref name="inherit"/> selects which of them.
+    /// </summary>
+    public DreamIcon CreateVisVariant(uint appearanceId, VisFlags inherit, int? parentIcon, string? parentIconState, AtomDirection parentDir) {
+        var variant = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem) {
+            _visInherit = inherit,
+            _visIcon = parentIcon,
+            _visIconState = parentIconState,
+            _visDir = parentDir
+        };
+
+        variant.SetAppearance(appearanceId);
+        return variant;
     }
 
     public void Dispose() {
@@ -102,6 +137,13 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             var dmi = flickPlaying ? flick!.Icon : DMI;
             var iconState = flickPlaying ? flick!.IconState : _iconState;
             var animationFrame = flickPlaying ? flick!.CurrentFrame : AnimationFrame;
+
+            // The cache holds the color and alpha it was drawn with. client.color changes them without a new appearance.
+            if (!iconMetaData.ColorMatrixToApply.Equals(_cachedColorMatrix) || iconMetaData.AlphaToApply != _cachedAlpha) {
+                _cachedColorMatrix = iconMetaData.ColorMatrixToApply;
+                _cachedAlpha = iconMetaData.AlphaToApply;
+                DirtyTexture(); // Also drops the old texture, which a draw without filters or color does not replace
+            }
 
             if (CachedTexture != null && !_textureDirty && !flickPlaying)
                 return CachedTexture.Texture;
@@ -172,6 +214,10 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             // icon_state should render that icon's default state instead of
             // trying to use the parent's state.
             _iconState = (appearance.Icon == null) ? appearance.IconState ?? parentIconState : appearance.IconState;
+            if ((_visInherit & VisFlags.InheritDir) != 0)
+                _direction = _visDir;
+            if ((_visInherit & VisFlags.InheritIconState) != 0)
+                _iconState = _visIconState;
             if (rebaseAnimations && _appearanceAnimations is { Count: > 0 } && _appearance != null)
                 appearance = RebaseAnimations(appearance);
 
@@ -594,11 +640,16 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             return;
         }
 
-        if (Appearance.Icon == null) {
+        // BYOND draws an overlay with no icon, such as a text overlay, with its parent's icon
+        var icon = (_visInherit & VisFlags.InheritIcon) != 0
+            ? _visIcon
+            : Appearance.Icon ?? (Appearance.IconState != null ? _parentIcon : null);
+        _effectiveIcon = icon;
+        if (icon == null) {
             DMI = null;
         } else {
-            IoCManager.Resolve<IDreamResourceManager>().LoadResourceAsync<DMIResource>(Appearance.Icon.Value, dmi => {
-                if (dmi.Id != Appearance.Icon) return; //Icon changed while resource was loading
+            IoCManager.Resolve<IDreamResourceManager>().LoadResourceAsync<DMIResource>(icon.Value, dmi => {
+                if (dmi.Id != _effectiveIcon) return; //Icon changed while resource was loading
                 dmi.OnUpdateCallbacks.Add(DirtyTexture);
                 DMI = dmi;
                 _animationFrame = 0;
@@ -609,7 +660,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
         Overlays.Clear();
         foreach (var overlayAppearance in Appearance.Overlays) {
-            DreamIcon overlay = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem, overlayAppearance.MustGetId(), _direction, _iconState);
+            DreamIcon overlay = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem, overlayAppearance.MustGetId(), _direction, _iconState, _effectiveIcon);
             overlay.SizeChanged += CheckSizeChange;
 
             Overlays.Add(overlay);
@@ -617,7 +668,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
         Underlays.Clear();
         foreach (var underlayAppearance in Appearance.Underlays) {
-            DreamIcon underlay = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem, underlayAppearance.MustGetId(), _direction, _iconState);
+            DreamIcon underlay = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem, underlayAppearance.MustGetId(), _direction, _iconState, _effectiveIcon);
             underlay.SizeChanged += CheckSizeChange;
 
             Underlays.Add(underlay);
@@ -661,6 +712,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
         foreach (DreamFilter filterId in iconMetaData.MainIcon!.Appearance!.Filters) {
             ShaderInstance s = appearanceSystem.GetFilterShader(filterId, viewOverlay.RenderSourceLookup);
+            if (!appearanceSystem.IsFilterReady(filterId))
+                _textureDirty = true; // Draw again once the filter's mask has loaded
 
             handle.RenderInRenderTarget(ping, () => {
                 handle.UseShader(s);

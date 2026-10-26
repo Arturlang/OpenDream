@@ -81,9 +81,14 @@ public sealed partial class DreamResourceManager {
         }
     }
 
+    /// <summary>If a file or directory is at the path. "" and "." are the game directory, and a final "/" is ignored.</summary>
     public bool DoesFileExist(string resourcePath) {
-        resourcePath = NormalizeResourcePath(resourcePath)!;
-        return File.Exists(GetFilePath(resourcePath));
+        if (resourcePath is "" or "." or "./")
+            return true;
+
+        resourcePath = NormalizeResourcePath(resourcePath.TrimEnd('/', '\\'))!;
+        var filePath = GetFilePath(resourcePath);
+        return File.Exists(filePath) || Directory.Exists(filePath);
     }
 
     public DreamResource LoadResource(string resourcePath) {
@@ -281,7 +286,7 @@ public sealed partial class DreamResourceManager {
     public bool DeleteFile(string filePath) {
         try {
             File.Delete(filePath);
-            _listingCache.Clear();
+            FileChanged(filePath);
         } catch (Exception) {
             return false;
         }
@@ -293,6 +298,15 @@ public sealed partial class DreamResourceManager {
         try {
             Directory.Delete(directoryPath, true);
             _listingCache.Clear();
+
+            // Files read from the directory must not keep their old contents
+            var prefix = NormalizeResourcePath(directoryPath.TrimEnd('/', '\\'));
+            if (prefix != null) {
+                foreach (var (path, id) in _resourcePathToId) {
+                    if (path.StartsWith(prefix + "/", StringComparison.Ordinal))
+                        _resourceCache[id].ReloadFromDisk();
+                }
+            }
         } catch (Exception) {
             return false;
         }
@@ -320,7 +334,8 @@ public sealed partial class DreamResourceManager {
     public bool AppendLinesToFile(string filePath, string text) {
         try {
             Directory.GetParent(filePath)?.Create();
-            File.AppendAllText(filePath, text.ReplaceLineEndings(Environment.NewLine) + Environment.NewLine);
+            // Only "\n" is a line ending. A "\r" in the text is written as it is.
+            File.AppendAllText(filePath, text.Replace("\n", Environment.NewLine) + Environment.NewLine);
             FileChanged(filePath);
         } catch (Exception) {
             return false;
@@ -338,18 +353,52 @@ public sealed partial class DreamResourceManager {
             _resourceCache[resourceId].ReloadFromDisk();
     }
 
-    public bool CopyFile(DreamResource sourceFile, string destinationFilePath) {
+    /// <summary>Copies a directory and all in it. Files at the destination with other names stay.</summary>
+    public bool CopyDirectory(string sourcePath, string destinationPath) {
+        try {
+            if (!Directory.Exists(sourcePath))
+                return true;
+
+            foreach (var file in Directory.EnumerateFiles(sourcePath, "*", SearchOption.AllDirectories)) {
+                var target = Path.Combine(destinationPath, Path.GetRelativePath(sourcePath, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(file, target, true);
+                FileChanged(target);
+            }
+
+            foreach (var directory in Directory.EnumerateDirectories(sourcePath, "*", SearchOption.AllDirectories))
+                Directory.CreateDirectory(Path.Combine(destinationPath, Path.GetRelativePath(sourcePath, directory)));
+
+            _listingCache.Clear();
+        } catch (Exception) {
+            return false;
+        }
+
+        return true;
+    }
+
+    public void CreateDirectory(string path) {
+        try {
+            Directory.CreateDirectory(path);
+            _listingCache.Clear();
+        } catch (Exception) {
+            // BYOND gives no error
+        }
+    }
+
+    /// <summary>Copies a file. A null source makes an empty file.</summary>
+    public bool CopyFile(DreamResource? sourceFile, string destinationFilePath) {
         try {
             var dir = Path.GetDirectoryName(destinationFilePath);
             if (!string.IsNullOrEmpty(dir))
                 Directory.CreateDirectory(dir);
 
-            if (sourceFile.ResourceData == null)
+            if (sourceFile?.ResourceData == null)
                 File.WriteAllText(destinationFilePath, string.Empty);
             else
                 File.WriteAllBytes(destinationFilePath, sourceFile.ResourceData);
 
-            _listingCache.Clear();
+            FileChanged(destinationFilePath);
         } catch (Exception) {
             return false;
         }
@@ -362,10 +411,15 @@ public sealed partial class DreamResourceManager {
         if (_listingCache.TryGetValue(path, out var cachedEntries))
             return cachedEntries.ToArray();
 
-        string directory = Path.GetDirectoryName(path) ?? ".";
-        string searchPattern = Path.GetFileName(path);
+        // The last part of the path is a prefix of the names, in any case
+        string directory = Path.GetDirectoryName(path) is { Length: > 0 } dir ? dir : ".";
+        string prefix = Path.GetFileName(path);
+        if (!Directory.Exists(directory))
+            return [];
 
-        var entries = Directory.GetFileSystemEntries(directory, searchPattern);
+        var entries = Directory.GetFileSystemEntries(directory)
+            .Where(entry => Path.GetFileName(entry).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
         for (var i = 0; i < entries.Length; i++) {
             var relPath = Path.GetRelativePath(directory, entries[i]);
             if (Directory.Exists(entries[i])) relPath += "/";

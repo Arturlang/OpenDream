@@ -88,6 +88,8 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
 
     protected override void SetVar(string varName, DreamValue value) {
         switch (varName) {
+            case "verbs": // BYOND changes verbs only through the list's procs and operators
+                throw new DMException("Cannot assign to verbs; use verbs += or verbs -=");
             // x/y/z/loc should be overriden by subtypes
             case "x":
             case "y":
@@ -97,12 +99,19 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
             case "pixloc":
                 ApplyPixLoc(value);
                 break;
+            case "density":
+                // density is 1 or 0
+                base.SetVar(varName, value.IsTruthy() ? DreamValue.True : DreamValue.False);
+                break;
             case "appearance":
                 if (!AtomManager.TryCreateAppearanceFrom(value, out var newAppearance))
                     return; // Ignore attempts to set an invalid appearance
 
-                // The dir does not get changed
-                newAppearance.Direction = AtomManager.MustGetAppearance(this).Direction;
+                // The dir and the verbs do not get changed
+                var oldAppearance = AtomManager.MustGetAppearance(this);
+                newAppearance.Direction = oldAppearance.Direction;
+                newAppearance.Verbs.Clear();
+                newAppearance.Verbs.AddRange(oldAppearance.Verbs);
 
                 AtomManager.SetAtomAppearance(this, newAppearance);
                 newAppearance.Dispose();
@@ -178,19 +187,26 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
         }
     }
 
-    protected virtual DreamValue CreatePixLoc() {
-        if (this is not DreamObjectTurf turf)
+    private DreamValue CreatePixLoc() {
+        if (!TryGetPixelPosition(out var x, out var y, out var z))
             return DreamValue.Null;
 
+        return new(DreamObjectPixloc.Create(ObjectTree, x, y, z));
+    }
+
+    /// <summary>The pixel position of the atom's pixloc. An area is at its first turf.</summary>
+    public virtual bool TryGetPixelPosition(out float x, out float y, out int z) {
         var iconSize = DreamManager.WorldInstance.IconSize;
-        var pixLoc = ObjectTree.CreateObject(ObjectTree.PixLoc);
+        (int tileX, int tileY, int tileZ) = this switch {
+            DreamObjectTurf turf => (turf.X, turf.Y, turf.Z),
+            DreamObjectArea area => (area.X, area.Y, area.Z),
+            _ => (0, 0, 0)
+        };
 
-        pixLoc.InitSpawn(new(
-            new((turf.X - 1) * iconSize + 1),
-            new((turf.Y - 1) * iconSize + 1),
-            new(turf.Z)));
-
-        return new(pixLoc);
+        x = (tileX - 1) * iconSize + 1;
+        y = (tileY - 1) * iconSize + 1;
+        z = tileZ;
+        return tileZ > 0;
     }
 
     protected virtual void ApplyPixLoc(DreamValue value) {

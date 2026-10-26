@@ -18,10 +18,10 @@ def build(s):
 
 DM = r'''var/global/skin_x_got
 
-// Set, wait, read back, then restore. The result is the read value.
+// Set, wait a tick, read back, then restore. The result is the read value.
 /proc/skin_x_sg(id, params, prop, restore)
 	winset(live_client, id, params)
-	sleep(1)
+	sleep(world.tick_lag)
 	. = winget(live_client, id, prop)
 	if(restore)
 		winset(live_client, id, restore)
@@ -29,7 +29,7 @@ DM = r'''var/global/skin_x_got
 // Same, but the winset has a null id (decorated params).
 /proc/skin_x_sgn(params, id, prop, restore)
 	winset(live_client, null, params)
-	sleep(1)
+	sleep(world.tick_lag)
 	. = winget(live_client, id, prop)
 	if(restore)
 		winset(live_client, null, restore)
@@ -65,19 +65,19 @@ DM = r'''var/global/skin_x_got
 /proc/skin_x_cmd(cmd)
 	skin_x_got = null
 	winset(live_client, null, list("command" = cmd))
-	for(var/i in 1 to 20)
+	for(var/i in 1 to 100)
 		if(!isnull(skin_x_got))
 			break
-		sleep(1)
+		sleep(world.tick_lag)
 	return skin_x_got
 
 /proc/skin_x_cmd_raw(params)
 	skin_x_got = null
 	winset(live_client, null, params)
-	for(var/i in 1 to 20)
+	for(var/i in 1 to 100)
 		if(!isnull(skin_x_got))
 			break
-		sleep(1)
+		sleep(world.tick_lag)
 	return skin_x_got
 
 /proc/skin_x_kind(v)

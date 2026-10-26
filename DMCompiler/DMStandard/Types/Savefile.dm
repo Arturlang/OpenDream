@@ -1,4 +1,8 @@
 ﻿/savefile
+	parent_type = /datum
+
+	var/byond_build = 0
+	var/byond_version = 0
 	var/cd
 	var/list/dir
 	var/eof

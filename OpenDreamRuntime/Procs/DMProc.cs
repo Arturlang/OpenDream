@@ -626,6 +626,8 @@ public sealed class DMProcState : ProcState {
 
     public override bool IsCatching() => _catchPosition.Count > 0;
 
+    private static readonly bool LogCaughtExceptions = Environment.GetEnvironmentVariable("OD_LOG_CAUGHT") != null;
+
     public override void CatchException(Exception exception) {
         if (!IsCatching())
             base.CatchException(exception);
@@ -640,8 +642,17 @@ public sealed class DMProcState : ProcState {
                 // Let's consider this an ownership transfer, so no IncRef/DecRef is needed
                 value = throwException.Value;
             } else {
-                value = new DreamValue(exception.Message); // TODO: Probably need to create an /exception
-                value.IncRef();
+                // Set OD_LOG_CAUGHT to see the stack of each internal error that a DM try/catch catches
+                if (LogCaughtExceptions)
+                    Logger.GetSawmill("opendream.caught").Error(exception.ToString());
+
+                // A runtime error is caught as an /exception, as in BYOND
+                var (file, line) = GetCurrentSource();
+                var exceptionObject = Proc.ObjectTree.CreateObject<DreamObjectException>(Proc.ObjectTree.Exception);
+                exceptionObject.Name = new DreamValue(exception.Message);
+                exceptionObject.File = new DreamValue(file);
+                exceptionObject.Line = new DreamValue(line);
+                value = new DreamValue(exceptionObject);
             }
 
             _localVariables[varIdx].DecRef();
@@ -1467,7 +1478,7 @@ public sealed class DMProcState : ProcState {
                             string argumentName = key.MustGetValueAsString();
                             int argumentIndex = targetProc.ArgumentNames?.IndexOf(argumentName) ?? -1;
                             if (argumentIndex == -1)
-                                throw new DMException($"{proc} has no argument named \"{argumentName}\"");
+                                throw new DMException($"bad arg name '{argumentName}'"); // BYOND's message
 
                             arguments[argumentIndex] = value;
                         }
@@ -1502,7 +1513,7 @@ public sealed class DMProcState : ProcState {
 
                             int argumentIndex = targetProc.ArgumentNames?.IndexOf(argumentName) ?? -1;
                             if (argumentIndex == -1)
-                                throw new DMException($"{proc} has no argument named \"{argumentName}\"");
+                                throw new DMException($"bad arg name '{argumentName}'"); // BYOND's message
 
                             arguments[argumentIndex] = argList.GetValue(value);
                         } else { //Ordered argument

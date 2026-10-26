@@ -8,6 +8,8 @@
 
 /world
 	mob = /mob/live_viewer
+	// A proc waiting on a client reply goes on at the next tick. The default 10 fps cost 0.1 s per winget.
+	fps = 50
 
 var/global/client/live_client
 

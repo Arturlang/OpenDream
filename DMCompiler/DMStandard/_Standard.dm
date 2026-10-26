@@ -61,13 +61,13 @@ proc/isnum(Val) as num
 proc/ispath(Val, Type) as num
 proc/istext(Val) as num
 proc/isturf(Loc1) as num
-proc/json_decode(JSON)
+proc/json_decode(JSON, flags)
 proc/json_encode(Value, flags)
 proc/length_char(E) as num
 proc/lerp(A, B, factor)
 proc/list2params(List) as text
 proc/load_ext(LibName, FuncName)
-proc/lowertext(T as text) as text
+proc/lowertext(T) as text
 proc/max(A) as num|text|null
 proc/md5(T) as text|null
 proc/min(A) as num|text|null
@@ -81,6 +81,7 @@ proc/oview(Dist = 5, Center = usr) as /list
 proc/oviewers(Depth = 5, Center = usr) as /list
 proc/ohearers(Depth = world.view, Center = usr) as /list
 proc/params2list(Params) as /list
+proc/pixloc(x, y, z)
 proc/rand(L, H) as num
 proc/rand_seed(Seed) as null
 proc/range(Dist, Center) as /list|null // NOTE: Not sure if return types have BYOND parity
@@ -100,7 +101,7 @@ proc/sign(A) as num
 proc/sleep(Delay)
 proc/sorttext(T1, T2) as num
 proc/sorttextEx(T1, T2) as num
-proc/sound(file, repeat = 0, wait, channel, volume)
+proc/sound(file, repeat, wait, channel, volume)
 proc/spantext(Haystack,Needles,Start=1) as num
 proc/spantext_char(Haystack,Needles,Start=1) as num
 proc/splicetext(Text, Start = 1, End = 0, Insert = "") as text|null
@@ -119,7 +120,7 @@ proc/trimtext(Text) as text|null
 proc/trunc(n) as num
 proc/turn(Dir, Angle)
 proc/typesof(Item1) as /list
-proc/uppertext(T as text) as text
+proc/uppertext(T) as text
 proc/url_decode(UrlText) as text
 proc/url_encode(PlainText, format = 0) as text
 proc/values_cut_over(Alist, Max, inclusive = 0) as num
@@ -127,6 +128,7 @@ proc/values_cut_under(Alist, Min, inclusive = 0) as num
 proc/values_dot(A, B) as num
 proc/values_product(Alist) as num
 proc/values_sum(Alist) as num
+proc/vector(x, y, z) as /vector
 proc/view(Dist = 5, Center = usr) as /list
 proc/viewers(Depth, Center = usr) as /list
 proc/walk(Ref, Dir, Lag = 0, Speed = 0)
@@ -172,17 +174,21 @@ proc/winset(player, control_id, params)
 	var/NewLoc = get_step(Ref, Dir)
 	if (!NewLoc || NewLoc == Ref.loc)
 		return 0
-	
-	return Ref.Move(NewLoc, Dir)
+
+	return Ref.Move(NewLoc, Dir) ? 1 : 0
 
 /proc/step_away(atom/movable/Ref as /atom/movable, /atom/Trg, Max=5, Speed=0) as num
-    return Ref.Move(get_step_away(Ref, Trg, Max), turn(get_dir(Ref, Trg), 180))
+    return Ref.Move(get_step_away(Ref, Trg, Max), turn(get_dir(Ref, Trg), 180)) ? 1 : 0
 
 /proc/step_to(atom/movable/Ref, atom/Trg, Min = 0, Speed = 0) as num
 	//TODO: Consider obstacles
 
+	// A Min that is not a number is 0. The result is 1 or 0.
+	if (!isnum(Min))
+		Min = 0
 	var/dist = get_dist(Ref, Trg)
-	if (dist <= Min) return
+	if (dist <= Min)
+		return 0
 
 	var/step_dir = get_dir(Ref, Trg)
 	return step(Ref, step_dir, Speed)
@@ -190,12 +196,9 @@ proc/winset(player, control_id, params)
 /proc/walk_away(Ref,Trg,Max=5,Lag=0,Speed=0)
 
 proc/get_dist(atom/Loc1, atom/Loc2) as num
-	if (!istype(Loc1) || !istype(Loc2)) return 127
-	if (Loc1 == Loc2) return -1
-
-	var/distX = Loc2.x - Loc1.x
-	var/distY = Loc2.y - Loc1.y
-	return round(sqrt(distX ** 2 + distY ** 2))
+proc/__od_set_blocker(atom/movable/Mover, atom/Blocker)
+proc/__od_take_blocker(atom/movable/Mover)
+proc/__od_gc_heap()
 
 proc/get_step_towards(atom/movable/Ref, /atom/Trg)
 	var/dir = get_dir(Ref, Trg)
@@ -214,18 +217,13 @@ proc/get_step_rand(atom/movable/Ref)
 	return get_step(Ref, dir)
 
 proc/step_towards(atom/movable/Ref as /atom/movable, /atom/Trg, Speed) as num
-	return Ref.Move(get_step_towards(Ref, Trg), get_dir(Ref, Trg))
+	return Ref.Move(get_step_towards(Ref, Trg), get_dir(Ref, Trg)) ? 1 : 0
 
 proc/step_rand(atom/movable/Ref, Speed=0)
 	var/target = get_step_rand(Ref)
-	return Ref.Move(target, get_dir(Ref, target))
+	return Ref.Move(target, get_dir(Ref, target)) ? 1 : 0
 
-proc/jointext(list/List as /list|text, Glue as text|null, Start = 1 as num, End = 0 as num) as text
-	if(islist(List))
-		return List.Join(Glue, Start, End)
-	if(istext(List))
-		return List
-	CRASH("jointext was passed a non-list, non-text value")
+proc/jointext(List, Glue, Start = 1, End = 0) as text
 
 proc/lentext(T) as num
 	return length(T)

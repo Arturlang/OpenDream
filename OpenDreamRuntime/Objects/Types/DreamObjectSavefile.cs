@@ -1,15 +1,20 @@
-using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
-using System.Text.Json;
-using System.Text.Json.Serialization;
-using DMCompiler;
+using System.Text;
 using JetBrains.Annotations;
 using OpenDreamRuntime.Procs;
 using OpenDreamRuntime.Resources;
 
 namespace OpenDreamRuntime.Objects.Types;
 
+/// <summary>
+/// A savefile: a tree of directories, each with a stream of values and subdirectories (see <see cref="SaveNode"/>).
+/// savefile["path"] &lt;&lt; value replaces a directory's value; savefile &lt;&lt; value writes at the stream position of
+/// the current directory (cd), and savefile &gt;&gt; var reads there. eof is set when the position is at the end.
+/// An object is stored in a ".N" subdirectory of the directory holding it: its type, then what its Write() writes
+/// (by default, the vars that differ from their initial values). OpenDream keeps savefiles on disk as ExportText(),
+/// after a header line. Each savefile datum has its own copy of the file's contents, as in BYOND.
+/// </summary>
 public sealed class DreamObjectSavefile : DreamObject {
     public override bool ShouldCallNew => false;
 
@@ -24,101 +29,97 @@ public sealed class DreamObjectSavefile : DreamObject {
     public DreamResource? Resource;
 
     /// <summary>
-    /// The savefile's current working dir. This could be a generic primitive.
-    /// </summary>
-    public SfDreamJsonValue CurrentDir;
-
-    /// <summary>
-    /// The current path, set this to change the Currentdir value
-    /// </summary>
-    public string CurrentPath {
-        get => _currentPath;
-        set {
-            var tempDir = SeekTo(value, true);
-            if (tempDir == CurrentDir)
-                return;
-
-            CurrentDir = tempDir;
-            _eof = tempDir is SfDreamDir;
-            if (value.StartsWith('/')) //absolute path
-                _currentPath = value;
-            else //relative path
-                _currentPath = new DreamPath(_currentPath).AddToPath(value).PathString;
-        }
-    }
-
-    /// <summary>
     /// Savefiles that have been modified since the last flush, processed at the end of the tick
     /// </summary>
     private static readonly HashSet<DreamObjectSavefile> SavefilesToFlush = new();
 
+    /// <summary>The first line of a savefile on disk</summary>
+    private const string FileHeader = "// OpenDream savefile";
+
     private static ISawmill? _sawmill;
+
     /// <summary>
     /// Temporary savefiles should be deleted when the DreamObjectSavefile is deleted. Temporary savefiles can be created by creating a new savefile datum with a null filename or an entry in the world's resource cache
     /// </summary>
     private bool _isTemporary;
 
-    /// <summary>
-    /// basically a global database of savefile contents, which each savefile datum points to - this preserves state between savefiles and reduces memory usage
-    /// </summary>
-    private static readonly Dictionary<string, SfDreamJsonValue> SavefileDirectories = new();
-
-    /// <summary>
-    /// The current savefile data holder - the root of the savefile tree
-    /// </summary>
-    private SfDreamJsonValue _rootNode;
-
-    /// <summary>
-    /// It's not *super* clear what this is supposed to indicate other than "this directory has been read with the >> operator"
-    /// It is reset when cd is set. When savefile.eof is set to -1, it deletes the current dir and sets eof to 0
-    /// </summary>
-    private bool _eof;
-
+    private SaveNode _root = new();
     private string _currentPath = "/";
 
+    /// <summary>The stream position in the current directory's values</summary>
+    private int _position;
+
+    /// <summary>Whether the last stream operation was a write. A read after writes starts at the beginning.</summary>
+    private bool _wroteLast;
+
+    /// <summary>The name var, once set</summary>
+    private DreamValue? _name;
+
+    /// <summary>The objects stored so far by the current write, by their directory path, so a second reference points to the first</summary>
+    private Dictionary<DreamObject, string>? _writtenObjects;
+
+    /// <summary>The objects made so far by the current read, by their directory path</summary>
+    private Dictionary<string, DreamObject>? _readObjects;
+
+    /// <summary>The lists of the value being written, by the order they start in it, so a second reference points to the first</summary>
+    private Dictionary<DreamList, int>? _writtenLists;
+
+    /// <summary>The lists of the value being read, by the order they start in it</summary>
+    private List<DreamList>? _readLists;
+
+    /// <summary>The dir list. It is the same list each time, and it is deleted with the savefile.</summary>
+    private SavefileDirList? _dirList;
+
+    public SaveNode CurrentDir { get; private set; }
+
+    public string CurrentPath {
+        get => _currentPath;
+        set {
+            var (node, path) = Walk(value, true)!.Value;
+            SetCurrent(node, path);
+        }
+    }
+
     public DreamObjectSavefile(DreamObjectDefinition objectDefinition) : base(objectDefinition) {
-        CurrentDir = _rootNode = new SfDreamDir();
+        CurrentDir = _root;
     }
 
     public override void Initialize(DreamProcArguments args) {
         base.Initialize(args);
 
-        args.GetArgument(0).TryGetValueAsString(out var filename);
+        var fileArgument = args.GetArgument(0);
+        string? fileData = null;
+        if (!fileArgument.TryGetValueAsString(out var filename) && fileArgument.TryGetValueAsDreamResource(out var fileResource)) {
+            filename = fileResource.ResourcePath;
+            if (filename == null) // A file made at runtime, such as a savefile read from another savefile
+                fileData = fileResource.ReadAsString();
+        }
+
         DreamValue timeout = args.GetArgument(1); //TODO: timeout
 
+        // "name.sav/" opens name.sav
+        filename = filename?.TrimEnd('/', '\\');
         if (string.IsNullOrEmpty(filename)) {
             _isTemporary = true;
             filename = Path.GetTempPath() + "tmp_opendream_savefile_" + DateTime.Now.Ticks;
         }
 
         Resource = DreamResourceManager.LoadResource(filename);
+        Resource.ReloadFromDisk();
 
-        if (!SavefileDirectories.TryGetValue(filename, out var directory)) {
-            //if the savefile hasn't already been loaded, load it or create it
-            var data = Resource.ReadAsString();
-
-            if (!string.IsNullOrEmpty(data)) {
-                try{
-                    CurrentDir = _rootNode = JsonSerializer.Deserialize<SfDreamJsonValue>(data)!;
-                } catch (JsonException e) { //only catch JSON exceptions, other exceptions probably mean something else happened
-                     //fail-safe, make this null if something goes super fucky. Prevents accidentally overwrite of non-savefile files.
-                    Resource = null;
-                    throw new InvalidDataException($"Error parsing savefile {filename}: Is the savefile corrupted or using a BYOND version? BYOND savefiles are not compatible with OpenDream. Details: {e}");
-                }
-
-                SavefileDirectories.Add(filename, _rootNode);
-            } else {
-                //_rootNode is created in constructor
-                SavefileDirectories.Add(filename, _rootNode);
-
-                //create the file immediately
-                Flush();
-            }
-        } else {
-            //if the savefile has already been loaded, just point to it
-            CurrentDir = _rootNode = directory;
+        // A file that is not an OpenDream savefile reads as empty
+        var data = fileData ?? Resource.ReadAsString();
+        if (data != null && data.StartsWith(FileHeader))
+            SavefileText.Read(data[FileHeader.Length..], _root);
+        else if (data?.TrimStart().StartsWith('{') == true) {
+            // The JSON format of older OpenDream versions. Leave the file alone rather than overwrite it.
+            Resource = null;
+            throw new InvalidDataException($"Savefile {filename} uses an older OpenDream format that is no longer read");
+        } else if (!_isTemporary && string.IsNullOrEmpty(data)) {
+            Flush(); // A named savefile exists from when it is opened
         }
 
+        CurrentDir = _root;
         Savefiles.Add(this);
     }
 
@@ -128,6 +129,8 @@ public sealed class DreamObjectSavefile : DreamObject {
                     // Why we can get here? who knows lol
 
         Close();
+        _dirList?.Delete();
+        _dirList = null;
         base.HandleDeletion();
     }
 
@@ -137,13 +140,15 @@ public sealed class DreamObjectSavefile : DreamObject {
                 value = new DreamValue(CurrentPath);
                 return true;
             case "eof":
-                value = _eof ? DreamValue.True : DreamValue.False;
+                value = _position >= CurrentDir.Values.Count ? DreamValue.True : DreamValue.False;
                 return true;
             case "name":
-                value = new DreamValue(Resource?.ResourcePath ?? "[no path]");
+                value = _name ?? new DreamValue(Resource?.ResourcePath ?? "[no path]");
                 return true;
             case "dir":
-                value = new DreamValue(new SavefileDirList(ObjectTree.List.ObjectDefinition, this));
+                _dirList ??= new SavefileDirList(ObjectTree.List.ObjectDefinition, this);
+                _dirList.IncRef();
+                value = new DreamValue(_dirList);
                 return true;
             default:
                 return base.TryGetVar(varName, out value);
@@ -153,68 +158,177 @@ public sealed class DreamObjectSavefile : DreamObject {
     protected override void SetVar(string varName, DreamValue value) {
         switch (varName) {
             case "cd":
-                if (!value.TryGetValueAsString(out var cdTo))
-                    throw new DMException($"Cannot change directory to {value}");
-
-                CurrentPath = cdTo;
+                // A cd that is not text is ignored
+                if (value.TryGetValueAsString(out var cdTo))
+                    CurrentPath = cdTo;
                 break;
             case "eof":
-                if (value.TryGetValueAsInteger(out int intValue) && intValue != 0) {
-                    if (intValue == -1) {
-                        if (CurrentDir != _rootNode) {
-                            SfDreamJsonValue parentDir = SeekTo("..");
-
-                            //wipe the value of the current dir but keep any subdirs
-                            SfDreamDir newCurrentDir = new SfDreamDir();
-                            foreach (var key in CurrentDir.Keys) {
-                                newCurrentDir[key] = CurrentDir[key];
-                            }
-
-                            CurrentDir.Clear();
-                            parentDir[CurrentPath.Split("/").Last()] = newCurrentDir;
-                        } else {
-                            CurrentDir.Clear();
-                        }
-                    }
-
-                    _eof = true;
-                } else {
-                    _eof = false;
+                // 0 goes back to the start, a positive number to the end, and a negative number deletes the values
+                value.TryGetValueAsFloat(out var eofValue);
+                int eof = (int)eofValue;
+                if (eof < 0) {
+                    CurrentDir.Values.Clear();
+                    MarkChanged();
                 }
 
+                _position = eof > 0 ? CurrentDir.Values.Count : 0;
+                _wroteLast = false;
                 break;
+            case "name":
+                _name = value;
+                break;
+            case "dir":
+                throw new DMException("Cannot write to file.dir.");
             default:
-                throw new DMException($"Cannot set var \"{varName}\" on savefiles");
+                base.SetVar(varName, value);
+                break;
         }
     }
 
+    // A number index reads as null and cannot be written. Any other index that is not text is an error.
     public override DreamValue OperatorIndex(DreamValue index, DMProcState state) {
-        if (!index.TryGetValueAsString(out var entryName))
-            throw new DMException($"Invalid savefile index {index}");
+        if (index.TryGetValueAsString(out var entryName))
+            return ReadEntry(entryName);
+        if (index.Type == DreamValue.DreamValueType.Float)
+            return DreamValue.Null;
 
-        return GetSavefileValue(entryName);
+        throw new DMException("bad index");
     }
 
     public override void OperatorIndexAssign(DreamValue index, DMProcState state, DreamValue value) {
         if (!index.TryGetValueAsString(out var entryName))
-            throw new DMException($"Invalid savefile index {index}");
+            throw new DMException(index.Type == DreamValue.DreamValueType.Float ? "index out of bounds" : "bad index");
 
-        if (entryName == ".") {
-            SetSavefileValue(null, value);
-            return;
-        }
-
-        SetSavefileValue(entryName, value);
+        WriteEntry(entryName, value);
     }
 
+    /// <summary>savefile &lt;&lt; value: writes at the stream position of the current directory, ending the stream there.</summary>
     public override void OperatorOutput(DreamValue value) {
-        SetSavefileValue(null, value);
+        if (_position < CurrentDir.Values.Count)
+            CurrentDir.Values.RemoveRange(_position, CurrentDir.Values.Count - _position);
+
+        CurrentDir.Values.Add(WriteTopValue(CurrentDir, _currentPath, value, true));
+        _position = CurrentDir.Values.Count;
+        _wroteLast = true;
+        MarkChanged();
     }
 
+    /// <summary>savefile &gt;&gt; var: reads at the stream position of the current directory, or null at the end.</summary>
     [MustDisposeResource]
     public DreamValue OperatorInput() {
-        _eof = true;
-        return GetSavefileValue(null);
+        if (_wroteLast) {
+            _position = 0;
+            _wroteLast = false;
+        }
+
+        if (_position >= CurrentDir.Values.Count)
+            return DreamValue.Null;
+
+        var saved = CurrentDir.Values[_position++];
+        return ReadTopValue(_currentPath, saved);
+    }
+
+    /// <summary>savefile["path"] &gt;&gt; var: the first value at path, which is made if it does not exist.</summary>
+    [MustDisposeResource]
+    public DreamValue ReadEntry(string entryPath) {
+        var (node, path) = Walk(entryPath, true)!.Value;
+        return node.Values.Count > 0 ? ReadTopValue(path, node.Values[0]) : DreamValue.Null;
+    }
+
+    /// <summary>savefile["path"] &lt;&lt; value: replaces the values at path, and the objects of the old value.</summary>
+    public void WriteEntry(string entryPath, DreamValue value) {
+        var (node, path) = Walk(entryPath, true)!.Value;
+        node.Values.Clear();
+        node.RemoveObjectChildren();
+        node.Values.Add(WriteTopValue(node, path, value, false));
+        MarkChanged();
+    }
+
+    /// <summary>Writes one stored value. Its lists are counted from 0, so a list it holds twice is stored once.</summary>
+    private SaveValue WriteTopValue(SaveNode holder, string holderPath, DreamValue value, bool stream) {
+        var oldLists = _writtenLists;
+        _writtenLists = new Dictionary<DreamList, int>();
+        try {
+            return WithWriteContext(() => WriteValue(holder, holderPath, value, stream));
+        } finally {
+            _writtenLists = oldLists;
+        }
+    }
+
+    /// <summary>Reads one stored value, with its own count of lists (see <see cref="SaveListRef"/>).</summary>
+    [MustDisposeResource]
+    private DreamValue ReadTopValue(string holderPath, SaveValue saved) {
+        var oldLists = _readLists;
+        _readLists = new List<DreamList>();
+        try {
+            return WithReadContext(() => ReadValue(holderPath, saved));
+        } finally {
+            _readLists = oldLists;
+        }
+    }
+
+    /// <summary>Runs write with an object map for the whole write, so an object written twice is stored once.</summary>
+    private SaveValue WithWriteContext(Func<SaveValue> write) {
+        if (_writtenObjects != null)
+            return write();
+
+        _writtenObjects = new Dictionary<DreamObject, string>();
+        try {
+            return write();
+        } finally {
+            _writtenObjects = null;
+        }
+    }
+
+    /// <summary>Runs read with an object map for the whole read, so an object stored once is made once.</summary>
+    private DreamValue WithReadContext(Func<DreamValue> read) {
+        if (_readObjects != null)
+            return read();
+
+        _readObjects = new Dictionary<string, DreamObject>();
+        try {
+            return read();
+        } finally {
+            _readObjects = null;
+        }
+    }
+
+    public string ExportText(string? path) {
+        var target = path == null ? (CurrentDir, _currentPath) : Walk(path, false);
+        return target == null ? string.Empty : SavefileText.Write(target.Value.Node);
+    }
+
+    public void ImportText(string? path, string text) {
+        var (node, _) = path == null ? (CurrentDir, _currentPath) : Walk(path, true)!.Value;
+        SavefileText.Read(text, node, import: true);
+        MarkChanged();
+    }
+
+    public void AddSavefileDir(string index) {
+        Walk(index, true);
+        MarkChanged();
+    }
+
+    public void RemoveSavefileDir(string index) {
+        int slash = index.LastIndexOf('/');
+        var parent = slash < 0 ? (CurrentDir, _currentPath) : Walk(index[..slash], false);
+        if (parent?.Node.RemoveChild(index[(slash + 1)..]) == true)
+            MarkChanged();
+    }
+
+    public void RenameSavefileDir(string name, string newName) {
+        int index = CurrentDir.ChildNames.ToList().IndexOf(name);
+        if (index < 0)
+            return;
+        CurrentDir.RenameChild(index, newName);
+        MarkChanged();
+    }
+
+    public bool HasDir(string path) => Walk(path, false) != null;
+
+    public void ClearSavefileDirs() {
+        CurrentDir.ClearChildren();
+        MarkChanged();
     }
 
     /// <summary>
@@ -235,23 +349,10 @@ public sealed class DreamObjectSavefile : DreamObject {
     }
 
     public void Close() {
-        // We need to avoid Flush() recreating a nonexistent file
-        if (File.Exists(Resource!.ResourcePath)) Flush();
+        // Only a changed savefile is written, and Flush() must not recreate a file that was deleted
+        if (SavefilesToFlush.Contains(this) && File.Exists(Resource!.ResourcePath)) Flush();
         if (_isTemporary && Resource?.ResourcePath != null) {
             File.Delete(Resource.ResourcePath);
-        }
-
-        //check to see if the file is still in use by another savefile datum
-        if (Resource?.ResourcePath != null) {
-            var fineToDelete = true;
-            foreach (var savefile in Savefiles) {
-                if (savefile == this || savefile.Resource!.ResourcePath != Resource.ResourcePath) continue;
-                fineToDelete = false;
-                break;
-            }
-
-            if (fineToDelete)
-                SavefileDirectories.Remove(Resource.ResourcePath);
         }
 
         Savefiles.Remove(this);
@@ -259,9 +360,17 @@ public sealed class DreamObjectSavefile : DreamObject {
     }
 
     public void Flush() {
-        Resource!.Clear();
-        Resource!.Output(new DreamValue(JsonSerializer.Serialize(_rootNode)));
+        var path = Resource!.ResourcePath!;
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+
+        File.WriteAllText(path, FileHeader + SavefileText.Write(_root));
+        Resource.ReloadFromDisk();
     }
+
+    /// <summary>The savefile's whole contents, as stored on disk.</summary>
+    public byte[] GetData() => Encoding.UTF8.GetBytes(FileHeader + SavefileText.Write(_root));
 
     public bool Lock() {
         return Resource?.ResourcePath != null;
@@ -270,387 +379,401 @@ public sealed class DreamObjectSavefile : DreamObject {
     public void Unlock() {
     }
 
-    /// <summary>
-    /// Attempts to go to said path relative to CurrentPath (you still have to set CurrentDir)
-    /// </summary>
-    private SfDreamJsonValue SeekTo(string to, bool createPath=false) {
-        SfDreamJsonValue tempDir = _rootNode;
+    private void MarkChanged() => SavefilesToFlush.Add(this);
 
-        var searchPath = new DreamPath(_currentPath).AddToPath(to).PathString; //relative path
-        if (to.StartsWith('/')) //absolute path
-            searchPath = to;
+    private void SetCurrent(SaveNode node, string path) {
+        CurrentDir = node;
+        _currentPath = path;
+        _position = 0;
+        _wroteLast = false;
+    }
 
-        foreach (var path in searchPath.Split("/")) {
-            if (path == string.Empty)
+    #region Paths
+
+    /// <summary>An absolute path made from basePath and path (which may be relative), with . and .. resolved.</summary>
+    public static string CombinePath(string basePath, string path) {
+        var parts = path.StartsWith('/') ? new List<string>() : basePath.Split('/', StringSplitOptions.RemoveEmptyEntries).ToList();
+        foreach (var part in path.Split('/')) {
+            if (part is "" or ".")
                 continue;
-            if (!tempDir.TryGetValue(path, out var newDir)) {
-                if (createPath)
-                    newDir = tempDir[path] = new SfDreamDir();
-                else
-                    return tempDir;
+            if (part == "..") {
+                if (parts.Count > 0)
+                    parts.RemoveAt(parts.Count - 1);
+                continue;
             }
 
-            tempDir = newDir;
+            parts.Add(part);
         }
 
-        return tempDir;
-    }
-
-    [MustDisposeResource]
-    public DreamValue GetSavefileValue(string? index) {
-        if (index == null) {
-            return DeserializeJsonValue(CurrentDir);
-        }
-
-        return DeserializeJsonValue(SeekTo(index, true)); //should create the path if it doesn't exist
-    }
-
-    public void RemoveSavefileValue(string index) {
-        if (CurrentDir.Remove(index)) {
-            SavefilesToFlush.Add(this);
-        }
-    }
-
-    public void RenameSavefileValue(string index, string newIndex) {
-        if (CurrentDir.TryGetValue(index, out var value)) {
-            CurrentDir.Remove(index);
-            CurrentDir[newIndex] = value;
-            SavefilesToFlush.Add(this);
-        }
-    }
-
-    public void AddSavefileDir(string index) {
-        SeekTo(index, true);
-    }
-
-    public void SetSavefileValue(string? index, DreamValue value) {
-        if (index == null) {
-            SfDreamJsonValue newCurrentDir = SerializeDreamValue(value);
-            foreach (var key in CurrentDir.Keys) {
-                if (newCurrentDir.ContainsKey(key)) //if the new dir has a key that overwrites the old one, skip it
-                    continue;
-
-                newCurrentDir[key] = CurrentDir[key];
-            }
-
-            if (CurrentDir != _rootNode) {
-                SfDreamJsonValue parentDir = SeekTo("..");
-                parentDir[CurrentPath.Split("/").Last()] = newCurrentDir;
-            } else {
-                CurrentDir = _rootNode = newCurrentDir;
-            }
-
-            SavefilesToFlush.Add(this);
-            return;
-        }
-
-        var pathArray = index.Split("/");
-        if (pathArray.Length == 1) {
-            var newValue = SerializeDreamValue(value);
-            if (CurrentDir.TryGetValue(index, out var oldValue)) {
-                foreach (var key in oldValue.Keys) {
-                    if (newValue.ContainsKey(key)) //if the new dir has a key that overwrites the old one, skip it
-                        continue;
-                    newValue[key] = oldValue[key];
-                }
-            }
-
-            CurrentDir[index] = newValue;
-        } else {
-            string oldPath = CurrentPath;
-            CurrentPath = new DreamPath(index).AddToPath("../").PathString; //get the parent of the target path
-            SetSavefileValue(pathArray[^1], value);
-            CurrentPath = oldPath;
-        }
-
-        SavefilesToFlush.Add(this);
+        return "/" + string.Join('/', parts);
     }
 
     /// <summary>
-    /// Turn the json magic value into real DM values
+    /// The directory at path, relative to the current directory unless it starts with /. With create, the
+    /// directories passed through are made, even ones .. then leaves. Without it, a missing directory gives null.
     /// </summary>
-    /// <param name="container">The list node <paramref name="value"/> came from; objects stored in a list keep their vars there</param>
-    [MustDisposeResource]
-    public DreamValue DeserializeJsonValue(SfDreamJsonValue value, SfDreamJsonValue? container = null) {
-        switch (value) {
-            case SfDreamFileValue sfDreamFileValue:
-                return new DreamValue(DreamResourceManager.CreateResource(Convert.FromBase64String(sfDreamFileValue.Data)));
-            case SfDreamListValue sfDreamListValue:
-                var l = ObjectTree.CreateList();
-                for (int i=0; i < sfDreamListValue.AssocKeys.Count; i++) {
-                    using var sfValue = DeserializeJsonValue(sfDreamListValue.AssocKeys[i], sfDreamListValue);
-
-                    if (sfDreamListValue.AssocData?[i] != null) { //note that null != DreamValue.Null
-                        using var sfAssocValue = DeserializeJsonValue(sfDreamListValue.AssocData[i]!, sfDreamListValue);
-
-                        l.SetValue(sfValue, sfAssocValue);
-                    } else {
-                        l.AddValue(sfValue);
-                    }
-                }
-
-                return new DreamValue(l);
-            case SfDreamObjectPathValue sfDreamObjectPath:
-                // SerializeDreamValue stores an object's vars beside its path value, or in the list node holding it
-                if (!sfDreamObjectPath.TryGetValue(sfDreamObjectPath.Path, out var storedObjectVars) &&
-                    container?.TryGetValue(sfDreamObjectPath.Path, out storedObjectVars) != true)
-                    throw new InvalidDataException($"Unable to deserialize object in savefile: no data stored at {sfDreamObjectPath.Path} (corrupted savefile?)");
-
-                if (storedObjectVars.TryGetValue("type", out SfDreamJsonValue? storedObjectTypeJson)) {
-                    using var storedObject = DeserializeJsonValue(storedObjectTypeJson);
-
-                    if (storedObject.TryGetValueAsType(out TreeEntry? objectTypeActual)) {
-                        var resultObj = ObjectTree.CreateObject(objectTypeActual);
-
-                        foreach (string key in storedObjectVars.Keys) {
-                            if (key == "type" || storedObjectVars[key] is SfDreamDir) //is type or a non-valued dir
-                                continue;
-
-                            using var varValue = DeserializeJsonValue(storedObjectVars[key]);
-                            resultObj.SetVariable(key, varValue);
-                        }
-
-                        resultObj.InitSpawn(new DreamProcArguments());
-                        resultObj.SpawnProc("Read", null, new DreamValue(this)).Dispose();
-                        return new DreamValue(resultObj);
-                    }
-                }
-
-                throw new InvalidDataException("Unable to deserialize object in savefile: " + ((storedObjectTypeJson as SfDreamType) is null ? "no type specified (corrupted savefile?)" : "invalid type "+((SfDreamType)storedObjectTypeJson).TypePath));
-            case SfDreamType sfDreamTypeValue:
-                if (ObjectTree.TryGetTreeEntry(sfDreamTypeValue.TypePath, out var type)) {
-                    return new DreamValue(type);
-                }
-
-                break;
-            case SfDreamPrimitive sfDreamPrimitive:
-                return sfDreamPrimitive.Value;
+    private (SaveNode Node, string Path)? Walk(string path, bool create) {
+        var stack = new List<SaveNode> { _root };
+        var names = new List<string>();
+        if (!path.StartsWith('/')) {
+            foreach (var part in _currentPath.Split('/', StringSplitOptions.RemoveEmptyEntries)) {
+                stack.Add(stack[^1].GetOrAddChild(part));
+                names.Add(part);
+            }
         }
 
-        return DreamValue.Null;
+        foreach (var part in path.Split('/')) {
+            if (part is "" or ".")
+                continue;
+            if (part == "..") {
+                if (names.Count > 0) {
+                    stack.RemoveAt(stack.Count - 1);
+                    names.RemoveAt(names.Count - 1);
+                }
+
+                continue;
+            }
+
+            SaveNode? child;
+            if (create)
+                child = stack[^1].GetOrAddChild(part);
+            else if (!stack[^1].TryGetChild(part, out child))
+                return null;
+
+            stack.Add(child);
+            names.Add(part);
+        }
+
+        return (stack[^1], "/" + string.Join('/', names));
     }
 
+    /// <summary>The path from directory "from" to directory "to", both absolute.</summary>
+    private static string RelativePath(string from, string to) {
+        var fromParts = from.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var toParts = to.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        int common = 0;
+        while (common < fromParts.Length && common < toParts.Length && fromParts[common] == toParts[common])
+            common++;
+
+        var parts = Enumerable.Repeat("..", fromParts.Length - common).Concat(toParts.Skip(common));
+        return string.Join('/', parts);
+    }
+
+    #endregion
+
+    #region Values
+
     /// <summary>
-    /// Serialize DM values/objects into savefile data
+    /// The saved form of value, held by the directory "holder" at holderPath. Objects are stored in new ".N"
+    /// subdirectories of holder. A stream write refers to them by absolute path.
     /// </summary>
-    public SfDreamJsonValue SerializeDreamValue(DreamValue val, int objectCount = 0) {
-        switch (val.Type) {
-            case DreamValue.DreamValueType.String:
+    private SaveValue WriteValue(SaveNode holder, string holderPath, DreamValue value, bool stream) {
+        switch (value.Type) {
             case DreamValue.DreamValueType.Float:
-                return new SfDreamPrimitive { Value = val };
-            case DreamValue.DreamValueType.DreamType:
-                return new SfDreamType { TypePath = val.MustGetValueAsType().Path };
-            case DreamValue.DreamValueType.DreamResource:
-                var dreamResource = val.MustGetValueAsDreamResource();
-                return new SfDreamFileValue {
-                    Name = dreamResource.ResourcePath,
-                    Ext = dreamResource.ResourcePath!.Split('.').Last(),
-                    Length = dreamResource.ResourceData!.Length,
-                    Crc32 = CalculateCrc32(dreamResource.ResourceData),
-                    Data = Convert.ToBase64String(dreamResource.ResourceData)
-                };
-            case DreamValue.DreamValueType.DreamObject:
-                if (val.TryGetValueAsDreamList(out var dreamList)) {
-                    SfDreamListValue jsonEncodedList = new SfDreamListValue();
-                    int thisObjectCount = objectCount;
-                    if (dreamList.IsAssociative)
-                        jsonEncodedList.AssocData = new List<SfDreamJsonValue?>(dreamList.GetLength()); //only init the list if it's needed
-
-                    foreach (var keyValue in dreamList.EnumerateValues()) { //get all normal values and keys
-                        if (keyValue.TryGetValueAsDreamObject(out _) && !keyValue.IsNull) {
-                            SfDreamJsonValue jsonEncodedObject = SerializeDreamValue(keyValue, thisObjectCount);
-                            //merge the object subdirectories into the list parent directory
-                            foreach (var key in jsonEncodedObject.Keys) {
-                                jsonEncodedList[key] = jsonEncodedObject[key];
-                            }
-
-                            //we already merged the nodes into the parent, so clear them from the child
-                            jsonEncodedObject.Clear();
-                            //add the object path to the list
-                            jsonEncodedList.AssocKeys.Add(jsonEncodedObject);
-                            thisObjectCount++;
-                        } else {
-                            jsonEncodedList.AssocKeys.Add(SerializeDreamValue(keyValue));
-                        }
-
-                        if (dreamList.IsAssociative) { //if it's an assoc list, check if this value is a key
-                            if (!dreamList.ContainsKey(keyValue)) {
-                                jsonEncodedList.AssocData!.Add(null); //store an actual null if this key does not have an associated value - this is distinct from storing DreamValue.Null
-                            } else {
-                                using var assocValue = dreamList.GetValue(keyValue);
-
-                                if (assocValue.TryGetValueAsDreamObject(out _) && !assocValue.IsNull) {
-                                    SfDreamJsonValue jsonEncodedObject = SerializeDreamValue(assocValue, thisObjectCount);
-                                    //merge the object subdirectories into the list parent directory
-                                    foreach (var key in jsonEncodedObject.Keys) {
-                                        jsonEncodedList[key] = jsonEncodedObject[key];
-                                    }
-
-                                    //we already merged the nodes into the parent, so clear them from the child
-                                    jsonEncodedObject.Clear();
-
-                                    //add the object path to the list
-                                    jsonEncodedList.AssocData!.Add(jsonEncodedObject);
-                                    thisObjectCount++;
-                                } else {
-                                    jsonEncodedList.AssocData!.Add(SerializeDreamValue(assocValue));
-                                }
-                            }
-                        }
-                    }
-
-                    return jsonEncodedList;
-                }
-
-                if (val.TryGetValueAsDreamObject(out var dreamObject) && !(dreamObject is null)) { //dreamobject can be null if it's disposed
-                    if (val.TryGetValueAsDreamObject<DreamObjectSavefile>(out var savefile)) {
-                        //if this is a savefile, just return a filedata object with it encoded
-                        savefile.Flush(); //flush the savefile to make sure the backing resource is up to date
-                        return new SfDreamFileValue {
-                            Name = savefile.Resource!.ResourcePath,
-                            Ext = ".sav",
-                            Length = savefile.Resource.ResourceData!.Length,
-                            Crc32 = CalculateCrc32(savefile.Resource.ResourceData),
-                            Data = Convert.ToBase64String(savefile.Resource.ResourceData)
-                        };
-                    }
-
-                    SfDreamObjectPathValue jsonEncodedObject = new SfDreamObjectPathValue { Path = $".{objectCount}" };
-                    SfDreamDir objectVars = new SfDreamDir {
-                        //special handling for type, because it's const but we need to save it anyway
-                        ["type"] = SerializeDreamValue(dreamObject.GetVariable("type"))
-                    };
-
-                    foreach (var key in dreamObject.ObjectDefinition.Variables.Keys) {
-                        if((dreamObject.ObjectDefinition.ConstVariables is not null && dreamObject.ObjectDefinition.ConstVariables.Contains(key)) || (dreamObject.ObjectDefinition.TmpVariables is not null && dreamObject.ObjectDefinition.TmpVariables.Contains(key)))
-                            continue; //skip const & tmp variables (they're not saved)
-
-                        using var objectVarVal = dreamObject.GetVariable(key);
-                        if (dreamObject.ObjectDefinition.Variables[key] == objectVarVal || (objectVarVal.TryGetValueAsDreamObject(out DreamObject? equivTestObject) && equivTestObject != null && equivTestObject.OperatorEquivalent(dreamObject.ObjectDefinition.Variables[key]).IsTruthy()))
-                            continue; //skip default values - equivalence check used for lists and objects
-
-                        objectVars[key] = SerializeDreamValue(objectVarVal);
-                    }
-
-                    //special handling for /icon since the icon var doesn't actually contain the icon data
-                    if (DreamResourceManager.TryLoadIcon(val, out var iconResource)) {
-                        objectVars["icon"] = new SfDreamFileValue {
-                            Ext=".dmi",
-                            Length = iconResource.ResourceData!.Length,
-                            Crc32 = CalculateCrc32(iconResource.ResourceData),
-                            Data = Convert.ToBase64String(iconResource.ResourceData)
-                        };
-                    }
-
-                    //Call the Write proc on the object - note that this is a weird one, it does not need to call parent to the native function to save the object
-                    dreamObject.SpawnProc("Write", null, new DreamValue(this)).Dispose();
-                    jsonEncodedObject[jsonEncodedObject.Path] = objectVars;
-                    return jsonEncodedObject;
-                }
-
-                break;
-            // noop
-            case DreamValue.DreamValueType.DreamProc:
-            case DreamValue.DreamValueType.Appearance:
-                break;
-        }
-
-        return new SfDreamPrimitive();
-    }
-
-    private uint CalculateCrc32(byte[] data) {
-        const uint polynomial = 0xEDB88320;
-        uint crc = 0xFFFFFFFF;
-
-        foreach (var value in data) {
-            crc ^= value;
-
-            for (int j = 0; j < 8; j++) {
-                if ((crc & 1) == 1)
-                    crc = (crc >> 1) ^ polynomial;
-                else
-                    crc >>= 1;
+                return new SaveNumber(value.MustGetValueAsFloat());
+            case DreamValue.DreamValueType.String:
+                return new SaveText(value.MustGetValueAsString());
+            case DreamValue.DreamValueType.DreamType: {
+                var type = value.MustGetValueAsType();
+                if (type == ObjectTree.List || type == ObjectTree.Savefile)
+                    throw new DMException("bad file output");
+                return new SaveType(type.Path);
             }
+            case DreamValue.DreamValueType.DreamResource: {
+                var resource = value.MustGetValueAsDreamResource();
+                var name = Path.GetFileName(resource.ResourcePath ?? string.Empty);
+                return new SaveFile(name, Path.GetExtension(name), resource.ResourceData ?? Array.Empty<byte>());
+            }
+            case DreamValue.DreamValueType.DreamObject:
+                if (!value.TryGetValueAsDreamObject(out var dreamObject) || dreamObject == null)
+                    return SaveNull.Instance;
+                return WriteObject(holder, holderPath, dreamObject, stream);
+            case DreamValue.DreamValueType.DreamProc:
+                return new SaveType(value.MustGetValueAsProc().ToString());
+            default:
+                return SaveNull.Instance;
+        }
+    }
+
+    private SaveValue WriteObject(SaveNode holder, string holderPath, DreamObject dreamObject, bool stream) {
+        switch (dreamObject) {
+            case DreamList list: {
+                _writtenLists ??= new Dictionary<DreamList, int>();
+                if (_writtenLists.TryGetValue(list, out var listIndex))
+                    return new SaveListRef(listIndex);
+                _writtenLists[list] = _writtenLists.Count;
+
+                // Every object of the list gets its directory before any is filled, so they can refer to each other
+                var listPending = new List<(DreamObject, SaveNode, string)>();
+                var items = new List<(SaveValue, SaveValue?)>();
+                foreach (var key in list.EnumerateValues()) {
+                    SaveValue? assocValue = null;
+                    if (list.IsAssociative && list.ContainsKey(key)) {
+                        using var assoc = list.GetValue(key);
+                        assocValue = WriteListItem(holder, holderPath, assoc, stream, listPending);
+                    }
+
+                    items.Add((WriteListItem(holder, holderPath, key, stream, listPending), assocValue));
+                }
+
+                foreach (var (pendingObject, dir, dirPath) in listPending)
+                    FillObject(pendingObject, dir, dirPath);
+                return new SaveList(items);
+            }
+            case DreamObjectMatrix matrix:
+                return new SaveMatrix([matrix.A, matrix.B, matrix.C, matrix.D, matrix.E, matrix.F]);
+            case DreamObjectVector vector:
+                return new SaveVector(vector.Is3D
+                    ? [(float)vector.X, (float)vector.Y, (float)vector.Z]
+                    : [(float)vector.X, (float)vector.Y]);
+            case DreamObjectWorld:
+                throw new DMException("bad output");
+            case DreamObjectRegex regex: {
+                using var regexName = regex.GetVariable("name");
+                var type = regex.ObjectDefinition.Type;
+                throw new DMException($"Failed to write variable {regexName.Stringify()} ({type})._binobj to savefile {Resource?.ResourcePath} The value being written was  ({type}).");
+            }
+            case DreamObjectSavefile savefile:
+                return new SaveFile(Path.GetFileName(savefile.Resource?.ResourcePath ?? string.Empty), ".sav", savefile.GetData());
         }
 
-        return ~crc;
+        var pending = new List<(DreamObject, SaveNode, string)>();
+        var saved = ReserveObject(holder, holderPath, dreamObject, stream, pending);
+        foreach (var (pendingObject, dir, dirPath) in pending)
+            FillObject(pendingObject, dir, dirPath);
+        return saved;
     }
 
-    #region JSON Savefile Types
+    /// <summary>A list item: an object gets a directory now and is filled later, other values are written now.</summary>
+    private SaveValue WriteListItem(SaveNode holder, string holderPath, DreamValue value, bool stream, List<(DreamObject, SaveNode, string)> pending) {
+        if (value.TryGetValueAsDreamObject(out var dreamObject) && dreamObject != null &&
+            dreamObject is not (DreamList or DreamObjectMatrix or DreamObjectVector or DreamObjectWorld or DreamObjectRegex or DreamObjectSavefile))
+            return ReserveObject(holder, holderPath, dreamObject, stream, pending);
+        return WriteValue(holder, holderPath, value, stream);
+    }
 
     /// <summary>
-    /// Dumb structs for savefile
+    /// The reference to dreamObject: to where this write already stored it, or to a new ".N" directory of holder,
+    /// which is added to pending to be filled.
     /// </summary>
-    [JsonPolymorphic]
-    [JsonDerivedType(typeof(SfDreamDir),  typeDiscriminator: "dir")]
-    [JsonDerivedType(typeof(SfDreamPrimitive), typeDiscriminator: "primitive")]
-    [JsonDerivedType(typeof(SfDreamType), typeDiscriminator: "typepath")]
-    [JsonDerivedType(typeof(SfDreamListValue), typeDiscriminator: "list")]
-    [JsonDerivedType(typeof(SfDreamObjectPathValue), typeDiscriminator: "objectpath")]
-    [JsonDerivedType(typeof(SfDreamFileValue), typeDiscriminator: "file")]
-    public abstract class SfDreamJsonValue {
-        [JsonIgnore] public Dictionary<string, SfDreamJsonValue>.KeyCollection Keys => _nodes.Keys;
-        [JsonIgnore] public int Count => _nodes.Count;
+    private SaveValue ReserveObject(SaveNode holder, string holderPath, DreamObject dreamObject, bool stream, List<(DreamObject, SaveNode, string)> pending) {
+        _writtenObjects ??= new Dictionary<DreamObject, string>();
+        if (_writtenObjects.TryGetValue(dreamObject, out var writtenPath))
+            return new SaveObject(RelativePath(holderPath, writtenPath));
 
-        //because dictionary implements its own serialization, we basically just store a dict internally and wrap the functions we need instead of inheriting from it
-        [JsonInclude] private Dictionary<string, SfDreamJsonValue> _nodes = new();
+        int number = 0;
+        while (holder.TryGetChild("." + number, out _))
+            number++;
 
-        [JsonIgnore]
-        public SfDreamJsonValue this[string key] {
-            get => _nodes[key];
-            set => _nodes[key] = value;
+        string name = "." + number;
+        var dir = holder.GetOrAddChild(name);
+        string dirPath = CombinePath(holderPath, name);
+        _writtenObjects[dreamObject] = dirPath;
+        pending.Add((dreamObject, dir, dirPath));
+        return new SaveObject(stream && holderPath == "/" ? "//" + name : name);
+    }
+
+    /// <summary>Stores an object in its directory: its type, then what its Write() writes, with cd at the directory.</summary>
+    private void FillObject(DreamObject dreamObject, SaveNode dir, string dirPath) {
+        dir.GetOrAddChild("type").Values.Add(new SaveType(dreamObject.ObjectDefinition.Type));
+        if (dreamObject is DreamObjectTurf turf) {
+            dir.GetOrAddChild("x").Values.Add(new SaveNumber(turf.X));
+            dir.GetOrAddChild("y").Values.Add(new SaveNumber(turf.Y));
+            dir.GetOrAddChild("z").Values.Add(new SaveNumber(turf.Z));
+        } else if (dreamObject is DreamObjectIcon && DreamResourceManager.TryLoadIcon(new DreamValue(dreamObject), out var icon)) {
+            dir.GetOrAddChild("icon").Values.Add(new SaveFile(string.Empty, ".dmi", icon.ResourceData ?? Array.Empty<byte>()));
         }
 
-        public bool TryGetValue(string key, [MaybeNullWhen(false)] out SfDreamJsonValue value) => _nodes.TryGetValue(key, out value);
-        public void Clear() => _nodes.Clear();
-        public bool Remove(string key) => _nodes.Remove(key);
-        public bool ContainsKey(string key) => _nodes.ContainsKey(key);
+        var (oldDir, oldPath, oldPosition, oldWrote) = (CurrentDir, _currentPath, _position, _wroteLast);
+        SetCurrent(dir, dirPath);
+        try {
+            dreamObject.SpawnProc("Write", null, new DreamValue(this)).Dispose();
+        } finally {
+            (CurrentDir, _currentPath, _position, _wroteLast) = (oldDir, oldPath, oldPosition, oldWrote);
+        }
+    }
+
+    /// <summary>The value that saved stands for, held by the directory at holderPath.</summary>
+    [MustDisposeResource]
+    private DreamValue ReadValue(string holderPath, SaveValue saved) {
+        switch (saved) {
+            case SaveNumber number:
+                return new DreamValue(number.Value);
+            case SaveText text:
+                return new DreamValue(text.Value);
+            case SaveType type:
+                if (ObjectTree.TryGetTreeEntry(type.Path, out var treeEntry))
+                    return new DreamValue(treeEntry);
+                return TryGetProc(type.Path, out var proc) ? new DreamValue(proc) : DreamValue.Null;
+            case SaveList list: {
+                var result = ObjectTree.CreateList();
+                (_readLists ??= new List<DreamList>()).Add(result);
+                foreach (var (key, assoc) in list.Items) {
+                    if (assoc == null) {
+                        using var keyValue = ReadValue(holderPath, key);
+                        result.AddValue(keyValue);
+                    } else {
+                        // The value is read first, in the order the write counts lists
+                        using var assocValue = ReadValue(holderPath, assoc);
+                        using var keyValue = ReadValue(holderPath, key);
+                        result.SetValue(keyValue, assocValue);
+                    }
+                }
+
+                return new DreamValue(result);
+            }
+            case SaveListRef listRef: {
+                if (_readLists == null || listRef.Index < 0 || listRef.Index >= _readLists.Count)
+                    return DreamValue.Null;
+                var referenced = _readLists[listRef.Index];
+                referenced.IncRef();
+                return new DreamValue(referenced);
+            }
+            case SaveObject obj:
+                return ReadObject(CombinePath(holderPath, obj.Path));
+            case SaveFile file:
+                return new DreamValue(LoadFile(file));
+            case SaveMatrix matrix:
+                var m = matrix.Values;
+                return new DreamValue(DreamObjectMatrix.MakeMatrix(ObjectTree, m[0], m[1], m[2], m[3], m[4], m[5]));
+            case SaveVector vector: {
+                var created = ObjectTree.CreateObject(ObjectTree.Vector);
+                created.InitSpawn(new DreamProcArguments(vector.Values.Select(v => new DreamValue(v)).ToArray()));
+                return new DreamValue(created);
+            }
+            default:
+                return DreamValue.Null;
+        }
+    }
+
+    /// <summary>A proc saved by its path, such as "/proc/name" or "/datum/proc/name".</summary>
+    private bool TryGetProc(string path, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out DreamProc? proc) {
+        proc = null;
+        int procAt = path.LastIndexOf("/proc/", StringComparison.Ordinal);
+        if (procAt < 0)
+            procAt = path.LastIndexOf("/verb/", StringComparison.Ordinal);
+        if (procAt < 0)
+            return false;
+
+        string name = path[(procAt + 6)..];
+        if (procAt == 0)
+            return ObjectTree.TryGetGlobalProc(name, out proc);
+        return ObjectTree.TryGetTreeEntry(path[..procAt], out var owner) && owner.ObjectDefinition.TryGetProc(name, out proc);
+    }
+
+    /// <summary>A stored file: the game's own file of that name when it has the same contents, else a new resource.</summary>
+    private DreamResource LoadFile(SaveFile file) {
+        if (file.Name.Length > 0 && File.Exists(file.Name)) {
+            var existing = DreamResourceManager.LoadResource(file.Name);
+            if (existing.ResourceData?.AsSpan().SequenceEqual(file.Data) == true)
+                return existing;
+        }
+
+        string ext = (file.Ext ?? Path.GetExtension(file.Name)).ToLowerInvariant();
+        if (ext is ".dmi" or ".png" or ".bmp")
+            return DreamResourceManager.CreateIconResource(file.Data);
+        return DreamResourceManager.CreateResource(file.Data);
     }
 
     /// <summary>
-    /// Dummy type for directories
+    /// Makes the object stored at path: New() runs, then Read() with cd at its directory. A turf is the existing
+    /// turf at its x, y and z.
     /// </summary>
-    public sealed class SfDreamDir : SfDreamJsonValue;
+    [MustDisposeResource]
+    private DreamValue ReadObject(string path) {
+        var found = Walk(path, false);
+        if (found == null)
+            return DreamValue.Null;
 
-    /// <summary>
-    /// Standard DM types except objects and type paths
-    /// </summary>
-    public sealed class SfDreamPrimitive : SfDreamJsonValue {
-        [JsonInclude] public DreamValue Value = DreamValue.Null;
+        var (dir, dirPath) = found.Value;
+        _readObjects ??= new Dictionary<string, DreamObject>();
+        {
+            if (_readObjects.TryGetValue(dirPath, out var existing)) {
+                existing.IncRef();
+                return new DreamValue(existing);
+            }
+
+            if (!dir.TryGetChild("type", out var typeNode) || typeNode.Values.FirstOrDefault() is not SaveType savedType ||
+                !ObjectTree.TryGetTreeEntry(savedType.Path, out var type))
+                return DreamValue.Null;
+
+            if (type.ObjectDefinition.IsSubtypeOf(ObjectTree.Turf)) {
+                int Coordinate(string name) =>
+                    dir.TryGetChild(name, out var node) && node.Values.FirstOrDefault() is SaveNumber number ? (int)number.Value : 0;
+                return DreamMapManager.TryGetTurfAt(new Vector2i(Coordinate("x"), Coordinate("y")), Coordinate("z"), out var turf) ? new DreamValue(turf) : DreamValue.Null;
+            }
+
+            DreamObject created;
+            if (type.ObjectDefinition.IsSubtypeOf(ObjectTree.Icon) && dir.TryGetChild("icon", out var iconNode) &&
+                iconNode.Values.FirstOrDefault() is SaveFile iconFile) {
+                created = ObjectTree.CreateObject(type);
+                created.InitSpawn(new DreamProcArguments([new DreamValue(DreamResourceManager.CreateIconResource(iconFile.Data))]));
+                _readObjects[dirPath] = created;
+                return new DreamValue(created);
+            }
+
+            created = ObjectTree.CreateObject(type);
+            _readObjects[dirPath] = created;
+            created.InitSpawn(new DreamProcArguments());
+
+            // Read() runs with the object's directory as cd
+            var (oldDir, oldPath, oldPosition, oldWrote) = (CurrentDir, _currentPath, _position, _wroteLast);
+            SetCurrent(dir, dirPath);
+            try {
+                created.SpawnProc("Read", null, new DreamValue(this)).Dispose();
+            } finally {
+                (CurrentDir, _currentPath, _position, _wroteLast) = (oldDir, oldPath, oldPosition, oldWrote);
+            }
+
+            return new DreamValue(created);
+        }
     }
 
-    /// <summary>
-    /// Standard DM type paths
-    /// </summary>
-    public sealed class SfDreamType : SfDreamJsonValue {
-        [JsonInclude] public string TypePath = "";
+    #endregion
+
+    #region Default Read() and Write()
+
+    /// <summary>The vars of a datum that /datum/Write() stores: not const, tmp or built-in position vars.</summary>
+    private static bool IsSavedVar(DreamObjectDefinition definition, string name) {
+        if (definition.ConstVariables?.Contains(name) == true || definition.TmpVariables?.Contains(name) == true)
+            return false;
+        return name is not ("type" or "parent_type" or "vars" or "loc" or "x" or "y" or "z" or "contents" or "locs"
+            or "vis_locs" or "client" or "key" or "ckey" or "verbs" or "overlays" or "underlays" or "vis_contents"
+            or "filters" or "appearance" or "pixloc");
     }
 
-    /// <summary>
-    /// List type, with support for associative lists
-    /// </summary>
-    public sealed class SfDreamListValue : SfDreamJsonValue {
-        [JsonInclude] public List<SfDreamJsonValue> AssocKeys = new();
-        [JsonInclude] public List<SfDreamJsonValue?>? AssocData;
+    /// <summary>/datum/Write(F): stores each var that differs from its initial value in the current directory.</summary>
+    public void WriteVars(DreamObject dreamObject) {
+        var definition = dreamObject.ObjectDefinition;
+        foreach (var (name, initial) in definition.Variables) {
+            if (!IsSavedVar(definition, name))
+                continue;
+
+            using var current = dreamObject.GetVariable(name);
+            if (current.Equals(initial))
+                continue;
+            // An identity transform is the same as no transform
+            if (initial.IsNull && current.TryGetValueAsDreamObject<DreamObjectMatrix>(out var matrix) &&
+                matrix is { A: 1, B: 0, C: 0, D: 0, E: 1, F: 0 })
+                continue;
+            if (current.TryGetValueAsDreamObject(out var currentObject) && currentObject != null &&
+                currentObject.OperatorEquivalent(initial).IsTruthy())
+                continue;
+
+            WriteEntry(name, current);
+        }
     }
 
-    /// <summary>
-    /// Dummy type for objects (it shows up as `object(relative-path-to-vars-dir)`)
-    /// </summary>
-    public sealed class SfDreamObjectPathValue : SfDreamJsonValue {
-        [JsonInclude] public required string Path;
-    }
+    /// <summary>/datum/Read(F): sets each var named by a subdirectory of the current directory.</summary>
+    public void ReadVars(DreamObject dreamObject) {
+        var definition = dreamObject.ObjectDefinition;
+        foreach (var name in CurrentDir.ChildNames.ToList()) {
+            if (!definition.Variables.ContainsKey(name) || !IsSavedVar(definition, name))
+                continue;
 
-    /// <summary>
-    /// DreamResource holder, encodes said file into base64
-    /// </summary>
-    public sealed class SfDreamFileValue : SfDreamJsonValue {
-        [JsonInclude] public string? Name;
-        [JsonInclude] public string? Ext;
-        [JsonInclude] public required int Length;
-        [JsonInclude] public uint Crc32;
-        [JsonInclude] public string Encoding = "base64";
-        [JsonInclude] public required string Data;
+            using var value = ReadEntry(name);
+            dreamObject.SetVariable(name, value);
+        }
     }
 
     #endregion

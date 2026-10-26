@@ -295,6 +295,8 @@ public partial class DMParser {
                                         stringBuilder.Append(escapeSequence.Skip(1).ToArray());
                                     } else if (!DMLexer.ValidEscapeSequences.Contains(escapeSequence)) { // This only exists to allow unimplements to fallthrough w/o a direct error
                                         Emit(WarningCode.BadToken, $"Invalid escape sequence \"\\{escapeSequence}\"");
+                                    } else if (escapeSequence != "...") {
+                                        consumeSpaceCharacter = true; // Like BYOND, a color or style macro takes the space after it
                                     }
 
                                     break;
@@ -315,14 +317,19 @@ public partial class DMParser {
                             switch (escapeSequence) {
                                 case "[":
                                 case "]":
-                                case "<":
-                                case ">":
                                 case "\"":
                                 case "'":
                                 case "\\":
-                                case " ":
                                 case ".":
                                     stringBuilder.Append(escapeSequence);
+                                    break;
+                                case "<": // As in BYOND, escaped angle brackets are HTML-escaped
+                                    stringBuilder.Append("&lt;");
+                                    break;
+                                case ">":
+                                    stringBuilder.Append("&gt;");
+                                    break;
+                                case " ": // An escaped space is nothing
                                     break;
                                 default: //Unimplemented escape sequence
                                     Emit(WarningCode.BadToken, "Invalid escape sequence \"\\" + escapeSequence + "\"");

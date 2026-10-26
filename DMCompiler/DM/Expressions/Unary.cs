@@ -13,7 +13,7 @@ internal sealed class Negate(Location location, DMExpression expr) : UnaryOp(loc
         if (!Expr.TryAsConstant(compiler, out constant) || constant is not Number number)
             return false;
 
-        constant = new Number(Location, -number.Value);
+        constant = new Number(Location, number.Value == 0 ? 0 : -number.Value); // BYOND gives 0, not -0
         return true;
     }
 

@@ -76,5 +76,11 @@ void fragment() {
     maxa = max(a, maxa);
     mina = min(a, mina);
 
-	COLOR = mix(col, color, maxa-col.a);
+	// A pixel next to any visible pixel (alpha of at least one step of 255) gets the whole outline.
+	// The image goes over the outline, so a soft edge, such as from a blur, shows the outline through it.
+	highp float outline_alpha = maxa >= 0.5 / 255.0 ? color.a : 0.0;
+	highp float alpha = col.a + outline_alpha * (1.0 - col.a);
+	COLOR = alpha > 0.0
+		? vec4((col.rgb * col.a + color.rgb * outline_alpha * (1.0 - col.a)) / alpha, alpha)
+		: vec4(0.0);
 }

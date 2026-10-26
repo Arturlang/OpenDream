@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using Robust.Shared.Maths;
 using Robust.Shared.Random;
 using Robust.Shared.Serialization;
 
@@ -55,6 +56,23 @@ public sealed class GeneratorNum(float low, float high, GeneratorDistribution di
 
     public override string ToString() {
         return $"generator(\"num\", {low}, {high}, {distribution})";
+    }
+}
+
+/// <summary>A color between two colors. One number sets all channels, which are truncated.</summary>
+[Serializable, NetSerializable]
+public sealed class GeneratorColor(Color low, Color high, GeneratorDistribution distribution) : IGenerator {
+    public string Generate(IRobustRandom random) {
+        float t = IGenerator.GenerateNum(random, 0f, 1f, distribution);
+        byte Channel(byte from, byte to) => (byte)Math.Clamp((int)(from + (to - from) * t), 0, 255);
+
+        byte r = Channel(low.RByte, high.RByte), g = Channel(low.GByte, high.GByte), b = Channel(low.BByte, high.BByte);
+        byte a = Channel(low.AByte, high.AByte);
+        return a == 255 ? $"#{r:x2}{g:x2}{b:x2}" : $"#{r:x2}{g:x2}{b:x2}{a:x2}";
+    }
+
+    public override string ToString() {
+        return $"generator(\"color\", {low.ToHex()}, {high.ToHex()}, {distribution})";
     }
 }
 

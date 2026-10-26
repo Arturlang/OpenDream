@@ -3,23 +3,31 @@
 
 	layer = TURF_LAYER
 
+	// Cross() of the turf, then of its contents from the top. Move() bumps the atom that refuses.
 	Enter(atom/movable/O, atom/oldloc)
-		if (!..())
-			return FALSE
 		if (!src.Cross(O))
+			__od_set_blocker(O, src)
 			return FALSE
-		
-		for (var/atom/content in src.contents)
-			if (!content.Cross(O))
+
+		var/list/crossed = src.contents
+		for (var/i = crossed.len; i >= 1; i--)
+			var/atom/movable/content = crossed[i]
+			if (content != O && !content.Cross(O))
+				__od_set_blocker(O, content)
 				return FALSE
 
 		return TRUE
 
+	// Uncross() of the turf, then of its contents
 	Exit(atom/movable/O, atom/newloc)
-		if (!..())
+		if (!src.Uncross(O))
 			return FALSE
-		return src.Uncross(O)
-		// /atom/movable/Move() is responsible for calling Uncross() on contents
+
+		for (var/atom/movable/content in src)
+			if (content != O && !content.Uncross(O))
+				return FALSE
+
+		return TRUE
 
 	Entered(atom/movable/Obj, atom/OldLoc)
 		..()

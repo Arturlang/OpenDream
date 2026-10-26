@@ -22,6 +22,7 @@ Both are git-ignored.
 | `speedscope.py`, `tracysum.py`, `alloctop/` | summarise dotnet-trace, Tracy and allocation captures |
 | `scenes/<name>/` | minimal repro projects for both engines |
 | `parity/` | builtin parity suite against saved BYOND results (see its README) |
+| `perf/` | quick speed and memory comparison: micro cases and a TGMC boot (see its README) |
 | `scripts/` | one-off loops kept for reference (helmet capture, soak, jump tracking) |
 
 ## Typical loops

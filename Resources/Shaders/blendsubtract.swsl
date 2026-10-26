@@ -31,9 +31,10 @@ void fragment() {
     COLOR = COLOR + offsetVector;
     // The blend func is (One, One): premultiply straight sources here; plane/relay
     // render targets already hold premultiplied content.
+    // MODULATE.a holds the alpha var. The blend does not use it, so apply it here.
     if (isPlaneMaster) {
         COLOR *= premultAlpha;
     } else {
-        COLOR.rgb *= COLOR.a;
+        COLOR.rgb *= COLOR.a * MODULATE.a;
     }
 }

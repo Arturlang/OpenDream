@@ -1,0 +1,58 @@
+blend_mode none;
+light_mode unshaded;
+
+uniform highp float x;
+uniform highp float y;
+uniform highp float size;
+uniform highp float offset;
+uniform highp int flags; // WAVE_SIDEWAYS = 1, WAVE_BOUNDED = 2
+uniform highp vec2 pad; // Room added each side for the displacement, from DreamFilter.CalculateRequiredRenderSpace
+
+// One texel, premultiplied. Transparent outside the texture.
+highp vec4 texel(highp vec2 i, highp vec2 texSize) {
+    if (i.x < 0.0 || i.y < 0.0 || i.x >= texSize.x || i.y >= texSize.y)
+        return vec4(0.0);
+
+    highp vec4 c = zTexture((i + 0.5) / texSize);
+    return vec4(c.rgb * c.a, c.a);
+}
+
+// Matched to DreamSeeker: the image is sampled at pixel + size * sin(2pi * (d + offset)) * direction, bilinear.
+// d is the distance from the centre in wave periods, but BYOND measures it across the padded image,
+// so the wave is shorter than sqrt(x*x + y*y) by icon size / padded size.
+void fragment() {
+    highp vec2 texSize = 1.0 / TEXTURE_PIXEL_SIZE;
+    highp vec2 pixel = UV * texSize;
+    highp vec2 wave = vec2(x, y);
+    highp float len2 = dot(wave, wave);
+
+    if (len2 == 0.0 || size == 0.0) {
+        COLOR = zTexture(UV);
+    } else {
+        highp vec2 dir = wave / sqrt(len2);
+        if ((flags & 1) == 1)
+            dir = vec2(dir.y, -dir.x);
+
+        bool bounded = (flags & 2) == 2;
+        highp vec2 centre = texSize / 2.0;
+        highp vec2 iconHalf = max(texSize / 2.0 - pad, vec2(0.5));
+        highp vec2 fromCentre = pixel - centre;
+        highp float d = dot(fromCentre * centre / iconHalf, wave) / len2;
+        highp vec2 source = pixel + size * sin(6.28318530718 * (d + offset)) * dir;
+
+        // WAVE_BOUNDED samples the edge instead of outside, and draws nothing outside the icon
+        if (bounded)
+            source = clamp(source, centre - iconHalf + 0.5, centre + iconHalf - 0.5);
+
+        highp vec2 f = source - 0.5;
+        highp vec2 i = floor(f);
+        highp vec2 t = f - i;
+        highp vec4 c = mix(mix(texel(i, texSize), texel(i + vec2(1.0, 0.0), texSize), t.x),
+                           mix(texel(i + vec2(0.0, 1.0), texSize), texel(i + vec2(1.0, 1.0), texSize), t.x), t.y);
+
+        if (bounded && (abs(fromCentre.x) > iconHalf.x || abs(fromCentre.y) > iconHalf.y))
+            c = vec4(0.0);
+
+        COLOR = c.a > 0.0 ? vec4(c.rgb / c.a, c.a) : vec4(0.0);
+    }
+}

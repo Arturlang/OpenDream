@@ -135,7 +135,10 @@ public struct DMFPropertyNum(float value) : IDMFProperty {
     }
 
     public string AsRaw() {
-        return Value.ToString(CultureInfo.InvariantCulture);
+        // BYOND gives a whole number as is and any other with six decimals (7.5 is "7.500000")
+        return Value == MathF.Floor(Value)
+            ? Value.ToString(CultureInfo.InvariantCulture)
+            : Value.ToString("F6", CultureInfo.InvariantCulture);
     }
 
     public string AsSnowflake() {
@@ -204,11 +207,11 @@ public struct DMFPropertyVec2 : IDMFProperty, IEquatable<DMFPropertyVec2> {
     }
 
     public string AsJson() {
-        return $"{{\"x\":{X}, \"y\":{Y}}}";
+        return $"{{\"x\":{X},\"y\":{Y}}}";
     }
 
     public string AsJsonDM() {
-        return $"{{\\\"x\\\":{X}, \\\"y\\\":{Y}}}";
+        return $"{{\\\"x\\\":{X},\\\"y\\\":{Y}}}";
     }
 
     public string AsRaw() {
@@ -460,13 +463,13 @@ public struct DMFPropertyColor : IDMFProperty {
     public string AsRaw() {
         if(Value == Color.Transparent)
             return "";
-        return Value.ToHexNoAlpha();
+        return Value.ToHexNoAlpha().ToLowerInvariant(); // BYOND gives lower case hex
     }
 
     public string AsSnowflake() {
         if(Value == Color.Transparent)
             return "none";
-        return Value.ToHexNoAlpha();
+        return Value.ToHexNoAlpha().ToLowerInvariant(); // BYOND gives lower case hex
     }
 
     public override string ToString() {

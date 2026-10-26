@@ -8,9 +8,10 @@ public sealed class DreamObjectGenerator(DreamObjectDefinition objectDefinition)
     public IGenerator Generator { get; private set; } = default!;
 
     public override void Initialize(DreamProcArguments args) {
+        // A type that is not text is "num"
         var type = args.GetArgument(0);
         if (!type.TryGetValueAsString(out var typeStr))
-            throw new DMException($"Invalid generator type {type}");
+            typeStr = "num";
 
         var a = args.GetArgument(1);
         var b = args.GetArgument(2);
@@ -20,9 +21,9 @@ public sealed class DreamObjectGenerator(DreamObjectDefinition objectDefinition)
             case "num":
             case "circle":
             case "sphere": {
-                var left = a.UnsafeGetValueAsFloat();
-                var right = (b.Type == DreamValue.DreamValueType.Float) ? b.UnsafeGetValueAsFloat() : 1f;
-                var (low, high) = left <= right ? (left, right) : (right, left);
+                // Bounds that are not numbers are 0, and they are not swapped
+                a.TryGetValueAsFloat(out var low);
+                b.TryGetValueAsFloat(out var high);
 
                 Generator = typeStr switch {
                     "num" => new GeneratorNum(low, high, distribution),
@@ -35,6 +36,9 @@ public sealed class DreamObjectGenerator(DreamObjectDefinition objectDefinition)
             }
             case "vector":
             case "box": {
+                if (!IsVectorOrList(a) || !IsVectorOrList(b))
+                    throw new DMException("expected vector or list");
+
                 var low = DreamObjectVector.CreateFromValue(a, ObjectTree);
                 var high = DreamObjectVector.CreateFromValue(b, ObjectTree);
 
@@ -69,9 +73,21 @@ public sealed class DreamObjectGenerator(DreamObjectDefinition objectDefinition)
                     high.DecRef();
                 }
             }
+            case "color": {
+                a.TryGetValueAsString(out var lowText);
+                b.TryGetValueAsString(out var highText);
+                ColorHelpers.TryParseColor(lowText ?? "", out var lowColor);
+                ColorHelpers.TryParseColor(highText ?? "", out var highColor);
+                Generator = new GeneratorColor(lowColor, highColor, distribution);
+                break;
+            }
             default:
-                throw new DMException($"Invalid generator type {type}");
+                throw new DMException($"unknown generator type {typeStr}");
         }
+    }
+
+    private static bool IsVectorOrList(DreamValue value) {
+        return value.TryGetValueAsDreamObject<DreamObjectVector>(out _) || value.TryGetValueAsDreamList(out _);
     }
 
     public T RequireType<T>() where T : IGenerator {

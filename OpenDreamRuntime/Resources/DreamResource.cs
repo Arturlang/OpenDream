@@ -60,6 +60,24 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
         return resourceString;
     }
 
+    /// <summary>
+    /// The text file2text() gives: up to the first NUL byte, without a UTF-8 byte order mark, with bytes that are not
+    /// valid UTF-8 read as Windows-1252. "\r\n" is "\n", and other "\r" characters are left out.
+    /// </summary>
+    public string? ReadAsByondText() {
+        if (ResourceData == null)
+            return null;
+
+        ReadOnlySpan<byte> bytes = ResourceData;
+        int nul = bytes.IndexOf((byte)0);
+        if (nul >= 0)
+            bytes = bytes[..nul];
+        if (bytes.StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF]))
+            bytes = bytes[3..];
+
+        return OpenDreamRuntime.Procs.Native.ByondUrl.DecodeBytes(bytes.ToArray()).Replace("\r\n", "\n").Replace("\r", "");
+    }
+
     public void Clear() {
         if (string.IsNullOrEmpty(filePath))
             return;
@@ -72,10 +90,15 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
         if (ResourcePath == null)
             throw new Exception("Cannot write to resource without a path");
 
+        // Numbers are written as text. Lists and other objects write nothing.
         string? text;
         if (value.IsNull) {
             text = string.Empty;
+        } else if (value.Type is DreamValue.DreamValueType.Float or DreamValue.DreamValueType.DreamType) {
+            text = value.Stringify();
         } else if (!value.TryGetValueAsString(out text)) {
+            if (value.Type is DreamValue.DreamValueType.DreamObject or DreamValue.DreamValueType.DreamResource)
+                return;
             throw new DMException($"Invalid output operation '{ResourcePath}' << {value}");
         }
 
@@ -83,7 +106,7 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
         text = StringFormatDecoder.RemoveFormatting(text);
 
         CreateDirectory();
-        File.AppendAllText(ResourcePath, text + "\r\n");
+        File.AppendAllText(ResourcePath, text.Replace("\n", "\r\n") + "\r\n");
         _resourceDataBacking = null;
     }
 

@@ -1,6 +1,6 @@
 """Parity runner: generate, compile, run each engine headless (one at a time), then diff.
 
-    python -I run.py <suite> [--build-only] [--od-only] [--byond-only] [--resume] [--timeout S] [--strict-errors]
+    python -I run.py <suite> [--build-only] [--od-only] [--byond-only] [--resume] [--procs a,b*] [--timeout S] [--strict-errors]
 
 --od-only reuses the saved BYOND golden (golden/byond-<version>/<suite>.txt) when it was made from
 identical cases. A case that compiles on one engine only is recorded as COMPILE_ERROR there; a case
@@ -17,6 +17,7 @@ sys.path.insert(0, str(HERE.parent))
 import gen  # noqa: E402
 import odh  # noqa: E402
 import procs  # noqa: E402
+import procmem  # noqa: E402
 
 GOLDEN = HERE / "golden"
 HANG_SECS = 8  # no new result for this long = the next case hangs
@@ -57,14 +58,14 @@ def lines_to_cases(engine, output, d):
     return bad
 
 
-def build(suite):
-    """Generate and compile both engines, excluding cases that don't compile on an engine."""
+def build(suite, engines=("byond", "od"), only=None, out_name=None):
+    """Generate and compile, excluding cases that don't compile on an engine."""
     excludes = {"byond": set(), "od": set()}
     for _ in range(6):
-        gen.generate(suite, excludes)
+        gen.generate(suite, excludes, only=only, out_name=out_name)
         retry = False
-        for engine in ("byond", "od"):
-            d = gen.BUILD / suite / engine
+        for engine in engines:
+            d = gen.BUILD / (out_name or suite) / engine
             ok, out = compile_engine(engine, d)
             if ok:
                 continue
@@ -139,10 +140,17 @@ def run_engine(engine, suite, timeout, resume=False):
         procs.remember("od_server" if engine == "od" else "by_server", pid)
         t0, last_size, last_change = time.time(), -1, time.time()
         status = "hang"
+        mem = procmem.Watch(f"{suite} {engine}")
         while time.time() - t0 < timeout:
             res, done = read_results(out)
             if done:
                 status = "done"
+                break
+            # The case running now is the first one without a result
+            current = next((c for c in order if c not in res and c not in acc and c not in skip), None)
+            if mem.note(pid, current):
+                procmem.log(f"{suite} {engine}: over {procmem.MEM_LIMIT_MB} MB, stopping the server")
+                status = "memory"
                 break
             size = out.stat().st_size if out.exists() else 0
             if size != last_size:
@@ -155,6 +163,8 @@ def run_engine(engine, suite, timeout, resume=False):
                 break
             time.sleep(0.5)
         procs.stop()
+        if mem.peak:
+            print(f"{engine}: server peak {mem.peak:.0f} MB private", flush=True)
         res, done = read_results(out)
         acc.update((k, v) for k, v in res.items() if not v.startswith("SKIP "))
         if status == "done":
@@ -194,9 +204,33 @@ def case_hash(suite):
     return h.hexdigest()
 
 
+def quick(suite, only, timeout):
+    """OD only, for the cases of the procs matching the globs in only. The BYOND side comes from the saved
+    golden (case ids are stable), so BYOND does not run. Takes seconds for a few procs."""
+    gfile = GOLDEN / f"byond-{byond_version()}" / f"{suite}.txt"
+    if not gfile.exists():
+        raise SystemExit(f"no golden for {suite}; run the full suite once")
+    sub = f"{suite}__quick"
+    procs.stop()
+    build(suite, engines=("od",), only=only, out_name=sub)
+    order = [l.split("\t", 1)[0] for l in lines((gen.BUILD / sub / "manifest.tsv").read_text(encoding="utf-8"))]
+    if not order:
+        raise SystemExit(f"no cases match {only}")
+    res = run_engine("od", sub, timeout)
+    golden, _ = read_results(gfile)
+    (GOLDEN / f"byond-{byond_version()}" / f"{sub}.txt").write_text(
+        "".join(f"{k}\t{golden[k]}\n" for k in order if k in golden), encoding="utf-8")
+    (HERE / "results").mkdir(exist_ok=True)
+    (HERE / "results" / f"{sub}_od.txt").write_text("".join(f"{k}\t{v}\n" for k, v in res.items()), encoding="utf-8")
+    import diff
+    diff.main([sub])
+
+
 def main(a):
     suite = a[0]
     timeout = float(a[a.index("--timeout") + 1]) if "--timeout" in a else 180
+    if "--procs" in a:
+        return quick(suite, a[a.index("--procs") + 1].split(","), timeout)
     if "--build-only" in a:
         ex = build(suite)
         n = sum(1 for _ in open(gen.BUILD / suite / "manifest.tsv", encoding="utf-8"))

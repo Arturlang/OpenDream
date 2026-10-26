@@ -1,3 +1,5 @@
+using System.Linq;
+using OpenDreamRuntime.Objects.Types;
 using System.Diagnostics.CodeAnalysis;
 using OpenDreamRuntime.Procs.Native;
 using OpenDreamShared.Dream;
@@ -40,7 +42,27 @@ public partial class DreamMapManager {
         }
     }
 
-    public IEnumerable<AtomDirection> CalculateSteps((int X, int Y, int Z) loc, (int X, int Y, int Z) dest, int targetDistance, int maxSteps) {
+    private static readonly (int X, int Y)[] NeighborOffsets = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)];
+
+    private static double AngleBetween(double a, double b) {
+        double difference = Math.Abs(a - b) % (2 * Math.PI);
+        return difference > Math.PI ? 2 * Math.PI - difference : difference;
+    }
+
+    /// <summary>
+    /// The steps of a shortest path. With a mover, a tile is blocked only when the mover and the turf or a movable on it
+    /// are both dense, as in BYOND. Without one, dense turfs block.
+    /// </summary>
+    public IEnumerable<AtomDirection> CalculateSteps((int X, int Y, int Z) loc, (int X, int Y, int Z) dest, int targetDistance, int maxSteps, DreamObjectAtom? mover = null) {
+        static bool IsDense(DreamObjectAtom atom) {
+            if (!atom.TryGetVariable("density", out var density))
+                return false;
+            using (density)
+                return density.IsTruthy();
+        }
+
+        bool moverDense = mover != null && IsDense(mover);
+
         int z = loc.Z;
         if (z != dest.Z) // Different Z-levels are unreachable
             yield break;
@@ -61,7 +83,9 @@ public partial class DreamMapManager {
             var next = PathFindNode.GetNode(nextX, nextY);
             if (explored.Contains(next))
                 return;
-            if (!TryGetCellAt(new(next.X, next.Y), z, out var cell) || cell.Turf.IsDense)
+            if (!TryGetCellAt(new(next.X, next.Y), z, out var cell))
+                return;
+            if (mover == null ? cell.Turf.IsDense : moverDense && (cell.Turf.IsDense || cell.Movables.Any(movable => movable != mover && IsDense(movable))))
                 return;
 
             if (!toExplore.Contains(next))
@@ -94,14 +118,11 @@ public partial class DreamMapManager {
             }
 
             explored.Add(node);
-            Explore(node,  1,  0);
-            Explore(node,  1,  1);
-            Explore(node,  0,  1);
-            Explore(node, -1,  1);
-            Explore(node, -1,  0);
-            Explore(node, -1, -1);
-            Explore(node,  0, -1);
-            Explore(node,  1, -1);
+
+            // Steps that point closer to the destination go first, so paths of equal length start towards it, as in BYOND
+            double toDest = Math.Atan2(Math.Sign(dest.Y - node.Y), Math.Sign(dest.X - node.X)); // As get_dir() gives it
+            foreach (var (offsetX, offsetY) in NeighborOffsets.OrderBy(offset => AngleBetween(Math.Atan2(offset.Y, offset.X), toDest)))
+                Explore(node, offsetX, offsetY);
         }
 
         foreach (var node in explored)

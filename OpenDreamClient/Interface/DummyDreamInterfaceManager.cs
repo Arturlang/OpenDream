@@ -22,6 +22,7 @@ public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager 
     public ScreenLocationBounds DefaultMapBounds => new(0, 0, 5, 5);
     public void UpdateDefaultMapScreenBounds(ScreenLocationBounds bounds) { }
     public bool ShowPopupMenus => true;
+    public OpenDreamShared.Dream.ColorMatrix ClientColor => OpenDreamShared.Dream.ColorMatrix.Identity;
     public int IconSize => 32;
     public MapFormat MapFormat => MapFormat.TopDown;
     public CursorHolder Cursors => null!;

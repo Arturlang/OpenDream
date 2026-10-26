@@ -53,6 +53,7 @@ public sealed partial class AtomManager {
         "mouse_drop_pointer",
         "mouse_drop_zone",
         "mouse_over_pointer",
+        "vis_flags",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     public int AtomCount {
@@ -115,15 +116,16 @@ public sealed partial class AtomManager {
         if (filterType == _objectTree.Atom) // Filtering by /atom is the same as no filter
             filterType = null;
 
+        // Movables are newest first, as in BYOND
         if (filterType?.IsSubtypeOf(_objectTree.Mob) != false) {
-            foreach (var mob in _refManager.EnumerateType(RefType.DreamObjectMob)) {
+            foreach (var mob in System.Linq.Enumerable.Reverse(_refManager.EnumerateType(RefType.DreamObjectMob))) {
                 if (filterType == null || mob.IsSubtypeOf(filterType))
                     yield return (DreamObjectMob)mob;
             }
         }
 
         if (filterType?.IsSubtypeOf(_objectTree.Movable) != false) {
-            foreach (var movable in _refManager.EnumerateType(RefType.DreamObjectMovable)) {
+            foreach (var movable in System.Linq.Enumerable.Reverse(_refManager.EnumerateType(RefType.DreamObjectMovable))) {
                 if (filterType == null || movable.IsSubtypeOf(filterType))
                     yield return (DreamObjectMovable)movable;
             }
@@ -136,10 +138,15 @@ public sealed partial class AtomManager {
             }
         }
 
+        // Turfs go by z, then y, then x
         if (filterType?.IsSubtypeOf(_objectTree.Turf) != false) {
-            foreach (var turf in _refManager.EnumerateType(RefType.DreamObjectTurf)) {
-                if (filterType == null || turf.IsSubtypeOf(filterType))
-                    yield return (DreamObjectTurf)turf;
+            for (int z = 1; z <= _dreamMapManager.Levels; z++) {
+                for (int y = 1; y <= _dreamMapManager.Size.Y; y++) {
+                    for (int x = 1; x <= _dreamMapManager.Size.X; x++) {
+                        if (_dreamMapManager.TryGetTurfAt((x, y), z, out var turf) && (filterType == null || turf.IsSubtypeOf(filterType)))
+                            yield return turf;
+                    }
+                }
             }
         }
     }
@@ -148,7 +155,12 @@ public sealed partial class AtomManager {
         var entity = _entityManager.SpawnEntity(null, new MapCoordinates(0, 0, MapId.Nullspace));
 
         DMISpriteComponent sprite = _entityManager.AddComponent<DMISpriteComponent>(entity);
-        SetSpriteAppearance(new(entity, sprite), GetAppearanceFromDefinition(movable.ObjectDefinition));
+        var appearance = GetAppearanceFromDefinition(movable.ObjectDefinition);
+        // Shared: atoms of a type start with the same appearance
+        if (AppearanceSystem != null)
+            DMISpriteSystem.SetSpriteAppearance(new(entity, sprite), AppearanceSystem.AddAppearance(appearance));
+        else
+            SetSpriteAppearance(new(entity, sprite), appearance);
 
         _entityToAtom.Add(entity, movable);
         return entity;
@@ -172,7 +184,7 @@ public sealed partial class AtomManager {
         switch (varName) {
             case "name":
                 value.TryGetValueAsString(out var name);
-                appearance.Name = name ?? string.Empty;
+                appearance.Name = name;
                 break;
             case "desc":
                 value.TryGetValueAsString(out var desc);
@@ -241,8 +253,8 @@ public sealed partial class AtomManager {
                 appearance.Invisibility = (sbyte)vis;
                 break;
             case "opacity":
-                value.TryGetValueAsInteger(out var opacity);
-                appearance.Opacity = (opacity != 0);
+                // Any true value is opaque
+                appearance.Opacity = value.IsTruthy();
                 break;
             case "mouse_opacity":
                 //TODO figure out the weird inconsistencies with this being internally clamped
@@ -282,6 +294,10 @@ public sealed partial class AtomManager {
                 appearance.Transform = transformArray;
                 break;
             case "verbs":
+                // Only a list or null. Anything else is an error, and the verbs stay as they are.
+                if (!value.IsNull && !value.TryGetValueAsDreamList(out _))
+                    throw new DMException($"Cannot set verbs to {value}");
+
                 appearance.Verbs.Clear();
 
                 if (value.TryGetValueAsDreamList(out var valueList)) {
@@ -298,13 +314,6 @@ public sealed partial class AtomManager {
 
                         appearance.Verbs.Add(verb.VerbId.Value);
                     }
-                } else if (value.TryGetValueAsProc(out var verb)) {
-                    if (!verb.VerbId.HasValue)
-                        VerbSystem?.RegisterVerb(verb);
-                    if (!verb.VerbId.HasValue)
-                        break;
-
-                    appearance.Verbs.Add(verb.VerbId!.Value);
                 }
 
                 break;
@@ -331,6 +340,10 @@ public sealed partial class AtomManager {
                 break;
             case "mouse_drop_pointer":
                 value.TryGetValueAsInteger(out appearance.MouseDropPointer);
+                break;
+            case "vis_flags":
+                value.TryGetValueAsInteger(out var visFlags);
+                appearance.VisFlags = (VisFlags)visFlags;
                 break;
             case "mouse_drop_zone":
                 appearance.MouseDropZone = value.IsTruthy();
@@ -363,7 +376,7 @@ public sealed partial class AtomManager {
     public DreamValue GetAppearanceVar(ImmutableAppearance appearance, string varName) {
         switch (varName) {
             case "name":
-                return new(appearance.Name);
+                return appearance.Name != null ? new(appearance.Name) : DreamValue.Null;
             case "desc":
                 if (appearance.Desc == null)
                     return DreamValue.Null;
@@ -456,6 +469,8 @@ public sealed partial class AtomManager {
                 return new(appearance.MouseDragPointer);
             case "mouse_drop_pointer":
                 return new(appearance.MouseDropPointer);
+            case "vis_flags":
+                return new((int)appearance.VisFlags);
             case "mouse_drop_zone":
                 return appearance.MouseDropZone ? DreamValue.True : DreamValue.False;
             case "mouse_over_pointer":
@@ -534,14 +549,17 @@ public sealed partial class AtomManager {
         SetAtomAppearance(atom, appearance);
     }
 
-    public void SetAtomAppearance(DreamObject atom, MutableAppearance appearance) {
+    /// <param name="intern">Use the shared copy of the appearance. Only images use it; atoms share theirs when sent.</param>
+    public void SetAtomAppearance(DreamObject atom, MutableAppearance appearance, bool intern = false) {
         if (atom is DreamObjectImage image) {
             if(image.IsMutableAppearance)
                 image.SetMutableAppearance(appearance);
             else if (image.SpriteComponent != null)
                 SetSpriteAppearance(new(image.Entity, image.SpriteComponent), appearance);
             else
-                image.SetEntitylessAppearance(new ImmutableAppearance(appearance, AppearanceSystem));
+                image.SetEntitylessAppearance(intern && AppearanceSystem != null
+                    ? AppearanceSystem.AddAppearance(appearance)
+                    : new ImmutableAppearance(appearance, AppearanceSystem));
             return;
         }
 
@@ -721,6 +739,7 @@ public sealed partial class AtomManager {
 	    def.TryGetVariable("mouse_drag_pointer", out var mouseDragPointer);
 	    def.TryGetVariable("mouse_drop_pointer", out var mouseDropPointer);
 	    def.TryGetVariable("mouse_drop_zone", out var mouseDropZone);
+        def.TryGetVariable("vis_flags", out var visFlagsVar);
 
         appearance = MutableAppearance.Get();
         SetAppearanceVar(appearance, "name", nameVar);
@@ -754,6 +773,7 @@ public sealed partial class AtomManager {
 	    SetAppearanceVar(appearance, "mouse_drag_pointer", mouseDragPointer);
 	    SetAppearanceVar(appearance, "mouse_drop_pointer", mouseDropPointer);
 	    SetAppearanceVar(appearance, "mouse_drop_zone", mouseDropZone);
+        SetAppearanceVar(appearance, "vis_flags", visFlagsVar);
 
         if (def.TryGetVariable("transform", out var transformVar) && transformVar.TryGetValueAsDreamObject<DreamObjectMatrix>(out var transformMatrix)) {
             appearance.Transform = DreamObjectMatrix.MatrixToTransformFloatArray(transformMatrix);

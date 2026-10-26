@@ -70,6 +70,11 @@ internal static class DreamProcNative {
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_ismovable);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_isnan);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_isnull);
+        objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_jointext);
+        objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_get_dist);
+        objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc___od_set_blocker);
+        objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc___od_take_blocker);
+        objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc___od_gc_heap);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_isnum);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_ispath);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_istext);
@@ -94,6 +99,7 @@ internal static class DreamProcNative {
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_oview);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_oviewers);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_params2list);
+        objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_pixloc);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_rand);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_rand_seed);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_range);
@@ -142,6 +148,7 @@ internal static class DreamProcNative {
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_values_dot);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_values_product);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_values_sum);
+        objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_vector);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_view);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_viewers);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_walk);
@@ -210,11 +217,17 @@ internal static class DreamProcNative {
         objectTree.SetNativeProc(objectTree.Icon, DreamProcNativeIcon.NativeProc_Turn);
 
         objectTree.SetNativeProc(objectTree.Savefile, DreamProcNativeSavefile.NativeProc_ExportText);
+        objectTree.SetNativeProc(objectTree.Savefile, DreamProcNativeSavefile.NativeProc_ImportText);
         objectTree.SetNativeProc(objectTree.Savefile, DreamProcNativeSavefile.NativeProc_Flush);
+        SetOverridableNativeProc(objectTree, objectTree.Datum, DreamProcNativeSavefile.NativeProc_DatumRead);
+        SetOverridableNativeProc(objectTree, objectTree.Datum, DreamProcNativeSavefile.NativeProc_DatumWrite);
         objectTree.SetNativeProc(objectTree.Savefile, DreamProcNativeSavefile.NativeProc_Lock);
         objectTree.SetNativeProc(objectTree.Savefile, DreamProcNativeSavefile.NativeProc_Unlock);
 
         objectTree.SetNativeProc(objectTree.Vector, DreamProcNativeVector.NativeProc_Cross);
+        objectTree.SetNativeProc(objectTree.Vector, DreamProcNativeVector.NativeProc_Dot);
+        objectTree.SetNativeProc(objectTree.Vector, DreamProcNativeVector.NativeProc_Interpolate);
+        objectTree.SetNativeProc(objectTree.Vector, DreamProcNativeVector.NativeProc_Normalize);
         objectTree.SetNativeProc(objectTree.Vector, DreamProcNativeVector.NativeProc_Turn);
 
         objectTree.SetNativeProc(objectTree.World, DreamProcNativeWorld.NativeProc_Export);
@@ -250,21 +263,22 @@ internal static class DreamProcNative {
     }
 
     /// <summary>
-    /// Sets a native proc that can be overriden by DM code
+    /// Sets a native proc that can be overriden by DM code. It takes the place of the type's own (DM) proc, both for
+    /// the type and as the parent (..()) of every override of it.
     /// </summary>
     private static void SetOverridableNativeProc(DreamObjectTree objectTree, TreeEntry type, NativeProc.HandlerFn func) {
         var nativeProc = objectTree.CreateNativeProc(type, func);
-
-        var proc = objectTree.World.ObjectDefinition.GetProc(nativeProc.Name);
-        if (proc.SuperProc == null) { // This proc was never overriden so just replace it
-            type.ObjectDefinition.SetProcDefinition(proc.Name, nativeProc.Id, replace: true);
+        var definition = type.ObjectDefinition;
+        if (!definition.Procs.TryGetValue(nativeProc.Name, out var originalId)) {
+            definition.SetProcDefinition(nativeProc.Name, nativeProc.Id, replace: true);
             return;
         }
 
-        // Find the first override of the proc, we're replacing that one's super
-        while (proc.SuperProc?.SuperProc != null)
-            proc = proc.SuperProc;
-
-        proc.SuperProc = nativeProc;
+        var original = objectTree.Procs[originalId];
+        definition.SetProcDefinition(nativeProc.Name, nativeProc.Id, replace: true);
+        foreach (var proc in objectTree.Procs) {
+            if (proc.SuperProc == original)
+                proc.SuperProc = nativeProc;
+        }
     }
 }

@@ -1710,7 +1710,7 @@ namespace DMCompiler.Compiler.DM {
             while (Check(TokenType.DM_Comma)) {
                 BracketWhitespace();
                 var loc = Current().Location;
-                parameters.Add(parameter ?? new DMASTCallParameter(loc, new DMASTConstantNull(loc)));
+                parameters.Add(parameter ?? new DMASTCallParameter(loc, new DMASTConstantNull(loc)) { IsEmpty = true });
                 parameter = CallParameter();
                 BracketWhitespace();
             }

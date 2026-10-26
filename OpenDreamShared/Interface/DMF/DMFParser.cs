@@ -280,10 +280,7 @@ public sealed class DMFParser(DMFLexer lexer, ISerializationManager serializatio
                 continue;
             }
 
-            //TODO implement the conditional check
-            if (winset.Value == "none")
-                continue;
-
+            // "none" goes through: it sets a color to none and resets other properties, it is not "no change"
             attributes[winset.Attribute] = winset.Value;
         }
 

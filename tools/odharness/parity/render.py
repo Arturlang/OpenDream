@@ -73,29 +73,43 @@ def compare(by, od, tol):
 def shoot_pages(suite, pages, settle):
     from live import Live
     shots = {}
+    def grab(L, e, p):
+        """The map of engine e, or None when the page is not shown yet."""
+        img = Image.open(L.shot(e, f"page{p}"))
+        try:
+            x0, y0 = find_map(img)
+        except ValueError:
+            return None
+        m = img.crop((x0, y0, x0 + VIEW[0] * TILE, y0 + VIEW[1] * TILE))
+        return m if page_code(m) == p else None
+
     with Live(suite) as L:
         for p in pages:
-            for attempt in range(4):
-                L.cmd_all(cmd="page", n=p)
-                time.sleep(settle)
-                ok = True
+            # Poll instead of a fixed wait: a page is done when it shows its code and two shots in a row are the
+            # same. The settle time is a minimum wait for slow effects, and settle * 4 is the most.
+            L.cmd_all(cmd="page", n=p)
+            t0 = time.time()
+            last = {}
+            time.sleep(min(settle, 0.4))
+            while True:
+                done = True
                 for e in L.engines:
-                    f = L.shot(e, f"page{p}")
-                    img = Image.open(f)
-                    try:
-                        x0, y0 = find_map(img)
-                    except ValueError as ex:
-                        print(f"{e} page {p}: {ex}")
-                        ok = False
-                        continue
-                    m = img.crop((x0, y0, x0 + VIEW[0] * TILE, y0 + VIEW[1] * TILE))
-                    if page_code(m) != p:
-                        print(f"{e} page {p}: code tile shows {page_code(m)}, retrying")
-                        ok = False
-                    shots[(p, e)] = m
-                if ok:
+                    m = grab(L, e, p)
+                    if m is None or last.get(e) is None or m.tobytes() != last[e].tobytes():
+                        done = False
+                    last[e] = m
+                elapsed = time.time() - t0
+                found = all(last.get(e) is not None for e in L.engines)
+                # Animated cells never stop changing: a found page waits at most the old fixed settle time
+                if (done and elapsed >= settle / 3) or (found and elapsed >= settle) or elapsed > settle * 4:
                     break
-            print(f"page {p}: captured", flush=True)
+                time.sleep(0.15)
+            for e in L.engines:
+                if last.get(e) is None:
+                    print(f"{e} page {p}: map or code tile not found")
+                else:
+                    shots[(p, e)] = last[e]
+            print(f"page {p}: captured ({time.time() - t0:.1f}s)", flush=True)
         errs = {e: {k: v for k, v in L.results(e).items() if k.startswith("cell#")} for e in L.engines}
     return shots, errs
 

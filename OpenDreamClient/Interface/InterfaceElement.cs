@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using OpenDreamClient.Interface.Controls;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
@@ -11,6 +12,15 @@ namespace OpenDreamClient.Interface;
 public partial class InterfaceElement {
     public DMFPropertyString Type => ElementDescriptor.Type;
     public DMFPropertyString Id => ElementDescriptor.Id;
+
+    /// <summary>The type as winget() and winexists() give it: upper case, MENU for menu items, MACRO for macros</summary>
+    public string TypeName => this switch {
+        InterfaceMenu or InterfaceMenu.MenuElement => "MENU",
+        InterfaceMacroSet or InterfaceMacro => "MACRO",
+        // A control made in code, such as a browse() popup's browser, has no type in its descriptor
+        InterfaceControl when string.IsNullOrEmpty(Type.Value) => GetType().Name.Replace("Control", "").ToUpperInvariant(),
+        _ => (Type.Value ?? string.Empty).ToUpperInvariant()
+    };
 
     public ElementDescriptor ElementDescriptor;
 
@@ -56,10 +66,21 @@ public partial class InterfaceElement {
     /// You only need to create an override for this if the property can't be straight read from the ElementDescriptor
     /// </summary>
     public virtual bool TryGetProperty(string property, [NotNullWhen(true)] out IDMFProperty? value) {
+        if (property == "type") { // BYOND gives the type in upper case
+            value = new DMFPropertyString(TypeName);
+            return true;
+        }
+
         MappingDataNode original =
                 (MappingDataNode)_serializationManager.WriteValue(ElementDescriptor.GetType(), ElementDescriptor, alwaysWrite: true); //alwayswrite because we want to access all properties, even defaults
         if (original.TryGet(property, out var node) && _serializationManager.TryGetVariableType(ElementDescriptor.GetType(), property, out var propertyDef)) {
-            var propertyValue = _serializationManager.Read(propertyDef, node);
+            object? propertyValue;
+            try {
+                propertyValue = _serializationManager.Read(propertyDef, node);
+            } catch (Exception) { // A property without a value, such as on-size, reads as empty
+                value = new DMFPropertyString(string.Empty);
+                return true;
+            }
 
             if (propertyValue is IDMFProperty dmfProperty) {
                 value = dmfProperty;
@@ -76,7 +97,56 @@ public partial class InterfaceElement {
         return false;
     }
 
-    public virtual IEnumerable<(string Name, IDMFProperty Value)> EnumerateProperties() {
+    /// <summary>
+    /// The properties winget(id, "*") gives, as BYOND lists them: no OpenDream-only or internal keys,
+    /// and anchors, runtime and window geometry added.
+    /// </summary>
+    public IEnumerable<(string Name, IDMFProperty Value)> EnumerateProperties() {
+        var noType = this is InterfaceMenu or InterfaceMenu.MenuElement or InterfaceMacroSet or InterfaceMacro;
+        var names = new HashSet<string>();
+        foreach (var (name, value) in EnumerateDescriptorProperties()) {
+            if (name is "id" or "focus" || name.StartsWith("opendream-", StringComparison.Ordinal) ||
+                (noType && name == "type") || name.Length == 0 || char.IsUpper(name[0]))
+                continue;
+
+            names.Add(name);
+            yield return (name, value);
+        }
+
+        if (this is not InterfaceControl)
+            yield break;
+
+        IEnumerable<(string, IDMFProperty)> extras = [
+            ("anchor1", new DMFPropertyString("none")),
+            ("anchor2", new DMFPropertyString("none")),
+            ("runtime", new DMFPropertyBool(false))
+        ];
+        if (this is ControlWindow) {
+            extras = extras.Concat([
+                ("inner-pos", new DMFPropertyPos(0, 0)), ("outer-pos", new DMFPropertyPos(0, 0)), ("screen-pos", new DMFPropertyPos(0, 0)),
+                ("inner-size", new DMFPropertySize(0, 0)), ("outer-size", new DMFPropertySize(0, 0)), ("screen-size", new DMFPropertySize(0, 0)),
+                ("is-fullscreen", new DMFPropertyBool(false))
+            ]);
+        }
+
+        // A live value where the element has one, else the default
+        foreach (var (name, fallback) in extras) {
+            if (names.Contains(name))
+                continue;
+
+            IDMFProperty? value = null;
+            try {
+                if (!TryGetProperty(name, out value))
+                    value = null;
+            } catch (Exception) {
+                value = null;
+            }
+
+            yield return (name, value ?? fallback);
+        }
+    }
+
+    protected virtual IEnumerable<(string Name, IDMFProperty Value)> EnumerateDescriptorProperties() {
         MappingDataNode original =
             (MappingDataNode)_serializationManager.WriteValue(ElementDescriptor.GetType(), ElementDescriptor, alwaysWrite: true);
 
@@ -124,6 +194,10 @@ public partial class InterfaceElement {
 
     // TODO: Replace PopulateElementDescriptor with this
     public virtual void SetProperty(string property, string value, bool manualWinset = false) {
+        if (property == "font-style") // BYOND keeps only the style words it knows, in lower case
+            value = string.Join(' ', value.ToLowerInvariant().Split([',', ' '], StringSplitOptions.RemoveEmptyEntries)
+                .Where(style => style is "bold" or "italic" or "underline" or "strike").Distinct());
+
         MappingDataNode node = new() {
             {property, value}
         };

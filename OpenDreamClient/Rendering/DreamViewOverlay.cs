@@ -90,6 +90,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private readonly Stack<RendererMetaData> _rendererMetaDataRental = new();
     private readonly Stack<RendererMetaData> _rendererMetaDataToReturn = new();
     private int _sortIndex;
+    private readonly Dictionary<VisVariantKey, VisVariant> _visVariants = new();
+    private uint _drawFrame;
     [Dependency] private MapTextRenderer _mapTextRenderer = default!;
 
     private static readonly Matrix3x2 FlipMatrix = Matrix3x2.Identity with {
@@ -187,6 +189,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         _appearanceSystem.CleanUpUnusedFilters();
         _appearanceSystem.ResetFilterUsageFlags();
+        CleanUpVisVariants();
 
         RenderSourceLookup.Clear();
 
@@ -224,7 +227,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // everything invisible" whenever the eye had no sight component - which is
         // what happens while inside a closet or other container - and gave the player
         // free t-ray vision through floors plus a view of abstract landmarks.
-        var seeVis = mobSight?.SeeInvisibility ?? 0;
+        // Invisibility 101 is never visible, also at see_invisible 101
+        var seeVis = Math.Min(mobSight?.SeeInvisibility ?? 0, (sbyte)100);
         var sight = mobSight?.Sight ?? 0;
 
         var worldHandle = args.WorldHandle;
@@ -486,7 +490,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private static bool RendersElsewhere(DreamIcon icon) =>
         !string.IsNullOrEmpty(icon.Appearance?.RenderTarget);
 
-    private void ProcessIconComponents(DreamIcon icon, Vector2 position, EntityUid uid, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis, RendererMetaData? parentIcon = null, bool keepTogether = false, Vector3? turfCoords = null, ClientAppearanceSystem.Flick? flick = null, Vector2i boundOffset = default, Vector2? sortPosition = null, List<RendererMetaData>? keepApartTarget = null) {
+    private void ProcessIconComponents(DreamIcon icon, Vector2 position, EntityUid uid, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis, RendererMetaData? parentIcon = null, bool keepTogether = false, Vector3? turfCoords = null, ClientAppearanceSystem.Flick? flick = null, Vector2i boundOffset = default, Vector2? sortPosition = null, List<RendererMetaData>? keepApartTarget = null, bool isVisContent = false) {
         if (icon.Appearance is null) //in the event that appearance hasn't loaded yet
             return;
 
@@ -514,7 +518,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (parentIcon == null && !isScreen && _interfaceManager.MapFormat != MapFormat.TopDown)
             current.SortPosition += boundOffset / (float)IconSize;
 
-        current.Uid = uid;
+        // Children sort with their root atom, vis_contents too. The order their entities were made in does not matter.
+        current.Uid = parentIcon?.Uid ?? uid;
+        current.NetId = parentIcon?.NetId ?? _entityManager.GetNetEntity(uid).Id;
         current.ClickUid = uid;
         current.IsScreen = isScreen;
         current.TieBreaker = tieBreaker;
@@ -524,10 +530,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
         current.BlendMode = icon.Appearance.BlendMode;
         current.Flick = flick;
 
-        //reverse rotation transforms because of 180 flip from RenderTarget->world transform
+        // Transform is [a, d, b, e, c, f]. The draw space is y-up, the same as BYOND.
         Matrix3x2 iconAppearanceTransformMatrix = new Matrix3x2(
-            icon.Appearance.Transform[0], -icon.Appearance.Transform[2],
-            -icon.Appearance.Transform[1], icon.Appearance.Transform[3],
+            icon.Appearance.Transform[0], icon.Appearance.Transform[1],
+            icon.Appearance.Transform[2], icon.Appearance.Transform[3],
             icon.Appearance.Transform[4], icon.Appearance.Transform[5]
         );
 
@@ -552,22 +558,32 @@ internal sealed partial class DreamViewOverlay : Overlay {
             else
                 current.TransformToApply = iconAppearanceTransformMatrix * parentIcon.TransformToApply;
 
-            if ((icon.Appearance.Plane < -10000)) //FLOAT_PLANE - Note: yes, this really is how it works. Yes it's dumb as shit.
+            var visFlags = isVisContent ? icon.Appearance.VisFlags : VisFlags.None;
+            if ((visFlags & VisFlags.InheritPlane) != 0)
+                current.Plane = parentIcon.Plane;
+            else if ((icon.Appearance.Plane < -10000)) //FLOAT_PLANE - Note: yes, this really is how it works. Yes it's dumb as shit.
                 current.Plane = parentIcon.Plane + (icon.Appearance.Plane + 32767);
             else
                 current.Plane = icon.Appearance.Plane;
 
             //FLOAT_LAYER - if this icon's layer is negative, it's a float layer so set it's layer equal to the parent object and sort through the float_layer shit later
-            current.Layer = (icon.Appearance.Layer < 0) ? parentIcon.Layer : icon.Appearance.Layer;
+            current.Layer = (icon.Appearance.Layer < 0 || (visFlags & VisFlags.InheritLayer) != 0) ? parentIcon.Layer : icon.Appearance.Layer;
 
-            if (current.BlendMode == BlendMode.Default)
+            // In a KEEP_TOGETHER group the parent's blend mode applies to the whole group, not to each part
+            if (current.BlendMode == BlendMode.Default && !keepTogether)
                 current.BlendMode = parentIcon.BlendMode;
         } else {
             current.ColorToApply = icon.Appearance.Color;
-            current.ColorMatrixToApply = icon.Appearance.ColorMatrix;
+            // client.color applies after the icon's own color. A plane master draws icons that have it already.
+            var clientColor = _interfaceManager.ClientColor;
+            if ((icon.Appearance.AppearanceFlags & (AppearanceFlags.NoClientColor | AppearanceFlags.PlaneMaster)) == 0 && !clientColor.Equals(ColorMatrix.Identity))
+                ColorMatrix.Multiply(in icon.Appearance.ColorMatrix, in clientColor, out current.ColorMatrixToApply);
+            else
+                current.ColorMatrixToApply = icon.Appearance.ColorMatrix;
             current.AlphaToApply = icon.Appearance.Alpha / 255.0f;
             current.TransformToApply = iconAppearanceTransformMatrix;
-            current.Plane = icon.Appearance.Plane;
+            // FLOAT_PLANE with no parent floats on plane 0
+            current.Plane = icon.Appearance.Plane < -10000 ? icon.Appearance.Plane + 32767 : icon.Appearance.Plane;
             current.Layer = Math.Max(0, icon.Appearance.Layer); //float layers are invalid for icons with no parent
             current.MouseOpacity = icon.Appearance.MouseOpacity;
         }
@@ -595,7 +611,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             renderTargetPlaceholder.AppearanceLayer = current.AppearanceLayer;
             renderTargetPlaceholder.Position = current.Position;
             renderTargetPlaceholder.Uid = current.Uid;
-            renderTargetPlaceholder.ClickUid = current.Uid;
+            renderTargetPlaceholder.NetId = current.NetId;
+            renderTargetPlaceholder.ClickUid = uid;
             renderTargetPlaceholder.IsScreen = current.IsScreen;
             renderTargetPlaceholder.TieBreaker = current.TieBreaker;
             renderTargetPlaceholder.Plane = current.Plane;
@@ -621,9 +638,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
             // Float planes resolve relative to the parent, so an overlay on FLOAT_PLANE
             // (the default - nearly every overlay) belongs to the parent's plane.
             var underlayPlane = underlay.Appearance.Plane < -10000
-                ? icon.Appearance.Plane + (underlay.Appearance.Plane + 32767)
+                ? current.Plane + (underlay.Appearance.Plane + 32767)
                 : underlay.Appearance.Plane;
-            var keepApart = underlayPlane != icon.Appearance.Plane ||
+            var keepApart = underlayPlane != current.Plane ||
                             (underlay.Appearance.AppearanceFlags & AppearanceFlags.KeepApart) != 0 ||
                             RendersElsewhere(underlay);
 
@@ -634,6 +651,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 ProcessIconComponents(underlay, current.Position, uid, isScreen, ref tieBreaker, current.KeepTogetherGroup, seeVis, current, keepTogether, keepApartTarget: apartTarget);
             }
         }
+
+        ProcessVisContents(icon, current, isScreen, ref tieBreaker, result, seeVis, keepTogether, true);
 
         tieBreaker++;
         current.TieBreaker = tieBreaker;
@@ -647,9 +666,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
             // See the underlay loop: float planes resolve to the parent's plane.
             var overlayPlane = overlay.Appearance.Plane < -10000
-                ? icon.Appearance.Plane + (overlay.Appearance.Plane + 32767)
+                ? current.Plane + (overlay.Appearance.Plane + 32767)
                 : overlay.Appearance.Plane;
-            var keepApart = overlayPlane != icon.Appearance.Plane ||
+            var keepApart = overlayPlane != current.Plane ||
                             (overlay.Appearance.AppearanceFlags & AppearanceFlags.KeepApart) != 0 ||
                             RendersElsewhere(overlay);
 
@@ -679,18 +698,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             }
         }
 
-        foreach (var visContent in icon.Appearance.VisContents) {
-            EntityUid visContentEntity = _entityManager.GetEntity(visContent);
-            if (!_spriteQuery.TryGetComponent(visContentEntity, out var sprite))
-                continue;
-            if (!_spriteSystem.IsVisible(sprite, null, seeVis, null))
-                continue;
-
-            ProcessIconComponents(sprite.Icon, current.Position, visContentEntity, isScreen, ref tieBreaker, result, seeVis, current, keepTogether);
-
-            // TODO: click uid should be set to current.uid again
-            // TODO: vis_flags
-        }
+        ProcessVisContents(icon, current, isScreen, ref tieBreaker, result, seeVis, keepTogether, false);
 
         //maptext is basically just an image of rendered text added as an overlay
         if(icon.Appearance.Maptext != null){ //if has maptext
@@ -700,7 +708,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             maptext.AppearanceLayer = current.AppearanceLayer;
             maptext.Position = current.Position;
             maptext.Uid = current.Uid;
-            maptext.ClickUid = current.Uid;
+            maptext.NetId = current.NetId;
+            maptext.ClickUid = uid;
             maptext.IsScreen = current.IsScreen;
             tieBreaker++;
             maptext.TieBreaker = tieBreaker;
@@ -747,6 +756,71 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
 
         result.Add(current);
+    }
+
+    /// <summary>Adds the vis_contents of <paramref name="icon"/>: the VIS_UNDERLAY ones, or all the others</summary>
+    private void ProcessVisContents(DreamIcon icon, RendererMetaData current, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis, bool keepTogether, bool underlays) {
+        foreach (var visContent in icon.Appearance!.VisContents) {
+            EntityUid visContentEntity = _entityManager.GetEntity(visContent);
+            if (!_spriteQuery.TryGetComponent(visContentEntity, out var sprite))
+                continue;
+
+            var visFlags = sprite.Icon.Appearance?.VisFlags ?? VisFlags.None;
+            if ((visFlags & VisFlags.Hide) != 0 || ((visFlags & VisFlags.Underlay) != 0) != underlays)
+                continue;
+            if (!_spriteSystem.IsVisible(sprite, null, seeVis, null))
+                continue;
+
+            // TODO: click uid should be set to current.uid again
+            tieBreaker++;
+            ProcessIconComponents(GetVisIcon(sprite.Icon, icon, visFlags), current.Position, visContentEntity, isScreen, ref tieBreaker, result, seeVis, current, keepTogether, isVisContent: true);
+        }
+    }
+
+    /// <summary>The icon to draw for a vis_contents member. VIS_INHERIT_ICON, _ICON_STATE and _DIR need a copy that uses the parent's values.</summary>
+    private DreamIcon GetVisIcon(DreamIcon visIcon, DreamIcon parent, VisFlags visFlags) {
+        var inherit = visFlags & (VisFlags.InheritIcon | VisFlags.InheritIconState | VisFlags.InheritDir);
+        if (inherit == VisFlags.None || visIcon.Appearance is not { } appearance || !appearance.TryGetId(out var appearanceId))
+            return visIcon;
+
+        var key = new VisVariantKey(appearanceId.Value, inherit,
+            (inherit & VisFlags.InheritIcon) != 0 ? parent.EffectiveIcon : null,
+            (inherit & VisFlags.InheritIconState) != 0 ? parent.IconState : null,
+            (inherit & VisFlags.InheritDir) != 0 ? parent.Direction : default);
+        if (!_visVariants.TryGetValue(key, out var variant)) {
+            variant = new VisVariant(visIcon.CreateVisVariant(key.AppearanceId, inherit, key.Icon, key.IconState, key.Dir));
+            _visVariants.Add(key, variant);
+        }
+
+        variant.LastUsedFrame = _drawFrame;
+        return variant.Icon;
+    }
+
+    /// <summary>Disposes of the vis_contents icon copies that no frame used for a time</summary>
+    private void CleanUpVisVariants() {
+        if (++_drawFrame % 60 != 0 || _visVariants.Count == 0)
+            return;
+
+        List<VisVariantKey>? unused = null;
+        foreach (var (key, variant) in _visVariants) {
+            if (_drawFrame - variant.LastUsedFrame > 60)
+                (unused ??= new()).Add(key);
+        }
+
+        if (unused == null)
+            return;
+
+        foreach (var key in unused) {
+            _visVariants[key].Icon.Dispose();
+            _visVariants.Remove(key);
+        }
+    }
+
+    private readonly record struct VisVariantKey(uint AppearanceId, VisFlags Inherit, int? Icon, string? IconState, AtomDirection Dir);
+
+    private sealed class VisVariant(DreamIcon icon) {
+        public readonly DreamIcon Icon = icon;
+        public uint LastUsedFrame;
     }
 
     public ShaderInstance GetBlendAndColorShader(RendererMetaData iconMetaData, bool ignoreColor = false, bool useOverlayMode = false) {
@@ -801,7 +875,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             return;
 
         //KEEP_TOGETHER groups
-        if (iconMetaData.KeepTogetherGroup?.Count > 0) {
+        bool keepTogether = iconMetaData.KeepTogetherGroup?.Count > 0; // Building the group texture empties the group
+        if (keepTogether) {
             var (ktMin, ktSize) = GetKeepTogetherBounds(iconMetaData, renderTargetSize, positionOffset);
             var ktOffset = -ktMin / IconSize;
             iconMetaData.TextureOverride = ProcessKeepTogether(handle, iconMetaData, ktSize, ktOffset);
@@ -853,7 +928,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // filtering, which keeps scaled gradients (e.g. lighting overlays) smooth.
         // DMI atlas textures must stay nearest-sampled, so blit the frame into a
         // bilinear render target at native size and draw that through the transform.
-        if (IsScalingOrRotating(iconMetaData.TransformToApply)) {
+        // PIXEL_SCALE keeps the nearest sampling, so pixels stay sharp.
+        if ((IsScalingOrRotating(iconMetaData.TransformToApply) || HasSubPixelTranslation(iconMetaData.TransformToApply)) &&
+            (iconMetaData.AppearanceFlags & AppearanceFlags.PixelScale) == 0) {
             var smoothed = _renderTargetPool.RentFiltered(frame.Size);
 
             handle.RenderInRenderTarget(smoothed, () => {
@@ -886,11 +963,19 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // A stretched "a to b" screen_loc tiles from one sprite: only the draw repeats,
         // so the metadata, sorting and shader setup are paid once instead of per tile.
         var tileStep = frame.Size;
+
+        // A KEEP_TOGETHER group turns about its main icon, which is not the centre of the group's texture
+        Vector2? pivot = null;
+        if (keepTogether) {
+            Vector2 mainSize = iconMetaData.MainIcon?.DMI?.IconSize ?? new Vector2i(IconSize, IconSize);
+            pivot = iconMetaData.KeepTogetherPixelOffset + mainSize / 2;
+        }
+
         for (int tileX = 0; tileX < iconMetaData.RepeatX; tileX++) {
             for (int tileY = 0; tileY < iconMetaData.RepeatY; tileY++) {
                 var tilePosition = pixelPosition + new Vector2(tileStep.X * tileX, tileStep.Y * tileY);
 
-                handle.SetTransform(CalculateDrawingMatrix(iconMetaData.TransformToApply, tilePosition, frame.Size, renderTargetSize));
+                handle.SetTransform(CalculateDrawingMatrix(iconMetaData.TransformToApply, tilePosition, frame.Size, renderTargetSize, pivot));
                 handle.DrawTextureRect(frame, Box2.FromDimensions(Vector2.Zero, frame.Size), srgbColor);
             }
         }
@@ -910,6 +995,16 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         return MathF.Abs(transform.M11 - 1) > epsilon || MathF.Abs(transform.M22 - 1) > epsilon ||
                MathF.Abs(transform.M12) > epsilon || MathF.Abs(transform.M21) > epsilon;
+    }
+
+    /// <summary>
+    /// True if the matrix translation is not a whole number of pixels. BYOND samples such sprites with bilinear filtering.
+    /// </summary>
+    private static bool HasSubPixelTranslation(in Matrix3x2 transform) {
+        const float epsilon = 0.001f;
+
+        return MathF.Abs(transform.M31 - MathF.Round(transform.M31)) > epsilon ||
+               MathF.Abs(transform.M32 - MathF.Round(transform.M32)) > epsilon;
     }
 
     /// <summary>
@@ -1425,30 +1520,22 @@ internal sealed partial class DreamViewOverlay : Overlay {
         return FlipMatrix * Matrix3x2.CreateTranslation(renderPosition.X, renderTargetSize.Y - renderPosition.Y);
     }
 
-    public static Matrix3x2 CalculateDrawingMatrix(Matrix3x2 transform, Vector2 pixelPosition, Vector2i frameSize, Vector2i renderTargetSize) {
-        //extract scale component of transform
-        Vector2 scaleFactors = new Vector2(
-            MathF.Sqrt(MathF.Pow(transform.M11,2) + MathF.Pow(transform.M12,2)),
-            MathF.Sqrt(MathF.Pow(transform.M21,2) + MathF.Pow(transform.M22,2))
-        );
-        transform.M11 /= scaleFactors.X;
-        transform.M12 /= scaleFactors.X;
-        transform.M21 /= scaleFactors.Y;
-        transform.M22 /= scaleFactors.Y;
-
+    /// <param name="pivot">The point the linear part applies about, in frame pixels. The frame centre if null.</param>
+    public static Matrix3x2 CalculateDrawingMatrix(Matrix3x2 transform, Vector2 pixelPosition, Vector2i frameSize, Vector2i renderTargetSize, Vector2? pivot = null) {
         // BYOND's matrix translation (c, f) is a post-transform pixel offset; it must
-        // not pass through the scale below, or scaled icons drift (e.g. a light overlay
+        // not pass through the linear part, or scaled icons drift (e.g. a light overlay
         // scaled 2.5x with Translate(-32,-32) lands 48px off where DreamSeeker puts it).
         Vector2 translation = new(transform.M31, transform.M32);
         transform.M31 = 0;
         transform.M32 = 0;
 
+        // The linear part applies about the pivot. Skew must not be split into rotate and scale.
+        Vector2 centre = pivot ?? frameSize / 2;
         return
-            Matrix3x2.CreateTranslation(-frameSize/2)  //translate to origin
-            * transform                                       //rotate
-            * Matrix3x2.CreateTranslation(frameSize/2)       //translate back to original position
-            * Matrix3x2.CreateScale(scaleFactors)               //scale
-            * CreateRenderTargetFlipMatrix(renderTargetSize, pixelPosition + translation - ((scaleFactors-Vector2.One)*frameSize/2)); //flip and apply scale-corrected translation
+            Matrix3x2.CreateTranslation(-centre)
+            * transform
+            * Matrix3x2.CreateTranslation(centre)
+            * CreateRenderTargetFlipMatrix(renderTargetSize, pixelPosition + translation);
     }
 }
 

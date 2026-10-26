@@ -415,7 +415,7 @@ public sealed partial class DreamMapManager : IDreamMapManager {
                 if (definition.HasVariable(varOverride.Key)) {
                     using var overrideValue = _objectTree.GetDreamValueFromJsonElement(varOverride.Value);
 
-                    definition.Variables[varOverride.Key] = overrideValue;
+                    definition.SetVariableDefinition(varOverride.Key, overrideValue);
                     overrideValue.IncRef();
                 }
             }
@@ -519,5 +519,5 @@ public interface IDreamMapManager {
 
     public IEnumerable<DreamObjectMob> GetMobsInRange((int X, int Y, int Z) loc, int distance);
 
-    public IEnumerable<AtomDirection> CalculateSteps((int X, int Y, int Z) loc, (int X, int Y, int Z) dest, int targetDistance, int maxSteps);
+    public IEnumerable<AtomDirection> CalculateSteps((int X, int Y, int Z) loc, (int X, int Y, int Z) dest, int targetDistance, int maxSteps, DreamObjectAtom? mover = null);
 }

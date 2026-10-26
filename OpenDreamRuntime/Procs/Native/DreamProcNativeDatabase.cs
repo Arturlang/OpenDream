@@ -18,15 +18,14 @@ internal static class DreamProcNativeDatabase {
     public static DreamValue NativeProc_Error(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         var database = (DreamObjectDatabase)src!;
 
-        return new DreamValue(database.GetErrorCode() ?? 0);
+        return new DreamValue(database.GetErrorCode());
     }
 
     [DreamProc("ErrorMsg")]
     public static DreamValue NativeProc_ErrorMsg(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         var database = (DreamObjectDatabase)src!;
 
-        var message = database.GetErrorMessage();
-        return message == null ? DreamValue.Null : new DreamValue(message);
+        return new DreamValue(database.GetErrorMessage());
     }
 
     [DreamProc("Open")]
@@ -35,11 +34,13 @@ internal static class DreamProcNativeDatabase {
         var database = (DreamObjectDatabase)src!;
 
         DreamValue fileValue = bundle.GetArgument(0, "filename");
+        if (!fileValue.TryGetValueAsString(out var filename)) {
+            if (!fileValue.TryGetValueAsDreamResource(out var resource) || resource.ResourcePath == null)
+                return DreamValue.Null;
+            filename = resource.ResourcePath;
+        }
 
-        if (!fileValue.TryGetValueAsString(out var filename)) return DreamValue.Null;
-
-        if (!database.Open(filename)) throw new DMCrashRuntime("Could not open database.");
-
+        database.Open(filename);
         return DreamValue.Null;
     }
 }

@@ -34,7 +34,7 @@ namespace OpenDreamRuntime {
         public readonly List<DreamValueType>? ArgumentTypes;
 
         public int? VerbId = null; // Null until registered as a verb in ServerVerbSystem
-        public string VerbName => _verbName ?? Name;
+        public string VerbName => _verbName ?? Name.Replace('_', ' '); // BYOND shows "my_verb" as "my verb"
         public readonly string? VerbDesc;
         public readonly string? VerbCategory = string.Empty;
         public readonly VerbSrc? VerbSrc;
@@ -209,6 +209,9 @@ namespace OpenDreamRuntime {
 
         private ProcState? _current;
         private readonly Stack<ProcState> _stack = new();
+
+        /// <summary>The proc that runs now. In a synchronous native proc, this is its caller.</summary>
+        public ProcState? Current => _current;
 
         // The amount of stack frames containing `WaitFor = false`
         private int _syncCount;

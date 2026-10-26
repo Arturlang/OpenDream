@@ -9,16 +9,6 @@
 	var/next
 	var/text
 
-	New(pattern, flags)
-		if (istype(pattern, /regex))
-			var/regex/Regex = pattern
-
-			src.name = Regex.name
-			src.flags = Regex.flags
-		else
-			src.name = pattern
-			src.flags = flags
-
 	proc/Find(haystack, start = 1, end = 0)
 
 	proc/Find_char(haystack, start = 1, end = 0)

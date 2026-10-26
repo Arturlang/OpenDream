@@ -206,6 +206,86 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         }, cropWidth, cropHeight);
     }
 
+    /// <summary>
+    /// Resizes every frame like BYOND: nearest pixel on an axis that grows,
+    /// area average (alpha-weighted, truncated) on an axis that shrinks
+    /// </summary>
+    public void Scale(int width, int height) {
+        if (width == Width && height == Height)
+            return;
+
+        var xTaps = GetScaleTaps(Width, width);
+        var yTaps = GetScaleTaps(Height, height);
+
+        TransformFrames(frameImage => {
+            Rgba32[] source = new Rgba32[frameImage.Width * frameImage.Height];
+            Rgba32[] scaled = new Rgba32[width * height];
+            int sourceSpan = frameImage.Width;
+
+            frameImage.CopyPixelDataTo(source);
+            frameImage.Dispose();
+
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    double r = 0, g = 0, b = 0, a = 0, total = 0;
+
+                    foreach (var (sourceY, weightY) in yTaps[y]) {
+                        foreach (var (sourceX, weightX) in xTaps[x]) {
+                            double weight = weightX * weightY;
+                            Rgba32 pixel = source[sourceY * sourceSpan + sourceX];
+                            double alphaWeight = pixel.A * weight;
+
+                            r += pixel.R * alphaWeight;
+                            g += pixel.G * alphaWeight;
+                            b += pixel.B * alphaWeight;
+                            a += alphaWeight;
+                            total += weight;
+                        }
+                    }
+
+                    if (a <= 0)
+                        continue;
+
+                    scaled[y * width + x] = new Rgba32(TruncateChannel(r / a), TruncateChannel(g / a),
+                        TruncateChannel(b / a), TruncateChannel(a / total));
+                }
+            }
+
+            return Image.LoadPixelData<Rgba32>(scaled, width, height);
+        }, width, height);
+    }
+
+    private static (int Index, double Weight)[][] GetScaleTaps(int sourceSize, int targetSize) {
+        var taps = new (int, double)[targetSize][];
+
+        if (targetSize >= sourceSize) {
+            for (int i = 0; i < targetSize; i++)
+                taps[i] = [((int)((long)i * sourceSize / targetSize), 1.0)];
+
+            return taps;
+        }
+
+        double step = (double)sourceSize / targetSize;
+        for (int i = 0; i < targetSize; i++) {
+            double start = i * step, end = (i + 1) * step;
+            List<(int, double)> list = new();
+
+            for (int s = (int)start; s < end && s < sourceSize; s++) {
+                double weight = Math.Min(end, s + 1) - Math.Max(start, s);
+                if (weight > 0)
+                    list.Add((s, weight));
+            }
+
+            taps[i] = list.ToArray();
+        }
+
+        return taps;
+    }
+
+    private static byte TruncateChannel(double value) {
+        return (byte)Math.Clamp((int)(value + 1e-6), byte.MinValue, byte.MaxValue);
+    }
+
     public void Shift(AtomDirection dir, int offset, bool wrap) {
         if (offset == 0)
             return;
@@ -481,6 +561,10 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
     private ParsedDMIFrame[] DrawFrames(Rgba32[] pixels, int firstFrameIndex, List<IconFrame> frames, AtomDirection dir, int imageSpan, int frameColumns) {
         ParsedDMIFrame[] newFrames = new ParsedDMIFrame[frames.Count];
 
+        // Operations work on one frame at a time, in frame coordinates (0,0 is the top left of the frame)
+        Rgba32[] framePixels = new Rgba32[Width * Height];
+        var frameBounds = UIBox2i.FromDimensions(0, 0, Width, Height);
+
         for (var frameIndex = 0; frameIndex < frames.Count; frameIndex++) {
             var frame = frames[frameIndex];
             int atlasFrame = firstFrameIndex + frameIndex;
@@ -488,35 +572,24 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
             int y = atlasFrame / frameColumns * Height;
 
             newFrames[frameIndex] = new ParsedDMIFrame {X = x, Y = y, Delay = frame.DMIFrame.Delay};
-            if (frameIndex > frames.Count)
-                continue; // Empty frame
+            Array.Clear(framePixels);
 
-            ParsedDMIFrame dmiFrame = frame.DMIFrame;
             Image<Rgba32>? image = frame.Image;
-            int srcFrameX = dmiFrame.X, srcFrameY = dmiFrame.Y;
             if (image != null) {
-                if (frame.Width != Width || frame.Height != Height) { // Resize the frame to match our size
-                    // There is no way this is performant with a large number of frames...
-                    // TODO: Try to reduce the amount of cloned images here somehow
-                    image = image.Clone();
-                    image.Mutate(mutator => {
-                        mutator.Crop(new Rectangle(srcFrameX, srcFrameY, frame.Width, frame.Height));
-                        mutator.Resize(Width, Height);
-                        srcFrameX = 0;
-                        srcFrameY = 0;
-                    });
-                }
+                // BYOND does not resize a frame of a different size.
+                // It keeps the bottom left corner and clips what is outside.
+                int srcX = frame.DMIFrame.X;
+                int copyWidth = Math.Min(frame.Width, Width);
+                int copyHeight = Math.Min(frame.Height, Height);
+                int srcTop = frame.DMIFrame.Y + frame.Height - copyHeight;
+                int dstTop = Height - copyHeight;
+                int width = Width;
 
-                // Copy the frame from the original image to the new one
-                image?.ProcessPixelRows(accessor => {
-                    for (int y = 0; y < Height; y++) {
-                        var rowSpan = accessor.GetRowSpan(srcFrameY + y);
+                image.ProcessPixelRows(accessor => {
+                    for (int row = 0; row < copyHeight; row++) {
+                        var rowSpan = accessor.GetRowSpan(srcTop + row).Slice(srcX, copyWidth);
 
-                        for (int frameX = 0; frameX < Width; frameX++) {
-                            int pixelLocation = ((newFrames[frameIndex].Y + y) * imageSpan) + x + frameX;
-
-                            pixels[pixelLocation] = rowSpan[srcFrameX + frameX];
-                        }
+                        rowSpan.CopyTo(framePixels.AsSpan((dstTop + row) * width, copyWidth));
                     }
                 });
             }
@@ -525,8 +598,11 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
                 if (operation.AppliedFrames <= firstFrameIndex + frameIndex)
                     break; // operation.AppliedFrames should be in ascending order; we can quit now
 
-                var bounds = UIBox2i.FromDimensions(x, y, Width, Height);
-                operation.Operation.ApplyToFrame(pixels, imageSpan, frameIndex, dir, bounds);
+                operation.Operation.ApplyToFrame(framePixels, Width, frameIndex, dir, frameBounds);
+            }
+
+            for (int row = 0; row < Height; row++) {
+                framePixels.AsSpan(row * Width, Width).CopyTo(pixels.AsSpan((y + row) * imageSpan + x, Width));
             }
         }
 
@@ -565,12 +641,12 @@ public abstract class DreamIconOperationBlend : IDreamIconOperation {
     }
 
     private readonly BlendType _type;
-    private readonly int _xOffset, _yOffset;
+    protected readonly int XOffset, YOffset;
 
     protected DreamIconOperationBlend(BlendType type, int xOffset, int yOffset) {
         _type = type;
-        _xOffset = xOffset;
-        _yOffset = yOffset;
+        XOffset = xOffset;
+        YOffset = yOffset;
     }
 
     public virtual void OnApply(DreamIcon icon) { }
@@ -633,9 +709,17 @@ public abstract class DreamIconOperationBlend : IDreamIconOperation {
                 goto case BlendType.Overlay;
             }
             case BlendType.Or: {
-                pixels[dstPixelPosition].R = (byte)(dst.R | src.R);
-                pixels[dstPixelPosition].G = (byte)(dst.G | src.G);
-                pixels[dstPixelPosition].B = (byte)(dst.B | src.B);
+                // BYOND adds the colors where both pixels show, else it keeps the pixel that shows
+                if (src.A == 0)
+                    break;
+                if (dst.A == 0) {
+                    pixels[dstPixelPosition] = src;
+                    break;
+                }
+
+                pixels[dstPixelPosition].R = (byte)Math.Min(dst.R + src.R, byte.MaxValue);
+                pixels[dstPixelPosition].G = (byte)Math.Min(dst.G + src.G, byte.MaxValue);
+                pixels[dstPixelPosition].B = (byte)Math.Min(dst.B + src.B, byte.MaxValue);
 
                 pixels[dstPixelPosition].A = (byte) Math.Round(dst.A + src.A - (dst.A * src.A)/255.0);
                 break;
@@ -690,36 +774,39 @@ public sealed class DreamIconOperationBlendImage : DreamIconOperationBlend {
     }
 
     public override void ApplyToFrame(Rgba32[] pixels, int imageSpan, int frame, AtomDirection dir, UIBox2i bounds) {
-        if (_blendingState?.Directions.TryGetValue(dir, out var blendingDirFrames) is not true)
-            return;
-        if (blendingDirFrames.Length <= frame)
+        if (_blendingState == null)
             return;
 
-        var blendingFrame = blendingDirFrames[frame];
+        // A blend icon with one dir or one frame applies to every dir or frame
+        if (!_blendingState.Directions.TryGetValue(dir, out var blendingDirFrames) &&
+            !_blendingState.Directions.TryGetValue(AtomDirection.South, out blendingDirFrames))
+            return;
+        if (blendingDirFrames.Length == 0)
+            return;
 
-        // Use the smaller of the two frame sizes if they're different
-        // TODO: 1,1 should be bottom left, not top left
-        int blendWidth = Math.Min(bounds.Width, _blendingWidth);
-        int blendHeight = Math.Min(bounds.Height, _blendingHeight);
-
-        blendWidth = Math.Min(blendWidth, _blending.Width - blendingFrame.X);
-        blendHeight = Math.Min(blendHeight, _blending.Height - blendingFrame.Y);
+        var blendingFrame = blendingDirFrames[Math.Min(frame, blendingDirFrames.Length - 1)];
+        int blendWidth = Math.Min(_blendingWidth, _blending.Width - blendingFrame.X);
+        int blendHeight = Math.Min(_blendingHeight, _blending.Height - blendingFrame.Y);
         if (blendWidth <= 0 || blendHeight <= 0)
             return;
 
-        bounds = UIBox2i.FromDimensions(bounds.Left, bounds.Top, blendWidth, blendHeight);
+        // x,y is where the bottom left pixel of the blend icon goes, 1,1 is the bottom left of this icon
+        int left = bounds.Left + XOffset - 1;
+        int top = bounds.Bottom - (YOffset - 1) - _blendingHeight;
 
         _blending.ProcessPixelRows(accessor => {
-            // TODO: x & y offsets
+            for (int y = 0; y < blendHeight; y++) {
+                int dstY = top + y;
+                if (dstY < bounds.Top || dstY >= bounds.Bottom)
+                    continue;
 
-            for (int y = bounds.Top; y < bounds.Bottom; y++) {
-                var row = accessor.GetRowSpan(blendingFrame.Y + y - bounds.Top);
+                var row = accessor.GetRowSpan(blendingFrame.Y + y);
+                for (int x = 0; x < blendWidth; x++) {
+                    int dstX = left + x;
+                    if (dstX < bounds.Left || dstX >= bounds.Right)
+                        continue;
 
-                for (int x = bounds.Left; x < bounds.Right; x++) {
-                    int dstPixelPosition = (y * imageSpan) + x;
-                    Rgba32 src = row[blendingFrame.X + x - bounds.Left];
-
-                    BlendPixel(pixels, dstPixelPosition, src);
+                    BlendPixel(pixels, (dstY * imageSpan) + dstX, row[blendingFrame.X + x]);
                 }
             }
         });
@@ -801,6 +888,34 @@ public sealed class DreamIconOperationFlip(bool flipVertical, bool flipHorizonta
                 int dstPixelPosition = (y * imageSpan) + x;
                 int refPixelPosition = verticalIndex * bounds.Width + horizontalIndex;
                 pixels[dstPixelPosition] = referencePixels[refPixelPosition];
+            }
+        }
+    }
+}
+
+/// <summary>
+/// Flip across a diagonal of a square frame.
+/// NORTHEAST and SOUTHWEST use the top-left to bottom-right line, NORTHWEST and SOUTHEAST the other line.
+/// </summary>
+public sealed class DreamIconOperationFlipDiagonal(bool northEast) : IDreamIconOperation {
+    public void OnApply(DreamIcon icon) { }
+
+    public void ApplyToFrame(Rgba32[] pixels, int imageSpan, int frame, AtomDirection dir, UIBox2i bounds) {
+        int size = Math.Min(bounds.Width, bounds.Height);
+        var copy = new Rgba32[size * size];
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                copy[y * size + x] = pixels[(bounds.Top + y) * imageSpan + bounds.Left + x];
+            }
+        }
+
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                int sourceIndex = northEast
+                    ? x * size + y
+                    : (size - 1 - x) * size + (size - 1 - y);
+
+                pixels[(bounds.Top + y) * imageSpan + bounds.Left + x] = copy[sourceIndex];
             }
         }
     }
@@ -947,40 +1062,63 @@ public sealed class DreamIconOperationSwapColor(Color oldColor, Color newColor, 
     }
 }
 
+/// <summary>
+/// Turns each frame clockwise around its centre. The size stays the same.
+/// Angles that are not a multiple of 90 use the nearest pixel; corners become transparent.
+/// </summary>
 public sealed class DreamIconOperationTurn(float angle) : IDreamIconOperation {
-    // TODO: Figure out the rotation algorithm which is going to be a PITA while respecting clean room design
-    // For now this is just gonna rotate in 90 degree intervals
-    private int _degrees;
+    private double _degrees;
 
     public void OnApply(DreamIcon icon) {
-        _degrees = (int)Math.Round((angle % 360) / 90, MidpointRounding.AwayFromZero) * 90;
-        if(_degrees < 0)
+        // BYOND uses whole degrees: 89.5 and 90.4 both give a 90 degree turn
+        _degrees = double.IsFinite(angle) ? Math.Round(angle % 360, MidpointRounding.AwayFromZero) : double.NaN;
+        if (_degrees < 0)
             _degrees += 360;
     }
 
     public void ApplyToFrame(Rgba32[] pixels, int imageSpan, int frame, AtomDirection dir, UIBox2i bounds) {
-        // I'm not gonna lie I just looked this up and translated it from JS, far from a math buff
-        int size = bounds.Width;
-        var copy = new Rgba32[size, size];
-        for (int y = bounds.Top; y < bounds.Bottom; y++) {
-            for (int x = bounds.Left; x < bounds.Right; x++) {
-                int dstPixelPosition = (y * imageSpan) + x;
-
-                copy[y, x] = pixels[dstPixelPosition];
+        int width = bounds.Width, height = bounds.Height;
+        var copy = new Rgba32[width * height];
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                copy[y * width + x] = pixels[(bounds.Top + y) * imageSpan + bounds.Left + x];
             }
         }
 
-        // We assume bounds is a square
-        for (int y = bounds.Top; y < bounds.Bottom; y++) {
-            for (int x = bounds.Left; x < bounds.Right; x++) {
-                int dstPixelPosition = (y * imageSpan) + x;
+        // NaN and infinity clear the icon, as in BYOND
+        int quarterTurns = (_degrees % 90 == 0) ? (int)(_degrees / 90) % 4 : -1;
+        double radians = _degrees * Math.PI / 180;
+        double cos = Math.Cos(radians), sin = Math.Sin(radians);
+        double centerX = width / 2.0, centerY = height / 2.0;
 
-                pixels[dstPixelPosition] = _degrees switch {
-                    90 => copy[size - 1 - x, y],
-                    180 => copy[size - 1 - y, size - 1 - x],
-                    270 => copy[x, size - 1 - y],
-                    _ => copy[y, x]
-                };
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int sourceX, sourceY;
+
+                switch (quarterTurns) {
+                    case 0: sourceX = x; sourceY = y; break;
+                    case 1: sourceX = y; sourceY = width - 1 - x; break;
+                    case 2: sourceX = width - 1 - x; sourceY = height - 1 - y; break;
+                    case 3: sourceX = height - 1 - y; sourceY = x; break;
+                    default: {
+                        if (double.IsNaN(_degrees)) {
+                            sourceX = sourceY = -1;
+                            break;
+                        }
+
+                        // Inverse turn of the pixel centre, then take the nearest source pixel
+                        double offsetX = x + 0.5 - centerX, offsetY = y + 0.5 - centerY;
+                        sourceX = (int)Math.Floor(cos * offsetX + sin * offsetY + centerX);
+                        sourceY = (int)Math.Floor(-sin * offsetX + cos * offsetY + centerY);
+                        break;
+                    }
+                }
+
+                Rgba32 value = default;
+                if (sourceX >= 0 && sourceX < width && sourceY >= 0 && sourceY < height)
+                    value = copy[sourceY * width + sourceX];
+
+                pixels[(bounds.Top + y) * imageSpan + bounds.Left + x] = value;
             }
         }
     }

@@ -3,29 +3,28 @@ using OpenDreamShared.Dream;
 namespace OpenDreamRuntime.Objects.Types;
 
 public sealed class DreamObjectFilter(DreamObjectDefinition objectDefinition) : DreamObject(objectDefinition) {
-    public static readonly Dictionary<DreamFilter, DreamFilterList> FilterAttachedTo = new();
+    /// <summary>The filter list this filter object was read from. A change to the filter changes the list too.</summary>
+    public DreamFilterList? AttachedTo;
 
     public override bool ShouldCallNew => false;
 
     public DreamFilter Filter = null!;
 
-    protected override void HandleDeletion() {
-        FilterAttachedTo.Remove(Filter);
-        base.HandleDeletion();
+    protected override bool TryGetVar(string varName, out DreamValue value) {
+        value = DreamFilterHelpers.GetVar(Filter, varName, ObjectTree);
+        return true;
     }
 
-    // TODO: Variable getting
-
+    // A filter that is not on an atom keeps its changes too
     protected override void SetVar(string varName, DreamValue value) {
-        if (FilterAttachedTo.TryGetValue(Filter, out var attachedTo)) {
-            int index = attachedTo.GetIndexOfFilter(Filter);
+        var newFilter = DreamFilterHelpers.SetVar(Filter, varName, value);
+        if (newFilter == null)
+            return;
 
-            var newFilter = DreamFilterHelpers.SetVar(Filter, varName, value);
-            if (newFilter != null) {
-                Filter = newFilter;
-                attachedTo.SetFilter(index, newFilter);
-            }
-        }
+        int index = AttachedTo?.GetIndexOfFilter(Filter) ?? -1;
+        Filter = newFilter;
+        if (index >= 0)
+            AttachedTo!.SetFilter(index + 1, newFilter);
     }
 
     public static DreamObjectFilter? TryCreateFilter(DreamObjectTree objectTree, IEnumerable<(string Name, DreamValue Value)> properties) {

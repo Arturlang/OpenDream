@@ -1,7 +1,9 @@
 """Skin suite runner: boots both clients with the suite's test skin, runs the cases (winset, winget, winclone,
 winshow, ...) while the clients are connected, and diffs the results.
 
-    python -I skin.py <suite> [--timeout S]
+    python -I skin.py <suite> [--timeout S] [--od]
+
+--od runs only the OpenDream client and diffs against the BYOND results saved before. The case hash must match.
 
 A case that hangs an engine (no new result for HANG_SECS) is skipped, and the run restarts both worlds and
 resumes after the cases that already have results. Screenshots of both clients go to out/live/.
@@ -21,16 +23,22 @@ HANG_SECS = 15
 def main(a):
     suite = a[0]
     timeout = float(a[a.index("--timeout") + 1]) if "--timeout" in a else 300
+    od_only = "--od" in a
     run.build(suite)
+    gdir = run.GOLDEN / f"byond-{run.byond_version()}"
+    if od_only and (not (gdir / f"{suite}.hash").exists() or (gdir / f"{suite}.hash").read_text() != run.case_hash(suite)):
+        sys.exit(f"skin: no BYOND results for this version of {suite}; run without --od first")
+
+    engines = ("od",) if od_only else ("byond", "od")
     order = [l.split("\t", 1)[0] for l in run.lines((gen.BUILD / suite / "manifest.tsv").read_text(encoding="utf-8"))]
-    acc = {"byond": {}, "od": {}}
-    skip = {"byond": {}, "od": {}}
+    acc = {e: {} for e in engines}
+    skip = {e: {} for e in engines}
     t_all = time.time()
     for attempt in range(30):
         for e in acc:
             lines = [f"{k}\t=done\n" for k in acc[e]] + [f"{k}\t{v}\n" for k, v in skip[e].items()]
             (gen.BUILD / suite / e / "skip.txt").write_text("".join(lines), encoding="utf-8")
-        with Live(suite) as L:
+        with Live(suite, engines=engines) as L:
             L.cmd_all(cmd="run")
             pending, last, sizes = set(L.engines), time.time(), {}
             t0 = time.time()
@@ -48,8 +56,8 @@ def main(a):
             for e in L.engines:
                 acc[e].update((k, v) for k, v in L.results(e).items() if not v.startswith("SKIP "))
             if not pending:
-                L.shot("od", "skin_end")
-                L.shot("byond", "skin_end")
+                for e in L.engines:
+                    L.shot(e, "skin_end")
         if not pending:
             break
         for e in pending:
@@ -63,10 +71,10 @@ def main(a):
             break
     print(f"skin: done in {time.time() - t_all:.0f}s", flush=True)
     res = {e: {c: acc[e].get(c) or f"SKIP {skip[e][c]}" for c in order if c in acc[e] or c in skip[e]} for e in acc}
-    gdir = run.GOLDEN / f"byond-{run.byond_version()}"
-    gdir.mkdir(parents=True, exist_ok=True)
-    (gdir / f"{suite}.txt").write_text("".join(f"{k}\t{v}\n" for k, v in res["byond"].items()), encoding="utf-8")
-    (gdir / f"{suite}.hash").write_text(run.case_hash(suite))
+    if not od_only:
+        gdir.mkdir(parents=True, exist_ok=True)
+        (gdir / f"{suite}.txt").write_text("".join(f"{k}\t{v}\n" for k, v in res["byond"].items()), encoding="utf-8")
+        (gdir / f"{suite}.hash").write_text(run.case_hash(suite))
     (HERE / "results").mkdir(exist_ok=True)
     (HERE / "results" / f"{suite}_od.txt").write_text("".join(f"{k}\t{v}\n" for k, v in res["od"].items()), encoding="utf-8")
     diff.main([suite])

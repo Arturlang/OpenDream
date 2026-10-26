@@ -68,6 +68,7 @@ internal class DMObjectTree(DMCompiler compiler) {
                 case "list":
                 case "alist":
                 case "vector":
+                case "pixloc":
                 case "savefile":
                 case "world":
                 case "callee":

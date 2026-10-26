@@ -258,7 +258,9 @@ public struct ColorMatrix(
             rM41 = right.c41,
             rM42 = right.c42,
             rM43 = right.c43,
-            rM44 = right.c44;
+            rM44 = right.c44,
+            lM51 = left.c51, lM52 = left.c52, lM53 = left.c53, lM54 = left.c54,
+            rM51 = right.c51, rM52 = right.c52, rM53 = right.c53, rM54 = right.c54;
 
         result = new() {
             c11 = lM11 * rM11 + lM12 * rM21 + lM13 * rM31 + lM14 * rM41,
@@ -276,7 +278,12 @@ public struct ColorMatrix(
             c41 = lM41 * rM11 + lM42 * rM21 + lM43 * rM31 + lM44 * rM41,
             c42 = lM41 * rM12 + lM42 * rM22 + lM43 * rM32 + lM44 * rM42,
             c43 = lM41 * rM13 + lM42 * rM23 + lM43 * rM33 + lM44 * rM43,
-            c44 = lM41 * rM14 + lM42 * rM24 + lM43 * rM34 + lM44 * rM44
+            c44 = lM41 * rM14 + lM42 * rM24 + lM43 * rM34 + lM44 * rM44,
+            // The constant row: left's constant goes through right, then right's constant adds
+            c51 = lM51 * rM11 + lM52 * rM21 + lM53 * rM31 + lM54 * rM41 + rM51,
+            c52 = lM51 * rM12 + lM52 * rM22 + lM53 * rM32 + lM54 * rM42 + rM52,
+            c53 = lM51 * rM13 + lM52 * rM23 + lM53 * rM33 + lM54 * rM43 + rM53,
+            c54 = lM51 * rM14 + lM52 * rM24 + lM53 * rM34 + lM54 * rM44 + rM54
         };
     }
 

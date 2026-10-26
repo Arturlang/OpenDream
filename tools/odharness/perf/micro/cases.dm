@@ -1,0 +1,148 @@
+// Workloads. Keep each case small and independent; names are what perf.py prints and --only matches.
+
+/datum/perf_thing
+	var/value = 1
+	var/a
+	var/b
+	var/c
+	var/d
+	var/e
+
+/datum/perf_thing/New(n)
+	if(n)
+		a = n; b = "x"; c = 2; d = null; e = 3
+
+/datum/perf_thing/proc/get()
+	return value
+
+// Real game types sit 6-8 levels deep and inherit most procs
+/datum/perf_thing/a/b/c/d/e/f/g
+
+/obj/perf_obj
+	icon = 'test.dmi'
+	icon_state = "solid"
+
+/mob/perf_mob
+
+/proc/perf_noop(a, b)
+	return a
+
+/proc/perf_throw()
+	throw EXCEPTION("x")
+
+// BYOND does not take try/catch braces inside a macro argument
+/proc/perf_try()
+	try
+		perf_throw()
+	catch(var/exception/E)
+		return E
+
+/proc/perf_mem_cases()
+	var/turf/T = locate(1, 1, 1)
+	// Cost of the holding list alone. perf.py takes it off the other cases.
+	PERF_MEM("_slots", 100000, null)
+	PERF_MEM("datum, no vars set", 100000, new /datum/perf_thing)
+	PERF_MEM("datum, 5 vars set", 100000, new /datum/perf_thing(__i))
+	PERF_MEM("deep datum", 100000, new /datum/perf_thing/a/b/c/d/e/f/g)
+	PERF_MEM("list, empty", 100000, list())
+	PERF_MEM("list, 10 numbers", 100000, list(1, 2, 3, 4, 5, 6, 7, 8, 9, 10))
+	PERF_MEM("assoc list, 5 keys", 100000, list("a" = 1, "b" = 2, "c" = 3, "d" = 4, "e" = 5))
+	PERF_MEM("text, unique 24 chars", 100000, "perf_text_[__i]_abcdefghij")
+	PERF_MEM("matrix", 100000, matrix())
+	PERF_MEM("obj, null loc", 50000, new /obj/perf_obj)
+	PERF_MEM("obj on turf", 20000, new /obj/perf_obj(T))
+	PERF_MEM("obj, unique appearance", 20000, perf_unique_obj(__i))
+	PERF_MEM("obj with 1 overlay", 20000, perf_overlay_obj())
+	PERF_MEM("image", 50000, image('test.dmi', "solid"))
+	PERF_MEM("mob, null loc", 20000, new /mob/perf_mob)
+
+/proc/perf_unique_obj(i)
+	var/obj/perf_obj/O = new
+	O.icon_state = "s[i]"
+	return O
+
+/proc/perf_overlay_obj()
+	var/obj/perf_obj/O = new
+	O.overlays += image('test.dmi', "grad")
+	return O
+
+/proc/perf_time_cases()
+	var/list/L = list()
+	for(var/i in 1 to 1000)
+		L += "item[i]"
+	var/list/assoc = list()
+	for(var/i in 1 to 1000)
+		assoc["key[i]"] = i
+	var/list/nums = list()
+	for(var/i in 1 to 100)
+		nums += rand(1, 1000)
+	var/datum/perf_thing/D = new
+	var/datum/perf_thing/a/b/c/d/e/f/g/Deep = new
+	var/obj/perf_obj/O = new(locate(10, 10, 1))
+	var/obj/perf_obj/Mover = new(locate(5, 5, 1))
+	var/icon/I = icon('test.dmi', "grad")
+	var/image/Img = image('test.dmi', "solid")
+	var/matrix/M = matrix()
+	var/regex/R = regex("b(\\w+)")
+	var/json = json_encode(list("a" = list(1, 2, 3), "b" = "text", "c" = list("x" = 1.5)))
+	var/x
+	var/y = 12345
+
+	// Interpreter
+	PERF("arithmetic", x = (y * 3 + 7) / 2)
+	PERF("proc call", x = perf_noop(1, 2))
+	PERF("datum proc call", x = D.get())
+	PERF("deep datum proc call", x = Deep.get())
+	PERF("datum var read", x = D.value)
+	PERF("datum var write", D.value = y)
+	PERF("istype", x = istype(D, /datum/perf_thing))
+	PERF("for in list (100)", for(var/n in nums) x = n)
+	PERF("try/catch throw", x = perf_try())
+
+	// Objects
+	PERF("new/del datum", x = new /datum/perf_thing)
+	PERF("new/del deep datum", x = new /datum/perf_thing/a/b/c/d/e/f/g)
+	PERF("new datum, explicit del", del(new /datum/perf_thing))
+	PERF("new/del obj on turf", del(new /obj/perf_obj(locate(3, 3, 1))))
+
+	// Text
+	PERF("string interpolate", x = "a[y]b")
+	PERF("copytext", x = copytext("#a1b2c3ff", 1, 8))
+	PERF("findtext", x = findtext("the quick brown fox jumps", "jumps"))
+	PERF("replacetext", x = replacetext("the quick brown fox", "o", "0"))
+	PERF("splittext", x = splittext("a,b,c,d,e,f,g,h", ","))
+	PERF("jointext (100)", x = jointext(nums, ","))
+	PERF("num2text", x = num2text(123.456))
+	PERF("text2num", x = text2num("123.456"))
+	PERF("html_encode", x = html_encode("<b>a & b</b>"))
+	PERF("url_encode", x = url_encode("a b&c=d"))
+	PERF("params2list", x = params2list("a=1&b=2&c=3"))
+	PERF("regex find", x = R.Find("abc abd abe"))
+	// Text that changes, so a cache of the last result does not count
+	PERF("md5", x = md5("hello world [y++]"))
+	PERF("json_encode", x = json_encode(list("a" = list(1, 2, 3), "b" = "text")))
+	PERF("json_decode", x = json_decode(json))
+
+	// Lists
+	PERF("list in (1000)", x = ("item999" in L))
+	PERF("assoc lookup", x = assoc["key500"])
+	PERF("assoc write", assoc["key500"] = y)
+	PERF("list add/remove", L += "z"; L -= "z")
+	PERF("list copy (100)", x = nums.Copy())
+	PERF("list Find (100)", x = nums.Find(-1))
+
+	// Map and appearances
+	PERF("locate xyz", x = locate(5, 5, 1))
+	PERF("view(5)", x = view(5, O))
+	PERF("range(3)", x = range(3, O))
+	PERF("get_dist", x = get_dist(O, Mover))
+	PERF("step there and back", step(Mover, EAST); step(Mover, WEST))
+	PERF("icon_state change", O.icon_state = (O.icon_state == "solid" ? "grad" : "solid"))
+	PERF("image var change", Img.pixel_x = (Img.pixel_x ? 0 : 4))
+	PERF("new image", x = image('test.dmi', "solid"))
+	PERF("color change", O.color = (O.color == "#ff0000" ? "#00ff00" : "#ff0000"))
+	PERF("overlay add/remove", O.overlays += "grad"; O.overlays.Cut())
+	PERF("transform set", O.transform = turn(M, y++ % 360))
+	PERF("matrix multiply", x = M * M)
+	PERF("rgb", x = rgb(10, 20, 30))
+	PERF("icon GetPixel", x = I.GetPixel(5, 5))

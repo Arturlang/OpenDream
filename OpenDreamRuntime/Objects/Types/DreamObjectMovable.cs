@@ -20,7 +20,9 @@ public class DreamObjectMovable : DreamObjectAtom {
     public int Z => Loc is DreamObjectTurf turf ? turf.Z : (int)_transformComponent.MapID;
 
     private readonly TransformComponent _transformComponent;
-    private readonly MovableContentsList _contents;
+    // Made on first read of contents; it is a view of the transform's children
+    private MovableContentsList? _contents;
+    private MovableContentsList Contents => _contents ??= new(ObjectTree.List.ObjectDefinition, this, _transformComponent);
     private string? _screenLoc;
     private DreamObjectParticles? _particles;
     private double? _boundX;
@@ -30,6 +32,9 @@ public class DreamObjectMovable : DreamObjectAtom {
     private bool _hasLocRef;
 
     public bool HasLocRef => _hasLocRef;
+
+    /// <summary>The atom that refused the last Enter() of a Move(), so Move() can Bump() it</summary>
+    public DreamObject? MoveBlocker;
 
     private string? ScreenLoc {
         get => _screenLoc;
@@ -59,11 +64,9 @@ public class DreamObjectMovable : DreamObjectAtom {
     public DreamObjectMovable(DreamObjectDefinition objectDefinition) : base(objectDefinition) {
         Entity = AtomManager.CreateMovableEntity(this);
         SpriteComponent = EntityManager.GetComponent<DMISpriteComponent>(Entity);
-        AtomManager.SetSpriteAppearance((Entity, SpriteComponent), AtomManager.GetAppearanceFromDefinition(ObjectDefinition));
         UpdateSpriteBoundOffset();
 
         _transformComponent = EntityManager.GetComponent<TransformComponent>(Entity);
-        _contents = new MovableContentsList(ObjectTree.List.ObjectDefinition, this, _transformComponent);
     }
 
     public override void Initialize(DreamProcArguments args) {
@@ -81,27 +84,42 @@ public class DreamObjectMovable : DreamObjectAtom {
         SetLoc(loc); //loc is set before /New() is ever called
     }
 
+    private DreamObjectTurf? FirstTurfOf(DreamObjectArea area) {
+        // We don't actually keep track of area turfs currently, so look through every turf
+        for (int z = 1; z <= DreamMapManager.Levels; z++) {
+            for (int y = 1; y <= DreamMapManager.Size.Y; y++) {
+                for (int x = 1; x <= DreamMapManager.Size.X; x++) {
+                    if (DreamMapManager.TryGetCellAt((x, y), z, out var cell) && cell.Area == area)
+                        return cell.Turf;
+                }
+            }
+        }
+
+        return null;
+    }
+
     protected override void HandleDeletion() {
         SetLoc(null);
         WalkManager.StopWalks(this);
         Particles = null;
         AtomManager.DeleteMovableEntity(this);
 
-        _contents.DecRef();
-        _contents.Delete();
+        _contents?.DecRef();
+        _contents?.Delete();
         base.HandleDeletion();
     }
 
     protected override bool TryGetVar(string varName, out DreamValue value) {
         switch (varName) {
+            // An atom that is not on a turf is at 0,0,0
             case "x":
-                value = new(X);
+                value = new(Loc is DreamObjectTurf ? X : 0);
                 return true;
             case "y":
-                value = new(Y);
+                value = new(Loc is DreamObjectTurf ? Y : 0);
                 return true;
             case "z":
-                value = new(Z);
+                value = new(Loc is DreamObjectTurf ? Z : 0);
                 return true;
             case "loc":
                 Loc?.IncRef();
@@ -123,8 +141,8 @@ public class DreamObjectMovable : DreamObjectAtom {
                 value = (ScreenLoc != null) ? new(ScreenLoc) : DreamValue.Null;
                 return true;
             case "contents":
-                _contents.IncRef();
-                value = new(_contents);
+                Contents.IncRef();
+                value = new(Contents);
                 return true;
             case "locs":
                 DreamList locs = ObjectTree.CreateList();
@@ -173,8 +191,8 @@ public class DreamObjectMovable : DreamObjectAtom {
                 break;
             }
             case "loc": {
-                if (!value.TryGetValueAsDreamObject<DreamObjectAtom>(out var newLoc) && !value.IsNull)
-                    throw new DMException($"Invalid loc {value}");
+                // A loc that is not an atom is null, as in BYOND
+                value.TryGetValueAsDreamObject<DreamObjectAtom>(out var newLoc);
 
                 SetLoc(newLoc);
                 break;
@@ -212,6 +230,11 @@ public class DreamObjectMovable : DreamObjectAtom {
                 value.TryGetValueAsFloat(out var boundWidth);
                 _boundWidth = boundWidth;
                 break;
+            case "step_size":
+                // A step size of 0 is the icon size
+                value.TryGetValueAsFloat(out var stepSize);
+                base.SetVar(varName, stepSize == 0 ? new DreamValue(DreamManager.WorldInstance.IconSize) : value);
+                break;
             case "bound_height":
                 value.TryGetValueAsFloat(out var boundHeight);
                 _boundHeight = boundHeight;
@@ -228,6 +251,10 @@ public class DreamObjectMovable : DreamObjectAtom {
     }
 
     public void SetLoc(DreamObjectAtom? loc) {
+        // An area as a loc is the first turf of the area, by z, then y, then x. Nullspace if it has none.
+        if (loc is DreamObjectArea area)
+            loc = FirstTurfOf(area);
+
         var oldLoc = Loc;
         var oldMapCell = oldLoc is DreamObjectTurf oldTurf ? oldTurf.Cell : null;
 
@@ -239,25 +266,21 @@ public class DreamObjectMovable : DreamObjectAtom {
 
         oldMapCell?.Movables.Remove(this);
 
-        if (loc is DreamObjectArea area) { // Puts the atom on the area's first turf
-            loc = null; // Nullspace if we can't find a turf
-
-            // We don't actually keep track of area turfs currently
-            // So do the classic BYOND trick of looping through every turf and checking its area :)
-            // TODO: Remove this monstrosity
-            for (int z = 1; z <= DreamMapManager.Levels; z++) {
-                for (int x = 1; x <= DreamMapManager.Size.X; x++) {
-                    for (int y = 1; y <= DreamMapManager.Size.Y; y++) {
-                        if (!DreamMapManager.TryGetCellAt((x, y), z, out var cell))
-                            continue;
-
-                        if (cell.Area == area) {
-                            loc = cell.Turf;
-                            break;
-                        }
-                    }
+        // The entity is gone when a container's deletion took it along. Only the references are left to update.
+        if (!EntityManager.HasComponent<TransformComponent>(Entity)) {
+            if (loc is DreamObjectTurf or DreamObjectMovable) {
+                if (loc is DreamObjectTurf deadTurf)
+                    deadTurf.Cell.Movables.Add(this);
+                if (!_hasLocRef) {
+                    IncRef();
+                    _hasLocRef = true;
                 }
+            } else if (_hasLocRef) {
+                ReleaseLocRef();
+                _hasLocRef = false;
             }
+
+            return;
         }
 
         switch (loc) {
@@ -308,46 +331,32 @@ public class DreamObjectMovable : DreamObjectAtom {
         AtomManager.SetMovableBoundOffset(this, (boundX, boundY));
     }
 
-    protected override DreamValue CreatePixLoc() {
+    public override bool TryGetPixelPosition(out float x, out float y, out int z) {
+        x = y = z = 0;
         if (Loc is not DreamObjectTurf)
-            return DreamValue.Null;
+            return false;
 
         var iconSize = DreamManager.WorldInstance.IconSize;
-        var stepX = GetFloatVar("step_x");
-        var stepY = GetFloatVar("step_y");
-        var boundX = GetFloatVar("bound_x");
-        var boundY = GetFloatVar("bound_y");
-        var pixLoc = ObjectTree.CreateObject(ObjectTree.PixLoc);
-
-        pixLoc.InitSpawn(new(
-            new((X - 1) * iconSize + boundX + stepX + 1),
-            new((Y - 1) * iconSize + boundY + stepY + 1),
-            new(Z)));
-
-        return new(pixLoc);
+        x = (X - 1) * iconSize + GetFloatVar("bound_x") + GetFloatVar("step_x") + 1;
+        y = (Y - 1) * iconSize + GetFloatVar("bound_y") + GetFloatVar("step_y") + 1;
+        z = Z;
+        return true;
     }
 
+    /// <summary>A pixloc moves to its loc and steps. A turf moves to it. Other values move off the map.</summary>
     protected override void ApplyPixLoc(DreamValue value) {
-        if (value.IsNull) {
-            SetLoc(null);
-            return;
-        }
-
-        if (!value.TryGetValueAsDreamObject(out var pixLoc) || pixLoc == null || !pixLoc.ObjectDefinition.IsSubtypeOf(ObjectTree.PixLoc))
-            return;
-
-        using var locValue = pixLoc.GetVariable("loc");
-        if (locValue.TryGetValueAsDreamObject<DreamObjectAtom>(out var loc)) {
-            SetLoc(loc);
+        float stepX = 0, stepY = 0;
+        if (value.TryGetValueAsDreamObject<DreamObjectPixloc>(out var pixLoc)) {
+            SetLoc(pixLoc.Loc);
+            (stepX, stepY) = (pixLoc.StepX, pixLoc.StepY);
+        } else if (value.TryGetValueAsDreamObject<DreamObjectTurf>(out var turf)) {
+            SetLoc(turf);
         } else {
             SetLoc(null);
         }
 
-        using var stepX = pixLoc.GetVariable("step_x");
-        using var stepY = pixLoc.GetVariable("step_y");
-
-        SetVariableValue("step_x", stepX);
-        SetVariableValue("step_y", stepY);
+        SetVariableValue("step_x", new DreamValue(stepX));
+        SetVariableValue("step_y", new DreamValue(stepY));
     }
 
     private float GetFloatVar(string varName) {

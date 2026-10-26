@@ -912,8 +912,8 @@ internal sealed class DMProc {
     }
 
     public void CallStatement(DMCallArgumentsType argumentsType, int argumentStackSize) {
-        //Shrinks the stack by argumentStackSize. Could also shrink it by argumentStackSize+1, but assume not.
-        ResizeStack(-argumentStackSize);
+        // Pops the arguments, the source and the proc name. Pushes the result.
+        ResizeStack(-(argumentStackSize + 1));
         WriteOpcode(DreamProcOpcode.CallStatement);
         WriteArgumentType(argumentsType);
         WriteStackDelta(argumentStackSize);

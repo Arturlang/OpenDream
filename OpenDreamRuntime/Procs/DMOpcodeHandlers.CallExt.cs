@@ -16,13 +16,13 @@ internal static partial class DMOpcodeHandlers {
     private static ProcStatus CallExt(
         DMProcState state,
         DreamValue source,
+        DreamValue procId,
         DMProcState.DMStackArgumentInfo argumentsInfo) {
         if(!source.TryGetValueAsString(out var dllName))
             throw new DMException($"{source} is not a valid DLL");
 
-        using var popProc = state.Pop();
-        if(!popProc.TryGetValueAsString(out var procName)) {
-            throw new DMException($"{popProc} is not a valid proc name");
+        if(!procId.TryGetValueAsString(out var procName)) {
+            throw new DMException($"{procId} is not a valid proc name");
         }
 
         DreamProcArguments arguments = state.PopProcArguments(null, argumentsInfo);

@@ -3,6 +3,7 @@ using OpenDreamShared.Dream;
 using System.Linq;
 using System.Text.RegularExpressions;
 using OpenDreamRuntime.Objects.Types;
+using System.Globalization;
 using System.Text;
 using OpenDreamRuntime.Map;
 
@@ -326,61 +327,99 @@ internal static partial class DreamProcNativeHelpers {
         return new DreamValue(view);
     }
 
-    public static DreamValue HandleReplaceText(DreamValue haystackValue, DreamValue needleValue, DreamValue replacementValue, int start, int end, bool exact) {
-        // TODO: byte support if/when we support working with bytes
-
-        if(needleValue.TryGetValueAsDreamObject<DreamObjectRegex>(out var regexObject)) {
-            // Equivalent to regex.Replace according to spec
-            return DreamProcNativeRegex.RegexReplace(regexObject, haystackValue, replacementValue, start, end);
-        }
-
+    /// <summary>
+    /// replacetext() and its variants. start and end are BYOND positions (bytes, or code points when codePoints):
+    /// 0 for Start replaces nothing, negative values count from the end, End 0 is the end of the text and End past
+    /// the end clamps. A case-insensitive match passes its capitalisation on to a text replacement. A proc
+    /// replacement is called with each match.
+    /// </summary>
+    public static DreamValue HandleReplaceText(DreamValue haystackValue, DreamValue needleValue, DreamValue replacementValue,
+        int start, int end, bool exact, bool codePoints = false) {
         if(!haystackValue.TryGetValueAsString(out var haystack))
             return DreamValue.Null;
 
-        if(start == 0)
+        var units = new TextUnits(haystack, codePoints);
+        if (start == 0)
             return new(haystack);
-
-        if(start < 0)// Negative wrap-around
-            start = Math.Max(start + haystack.Length + 1, 1);
-        if(end <= 0)// Zero or negative wrap-around
-            end = Math.Max(end + haystack.Length + 1, start);
-
-        var replacement = replacementValue.Stringify();
-
-        needleValue.TryGetValueAsString(out var needle);
-        if(string.IsNullOrEmpty(needle)) {
-            if(replacement.Length == 0) {
-                return new DreamValue(haystack);
-            }
-
-            if(start == 1) {
-                start = 2;
-            }
-
-            end = Math.Min(end, haystack.Length);
-
-            StringBuilder result = new();
-            for(int i = 0; i < haystack.Length; i++) {
-                result.Append(haystack[i]);
-                if (i >= start - 2 && i < end - 1)
-                    result.Append(replacement);
-            }
-
-            return new DreamValue(result.ToString());
+        if (needleValue.TryGetValueAsDreamObject<DreamObjectRegex>(out var regexObject)) {
+            // Equivalent to regex.Replace according to spec
+            return new(regexObject.Replace(haystack, replacementValue, DreamProcNativeRegex.NormalizeStart(start, units.Length),
+                DreamProcNativeRegex.NormalizeEnd(end, units.Length), codePoints));
         }
 
-        // TODO: replacetext automatically upper/lowercases matches, but how? To what extent?
-        string before = haystack[..(start - 1)];
-        string after = haystack[(end - 1)..];
-        string textSub = haystack.Substring(start - 1, end - start);
-        string replaced = textSub.Replace(needle, replacement, exact ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+        if (start < 0)
+            start = Math.Max(start + units.Length + 1, 1);
+        if (end <= 0)
+            end += units.Length + 1;
+        end = Math.Min(end, units.Length + 1);
+        needleValue.TryGetValueAsString(out var needle);
+        if (start > units.Length || end < start || (end == start && !string.IsNullOrEmpty(needle)))
+            return new(haystack);
 
-        StringBuilder newTextBuilder = new();
-        newTextBuilder.Append(before);
-        newTextBuilder.Append(replaced);
-        newTextBuilder.Append(after);
+        int startChar = units.ToCharIndex(start - 1), endChar = units.ToCharIndexFloor(end - 1);
+        replacementValue.TryGetValueAsProc(out var replacementProc);
+        string replacementText = replacementProc == null ? (replacementValue.IsNull ? string.Empty : replacementValue.Stringify()) : string.Empty;
 
-        return new DreamValue(newTextBuilder.ToString());
+        if (string.IsNullOrEmpty(needle)) {
+            if (replacementProc == null && replacementText.Length == 0)
+                return new DreamValue(haystack);
+
+            // An empty needle inserts between whole characters, never at either end of the text
+            StringBuilder inserted = new(haystack.Length * 2);
+            for (int i = 0; i < haystack.Length; i += char.IsSurrogatePair(haystack, i) ? 2 : 1) {
+                if (i > 0 && i >= startChar && i <= endChar)
+                    inserted.Append(replacementProc != null ? CallReplacementProc(replacementProc, string.Empty) : replacementText);
+                inserted.Append(haystack, i, char.IsSurrogatePair(haystack, i) ? 2 : 1);
+            }
+
+            return new DreamValue(inserted.ToString());
+        }
+
+        var comparison = exact ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        bool matchCase = !exact && !needle.Any(char.IsUpper);
+        StringBuilder result = new(haystack.Length);
+        result.Append(haystack, 0, startChar);
+        int position = startChar;
+        while (position <= endChar - needle.Length) {
+            int found = haystack.IndexOf(needle, position, endChar - position, comparison);
+            if (found < 0)
+                break;
+
+            result.Append(haystack, position, found - position);
+            string match = haystack.Substring(found, needle.Length);
+            if (replacementProc != null)
+                result.Append(CallReplacementProc(replacementProc, match));
+            else
+                result.Append(matchCase ? MatchCase(match, replacementText) : replacementText);
+            position = found + needle.Length;
+        }
+
+        result.Append(haystack, position, haystack.Length - position);
+        return new DreamValue(result.ToString());
+    }
+
+    /// <summary>
+    /// The capitalisation BYOND's replacetext() passes on when the needle has no capitals: a match whose first two
+    /// characters are capitals upper-cases the replacement, and a match that starts with a capital capitalises its
+    /// first character. Only ASCII letters of the replacement change.
+    /// </summary>
+    private static string MatchCase(string match, string replacement) {
+        if (replacement.Length == 0 || !char.IsUpper(match[0]))
+            return replacement;
+        if (match.Length >= 2 && char.IsUpper(match[1]))
+            return string.Create(replacement.Length, replacement, (span, text) => {
+                for (int i = 0; i < text.Length; i++)
+                    span[i] = UpperAscii(text[i]);
+            });
+
+        return UpperAscii(replacement[0]) + replacement.Substring(1);
+    }
+
+    private static char UpperAscii(char c) => char.IsAsciiLetterLower(c) ? (char)(c - 32) : c;
+
+    private static string CallReplacementProc(DreamProc proc, string match) {
+        using var result = proc.Spawn(null, new DreamProcArguments([new DreamValue(match)]));
+        return result.IsNull ? string.Empty : result.Stringify();
     }
 
     /// <summary>
@@ -455,6 +494,17 @@ internal static partial class DreamProcNativeHelpers {
                 case 3:
                 case 4:
                 case 5:
+                    // Four colors without alpha are r, g, b and the constant. Alpha stays as it is.
+                    if (listArray.Count == 4 && listArray.TrueForAll(v => v.TryGetValueAsString(out var str) && str.Length is 4 or 7)) {
+                        for (var i = 0; i < 4; ++i) {
+                            if (ColorHelpers.TryParseColor(listArray[i].MustGetValueAsString(), out var rowColor, defaultAlpha: "00"))
+                                matrix.SetRow(i == 3 ? 4 : i, rowColor);
+                        }
+
+                        matrix.SetRow(3, 0, 0, 0, 1);
+                        return true;
+                    }
+
                     for (var i = 0; i < listArray.Count && i < 5; ++i) {
                         var listValue = listArray[i];
                         if (listValue.TryGetValueAsString(out var RGBString)) {
@@ -519,88 +569,213 @@ internal static partial class DreamProcNativeHelpers {
     /// <remarks>
     /// It's a very BYONDish converter. Probably, you don't want to reuse it somewhere aside from the text2num implementation
     /// </remarks>
-    public static double? StringToDouble(ReadOnlySpan<char> value, int radix) {
-        if (value.IsEmpty)
-            return null;
+    private const string AsciiWhitespace = " \t\n\r\v\f";
 
-        if (radix < 2 || radix > 36)
-            throw new DMException($"Invalid radix: {radix}");
+    /// <summary>The value of c as a digit, or -1 when it is not a digit of radix.</summary>
+    private static int DigitValue(char c, int radix) {
+        int digit = c switch {
+            >= '0' and <= '9' => c - '0',
+            >= 'a' and <= 'z' => c - 'a' + 10,
+            >= 'A' and <= 'Z' => c - 'A' + 10,
+            _ => -1
+        };
 
-        bool negative = value[0] == '-';
-        if (negative || value[0] == '+')
-            value = value.Slice(1);
-
-        if (value.StartsWith("0x")) {
-            if (radix == 10 || radix == 16) {
-                radix = 16;
-                value = value.Slice(2);
-            }
-        }
-
-        int letterDigitsVariety = Math.Max(radix - 10, 0);
-
-        double? result = null;
-        int fractionalGrade = 0;
-
-        foreach (char c in value) {
-            if (c == '.') {
-                if (fractionalGrade != 0)
-                    break;
-                fractionalGrade = 1;
-                continue;
-            }
-
-            int digit = c;
-            if (!char.IsAsciiDigit(c)) {
-                if (c >= 'A' && c < 'A' + letterDigitsVariety) {
-                    digit -= 'A' - 10;
-                } else if (c >= 'a' && c < 'a' + letterDigitsVariety) {
-                    digit -= 'a' - 10;
-                } else {
-                    break;
-                }
-            } else {
-                digit -= '0';
-            }
-
-            result ??= 0;
-            if (fractionalGrade == 0)
-                result = result * radix + digit;
-            else {
-                result += digit / Math.Pow(radix, fractionalGrade);
-                fractionalGrade++;
-            }
-        }
-
-        if (negative && result != null)
-            result *= -1;
-
-        return result;
+        return digit < radix ? digit : -1;
     }
 
-    public static string ToBase(int value, int radix) {
-        if(radix > 36) {
-            throw new ArgumentOutOfRangeException(nameof(radix), "radix is above 36");
+    /// <summary>Reads ".digits" at value[i] in radix and returns its value, or 0 when absent.</summary>
+    private static double ReadFraction(ReadOnlySpan<char> value, ref int i, int radix, ref bool anyDigit) {
+        if (i >= value.Length || value[i] != '.')
+            return 0;
+
+        i++;
+        double fraction = 0, scale = 1;
+        int digit;
+        while (i < value.Length && (digit = DigitValue(value[i], radix)) >= 0) {
+            scale /= radix;
+            fraction += digit * scale;
+            anyDigit = true;
+            i++;
         }
 
-        StringBuilder resString = new();
-        bool wasNegative = false; // Theres likely a better way
+        return fraction;
+    }
 
-        if(value < 0) {
-            wasNegative = true;
-            value = Math.Abs(value);
+    /// <summary>Reads an exponent ([eE][+-]digits) at value[i] when 'e' is not a digit of radix. Returns 0 when absent.</summary>
+    private static int ReadExponent(ReadOnlySpan<char> value, ref int i, int radix) {
+        if (radix >= 15 || i >= value.Length || (value[i] != 'e' && value[i] != 'E'))
+            return 0;
+
+        int j = i + 1;
+        bool negative = false;
+        if (j < value.Length && (value[j] == '-' || value[j] == '+'))
+            negative = value[j++] == '-';
+        if (j >= value.Length || !char.IsAsciiDigit(value[j]))
+            return 0;
+
+        int exponent = 0;
+        while (j < value.Length && char.IsAsciiDigit(value[j]))
+            exponent = Math.Min(exponent * 10 + (value[j++] - '0'), 10000);
+
+        i = j;
+        return negative ? -exponent : exponent;
+    }
+
+    /// <summary>
+    /// text2num() with the default radix 10: an optional sign, an optional 0x/0X hex prefix, digits, a fraction
+    /// and an exponent. The result is float32, and a value too large for float32 gives null, as in BYOND.
+    /// </summary>
+    public static double? ParseDecimalNumber(string text) {
+        ReadOnlySpan<char> value = text.AsSpan().Trim(AsciiWhitespace);
+        int i = 0;
+        bool negative = false;
+        if (i < value.Length && (value[i] == '-' || value[i] == '+'))
+            negative = value[i++] == '-';
+
+        int radix = 10;
+        bool anyDigit = false;
+        if (value.Length - i >= 2 && value[i] == '0' && (value[i + 1] == 'x' || value[i + 1] == 'X')) {
+            radix = 16;
+            i += 2;
+            anyDigit = true; // "0x" with no hex digit is still the number 0
         }
 
-        while (value > 0) {
-            resString.Insert(0, RadixArray[value % radix]);
-            value /= radix;
+        double result = 0;
+        int digit;
+        while (i < value.Length && (digit = DigitValue(value[i], radix)) >= 0) {
+            result = result * radix + digit;
+            anyDigit = true;
+            i++;
         }
 
-        if(wasNegative) {
-            resString.Insert(0, '-');
+        result += ReadFraction(value, ref i, radix, ref anyDigit);
+        if (!anyDigit)
+            return null;
+
+        int exponent = ReadExponent(value, ref i, radix);
+        if (exponent != 0)
+            result *= Math.Pow(radix, exponent);
+
+        float asFloat = (float)(negative ? -result : result);
+        return float.IsInfinity(asFloat) ? null : asFloat;
+    }
+
+    /// <summary>
+    /// text2num() with an explicit radix other than 10. BYOND takes one leading '-' itself and gives the rest to
+    /// C strtoul: it skips whitespace, takes another sign, wraps a negative as unsigned 32-bit and saturates at
+    /// 2^32. Only the integer part counts. An exponent scales by the radix when 'e' is not one of its digits.
+    /// </summary>
+    public static double? ParseRadixNumber(string text, int radix) {
+        ReadOnlySpan<char> value = text;
+        int i = 0;
+        bool negative = false;
+        if (i < value.Length && value[i] == '-') {
+            negative = true;
+            i++;
         }
 
-        return new string(resString.ToString());
+        while (i < value.Length && AsciiWhitespace.Contains(value[i]))
+            i++;
+
+        bool innerNegative = false;
+        if (i < value.Length && (value[i] == '-' || value[i] == '+'))
+            innerNegative = value[i++] == '-';
+        if (radix == 16 && value.Length - i >= 2 && value[i] == '0' && (value[i + 1] == 'x' || value[i + 1] == 'X'))
+            i += 2;
+
+        ulong result = 0;
+        bool anyDigit = false, saturated = false;
+        int digit;
+        while (i < value.Length && (digit = DigitValue(value[i], radix)) >= 0) {
+            anyDigit = true;
+            if (!saturated) {
+                result = result * (ulong)radix + (ulong)digit;
+                if (result > uint.MaxValue) {
+                    result = uint.MaxValue;
+                    saturated = true;
+                }
+            }
+
+            i++;
+        }
+
+        // A fraction counts only after an integer digit: ".8" in a radix gives null
+        if (!anyDigit)
+            return null;
+
+        double magnitude = saturated ? 4294967296.0 : innerNegative ? (uint)-(long)result : result;
+        magnitude += ReadFraction(value, ref i, radix, ref anyDigit);
+        int exponent = ReadExponent(value, ref i, radix);
+        if (exponent != 0)
+            magnitude *= Math.Pow(radix, exponent);
+
+        float asFloat = (float)(negative ? -magnitude : magnitude);
+        if (float.IsInfinity(asFloat))
+            return null;
+        return asFloat == 0 ? 0 : asFloat; // never -0
+    }
+
+    /// <summary>
+    /// num2text(N, Digits, Radix). The magnitude saturates to an unsigned 32-bit integer (NaN is the maximum) and gets
+    /// at least Digits digits, at most 32. Digits 0 writes nothing for 0, except in base 10 and 16. There, negative
+    /// Digits pads on the right. The sign goes before the padding.
+    /// </summary>
+    public static string FormatRadix(float value, int digits, int radix) {
+
+        double magnitude = Math.Abs((double)value);
+        uint integer = double.IsNaN(magnitude) || magnitude >= uint.MaxValue ? uint.MaxValue : (uint)magnitude;
+        var builder = new StringBuilder(32);
+        for (; integer > 0; integer /= (uint)radix)
+            builder.Insert(0, RadixArray[integer % (uint)radix]);
+
+        string text = builder.ToString();
+        if (text.Length == 0 && radix is 10 or 16)
+            text = "0";
+        // BYOND crashes on a huge width (num2text(x, -inf, 16)). The cap keeps a stray width from using gigabytes.
+        if (radix is 10 or 16 && digits < 0)
+            text = text.PadRight(Math.Min(-digits, 4096));
+        else
+            text = text.PadLeft(Math.Clamp(digits, 0, 32), '0');
+        return value < 0 ? "-" + text : text;
+    }
+
+    /// <summary>
+    /// A number as C's printf("%.*g") writes it, which num2text() uses: precision significant digits (0 counts as 1),
+    /// trailing zeros removed, exponent form below 1e-4 or at 10^precision and above.
+    /// </summary>
+    public static string FormatSignificant(double value, int precision) {
+        if (double.IsNaN(value))
+            return double.IsNegative(value) ? "-nan(ind)" : "nan";
+        if (double.IsInfinity(value))
+            return value < 0 ? "-inf" : "inf";
+        if (value == 0)
+            return double.IsNegative(value) ? "-0" : "0";
+
+        precision = Math.Clamp(precision, 1, 100);
+        string scientific = Math.Abs(value).ToString("E" + (precision - 1), CultureInfo.InvariantCulture);
+        int exponentAt = scientific.IndexOf('E');
+        int exponent = int.Parse(scientific.AsSpan(exponentAt + 1), CultureInfo.InvariantCulture);
+        string mantissa = scientific[..exponentAt].Replace(".", "");
+
+        var builder = new StringBuilder(precision + 8);
+        if (value < 0)
+            builder.Append('-');
+        if (exponent < -4 || exponent >= precision) {
+            builder.Append(mantissa[0]);
+            string fraction = mantissa[1..].TrimEnd('0');
+            if (fraction.Length > 0)
+                builder.Append('.').Append(fraction);
+            builder.Append(exponent < 0 ? "e-" : "e+").Append(Math.Abs(exponent).ToString("00", CultureInfo.InvariantCulture));
+        } else if (exponent >= 0) {
+            builder.Append(mantissa, 0, exponent + 1);
+            string fraction = mantissa[(exponent + 1)..].TrimEnd('0');
+            if (fraction.Length > 0)
+                builder.Append('.').Append(fraction);
+        } else {
+            builder.Append("0.").Append('0', -exponent - 1).Append(mantissa.TrimEnd('0'));
+        }
+
+        return builder.ToString();
     }
 
     /// <summary>
@@ -610,7 +785,7 @@ internal static partial class DreamProcNativeHelpers {
     /// <param name="input">The string to canonicalize</param>
     /// <returns></returns>
     public static string Ckey(string input) {
-        return CkeyRegex().Replace(input.ToLower(), "");
+        return CkeyRegex().Replace(input, "").ToLowerInvariant();
     }
 
     /// <summary>
@@ -625,9 +800,7 @@ internal static partial class DreamProcNativeHelpers {
 
     /// <inheritdoc cref="GetDir(OpenDreamRuntime.AtomManager,OpenDreamRuntime.Objects.Types.DreamObjectAtom,OpenDreamRuntime.Objects.Types.DreamObjectAtom)"/>
     public static AtomDirection GetDir((int X, int Y, int Z) loc1, (int X, int Y, int Z) loc2) {
-        if (loc1.Z != loc2.Z) // They must be on the same z-level
-            return 0;
-
+        // The z-level does not count
         AtomDirection direction = AtomDirection.None;
 
         // East or West
@@ -675,7 +848,7 @@ internal static partial class DreamProcNativeHelpers {
         return turf;
     }
 
-    [GeneratedRegex("[\\^]|[^a-z0-9@]")]
+    [GeneratedRegex("[^A-Za-z0-9@]")]
     private static partial Regex CkeyRegex();
 
     /// <summary>

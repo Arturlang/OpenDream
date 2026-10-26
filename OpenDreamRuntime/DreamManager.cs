@@ -37,7 +37,7 @@ public sealed partial class DreamManager {
     private bool[] _globalInitializing = Array.Empty<bool>();
     public HashSet<DreamObject> Clients { get; } = new();
 
-    public IRobustRandom Random { get; } = new RobustRandom();
+    public ByondRandom Random { get; } = new();
     public DreamProc ImageConstructor = default!, ImageFactoryProc = default!;
     public int ListPoolThreshold, ListPoolSize;
     public Dictionary<WarningCode, ErrorLevel> OptionalErrors { get; private set; } = new();

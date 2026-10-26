@@ -126,15 +126,14 @@ public sealed class DreamObjectMatrix(DreamObjectDefinition objectDefinition) : 
 
             return new DreamValue(output);
         } else if (b.TryGetValueAsDreamObject<DreamObjectMatrix>(out var right)) {
-            DreamObjectMatrix output = MakeMatrix(ObjectTree,
-                right.A * A + right.D * B, // a
-                right.B * A + right.E * B, // b
-                right.C * A + right.F * B + C, // c
-                right.A * D + right.D * E, // d
-                right.B * D + right.E * E, // e
-                right.C * D + right.F * E + F // f
-            );
-
+            // As Multiply(): this matrix first, then the right one
+            DreamObjectMatrix output = MatrixClone(ObjectTree, this);
+            MultiplyMatrix(output, right);
+            return new DreamValue(output);
+        } else if (b.TryGetValueAsDreamObject<DreamObjectVector>(out var vector)) {
+            // Scaled by the vector's x and y
+            DreamObjectMatrix output = MatrixClone(ObjectTree, this);
+            ScaleMatrix(output, vector.X, vector.Y);
             return new DreamValue(output);
         }
 
@@ -243,6 +242,19 @@ public sealed class DreamObjectMatrix(DreamObjectDefinition objectDefinition) : 
 
         newMatrix.InitSpawn(new(args));
         return newMatrix;
+    }
+
+    /// <summary>
+    /// The sine and cosine of a clockwise rotation by angle degrees, exact at multiples of 90 as in BYOND.
+    /// </summary>
+    public static (float Sin, float Cos) RotationSinCos(float angle) {
+        if (float.IsFinite(angle) && angle % 90 == 0) {
+            int quarter = (int)(((angle / 90) % 4 + 4) % 4);
+            return quarter switch { 0 => (0, 1), 1 => (1, 0), 2 => (0, -1), _ => (-1, 0) };
+        }
+
+        var (sin, cos) = Math.SinCos(Math.PI / 180.0 * angle);
+        return ((float)sin, (float)cos);
     }
 
     /// <summary>

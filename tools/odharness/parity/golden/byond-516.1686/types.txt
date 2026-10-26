@@ -2935,15 +2935,15 @@ generator#411a88228e	L(2)[v:(n:1~1, n:2~2, n:0~0), n:2~2]
 generator#0b0ac6297d	L(3)[p:/generator, p:/datum, n:1~1]
 generator#fa1e20df87	L(2)[v:(n:1~1, n:2~2, n:3~3), n:3~3]
 generator#097228d8e4	L(3)[p:/generator, p:/datum, n:1~1]
-generator#37ffe10ea7	L(2)[v:(n:0~0, n:0~-0, n:0~0), n:2~2]
+generator#37ffe10ea7	L(2)[v:(n:0~-0, n:0~0, n:0~0), n:2~2]
 generator#e86a8e4628	L(3)[p:/generator, p:/datum, n:1~1]
-generator#481ee36281	L(2)[v:(n:0~-0, n:0~0, n:0~0), n:3~3]
+generator#481ee36281	L(2)[v:(n:0~0, n:0~0, n:0~-0), n:3~3]
 generator#350368e846	L(3)[p:/generator, p:/datum, n:1~1]
-generator#efe5129193	L(2)[v:(n:0~-0, n:0~-0, n:0~0), n:2~2]
+generator#efe5129193	L(2)[v:(n:0~0, n:0~0, n:0~0), n:2~2]
 generator#2e411b9e4c	L(3)[p:/generator, p:/datum, n:1~1]
-generator#43031b83b5	L(2)[v:(n:0~0, n:0~-0, n:0~-0), n:3~3]
+generator#43031b83b5	L(2)[v:(n:0~0, n:0~-0, n:0~0), n:3~3]
 generator#d7260bb1f8	L(3)[p:/generator, p:/datum, n:1~1]
-generator#2bbc9d20ff	L(2)[v:(n:0~-0, n:0~0, n:0~0), n:2~2]
+generator#2bbc9d20ff	L(2)[v:(n:0~0, n:0~-0, n:0~0), n:2~2]
 generator#97cbf99dba	L(3)[p:/generator, p:/datum, n:1~1]
 generator#f27bbf8eb6	t:"#ff0000"
 generator#a00434a52f	L(3)[p:/generator, p:/datum, n:1~1]
@@ -2968,7 +2968,7 @@ generator#7806915f5a	n:0~0
 generator#5629a9fa58	ERR unknown generator type bogus
 generator#b9ebb7cf5a	ERR unknown generator type bogus
 generator#b9e915b548	d:/generator
-generator#015b2603c4	n:0.26972~0.269720077515
+generator#015b2603c4	n:0.402112~0.402112305164
 generator#96ab173466	ERR unknown generator type NUM
 generator#30a9887d71	ERR unknown generator type NUM
 generator#4ca351fd0f	d:/generator
@@ -2982,7 +2982,7 @@ generator#570d8d18d6	n:0~0
 generator#beb84f7741	d:/generator
 generator#993d93a30c	L(20)[n:1~1, n:0~0, n:0~0, n:0~0, n:0~0, n:1~1, n:0~0, n:0~0, n:0~0, n:0~0, n:1~1, n:0~0, n:0~0, n:0~0, n:0~0, n:1~1, n:0~0, n:0~0, n:0~0, n:0~0]
 generator#a71513adf5	d:/generator
-generator#8d6cbfc454	L(2)[v:(n:0~-0, n:0~-0, n:0~0), n:2~2]
+generator#8d6cbfc454	L(2)[v:(n:0~0, n:0~0, n:0~0), n:2~2]
 generator#9c94503064	ERR bad arg name 'A'
 generator#b74316f417	ERR bad arg name 'A'
 generator#bf71e4a6f3	t:"generator("num", 1, 2, UNIFORM_RAND)"
@@ -15434,311 +15434,311 @@ Replace#1ed976159b	L(2)[t:"", L(7)[t:"aa", t:"g", null, null, null, null, null]]
 Replace#8abed7d736	L(2)[t:"aAAA", L(7)[t:"(?<=a)a", t:"g", null, null, null, null, null]]
 Replace#d1319656fc	L(2)[t:"a", L(7)[t:"(?<=a)a", t:"g", null, null, null, null, null]]
 savefile.<<#77118763f8	null
-savefile[]=#90d2cca899	SKIP hang
+savefile[]=#90d2cca899	null
 savefile.ExportText#fa718f0166	t:"\nk = null\n"
 savefile.<<root#4399cd95e5	null
 savefile.<<#dd4bb01561	n:0~0
-savefile[]=#2999a8c68e	SKIP hang
+savefile[]=#2999a8c68e	n:0~0
 savefile.ExportText#8ac6cece70	t:"\nk = 0\n"
 savefile.<<root#1f679f0a36	n:0~0
 savefile.<<#3dfd670f45	n:1~1
-savefile[]=#c825bc5c40	SKIP hang
+savefile[]=#c825bc5c40	n:1~1
 savefile.ExportText#323a109473	t:"\nk = 1\n"
 savefile.<<root#a924d778e8	n:1~1
 savefile.<<#bcf7a9ca61	n:-1~-1
-savefile[]=#4073a89fda	SKIP hang
+savefile[]=#4073a89fda	n:-1~-1
 savefile.ExportText#9071309814	t:"\nk = -1\n"
 savefile.<<root#4cc18a8c8e	n:-1~-1
 savefile.<<#265a98b503	n:1.5~1.5
-savefile[]=#5b5e787910	SKIP hang
+savefile[]=#5b5e787910	n:1.5~1.5
 savefile.ExportText#dfbce8cb8f	t:"\nk = 1.5\n"
 savefile.<<root#3fc590a93b	n:1.5~1.5
 savefile.<<#057ac04eea	n:-0.5~-0.5
-savefile[]=#0edea40616	SKIP hang
+savefile[]=#0edea40616	n:-0.5~-0.5
 savefile.ExportText#c80272c42d	t:"\nk = -0.5\n"
 savefile.<<root#1fcbf5b97b	n:-0.5~-0.5
 savefile.<<#78f49a050b	n:0.1~0.10000000149
-savefile[]=#889e3d9088	SKIP hang
+savefile[]=#889e3d9088	n:0.1~0.10000000149
 savefile.ExportText#9f1f588579	t:"\nk = 0.100000001490116119384765625\n"
 savefile.<<root#41fdea93e5	n:0.1~0.10000000149
 savefile.<<#1381bca3c6	n:100~100
-savefile[]=#39fe48f22d	SKIP hang
+savefile[]=#39fe48f22d	n:100~100
 savefile.ExportText#ce5fcc723b	t:"\nk = 100\n"
 savefile.<<root#9fe214a30b	n:100~100
 savefile.<<#464b706fe8	n:123456~123456
-savefile[]=#0bd644b5fd	SKIP hang
+savefile[]=#0bd644b5fd	n:123456~123456
 savefile.ExportText#5dbac79454	t:"\nk = 123456\n"
 savefile.<<root#e6c040bf91	n:123456~123456
 savefile.<<#ac37e7ff7b	n:10000000~10000000
-savefile[]=#7ae3ac36c4	SKIP hang
+savefile[]=#7ae3ac36c4	n:10000000~10000000
 savefile.ExportText#1eb4c8a701	t:"\nk = 10000000\n"
 savefile.<<root#34e9047882	n:10000000~10000000
 savefile.<<#1fe45bb778	n:16777216~16777216
-savefile[]=#8cf03ffe1e	SKIP hang
+savefile[]=#8cf03ffe1e	n:16777216~16777216
 savefile.ExportText#4bcd211f61	t:"\nk = 16777216\n"
 savefile.<<root#49ff3277b9	n:16777216~16777216
 savefile.<<#d38d091bbb	n:1e-07~1.00000001169e-07
-savefile[]=#29b5105506	SKIP hang
+savefile[]=#29b5105506	n:1e-07~1.00000001169e-07
 savefile.ExportText#0da41a904f	t:"\nk = 1.0000000116860974230803549289703e-07\n"
 savefile.<<root#0c56b17ece	n:1e-07~1.00000001169e-07
 savefile.<<#81c0591099	n:1e+30~1.00000001505e+30
-savefile[]=#e307518601	SKIP hang
+savefile[]=#e307518601	n:1e+30~1.00000001505e+30
 savefile.ExportText#a10e885cf7	t:"\nk = 1000000015047466219876688855040\n"
 savefile.<<root#58bd1afe84	n:1e+30~1.00000001505e+30
 savefile.<<#6cd379da9a	n:-1e+30~-1.00000001505e+30
-savefile[]=#d217682434	SKIP hang
+savefile[]=#d217682434	n:-1e+30~-1.00000001505e+30
 savefile.ExportText#a0c8072c0a	t:"\nk = -1000000015047466219876688855040\n"
 savefile.<<root#5537f0999b	n:-1e+30~-1.00000001505e+30
 savefile.<<#78f26a957d	n:inf
-savefile[]=#a877c1308b	SKIP hang
+savefile[]=#a877c1308b	n:inf
 savefile.ExportText#d6a5957bde	t:"\nk = inf\n"
 savefile.<<root#cd564b26ee	n:inf
 savefile.<<#cbcc906912	n:-inf
-savefile[]=#0800c1ccfc	SKIP hang
+savefile[]=#0800c1ccfc	n:-inf
 savefile.ExportText#8a45fbc714	t:"\nk = -inf\n"
 savefile.<<root#6395777815	n:-inf
 savefile.<<#7eb54dc900	n:nan
-savefile[]=#22e94a4f53	SKIP hang
+savefile[]=#22e94a4f53	n:nan
 savefile.ExportText#f7bfc9afc6	t:"\nk = -nan(ind)\n"
 savefile.<<root#67c7725042	n:nan
 savefile.<<#3cdd0dddaf	n:0.333333~0.333333343267
-savefile[]=#93da30faf9	SKIP hang
+savefile[]=#93da30faf9	n:0.333333~0.333333343267
 savefile.ExportText#05dc1f74ab	t:"\nk = 0.3333333432674407958984375\n"
 savefile.<<root#19c64530d2	n:0.333333~0.333333343267
 savefile.<<#7967fc80e0	t:""
-savefile[]=#fd0cdbe56d	SKIP hang
+savefile[]=#fd0cdbe56d	t:""
 savefile.ExportText#91d76b7548	t:"\nk = ""\n"
 savefile.<<root#7295d6b0e2	t:""
 savefile.<<#b277f6b381	t:"abc"
-savefile[]=#abdbd1e48c	SKIP hang
+savefile[]=#abdbd1e48c	t:"abc"
 savefile.ExportText#048acc21ef	t:"\nk = "abc"\n"
 savefile.<<root#9fcc2e8422	t:"abc"
 savefile.<<#95d1c42cd5	t:"A B"
-savefile[]=#2773c698f0	SKIP hang
+savefile[]=#2773c698f0	t:"A B"
 savefile.ExportText#4475d5dff2	t:"\nk = "A B"\n"
 savefile.<<root#b0a2077e31	t:"A B"
 savefile.<<#22e75f15ad	t:"é日本"
-savefile[]=#fb83f5b1a8	SKIP hang
+savefile[]=#fb83f5b1a8	t:"é日本"
 savefile.ExportText#f64220f149	t:"\nk = "é日本"\n"
 savefile.<<root#545c5fca51	t:"é日本"
 savefile.<<#3e7603a4f8	t:"🙂x🙂"
-savefile[]=#ee06cf1995	SKIP hang
+savefile[]=#ee06cf1995	t:"🙂x🙂"
 savefile.ExportText#0c7a8c499d	t:"\nk = "🙂x🙂"\n"
 savefile.<<root#0abb5f3d97	t:"🙂x🙂"
 savefile.<<#2bf5667258	t:"q"uote"
-savefile[]=#9464f704cd	SKIP hang
+savefile[]=#9464f704cd	t:"q"uote"
 savefile.ExportText#462bb349b4	t:"\nk = "q\\"uote"\n"
 savefile.<<root#0420a7a04e	t:"q"uote"
 savefile.<<#9241c83506	t:"line\nbreak"
-savefile[]=#63c72294d7	SKIP hang
+savefile[]=#63c72294d7	t:"line\nbreak"
 savefile.ExportText#3b3c6efe06	t:"\nk = "line\\nbreak"\n"
 savefile.<<root#1f4638ec06	t:"line\nbreak"
 savefile.<<#7947d92c6c	t:"a\\b"
-savefile[]=#0457a0fba1	SKIP hang
+savefile[]=#0457a0fba1	t:"a\\b"
 savefile.ExportText#6a5442797c	t:"\nk = "a\\\\b"\n"
 savefile.<<root#b550da75cc	t:"a\\b"
 savefile.<<#2672326bae	t:"[br]"
-savefile[]=#a3304bc76a	SKIP hang
+savefile[]=#a3304bc76a	t:"[br]"
 savefile.ExportText#80167a92bd	t:"\nk = "\\[br\\]"\n"
 savefile.<<root#be21f72893	t:"[br]"
 savefile.<<#9c347faa75	t:"tab\tx"
-savefile[]=#f540fc8b87	SKIP hang
+savefile[]=#f540fc8b87	t:"tab\tx"
 savefile.ExportText#31a990ffcd	t:"\nk = "tab\tx"\n"
 savefile.<<root#3ed6acaf2c	t:"tab\tx"
 savefile.<<#0278f6dc11	t:"'single'"
-savefile[]=#0ddf6ee832	SKIP hang
+savefile[]=#0ddf6ee832	t:"'single'"
 savefile.ExportText#63ecf20d62	t:"\nk = "'single'"\n"
 savefile.<<root#a50ac83d91	t:"'single'"
 savefile.<<#d0af378f1a	t:"<b>&amp;</b>"
-savefile[]=#3c2ed9cf06	SKIP hang
+savefile[]=#3c2ed9cf06	t:"<b>&amp;</b>"
 savefile.ExportText#a49a5bdd2d	t:"\nk = "<b>&amp;</b>"\n"
 savefile.<<root#281f5a7b2f	t:"<b>&amp;</b>"
 savefile.<<#657da279e1	t:"a=b;c"
-savefile[]=#cdd27f26d4	SKIP hang
+savefile[]=#cdd27f26d4	t:"a=b;c"
 savefile.ExportText#208bac36fb	t:"\nk = "a=b;c"\n"
 savefile.<<root#d73313b53a	t:"a=b;c"
 savefile.<<#1e1394f8dd	t:"{"x"}"
-savefile[]=#a1fe762dbc	SKIP hang
+savefile[]=#a1fe762dbc	t:"{"x"}"
 savefile.ExportText#65b122ac2a	t:"\nk = "{\\"x\\"}"\n"
 savefile.<<root#f0e92555fa	t:"{"x"}"
 savefile.<<#e02079791b	t:"123"
-savefile[]=#782cfbf586	SKIP hang
+savefile[]=#782cfbf586	t:"123"
 savefile.ExportText#8d37870d66	t:"\nk = "123"\n"
 savefile.<<root#d4e69ec210	t:"123"
 savefile.<<#1c16cf0b24	t:"null"
-savefile[]=#e82171a0b5	SKIP hang
+savefile[]=#e82171a0b5	t:"null"
 savefile.ExportText#662ec0ed69	t:"\nk = "null"\n"
 savefile.<<root#bc3f459e1c	t:"null"
 savefile.<<#bd2f473683	t:"\x01x"
-savefile[]=#a2fb09896a	SKIP hang
+savefile[]=#a2fb09896a	t:"\x01x"
 savefile.ExportText#859b25e889	t:"\nk = "\x01x"\n"
 savefile.<<root#f1b0e47a51	t:"\x01x"
 savefile.<<#1988f333dd	t:""
-savefile[]=#8701dfdfe9	SKIP hang
+savefile[]=#8701dfdfe9	t:""
 savefile.ExportText#d2814be37c	t:"\nk = ""\n"
 savefile.<<root#651dece434	t:""
 savefile.<<#f84ba1ae91	p:/datum
-savefile[]=#7c2068b627	SKIP hang
+savefile[]=#7c2068b627	p:/datum
 savefile.ExportText#2a92889ba1	t:"\nk = /datum\n"
 savefile.<<root#b8afe2e86d	p:/datum
 savefile.<<#aa13c10199	p:/obj
-savefile[]=#5df222d8cc	SKIP hang
+savefile[]=#5df222d8cc	p:/obj
 savefile.ExportText#ae1d2b6c72	t:"\nk = /obj\n"
 savefile.<<root#6c2f467099	p:/obj
 savefile.<<#96237fe564	p:/datum/savedb_thing
-savefile[]=#c4a4d41e00	SKIP hang
+savefile[]=#c4a4d41e00	p:/datum/savedb_thing
 savefile.ExportText#3cd8ccf746	t:"\nk = /datum/savedb_thing\n"
 savefile.<<root#7d1f59f4e1	p:/datum/savedb_thing
 savefile.<<#3004c13dfe	p:/datum/savedb_thing/sub
-savefile[]=#29aea6e481	SKIP hang
+savefile[]=#29aea6e481	p:/datum/savedb_thing/sub
 savefile.ExportText#e60f55c881	t:"\nk = /datum/savedb_thing/sub\n"
 savefile.<<root#237172d371	p:/datum/savedb_thing/sub
 savefile.<<#4f7307779c	ERR bad output
-savefile[]=#616d9b4489	SKIP hang
+savefile[]=#616d9b4489	ERR bad file output
 savefile.ExportText#0b696360ec	ERR bad output
 savefile.<<root#8d5cdc816a	ERR bad output
 savefile.<<#c96860ac7f	ERR bad output
-savefile[]=#dfa92dfc57	SKIP hang
+savefile[]=#dfa92dfc57	ERR bad file output
 savefile.ExportText#4fb5d8e3d6	ERR bad output
 savefile.<<root#0c4679d096	ERR bad output
 savefile.<<#81f41c5856	L(0)[]
-savefile[]=#896a42a326	SKIP hang
+savefile[]=#896a42a326	L(0)[]
 savefile.ExportText#c29953c654	t:"\nk = list()\n"
 savefile.<<root#ae862c7450	L(0)[]
 savefile.<<#301ad96108	L(3)[n:1~1, n:2~2, n:3~3]
-savefile[]=#9056ac5f3f	SKIP hang
+savefile[]=#9056ac5f3f	L(3)[n:1~1, n:2~2, n:3~3]
 savefile.ExportText#5130aa1219	t:"\nk = list(1,2,3)\n"
 savefile.<<root#a2e8c95fff	L(3)[n:1~1, n:2~2, n:3~3]
 savefile.<<#cf5b0213b0	L(2)[t:"a", t:"b"]
-savefile[]=#10f50d90bf	SKIP hang
+savefile[]=#10f50d90bf	L(2)[t:"a", t:"b"]
 savefile.ExportText#f5eacea82e	t:"\nk = list("a","b")\n"
 savefile.<<root#9e8201b8b5	L(2)[t:"a", t:"b"]
 savefile.<<#bde2c09f7d	L(2)[L(3)[t:"a", t:"=", n:1~1], L(3)[t:"b", t:"=", t:"x"]]
-savefile[]=#2e598f9d86	SKIP hang
+savefile[]=#2e598f9d86	L(2)[L(3)[t:"a", t:"=", n:1~1], L(3)[t:"b", t:"=", t:"x"]]
 savefile.ExportText#07743e4ba8	t:"\nk = list("a" = 1,"b" = "x")\n"
 savefile.<<root#e9da7123ec	L(2)[L(3)[t:"a", t:"=", n:1~1], L(3)[t:"b", t:"=", t:"x"]]
 savefile.<<#745db3c7a3	L(2)[n:1~1, L(3)[t:"a", t:"=", n:2~2]]
-savefile[]=#5e22136859	SKIP hang
+savefile[]=#5e22136859	L(2)[n:1~1, L(3)[t:"a", t:"=", n:2~2]]
 savefile.ExportText#668197bbb9	t:"\nk = list(1,"a" = 2)\n"
 savefile.<<root#5a5980e47b	L(2)[n:1~1, L(3)[t:"a", t:"=", n:2~2]]
 savefile.<<#f5ade06673	L(2)[L(2)[n:1~1, n:2~2], L(0)[]]
-savefile[]=#c7e173fb62	SKIP hang
+savefile[]=#c7e173fb62	L(2)[L(2)[n:1~1, n:2~2], L(0)[]]
 savefile.ExportText#56096ea168	t:"\nk = list(list(1,2),list())\n"
 savefile.<<root#f41a8d41c2	L(2)[L(2)[n:1~1, n:2~2], L(0)[]]
 savefile.<<#7a1b7c865d	L(2)[null, null]
-savefile[]=#1389476707	SKIP hang
+savefile[]=#1389476707	L(2)[null, null]
 savefile.ExportText#5911a05eb6	t:"\nk = list(null,null)\n"
 savefile.<<root#3830d5cdff	L(2)[null, null]
 savefile.<<#f82fef0304	L(1)[t:"k"]
-savefile[]=#bfec92fde2	SKIP hang
+savefile[]=#bfec92fde2	L(1)[t:"k"]
 savefile.ExportText#f34488a2af	t:"\nk = list("k" = null)\n"
 savefile.<<root#19c513aae1	L(1)[t:"k"]
 savefile.<<#eba36fad57	L(2)[p:/datum, p:/obj]
-savefile[]=#bbc15441b0	SKIP hang
+savefile[]=#bbc15441b0	L(2)[p:/datum, p:/obj]
 savefile.ExportText#ad72492d65	t:"\nk = list(/datum,/obj)\n"
 savefile.<<root#c76b3e3e2c	L(2)[p:/datum, p:/obj]
 savefile.<<#82ec16ed34	L(2)[L(3)[p:/datum, t:"=", n:1~1], L(3)[p:/obj, t:"=", t:"o"]]
-savefile[]=#ff843de8e9	SKIP hang
+savefile[]=#ff843de8e9	L(2)[L(3)[p:/datum, t:"=", n:1~1], L(3)[p:/obj, t:"=", t:"o"]]
 savefile.ExportText#fedd839fed	t:"\nk = list(/datum = 1,/obj = "o")\n"
 savefile.<<root#3feb9f6536	L(2)[L(3)[p:/datum, t:"=", n:1~1], L(3)[p:/obj, t:"=", t:"o"]]
 savefile.<<#c0188405ae	L(1)[L(3)[t:"a", t:"=", L(1)[n:1~1]]]
-savefile[]=#a48a90f4fb	SKIP hang
+savefile[]=#a48a90f4fb	L(1)[L(3)[t:"a", t:"=", L(1)[n:1~1]]]
 savefile.ExportText#b7cfe8be0e	t:"\nk = list("a" = list(1))\n"
 savefile.<<root#77b0e4d00a	L(1)[L(3)[t:"a", t:"=", L(1)[n:1~1]]]
 savefile.<<#e282ed306e	L(4)[n:1.5~1.5, n:-0.5~-0.5, n:inf, n:nan]
-savefile[]=#30281ed241	SKIP hang
+savefile[]=#30281ed241	L(4)[n:1.5~1.5, n:-0.5~-0.5, n:inf, n:nan]
 savefile.ExportText#36ff82b3d5	t:"\nk = list(1.5,-0.5,inf,-nan(ind))\n"
 savefile.<<root#dc220dd318	L(4)[n:1.5~1.5, n:-0.5~-0.5, n:inf, n:nan]
 savefile.<<#de29809902	L(1)[L(3)[t:"é", t:"=", t:"日"]]
-savefile[]=#920d586ba4	SKIP hang
+savefile[]=#920d586ba4	L(1)[L(3)[t:"é", t:"=", t:"日"]]
 savefile.ExportText#68d09f708a	t:"\nk = list("é" = "日")\n"
 savefile.<<root#bf71eae473	L(1)[L(3)[t:"é", t:"=", t:"日"]]
 savefile.<<#c8c275fb54	L(1)[L(1)[L(3)[t:"x", t:"=", L(1)[L(3)[t:"y", t:"=", n:1~1]]]]]
-savefile[]=#243c617bb7	SKIP hang
+savefile[]=#243c617bb7	L(1)[L(1)[L(3)[t:"x", t:"=", L(1)[L(3)[t:"y", t:"=", n:1~1]]]]]
 savefile.ExportText#bae9bd10a6	t:"\nk = list(list("x" = list("y" = 1)))\n"
 savefile.<<root#baeb68818b	L(1)[L(1)[L(3)[t:"x", t:"=", L(1)[L(3)[t:"y", t:"=", n:1~1]]]]]
 savefile.<<#e21a067ad0	L(3)[t:"a", t:"a", t:"b"]
-savefile[]=#b2f7f354b8	SKIP hang
+savefile[]=#b2f7f354b8	L(3)[t:"a", t:"a", t:"b"]
 savefile.ExportText#7c365152a5	t:"\nk = list("a","a","b")\n"
 savefile.<<root#af5cc02bec	L(3)[t:"a", t:"a", t:"b"]
 savefile.<<#aa107d8599	L(1)[L(3)[t:"1", t:"=", n:2~2]]
-savefile[]=#d375609936	SKIP hang
+savefile[]=#d375609936	L(1)[L(3)[t:"1", t:"=", n:2~2]]
 savefile.ExportText#8dbe611566	t:"\nk = list("1" = 2)\n"
 savefile.<<root#35de665710	L(1)[L(3)[t:"1", t:"=", n:2~2]]
 savefile.<<#1e6cf14680	d:/datum
-savefile[]=#c74e04b67d	SKIP hang
+savefile[]=#c74e04b67d	d:/datum
 savefile.ExportText#ca9b9d7baa	t:"\nk = object(".0")\n\t.0\n\t\ttype = /datum\n"
 savefile.<<root#afa8e045eb	d:/datum
 savefile.<<#2609010e9b	L(7)[t:"thing", p:/datum/savedb_thing, n:1~1, t:"x", null, n:5~5, null]
-savefile[]=#12d2aa2fcd	SKIP hang
+savefile[]=#12d2aa2fcd	L(7)[t:"thing", p:/datum/savedb_thing, n:1~1, t:"x", null, n:5~5, null]
 savefile.ExportText#af33962709	t:"\nk = object(".0")\n\t.0\n\t\ttype = /datum/savedb_thing\n"
 savefile.<<root#61c9068318	L(7)[t:"thing", p:/datum/savedb_thing, n:1~1, t:"x", null, n:5~5, null]
 savefile.<<#cc5381f346	L(7)[t:"thing", p:/datum/savedb_thing/sub, n:10~10, t:"x", null, n:5~5, null]
-savefile[]=#8698a5be18	SKIP hang
+savefile[]=#8698a5be18	L(7)[t:"thing", p:/datum/savedb_thing/sub, n:10~10, t:"x", null, n:5~5, null]
 savefile.ExportText#119fecd81a	t:"\nk = object(".0")\n\t.0\n\t\ttype = /datum/savedb_thing/sub\n"
 savefile.<<root#a4d7d40fbf	L(7)[t:"thing", p:/datum/savedb_thing/sub, n:10~10, t:"x", null, n:5~5, null]
 savefile.<<#0f63a43dcd	L(7)[t:"thing", p:/datum/savedb_thing, n:2~2, t:"y", L(2)[n:1~1, t:"z"], n:5~5, null]
-savefile[]=#8290174eeb	SKIP hang
+savefile[]=#8290174eeb	L(7)[t:"thing", p:/datum/savedb_thing, n:2~2, t:"y", L(2)[n:1~1, t:"z"], n:5~5, null]
 savefile.ExportText#db3a441840	t:"\nk = object(".0")\n\t.0\n\t\ttype = /datum/savedb_thing\n\t\ta = 2\n\t\tb = "y"\n\t\tc = list(1,"z")\n"
 savefile.<<root#033214c5c8	L(7)[t:"thing", p:/datum/savedb_thing, n:2~2, t:"y", L(2)[n:1~1, t:"z"], n:5~5, null]
 savefile.<<#ad8f680bc3	L(7)[t:"thing", p:/datum/savedb_thing, n:1~1, t:"x", L(1)[L(3)[t:"k", t:"=", L(7)[t:"thing", p:/datum/savedb_thing, n:1~1, t:"x", null, n:5~5, null]]], n:5~5, null]
-savefile[]=#d85f58b4ea	SKIP hang
+savefile[]=#d85f58b4ea	L(7)[t:"thing", p:/datum/savedb_thing, n:1~1, t:"x", L(1)[L(3)[t:"k", t:"=", L(7)[t:"thing", p:/datum/savedb_thing, n:1~1, t:"x", null, n:5~5, null]]], n:5~5, null]
 savefile.ExportText#75851d2806	t:"\nk = object(".0")\n\t.0\n\t\ttype = /datum/savedb_thing\n\t\tc = list("k" = object(".0"))\n\t\t\t.0\n\t\t\t\ttype = /datum/savedb_thing\n"
 savefile.<<root#791ab6fe6a	L(7)[t:"thing", p:/datum/savedb_thing, n:1~1, t:"x", L(1)[L(3)[t:"k", t:"=", L(7)[t:"thing", p:/datum/savedb_thing, n:1~1, t:"x", null, n:5~5, null]]], n:5~5, null]
 savefile.<<#f9c0080938	L(2)[L(7)[t:"thing", p:/datum/savedb_thing, n:1~1, t:"x", null, n:5~5, null], n:5~5]
-savefile[]=#46e1c09d3b	SKIP hang
+savefile[]=#46e1c09d3b	L(2)[L(7)[t:"thing", p:/datum/savedb_thing, n:1~1, t:"x", null, n:5~5, null], n:5~5]
 savefile.ExportText#31da65733d	t:"\nk = list(object(".0"),5)\n\t.0\n\t\ttype = /datum/savedb_thing\n"
 savefile.<<root#006abb2bdc	L(2)[L(7)[t:"thing", p:/datum/savedb_thing, n:1~1, t:"x", null, n:5~5, null], n:5~5]
 savefile.<<#3cf2292050	L(1)[L(3)[t:"o", t:"=", L(7)[t:"thing", p:/datum/savedb_thing, n:7~7, t:"x", null, n:5~5, null]]]
-savefile[]=#a6a0481e4c	SKIP hang
+savefile[]=#a6a0481e4c	L(1)[L(3)[t:"o", t:"=", L(7)[t:"thing", p:/datum/savedb_thing, n:7~7, t:"x", null, n:5~5, null]]]
 savefile.ExportText#21ab263d27	t:"\nk = list("o" = object(".0"))\n\t.0\n\t\ttype = /datum/savedb_thing\n\t\ta = 7\n"
 savefile.<<root#f686d071b6	L(1)[L(3)[t:"o", t:"=", L(7)[t:"thing", p:/datum/savedb_thing, n:7~7, t:"x", null, n:5~5, null]]]
 savefile.<<#cc14eccaa3	L(3)[t:"rw", n:1~1, n:42~42]
-savefile[]=#1efebfa279	SKIP hang
+savefile[]=#1efebfa279	L(3)[t:"rw", n:1~1, n:42~42]
 savefile.ExportText#23374a450b	t:"\nk = object(".0")\n\t.0\n\t\ttype = /datum/savedb_rw\n\t\textra = 42\n"
 savefile.<<root#a6d4115d74	L(3)[t:"rw", n:1~1, n:42~42]
 savefile.<<#94f1a804e3	L(2)[t:"nosuper", t:"c"]
-savefile[]=#1858f8a2b3	SKIP hang
+savefile[]=#1858f8a2b3	L(2)[t:"nosuper", t:"c"]
 savefile.ExportText#201792eeb0	t:"\nk = object(".0")\n\t.0\n\t\ttype = /datum/savedb_nosuper\n\t\tcustom = "c"\n"
 savefile.<<root#4820e08ef7	L(2)[t:"nosuper", t:"c"]
 savefile.<<#762e47ef0c	d:/datum/savedb_tmpall
-savefile[]=#7a9d0ac06b	SKIP hang
+savefile[]=#7a9d0ac06b	d:/datum/savedb_tmpall
 savefile.ExportText#6cc2084e2a	t:"\nk = object(".0")\n\t.0\n\t\ttype = /datum/savedb_tmpall\n"
 savefile.<<root#f081c00b9a	d:/datum/savedb_tmpall
 savefile.<<#0ef7599401	m:[1~1, 0~0, 0~0, 0~0, 1~1, 0~0]
-savefile[]=#66a2029df8	SKIP hang
+savefile[]=#66a2029df8	m:[1~1, 0~0, 0~0, 0~0, 1~1, 0~0]
 savefile.ExportText#54309ee0f7	t:"\nk = matrix(1,0,0,0,1,0)\n"
 savefile.<<root#56d0cedc01	m:[1~1, 0~0, 0~0, 0~0, 1~1, 0~0]
 savefile.<<#dc282fbb16	m:[1~1, 2~2, 3~3, 4~4, 5~5, 6~6]
-savefile[]=#fb1dd99915	SKIP hang
+savefile[]=#fb1dd99915	m:[1~1, 2~2, 3~3, 4~4, 5~5, 6~6]
 savefile.ExportText#a5438db1b8	t:"\nk = matrix(1,2,3,4,5,6)\n"
 savefile.<<root#a067dd9a8d	m:[1~1, 2~2, 3~3, 4~4, 5~5, 6~6]
 savefile.<<#98167bc6cb	i:32x32[solid:6c085812, grad:0b54bdba, alpha:a6791b9c, half:84bfed97, checker:24a3c9c9, asym:48eed683, dirs4:100d83ff, dirs8:2f01ddb9, anim:2f01ddb9, anim4:2f01ddb9, rewind:a2a197ec, moving:7e91ed7a, :8c9311ce, empty:adf1f328]
-savefile[]=#9c5631d91f	SKIP hang
+savefile[]=#9c5631d91f	i:32x32[solid:6c085812, grad:0b54bdba, alpha:a6791b9c, half:84bfed97, checker:24a3c9c9, asym:48eed683, dirs4:100d83ff, dirs8:2f01ddb9, anim:2f01ddb9, anim4:2f01ddb9, rewind:a2a197ec, moving:7e91ed7a, :8c9311ce, empty:adf1f328]
 savefile.ExportText#7f64f340c8	t:"\nk = object(".0")\n\t.0\n\t\ttype = /icon\n\t\ticon = filedata("name=test.dmi;length=3967;crc32=0x4c93156f;encoding=base64",{"\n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\n"})\n"
 savefile.<<root#237cf007a4	i:32x32[solid:6c085812, grad:0b54bdba, alpha:a6791b9c, half:84bfed97, checker:24a3c9c9, asym:48eed683, dirs4:100d83ff, dirs8:2f01ddb9, anim:2f01ddb9, anim4:2f01ddb9, rewind:a2a197ec, moving:7e91ed7a, :8c9311ce, empty:adf1f328]
 savefile.<<#14c19472c3	i:16x16[:a2019a48]
-savefile[]=#08975d0d85	SKIP hang
+savefile[]=#08975d0d85	i:16x16[:a2019a48]
 savefile.ExportText#5d5be09b8d	t:"\nk = object(".0")\n\t.0\n\t\ttype = /icon\n\t\ticon = filedata("name=;ext=.dmi;length=1231;crc32=0x579882f6;encoding=base64",{"\niVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAMAAAAoLQ9TAAADAFBMVEUAAAAQAAAgAAAwAABAAABQ\nAABgAABwAACAAACQAACgAACwAADAAADQAADgAADwAAAAEAAQEAAgEAAwEABAEABQEABgEABwEACA\nEACQEACgEACwEADAEADQEADgEADwEAAAIAAQIAAgIAAwIABAIABQIABgIABwIACAIACQIACgIACw\nIADAIADQIADgIADwIAAAMAAQMAAgMAAwMABAMABQMABgMABwMACAMACQMACgMACwMADAMADQMADg\nMADwMAAAQAAQQAAgQAAwQABAQABQQABgQABwQACAQACQQACgQACwQADAQADQQADgQADwQAAAUAAQ\nUAAgUAAwUABAUABQUABgUABwUACAUACQUACgUACwUADAUADQUADgUADwUAAAYAAQYAAgYAAwYABA\nYABQYABgYABwYACAYACQYACgYACwYADAYADQYADgYADwYAAAcAAQcAAgcAAwcABAcABQcABgcABw\ncACAcACQcACgcACwcADAcADQcADgcADwcAAAgAAQgAAggAAwgABAgABQgABggABwgACAgACQgACg\ngACwgADAgADQgADggADwgAAAkAAQkAAgkAAwkABAkABQkABgkABwkACAkACQkACgkACwkADAkADQ\nkADgkADwkAAAoAAQoAAgoAAwoABAoABQoABgoABwoACAoACQoACgoACwoADAoADQoADgoADwoAAA\nsAAQsAAgsAAwsABAsABQsABgsABwsACAsACQsACgsACwsADAsADQsADgsADwsAAAwAAQwAAgwAAw\nwABAwABQwABgwABwwACAwACQwACgwACwwADAwADQwADgwADwwAAA0AAQ0AAg0AAw0ABA0ABQ0ABg\n0ABw0ACA0ACQ0ACg0ACw0ADA0ADQ0ADg0ADw0AAA4AAQ4AAg4AAw4ABA4ABQ4ABg4ABw4ACA4ACQ\n4ACg4ACw4ADA4ADQ4ADg4ADw4AAA8AAQ8AAg8AAw8ABA8ABQ8ABg8ABw8ACA8ACQ8ACg8ACw8ADA\n8ADQ8ADg8ADw8ACeBWH1AAAAY3pUWHREZXNjcmlwdGlvbgAAeJxTVnBydff0U3Dx9eQqSy0qzszP\nU7BVMNEz4OIsz0wpyQByDM24ODNSM9MzSiCc4pLEklQgU0mJizMls6gYJMrFmVaUmJsKYSsruPq5\ngE0EAJuBGA+o0vtdAAABG0lEQVQYlQEQAe/+AAABAgMEBQYHCAkKCwwNDg8AEBESExQVFhcYGRob\nHB0eHwAgISIjJCUmJygpKissLS4vADAxMjM0NTY3ODk6Ozw9Pj8AQEFCQ0RFRkdISUpLTE1OTwBQ\nUVJTVFVWV1hZWltcXV5fAGBhYmNkZWZnaGlqa2xtbm8AcHFyc3R1dnd4eXp7fH1+fwCAgYKDhIWG\nh4iJiouMjY6PAJCRkpOUlZaXmJmam5ydnp8AoKGio6SlpqeoqaqrrK2urwCwsbKztLW2t7i5uru8\nvb6/AMDBwsPExcbHyMnKy8zNzs8A0NHS09TV1tfY2drb3N3e3wDg4eLj5OXm5+jp6uvs7e7vAPDx\n8vP09fb3+Pn6+/z9/v8Wc3+BajiF3wAAAABJRU5ErkJggg==\n"})\n"
 savefile.<<root#9facc7e901	i:16x16[:a2019a48]
 savefile.<<#8e50698bc5	f:test.dmi
-savefile[]=#7d2661b8d1	SKIP hang
+savefile[]=#7d2661b8d1	f:test.dmi
 savefile.ExportText#fca128b482	t:"\nk = filedata("name=test.dmi;length=3967;crc32=0x4c93156f;encoding=base64",{"\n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\n"})\n"
 savefile.<<root#44d1fa1bde	f:test.dmi
 savefile.<<#068df89792	f:small.dmi
-savefile[]=#f913e569c6	SKIP hang
+savefile[]=#f913e569c6	f:small.dmi
 savefile.ExportText#043c95a98d	t:"\nk = filedata("name=small.dmi;length=689;crc32=0xa3dd4525;encoding=base64",{"\niVBORw0KGgoAAAANSUhEUgAAACAAAAAQCAYAAAB3AH1ZAAAAcXpUWHREZXNjcmlwdGlvbgAAeJxT\nVnBydff0U3Dx9eQqSy0qzszPU7BVMNEz4OIsz0wpyVCwVTA04+LMSM1MzyiBcIpLEktSFWwVlIrz\nczJTlLg4UzKLikFSXJxpRYm5qRA2XFV6USJORcoKrn4uYLsB64YkZs6moT8AAAH7SURBVHicrc7R\nsEYhAADhRQghhBBCCCGEEEIIIYQQQgghhAz2zlyF/zzs4858gP4WBjCCCcxgASvYwA4OcIIL3OAB\nL/jg//8NEDAEjAFTwBywBKwBW8AecAScAVfAHfAEvAFf+AIQMUSMEVPEHLFErBFbxB5xRJwRV8Qd\n8US8EV/8ApAwJIwJU8KcsCSsCVvCnnAknAlXwp3wJLwJX/oCkDFkjBlTxpyxZKwZW8aecWScGVfG\nnfFkvBlf/gJQMBSMBVPBXLAUrAVbwV5wFJwFV8Fd8BS8BV/5AlAxVIwVU8VcsVSsFVvFXnFUnBVX\nxV3xVLwVX/0C0DA0jA1Tw9ywNKwNW8PecDScDVfD3fA0vA1f+wLQMXSMHVPH3LF0rB1bx95xdJwd\nV8fd8XS8HV//AjAwDIwD08A8sAysA9vAPnAMnAPXwD3wDLwD3/gCMDFMjBPTxDyxTKwT28Q+cUyc\nE9fEPfFMvBPf/AKwMCyMC9PCvLAsrAvbwr5wLJwL18K98Cy8C9/6ArAxbIwb08a8sWysG9vGvnFs\nnBvXxr3xbLwb3/4CcDAcjAfTwXywHKwH28F+cBycB9fBffAcvAff+QJwMVyMF9PFfLFcrBfbxX5x\nXJwX18V98Vy8F9/9AvAwPIwP08P8sDysD9vD/nA8nA/Xw/3wPLwP38M/Ap3tLsEmcRMAAAAASUVO\nRK5CYII=\n"})\n"
 savefile.<<root#d22d117dbb	f:small.dmi
 savefile.<<#4d51e90264	v:(n:1~1, n:2~2, n:3~3)
-savefile[]=#d426d2ab7e	SKIP hang
+savefile[]=#d426d2ab7e	v:(n:1~1, n:2~2, n:3~3)
 savefile.ExportText#af71b12c43	t:"\nk = vector(1,2,3)\n"
 savefile.<<root#be12985e02	v:(n:1~1, n:2~2, n:3~3)
-savefile.<<#a86653384d	ERR Failed to write variable a+ (/regex)._binobj to savefile C:\\Users\\Artur\\Documents\\BYOND\\cache\\62ADEB9 The value being written was  (/regex).
-savefile[]=#dd0d89fbba	SKIP hang
-savefile.ExportText#57b4559b21	ERR Failed to write variable a+ (/regex)._binobj to savefile C:\\Users\\Artur\\Documents\\BYOND\\cache\\57E2511E The value being written was  (/regex).
-savefile.<<root#dd1433eef3	ERR Failed to write variable a+ (/regex)._binobj to savefile C:\\Users\\Artur\\Documents\\BYOND\\cache\\541CFCFF The value being written was  (/regex).
+savefile.<<#a86653384d	ERR Failed to write variable a+ (/regex)._binobj to savefile C:\\Users\\Artur\\Documents\\BYOND\\cache\\531B76AE The value being written was  (/regex).
+savefile[]=#dd0d89fbba	ERR Failed to write variable a+ (/regex)._binobj to savefile C:\\Users\\Artur\\Documents\\BYOND\\cache\\1BEADDB2 The value being written was  (/regex).
+savefile.ExportText#57b4559b21	ERR Failed to write variable a+ (/regex)._binobj to savefile C:\\Users\\Artur\\Documents\\BYOND\\cache\\6728DB3F The value being written was  (/regex).
+savefile.<<root#dd1433eef3	ERR Failed to write variable a+ (/regex)._binobj to savefile C:\\Users\\Artur\\Documents\\BYOND\\cache\\6A89BDB2 The value being written was  (/regex).
 savefile.<<#2e629b9f07	e:t:"boom"
-savefile[]=#68cc11db86	SKIP hang
+savefile[]=#68cc11db86	e:t:"boom"
 savefile.ExportText#a57de58f14	t:"\nk = object(".0")\n\t.0\n\t\ttype = /exception\n\t\tname = "boom"\n"
 savefile.<<root#bc79ed8cc5	e:t:"boom"
 savefile.>>type#283b7ce16a	L(8)[n:1~1, n:0~0, n:0~0, n:0~0, n:0~0, n:0~0, n:0~0, n:0~0]
@@ -15865,67 +15865,67 @@ savefile.stream#6702c6e98d	L(2)[n:2~2, n:1~1]
 savefile.stream#60518ffba0	t:"\na = 2\n\tb = 1\n"
 savefile.stream#583953741c	t:"\na = 2\n"
 savefile.stream#d6eea6cf1c	t:"\na = 2\n"
-savefile[]#70e0e5e44a	SKIP hang
-savefile[]#63dc4e9b05	SKIP hang
-savefile[]#741ea77d1e	SKIP hang
-savefile[]#588a13117e	SKIP hang
-savefile[]#93c1804cdd	SKIP hang
-savefile[]#68c770f1c8	SKIP hang
-savefile[]#649fe3a6b0	SKIP hang
-savefile[]#51a1c8282c	SKIP hang
-savefile[]#82049dc675	SKIP hang
-savefile[]#3c23faa1dc	SKIP hang
-savefile[]#792c383ba9	SKIP hang
-savefile[]#4bc5bb9ae7	SKIP hang
-savefile[]#9998768c2d	SKIP hang
-savefile[]#d7991bda8c	SKIP hang
-savefile[]#e0bda9667e	SKIP hang
-savefile[]#f2720f72ee	SKIP hang
-savefile[]#1aa59a167a	SKIP hang
-savefile[]#17a9df0f24	SKIP hang
-savefile[]#f5f08904e4	SKIP hang
-savefile[]#52797f1b97	SKIP hang
-savefile[]#b79ddf972a	SKIP hang
-savefile[]#35229d4eab	SKIP hang
-savefile[]#495e2c0896	SKIP hang
-savefile[]#f5053a1cb3	SKIP hang
-savefile[]#36cfe4fdbd	SKIP hang
-savefile[]#bd99513c16	SKIP hang
-savefile[]#a8a2561047	SKIP hang
-savefile[]=#30031abb43	SKIP hang
-savefile[]<<#a99a120abd	SKIP hang
-savefile[]#1fc1a3adf8	SKIP hang
-savefile[]=#f3b5b773ed	SKIP hang
-savefile[]<<#2a62ee2db0	SKIP hang
-savefile[]#e3d1ebd4d7	SKIP hang
-savefile[]=#68dda321d6	SKIP hang
-savefile[]<<#256c79b647	SKIP hang
-savefile[]#a515562300	SKIP hang
-savefile[]=#10b17beaed	SKIP hang
-savefile[]<<#81c41a7822	SKIP hang
-savefile[]#e509c49029	SKIP hang
-savefile[]=#6facf3d64e	SKIP hang
-savefile[]<<#cccc0997dc	SKIP hang
-savefile[]#8395018090	SKIP hang
-savefile[]=#8e73474ec8	SKIP hang
-savefile[]<<#0f13b30124	SKIP hang
-savefile[]#3c1cee1506	SKIP hang
-savefile[]=#38cde993f2	SKIP hang
-savefile[]<<#965433697a	SKIP hang
-savefile[]#c0ef310161	SKIP hang
-savefile[]=#325925352d	SKIP hang
-savefile[]<<#ce562bd284	SKIP hang
-savefile[]#7aa3d526e6	SKIP hang
-savefile[]#36deda780b	SKIP hang
-savefile[]#a684d1452d	SKIP hang
-savefile[]#548517ae6c	SKIP hang
-savefile[]#59497ae381	SKIP hang
-savefile[]#6e2aa4a39a	SKIP hang
-savefile[]#2f0c04955f	SKIP hang
-savefile[]#7a4fbcb50a	SKIP hang
-savefile[]#0401ff0555	SKIP hang
-savefile[]#2da124636a	SKIP hang
-savefile[]#b925852c6e	SKIP hang
+savefile[]#70e0e5e44a	n:1~1
+savefile[]#63dc4e9b05	null
+savefile[]#741ea77d1e	L(5)[n:1~1, n:1~1, n:1~1, n:1~1, null]
+savefile[]#588a13117e	L(4)[n:3~3, n:3~3, null, null]
+savefile[]#93c1804cdd	L(1)[t:"a"]
+savefile[]#68c770f1c8	L(4)[n:3~3, null, n:3~3, t:"/a/b"]
+savefile[]#649fe3a6b0	L(3)[n:1~1, n:1~1, null]
+savefile[]#51a1c8282c	t:"/"
+savefile[]#82049dc675	L(2)[n:1~1, t:". = 1\n"]
+savefile[]#3c23faa1dc	n:1~1
+savefile[]#792c383ba9	L(2)[n:1~1, t:". = 1\n"]
+savefile[]#4bc5bb9ae7	t:". = 1\n"
+savefile[]#9998768c2d	t:". = 1\n"
+savefile[]#d7991bda8c	L(2)[n:1~1, L(1)[t:" "]]
+savefile[]#e0bda9667e	L(3)[t:"v", L(1)[t:"é日"], t:"\n\\Ã\\©\\æ\\—\\¥ = "v"\n"]
+savefile[]#f2720f72ee	t:"\na\\ b = 1\n"
+savefile[]#1aa59a167a	t:"\n1 = 1\n"
+savefile[]#17a9df0f24	t:"\na\\=b = 1\n"
+savefile[]#f5f08904e4	t:"\nq\\"k = 1\n"
+savefile[]#52797f1b97	L(3)[null, L(1)[t:"a"], t:"\na = null\n"]
+savefile[]#b79ddf972a	n:2~2
+savefile[]#35229d4eab	L(2)[n:1~1, n:2~2]
+savefile[]#495e2c0896	n:4~4
+savefile[]#f5053a1cb3	n:2~2
+savefile[]#36cfe4fdbd	t:"xy"
+savefile[]#bd99513c16	n:10~10
+savefile[]#a8a2561047	null
+savefile[]=#30031abb43	ERR index out of bounds
+savefile[]<<#a99a120abd	t:"\n"
+savefile[]#1fc1a3adf8	null
+savefile[]=#f3b5b773ed	ERR index out of bounds
+savefile[]<<#2a62ee2db0	t:"\n"
+savefile[]#e3d1ebd4d7	ERR bad index
+savefile[]=#68dda321d6	ERR bad index
+savefile[]<<#256c79b647	t:"\n"
+savefile[]#a515562300	ERR bad index
+savefile[]=#10b17beaed	ERR bad index
+savefile[]<<#81c41a7822	t:"\n"
+savefile[]#e509c49029	ERR bad index
+savefile[]=#6facf3d64e	ERR bad index
+savefile[]<<#cccc0997dc	t:"\n"
+savefile[]#8395018090	ERR bad index
+savefile[]=#8e73474ec8	ERR bad index
+savefile[]<<#0f13b30124	t:"\n"
+savefile[]#3c1cee1506	null
+savefile[]=#38cde993f2	ERR index out of bounds
+savefile[]<<#965433697a	t:"\n"
+savefile[]#c0ef310161	null
+savefile[]=#325925352d	ERR index out of bounds
+savefile[]<<#ce562bd284	t:"\n"
+savefile[]#7aa3d526e6	L(2)[n:1~1, n:1~1]
+savefile[]#36deda780b	L(2)[n:1~1, n:1~1]
+savefile[]#a684d1452d	L(3)[null, L(1)[t:"ghost"], t:"\nghost\n"]
+savefile[]#548517ae6c	L(2)[null, L(1)[t:"ghost"]]
+savefile[]#59497ae381	L(2)[null, L(1)[t:"g1"]]
+savefile[]#6e2aa4a39a	L(30)[t:"k1", t:"k2", t:"k3", t:"k10", t:"k15", t:"k20", t:"k5", t:"k17", t:"k4", t:"k13", t:"k21", t:"k6", t:"k28", t:"k24", t:"k16", t:"k27", t:"k29", t:"k19", t:"k11", t:"k9", t:"k30", t:"k14", t:"k23", t:"k25", t:"k18", t:"k26", t:"k12", t:"k22", t:"k8", t:"k7"]
+savefile[]#2f0c04955f	n:17~17
+savefile[]#7a4fbcb50a	L(2)[L(3)[t:"a", t:"b", t:"c"], t:"\nb = 1\na = 2\nc = 3\n"]
+savefile[]#0401ff0555	t:"a"
+savefile[]#2da124636a	L(4)[t:"a", t:"1", t:"B", t:"_"]
+savefile[]#b925852c6e	L(3)[n:1~1, n:2~2, L(2)[t:"a", t:"A"]]
 savefile.cd#30abd62093	t:"/"
 savefile.cd#c60513ebd9	t:"/"
 savefile.cd#0d3b36e7ae	t:". = 1\n"
@@ -16106,8 +16106,8 @@ savefile.ExportText#270d8290c2	t:"\na = object(".0")\n\t.0\n\t\ttype = /datum/sa
 savefile.ExportText#7798ab6583	t:"\na = object(".0")\n\t.0\n\t\ttype = /datum/savedb_thing\n\t\ta = 2\nb = object(".0")\n\t.0\n\t\ttype = /datum/savedb_thing\n\t\ta = 3\n"
 savefile.ExportText#8e21da0ef5	t:"\nq = object(".0")\n\t.0\n\t\ttype = /datum/savedb_thing\n\t\ta = 2\n"
 savefile.ExportText#4b0d09545b	t:". = object("//.0")\n.0\n\ttype = /datum/savedb_thing\n\ta = 2\n"
-savefile.ExportText#5edc00f982	t:"\na = filedata("name=C%3a%5cUsers%5cArtur%5cDocuments%5cBYOND%5ccache%5c152DEBBE;ext=.sav;length=0;crc32=0xffffffff;encoding=base64",{"\n"})\n"
-savefile.ExportText#999d1531b3	t:"\na = filedata("name=C%3a%5cUsers%5cArtur%5cDocuments%5cBYOND%5ccache%5cEFB69D3;ext=.sav;length=64;crc32=0xbfb2f7e4;encoding=base64",{"\nEAAAAAEEAgAAJwEAAAAAAAAAAAAADQAAAAEAAAAA/////wAAAAAAFAAAAAEBAAAAAAAAAAI6MgUA\nAAA+Q0z1Hg==\n"})\n"
+savefile.ExportText#5edc00f982	t:"\na = filedata("name=C%3a%5cUsers%5cArtur%5cDocuments%5cBYOND%5ccache%5c4743DF38;ext=.sav;length=0;crc32=0xffffffff;encoding=base64",{"\n"})\n"
+savefile.ExportText#999d1531b3	t:"\na = filedata("name=C%3a%5cUsers%5cArtur%5cDocuments%5cBYOND%5ccache%5c17896088;ext=.sav;length=64;crc32=0xbfb2f7e4;encoding=base64",{"\nEAAAAAEEAgAAJwEAAAAAAAAAAAAADQAAAAEAAAAA/////wAAAAAAFAAAAAEBAAAAAAAAAAI6MgUA\nAAA+Q0z1Hg==\n"})\n"
 savefile.<<savefile#f2787239f4	L(2)[n:1~1, n:0~0]
 savefile.<<savefile#5be49d5047	n:5~5
 savefile.ExportText#fcd2008d6e	t:"\nn = 0.100000001490116119384765625\n"

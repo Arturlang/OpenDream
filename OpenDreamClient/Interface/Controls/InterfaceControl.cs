@@ -95,6 +95,9 @@ public abstract class InterfaceControl : InterfaceElement {
 
     public override bool TryGetProperty(string property, [NotNullWhen(true)] out IDMFProperty? value) {
         switch (property) {
+            case "parent": // The window the control is in. A window has none.
+                value = new DMFPropertyString(Window?.Id.Value ?? string.Empty);
+                return true;
             case "size":
                 // Prefer the live arranged size: SetSize only reflects the last anchor
                 // recomputation, which goes stale whenever the layout has since changed.

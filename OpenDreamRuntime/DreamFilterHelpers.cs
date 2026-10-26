@@ -1,4 +1,5 @@
 using System.Reflection;
+using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
 using OpenDreamRuntime.Procs.Native;
 using OpenDreamRuntime.Resources;
@@ -10,10 +11,26 @@ namespace OpenDreamRuntime;
 /// Converts DM filter vars (DreamValues) directly onto <see cref="DreamFilter"/> classes.
 /// </summary>
 public static class DreamFilterHelpers {
-    private static readonly Dictionary<Type, Dictionary<string, (FieldInfo Field, bool Required)>> FieldsByType = BuildFieldsByType();
+    private static readonly Dictionary<Type, Dictionary<string, (FieldInfo Field, bool Required, int Bit)>> FieldsByType = BuildFieldsByType();
 
-    private static Dictionary<Type, Dictionary<string, (FieldInfo Field, bool Required)>> BuildFieldsByType() {
-        var cache = new Dictionary<Type, Dictionary<string, (FieldInfo Field, bool Required)>>();
+    /// <summary>
+    /// The value BYOND reads for a var that was not given, where it is not the default of the field.
+    /// The field defaults are the values used to draw.
+    /// </summary>
+    private static readonly Dictionary<(string Type, string Var), object> ReadDefaults = new() {
+        [("angular_blur", "size")] = 0.01f,
+        [("bloom", "threshold")] = "#00000000",
+        [("bloom", "size")] = 0f,
+        [("bloom", "offset")] = 0f,
+        [("bloom", "alpha")] = 0f,
+        [("displace", "size")] = 0f,
+        [("drop_shadow", "size")] = 0f,
+        [("rays", "density")] = 20f,
+        [("rays", "factor")] = 0.5f
+    };
+
+    private static Dictionary<Type, Dictionary<string, (FieldInfo Field, bool Required, int Bit)>> BuildFieldsByType() {
+        var cache = new Dictionary<Type, Dictionary<string, (FieldInfo Field, bool Required, int Bit)>>();
         foreach (var type in DreamFilter.AllTypes) {
             cache[type] = BuildFields(type);
         }
@@ -21,22 +38,24 @@ public static class DreamFilterHelpers {
         return cache;
     }
 
-    private static Dictionary<string, (FieldInfo Field, bool Required)> BuildFields(Type type) {
-        var fields = new Dictionary<string, (FieldInfo, bool)>();
+    private static Dictionary<string, (FieldInfo Field, bool Required, int Bit)> BuildFields(Type type) {
+        var fields = new Dictionary<string, (FieldInfo, bool, int)>();
         for (Type? t = type; t != null && t != typeof(object); t = t.BaseType) {
             foreach (var field in t.GetFields(BindingFlags.Public | BindingFlags.Instance)) {
                 var dataField = field.GetCustomAttribute<DataFieldAttribute>();
-                if (dataField?.Tag == null)
+                if (dataField?.Tag == null || dataField.Tag.StartsWith("__"))
                     continue;
 
-                fields[dataField.Tag] = (field, dataField.Required);
+                fields[dataField.Tag] = (field, dataField.Required, 1 << fields.Count);
             }
         }
 
         return fields;
     }
 
-    private static Dictionary<string, (FieldInfo Field, bool Required)> GetFields(Type filterType) => FieldsByType[filterType];
+    private static Dictionary<string, (FieldInfo Field, bool Required, int Bit)> GetFields(Type filterType) => FieldsByType[filterType];
+
+    private static Exception NotFound(string varName) => new($"filter argument {varName} not found\n");
 
     /// <summary>
     /// Creates a new filter of the given type, applying defaults from field initializers,
@@ -47,8 +66,14 @@ public static class DreamFilterHelpers {
         var provided = new HashSet<string>();
 
         foreach (var (name, value) in vars) {
-            if (SetField(filter, name, value))
-                provided.Add(name);
+            if (name == "name") {
+                filter.FilterName = value.TryGetValueAsString(out var filterName) ? filterName : null;
+                continue;
+            }
+
+            if (!SetField(filter, name, value))
+                throw NotFound(name);
+            provided.Add(name);
         }
 
         foreach (var (name, field) in GetFields(filterType)) {
@@ -60,85 +85,140 @@ public static class DreamFilterHelpers {
     }
 
     /// <summary>
-    /// Returns a copy of the filter with the given var changed, or null if the var is unknown
-    /// or the value didn't change. Copy-on-write, so appearances sharing this filter instance
-    /// are not affected.
+    /// Returns a copy of the filter with the given var changed, or null if the value didn't change.
+    /// Copy-on-write, so appearances sharing this filter instance are not affected.
     /// </summary>
     public static DreamFilter? SetVar(DreamFilter filter, string varName, DreamValue value) {
-        var fields = GetFields(filter.GetType());
-        if (!fields.TryGetValue(varName, out var fieldInfo))
-            return null;
-
-        var converted = Convert(value, fieldInfo.Field.FieldType, varName);
-        if (Equals(fieldInfo.Field.GetValue(filter), converted))
-            return null;
-
-        var newFilter = (DreamFilter)Activator.CreateInstance(filter.GetType())!;
-        foreach (var (name, other) in fields) {
-            if (name == varName)
-                continue;
-
-            other.Field.SetValue(newFilter, other.Field.GetValue(filter));
+        var newFilter = filter with { };
+        if (varName == "name") {
+            newFilter.FilterName = value.TryGetValueAsString(out var filterName) ? filterName : null;
+        } else if (varName == "type" || !SetField(newFilter, varName, value)) {
+            throw NotFound(varName);
         }
 
-        fieldInfo.Field.SetValue(newFilter, converted);
-        return newFilter;
+        return newFilter == filter ? null : newFilter;
     }
+
+    /// <summary>The value of a filter var as BYOND gives it</summary>
+    public static DreamValue GetVar(DreamFilter filter, string varName, DreamObjectTree objectTree) {
+        switch (varName) {
+            case "type":
+                return new(filter.FilterType);
+            case "name":
+                return filter.FilterName != null ? new(filter.FilterName) : DreamValue.Null;
+        }
+
+        if (!GetFields(filter.GetType()).TryGetValue(varName, out var fieldInfo))
+            throw NotFound(varName);
+
+        object value = fieldInfo.Field.GetValue(filter)!;
+        if ((filter.SetVars & fieldInfo.Bit) == 0 && ReadDefaults.TryGetValue((filter.FilterType, varName), out var readDefault))
+            value = readDefault;
+
+        switch (value) {
+            case float f:
+                return new(f);
+            case short s:
+                return new(s);
+            case int id when varName == "icon":
+                return id != 0 && IoCManager.Resolve<DreamResourceManager>().TryLoadResource(id, out var resource) ? new(resource) : DreamValue.Null;
+            case int i:
+                return new(i);
+            case string str:
+                return new(str);
+            case Color color when IsMatrixColor(filter, varName):
+                return MatrixToList(new ColorMatrix(color), objectTree);
+            case Color color:
+                var hex = $"#{color.RByte:x2}{color.GByte:x2}{color.BByte:x2}";
+                return new(color.AByte == 255 ? hex : hex + $"{color.AByte:x2}");
+            case ColorMatrix matrix:
+                return MatrixToList(matrix, objectTree);
+            case Matrix3x2 m:
+                return new(DreamObjectMatrix.MakeMatrix(objectTree, m.M11, m.M21, m.M31, m.M12, m.M22, m.M32));
+        }
+
+        return DreamValue.Null;
+    }
+
+    private static DreamValue MatrixToList(ColorMatrix matrix, DreamObjectTree objectTree) {
+        var list = objectTree.CreateList(20);
+        int i = 1;
+        foreach (var value in matrix.GetValues())
+            list.SetValue(new(i++), new(value));
+
+        return new(list);
+    }
+
+    /// <summary>Colors that BYOND reads as a color matrix. A matrix value is kept as its diagonal.</summary>
+    private static bool IsMatrixColor(DreamFilter filter, string varName) =>
+        varName == "color" && filter is DreamFilterRays or DreamFilterLayer;
 
     private static bool SetField(DreamFilter filter, string varName, DreamValue value) {
         var fields = GetFields(filter.GetType());
         if (!fields.TryGetValue(varName, out var fieldInfo))
             return false;
 
-        fieldInfo.Field.SetValue(filter, Convert(value, fieldInfo.Field.FieldType, varName));
+        fieldInfo.Field.SetValue(filter, Convert(filter, value, fieldInfo.Field.FieldType, varName));
+        filter.SetVars |= fieldInfo.Bit;
         return true;
     }
 
-    private static object Convert(DreamValue value, Type fieldType, string varName) {
+    private static object Convert(DreamFilter filter, DreamValue value, Type fieldType, string varName) {
         if (fieldType == typeof(float)) {
-            if (value.TryGetValueAsFloat(out var floatValue))
-                return floatValue;
+            // Not a number is 0. Flags are whole and not negative, a color space is not negative.
+            value.TryGetValueAsFloat(out var floatValue);
+            if (varName == "flags")
+                return MathF.Max(0f, MathF.Truncate(floatValue));
+            if (varName == "space")
+                return MathF.Max(0f, floatValue);
 
-            throw new Exception($"Value {value} is not a float");
+            return floatValue;
         }
 
         if (fieldType == typeof(int)) {
             if (varName == "icon") {
-                var resourceManager = IoCManager.Resolve<DreamResourceManager>();
-                if (!resourceManager.TryLoadIcon(value, out var icon))
-                    throw new Exception($"Value {value} is not a valid IconResource type");
+                // Only an icon or a resource. A file name or a number gives no icon.
+                if (value.Type is DreamValue.DreamValueType.String or DreamValue.DreamValueType.Float || value.IsNull)
+                    return 0;
 
-                return icon.Id;
+                var resourceManager = IoCManager.Resolve<DreamResourceManager>();
+                return resourceManager.TryLoadIcon(value, out var icon) ? icon.Id : 0;
             }
 
-            if (value.TryGetValueAsInteger(out var intValue))
-                return intValue;
-
-            throw new Exception($"Value {value} is not an integer");
+            value.TryGetValueAsInteger(out var intValue);
+            return intValue;
         }
 
         if (fieldType == typeof(short)) {
-            if (value.TryGetValueAsInteger(out var intValue))
-                return (short)intValue;
-
-            throw new Exception($"Value {value} is not an integer");
+            value.TryGetValueAsFloat(out var floatValue);
+            return (short)(varName == "flags" ? MathF.Max(0f, MathF.Truncate(floatValue)) : floatValue);
         }
 
         if (fieldType == typeof(string)) {
-            if (value.TryGetValueAsString(out var stringValue))
-                return stringValue;
+            if (varName == "type")
+                return value.MustGetValueAsString();
 
-            throw new Exception($"Value {value} is not a string");
+            return value.TryGetValueAsString(out var stringValue) ? stringValue : "";
         }
 
         if (fieldType == typeof(Color)) {
             if (value.TryGetValueAsString(out var colorString) && ColorHelpers.TryParseColor(colorString, out var color))
                 return color;
 
-            throw new Exception($"Value {value} is not a color");
+            if (IsMatrixColor(filter, varName)) {
+                if (value.IsNull)
+                    return Color.White;
+                if (value.TryGetValueAsDreamList(out var colorList) && DreamProcNativeHelpers.TryParseColorMatrix(colorList, out ColorMatrix colorMatrix))
+                    return new Color(colorMatrix.c11, colorMatrix.c22, colorMatrix.c33, colorMatrix.c44);
+            }
+
+            throw new Exception("bad color");
         }
 
         if (fieldType == typeof(ColorMatrix)) {
+            if (value.IsNull)
+                return ColorMatrix.Identity;
+
             if (value.TryGetValueAsString(out var maybeColorString)) {
                 if (ColorHelpers.TryParseColor(maybeColorString, out Color basicColor))
                     return new ColorMatrix(basicColor);
@@ -147,7 +227,7 @@ public static class DreamFilterHelpers {
                     return matrix;
             }
 
-            throw new Exception($"Value {value} is not a color matrix");
+            throw new Exception("bad color");
         }
 
         if (fieldType == typeof(Matrix3x2)) {
@@ -158,7 +238,16 @@ public static class DreamFilterHelpers {
                     matrixObject.C, matrixObject.F);
             }
 
-            throw new Exception($"Value {value} is not a matrix");
+            // A list of 6 numbers is a matrix too. Other values give no transform.
+            if (value.TryGetValueAsDreamList(out var transformList) && transformList.GetLength() == 6) {
+                var v = new float[6];
+                for (int i = 0; i < 6; i++)
+                    transformList.GetValue(new(i + 1)).TryGetValueAsFloat(out v[i]);
+
+                return new Matrix3x2(v[0], v[3], v[1], v[4], v[2], v[5]);
+            }
+
+            return Matrix3x2.Identity;
         }
 
         throw new Exception($"Unsupported filter field type {fieldType}");

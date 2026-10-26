@@ -17,6 +17,9 @@ public sealed class DreamObjectClient : DreamObject {
     public int Fps { get; private set; }
     public IconResource? CursorIcon;
 
+    /// <summary>client.color as a color matrix, applied to the whole view</summary>
+    public ColorMatrix Color { get; private set; } = ColorMatrix.Identity;
+
     public DreamObjectClient(DreamObjectDefinition objectDefinition, DreamConnection connection, ServerScreenOverlaySystem? screenOverlaySystem, ServerClientImagesSystem? clientImagesSystem) : base(objectDefinition) {
         Connection = connection;
         Screen = new(ObjectTree, screenOverlaySystem, Connection);
@@ -230,6 +233,19 @@ public sealed class DreamObjectClient : DreamObject {
 
                 Connection.SendClientInfoUpdate();
                 break;
+            case "color": {
+                // A color or a color matrix list. Anything else is no color.
+                if (value.TryGetValueAsString(out var colorString) && ColorHelpers.TryParseColor(colorString, out var color))
+                    Color = new ColorMatrix(color);
+                else if (value.TryGetValueAsDreamList(out var colorList) && DreamProcNativeHelpers.TryParseColorMatrix(colorList, out var matrix))
+                    Color = matrix;
+                else
+                    Color = ColorMatrix.Identity;
+
+                base.SetVar(varName, value);
+                Connection.SendClientInfoUpdate();
+                break;
+            }
             default:
                 base.SetVar(varName, value);
                 break;

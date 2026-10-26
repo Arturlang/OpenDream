@@ -69,14 +69,26 @@ namespace OpenDreamRuntime.Procs.Native {
             DreamValue icon = bundle.GetArgument(0, "icon");
             DreamValue function = bundle.GetArgument(1, "function");
 
-            bundle.GetArgument(2, "x").TryGetValueAsInteger(out var x);
-            bundle.GetArgument(3, "y").TryGetValueAsInteger(out var y);
+            int x = GetBlendOffset(bundle.GetArgument(2, "x"));
+            int y = GetBlendOffset(bundle.GetArgument(3, "y"));
 
             if (!function.TryGetValueAsInteger(out var functionValue))
                 throw new DMException($"Invalid 'function' argument {function}");
 
             Blend(((DreamObjectIcon)src!).Icon, icon, (BlendType)functionValue, x, y);
             return DreamValue.Null;
+        }
+
+        /// <summary>
+        /// Null gives the default of 1, any other value that is not a number gives 0
+        /// </summary>
+        private static int GetBlendOffset(DreamValue value) {
+            if (value.IsNull)
+                return 1;
+            if (!value.TryGetValueAsFloat(out var offset) || !float.IsFinite(offset))
+                return 0;
+
+            return (int)offset;
         }
 
         [DreamProc("Crop")]
@@ -107,7 +119,7 @@ namespace OpenDreamRuntime.Procs.Native {
 
             var rgbValue = bundle.GetArgument(0, "rgb");
             if(!DreamProcNativeHelpers.TryParseColor(rgbValue, out var rgb))
-                throw new ArgumentException($"invalid rgb value {rgbValue}");
+                throw new DMException("bad icon operation");
 
             int x1 = (int)bundle.GetArgument(1, "x1").UnsafeGetValueAsFloat();
             int y1 = (int)bundle.GetArgument(2, "y1").UnsafeGetValueAsFloat();
@@ -130,17 +142,29 @@ namespace OpenDreamRuntime.Procs.Native {
             AtomDirection dir = (AtomDirection)bundle.GetArgument(0, "dir").MustGetValueAsInteger();
             if(!dir.IsValid() || dir.Cardinals() != dir)
                 return DreamValue.Null;
-            if((dir & (AtomDirection.Northwest)) == AtomDirection.Northwest || (dir & (AtomDirection.Southeast)) == AtomDirection.Southeast) // ???
-                return DreamValue.Null;
 
-            bool flipVertical = (dir & (AtomDirection.North | AtomDirection.South)) != 0;
-            bool flipHorizontal = (dir & (AtomDirection.East | AtomDirection.West)) != 0;
+            switch (dir) {
+                case AtomDirection.North:
+                case AtomDirection.South:
+                    srcDreamIcon.ApplyOperation(new DreamIconOperationFlip(true, false));
+                    break;
+                case AtomDirection.East:
+                case AtomDirection.West:
+                    srcDreamIcon.ApplyOperation(new DreamIconOperationFlip(false, true));
+                    break;
+                case AtomDirection.Northeast:
+                case AtomDirection.Southwest:
+                case AtomDirection.Northwest:
+                case AtomDirection.Southeast:
+                    // Diagonal flips only change square icons
+                    if (srcDreamIcon.Width != srcDreamIcon.Height)
+                        break;
 
-            if(flipVertical && flipHorizontal && srcDreamIcon.Width != srcDreamIcon.Height) {
-                return DreamValue.Null;
+                    bool northEast = dir is AtomDirection.Northeast or AtomDirection.Southwest;
+                    srcDreamIcon.ApplyOperation(new DreamIconOperationFlipDiagonal(northEast));
+                    break;
             }
 
-            srcDreamIcon.ApplyOperation(new DreamIconOperationFlip(flipVertical, flipHorizontal));
             return DreamValue.Null;
         }
 
@@ -173,20 +197,26 @@ namespace OpenDreamRuntime.Procs.Native {
                     return DreamValue.Null; //throw new ArgumentException($"Invalid icon_state {iconState} passed to /icon.GetPixel()");
             }
 
-            AtomDirection dir = (AtomDirection)bundle.GetArgument(3, "dir").UnsafeGetValueAsFloat();
-            if(dir == AtomDirection.None)
+            // A dir of 0 or less means the first dir
+            int dirValue = (int)bundle.GetArgument(3, "dir").UnsafeGetValueAsFloat();
+            AtomDirection dir = (AtomDirection)dirValue;
+            if(dirValue <= 0)
                 dir = iconStateObject.Directions.Keys.First();
             else if(!iconStateObject.Directions.ContainsKey(dir))
                 return DreamValue.Null;
 
-            int frame = Math.Max(1, bundle.GetArgument(4, "frame").MustGetValueAsInteger())-1;
+            // A frame that is not a number means the first frame
+            if (!bundle.GetArgument(4, "frame").TryGetValueAsInteger(out var frameValue))
+                frameValue = 0;
+            int frame = Math.Max(1, frameValue) - 1;
 
-            if (iconStateObject.FrameCount < frame)
+            var dirFrames = iconStateObject.Directions[dir];
+            if (frame >= dirFrames.Length)
                 return DreamValue.Null;
 
             DreamValue moving = bundle.GetArgument(5, "moving"); // TODO: implement movement states
 
-            var stateDirFrame = iconStateObject.Directions[dir][frame];
+            var stateDirFrame = dirFrames[frame];
 
             var pixel = generatedDMI.Texture[stateDirFrame.X+x-1,stateDirFrame.Y+(srcDreamIcon.Icon.Height-y)];
             return pixel.A switch {
@@ -361,12 +391,16 @@ namespace OpenDreamRuntime.Procs.Native {
         public static DreamValue NativeProc_Scale(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
             //TODO Figure out what happens when you pass the wrong types as args
 
-            bundle.GetArgument(0, "width").TryGetValueAsInteger(out var width);
-            bundle.GetArgument(1, "height").TryGetValueAsInteger(out var height);
+            if (!bundle.GetArgument(0, "width").TryGetValueAsFloat(out var widthF) ||
+                !bundle.GetArgument(1, "height").TryGetValueAsFloat(out var heightF) ||
+                !float.IsFinite(widthF) || !float.IsFinite(heightF))
+                throw new DMException("bad icon operation");
 
-            DreamIcon iconObj = ((DreamObjectIcon)src!).Icon;
-            iconObj.Width = width;
-            iconObj.Height = height;
+            int width = (int)widthF, height = (int)heightF;
+            if (width <= 0 || height <= 0)
+                throw new DMException("bad icon operation");
+
+            ((DreamObjectIcon)src!).Icon.Scale(width, height);
             return DreamValue.Null;
         }
 
@@ -382,11 +416,24 @@ namespace OpenDreamRuntime.Procs.Native {
             var bValue = bundle.GetArgument(2, "b");
 
             var r = rValue.UnsafeGetValueAsFloat();
+            if(r < 0)
+                return DreamValue.Null;
+
+            // A null or negative g or b uses r
             var g = !gValue.IsNull ? gValue.UnsafeGetValueAsFloat() : r;
             var b = !bValue.IsNull ? bValue.UnsafeGetValueAsFloat() : r;
+            if (g < 0)
+                g = r;
+            if (b < 0)
+                b = r;
 
-            if(r < 0 || g < 0 || b < 0)
-                return DreamValue.Null;
+            // BYOND gives black for an infinite factor
+            if (float.IsInfinity(r))
+                r = 0;
+            if (float.IsInfinity(g))
+                g = 0;
+            if (float.IsInfinity(b))
+                b = 0;
 
             srcDreamIcon.ApplyOperation(new DreamIconOperationSetIntensity(r, g, b));
             return DreamValue.Null;
@@ -430,11 +477,11 @@ namespace OpenDreamRuntime.Procs.Native {
 
             var oldRgbValue = bundle.GetArgument(0, "");
             if(!DreamProcNativeHelpers.TryParseColor(oldRgbValue, out var oldColor))
-                throw new ArgumentException($"invalid search color {oldRgbValue}");
+                throw new DMException("bad icon operation");
 
             var newRgbValue = bundle.GetArgument(1, "");
             if(!DreamProcNativeHelpers.TryParseColor(newRgbValue, out var newColor))
-                throw new ArgumentException($"invalid replace color {newRgbValue}");
+                throw new DMException("bad icon operation");
 
             // We need to parse the color string to make sure the alpha component isn't there
             oldRgbValue.TryGetValueAsString(out var oldRgbString);
@@ -448,6 +495,9 @@ namespace OpenDreamRuntime.Procs.Native {
         [DreamProcParameter("angle", Type = DreamValueTypeFlag.Float)]
         public static DreamValue NativeProc_Turn(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
             DreamValue angleArg = bundle.GetArgument(0, "angle");
+            if (!angleArg.TryGetValueAsFloat(out _))
+                throw new DMException("bad icon operation");
+
             ((DreamObjectIcon)src!).Turn(angleArg);
             return DreamValue.Null;
         }

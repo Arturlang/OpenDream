@@ -382,7 +382,7 @@ internal class DMExpressionBuilder(ExpressionContext ctx, DMExpressionBuilder.Sc
                     BuildArgumentList(gradient.Location, gradient.Parameters, inferredPath));
                 break;
             case DMASTRgb rgb:
-                result = new Rgb(rgb.Location, BuildArgumentList(rgb.Location, rgb.Parameters, inferredPath));
+                result = BuildRgb(rgb, inferredPath);
                 break;
             case DMASTAnimate animate:
                 result = new Animate(animate.Location, BuildArgumentList(animate.Location, animate.Parameters, inferredPath));
@@ -866,6 +866,32 @@ internal class DMExpressionBuilder(ExpressionContext ctx, DMExpressionBuilder.Sc
         }
 
         return new ProcCall(procCall.Location, target, args, DMValueType.Anything);
+    }
+
+    /// <summary>
+    /// An empty alpha is no alpha. A null alpha is 0, but when a space follows, BYOND drops a literal null alpha
+    /// unless it folds the call: all arguments constant and the space a number.
+    /// </summary>
+    private Rgb BuildRgb(DMASTRgb rgb, DreamPath? inferredPath) {
+        var parameters = rgb.Parameters;
+        var arguments = BuildArgumentList(rgb.Location, parameters, inferredPath);
+        if (parameters.Length < 4 || parameters[3].Key != null || parameters[3].Value is not DMASTConstantNull)
+            return new Rgb(rgb.Location, arguments);
+        if (parameters.Length == 4 && !parameters[3].IsEmpty)
+            return new Rgb(rgb.Location, arguments);
+        if (!parameters[3].IsEmpty && Array.TrueForAll(arguments.Expressions, arg => arg.Expr.TryAsConstant(Compiler, out _)) &&
+            arguments.Expressions[4].Expr.TryAsConstant(Compiler, out var spaceConstant) && spaceConstant is Number)
+            return new Rgb(rgb.Location, arguments);
+
+        var withoutAlpha = new List<DMASTCallParameter>(parameters[..3]);
+        if (parameters.Length > 4) {
+            var space = parameters[4];
+            withoutAlpha.Add(space.Key != null
+                ? space
+                : new DMASTCallParameter(space.Location, space.Value, new DMASTConstantString(space.Location, "space")));
+        }
+
+        return new Rgb(rgb.Location, BuildArgumentList(rgb.Location, withoutAlpha.ToArray(), inferredPath));
     }
 
     private ArgumentList BuildArgumentList(Location location, DMASTCallParameter[]? arguments, DreamPath? inferredPath = null) {

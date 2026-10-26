@@ -12,6 +12,11 @@ internal abstract class Constant(Location location) : DMExpression(location) {
     }
 
     public abstract bool IsTruthy();
+
+    // A const var becomes its constant value, and it is never saved
+    public override void EmitPushIsSaved(ExpressionContext ctx) {
+        ctx.Proc.PushFloat(0);
+    }
 }
 
 // null

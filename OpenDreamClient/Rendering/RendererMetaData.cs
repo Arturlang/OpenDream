@@ -13,6 +13,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public float Layer; //ditto for layer
     public float AppearanceLayer;
     public EntityUid Uid;
+    public int NetId; //server entity id, which follows the creation order of atoms
     public EntityUid ClickUid; //the UID of the object clicks on this should be passed to (ie, for overlays)
     public bool IsScreen;
     public int TieBreaker; //Used for biasing render order (ie, for overlays)
@@ -67,6 +68,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         Layer = 0;
         AppearanceLayer = 0;
         Uid = EntityUid.Invalid;
+        NetId = 0;
         ClickUid = EntityUid.Invalid;
         IsScreen = false;
         TieBreaker = 0;
@@ -174,7 +176,13 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         }
 
         //Finally, tie-breaker - in BYOND, this is order of creation of the sprites
-        //for us, we use EntityUID, with a tie-breaker (for underlays/overlays)
+        //for us, we use the server's entity id, with a tie-breaker (for underlays/overlays).
+        //The client makes its entities in the order the state arrives, which is not creation order.
+        val = NetId.CompareTo(other.NetId);
+        if (val != 0) {
+            return val;
+        }
+
         val = Uid.CompareTo(other.Uid);
         if (val != 0) {
             return val;
