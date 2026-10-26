@@ -208,8 +208,6 @@ public sealed class DMProcState : ProcState {
 
     public static readonly Stack<DMProcState> Pool = new();
 
-    private static readonly ArrayPool<DreamValue> DreamValuePool = ArrayPool<DreamValue>.Create();
-
     private const int NoTryCatchVar = -1;
 
     #region Opcode Handlers
@@ -444,8 +442,7 @@ public sealed class DMProcState : ProcState {
         Result = other.Result;
         Result.IncRef();
 
-        _stack = DreamValuePool.Rent(other._stack.Length);
-        _stackOwned = new bool[other._stack.Length];
+        RentStack(other._stack.Length);
         _stackIndex = other._stackIndex;
         Array.Copy(other._stack, _stack, _stackIndex);
         Array.Copy(other._stackOwned, _stackOwned, _stackIndex);
@@ -467,8 +464,7 @@ public sealed class DMProcState : ProcState {
         Usr = usr;
         Usr?.IncRef();
         ArgumentCount = Math.Max(arguments.Count, _proc.ArgumentNames?.Count ?? 0);
-        _stack = DreamValuePool.Rent(maxStackSize);
-        _stackOwned = new bool[_stack.Length];
+        RentStack(maxStackSize);
         _firstResume = true;
 
         for (int i = 0; i < ArgumentCount; i++) {
@@ -507,7 +503,9 @@ public sealed class DMProcState : ProcState {
 
                 while (_pc < l) {
 #if TOOLS
-                    DebugManager.HandleInstruction(this);
+                    // HandleInstruction does nothing without a step mode. Check here to skip the interface call.
+                    if (Thread.StepMode != null)
+                        DebugManager.HandleInstruction(this);
 #endif
 
                     int opcode = bytecode[_pc];
@@ -667,8 +665,13 @@ public sealed class DMProcState : ProcState {
             _localVariables[i].Dispose();
         for (int i = --_stackIndex; i >= 0; i--)
             _stack[i].Dispose();
-        foreach (var enumerator in Enumerators)
-            enumerator?.Dispose();
+        var enumerators = Enumerators;
+        for (int i = 0; i < enumerators.Length; i++) {
+            if (enumerators[i] is { } enumerator) {
+                enumerator.Dispose();
+                enumerators[i] = null;
+            }
+        }
 
         Instance?.DecRef();
         Instance = null;
@@ -676,7 +679,6 @@ public sealed class DMProcState : ProcState {
         Usr = null;
         _argsList?.DecRef();
         _argsList = null;
-        Array.Clear(Enumerators);
         Array.Clear(_localVariables, 0, ArgumentCount + _proc.LocalCount);
         ArgumentCount = 0;
         _pc = 0;
@@ -685,7 +687,8 @@ public sealed class DMProcState : ProcState {
         _callee?.DecRef();
         _callee = null;
 
-        DreamValuePool.Return(_stack);
+        // The buffers stay with the pooled state. Clear the flags so that the next Push does not DecRef old values.
+        Array.Clear(_stackOwned);
         _stackIndex = 0;
         _stack = null!;
         _stackOwned = null!;
@@ -723,7 +726,22 @@ public sealed class DMProcState : ProcState {
     private DreamValue[] _stack = default!;
     private bool[] _stackOwned = default!;
     private int _stackIndex;
+    // Kept while the state is in the pool, so a call does not rent or allocate a stack
+    private DreamValue[]? _stackBuffer;
+    private bool[]? _stackOwnedBuffer;
     public ReadOnlyMemory<DreamValue> DebugStack() => _stack.AsMemory(0, _stackIndex);
+
+    private void RentStack(int size) {
+        // Same lengths as the ArrayPool buckets this replaces
+        size = Math.Max(16, (int)BitOperations.RoundUpToPowerOf2((uint)size));
+        if (_stackBuffer == null || _stackBuffer.Length < size) {
+            _stackBuffer = new DreamValue[size];
+            _stackOwnedBuffer = new bool[size];
+        }
+
+        _stack = _stackBuffer;
+        _stackOwned = _stackOwnedBuffer!;
+    }
 
     public int CountStackReferences(DreamObject dreamObject) {
         var count = 0;
@@ -839,6 +857,80 @@ public sealed class DMProcState : ProcState {
         _stackOwned[_stackIndex] = false;
         value.DecRef();
         return value.UnsafeGetValueAsFloat();
+    }
+
+    /// <summary>Gets the top two values if both are floats. The stack does not change.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool TryPeekFloats(out float first, out float second) {
+        ref var firstValue = ref _stack[_stackIndex - 2];
+        ref var secondValue = ref _stack[_stackIndex - 1];
+
+        return firstValue.TryGetValueAsFloat(out first) & secondValue.TryGetValueAsFloat(out second);
+    }
+
+    /// <summary>
+    /// Replaces the top two values with a float. Use only after <see cref="TryPeekFloats"/> is true:
+    /// floats hold no refs, so this does no ref count work.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void ReplaceFloats(float result) {
+        _stackIndex -= 1;
+        _stackOwned[_stackIndex] = false;
+        _stack[_stackIndex - 1] = new DreamValue(result);
+    }
+
+    /// <summary>Pushes the value of a reference. Same result as GetReferenceValue() then Push().</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void PushReferenceValue(DreamReference reference) {
+        // Locals and arguments go straight to the stack, with one IncRef and no copy through GetReferenceValue()
+        switch (reference.Type) {
+            case DMReference.Type.Argument:
+                Push(_localVariables[reference.Value]);
+                return;
+            case DMReference.Type.Local:
+                Push(_localVariables[ArgumentCount + reference.Value]);
+                return;
+            default:
+                PushReferenceValueSlow(reference);
+                return;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void PushReferenceValueSlow(DreamReference reference) {
+        using var value = GetReferenceValue(reference);
+        Push(value);
+    }
+
+    /// <summary>
+    /// Pops the top value into a local or argument. The ref of the stack goes to the variable, so no IncRef and DecRef.
+    /// False for other references, and the stack does not change.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool TryPopIntoLocal(DreamReference reference) {
+        int id;
+        switch (reference.Type) {
+            case DMReference.Type.Local:
+                id = ArgumentCount + reference.Value;
+                break;
+            case DMReference.Type.Argument:
+                id = reference.Value;
+                if ((uint)id >= (uint)ArgumentCount)
+                    return false; // SetArgument() gives the error
+                break;
+            default:
+                return false;
+        }
+
+        _stackIndex -= 1;
+        var value = _stack[_stackIndex];
+        _stack[_stackIndex] = DreamValue.Null;
+        _stackOwned[_stackIndex] = false;
+
+        // Same order as SetLocal(): release the old value, then store
+        _localVariables[id].DecRef();
+        _localVariables[id] = value;
+        return true;
     }
 
     public void PopDrop() {

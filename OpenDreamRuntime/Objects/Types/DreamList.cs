@@ -314,6 +314,28 @@ public class DreamList : DreamObject, IDreamList {
             return 0;
         if (end == 0 || end > _values.Count) end = _values.Count + 1;
 
+        if (start >= 1) {
+            // Numbers and text match only by Equals(). Compare in place, without the list and vector checks.
+            var values = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_values);
+            if (value.TryGetValueAsFloat(out var number)) {
+                for (int i = start; i < end; i++) {
+                    if (values[i - 1].TryGetValueAsFloat(out var item) && item.Equals(number))
+                        return i;
+                }
+
+                return 0;
+            }
+
+            if (value.TryGetValueAsString(out var text)) {
+                for (int i = start; i < end; i++) {
+                    if (values[i - 1].TryGetValueAsString(out var item) && string.Equals(item, text, StringComparison.Ordinal))
+                        return i;
+                }
+
+                return 0;
+            }
+        }
+
         value.TryGetValueAsDreamList(out var valueList);
         value.TryGetValueAsDreamObject<DreamObjectVector>(out var valueVector);
         for (int i = start; i < end; i++) {

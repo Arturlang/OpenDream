@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using OpenDreamRuntime.Objects.Types;
 using System.Globalization;
 using System.Text;
+using System.Threading;
 using OpenDreamRuntime.Map;
 
 namespace OpenDreamRuntime.Procs.Native;
@@ -208,6 +209,84 @@ internal static partial class DreamProcNativeHelpers {
         }
 
         return tiles;
+    }
+
+    /// <summary>
+    /// Tiles and cells for one view() call. view() uses them again on the next call, so it does not make new tiles each time.
+    /// </summary>
+    public sealed class ViewBuffer(int width, int height) {
+        public readonly int Width = width, Height = height;
+
+        /// <summary>The tiles for the view algorithm. Null where there is no cell.</summary>
+        public readonly ViewAlgorithm.Tile?[,] Tiles = new ViewAlgorithm.Tile?[width, height];
+
+        /// <summary>The cell of each tile, so the caller does not find it again</summary>
+        public readonly IDreamMapManager.Cell?[,] Cells = new IDreamMapManager.Cell?[width, height];
+
+        public readonly ViewAlgorithm.Tile[,] TileObjects = new ViewAlgorithm.Tile[width, height];
+    }
+
+    // Larger buffers are not kept
+    private const int MaxKeptViewBufferTiles = 4096;
+    private static ViewBuffer? _keptViewBuffer;
+
+    public static ViewBuffer RentViewBuffer(int width, int height) {
+        // Exchange, so that a second user at the same time gets a new buffer
+        var buffer = Interlocked.Exchange(ref _keptViewBuffer, null);
+        if (buffer == null || buffer.Width != width || buffer.Height != height)
+            buffer = new ViewBuffer(width, height);
+        return buffer;
+    }
+
+    public static void ReturnViewBuffer(ViewBuffer buffer) {
+        if (buffer.Width * buffer.Height <= MaxKeptViewBufferTiles)
+            _keptViewBuffer = buffer;
+    }
+
+    /// <summary>
+    /// Same as the other CollectViewData, but fills a buffer. It also keeps the cell of each tile.
+    /// </summary>
+    public static void CollectViewData(AtomManager atomManager, IDreamMapManager mapManager, (int X, int Y, int Z) eyePos, ViewBuffer buffer) {
+        var tiles = buffer.Tiles;
+        var cells = buffer.Cells;
+        var tileObjects = buffer.TileObjects;
+        int width = buffer.Width, height = buffer.Height;
+
+        for (int viewX = 0; viewX < width; viewX++) {
+            for (int viewY = 0; viewY < height; viewY++) {
+                int deltaX = -(width / 2) + viewX;
+                int deltaY = -(height / 2) + viewY;
+
+                if (!mapManager.TryGetCellAt((eyePos.X + deltaX, eyePos.Y + deltaY), eyePos.Z, out var cell)) {
+                    tiles[viewX, viewY] = null;
+                    cells[viewX, viewY] = null;
+                    continue;
+                }
+
+                var tile = tileObjects[viewX, viewY] ??= new ViewAlgorithm.Tile();
+                tile.Opaque = atomManager.MustGetAppearance(cell.Turf)?.Opacity ?? false;
+                tile.Luminosity = 0;
+                tile.InfraredLuminosity = 0;
+                tile.DeltaX = deltaX;
+                tile.DeltaY = deltaY;
+                tile.Vis = 0;
+                tile.Vis2 = 0;
+                tile.Visibility = 0;
+
+                // One opaque movable is sufficient
+                if (!tile.Opaque) {
+                    foreach (var movable in cell.Movables) {
+                        if (atomManager.MustGetAppearance(movable)?.Opacity ?? false) {
+                            tile.Opaque = true;
+                            break;
+                        }
+                    }
+                }
+
+                tiles[viewX, viewY] = tile;
+                cells[viewX, viewY] = cell;
+            }
+        }
     }
 
     public static DreamValue HandleViewersHearers(NativeProc.Bundle bundle, DreamObject? usr, bool ignoreLight) {

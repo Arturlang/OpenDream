@@ -23,10 +23,7 @@ namespace OpenDreamRuntime.Procs {
         #region Values
 
         public static ProcStatus PushReferenceValue(DMProcState state) {
-            var reference = state.ReadReference();
-            using var value = state.GetReferenceValue(reference);
-
-            state.Push(value);
+            state.PushReferenceValue(state.ReadReference());
             return ProcStatus.Continue;
         }
 
@@ -869,6 +866,11 @@ namespace OpenDreamRuntime.Procs {
         #region Math
 
         public static ProcStatus Add(DMProcState state) {
+            if (state.TryPeekFloats(out var firstNum, out var secondNum)) {
+                state.ReplaceFloats(firstNum + secondNum);
+                return ProcStatus.Continue;
+            }
+
             using var second = state.Pop();
             using var first = state.Pop();
 
@@ -1277,6 +1279,12 @@ namespace OpenDreamRuntime.Procs {
         }
 
         public static ProcStatus Divide(DMProcState state) {
+            // Division by zero takes the slow path, which pops before it throws
+            if (state.TryPeekFloats(out var firstNum, out var secondNum) && secondNum != 0) {
+                state.ReplaceFloats(firstNum / secondNum);
+                return ProcStatus.Continue;
+            }
+
             using var second = state.Pop();
             using var first = state.Pop();
 
@@ -1408,6 +1416,11 @@ namespace OpenDreamRuntime.Procs {
         }
 
         public static ProcStatus Multiply(DMProcState state) {
+            if (state.TryPeekFloats(out var firstNum, out var secondNum)) {
+                state.ReplaceFloats(firstNum * secondNum);
+                return ProcStatus.Continue;
+            }
+
             using var second = state.Pop();
             using var first = state.Pop();
 
@@ -1518,6 +1531,11 @@ namespace OpenDreamRuntime.Procs {
         }
 
         public static ProcStatus Subtract(DMProcState state) {
+            if (state.TryPeekFloats(out var firstNum, out var secondNum)) {
+                state.ReplaceFloats(firstNum - secondNum);
+                return ProcStatus.Continue;
+            }
+
             using var second = state.Pop();
             using var first = state.Pop();
             DreamValue output = default;
@@ -3498,6 +3516,9 @@ namespace OpenDreamRuntime.Procs {
 
         public static ProcStatus AssignNoPush(DMProcState state) {
             DreamReference reference = state.ReadReference();
+            if (state.TryPopIntoLocal(reference))
+                return ProcStatus.Continue;
+
             using var value = state.Pop();
 
             state.AssignReference(reference, value);
@@ -3542,10 +3563,7 @@ namespace OpenDreamRuntime.Procs {
             int count = state.ReadInt();
 
             for (int i = 0; i < count; i++) {
-                var reference = state.ReadReference();
-                using var value = state.GetReferenceValue(reference);
-
-                state.Push(value);
+                state.PushReferenceValue(state.ReadReference());
             }
 
             return ProcStatus.Continue;

@@ -72,7 +72,7 @@ public static class ViewAlgorithm {
 
                 while (y <= upperY && y < height) {
                     var tile = tiles[x, y];
-                    if (tile != null && CheckNeighborsVis(tiles, true, x, y, d)) {
+                    if (tile != null && CheckNeighborsVis(tiles, width, height, true, x, y, d)) {
                         tile.Vis2 = (tile.Opaque) ? -1 : d + 1;
                     }
 
@@ -108,7 +108,7 @@ public static class ViewAlgorithm {
 
                 void UpdateTile(int y) {
                     if (y >= 0 && y < height && tiles[x, y] is { } tile) {
-                        if (CheckNeighborsVis(tiles, false, x, y, d)) {
+                        if (CheckNeighborsVis(tiles, width, height, false, x, y, d)) {
                             if (tile.Opaque) {
                                 tile.Vis = -1;
                             } else if (tile.Vis2 != 0) {
@@ -178,10 +178,10 @@ public static class ViewAlgorithm {
                     }
                 }
 
-                if (IsCorner(tiles, x, y, 1, 1) ||
-                    IsCorner(tiles, x, y, 1, -1) ||
-                    IsCorner(tiles, x, y, -1, -1) ||
-                    IsCorner(tiles, x, y, -1, 1)) {
+                if (IsCorner(tiles, width, height, x, y, 1, 1) ||
+                    IsCorner(tiles, width, height, x, y, 1, -1) ||
+                    IsCorner(tiles, width, height, x, y, -1, -1) ||
+                    IsCorner(tiles, width, height, x, y, -1, 1)) {
                     BoundaryTiles.Add(tile);
                 }
             }
@@ -211,10 +211,7 @@ public static class ViewAlgorithm {
     /// <summary>
     /// Checks if any of a tile's neighbors have Vis == d or Vis2 == d
     /// </summary>
-    private static bool CheckNeighborsVis(Tile?[,] tiles, bool checkingVis2, int x, int y, int d) {
-        var width = tiles.GetLength(0);
-        var height = tiles.GetLength(1);
-
+    private static bool CheckNeighborsVis(Tile?[,] tiles, int width, int height, bool checkingVis2, int x, int y, int d) {
         for (int neighborX = Math.Max(x - 1, 0); neighborX < Math.Min(x + 2, width); neighborX++) {
             for (int neighborY = Math.Max(y - 1, 0); neighborY < Math.Min(y + 2, height); neighborY++) {
                 if (neighborX == x && neighborY == y) // Not a neighbor
@@ -237,10 +234,10 @@ public static class ViewAlgorithm {
     /// <summary>
     /// Checks whether this tile fits the definition of a "corner"
     /// </summary>
-    private static bool IsCorner(Tile?[,] tiles, int x, int y, int deltaX, int deltaY) {
+    private static bool IsCorner(Tile?[,] tiles, int width, int height, int x, int y, int deltaX, int deltaY) {
         int diagonalX = x + deltaX;
         int diagonalY = y + deltaY;
-        if (diagonalX < 0 || diagonalY < 0 || diagonalX >= tiles.GetLength(0) || diagonalY >= tiles.GetLength(1))
+        if (diagonalX < 0 || diagonalY < 0 || diagonalX >= width || diagonalY >= height)
             return false; // Out of bounds
 
         var diagonal = tiles[diagonalX, diagonalY];

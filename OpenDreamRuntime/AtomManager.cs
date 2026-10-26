@@ -83,6 +83,8 @@ public sealed partial class AtomManager {
 
     private readonly Dictionary<EntityUid, DreamObjectMovable> _entityToAtom = new();
     private readonly Dictionary<DreamObjectDefinition, MutableAppearance> _definitionAppearanceCache = new();
+    // The shared appearance of each type's default. The strong reference keeps it registered.
+    private readonly Dictionary<DreamObjectDefinition, ImmutableAppearance> _definitionSharedAppearance = new();
     private readonly Dictionary<DreamObjectDefinition, AtomMouseEvents> _enabledMouseEvents = new();
 
     private ServerAppearanceSystem? AppearanceSystem {
@@ -155,12 +157,18 @@ public sealed partial class AtomManager {
         var entity = _entityManager.SpawnEntity(null, new MapCoordinates(0, 0, MapId.Nullspace));
 
         DMISpriteComponent sprite = _entityManager.AddComponent<DMISpriteComponent>(entity);
-        var appearance = GetAppearanceFromDefinition(movable.ObjectDefinition);
+        var def = movable.ObjectDefinition;
         // Shared: atoms of a type start with the same appearance
-        if (AppearanceSystem != null)
-            DMISpriteSystem.SetSpriteAppearance(new(entity, sprite), AppearanceSystem.AddAppearance(appearance));
-        else
-            SetSpriteAppearance(new(entity, sprite), appearance);
+        if (AppearanceSystem != null) {
+            if (!_definitionSharedAppearance.TryGetValue(def, out var shared)) {
+                shared = AppearanceSystem.AddAppearance(GetAppearanceFromDefinition(def));
+                _definitionSharedAppearance.Add(def, shared);
+            }
+
+            DMISpriteSystem.SetSpriteAppearance(new(entity, sprite), shared);
+        } else {
+            SetSpriteAppearance(new(entity, sprite), GetAppearanceFromDefinition(def));
+        }
 
         _entityToAtom.Add(entity, movable);
         return entity;
