@@ -201,7 +201,8 @@ public class DreamObject {
 
         int oldRefCount = RefCount;
         RefCount++;
-        TraceRefChange("inc", oldRefCount, RefCount);
+        if (RefTraceType != null)
+            TraceRefChange("inc", oldRefCount, RefCount);
     }
 
     public void DecRef() {
@@ -210,7 +211,8 @@ public class DreamObject {
 
         int oldRefCount = RefCount;
         RefCount--;
-        TraceRefChange("dec", oldRefCount, RefCount);
+        if (RefTraceType != null)
+            TraceRefChange("dec", oldRefCount, RefCount);
         if (RefCount != 0)
             return;
 
@@ -440,7 +442,7 @@ public class DreamObject {
                 return true;
             default:
                 var success =
-                    (ObjectDefinition.GlobalVariables.TryGetValue(varName, out var globalIndex) && ObjectDefinition.DreamManager.Globals.TryGetValue(globalIndex, out value)) ||
+                    (ObjectDefinition.GlobalVariables.Count != 0 && ObjectDefinition.GlobalVariables.TryGetValue(varName, out var globalIndex) && ObjectDefinition.DreamManager.Globals.TryGetValue(globalIndex, out value)) ||
                     TryGetInstanceOrDefault(varName, out value);
 
                 value.IncRef();
@@ -462,14 +464,16 @@ public class DreamObject {
             default:
                 if (ObjectDefinition.ConstVariables is not null && ObjectDefinition.ConstVariables.Contains(varName))
                     throw new DMException($"Cannot set const var \"{varName}\" on {ObjectDefinition.Type}");
-                if (ObjectDefinition.GlobalVariables.TryGetValue(varName, out var globalIndex)) {
+                if (ObjectDefinition.GlobalVariables.Count != 0 && ObjectDefinition.GlobalVariables.TryGetValue(varName, out var globalIndex)) {
                     DreamManager.SetGlobal(globalIndex, value);
                     break;
                 }
-                if (!ObjectDefinition.Variables.ContainsKey(varName))
+
+                // One name lookup gives both the check and the slot
+                if (!ObjectDefinition.TryGetDeclaredVarSlot(varName, out var slot))
                     throw new DMException($"Cannot set var \"{varName}\" on {ObjectDefinition.Type}");
 
-                SetVariableValue(varName, value);
+                SetSlotValue(slot, value);
                 break;
         }
     }
@@ -496,9 +500,12 @@ public class DreamObject {
     public void SetVariableValue(string name, DreamValue value) {
         DebugTools.Assert(!Deleted, "Cannot call SetVariableValue() on a deleted object");
 
+        SetSlotValue(ObjectDefinition.GetOrCreateVarSlot(name), value);
+    }
+
+    private void SetSlotValue(int slot, DreamValue value) {
         value.IncRef();
 
-        var slot = ObjectDefinition.GetOrCreateVarSlot(name);
         var index = IndexOfSlot(slot);
         if (index >= 0) {
             _varValues![index].DecRef();

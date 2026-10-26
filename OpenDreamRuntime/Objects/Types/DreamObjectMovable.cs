@@ -287,8 +287,8 @@ public class DreamObjectMovable : DreamObjectAtom {
             case DreamObjectTurf turf:
                 var zLevelEntity = DreamMapManager.GetZLevelEntity(turf.Z);
                 if (zLevelEntity != EntityUid.Invalid) {
-                    TransformSystem.SetParent(Entity, zLevelEntity);
-                    TransformSystem.SetWorldPosition(Entity, new Vector2(turf.X, turf.Y));
+                    // One move, local to the z-level grid. SetWorldPosition searched for the grid at the point.
+                    TransformSystem.SetCoordinates(Entity, new EntityCoordinates(zLevelEntity, new Vector2(turf.X, turf.Y)));
                 }
 
                 turf.Cell.Movables.Add(this);
@@ -306,7 +306,9 @@ public class DreamObjectMovable : DreamObjectAtom {
                 }
                 break;
             case null:
-                TransformSystem.SetParent(Entity, MapManager.GetMapOrInvalid(MapId.Nullspace));
+                // A new entity is already in nullspace. Moving it there again costs a full engine move.
+                if (_transformComponent.ParentUid.IsValid())
+                    TransformSystem.SetParent(Entity, MapManager.GetMapOrInvalid(MapId.Nullspace));
                 if (_hasLocRef) {
                     ReleaseLocRef();
                     _hasLocRef = false;

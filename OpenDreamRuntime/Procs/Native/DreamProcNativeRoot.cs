@@ -2017,15 +2017,19 @@ internal static class DreamProcNativeRoot {
     /// A range of "WxH" is a rectangle; an even size has its extra row and column below and to the left.
     /// </summary>
     private static DreamValue ViewOrRange(NativeProc.Bundle bundle, DreamObject? usr, bool isView, bool excludeCenter) {
-        DreamList list = bundle.ObjectTree.CreateList();
         (DreamObjectAtom? center, ViewRange range) = DreamProcNativeHelpers.ResolveViewArguments(bundle.DreamManager, usr as DreamObjectAtom, bundle.Arguments);
         if (center is null)
-            return new DreamValue(list);
+            return new DreamValue(bundle.ObjectTree.CreateList());
 
+        // Room for each turf and its area, so the list does not grow many times
+        bool walksMap = range.Width > 0 && range.Height > 0 && center is not DreamObjectMovable { Loc: { } and not DreamObjectTurf };
+        DreamList list = bundle.ObjectTree.CreateList(walksMap ? Math.Min(range.Width * range.Height + 1, 1024) : 0);
+
+        // Contents of the center, areas, and atoms in a container. Turfs and movables of cells go in only when hasPreAdded.
         HashSet<DreamObject> added = new();
-        HashSet<DreamObject> excluded = new();
+        HashSet<DreamObject>? excluded = null;
         if (excludeCenter) {
-            excluded.Add(center);
+            excluded = new() { center };
             if (center.TryGetVariable("contents", out var excludedContents) && excludedContents.TryGetValueAsDreamList(out var excludedList)) {
                 foreach (var item in excludedList.EnumerateValues()) {
                     if (item.TryGetValueAsDreamObject(out var itemObject) && itemObject != null)
@@ -2039,9 +2043,24 @@ internal static class DreamProcNativeRoot {
         var atomManager = bundle.AtomManager;
         var objectTree = bundle.ObjectTree;
 
+        // Set before the map walk. False when no atom went in before it.
+        bool hasPreAdded = true;
+
         bool Add(DreamObjectAtom? atom) {
-            if (atom == null || excluded.Contains(atom) || !added.Add(atom))
+            if (atom == null || (excluded != null && excluded.Contains(atom)) || !added.Add(atom))
                 return false;
+            return AddVisible(atom);
+        }
+
+        // For the turf and movables of a cell. The walk finds each of them one time only,
+        // so they can only be a copy of an atom that went in before the walk.
+        bool AddFromCell(DreamObjectAtom? atom) {
+            if (atom == null || (excluded != null && excluded.Contains(atom)) || (hasPreAdded && !added.Add(atom)))
+                return false;
+            return AddVisible(atom);
+        }
+
+        bool AddVisible(DreamObjectAtom atom) {
             if (!isView && atom != center && !DreamProcNativeHelpers.IsObjectVisible(atomManager, objectTree, atom, center))
                 return false;
 
@@ -2050,11 +2069,15 @@ internal static class DreamProcNativeRoot {
         }
 
         // Each turf comes before its area and its contents. The area comes with the first turf of it in the list.
+        DreamObjectArea? lastArea = null;
         void AddCell(IDreamMapManager.Cell cell) {
-            if (Add(cell.Turf))
-                Add(cell.Area);
+            // An area that was tried before is in "added" or "excluded", so do not hash it again
+            if (AddFromCell(cell.Turf) && cell.Area != lastArea) {
+                lastArea = cell.Area;
+                Add(lastArea);
+            }
             foreach (var movable in cell.Movables)
-                Add(movable);
+                AddFromCell(movable);
         }
 
         void AddContents(DreamObjectAtom atom) {
@@ -2085,12 +2108,15 @@ internal static class DreamProcNativeRoot {
         if (range.Width <= 0 || range.Height <= 0)
             return new DreamValue(list);
 
+        hasPreAdded = added.Count > 0;
+
         var eyePos = atomManager.GetAtomPosition(center);
         var mapManager = bundle.MapManager;
-        ViewAlgorithm.Tile?[,]? viewData = null;
+        DreamProcNativeHelpers.ViewBuffer? viewBuffer = null;
         if (isView) {
-            viewData = DreamProcNativeHelpers.CollectViewData(atomManager, mapManager, eyePos, range);
-            ViewAlgorithm.CalculateVisibility(viewData);
+            viewBuffer = DreamProcNativeHelpers.RentViewBuffer(range.Width, range.Height);
+            DreamProcNativeHelpers.CollectViewData(atomManager, mapManager, eyePos, viewBuffer);
+            ViewAlgorithm.CalculateVisibility(viewBuffer.Tiles);
         }
 
         // Rings out from the center; in a ring, by x and then by y
@@ -2099,16 +2125,30 @@ internal static class DreamProcNativeRoot {
         int rings = Math.Max(Math.Max(-minX, maxX), Math.Max(-minY, maxY));
         for (int ring = 0; ring <= rings; ring++) {
             for (int dx = -ring; dx <= ring; dx++) {
-                for (int dy = -ring; dy <= ring; dy++) {
-                    if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != ring || dx < minX || dx > maxX || dy < minY || dy > maxY)
+                if (dx < minX || dx > maxX)
+                    continue;
+
+                // On the left and right sides of the ring, all of the column. Between them, only the bottom and top cells.
+                int dyStep = (dx == -ring || dx == ring) ? 1 : 2 * ring;
+                for (int dy = -ring; dy <= ring; dy += dyStep) {
+                    if (dy < minY || dy > maxY)
                         continue;
-                    if (viewData != null && viewData[dx - minX, dy - minY] is not { IsVisible: true })
-                        continue;
-                    if (mapManager.TryGetCellAt((eyePos.X + dx, eyePos.Y + dy), eyePos.Z, out var cell))
+
+                    if (viewBuffer != null) {
+                        if (viewBuffer.Tiles[dx - minX, dy - minY] is not { IsVisible: true })
+                            continue;
+
+                        // A tile has a cell
+                        AddCell(viewBuffer.Cells[dx - minX, dy - minY]!);
+                    } else if (mapManager.TryGetCellAt((eyePos.X + dx, eyePos.Y + dy), eyePos.Z, out var cell)) {
                         AddCell(cell);
+                    }
                 }
             }
         }
+
+        if (viewBuffer != null)
+            DreamProcNativeHelpers.ReturnViewBuffer(viewBuffer);
 
         return new DreamValue(list);
     }

@@ -152,10 +152,12 @@ public struct DreamValue : IDisposable, IEquatable<DreamValue> {
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Dispose() {
         DecRef();
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void IncRef() {
         if (Type != DreamValueType.DreamObject || _refValue == null)
             return;
@@ -163,6 +165,7 @@ public struct DreamValue : IDisposable, IEquatable<DreamValue> {
         Unsafe.As<DreamObject>(_refValue).IncRef();
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void DecRef() {
         if (Type != DreamValueType.DreamObject || _refValue == null)
             return;

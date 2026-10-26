@@ -268,6 +268,33 @@ def cmd_micro(a):
     print("\n" + text + f"\n\nsaved {OUT / 'micro.txt'}")
 
 
+def cmd_profile(a):
+    """profile <case> [--secs N] [--top N]: runs one micro case on OD for longer and samples the server with
+    dotnet-trace while it runs, then ranks self and inclusive time on the game thread."""
+    case, secs, top = a[0], int(opt(a, "--secs", "5")), opt(a, "--top", "35")
+    procs.stop()
+    d = micro_build(["--only", case, "--budget", str(secs + 4)])
+    prog = d / "progress_od.txt"
+    if prog.exists():
+        prog.unlink()
+    pid = spawn_server("od", d, d / "scene.json", OUT / "profile_od.log")
+    try:
+        t0 = time.time()
+        while not (prog.exists() and "\nB\t" in "\n" + prog.read_text(encoding="utf-8", errors="replace")):
+            if time.time() - t0 > 60:
+                raise SystemExit(f"case '{case}' never started (see {OUT / 'profile_od.log'})")
+            time.sleep(0.1)
+        time.sleep(1)  # past the first tick and the JIT
+        out = OUT / f"profile_{re.sub(r'[^a-z0-9]+', '_', case.lower())}.nettrace"
+        subprocess.run(["dotnet-trace", "collect", "-p", str(pid), "--profile", opt(a, "--mode", "dotnet-sampled-thread-time"),
+                        "--duration", f"00:00:00:{secs:02d}", "--format", "speedscope", "-o", str(out)],
+                       check=True, capture_output=True)
+    finally:
+        procs.stop()
+    subprocess.run([sys.executable, "-I", str(HERE.parent / "speedscope.py"), str(out.with_suffix(".speedscope.json")),
+                    "auto", top])
+
+
 # --- tgmc --------------------------------------------------------------------------------------------------
 
 SOURCE_DIRS = ("code", "interface", "modular_RUtils", "_maps", "maps")
@@ -308,7 +335,7 @@ def tgmc_compile(game, dme, engines, mode):
     return out
 
 
-def tgmc_run(engine, game, dme, idle, dump):
+def tgmc_run(engine, game, dme, idle, dump, trace=0):
     logdir = game / "data" / "logs" / f"odperf_{engine}"
     if logdir.exists():
         shutil.rmtree(logdir, ignore_errors=True)
@@ -340,7 +367,11 @@ def tgmc_run(engine, game, dme, idle, dump):
         print(f"{engine}: initialized in {res['boot_s']:.0f}s at {res['init_mb']:.0f} MB; idling {idle}s", flush=True)
         s.mark("idle")
         _, _, _, cpu0 = s.last()
-        time.sleep(idle)
+        if trace and engine == "od":
+            res["trace"] = str(trace_server(pid, trace, "tgmc_idle"))
+            time.sleep(max(0.0, idle - trace))
+        else:
+            time.sleep(idle)
         _, _, mb, cpu1 = s.last()
         idle_mb = s.mb("idle")
         res.update(idle_cpu_pct=100 * (cpu1 - cpu0) / idle, idle_end_mb=mb,
@@ -351,6 +382,20 @@ def tgmc_run(engine, game, dme, idle, dump):
         s.stop()
         procs.stop()
     return res
+
+
+def trace_server(pid, secs, name):
+    """Samples the OD server's threads for secs (dotnet-trace) and writes a speedscope file and a summary."""
+    out = OUT / f"{name}.nettrace"
+    subprocess.run(["dotnet-trace", "collect", "-p", str(pid), "--profile", "dotnet-sampled-thread-time",
+                    "--duration", f"00:00:00:{secs:02d}", "--format", "speedscope", "-o", str(out)],
+                   check=True, capture_output=True)
+    ss = out.with_suffix(".speedscope.json")
+    r = subprocess.run([sys.executable, "-I", str(HERE.parent / "speedscope.py"), str(ss), "auto", "50"],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    summary = OUT / f"{name}_profile.txt"
+    summary.write_text(r.stdout, encoding="utf-8")
+    return summary
 
 
 def heap_audit(pid):
@@ -444,7 +489,7 @@ def cmd_tgmc(a):
     for e, r in tgmc_compile(game, dme, engines, opt(a, "--compile", "auto")).items():
         res[e].update(r)
     for e in engines:
-        res[e].update(tgmc_run(e, game, dme, idle, "--dump" in a))
+        res[e].update(tgmc_run(e, game, dme, idle, "--dump" in a, int(opt(a, "--trace", "0"))))
     save("tgmc", opt(a, "--save", "latest"), res)
     text = tgmc_report(res, base)
     (OUT / "tgmc.txt").write_text(text, encoding="utf-8")
@@ -452,7 +497,7 @@ def cmd_tgmc(a):
 
 
 def main(a):
-    cmds = {"micro": cmd_micro, "tgmc": cmd_tgmc, "heap": cmd_heap}
+    cmds = {"micro": cmd_micro, "tgmc": cmd_tgmc, "heap": cmd_heap, "profile": cmd_profile}
     if not a or a[0] not in cmds:
         raise SystemExit(__doc__)
     cmds[a[0]](a[1:])

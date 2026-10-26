@@ -342,6 +342,11 @@ public sealed class DreamObjectDefinition {
         return _layout.TryGetSlot(variableName, out _);
     }
 
+    /// <summary>Slot for a variable this type declares. Unlike <see cref="TryGetVarSlot"/>, runtime-only slots do not count.</summary>
+    public bool TryGetDeclaredVarSlot(string name, out int slot) {
+        return _layout.TryGetSlot(name, out slot);
+    }
+
     public bool TryGetVariable(string varName, out DreamValue value) {
         if (_layout.TryGetSlot(varName, out var slot)) {
             value = GetSlotDefault(slot);

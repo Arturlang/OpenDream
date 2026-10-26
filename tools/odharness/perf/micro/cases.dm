@@ -80,6 +80,7 @@
 	var/datum/perf_thing/a/b/c/d/e/f/g/Deep = new
 	var/obj/perf_obj/O = new(locate(10, 10, 1))
 	var/obj/perf_obj/Mover = new(locate(5, 5, 1))
+	var/obj/perf_obj/Hopper = new
 	var/icon/I = icon('test.dmi', "grad")
 	var/image/Img = image('test.dmi', "solid")
 	var/matrix/M = matrix()
@@ -104,6 +105,8 @@
 	PERF("new/del deep datum", x = new /datum/perf_thing/a/b/c/d/e/f/g)
 	PERF("new datum, explicit del", del(new /datum/perf_thing))
 	PERF("new/del obj on turf", del(new /obj/perf_obj(locate(3, 3, 1))))
+	PERF("new/del obj, null loc", del(new /obj/perf_obj))
+	PERF("obj loc to turf and back", Hopper.loc = locate(7, 7, 1); Hopper.loc = null)
 
 	// Text
 	PERF("string interpolate", x = "a[y]b")
