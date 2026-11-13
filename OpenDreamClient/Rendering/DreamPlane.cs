@@ -141,7 +141,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 continue;
             }
 
-            var texture = sprite.MainIcon?.LastRenderedTexture;
+            var texture = sprite.RenderedTexture;
             if (texture == null) {
                 if (stats != null)
                     stats.SpriteNoTexture++;
