@@ -321,27 +321,34 @@ internal static partial class DreamProcNativeHelpers {
             depth = bundle.DreamManager.WorldInstance.DefaultView.Range;
 
         foreach (var mob in bundle.MapManager.GetMobsInRange(centerPos, depth)) {
-            var (_, range) = ResolveViewArguments(bundle.DreamManager, mob, bundle.Arguments);
-            var eyePos = bundle.AtomManager.GetAtomPosition(mob);
-            var viewData = CollectViewData(bundle.AtomManager, bundle.MapManager, eyePos, range);
-
-            ViewAlgorithm.CalculateVisibility(viewData, ignoreLight);
-
-            for (int x = 0; x < viewData.GetLength(0); x++) {
-                for (int y = 0; y < viewData.GetLength(1); y++) {
-                    var tile = viewData[x, y];
-                    if (tile == null || tile.IsVisible == false)
-                        continue;
-
-                    if (centerPos.X == eyePos.X + tile.DeltaX && eyePos.Y + tile.DeltaY == centerPos.Y) {
-                        view.AddValue(new DreamValue(mob));
-                        break;
-                    }
-                }
-            }
+            if (MobSeesPosition(bundle, mob, centerPos, ignoreLight))
+                view.AddValue(new DreamValue(mob));
         }
 
         return new DreamValue(view);
+    }
+
+    /// <summary>
+    /// True when the center position is on a visible tile of the mob's view. Uses a kept buffer and looks at the
+    /// one tile that can hold the position: viewers() and hearers() call this for every mob in range, and the
+    /// new tile array per call was most of TGMC's spawn time.
+    /// </summary>
+    private static bool MobSeesPosition(NativeProc.Bundle bundle, DreamObjectMob mob, (int X, int Y, int Z) centerPos, bool ignoreLight) {
+        var (_, range) = ResolveViewArguments(bundle.DreamManager, mob, bundle.Arguments);
+        var eyePos = bundle.AtomManager.GetAtomPosition(mob);
+        int viewX = centerPos.X - eyePos.X + range.Width / 2;
+        int viewY = centerPos.Y - eyePos.Y + range.Height / 2;
+        if (viewX < 0 || viewY < 0 || viewX >= range.Width || viewY >= range.Height)
+            return false; // Outside the view rect: no tile can hold it
+
+        var buffer = RentViewBuffer(range.Width, range.Height);
+        try {
+            CollectViewData(bundle.AtomManager, bundle.MapManager, eyePos, buffer);
+            ViewAlgorithm.CalculateVisibility(buffer.Tiles, ignoreLight);
+            return buffer.Tiles[viewX, viewY] is { IsVisible: true };
+        } finally {
+            ReturnViewBuffer(buffer);
+        }
     }
 
     public static DreamValue HandleOviewersOhearers(NativeProc.Bundle bundle, DreamObject? usr, bool ignoreLight) {
@@ -381,26 +388,9 @@ internal static partial class DreamProcNativeHelpers {
             if (mob.X == centerPos.X && mob.Y == centerPos.Y)
                 continue;
 
-            if (centerPos.Z == mob.Z && Math.Abs(centerPos.X - mob.X) <= depth && Math.Abs(centerPos.Y - mob.Y) <= depth) {
-                (_, ViewRange range) = ResolveViewArguments(bundle.DreamManager, mob, bundle.Arguments);
-                var eyePos = bundle.AtomManager.GetAtomPosition(mob);
-                var viewData = CollectViewData(bundle.AtomManager, bundle.MapManager, eyePos, range);
-
-                ViewAlgorithm.CalculateVisibility(viewData, ignoreLight);
-
-                for (int x = 0; x < viewData.GetLength(0); x++) {
-                    for (int y = 0; y < viewData.GetLength(1); y++) {
-                        var tile = viewData[x, y];
-                        if (tile == null || tile.IsVisible == false)
-                            continue;
-
-                        if (centerPos.X == eyePos.X + tile.DeltaX && eyePos.Y + tile.DeltaY == centerPos.Y) {
-                            view.AddValue(new DreamValue(mob));
-                            break;
-                        }
-                    }
-                }
-            }
+            if (centerPos.Z == mob.Z && Math.Abs(centerPos.X - mob.X) <= depth && Math.Abs(centerPos.Y - mob.Y) <= depth &&
+                MobSeesPosition(bundle, mob, centerPos, ignoreLight))
+                view.AddValue(new DreamValue(mob));
         }
 
         return new DreamValue(view);
