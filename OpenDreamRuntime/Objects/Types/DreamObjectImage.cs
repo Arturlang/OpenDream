@@ -302,6 +302,8 @@ public sealed class DreamObjectImage : DreamObject {
                 if (AtomManager.IsValidAppearanceVar(varName) && (varName != "vis_flags" || IsMutableAppearance)) {
                     if (IsMutableAppearance) {
                         AtomManager.SetAppearanceVar(MutableAppearance!, varName, value);
+                        if (varName == "dir")
+                            MutableAppearance!.DirAssigned = true; // Even a set that is ignored: BYOND marks it too
                         break;
                     }
 

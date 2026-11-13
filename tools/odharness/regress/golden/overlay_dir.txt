@@ -1,0 +1,20 @@
+default parent 2	2 after NORTH 2
+default parent 8	2 after NORTH 2
+set_south parent 2	0 after NORTH 0
+set_south parent 8	0 after NORTH 0
+set_west parent 2	0 after NORTH 0
+set_west parent 8	0 after NORTH 0
+set_parent parent 2	0 after NORTH 0
+set_parent parent 8	0 after NORTH 0
+set_zero parent 2	0 after NORTH 0
+set_zero parent 8	0 after NORTH 0
+image_dir_east parent 2	4 after NORTH 4
+image_dir_east parent 8	4 after NORTH 4
+list_add parent 2	0 after NORTH 0
+list_add parent 8	0 after NORTH 0
+list_assign parent 2	0 after NORTH 0
+list_assign parent 8	0 after NORTH 0
+appearance_add parent 2 before: M.dir	8 appearance.dir 8
+appearance_add parent 2	0 after NORTH 0
+appearance_add parent 8 before: M.dir	8 appearance.dir 8
+appearance_add parent 8	0 after NORTH 0

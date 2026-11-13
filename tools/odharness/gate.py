@@ -98,9 +98,12 @@ def check_parity(suite):
 def check_smoke():
     run_py([HERE / "smoke" / "smoke.py"], HERE / "smoke")
     od = json.loads((HERE / "out" / "smoke" / "od.json").read_text("utf-8"))
+    by_file = HERE / "out" / "smoke" / "byond.json"
+    by = json.loads(by_file.read_text("utf-8")) if by_file.exists() else {"notices": []}
     fails = {f"test {k}" for k, v in od["tests"].items() if v["status"] == 1}
     fails |= {f"runtime {x}" for x in od["runtimes"]}
-    fails |= {f"notice {x}" for x in od["notices"]}
+    # A notice records a value; it fails only when BYOND logged a different one
+    fails |= {f"notice {x}" for x in set(od["notices"]) - set(by["notices"])}
     return fails
 
 

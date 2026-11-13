@@ -693,7 +693,10 @@ public sealed partial class AtomManager {
         }
 
         if (value.TryGetValueAsDreamObject<DreamObjectImage>(out var copyFromImage)) {
-            appearance = MustGetAppearance(copyFromImage).ToMutable();
+            // A /mutable_appearance is copied as is: the round trip through an immutable appearance lost DirAssigned
+            appearance = copyFromImage is { IsMutableAppearance: true, MutableAppearance: { } mutable }
+                ? MutableAppearance.GetCopy(mutable)
+                : MustGetAppearance(copyFromImage).ToMutable();
             return true;
         }
 
