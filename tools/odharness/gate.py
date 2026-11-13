@@ -1,0 +1,205 @@
+"""Gate: build what changed, run the checks the change can break, and compare failing cases with the accepted
+baseline by name (not by count). See README.md "Gate".
+
+    python -I gate.py [--checks a,b] [--all] [--accept] [--no-build] [--force]
+    python -I gate.py bisect <good> [<bad>] --checks a,b --case TEXT
+
+Checks: regress, smoke, render, parity:<suite> (default suites: geometry global text vars types).
+A check runs again only when one of its inputs (built binaries, its own tool files) is newer than at its last
+run; otherwise its last result is reused. --force runs every selected check. Exit 1 when a case fails that
+passed in the baseline. --accept stores the current results as the baseline.
+
+bisect copies this harness out of the tree (old commits may not have it), then runs `git bisect run` with one
+step per commit: build (exit 125 = skip when it does not build), run the checks, bad when a failing case
+contains TEXT.
+"""
+import json, os, re, shutil, subprocess, sys, time
+from pathlib import Path
+
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+HERE = Path(__file__).resolve().parent
+OD = Path(os.environ.get("OD_ROOT", HERE.parents[1]))
+OUT = HERE / "out" / "gate"
+STATE = OUT / "state.json"
+BASELINE = OUT / "baseline.json"
+PARITY_SUITES = ["geometry", "global", "text", "vars", "types"]
+
+# Project -> (build name, output, source roots). Sources newer than the output mean a build is due.
+PROJECTS = {
+    "compiler": ("DMCompiler", "bin/DMCompiler/DMCompiler.dll", ["DMCompiler", "OpenDreamShared"]),
+    "server": ("OpenDreamServer", "bin/Content.Server/OpenDreamRuntime.dll",
+               ["OpenDreamRuntime", "OpenDreamServer", "OpenDreamShared", "RobustToolbox/Robust.Server",
+                "RobustToolbox/Robust.Shared"]),
+    "client": ("OpenDreamClient", "bin/Content.Client/OpenDreamClient.dll",
+               ["OpenDreamClient", "OpenDreamShared", "RobustToolbox/Robust.Client", "RobustToolbox/Robust.Shared"]),
+}
+SOURCE_EXT = (".cs", ".csproj", ".dm", ".xaml", ".props", ".targets")
+
+
+def newest(paths, ext=None):
+    t = 0.0
+    for p in paths:
+        p = Path(p)
+        if p.is_file():
+            t = max(t, p.stat().st_mtime)
+            continue
+        for root, dirs, files in os.walk(p):
+            dirs[:] = [d for d in dirs if d not in ("bin", "obj", ".git", "out", "build", "__pycache__")]
+            for f in files:
+                if ext is None or f.endswith(ext):
+                    t = max(t, os.stat(os.path.join(root, f)).st_mtime)
+    return t
+
+
+def build(names):
+    for name in names:
+        project, output, roots = PROJECTS[name]
+        out = OD / output
+        if out.exists() and out.stat().st_mtime >= newest([OD / r for r in roots], SOURCE_EXT):
+            continue
+        t0 = time.time()
+        r = subprocess.run(["dotnet", "build", project, "-c", "Tools", "--nologo", "--no-restore",
+                            "-p:RunAnalyzers=false", "-p:NuGetAudit=false"], cwd=OD, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        errors = sorted({ln.strip() for ln in r.stdout.splitlines() if re.search(r": error [A-Z]+\d+", ln)})
+        if r.returncode or errors:
+            print(f"build {project} FAILED:\n" + "\n".join(errors[:15]))
+            return False
+        # dotnet leaves the dll alone when nothing changed; touch it so the stamp moves on
+        out.touch()
+        print(f"built {project} in {time.time() - t0:.0f}s", flush=True)
+    return True
+
+
+def bin_stamp(*names):
+    return max((OD / PROJECTS[n][1]).stat().st_mtime for n in names)
+
+
+def run_py(args, cwd):
+    return subprocess.run([sys.executable, "-I", "-u", *map(str, args)], cwd=cwd, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
+
+
+# Each check: (projects it needs, extra inputs, runner returning the set of failing case names)
+def check_regress():
+    r = run_py([HERE / "regress" / "regress.py"], HERE / "regress")
+    return {ln[5:].strip() for ln in r.stdout.splitlines() if ln.startswith("FAIL ")}
+
+
+def check_parity(suite):
+    r = run_py([HERE / "parity" / "run.py", suite, "--od-only"], HERE / "parity")
+    report = HERE / "out" / f"parity_{suite}__quick.txt"
+    if not report.exists():
+        return {f"(no report) {r.stdout[-300:]}"}
+    return {ln[7:].strip() for ln in report.read_text("utf-8", "replace").splitlines() if ln.startswith("[fail] ")}
+
+
+def check_smoke():
+    run_py([HERE / "smoke" / "smoke.py"], HERE / "smoke")
+    od = json.loads((HERE / "out" / "smoke" / "od.json").read_text("utf-8"))
+    fails = {f"test {k}" for k, v in od["tests"].items() if v["status"] == 1}
+    fails |= {f"runtime {x}" for x in od["runtimes"]}
+    fails |= {f"notice {x}" for x in od["notices"]}
+    return fails
+
+
+def check_render():
+    r = run_py([HERE / "parity" / "render.py", "render"], HERE / "parity")
+    return {ln.strip()[5:75].strip() for ln in r.stdout.splitlines() if ln.strip().startswith("FAIL ")}
+
+
+def checks():
+    c = {
+        "regress": (["compiler", "server"], [HERE / "regress"], check_regress),
+        "smoke": (["compiler", "server"], [HERE / "smoke", Path(r"E:\GithubRepos\TerraGov-Marine-Corps\code")],
+                  check_smoke),
+        "render": (["compiler", "server", "client"], [HERE / "parity" / "specs" / "render"], check_render),
+    }
+    for s in PARITY_SUITES:
+        c[f"parity:{s}"] = (["compiler", "server"], [HERE / "parity" / "specs" / s, HERE / "parity" / "golden"],
+                            lambda s=s: check_parity(s))
+    return c
+
+
+def load(p):
+    return json.loads(p.read_text("utf-8")) if p.exists() else {}
+
+
+def opt(a, name, default=None):
+    return a[a.index(name) + 1] if name in a else default
+
+
+def gate(a):
+    all_checks = checks()
+    names = opt(a, "--checks", "").split(",") if "--checks" in a else (
+        list(all_checks) if "--all" in a else ["regress", "smoke", *[f"parity:{s}" for s in PARITY_SUITES]])
+    unknown = [n for n in names if n not in all_checks]
+    if unknown:
+        raise SystemExit(f"unknown checks {unknown}; known: {', '.join(all_checks)}")
+    need = sorted({p for n in names for p in all_checks[n][0]})
+    if "--no-build" not in a and not build(need):
+        return 125
+    OUT.mkdir(parents=True, exist_ok=True)
+    state, base = load(STATE), load(BASELINE)
+    worse = False
+    t_all = time.time()
+    for n in names:
+        projects, extra, runner = all_checks[n]
+        stamp = max(bin_stamp(*projects), newest(extra))
+        prev = state.get(n)
+        if prev and prev["stamp"] == stamp and "--force" not in a:
+            fails, secs, note = set(prev["fails"]), 0.0, " (cached)"
+        else:
+            t0 = time.time()
+            fails = runner()
+            secs, note = time.time() - t0, ""
+            state[n] = {"stamp": stamp, "fails": sorted(fails), "secs": secs}
+            STATE.write_text(json.dumps(state, indent=1), "utf-8")
+        old = set(base.get(n, {}).get("fails", fails))
+        new_fail, new_pass = sorted(fails - old), sorted(old - fails)
+        worse |= bool(new_fail)
+        print(f"{'FAIL' if new_fail else 'ok  '} {n:18} {len(fails):5} failing, {len(new_fail)} new, "
+              f"{len(new_pass)} fixed  {secs:5.0f}s{note}", flush=True)
+        for x in new_fail[:15]:
+            print(f"       + {x[:160]}")
+        for x in new_pass[:5]:
+            print(f"       - {x[:160]}")
+    if "--accept" in a:
+        for n in names:
+            base[n] = {"fails": state[n]["fails"]}
+        BASELINE.write_text(json.dumps(base, indent=1), "utf-8")
+        print("baseline accepted")
+    print(f"gate: {'NEW FAILURES' if worse else 'ok'} in {time.time() - t_all:.0f}s")
+    if "--case" in a:
+        text = opt(a, "--case")
+        return 1 if any(text in x for n in names for x in state[n]["fails"]) else 0
+    return 1 if worse else 0
+
+
+def bisect(a):
+    good = a[1]
+    bad = a[2] if len(a) > 2 and not a[2].startswith("--") else "HEAD"
+    if "--case" not in a or "--checks" not in a:
+        raise SystemExit("bisect needs --checks and --case TEXT")
+    dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=OD, capture_output=True,
+                           text=True).stdout.strip()
+    if dirty:
+        raise SystemExit("bisect needs a clean tree (tracked files). Commit or stash first:\n" + dirty)
+    copy = OUT / "harness"
+    shutil.rmtree(copy, ignore_errors=True)
+    shutil.copytree(HERE, copy, ignore=shutil.ignore_patterns("out", "build", "__pycache__", "state.json"))
+    step = [sys.executable, "-I", str(copy / "gate.py"), "--force", *[x for x in a[1:] if x not in (good, bad)]]
+    env = dict(os.environ, OD_ROOT=str(OD))
+    subprocess.run(["git", "bisect", "start", bad, good], cwd=OD, check=True)
+    try:
+        subprocess.run(["git", "bisect", "run", *step], cwd=OD, env=env)
+        subprocess.run(["git", "bisect", "log"], cwd=OD)
+    finally:
+        subprocess.run(["git", "bisect", "reset"], cwd=OD)
+    return 0
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    sys.exit(bisect(args) if args[:1] == ["bisect"] else gate(args))
