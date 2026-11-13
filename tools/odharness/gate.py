@@ -4,7 +4,7 @@ baseline by name (not by count). See README.md "Gate".
     python -I gate.py [--checks a,b] [--all] [--accept] [--no-build] [--force]
     python -I gate.py bisect <good> [<bad>] --checks a,b --case TEXT
 
-Checks: regress, smoke, render, parity:<suite> (default suites: geometry global text vars types).
+Checks: regress, client, smoke, render, parity:<suite> (default suites: geometry global text vars types).
 A check runs again only when one of its inputs (built binaries, its own tool files) is newer than at its last
 run; otherwise its last result is reused. --force runs every selected check. Exit 1 when a case fails that
 passed in the baseline. --accept stores the current results as the baseline.
@@ -104,6 +104,15 @@ def check_smoke():
     return fails
 
 
+def check_client():
+    r = run_py([HERE / "regress" / "client.py"], HERE / "regress")
+    fails = set()
+    for ln in r.stdout.splitlines():
+        if ln.startswith("  ") and ": " in ln:
+            fails.add(ln.strip())
+    return fails
+
+
 def check_render():
     r = run_py([HERE / "parity" / "render.py", "render"], HERE / "parity")
     return {ln.strip()[5:75].strip() for ln in r.stdout.splitlines() if ln.strip().startswith("FAIL ")}
@@ -114,6 +123,8 @@ def checks():
         "regress": (["compiler", "server"], [HERE / "regress"], check_regress),
         "smoke": (["compiler", "server"], [HERE / "smoke", Path(r"E:\GithubRepos\TerraGov-Marine-Corps\code")],
                   check_smoke),
+        "client": (["compiler", "server", "client"], [HERE / "regress" / "client.py", HERE / "probe.py",
+                                                     HERE / "scenes"], check_client),
         "render": (["compiler", "server", "client"], [HERE / "parity" / "specs" / "render"], check_render),
     }
     for s in PARITY_SUITES:
@@ -133,7 +144,7 @@ def opt(a, name, default=None):
 def gate(a):
     all_checks = checks()
     names = opt(a, "--checks", "").split(",") if "--checks" in a else (
-        list(all_checks) if "--all" in a else ["regress", "smoke", *[f"parity:{s}" for s in PARITY_SUITES]])
+        list(all_checks) if "--all" in a else ["regress", "client", "smoke", *[f"parity:{s}" for s in PARITY_SUITES]])
     unknown = [n for n in names if n not in all_checks]
     if unknown:
         raise SystemExit(f"unknown checks {unknown}; known: {', '.join(all_checks)}")

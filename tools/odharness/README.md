@@ -32,7 +32,7 @@ Both are git-ignored.
 
 Run after every change, before a commit:
 
-    python -I gate.py                       # regress, smoke, parity suites; about 3.5 min, cached parts 0 s
+    python -I gate.py                       # regress, client, smoke, parity; about 4 min, cached parts 0 s
     python -I gate.py --checks regress,parity:geometry    # only what the change can break
     python -I gate.py --all                 # adds render (needs the client)
     python -I gate.py --accept              # the current failures become the baseline

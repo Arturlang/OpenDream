@@ -2,7 +2,7 @@
 
     python -I smoke.py [--game DIR] [--full] [--byond] [--save-baseline] [--json OUT]
 
-Builds odsmoke.dme next to tgmc.dme (UNIT_TESTS on, tests.dm included), compiles it when sources changed, runs
+Builds odsmoke.dme in out/smoke/world (junctions to the game folders) (UNIT_TESTS on, tests.dm included), compiles it when sources changed, runs
 it headless and reads data/unit_tests.json plus the runtime and notice lines. The BYOND result is cached until
 the dmb changes (--byond forces a run). Exit 1 when OD has a test result, notice or runtime that BYOND does not.
 """
@@ -28,24 +28,41 @@ def opt(a, name, default=None):
     return a[a.index(name) + 1] if name in a else default
 
 
-def make_dme(game):
+WORK = HERE.parent / "out" / "smoke" / "world"
+
+
+def make_work(game):
+    """A folder with junctions to the game's folders and its own odsmoke.dme, so nothing is written to the game's
+    root (other builds there pick up stray .dme files). Builds, data/ and logs stay in the work folder."""
+    import subprocess
+    WORK.mkdir(parents=True, exist_ok=True)
+    for entry in game.iterdir():
+        if entry.name in (".git", "data", "tmp") or entry.name.startswith("odsmoke"):
+            continue
+        link = WORK / entry.name
+        if entry.is_dir():
+            if not link.exists():
+                subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(entry)], capture_output=True, check=True)
+        elif entry.suffix.lower() in (".dll", ".dm", ".dmf", ".toml") and (
+                not link.exists() or link.stat().st_mtime < entry.stat().st_mtime):
+            shutil.copy2(entry, link)
+    (WORK / "data").mkdir(exist_ok=True)
+    # Old copies left in the game root by earlier versions of this tool
+    for stray in game.glob("odsmoke*"):
+        stray.unlink()
+
     src = (game / "tgmc.dme").read_text("utf-8", "replace")
-    shutil.copy(HERE / "tests.dm", game / "odsmoke_tests.dm")
+    shutil.copy(HERE / "tests.dm", WORK / "odsmoke_tests.dm")
     text = "#define UNIT_TESTS\n" + src + '\n#include "odsmoke_tests.dm"\n'
-    dme = game / "odsmoke.dme"
+    dme = WORK / "odsmoke.dme"
     if not dme.exists() or dme.read_text("utf-8", "replace") != text:
         dme.write_text(text, "utf-8")
-    # Keep the generated files out of the game's git status
-    exclude = game / ".git" / "info" / "exclude"
-    if exclude.exists() and "odsmoke" not in exclude.read_text():
-        with open(exclude, "a") as f:
-            f.write("\n/odsmoke*\n")
-    return dme
+    return WORK
 
 
 def compile_if_needed(game, engine):
     target = game / ("odsmoke.json" if engine == "od" else "odsmoke.dmb")
-    newest = max(perf.newest_source(game, "tgmc.dme"), (HERE / "tests.dm").stat().st_mtime)
+    newest = max(perf.newest_source(game, "odsmoke.dme"), (HERE / "tests.dm").stat().st_mtime)
     if engine == "od":
         newest = max(newest, perf.od_compiler_mtime())
     if target.exists() and target.stat().st_mtime > newest:
@@ -107,7 +124,8 @@ def run(game, engine, fast=True, timeout=TIMEOUT):
         if m:
             runtimes.add(f"{m.group(1)},{m.group(2)}: {m.group(3).strip()}")
         elif "::notice " in ln:
-            notices.add(ln[ln.index("::notice "):].strip())
+            # Drop the map title: TGMC picks a random map each boot
+            notices.add(re.sub(r",title=[^:]*:", ":", ln[ln.index("::notice "):].strip()))
     print(f"{engine}: {len(tests)} tests, {len(runtimes)} distinct runtimes in {secs:.0f}s", flush=True)
     return {"secs": secs, "tests": tests, "runtimes": sorted(runtimes), "notices": sorted(notices)}
 
@@ -139,7 +157,7 @@ def compare(od, by, base):
 def main(a):
     game = Path(opt(a, "--game", str(GAME)))
     OUT.mkdir(parents=True, exist_ok=True)
-    make_dme(game)
+    game = make_work(game)
     fast = "--full" not in a
 
     by_file = OUT / "byond.json"

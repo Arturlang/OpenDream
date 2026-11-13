@@ -25,5 +25,22 @@ seconds per case.
 | Case | Bug |
 |---|---|
 | `atom_exit_override` | Game overrides `/atom/Enter()`/`/atom/Exit()` without `..()`. DMStandard had turf rules in `/turf/Exit()`, below the game override, so `Uncross()` of contents still ran and TGMC moves failed (WASD, throw). |
+| `tgmc_screen_snippets` | Probe of TGMC screen code (buildmode grid maths, atom colour lists). Passes; kept as a guard. |
 
 Output and server logs are in `out/regress/<case>/`.
+
+## Client cases
+
+`client.py` checks what the OD client draws and what the mouse does, with no real mouse and no window focus:
+
+    python -I client.py                    # all cases on OD, about 35 s
+    python -I client.py screen_layout --golden   # measure the BYOND layout again
+
+| Case | How | Bug |
+|---|---|---|
+| `screen_layout` | `scenes/screen_layout`: solid-colour screen objects placed like TGMC buildmode and lobby buttons. Each box is found in the screenshot and its place, in tiles from the marker, is compared with `golden/client_screen_layout.json` (BYOND). | `"NORTH-1.5"` was parsed as NORTH-0.5 (cast instead of floor), so the buildmode grid overlapped. |
+| `maptext_hover` | `scenes/maptext_hover` through the test probe: pick at five points of the icon, then a hover. | Mouse map used the maptext texture (lobby buttons hovered on the letters only); a map sent no MouseEntered() before its first click. |
+
+The test probe (`../probe.py`, `OpenDreamClient/Interface/TestProbeHook.cs`) is on when the client has
+`--cvar opendream.test_probe_dir=<name>`. `screen` dumps every sprite of a frame with its rect, `pick x y`
+gives the atom under a point, `hover x y` does the same mouse move a real cursor does.

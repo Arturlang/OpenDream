@@ -169,6 +169,35 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private int _perfSprites;
     private int _perfScreenSprites;
 
+    /// <summary>A sprite of the last frame, copied out for the test probe. Pixel positions are in the map's render target, origin bottom left.</summary>
+    public readonly record struct ProbeSprite(EntityUid Uid, EntityUid ClickUid, string? Name, string? IconState, bool IsScreen,
+        bool IsMaptext, float X, float Y, float Width, float Height, int Plane, float Layer, int Dir, MouseOpacity MouseOpacity);
+
+    /// <summary>Set by the test probe; the next Draw fills <see cref="ProbeSnapshot"/>.</summary>
+    public bool ProbeSnapshotRequested;
+    public List<ProbeSprite>? ProbeSnapshot;
+    public Vector2i ProbeViewportSize => _probeViewportSize;
+    private Vector2 _probeOrigin;
+    private Vector2i _probeViewportSize;
+
+    private List<ProbeSprite> TakeProbeSnapshot() {
+        var result = new List<ProbeSprite>(_spriteContainer.Count);
+        foreach (var sprite in _spriteContainer) {
+            var appearance = sprite.MainIcon?.Appearance;
+            var texture = sprite.RenderedTexture;
+            // Same position the mouse map draws at
+            var pos = (sprite.Position - _probeOrigin) * IconSize - sprite.KeepTogetherPixelOffset;
+            if (sprite.MainIcon != null)
+                pos += sprite.MainIcon.TextureRenderOffset;
+
+            result.Add(new ProbeSprite(sprite.Uid, sprite.ClickUid, appearance?.Name, appearance?.IconState, sprite.IsScreen,
+                sprite.Maptext != null, pos.X, pos.Y, texture?.Width ?? 0, texture?.Height ?? 0, sprite.Plane,
+                sprite.Layer, (int)(appearance?.Direction ?? 0), sprite.MouseOpacity));
+        }
+
+        return result;
+    }
+
     protected override void Draw(in OverlayDrawArgs args) {
         using var _ = _prof.Group("Dream View Overlay");
 
@@ -185,6 +214,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
             DrawAll(args, eye.Value, viewportSize);
         } catch (Exception e) {
             _sawmill.Error($"Error occurred while rendering frame. Error details:\n{e.Message}\n{e.StackTrace}");
+        }
+
+        if (ProbeSnapshotRequested) {
+            ProbeSnapshotRequested = false;
+            ProbeSnapshot = TakeProbeSnapshot();
         }
 
         _appearanceSystem.CleanUpUnusedFilters();
@@ -233,6 +267,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         var worldHandle = args.WorldHandle;
         var worldAABB = args.WorldAABB;
+        _probeOrigin = worldAABB.BottomLeft;
+        _probeViewportSize = viewportSize;
         var mapControlId = (args.ViewportControl as ScalingViewport)?.MapControlId;
 
         var eyeCoords = GetLogicalMapCoordinates(eye, eyeTransform);

@@ -1,0 +1,3 @@
+// A screen object with an opaque icon and maptext, like TGMC's lobby buttons. The whole icon must take the mouse.
+// Broke on OD: the mouse map used the maptext texture, so only the letters were hit (regress/live_maptext_hover.py).
+#include "scene.dm"

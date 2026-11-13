@@ -1,0 +1,151 @@
+"""Client regression tests: map layout and mouse input on the OD client, with no real mouse and no window focus.
+
+    python -I client.py [case ...] [--golden]
+
+Cases run a scene (scenes/<name>) with odh.py. Layout cases find each solid-colour screen object in the OD
+screenshot and compare its place, in tiles from the marker object, with golden/client_<case>.json (measured on
+BYOND with --golden). Input cases drive the OD client through the test probe (probe.py) and read the server log.
+"""
+import json, re, subprocess, sys, time
+from pathlib import Path
+
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+HERE = Path(__file__).resolve().parent
+ODH = HERE.parent / "odh.py"
+OUT = HERE.parent / "out"
+sys.path.insert(0, str(HERE.parent))
+from probe import Probe, ProbeError  # noqa: E402
+
+TOLERANCE = 0.1  # tiles
+
+
+def odh(*args):
+    r = subprocess.run([sys.executable, "-I", str(ODH), *map(str, args)], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    if r.returncode:
+        raise RuntimeError(f"odh {' '.join(map(str, args))} failed:\n{r.stdout[-1500:]}{r.stderr[-1500:]}")
+    return r.stdout
+
+
+def boxes(png, palette):
+    """{name: (left, top, right, bottom)} of each palette colour in the screenshot."""
+    from PIL import Image
+    im = Image.open(png).convert("RGB")
+    w, h = im.size
+    px = im.load()
+    want = {tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)): n for n, c in palette.items()}
+    found = {}
+    for y in range(h):
+        for x in range(w):
+            n = want.get(px[x, y])
+            if n is None:
+                continue
+            b = found.get(n)
+            found[n] = (x, y, x, y) if b is None else (min(b[0], x), min(b[1], y), max(b[2], x), max(b[3], y))
+    return found
+
+
+def tiles(found, marker="marker"):
+    """Each box as (x, y, w, h) in tiles from the marker's top left. The marker is one tile."""
+    m = found[marker]
+    size = m[2] - m[0] + 1
+    return {n: [round((b[0] - m[0]) / size, 2), round((b[1] - m[1]) / size, 2),
+                round((b[2] - b[0] + 1) / size, 2), round((b[3] - b[1] + 1) / size, 2)] for n, b in found.items()}
+
+
+# --- layout ------------------------------------------------------------------------------------------------
+
+LAYOUT = {
+    "screen_layout": {
+        "marker": "#ff00ff", "b0": "#ff0000", "b1": "#00ff00", "b2": "#0000ff", "b3": "#ffff00", "b4": "#00ffff",
+        "g0": "#800000", "g1": "#008000", "g2": "#000080", "g3": "#808000", "g4": "#008080", "g5": "#800080",
+        "g6": "#ff8000", "g7": "#80ff00", "g8": "#0080ff", "g9": "#ff0080", "g10": "#8000ff", "g11": "#00ff80",
+        "l0": "#c04000", "l1": "#40c000", "l2": "#0040c0",
+    },
+}
+
+
+def run_layout(case, golden):
+    palette = LAYOUT[case]
+    golden_file = HERE / "golden" / f"client_{case}.json"
+    if golden:
+        odh("scene", case, 900, 700)
+        by = tiles(boxes(OUT / f"scene_{case}_by.png", palette))
+        golden_file.write_text(json.dumps(by, indent=1, sort_keys=True), "utf-8")
+    else:
+        odh("scene", case, 900, 700, "--od-only")
+    want = json.loads(golden_file.read_text("utf-8"))
+    got = tiles(boxes(OUT / f"scene_{case}_od.png", palette))
+    fails = []
+    for name, w in sorted(want.items()):
+        g = got.get(name)
+        if g is None:
+            fails.append(f"{case}: {name} not drawn")
+        elif any(abs(a - b) > TOLERANCE for a, b in zip(g, w)):
+            fails.append(f"{case}: {name} at {g}, BYOND {w} (tiles x, y, w, h from marker)")
+    return fails
+
+
+# --- input -------------------------------------------------------------------------------------------------
+
+def run_maptext_hover(case, golden):
+    """An opaque screen icon with maptext: every point of the icon picks it, and a hover with no click before it
+    calls MouseEntered(). Broke on OD: the mouse map used the maptext texture (TGMC lobby buttons hovered only on
+    their letters), and a map sent no hover before its first click."""
+    p = Probe("odprobe")
+    odh("scene", "maptext_hover", 900, 700, "--od-only", "--cvar", p.cvar)
+    log = OUT / "scene_od_server.log"
+    fails = []
+    try:
+        s = p.wait_ready()
+        icons = [x for x in p.find(s, icon_state="button") if not x["maptext"] and x["w"]]
+        if not icons:
+            return [f"{case}: button sprite not found in the probe screen dump"]
+        b = icons[0]
+        for fx, fy in [(0.5, 0.5), (0.15, 0.15), (0.85, 0.15), (0.15, 0.85), (0.85, 0.85)]:
+            x, y = b["x"] + fx * b["w"], b["y"] + fy * b["h"]
+            r = p.pick(x, y)
+            if r.get("name") != "button":
+                fails.append(f"{case}: pick at {fx},{fy} of the icon gave {r.get('name') or r.get('atom')}")
+        before = log.read_text("utf-8", "replace").count("MouseEntered")
+        p.hover(b["x"] + b["w"] / 2, b["y"] + b["h"] / 2)
+        deadline = time.time() + 3
+        while time.time() < deadline and log.read_text("utf-8", "replace").count("MouseEntered") == before:
+            time.sleep(0.1)
+        if log.read_text("utf-8", "replace").count("MouseEntered") == before:
+            fails.append(f"{case}: no MouseEntered() after a hover (no click before it)")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover}
+
+
+def main(a):
+    golden = "--golden" in a
+    names = [x for x in a if not x.startswith("--")] or list(CASES)
+    failed = 0
+    try:
+        for name in names:
+            t0 = time.time()
+            try:
+                fails = CASES[name](name, golden)
+            except Exception as e:  # noqa: BLE001 - report and go on with the next case
+                fails = [f"{name}: {type(e).__name__}: {str(e)[:300]}"]
+            print(f"{'FAIL' if fails else 'PASS'} {name} ({time.time() - t0:.0f}s)")
+            for f in fails:
+                print("  " + f)
+            failed += bool(fails)
+    finally:
+        try:
+            odh("stop", "scene")
+        except RuntimeError:
+            pass
+    print(f"{len(names) - failed}/{len(names)} pass")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
