@@ -9,6 +9,7 @@ using Robust.Client.Graphics;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Input;
+using Robust.Shared.Map;
 
 namespace OpenDreamClient.Interface.Controls;
 
@@ -112,11 +113,16 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
     }
 
     private void OnViewportMouseMoveEvent(GUIMouseMoveEventArgs e) {
-        if (_mouseInput == null)
-            return;
+        MouseMoveTo(e.RelativePixelPosition, e.GlobalPixelPosition);
+    }
 
-        var underMouse = _mouseInput.GetAtomUnderMouse(Viewport, e.RelativePixelPosition, e.GlobalPixelPosition);
-        UpdateAtomUnderMouse(underMouse?.Atom, e.RelativePixelPosition, underMouse?.IconPosition ?? Vector2i.Zero);
+    /// <summary>What a mouse move to this point of the viewport does. The test probe calls it too.</summary>
+    public void MouseMoveTo(Vector2 relativePos, ScreenCoordinates globalPos) {
+        // Resolved here too: it was only resolved on a click, so a map sent no MouseEntered() before its first click
+        _entitySystemManager.Resolve(ref _mouseInput);
+
+        var underMouse = _mouseInput.GetAtomUnderMouse(Viewport, relativePos, globalPos);
+        UpdateAtomUnderMouse(underMouse?.Atom, relativePos, underMouse?.IconPosition ?? Vector2i.Zero);
     }
 
     private void OnViewportMouseExitedEvent(GUIMouseHoverEventArgs e) {

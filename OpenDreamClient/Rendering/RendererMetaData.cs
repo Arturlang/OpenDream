@@ -29,6 +29,9 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public BlendMode BlendMode;
     public MouseOpacity MouseOpacity;
     public Texture? TextureOverride;
+    // The texture this sprite drew this frame. The mouse map uses it. Not on MainIcon: a maptext sprite shares the
+    // icon of its atom, and its text texture made the atom clickable only on the letters.
+    public Texture? RenderedTexture;
     public bool TextureOverridePremultiplied;
     /// BACKGROUND_LAYER content: renders behind everything on its plane and, like
     /// TOPDOWN content, takes no part in the SIDE_MAP row sort.
@@ -84,6 +87,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         BlendMode = BlendMode.Default;
         MouseOpacity = MouseOpacity.Transparent;
         TextureOverride = null;
+        RenderedTexture = null;
         TextureOverridePremultiplied = false;
         IsBackgroundLayer = false;
         RepeatX = 1;
@@ -99,7 +103,9 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
             return null;
 
         var texture = MainIcon.GetTexture(viewOverlay, handle, this, TextureOverride, Flick);
-        MainIcon.LastRenderedTexture = texture;
+        RenderedTexture = texture;
+        if (Maptext == null) // Debug windows show the icon, not its text
+            MainIcon.LastRenderedTexture = texture;
         return texture;
     }
 
