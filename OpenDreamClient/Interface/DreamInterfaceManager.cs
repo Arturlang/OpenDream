@@ -697,6 +697,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         }
 
         PromptTestHook.FrameUpdate(frameEventArgs.DeltaSeconds, _cfg, _resourceManager);
+        TestProbeHook.FrameUpdate(frameEventArgs.DeltaSeconds, _cfg, _resourceManager, this,
+            IoCManager.Resolve<IOverlayManager>(), _entitySystemManager);
     }
 
     public InterfaceElement? FindElementWithId(string id) {

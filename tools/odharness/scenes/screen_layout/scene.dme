@@ -1,0 +1,4 @@
+// Screen objects placed the ways TGMC places them: buildmode buttons ("NORTH,WEST+n" and a grid at
+// "NORTH-[1.5 + y*1.5],WEST+[0.5 + x*1.5]") and lobby buttons (220x32 icons at "2:0,Y:0").
+// Each object has its own colour. regress/live_layout.py finds them in both screenshots and compares positions.
+#include "scene.dm"

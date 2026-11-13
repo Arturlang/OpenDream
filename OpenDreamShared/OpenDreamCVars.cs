@@ -75,6 +75,13 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.debug_mousemap", false, CVar.CLIENTONLY);
 
     /// <summary>
+    /// Folder for the test probe (TestProbeSystem). Empty: probe off. Test tools write probe_cmd.txt there and read
+    /// probe_out.txt, so tests need no real mouse and no window focus.
+    /// </summary>
+    public static readonly CVarDef<string> TestProbeDir =
+        CVarDef.Create("opendream.test_probe_dir", string.Empty, CVar.CLIENTONLY);
+
+    /// <summary>
     /// Renders one plane's render target straight to the viewport instead of the
     /// composited world, so a screenshot shows exactly what that plane contains.
     /// Set to the plane number (SS13's lighting plate is 22, turf lighting 10).

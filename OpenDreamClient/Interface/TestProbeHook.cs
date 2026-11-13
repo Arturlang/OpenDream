@@ -1,0 +1,230 @@
+using System.Collections;
+using System.Globalization;
+using System.Text;
+using OpenDreamClient.Input;
+using OpenDreamClient.Rendering;
+using OpenDreamShared;
+using OpenDreamShared.Dream;
+using Robust.Client.Graphics;
+using Robust.Shared.Configuration;
+using Robust.Shared.ContentPack;
+using Robust.Shared.Map;
+using Robust.Shared.Utility;
+
+namespace OpenDreamClient.Interface;
+
+/// <summary>
+/// Test hook for map input and layout, so tests need no real mouse and no window focus (cvar opendream.test_probe_dir).
+/// The tool writes probe_cmd.txt, lines of <c>id&lt;TAB&gt;command&lt;TAB&gt;args</c>; the hook deletes it and appends one
+/// JSON line per command to probe_out.txt. Points are pixels of the default map's render target, origin top left.
+/// <list type="bullet">
+/// <item><c>screen</c>: every sprite of the next frame, with its rect in those pixels</item>
+/// <item><c>pick x y</c>: the atom the mouse map gives for the point</item>
+/// <item><c>hover x y</c>: a mouse move to the point (MouseEntered/MouseExited/MouseMove), then the same as pick</item>
+/// </list>
+/// </summary>
+internal static class TestProbeHook {
+    private static float _sinceCheck;
+    private static string? _pendingScreenId;
+
+    public static void FrameUpdate(float deltaSeconds, IConfigurationManager cfg, IResourceManager resources,
+        IDreamInterfaceManager interfaceManager, IOverlayManager overlayManager, IEntitySystemManager systems) {
+        var dir = cfg.GetCVar(OpenDreamCVars.TestProbeDir);
+        if (string.IsNullOrWhiteSpace(dir))
+            return;
+
+        var root = new ResPath(dir).ToRootedPath();
+        if (_pendingScreenId != null && overlayManager.TryGetOverlay<DreamViewOverlay>(out var view) && view.ProbeSnapshot != null) {
+            Write(resources, root, _pendingScreenId, DescribeScreen(view));
+            view.ProbeSnapshot = null;
+            _pendingScreenId = null;
+        }
+
+        _sinceCheck += deltaSeconds;
+        if (_sinceCheck < 0.05f)
+            return;
+        _sinceCheck = 0f;
+
+        var cmdPath = root / "probe_cmd.txt";
+        if (!resources.UserData.Exists(cmdPath))
+            return;
+
+        string text;
+        using (var reader = resources.UserData.OpenText(cmdPath))
+            text = reader.ReadToEnd();
+        resources.UserData.Delete(cmdPath);
+
+        foreach (var line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries)) {
+            var parts = line.TrimEnd('\r').Split('\t');
+            var id = parts[0];
+            var command = parts.Length > 1 ? parts[1] : string.Empty;
+            try {
+                switch (command) {
+                    case "screen":
+                        if (!overlayManager.TryGetOverlay<DreamViewOverlay>(out var overlay)) {
+                            Write(resources, root, id, Error("no map overlay"));
+                            break;
+                        }
+
+                        overlay.ProbeSnapshotRequested = true;
+                        _pendingScreenId = id;
+                        break;
+                    case "pick":
+                    case "hover":
+                        Write(resources, root, id, Point(interfaceManager, systems,
+                            float.Parse(parts[2], CultureInfo.InvariantCulture), float.Parse(parts[3], CultureInfo.InvariantCulture),
+                            command == "hover"));
+                        break;
+                    default:
+                        Write(resources, root, id, Error($"unknown command '{command}'"));
+                        break;
+                }
+            } catch (Exception e) {
+                Write(resources, root, id, Error(e.Message));
+            }
+        }
+    }
+
+    private static Dictionary<string, object?> Error(string message) => new() { ["error"] = message };
+
+    private static Dictionary<string, object?> Point(IDreamInterfaceManager interfaceManager, IEntitySystemManager systems,
+        float x, float y, bool move) {
+        var map = interfaceManager.DefaultMap;
+        if (map == null)
+            return Error("no default map");
+
+        var viewport = map.Viewport;
+        var box = viewport.GetDrawBox();
+        var size = viewport.ViewportSize;
+        var relative = box.TopLeft + new Vector2(x / size.X * box.Width, y / size.Y * box.Height);
+        var global = new ScreenCoordinates(viewport.GlobalPixelPosition + relative, viewport.Window?.Id ?? WindowId.Invalid);
+        if (move)
+            map.MouseMoveTo(relative, global);
+
+        var under = systems.GetEntitySystem<MouseInputSystem>().GetAtomUnderMouse(viewport, relative, global);
+        if (under == null)
+            return new() { ["atom"] = null };
+
+        return new() {
+            ["atom"] = Describe(under.Value.Atom),
+            ["name"] = systems.GetEntitySystem<ClientAppearanceSystem>().GetNameUnformatted(under.Value.Atom),
+            ["icon_x"] = under.Value.IconPosition.X,
+            ["icon_y"] = under.Value.IconPosition.Y,
+            ["screen"] = under.Value.IsScreen
+        };
+    }
+
+    private static string Describe(ClientObjectReference atom) {
+        return atom.Type switch {
+            ClientObjectReference.RefType.Entity => $"entity:{atom.Entity.Id}",
+            ClientObjectReference.RefType.Turf => $"turf:{atom.TurfX},{atom.TurfY},{atom.TurfZ}",
+            _ => "client"
+        };
+    }
+
+    private static Dictionary<string, object?> DescribeScreen(DreamViewOverlay view) {
+        var entities = IoCManager.Resolve<IEntityManager>();
+        var height = view.ProbeViewportSize.Y;
+        var sprites = new List<object?>();
+        foreach (var s in view.ProbeSnapshot!) {
+            sprites.Add(new Dictionary<string, object?> {
+                ["entity"] = entities.TryGetNetEntity(s.ClickUid, out var net) ? net.Value.Id : 0,
+                ["name"] = s.Name,
+                ["icon_state"] = s.IconState,
+                ["screen"] = s.IsScreen,
+                ["maptext"] = s.IsMaptext,
+                // Bottom-left origin in the render target; flip to top left like the mouse map
+                ["x"] = s.X,
+                ["y"] = height - s.Y - s.Height,
+                ["w"] = s.Width,
+                ["h"] = s.Height,
+                ["plane"] = s.Plane,
+                ["layer"] = s.Layer,
+                ["dir"] = s.Dir,
+                ["mouse_opacity"] = s.MouseOpacity.ToString()
+            });
+        }
+
+        return new() { ["width"] = view.ProbeViewportSize.X, ["height"] = height, ["sprites"] = sprites };
+    }
+
+    private static void Write(IResourceManager resources, ResPath root, string id, Dictionary<string, object?> result) {
+        resources.UserData.CreateDir(root);
+        var sb = new StringBuilder();
+        Json(sb, new Dictionary<string, object?> { ["id"] = id, ["result"] = result });
+        sb.Append('\n');
+        var outPath = root / "probe_out.txt";
+        var old = string.Empty;
+        if (resources.UserData.Exists(outPath)) {
+            using var reader = resources.UserData.OpenText(outPath);
+            old = reader.ReadToEnd();
+        }
+
+        using var writer = resources.UserData.OpenWriteText(outPath);
+        writer.Write(old + sb);
+    }
+
+    // System.Text.Json is not allowed in the client sandbox
+    private static void Json(StringBuilder sb, object? value) {
+        switch (value) {
+            case null:
+                sb.Append("null");
+                break;
+            case string s:
+                sb.Append('"');
+                foreach (var c in s) {
+                    if (c == '"' || c == '\\')
+                        sb.Append('\\').Append(c);
+                    else if (c < ' ')
+                        sb.Append($"\\u{(int)c:x4}");
+                    else
+                        sb.Append(c);
+                }
+
+                sb.Append('"');
+                break;
+            case bool b:
+                sb.Append(b ? "true" : "false");
+                break;
+            case float f:
+                sb.Append(float.IsFinite(f) ? f.ToString("R", CultureInfo.InvariantCulture) : "null");
+                break;
+            case int i:
+                sb.Append(i.ToString(CultureInfo.InvariantCulture));
+                break;
+            case uint u:
+                sb.Append(u.ToString(CultureInfo.InvariantCulture));
+                break;
+            case long l:
+                sb.Append(l.ToString(CultureInfo.InvariantCulture));
+                break;
+            case Dictionary<string, object?> dict:
+                sb.Append('{');
+                var first = true;
+                foreach (var (k, v) in dict) {
+                    if (!first)
+                        sb.Append(',');
+                    first = false;
+                    Json(sb, k);
+                    sb.Append(':');
+                    Json(sb, v);
+                }
+
+                sb.Append('}');
+                break;
+            case IList list:
+                sb.Append('[');
+                for (var i = 0; i < list.Count; i++) {
+                    if (i > 0)
+                        sb.Append(',');
+                    Json(sb, list[i]);
+                }
+
+                sb.Append(']');
+                break;
+            default:
+                Json(sb, value.ToString());
+                break;
+        }
+    }
+}

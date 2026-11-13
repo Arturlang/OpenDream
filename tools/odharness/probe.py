@@ -1,0 +1,87 @@
+"""Talk to the OD client test probe (OpenDreamClient/Interface/TestProbeHook.cs). Start the client with
+`--cvar opendream.test_probe_dir=<name>`; Probe(<name>) then sends commands with no real mouse and no focus.
+
+    p = Probe("odprobe")
+    s = p.screen()                    # {"width", "height", "sprites": [{name, icon_state, x, y, w, h, screen, ...}]}
+    p.pick(x, y) / p.hover(x, y)      # {"atom", "name", "icon_x", "icon_y", "screen"} in render-target pixels
+"""
+import itertools, json, os, time
+from pathlib import Path
+
+USER_DATA = Path(os.environ["APPDATA"]) / "Space Station 14" / "data"
+
+
+class ProbeError(Exception):
+    pass
+
+
+class Probe:
+    _ids = itertools.count(1)
+
+    def __init__(self, name="odprobe", timeout=5.0):
+        self.dir = USER_DATA / name
+        self.timeout = timeout
+        self.dir.mkdir(parents=True, exist_ok=True)
+        # No leading slash: Git Bash turns "/x" arguments into Windows paths. The hook roots the path itself.
+        self.cvar = f"opendream.test_probe_dir={name}"
+        self.reset()
+
+    def reset(self):
+        for f in ("probe_cmd.txt", "probe_out.txt"):
+            (self.dir / f).unlink(missing_ok=True)
+
+    def send(self, command, *args):
+        cid = f"{os.getpid()}-{next(self._ids)}"
+        line = "\t".join([cid, command, *map(str, args)]) + "\n"
+        tmp = self.dir / "probe_cmd.tmp"
+        tmp.write_text(line, "utf-8")
+        deadline = time.time() + self.timeout
+        while (self.dir / "probe_cmd.txt").exists():  # the hook has not taken the previous command yet
+            if time.time() > deadline:
+                raise ProbeError("client did not take the probe command (is opendream.test_probe_dir set?)")
+            time.sleep(0.02)
+        tmp.replace(self.dir / "probe_cmd.txt")
+        while time.time() < deadline:
+            out = self.dir / "probe_out.txt"
+            try:
+                text = out.read_text("utf-8", "replace") if out.exists() else ""
+            except PermissionError:  # the client is writing it
+                text = ""
+            if text:
+                for ln in text.splitlines():
+                    try:
+                        msg = json.loads(ln)
+                    except ValueError:
+                        continue
+                    if msg.get("id") == cid:
+                        res = msg["result"]
+                        if isinstance(res, dict) and res.get("error"):
+                            raise ProbeError(res["error"])
+                        return res
+            time.sleep(0.02)
+        raise ProbeError(f"no reply to {command} in {self.timeout}s")
+
+    def wait_ready(self, timeout=60):
+        """Wait until the client draws a frame with sprites."""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            try:
+                s = self.screen()
+                if s["sprites"]:
+                    return s
+            except ProbeError:
+                pass
+            time.sleep(0.5)
+        raise ProbeError("client drew no sprites")
+
+    def screen(self):
+        return self.send("screen")
+
+    def pick(self, x, y):
+        return self.send("pick", x, y)
+
+    def hover(self, x, y):
+        return self.send("hover", x, y)
+
+    def find(self, screen, **match):
+        return [s for s in screen["sprites"] if all(s.get(k) == v for k, v in match.items())]

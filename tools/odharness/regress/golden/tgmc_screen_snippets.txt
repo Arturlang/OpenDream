@@ -1,0 +1,30 @@
+grid 1	NORTH-1.5,WEST+0.5
+grid 2	NORTH-1.5,WEST+2
+grid 3	NORTH-1.5,WEST+3.5
+grid 4	NORTH-1.5,WEST+5
+grid 5	NORTH-3,WEST+0.5
+grid 6	NORTH-3,WEST+2
+grid 7	NORTH-3,WEST+3.5
+grid 8	NORTH-3,WEST+5
+grid 9	NORTH-4.5,WEST+0.5
+grid 10	NORTH-4.5,WEST+2
+/atom/movable/screen/bm screen_loc	NORTH,WEST
+/atom/movable/screen/bm/b1 screen_loc	NORTH,WEST+1
+/atom/movable/screen/bm/b2 screen_loc	NORTH,WEST+2
+/atom/movable/screen/bm/b2/b3 screen_loc	NORTH,WEST+2
+b1 after other write	NORTH,WEST+1
+b1 initial	NORTH,WEST+1
+colour fixed	#ff0000
+colour hover	#00ff00
+colour unhover	#ff0000
+colour list	[null,null,null,"#ff0000"]
+colour second	#0000ff
+colour first still	#ff0000
+a/b	3.5
+a%b	1
+a-b*3	1
+null+1	1
+1-null	1
+null local += 5	5
+text +=	xy
+k++ x5	5
