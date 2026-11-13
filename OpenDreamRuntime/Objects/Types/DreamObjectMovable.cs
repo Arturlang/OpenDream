@@ -47,17 +47,19 @@ public class DreamObjectMovable : DreamObjectAtom {
             if(field == value)
                 return;
 
-            if(field is not null) {
-                field.DecRef();
-                field.RemoveOwner(this);
-            }
-
+            // Detach first, DecRef last: the DecRef can delete the old particles, and their deletion sets
+            // Particles = null again on each owner. Done in the other order, that inner call cleared the owners
+            // and RemoveOwner() hit a null list (TGMC particle_holder Destroy).
+            var old = field;
             field = value;
+            old?.RemoveOwner(this);
 
             if(value is not null) {
                 value.AddOwner(this);
                 value.IncRef();
             }
+
+            old?.DecRef();
         }
     }
 

@@ -1,0 +1,5 @@
+cleared only reference	1
+replaced, old one kept	1
+deleted shared, first owner	1
+deleted shared, second owner	1
+owner deleted	ok
