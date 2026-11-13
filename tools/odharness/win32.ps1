@@ -259,6 +259,8 @@ switch ($Command) {
         }
         [OdhWin]::SetCursorPos($sx, $sy) | Out-Null
         Start-Sleep -Milliseconds 80
+        # Hover: only move the cursor there
+        if ($Button -eq 'none') { "moved to client $X,$Y (screen $sx,$sy, verified target pid)"; break }
         $down, $up = if ($Button -eq 'right') { 0x8, 0x10 } else { 0x2, 0x4 }
         foreach ($i in 1..($(if ($Double) { 2 } else { 1 }))) {
             [OdhWin]::mouse_event($down, 0, 0, 0, [UIntPtr]::Zero)
