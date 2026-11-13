@@ -25,7 +25,6 @@ public sealed partial class DreamMapManager : IDreamMapManager {
     // Set in Initialize
     private ServerAppearanceSystem _appearanceSystem = default!;
     private SharedMapSystem _mapSystem = default!;
-    private EntityLookupSystem _lookupSystem = default!;
 
     public Vector2i Size { get; private set; }
     public int Levels => _levels.Count;
@@ -40,13 +39,11 @@ public sealed partial class DreamMapManager : IDreamMapManager {
     private MapObjectJson _defaultTurf = default!;
 
     private List<DreamMapJson>? _jsonMaps = new();
-    private readonly HashSet<EntityUid> _entityLookupSet = new();
     private readonly Dictionary<DreamObjectDefinition, ImmutableAppearance> _defaultTurfAppearanceCache = new();
 
     public void Initialize() {
         _appearanceSystem = _entitySystemManager.GetEntitySystem<ServerAppearanceSystem>();
         _mapSystem = _entitySystemManager.GetEntitySystem<MapSystem>();
-        _lookupSystem = _entitySystemManager.GetEntitySystem<EntityLookupSystem>();
 
         DreamObjectDefinition worldDefinition = _objectTree.World.ObjectDefinition;
 
@@ -428,18 +425,27 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         return _levels[z - 1].Grid.Owner;
     }
 
+    /// <summary>
+    /// Mobs on the turfs within distance (a square, as BYOND ranges are) and in their contents. Walks the cells:
+    /// the engine's range query also visited every item on the turfs, which made hearers() most of TGMC's spawn time.
+    /// </summary>
     public IEnumerable<DreamObjectMob> GetMobsInRange((int X, int Y, int Z) loc, int distance) {
-        _entityLookupSet.Clear();
-        _lookupSystem.GetEntitiesInRange(new(loc.Z), new(loc.X, loc.Y), distance, _entityLookupSet);
+        if (!_levels.TryGetValue(loc.Z - 1, out var level))
+            return [];
 
-        foreach (var entity in _entityLookupSet) {
-            if (!_atomManager.TryGetMovableFromEntity(entity, out var movable))
-                continue;
-            if (movable is not DreamObjectMob mob)
-                continue;
-
-            yield return mob;
+        var mobs = new List<DreamObjectMob>();
+        int maxX = level.Cells.GetLength(0), maxY = level.Cells.GetLength(1);
+        for (int x = Math.Max(1, loc.X - distance); x <= Math.Min(maxX, loc.X + distance); x++) {
+            for (int y = Math.Max(1, loc.Y - distance); y <= Math.Min(maxY, loc.Y + distance); y++) {
+                foreach (var movable in level.Cells[x - 1, y - 1].Movables) {
+                    if (movable is DreamObjectMob mob)
+                        mobs.Add(mob);
+                    movable.CollectContainedMobs(mobs);
+                }
+            }
         }
+
+        return mobs;
     }
 }
 

@@ -20,6 +20,21 @@ public class DreamObjectMovable : DreamObjectAtom {
     public int Z => Loc is DreamObjectTurf turf ? turf.Z : (int)_transformComponent.MapID;
 
     private readonly TransformComponent _transformComponent;
+
+    /// <summary>Mobs in this movable's contents, at any depth</summary>
+    public void CollectContainedMobs(List<DreamObjectMob> mobs) {
+        if (_transformComponent.ChildCount == 0)
+            return;
+
+        using var children = _transformComponent.ChildEnumerator;
+        while (children.MoveNext(out var child)) {
+            if (!AtomManager.TryGetMovableFromEntity(child, out var movable))
+                continue;
+            if (movable is DreamObjectMob mob)
+                mobs.Add(mob);
+            movable.CollectContainedMobs(mobs);
+        }
+    }
     // Made on first read of contents; it is a view of the transform's children
     private MovableContentsList? _contents;
     private MovableContentsList Contents => _contents ??= new(ObjectTree.List.ObjectDefinition, this, _transformComponent);
