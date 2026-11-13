@@ -27,7 +27,8 @@ def build(case):
         shutil.rmtree(d)
     d.mkdir(parents=True)
     shutil.copy(HERE / "lib.dm", d / "lib.dm")
-    shutil.copy(HERE / "cases" / case / "case.dm", d / "case.dm")
+    for f in (HERE / "cases" / case).iterdir():  # case.dm plus any icons it uses
+        shutil.copy(f, d / f.name)
     (d / "scene.dme").write_text('#include "lib.dm"\n#include "case.dm"\n')
     return d
 
