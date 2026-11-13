@@ -1,0 +1,4 @@
+// Overlays whose dir was assigned, on parents facing EAST. dirs.dmi draws S red, N green, E blue, W yellow, so the
+// colour of each tile shows which dir the overlay draws with. Row 1 at x 2..7: default, dir = SOUTH, dir = WEST,
+// dir = EAST, image(dir = WEST), TGMC's emissive blocker (dir copied from a SOUTH-facing parent before it turned).
+#include "scene.dm"

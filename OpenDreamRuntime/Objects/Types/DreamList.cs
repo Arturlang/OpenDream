@@ -1270,6 +1270,12 @@ public sealed class DreamOverlaysList(DreamObjectDefinition listDef, DreamObject
             return null; // Not a valid overlay
         }
 
+        // BYOND stores dir 0 for an overlay whose dir was assigned but which still turns with its parent
+        // (regress/overlay_dir). The client draws it with the parent's dir either way.
+        if (overlay.DirAssigned && overlay.InheritsDirection)
+            overlay.Direction = AtomDirection.None;
+        overlay.DirAssigned = false;
+
         return overlay;
     }
 }

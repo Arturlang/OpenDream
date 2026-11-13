@@ -64,13 +64,10 @@
 	var/mob/living/carbon/human/turner = allocate(/mob/living/carbon/human)
 	turner.setDir(WEST)
 	OD_EQUAL(turner.dir, WEST, "dir after setDir(WEST)")
-	var/list/dirs = list()
-	for(var/mutable_appearance/overlay as anything in turner.overlays)
-		dirs["[overlay.dir]"]++
 	var/list/parts = list()
-	for(var/d in dirs)
-		parts += "[d]x[dirs[d]]"
-	TEST_NOTICE(src, "overlay dirs after WEST: [jointext(sortList(parts), ",")]")
+	for(var/mutable_appearance/overlay as anything in turner.overlays)
+		parts += "[overlay.icon]:[overlay.icon_state]:d[overlay.dir]:f[overlay.appearance_flags]"
+	TEST_NOTICE(src, "overlays after WEST: [jointext(sortList(parts), " | ")]")
 
 #undef OD_ASSERT
 #undef OD_EQUAL

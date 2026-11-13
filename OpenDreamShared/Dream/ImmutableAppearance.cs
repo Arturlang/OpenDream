@@ -33,6 +33,8 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
     [ViewVariables] public readonly string? IconState = MutableAppearance.Default.IconState;
     [ViewVariables] public readonly AtomDirection Direction = MutableAppearance.Default.Direction;
     [ViewVariables] public readonly bool InheritsDirection = MutableAppearance.Default.InheritsDirection; // Inherits direction when used as an overlay
+    // dir was assigned in DM (see MutableAppearance.DirAssigned). Server only: not sent to clients.
+    [ViewVariables] public readonly bool DirAssigned;
     [ViewVariables] public readonly Vector2i PixelOffset = MutableAppearance.Default.PixelOffset;  // pixel_x and pixel_y
     [ViewVariables] public readonly Vector2i PixelOffset2 = MutableAppearance.Default.PixelOffset2; // pixel_w and pixel_z
     [ViewVariables] public readonly Vector2i IconOffset = MutableAppearance.Default.IconOffset;     // icon_w and icon_z
@@ -90,6 +92,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         IconState = appearance.IconState;
         Direction = appearance.Direction;
         InheritsDirection = appearance.InheritsDirection;
+        DirAssigned = appearance.DirAssigned;
         PixelOffset = appearance.PixelOffset;
         PixelOffset2 = appearance.PixelOffset2;
         IconOffset = appearance.IconOffset;
@@ -165,6 +168,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         if (immutableAppearance.IconState != IconState) return false;
         if (immutableAppearance.Direction != Direction) return false;
         if (immutableAppearance.InheritsDirection != InheritsDirection) return false;
+        if (immutableAppearance.DirAssigned != DirAssigned) return false;
         if (immutableAppearance.PixelOffset != PixelOffset) return false;
         if (immutableAppearance.PixelOffset2 != PixelOffset2) return false;
         if (immutableAppearance.IconOffset != IconOffset) return false;
@@ -247,6 +251,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         hashCode.Add(IconState);
         hashCode.Add(Direction);
         hashCode.Add(InheritsDirection);
+        hashCode.Add(DirAssigned);
         hashCode.Add(PixelOffset);
         hashCode.Add(PixelOffset2);
         hashCode.Add(IconOffset);
@@ -514,6 +519,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         result.IconState = IconState;
         result.Direction = Direction;
         result.InheritsDirection = InheritsDirection;
+        result.DirAssigned = DirAssigned;
         result.PixelOffset = PixelOffset;
         result.PixelOffset2 = PixelOffset2;
         result.IconOffset = IconOffset;
