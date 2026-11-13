@@ -11,7 +11,7 @@ next to this file, so commands can be issued one at a time from any shell.
   compile-by <game_dir> <x.dme> [-D DEF ...]           BYOND dm.exe with defines
   place      <od|by|both> [W H]                        same outer window size for both clients (default 1600x900)
   shot       <name> [od|by|both]                       PrintWindow capture; both -> side-by-side <name>.png
-  click      <od|by|both> X Y [--right] [--double]      click at client-area coords
+  click      <od|by|both> X Y [--right] [--double] [--hover]  click at client-area coords (--hover: move only)
   hold       <od|by|both> <KEY> [ms]                  hold a key with auto-repeat, then release
   key        <od|by|both> KEYS                         SendKeys-syntax keys to the window
   windows    [od|by|both]                              list visible top-level windows (popups included)
@@ -244,6 +244,8 @@ def cmd_burst(a):
 def cmd_click(a):
     which, x, y = a[0], int(a[1]), int(a[2])
     extra = (["-Button", "right"] if "--right" in a else []) + (["-Double"] if "--double" in a else [])
+    if "--hover" in a:
+        extra = ["-Button", "none"]
     for e, pid in engines(which):
         print(e, ps("click", pid, "-X", x, "-Y", y, *extra))
         time.sleep(0.3)
