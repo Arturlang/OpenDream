@@ -80,8 +80,18 @@
 
 	proc/MouseWheel(delta_x,delta_y,location,control,params)
 
+	// The turf and area rules are here, not in /turf or /area overrides. BYOND has these procs on /atom only,
+	// so a game override of /atom/Exit() etc. that does not call ..() must replace all of them.
 	proc/Entered(atom/movable/Obj, atom/OldLoc)
+		if (istype(src, /turf) || istype(src, /area))
+			Crossed(Obj)
+			// /atom/movable/Move() calls Crossed() on contents
+
 	proc/Exited(atom/movable/Obj, atom/newloc)
+		if (istype(src, /turf) || istype(src, /area))
+			Uncrossed(Obj)
+			// /atom/movable/Move() calls Uncrossed() on contents
+
 	proc/Uncrossed(atom/movable/O)
 	proc/Crossed(atom/movable/O)
 
@@ -92,10 +102,40 @@
 	proc/Uncross(atom/movable/O)
 		return TRUE
 
+	// Turf: Cross() of the turf, then of its contents from the top. Move() bumps the atom that refuses.
 	proc/Enter(atom/movable/O, atom/oldloc)
+		if (istype(src, /area))
+			return src.Cross(O)
+		if (!istype(src, /turf))
+			return TRUE
+
+		if (!src.Cross(O))
+			__od_set_blocker(O, src)
+			return FALSE
+
+		var/list/crossed = src.contents
+		for (var/i = crossed.len; i >= 1; i--)
+			var/atom/movable/content = crossed[i]
+			if (content != O && !content.Cross(O))
+				__od_set_blocker(O, content)
+				return FALSE
+
 		return TRUE
 
+	// Turf: Uncross() of the turf, then of its contents
 	proc/Exit(atom/movable/O, atom/newloc)
+		if (istype(src, /area))
+			return src.Uncross(O)
+		if (!istype(src, /turf))
+			return TRUE
+
+		if (!src.Uncross(O))
+			return FALSE
+
+		for (var/atom/movable/content in src)
+			if (content != O && !content.Uncross(O))
+				return FALSE
+
 		return TRUE
 
 	proc/Stat()

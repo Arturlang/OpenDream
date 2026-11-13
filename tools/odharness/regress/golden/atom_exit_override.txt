@@ -1,0 +1,36 @@
+Move to dense neighbour	32
+
+Move to dense neighbour loc	1
+
+Move Enter calls	1
+
+Move Exit calls	1
+
+Move Cross calls	0
+
+Move Uncross calls	0
+
+step back	1
+
+step back loc	1
+
+step Enter calls	1
+
+step Exit calls	1
+
+step Cross calls	0
+
+step Uncross calls	0
+
+step off /turf/special	1
+
+step off /turf/special loc	1
+
+special Enter calls	1
+
+special Exit calls	1
+
+special Cross calls	0
+
+special Uncross calls	0
+
