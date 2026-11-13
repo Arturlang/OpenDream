@@ -21,3 +21,4 @@ scenes/*/events_*.txt
 scenes/*/results_*.txt
 scenes/t2f/out.txt
 scenes/t2f/res.txt
+scenes/**/hover_*.txt
