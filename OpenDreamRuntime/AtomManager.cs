@@ -582,6 +582,10 @@ public sealed partial class AtomManager {
         }
     }
 
+    public void RegisterPendingAppearances() {
+        DMISpriteSystem?.RegisterPendingAppearances();
+    }
+
     public void SetMovableScreenLoc(DreamObjectMovable movable, ScreenLocation? screenLocation) {
         DMISpriteSystem?.SetSpriteScreenLocation(new(movable.Entity, movable.SpriteComponent), screenLocation);
     }

@@ -301,6 +301,9 @@ public sealed partial class DreamManager {
             using (Profiler.BeginZone("Disk IO", color: (uint)Color.LightPink.ToArgb()))
                 DreamObjectSavefile.FlushAllUpdates();
 
+            // Before PVS reads the sprites
+            _atomManager.RegisterPendingAppearances();
+
             WorldInstance.Cpu = WorldInstance.TickUsage;
         }
 
