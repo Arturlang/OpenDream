@@ -24,7 +24,29 @@ Both are git-ignored.
 | `parity/` | builtin parity suite against saved BYOND results (see its README) |
 | `perf/` | quick speed and memory comparison: micro cases and a TGMC boot (see its README) |
 | `regress/` | one small world per bug found in a real game, OD output compared with BYOND (see its README) |
+| `smoke/` | TGMC's unit tests plus our TGMC checks, headless on both engines (see its README) |
+| `gate.py` | build what changed, run the checks, compare failing cases with the baseline; bisect |
 | `scripts/` | one-off loops kept for reference (helmet capture, soak, jump tracking) |
+
+## Gate
+
+Run after every change, before a commit:
+
+    python -I gate.py                       # regress, smoke, parity suites; about 3.5 min, cached parts 0 s
+    python -I gate.py --checks regress,parity:geometry    # only what the change can break
+    python -I gate.py --all                 # adds render (needs the client)
+    python -I gate.py --accept              # the current failures become the baseline
+
+Each check runs again only when its inputs changed (built binaries, its own tool files, TGMC code for smoke).
+The result is the list of failing cases by name: `+` newly failing, `-` fixed. A count that stays the same can
+hide one fix and one new break, so the gate never compares counts. Exit 1 on any new failure.
+
+To find the commit that broke a case:
+
+    python -I gate.py bisect <good-commit> --checks smoke --case od_walk_occupied
+
+It copies the harness out of the tree, then runs `git bisect run` with a build and the checks per commit
+(a commit that does not build is skipped). The tree must have no uncommitted changes to tracked files.
 
 ## Typical loops
 
