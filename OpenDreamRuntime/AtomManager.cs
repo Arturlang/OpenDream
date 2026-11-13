@@ -161,13 +161,15 @@ public sealed partial class AtomManager {
         // Shared: atoms of a type start with the same appearance
         if (AppearanceSystem != null) {
             if (!_definitionSharedAppearance.TryGetValue(def, out var shared)) {
-                shared = AppearanceSystem.AddAppearance(GetAppearanceFromDefinition(def));
+                using var appearance = DefaultMovableAppearance(def);
+                shared = AppearanceSystem.AddAppearance(appearance);
                 _definitionSharedAppearance.Add(def, shared);
             }
 
             DMISpriteSystem.SetSpriteAppearance(new(entity, sprite), shared);
         } else {
-            SetSpriteAppearance(new(entity, sprite), GetAppearanceFromDefinition(def));
+            using var appearance = DefaultMovableAppearance(def);
+            SetSpriteAppearance(new(entity, sprite), appearance);
         }
 
         _entityToAtom.Add(entity, movable);
@@ -831,9 +833,17 @@ public sealed partial class AtomManager {
         return appearance;
     }
 
-    public AtomMouseEvents GetEnabledMouseEvents(DreamObject atom) {
-        var def = atom.ObjectDefinition;
+    // The type's appearance with its mouse events. Without them the client sends no MouseEntered() etc. for an atom
+    // that never changes its appearance.
+    private MutableAppearance DefaultMovableAppearance(DreamObjectDefinition def) {
+        var appearance = MutableAppearance.GetCopy(GetAppearanceFromDefinition(def));
+        appearance.EnabledMouseEvents = GetEnabledMouseEvents(def);
+        return appearance;
+    }
 
+    public AtomMouseEvents GetEnabledMouseEvents(DreamObject atom) => GetEnabledMouseEvents(atom.ObjectDefinition);
+
+    public AtomMouseEvents GetEnabledMouseEvents(DreamObjectDefinition def) {
         if (!_enabledMouseEvents.TryGetValue(def, out var mouseEvents)) {
             mouseEvents = 0;
 
@@ -852,7 +862,7 @@ public sealed partial class AtomManager {
             if (def.TryGetProc("MouseWheel", out var mouseWheelProc) && mouseWheelProc is DMProc {Bytecode.Length: > 0})
                 mouseEvents |= AtomMouseEvents.Wheel;
 
-            _enabledMouseEvents.Add(atom.ObjectDefinition, mouseEvents);
+            _enabledMouseEvents.Add(def, mouseEvents);
         }
 
         return mouseEvents;
