@@ -392,11 +392,13 @@ public sealed class ScreenLocation {
         double fractionalOffset = coordinateResult - Math.Floor(coordinateResult);
         pixelOffsetResult += (int)(32 * fractionalOffset);
 
+        // Floor, not a cast: the fraction above is taken from the floor. A cast rounds -1.5 to -1, so "NORTH-1.5"
+        // landed at NORTH-0.5 (TGMC's buildmode grid).
         if (settingHorizontal) {
-            X = (int)coordinateResult;
+            X = (int)Math.Floor(coordinateResult);
             PixelOffsetX = pixelOffsetResult;
         } else {
-            Y = (int)coordinateResult;
+            Y = (int)Math.Floor(coordinateResult);
             PixelOffsetY = pixelOffsetResult;
         }
 

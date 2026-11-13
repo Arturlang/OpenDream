@@ -47,6 +47,21 @@ public sealed class ScreenLocationTests {
         });
     }
 
+    // TGMC's buildmode grid: "NORTH-1.5" is one and a half tiles below NORTH, not half a tile
+    [TestCase("NORTH-1.5,WEST+0.5", 0, 16, -2, 16)]
+    [TestCase("NORTH-4.5,WEST+2", 2, 0, -5, 16)]
+    [TestCase("NORTH-3,WEST+3.5", 3, 16, -3, 0)]
+    public void ParsesNegativeFractions(string screenLoc, int x, int pixelX, int y, int pixelY) {
+        ScreenLocation loc = new(screenLoc);
+
+        Assert.Multiple(() => {
+            Assert.That(loc.X, Is.EqualTo(x));
+            Assert.That(loc.PixelOffsetX, Is.EqualTo(pixelX));
+            Assert.That(loc.Y, Is.EqualTo(y));
+            Assert.That(loc.PixelOffsetY, Is.EqualTo(pixelY));
+        });
+    }
+
     [Test]
     public void ParsesMiddleAsCenter() {
         ScreenLocation loc = new("MIDDLE");
