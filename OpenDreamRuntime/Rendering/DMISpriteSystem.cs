@@ -1,4 +1,5 @@
 ﻿using OpenDreamShared.Dream;
+using System.Collections.Concurrent;
 using OpenDreamShared.Rendering;
 using Robust.Shared.GameStates;
 
@@ -7,25 +8,63 @@ namespace OpenDreamRuntime.Rendering;
 public sealed partial class DMISpriteSystem : EntitySystem {
     [Dependency] private ServerAppearanceSystem _appearance = default!;
 
+    // Sprites with a new appearance that is not registered yet. Main thread only.
+    private readonly HashSet<EntityUid> _pendingAppearances = new();
+    // Appearances that GetComponentState registered: (sprite, its appearance then, the registered copy)
+    private readonly ConcurrentQueue<(EntityUid, ImmutableAppearance, ImmutableAppearance)> _registeredOffThread = new();
+
     public override void Initialize() {
         SubscribeLocalEvent<DMISpriteComponent, ComponentGetState>(GetComponentState);
     }
 
+    public override void Update(float frameTime) {
+        RegisterPendingAppearances();
+    }
+
+    // PVS calls this, on other threads too. It must not write to the component: the main thread can change it at the
+    // same time, and a write here can put back an old appearance.
     private void GetComponentState(EntityUid uid, DMISpriteComponent component, ref ComponentGetState args) {
         uint? appearanceId = null;
-        if (component.Appearance != null) {
-            // Keep the shared copy, so atoms that look the same hold one appearance.
-            // Not done on each change: that costs a lookup for every var set.
-            component.Appearance = _appearance.AddAppearance(component.Appearance);
-            appearanceId = component.Appearance.MustGetId();
+        var appearance = component.Appearance;
+        if (appearance != null) {
+            // Not registered yet when a change came after the last RegisterPendingAppearances()
+            if (!appearance.TryGetId(out appearanceId)) {
+                var registered = _appearance.AddAppearance(appearance);
+                appearanceId = registered.MustGetId();
+                // The queue keeps the registered copy alive until the main thread puts it on the sprite
+                _registeredOffThread.Enqueue((uid, appearance, registered));
+            }
         }
 
         args.State = new SharedDMISpriteComponent.DMISpriteComponentState(appearanceId, component.ScreenLocation, component.BoundOffset);
     }
 
+    /// <summary>
+    /// Registers the appearances set since the last call, so atoms that look the same hold one appearance.
+    /// Once per tick, not on each change: that costs a lookup for every var set.
+    /// </summary>
+    public void RegisterPendingAppearances() {
+        while (_registeredOffThread.TryDequeue(out var entry)) {
+            var (uid, unregistered, registered) = entry;
+            if (TryComp<DMISpriteComponent>(uid, out var component) && ReferenceEquals(component.Appearance, unregistered))
+                component.Appearance = registered;
+        }
+
+        if (_pendingAppearances.Count == 0)
+            return;
+
+        foreach (var uid in _pendingAppearances) {
+            if (TryComp<DMISpriteComponent>(uid, out var component) && component.Appearance != null)
+                component.Appearance = _appearance.AddAppearance(component.Appearance);
+        }
+
+        _pendingAppearances.Clear();
+    }
+
     public void SetSpriteAppearance(Entity<DMISpriteComponent> ent, MutableAppearance appearance, bool dirty = true) {
         DMISpriteComponent component = ent.Comp;
         SetSpriteAppearance(ent, new ImmutableAppearance(appearance, _appearance));
+        _pendingAppearances.Add(ent.Owner);
         if(dirty)
             Dirty(ent, component);
     }
