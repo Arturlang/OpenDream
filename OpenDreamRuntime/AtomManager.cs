@@ -846,9 +846,37 @@ public sealed partial class AtomManager {
 
     public AtomMouseEvents GetEnabledMouseEvents(DreamObject atom) => GetEnabledMouseEvents(atom.ObjectDefinition);
 
+    private static readonly (string Proc, AtomMouseEvents Event)[] MouseProcs = [
+        ("MouseDown", AtomMouseEvents.Down), ("MouseUp", AtomMouseEvents.Up), ("MouseDrag", AtomMouseEvents.Drag),
+        ("MouseEntered", AtomMouseEvents.Enter), ("MouseExited", AtomMouseEvents.Exit),
+        ("MouseMove", AtomMouseEvents.Move), ("MouseWheel", AtomMouseEvents.Wheel)
+    ];
+
+    private AtomMouseEvents? _clientMouseEvents;
+
+    /// <summary>
+    /// The mouse procs that game code overrides on /client. BYOND then calls them for every atom, so every atom sends
+    /// those events (TGMC guns fire from client/MouseDown()). DMStandard's own client procs only call the atom's.
+    /// </summary>
+    private AtomMouseEvents ClientMouseEvents {
+        get {
+            if (_clientMouseEvents is { } known)
+                return known;
+
+            AtomMouseEvents events = 0;
+            foreach (var (procName, mouseEvent) in MouseProcs) {
+                if (_objectTree.Client.ObjectDefinition.TryGetProc(procName, out var proc) && proc.SuperProc != null)
+                    events |= mouseEvent;
+            }
+
+            _clientMouseEvents = events;
+            return events;
+        }
+    }
+
     public AtomMouseEvents GetEnabledMouseEvents(DreamObjectDefinition def) {
         if (!_enabledMouseEvents.TryGetValue(def, out var mouseEvents)) {
-            mouseEvents = 0;
+            mouseEvents = ClientMouseEvents;
 
             if (def.TryGetProc("MouseDown", out var mouseDownProc) && mouseDownProc is DMProc {Bytecode.Length: > 0})
                 mouseEvents |= AtomMouseEvents.Down;

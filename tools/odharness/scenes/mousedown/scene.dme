@@ -1,0 +1,3 @@
+// client mouse procs: MouseDown, MouseUp, MouseDrag, MouseDrop, Click with their control
+#include "skin.dmf"
+#include "scene.dm"

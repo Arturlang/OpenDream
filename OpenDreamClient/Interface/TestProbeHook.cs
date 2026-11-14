@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using System.Globalization;
 using System.Text;
 using OpenDreamClient.Input;
@@ -21,6 +21,8 @@ namespace OpenDreamClient.Interface;
 /// <item><c>screen</c>: every sprite of the next frame, with its rect in those pixels</item>
 /// <item><c>pick x y</c>: the atom the mouse map gives for the point</item>
 /// <item><c>hover x y</c>: a mouse move to the point (MouseEntered/MouseExited/MouseMove), then the same as pick</item>
+/// <item><c>press x y</c>, <c>release x y</c>: the left button down or up at the point (MouseDown, MouseUp, Click,
+/// MouseDrag after a hover with the button down, MouseDrop)</item>
 /// </list>
 /// </summary>
 internal static class TestProbeHook {
@@ -69,6 +71,12 @@ internal static class TestProbeHook {
                         overlay.ProbeSnapshotRequested = true;
                         _pendingScreenId = id;
                         break;
+                    case "press":
+                    case "release":
+                        Write(resources, root, id, Button(interfaceManager,
+                            float.Parse(parts[2], CultureInfo.InvariantCulture), float.Parse(parts[3], CultureInfo.InvariantCulture),
+                            command == "press"));
+                        break;
                     case "pick":
                     case "hover":
                         Write(resources, root, id, Point(interfaceManager, systems,
@@ -86,6 +94,26 @@ internal static class TestProbeHook {
     }
 
     private static Dictionary<string, object?> Error(string message) => new() { ["error"] = message };
+
+    private static (Vector2 Relative, ScreenCoordinates Global)? MapPoint(IDreamInterfaceManager interfaceManager, float x, float y) {
+        var map = interfaceManager.DefaultMap;
+        if (map == null)
+            return null;
+
+        var viewport = map.Viewport;
+        var box = viewport.GetDrawBox();
+        var size = viewport.ViewportSize;
+        var relative = box.TopLeft + new Vector2(x / size.X * box.Width, y / size.Y * box.Height);
+        return (relative, new ScreenCoordinates(viewport.GlobalPixelPosition + relative, viewport.Window?.Id ?? WindowId.Invalid));
+    }
+
+    private static Dictionary<string, object?> Button(IDreamInterfaceManager interfaceManager, float x, float y, bool down) {
+        if (MapPoint(interfaceManager, x, y) is not { } point)
+            return Error("no default map");
+
+        interfaceManager.DefaultMap!.MouseButtonAt(point.Relative, point.Global, down);
+        return new() { ["done"] = down ? "press" : "release" };
+    }
 
     private static Dictionary<string, object?> Point(IDreamInterfaceManager interfaceManager, IEntitySystemManager systems,
         float x, float y, bool move) {

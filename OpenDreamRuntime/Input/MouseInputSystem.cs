@@ -26,10 +26,70 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         SubscribeNetworkEvent<MouseEnteredEvent>(OnMouseEntered);
         SubscribeNetworkEvent<MouseExitedEvent>(OnMouseExited);
         SubscribeNetworkEvent<MouseMoveEvent>(OnMouseMove);
+        SubscribeNetworkEvent<MouseDownEvent>(OnMouseDown);
+        SubscribeNetworkEvent<MouseDragEvent>(OnMouseDrag);
+    }
+
+    /// <summary>The turf of an atom on the map, else null (a screen object). The location argument of BYOND.</summary>
+    private DreamValue TurfOf(DreamObjectAtom? atom) {
+        if (atom == null)
+            return DreamValue.Null;
+        if (atom is DreamObjectTurf turf)
+            return new DreamValue(turf);
+        var pos = _atomManager.GetAtomPosition(atom);
+        return _mapManager.TryGetTurfAt((pos.X, pos.Y), pos.Z, out var found) ? new DreamValue(found) : DreamValue.Null;
+    }
+
+    /// <summary>The control argument: "window.control", or null when the client sent none</summary>
+    private static DreamValue ControlOf(ClickParams clickParams) =>
+        string.IsNullOrEmpty(clickParams.Control) ? DreamValue.Null : new DreamValue(clickParams.Control);
+
+    private void OnMouseDown(MouseDownEvent e, EntitySessionEventArgs sessionEvent) {
+        var connection = _dreamManager.GetConnectionBySession(sessionEvent.SenderSession);
+        if (_dreamManager.GetFromClientReference(connection, e.Atom) is not DreamObjectAtom atom)
+            return;
+        if (!_atomManager.GetEnabledMouseEvents(atom).HasFlag(AtomMouseEvents.Down))
+            return;
+
+        connection.Client?.SpawnProc("MouseDown", usr: connection.Mob,
+            new DreamValue(atom), TurfOf(atom), ControlOf(e.Params),
+            new DreamValue(ConstructClickParams(e.Params))).Dispose();
+    }
+
+    // Not a network event of its own: it comes in the Click or drop event of the release, and runs first
+    private void OnMouseUp(MouseUpEvent e, EntitySessionEventArgs sessionEvent) {
+        var connection = _dreamManager.GetConnectionBySession(sessionEvent.SenderSession);
+        if (e.Atom == null || _dreamManager.GetFromClientReference(connection, e.Atom.Value) is not DreamObjectAtom atom)
+            return;
+        if (!_atomManager.GetEnabledMouseEvents(atom).HasFlag(AtomMouseEvents.Up))
+            return;
+
+        connection.Client?.SpawnProc("MouseUp", usr: connection.Mob,
+            new DreamValue(atom), TurfOf(atom), ControlOf(e.Params),
+            new DreamValue(ConstructClickParams(e.Params))).Dispose();
+    }
+
+    private void OnMouseDrag(MouseDragEvent e, EntitySessionEventArgs sessionEvent) {
+        var connection = _dreamManager.GetConnectionBySession(sessionEvent.SenderSession);
+        if (_dreamManager.GetFromClientReference(connection, e.SrcAtom) is not DreamObjectAtom src)
+            return;
+        if (!_atomManager.GetEnabledMouseEvents(src).HasFlag(AtomMouseEvents.Drag))
+            return;
+
+        var over = e.OverAtom != null
+            ? _dreamManager.GetFromClientReference(connection, e.OverAtom.Value) as DreamObjectAtom
+            : null;
+        connection.Client?.SpawnProc("MouseDrag", usr: connection.Mob,
+            new DreamValue(src), new DreamValue(over), TurfOf(src), TurfOf(over),
+            string.IsNullOrEmpty(e.SrcControl) ? DreamValue.Null : new DreamValue(e.SrcControl), ControlOf(e.Params),
+            new DreamValue(ConstructClickParams(e.Params))).Dispose();
     }
 
     private void OnAtomClicked(AtomClickedEvent e, EntitySessionEventArgs sessionEvent) {
         var connection = _dreamManager.GetConnectionBySession(sessionEvent.SenderSession);
+        if (e.Up != null)
+            OnMouseUp(e.Up, sessionEvent);
+
         var clicked = _dreamManager.GetFromClientReference(connection, e.ClickedAtom);
         if (clicked is not DreamObjectAtom atom)
             return;
@@ -39,6 +99,9 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
 
     private void OnAtomDragged(AtomDraggedEvent e, EntitySessionEventArgs sessionEvent) {
         var connection = _dreamManager.GetConnectionBySession(sessionEvent.SenderSession);
+        if (e.Up != null)
+            OnMouseUp(e.Up, sessionEvent);
+
         var src = _dreamManager.GetFromClientReference(connection, e.SrcAtom);
         if (src is not DreamObjectAtom srcAtom)
             return;
@@ -64,8 +127,8 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
             new DreamValue(over),
             new DreamValue(srcLoc), // TODO: Location can be a skin element
             overLocValue,
-            DreamValue.Null, // TODO: src_control and over_control
-            DreamValue.Null,
+            ControlOf(e.Params), // The drop ends on the control it started on
+            ControlOf(e.Params),
             new DreamValue(ConstructClickParams(e.Params))).Dispose();
     }
 
@@ -85,10 +148,9 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         if (!_atomManager.GetEnabledMouseEvents(atom).HasFlag(AtomMouseEvents.Enter))
             return;
 
-        using var loc = atom.GetVariable("loc");
-        atom.SpawnProc("MouseEntered", usr: connection.Mob,
-            loc,
-            DreamValue.Null,
+        // Through client.MouseEntered(), which calls the one of the atom unless the game overrides it (BYOND)
+        connection.Client?.SpawnProc("MouseEntered", usr: connection.Mob,
+            new DreamValue(atom), TurfOf((DreamObjectAtom)atom), ControlOf(e.Params),
             new DreamValue(ConstructClickParams(e.Params))).Dispose();
     }
 
@@ -100,10 +162,8 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         if (!_atomManager.GetEnabledMouseEvents(atom).HasFlag(AtomMouseEvents.Exit))
             return;
 
-        using var loc = atom.GetVariable("loc");
-        atom.SpawnProc("MouseExited", usr: connection.Mob,
-            loc,
-            DreamValue.Null,
+        connection.Client?.SpawnProc("MouseExited", usr: connection.Mob,
+            new DreamValue(atom), TurfOf((DreamObjectAtom)atom), ControlOf(e.Params),
             new DreamValue(ConstructClickParams(e.Params))).Dispose();
     }
 
@@ -115,10 +175,8 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         if (!_atomManager.GetEnabledMouseEvents(atom).HasFlag(AtomMouseEvents.Move))
             return;
 
-        using var loc = atom.GetVariable("loc");
-        atom.SpawnProc("MouseMove", usr: connection.Mob,
-            loc,
-            DreamValue.Null,
+        connection.Client?.SpawnProc("MouseMove", usr: connection.Mob,
+            new DreamValue(atom), TurfOf((DreamObjectAtom)atom), ControlOf(e.Params),
             new DreamValue(ConstructClickParams(e.Params))).Dispose();
     }
 
@@ -133,15 +191,15 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         if (_timing.RealTime - connection.LastClickTime <= _doubleClickDelay) {
             connection.Client?.SpawnProc("DblClick", usr: usr,
                 new DreamValue(atom),
-                DreamValue.Null,
-                DreamValue.Null,
+                TurfOf(atom),
+                ControlOf(e.Params),
                 new DreamValue(clickParams)).Dispose();
         }
 
         connection.Client?.SpawnProc("Click", usr: usr,
             new DreamValue(atom),
-            DreamValue.Null,
-            DreamValue.Null,
+            TurfOf(atom),
+            ControlOf(e.Params),
             new DreamValue(clickParams)).Dispose();
 
         connection.LastClickTime = _timing.RealTime;
