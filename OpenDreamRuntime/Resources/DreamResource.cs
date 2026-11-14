@@ -10,6 +10,9 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
     public readonly string? ResourcePath = resourcePath;
     public readonly int Id = id;
 
+    /// <summary>The file on disk, resolved from the game's root (not the process working directory)</summary>
+    public string? FilePath => filePath;
+
     public byte[]? ResourceData {
         get {
             if (_resourceDataBacking == null && File.Exists(filePath)) {

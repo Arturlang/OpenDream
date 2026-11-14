@@ -113,8 +113,8 @@ public sealed class DreamObjectSavefile : DreamObject {
             SavefileText.Read(data[FileHeader.Length..], _root);
         else if (data != null && SavefileLegacyJson.IsLegacy(data)) {
             // The JSON format of older OpenDream versions. The next save writes the new format; keep a copy.
-            if (fileData == null && !_isTemporary)
-                SavefileLegacyJson.Backup(filename);
+            if (fileData == null && !_isTemporary && Resource.FilePath != null)
+                SavefileLegacyJson.Backup(Resource.FilePath);
             SavefileLegacyJson.Read(data, _root);
         } else if (!_isTemporary && string.IsNullOrEmpty(data)) {
             Flush(); // A named savefile exists from when it is opened
