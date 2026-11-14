@@ -83,5 +83,13 @@ class Probe:
     def hover(self, x, y):
         return self.send("hover", x, y)
 
+    def press(self, x, y):
+        """Left button down at the point: MouseDown(), and the start of a Click() or a drag"""
+        return self.send("press", x, y)
+
+    def release(self, x, y):
+        """Left button up at the point: MouseUp(), then Click() or MouseDrop()"""
+        return self.send("release", x, y)
+
     def find(self, screen, **match):
         return [s for s in screen["sprites"] if all(s.get(k) == v for k, v in match.items())]

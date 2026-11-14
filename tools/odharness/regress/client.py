@@ -188,8 +188,53 @@ def run_inputkeys(case, golden):
     return fails
 
 
+def run_mousedown(case, golden):
+    """client/MouseDown, MouseUp, MouseDrag, MouseDrop and Click with BYOND's order and control id. TGMC guns fire
+    from client/MouseDown() (control must be the map) until MouseUp(), and aim with MouseDrag(). OD sent no
+    press, release or drag at all, and Click() had no control. Driven through the probe (press/hover/release)."""
+    p = Probe("odprobe")
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    odh("scene", case, 600, 600, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    fails = []
+    try:
+        s = p.wait_ready()
+        w, h = s["width"], s["height"]
+        tile = w / 9  # view 4: 9 tiles across
+        center, right = (w / 2, h / 2), (w / 2 + 2 * tile, h / 2)  # tiles 5,5 and 7,5
+
+        def log_after(action):
+            before = events.read_text("utf-8", "replace") if events.exists() else ""
+            action()
+            time.sleep(0.6)
+            return (events.read_text("utf-8", "replace") if events.exists() else "")[len(before):]
+
+        def steps(*actions):
+            # One probe command per frame and server tick, as real input comes
+            for act in actions:
+                act()
+                time.sleep(0.15)
+
+        click = log_after(lambda: steps(lambda: p.press(*center), lambda: p.release(*center)))
+        want_click = ["MouseDown object=5,5 loc=5,5 control=mainwindow.map left=1", "MouseUp object=5,5 control=mainwindow.map",
+                      "Click object=5,5 loc=5,5 control=mainwindow.map"]
+        if [ln for ln in click.splitlines() if ln] != want_click:
+            fails.append(f"{case}: click gave {click.splitlines()}, BYOND {want_click}")
+
+        drag = log_after(lambda: steps(lambda: p.press(*center), lambda: p.hover(*right), lambda: p.release(*right)))
+        lines = [ln for ln in drag.splitlines() if ln]
+        order = [ln.split(" ")[0] for ln in lines]
+        if not (order[:1] == ["MouseDown"] and "MouseDrag" in order and order[-2:] == ["MouseUp", "MouseDrop"]):
+            fails.append(f"{case}: drag gave {order}, BYOND MouseDown, MouseDrag..., MouseUp, MouseDrop")
+        want_drag = "MouseDrag src=5,5 over=7,5 src_control=mainwindow.map over_control=mainwindow.map left=1"
+        if want_drag not in lines:
+            fails.append(f"{case}: no '{want_drag}' in {lines}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
-         "loginmob": run_loginmob, "inputkeys": run_inputkeys}
+         "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown}
 
 
 def main(a):

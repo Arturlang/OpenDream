@@ -30,6 +30,7 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         base.UpdateElementDescriptor();
 
         Viewport.MapControlId = MapDescriptor.IsDefault.Value ? null : Id.Value;
+        Viewport.ControlName = $"{Window?.Id.Value}.{Id.Value}";
         Viewport.MapControlClipOffset = MapDescriptor.OpenDreamClipOffset.Vector;
         Viewport.MapControlFullSize = MapDescriptor.OpenDreamFullSize.Vector;
         Viewport.Visible = MapDescriptor.IsVisible.Value;
@@ -123,6 +124,15 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
 
         var underMouse = _mouseInput.GetAtomUnderMouse(Viewport, relativePos, globalPos);
         UpdateAtomUnderMouse(underMouse?.Atom, relativePos, underMouse?.IconPosition ?? Vector2i.Zero);
+        _mouseInput.HandleDragMove(Viewport, relativePos, underMouse?.Atom, underMouse?.IconPosition ?? Vector2i.Zero);
+    }
+
+    /// <summary>A left button press or release at this point of the viewport, as a real one. The test probe calls it.</summary>
+    public void MouseButtonAt(Vector2 relativePos, ScreenCoordinates globalPos, bool down) {
+        _entitySystemManager.Resolve(ref _mouseInput);
+        var args = new GUIBoundKeyEventArgs(EngineKeyFunctions.Use, down ? BoundKeyState.Down : BoundKeyState.Up,
+            globalPos, true, relativePos / Viewport.UIScale, relativePos);
+        _mouseInput.HandleViewportEvent(Viewport, args, ControlDescriptor);
     }
 
     private void OnViewportMouseExitedEvent(GUIMouseHoverEventArgs e) {

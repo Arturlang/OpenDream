@@ -32,7 +32,8 @@ public class SharedMouseInputSystem : EntitySystem {
     }
 
     [Serializable, NetSerializable]
-    public struct ClickParams(ScreenLocation screenLoc, MouseButton button, bool shift, bool ctrl, bool alt, int iconX, int iconY) {
+    public struct ClickParams(ScreenLocation screenLoc, MouseButton button, bool shift, bool ctrl, bool alt, int iconX, int iconY,
+        string control = "") {
         public ScreenLocation ScreenLoc { get; } = screenLoc;
         public MouseButton Button { get; } = button;
         public bool Right => Button == MouseButton.Right;
@@ -42,12 +43,17 @@ public class SharedMouseInputSystem : EntitySystem {
         public bool Alt { get; } = alt;
         public int IconX { get; } = iconX;
         public int IconY { get; } = iconY;
+        /// <summary>The skin control, as "window.control" (BYOND's control argument)</summary>
+        public string Control { get; } = control;
     }
 
     [Serializable, NetSerializable]
     public sealed class AtomClickedEvent(ClientObjectReference clickedAtom, ClickParams clickParams) : EntityEventArgs, IAtomMouseEvent {
         public ClientObjectReference ClickedAtom { get; } = clickedAtom;
         public ClickParams Params { get; } = clickParams;
+        /// <summary>The MouseUp() of the same release. In one event, because the server does not keep the order of
+        /// events sent in the same tick, and BYOND calls MouseUp() before Click().</summary>
+        public MouseUpEvent? Up;
     }
 
     [Serializable, NetSerializable]
@@ -55,6 +61,8 @@ public class SharedMouseInputSystem : EntitySystem {
         public ClientObjectReference SrcAtom { get; } = srcAtom;
         public ClientObjectReference? OverAtom { get; } = over;
         public ClickParams Params { get; } = clickParams;
+        /// <summary>The MouseUp() of the same release, before MouseDrop(). See <see cref="AtomClickedEvent.Up"/>.</summary>
+        public MouseUpEvent? Up;
     }
 
     [Serializable, NetSerializable]
@@ -65,6 +73,31 @@ public class SharedMouseInputSystem : EntitySystem {
         // TODO: icon-x and icon-y
         // TODO: ScreenLoc doesn't appear at all in the click params
         public ClickParams Params { get; } = new(new(0, 0, 32), button, shift, ctrl, alt, 0, 0);
+    }
+
+    /// <summary>A mouse button went down over an atom: client.MouseDown()</summary>
+    [Serializable, NetSerializable]
+    public sealed class MouseDownEvent(ClientObjectReference atom, ClickParams clickParams) : EntityEventArgs, IAtomMouseEvent {
+        public ClientObjectReference Atom = atom;
+        public ClickParams Params { get; } = clickParams;
+    }
+
+    /// <summary>A mouse button went up over an atom (null: over no atom): client.MouseUp(). Sent inside the Click or
+    /// drop event of the same release.</summary>
+    [Serializable, NetSerializable]
+    public sealed class MouseUpEvent(ClientObjectReference? atom, ClickParams clickParams) : EntityEventArgs, IAtomMouseEvent {
+        public ClientObjectReference? Atom = atom;
+        public ClickParams Params { get; } = clickParams;
+    }
+
+    /// <summary>The mouse moved with a button held after a press on SrcAtom: client.MouseDrag()</summary>
+    [Serializable, NetSerializable]
+    public sealed class MouseDragEvent(ClientObjectReference srcAtom, ClientObjectReference? over, string srcControl,
+        ClickParams clickParams) : EntityEventArgs, IAtomMouseEvent {
+        public ClientObjectReference SrcAtom = srcAtom;
+        public ClientObjectReference? OverAtom = over;
+        public string SrcControl = srcControl;
+        public ClickParams Params { get; } = clickParams;
     }
 
     [Serializable, NetSerializable]

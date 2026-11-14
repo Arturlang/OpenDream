@@ -40,6 +40,11 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         public readonly ScreenCoordinates InitialMousePos = initialMousePos;
         public readonly ClickParams ClickParams = clickParams;
         public bool IsDrag; // If the current click is considered a drag (if the mouse has moved after the click)
+        // Where the press was in the viewport; a move 3 px or more from it makes the press a drag
+        public Vector2 PressRelative;
+        // The last MouseDrag sent, so one is sent only when the atom or the place under the mouse changes
+        public ClientObjectReference? LastDragOver;
+        public string? LastDragLoc;
     }
 
     public override void Initialize() {
@@ -50,21 +55,6 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         _userInterfaceManager.ModalRoot.AddChild(_contextMenu);
     }
 
-    public override void Update(float frameTime) {
-        if (_selectedEntity == null)
-            return;
-
-        if (!_selectedEntity.IsDrag) {
-            var currentMousePos = _inputManager.MouseScreenPosition.Position;
-            var distance = (currentMousePos - _selectedEntity.InitialMousePos.Position).Length();
-
-            if (distance > 3f) {
-                _selectedEntity.IsDrag = true;
-                if (_dreamInterfaceManager.DefaultMap is { } map)
-                    UpdateMouseCursor(map.Viewport, _selectedEntity.Atom);
-            }
-        }
-    }
 
     public override void Shutdown() {
         CommandBinds.Unregister<MouseInputSystem>();
@@ -182,8 +172,39 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         var atom = underMouse.Value.Atom;
         var clickParams = CreateClickParams(viewport, args, underMouse.Value.IconPosition); // If client.show_popup_menu is disabled, this will handle sending right clicks
 
-        _selectedEntity = new(atom, args.PointerLocation, clickParams);
+        _selectedEntity = new(atom, args.PointerLocation, clickParams) { PressRelative = args.RelativePixelPosition };
+        if (HasMouseEventEnabled(atom, AtomMouseEvents.Down))
+            RaiseNetworkEvent(new MouseDownEvent(atom, clickParams));
         return true;
+    }
+
+    /// <summary>
+    /// The mouse moved over the map. With a button held after a press, this is client.MouseDrag(): the pressed atom,
+    /// the atom under the mouse now, and the held button in the params.
+    /// </summary>
+    public void HandleDragMove(ScalingViewport viewport, Vector2 relativePos, ClientObjectReference? over, Vector2i iconPos) {
+        if (_selectedEntity is not { } selected)
+            return;
+        if (!selected.IsDrag && (relativePos - selected.PressRelative).Length() > 3f) {
+            selected.IsDrag = true;
+            UpdateMouseCursor(viewport, selected.Atom);
+        }
+        if (!selected.IsDrag)
+            return;
+        if (!HasMouseEventEnabled(selected.Atom, AtomMouseEvents.Drag))
+            return;
+
+        var held = selected.ClickParams;
+        var now = CreateClickParams(viewport, relativePos, iconPos);
+        var loc = now.ScreenLoc.ToCoordinates();
+        if (selected.LastDragLoc == loc && Equals(selected.LastDragOver, over))
+            return;
+
+        selected.LastDragOver = over;
+        selected.LastDragLoc = loc;
+        var dragParams = new ClickParams(now.ScreenLoc, held.Button, held.Shift, held.Ctrl, held.Alt, now.IconX,
+            now.IconY, now.Control);
+        RaiseNetworkEvent(new MouseDragEvent(selected.Atom, over, held.Control, dragParams));
     }
 
     private bool OnRelease(ScalingViewport viewport, GUIBoundKeyEventArgs args) {
@@ -193,10 +214,18 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         }
 
         var overAtom = GetAtomUnderMouse(viewport, args.RelativePixelPosition, args.PointerLocation);
+
+        // MouseUp() before Click() or MouseDrop(), as BYOND. Over no atom it names the pressed one, so a press is
+        // always followed by a release (TGMC guns fire from MouseDown() until MouseUp()).
+        var upAtom = overAtom?.Atom ?? _selectedEntity.Atom;
+        var up = HasMouseEventEnabled(upAtom, AtomMouseEvents.Up)
+            ? new MouseUpEvent(upAtom, CreateClickParams(viewport, args, overAtom?.IconPosition ?? Vector2i.Zero))
+            : null;
+
         if (!_selectedEntity.IsDrag) {
-            RaiseNetworkEvent(new AtomClickedEvent(_selectedEntity.Atom, _selectedEntity.ClickParams));
+            RaiseNetworkEvent(new AtomClickedEvent(_selectedEntity.Atom, _selectedEntity.ClickParams) { Up = up });
         } else {
-            RaiseNetworkEvent(new AtomDraggedEvent(_selectedEntity.Atom, overAtom?.Atom, _selectedEntity.ClickParams));
+            RaiseNetworkEvent(new AtomDraggedEvent(_selectedEntity.Atom, overAtom?.Atom, _selectedEntity.ClickParams) { Up = up });
         }
 
         _selectedEntity = null;
@@ -262,7 +291,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         ScreenLocation screenLoc = ViewRelativeScreenLoc(viewport, screenLocPos);
 
         // TODO: Take icon transformations into account for iconPos
-        return new(screenLoc, button, shift, ctrl, alt, iconPos.X, iconPos.Y);
+        return new(screenLoc, button, shift, ctrl, alt, iconPos.X, iconPos.Y, viewport.ControlName);
     }
 
     /// <summary>
@@ -275,7 +304,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         ScreenLocation screenLoc = ViewRelativeScreenLoc(viewport, screenLocPos);
 
         // TODO: Take icon transformations into account for iconPos
-        return new(screenLoc, MouseButton.Left, false, false, false, iconPos.X, iconPos.Y);
+        return new(screenLoc, MouseButton.Left, false, false, false, iconPos.X, iconPos.Y, viewport.ControlName);
     }
 
     /// <summary>

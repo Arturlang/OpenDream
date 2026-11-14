@@ -37,6 +37,9 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
     private readonly List<CopyPixelsDelegate<Rgba32>> _queuedScreenshots = new();
 
     public int CurrentRenderScale => _curRenderScale;
+    /// <summary>The control as BYOND names it in mouse procs: "window.control"</summary>
+    public string ControlName { get; set; } = string.Empty;
+
     public string? MapControlId {
         get => _mapControlId;
         set {
