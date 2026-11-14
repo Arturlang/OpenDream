@@ -205,6 +205,10 @@ if ($Command -eq 'dlg' -or $Command -eq 'dlgdo') {
     exit 0
 }
 
+# KEYEVENTF_EXTENDEDKEY for arrows, Page Up/Down, Home, End, Insert, Delete. Without it a game that reads the scan
+# code (OpenDream) gets the numpad key: Down arrives as Numpad 2.
+function Ext([int]$vk) { if (($vk -ge 0x21 -and $vk -le 0x28) -or $vk -eq 0x2D -or $vk -eq 0x2E) { 1 } else { 0 } }
+
 $main = Get-MainWindow $ProcessId
 switch ($Command) {
     'windows' {
@@ -287,11 +291,12 @@ switch ($Command) {
         $fgPid = 0; [OdhWin]::GetWindowThreadProcessId([OdhWin]::GetForegroundWindow(), [ref]$fgPid) | Out-Null
         if ($fgPid -ne $ProcessId) { throw "refusing to press keys: the foreground window belongs to pid $fgPid, not the target" }
         $scan = [byte][OdhWin]::MapVirtualKey([uint32]$Vk, 0)
-        [OdhWin]::keybd_event([byte]$Vk, $scan, 0, [UIntPtr]::Zero)
+        $x = Ext $Vk
+        [OdhWin]::keybd_event([byte]$Vk, $scan, $x, [UIntPtr]::Zero)
         # keybd_event sends a single down; repeat downs every 33 ms like Windows auto-repeat does for a held key
-        $end = (Get-Date).AddMilliseconds($Ms); Start-Sleep -Milliseconds 300
-        while ((Get-Date) -lt $end) { [OdhWin]::keybd_event([byte]$Vk, $scan, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 33 }
-        [OdhWin]::keybd_event([byte]$Vk, $scan, 2, [UIntPtr]::Zero)   # KEYEVENTF_KEYUP
+        $end = (Get-Date).AddMilliseconds($Ms); Start-Sleep -Milliseconds ([Math]::Min(300, $Ms))
+        while ((Get-Date) -lt $end) { [OdhWin]::keybd_event([byte]$Vk, $scan, $x, [UIntPtr]::Zero); Start-Sleep -Milliseconds 33 }
+        [OdhWin]::keybd_event([byte]$Vk, $scan, (2 -bor $x), [UIntPtr]::Zero)   # KEYEVENTF_KEYUP
         "held vk=$Vk for $Ms ms"
     }
     'seq' {
@@ -309,7 +314,7 @@ switch ($Command) {
                 while ((Get-Date) -lt $end) {
                     if ($held.Count) {
                         $rv = $held[$held.Count - 1]
-                        [OdhWin]::keybd_event([byte]$rv, [byte][OdhWin]::MapVirtualKey([uint32]$rv, 0), 0, [UIntPtr]::Zero)
+                        [OdhWin]::keybd_event([byte]$rv, [byte][OdhWin]::MapVirtualKey([uint32]$rv, 0), (Ext $rv), [UIntPtr]::Zero)
                     }
                     Start-Sleep -Milliseconds 33
                 }
@@ -319,14 +324,14 @@ switch ($Command) {
                 $scan = [byte][OdhWin]::MapVirtualKey([uint32]$kv, 0)
                 $held.Remove($kv) | Out-Null
                 if ($Matches[2] -eq '+') {
-                    [OdhWin]::keybd_event([byte]$kv, $scan, 0, [UIntPtr]::Zero)
+                    [OdhWin]::keybd_event([byte]$kv, $scan, (Ext $kv), [UIntPtr]::Zero)
                     $held.Add($kv)
                 } else {
-                    [OdhWin]::keybd_event([byte]$kv, $scan, 2, [UIntPtr]::Zero)
+                    [OdhWin]::keybd_event([byte]$kv, $scan, (2 -bor (Ext $kv)), [UIntPtr]::Zero)
                 }
             }
         }
-        foreach ($kv in @($held)) { [OdhWin]::keybd_event([byte]$kv, [byte][OdhWin]::MapVirtualKey([uint32]$kv, 0), 2, [UIntPtr]::Zero) }
+        foreach ($kv in @($held)) { [OdhWin]::keybd_event([byte]$kv, [byte][OdhWin]::MapVirtualKey([uint32]$kv, 0), (2 -bor (Ext $kv)), [UIntPtr]::Zero) }
         "played: $Seq"
     }
     'noop' { }
