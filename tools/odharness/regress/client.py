@@ -143,7 +143,26 @@ def run_tgmacros(case, golden):
     return fails
 
 
-CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros}
+def run_loginmob(case, golden):
+    """The mob made for a new player takes the key as its name before Login(), over the type's name (BYOND).
+    A mob made by the game keeps its name. OD kept the type's name."""
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    odh("scene", case, 400, 300, "--od-only", "--wait", 2)
+    deadline = time.time() + 5
+    text = ""
+    while time.time() < deadline and "game-made" not in text:
+        text = events.read_text("utf-8", "replace") if events.exists() else ""
+        time.sleep(0.1)
+    fails = []
+    if "Login: name=key" not in text:
+        fails.append(f"{case}: login mob not named after the key: {text.strip()[:200]}")
+    if "game-made mob: name=Bob" not in text:
+        fails.append(f"{case}: a mob made by the game was renamed")
+    return fails
+
+
+CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+         "loginmob": run_loginmob}
 
 
 def main(a):
