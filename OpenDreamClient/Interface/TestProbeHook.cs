@@ -1,5 +1,6 @@
 ﻿using System.Collections;
 using System.Globalization;
+using System.IO;
 using System.Text;
 using OpenDreamClient.Input;
 using OpenDreamClient.Rendering;
@@ -28,6 +29,8 @@ namespace OpenDreamClient.Interface;
 internal static class TestProbeHook {
     private static float _sinceCheck;
     private static string? _pendingScreenId;
+    // Replies not written yet: the tool can hold probe_out.txt open while it reads it
+    private static readonly StringBuilder PendingOut = new();
 
     public static void FrameUpdate(float deltaSeconds, IConfigurationManager cfg, IResourceManager resources,
         IDreamInterfaceManager interfaceManager, IOverlayManager overlayManager, IEntitySystemManager systems) {
@@ -36,6 +39,7 @@ internal static class TestProbeHook {
             return;
 
         var root = new ResPath(dir).ToRootedPath();
+        FlushOut(resources, root);
         if (_pendingScreenId != null && overlayManager.TryGetOverlay<DreamViewOverlay>(out var view) && view.ProbeSnapshot != null) {
             Write(resources, root, _pendingScreenId, DescribeScreen(view));
             view.ProbeSnapshot = null;
@@ -177,19 +181,31 @@ internal static class TestProbeHook {
     }
 
     private static void Write(IResourceManager resources, ResPath root, string id, Dictionary<string, object?> result) {
-        resources.UserData.CreateDir(root);
-        var sb = new StringBuilder();
-        Json(sb, new Dictionary<string, object?> { ["id"] = id, ["result"] = result });
-        sb.Append('\n');
-        var outPath = root / "probe_out.txt";
-        var old = string.Empty;
-        if (resources.UserData.Exists(outPath)) {
-            using var reader = resources.UserData.OpenText(outPath);
-            old = reader.ReadToEnd();
-        }
+        Json(PendingOut, new Dictionary<string, object?> { ["id"] = id, ["result"] = result });
+        PendingOut.Append('\n');
+        FlushOut(resources, root);
+    }
 
-        using var writer = resources.UserData.OpenWriteText(outPath);
-        writer.Write(old + sb);
+    /// <summary>Appends the pending replies to probe_out.txt; on a sharing error they wait for the next frame.</summary>
+    private static void FlushOut(IResourceManager resources, ResPath root) {
+        if (PendingOut.Length == 0)
+            return;
+
+        try {
+            resources.UserData.CreateDir(root);
+            var outPath = root / "probe_out.txt";
+            var old = string.Empty;
+            if (resources.UserData.Exists(outPath)) {
+                using var reader = resources.UserData.OpenText(outPath);
+                old = reader.ReadToEnd();
+            }
+
+            using (var writer = resources.UserData.OpenWriteText(outPath))
+                writer.Write(old + PendingOut);
+            PendingOut.Clear();
+        } catch (IOException) {
+            // The tool has the file open; try again next frame
+        }
     }
 
     // System.Text.Json is not allowed in the client sandbox
