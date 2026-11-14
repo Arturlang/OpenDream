@@ -290,7 +290,10 @@ public sealed partial class DreamConnection {
                     Repeat = sound.Repeat,
                     Atom = GetSoundAtom(sound),
                     OffsetPosition = GetSoundOffset(sound),
-                    Falloff = GetSoundFloatVar(sound, "falloff")
+                    Falloff = GetSoundFloatVar(sound, "falloff"),
+                    Frequency = GetSoundFloatVar(sound, "frequency"),
+                    // A number picks a preset; a list of reverb settings is not supported yet and plays dry
+                    Environment = GetSoundEnvironment(sound)
                 }
             };
 
@@ -347,6 +350,11 @@ public sealed partial class DreamConnection {
         }
 
         return new Vector3(x, y, z);
+    }
+
+    private static int GetSoundEnvironment(DreamObjectSound sound) {
+        using DreamValue value = sound.GetVariable("environment");
+        return value.TryGetValueAsInteger(out var preset) ? preset : -1;
     }
 
     private static float GetSoundFloatVar(DreamObjectSound sound, string varName) {

@@ -81,6 +81,8 @@ namespace OpenDreamRuntime {
             _configManager.OverrideDefault(CVars.NetLogLateMsg, false); // Disable since disabling prediction causes timing errors otherwise.
             _configManager.OverrideDefault(CVars.GameAutoPauseEmpty, false); // DreamObjectWorld sets this appropriately but we need to keep it disabled til then or it won't be reached
             _configManager.OverrideDefault(CVars.DiscordRichPresenceSecondIconId, "opendream");
+            // BYOND's 3D sounds fall off as falloff / distance past the falloff distance (inverse, clamped)
+            _configManager.OverrideDefault(CVars.AudioAttenuation, (int)Robust.Shared.Audio.Attenuation.InverseDistanceClamped);
             _configManager.SetCVar(CVars.GridSplitting, false); // Grid splitting should never be used
             if(string.IsNullOrEmpty(_configManager.GetCVar(OpenDreamCVars.JsonPath))) //if you haven't set the jsonpath cvar, set it to the first valid file path passed as an arg
                 foreach (string arg in Environment.GetCommandLineArgs().Skip(1)) //skip the first element, because it's just the server's exe path

@@ -9,6 +9,9 @@ namespace OpenDreamClient.Resources.ResourceTypes;
 public sealed class ResourceSound(int id, byte[] data) : DreamResource(id, data) {
     private AudioStream? _stream;
 
+    /// <summary>The sample rate in the file's header, or 0 when it cannot be read</summary>
+    public int SampleRate { get; } = OpenDreamClient.Audio.SoundSettings.ReadSampleRate(data);
+
     public AudioStream? GetStream(MsgSound.FormatType format, IAudioManager audioManager) {
         if (_stream == null) {
             switch (format) {
