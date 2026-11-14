@@ -65,7 +65,10 @@
 
 		if (mob == null) // No existing mob, create a default one
 			var/mob/initial_mob = new world.mob()
-			
+			// As BYOND: after New() and before Login(), it takes the player's key and gender
+			initial_mob.name = key
+			initial_mob.gender = gender
+
 			eye = initial_mob
 			statobj = initial_mob
 			mob = initial_mob

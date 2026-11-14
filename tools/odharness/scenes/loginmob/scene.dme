@@ -1,0 +1,3 @@
+// The mob made for a new player: when it gets the key as its name and gender
+#include "skin.dmf"
+#include "scene.dm"
