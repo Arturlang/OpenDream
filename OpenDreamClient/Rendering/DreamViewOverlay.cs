@@ -663,8 +663,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         //underlays - colour, alpha, and transform are inherited, but filters aren't
         //underlays are sorted in reverse order to overlays
-        for(int underlayIndex = icon.Underlays.Count-1; underlayIndex >= 0; underlayIndex--) {
-            DreamIcon underlay = icon.Underlays[underlayIndex];
+        var underlays = InFloatLayerOrder(icon.Underlays, reverse: true);
+        foreach (DreamIcon underlay in underlays) {
             if (underlay.Appearance == null)
                 continue;
 
@@ -694,7 +694,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         current.TieBreaker = tieBreaker;
 
         //overlays - colour, alpha, and transform are inherited, but filters aren't
-        foreach (DreamIcon overlay in icon.Overlays) {
+        foreach (DreamIcon overlay in InFloatLayerOrder(icon.Overlays, reverse: false)) {
             if (overlay.Appearance == null)
                 continue;
 
@@ -795,6 +795,36 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     /// <summary>Adds the vis_contents of <paramref name="icon"/>: the VIS_UNDERLAY ones, or all the others</summary>
+    /// <summary>
+    /// The overlays (or underlays, reversed) in draw order. Those on a float layer (below 0) are in layer order among
+    /// the places they hold, -28 before -21 before -1, as BYOND; the others keep their places. Their tie-breakers come
+    /// in this order. TGMC dresses a mob before it adds the body at -28: in list order the body hid gloves and boots.
+    /// </summary>
+    private static List<DreamIcon> InFloatLayerOrder(List<DreamIcon> icons, bool reverse) {
+        var ordered = new List<DreamIcon>(icons.Count);
+        for (var i = 0; i < icons.Count; i++)
+            ordered.Add(icons[reverse ? icons.Count - 1 - i : i]);
+
+        static bool IsFloat(DreamIcon i) => i.Appearance is { Layer: < 0 };
+
+        var slots = new List<int>();
+        for (var i = 0; i < ordered.Count; i++) {
+            if (IsFloat(ordered[i]))
+                slots.Add(i);
+        }
+
+        if (slots.Count < 2)
+            return ordered;
+
+        var floats = slots.Select(i => ordered[i]).ToList();
+        // Stable: equal layers keep list order
+        var sorted = floats.Select((icon, index) => (icon, index))
+            .OrderBy(x => x.icon.Appearance!.Layer).ThenBy(x => x.index).Select(x => x.icon).ToList();
+        for (var i = 0; i < slots.Count; i++)
+            ordered[slots[i]] = sorted[i];
+        return ordered;
+    }
+
     private void ProcessVisContents(DreamIcon icon, RendererMetaData current, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis, bool keepTogether, bool underlays) {
         foreach (var visContent in icon.Appearance!.VisContents) {
             EntityUid visContentEntity = _entityManager.GetEntity(visContent);
