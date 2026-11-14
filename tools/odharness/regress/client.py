@@ -120,7 +120,30 @@ def run_maptext_hover(case, golden):
     return fails
 
 
-CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover}
+def run_tgmacros(case, golden):
+    """TGMC makes its Any and Any+UP macros with winset at runtime. OD read the winset name "Any+UP" as "Any UP",
+    did not register it, and sent no key release: TGMC kept every key held and the mob stopped moving."""
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    odh("scene", case, 640, 480, "--od-only", "--wait", 3)
+    odh("hold", "od", "D", 300, "--scene")
+    deadline = time.time() + 3
+    text = ""
+    while time.time() < deadline:
+        text = events.read_text("utf-8", "replace") if events.exists() else ""
+        if "up D" in text:
+            break
+        time.sleep(0.1)
+    fails = []
+    if "down D" not in text:
+        fails.append(f"{case}: no KeyDown for D")
+    if "up D held=[]" not in text:
+        fails.append(f"{case}: no KeyUp for D (key stays held)")
+    client_log = (OUT / "scene_od_client.log").read_text("utf-8", "replace")
+    fails += [f"{case}: {ln.strip()[:150]}" for ln in client_log.splitlines() if "Invalid keybind" in ln]
+    return fails
+
+
+CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros}
 
 
 def main(a):
