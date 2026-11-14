@@ -35,192 +35,133 @@ public sealed class ParticlesManager {
 }
 
 public sealed class ParticleSystem {
+    /// <summary>A BYOND tick: particle vars count in these</summary>
+    private const float TickSeconds = 0.1f;
+
     //unchanging
     public Vector2i RenderSize => _particleSystemSize;
 
-    /// <summary>
-    ///  Size of drawing surface
-    /// </summary>
     private Vector2i _particleSystemSize;
-
-    /// <summary>
-    ///  Maximum number of particles in this system. New particles will not be created while at this maximum.
-    /// </summary>
     private uint _particleCount;
-
-    /// <summary>
-    ///  The number of new particles to create each second. No new particles will be created if we are at the maximum already.
-    /// </summary>
-    private float _particlesPerSecond;
-
-    /// <summary>
-    ///  The lower left hand back corner of the cuboid outside of which particles will be deactivated
-    /// </summary>
+    private ParticleSystemArgs _args = default!;
     private Vector3 _lowerBound;
-
-    /// <summary>
-    ///  The upper right hand front corner of the cuboid outside of which particles will be deactivated
-    /// </summary>
     private Vector3 _upperBound;
-
-    /// <summary>
-    /// The base transform to apply to all particles in this system
-    /// </summary>
     private Matrix3x2 _baseTransform;
 
-    //queried on each particle spawn
+    /// <summary>Particles owed by the spawning rate and not made yet, so the rate does not depend on the frame rate</summary>
+    private float _spawnOwed;
 
-    /// <summary>
-    /// A function which returns a float which is this particles lifespan in seconds
-    /// </summary>
-    private Func<float> _lifespan;
-
-    /// <summary>
-    /// A function which returns a float which is this particles fade-out time in seconds
-    /// </summary>
-    private Func<float> _fadeout;
-
-    /// <summary>
-    /// A function which returns a float which is this particles fade-in time in seconds
-    /// </summary>
-    private Func<float> _fadein;
-
-    /// <summary>
-    /// A function which returns a Texture which is this particles texture at spawning. Null textures will be re-evaluated each frame until not null
-    /// </summary>
-    private Func<Texture?> _icon;
-
-    /// <summary>
-    /// A function which returns a Vector3 which is this particles position at spawning
-    /// </summary>
-    private Func<Vector3> _spawnPosition;
-
-    /// <summary>
-    /// A function which returns a Vector3 which is this particles velocity at spawning
-    /// </summary>
-    private Func<Vector3> _spawnVelocity;
-
-    //queried every tick - arg is seconds particle has been alive. 0 for just spawned.
-
-    /// <summary>
-    /// A function which takes the life time of this particles and returns the Color of this particle
-    /// </summary>
-    private Func<float, Color> _color;
-
-    /// <summary>
-    /// A function which takes the life time of this particles and returns the transform of this particle. Note that this is multiplied with the base transform.
-    /// </summary>
-    private Func<float, Matrix3x2> _transform;
-
-    /// <summary>
-    /// A function which takes the life time of this particles and returns the an acceleration to apply to this particle
-    /// </summary>
-    private Func<float, Vector3, Vector3> _acceleration;
-
-    /// <summary>
-    /// Internal store for particles for this system
-    /// </summary>
     private Particle[] _particles;
 
     public ParticleSystem(ParticleSystemArgs args) {
-        _particleSystemSize = args.ParticleSystemSize;
-        _particleCount = args.ParticleCount;
-        _particlesPerSecond = args.ParticlesPerSecond;
-        _lowerBound = args.LowerDrawBound ?? new Vector3(-_particleSystemSize.X, -_particleSystemSize.Y, float.MinValue);
-        _upperBound = args.UpperDrawBound ?? new Vector3(_particleSystemSize.X, _particleSystemSize.Y, float.MaxValue);
-        _icon = args.Icon;
-        _baseTransform = args.BaseTransform ?? Matrix3x2.Identity;
-        _lifespan = args.Lifespan ?? (() => int.MaxValue);
-        _fadeout = args.Fadeout ?? (() => 0);
-        _fadein = args.Fadein ?? (() => 0);
-        _spawnPosition = args.SpawnPosition ?? (() => Vector3.Zero);
-        _spawnVelocity = args.SpawnVelocity ?? (() => Vector3.Zero);
-        _color = args.Color ?? (_ => Color.White);
-        _transform = args.Transform ?? (_ => Matrix3x2.Identity);
-        _acceleration = args.Acceleration ?? ((_, _) => Vector3.Zero);
-
-        _particles = new Particle[_particleCount];
-        for (int i = 0; i < _particleCount; i++)
-            _particles[i] = new();
+        _particles = [];
+        UpdateSystem(args);
     }
 
     public void UpdateSystem(ParticleSystemArgs args) {
+        _args = args;
         _particleSystemSize = args.ParticleSystemSize;
-        if (_particleCount != args.ParticleCount) {
+        if (_particleCount != args.ParticleCount || _particles.Length != args.ParticleCount) {
             _particleCount = args.ParticleCount;
             Particle[] newParticles = new Particle[_particleCount];
             for (int i = 0; i < _particleCount; i++)
-                if (i < _particles.Length)
-                    newParticles[i] = _particles[i];
-                else
-                    newParticles[i] = new();
+                newParticles[i] = i < _particles.Length ? _particles[i] : new();
             _particles = newParticles;
         }
 
-        _particlesPerSecond = args.ParticlesPerSecond;
         _lowerBound = args.LowerDrawBound ?? new Vector3(-_particleSystemSize.X, -_particleSystemSize.Y, float.MinValue);
         _upperBound = args.UpperDrawBound ?? new Vector3(_particleSystemSize.X, _particleSystemSize.Y, float.MaxValue);
-        _icon = args.Icon;
         _baseTransform = args.BaseTransform ?? Matrix3x2.Identity;
-        _lifespan = args.Lifespan ?? (() => int.MaxValue);
-        _fadeout = args.Fadeout ?? (() => 0);
-        _fadein = args.Fadein ?? (() => 0);
-        _spawnPosition = args.SpawnPosition ?? (() => Vector3.Zero);
-        _spawnVelocity = args.SpawnVelocity ?? (() => Vector3.Zero);
-        _color = args.Color ?? (_ => Color.White);
-        _transform = args.Transform ?? (_ => Matrix3x2.Identity);
-        _acceleration = args.Acceleration ?? ((_, _) => Vector3.Zero);
     }
 
     public void FrameUpdate(FrameEventArgs args) {
-        int particlesSpawned = 0;
+        var dt = args.DeltaSeconds;
+        _spawnOwed += _args.ParticlesPerTick * dt / TickSeconds;
+
         for (int i = 0; i < _particleCount; i++) {
-            if (_particles[i].Active) {
-                _particles[i].Lifetime += args.DeltaSeconds;
-                _particles[i].Transform = _baseTransform * _transform(_particles[i].Lifetime);
-                _particles[i].Color = _color(_particles[i].Lifetime);
-                _particles[i].Velocity += _acceleration(_particles[i].Lifetime, _particles[i].Velocity);
-                _particles[i].Position += _particles[i].Velocity*args.DeltaSeconds;
-                if(_particles[i].Fadein > _particles[i].Lifetime)
-                    _particles[i].Color.A = Math.Clamp(_particles[i].Lifetime/_particles[i].Fadein, 0, 1);
-                if(_particles[i].Fadeout > _particles[i].Lifespan-_particles[i].Lifetime)
-                    _particles[i].Color.A = Math.Clamp((_particles[i].Lifespan-_particles[i].Lifetime)/_particles[i].Fadeout, 0, 1);
+            ref var p = ref _particles[i];
+            if (p.Active) {
+                p.Lifetime += dt;
+                p.TickTime += dt;
+                // BYOND moves particles a whole tick at a time
+                while (p.TickTime >= TickSeconds) {
+                    p.TickTime -= TickSeconds;
+                    var drift = _args.Drift?.Invoke() ?? Vector3.Zero;
+                    p.Velocity += _args.Gravity + drift;
+                    p.Velocity -= p.Velocity * p.Friction;
+                    p.Position += p.Velocity;
+                    p.Scale += p.Grow;
+                    p.Rotation += p.Spin;
+                }
 
-                if (_particles[i].Lifetime > _particles[i].Lifespan || _particles[i].Position.X > _upperBound.X ||
-                    _particles[i].Position.Y > _upperBound.Y || _particles[i].Position.Z > _upperBound.Z ||
-                    _particles[i].Position.X < _lowerBound.X || _particles[i].Position.Y < _lowerBound.Y ||
-                    _particles[i].Position.Z < _lowerBound.Z)
-                    _particles[i].Active = false;
+                p.Color = _args.Color?.Invoke(p.Lifespan > 0 ? p.Lifetime / p.Lifespan : 0) ?? Color.White;
+                if (p.Fadein > p.Lifetime)
+                    p.Color.A *= Math.Clamp(p.Lifetime / p.Fadein, 0, 1);
+                if (p.Fadeout > p.Lifespan - p.Lifetime)
+                    p.Color.A *= Math.Clamp((p.Lifespan - p.Lifetime) / p.Fadeout, 0, 1);
 
-                _particles[i].Texture ??= _icon();
+                if (p.Lifetime > p.Lifespan || p.Position.X > _upperBound.X ||
+                    p.Position.Y > _upperBound.Y || p.Position.Z > _upperBound.Z ||
+                    p.Position.X < _lowerBound.X || p.Position.Y < _lowerBound.Y ||
+                    p.Position.Z < _lowerBound.Z)
+                    p.Active = false;
+
+                p.Texture ??= _args.Icon();
             }
 
-            if (!_particles[i].Active && particlesSpawned < _particlesPerSecond * args.DeltaSeconds) {
-                _particles[i].Lifetime = 0;
-                _particles[i].Texture = _icon();
-                _particles[i].Position = _spawnPosition();
-                _particles[i].Velocity = _spawnVelocity();
-                _particles[i].Transform = _baseTransform * _transform(_particles[i].Lifetime);
-                _particles[i].Color = _color(_particles[i].Lifetime);
-                _particles[i].Lifespan = _lifespan();
-                _particles[i].Fadein = _fadein();
-                _particles[i].Fadeout = _fadeout();
-                _particles[i].Active = true;
-                particlesSpawned++;
+            if (!p.Active && _spawnOwed >= 1f) {
+                _spawnOwed -= 1f;
+                Spawn(ref p);
             }
+        }
+
+        // Owed particles beyond free slots are dropped, as BYOND makes none while at count
+        _spawnOwed = Math.Min(_spawnOwed, Math.Max(1f, _args.ParticlesPerTick));
+    }
+
+    private void Spawn(ref Particle p) {
+        p.Lifetime = 0;
+        p.TickTime = 0;
+        p.Texture = _args.Icon();
+        p.Position = _args.SpawnPosition?.Invoke() ?? Vector3.Zero;
+        p.Velocity = _args.SpawnVelocity?.Invoke() ?? Vector3.Zero;
+        p.Friction = _args.Friction?.Invoke() ?? Vector3.Zero;
+        p.Scale = _args.Scale?.Invoke() ?? Vector2.One;
+        p.Grow = _args.Grow?.Invoke() ?? Vector2.Zero;
+        p.Rotation = _args.Rotation?.Invoke() ?? 0f;
+        p.Spin = _args.Spin?.Invoke() ?? 0f;
+        p.Lifespan = (_args.Lifespan?.Invoke() ?? float.PositiveInfinity) * TickSeconds;
+        p.Fadein = (_args.Fadein?.Invoke() ?? 0f) * TickSeconds;
+        p.Fadeout = (_args.Fadeout?.Invoke() ?? 0f) * TickSeconds;
+        p.Color = _args.Color?.Invoke(0) ?? Color.White;
+        p.Active = true;
+    }
+
+    /// <summary>Position, scale and rotation of each live particle (for tests)</summary>
+    public IEnumerable<(Vector3 Position, Vector2 Scale, float Rotation)> ActiveParticleStates() {
+        foreach (var p in _particles) {
+            if (p.Active)
+                yield return (p.Position, p.Scale, p.Rotation);
         }
     }
 
+    /// <param name="transform">Maps particle space (pixels, y up, origin at the centre of the atom) to the target</param>
     public void Draw(DrawingHandleWorld handle, Matrix3x2 transform) {
         Array.Sort(_particles, (p1, p2) => p1.Position.Z.CompareTo(p2.Position.Z));
-        foreach (var particle in _particles) {
-            if (particle is { Active: true, Texture: not null }) {
-                handle.SetTransform(particle.Transform * transform);
-                handle.DrawTextureRect(particle.Texture!,
-                    new Box2(new Vector2(particle.Position.X, particle.Position.Y),
-                        new Vector2(particle.Position.X, particle.Position.Y) + particle.Texture!.Size),
-                    particle.Color);
-            }
+        foreach (var p in _particles) {
+            if (p is not { Active: true, Texture: not null })
+                continue;
+
+            // Between ticks the particle goes on at its velocity, so the motion is smooth
+            var step = p.TickTime / TickSeconds;
+            var at = new Vector2(p.Position.X + p.Velocity.X * step, p.Position.Y + p.Velocity.Y * step);
+            var size = p.Texture.Size;
+            // Its own scale and rotation, about its own centre (rotation is clockwise; y is up here)
+            var own = Matrix3x2.CreateScale(p.Scale.X, p.Scale.Y)
+                      * Matrix3x2.CreateRotation(-p.Rotation * MathF.PI / 180f)
+                      * Matrix3x2.CreateTranslation(at);
+            handle.SetTransform(own * _baseTransform * transform);
+            handle.DrawTextureRect(p.Texture, new Box2(-size / 2f, size / 2f), p.Color);
         }
     }
 }
@@ -228,10 +169,19 @@ public sealed class ParticleSystem {
 internal struct Particle {
     public Texture? Texture;
     public Vector3 Position;
+    /// <summary>Pixels per tick</summary>
     public Vector3 Velocity;
-    public Matrix3x2 Transform;
+    public Vector3 Friction;
+    public Vector2 Scale;
+    public Vector2 Grow;
+    /// <summary>Degrees clockwise</summary>
+    public float Rotation;
+    public float Spin;
     public Color Color;
+    /// <summary>Seconds alive</summary>
     public float Lifetime;
+    /// <summary>Seconds since the last tick step</summary>
+    public float TickTime;
     public float Lifespan;
     public float Fadein;
     public float Fadeout;

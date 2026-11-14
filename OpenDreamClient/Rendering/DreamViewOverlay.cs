@@ -771,8 +771,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
             result.Add(maptext);
         }
 
-        //query entity for particles component - check for parent to make sure this is the top level entity
-        if(parentIcon is null && _particlesManager.TryGetParticleSystem(uid, out var particlesSystem)){
+        // The particles of an entity: on its own top-level icon, or on it as a vis_contents item (TGMC puts particle
+        // holders in the vis_contents of what they belong to). Not again on its overlays, which share the uid.
+        if((parentIcon is null || isVisContent) && _particlesManager.TryGetParticleSystem(uid, out var particlesSystem)){
             current.Particles = particlesSystem;
         }
 
@@ -984,8 +985,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var pixelPosition = (iconMetaData.Position + positionOffset) * IconSize;
 
         //if frame is null, this doesn't require a draw, so return NOP
-        if (frame == null)
+        if (frame == null) {
+            // An atom with no icon still draws its particles: TGMC particle holders have none
+            DrawParticles(handle, iconMetaData, pixelPosition, renderTargetSize);
             return;
+        }
 
         if (iconMetaData.MainIcon != null)
             pixelPosition += iconMetaData.MainIcon.TextureRenderOffset;
@@ -1046,10 +1050,17 @@ internal sealed partial class DreamViewOverlay : Overlay {
             }
         }
 
-        if (iconMetaData.Particles is not null) {
-            handle.UseShader(GetBlendAndColorShader(iconMetaData, ignoreColor: true));
-            iconMetaData.Particles.Draw(handle, CalculateDrawingMatrix(iconMetaData.TransformToApply, pixelPosition, iconMetaData.Particles.RenderSize, renderTargetSize));
-        }
+        DrawParticles(handle, iconMetaData, pixelPosition, renderTargetSize);
+    }
+
+    private void DrawParticles(DrawingHandleWorld handle, RendererMetaData iconMetaData, Vector2 pixelPosition, Vector2i renderTargetSize) {
+        if (iconMetaData.Particles is null)
+            return;
+
+        handle.UseShader(GetBlendAndColorShader(iconMetaData, ignoreColor: true));
+        // Particle positions count from the centre of the atom (BYOND)
+        iconMetaData.Particles.Draw(handle, CalculateDrawingMatrix(iconMetaData.TransformToApply,
+            pixelPosition + new Vector2(IconSize / 2f), iconMetaData.Particles.RenderSize, renderTargetSize));
     }
 
     /// <summary>

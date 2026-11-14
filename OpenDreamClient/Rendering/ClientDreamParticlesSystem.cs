@@ -57,11 +57,11 @@ public sealed partial class ClientDreamParticlesSystem : SharedDreamParticlesSys
             textureFunc = () => _random.Pick(icons).GetTexture(null!, null!, _defaultRenderMetaData, null, null);
         }
 
-        var perTick = (1f / 10f); // "Tick" refers to a BYOND standard tick of 0.1s. --DM Reference
-        var result = new ParticleSystemArgs(textureFunc, new Vector2i(data.Width, data.Height), (uint)data.Count, data.Spawning / perTick) {
-            Lifespan = () => (data.Lifespan?.Generate(_random) ?? 1f) * perTick,
-            Fadein = () => (data.FadeIn?.Generate(_random) ?? 0f) * perTick,
-            Fadeout = () => (data.FadeOut?.Generate(_random) ?? 0f) * perTick,
+        // Vars are in BYOND units (pixels, ticks, degrees); the particle system steps in ticks
+        var result = new ParticleSystemArgs(textureFunc, new Vector2i(data.Width, data.Height), (uint)data.Count, data.Spawning) {
+            Lifespan = () => data.Lifespan?.Generate(_random) ?? 1f,
+            Fadein = () => data.FadeIn?.Generate(_random) ?? 0f,
+            Fadeout = () => data.FadeOut?.Generate(_random) ?? 0f,
             Color = data.Gradient.Length > 0
                 ? lifetime => {
                     var colorIndex = (int)(lifetime * data.Gradient.Length);
@@ -69,22 +69,15 @@ public sealed partial class ClientDreamParticlesSystem : SharedDreamParticlesSys
                     return data.Gradient[colorIndex];
                 }
                 : _ => Color.White,
-            Acceleration = (_, velocity) => { // TODO: Acceleration needs to only update every tick
-                var drift = (data.Drift?.GenerateVector3(_random) ?? Vector3.Zero);
-                var friction = (data.Friction?.GenerateVector3(_random) ?? Vector3.Zero); // TODO: Only calculated once per particle
-
-                return drift - (velocity * friction);
-            },
+            Gravity = data.Gravity,
             SpawnPosition = () => data.SpawnPosition?.GenerateVector3(_random) ?? Vector3.Zero,
             SpawnVelocity = () => data.SpawnVelocity?.GenerateVector3(_random) ?? Vector3.Zero,
-            Transform = _ => { // TODO: Needs to only be performed every tick
-                var scale = data.Scale.GenerateVector2(_random);
-                var rotation = data.Rotation?.Generate(_random) ?? 0f;
-                var growth = data.Growth?.GenerateVector2(_random) ?? Vector2.Zero;
-                var spin = data.Spin?.Generate(_random) ?? 0f;
-                return Matrix3x2.CreateScale(scale.X + growth.X, scale.Y + growth.Y) *
-                       Matrix3x2.CreateRotation(rotation + spin);
-            },
+            Friction = data.Friction == null ? null : () => data.Friction.GenerateVector3(_random),
+            Scale = () => data.Scale.GenerateVector2(_random),
+            Grow = data.Growth == null ? null : () => data.Growth.GenerateVector2(_random),
+            Rotation = data.Rotation == null ? null : () => data.Rotation.Generate(_random),
+            Spin = data.Spin == null ? null : () => data.Spin.Generate(_random),
+            Drift = data.Drift == null ? null : () => data.Drift.GenerateVector3(_random),
             BaseTransform = Matrix3x2.Identity
         };
 
