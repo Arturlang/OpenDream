@@ -1,0 +1,3 @@
+// Keyboard use of input() and alert() popups: which keys submit, cancel and choose
+#include "skin.dmf"
+#include "scene.dm"
