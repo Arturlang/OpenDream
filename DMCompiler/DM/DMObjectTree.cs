@@ -70,6 +70,7 @@ internal class DMObjectTree(DMCompiler compiler) {
                 case "vector":
                 case "pixloc":
                 case "savefile":
+                case "dm_filter": // not a /datum in BYOND either
                 case "world":
                 case "callee":
                     parent = GetOrCreateDMObject(DreamPath.Root);
