@@ -591,7 +591,7 @@ def cmd_play(a):
             cmd_compile_by([str(game), dme.name])
         cmd_by_server([str(game), dmb.name])
     cmd_od_server([str(game), "--json", js.name])
-    cmd_od_client([str(game)])
+    cmd_od_client([str(game), *cvars(a)])
     if by:
         cmd_by_client([])
         cmd_place(["both"])
