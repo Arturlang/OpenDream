@@ -233,8 +233,24 @@ def run_mousedown(case, golden):
     return fails
 
 
+def run_floatlayers(case, golden):
+    """Overlays on float layers draw in layer order, not list order (scenes/floatlayers, same order as BYOND's
+    screenshot). With the body overlay last in the list and a FLOAT_LAYER overlay beside it, OD drew the body over
+    the gloves: TGMC field commanders spawned with bare hands and feet."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    try:
+        s = p.wait_ready()
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    order = [x["icon_state"] for x in s["sprites"] if x["icon_state"] in ("base", "body", "uniform", "gloves", "float1")]
+    want = ["base", "body", "uniform", "gloves", "float1"]
+    return [] if order == want else [f"{case}: draw order {order}, BYOND {want}"]
+
+
 CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
-         "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown}
+         "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
+         "floatlayers": run_floatlayers}
 
 
 def main(a):

@@ -194,15 +194,9 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
             return val;
         }
 
-        //FLOAT_LAYER must be sorted local to the thing they're floating on, and since all overlays/underlays share their parent's UID, we
-        //can do that here.
-        if (AppearanceLayer < -1 && other.AppearanceLayer < -1) { //if these are FLOAT_LAYER, sort amongst them
-            val = AppearanceLayer.CompareTo(other.AppearanceLayer);
-            if (val != 0) {
-                return val;
-            }
-        }
-
+        // Float layers (FLOAT_LAYER and below) are in layer order in the tie-breaker already
+        // (DreamViewOverlay.InFloatLayerOrder). A float step here made the order depend on which pair was compared:
+        // -1 skipped it and fell to the tie-breaker, and a sort with such a compare could hide gloves under the body.
         val = TieBreaker.CompareTo(other.TieBreaker);
         if (val != 0) {
             return val;
