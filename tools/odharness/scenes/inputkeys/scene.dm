@@ -36,7 +36,7 @@
 		sleep(1)
 	var/list/only = splittext(replacetext(file2text("steps.txt"), "\n", ""), " ")
 	fdel("steps.txt")
-	for(var/n in 1 to 17)
+	for(var/n in 1 to 19)
 		if(length(only) && only[1] != "" && !("[n]" in only))
 			continue
 		note("[n] open")
@@ -56,5 +56,10 @@
 				r = alert(src, "alert", "P[n]", "One", "Two", "Three")
 			if(15, 16, 17)
 				r = input(src, "message", "P[n]", "abc") as null|message
+			if(18, 19)
+				var/list/long = list()
+				for(var/i in 1 to 40)
+					long += "item[i < 10 ? "0" : ""][i]"
+				r = input(src, "long list", "P[n]", "item35") as null|anything in long
 		note("[n] result=[show(r)]")
 	note("all done")

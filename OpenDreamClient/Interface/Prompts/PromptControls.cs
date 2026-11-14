@@ -52,6 +52,7 @@ internal sealed class PromptItemList : ItemList {
             return;
         ClearSelected();
         this[index].Selected = true;
+        EnsureCurrentIsVisible();
     }
 
     protected override void KeyBindDown(GUIBoundKeyEventArgs args) {
