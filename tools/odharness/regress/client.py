@@ -179,6 +179,10 @@ def run_inputkeys(case, golden):
     lines = {m.group(1): m.group(0).strip() for m in re.finditer(r"^\s*(\d+) .* -> (.*?)\s*$", r.stdout, re.M)}
     got = {n: re.search(r" -> (.*?)\s*$", ln).group(1) for n, ln in lines.items()}
     fails = [f"{case}: {lines.get(n, n + ' missing')} (BYOND {w})" for n, w in want.items() if got.get(n) != w]
+    # A long list keeps its selected item in view (it scrolled out of view before)
+    for n, vis in re.findall(r"^(\d+) visible=(.*)$", r.stdout, re.M):
+        if vis.strip() != "True":
+            fails.append(f"{case}: step {n} selected list item not in view ({vis.strip()})")
     if not got:
         fails.append(f"{case}: driver gave no results: {(r.stdout + r.stderr)[-300:]}")
     return fails

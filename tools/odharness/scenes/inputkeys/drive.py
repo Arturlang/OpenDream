@@ -37,7 +37,11 @@ STEPS = {
     15: ("{ENTER}", "message: Enter"),
     16: ("^{ENTER}", "message: Ctrl+Enter"),
     17: ("{ESC}", "message: Esc"),
+    18: ("", "long list: default item35 (no keys)"),
+    19: ("item0", "long list: typing goes up to item01"),
 }
+# Steps where OD must show the selected item (prompt hook "selected_visible"); printed as "N visible=..."
+VISIBLE_STEPS = {18, 19}
 
 
 def odh(*args, check=True):
@@ -131,7 +135,8 @@ def send_when_open(keys, title):
     while it does not), with a short wait for it to take the keyboard."""
     t0 = time.time()
     while time.time() - t0 < 5:
-        if ENGINE == "od" and not popup_open(title):
+        # With no keys there is no failing key call to tell; ask for the window (slow on BYOND, so only then)
+        if (ENGINE == "od" or not keys) and not popup_open(title):
             time.sleep(0.05)
             continue
         time.sleep(0.25)
@@ -155,6 +160,10 @@ for n in steps:
         sys.exit(f"{n:2} {what:45} no popup in 10 s; stopping")
     labels = ""
     send_when_open(keys, title)
+    if ENGINE == "od" and n in VISIBLE_STEPS:
+        time.sleep(0.3)
+        vis = [p.get("selected_visible") for p in od_prompts() if p.get("title") == title]
+        print(f"{n} visible={vis[0] if vis else 'no prompt'}", flush=True)
     r = wait_for(lambda: result(n), 1.0)
     extra = ""
     if r is None:

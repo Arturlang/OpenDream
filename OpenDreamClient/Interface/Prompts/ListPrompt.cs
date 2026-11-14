@@ -4,6 +4,7 @@ using OpenDreamShared.Dream;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Input;
+using Robust.Shared.Timing;
 
 namespace OpenDreamClient.Interface.Prompts;
 
@@ -61,6 +62,10 @@ internal sealed class ListPrompt : InputWindow {
         }
 
         json.Append("],\"selected\":").Append(selected);
+        // Whether the selected item is drawn inside the list, not scrolled out of view
+        var region = selected >= 0 ? _itemList[selected].Region : null;
+        var visible = region is { } r && r.Top >= 0 && r.Bottom <= _itemList.PixelHeight;
+        json.Append(",\"selected_visible\":").Append(visible ? "true" : "false");
     }
 
     protected override string TestSetInput(string action, string argument) {
@@ -68,8 +73,19 @@ internal sealed class ListPrompt : InputWindow {
             return base.TestSetInput(action, argument);
         if (!int.TryParse(argument, out var index) || index < 0 || index >= _itemList.Count)
             return $"no item {argument}";
-        _itemList.ClearSelected();
-        _itemList[index].Selected = true;
+        _itemList.Select(index);
         return "selected";
+    }
+
+    private bool _shownSelection;
+
+    // The default item can be below the visible part of a long list. Scroll to it once the list has its size; before
+    // the first layout the scroll page is 0 and the scroll goes too far.
+    protected override void FrameUpdate(FrameEventArgs args) {
+        base.FrameUpdate(args);
+        if (_shownSelection || _itemList.Height <= 0)
+            return;
+        _shownSelection = true;
+        _itemList.EnsureCurrentIsVisible();
     }
 }
