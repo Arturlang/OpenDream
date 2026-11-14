@@ -136,8 +136,21 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
                 int firstFrame = currentFrame;
 
                 currentFrame += iconState.Frames;
-                if (!iconState.Directions.TryGetValue(direction, out var frames))
-                    continue; // Blank frames
+                if (!iconState.Directions.TryGetValue(direction, out var frames)) {
+                    // A dir with no frames is blank, not a fallback to south. Its atlas cells stay clear.
+                    var other = iconState.Directions.Values.FirstOrDefault(f => f.Count > 0);
+                    var blank = new ParsedDMIFrame[iconState.Frames];
+                    for (int i = 0; i < blank.Length; i++) {
+                        int atlasFrame = firstFrame + i;
+                        blank[i] = new ParsedDMIFrame {
+                            X = atlasFrame % frameColumns * Width, Y = atlasFrame / frameColumns * Height,
+                            Delay = other != null && i < other.Count ? other[i].DMIFrame.Delay : TimeSpan.FromMilliseconds(100)
+                        };
+                    }
+
+                    newState.Directions.Add(direction, blank);
+                    continue;
+                }
 
                 var newFrames = DrawFrames(pixels, firstFrame, frames, direction, span, frameColumns);
                 newState.Directions.Add(direction, newFrames);
@@ -490,6 +503,9 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         bool isConstructor = false, bool useDefaultStateAsSource = false) {
         bool copyingAllDirs = !dir.TryGetValueAsInteger(out var dirVal);
         bool copyingAllStates = !state.TryGetValueAsString(out var copyingState);
+        // icon(file, state) with a state not in the file keeps every state (BYOND)
+        if (isConstructor && !copyingAllStates && !icon.DMI.States.ContainsKey(copyingState!))
+            copyingAllStates = true;
         bool copyingAllFrames = !frame.TryGetValueAsInteger(out var copyingFrame);
         // TODO: Copy movement states?
 
@@ -744,7 +760,8 @@ public sealed class DreamIconOperationBlendImage : DreamIconOperationBlend {
         }
 
         _blending = blendingIcon.Texture;
-        _blendingState = blendingIcon.DMI.States.Values.FirstOrDefault();
+        // The default ("") state when there is one, as BYOND
+        _blendingState = blendingIcon.DMI.GetStateOrDefault(null) ?? blendingIcon.DMI.States.Values.FirstOrDefault();
         _blendingWidth = blendingIcon.DMI.Width;
         _blendingHeight = blendingIcon.DMI.Height;
     }

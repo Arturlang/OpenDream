@@ -214,8 +214,9 @@ public static class DMIParser {
             } else {
                 directions = new(1);
 
+                // A state without this dir gives its fallback dir, as when it is drawn
                 if (!Directions.TryGetValue(dir.Value, out var frames))
-                    frames = Array.Empty<ParsedDMIFrame>();
+                    frames = Directions.Count > 0 ? GetFrames(dir.Value) : Array.Empty<ParsedDMIFrame>();
 
                 directions.Add(asSouth ? AtomDirection.South : dir.Value, frames);
             }

@@ -1,0 +1,17 @@
+one dir icon	 2=#0000ff 1=- 4=- 8=-
+left blank states	body,leg
+left after N	 2=- 1=#00ff00 4=- 8=-
+left after S	 2=#ff0000 1=#00ff00 4=- 8=-
+left first temp2	 2=#ff0000 1=#00ff00 4=- 8=#ffff00
+left second temp2	 2=#ff0000 1=#00ff00 4=#0000ff 8=#ffff00
+left base states	
+left base outside body	 2=#ff0000 1=#00ff00 4=#0000ff 8=#ffff00
+left base on body	 2=#ff0000 1=#00ff00 4=#808080 8=#ffff00
+right blank states	body,leg
+right after N	 2=- 1=#00ff00 4=- 8=-
+right after S	 2=#ff0000 1=#00ff00 4=- 8=-
+right first temp2	 2=#ff0000 1=#00ff00 4=#0000ff 8=-
+right second temp2	 2=#ff0000 1=#00ff00 4=#0000ff 8=#ffff00
+right base states	
+right base outside body	 2=#ff0000 1=#00ff00 4=#0000ff 8=#ffff00
+right base on body	 2=#ff0000 1=#00ff00 4=#0000ff 8=#808080
