@@ -1,0 +1,3 @@
+// TGMC mind.transfer_to(): key assignment moves the client; key movement must keep working after it
+#include "skin.dmf"
+#include "scene.dm"
