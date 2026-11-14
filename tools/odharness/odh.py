@@ -3,6 +3,7 @@
 Run with `python -I odh.py <command> ...`. State (PIDs, ports, log paths) lives in state.json
 next to this file, so commands can be issued one at a time from any shell.
 
+  play       <game_dir> [--dme X.dme] [--by] [--no-build] [--recompile]  build if stale, compile if stale, restart server+client
   od-server  <game_dir> [--json X.json] [--wait REGEX] [--cvar k=v] [--env K=V]  boot OpenDreamServer (metrics on :44880) and wait
   od-client  <game_dir> [--uncapped] [--skin-dump] [--cvar k=v]...boot OpenDreamClient, wait for first frame
   by-server  <game_dir> <x.dmb>                        boot DreamDaemon on the BYOND port
@@ -553,11 +554,59 @@ def cmd_parity(a):
     subprocess.run([sys.executable, "-I", str(HERE / "parity" / "run.py"), *a])
 
 
+def newest_dm(game):
+    t = 0.0
+    for root, dirs, files in os.walk(game):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("data", "node_modules", "tgui", "tools")]
+        for f in files:
+            if f.endswith((".dm", ".dme", ".dmm", ".dmf")):
+                t = max(t, os.stat(os.path.join(root, f)).st_mtime)
+    return t
+
+
+def cmd_play(a):
+    """play <game_dir> [--dme X.dme] [--by] [--no-build] [--recompile]: one command to play a game on OD.
+    Builds OD and compiles the DM when stale, stops the last harness game, starts server and client.
+    --by also runs it on BYOND, side by side."""
+    game = Path(a[0]).resolve()
+    dme = game / opt_arg(a, "--dme", next(game.glob("*.dme")).name)
+    js = dme.with_suffix(".json")
+    if "--no-build" not in a:
+        sys.path.insert(0, str(HERE))
+        import gate
+        if not gate.build(["compiler", "server", "client"]):
+            raise SystemExit("OD build failed")
+    compiler = OD / "bin/DMCompiler/DMCompiler.dll"
+    if "--recompile" in a or not js.exists() or js.stat().st_mtime < max(newest_dm(game), compiler.stat().st_mtime):
+        print(f"compiling {dme.name} with OD...", flush=True)
+        cmd_compile_od([str(game), dme.name])
+        if not js.exists() or js.stat().st_mtime < compiler.stat().st_mtime:
+            raise SystemExit("OD compile failed")
+    by = "--by" in a
+    cmd_stop(["all" if by else "od"])
+    if by:
+        dmb = dme.with_suffix(".dmb")
+        if not dmb.exists() or dmb.stat().st_mtime < newest_dm(game):
+            print(f"compiling {dme.name} with BYOND...", flush=True)
+            cmd_compile_by([str(game), dme.name])
+        cmd_by_server([str(game), dmb.name])
+    cmd_od_server([str(game), "--json", js.name])
+    cmd_od_client([str(game)])
+    if by:
+        cmd_by_client([])
+        cmd_place(["both"])
+
+
+def opt_arg(a, name, default=None):
+    return a[a.index(name) + 1] if name in a else default
+
+
 def cmd_stop(a):
     which = a[0] if a else "all"
     s = load()
     keys = {"od": ["od_client", "od_server"], "by": ["by_client", "by_server"],
             "scene": ["scene_od_client", "scene_od_server", "scene_by_client", "scene_by_server"],
+            "scene-side": [k for k in s if k.startswith("scene2")],
             "od-client": ["od_client"], "od-server": ["od_server"], "by-client": ["by_client"], "by-server": ["by_server"]}
     for k in keys.get(which, keys["od"] + keys["by"]):
         if alive(s.get(k)):
