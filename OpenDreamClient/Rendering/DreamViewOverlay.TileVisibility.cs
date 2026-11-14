@@ -53,7 +53,9 @@ internal partial class DreamViewOverlay {
         // Gather up all the data the view algorithm needs
         while (tileRefs.MoveNext(out var tileRef)) {
             var delta = tileRef.GridIndices - eyeTile.GridIndices;
-            var appearance = _appearanceSystem.GetTurfIcon((uint)tileRef.Tile.TypeId).Appearance;
+            // While a turf's new appearance is on its way the tile keeps its last one. A tile left out here hid the
+            // tile and the ones behind it from view until the appearance came: TGMC lighting flashed black wedges.
+            var appearance = TurfIconToDraw(tileRef.GridIndices, eyeWorldPos.MapId, (uint)tileRef.Tile.TypeId).Appearance;
             if (appearance == null)
                 continue;
 

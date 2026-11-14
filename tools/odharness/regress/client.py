@@ -248,9 +248,30 @@ def run_floatlayers(case, golden):
     return [] if order == want else [f"{case}: draw order {order}, BYOND {want}"]
 
 
+def run_turfflip(case, golden):
+    """A turf that gets a new look every tick stays drawn, and so do the tiles behind it. The client hid a turf whose
+    new appearance had not come yet, and the view algorithm then hid the tiles behind it: TGMC lighting changes
+    turf underlays, so shooting flashed black tiles. 40 screen dumps; every one must have all 25 floors and the
+    changing underlay."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 2, "--cvar", p.cvar)
+    missing = 0
+    try:
+        p.wait_ready()
+        for _ in range(40):
+            s = p.screen()
+            floors = sum(x["icon_state"] == "floor" for x in s["sprites"])
+            if floors < 25 or not any(x["icon_state"] == "white" for x in s["sprites"]):
+                missing += 1
+            time.sleep(0.03)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    return [f"{case}: tiles missing in {missing} of 40 frames"] if missing else []
+
+
 CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
-         "floatlayers": run_floatlayers}
+         "floatlayers": run_floatlayers, "turfflip": run_turfflip}
 
 
 def main(a):

@@ -1,0 +1,3 @@
+// A turf whose look changes every tick must not vanish while the client waits for its new appearance
+#include "skin.dmf"
+#include "scene.dm"

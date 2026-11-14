@@ -1277,6 +1277,28 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
     }
 
+    // The last turf icon on each tile whose appearance had arrived. A turf that changes its look gets an
+    // appearance id the client may not have yet (it comes in a separate message); until it comes the tile keeps this
+    // icon. Before, the tile drew nothing: TGMC lighting changes turf underlays, so shooting flashed black tiles.
+    // A turf that changes every tick may never have its newest appearance in time, so the icon asked for last frame
+    // is kept too: it becomes the one drawn once its appearance comes.
+    private readonly Dictionary<(Vector2i Tile, MapId Map), (DreamIcon? Loaded, DreamIcon Requested)> _turfIconsOnTile = new();
+
+    private DreamIcon TurfIconToDraw(Vector2i tile, MapId map, uint appearanceId) {
+        var icon = _appearanceSystem.GetTurfIcon(appearanceId);
+        var key = (tile, map);
+        _turfIconsOnTile.TryGetValue(key, out var known);
+
+        var loaded = known.Loaded;
+        if (icon.Appearance != null)
+            loaded = icon;
+        else if (known.Requested?.Appearance != null)
+            loaded = known.Requested;
+
+        _turfIconsOnTile[key] = (loaded, icon);
+        return icon.Appearance != null ? icon : loaded ?? icon;
+    }
+
     private void CollectVisibleSprites(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, sbyte seeVis, SightFlags sight, Box2 worldAABB, string? mapControlId) {
         _spriteContainer.Clear();
         _sortIndex = 0;
@@ -1300,7 +1322,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             tValue = 0;
             //pass the turf coords for client.images lookup
             Vector3 turfCoords = new Vector3(tileRef.X, tileRef.Y, (int) worldPos.MapId);
-            ProcessIconComponents(_appearanceSystem.GetTurfIcon((uint)tileRef.Tile.TypeId), worldPos.Position - Vector2.One, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis, turfCoords: turfCoords, flick: flick);
+            ProcessIconComponents(TurfIconToDraw(tilePos, worldPos.MapId, (uint)tileRef.Tile.TypeId), worldPos.Position - Vector2.One, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis, turfCoords: turfCoords, flick: flick);
         }
 
         // Visible entities
