@@ -102,6 +102,8 @@ def check_smoke():
     by = json.loads(by_file.read_text("utf-8")) if by_file.exists() else {"notices": []}
     fails = {f"test {k}" for k, v in od["tests"].items() if v["status"] == 1}
     fails |= {f"runtime {x}" for x in od["runtimes"]}
+    # A test BYOND ran that has no result on OD did not finish there (it left no FAIL either)
+    fails |= {f"no result {k}" for k in by.get("tests", {}) if k not in od["tests"]}
     # A notice records a value; it fails only when BYOND logged a different one
     fails |= {f"notice {x}" for x in set(od["notices"]) - set(by["notices"])}
     return fails
