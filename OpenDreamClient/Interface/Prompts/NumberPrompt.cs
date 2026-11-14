@@ -5,7 +5,7 @@ using Robust.Client.UserInterface.Controls;
 namespace OpenDreamClient.Interface.Prompts;
 
 internal sealed class NumberPrompt : InputWindow {
-    private readonly LineEdit _numberInput;
+    private readonly PromptLineEdit _numberInput;
 
     public NumberPrompt(string title, string message, string defaultValue, bool canCancel,
         Action<DreamValueType, object?>? onClose) : base(title, message, canCancel, onClose) {
@@ -13,6 +13,8 @@ internal sealed class NumberPrompt : InputWindow {
             Text = defaultValue,
             VerticalAlignment = VAlignment.Top,
             IsValid = static str => float.TryParse(str, out float _),
+            SelectAllOnFocus = true,
+            Escape = EscapePressed
         };
 
         _numberInput.OnTextEntered += NumberInput_TextEntered;

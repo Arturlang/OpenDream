@@ -161,8 +161,31 @@ def run_loginmob(case, golden):
     return fails
 
 
+def run_inputkeys(case, golden):
+    """Keys in input() and alert() popups: Enter, Esc, arrows, typed letters (scenes/inputkeys/drive.py), compared
+    with what BYOND returned (golden/client_inputkeys.json). OD had no Esc, no arrows and no typing in lists, no
+    keys at all in alerts, and Enter did nothing in a message box. Needs the popups in the foreground."""
+    drive = HERE.parent / "scenes" / case / "drive.py"
+    (HERE.parent / "scenes" / case / "steps.txt").unlink(missing_ok=True)
+    if golden:
+        odh("scene", case, 500, 400, "--by-only", "--wait", 1)
+        r = subprocess.run([sys.executable, "-I", str(drive), "by"], capture_output=True, text=True, encoding="utf-8")
+        odh("stop", "scene")
+        got = {m.group(1): m.group(2) for m in re.finditer(r"^\s*(\d+) .* -> (.*?)\s*$", r.stdout, re.M)}
+        (HERE / "golden" / f"client_{case}.json").write_text(json.dumps(got, indent=1), "utf-8")
+    want = json.loads((HERE / "golden" / f"client_{case}.json").read_text("utf-8"))
+    odh("scene", case, 500, 400, "--od-only", "--wait", 1, "--cvar", "opendream.test_prompt_dir=odprompt")
+    r = subprocess.run([sys.executable, "-I", str(drive), "od"], capture_output=True, text=True, encoding="utf-8")
+    lines = {m.group(1): m.group(0).strip() for m in re.finditer(r"^\s*(\d+) .* -> (.*?)\s*$", r.stdout, re.M)}
+    got = {n: re.search(r" -> (.*?)\s*$", ln).group(1) for n, ln in lines.items()}
+    fails = [f"{case}: {lines.get(n, n + ' missing')} (BYOND {w})" for n, w in want.items() if got.get(n) != w]
+    if not got:
+        fails.append(f"{case}: driver gave no results: {(r.stdout + r.stderr)[-300:]}")
+    return fails
+
+
 CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
-         "loginmob": run_loginmob}
+         "loginmob": run_loginmob, "inputkeys": run_inputkeys}
 
 
 def main(a):

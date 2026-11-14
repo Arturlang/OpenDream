@@ -5,15 +5,18 @@ using Robust.Client.UserInterface.Controls;
 namespace OpenDreamClient.Interface.Prompts;
 
 internal sealed class TextPrompt : InputWindow {
-    private readonly LineEdit _textEdit;
+    private readonly PromptLineEdit _textEdit;
 
     public TextPrompt(string title, string message, string defaultValue, bool canCancel,
         Action<DreamValueType, object?>? onClose) : base(title, message, canCancel, onClose) {
         MinHeight = 100;
 
-        _textEdit = new LineEdit {
+        // The default text starts selected, so typing replaces it (BYOND)
+        _textEdit = new PromptLineEdit {
             Text = defaultValue,
-            VerticalAlignment = VAlignment.Top
+            VerticalAlignment = VAlignment.Top,
+            SelectAllOnFocus = true,
+            Escape = EscapePressed
         };
 
         _textEdit.OnTextEntered += TextEdit_TextEntered;

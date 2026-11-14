@@ -5,6 +5,7 @@ using OpenDreamShared.Dream;
 using Robust.Client.Graphics;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
+using Robust.Shared.Input;
 
 namespace OpenDreamClient.Interface.Prompts;
 
@@ -73,6 +74,26 @@ public abstract class PromptWindow : OSWindow {
         button.OnPressed += _ => ButtonClicked(text);
         _buttonPanel.Children.Add(button);
         _buttonLabels.Add(text);
+        Buttons.Add(button);
+    }
+
+    protected readonly List<Button> Buttons = new();
+    protected IReadOnlyList<string> ButtonLabels => _buttonLabels;
+
+    /// <summary>Esc in the prompt. BYOND cancels when the prompt has a Cancel button, else does nothing.</summary>
+    protected virtual void EscapePressed() { }
+
+    /// <summary>Whether a key event is Esc (bound to more than one function)</summary>
+    public static bool IsEscape(GUIBoundKeyEventArgs e) =>
+        e.Function == EngineKeyFunctions.TextReleaseFocus || e.Function == EngineKeyFunctions.CloseModals;
+
+    /// <summary>Calls <see cref="EscapePressed"/> for Esc on a control in this prompt; true when it was Esc</summary>
+    protected bool HandleEscape(GUIBoundKeyEventArgs e) {
+        if (!IsEscape(e))
+            return false;
+        e.Handle();
+        EscapePressed();
+        return true;
     }
 
     public void TestDescribe(StringBuilder json) {

@@ -1,0 +1,19 @@
+{
+ "1": "\"abc\"",
+ "2": "null",
+ "3": "\"xy\"",
+ "4": "\"abc\" (stays open)",
+ "5": "5",
+ "6": "\"banana\"",
+ "7": "\"cherry\"",
+ "8": "\"cherry\"",
+ "9": "\"blueberry\"",
+ "10": "null",
+ "11": "\"banana\" (stays open)",
+ "12": "\"One\"",
+ "13": "\"One\" (stays open)",
+ "14": "\"Two\"",
+ "15": "\"\\n\" (stays open)",
+ "16": "\"\\n\" (stays open)",
+ "17": "null"
+}

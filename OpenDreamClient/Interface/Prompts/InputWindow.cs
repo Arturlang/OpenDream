@@ -6,11 +6,18 @@ namespace OpenDreamClient.Interface.Prompts;
 [Virtual]
 internal class InputWindow : PromptWindow {
     private Control? _focusControl;
+    private readonly bool _canCancel;
 
     protected InputWindow(string title, string message, bool canCancel,
         Action<DreamValueType, object?>? onClose) : base(title, message, onClose) {
-        CreateButton("Ok", true);
+        _canCancel = canCancel;
+        CreateButton("OK", true);
         if (canCancel) CreateButton("Cancel", false);
+    }
+
+    protected override void EscapePressed() {
+        if (_canCancel)
+            ButtonClicked("Cancel");
     }
 
     protected void SetPromptControl(Control promptControl, bool grabKeyboard = true) {
@@ -26,7 +33,7 @@ internal class InputWindow : PromptWindow {
     }
 
     protected override void ButtonClicked(string button) {
-        if (button == "Ok") OkButtonClicked();
+        if (button == "OK") OkButtonClicked();
         else FinishPrompt(DreamValueType.Null, null);
 
         base.ButtonClicked(button);
