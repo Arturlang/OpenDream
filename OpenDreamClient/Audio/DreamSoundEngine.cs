@@ -18,7 +18,14 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
     [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private IAudioManager _audioManager = default!;
+    [Dependency] private Robust.Client.Player.IPlayerManager _playerManager = default!;
     private AudioSystem? _audioSystem;
+
+    // One reverb per sound.environment preset, made when first used
+    private readonly Dictionary<int, EntityUid> _environmentAuxiliaries = new();
+
+    /// <summary>Beyond this distance (tiles) a 3D sound gets no quieter; BYOND has no cut-off either</summary>
+    private const float SoundMaxDistance = 1000f;
 
     private ISawmill _sawmill = default!;
 
@@ -68,21 +75,31 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
         AudioParams audioParams = AudioParams.Default
             .WithVolume(db)
             .WithPlayOffset(soundData.Offset)
-            .WithLoop(soundData.Repeat != 0);
-        if (soundData.Falloff > 0)
-            audioParams = audioParams.WithMaxDistance(soundData.Falloff);
+            .WithLoop(soundData.Repeat != 0)
+            .WithPitchScale(SoundSettings.PitchScale(soundData.Frequency, sound.SampleRate))
+            .WithReferenceDistance(SoundSettings.FullVolumeDistance(soundData.Falloff))
+            .WithRolloffFactor(1f)
+            .WithMaxDistance(SoundMaxDistance);
 
+        // x/y/z are tiles from the listener, or from the atom when the sound has one (BYOND)
+        var offset = SoundSettings.MapOffset(soundData.OffsetPosition);
         (EntityUid Entity, AudioComponent Component)? source;
         if (soundData.Atom != NetEntity.Invalid && _entityManager.TryGetEntity(soundData.Atom, out var atomEntity)) {
-            if (soundData.OffsetPosition != default) {
-                var coordinates = new EntityCoordinates(atomEntity.Value, soundData.OffsetPosition.X, soundData.OffsetPosition.Y);
+            if (offset != Vector2.Zero) {
+                var coordinates = new EntityCoordinates(atomEntity.Value, offset);
                 source = _audioSystem.PlayStatic(stream, coordinates, null, audioParams);
             } else {
                 source = _audioSystem.PlayEntity(stream, atomEntity.Value, null, audioParams);
             }
+        } else if (soundData.OffsetPosition != default && _playerManager.LocalEntity is { } listener) {
+            // A 3D sound without an atom: placed relative to the player. TGMC plays nearly all sounds this way.
+            source = _audioSystem.PlayStatic(stream, new EntityCoordinates(listener, offset), null, audioParams);
         } else {
             source = _audioSystem.PlayGlobal(stream, null, audioParams);
         }
+
+        if (source != null && soundData.Environment >= 0 && soundData.Environment < SoundSettings.EnvironmentPresets.Length)
+            _audioSystem.SetAuxiliary(source.Value.Entity, source.Value.Component, EnvironmentAuxiliary(soundData.Environment));
 
         if (source == null) {
             _sawmill.Error($"Failed to play audio ${sound}");
@@ -90,6 +107,19 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
         }
 
         _channels[channel - 1] = new DreamSoundChannel(_audioSystem, source.Value, soundData);
+    }
+
+    /// <summary>The reverb for a sound.environment preset; made once and kept</summary>
+    private EntityUid EnvironmentAuxiliary(int environment) {
+        if (_environmentAuxiliaries.TryGetValue(environment, out var existing) && !_entityManager.Deleted(existing))
+            return existing;
+
+        var aux = _audioSystem!.CreateAuxiliary();
+        var effect = _audioSystem.CreateEffect();
+        _audioSystem.SetEffectPreset(effect.Entity, effect.Component, SoundSettings.EnvironmentPresets[environment]);
+        _audioSystem.SetEffect(aux.Entity, aux.Component, effect.Entity);
+        _environmentAuxiliaries[environment] = aux.Entity;
+        return aux.Entity;
     }
 
     public void PlaySound(SoundData soundData, MsgSound.FormatType format, string resourcePath) {

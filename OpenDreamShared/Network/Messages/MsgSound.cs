@@ -17,7 +17,6 @@ namespace OpenDreamShared.Network.Messages {
         public SoundData SoundData;
         public int? ResourceId;
         public FormatType? Format; // TODO: This should probably be sent along with the sound resource instead somehow
-        //TODO: Frequency and friends
 
         public override void ReadFromBuffer(NetIncomingMessage buffer, IRobustSerializer serializer) {
             SoundData = new SoundData(buffer);
@@ -86,9 +85,19 @@ namespace OpenDreamShared.Network.Messages {
         public Vector3 OffsetPosition;
 
         /// <summary>
-        /// Maximum positional range for attenuation. 0 uses the engine default.
+        /// sound.falloff: within this distance (tiles) a 3D sound has its full volume
         /// </summary>
         public float Falloff;
+
+        /// <summary>
+        /// sound.frequency: 0 normal, -100 to 100 a speed multiple, else the sample rate to play at
+        /// </summary>
+        public float Frequency;
+
+        /// <summary>
+        /// sound.environment: a reverb preset 0 to 25, or -1 for none
+        /// </summary>
+        public int Environment = -1;
 
         public SoundData(NetIncomingMessage buffer) {
             ReadFromBuffer(buffer);
@@ -104,6 +113,8 @@ namespace OpenDreamShared.Network.Messages {
             Atom = buffer.ReadNetEntity();
             OffsetPosition = new Vector3(buffer.ReadFloat(), buffer.ReadFloat(), buffer.ReadFloat());
             Falloff = buffer.ReadFloat();
+            Frequency = buffer.ReadFloat();
+            Environment = buffer.ReadInt32();
         }
 
         public void WriteToBuffer(NetOutgoingMessage buffer) {
@@ -118,6 +129,8 @@ namespace OpenDreamShared.Network.Messages {
             buffer.Write(OffsetPosition.Y);
             buffer.Write(OffsetPosition.Z);
             buffer.Write(Falloff);
+            buffer.Write(Frequency);
+            buffer.Write(Environment);
         }
     }
 }
