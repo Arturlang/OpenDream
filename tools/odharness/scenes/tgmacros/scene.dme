@@ -1,0 +1,3 @@
+// TGMC macros made at runtime (setup.dm set_macros): erase the skin macros, winset Any and Any+UP
+#include "skin.dmf"
+#include "scene.dm"

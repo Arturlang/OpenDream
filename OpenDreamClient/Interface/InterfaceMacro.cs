@@ -176,7 +176,10 @@ internal struct ParsedKeybind {
         ParsedKeybind parsed = new ParsedKeybind();
 
         bool foundKey = false;
-        string[] parts = keybind.ToUpperInvariant().Split('+');
+        // winset decodes "+" as a space, so "Any+UP" can arrive as "Any UP". BYOND accepts both.
+        string[] parts = keybind.ToUpperInvariant().Split(['+', ' '], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0)
+            parts = [keybind.ToUpperInvariant()];
         foreach (string part in parts) {
             switch (part) {
                 case "UP":
