@@ -143,6 +143,16 @@ internal static class TestProbeHook {
                         watchOverlay.ProbeWatchFramesLeft = int.Parse(parts[2], CultureInfo.InvariantCulture);
                         _pendingWatchId = id;
                         break;
+                    case "mousemap":
+                        // Show the mouse map in place of the map (again: the map), for a screenshot of the click areas
+                        if (!overlayManager.TryGetOverlay<DreamViewOverlay>(out var mapOverlay)) {
+                            Write(resources, root, id, Error("no map overlay"));
+                            break;
+                        }
+
+                        mapOverlay.MouseMapRenderEnabled = !mapOverlay.MouseMapRenderEnabled;
+                        Write(resources, root, id, new() { ["mousemap"] = mapOverlay.MouseMapRenderEnabled });
+                        break;
                     case "press":
                     case "release":
                         Write(resources, root, id, Button(interfaceManager,

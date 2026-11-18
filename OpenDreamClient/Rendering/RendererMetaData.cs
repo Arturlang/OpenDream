@@ -49,6 +49,9 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     /// oversized buffer. The mouse map has to apply the same shift, or a KT mob's
     /// clickable area sits several tiles from where the mob is drawn.
     public Vector2 KeepTogetherPixelOffset;
+
+    /// <summary>The texture is a keep-together group: it turns about the main icon, not about its own centre</summary>
+    public bool KeepTogetherDrawn;
     public string? Maptext;
     public Vector2i? MaptextSize;
     public ParticleSystem? Particles;
@@ -93,6 +96,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         RepeatX = 1;
         RepeatY = 1;
         KeepTogetherPixelOffset = Vector2.Zero;
+        KeepTogetherDrawn = false;
         Maptext = null;
         MaptextSize = null;
         Particles = null;
