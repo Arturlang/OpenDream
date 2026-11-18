@@ -172,10 +172,10 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
         }
     }
 
-    public void Animate(EntityUid entity, MutableAppearance targetAppearance, TimeSpan duration, AnimationEasing easing, int loop, AnimationFlags flags, int delay, bool chainAnim, uint? turfId, string? tag, string? command, string? atomRef) {
+    public void Animate(EntityUid entity, MutableAppearance targetAppearance, TimeSpan duration, AnimationEasing easing, int loop, AnimationFlags flags, int delay, bool chainAnim, uint? turfId, string? tag, string? command, string? atomRef, uint? startAppearanceId = null) {
         var appearanceId = AddAppearance(targetAppearance).MustGetId();
         var netEntity = GetNetEntity(entity);
-        var animateEvent = new AnimationEvent(netEntity, appearanceId, duration, easing, loop, flags, delay, chainAnim, turfId, tag, command, atomRef, stop: false);
+        var animateEvent = new AnimationEvent(netEntity, appearanceId, duration, easing, loop, flags, delay, chainAnim, turfId, tag, command, atomRef, stop: false, startAppearanceId);
 
         RaiseAnimationEvent(entity, animateEvent);
     }

@@ -642,6 +642,12 @@ public sealed partial class AtomManager {
         } else
             throw new ArgumentException($"Cannot animate appearance of {atom}");
 
+        // The first step starts from the vars as they are now, also those set in this tick that no client has yet
+        uint? startAppearanceId = null;
+        // A sprite's new appearance is registered at the end of the tick; register this one now to send its id
+        if (!chainAnim && targetComponent is not null && AppearanceSystem?.AddAppearance(MustGetAppearance(atom)).TryGetId(out var startId) is true)
+            startAppearanceId = startId;
+
         animate(appearance);
 
         if(targetComponent is not null) {
@@ -662,7 +668,7 @@ public sealed partial class AtomManager {
         }
 
         // Pass the EntityUid so ServerAppearanceSystem can PVS-filter the event.
-        AppearanceSystem?.Animate(targetEntity, appearance, duration, easing, loop, flags, delay, chainAnim, turfId, tag, command, atomRef);
+        AppearanceSystem?.Animate(targetEntity, appearance, duration, easing, loop, flags, delay, chainAnim, turfId, tag, command, atomRef, startAppearanceId);
     }
 
     public void StopAppearanceAnimation(DreamObject atom, string tag) {

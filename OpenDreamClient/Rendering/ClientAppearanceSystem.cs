@@ -78,6 +78,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     private Dictionary<uint, ImmutableAppearance> _appearances = new();
     private readonly Dictionary<uint, List<Action<ImmutableAppearance>>> _appearanceLoadCallbacks = new();
     private readonly Dictionary<uint, DreamIcon> _turfIcons = new();
+    private readonly Dictionary<EntityUid, List<AnimationEvent>> _waitingAnimations = new();
     private readonly Dictionary<DreamFilter, ShaderInstance> _filterShaders = new();
 
     // The filters used this frame. Kept apart from the filters: a key that changes breaks the dictionary.
@@ -230,19 +231,57 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
             }
         } else { //image or movable
             EntityUid ent = _entityManager.GetEntity(e.Entity);
-            if (!_entityManager.TryGetComponent<DMISpriteComponent>(ent, out var sprite))
-                return;
-
-            if (e.Stop) {
-                sprite.Icon.StopAppearanceAnimation(e.Tag);
+            if (_waitingAnimations.TryGetValue(ent, out var waiting)) {
+                waiting.Add(e);
                 return;
             }
 
-            LoadAppearance(e.TargetAppearanceId, targetAppearance => {
-                sprite.Icon.StartAppearanceAnimation(targetAppearance, e.Duration, e.Easing, e.Loop, e.Flags, e.Delay, e.ChainAnim, e.Tag, e.Command,
-                    command => _interfaceManager.RunCommand(command, atomContext: e.Entity, atomRefContext: e.AtomRef));
-            });
+            if (!TryRunAnimation(ent, e)) {
+                _waitingAnimations[ent] = new List<AnimationEvent> { e }; // not [e]: the sandbox forbids what that compiles to
+                LoadAppearance(e.TargetAppearanceId, _ => RunWaitingAnimations(ent));
+            }
         }
+    }
+
+    /// <summary>
+    /// Runs an entity's animation event, if its target appearance is here. The events must run in the order they came:
+    /// a step back to a known appearance ran before earlier steps that waited for new ones (a spin went back and forth).
+    /// </summary>
+    private bool TryRunAnimation(EntityUid ent, AnimationEvent e) {
+        if (!_entityManager.TryGetComponent<DMISpriteComponent>(ent, out var sprite))
+            return true;
+
+        if (e.Stop) {
+            sprite.Icon.StopAppearanceAnimation(e.Tag);
+            return true;
+        }
+
+        if (!_receivedAllAppearancesMsg || !_appearances.TryGetValue(e.TargetAppearanceId, out var targetAppearance))
+            return false;
+
+        ImmutableAppearance? startAppearance = null;
+        if (e.StartAppearanceId is { } startId)
+            _appearances.TryGetValue(startId, out startAppearance);
+
+        sprite.Icon.StartAppearanceAnimation(targetAppearance, e.Duration, e.Easing, e.Loop, e.Flags, e.Delay, e.ChainAnim, e.Tag, e.Command,
+            command => _interfaceManager.RunCommand(command, atomContext: e.Entity, atomRefContext: e.AtomRef), startAppearance);
+        return true;
+    }
+
+    private void RunWaitingAnimations(EntityUid ent) {
+        if (!_waitingAnimations.TryGetValue(ent, out var waiting))
+            return;
+
+        while (waiting.Count > 0) {
+            if (!TryRunAnimation(ent, waiting[0])) {
+                LoadAppearance(waiting[0].TargetAppearanceId, _ => RunWaitingAnimations(ent));
+                return;
+            }
+
+            waiting.RemoveAt(0);
+        }
+
+        _waitingAnimations.Remove(ent);
     }
 
     private void OnFlick(FlickEvent e) {
