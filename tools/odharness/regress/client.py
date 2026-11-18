@@ -286,10 +286,113 @@ def run_planeswap(case, golden):
     return []
 
 
+def run_easing(case, golden):
+    """Each easing curve with no flag, EASE_IN, EASE_OUT and both (scenes/easing), against BYOND's curves filmed with
+    odh.py film (golden: progress at each tenth of the move). OD clients kept the default tick rate, so animations
+    ran 1.5 times too long at world.fps 20; BACK and JUMP had the wrong shape, and no flag meant EASE_OUT for all."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("measure", HERE.parent / "scenes" / "easing" / "measure.py")
+    measure = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(measure)
+    golden_file = HERE / "golden" / f"client_{case}.json"
+    if golden:
+        odh("scene", case, 700, 700, "--wait", 3)
+        film = HERE.parent / "out" / f"scene_{case}_by"
+        import shutil
+        shutil.rmtree(film, ignore_errors=True)
+        odh("film", "by", 7000, case, "--scene")
+        by = measure.table(measure.measure(film))
+        golden_file.write_text(json.dumps({f"{c} {r}": v for (c, r), v in by.items()}, indent=1, sort_keys=True), "utf-8")
+        odh("stop", "scene")
+    want = {tuple(map(int, k.split())): {int(t): v for t, v in tab.items()} for k, tab in
+            json.loads(golden_file.read_text("utf-8")).items()}
+
+    # Filmed like BYOND (not the probe), so both have the same delay from the animation to the screen
+    odh("scene", case, 700, 700, "--od-only", "--wait", 3)
+    film = HERE.parent / "out" / f"scene_{case}_od"
+    import shutil
+    shutil.rmtree(film, ignore_errors=True)
+    odh("film", "od", 7000, case, "--scene")
+    got = measure.table(measure.measure(film))
+
+    fails = []
+    for key, tab in sorted(want.items()):
+        name = f"{measure.CURVES[key[0]]} {measure.FLAGS[key[1]]}"
+        for k in range(1, 10):
+            if k not in tab or k not in got.get(key, {}):
+                continue
+            # Skip a tenth where the curve jumps: the average of the samples there depends on their timing
+            if any(abs(tab[k] - tab.get(n, tab[k])) > 0.3 for n in (k - 1, k + 1)):
+                continue
+            if abs(got[key][k] - tab[k]) > 0.08:
+                fails.append(f"{case}: {name}: at {k / 10:.1f} of the time {got[key][k]:.2f} of the way, BYOND {tab[k]:.2f}")
+                break
+    return fails
+
+
+def run_animations(case, golden):
+    """TGMC's animations (scenes/animations: the animation library, SpinAnimation, do_jitter_animation, Shake), each
+    on an arrow named after its proc. ~100 probe screens over several seconds. Every animation must pass through at
+    least 4 different looks (OD froze SpinAnimation: its loop is an unnamed argument, and OD dropped those), and
+    some must do what they are for: spins turn all the way, tosses go up and come back, flashes change colour,
+    the quick teleport out ends invisible."""
+    import math
+    p = Probe("odprobe")
+    odh("scene", case, 700, 700, "--od-only", "--wait", 2, "--cvar", p.cvar)
+    samples = {}
+    try:
+        p.wait_ready()
+        for _ in range(100):
+            for x in p.screen()["sprites"]:
+                if x.get("icon_state") == "arrow" and x.get("name"):
+                    samples.setdefault(x["name"], []).append(x)
+            time.sleep(0.02)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+
+    def look(s):
+        t = s.get("transform") or [1, 0, 0, 0, 1, 0]
+        return (tuple(round(v, 2) for v in t), tuple(round(v, 2) for v in s.get("color") or []),
+                round(s.get("alpha", 1), 2), round(s["x"]), round(s["y"]))
+
+    def angle(s):
+        a, b = s["transform"][0], s["transform"][1]
+        return math.degrees(math.atan2(b, a)) % 360
+
+    fails = []
+    expected = ["SpinAnimation", "animation_spin", "do_jitter_animation", "Shake", "animation_wrist_flick",
+                "animation_toss_snatch", "animation_toss_flick", "animation_flash_color", "animation_horror_flick",
+                "animatation_displace_reset", "animation_teleport_quick_out", "animation_teleport_quick_in",
+                "animation_teleport_magic_out", "animation_teleport_magic_in", "animation_teleport_spooky_out",
+                "animation_teleport_spooky_in", "animation_destruction_fade", "animation_destruction_knock_fade"]
+    for name in expected:
+        got = samples.get(name, [])
+        looks = {look(s) for s in got}
+        # The jitter and the displace move 1 or 2 px for a few ticks: few looks, but more than one
+        if len(looks) < (2 if name in ("do_jitter_animation", "animatation_displace_reset") else 4):
+            fails.append(f"{case}: {name}: only {len(looks)} different looks in {len(got)} frames (frozen?)")
+    for name in ("SpinAnimation", "animation_spin"):
+        sectors = {int(angle(s) // 60) for s in samples.get(name, []) if any(s["transform"][:2])}
+        if len(sectors) < 4:
+            fails.append(f"{case}: {name}: turned through {len(sectors)} of 6 sectors; a spin goes all the way round")
+    for name in ("animation_toss_snatch", "animation_toss_flick"):
+        ys = [s["y"] for s in samples.get(name, [])]
+        if not ys or max(ys) - min(ys) < 8:
+            fails.append(f"{case}: {name}: rose {max(ys) - min(ys) if ys else 0} px, BYOND 18")
+    for name in ("animation_flash_color", "animation_horror_flick", "animation_teleport_spooky_out"):
+        colors = {tuple(round(v, 2) for v in s.get("color") or []) for s in samples.get(name, [])}
+        if len(colors) < 2:
+            fails.append(f"{case}: {name}: colour never changed")
+    alphas = [s.get("alpha", 1) for s in samples.get("animation_teleport_quick_out", [])]
+    if alphas and min(alphas) > 0.3:
+        fails.append(f"{case}: animation_teleport_quick_out: alpha never under {min(alphas):.2f}, BYOND fades to 0")
+    return fails
+
+
 CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
          "floatlayers": run_floatlayers, "turfflip": run_turfflip,
-         "planeswap": run_planeswap}
+         "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing}
 
 
 def main(a):

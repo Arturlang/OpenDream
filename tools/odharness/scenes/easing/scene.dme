@@ -1,0 +1,3 @@
+// One dot per easing curve (column) and EASE_IN/EASE_OUT flags (row)
+#include "skin.dmf"
+#include "scene.dm"

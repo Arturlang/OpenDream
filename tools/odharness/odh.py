@@ -12,6 +12,7 @@ next to this file, so commands can be issued one at a time from any shell.
   compile-by <game_dir> <x.dme> [-D DEF ...]           BYOND dm.exe with defines
   place      <od|by|both> [W H]                        same outer window size for both clients (default 1600x900)
   shot       <name> [od|by|both]                       PrintWindow capture; both -> side-by-side <name>.png
+  film       <od|by> <ms> <name>                       fast shots in one process for ms -> out/<name>_<engine>/<ms>.png
   click      <od|by|both> X Y [--right] [--double] [--hover]  click at client-area coords (--hover: move only)
   hold       <od|by|both> <KEY> [ms]                  hold a key with auto-repeat, then release
   key        <od|by|both> KEYS                         SendKeys-syntax keys to the window
@@ -200,6 +201,13 @@ def cmd_place(a):
     # Side by side, OD left and DreamSeeker right, so whoever is watching sees both
     for e, pid in engines(which):
         print(e, ps("place", pid, "-W", w, "-H", h, "-X", 0 if e == "od" else w, "-Y", 0))
+
+
+def cmd_film(a):
+    """film <od|by> <ms> <name>: window shots in a loop for ms, into out/<name>_<engine>/<ms since start>.png"""
+    which, ms, name = a[0], int(a[1]), a[2]
+    for e, pid in engines(which):
+        print(ps("film", pid, "-Ms", ms, "-Out", OUT / f"{PREFIX}{name}_{e}"))
 
 
 def cmd_shot(a):

@@ -246,6 +246,20 @@ switch ($Command) {
         $g.ReleaseHdc($dc); $bmp.Save($Out); $g.Dispose(); $bmp.Dispose()
         "$($r.R - $r.L)x$($r.B - $r.T) -> $Out"
     }
+    'film' {
+        # Shots for -Ms milliseconds into the folder -Out, named <ms since start>.png
+        New-Item -ItemType Directory -Force -Path $Out | Out-Null
+        $r = New-Object OdhWin+RECT; [OdhWin]::GetWindowRect($main, [ref]$r) | Out-Null
+        $sw = [Diagnostics.Stopwatch]::StartNew(); $n = 0
+        while ($sw.ElapsedMilliseconds -lt $Ms) {
+            $t = $sw.ElapsedMilliseconds
+            $bmp = New-Object System.Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
+            $g = [System.Drawing.Graphics]::FromImage($bmp); $dc = $g.GetHdc()
+            [OdhWin]::PrintWindow($main, $dc, 2) | Out-Null
+            $g.ReleaseHdc($dc); $bmp.Save((Join-Path $Out ("{0:D6}.png" -f $t))); $g.Dispose(); $bmp.Dispose(); $n++
+        }
+        "$n shots in $($sw.ElapsedMilliseconds) ms -> $Out"
+    }
     'click' {
         # Real input (SDL ignores posted button messages), but only when the target pixel provably belongs to the
         # target process: a click must never land in whatever other window happens to be on top.
