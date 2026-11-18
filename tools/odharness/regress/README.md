@@ -40,6 +40,8 @@ Output and server logs are in `out/regress/<case>/`.
 |---|---|---|
 | `screen_layout` | `scenes/screen_layout`: solid-colour screen objects placed like TGMC buildmode and lobby buttons. Each box is found in the screenshot and its place, in tiles from the marker, is compared with `golden/client_screen_layout.json` (BYOND). | `"NORTH-1.5"` was parsed as NORTH-0.5 (cast instead of floor), so the buildmode grid overlapped. |
 | `maptext_hover` | `scenes/maptext_hover` through the test probe: pick at five points of the icon, then a hover. | Mouse map used the maptext texture (lobby buttons hovered on the letters only); a map sent no MouseEntered() before its first click. |
+| `animations` | `scenes/animations`: TGMC's animation procs, each on an arrow. The probe samples transform, colour, alpha and place of each. | SpinAnimation did not loop (unnamed animate() arguments dropped); vars set just before animate() were not the start; a step back to a known look ran before earlier steps. |
+| `easing` | `scenes/easing`: one dot for each easing curve and flag. Both engines are filmed (`odh.py film`) and `scenes/easing/measure.py` gives the progress at each tenth of the move; `golden/client_easing.json` is BYOND. | Animations took 1.5 times too long (client tick rate); BACK and JUMP had wrong curves; no flag meant EASE_OUT for all curves. |
 
 The test probe (`../probe.py`, `OpenDreamClient/Interface/TestProbeHook.cs`) is on when the client has
 `--cvar opendream.test_probe_dir=<name>`. `screen` dumps every sprite of a frame with its rect, `pick x y`

@@ -241,7 +241,10 @@ internal static class TestProbeHook {
                 ["plane"] = s.Plane,
                 ["layer"] = s.Layer,
                 ["dir"] = s.Dir,
-                ["mouse_opacity"] = s.MouseOpacity.ToString()
+                ["mouse_opacity"] = s.MouseOpacity.ToString(),
+                ["transform"] = s.Transform,
+                ["color"] = s.Color,
+                ["alpha"] = s.Alpha
             });
         }
 

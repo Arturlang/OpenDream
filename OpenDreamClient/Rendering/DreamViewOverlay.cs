@@ -170,8 +170,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private int _perfScreenSprites;
 
     /// <summary>A sprite of the last frame, copied out for the test probe. Pixel positions are in the map's render target, origin bottom left.</summary>
+    /// <summary>A drawn sprite for the test probe. Transform is BYOND's (a, b, c, d, e, f); Color and Alpha as drawn.</summary>
     public readonly record struct ProbeSprite(EntityUid Uid, EntityUid ClickUid, string? Name, string? IconState, bool IsScreen,
-        bool IsMaptext, float X, float Y, float Width, float Height, int Plane, float Layer, int Dir, MouseOpacity MouseOpacity);
+        bool IsMaptext, float X, float Y, float Width, float Height, int Plane, float Layer, int Dir, MouseOpacity MouseOpacity) {
+        public float[] Transform { get; init; } = [];
+        public float[] Color { get; init; } = [];
+        public float Alpha { get; init; }
+    }
 
     /// <summary>Set by the test probe; the next Draw fills <see cref="ProbeSnapshot"/>.</summary>
     public bool ProbeSnapshotRequested;
@@ -198,7 +203,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
             result.Add(new ProbeSprite(sprite.Uid, sprite.ClickUid, appearance?.Name, appearance?.IconState, sprite.IsScreen,
                 sprite.Maptext != null, pos.X, pos.Y, texture?.Width ?? 0, texture?.Height ?? 0, sprite.Plane,
-                sprite.Layer, (int)(appearance?.Direction ?? 0), sprite.MouseOpacity));
+                sprite.Layer, (int)(appearance?.Direction ?? 0), sprite.MouseOpacity) {
+                Transform = [sprite.TransformToApply.M11, sprite.TransformToApply.M21, sprite.TransformToApply.M31,
+                    sprite.TransformToApply.M12, sprite.TransformToApply.M22, sprite.TransformToApply.M32],
+                Color = [sprite.ColorToApply.R, sprite.ColorToApply.G, sprite.ColorToApply.B, sprite.ColorToApply.A],
+                Alpha = sprite.AlphaToApply
+            });
         }
 
         return result;
