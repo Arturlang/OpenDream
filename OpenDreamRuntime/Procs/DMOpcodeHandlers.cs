@@ -2314,6 +2314,8 @@ namespace OpenDreamRuntime.Procs {
         suffix
 
         */
+        private static readonly string[] AnimatePositionalParams = ["time", "loop", "easing", "flags", "delay", "tag", "command"];
+
         public static ProcStatus Animate(DMProcState state) {
             var argumentInfo = state.ReadProcArguments();
             using var callArguments = new DMProcState.DMStackArguments(state, argumentInfo);
@@ -2338,6 +2340,24 @@ namespace OpenDreamRuntime.Procs {
                 if (!hasObjectArg && argumentsArray[0].Key == DreamValue.Null) {
                     objArg = argumentsArray[0].Value;
                     hasObjectArg = true;
+                }
+
+                // Unnamed arguments after the object fill time, loop, easing, flags, delay, tag, command in order,
+                // skipping those given by name (BYOND). TGMC's SpinAnimation passes its loop so:
+                // animate(src, transform = M, time = speed, loops, flags = ...). They were dropped, so nothing looped.
+                var positionalParam = 0;
+                for (var i = hasObjectArg && argumentsArray[0].Key == DreamValue.Null ? 1 : 0; i < argumentsArray.Length; i++) {
+                    if (argumentsArray[i].Key != DreamValue.Null)
+                        continue;
+
+                    while (positionalParam < AnimatePositionalParams.Length && arguments.ContainsKey(AnimatePositionalParams[positionalParam]))
+                        positionalParam++;
+                    if (positionalParam >= AnimatePositionalParams.Length)
+                        break;
+
+                    var value = argumentsArray[i].Value;
+                    value.IncRef();
+                    arguments[AnimatePositionalParams[positionalParam++]] = value;
                 }
 
                 bool chainAnim = false;
