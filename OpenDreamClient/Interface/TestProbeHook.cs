@@ -29,6 +29,7 @@ namespace OpenDreamClient.Interface;
 internal static class TestProbeHook {
     private static float _sinceCheck;
     private static string? _pendingScreenId;
+    private static string? _pendingWatchId;
     // Replies not written yet: the tool can hold probe_out.txt open while it reads it
     private static readonly StringBuilder PendingOut = new();
 
@@ -44,6 +45,61 @@ internal static class TestProbeHook {
             Write(resources, root, _pendingScreenId, DescribeScreen(view));
             view.ProbeSnapshot = null;
             _pendingScreenId = null;
+        }
+
+        if (_pendingWatchId != null && overlayManager.TryGetOverlay<DreamViewOverlay>(out var watched) &&
+            watched.ProbeWatchFramesLeft == 0) {
+            int notDrawn = 0, noPlaneMaster = 0;
+            foreach (var (drawn, planeMasters) in watched.ProbeWatch) {
+                if (!drawn)
+                    notDrawn++;
+                else if (planeMasters == 0)
+                    noPlaneMaster++;
+            }
+
+            // The plane master count over time as runs: "count x frames" (-1 for a frame not drawn)
+            var runs = new List<object?>();
+            int? runValue = null;
+            var runLength = 0;
+            foreach (var (drawn, planeMasters) in watched.ProbeWatch) {
+                var value = drawn ? planeMasters : -1;
+                if (value == runValue) {
+                    runLength++;
+                    continue;
+                }
+
+                if (runValue != null)
+                    runs.Add($"{runValue}x{runLength}");
+                runValue = value;
+                runLength = 1;
+            }
+
+            if (runValue != null)
+                runs.Add($"{runValue}x{runLength}");
+
+            // Planes that lost their master for a while: in the first and last frame, missing in between
+            var watchedPlanes = watched.ProbeWatchPlanes;
+            var lost = new List<object?>();
+            if (watchedPlanes.Count > 0) {
+                var steady = new HashSet<string>(watchedPlanes[0].Split(',', StringSplitOptions.RemoveEmptyEntries));
+                steady.IntersectWith(watchedPlanes[^1].Split(',', StringSplitOptions.RemoveEmptyEntries));
+                for (var i = 0; i < watchedPlanes.Count; i++) {
+                    var have = new HashSet<string>(watchedPlanes[i].Split(',', StringSplitOptions.RemoveEmptyEntries));
+                    foreach (var plane in steady) {
+                        if (!have.Contains(plane))
+                            lost.Add($"frame {i}: plane {plane}");
+                    }
+                }
+            }
+
+            Write(resources, root, _pendingWatchId, new Dictionary<string, object?> {
+                ["frames"] = watched.ProbeWatch.Count,
+                ["not_drawn"] = notDrawn,
+                ["no_plane_master"] = noPlaneMaster,
+                ["runs"] = runs,
+                ["lost"] = lost
+            });
+            _pendingWatchId = null;
         }
 
         _sinceCheck += deltaSeconds;
@@ -74,6 +130,18 @@ internal static class TestProbeHook {
 
                         overlay.ProbeSnapshotRequested = true;
                         _pendingScreenId = id;
+                        break;
+                    case "framewatch":
+                        // framewatch N: record the next N frames (map drawn, plane masters drawn); one reply at the end
+                        if (!overlayManager.TryGetOverlay<DreamViewOverlay>(out var watchOverlay)) {
+                            Write(resources, root, id, Error("no map overlay"));
+                            break;
+                        }
+
+                        watchOverlay.ProbeWatch.Clear();
+                        watchOverlay.ProbeWatchPlanes.Clear();
+                        watchOverlay.ProbeWatchFramesLeft = int.Parse(parts[2], CultureInfo.InvariantCulture);
+                        _pendingWatchId = id;
                         break;
                     case "press":
                     case "release":

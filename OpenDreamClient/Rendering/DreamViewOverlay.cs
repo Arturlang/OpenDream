@@ -176,6 +176,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// <summary>Set by the test probe; the next Draw fills <see cref="ProbeSnapshot"/>.</summary>
     public bool ProbeSnapshotRequested;
     public List<ProbeSprite>? ProbeSnapshot;
+
+    /// <summary>Probe "framewatch": frames still to record, and per frame (map drawn, plane masters drawn)</summary>
+    public int ProbeWatchFramesLeft;
+    public readonly List<(bool Drawn, int PlaneMasters)> ProbeWatch = new();
+    /// <summary>Per watched frame, the planes that had a plane master (sorted, comma separated)</summary>
+    public readonly List<string> ProbeWatchPlanes = new();
     public Vector2i ProbeViewportSize => _probeViewportSize;
     private Vector2 _probeOrigin;
     private Vector2i _probeViewportSize;
@@ -202,8 +208,15 @@ internal sealed partial class DreamViewOverlay : Overlay {
         using var _ = _prof.Group("Dream View Overlay");
 
         EntityUid? eye = _playerManager.LocalSession?.AttachedEntity;
-        if (eye == null)
+        if (eye == null) {
+            if (ProbeWatchFramesLeft > 0) {
+                ProbeWatchFramesLeft--;
+                ProbeWatch.Add((false, 0));
+                ProbeWatchPlanes.Add("not drawn");
+            }
+
             return;
+        }
 
         _perfWatch.Restart();
 
@@ -219,6 +232,25 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (ProbeSnapshotRequested) {
             ProbeSnapshotRequested = false;
             ProbeSnapshot = TakeProbeSnapshot();
+        }
+
+        if (ProbeWatchFramesLeft > 0) {
+            ProbeWatchFramesLeft--;
+            var planeMasters = 0;
+            foreach (var sprite in _spriteContainer) {
+                if (sprite.IsPlaneMaster)
+                    planeMasters++;
+            }
+
+            ProbeWatch.Add((true, planeMasters));
+            var planes = new List<int>();
+            foreach (var sprite in _spriteContainer) {
+                if (sprite.IsPlaneMaster)
+                    planes.Add(sprite.Plane);
+            }
+
+            planes.Sort();
+            ProbeWatchPlanes.Add(string.Join(",", planes));
         }
 
         _appearanceSystem.CleanUpUnusedFilters();
@@ -1382,6 +1414,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
     }
 
+    // The plane masters drawn last frame per map control: plane -> (icon, position, entity). A new HUD (a new body
+    // in TGMC) swaps plane masters for new objects in one server tick, but a new one can come a frame after the old
+    // one went: the plane drew without its master (TGMC's lighting plate) and the screen flashed.
+    private readonly Dictionary<string, Dictionary<int, (DreamIcon Icon, Vector2 Position, EntityUid Uid)>> _heldPlaneMasters = new();
+
     private void CollectScreenObjects(sbyte seeVis, Vector2 viewOffset, string? mapControlId) {
         if (ScreenOverlayEnabled) {
             using var _ = _prof.Group("screen objects");
@@ -1401,6 +1438,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
             int totalScreenObjects = 0;
             int nullSpriteOrLocation = 0;
+            // Screen objects that cannot be drawn yet: their entity, screen_loc or appearance has not come
+            int pending = 0;
             int invisibleObjects = 0;
             int wrongMapControl = 0;
             int matchingObjects = 0;
@@ -1408,8 +1447,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 totalScreenObjects++;
                 if (!_entityManager.TryGetComponent(uid, out DMISpriteComponent? sprite) || sprite.ScreenLocation == null) {
                     nullSpriteOrLocation++;
+                    pending++;
                     continue;
                 }
+
+                if (sprite.Icon.Appearance == null)
+                    pending++;
                 if (!_spriteSystem.IsVisible(sprite, null, seeVis, null)) {
                     invisibleObjects++;
                     continue;
@@ -1442,8 +1485,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
             if (mapControlId == null)
                 _interfaceManager.UpdateDefaultMapScreenBounds(mapBounds);
 
+            var planeMastersNow = new Dictionary<int, (DreamIcon Icon, Vector2 Position, EntityUid Uid)>();
             foreach ((EntityUid uid, DMISpriteComponent sprite, ScreenLocation screenLocation, Vector2i dmiIconSize) in screenObjects) {
                 Vector2 position = screenLocation.GetViewPosition(viewOffset, _interfaceManager.View, IconSize, dmiIconSize, screenBounds);
+                if (sprite.Icon.Appearance is { } shown && (shown.AppearanceFlags & AppearanceFlags.PlaneMaster) != 0)
+                    planeMastersNow[shown.Plane] = (sprite.Icon, position, uid);
                 Vector2 iconSize = sprite.Icon.DMI == null ? Vector2.Zero : sprite.Icon.DMI.IconSize / (float)IconSize;
                 Vector2i repeat = screenLocation.GetRepeat(_interfaceManager.View, IconSize, dmiIconSize, screenBounds);
 
@@ -1466,6 +1512,28 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     }
                 }
             }
+
+            // While a screen object is still on its way, a plane that just lost its master keeps the last one. With
+            // nothing on its way the record follows the screen, so a plane master the game removes goes at once.
+            var key = mapControlId ?? string.Empty;
+            if (!_heldPlaneMasters.TryGetValue(key, out var held))
+                _heldPlaneMasters[key] = held = new();
+            if (pending > 0) {
+                foreach (var (plane, last) in held) {
+                    if (planeMastersNow.ContainsKey(plane) || last.Icon.Appearance == null)
+                        continue;
+
+                    // The old HUD's object is often deleted by now; drawn with no entity then, as a turf is
+                    int tHeld = 0;
+                    var heldUid = _entityManager.EntityExists(last.Uid) ? last.Uid : EntityUid.Invalid;
+                    ProcessIconComponents(last.Icon, last.Position, heldUid, true, ref tHeld, _spriteContainer, seeVis);
+                    planeMastersNow[plane] = last;
+                }
+            }
+
+            held.Clear();
+            foreach (var (plane, now) in planeMastersNow)
+                held[plane] = now;
         }
     }
 
