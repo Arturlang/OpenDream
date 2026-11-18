@@ -191,7 +191,7 @@ public class DreamList : DreamObject, IDreamList {
         if (key.TryGetValueAsInteger(out int keyInteger)) {
             var values = _values;
             if (values == null || keyInteger < 1 || keyInteger > values.Count)
-                return DreamValue.Null;
+                throw new DMException("list index out of bounds");
 
             var value = values[keyInteger - 1]; //1-indexed
 
@@ -209,8 +209,8 @@ public class DreamList : DreamObject, IDreamList {
 
     public virtual void SetValue(DreamValue key, DreamValue value, bool allowGrowth = false) {
         if (key.TryGetValueAsInteger(out int keyInteger)) {
-            if (keyInteger < 1)
-                return;
+            if (keyInteger < 1 || (!allowGrowth && keyInteger > (_values?.Count ?? 0)))
+                throw new DMException("list index out of bounds");
 
             var values = Values;
             while (keyInteger > values.Count) {
