@@ -1,0 +1,17 @@
+view turfs	42
+view walls	7
+view above wall	0
+view has obj	1
+view has centre	1
+orange turfs	48
+free turfs	33
+empty[1] error	list index out of bounds
+empty[0] error	list index out of bounds
+one[2] error	list index out of bounds
+one[-1] error	list index out of bounds
+one[3] set error	list index out of bounds
+one[0] set error	list index out of bounds
+one after	first
+assoc[1]	a
+assoc["b"]	null
+assoc error	list index out of bounds

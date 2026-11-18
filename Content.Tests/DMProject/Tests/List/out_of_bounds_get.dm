@@ -1,12 +1,29 @@
-// NOBYOND
+// BYOND: reading or writing outside a list is a runtime, and the list does not grow
 /proc/RunTest()
 	var/list/L = list("first")
-	ASSERT(isnull(L[0]))
-	ASSERT(isnull(L[2]))
-	ASSERT(isnull(L[-1]))
+	var/list/indices = list(0, 2, -1)
+	for(var/i in indices)
+		var/passed = TRUE
+		try
+			var/v = L[i]
+			passed = FALSE
+		catch
+		ASSERT(passed)
 
-	L[3] = "third"
-	ASSERT(L.len == 3)
+	for(var/i in list(0, 3))
+		var/passed = TRUE
+		try
+			L[i] = "x"
+			passed = FALSE
+		catch
+		ASSERT(passed)
+	ASSERT(L.len == 1)
 	ASSERT(L[1] == "first")
-	ASSERT(isnull(L[2]))
-	ASSERT(L[3] == "third")
+
+	var/list/empty = list()
+	var/passed = TRUE
+	try
+		var/v = empty[1]
+		passed = FALSE
+	catch
+	ASSERT(passed)
