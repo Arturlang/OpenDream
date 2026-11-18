@@ -83,6 +83,10 @@ class Probe:
     def hover(self, x, y):
         return self.send("hover", x, y)
 
+    def mousemap(self):
+        """Toggle: the window shows the mouse map (one flat colour per clickable sprite) in place of the map"""
+        return self.send("mousemap")
+
     def framewatch(self, frames):
         """Record the next frames: {frames, not_drawn, no_plane_master, runs, lost}. Waits for all of them."""
         old, self.timeout = self.timeout, max(self.timeout, frames / 20)

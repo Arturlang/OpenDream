@@ -248,6 +248,29 @@ def run_floatlayers(case, golden):
     return [] if order == want else [f"{case}: draw order {order}, BYOND {want}"]
 
 
+def run_ktturn(case, golden):
+    """A KEEP_TOGETHER object with a 90 degree transform (a lying TGMC human) is clicked where it is drawn
+    (scenes/ktturn). The mouse map turned the group's texture about its own centre, not about the main icon, so
+    lying humans could not be clicked. Picks along the turned bar must find it, and across it must not."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        fails = []
+        # Tile centres in view pixels (224 x 224, top-left origin): turned (2,4), plain (6,4)
+        for name, cx, along, across in (("turned", 48, (8, 0), (0, 10)), ("plain", 176, (0, 8), (10, 0))):
+            for dx, dy in ((0, 0), along, (-along[0], -along[1])):
+                got = p.pick(cx + dx, 112 + dy).get("name")
+                if got != name:
+                    fails.append(f"{case}: pick at {name} {dx:+},{dy:+} gave {got}")
+            got = p.pick(cx + across[0], 112 + across[1]).get("name")
+            if got == name:
+                fails.append(f"{case}: pick across the bar of {name} still gave it (not turned in the mouse map?)")
+        return fails
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+
+
 def run_turfflip(case, golden):
     """A turf that gets a new look every tick stays drawn, and so do the tiles behind it. The client hid a turf whose
     new appearance had not come yet, and the view algorithm then hid the tiles behind it: TGMC lighting changes
@@ -392,7 +415,7 @@ def run_animations(case, golden):
 CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
          "floatlayers": run_floatlayers, "turfflip": run_turfflip,
-         "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing}
+         "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn}
 
 
 def main(a):

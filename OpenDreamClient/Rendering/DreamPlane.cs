@@ -169,13 +169,21 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             // unclickable, and examining one hit the turf underneath instead.
             pos -= sprite.KeepTogetherPixelOffset;
 
+            // And like DrawIcon, the group turns about its main icon, not about the centre of its texture. A lying
+            // TGMC human (90 degree transform) had its click area tiles away from where it was drawn.
+            Vector2? pivot = null;
+            if (sprite.KeepTogetherDrawn) {
+                Vector2 mainSize = sprite.MainIcon?.DMI?.IconSize ?? new Vector2i(overlay.IconSize, overlay.IconSize);
+                pivot = sprite.KeepTogetherPixelOffset + mainSize / 2;
+            }
+
             int hash = sprite.GetHashCode();
             var colorR = (byte)(hash & 0xFF);
             var colorG = (byte)((hash >> 8) & 0xFF);
             var colorB = (byte)((hash >> 16) & 0xFF);
             Color targetColor = new Color(colorR, colorG, colorB); //TODO - this could result in mis-clicks due to hash-collision since we ditch a whole byte.
             overlay.MouseMapLookup[targetColor] = sprite;
-            handle.SetTransform(DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, pos, textureSize, renderTargetSize));
+            handle.SetTransform(DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, pos, textureSize, renderTargetSize, pivot));
             // Pre-encode: the readback compares raw bytes against MouseMapLookup keys
             handle.DrawTextureRect(texture, new Box2(Vector2.Zero, textureSize), Color.ToSrgb(targetColor));
         }

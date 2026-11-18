@@ -993,6 +993,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             positionOffset -= ktOffset; //correct for KT group texture offset
             // The mouse map draws from the same texture and must shift identically.
             iconMetaData.KeepTogetherPixelOffset = ktOffset * IconSize;
+            iconMetaData.KeepTogetherDrawn = true;
         }
 
         //Maptext
