@@ -83,6 +83,14 @@ class Probe:
     def hover(self, x, y):
         return self.send("hover", x, y)
 
+    def framewatch(self, frames):
+        """Record the next frames: {frames, not_drawn, no_plane_master, runs, lost}. Waits for all of them."""
+        old, self.timeout = self.timeout, max(self.timeout, frames / 20)
+        try:
+            return self.send("framewatch", frames)
+        finally:
+            self.timeout = old
+
     def press(self, x, y):
         """Left button down at the point: MouseDown(), and the start of a Click() or a drag"""
         return self.send("press", x, y)

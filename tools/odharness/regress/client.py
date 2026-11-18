@@ -269,9 +269,27 @@ def run_turfflip(case, golden):
     return [f"{case}: tiles missing in {missing} of 40 frames"] if missing else []
 
 
+def run_planeswap(case, golden):
+    """Entering a new body swaps the HUD plane masters for new objects in one tick (TGMC). The new plane master's
+    appearance came a frame or more after the old one went, and the plane drew without a master: a flash (TGMC's
+    lighting plate, plane 20). 1500 frames over several body swaps; every frame must have the plane master."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 3, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        r = p.framewatch(1500)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    if r["not_drawn"] or r["no_plane_master"]:
+        return [f"{case}: {r['no_plane_master']} frames without the plane master, {r['not_drawn']} not drawn; "
+                f"runs {r['runs'][:12]}"]
+    return []
+
+
 CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
-         "floatlayers": run_floatlayers, "turfflip": run_turfflip}
+         "floatlayers": run_floatlayers, "turfflip": run_turfflip,
+         "planeswap": run_planeswap}
 
 
 def main(a):
