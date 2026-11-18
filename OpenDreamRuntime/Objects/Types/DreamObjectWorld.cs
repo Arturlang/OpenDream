@@ -41,12 +41,14 @@ public sealed partial class DreamObjectWorld : DreamObject {
 
     private double TickLag {
         get => _gameTiming.TickPeriod.TotalMilliseconds / 100;
-        set => _gameTiming.TickRate = (byte)(1000 / (value * 100));
+        set => Fps = (int)(1000 / (value * 100));
     }
 
+    // Through the replicated cvar: clients keep their clock at their own tick rate, and with a different one animations
+    // ran 1.5 times too long (fps 20 against the default 30)
     private int Fps {
         get => _gameTiming.TickRate;
-        set => _gameTiming.TickRate = (byte)value;
+        set => _cfg.SetCVar(CVars.NetTickrate, (int)(byte)value);
     }
 
     private double WorldTime => (_gameTiming.CurTick.Value - DreamManager.InitializedTick.Value + 1) * TickLag;
