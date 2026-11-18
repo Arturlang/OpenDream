@@ -86,6 +86,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     private int _animationFrame;
     private List<AppearanceAnimation>? _appearanceAnimations;
     private int _appearanceAnimationsLoops;
+
+    /// <summary>Start and end of one pass through the animation sequence; a loop plays each step again one pass later</summary>
+    private TimeSpan _sequenceStart, _sequenceEnd;
     private Box2? _cachedAABB;
     private bool _textureDirty = true;
     private ColorMatrix _cachedColorMatrix = ColorMatrix.Identity;
@@ -270,8 +273,12 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     }
 
     //three things to do here, chained animations, loops and parallel animations
-    public void StartAppearanceAnimation(ImmutableAppearance endingAppearance, TimeSpan duration, AnimationEasing easing, int loops, AnimationFlags flags, int delay, bool chainAnim, string? tag, string? command, Action<string>? commandRunner) {
+    public void StartAppearanceAnimation(ImmutableAppearance endingAppearance, TimeSpan duration, AnimationEasing easing, int loops, AnimationFlags flags, int delay, bool chainAnim, string? tag, string? command, Action<string>? commandRunner, ImmutableAppearance? startAppearance = null) {
         _appearance = CalculateAnimatedAppearance(); //Animation starts from the current animated appearance
+        // With nothing running, it starts from the vars at the animate() call instead. Vars set just before it in
+        // the same tick reach the client only here (TGMC's teleports set transform and alpha, then animate).
+        if (startAppearance != null && !chainAnim && _appearanceAnimations is not { Count: > 0 })
+            Appearance = startAppearance;
         if (tag != null) {
             RemoveAppearanceAnimationsByTag(tag);
             flags |= AnimationFlags.AnimationParallel;
@@ -291,7 +298,12 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         _appearanceAnimations ??= new List<AppearanceAnimation>();
         if(_appearanceAnimations.Count == 0) {//only valid on the first animation
             _appearanceAnimationsLoops = loops;
+            _sequenceStart = start;
+            _sequenceEnd = start;
         }
+
+        if (start + duration > _sequenceEnd)
+            _sequenceEnd = start + duration;
 
         for(int i=_appearanceAnimations.Count-1; i>=0; i--) //there can be only one last-in-sequence, and it might not be the last element of the list because it could be added to mid-loop
             if(_appearanceAnimations[i].LastInSequence) {
@@ -401,6 +413,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             DirtyTexture();
     }
 
+    private const float BackOvershoot = 1.70158f;
+
     /// <summary>Each easing's curve with a fast start and slow finish (its EASE_OUT shape), for 0 &lt;= t &lt;= 1</summary>
     private static float EaseOutCurve(AnimationEasing curve, float timeFactor) {
         float factor = 0;
@@ -436,14 +450,14 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             case AnimationEasing.Elastic: //http://www.java2s.com/example/csharp/system/easing-equation-function-for-an-elastic-exponentially-decaying-sine-w.html with d=1, s=pi/2, c=2, b = -1
                 factor = MathF.Pow(2, -10 * timeFactor) * MathF.Sin((timeFactor - MathF.PI/2.0f) * (2.0f*MathF.PI/0.3f)) + 1.0f;
                 break;
-            case AnimationEasing.Back: //https://learn.microsoft.com/en-us/dotnet/api/system.windows.media.animation.backease?view=windowsdesktop-8.0
-                factor = MathF.Pow(timeFactor, 3) - timeFactor * MathF.Sin(timeFactor * MathF.PI);
+            case AnimationEasing.Back: // Penner's back-out, measured in BYOND (scenes/easing)
+                factor = 1 + (BackOvershoot + 1) * MathF.Pow(timeFactor - 1, 3) + BackOvershoot * MathF.Pow(timeFactor - 1, 2);
                 break;
             case AnimationEasing.Quad:
                 factor = 1 - MathF.Pow(1-timeFactor,2);
                 break;
-            case AnimationEasing.Jump:
-                factor = (timeFactor < 1) ? 0 : 1;
+            case AnimationEasing.Jump: // EASE_OUT jumps at the start, EASE_IN at the end
+                factor = (timeFactor > 0) ? 1 : 0;
                 break;
         }
 
@@ -465,6 +479,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             //if it's not the first one, and it's not parallel, break
             if((animation.Flags & AnimationFlags.AnimationParallel) == 0 && i != 0)
                 break;
+            if (gameTiming.CurTime < animation.Start) // Not started: at factor 0 it put back the base over a running step
+                continue;
 
             var animationDurationTicks = Math.Max(animation.Duration.Ticks, 1);
             float timeFactor = Math.Clamp((float)(gameTiming.CurTime - animation.Start).Ticks / animationDurationTicks, 0.0f, 1.0f);
@@ -473,8 +489,18 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             var curve = animation.Easing & ~(AnimationEasing.EaseIn | AnimationEasing.EaseOut);
             var easeIn = (animation.Easing & AnimationEasing.EaseIn) != 0;
             var easeOut = (animation.Easing & AnimationEasing.EaseOut) != 0;
+            // With no flag, BYOND eases both ends, except for the curves made for the end
+            if (!easeIn && !easeOut) {
+                easeOut = true;
+                easeIn = curve is not (AnimationEasing.Bounce or AnimationEasing.Elastic or AnimationEasing.Jump);
+            }
+
             float factor;
-            if (easeIn && easeOut) // in, then out
+            if (easeIn && easeOut && curve == AnimationEasing.Back && timeFactor < 0.5f) { // BYOND: Penner's back-in-out first half, then the plain back-out
+                const float s = BackOvershoot * 1.525f;
+                var t2 = timeFactor * 2;
+                factor = t2 * t2 * ((s + 1) * t2 - s) / 2;
+            } else if (easeIn && easeOut) // in, then out
                 factor = timeFactor < 0.5f
                     ? (1 - EaseOutCurve(curve, 1 - timeFactor * 2)) / 2
                     : 0.5f + EaseOutCurve(curve, timeFactor * 2 - 1) / 2;
@@ -608,11 +634,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                     if(_appearanceAnimationsLoops != -1 && animation.LastInSequence)
                         _appearanceAnimationsLoops -= 1;
                     toReAdd ??= new();
-                    TimeSpan start;
-                    if((animation.Flags & AnimationFlags.AnimationParallel) != 0)
-                        start = _appearanceAnimations[^1].Start; //either that's also a parallel, or its one that this should be parallel with
-                    else
-                        start = _appearanceAnimations[^1].Start + _appearanceAnimations[^1].Duration; //if it's not parallel, it's chained
+                    // One pass later. From the end of the list instead, a sequence's first step with ANIMATION_PARALLEL
+                    // (TGMC's SpinAnimation) ran beside its own last step, and the spin went back and forth.
+                    var start = animation.Start + (_sequenceEnd - _sequenceStart);
                     AppearanceAnimation repeatAnimation = new AppearanceAnimation(start, animation.Duration, animation.EndAppearance, animation.Easing, animation.Flags, animation.Delay, animation.LastInSequence, animation.Tag, animation.Command, animation.CommandRunner);
                     toReAdd.Add(repeatAnimation);
                 }

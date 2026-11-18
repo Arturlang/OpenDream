@@ -20,10 +20,12 @@ public abstract class SharedAppearanceSystem : EntitySystem {
     }
 
     [Serializable, NetSerializable]
-    public sealed class AnimationEvent(NetEntity entity, uint targetAppearanceId, TimeSpan duration, AnimationEasing easing, int loop, AnimationFlags flags, int delay, bool chainAnim, uint? turfId, string? tag, string? command, string? atomRef, bool stop)
+    public sealed class AnimationEvent(NetEntity entity, uint targetAppearanceId, TimeSpan duration, AnimationEasing easing, int loop, AnimationFlags flags, int delay, bool chainAnim, uint? turfId, string? tag, string? command, string? atomRef, bool stop, uint? startAppearanceId = null)
         : EntityEventArgs {
         public NetEntity Entity = entity;
         public uint TargetAppearanceId = targetAppearanceId;
+        /// <summary>The atom's appearance when animate() was called. Vars set in the same tick are in it, and not in any state the client gets.</summary>
+        public uint? StartAppearanceId = startAppearanceId;
         public TimeSpan Duration = duration;
         public AnimationEasing Easing = easing;
         public int Loop = loop;
