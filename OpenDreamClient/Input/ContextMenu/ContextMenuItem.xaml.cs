@@ -12,6 +12,7 @@ internal sealed partial class ContextMenuItem : PanelContainer {
     private static readonly StyleBox HoverStyle = new StyleBoxFlat(Color.Gray);
 
     public readonly ClientObjectReference Target;
+    public string ItemName => NameLabel.Text ?? string.Empty;
 
     private readonly ContextMenuPopup _menu;
 

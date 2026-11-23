@@ -102,6 +102,17 @@ internal sealed partial class VerbMenuPopup : Popup {
         };
     }
 
+    /// <summary>For the test probe: the text of each entry, top to bottom</summary>
+    public List<string> VerbNames() {
+        var names = new List<string>();
+        foreach (var child in VerbMenu.Children) {
+            if (child is Button button)
+                names.Add(button.Text ?? string.Empty);
+        }
+
+        return names;
+    }
+
     private Button AddButton(string text) {
         var button = new Button {
             Text = text

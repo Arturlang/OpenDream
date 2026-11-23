@@ -128,9 +128,9 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
     }
 
     /// <summary>A left button press or release at this point of the viewport, as a real one. The test probe calls it.</summary>
-    public void MouseButtonAt(Vector2 relativePos, ScreenCoordinates globalPos, bool down) {
+    public void MouseButtonAt(Vector2 relativePos, ScreenCoordinates globalPos, bool down, bool right = false) {
         _entitySystemManager.Resolve(ref _mouseInput);
-        var args = new GUIBoundKeyEventArgs(EngineKeyFunctions.Use, down ? BoundKeyState.Down : BoundKeyState.Up,
+        var args = new GUIBoundKeyEventArgs(right ? EngineKeyFunctions.UIRightClick : EngineKeyFunctions.Use, down ? BoundKeyState.Down : BoundKeyState.Up,
             globalPos, true, relativePos / Viewport.UIScale, relativePos);
         _mouseInput.HandleViewportEvent(Viewport, args, ControlDescriptor);
     }

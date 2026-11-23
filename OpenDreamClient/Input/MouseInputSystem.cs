@@ -33,6 +33,9 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
 
     private DreamViewOverlay? _dreamViewOverlay;
     private ContextMenuPopup _contextMenu = default!;
+
+    /// <summary>For the test probe</summary>
+    internal ContextMenuPopup ContextMenu => _contextMenu;
     private EntityClickInformation? _selectedEntity;
 
     private sealed class EntityClickInformation(ClientObjectReference atom, ScreenCoordinates initialMousePos, ClickParams clickParams) {

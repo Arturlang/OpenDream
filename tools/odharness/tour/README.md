@@ -1,0 +1,52 @@
+# TGMC tour
+
+One scripted walk through TGMC, each step captured on OpenDream and compared with the same step on BYOND.
+It finds what a player would see: wrong overlays, animations, prompts, TGUI windows, the right-click menu.
+
+    python -I tour.py              # OpenDream only (about 4 minutes); compare with the stored BYOND captures
+    python -I tour.py --no-build   # the same, without building OpenDream first
+    python -I tour.py --report     # make the report again from the captures on disk
+    python -I tour.py --golden     # run BYOND and store its captures
+
+Run `--golden` only when BYOND, TGMC or the steps change. It uses the real mouse for the right-click menu steps
+(BYOND's menu is a native menu), so DreamSeeker must be on top and not covered; the other steps need no focus.
+The OpenDream run uses no real mouse or keyboard: the test probe does the clicks.
+
+Output: `out/tour/od/<nn>_<step>/` and `out/tour/report.html` (OpenDream left, BYOND right, worst first).
+BYOND captures: `E:\ToolData\AI-tools\opendream\tour_golden` (`OD_TOUR_GOLDEN`); they are game screenshots and
+stay out of the repository.
+
+## TGMC checkout
+
+The tour uses its own git worktree of TGMC, so work in progress in the main checkout cannot break it:
+
+    cd E:\GithubRepos\TerraGov-Marine-Corps
+    git worktree add ..\TerraGov-Marine-Corps-odtour -b od-tour <a commit that compiles>
+
+Copy the ignored build outputs in once: `rust_g64.dll`, `tgui/public/*.bundle.*`, `data/player_saves`.
+`OD_TOUR_GAME` names another folder. `tour.py` writes `odtour.dme` and `odtour_*.dm` there (git-excluded).
+
+## Steps
+
+`tour.dm` is the director. It runs on the server for the first player and does each step itself (spawn, turn,
+animate, open a prompt or a TGUI window), then writes `STEP <n> <name> <kind> <arg>` to `tour_<engine>.log` and
+waits until `tour_<engine>.go` holds that number. Kinds:
+
+| Kind | The runner does |
+|---|---|
+| `shot` | captures the main window |
+| `film` | writes go, then films `<arg>` ms; the report shows a strip of the part that moves |
+| `popup` | captures the main window and each other window; closes `input()` and `alert()` prompts |
+| `menu` | right clicks the tile `<arg>` (dx,dy from the player), records the entries and each entry's verbs |
+
+To add a step, add the action and a `tour_step("name", "kind")` line to `tour_run()`, then record `--golden`.
+
+## What is compared
+
+- Main window and film strip: the share of pixels that differ clearly.
+- Popups: title and size of each window. BYOND's TGUI windows are separate windows; OpenDream draws them
+  inside the main window, so those are compared by eye in the report.
+- Menu: the entries and the verbs of each entry (`menu.json`).
+
+The two engines do not start from the same random state (round tips, names of spawned crew), so a few percent
+of difference is normal. Read the report, do not gate on the number yet.

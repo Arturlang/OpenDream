@@ -1,0 +1,219 @@
+// TGMC tour: the first player is taken through a fixed list of steps. tour.py captures each one.
+// Protocol, in the game folder: the director appends "STEP <n> <name> <kind> <arg>" to tour_<engine>.log and waits
+// until tour_<engine>.go holds a number >= n. Kinds:
+//   shot  - the step is on the screen now; capture the windows, then go
+//   film  - on go, the director waits 0.5 s and starts the animation; film <arg> ms from go
+//   popup - a prompt or TGUI window is open; capture every window, close the prompts, then go
+//   menu  - right click the tile <arg> ("dx,dy" from the player) and capture the menu, then go
+#ifdef OPENDREAM
+#define TOUR_ENGINE "od"
+#else
+#define TOUR_ENGINE "byond"
+#endif
+
+// TGMC makes these rust_g calls. The built-in procs are enough here, and the same on both engines.
+#ifdef file2text
+#undef file2text
+#endif
+#ifdef text2file
+#undef text2file
+#endif
+
+var/global/tour_started = FALSE
+var/global/tour_step_number = 0
+
+/proc/tour_log(text)
+	text2file("[text]\n", "tour_[TOUR_ENGINE].log")
+
+/proc/tour_step(name, kind = "shot", arg = "")
+	var/n = ++tour_step_number
+	tour_log("STEP [n] [name] [kind] [arg]")
+	var/polls = 0
+	while(text2num(file2text("tour_[TOUR_ENGINE].go")) < n)
+		sleep(2)
+		if(++polls % 100 == 0)
+			tour_log("NOTE step [n] still waits; go file reads '[file2text("tour_[TOUR_ENGINE].go")]'")
+
+/mob/new_player/Login()
+	. = ..()
+	if(tour_started)
+		return
+	tour_started = TRUE
+	var/client/C = client
+	spawn(20)
+		tour_run(C)
+
+/proc/tour_film(name, ms)
+	tour_step(name, "film", ms)
+	sleep(5)
+
+/proc/tour_run(client/C)
+	tour_step("lobby")
+	tour_log("NOTE after lobby: state [SSticker.current_state], latejoin [length(GLOB.latejoin)]")
+	var/waited = 0
+	while(!length(GLOB.latejoin) || SSticker.current_state < GAME_STATE_PLAYING)
+		sleep(10)
+		if(++waited % 10 == 0)
+			tour_log("NOTE waiting for the round: state [SSticker.current_state], latejoin [length(GLOB.latejoin)]")
+
+	// Spawn: a dressed field commander, as the join menu makes one
+	// The same tile on both engines: the latejoin point with the least x, then y
+	var/turf/spot
+	for(var/atom/point as anything in GLOB.latejoin)
+		var/turf/T = get_turf(point)
+		if(!spot || T.x < spot.x || (T.x == spot.x && T.y < spot.y))
+			spot = T
+	var/mob/living/carbon/human/M = new(spot)
+	var/datum/outfit/outfit = new /datum/outfit/job/command/fieldcommander
+	outfit.equip(M)
+	M.name = "Tour Commander"
+	M.real_name = "Tour Commander"
+	M.key = C.key
+	sleep(30)
+	tour_step("spawn")
+
+	// Overlays in each direction
+	for(var/d in list(WEST, NORTH, EAST, SOUTH))
+		M.setDir(d)
+		sleep(5)
+		tour_step("face_[dir2text(d)]")
+
+	// Other mobs: a zombie, a plain human and a dead one
+	var/turf/east1 = locate(spot.x + 1, spot.y, spot.z)
+	var/turf/east2 = locate(spot.x + 2, spot.y, spot.z)
+	var/mob/zombie = new /mob/living/carbon/human/species/zombie(east1)
+	zombie.name = "tour zombie"
+	var/mob/living/carbon/human/other = new(east2)
+	other.name = "tour human"
+	var/mob/living/carbon/human/dead = new(locate(spot.x - 1, spot.y, spot.z))
+	dead.name = "tour dead"
+	dead.death()
+	sleep(15)
+	tour_step("other_mobs")
+
+	// Animations, filmed
+	tour_film("anim_spin", 2500)
+	M.SpinAnimation(10, 2)
+	sleep(25)
+	tour_film("anim_jitter", 1500)
+	M.do_jitter_animation()
+	sleep(15)
+	tour_film("anim_shake", 3000)
+	M.Shake()
+	sleep(30)
+	tour_film("anim_flash", 1500)
+	animation_flash_color(other)
+	sleep(15)
+	tour_film("anim_teleport", 3000)
+	animation_teleport_quick_out(other)
+	sleep(12)
+	animation_teleport_quick_in(other)
+	sleep(18)
+
+	// States of the body
+	M.set_resting(TRUE)
+	sleep(10)
+	tour_step("resting")
+	M.set_resting(FALSE)
+	sleep(10)
+	M.apply_damage(40, BRUTE)
+	M.apply_damage(30, BURN)
+	sleep(10)
+	tour_step("hurt")
+	M.revive(TRUE)
+	sleep(10)
+
+	// Chat
+	to_chat(C, span_notice("Tour: a notice."))
+	to_chat(C, span_danger("Tour: a danger line."))
+	to_chat(C, span_boldnotice("Tour: a bold notice with <i>italics</i> and <u>underline</u>."))
+	sleep(10)
+	tour_step("chat")
+
+	// BYOND prompts
+	spawn(0)
+		input(C, "Tour text prompt", "Tour text", "abc") as text|null
+	sleep(10)
+	tour_step("input_text", "popup")
+	spawn(0)
+		input(C, "Tour number prompt", "Tour number", 5) as num|null
+	sleep(10)
+	tour_step("input_num", "popup")
+	spawn(0)
+		input(C, "Tour list prompt", "Tour list", "banana") as null|anything in list("apple", "banana", "cherry", "date")
+	sleep(10)
+	tour_step("input_list", "popup")
+	var/list/many = list()
+	for(var/i in 1 to 60)
+		many += "item [i]"
+	spawn(0)
+		input(C, "Tour long list prompt", "Tour long list") as null|anything in many
+	sleep(10)
+	tour_step("input_long_list", "popup")
+	spawn(0)
+		input(C, "Tour message prompt", "Tour message", "line one\nline two") as message|null
+	sleep(10)
+	tour_step("input_message", "popup")
+	spawn(0)
+		alert(C, "Tour alert with three buttons", "Tour alert", "One", "Two", "Three")
+	sleep(10)
+	tour_step("alert", "popup")
+
+	// TGUI prompts
+	spawn(0)
+		tgui_alert(M, "Tour TGUI alert", "Tour TGUI alert", list("Yes", "No", "Maybe"))
+	sleep(25)
+	tour_step("tgui_alert", "popup")
+	SStgui.close_user_uis(M)
+	spawn(0)
+		tgui_input_list(M, "Tour TGUI list", "Tour TGUI list", many)
+	sleep(25)
+	tour_step("tgui_input_list", "popup")
+	SStgui.close_user_uis(M)
+	spawn(0)
+		tgui_input_text(M, "Tour TGUI text", "Tour TGUI text", "abc")
+	sleep(25)
+	tour_step("tgui_input_text", "popup")
+	SStgui.close_user_uis(M)
+	spawn(0)
+		tgui_input_number(M, "Tour TGUI number", "Tour TGUI number", 5)
+	sleep(25)
+	tour_step("tgui_input_number", "popup")
+	SStgui.close_user_uis(M)
+
+	// Full TGUI windows
+	C.prefs.ui_interact(M)
+	sleep(40)
+	tour_step("tgui_preferences", "popup")
+	SStgui.close_user_uis(M)
+	var/obj/machinery/vending/cigarette/vendor = new(locate(spot.x, spot.y + 1, spot.z))
+	sleep(5)
+	vendor.ui_interact(M)
+	sleep(40)
+	tour_step("tgui_vendor", "popup")
+	SStgui.close_user_uis(M)
+
+	// Right click menu: three items and a mob on one tile, one tile south
+	var/turf/south = locate(spot.x, spot.y - 1, spot.z)
+	new /obj/item/tool/wrench(south)
+	new /obj/item/tool/screwdriver(south)
+	new /obj/item/tool/crowbar(south)
+	var/mob/living/carbon/human/crowd = new(south)
+	crowd.name = "tour crowd"
+	// As with Shift held in TGMC's skin: a right click opens the menu and is not sent to the game
+	winset(C, null, "map.right-click=false")
+	sleep(15)
+	tour_step("menu_stack", "menu", "0,-1")
+	tour_step("menu_self", "menu", "0,0")
+	winset(C, null, "map.right-click=true")
+
+	// Ghost
+	var/mob/dead/observer/ghost = M.ghostize(TRUE, TRUE)
+	sleep(20)
+	tour_step("ghost")
+	if(ghost)
+		usr = ghost
+		ghost.reenter_corpse()
+	sleep(20)
+	tour_step("back_in_body")
+	tour_log("DONE")

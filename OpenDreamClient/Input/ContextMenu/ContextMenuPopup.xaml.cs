@@ -125,6 +125,31 @@ internal sealed partial class ContextMenuPopup : Popup {
         return worldAABB.Value.Contains(xformedPoint);
     }
 
+    /// <summary>For the test probe: the name of each entry, top to bottom</summary>
+    public List<string> ItemNames() {
+        var names = new List<string>();
+        foreach (var child in ContextMenu.Children) {
+            if (child is ContextMenuItem item)
+                names.Add(item.ItemName);
+        }
+
+        return names;
+    }
+
+    /// <summary>For the test probe: point at an entry as the mouse does, and give the verbs its submenu shows</summary>
+    public List<string>? ActivateItem(int index) {
+        if (index < 0 || index >= ContextMenu.ChildCount || ContextMenu.GetChild(index) is not ContextMenuItem item)
+            return null;
+
+        SetActiveItem(item);
+        return _currentVerbMenu?.VerbNames();
+    }
+
+    public void CloseAll() {
+        _currentVerbMenu?.Close();
+        Close();
+    }
+
     public void SetActiveItem(ContextMenuItem item) {
         if (_currentVerbMenu != null) {
             _currentVerbMenu.Close();

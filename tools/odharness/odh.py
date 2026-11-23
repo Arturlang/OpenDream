@@ -16,7 +16,10 @@ next to this file, so commands can be issued one at a time from any shell.
   click      <od|by|both> X Y [--right] [--double] [--hover]  click at client-area coords (--hover: move only)
   hold       <od|by|both> <KEY> [ms]                  hold a key with auto-repeat, then release
   key        <od|by|both> KEYS                         SendKeys-syntax keys to the window
-  windows    [od|by|both]                              list visible top-level windows (popups included)
+  windows    [od|by|both]                              list visible top-level windows (popups included), with hwnd
+  close      <od|by> --title hwnd:N                    close one of those windows
+  menus      <od|by> [dir]                             open native popup menus as JSON; dir: screen shot of each
+  cursor     <od|by> X Y                               move the mouse to screen coordinates
   (any command) --title SUBSTR                         act on a popup window instead of the main one
   tree       <by|od>                                   Win32 child-window geometry (BYOND controls are real HWNDs)
   skin                                                 OD skin dump geometry (needs od-client --skin-dump)
@@ -282,10 +285,28 @@ def cmd_seq(a):
         time.sleep(0.5)
 
 
+def cmd_close(a):
+    """close <od|by> --title hwnd:N: WM_CLOSE to one window of the client"""
+    for e, pid in engines(a[0]):
+        print(e, ps("close", pid))
+
+
 def cmd_windows(a):
     for e, pid in engines(a[0] if a else "both"):
         print(f"[{e}]")
         print(ps("windows", pid))
+
+
+def cmd_menus(a):
+    """menus <od|by> [dir]: the open native popup menus as JSON (entries, place); with dir, a screen shot of each"""
+    for e, pid in engines(a[0]):
+        print(ps("menus", pid, *(["-Out", a[1]] if len(a) > 1 else [])))
+
+
+def cmd_cursor(a):
+    """cursor <od|by> X Y: move the mouse to screen coordinates"""
+    for e, pid in engines(a[0]):
+        print(ps("cursor", pid, "-X", int(a[1]), "-Y", int(a[2])))
 
 
 def cmd_tree(a):
