@@ -766,6 +766,8 @@ internal static class DreamProcNativeRoot {
 
         if (file.TryGetValueAsString(out var rscPath)) {
             resource = bundle.ResourceManager.LoadResource(rscPath);
+            // A path is read from disk each time, as in BYOND: another program can have changed the file
+            resource.ReloadFromDisk();
         } else if (!file.TryGetValueAsDreamResource(out resource)) {
             return DreamValue.Null;
         }
