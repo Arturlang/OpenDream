@@ -83,6 +83,17 @@ class Probe:
     def hover(self, x, y):
         return self.send("hover", x, y)
 
+    def context(self, x, y):
+        """Right click at the point: {open, items: [names], x, y, w, h} of the menu it opens"""
+        return self.send("context", x, y)
+
+    def context_item(self, index):
+        """Point at entry N of the open right-click menu: {verbs: [names]} of its submenu"""
+        return self.send("context_item", index)
+
+    def context_close(self):
+        return self.send("context_close")
+
     def mousemap(self):
         """Toggle: the window shows the mouse map (one flat colour per clickable sprite) in place of the map"""
         return self.send("mousemap")

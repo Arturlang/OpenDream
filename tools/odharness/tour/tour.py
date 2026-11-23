@@ -1,0 +1,348 @@
+"""TGMC tour: one scripted walk through the game on OpenDream, each step captured and compared with BYOND.
+
+    python -I tour.py                 # OpenDream only; compare with the stored BYOND captures
+    python -I tour.py --golden        # run BYOND instead and store its captures (only when BYOND or the tour changes)
+    python -I tour.py --no-build      # do not build OpenDream first
+    python -I tour.py --report        # only make the report again from the captures on disk
+
+The steps are in tour.dm (the director, added to a TGMC debug build in the smoke test's work folder). No real
+mouse or keyboard is used on OpenDream. Output: out/tour/od/<step>/, out/tour/report.html. BYOND captures:
+GOLDEN (outside the repository; they are screenshots of the game).
+"""
+import json, os, re, shutil, subprocess, sys, time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+H = HERE.parent
+sys.path.insert(0, str(H))
+sys.path.insert(0, str(H / "smoke"))
+import smoke  # noqa: E402
+from probe import Probe, ProbeError  # noqa: E402
+
+OUT = H / "out"
+TOUR = OUT / "tour"
+# Its own TGMC worktree (branch od-tour), so work in progress in the main checkout does not break the tour
+GAME = Path(os.environ.get("OD_TOUR_GAME", r"E:\GithubRepos\TerraGov-Marine-Corps-odtour"))
+GOLDEN = Path(os.environ.get("OD_TOUR_GOLDEN", r"E:\ToolData\AI-tools\opendream\tour_golden"))
+PROMPT_DIR = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / "odprompt"
+SIZE = (1280, 800)
+STEP_TIMEOUT = 120
+
+
+def odh(*args, check=True):
+    r = subprocess.run([sys.executable, "-I", str(H / "odh.py"), *map(str, args)], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    if r.returncode and check:
+        raise RuntimeError(f"odh {' '.join(map(str, args))} failed:\n{r.stdout[-1500:]}{r.stderr[-1500:]}")
+    return r.stdout
+
+
+def make_world():
+    """odtour.dme in the tour's TGMC worktree: tgmc.dme plus the director"""
+    work = GAME
+    if not (work / "tgmc.dme").exists():
+        raise SystemExit(f"no TGMC at {work}: make the worktree (see README.md) or set OD_TOUR_GAME")
+    game = smoke.GAME
+    text = (work / "tgmc.dme").read_text("utf-8", "replace") + "\n"
+    for f in ("roundstart.dm", "tour.dm"):
+        shutil.copy(HERE / f, work / f"odtour_{f}")
+        text += f'#include "odtour_{f}"\n'
+    dme = work / "odtour.dme"
+    if not dme.exists() or dme.read_text("utf-8", "replace") != text:
+        dme.write_text(text, "utf-8")
+    saves = game / "data" / "player_saves"
+    if saves.exists() and not (work / "data" / "player_saves").exists():
+        shutil.copytree(saves, work / "data" / "player_saves")
+    return work
+
+
+def windows(engine):
+    """[(title, w, h, hwnd)] of the client's top-level windows, largest first"""
+    found = []
+    for line in odh("windows", engine).splitlines():
+        m = re.match(r"'(.*)' (\d+)x(\d+) at \S+ hwnd=(\d+)", line)
+        if m:
+            found.append((m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4))))
+    return sorted(found, key=lambda w: -w[1] * w[2])
+
+
+def shot(engine, target, hwnd=None):
+    odh("shot", "tourtmp", engine, *(["--title", f"hwnd:{hwnd}"] if hwnd else []))
+    shutil.move(OUT / f"tourtmp_{engine}.png", target)
+
+
+def capture_windows(engine, folder, popups):
+    """The main window, and with popups each other window of the client (BYOND's TGUI windows have no title, so
+    they go by handle). Returns the popups' handles."""
+    shot(engine, folder / "main.png")
+    meta, handles = [], []
+    if popups:
+        for i, (title, w, h, hwnd) in enumerate(windows(engine)[1:]):
+            if w < 100 or h < 60:
+                continue
+            try:
+                shot(engine, folder / f"popup_{i}.png", hwnd)
+                meta.append({"file": f"popup_{i}.png", "title": title, "w": w, "h": h})
+                handles.append(hwnd)
+            except RuntimeError as e:
+                meta.append({"title": title, "error": str(e)[:200]})
+    (folder / "windows.json").write_text(json.dumps(meta, indent=1), "utf-8")
+    return handles
+
+
+def close_prompts(engine, handles):
+    """Close the open input() and alert() prompts: the director cannot"""
+    if engine == "od":
+        try:
+            prompts = json.loads((PROMPT_DIR / "prompts.json").read_text("utf-8")).get("prompts", [])
+        except (OSError, ValueError):
+            prompts = []
+        if prompts:
+            (PROMPT_DIR / "answer.txt").write_text("".join(f"{p['id']}\tsubmit\n" for p in prompts), "utf-8")
+            time.sleep(0.5)
+    else:
+        # An alert has no close box: press its default button. WM_CLOSE for the rest.
+        pid = json.loads((H / "state.json").read_text())["by_client"]
+        subprocess.run(["pwsh", "-NoProfile", "-File", str(H / "win32.ps1"), "dlgdo", "-ProcessId", str(pid),
+                        "-Seq", "submit"], capture_output=True)
+        for hwnd in handles:
+            odh("close", "by", "--title", f"hwnd:{hwnd}", check=False)
+
+
+def byond_menu(folder, dx, dy):
+    """BYOND's right-click menu on the tile dx,dy from the player. It is a native menu: this uses the real mouse
+    (a right click, then it points at each entry for its submenu) and screen shots, so DreamSeeker must be on top.
+    Returns the same shape as the OpenDream probe: items, verbs for each item, and sizes."""
+    tree = odh("tree", "by")
+    (folder / "tree.txt").write_text(tree, "utf-8")
+    client = re.search(r"client=(\d+)x(\d+)", tree)
+    cw, ch = int(client.group(1)), int(client.group(2))
+    # The map: the largest child that starts at the left edge
+    best = None
+    for m in re.finditer(r"pos=(-?\d+),(-?\d+) size=(\d+)x(\d+)", tree):
+        x, y, w, h = map(int, m.groups())
+        if x < 20 and cw * 0.4 < w < cw * 0.95 and h > ch * 0.5 and (best is None or w * h > best[2] * best[3]):
+            best = (x, y, w, h)
+    if best is None:
+        raise RuntimeError("no map control in the BYOND window tree")
+    x, y, w, h = best
+    tile = min(w / 608, h / 480) * 32
+    odh("click", "by", round(x + w / 2 + dx * tile), round(y + h / 2 - dy * tile), "--right")
+    time.sleep(0.6)
+    shots = folder / "menus"
+    menus = json.loads(odh("menus", "by", shots).strip().splitlines()[-1])
+    if not menus:
+        return {"open": False, "items": [], "verbs": []}
+    top = menus[0]
+    shutil.copy(top["file"], folder / "menu.png")
+    result = {"open": True, "items": top["items"], "w": top["w"], "h": top["h"], "verbs": [], "verb_sizes": []}
+    rows = max(len(top["items"]), 1)
+    for i in range(rows):
+        odh("cursor", "by", round(top["x"] + top["w"] / 2), round(top["y"] + (i + 0.5) * top["h"] / rows))
+        time.sleep(0.6)
+        now = json.loads(odh("menus", "by", shots).strip().splitlines()[-1])
+        sub = [m for m in now if (m["x"], m["y"]) != (top["x"], top["y"])]
+        result["verbs"].append(sub[0]["items"] if sub else None)
+        result["verb_sizes"].append([sub[0]["w"], sub[0]["h"]] if sub else None)
+        if sub:
+            shutil.copy(sub[0]["file"], folder / f"submenu_{i}.png")
+    odh("key", "by", "{ESC}", check=False)
+    odh("key", "by", "{ESC}", check=False)
+    shutil.rmtree(shots, ignore_errors=True)
+    return result
+
+
+def film_strip(frames_dir, target):
+    """A strip of the part of the window that changes, one frame each 250 ms. Returns the motion: the share of that
+    part's pixels that differ from the first frame, at its largest."""
+    from PIL import Image, ImageChops
+    files = sorted(frames_dir.glob("*.png"))
+    if len(files) < 2:
+        return 0.0
+    picks, last = [], -10 ** 9
+    for f in files:
+        if int(f.stem) - last >= 250:
+            picks.append(f)
+            last = int(f.stem)
+    images = [Image.open(f).convert("RGB") for f in picks]
+    box = None
+    for im in images[1:]:
+        b = ImageChops.difference(images[0], im).point(lambda v: 255 if v > 24 else 0).getbbox()
+        if b:
+            box = b if box is None else (min(box[0], b[0]), min(box[1], b[1]), max(box[2], b[2]), max(box[3], b[3]))
+    if box is None:
+        images[0].resize((images[0].width // 4, images[0].height // 4)).save(target)
+        return 0.0
+    box = (max(box[0] - 8, 0), max(box[1] - 8, 0), min(box[2] + 8, images[0].width), min(box[3] + 8, images[0].height))
+    crops = [im.crop(box) for im in images]
+    motion = 0.0
+    for c in crops[1:]:
+        d = ImageChops.difference(crops[0], c).convert("L").point(lambda v: 255 if v > 24 else 0)
+        motion = max(motion, d.histogram()[255] / (c.width * c.height))
+    strip = Image.new("RGB", (sum(c.width for c in crops) + 2 * (len(crops) - 1), crops[0].height), (255, 0, 255))
+    x = 0
+    for c in crops:
+        strip.paste(c, (x, 0))
+        x += c.width + 2
+    strip.save(target)
+    return motion
+
+
+def run(engine, work, build):
+    name = "od" if engine == "od" else "byond"
+    out = TOUR / name
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    log, go = work / f"tour_{name}.log", work / f"tour_{name}.go"
+    log.unlink(missing_ok=True)
+    go.write_text("0", "utf-8")
+
+    probe = None
+    if engine == "od":
+        probe = Probe("odprobe", timeout=20)
+        odh("play", work, "--dme", "odtour.dme", *([] if build else ["--no-build"]), "--cvar", probe.cvar,
+            "--cvar", "opendream.test_prompt_dir=odprompt")
+    else:
+        odh("stop", "by")
+        dmb = work / "odtour.dmb"
+        newest = max(f.stat().st_mtime for f in (work / "odtour.dme", work / "odtour_tour.dm"))
+        if not dmb.exists() or dmb.stat().st_mtime < newest:
+            print("compiling with BYOND...", flush=True)
+            print(odh("compile-by", work, "odtour.dme")[-400:])
+        odh("by-server", work, "odtour.dmb")
+        time.sleep(5)
+        odh("by-client")
+    odh("place", engine, *SIZE)
+
+    done, steps, t_last = 0, [], time.time()
+    while True:
+        lines = log.read_text("utf-8", "replace").splitlines() if log.exists() else []
+        if "DONE" in lines:
+            break
+        pending = [l for l in lines if l.startswith("STEP ")][done:]
+        if not pending:
+            if time.time() - t_last > STEP_TIMEOUT:
+                print(f"  timeout after step {done} ({steps[-1]['name'] if steps else 'start'})")
+                break
+            time.sleep(0.3)
+            continue
+        parts = pending[0].split(" ", 4)
+        n, step, kind, arg = int(parts[1]), parts[2], parts[3], parts[4] if len(parts) > 4 else ""
+        folder = out / f"{n:02d}_{step}"
+        folder.mkdir()
+        info = {"n": n, "name": step, "kind": kind}
+        t0 = time.time()
+        try:
+            if kind == "film":
+                go.write_text(str(n), "utf-8")
+                odh("film", engine, int(arg), "tourfilm")
+                frames = OUT / f"tourfilm_{engine}"
+                info["motion"] = round(film_strip(frames, folder / "strip.png"), 4)
+                shutil.rmtree(frames, ignore_errors=True)
+            elif kind == "menu":
+                dx, dy = map(int, arg.split(","))
+                if probe:
+                    s = probe.screen()
+                    menu = probe.context(s["width"] / 2 + 32 * dx, s["height"] / 2 - 32 * dy)
+                    menu["verbs"] = [probe.context_item(i).get("verbs") for i in range(len(menu.get("items", [])))]
+                    time.sleep(0.3)
+                    capture_windows(engine, folder, False)
+                    probe.context_close()
+                    (folder / "menu.json").write_text(json.dumps(menu, indent=1), "utf-8")
+                else:
+                    (folder / "menu.json").write_text(json.dumps(byond_menu(folder, dx, dy), indent=1), "utf-8")
+            else:
+                handles = capture_windows(engine, folder, kind == "popup")
+                if kind == "popup" and not step.startswith("tgui"):
+                    close_prompts(engine, handles)
+        except (RuntimeError, ProbeError) as e:
+            info["error"] = str(e)[:300]
+        if kind != "film":
+            go.write_text(str(n), "utf-8")
+        info["secs"] = round(time.time() - t0, 1)
+        steps.append(info)
+        print(f"  {n:02d} {step:22} {kind:5} {info.get('error', '')}", flush=True)
+        done += 1
+        t_last = time.time()
+    (out / "steps.json").write_text(json.dumps(steps, indent=1), "utf-8")
+    odh("stop", "od" if engine == "od" else "by", check=False)
+    return steps
+
+
+def image_diff(a, b):
+    """Share of pixels that differ clearly, after both are brought to the same size"""
+    from PIL import Image, ImageChops
+    ia, ib = Image.open(a).convert("RGB"), Image.open(b).convert("RGB")
+    if ia.size != ib.size:
+        ib = ib.resize(ia.size)
+    d = ImageChops.difference(ia, ib).convert("L").point(lambda v: 255 if v > 40 else 0)
+    return d.histogram()[255] / (ia.width * ia.height)
+
+
+def report():
+    od, by = TOUR / "od", GOLDEN
+    rows, summary = [], []
+    for folder in sorted(p for p in od.iterdir() if p.is_dir()):
+        ref = by / folder.name
+        cells, score, notes = [], None, []
+        names = sorted({f.name for d in (folder, ref) if d.exists() for f in d.glob("*.png")})
+        for img in names:
+            a, b = folder / img, ref / img
+            diff = image_diff(a, b) if a.exists() and b.exists() else None
+            if diff is not None and img in ("main.png", "strip.png"):
+                score = diff
+            cells.append((img, a if a.exists() else None, b if b.exists() else None, diff))
+        for meta_name in ("windows.json", "menu.json"):
+            ma, mb = folder / meta_name, ref / meta_name
+            if ma.exists() and mb.exists():
+                ja, jb = json.loads(ma.read_text("utf-8")), json.loads(mb.read_text("utf-8"))
+                if meta_name == "windows.json":
+                    ta = sorted((w.get("title"), w.get("w"), w.get("h")) for w in ja)
+                    tb = sorted((w.get("title"), w.get("w"), w.get("h")) for w in jb)
+                    if ta != tb:
+                        notes.append(f"popup windows differ: OD {ta}, BYOND {tb}")
+                elif ja != jb:
+                    notes.append("menu entries differ")
+            elif ma.exists() and meta_name == "menu.json":
+                notes.append("menu (OD): " + json.dumps(json.loads(ma.read_text("utf-8")))[:600])
+        rows.append((folder.name, cells, score, notes))
+        summary.append((folder.name, score, notes))
+
+    def rel(p):
+        return p.as_uri() if p else ""
+
+    html = ["<!doctype html><meta charset='utf-8'><title>TGMC tour</title><style>body{font:14px sans-serif;"
+            "background:#181818;color:#ddd;margin:16px}img{max-width:100%;border:1px solid #444}table{width:100%;"
+            "border-collapse:collapse}td{vertical-align:top;padding:4px;width:50%}h2{margin:24px 0 4px}"
+            ".bad{color:#ff7070}.ok{color:#80d080}.note{color:#e0c060}</style><h1>TGMC tour: OpenDream (left), BYOND (right)</h1>"]
+    for name, cells, score, notes in sorted(rows, key=lambda r: -(r[2] or 0)):
+        cls = "bad" if (score or 0) > 0.05 else "ok"
+        html.append(f"<h2>{name} <span class='{cls}'>{'' if score is None else f'{score:.1%} of pixels differ'}</span></h2>")
+        html += [f"<div class='note'>{n}</div>" for n in notes]
+        html.append("<table>")
+        for img, a, b, diff in cells:
+            d = "" if diff is None else f" ({diff:.1%})"
+            html.append(f"<tr><td>{img}{d}<br>{f'<img src={rel(a)!r}>' if a else '(none on OpenDream)'}</td>"
+                        f"<td>&nbsp;<br>{f'<img src={rel(b)!r}>' if b else '(none on BYOND)'}</td></tr>")
+        html.append("</table>")
+    (TOUR / "report.html").write_text("\n".join(html), "utf-8")
+    print(f"report: {TOUR / 'report.html'}")
+    for name, score, notes in summary:
+        print(f"  {name:28} {'  -  ' if score is None else f'{score:6.1%}'} {'; '.join(notes)[:150]}")
+
+
+def main(a):
+    if "--report" not in a:
+        work = make_world()
+        if "--golden" in a:
+            run("by", work, False)
+            shutil.rmtree(GOLDEN, ignore_errors=True)
+            shutil.copytree(TOUR / "byond", GOLDEN)
+            print(f"BYOND captures stored in {GOLDEN}")
+            return
+        run("od", work, "--no-build" not in a)
+    report()
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

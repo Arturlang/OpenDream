@@ -4,7 +4,8 @@
 #   win32.ps1 shot   -ProcessId N -Out file.png        PrintWindow capture of the main window
 #   win32.ps1 click  -ProcessId N -X x -Y y [-Button right] [-Double]
 #                                                      click at client-area coords of the main window (real input)
-#   win32.ps1 windows -ProcessId N                     visible top-level windows (popups too)
+#   win32.ps1 windows -ProcessId N                     visible top-level windows (popups too), with hwnd and class
+#   win32.ps1 close  -ProcessId N -Title hwnd:H        WM_CLOSE to a window; -Title hwnd:H works for every command
 #   win32.ps1 hold -ProcessId N -Vk 0x44 -Ms 1500       hold a key (with auto-repeat) in the target window
 #   win32.ps1 dlg    -ProcessId N                      the open prompt dialog's controls as JSON
 #   win32.ps1 dlgdo  -ProcessId N -Seq "press`tOK"      answer it: text|select|press|submit|close, TAB, argument
@@ -114,6 +115,7 @@ public static class OdhDlg {
 [OdhWin]::SetProcessDPIAware() | Out-Null
 
 function Get-MainWindow([int]$procId) {
+    if ($Title -like 'hwnd:*') { return [IntPtr][int64]$Title.Substring(5) }
     $best = $null; $bestArea = -1
     foreach ($h in [OdhWin]::TopLevel([uint32]$procId)) {
         $t = [OdhWin]::Text($h)
@@ -214,8 +216,13 @@ switch ($Command) {
     'windows' {
         foreach ($h in [OdhWin]::TopLevel([uint32]$ProcessId)) {
             $r = New-Object OdhWin+RECT; [OdhWin]::GetWindowRect($h, [ref]$r) | Out-Null
-            "'$([OdhWin]::Text($h))' $($r.R - $r.L)x$($r.B - $r.T) at $($r.L),$($r.T)"
+            "'$([OdhWin]::Text($h))' $($r.R - $r.L)x$($r.B - $r.T) at $($r.L),$($r.T) hwnd=$([int64]$h) class=$([OdhWin]::Class($h))"
         }
+    }
+    'close' {
+        # WM_CLOSE to the window (-Title 'hwnd:N' for one from the windows list)
+        [OdhWin]::PostMessage($main, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        "closed"
     }
     'tree' {
         $o = Get-ClientOrigin $main
@@ -245,6 +252,57 @@ switch ($Command) {
         [OdhWin]::PrintWindow($main, $dc, 2) | Out-Null
         $g.ReleaseHdc($dc); $bmp.Save($Out); $g.Dispose(); $bmp.Dispose()
         "$($r.R - $r.L)x$($r.B - $r.T) -> $Out"
+    }
+    'menus' {
+        # The open native popup menus of the process (BYOND's right-click menu and its submenus) as JSON: place,
+        # size and the text of each entry. With -Out DIR, a screen shot of each as menu_<n>.png (a menu is not
+        # drawn by PrintWindow, so it must be on top).
+        if (-not ("OdhMenu" -as [type])) {
+            Add-Type @"
+using System; using System.Text; using System.Runtime.InteropServices;
+public static class OdhMenu {
+  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern int GetMenuItemCount(IntPtr menu);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetMenuString(IntPtr menu, uint item, StringBuilder text, int max, uint flags);
+  public static string[] Items(IntPtr window) {
+    IntPtr menu = SendMessage(window, 0x01E1, IntPtr.Zero, IntPtr.Zero); // MN_GETHMENU
+    if (menu == IntPtr.Zero) return new string[0];
+    int n = GetMenuItemCount(menu);
+    if (n < 0) return new string[0];
+    string[] items = new string[n];
+    for (int i = 0; i < n; i++) {
+      StringBuilder sb = new StringBuilder(256);
+      GetMenuString(menu, (uint)i, sb, 256, 0x400); // MF_BYPOSITION
+      items[i] = sb.ToString();
+    }
+    return items;
+  }
+}
+"@
+        }
+        if ($Out) { New-Item -ItemType Directory -Force -Path $Out | Out-Null }
+        $found = @(); $n = 0
+        foreach ($h in [OdhWin]::TopLevel([uint32]$ProcessId)) {
+            if ([OdhWin]::Class($h) -ne '#32768') { continue }
+            $r = New-Object OdhWin+RECT; [OdhWin]::GetWindowRect($h, [ref]$r) | Out-Null
+            $w = $r.R - $r.L; $hh = $r.B - $r.T
+            $file = $null
+            if ($Out -and $w -gt 0 -and $hh -gt 0) {
+                $file = Join-Path $Out "menu_$n.png"
+                $bmp = New-Object System.Drawing.Bitmap $w, $hh
+                $g = [System.Drawing.Graphics]::FromImage($bmp)
+                $g.CopyFromScreen($r.L, $r.T, 0, 0, (New-Object System.Drawing.Size $w, $hh))
+                $bmp.Save($file); $g.Dispose(); $bmp.Dispose()
+            }
+            $found += [ordered]@{ x = $r.L; y = $r.T; w = $w; h = $hh; items = @([OdhMenu]::Items($h)); file = $file }
+            $n++
+        }
+        ConvertTo-Json -InputObject @($found) -Compress -Depth 4
+    }
+    'cursor' {
+        # Move the mouse to screen coordinates (to point at an entry of an open menu)
+        [OdhWin]::SetCursorPos($X, $Y) | Out-Null
+        "cursor at $X,$Y"
     }
     'film' {
         # Shots for -Ms milliseconds into the folder -Out, named <ms since start>.png

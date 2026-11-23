@@ -153,6 +153,38 @@ internal static class TestProbeHook {
                         mapOverlay.MouseMapRenderEnabled = !mapOverlay.MouseMapRenderEnabled;
                         Write(resources, root, id, new() { ["mousemap"] = mapOverlay.MouseMapRenderEnabled });
                         break;
+                    case "context": {
+                        // context x y: a right click at the point, as a real one; gives the entries of the menu it opens
+                        if (MapPoint(interfaceManager, float.Parse(parts[2], CultureInfo.InvariantCulture),
+                                float.Parse(parts[3], CultureInfo.InvariantCulture)) is not { } menuPoint) {
+                            Write(resources, root, id, Error("no default map"));
+                            break;
+                        }
+
+                        var menu = systems.GetEntitySystem<MouseInputSystem>().ContextMenu;
+                        menu.CloseAll();
+                        interfaceManager.DefaultMap!.MouseButtonAt(menuPoint.Relative, menuPoint.Global, true, right: true);
+                        Write(resources, root, id, new() {
+                            ["open"] = menu.Visible,
+                            ["items"] = menu.Visible ? menu.ItemNames().ConvertAll(n => (object?)n) : new List<object?>(),
+                            ["x"] = menu.GlobalPixelPosition.X, ["y"] = menu.GlobalPixelPosition.Y,
+                            ["w"] = menu.PixelSize.X, ["h"] = menu.PixelSize.Y
+                        });
+                        break;
+                    }
+                    case "context_item": {
+                        // context_item N: point at entry N of the open menu; gives the verbs of its submenu
+                        var verbs = systems.GetEntitySystem<MouseInputSystem>().ContextMenu
+                            .ActivateItem(int.Parse(parts[2], CultureInfo.InvariantCulture));
+                        Write(resources, root, id, verbs == null
+                            ? Error("no such entry")
+                            : new() { ["verbs"] = verbs.ConvertAll(n => (object?)n) });
+                        break;
+                    }
+                    case "context_close":
+                        systems.GetEntitySystem<MouseInputSystem>().ContextMenu.CloseAll();
+                        Write(resources, root, id, new() { ["done"] = "context_close" });
+                        break;
                     case "press":
                     case "release":
                         Write(resources, root, id, Button(interfaceManager,
