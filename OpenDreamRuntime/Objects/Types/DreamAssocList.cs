@@ -65,7 +65,7 @@ public sealed class DreamAssocList(DreamObjectDefinition aListDef, int size) : D
             throw new DMException($"Cut() was called with non-default start value of {start}.");
         }
 
-        if (end != 0) {
+        if (end != 0 && end != _values.Count + 1) { // Cut() passes the whole range, end = length + 1
             throw new DMException($"Cut() was called with non-default end value of {end}.");
         }
 
@@ -120,7 +120,7 @@ public sealed class DreamAssocList(DreamObjectDefinition aListDef, int size) : D
     }
 
     public IDreamList CreateCopy(int start = 1, int end = 0) {
-        if (start != 1 || end != 0) {
+        if ((start != 1 && start != 0) || (end != 0 && end != _values.Count + 1)) { // Copy() passes end = length + 1
             throw new DMException("list index out of bounds");
         }
 
