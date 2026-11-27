@@ -25,6 +25,9 @@ public sealed class ProcDefinitionJson {
 public struct ProcArgumentJson {
     public required string Name { get; init; }
     public DMValueType Type { get; init; }
+
+    /// <summary>The argument is "in oview()" or "in orange()": usr is not a choice</summary>
+    public bool ExcludesUsr { get; init; }
 }
 
 public struct LocalVariableJson {

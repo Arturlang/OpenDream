@@ -130,6 +130,9 @@ internal sealed class DMProc {
         if (_astDefinition is not null) {
             foreach (var parameter in _astDefinition!.Parameters) {
                 AddParameter(parameter.Name, parameter.Location, parameter.Type, parameter.ObjectType);
+                // "in oview(...)" and "in orange(...)" leave usr out: a verb's menu entry is not offered on usr
+                if (parameter.PossibleValues is DMASTProcCall { Callable: DMASTCallableProcIdentifier { Identifier: "oview" or "orange" } })
+                    _parametersExcludingUsr.Add(parameter.Name);
             }
 
             foreach (var statement in _astDefinition!.Body?.SetStatements ?? Array.Empty<DMASTProcStatementSet>()) {
@@ -226,7 +229,8 @@ internal sealed class DMProc {
 
                 arguments.Add(new ProcArgumentJson {
                     Name = parameter.Name,
-                    Type = argumentType.Type
+                    Type = argumentType.Type,
+                    ExcludesUsr = _parametersExcludingUsr.Contains(parameter.Name)
                 });
             }
         }
@@ -277,6 +281,8 @@ internal sealed class DMProc {
 
         return null;
     }
+
+    private readonly HashSet<string> _parametersExcludingUsr = new();
 
     public void AddParameter(string name, Location location, DMComplexValueType? valueType, DreamPath? type) {
         if (_parameters.ContainsKey(name)) {
