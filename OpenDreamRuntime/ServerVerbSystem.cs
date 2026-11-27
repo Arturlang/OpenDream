@@ -45,7 +45,8 @@ public sealed partial class ServerVerbSystem : VerbSystem {
             for (int i = 0; i < verb.ArgumentTypes.Count; i++) {
                 verbArguments[i] = new VerbArg {
                     Name = verb.ArgumentNames![i],
-                    Types = verb.ArgumentTypes[i]
+                    Types = verb.ArgumentTypes[i],
+                    ExcludesUsr = verb.ArgumentsExcludingUsr is { } excl && i < excl.Length && excl[i]
                 };
             }
         }

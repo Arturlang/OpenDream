@@ -155,6 +155,11 @@ public sealed partial class ClientVerbSystem : VerbSystem {
                 continue;
             }
 
+            // "in oview()" or "in orange()": not on usr (TGMC's Pull was offered on yourself)
+            if (verb.VerbInfo.Arguments[0].ExcludesUsr && target.Type == ClientObjectReference.RefType.Entity &&
+                _entityManager.GetEntity(target.Entity) == _playerManager.LocalEntity)
+                continue;
+
             if (targetType == DreamValueType.Anything) {
                 yield return verb;
             } else {

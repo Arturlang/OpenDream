@@ -86,6 +86,9 @@ public class VerbSystem : EntitySystem {
         /// Types the argument is allowed to be
         /// </summary>
         public DreamValueType Types;
+
+        /// <summary>The argument is "in oview()" or "in orange()": usr is not a choice</summary>
+        public bool ExcludesUsr;
     }
 
     [Serializable, NetSerializable]

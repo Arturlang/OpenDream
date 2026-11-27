@@ -281,6 +281,13 @@ internal sealed class DMObject(DMCompiler compiler, int id, DreamPath path, DMOb
             return DMValueType.Obj;
         if (IsSubtypeOf(DreamPath.Area))
             return DMValueType.Area;
+        if (IsSubtypeOf(DreamPath.Turf))
+            return DMValueType.Turf;
+        // As BYOND: an /atom/movable argument is an obj or a mob (TGMC's Osay was offered on turfs)
+        if (IsSubtypeOf(DreamPath.Movable))
+            return DMValueType.Obj | DMValueType.Mob;
+        if (IsSubtypeOf(DreamPath.Atom))
+            return DMValueType.Obj | DMValueType.Mob | DMValueType.Turf | DMValueType.Area;
 
         return DMValueType.Anything;
     }
