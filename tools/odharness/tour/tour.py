@@ -301,8 +301,17 @@ def report():
                     tb = sorted((w.get("title"), w.get("w"), w.get("h")) for w in jb)
                     if ta != tb:
                         notes.append(f"popup windows differ: OD {ta}, BYOND {tb}")
-                elif ja != jb:
-                    notes.append("menu entries differ")
+                else:
+                    # BYOND's entries are owner-drawn (no text to read): compare the count and each verb list
+                    if len(ja.get("items", [])) != len(jb.get("items", [])):
+                        notes.append(f"menu: {len(ja.get('items', []))} entries, BYOND {len(jb.get('items', []))}")
+                    for i, (va, vb) in enumerate(zip(ja.get("verbs", []), jb.get("verbs", []))):
+                        if va != vb:
+                            extra = [v for v in va or [] if v not in (vb or [])]
+                            missing = [v for v in vb or [] if v not in (va or [])]
+                            notes.append(f"menu entry {i} ({(ja.get('items') or ['?'] * (i + 1))[i]}): "
+                                         f"OD only {extra}, BYOND only {missing}"
+                                         + ("" if extra or missing else ", order differs"))
             elif ma.exists() and meta_name == "menu.json":
                 notes.append("menu (OD): " + json.dumps(json.loads(ma.read_text("utf-8")))[:600])
         rows.append((folder.name, cells, score, notes))
