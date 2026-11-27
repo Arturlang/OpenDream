@@ -271,6 +271,48 @@ def run_ktturn(case, golden):
         return [f"{case}: probe: {e}"]
 
 
+def run_contextmenu(case, golden):
+    """The right-click menu as BYOND shows it (scenes/contextmenu; rules measured on TGMC with the tour). OD sorted
+    verbs by name only, offered an /atom/movable verb on turfs and an "in oview()" verb on usr, listed nameless
+    atoms, and put the mob's entry anywhere."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    try:
+        s = p.wait_ready()
+        cx, cy = s["width"] / 2, s["height"] / 2
+        fails = []
+
+        def menu(dx, label, items, verbs_of):
+            m = p.context(cx + 32 * dx, cy)
+            if m.get("items") != items:
+                fails.append(f"{case}: {label}: entries {m.get('items')}, BYOND {items}")
+            for name, want in verbs_of.items():
+                if name in (m.get("items") or []):
+                    got = p.context_item(m["items"].index(name)).get("verbs")
+                    if got != want:
+                        fails.append(f"{case}: {label}: verbs of {name} {got}, BYOND {want}")
+            p.context_close()
+
+        # Category order: none, "Admin", "Admin.Fun", "Debug"
+        menu(1, "crate tile", ["crate", "floor"], {
+            "crate": ["Beta No Category", "Movable Only", "Not On Me", "Alpha Fun", "Zeta Debug"],
+            "floor": ["Beta No Category", "Alpha Fun", "Zeta Debug"]})
+        # Own tile: the player (named after its key) then the floor; "in oview()" is not offered on usr
+        m = p.context(cx, cy)
+        items = m.get("items") or []
+        if len(items) != 2 or items[1] != "floor":
+            fails.append(f"{case}: own tile: entries {items}, BYOND [<player>, 'floor']")
+        else:
+            got = p.context_item(0).get("verbs")
+            want = ["Beta No Category", "Movable Only", "Alpha Fun", "Zeta Debug"]
+            if got != want:
+                fails.append(f"{case}: own tile: verbs of the player {got}, BYOND {want}")
+        p.context_close()
+        return fails
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+
+
 def run_turfflip(case, golden):
     """A turf that gets a new look every tick stays drawn, and so do the tiles behind it. The client hid a turf whose
     new appearance had not come yet, and the view algorithm then hid the tiles behind it: TGMC lighting changes
@@ -415,7 +457,7 @@ def run_animations(case, golden):
 CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
          "floatlayers": run_floatlayers, "turfflip": run_turfflip,
-         "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn}
+         "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu}
 
 
 def main(a):

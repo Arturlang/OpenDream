@@ -71,6 +71,10 @@ public abstract class OpenDreamCVars {
     /// skipped and why, and how many sprites made it in. Clicks resolve against that
     /// map, so "the atom is drawn but not clickable" is only answerable from here.
     /// </summary>
+    /// <summary>Adds OpenDream's debug entries (Debug Icon, RT ViewVariables) to the right-click menu. BYOND has none.</summary>
+    public static readonly CVarDef<bool> DebugContextMenu =
+        CVarDef.Create("opendream.debug_context_menu", false, CVar.CLIENTONLY);
+
     public static readonly CVarDef<bool> DebugMouseMap =
         CVarDef.Create("opendream.debug_mousemap", false, CVar.CLIENTONLY);
 

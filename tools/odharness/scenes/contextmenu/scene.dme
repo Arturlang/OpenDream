@@ -1,0 +1,3 @@
+// Right-click menu entries and verbs as BYOND shows them
+#include "skin.dmf"
+#include "scene.dm"
