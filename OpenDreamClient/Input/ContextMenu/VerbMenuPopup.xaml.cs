@@ -1,4 +1,6 @@
 using System.Linq;
+using OpenDreamShared;
+using Robust.Shared.Configuration;
 using OpenDreamClient.Interface.Controls;
 using OpenDreamClient.Interface.DebugWindows;
 using OpenDreamClient.Rendering;
@@ -29,12 +31,18 @@ internal sealed partial class VerbMenuPopup : Popup {
         _target = target;
 
         if (verbSystem != null) {
-            var sorted = verbSystem.GetExecutableVerbs(_target).Order(VerbNameComparer.OrdinalInstance);
-
+            // As BYOND: by category, then by name (both ordinal); a verb with no category first. Measured on TGMC:
+            // no category, "Admin", "Admin.Fun", "Debug", "IC", "IC.Object". A verb on several sources shows once.
+            var seen = new HashSet<string>();
+            var sorted = verbSystem.GetExecutableVerbs(_target)
+                .OrderBy(v => v.VerbInfo.Category ?? string.Empty, StringComparer.Ordinal)
+                .ThenBy(v => v.VerbInfo.Name, StringComparer.Ordinal);
             foreach (var (verbId, verbSrc, verbInfo) in sorted) {
                 if (verbInfo.IsHidden(false, seeInvisible))
                     continue;
                 if(!verbInfo.ShowInPopupAttribute)
+                    continue;
+                if (!seen.Add(verbInfo.Name))
                     continue;
 
                 AddVerb(verbId, verbSrc, verbInfo);
@@ -42,10 +50,13 @@ internal sealed partial class VerbMenuPopup : Popup {
         }
 
 #if TOOLS
-        // We add some additional debugging tools in TOOLS mode
+        if (!IoCManager.Resolve<IConfigurationManager>().GetCVar(OpenDreamCVars.DebugContextMenu))
+            return;
+
+        // OpenDream's debugging tools, when opendream.debug_context_menu is on
         var iconDebugButton = AddButton("Debug Icon");
 
-        iconDebugButton.OnPressed += _ => {
+        iconDebugButton.OnPressed += () => {
             DreamIcon icon;
             switch (_target.Type) {
                 case ClientObjectReference.RefType.Entity:
@@ -86,7 +97,7 @@ internal sealed partial class VerbMenuPopup : Popup {
         if (_target.Type == ClientObjectReference.RefType.Entity) {
             var viewVariablesButton = AddButton("RT ViewVariables");
 
-            viewVariablesButton.OnPressed += _ => {
+            viewVariablesButton.OnPressed += () => {
                 IoCManager.Resolve<IClientViewVariablesManager>().OpenVV(_target.Entity);
             };
         }
@@ -97,7 +108,7 @@ internal sealed partial class VerbMenuPopup : Popup {
         var button = AddButton(verbInfo.Name);
         var takesTargetArg = verbInfo.GetTargetType() != null;
 
-        button.OnPressed += _ => {
+        button.OnPressed += () => {
             _verbSystem?.ExecuteVerb(verbSrc, verbId, takesTargetArg ? [_target] : []);
         };
     }
@@ -106,19 +117,17 @@ internal sealed partial class VerbMenuPopup : Popup {
     public List<string> VerbNames() {
         var names = new List<string>();
         foreach (var child in VerbMenu.Children) {
-            if (child is Button button)
-                names.Add(button.Text ?? string.Empty);
+            if (child is MenuRow row)
+                names.Add(row.Text);
         }
 
         return names;
     }
 
-    private Button AddButton(string text) {
-        var button = new Button {
-            Text = text
-        };
+    private MenuRow AddButton(string text) {
+        var button = new MenuRow(text, null, Color.White, false, 22);
 
-        button.OnPressed += _ => {
+        button.OnPressed += () => {
             Close();
             OnVerbSelected?.Invoke();
         };

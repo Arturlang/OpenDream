@@ -50,11 +50,13 @@ internal sealed partial class ContextMenuPopup : Popup {
 
     public void RepopulateEntities(ScalingViewport viewport, Vector2 relativePos, ScreenCoordinates pointerLocation) {
         ContextMenu.RemoveAllChildren();
+        _activeItem = null;
 
         var mapCoords = viewport.ScreenToMap(pointerLocation.Position);
 
         // TODO: Even quite distant entities could have transformed bounding boxes that intersect with mapCoords. 10 tile radius is good for now...
         var entities = _lookupSystem.GetEntitiesInRange(mapCoords, 10f, LookupFlags.Uncontained | LookupFlags.Approximate);
+        var found = new List<(float Plane, float Layer, ContextMenuItem Item)>();
         foreach (var uid in entities) {
             if (!_xformQuery.TryGetComponent(uid, out var transform)) // Has a transform
                 continue;
@@ -71,8 +73,16 @@ internal sealed partial class ContextMenuPopup : Popup {
 
             var reference = new ClientObjectReference(_entityManager.GetNetEntity(uid));
             var name = _appearanceSystem.GetNameUnformatted(reference);
-            ContextMenu.AddChild(new ContextMenuItem(this, reference, name, sprite.Icon));
+            if (string.IsNullOrEmpty(name)) // BYOND does not list an atom with no name
+                continue;
+            var appearance = sprite.Icon.Appearance;
+            found.Add((appearance?.Plane ?? 0, appearance?.Layer ?? 0, new ContextMenuItem(this, reference, name, sprite.Icon)));
         }
+
+        // As BYOND: the atom drawn on top first (the mob over the items on its tile)
+        found.Sort((a, b) => a.Plane != b.Plane ? b.Plane.CompareTo(a.Plane) : b.Layer.CompareTo(a.Layer));
+        foreach (var (_, _, item) in found)
+            ContextMenu.AddChild(item);
 
         // Add the screen object directly under the mouse, if any
         var atomUnderMouse = _mouseInputSystem.GetAtomUnderMouse(viewport, relativePos, pointerLocation);
@@ -83,7 +93,8 @@ internal sealed partial class ContextMenuPopup : Popup {
                 sprite.Icon.Appearance?.MouseOpacity != MouseOpacity.Transparent) {
                 var reference = new ClientObjectReference(_entityManager.GetNetEntity(uid));
                 var name = _appearanceSystem.GetNameUnformatted(reference);
-                ContextMenu.AddChild(new ContextMenuItem(this, reference, name, sprite.Icon));
+                if (!string.IsNullOrEmpty(name)) // TGMC's full-screen click catcher has none
+                    ContextMenu.AddChild(new ContextMenuItem(this, reference, name, sprite.Icon));
             }
         }
 
@@ -136,6 +147,17 @@ internal sealed partial class ContextMenuPopup : Popup {
         return names;
     }
 
+    /// <summary>For the test probe: each entry's icon, "WxH" or "none"</summary>
+    public List<string> ItemIcons() {
+        var icons = new List<string>();
+        foreach (var child in ContextMenu.Children) {
+            if (child is ContextMenuItem item)
+                icons.Add(item.IconTexture is { } t ? $"{t.Width}x{t.Height}" : "none");
+        }
+
+        return icons;
+    }
+
     /// <summary>For the test probe: point at an entry as the mouse does, and give the verbs its submenu shows</summary>
     public List<string>? ActivateItem(int index) {
         if (index < 0 || index >= ContextMenu.ChildCount || ContextMenu.GetChild(index) is not ContextMenuItem item)
@@ -151,20 +173,36 @@ internal sealed partial class ContextMenuPopup : Popup {
     }
 
     public void SetActiveItem(ContextMenuItem item) {
+        if (_activeItem == item && _currentVerbMenu is { Visible: true })
+            return;
+
         if (_currentVerbMenu != null) {
             _currentVerbMenu.Close();
             _uiManager.ModalRoot.RemoveChild(_currentVerbMenu);
         }
 
+        // The entry whose submenu is open stays highlighted, as in a Windows menu
+        _activeItem?.Row.SetHighlight(false);
+        _activeItem = item;
+        item.Row.SetHighlight(true);
+
         _currentVerbMenu = new VerbMenuPopup(_verbSystem, GetSeeInvisible(), item.Target);
-
         _currentVerbMenu.OnVerbSelected += Close;
-
-        Vector2 desiredSize = _currentVerbMenu.DesiredSize;
-        Vector2 verbMenuPos = item.GlobalPosition with { X = item.GlobalPosition.X + item.Size.X };
         _uiManager.ModalRoot.AddChild(_currentVerbMenu);
-        _currentVerbMenu.Open(UIBox2.FromDimensions(verbMenuPos, desiredSize));
+        _currentVerbMenu.Measure(_uiManager.ModalRoot.Size);
+
+        // Beside the entry, its top at the entry's top. Moved left or up to stay on the screen, like Windows does.
+        var size = _currentVerbMenu.DesiredSize;
+        var root = _uiManager.ModalRoot.Size;
+        var x = item.GlobalPosition.X + item.Size.X + 2;
+        if (x + size.X > root.X)
+            x = GlobalPosition.X - size.X;
+        var y = Math.Min(item.GlobalPosition.Y - 3, root.Y - size.Y);
+        _currentVerbMenu.Open(UIBox2.FromDimensions(new Vector2(Math.Max(x, 0), Math.Max(y, 0)),
+            new Vector2(size.X, Math.Min(size.Y, root.Y))));
     }
+
+    private ContextMenuItem? _activeItem;
 
     /// <returns>The see_invisible of our current mob</returns>
     private sbyte GetSeeInvisible() {

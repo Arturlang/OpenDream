@@ -67,10 +67,13 @@ public static class DreamStylesheet {
                 .Prop("panel", new StyleBoxFlat { BackgroundColor = Color. Black}),
 
             Element<PanelContainer>().Class("ContextMenuBackground")
+                // A Windows menu, as BYOND's right-click menu is one
                 .Prop("panel", new StyleBoxFlat() {
-                    BackgroundColor = Color.White,
-                    BorderColor = Color.DarkGray,
-                    BorderThickness = new Thickness(1)
+                    BackgroundColor = Color.FromHex("#F9F9F9"),
+                    BorderColor = Color.FromHex("#CCCCCC"),
+                    BorderThickness = new Thickness(1),
+                    ContentMarginTopOverride = 2, ContentMarginBottomOverride = 2,
+                    ContentMarginLeftOverride = 2, ContentMarginRightOverride = 2
                 }),
 
             Element<PanelContainer>().Class(ControlInfo.StyleClassDMFInfo)

@@ -91,6 +91,10 @@ class Probe:
         """Point at entry N of the open right-click menu: {verbs: [names]} of its submenu"""
         return self.send("context_item", index)
 
+    def command(self, text):
+        """Run a client command as if typed, e.g. '.winset map.right-click=false'"""
+        return self.send("command", text)
+
     def context_close(self):
         return self.send("context_close")
 

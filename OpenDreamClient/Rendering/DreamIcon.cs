@@ -83,6 +83,38 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     public Vector2 TextureRenderOffset = Vector2.Zero;
     public Texture? LastRenderedTexture;
 
+    /// <summary>Set by a menu: the next draw of this KEEP_TOGETHER atom copies its look into <see cref="MenuSnapshot"/></summary>
+    public bool MenuSnapshotRequested;
+    public IRenderTexture? MenuSnapshot;
+
+    /// <summary>
+    /// A small picture of the atom for menus: the last drawn texture, or for a larger one (a KEEP_TOGETHER group, drawn
+    /// into a big pooled buffer) the icon's own frame
+    /// </summary>
+    public Texture? MenuTexture {
+        get {
+            if (MenuSnapshot != null)
+                return MenuSnapshot.Texture;
+
+            var iconSize = DMI?.IconSize;
+            if (LastRenderedTexture != null && iconSize != null && LastRenderedTexture.Size == iconSize.Value)
+                return LastRenderedTexture;
+
+            var frames = DMI?.GetState(_iconState)?.GetFrames(_direction);
+            if (frames is { Length: > 0 })
+                return frames[0];
+
+            // No icon of its own (a TGMC human is all overlays): the first overlay that has one
+            foreach (var overlay in Underlays.Concat(Overlays)) {
+                var overlayFrames = overlay.DMI?.GetState(overlay._iconState)?.GetFrames(overlay._direction);
+                if (overlayFrames is { Length: > 0 })
+                    return overlayFrames[0];
+            }
+
+            return null;
+        }
+    }
+
     private int _animationFrame;
     private List<AppearanceAnimation>? _appearanceAnimations;
     private int _appearanceAnimationsLoops;

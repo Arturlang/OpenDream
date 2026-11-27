@@ -994,6 +994,24 @@ internal sealed partial class DreamViewOverlay : Overlay {
             // The mouse map draws from the same texture and must shift identically.
             iconMetaData.KeepTogetherPixelOffset = ktOffset * IconSize;
             iconMetaData.KeepTogetherDrawn = true;
+
+            // A menu asked for this atom's picture: copy the main icon's tile out of the group texture, which goes
+            // back to the pool at the end of the frame
+            if (iconMetaData.MainIcon is { MenuSnapshotRequested: true } menuIcon) {
+                menuIcon.MenuSnapshotRequested = false;
+                var tile = menuIcon.DMI?.IconSize ?? new Vector2i(IconSize, IconSize);
+                if (menuIcon.MenuSnapshot == null || menuIcon.MenuSnapshot.Size != tile) {
+                    menuIcon.MenuSnapshot?.Dispose();
+                    menuIcon.MenuSnapshot = _clyde.CreateRenderTarget(tile, new(RenderTargetColorFormat.Rgba8), name: "Menu icon");
+                }
+
+                var groupTexture = iconMetaData.TextureOverride;
+                handle.RenderInRenderTarget(menuIcon.MenuSnapshot, () => {
+                    handle.UseShader(null);
+                    handle.SetTransform(CreateRenderTargetFlipMatrix(tile, -iconMetaData.KeepTogetherPixelOffset));
+                    handle.DrawTextureRect(groupTexture, Box2.FromDimensions(Vector2.Zero, groupTexture.Size));
+                }, Color.Transparent);
+            }
         }
 
         //Maptext

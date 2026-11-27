@@ -167,6 +167,7 @@ internal static class TestProbeHook {
                         Write(resources, root, id, new() {
                             ["open"] = menu.Visible,
                             ["items"] = menu.Visible ? menu.ItemNames().ConvertAll(n => (object?)n) : new List<object?>(),
+                            ["icons"] = menu.Visible ? menu.ItemIcons().ConvertAll(n => (object?)n) : new List<object?>(),
                             ["x"] = menu.GlobalPixelPosition.X, ["y"] = menu.GlobalPixelPosition.Y,
                             ["w"] = menu.PixelSize.X, ["h"] = menu.PixelSize.Y
                         });
@@ -181,6 +182,11 @@ internal static class TestProbeHook {
                             : new() { ["verbs"] = verbs.ConvertAll(n => (object?)n) });
                         break;
                     }
+                    case "command":
+                        // command TEXT: run a client command as if typed (".winset map.right-click=false")
+                        interfaceManager.RunCommand(string.Join('\t', parts[2..]));
+                        Write(resources, root, id, new() { ["done"] = "command" });
+                        break;
                     case "context_close":
                         systems.GetEntitySystem<MouseInputSystem>().ContextMenu.CloseAll();
                         Write(resources, root, id, new() { ["done"] = "context_close" });
