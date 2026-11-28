@@ -385,9 +385,14 @@ def run_sayfocus(case, golden):
                 time.sleep(0.1)
             return got
 
-        p.command(".output saywin.browser:openSay")
+        # focus=true on the hidden box at login must not take the keyboard (TGMC admins could not move)
+        if (got := p.focus().get("focus")) is not None:
+            return [f"{case}: focus on {got} at login: winset focus=true on a hidden window took the keyboard"]
+        p.command("sayopen")  # TGMC T: winset command=".output ...:update <encoded json>", focus=true
         if (got := focus_on("saywin.browser")) is not None:
             return [f"{case}: focus on {got} after the say window was shown, BYOND saywin.browser"]
+        if (shown := p.winget("saywin", "is-visible")) not in ("true", "1"):
+            return [f"{case}: the page's winset (with tgui's empty id=) did not show the window (is-visible {shown})"]
         # A click on the map takes focus; T again (winset focus=true on the shown window) must give it back
         p.command(".winset map.focus=true")
         if (got := focus_on(None, 20)) is not None:
@@ -396,12 +401,32 @@ def run_sayfocus(case, golden):
         if (got := focus_on("saywin.browser")) is not None:
             return [f"{case}: winset saywin.browser focus=true left focus on {got}"]
         # Esc, with no click on the window, reaches the page: it hides the window
+        # (TGMC binds Escape: the bound key took the keyboard from the box when the mouse was not over it)
         p.keys("{ESC}")
         for _ in range(30):
             if p.winget("saywin", "is-visible") in ("false", "0"):
+                break
+            time.sleep(0.1)
+        else:
+            return [f"{case}: Esc did not close the say window (is-visible {p.winget('saywin', 'is-visible')})"]
+        # A bound key (K) is the text field's while it has the keyboard, and the macro's when nothing has
+        events = HERE.parent / "scenes" / case / "events_od.txt"
+        events.unlink(missing_ok=True)
+        p.command(".winset input.focus=true")
+        if (got := focus_on("mainwindow.input")) is not None:
+            return [f"{case}: input.focus=true left focus on {got}"]
+        p.keys("k")
+        time.sleep(0.5)
+        if events.exists():
+            return [f"{case}: the K macro ran while the input had the keyboard"]
+        p.command(".winset map.focus=true")
+        focus_on(None, 20)
+        p.keys("k")
+        for _ in range(20):
+            if events.exists():
                 return []
             time.sleep(0.1)
-        return [f"{case}: Esc did not close the say window (is-visible {p.winget('saywin', 'is-visible')})"]
+        return [f"{case}: the K macro did not run with nothing focused"]
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
 
@@ -607,6 +632,40 @@ def run_newlooks(case, golden):
     return [] if stale <= frames * 0.05 else [f"{case}: {stale} of {frames} frames drawn while a state waited for its appearance"]
 
 
+def run_parallax(case, golden):
+    """TGMC parallax scrolls: update_parallax() animates the layers' pixel_w (scenes/parallax, SCROLL). The layers
+    are vis_contents members in nullspace, and OD sent animations only to clients in PVS range of the entity:
+    none, so the parallax never moved."""
+    # KEEP_TOGETHER: the probe sees only the group, so two screenshots 1 s apart must differ in the space part
+    from PIL import Image, ImageChops
+    shots = []
+    for wait in (1, 2):
+        odh("scene", case, 500, 500, "--od-only", "--wait", wait, "--shot")
+        shots.append(Image.open(OUT / f"scene_{case}_od.png").convert("RGB"))
+    if ImageChops.difference(*shots).getbbox() is None:
+        return [f"{case}: the parallax did not scroll (two shots 1 s apart are the same)"]
+    return []
+
+
+def run_turfeye(case, golden):
+    """client.eye can be a turf (scenes/turfeye; TGMC reset_perspective(turf)). OD threw and kept the view on the
+    mob, so the walking mob stayed in the middle of the screen."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 300, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    xs = set()
+    try:
+        p.wait_ready()
+        t_end = time.time() + 1.5
+        while time.time() < t_end:
+            for s in p.screen()["sprites"]:
+                if s.get("icon_state") == "white" and not s.get("screen"):
+                    xs.add(round(s["x"]))
+            time.sleep(0.05)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    return [] if len(xs) >= 3 else [f"{case}: the mob did not move on the screen (x {sorted(xs)}): the eye followed it"]
+
+
 def run_visturf(case, golden):
     """A turf in vis_contents (TGMC's open space shows the level below so): BYOND draws the turf and what is on it at
     the holder's place, each on its own plane. OD did not support turfs in vis_contents and drew nothing there."""
@@ -770,7 +829,7 @@ def run_animations(case, golden):
 
 
 CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
-         "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "newlooks": run_newlooks,
+         "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "visturf": run_visturf, "zsight": run_zsight}

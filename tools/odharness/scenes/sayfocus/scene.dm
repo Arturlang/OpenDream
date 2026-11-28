@@ -19,18 +19,61 @@
 /client/New()
 	. = ..()
 	src << browse({"<html><body style="margin:0"><textarea id="t"></textarea><script>
+function call(url) {
+	if (window.cef_to_byond)
+		cef_to_byond("byond://" + url);
+	else
+		location.href = "byond://" + url;
+}
+function update(message) {
+	var m = JSON.parse(decodeURIComponent(message));
+	if (m.type == "open")
+		openSay();
+}
 function openSay() {
-	location.href = "byond://winset?saywin.is-visible=true";
+	// as tgui windowOpen(): Byond.winset(null, ...) (an empty id goes too), then at once Byond.sendMessage("open")
+	call("winset?saywin.is-visible=true&id=");
+	call("?saysend=open");
 	document.getElementById("t").focus();
 }
 document.getElementById("t").onkeydown = function(e) {
 	if (e.key == "Escape")
-		location.href = "byond://winset?saywin.is-visible=false&map.focus=true";
+	{
+		// as tgui windowClose(): three calls in one go
+		call("winset?saywin.is-visible=false&id=");
+		call("winset?focus=true&id=map");
+		call("?saysend=close");
+	}
 };
 </script></body></html>"}, "window=saywin")
 	winset(src, "saywin", "is-visible=false")
+	// TGMC at login (admin F3/F4 macros): focus on the hidden box. BYOND leaves focus on the map.
+	winset(src, "saywin.browser", "focus=true")
 
 // TGMC's T key does winset(tgui_say.browser, focus=true) each time: it must take focus back from the map
 /client/verb/sayagain()
 	set name = "sayagain"
 	winset(src, "saywin.browser", "focus=true")
+
+// TGMC's T key exactly: winset(user, null, "command=\".output tgui_say.browser:update <url-encoded json>\"").
+// The page's update() decodes the message, as tgui does, and opens the box.
+/client/verb/sayopen()
+	set name = "sayopen"
+	var/message = "%7b%22type%22%3a%22open%22%2c%22payload%22%3a[url_encode(json_encode(list("channel" = "Say")))]%7d"
+	winset(src, null, "command=\".output saywin.browser:update [message]\"")
+	winset(src, "saywin.browser", "focus=true")
+
+// TGMC binds Escape (Reset-Held-Keys) and Any (KeyDown) macros
+/client/verb/escmacro()
+	set name = "escmacro"
+	set hidden = TRUE
+
+/client/verb/anymacro(k as text)
+	set name = "anymacro"
+	set hidden = TRUE
+
+// A bound macro key runs only while no control has the keyboard (typing K in the input must not run it)
+/client/verb/kmacro()
+	set name = "kmacro"
+	set hidden = TRUE
+	text2file("kmacro", "events_od.txt")
