@@ -71,6 +71,9 @@ var/global/tour_step_number = 0
 	M.key = C.key
 	sleep(30)
 	tour_step("spawn")
+	if(fexists("odtour_quick.txt")) // tour.py --quick
+		tour_swaps_and_multiz(M)
+		return
 
 	// Overlays in each direction
 	for(var/d in list(WEST, NORTH, EAST, SOUTH))
@@ -206,14 +209,44 @@ var/global/tour_step_number = 0
 	tour_step("menu_stack", "menu", "0,-1")
 	tour_step("menu_self", "menu", "0,0")
 	winset(C, null, "map.right-click=true")
+	tour_swaps_and_multiz(M)
 
-	// Ghost
+/proc/tour_swaps_and_multiz(mob/living/carbon/human/M)
+	// Ghost. Each body swap is filmed: OD flashed the whole view when the client went into a new mob
+	tour_film("ghost_swap", 2500)
 	var/mob/dead/observer/ghost = M.ghostize(TRUE, TRUE)
 	sleep(20)
 	tour_step("ghost")
+	tour_film("body_swap", 2500)
 	if(ghost)
 		usr = ghost
 		ghost.reenter_corpse()
 	sleep(20)
 	tour_step("back_in_body")
+
+	// Multi-z (tour.py --ship multiz_debug): on each upper ship level, stand by a hole and look at the levels below
+	var/list/ship_z = SSmapping.levels_by_trait(ZTRAIT_MARINE_MAIN_SHIP)
+	for(var/i in 2 to length(ship_z))
+		var/turf/stand = tour_hole_side(ship_z[i])
+		if(!stand)
+			tour_log("NOTE no hole on ship level [i] (z [ship_z[i]])")
+			continue
+		M.forceMove(stand)
+		sleep(30)
+		tour_step("multiz_level[i]")
 	tour_log("DONE")
+
+/// A floor on level z with open space to its east and a floor under that, the first in x then y order
+/proc/tour_hole_side(z)
+	for(var/turf/open/floor/F in block(locate(1, 1, z), locate(world.maxx - 1, world.maxy, z)))
+		if(F.density)
+			continue
+		var/turf/open/openspace/hole = locate(F.x + 1, F.y, z)
+		if(!istype(hole))
+			continue
+		var/turf/open/openspace/hole2 = locate(F.x + 2, F.y, z)
+		if(!istype(hole2))
+			continue
+		var/turf/below = GET_TURF_BELOW(hole)
+		if(istype(below, /turf/open/floor))
+			return F

@@ -4,6 +4,8 @@
     python -I tour.py --golden        # run BYOND instead and store its captures (only when BYOND or the tour changes)
     python -I tour.py --no-build      # do not build OpenDream first
     python -I tour.py --report        # only make the report again from the captures on disk
+    python -I tour.py --ship multiz_debug   # that ship map (multi-z steps); out/tour_<ship>, golden <GOLDEN>_<ship>
+    python -I tour.py --quick         # spawn, body swaps and multi-z only, for a fast check; out/<tour>_quick
 
 The steps are in tour.dm (the director, added to a TGMC debug build in the smoke test's work folder). No real
 mouse or keyboard is used on OpenDream. Output: out/tour/od/<step>/, out/tour/report.html. BYOND captures:
@@ -234,11 +236,23 @@ def run(engine, work, build):
         t0 = time.time()
         try:
             if kind == "film":
+                # On OD the probe also checks each drawn frame (a flash of one frame falls between film shots)
+                watch = {}
+                if probe:
+                    import threading
+                    t = threading.Thread(target=lambda: watch.update(probe.framewatch(int(arg) * 240 // 1000)))
+                    t.start()
                 go.write_text(str(n), "utf-8")
                 odh("film", engine, int(arg), "tourfilm")
+                if probe:
+                    t.join()
+                    info["frames"] = {k: watch.get(k) for k in ("frames", "not_drawn", "no_plane_master", "runs")}
+                    info["frames"]["lost"] = (watch.get("lost") or [])[:40]
+                    info["frames"]["info"] = (watch.get("info") or [])[:200]
                 frames = OUT / f"tourfilm_{engine}"
                 info["motion"] = round(film_strip(frames, folder / "strip.png"), 4)
-                shutil.rmtree(frames, ignore_errors=True)
+                shutil.rmtree(folder / "frames", ignore_errors=True)
+                shutil.move(frames, folder / "frames")
             elif kind == "menu":
                 dx, dy = map(int, arg.split(","))
                 if probe:
@@ -252,6 +266,8 @@ def run(engine, work, build):
                 else:
                     (folder / "menu.json").write_text(json.dumps(byond_menu(folder, dx, dy), indent=1), "utf-8")
             else:
+                if probe and step.startswith("multiz"):
+                    (folder / "screen.json").write_text(json.dumps(probe.screen()), "utf-8")
                 handles = capture_windows(engine, folder, kind == "popup")
                 if kind == "popup" and not step.startswith("tgui"):
                     close_prompts(engine, handles)
@@ -340,7 +356,28 @@ def report():
         print(f"  {name:28} {'  -  ' if score is None else f'{score:6.1%}'} {'; '.join(notes)[:150]}")
 
 
+def set_ship(a):
+    """--ship NAME: the ship map from _maps/NAME.json (multiz_debug for the multi-z steps), its own output and golden"""
+    global TOUR, GOLDEN
+    ship = a[a.index("--ship") + 1] if "--ship" in a else None
+    next_ship = GAME / "data" / "next_ship.json"
+    if ship:
+        TOUR = OUT / f"tour_{ship}"
+        GOLDEN = GOLDEN.parent / f"{GOLDEN.name}_{ship}"
+        if "--report" not in a:
+            next_ship.write_text((GAME / "_maps" / f"{ship}.json").read_text("utf-8"), "utf-8")
+    elif "--report" not in a:
+        next_ship.unlink(missing_ok=True)
+    quick = GAME / "odtour_quick.txt"
+    if "--quick" in a:
+        TOUR = OUT / f"{TOUR.name}_quick"
+        quick.write_text("1", "utf-8")
+    else:
+        quick.unlink(missing_ok=True)
+
+
 def main(a):
+    set_ship(a)
     if "--report" not in a:
         work = make_world()
         if "--golden" in a:
