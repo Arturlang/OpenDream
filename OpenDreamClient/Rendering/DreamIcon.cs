@@ -117,10 +117,30 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
     private int _animationFrame;
     private List<AppearanceAnimation>? _appearanceAnimations;
-    private int _appearanceAnimationsLoops;
 
-    /// <summary>Start and end of one pass through the animation sequence; a loop plays each step again one pass later</summary>
-    private TimeSpan _sequenceStart, _sequenceEnd;
+    /// <summary>The sequence the last animate() call added to: a chained call (no object) adds its step there</summary>
+    private AnimationSequence? _lastSequence;
+
+    /// <summary>
+    /// One animate() with an object (or ANIMATION_PARALLEL) and the steps chained to it. Each sequence has its own
+    /// loops; a parallel one runs beside the others. All steps of an icon shared one loop count and one span
+    /// before: a parallel step looped with the endless turn beside it.
+    /// </summary>
+    private sealed class AnimationSequence(TimeSpan start, int loops) {
+        /// <summary>Start and end of one pass; a loop plays each step again one pass later</summary>
+        public TimeSpan Start = start, End = start;
+        public int Loops = loops;
+    }
+
+    /// <summary>The vars an animation step changes</summary>
+    [Flags]
+    private enum AnimatedVars : ushort {
+        None = 0,
+        Direction = 1 << 0, Icon = 1 << 1, IconState = 1 << 2, Invisibility = 1 << 3, Maptext = 1 << 4,
+        Alpha = 1 << 5, Color = 1 << 6, ColorMatrix = 1 << 7, GlideSize = 1 << 8, Layer = 1 << 9,
+        MaptextSize = 1 << 10, MaptextOffset = 1 << 11, PixelOffset = 1 << 12, PixelOffset2 = 1 << 13,
+        Transform = 1 << 14
+    }
     private Box2? _cachedAABB;
     private bool _textureDirty = true;
     private ColorMatrix _cachedColorMatrix = ColorMatrix.Identity;
@@ -273,79 +293,118 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         for (var i = 0; i < _appearanceAnimations!.Count; i++) {
             var animation = _appearanceAnimations[i];
             var target = updated.ToMutable();
-            CopyAnimatedVars(animation.EndAppearance, oldBase, animation.EndAppearance, target);
-            CopyAnimatedVars(animation.EndAppearance, oldBase, oldBase, newBase);
+            CopyVars(animation.Vars, animation.EndAppearance, target);
+            CopyVars(animation.Vars, oldBase, newBase);
 
-            _appearanceAnimations[i] = new AppearanceAnimation(animation.Start, animation.Duration,
-                new ImmutableAppearance(target, null), animation.Easing, animation.Flags, animation.Delay,
-                animation.LastInSequence, animation.Tag, animation.Command, animation.CommandRunner);
+            _appearanceAnimations[i] = animation.WithEnd(new ImmutableAppearance(target, null));
         }
 
         return new ImmutableAppearance(newBase, null);
     }
 
-    /// <summary>Copies from <paramref name="source"/> each var the step towards <paramref name="end"/> changes from <paramref name="start"/></summary>
-    private static void CopyAnimatedVars(ImmutableAppearance end, ImmutableAppearance start, ImmutableAppearance source, MutableAppearance into) {
-        if (end.Direction != start.Direction) into.Direction = source.Direction;
-        if (end.Icon != start.Icon) into.Icon = source.Icon;
-        if (end.IconState != start.IconState) into.IconState = source.IconState;
-        if (end.Invisibility != start.Invisibility) into.Invisibility = source.Invisibility;
-        if (end.Maptext != start.Maptext) into.Maptext = source.Maptext;
-        if (end.Alpha != start.Alpha) into.Alpha = source.Alpha;
-        if (end.Color != start.Color) into.Color = source.Color;
-        if (!end.ColorMatrix.Equals(start.ColorMatrix)) into.ColorMatrix = source.ColorMatrix;
-        if (!end.GlideSize.Equals(start.GlideSize)) into.GlideSize = source.GlideSize;
-        if (!end.Layer.Equals(start.Layer)) into.Layer = source.Layer;
-        if (end.MaptextSize != start.MaptextSize) into.MaptextSize = source.MaptextSize;
-        if (end.MaptextOffset != start.MaptextOffset) into.MaptextOffset = source.MaptextOffset;
-        if (end.PixelOffset != start.PixelOffset) into.PixelOffset = source.PixelOffset;
-        if (end.PixelOffset2 != start.PixelOffset2) into.PixelOffset2 = source.PixelOffset2;
-        if (!end.Transform.SequenceEqual(start.Transform))
-            into.Transform = (float[])source.Transform.Clone();
+    /// <summary>The vars that differ between two appearances</summary>
+    private static AnimatedVars DiffVars(ImmutableAppearance a, ImmutableAppearance b) {
+        var vars = AnimatedVars.None;
+        if (a.Direction != b.Direction) vars |= AnimatedVars.Direction;
+        if (a.Icon != b.Icon) vars |= AnimatedVars.Icon;
+        if (a.IconState != b.IconState) vars |= AnimatedVars.IconState;
+        if (a.Invisibility != b.Invisibility) vars |= AnimatedVars.Invisibility;
+        if (a.Maptext != b.Maptext) vars |= AnimatedVars.Maptext;
+        if (a.Alpha != b.Alpha) vars |= AnimatedVars.Alpha;
+        if (a.Color != b.Color) vars |= AnimatedVars.Color;
+        if (!a.ColorMatrix.Equals(b.ColorMatrix)) vars |= AnimatedVars.ColorMatrix;
+        if (!a.GlideSize.Equals(b.GlideSize)) vars |= AnimatedVars.GlideSize;
+        if (!a.Layer.Equals(b.Layer)) vars |= AnimatedVars.Layer;
+        if (a.MaptextSize != b.MaptextSize) vars |= AnimatedVars.MaptextSize;
+        if (a.MaptextOffset != b.MaptextOffset) vars |= AnimatedVars.MaptextOffset;
+        if (a.PixelOffset != b.PixelOffset) vars |= AnimatedVars.PixelOffset;
+        if (a.PixelOffset2 != b.PixelOffset2) vars |= AnimatedVars.PixelOffset2;
+        if (!a.Transform.SequenceEqual(b.Transform)) vars |= AnimatedVars.Transform;
+        return vars;
+    }
+
+    /// <summary>Copies the given vars from <paramref name="source"/></summary>
+    private static void CopyVars(AnimatedVars vars, ImmutableAppearance source, MutableAppearance into) {
+        if ((vars & AnimatedVars.Direction) != 0) into.Direction = source.Direction;
+        if ((vars & AnimatedVars.Icon) != 0) into.Icon = source.Icon;
+        if ((vars & AnimatedVars.IconState) != 0) into.IconState = source.IconState;
+        if ((vars & AnimatedVars.Invisibility) != 0) into.Invisibility = source.Invisibility;
+        if ((vars & AnimatedVars.Maptext) != 0) into.Maptext = source.Maptext;
+        if ((vars & AnimatedVars.Alpha) != 0) into.Alpha = source.Alpha;
+        if ((vars & AnimatedVars.Color) != 0) into.Color = source.Color;
+        if ((vars & AnimatedVars.ColorMatrix) != 0) into.ColorMatrix = source.ColorMatrix;
+        if ((vars & AnimatedVars.GlideSize) != 0) into.GlideSize = source.GlideSize;
+        if ((vars & AnimatedVars.Layer) != 0) into.Layer = source.Layer;
+        if ((vars & AnimatedVars.MaptextSize) != 0) into.MaptextSize = source.MaptextSize;
+        if ((vars & AnimatedVars.MaptextOffset) != 0) into.MaptextOffset = source.MaptextOffset;
+        if ((vars & AnimatedVars.PixelOffset) != 0) into.PixelOffset = source.PixelOffset;
+        if ((vars & AnimatedVars.PixelOffset2) != 0) into.PixelOffset2 = source.PixelOffset2;
+        if ((vars & AnimatedVars.Transform) != 0) into.Transform = (float[])source.Transform.Clone();
+    }
+
+    private static ImmutableAppearance WithVars(ImmutableAppearance appearance, AnimatedVars vars, ImmutableAppearance source) {
+        if (vars == AnimatedVars.None)
+            return appearance;
+
+        var mutable = appearance.ToMutable();
+        CopyVars(vars, source, mutable);
+        return new ImmutableAppearance(mutable, null);
     }
 
     //three things to do here, chained animations, loops and parallel animations
     public void StartAppearanceAnimation(ImmutableAppearance endingAppearance, TimeSpan duration, AnimationEasing easing, int loops, AnimationFlags flags, int delay, bool chainAnim, string? tag, string? command, Action<string>? commandRunner, ImmutableAppearance? startAppearance = null) {
         _appearance = CalculateAnimatedAppearance(); //Animation starts from the current animated appearance
-        // With nothing running, it starts from the vars at the animate() call instead. Vars set just before it in
-        // the same tick reach the client only here (TGMC's teleports set transform and alpha, then animate).
-        if (startAppearance != null && !chainAnim && _appearanceAnimations is not { Count: > 0 })
-            Appearance = startAppearance;
         if (tag != null) {
             RemoveAppearanceAnimationsByTag(tag);
             flags |= AnimationFlags.AnimationParallel;
             chainAnim = true;
         }
 
+        var parallel = (flags & AnimationFlags.AnimationParallel) != 0;
+        var running = _appearanceAnimations is { Count: > 0 };
+        // A chained step joins the last sequence while it still has steps; else it starts one, as a new animate()
+        var chained = chainAnim && !parallel && running && _lastSequence != null &&
+                      _appearanceAnimations!.Exists(a => a.Sequence == _lastSequence);
+
+        // A new sequence starts from the vars at the animate() call. Vars set just before it in the same tick reach
+        // the client only here (TGMC's teleports set transform and alpha, then animate)
+        if (startAppearance != null && !chained && !running)
+            Appearance = startAppearance;
+
         TimeSpan start = gameTiming.CurTime + TimeSpan.FromMilliseconds(delay * 100);
-        if(!chainAnim)
+        if (!chainAnim)
             EndAppearanceAnimation(null);
-        else
-            if(_appearanceAnimations != null && _appearanceAnimations.Count > 0)
-                if((flags & AnimationFlags.AnimationParallel) != 0)
-                    start = _appearanceAnimations[^1].Start; //either that's also a parallel, or its one that this should be parallel with
-                else
-                    start = _appearanceAnimations[^1].Start + _appearanceAnimations[^1].Duration; //if it's not parallel, it's chained
 
         _appearanceAnimations ??= new List<AppearanceAnimation>();
-        if(_appearanceAnimations.Count == 0) {//only valid on the first animation
-            _appearanceAnimationsLoops = loops;
-            _sequenceStart = start;
-            _sequenceEnd = start;
+        AnimationSequence sequence;
+        ImmutableAppearance from;
+        if (chained) {
+            sequence = _lastSequence!;
+            start = sequence.End;
+            var previous = _appearanceAnimations.FindLast(a => a.Sequence == sequence);
+            from = previous.EndAppearance;
+
+            // Only one step of a sequence is its last
+            var index = _appearanceAnimations.FindLastIndex(a => a.Sequence == sequence && a.LastInSequence);
+            if (index >= 0)
+                _appearanceAnimations[index] = _appearanceAnimations[index].NotLast();
+        } else {
+            sequence = new AnimationSequence(start, loops);
+            from = startAppearance ?? _appearance!;
+            // A parallel sequence beside others starts its vars from the call; the base still held the old values
+            if (parallel && running && startAppearance != null && _appearance != null)
+                _appearance = WithVars(_appearance, DiffVars(startAppearance, endingAppearance), startAppearance);
         }
 
-        if (start + duration > _sequenceEnd)
-            _sequenceEnd = start + duration;
+        _lastSequence = sequence;
+        if (start + duration > sequence.End)
+            sequence.End = start + duration;
 
-        for(int i=_appearanceAnimations.Count-1; i>=0; i--) //there can be only one last-in-sequence, and it might not be the last element of the list because it could be added to mid-loop
-            if(_appearanceAnimations[i].LastInSequence) {
-                var lastAnim =  _appearanceAnimations[i];
-                lastAnim.LastInSequence = false;
-                _appearanceAnimations[i] = lastAnim;
-                break;
-            }
-
-        _appearanceAnimations.Add(new AppearanceAnimation(start, duration, endingAppearance, easing, flags, delay, true, tag, command, commandRunner));
+        // The step changes the vars its animate() gave, not every var that differs from the base: a turn started
+        // at pixel_x 0 held pixel_x there while a parallel slide moved it
+        var vars = DiffVars(from, endingAppearance);
+        _appearanceAnimations.Add(new AppearanceAnimation(start, duration, endingAppearance, easing, flags, delay, true, tag,
+            command, commandRunner, vars, sequence));
     }
 
     public void StopAppearanceAnimation(string? tag) {
@@ -362,16 +421,24 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     /// <param name="appearanceAnimation">Animation to end</param>
     private void EndAppearanceAnimation(AppearanceAnimation? appearanceAnimation) {
         if (appearanceAnimation == null) {
-            if (_appearanceAnimations?.Count > 0) {
-                Appearance = _appearanceAnimations[^1].EndAppearance;
+            if (_appearanceAnimations?.Count > 0 && _appearance != null) {
+                // Each animated var at the end of the steps that change it
+                var end = _appearance.ToMutable();
+                foreach (var animation in _appearanceAnimations)
+                    CopyVars(animation.Vars, animation.EndAppearance, end);
+
                 _appearanceAnimations.Clear();
+                Appearance = new ImmutableAppearance(end, null);
             }
 
+            _appearanceAnimations?.Clear();
             return;
         }
 
         if (_appearanceAnimations != null && _appearanceAnimations.Contains(appearanceAnimation.Value)) {
-            _appearance = appearanceAnimation.Value.EndAppearance;
+            // Only its own vars: the whole end appearance put back the vars other running sequences changed
+            if (_appearance != null)
+                _appearance = WithVars(_appearance, appearanceAnimation.Value.Vars, appearanceAnimation.Value.EndAppearance);
             _appearanceAnimations.Remove(appearanceAnimation.Value);
         }
     }
@@ -506,11 +573,14 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         _animatedAppearance = _appearance.ToMutable();
         List<AppearanceAnimation>? toRemove = null;
         List<AppearanceAnimation>? toReAdd = null;
+        HashSet<AnimationSequence>? busy = null;
         for(int i = 0; i < _appearanceAnimations.Count; i++) {
             AppearanceAnimation animation = _appearanceAnimations[i];
-            //if it's not the first one, and it's not parallel, break
-            if((animation.Flags & AnimationFlags.AnimationParallel) == 0 && i != 0)
-                break;
+            // One step of each sequence at a time, the first in the list. A step of a parallel sequence after the
+            // first was not parallel itself, so it stopped all steps after it (a jitter beside a turn).
+            busy ??= new();
+            if (!busy.Add(animation.Sequence))
+                continue;
             if (gameTiming.CurTime < animation.Start) // Not started: at factor 0 it put back the base over a running step
                 continue;
 
@@ -542,6 +612,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 factor = EaseOutCurve(curve, timeFactor);
 
             var endAppearance = animation.EndAppearance;
+            var vars = animation.Vars;
 
             //non-smooth animations
             /*
@@ -553,15 +624,15 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             suffix
             */
 
-            if (endAppearance.Direction != _appearance.Direction)
+            if ((vars & AnimatedVars.Direction) != 0)
                 _animatedAppearance.Direction = endAppearance.Direction;
-            if (endAppearance.Icon != _appearance.Icon)
+            if ((vars & AnimatedVars.Icon) != 0)
                 _animatedAppearance.Icon = endAppearance.Icon;
-            if (endAppearance.IconState != _appearance.IconState)
+            if ((vars & AnimatedVars.IconState) != 0)
                 _animatedAppearance.IconState = endAppearance.IconState;
-            if (endAppearance.Invisibility != _appearance.Invisibility)
+            if ((vars & AnimatedVars.Invisibility) != 0)
                 _animatedAppearance.Invisibility = endAppearance.Invisibility;
-            if (endAppearance.Maptext != _appearance.Maptext)
+            if ((vars & AnimatedVars.Maptext) != 0)
                 _animatedAppearance.Maptext = endAppearance.Maptext;
 
             /* TODO suffix
@@ -582,11 +653,11 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             transform
             */
 
-            if (endAppearance.Alpha != _appearance.Alpha) {
+            if ((vars & AnimatedVars.Alpha) != 0) {
                 _animatedAppearance.Alpha = (byte)Math.Clamp(((1-factor) * _appearance.Alpha) + (factor * endAppearance.Alpha), 0, 255);
             }
 
-            if (endAppearance.Color != _appearance.Color) {
+            if ((vars & AnimatedVars.Color) != 0) {
                 // Colours are raw sRGB values, as BYOND mixes them. A Color.FromSrgb here made each colour on the way
                 // much darker (TGMC's purple teleports went near black)
                 _animatedAppearance.Color = new Color(
@@ -597,11 +668,11 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 );
             }
 
-            if (!endAppearance.ColorMatrix.Equals(_appearance.ColorMatrix)){
+            if ((vars & AnimatedVars.ColorMatrix) != 0) {
                 ColorMatrix.Interpolate(in _appearance.ColorMatrix, in endAppearance.ColorMatrix, factor, out _animatedAppearance.ColorMatrix);
             }
 
-            if (!endAppearance.GlideSize.Equals(_appearance.GlideSize)) {
+            if ((vars & AnimatedVars.GlideSize) != 0) {
                 _animatedAppearance.GlideSize = ((1-factor) * _appearance.GlideSize) + (factor * endAppearance.GlideSize);
             }
 
@@ -611,7 +682,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             }
             */
 
-            if (!endAppearance.Layer.Equals(_appearance.Layer)) {
+            if ((vars & AnimatedVars.Layer) != 0) {
                 _animatedAppearance.Layer = ((1-factor) * _appearance.Layer) + (factor * endAppearance.Layer);
             }
 
@@ -621,35 +692,35 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             }
             */
 
-            if (endAppearance.MaptextSize != _appearance.MaptextSize) {
+            if ((vars & AnimatedVars.MaptextSize) != 0) {
                 Vector2 startingOffset = _appearance.MaptextSize;
                 Vector2 newMaptextSize = Vector2.Lerp(startingOffset, endAppearance.MaptextSize, factor);
 
                 _animatedAppearance.MaptextSize = (Vector2i)newMaptextSize;
             }
 
-            if (endAppearance.MaptextOffset != _appearance.MaptextOffset) {
+            if ((vars & AnimatedVars.MaptextOffset) != 0) {
                 Vector2 startingOffset = _appearance.MaptextOffset;
                 Vector2 newMaptextOffset = Vector2.Lerp(startingOffset, endAppearance.MaptextOffset, factor);
 
                 _animatedAppearance.MaptextOffset = (Vector2i)newMaptextOffset;
             }
 
-            if (endAppearance.PixelOffset != _appearance.PixelOffset) {
+            if ((vars & AnimatedVars.PixelOffset) != 0) {
                 Vector2 startingOffset = _appearance.PixelOffset;
                 Vector2 newPixelOffset = Vector2.Lerp(startingOffset, endAppearance.PixelOffset, factor);
 
                 _animatedAppearance.PixelOffset = (Vector2i)newPixelOffset;
             }
 
-            if (endAppearance.PixelOffset2 != _appearance.PixelOffset2) {
+            if ((vars & AnimatedVars.PixelOffset2) != 0) {
                 Vector2 startingOffset = _appearance.PixelOffset2;
                 Vector2 newPixelOffset = Vector2.Lerp(startingOffset, endAppearance.PixelOffset2, factor);
 
                 _animatedAppearance.PixelOffset2 = (Vector2i)newPixelOffset;
             }
 
-            if (!endAppearance.Transform.SequenceEqual(_appearance.Transform)) {
+            if ((vars & AnimatedVars.Transform) != 0) {
                 InterpolateTransform(_appearance.Transform, endAppearance.Transform, factor,
                     (animation.Flags & AnimationFlags.AnimationLinearTransform) != 0, _animatedAppearance.Transform);
             }
@@ -660,15 +731,14 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
                 toRemove ??= new();
                 toRemove.Add(animation);
-                if (_appearanceAnimationsLoops != 0) { //add it back to the list with the times updated
-                    if(_appearanceAnimationsLoops != -1 && animation.LastInSequence)
-                        _appearanceAnimationsLoops -= 1;
+                var sequence = animation.Sequence;
+                if (sequence.Loops != 0) { //add it back to the list with the times updated
+                    if(sequence.Loops != -1 && animation.LastInSequence)
+                        sequence.Loops -= 1;
                     toReAdd ??= new();
                     // One pass later. From the end of the list instead, a sequence's first step with ANIMATION_PARALLEL
                     // (TGMC's SpinAnimation) ran beside its own last step, and the spin went back and forth.
-                    var start = animation.Start + (_sequenceEnd - _sequenceStart);
-                    AppearanceAnimation repeatAnimation = new AppearanceAnimation(start, animation.Duration, animation.EndAppearance, animation.Easing, animation.Flags, animation.Delay, animation.LastInSequence, animation.Tag, animation.Command, animation.CommandRunner);
-                    toReAdd.Add(repeatAnimation);
+                    toReAdd.Add(animation.At(animation.Start + (sequence.End - sequence.Start)));
                 }
             }
         }
@@ -857,7 +927,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         return (angle, (c * a - s * d, c * b - s * e, s * a + c * d, s * b + c * e));
     }
 
-    private struct AppearanceAnimation(TimeSpan start, TimeSpan duration, ImmutableAppearance endAppearance, AnimationEasing easing, AnimationFlags flags, int delay, bool lastInSequence, string? tag, string? command, Action<string>? commandRunner) : IEquatable<AppearanceAnimation> {
+    private struct AppearanceAnimation(TimeSpan start, TimeSpan duration, ImmutableAppearance endAppearance, AnimationEasing easing, AnimationFlags flags, int delay, bool lastInSequence, string? tag, string? command, Action<string>? commandRunner, AnimatedVars vars, AnimationSequence sequence) : IEquatable<AppearanceAnimation> {
         public readonly TimeSpan Start = start;
         public readonly TimeSpan Duration = duration;
         public readonly ImmutableAppearance EndAppearance = endAppearance;
@@ -868,9 +938,22 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         public readonly string? Tag = tag;
         public readonly string? Command = command;
         public readonly Action<string>? CommandRunner = commandRunner;
+        /// <summary>The vars this step animates</summary>
+        public readonly AnimatedVars Vars = vars;
+        public readonly AnimationSequence Sequence = sequence;
+
+        public AppearanceAnimation WithEnd(ImmutableAppearance end) =>
+            new(Start, Duration, end, Easing, Flags, Delay, LastInSequence, Tag, Command, CommandRunner, Vars, Sequence);
+
+        public AppearanceAnimation At(TimeSpan start) =>
+            new(start, Duration, EndAppearance, Easing, Flags, Delay, LastInSequence, Tag, Command, CommandRunner, Vars, Sequence);
+
+        public AppearanceAnimation NotLast() =>
+            new(Start, Duration, EndAppearance, Easing, Flags, Delay, false, Tag, Command, CommandRunner, Vars, Sequence);
 
         public bool Equals(AppearanceAnimation other) {
-            return Start == other.Start &&
+            return ReferenceEquals(Sequence, other.Sequence) && Vars == other.Vars &&
+                Start == other.Start &&
                 Duration == other.Duration &&
                 EqualityComparer<ImmutableAppearance>.Default.Equals(EndAppearance, other.EndAppearance) &&
                 Easing == other.Easing &&

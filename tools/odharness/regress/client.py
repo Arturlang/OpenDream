@@ -447,6 +447,36 @@ def run_relayswap(case, golden):
     return fails
 
 
+def run_parallelstart(case, golden):
+    """A parallel animation runs beside an endless one, from the vars at the call (scenes/parallelstart: pixel_x set
+    to 0 and a 1 s slide to 16 in one tick, while a 40 s turn runs). OD drew no slide: the turn held every var
+    that differed from its start, and the parallel step started from the old pixel_x. The crate must pass places
+    between its ends (the turn alone moves it a few px)."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0)
+    xs, turns = set(), set()
+    try:
+        p.wait_ready()
+        t_end = time.time() + 4.5  # one 4 s cycle
+        while time.time() < t_end:
+            for s in p.screen()["sprites"]:
+                if s.get("name") == "crate":
+                    xs.add(round(s["x"]))
+                    turns.add(round(s["transform"][0], 2))
+            time.sleep(0.02)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    fails = []
+    # The crate is made and animated in one tick: the animation came before the crate, and OD dropped it
+    if len(turns) < 3:
+        fails.append(f"{case}: the crate did not turn (transform a {sorted(turns)})")
+    if not xs or max(xs) - min(xs) < 12:
+        fails.append(f"{case}: the crate did not slide (places {sorted(xs)})")
+    elif len([x for x in xs if min(xs) + 4 < x < max(xs) - 4]) < 2:
+        fails.append(f"{case}: the slide jumped, places {sorted(xs)}")
+    return fails
+
+
 def run_visturf(case, golden):
     """A turf in vis_contents (TGMC's open space shows the level below so): BYOND draws the turf and what is on it at
     the holder's place, each on its own plane. OD did not support turfs in vis_contents and drew nothing there."""
@@ -613,7 +643,7 @@ CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmac
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
-         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "visturf": run_visturf, "zsight": run_zsight}
+         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "visturf": run_visturf, "zsight": run_zsight}
 
 
 def main(a):
