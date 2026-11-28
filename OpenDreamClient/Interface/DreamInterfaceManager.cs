@@ -172,6 +172,13 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     public void Initialize() {
         SetupBaseDreamBinds();
 
+        // Off the server, the skin goes. Left in, its map drew a world that was gone: the draw threw, and after a
+        // reconnect the window stayed black
+        _client.RunLevelChanged += (_, args) => {
+            if (args.NewLevel == ClientRunLevel.Initialize && args.OldLevel >= ClientRunLevel.Connected)
+                Reset();
+        };
+
         Cursors = new(_clyde);
 
         _netManager.RegisterNetMessage<MsgUpdateStatPanels>(RxUpdateStatPanels);
@@ -1633,11 +1640,15 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         foreach (var window in Windows.Values){
             window.CloseChildWindow();
             window.UIElement.RemoveAllChildren();
+            // The main window's element sits in the state root; left there, a reconnect stacked a second one
+            window.UIElement.Orphan();
         }
 
         Windows.Clear();
         Menus.Clear();
         MacroSets.Clear();
+        // The main window keeps its id over a reconnect; left in, the next skin's load threw and the map never drew
+        ClydeWindowIdToControl.Clear();
 
         _inputManager.ResetAllBindings();
         SetupBaseDreamBinds();

@@ -61,6 +61,10 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
 
     public override void Shutdown() {
         CommandBinds.Unregister<MouseInputSystem>();
+        // Each connection makes a new map overlay (DMISpriteSystem); the old one's mouse map found nothing after a
+        // reconnect, so no click reached the world
+        _dreamViewOverlay = null;
+        _contextMenu.Orphan(); // Initialize makes a new one for the next connection
     }
 
     public bool HandleViewportEvent(ScalingViewport viewport, GUIBoundKeyEventArgs args, ControlDescriptor descriptor) {
