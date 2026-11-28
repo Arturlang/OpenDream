@@ -95,6 +95,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         component.BoundOffset = state.BoundOffset;
         component.BoundSize = state.BoundSize;
         component.Icon.SetAppearance(state.AppearanceId);
+        _appearanceSystem.SpriteArrived(uid); // animations that came before the atom
     }
 
     private void HandleTransformMove(EntityUid uid, TransformComponent component, ref MoveEvent args) {

@@ -79,6 +79,8 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     private readonly Dictionary<uint, List<Action<ImmutableAppearance>>> _appearanceLoadCallbacks = new();
     private readonly Dictionary<uint, DreamIcon> _turfIcons = new();
     private readonly Dictionary<EntityUid, List<AnimationEvent>> _waitingAnimations = new();
+    /// <summary>Animations of atoms that are not here yet: since when they wait</summary>
+    private readonly Dictionary<EntityUid, TimeSpan> _waitingSince = new();
     private readonly Dictionary<DreamFilter, ShaderInstance> _filterShaders = new();
 
     // The filters used this frame. Kept apart from the filters: a key that changes breaks the dictionary.
@@ -125,6 +127,8 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         _iconFrames.Clear();
         _turfFlicks.Clear();
         _movableFlicks.Clear();
+        _waitingAnimations.Clear();
+        _waitingSince.Clear();
     }
 
     public override void Update(float frameTime) {
@@ -236,6 +240,14 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                 return;
             }
 
+            // An atom made and animated in one tick: the animation can come before the atom. It was dropped, and
+            // the atom showed its end at once. It waits for the sprite now (SpriteArrived).
+            if (!_entityManager.HasComponent<DMISpriteComponent>(ent)) {
+                _waitingAnimations[ent] = new List<AnimationEvent> { e };
+                _waitingSince[ent] = _gameTiming.RealTime;
+                return;
+            }
+
             if (!TryRunAnimation(ent, e)) {
                 _waitingAnimations[ent] = new List<AnimationEvent> { e }; // not [e]: the sandbox forbids what that compiles to
                 LoadAppearance(e.TargetAppearanceId, _ => RunWaitingAnimations(ent));
@@ -268,9 +280,25 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         return true;
     }
 
+    /// <summary>A sprite's state came: animations that came before its atom run now</summary>
+    public void SpriteArrived(EntityUid ent) {
+        if (!_waitingSince.Remove(ent, out var since))
+            return;
+
+        // Much later the animation is over; do not play it late
+        if (_gameTiming.RealTime - since > TimeSpan.FromSeconds(2)) {
+            _waitingAnimations.Remove(ent);
+            return;
+        }
+
+        RunWaitingAnimations(ent);
+    }
+
     private void RunWaitingAnimations(EntityUid ent) {
         if (!_waitingAnimations.TryGetValue(ent, out var waiting))
             return;
+        if (!_entityManager.HasComponent<DMISpriteComponent>(ent))
+            return; // SpriteArrived runs them
 
         while (waiting.Count > 0) {
             if (!TryRunAnimation(ent, waiting[0])) {
