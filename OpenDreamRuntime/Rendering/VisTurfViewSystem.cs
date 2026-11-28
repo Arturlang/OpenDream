@@ -1,3 +1,4 @@
+using OpenDreamRuntime.Objects.Types;
 using Robust.Server.GameObjects;
 using Robust.Shared.Enums;
 using Robust.Shared.Map;
@@ -41,16 +42,25 @@ public sealed class VisTurfViewSystem : EntitySystem {
             to.Remove(toZ);
     }
 
-    public override void Update(float frameTime) {
+    public override void Update(float frameTime) => PlaceViewPoints();
+
+    /// <summary>Puts each client's view points on the levels its eye sees. DreamManager calls it after the DM tick
+    /// too: a z change in the tick had the old points for a tick, and the level below blinked out.</summary>
+    public void PlaceViewPoints() {
         foreach (var connection in _dreamManager.Connections) {
             if (connection.Session is not { } session)
                 continue;
 
             _wanted.Clear();
-            var eye = connection.Eye;
-            if (eye != null && _links.Count > 0 && eye.Z > 0) {
-                CollectLevels(eye.Z, 0);
-                _wanted.Remove(eye.Z);
+            // The eye is a movable or a turf
+            var (eyeX, eyeY, eyeZ) = connection.Eye switch {
+                DreamObjectMovable movable => (movable.Position.X, movable.Position.Y, movable.Z),
+                DreamObjectTurf turf => (turf.X, turf.Y, turf.Z),
+                _ => (0, 0, 0)
+            };
+            if (eyeZ > 0 && _links.Count > 0) {
+                CollectLevels(eyeZ, 0);
+                _wanted.Remove(eyeZ);
             }
 
             if (!_viewPoints.TryGetValue(session, out var points)) {
@@ -73,9 +83,8 @@ public sealed class VisTurfViewSystem : EntitySystem {
             if (_wanted.Count == 0)
                 continue;
 
-            var place = eye!.Position;
             foreach (var z in _wanted) {
-                var coords = new MapCoordinates(place.X, place.Y, new MapId(z));
+                var coords = new MapCoordinates(eyeX, eyeY, new MapId(z));
                 if (points.TryGetValue(z, out var point) && !Deleted(point)) {
                     if (_transform.GetMapCoordinates(point) != coords)
                         _transform.SetMapCoordinates(point, coords);

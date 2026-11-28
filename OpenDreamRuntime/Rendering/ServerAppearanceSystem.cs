@@ -197,7 +197,9 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     /// Entity-less animations (turfs, images) still have to go to everyone.
     /// </summary>
     private void RaiseAnimationEvent(EntityUid entity, AnimationEvent animationEvent) {
-        if (entity.IsValid())
+        // An entity in nullspace (screen object, image, vis_contents member: TGMC's parallax layers) is in no PVS
+        // range, and Filter.Pvs sent its animations to no one
+        if (entity.IsValid() && Transform(entity).MapID != MapId.Nullspace)
             RaiseNetworkEvent(animationEvent, Filter.Pvs(entity));
         else
             RaiseNetworkEvent(animationEvent); // TODO: Filter for non-entities

@@ -330,6 +330,9 @@ public sealed class InterfaceMacro : InterfaceElement {
             return;
         if (_isRelease)
             return;
+        // Typing in a text field: the key is the field's (SS13 binds a macro to every key)
+        if (_uiManager.KeyboardFocused != null)
+            return;
         InterfaceManager.RunCommand(Command, _isRepeating);
     }
 
@@ -356,10 +359,9 @@ public sealed class InterfaceMacro : InterfaceElement {
             Mod1 = keybind.Shift ? Key.Shift : Key.Unknown,
             Mod2 = keybind.Ctrl ? Key.Control : Key.Unknown,
             Mod3 = keybind.Alt ? Key.Alt : Key.Unknown,
-            // Lets the UI claim the key first, so a macro does not fire while the user is
-            // typing in a text field. SS13 binds a macro to every key, so without this the
-            // macro eats every keystroke and nothing can be typed into an input.
-            CanFocus = true,
+            // Not CanFocus: Robust then handles the key as a click at the mouse and takes the keyboard from the
+            // focused control (TGMC's say box lost Esc to the Escape macro while the mouse was over the map).
+            // OnMacroPress skips the macro while a control has the keyboard instead.
         };
     }
 }

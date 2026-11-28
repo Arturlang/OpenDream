@@ -303,6 +303,9 @@ public sealed partial class DreamManager {
 
             // Before PVS reads the sprites
             _atomManager.RegisterPendingAppearances();
+            // Eyes that changed level in this tick see the levels below them in this tick's states
+            if (_entityManager.EntitySysManager.TryGetEntitySystem<Rendering.VisTurfViewSystem>(out var visTurfView))
+                visTurfView.PlaceViewPoints(); // not in the unit test world
 
             WorldInstance.Cpu = WorldInstance.TickUsage;
         }

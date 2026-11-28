@@ -339,6 +339,16 @@ internal static class TestProbeHook {
                         interfaceManager.RunCommand(parts[3]);
                         break;
                     }
+                    case "js":
+                        // js CONTROL SCRIPT: run a script in a browser control's page (it can report with odlog)
+                        if (interfaceManager.FindElementWithId(parts[2]) is Controls.ControlBrowser browser) {
+                            browser.TestRunScript(parts[3]);
+                            Write(resources, root, id, new() { ["done"] = "js" });
+                        } else {
+                            Write(resources, root, id, Error($"no browser '{parts[2]}'"));
+                        }
+
+                        break;
                     case "keys":
                         // keys TEXT: SendKeys syntax, to whatever has keyboard focus (as the OS window's key events)
                         Write(resources, root, id, new() { ["done"] = Prompts.PromptTestHook.SendKeys(parts[2]) });
