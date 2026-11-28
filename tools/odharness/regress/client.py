@@ -440,6 +440,24 @@ def run_visturf(case, golden):
     return fails
 
 
+def run_zsight(case, golden):
+    """An opaque object on the level below a hole does not block sight on the level above (scenes/zsight). After a
+    z change OD took the entities for sight from the old level: a TGMC hatch below an open space hid all behind it."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 3, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        time.sleep(1.5)
+        rows = p.tiles()["rows"]
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    eye_row = next((r for r in rows if "@" in r), None)
+    if eye_row is None:
+        return [f"{case}: no eye in tile rows {rows}"]
+    east = eye_row[eye_row.index("@") + 1:eye_row.index("@") + 3]
+    return [] if east == ".." else [f"{case}: tiles east of the player {east!r}, want '..' (rows {rows}, opaque {p.tiles().get("opaque")})"]
+
+
 def run_easing(case, golden):
     """Each easing curve with no flag, EASE_IN, EASE_OUT and both (scenes/easing), against BYOND's curves filmed with
     odh.py film (golden: progress at each tenth of the move). OD clients kept the default tick rate, so animations
@@ -547,7 +565,7 @@ CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmac
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
          "floatlayers": run_floatlayers, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
-         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "visturf": run_visturf}
+         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "visturf": run_visturf, "zsight": run_zsight}
 
 
 def main(a):

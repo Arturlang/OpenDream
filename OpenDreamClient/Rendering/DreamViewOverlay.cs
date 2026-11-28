@@ -393,7 +393,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
         using (_prof.Group("lookup")) {
             //TODO use a sprite tree.
             //the scaling is to attempt to prevent pop-in, by getting sprites that are *just* offscreen
-            _lookupSystem.GetEntitiesIntersecting(args.MapId, worldAABB.Scale(1.2f), EntitiesInView, MapLookupFlags);
+            // The lookup adds to the set. Not cleared, it kept all entities seen before, also those of other levels:
+            // after a z change they blocked sight and were drawn. The eye's level, as the tiles: for a frame after a
+            // z change the viewport's map is still the old one.
+            EntitiesInView.Clear();
+            _lookupSystem.GetEntitiesIntersecting(eyeCoords.MapId, worldAABB.Scale(1.2f), EntitiesInView, MapLookupFlags);
             _visTurfContents.Clear();
             _visTurfArea = worldAABB.Scale(1.2f);
         }

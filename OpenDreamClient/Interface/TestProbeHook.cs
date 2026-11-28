@@ -197,6 +197,19 @@ internal static class TestProbeHook {
                             : cfg.GetCVarType(parts[2]) == typeof(bool) ? bool.Parse(parts[3]) : parts[3]);
                         Write(resources, root, id, new() { ["done"] = "cvar" });
                         break;
+                    case "tiles":
+                        // Tile visibility around the eye, north row first: @ eye, . seen, # seen opaque,
+                        // % hidden opaque, space hidden, ? no tile
+                        if (!overlayManager.TryGetOverlay<DreamViewOverlay>(out var tilesOverlay)) {
+                            Write(resources, root, id, Error("no map overlay"));
+                            break;
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["rows"] = tilesOverlay.ProbeTileRows().ConvertAll(r => (object?)r),
+                            ["opaque"] = tilesOverlay.ProbeOpaqueEntities.ConvertAll(r => (object?)r)
+                        });
+                        break;
                     case "focus":
                         // The skin control ("window.control") that has keyboard focus, or the UI type, or null
                         Write(resources, root, id, new() { ["focus"] = FocusedControl(interfaceManager) });

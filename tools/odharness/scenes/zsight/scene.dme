@@ -1,0 +1,3 @@
+// An opaque object on the level below a hole does not block sight on the level above
+#include "skin.dmf"
+#include "scene.dm"
