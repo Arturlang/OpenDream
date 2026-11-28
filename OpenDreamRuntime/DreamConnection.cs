@@ -10,6 +10,7 @@ using OpenDreamRuntime.Resources;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Network.Messages;
 using Robust.Shared.Enums;
+using Robust.Shared.Map;
 using Robust.Shared.Player;
 using Robust.Shared.Utility;
 using SpaceWizards.Sodium;
@@ -58,15 +59,38 @@ public sealed partial class DreamConnection {
         }
     }
 
-    [ViewVariables] public DreamObjectMovable? Eye {
+    /// <summary>client.eye: a movable, or a turf (TGMC rappel and camera views)</summary>
+    [ViewVariables] public DreamObjectAtom? Eye {
         get;
         set {
             value?.IncRef();
             field?.DecRef();
             field = value;
             if (Session != null)
-                _playerManager.SetAttachedEntity(Session, field?.Entity);
+                _playerManager.SetAttachedEntity(Session, EyeEntity(field));
         }
+    }
+
+    // A turf is no entity: the view is attached to this marker on the turf
+    private EntityUid _turfEye;
+
+    private EntityUid? EyeEntity(DreamObjectAtom? eye) {
+        if (eye is not DreamObjectTurf turf) {
+            if (_turfEye.IsValid()) {
+                _entityManager.QueueDeleteEntity(_turfEye);
+                _turfEye = EntityUid.Invalid;
+            }
+
+            return (eye as DreamObjectMovable)?.Entity;
+        }
+
+        var level = IoCManager.Resolve<Map.IDreamMapManager>().GetZLevelEntity(turf.Z);
+        var place = new EntityCoordinates(level, new Vector2(turf.X, turf.Y));
+        if (_turfEye.IsValid() && !_entityManager.Deleted(_turfEye))
+            _entityManager.System<SharedTransformSystem>().SetCoordinates(_turfEye, place);
+        else
+            _turfEye = _entityManager.SpawnEntity(null, place);
+        return _turfEye;
     }
 
     [ViewVariables]

@@ -934,6 +934,9 @@ internal sealed partial class ControlBrowser : InterfaceControl {
 
     private static int _injectionSequence;
 
+    /// <summary>Test probe "js": runs a script in the page</summary>
+    public void TestRunScript(string script) => InjectScript(script, "test");
+
     /// <summary>
     /// Central funnel for every script we inject into this browser.
     ///

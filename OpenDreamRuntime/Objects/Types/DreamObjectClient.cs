@@ -141,13 +141,13 @@ public sealed class DreamObjectClient : DreamObject {
                 break;
             case "eye": {
                 value.TryGetValueAsDreamObject<DreamObjectAtom>(out var newEye);
-                if (newEye is not (DreamObjectMovable or null)) {
-                    throw new DMException($"Cannot set eye to non-movable {value}"); // TODO: You can set it to a turf
+                if (newEye is not (DreamObjectMovable or DreamObjectTurf or null)) {
+                    throw new DMException($"Cannot set eye to {value}");
                 }
 
                 newEye?.IncRef();
                 Connection.Eye?.DecRef();
-                Connection.Eye = newEye as DreamObjectMovable;
+                Connection.Eye = newEye;
                 break;
             }
             case "view": {

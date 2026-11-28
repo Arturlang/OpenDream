@@ -146,9 +146,11 @@ public abstract class InterfaceControl : InterfaceElement {
                 if (manualWinset)
                     Window?.UpdateAnchorPosition(this);
                 break;
-            // TGMC's T key: winset tgui_say.browser focus=true, also when the say box is shown already
+            // TGMC's T key: winset tgui_say.browser focus=true, also when the say box is shown already. Not in a
+            // hidden window: TGMC sets it on the hidden say box at login (admin F3/F4 macros), and the box then
+            // took every key and the mob could not move.
             case "focus":
-                if (new DMFPropertyBool(value).Value)
+                if (new DMFPropertyBool(value).Value && Window?.WindowDescriptor.IsVisible.Value != false)
                     Focus();
                 break;
             case "pos":
