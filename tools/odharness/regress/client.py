@@ -383,10 +383,41 @@ def run_relayswap(case, golden):
         r = p.framewatch(1500)
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
-    lost = [x for x in r["lost"] if "r*game" in x]
+    lost = [x for x in r["lost"] if "r*game|10" in x]
+    fails = []
     if r["not_drawn"] or lost:
-        return [f"{case}: {len(lost)} frames without the relay, {r['not_drawn']} not drawn; {lost[:6]}"]
-    return []
+        fails.append(f"{case}: {len(lost)} frames without the relay, {r['not_drawn']} not drawn; {lost[:6]}")
+    # The first body's extra relay went with that body; a screen object with no screen_loc must not keep it
+    if "r*game|11" in r.get("last_planes", ""):
+        fails.append(f"{case}: the removed relay is still drawn: {r['last_planes']}")
+    return fails
+
+
+def run_visturf(case, golden):
+    """A turf in vis_contents (TGMC's open space shows the level below so): BYOND draws the turf and what is on it at
+    the holder's place, each on its own plane. OD did not support turfs in vis_contents and drew nothing there."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 2, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        time.sleep(1)
+        sprites = p.screen()["sprites"]
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    mob = next((s for s in sprites if s["icon_state"] == "mob"), None)
+    if mob is None:
+        return [f"{case}: no player sprite"]
+    fails = []
+    for state, plane in (("below", -5), ("crate", -4)):
+        got = [s for s in sprites if s["icon_state"] == state]
+        if not got:
+            fails.append(f"{case}: {state} from the level below not drawn in the hole")
+            continue
+        s = got[0]
+        if (round(s["x"] - mob["x"]), round(s["y"] - mob["y"])) != (32, 0) or s["plane"] != plane:
+            fails.append(f"{case}: {state} at {s['x'] - mob['x']:.0f},{s['y'] - mob['y']:.0f} from the player on "
+                         f"plane {s['plane']}, BYOND 32,0 on plane {plane}")
+    return fails
 
 
 def run_easing(case, golden):
@@ -496,7 +527,7 @@ CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmac
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
          "floatlayers": run_floatlayers, "turfflip": run_turfflip,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
-         "sayfocus": run_sayfocus, "relayswap": run_relayswap}
+         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "visturf": run_visturf}
 
 
 def main(a):

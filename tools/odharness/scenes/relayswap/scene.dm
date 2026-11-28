@@ -29,6 +29,15 @@
 	render_source = "*game"
 	appearance_flags = KEEP_TOGETHER
 
+// Only the first body has this relay: when it goes, it must go for good
+/atom/movable/screen/relay/once
+	plane = 11
+
+// TGMC keeps objects with no screen_loc in client.screen. They are not drawn, and are not "on their way": OD held
+// old relays while any screen object was on its way, so the relay above stayed, at its old place, for good.
+/atom/movable/screen/no_loc
+	screen_loc = null
+
 var/swaps = 0
 
 /mob/body
@@ -49,7 +58,10 @@ var/swaps = 0
 	// A new look each time, as a new HUD: the client does not have it yet
 	relay.alpha = 255 - swaps % 50
 	hud = list(master, relay)
+	if(swaps == 1)
+		hud += new /atom/movable/screen/relay/once
 	client.screen += hud
+	client.screen += new /atom/movable/screen/no_loc
 	spawn(10)
 		if(client)
 			var/mob/body/next = new
