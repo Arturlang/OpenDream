@@ -163,4 +163,8 @@ public abstract class InterfaceControl : InterfaceElement {
 
     public virtual void Output(string value, string? data) {
     }
+
+    /// <summary>Gives keyboard focus to the part of the control that takes keys</summary>
+    public virtual void Focus() {
+    }
 }

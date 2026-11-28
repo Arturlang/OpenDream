@@ -95,6 +95,10 @@ class Probe:
         """Run a client command as if typed, e.g. '.winset map.right-click=false'"""
         return self.send("command", text)
 
+    def focus(self):
+        """{focus: "window.control"} that has keyboard focus (a UI type name if not a skin control, or None)"""
+        return self.send("focus")
+
     def context_close(self):
         return self.send("context_close")
 

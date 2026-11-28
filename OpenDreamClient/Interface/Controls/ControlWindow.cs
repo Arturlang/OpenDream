@@ -39,6 +39,7 @@ public sealed partial class ControlWindow : InterfaceControl {
     /// The skin size last pushed to the OS window, so a size the user dragged to is not
     /// snapped back on every unrelated descriptor update.
     private Vector2i? _appliedSize;
+    private bool _wasVisible;
 
     private string _currentStatus = string.Empty;
 
@@ -103,6 +104,7 @@ public sealed partial class ControlWindow : InterfaceControl {
             }
 
             _myWindow = (null, _myWindow.clydeWindow);
+            _wasVisible = false;
         };
         window.StartupLocation = startupLocation ?? WindowStartupLocation.CenterOwner;
         window.Owner = useMainWindowOwner ? owner ?? _clyde.MainWindow : owner;
@@ -273,6 +275,12 @@ public sealed partial class ControlWindow : InterfaceControl {
             clydeWindow.IsVisible = WindowDescriptor.IsVisible.Value;
         }
 
+        // As BYOND: a window that is shown gets keyboard focus (TGMC's say box is typed into at once, Esc closes it)
+        var visible = WindowDescriptor.IsVisible.Value;
+        if (visible && !_wasVisible && !WindowDescriptor.IsDefault.Value)
+            FocusFirstControl();
+        _wasVisible = visible;
+
         // CreateWindow() sizes the windows it makes, but the default window is Robust's
         // main window and already exists by the time the skin loads - so nothing ever
         // applied its `size`, and it opened at the engine default instead.
@@ -284,6 +292,15 @@ public sealed partial class ControlWindow : InterfaceControl {
                 (osWindow.SetWidth, osWindow.SetHeight) = (size.X, size.Y);
             else if (clydeWindow != null)
                 clydeWindow.Size = size;
+        }
+    }
+
+    private void FocusFirstControl() {
+        foreach (var child in ChildControls) {
+            if (child is ControlBrowser or ControlInput && child.UIElement.Visible) {
+                child.Focus();
+                return;
+            }
         }
     }
 

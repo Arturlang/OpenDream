@@ -187,6 +187,10 @@ internal static class TestProbeHook {
                         interfaceManager.RunCommand(string.Join('\t', parts[2..]));
                         Write(resources, root, id, new() { ["done"] = "command" });
                         break;
+                    case "focus":
+                        // The skin control ("window.control") that has keyboard focus, or the UI type, or null
+                        Write(resources, root, id, new() { ["focus"] = FocusedControl(interfaceManager) });
+                        break;
                     case "context_close":
                         systems.GetEntitySystem<MouseInputSystem>().ContextMenu.CloseAll();
                         Write(resources, root, id, new() { ["done"] = "context_close" });
@@ -214,6 +218,23 @@ internal static class TestProbeHook {
     }
 
     private static Dictionary<string, object?> Error(string message) => new() { ["error"] = message };
+
+    private static string? FocusedControl(IDreamInterfaceManager interfaceManager) {
+        var focused = IoCManager.Resolve<Robust.Client.UserInterface.IUserInterfaceManager>().KeyboardFocused;
+        if (focused == null)
+            return null;
+
+        foreach (var (windowId, window) in interfaceManager.Windows) {
+            foreach (var control in window.ChildControls) {
+                for (var c = focused; c != null; c = c.Parent) {
+                    if (c == control.UIElement)
+                        return $"{windowId}.{control.Id.Value}";
+                }
+            }
+        }
+
+        return focused.GetType().Name;
+    }
 
     private static (Vector2 Relative, ScreenCoordinates Global)? MapPoint(IDreamInterfaceManager interfaceManager, float x, float y) {
         var map = interfaceManager.DefaultMap;

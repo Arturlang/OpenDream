@@ -369,6 +369,8 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
         }
     }
 
+    public override void Focus() => _textBox.GrabKeyboardFocus();
+
     public override void SetProperty(string property, string value, bool manualWinset = false) {
         switch (property) {
             case "focus":
