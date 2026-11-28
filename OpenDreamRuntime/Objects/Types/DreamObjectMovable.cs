@@ -81,7 +81,12 @@ public class DreamObjectMovable : DreamObjectAtom {
     public DreamObjectMovable(DreamObjectDefinition objectDefinition) : base(objectDefinition) {
         Entity = AtomManager.CreateMovableEntity(this);
         SpriteComponent = EntityManager.GetComponent<DMISpriteComponent>(Entity);
-        UpdateSpriteBoundOffset();
+        // Bounds set at compile time
+        _boundX = DefinitionBound("bound_x");
+        _boundY = DefinitionBound("bound_y");
+        _boundWidth = DefinitionBound("bound_width");
+        _boundHeight = DefinitionBound("bound_height");
+        UpdateSpriteBounds();
 
         _transformComponent = EntityManager.GetComponent<TransformComponent>(Entity);
     }
@@ -236,16 +241,17 @@ public class DreamObjectMovable : DreamObjectAtom {
             case "bound_x":
                 value.TryGetValueAsFloat(out var boundX);
                 _boundX = boundX;
-                UpdateSpriteBoundOffset();
+                UpdateSpriteBounds();
                 break;
             case "bound_y":
                 value.TryGetValueAsFloat(out var boundY);
                 _boundY = boundY;
-                UpdateSpriteBoundOffset();
+                UpdateSpriteBounds();
                 break;
             case "bound_width":
                 value.TryGetValueAsFloat(out var boundWidth);
                 _boundWidth = boundWidth;
+                UpdateSpriteBounds();
                 break;
             case "step_size":
                 // A step size of 0 is the icon size
@@ -255,6 +261,7 @@ public class DreamObjectMovable : DreamObjectAtom {
             case "bound_height":
                 value.TryGetValueAsFloat(out var boundHeight);
                 _boundHeight = boundHeight;
+                UpdateSpriteBounds();
                 break;
             case "particles":
                 value.TryGetValueAsDreamObject<DreamObjectParticles>(out var particles);
@@ -344,10 +351,17 @@ public class DreamObjectMovable : DreamObjectAtom {
         }
     }
 
-    private void UpdateSpriteBoundOffset() {
+    private double? DefinitionBound(string name) {
+        return ObjectDefinition.Variables.TryGetValue(name, out var value) && value.TryGetValueAsFloat(out var f) ? f : null;
+    }
+
+    private void UpdateSpriteBounds() {
+        var iconSize = DreamManager.WorldInstance.IconSize;
         var boundX = (int)MathF.Round((float)(_boundX ?? 0));
         var boundY = (int)MathF.Round((float)(_boundY ?? 0));
-        AtomManager.SetMovableBoundOffset(this, (boundX, boundY));
+        var width = (int)MathF.Round((float)(_boundWidth ?? iconSize));
+        var height = (int)MathF.Round((float)(_boundHeight ?? iconSize));
+        AtomManager.SetMovableBounds(this, (boundX, boundY), (width, height));
     }
 
     public override bool TryGetPixelPosition(out float x, out float y, out int z) {

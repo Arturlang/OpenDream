@@ -13,4 +13,8 @@ public sealed partial class DMISpriteComponent : SharedDMISpriteComponent {
 
     [Access(typeof(DMISpriteSystem))]
     [ViewVariables] public Vector2i BoundOffset;
+
+    /// <summary>bound_width and bound_height in pixels</summary>
+    [Access(typeof(DMISpriteSystem))]
+    [ViewVariables] public Vector2i BoundSize;
 }

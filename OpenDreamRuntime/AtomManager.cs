@@ -592,8 +592,8 @@ public sealed partial class AtomManager {
         DMISpriteSystem?.SetSpriteScreenLocation(new(movable.Entity, movable.SpriteComponent), screenLocation);
     }
 
-    public void SetMovableBoundOffset(DreamObjectMovable movable, Vector2i boundOffset) {
-        DMISpriteSystem?.SetSpriteBoundOffset(new(movable.Entity, movable.SpriteComponent), boundOffset);
+    public void SetMovableBounds(DreamObjectMovable movable, Vector2i boundOffset, Vector2i boundSize) {
+        DMISpriteSystem?.SetSpriteBounds(new(movable.Entity, movable.SpriteComponent), boundOffset, boundSize);
     }
 
     public void SetSpriteAppearance(Entity<DMISpriteComponent> ent, MutableAppearance appearance) {

@@ -248,6 +248,26 @@ def run_floatlayers(case, golden):
     return [] if order == want else [f"{case}: draw order {order}, BYOND {want}"]
 
 
+def run_sidebounds(case, golden):
+    """SIDE_MAP: where bounds overlap, layer decides, not the row (scenes/sidebounds). OD drew TGMC's tram
+    subfloor (one object, bounds over the whole tram) over the floor tiles on it, and ignored compile-time bounds."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    try:
+        s = p.wait_ready()
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    order = [x["name"] for x in s["sprites"] if x["name"] in ("platA", "platB", "platC", "floorA", "floorB", "floorC")]
+    fails = []
+    for plat, top in (("platA", "floorA"), ("platB", "floorB"), ("platC", "floorC")):
+        if plat not in order or top not in order:
+            fails.append(f"{case}: {plat} or {top} not drawn: {order}")
+        elif order.index(plat) > order.index(top):
+            fails.append(f"{case}: {plat} drawn over {top} (draw order {order}; layer, sort row "
+                         f"{[(x['name'], x['layer'], x.get('sort_row')) for x in s['sprites'] if x['name'] in order]})")
+    return fails
+
+
 def run_ktturn(case, golden):
     """A KEEP_TOGETHER object with a 90 degree transform (a lying TGMC human) is clicked where it is drawn
     (scenes/ktturn). The mouse map turned the group's texture about its own centre, not about the main icon, so
@@ -525,7 +545,7 @@ def run_animations(case, golden):
 
 CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
-         "floatlayers": run_floatlayers, "turfflip": run_turfflip,
+         "floatlayers": run_floatlayers, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "visturf": run_visturf}
 

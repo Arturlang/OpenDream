@@ -8,6 +8,8 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public DreamIcon? MainIcon;
     public Vector2 Position;
     public Vector2 SortPosition;
+    /// <summary>Rows the atom's bounds cover, from SortPosition to the north. Side-map sort uses it.</summary>
+    public int FootprintRows = 1;
     public MapFormat MapFormat;
     public int Plane; //true plane value may be different from appearance plane value, due to special flags
     public float Layer; //ditto for layer
@@ -69,6 +71,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         MainIcon = null;
         Position = Vector2.Zero;
         SortPosition = Vector2.Zero;
+        FootprintRows = 1;
         MapFormat = MapFormat.TopDown;
         Plane = 0;
         Layer = 0;
@@ -173,7 +176,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
                     return val;
                 }
             } else {
-                val = MathF.Floor(other.SortPosition.Y - 0.5f).CompareTo(MathF.Floor(SortPosition.Y - 0.5f));
+                val = other.SortRow.CompareTo(SortRow);
                 if (val != 0) {
                     return val;
                 }
@@ -208,4 +211,11 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
 
         return SortIndex.CompareTo(other.SortIndex);
     }
+
+    /// <summary>
+    /// Side-map row. Bounds of more rows sort in their north row: "the layer var only matters when icons overlap
+    /// each other in the physical space" (BYOND reference), and TGMC's tram floor tiles (2.58) draw over the one
+    /// tram subfloor (2.57) whose bounds cover them all. A pairwise overlap test is not a total order.
+    /// </summary>
+    public int SortRow => (int)MathF.Floor(SortPosition.Y - 0.5f) + FootprintRows - 1;
 }
