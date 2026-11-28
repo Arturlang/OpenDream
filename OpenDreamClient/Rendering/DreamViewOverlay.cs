@@ -333,6 +333,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var ms = _perfWatch.Elapsed.TotalMilliseconds;
         _perfTotalMs += ms;
         _perfWorstMs = Math.Max(_perfWorstMs, ms);
+        TestProbeHook.FramesDrawn++;
         if (++_perfFrames >= 120 && _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugRenderPerf)) {
             _sawmill.Info(
                 $"RENDERPERF avg={_perfTotalMs / _perfFrames:F2}ms worst={_perfWorstMs:F2}ms " +

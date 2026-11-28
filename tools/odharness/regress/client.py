@@ -20,8 +20,18 @@ from probe import Probe, ProbeError  # noqa: E402
 TOLERANCE = 0.1  # tiles
 
 
+# One OD client for all OD-only scenes (odh.py scene --reuse): each case gets the same cvars, so the client of the
+# last case can join the next scene's server. A client start costs about 4 s a case.
+SCENE_CVARS = ["--cvar", "opendream.test_probe_dir=odprobe", "--cvar", "opendream.test_prompt_dir=odprompt"]
+
+
 def odh(*args):
-    r = subprocess.run([sys.executable, "-I", str(ODH), *map(str, args)], capture_output=True, text=True,
+    args = [str(x) for x in args]
+    if args[0] == "scene" and "--od-only" in args:
+        drop = {i for i, x in enumerate(args) if x == "--cvar"} | {i + 1 for i, x in enumerate(args) if x == "--cvar"}
+        args = [x for i, x in enumerate(args) if i not in drop and x != "--shot"] + SCENE_CVARS + ["--reuse"] + \
+            ([] if "--shot" in args else ["--no-shot"])
+    r = subprocess.run([sys.executable, "-I", str(ODH), *args], capture_output=True, text=True,
                        encoding="utf-8", errors="replace")
     if r.returncode:
         raise RuntimeError(f"odh {' '.join(map(str, args))} failed:\n{r.stdout[-1500:]}{r.stderr[-1500:]}")
@@ -74,7 +84,7 @@ def run_layout(case, golden):
         by = tiles(boxes(OUT / f"scene_{case}_by.png", palette))
         golden_file.write_text(json.dumps(by, indent=1, sort_keys=True), "utf-8")
     else:
-        odh("scene", case, 900, 700, "--od-only")
+        odh("scene", case, 900, 700, "--od-only", "--shot")
     want = json.loads(golden_file.read_text("utf-8"))
     got = tiles(boxes(OUT / f"scene_{case}_od.png", palette))
     fails = []
@@ -124,6 +134,8 @@ def run_tgmacros(case, golden):
     """TGMC makes its Any and Any+UP macros with winset at runtime. OD read the winset name "Any+UP" as "Any UP",
     did not register it, and sent no key release: TGMC kept every key held and the mob stopped moving."""
     events = HERE.parent / "scenes" / case / "events_od.txt"
+    log = OUT / "scene_od_client.log"
+    log_from = log.stat().st_size if log.exists() else 0  # the reused client's log holds the scenes before
     odh("scene", case, 640, 480, "--od-only", "--wait", 3)
     odh("hold", "od", "D", 300, "--scene")
     deadline = time.time() + 3
@@ -138,7 +150,9 @@ def run_tgmacros(case, golden):
         fails.append(f"{case}: no KeyDown for D")
     if "up D held=[]" not in text:
         fails.append(f"{case}: no KeyUp for D (key stays held)")
-    client_log = (OUT / "scene_od_client.log").read_text("utf-8", "replace")
+    with open(log, "rb") as f:
+        f.seek(log_from)
+        client_log = f.read().decode("utf-8", "replace")
     fails += [f"{case}: {ln.strip()[:150]}" for ln in client_log.splitlines() if "Invalid keybind" in ln]
     return fails
 
@@ -267,6 +281,25 @@ def run_sidebounds(case, golden):
             fails.append(f"{case}: {plat} drawn over {top} (draw order {order}; layer, sort row "
                          f"{[(x['name'], x['layer'], x.get('sort_row')) for x in s['sprites'] if x['name'] in order]})")
     return fails
+
+
+def run_reconnect(case, golden):
+    """A client that leaves a server and joins a new one (a server restart; here odh.py scene --reuse) loads the new
+    skin and draws the map. OD kept the old main window id: the skin load threw (key "Window 1") and the map
+    never drew again; it kept the old server's resources by id, so no icon loaded (black map, no clicks). Goes
+    from scenes/floatlayers (cards.dmi) to scenes/visturf (tiles.dmi) and picks the player."""
+    odh("scene", "floatlayers", 400, 400, "--od-only", "--wait", 0)
+    try:
+        odh("scene", "visturf", 400, 400, "--od-only", "--wait", 0)
+        p = Probe("odprobe")
+        s = p.wait_ready(10)
+        mob = next((x for x in s["sprites"] if x["icon_state"] == "mob"), None)
+        if mob is None:
+            return [f"{case}: no player sprite after the reconnect"]
+        got = p.pick(mob["x"] + mob["w"] / 2, mob["y"] + mob["h"] / 2)
+    except (RuntimeError, ProbeError) as e:
+        return [f"{case}: second connect: {str(e)[-300:]}"]
+    return [] if got.get("atom") else [f"{case}: pick on the player after the reconnect gave {got}"]
 
 
 def run_ktturn(case, golden):
@@ -576,7 +609,7 @@ def run_animations(case, golden):
 
 CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
-         "floatlayers": run_floatlayers, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
+         "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "visturf": run_visturf, "zsight": run_zsight}
 
