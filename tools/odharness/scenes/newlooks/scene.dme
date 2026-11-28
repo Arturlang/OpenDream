@@ -1,0 +1,2 @@
+// An object with a new look each tick: the client must have each appearance when the state that uses it comes
+#include "scene.dm"

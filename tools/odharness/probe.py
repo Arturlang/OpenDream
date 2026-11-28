@@ -127,6 +127,23 @@ class Probe:
         """Left button down at the point: MouseDown(), and the start of a Click() or a drag"""
         return self.send("press", x, y)
 
+    def movetime(self, icon_state, command):
+        """Run a client command; ms to the first frame the map entity with that icon_state moved (timed inside
+        the client). {ms, moved}"""
+        return self.send("movetime", icon_state, command)
+
+    def keys(self, text):
+        """Keys to the focused control, SendKeys syntax ({ESC}, ^{ENTER}, letters)"""
+        return self.send("keys", text)
+
+    def winget(self, control, prop):
+        """The client's winget value, as text"""
+        return self.send("winget", control, prop).get("value")
+
+    def wheel(self, x, y, notches, *mods):
+        """Wheel turn at the point (+ up), with modifier keys 'shift', 'ctrl', 'alt' held: MouseWheel()"""
+        return self.send("wheel", x, y, notches, *mods)
+
     def release(self, x, y):
         """Left button up at the point: MouseUp(), then Click() or MouseDrop()"""
         return self.send("release", x, y)
