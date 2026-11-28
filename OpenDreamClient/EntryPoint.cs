@@ -60,6 +60,10 @@ public sealed partial class EntryPoint : GameClient {
         IoCManager.InjectDependencies(this);
 
         _configurationManager.OverrideDefault(CVars.NetPredict, false);
+        // Apply each game state when it comes, as BYOND. Robust's default kept 4 states (interp + buffer 2): a key moved
+        // the mob ~270 ms later at 20 fps, 130 ms with this. OD glides atoms itself, so interp gave nothing.
+        _configurationManager.OverrideDefault(CVars.NetInterp, false);
+        _configurationManager.OverrideDefault(CVars.NetBufferSize, 0);
         _configurationManager.OverrideDefault(CVars.ResAutoScaleEnabled, false); // Fixes weird scaling when sizing windows too small
 
         // DM worlds assume the client knows about everything BYOND would send it. Large

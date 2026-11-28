@@ -146,6 +146,11 @@ public abstract class InterfaceControl : InterfaceElement {
                 if (manualWinset)
                     Window?.UpdateAnchorPosition(this);
                 break;
+            // TGMC's T key: winset tgui_say.browser focus=true, also when the say box is shown already
+            case "focus":
+                if (new DMFPropertyBool(value).Value)
+                    Focus();
+                break;
             case "pos":
                 var pos = new DMFPropertyPos(value);
                 ControlDescriptor.Pos = pos;

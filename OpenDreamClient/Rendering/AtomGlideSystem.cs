@@ -19,6 +19,7 @@ public sealed partial class AtomGlideSystem : EntitySystem {
     [Dependency] private TransformSystem _transformSystem = default!;
     [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private IDreamInterfaceManager _interfaceManager = default!;
+    [Dependency] private Robust.Shared.Timing.IGameTiming _gameTiming = default!;
     private EntityQuery<DMISpriteComponent> _spriteQuery;
 
     private readonly List<Glide> _currentGlides = new();
@@ -107,8 +108,15 @@ public sealed partial class AtomGlideSystem : EntitySystem {
     /// Disables RT lerping and sets up the entity's glide
     /// </summary>
     private void OnTransformMove(ref MoveEvent e) {
-        if (_ignoreMoveEvent || e.ParentChanged)
+        if (_ignoreMoveEvent)
             return;
+        if (e.ParentChanged) {
+            // A move to another z: a glide that runs on would pull the atom (and the eye) back to the old tile
+            for (var i = _currentGlides.Count - 1; i >= 0; i--)
+                if (_currentGlides[i].Transform == e.Component)
+                    _currentGlides.RemoveSwap(i);
+            return;
+        }
         if (!_spriteQuery.TryGetComponent(e.Sender, out var sprite) || sprite.Icon?.Appearance is null)
             return;
 
@@ -150,12 +158,11 @@ public sealed partial class AtomGlideSystem : EntitySystem {
         _ignoreMoveEvent = false;
     }
 
-    private static float CalculateMovementSpeed(int iconSize, float glideSize) {
+    private float CalculateMovementSpeed(int iconSize, float glideSize) {
         if (glideSize == 0)
             glideSize = 4; // TODO: 0 gives us "automated control" over this value, not just setting it to 4
 
-        // Assume a 20 TPS server
-        // TODO: Support other TPS
-        return glideSize / iconSize * 20f;
+        // glide_size is pixels a server tick
+        return glideSize / iconSize * _gameTiming.TickRate;
     }
 }

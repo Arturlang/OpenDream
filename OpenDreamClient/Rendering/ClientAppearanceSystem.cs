@@ -77,6 +77,20 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
 
     private Dictionary<uint, ImmutableAppearance> _appearances = new();
     private readonly Dictionary<uint, List<Action<ImmutableAppearance>>> _appearanceLoadCallbacks = new();
+
+    /// <summary>Appearances that states use but that have not come yet (test probe)</summary>
+    public int WaitingAppearances => _appearanceLoadCallbacks.Count;
+
+    /// <summary>Animation events held back (test probe): count, and the appearance the first one waits for</summary>
+    public string WaitingAnimationsInfo {
+        get {
+            var sb = new System.Text.StringBuilder();
+            foreach (var (ent, list) in _waitingAnimations)
+                sb.Append($"{ent}:{list.Count}:t{list[0].TargetAppearanceId}{(_appearances.ContainsKey(list[0].TargetAppearanceId) ? "+" : "-")} ");
+            return sb.ToString();
+        }
+    }
+
     private readonly Dictionary<uint, DreamIcon> _turfIcons = new();
     private readonly Dictionary<EntityUid, List<AnimationEvent>> _waitingAnimations = new();
     /// <summary>Animations of atoms that are not here yet: since when they wait</summary>
@@ -161,11 +175,12 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         }
 
         // Callbacks called in another pass to ensure all appearances are initialized first
-        foreach (var callbackPair in _appearanceLoadCallbacks) {
-            if (!_appearances.TryGetValue(callbackPair.Key, out var appearance))
+        foreach (var (id, callbacks) in new List<KeyValuePair<uint, List<Action<ImmutableAppearance>>>>(_appearanceLoadCallbacks)) {
+            if (!_appearances.TryGetValue(id, out var appearance))
                 continue;
 
-            foreach (var callback in callbackPair.Value)
+            _appearanceLoadCallbacks.Remove(id);
+            foreach (var callback in callbacks)
                 callback(appearance);
         }
     }
@@ -198,18 +213,24 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         var decompressed = MsgAllAppearances.DecompressAppearances(new(e.Data));
         var count = decompressed.ReadInt32();
 
+        var ids = new uint[count];
         for (int i = 0; i < count; i++) {
             var appearance = new ImmutableAppearance(decompressed, _serializer);
-            uint appearanceId = appearance.MustGetId();
-            _appearances[appearanceId] = appearance;
+            ids[i] = appearance.MustGetId();
+            _appearances[ids[i]] = appearance;
+        }
 
-            // If we haven't received the MsgAllAppearances yet, leave this initialization for later
-            if (_receivedAllAppearancesMsg) {
-                _appearances[appearanceId].ResolveOverlays(this);
+        // If we haven't received the MsgAllAppearances yet, leave this initialization for later
+        if (!_receivedAllAppearancesMsg)
+            return;
 
-                if (_appearanceLoadCallbacks.TryGetValue(appearanceId, out var callbacks)) {
-                    foreach (var callback in callbacks) callback(_appearances[appearanceId]);
-                }
+        // The whole batch first: an animation waiting for its target also needs its start, later in the batch
+        foreach (var id in ids)
+            _appearances[id].ResolveOverlays(this);
+        foreach (var id in ids) {
+            // Once: a callback kept would hold its icon and run again
+            if (_appearanceLoadCallbacks.Remove(id, out var callbacks)) {
+                foreach (var callback in callbacks) callback(_appearances[id]);
             }
         }
     }

@@ -19,6 +19,14 @@ internal sealed partial class ClientImagesSystem : SharedClientImagesSystem {
         _amClientImages.Clear();
     }
 
+    /// <summary>Test probe: each holder (entity or turf) and its image entities</summary>
+    public IEnumerable<(string Holder, List<NetEntity> Images)> TestDescribe() {
+        foreach (var (uid, list) in _amClientImages)
+            yield return ($"entity:{uid}", list);
+        foreach (var (turf, list) in _turfClientImages)
+            yield return ($"turf:{turf.X},{turf.Y},{turf.Z}", list);
+    }
+
     public bool TryGetClientImages(EntityUid entity, Vector3? tileCoords, [NotNullWhen(true)] out List<NetEntity>? result) {
         if(entity == EntityUid.Invalid && tileCoords is not null) {
             if (!_turfClientImages.TryGetValue(tileCoords.Value, out result))

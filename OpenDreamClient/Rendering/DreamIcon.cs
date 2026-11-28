@@ -238,6 +238,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         return CachedTexture?.Texture;
     }
 
+    private uint? _wantedAppearance;
+
     public void SetAppearance(uint? appearanceId, AtomDirection? parentDir = null, string? parentIconState = null) {
         // An appearance update doesn't stop running animations in BYOND: removing the shadow filter at the end of
         // TGMC's jump cut its fall short. They are rebased onto the new appearance once it loads instead.
@@ -251,6 +253,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 rebaseAnimations = true;
         }
 
+        // An appearance still on its way is dropped once another one is set (a toggle back to a known look stays)
+        _wantedAppearance = appearanceId;
         if (appearanceId == null) {
             EndAppearanceAnimation(null);
             Appearance = null;
@@ -258,6 +262,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         }
 
         appearanceSystem.LoadAppearance(appearanceId.Value, appearance => {
+            if (_wantedAppearance != appearance.MustGetId())
+                return;
+
             if (parentDir != null && appearance.InheritsDirection) {
                 _direction = parentDir.Value;
             } else {

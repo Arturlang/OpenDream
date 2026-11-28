@@ -90,7 +90,7 @@ internal static class PromptTestHook {
     /// "keys" action: SendKeys syntax ({ENTER}, ^{ENTER} for Ctrl, letters). Each key goes in where the window's own
     /// key events go, and a letter also as typed text to the focused control. No OS focus and no real keyboard.
     /// </summary>
-    private static string SendKeys(string keys) {
+    internal static string SendKeys(string keys) {
         var input = IoCManager.Resolve<IInputManager>();
         var ui = IoCManager.Resolve<IUserInterfaceManager>();
         var sent = 0;

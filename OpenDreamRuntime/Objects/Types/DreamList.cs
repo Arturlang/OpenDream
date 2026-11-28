@@ -1728,6 +1728,7 @@ public sealed class ClientImagesList(DreamObjectTree objectTree, ServerClientIma
             return;
 
         clientImagesSystem?.AddImageObject(connection, image);
+        value.IncRef(); // the list keeps the image, as BYOND
         _imageObjects.Add(value);
     }
 
@@ -1736,7 +1737,12 @@ public sealed class ClientImagesList(DreamObjectTree objectTree, ServerClientIma
             return;
 
         clientImagesSystem?.RemoveImageObject(connection, image);
-        _imageObjects.Remove(value);
+        var index = _imageObjects.IndexOf(value);
+        if (index < 0)
+            return;
+
+        _imageObjects[index].DecRef();
+        _imageObjects.RemoveAt(index);
     }
 
     public override void Cut(int start = 1, int end = 0) {
@@ -1749,6 +1755,8 @@ public sealed class ClientImagesList(DreamObjectTree objectTree, ServerClientIma
             clientImagesSystem?.RemoveImageObject(connection, image);
         }
 
+        for (int i = start - 1; i < end - 1; i++)
+            _imageObjects[i].DecRef();
         _imageObjects.RemoveRange(start - 1, end - start);
     }
 

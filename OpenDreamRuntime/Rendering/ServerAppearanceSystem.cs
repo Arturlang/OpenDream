@@ -61,6 +61,13 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     }
 
     public override void Update(float frameTime) {
+        SendQueued();
+        base.Update(frameTime);
+    }
+
+    /// <summary>Sends the new and removed appearances. DreamManager calls it after the DM tick too, so they go out in
+    /// the tick of the states that use them, not one tick later (TGMC swaps plane masters and relays in one tick).</summary>
+    public void SendQueued() {
         lock (_lock) {
             if (_appearanceSendQueue.Count > 0) {
                 using var compressed = MsgAllAppearances.CompressAppearances(_appearanceSendQueue, _appearanceSendQueue.Count, _serializer);
@@ -88,8 +95,6 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
                 }
             }
         }
-
-        base.Update(frameTime);
     }
 
     private void OnPlayerStatusChanged(object? sender, SessionStatusEventArgs e) {

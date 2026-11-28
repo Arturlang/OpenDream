@@ -112,6 +112,15 @@ public class SharedMouseInputSystem : EntitySystem {
         public ClickParams Params { get; } = clickParams;
     }
 
+    /// <summary>The wheel turned over an atom: client.MouseWheel(). Deltas as BYOND, 120 a notch, + is up/right.</summary>
+    [Serializable, NetSerializable]
+    public sealed class MouseWheelEvent(ClientObjectReference atom, int deltaX, int deltaY, ClickParams clickParams)
+        : EntityEventArgs, IAtomMouseEvent {
+        public ClientObjectReference Atom = atom;
+        public int DeltaX = deltaX, DeltaY = deltaY;
+        public ClickParams Params { get; } = clickParams;
+    }
+
     [Serializable, NetSerializable]
     public sealed class MouseMoveEvent(ClientObjectReference atom, ClickParams clickParams) : EntityEventArgs, IAtomMouseEvent {
         public ClientObjectReference Atom = atom;
