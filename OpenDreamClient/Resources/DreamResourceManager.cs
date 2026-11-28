@@ -73,6 +73,21 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         _netManager.RegisterNetMessage<MsgLookupResourceResponse>(RxLookupResourceResponse);
         _netManager.RegisterNetMessage<MsgResource>(RxResource);
         _netManager.RegisterNetMessage<MsgNotifyResourceUpdate>(RxResourceUpdateNotification);
+
+        // Resource ids are the server's. Kept over a reconnect, the next server's ids gave the old files, or a load
+        // that never came: icons had no texture, and the map drew black and took no clicks
+        _netManager.Disconnect += (_, _) => {
+            _loadingResources.Clear();
+            _resourceCache.Clear();
+            _pendingResourceLookups.Clear();
+            _resourcePathToIdCache.Clear();
+            lock (_browseRscLock) {
+                _activeBrowseRscRequests.Clear();
+                _lastSpeculativeBrowseRscRequest.Clear();
+            }
+
+            _cacheDirectory = default;
+        };
     }
 
     private void EnsureCacheDirectory() {
