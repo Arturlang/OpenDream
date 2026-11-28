@@ -1,6 +1,8 @@
 using System.Text;
 using System.Web;
 using OpenDreamShared;
+using Robust.Client.Input;
+using Robust.Client.UserInterface;
 using Robust.Shared.Configuration;
 using Robust.Shared.ContentPack;
 using Robust.Shared.Utility;
@@ -33,7 +35,7 @@ internal static class PromptTestHook {
             return;
 
         _sinceCheck += deltaSeconds;
-        if (_sinceCheck < 0.1f)
+        if (_sinceCheck < 0.03f)
             return;
         _sinceCheck = 0f;
 
@@ -72,10 +74,58 @@ internal static class PromptTestHook {
                 continue;
             }
 
-            status.Append($"{id}: {prompt.TestAnswer(parts[1], parts.Length > 2 ? parts[2] : string.Empty)};");
+            var argument = parts.Length > 2 ? parts[2] : string.Empty;
+            status.Append($"{id}: {(parts[1] == "keys" ? SendKeys(argument) : prompt.TestAnswer(parts[1], argument))};");
         }
 
         return status.ToString();
+    }
+
+    private static readonly Dictionary<string, Keyboard.Key> NamedKeys = new() {
+        ["ENTER"] = Keyboard.Key.Return, ["ESC"] = Keyboard.Key.Escape, ["UP"] = Keyboard.Key.Up,
+        ["DOWN"] = Keyboard.Key.Down, ["LEFT"] = Keyboard.Key.Left, ["RIGHT"] = Keyboard.Key.Right
+    };
+
+    /// <summary>
+    /// "keys" action: SendKeys syntax ({ENTER}, ^{ENTER} for Ctrl, letters). Each key goes in where the window's own
+    /// key events go, and a letter also as typed text to the focused control. No OS focus and no real keyboard.
+    /// </summary>
+    private static string SendKeys(string keys) {
+        var input = IoCManager.Resolve<IInputManager>();
+        var ui = IoCManager.Resolve<IUserInterfaceManager>();
+        var sent = 0;
+        for (var i = 0; i < keys.Length; i++) {
+            var ctrl = keys[i] == '^';
+            if (ctrl)
+                i++;
+            if (i >= keys.Length)
+                break;
+
+            Keyboard.Key key;
+            string? text = null;
+            if (keys[i] == '{') {
+                var end = keys.IndexOf('}', i);
+                if (end < 0 || !NamedKeys.TryGetValue(keys[(i + 1)..end], out key))
+                    return $"bad key at {i}";
+                i = end;
+            } else if (char.IsAsciiLetter(keys[i])) {
+                key = (Keyboard.Key)((int)Keyboard.Key.A + (char.ToUpperInvariant(keys[i]) - 'A'));
+                text = keys[i].ToString();
+            } else if (char.IsAsciiDigit(keys[i])) {
+                key = (Keyboard.Key)((int)Keyboard.Key.Num0 + (keys[i] - '0'));
+                text = keys[i].ToString();
+            } else {
+                return $"bad key at {i}";
+            }
+
+            input.KeyDown(new KeyEventArgs(key, false, false, ctrl, false, false, 0));
+            if (text != null && ui.KeyboardFocused is ITestTextTarget target)
+                target.TestText(text);
+            input.KeyUp(new KeyEventArgs(key, false, false, ctrl, false, false, 0));
+            sent++;
+        }
+
+        return $"sent {sent} keys";
     }
 
     private static string Describe() {

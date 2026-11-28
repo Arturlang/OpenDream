@@ -1,3 +1,4 @@
+using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Input;
@@ -5,9 +6,16 @@ using Robust.Shared.Timing;
 
 namespace OpenDreamClient.Interface.Prompts;
 
+/// <summary>Test hook: typed text as the window gives it (TextEntered is not public)</summary>
+internal interface ITestTextTarget {
+    void TestText(string text);
+}
+
 /// <summary>A LineEdit where Esc goes to the prompt; a plain LineEdit only lets go of the keyboard.</summary>
-internal sealed class PromptLineEdit : LineEdit {
+internal sealed class PromptLineEdit : LineEdit, ITestTextTarget {
     public Action? Escape;
+
+    public void TestText(string text) => TextEntered(new GUITextEnteredEventArgs(this, new TextEnteredEventArgs(text)));
 
     protected override void KeyBindDown(GUIBoundKeyEventArgs args) {
         if (HasKeyboardFocus() && PromptWindow.IsEscape(args)) {
@@ -24,8 +32,10 @@ internal sealed class PromptLineEdit : LineEdit {
 /// The list of an input() in list. As BYOND: Up and Down move the selection, typed letters select the first item
 /// that starts with them (letters typed close together add up), Enter submits, Esc goes to the prompt.
 /// </summary>
-internal sealed class PromptItemList : ItemList {
+internal sealed class PromptItemList : ItemList, ITestTextTarget {
     public Action? Submit, Escape;
+
+    public void TestText(string text) => TextEntered(new GUITextEnteredEventArgs(this, new TextEnteredEventArgs(text)));
 
     private static readonly TimeSpan TypeAheadReset = TimeSpan.FromSeconds(1);
     private string _typed = string.Empty;

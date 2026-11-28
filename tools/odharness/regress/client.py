@@ -164,7 +164,8 @@ def run_loginmob(case, golden):
 def run_inputkeys(case, golden):
     """Keys in input() and alert() popups: Enter, Esc, arrows, typed letters (scenes/inputkeys/drive.py), compared
     with what BYOND returned (golden/client_inputkeys.json). OD had no Esc, no arrows and no typing in lists, no
-    keys at all in alerts, and Enter did nothing in a message box. Needs the popups in the foreground."""
+    keys at all in alerts, and Enter did nothing in a message box. On OD the keys go in through the prompt hook
+    (no focus needed; 74 s with real keys, now about 17 s)."""
     drive = HERE.parent / "scenes" / case / "drive.py"
     (HERE.parent / "scenes" / case / "steps.txt").unlink(missing_ok=True)
     if golden:

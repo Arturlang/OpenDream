@@ -1,4 +1,5 @@
-"""Drive the inputkeys scene on one engine with real keys and print each step's result.
+"""Drive the inputkeys scene on one engine and print each step's result. BYOND: real keys (needs focus). OD: keys
+through the prompt hook "keys" action, where the window's own key events go (no focus, no real keyboard).
 
     python -I drive.py <od|by> [step ...]
 
@@ -133,6 +134,16 @@ def send(keys, title):
 def send_when_open(keys, title):
     """The popup shows a moment after "N open". Send its keys once its window exists (the first key call fails
     while it does not), with a short wait for it to take the keyboard."""
+    if ENGINE == "od":
+        # OD: the keys go in through the prompt hook, where the window's own key events go. No real keyboard, so
+        # no focus is needed, and no process per key
+        p = wait_for(lambda: next((q for q in od_prompts() if q.get("title") == title), None), 5)
+        if not p:
+            return False
+        if keys:
+            PROMPT_DIR.joinpath("answer.txt").write_text(f"{p['id']}\tkeys\t{keys}\n", "utf-8")
+            wait_for(lambda: not PROMPT_DIR.joinpath("answer.txt").exists(), 2, 0.02)
+        return True
     t0 = time.time()
     while time.time() - t0 < 5:
         # With no keys there is no failing key call to tell; ask for the window (slow on BYOND, so only then)
@@ -164,7 +175,7 @@ for n in steps:
         time.sleep(0.3)
         vis = [p.get("selected_visible") for p in od_prompts() if p.get("title") == title]
         print(f"{n} visible={vis[0] if vis else 'no prompt'}", flush=True)
-    r = wait_for(lambda: result(n), 1.0)
+    r = wait_for(lambda: result(n), 0.5)
     extra = ""
     if r is None:
         extra = " (stays open)"
