@@ -98,6 +98,7 @@ internal static class TestProbeHook {
                 ["no_plane_master"] = noPlaneMaster,
                 ["runs"] = runs,
                 ["lost"] = lost,
+                ["last_planes"] = watchedPlanes.Count > 0 ? watchedPlanes[^1] : "",
                 ["info"] = InfoRuns(watched.ProbeWatchInfo)
             });
             _pendingWatchId = null;

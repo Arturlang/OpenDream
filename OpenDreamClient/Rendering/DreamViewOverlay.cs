@@ -264,7 +264,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 if (sprite.IsPlaneMaster)
                     planes.Add(sprite.Plane.ToString(CultureInfo.InvariantCulture));
                 else if (sprite.IsScreen && sprite.RenderSource != null)
-                    planes.Add("r" + sprite.RenderSource);
+                    planes.Add($"r{sprite.RenderSource}|{sprite.Plane}");
             }
 
             planes.Sort(StringComparer.Ordinal);
@@ -1493,7 +1493,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
     // (a new body in TGMC) swaps them for new objects in one server tick, but a new one can come a frame after the
     // old one went: the plane drew without its master (TGMC's lighting plate), or its render target with no relay
     // (the whole view black), and the screen flashed.
-    private readonly Dictionary<string, Dictionary<string, (DreamIcon Icon, Vector2 Position, EntityUid Uid)>> _heldPlaneMasters = new();
+    // Offset: the place relative to the view, so a held one moves with the view. Age: frames it was held.
+    private readonly Dictionary<string, Dictionary<string, (DreamIcon Icon, Vector2 Offset, EntityUid Uid, int Age)>> _heldPlaneMasters = new();
+    // A hold covers a new HUD's objects on their way (a server tick or two); never longer
+    private const int MaxHeldFrames = 60;
 
     private void CollectScreenObjects(sbyte seeVis, Vector2 viewOffset, string? mapControlId) {
         if (ScreenOverlayEnabled) {
@@ -1521,7 +1524,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
             int matchingObjects = 0;
             foreach (EntityUid uid in _screenOverlaySystem.ScreenObjects) {
                 totalScreenObjects++;
-                if (!_entityManager.TryGetComponent(uid, out DMISpriteComponent? sprite) || sprite.ScreenLocation == null) {
+                // Pending: the entity or its appearance has not come yet. No screen_loc is not pending: TGMC keeps
+                // such objects in client.screen for good, and the holds below then never ended.
+                if (!_entityManager.TryGetComponent(uid, out DMISpriteComponent? sprite)) {
                     nullSpriteOrLocation++;
                     pending++;
                     continue;
@@ -1529,6 +1534,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
                 if (sprite.Icon.Appearance == null)
                     pending++;
+                if (sprite.ScreenLocation == null) {
+                    nullSpriteOrLocation++;
+                    continue;
+                }
                 if (!_spriteSystem.IsVisible(sprite, null, seeVis, null)) {
                     invisibleObjects++;
                     continue;
@@ -1561,14 +1570,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
             if (mapControlId == null)
                 _interfaceManager.UpdateDefaultMapScreenBounds(mapBounds);
 
-            var planeMastersNow = new Dictionary<string, (DreamIcon Icon, Vector2 Position, EntityUid Uid)>();
+            var planeMastersNow = new Dictionary<string, (DreamIcon Icon, Vector2 Offset, EntityUid Uid, int Age)>();
             foreach ((EntityUid uid, DMISpriteComponent sprite, ScreenLocation screenLocation, Vector2i dmiIconSize) in screenObjects) {
                 Vector2 position = screenLocation.GetViewPosition(viewOffset, _interfaceManager.View, IconSize, dmiIconSize, screenBounds);
                 if (sprite.Icon.Appearance is { } shown) {
                     if ((shown.AppearanceFlags & AppearanceFlags.PlaneMaster) != 0)
-                        planeMastersNow["p" + shown.Plane.ToString(CultureInfo.InvariantCulture)] = (sprite.Icon, position, uid);
+                        planeMastersNow["p" + shown.Plane.ToString(CultureInfo.InvariantCulture)] = (sprite.Icon, position - viewOffset, uid, 0);
                     else if (!string.IsNullOrEmpty(shown.RenderSource))
-                        planeMastersNow[$"r{shown.RenderSource}|{shown.Plane}"] = (sprite.Icon, position, uid);
+                        planeMastersNow[$"r{shown.RenderSource}|{shown.Plane}"] = (sprite.Icon, position - viewOffset, uid, 0);
                 }
                 Vector2 iconSize = sprite.Icon.DMI == null ? Vector2.Zero : sprite.Icon.DMI.IconSize / (float)IconSize;
                 Vector2i repeat = screenLocation.GetRepeat(_interfaceManager.View, IconSize, dmiIconSize, screenBounds);
@@ -1601,14 +1610,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 _heldPlaneMasters[key] = held = new();
             if (pending > 0) {
                 foreach (var (plane, last) in held) {
-                    if (planeMastersNow.ContainsKey(plane) || last.Icon.Appearance == null)
+                    if (planeMastersNow.ContainsKey(plane) || last.Icon.Appearance == null || last.Age >= MaxHeldFrames)
                         continue;
 
                     // The old HUD's object is often deleted by now; drawn with no entity then, as a turf is
                     int tHeld = 0;
                     var heldUid = _entityManager.EntityExists(last.Uid) ? last.Uid : EntityUid.Invalid;
-                    ProcessIconComponents(last.Icon, last.Position, heldUid, true, ref tHeld, _spriteContainer, seeVis);
-                    planeMastersNow[plane] = last;
+                    ProcessIconComponents(last.Icon, last.Offset + viewOffset, heldUid, true, ref tHeld, _spriteContainer, seeVis);
+                    planeMastersNow[plane] = last with { Age = last.Age + 1 };
                 }
             }
 
