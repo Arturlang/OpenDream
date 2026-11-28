@@ -1,5 +1,5 @@
 // Easing curves: column x = curve + 1 (LINEAR, SINE, CIRCULAR, CUBIC, BOUNCE, ELASTIC, BACK, QUAD, JUMP), row y = 1, 3,
-// 5, 7 for no flag, EASE_IN, EASE_OUT, both. Each dot goes up 48 px in 2 s, again every 3 s. Measure with odh.py
+// 5, 7 for no flag, EASE_IN, EASE_OUT, both. Each dot goes up 48 px in 2 s, again every 2.2 s. Measure with odh.py
 // film on both engines and scenes/easing/measure.py.
 /world
 	view = 4
@@ -34,4 +34,4 @@
 			for(var/obj/dot/D in dots)
 				D.pixel_y = 0
 				animate(D, pixel_y = 48, time = 20, easing = D.easing)
-			sleep(30)
+			sleep(22)

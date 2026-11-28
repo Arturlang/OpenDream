@@ -1,9 +1,10 @@
 """Easing curves from film shots of the easing scene.
-    python -I odh.py film by 7000 easing --scene   (and od)
+    python -I odh.py film by 4500 easing --scene   (and od)
     python -I scenes/easing/measure.py out/scene_easing_by [out/scene_easing_od]
 Prints per curve and flag the progress (0..1 of the 48 px move) at each tenth of the 2 s animation."""
 import sys
 from pathlib import Path
+import numpy as np
 from PIL import Image
 
 CURVES = ["LINEAR", "SINE", "CIRCULAR", "CUBIC", "BOUNCE", "ELASTIC", "BACK", "QUAD", "JUMP"]
@@ -21,28 +22,22 @@ def map_rect(img):
 
 def dots(img, rect):
     """(column, world y in px from the map bottom) of each yellow dot"""
+    # numpy, not a pixel loop: the loop took 12 s a film. In each column a dot is a run of rows with yellow pixels
+    # (dots in a column are a tile or more apart; two that overlap are one dot, as before)
     l, t, r, b = rect
     tile = (r - l) / 9
-    px = img.load()
-    seen, found = set(), []
-    for y in range(t, b):
-        for x in range(l, r):
-            p = px[x, y]
-            if p[0] > 200 and p[1] > 200 and p[2] < 80 and (x, y) not in seen:
-                pts, stack = [], [(x, y)]
-                while stack:
-                    cx, cy = stack.pop()
-                    if (cx, cy) in seen or not (l <= cx < r and t <= cy < b):
-                        continue
-                    q = px[cx, cy]
-                    if not (q[0] > 200 and q[1] > 200 and q[2] < 80):
-                        continue
-                    seen.add((cx, cy))
-                    pts += [(cx, cy)]
-                    stack += [(cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)]
-                mx = sum(p[0] for p in pts) / len(pts)
-                my = sum(p[1] for p in pts) / len(pts)
-                found.append((int((mx - l) // tile), (b - my) / tile * 32))
+    a = np.asarray(img)[t:b, l:r, :3].astype(np.int16)
+    mask = (a[:, :, 0] > 200) & (a[:, :, 1] > 200) & (a[:, :, 2] < 80)
+    found = []
+    for c in range(9):
+        sub = mask[:, int(c * tile):int((c + 1) * tile)]
+        counts = sub.sum(axis=1)
+        rows = np.nonzero(counts)[0]
+        if not len(rows):
+            continue
+        for run in np.split(rows, np.nonzero(np.diff(rows) > 1)[0] + 1):
+            my = t + float((run * counts[run]).sum() / counts[run].sum())
+            found.append((c, (b - my) / tile * 32))
     return found
 
 
