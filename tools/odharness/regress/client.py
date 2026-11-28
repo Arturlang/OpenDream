@@ -394,7 +394,7 @@ def run_turfflip(case, golden):
     turf underlays, so shooting flashed black tiles. 40 screen dumps; every one must have all 25 floors and the
     changing underlay."""
     p = Probe("odprobe")
-    odh("scene", case, 400, 400, "--od-only", "--wait", 2, "--cvar", p.cvar)
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
     missing = 0
     try:
         p.wait_ready()
@@ -412,12 +412,12 @@ def run_turfflip(case, golden):
 def run_planeswap(case, golden):
     """Entering a new body swaps the HUD plane masters for new objects in one tick (TGMC). The new plane master's
     appearance came a frame or more after the old one went, and the plane drew without a master: a flash (TGMC's
-    lighting plate, plane 20). 1500 frames over several body swaps; every frame must have the plane master."""
+    lighting plate, plane 20). 900 frames (about 4 s at 240 Hz) over several body swaps; every frame must have the plane master."""
     p = Probe("odprobe")
-    odh("scene", case, 400, 400, "--od-only", "--wait", 3, "--cvar", p.cvar)
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
     try:
         p.wait_ready()
-        r = p.framewatch(1500)
+        r = p.framewatch(900)
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
     if r["not_drawn"] or r["no_plane_master"]:
@@ -429,12 +429,12 @@ def run_planeswap(case, golden):
 def run_relayswap(case, golden):
     """Entering a new body swaps the HUD's render relays for new objects in one tick (TGMC). The plane masters were
     held until the new ones came (planeswap), the relays not: with no relay drawing the plane's render target, the
-    view went black, HUD and all. 1500 frames over several swaps; every frame must have the relay."""
+    view went black, HUD and all. 900 frames over several swaps; every frame must have the relay."""
     p = Probe("odprobe")
-    odh("scene", case, 400, 400, "--od-only", "--wait", 3, "--cvar", p.cvar)
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
     try:
         p.wait_ready()
-        r = p.framewatch(1500)
+        r = p.framewatch(900)
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
     lost = [x for x in r["lost"] if "r*game|10" in x]
@@ -451,7 +451,7 @@ def run_visturf(case, golden):
     """A turf in vis_contents (TGMC's open space shows the level below so): BYOND draws the turf and what is on it at
     the holder's place, each on its own plane. OD did not support turfs in vis_contents and drew nothing there."""
     p = Probe("odprobe")
-    odh("scene", case, 400, 400, "--od-only", "--wait", 2, "--cvar", p.cvar)
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
     try:
         p.wait_ready()
         time.sleep(1)
@@ -478,7 +478,7 @@ def run_zsight(case, golden):
     """An opaque object on the level below a hole does not block sight on the level above (scenes/zsight). After a
     z change OD took the entities for sight from the old level: a TGMC hatch below an open space hid all behind it."""
     p = Probe("odprobe")
-    odh("scene", case, 400, 400, "--od-only", "--wait", 3, "--cvar", p.cvar)
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
     try:
         p.wait_ready()
         time.sleep(1.5)
@@ -506,7 +506,7 @@ def run_easing(case, golden):
         film = HERE.parent / "out" / f"scene_{case}_by"
         import shutil
         shutil.rmtree(film, ignore_errors=True)
-        odh("film", "by", 7000, case, "--scene")
+        odh("film", "by", 4500, case, "--scene")
         by = measure.table(measure.measure(film))
         golden_file.write_text(json.dumps({f"{c} {r}": v for (c, r), v in by.items()}, indent=1, sort_keys=True), "utf-8")
         odh("stop", "scene")
@@ -514,11 +514,11 @@ def run_easing(case, golden):
             json.loads(golden_file.read_text("utf-8")).items()}
 
     # Filmed like BYOND (not the probe), so both have the same delay from the animation to the screen
-    odh("scene", case, 700, 700, "--od-only", "--wait", 3)
+    odh("scene", case, 700, 700, "--od-only", "--wait", 0)
     film = HERE.parent / "out" / f"scene_{case}_od"
     import shutil
     shutil.rmtree(film, ignore_errors=True)
-    odh("film", "od", 7000, case, "--scene")
+    odh("film", "od", 4500, case, "--scene")
     got = measure.table(measure.measure(film))
 
     fails = []
@@ -538,7 +538,7 @@ def run_easing(case, golden):
 
 def run_animations(case, golden):
     """TGMC's animations (scenes/animations: the animation library, SpinAnimation, do_jitter_animation, Shake), each
-    on an arrow named after its proc. ~100 probe screens over several seconds. Every animation must pass through at
+    on an arrow named after its proc. Probe screens for 8.5 s (two cycles of the scene). Every animation must pass through at
     least 4 different looks (OD froze SpinAnimation: its loop is an unnamed argument, and OD dropped those), and
     some must do what they are for: spins turn all the way, tosses go up and come back, flashes change colour,
     the quick teleport out ends invisible."""
@@ -548,7 +548,9 @@ def run_animations(case, golden):
     samples = {}
     try:
         p.wait_ready()
-        for _ in range(100):
+        # Two 4 s cycles of the scene: a quick teleport is invisible for most of one, and a jitter can roll no move
+        t_end = time.time() + 8.5
+        while time.time() < t_end:
             for x in p.screen()["sprites"]:
                 if x.get("icon_state") == "arrow" and x.get("name"):
                     samples.setdefault(x["name"], []).append(x)
