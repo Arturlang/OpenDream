@@ -16,6 +16,10 @@ Output: `out/tour/od/<nn>_<step>/` and `out/tour/report.html` (OpenDream left, B
 BYOND captures: `E:\ToolData\AI-tools\opendream\tour_golden` (`OD_TOUR_GOLDEN`); they are game screenshots and
 stay out of the repository.
 
+Multi-z steps (`--ship multiz_debug`) also keep `screen.json` (the probe's sprites, in draw order) and `tiles.txt`
+(the client's tile sight around the eye: `.` seen, `#` opaque, space hidden; and the entities that made a tile
+opaque).
+
 ## TGMC checkout
 
 The tour uses its own git worktree of TGMC, so work in progress in the main checkout cannot break it:
