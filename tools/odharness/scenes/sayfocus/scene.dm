@@ -29,3 +29,8 @@ document.getElementById("t").onkeydown = function(e) {
 };
 </script></body></html>"}, "window=saywin")
 	winset(src, "saywin", "is-visible=false")
+
+// TGMC's T key does winset(tgui_say.browser, focus=true) each time: it must take focus back from the map
+/client/verb/sayagain()
+	set name = "sayagain"
+	winset(src, "saywin.browser", "focus=true")

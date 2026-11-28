@@ -1,0 +1,3 @@
+// Time from a key to the first frame the mob moves (TGMC: movement felt slow on OD)
+#include "skin.dmf"
+#include "scene.dm"

@@ -376,14 +376,32 @@ def run_sayfocus(case, golden):
     try:
         p.wait_ready()
         time.sleep(1)
+        def focus_on(want, tries=40):
+            got = None
+            for _ in range(tries):
+                got = p.focus().get("focus")
+                if got == want:
+                    return None
+                time.sleep(0.1)
+            return got
+
         p.command(".output saywin.browser:openSay")
-        got = None
-        for _ in range(40):
-            got = p.focus().get("focus")
-            if got == "saywin.browser":
+        if (got := focus_on("saywin.browser")) is not None:
+            return [f"{case}: focus on {got} after the say window was shown, BYOND saywin.browser"]
+        # A click on the map takes focus; T again (winset focus=true on the shown window) must give it back
+        p.command(".winset map.focus=true")
+        if (got := focus_on(None, 20)) is not None:
+            return [f"{case}: map.focus=true left focus on {got}"]
+        p.command("sayagain")
+        if (got := focus_on("saywin.browser")) is not None:
+            return [f"{case}: winset saywin.browser focus=true left focus on {got}"]
+        # Esc, with no click on the window, reaches the page: it hides the window
+        p.keys("{ESC}")
+        for _ in range(30):
+            if p.winget("saywin", "is-visible") in ("false", "0"):
                 return []
             time.sleep(0.1)
-        return [f"{case}: focus on {got} after the say window was shown, BYOND saywin.browser"]
+        return [f"{case}: Esc did not close the say window (is-visible {p.winget('saywin', 'is-visible')})"]
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
 
@@ -475,6 +493,118 @@ def run_parallelstart(case, golden):
     elif len([x for x in xs if min(xs) + 4 < x < max(xs) - 4]) < 2:
         fails.append(f"{case}: the slide jumped, places {sorted(xs)}")
     return fails
+
+
+def run_wheelradial(case, golden):
+    """Mouse wheel and radial menu clicks (scenes/wheelradial). TGMC moves or looks up and down with Ctrl/Shift +
+    wheel through atom/MouseWheel(): OD never sent the wheel. TGMC radial slices are in the vis_contents of an image
+    on the anchor, each with its own Click(): OD gave the clicks to the anchor, and a slice with mouse_opacity 0
+    still took them."""
+    p = Probe("odprobe")
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    odh("scene", case, 450, 450, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+
+    def lines():
+        return [ln for ln in (events.read_text("utf-8", "replace") if events.exists() else "").splitlines() if ln]
+
+    def after(action, want, timeout=3.0):
+        # The new lines once one has the wanted start (or the time is up)
+        n = len(lines())
+        action()
+        end = time.time() + timeout
+        while time.time() < end:
+            new = lines()[n:]
+            if any(ln.startswith(want) for ln in new):
+                time.sleep(0.1)  # a second line of the same input
+                return lines()[n:]
+            time.sleep(0.03)
+        return lines()[n:]
+
+    try:
+        s = p.wait_ready()
+        w, h = s["width"], s["height"]
+
+        def at(x, y):  # tile centre, view 4 around 5,5
+            return (x - 0.5) / 9 * w, (9.5 - y) / 9 * h
+
+        def click(x, y):
+            p.press(*at(x, y))
+            time.sleep(0.05)
+            p.release(*at(x, y))
+
+        got = after(lambda: click(4, 5), "Click")
+        if "Click slice" not in got:
+            fails.append(f"{case}: click on the slice gave {got}, want 'Click slice'")
+        got = after(lambda: click(3, 6), "Click")
+        if "Click turf=3,6" not in got:
+            fails.append(f"{case}: click on the hidden slice (mouse_opacity 0) gave {got}, want 'Click turf=3,6'")
+        got = after(lambda: p.hover(*at(4, 5)), "MouseEntered", timeout=1.5)
+        if "MouseEntered slice" not in got and "MouseEntered slice" not in lines():
+            fails.append(f"{case}: hover on the slice gave no 'MouseEntered slice' ({got})")
+
+        got = after(lambda: p.wheel(*at(6, 5), 1, "shift"), "MouseWheel")
+        want = "MouseWheel floor dx=0 dy=120 loc=6,5 control=mainwindow.map shift=1 ctrl=0"
+        if want not in got:
+            fails.append(f"{case}: shift+wheel up gave {got}, want '{want}'")
+        got = after(lambda: p.wheel(*at(4, 4), -1, "ctrl"), "MouseWheel")
+        want = "MouseWheel floor dx=0 dy=-120 loc=4,4 control=mainwindow.map shift=0 ctrl=1"
+        if want not in got:
+            fails.append(f"{case}: ctrl+wheel down gave {got}, want '{want}'")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def movelag_ms(p, steps=6):
+    """Median ms from a key (D, then A, in turns) to the first frame the walker has moved, timed in the client"""
+    times = []
+    for i in range(steps):
+        # What the Any macro runs
+        r = p.movetime("white", "KeyDown " + ("D" if i % 2 == 0 else "A"))
+        if r.get("moved") in (True, "true", "True"):
+            times.append(float(r["ms"]))
+        time.sleep(0.25)  # the glide (4 ticks) ends
+    times.sort()
+    return times[len(times) // 2] if times else None
+
+
+def run_movelag(case, golden):
+    """Key to the first frame of the move (scenes/movelag, 20 fps, timed in the client). The client kept 4 game
+    states buffered (Robust's net.interp and net.buffer_size 2): ~270 ms, movement felt slow in TGMC. With each
+    state applied when it comes, as BYOND: ~130 ms."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 300, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        time.sleep(0.5)
+        ms = movelag_ms(p)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    if ms is None:
+        return [f"{case}: the walker did not move"]
+    print(f"  {case}: {ms:.0f} ms key to move")
+    return [] if ms < 200 else [f"{case}: {ms:.0f} ms from key to move, want under 200 (was ~270 with 4 states buffered)"]
+
+
+def run_newlooks(case, golden):
+    """New appearances come with the states that use them (scenes/newlooks: a new colour every tick). OD sent them
+    one tick later, so the client waited a tick on each one and drew the old look: TGMC flashed on a z change or a
+    body swap, when plane masters and relays change in one tick."""
+    p = Probe("odprobe")
+    odh("scene", case, 300, 300, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        time.sleep(0.3)
+        s0 = p.send("status")
+        time.sleep(2)  # 40 new looks
+        s1 = p.send("status")
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    frames = int(s1["frames"]) - int(s0["frames"])
+    stale = int(s1["frames_waiting_appearance"]) - int(s0["frames_waiting_appearance"])
+    print(f"  {case}: {stale} of {frames} frames drawn the old look")
+    return [] if stale <= frames * 0.05 else [f"{case}: {stale} of {frames} frames drawn while a state waited for its appearance"]
 
 
 def run_visturf(case, golden):
@@ -640,7 +770,7 @@ def run_animations(case, golden):
 
 
 CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
-         "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
+         "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "newlooks": run_newlooks,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "visturf": run_visturf, "zsight": run_zsight}
