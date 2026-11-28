@@ -93,6 +93,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         _mapOverlay.DirtyTileVisibility(); // Our icon's opacity may have changed
         component.ScreenLocation = state.ScreenLocation;
         component.BoundOffset = state.BoundOffset;
+        component.BoundSize = state.BoundSize;
         component.Icon.SetAppearance(state.AppearanceId);
     }
 

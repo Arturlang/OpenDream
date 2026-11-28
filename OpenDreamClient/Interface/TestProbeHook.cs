@@ -337,7 +337,8 @@ internal static class TestProbeHook {
                 ["mouse_opacity"] = s.MouseOpacity.ToString(),
                 ["transform"] = s.Transform,
                 ["color"] = s.Color,
-                ["alpha"] = s.Alpha
+                ["alpha"] = s.Alpha,
+                ["sort_row"] = s.SortRow
             });
         }
 

@@ -36,7 +36,7 @@ public sealed partial class DMISpriteSystem : EntitySystem {
             }
         }
 
-        args.State = new SharedDMISpriteComponent.DMISpriteComponentState(appearanceId, component.ScreenLocation, component.BoundOffset);
+        args.State = new SharedDMISpriteComponent.DMISpriteComponentState(appearanceId, component.ScreenLocation, component.BoundOffset, component.BoundSize);
     }
 
     /// <summary>
@@ -79,9 +79,13 @@ public sealed partial class DMISpriteSystem : EntitySystem {
         Dirty(ent, component);
     }
 
-    public void SetSpriteBoundOffset(Entity<DMISpriteComponent> ent, Vector2i boundOffset) {
+    public void SetSpriteBounds(Entity<DMISpriteComponent> ent, Vector2i boundOffset, Vector2i boundSize) {
         DMISpriteComponent component = ent.Comp;
+        if (component.BoundOffset == boundOffset && component.BoundSize == boundSize)
+            return;
+
         component.BoundOffset = boundOffset;
+        component.BoundSize = boundSize;
         Dirty(ent, component);
     }
 }

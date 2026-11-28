@@ -7,4 +7,6 @@ internal sealed partial class DMISpriteComponent : SharedDMISpriteComponent {
     [ViewVariables] public DreamIcon Icon { get; set; }
     [ViewVariables] public ScreenLocation? ScreenLocation { get; set; }
     [ViewVariables] public Vector2i BoundOffset { get; set; }
+    /// <summary>bound_width and bound_height in pixels</summary>
+    [ViewVariables] public Vector2i BoundSize { get; set; }
 }

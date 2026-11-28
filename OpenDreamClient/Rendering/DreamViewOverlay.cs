@@ -177,6 +177,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         public float[] Transform { get; init; } = [];
         public float[] Color { get; init; } = [];
         public float Alpha { get; init; }
+        /// <summary>Side-map sort row</summary>
+        public int SortRow { get; init; }
     }
 
     /// <summary>Set by the test probe; the next Draw fills <see cref="ProbeSnapshot"/>.</summary>
@@ -195,6 +197,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private Vector2 _probeOrigin;
     private Vector2i _probeViewportSize;
 
+    /// <summary>Rows covered by bounds of this size in pixels (at least one)</summary>
+    private int BoundRows(Vector2i boundSize) {
+        return Math.Max(1, (int)MathF.Ceiling(boundSize.Y / (float)IconSize));
+    }
+
     private List<ProbeSprite> TakeProbeSnapshot() {
         var result = new List<ProbeSprite>(_spriteContainer.Count);
         foreach (var sprite in _spriteContainer) {
@@ -211,7 +218,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 Transform = [sprite.TransformToApply.M11, sprite.TransformToApply.M21, sprite.TransformToApply.M31,
                     sprite.TransformToApply.M12, sprite.TransformToApply.M22, sprite.TransformToApply.M32],
                 Color = [sprite.ColorToApply.R, sprite.ColorToApply.G, sprite.ColorToApply.B, sprite.ColorToApply.A],
-                Alpha = sprite.AlphaToApply
+                Alpha = sprite.AlphaToApply,
+                SortRow = sprite.SortRow
             });
         }
 
@@ -616,7 +624,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private static bool RendersElsewhere(DreamIcon icon) =>
         !string.IsNullOrEmpty(icon.Appearance?.RenderTarget);
 
-    private void ProcessIconComponents(DreamIcon icon, Vector2 position, EntityUid uid, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis, RendererMetaData? parentIcon = null, bool keepTogether = false, Vector3? turfCoords = null, ClientAppearanceSystem.Flick? flick = null, Vector2i boundOffset = default, Vector2? sortPosition = null, List<RendererMetaData>? keepApartTarget = null, bool isVisContent = false) {
+    private void ProcessIconComponents(DreamIcon icon, Vector2 position, EntityUid uid, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis, RendererMetaData? parentIcon = null, bool keepTogether = false, Vector3? turfCoords = null, ClientAppearanceSystem.Flick? flick = null, Vector2i boundOffset = default, Vector2? sortPosition = null, List<RendererMetaData>? keepApartTarget = null, bool isVisContent = false, int footprintRows = 1) {
         if (icon.Appearance is null) //in the event that appearance hasn't loaded yet
             return;
 
@@ -640,6 +648,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         current.Position = position + (pixelOffset / (float)IconSize);
         current.MapFormat = _interfaceManager.MapFormat;
         current.SortPosition = parentIcon?.SortPosition ?? sortPosition ?? position;
+        // A big movable in a turf's vis_contents keeps its own rows (TGMC tram seen through open space)
+        current.FootprintRows = Math.Max(parentIcon?.FootprintRows ?? 1, footprintRows);
 
         if (parentIcon == null && !isScreen && _interfaceManager.MapFormat != MapFormat.TopDown)
             current.SortPosition += boundOffset / (float)IconSize;
@@ -744,6 +754,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             renderTargetPlaceholder.Plane = current.Plane;
             renderTargetPlaceholder.Layer = current.Layer;
             renderTargetPlaceholder.SortPosition = current.SortPosition;
+            renderTargetPlaceholder.FootprintRows = current.FootprintRows;
             renderTargetPlaceholder.MapFormat = current.MapFormat;
             renderTargetPlaceholder.RenderSource = current.RenderTarget;
             renderTargetPlaceholder.MouseOpacity = current.MouseOpacity;
@@ -842,6 +853,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             maptext.Plane = current.Plane;
             maptext.Layer = current.Layer;
             maptext.SortPosition = current.SortPosition;
+            maptext.FootprintRows = current.FootprintRows;
             maptext.MapFormat = current.MapFormat;
             maptext.RenderSource = null;
             maptext.RenderTarget = null;
@@ -967,7 +979,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
             var offset = _transformSystem.GetWorldPosition(entity) - (Vector2)tile;
             tieBreaker++;
-            ProcessIconComponents(sprite.Icon, current.Position + offset, entity, isScreen, ref tieBreaker, result, seeVis, current, keepTogether, isVisContent: true);
+            ProcessIconComponents(sprite.Icon, current.Position + offset, entity, isScreen, ref tieBreaker, result, seeVis, current, keepTogether, isVisContent: true, footprintRows: BoundRows(sprite.BoundSize));
         }
     }
 
@@ -1546,7 +1558,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 var flick = _appearanceSystem.GetMovableFlick(entity);
 
                 tValue = 0;
-                ProcessIconComponents(sprite.Icon, worldPos - new Vector2(0.5f), entity, false, ref tValue, _spriteContainer, seeVis, flick: flick, boundOffset: sprite.BoundOffset, sortPosition: sortPos - new Vector2(0.5f));
+                ProcessIconComponents(sprite.Icon, worldPos - new Vector2(0.5f), entity, false, ref tValue, _spriteContainer, seeVis, flick: flick, boundOffset: sprite.BoundOffset, sortPosition: sortPos - new Vector2(0.5f), footprintRows: BoundRows(sprite.BoundSize));
             }
         }
 
