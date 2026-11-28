@@ -386,6 +386,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             //TODO use a sprite tree.
             //the scaling is to attempt to prevent pop-in, by getting sprites that are *just* offscreen
             _lookupSystem.GetEntitiesIntersecting(args.MapId, worldAABB.Scale(1.2f), EntitiesInView, MapLookupFlags);
+            _visTurfContents.Clear();
+            _visTurfArea = worldAABB.Scale(1.2f);
         }
 
         LogSpriteCensus(args.MapId, worldAABB, seeVis);
@@ -916,6 +918,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     private void ProcessVisContents(DreamIcon icon, RendererMetaData current, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis, bool keepTogether, bool underlays) {
         foreach (var visContent in icon.Appearance!.VisContents) {
+            if (VisTurfRef.TryDecode(visContent, out var turfX, out var turfY, out var turfZ)) {
+                ProcessVisTurf(new Vector2i(turfX, turfY), new MapId(turfZ), icon, current, isScreen, ref tieBreaker, result, seeVis, keepTogether, underlays);
+                continue;
+            }
+
             EntityUid visContentEntity = _entityManager.GetEntity(visContent);
             if (!_spriteQuery.TryGetComponent(visContentEntity, out var sprite))
                 continue;
@@ -931,6 +938,68 @@ internal sealed partial class DreamViewOverlay : Overlay {
             ProcessIconComponents(GetVisIcon(sprite.Icon, icon, visFlags), current.Position, visContentEntity, isScreen, ref tieBreaker, result, seeVis, current, keepTogether, isVisContent: true);
         }
     }
+
+    /// <summary>
+    /// A turf in vis_contents, as BYOND: the turf and what is on it, at the holder's place. Each keeps its own plane
+    /// (TGMC's open space shows the level below on that level's planes). The client has the turf's level from the
+    /// server's extra view point there (VisTurfViewSystem).
+    /// </summary>
+    private void ProcessVisTurf(Vector2i tile, MapId map, DreamIcon icon, RendererMetaData current, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis, bool keepTogether, bool underlays) {
+        if (!_mapSystem.TryFindGridAt(new MapCoordinates(tile.X + 0.5f, tile.Y + 0.5f, map), out var gridUid, out var grid))
+            return;
+
+        var tileRef = _mapSystem.GetTileRef(gridUid, grid, tile);
+        if (tileRef.Tile.IsEmpty)
+            return;
+
+        var turfIcon = TurfIconToDraw(tile, map, (uint)tileRef.Tile.TypeId);
+        var visFlags = turfIcon.Appearance?.VisFlags ?? VisFlags.None;
+        if ((visFlags & VisFlags.Hide) != 0 || ((visFlags & VisFlags.Underlay) != 0) != underlays)
+            return;
+
+        tieBreaker++;
+        ProcessIconComponents(GetVisIcon(turfIcon, icon, visFlags), current.Position, EntityUid.Invalid, isScreen, ref tieBreaker, result, seeVis, current, keepTogether, isVisContent: true);
+
+        // What is on the turf, at the same place relative to it
+        foreach (var entity in VisTurfContents(map, gridUid, tile)) {
+            if (!_spriteQuery.TryGetComponent(entity, out var sprite) || !_spriteSystem.IsVisible(sprite, null, seeVis, null))
+                continue;
+
+            var offset = _transformSystem.GetWorldPosition(entity) - (Vector2)tile;
+            tieBreaker++;
+            ProcessIconComponents(sprite.Icon, current.Position + offset, entity, isScreen, ref tieBreaker, result, seeVis, current, keepTogether, isVisContent: true);
+        }
+    }
+
+    /// <summary>The movables on a tile of another level (on the level's grid itself, not screen objects); one lookup per level and frame</summary>
+    private List<EntityUid> VisTurfContents(MapId map, EntityUid gridUid, Vector2i tile) {
+        if (!_visTurfContents.TryGetValue(map, out var byTile)) {
+            byTile = new();
+            _visTurfContents[map] = byTile;
+            _visTurfLookup.Clear();
+            _lookupSystem.GetEntitiesIntersecting(map, _visTurfArea, _visTurfLookup, MapLookupFlags);
+            foreach (var entity in _visTurfLookup) {
+                if (!_spriteQuery.TryGetComponent(entity, out var sprite) || sprite.ScreenLocation != null)
+                    continue;
+                if (!_xformQuery.TryGetComponent(entity, out var xform) || xform.ParentUid != gridUid)
+                    continue;
+
+                var pos = _transformSystem.GetWorldPosition(entity);
+                var on = new Vector2i((int)MathF.Floor(pos.X + 0.5f), (int)MathF.Floor(pos.Y + 0.5f));
+                if (!byTile.TryGetValue(on, out var list))
+                    byTile[on] = list = new();
+                list.Add(entity);
+            }
+        }
+
+        return byTile.TryGetValue(tile, out var found) ? found : NoEntities;
+    }
+
+    private static readonly List<EntityUid> NoEntities = new();
+    // Per frame: the entities on each tile of the levels that turfs in vis_contents came from, and the area to look in
+    private readonly Dictionary<MapId, Dictionary<Vector2i, List<EntityUid>>> _visTurfContents = new();
+    private readonly HashSet<EntityUid> _visTurfLookup = new();
+    private Box2 _visTurfArea;
 
     /// <summary>The icon to draw for a vis_contents member. VIS_INHERIT_ICON, _ICON_STATE and _DIR need a copy that uses the parent's values.</summary>
     private DreamIcon GetVisIcon(DreamIcon visIcon, DreamIcon parent, VisFlags visFlags) {

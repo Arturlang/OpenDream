@@ -1287,6 +1287,14 @@ public sealed class DreamVisContentsList : DreamList {
 
     private readonly List<DreamObjectAtom> _visContents = new();
     private readonly DreamObject _owner; // atom or image
+    // Turfs in this list, and the owner's level when each was added (for VisTurfViewSystem)
+    private Dictionary<DreamObjectTurf, int>? _turfLinks;
+
+    private int OwnerZ => _owner switch {
+        DreamObjectTurf turf => turf.Z,
+        DreamObjectMovable movable => movable.Z,
+        _ => 0
+    };
 
     public DreamVisContentsList(DreamObjectDefinition listDef, PvsOverrideSystem? pvsOverrideSystem, DreamObject atom) : base(listDef, 0) {
         IoCManager.InjectDependencies(this);
@@ -1341,19 +1349,25 @@ public sealed class DreamVisContentsList : DreamList {
     }
 
     public override void AddValue(DreamValue value) {
-        EntityUid entity;
+        EntityUid entity = EntityUid.Invalid;
+        NetEntity netEntity;
         if (value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable)) {
             if (_visContents.Contains(movable))
                 return; // vis_contents cannot contain duplicates
             movable.IncRef();
             _visContents.Add(movable);
             entity = movable.Entity;
+            netEntity = EntityManager.GetNetEntity(entity);
         } else if (value.TryGetValueAsDreamObject<DreamObjectTurf>(out var turf)) {
             if (_visContents.Contains(turf))
                 return; // vis_contents cannot contain duplicates
             turf.IncRef();
             _visContents.Add(turf);
-            entity = EntityUid.Invalid; // TODO: Support turfs in vis_contents
+            // A turf is not an entity: its place goes in the entry, and the client draws it from its copy of the map
+            VisTurfRef.TryEncode(turf.X, turf.Y, turf.Z, out netEntity);
+            var ownerZ = OwnerZ;
+            (_turfLinks ??= new())[turf] = ownerZ;
+            EntityManager.System<VisTurfViewSystem>().AddLink(ownerZ, turf.Z);
         } else if (value == DreamValue.Null) {
             return; // vis_contents cannot contain nulls
         } else {
@@ -1365,8 +1379,8 @@ public sealed class DreamVisContentsList : DreamList {
             _pvsOverrideSystem?.AddGlobalOverride(entity);
 
         AtomManager.UpdateAppearance(_owner, appearance => {
-            // Add even an invalid UID to keep this and _visContents in sync
-            appearance.VisContents.Add(EntityManager.GetNetEntity(entity));
+            // Add even an invalid one to keep this and _visContents in sync
+            appearance.VisContents.Add(netEntity);
         });
     }
 
@@ -1417,6 +1431,8 @@ public sealed class DreamVisContentsList : DreamList {
     private void RemovePvsOverride(DreamObjectAtom atom) {
         if (atom is DreamObjectMovable movable)
             _pvsOverrideSystem?.RemoveGlobalOverride(movable.Entity);
+        else if (atom is DreamObjectTurf turf && _turfLinks != null && _turfLinks.Remove(turf, out var fromZ))
+            EntityManager.System<VisTurfViewSystem>().RemoveLink(fromZ, turf.Z);
     }
 
     public override bool ContainsValue(DreamValue value) {

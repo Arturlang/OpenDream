@@ -1,0 +1,116 @@
+using Robust.Server.GameObjects;
+using Robust.Shared.Enums;
+using Robust.Shared.Map;
+using Robust.Shared.Player;
+
+namespace OpenDreamRuntime.Rendering;
+
+/// <summary>
+/// Turfs in vis_contents (TGMC's open space shows the level below this way). The client draws such a turf, and what
+/// is on it, from its own copy of that level, so each client also gets the levels that its level shows: a view
+/// point at the eye's x and y on each of them (and on what those show, up to <see cref="MaxDepth"/> levels down).
+/// </summary>
+public sealed class VisTurfViewSystem : EntitySystem {
+    [Dependency] private readonly DreamManager _dreamManager = default!;
+    [Dependency] private readonly ViewSubscriberSystem _viewSubscriber = default!;
+    [Dependency] private readonly SharedTransformSystem _transform = default!;
+
+    private const int MaxDepth = 4;
+
+    // Level that shows a turf -> (level of that turf -> number of such vis_contents entries)
+    private readonly Dictionary<int, Dictionary<int, int>> _links = new();
+    // Per session: level -> its view point entity
+    private readonly Dictionary<ICommonSession, Dictionary<int, EntityUid>> _viewPoints = new();
+    private readonly HashSet<int> _wanted = new();
+    private readonly List<int> _drop = new();
+
+    public void AddLink(int fromZ, int toZ) {
+        if (fromZ == toZ || fromZ <= 0 || toZ <= 0)
+            return;
+        if (!_links.TryGetValue(fromZ, out var to))
+            _links[fromZ] = to = new();
+        to[toZ] = to.GetValueOrDefault(toZ) + 1;
+    }
+
+    public void RemoveLink(int fromZ, int toZ) {
+        if (!_links.TryGetValue(fromZ, out var to) || !to.TryGetValue(toZ, out var count))
+            return;
+        if (count > 1)
+            to[toZ] = count - 1;
+        else
+            to.Remove(toZ);
+    }
+
+    public override void Update(float frameTime) {
+        foreach (var connection in _dreamManager.Connections) {
+            if (connection.Session is not { } session)
+                continue;
+
+            _wanted.Clear();
+            var eye = connection.Eye;
+            if (eye != null && _links.Count > 0 && eye.Z > 0) {
+                CollectLevels(eye.Z, 0);
+                _wanted.Remove(eye.Z);
+            }
+
+            if (!_viewPoints.TryGetValue(session, out var points)) {
+                if (_wanted.Count == 0)
+                    continue;
+                _viewPoints[session] = points = new();
+            }
+
+            _drop.Clear();
+            foreach (var z in points.Keys) {
+                if (!_wanted.Contains(z))
+                    _drop.Add(z);
+            }
+
+            foreach (var z in _drop) {
+                QueueDel(points[z]);
+                points.Remove(z);
+            }
+
+            if (_wanted.Count == 0)
+                continue;
+
+            var place = eye!.Position;
+            foreach (var z in _wanted) {
+                var coords = new MapCoordinates(place.X, place.Y, new MapId(z));
+                if (points.TryGetValue(z, out var point) && !Deleted(point)) {
+                    if (_transform.GetMapCoordinates(point) != coords)
+                        _transform.SetMapCoordinates(point, coords);
+                    continue;
+                }
+
+                point = Spawn(null, coords);
+                points[z] = point;
+                _viewSubscriber.AddViewSubscriber(point, session);
+            }
+        }
+
+        // Sessions that left
+        List<ICommonSession>? gone = null;
+        foreach (var session in _viewPoints.Keys) {
+            if (session.Status is SessionStatus.Disconnected or SessionStatus.Zombie)
+                (gone ??= new()).Add(session);
+        }
+
+        if (gone == null)
+            return;
+        foreach (var session in gone) {
+            foreach (var point in _viewPoints[session].Values)
+                QueueDel(point);
+            _viewPoints.Remove(session);
+        }
+    }
+
+    private void CollectLevels(int z, int depth) {
+        if (depth >= MaxDepth || !_links.TryGetValue(z, out var to))
+            return;
+
+        foreach (var toZ in to.Keys) {
+            if (_wanted.Add(toZ))
+                CollectLevels(toZ, depth + 1);
+        }
+    }
+}
