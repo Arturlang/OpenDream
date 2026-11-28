@@ -583,6 +583,23 @@ def cmd_parity(a):
     subprocess.run([sys.executable, "-I", str(HERE / "parity" / "run.py"), *a])
 
 
+def game_defines(game):
+    """Defines the game's own build tool gives: TGMC's (and /tg/'s) tools/build defines CBT, and MAP_SWITCH() takes
+    the map editor's value without it (open space was "transparent", not "pure_white": black holes)"""
+    build = game / "tools" / "build" / "build.js"
+    if build.exists() and "'CBT'" in build.read_text("utf-8", "replace"):
+        return ["CBT"]
+    return []
+
+
+def compiled_with(out, defs):
+    """True when out (a .json or .dmb) was made with these defines; records them for next time"""
+    mark = out.with_name(out.name + ".defines")
+    want = " ".join(defs)
+    same = out.exists() and mark.exists() and mark.read_text("utf-8") == want
+    return same, lambda: mark.write_text(want, "utf-8")
+
+
 def newest_dm(game):
     t = 0.0
     for root, dirs, files in os.walk(game):
@@ -606,18 +623,24 @@ def cmd_play(a):
         if not gate.build(["compiler", "server", "client"]):
             raise SystemExit("OD build failed")
     compiler = OD / "bin/DMCompiler/DMCompiler.dll"
-    if "--recompile" in a or not js.exists() or js.stat().st_mtime < max(newest_dm(game), compiler.stat().st_mtime):
-        print(f"compiling {dme.name} with OD...", flush=True)
-        cmd_compile_od([str(game), dme.name])
+    defs = game_defines(game)
+    d_args = sum((["-D", d] for d in defs), [])
+    same_defs, mark_defs = compiled_with(js, defs)
+    if "--recompile" in a or not same_defs or not js.exists() or js.stat().st_mtime < max(newest_dm(game), compiler.stat().st_mtime):
+        print(f"compiling {dme.name} with OD{' (' + ' '.join(defs) + ')' if defs else ''}...", flush=True)
+        cmd_compile_od([str(game), dme.name, *d_args])
         if not js.exists() or js.stat().st_mtime < compiler.stat().st_mtime:
             raise SystemExit("OD compile failed")
+        mark_defs()
     by = "--by" in a
     cmd_stop(["all" if by else "od"])
     if by:
         dmb = dme.with_suffix(".dmb")
-        if not dmb.exists() or dmb.stat().st_mtime < newest_dm(game):
+        same_by, mark_by = compiled_with(dmb, defs)
+        if not same_by or not dmb.exists() or dmb.stat().st_mtime < newest_dm(game):
             print(f"compiling {dme.name} with BYOND...", flush=True)
-            cmd_compile_by([str(game), dme.name])
+            cmd_compile_by([str(game), dme.name, *d_args])
+            mark_by()
         cmd_by_server([str(game), dmb.name])
     cmd_od_server([str(game), "--json", js.name])
     cmd_od_client([str(game), *cvars(a)])

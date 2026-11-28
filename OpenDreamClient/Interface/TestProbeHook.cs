@@ -190,6 +190,13 @@ internal static class TestProbeHook {
                         interfaceManager.RunCommand(string.Join('\t', parts[2..]));
                         Write(resources, root, id, new() { ["done"] = "command" });
                         break;
+                    case "cvar":
+                        // cvar NAME VALUE: set a client cvar (opendream.debug_plane N shows one plane)
+                        cfg.SetCVar(parts[2], cfg.GetCVarType(parts[2]) == typeof(int)
+                            ? int.Parse(parts[3], CultureInfo.InvariantCulture)
+                            : cfg.GetCVarType(parts[2]) == typeof(bool) ? bool.Parse(parts[3]) : parts[3]);
+                        Write(resources, root, id, new() { ["done"] = "cvar" });
+                        break;
                     case "focus":
                         // The skin control ("window.control") that has keyboard focus, or the UI type, or null
                         Write(resources, root, id, new() { ["focus"] = FocusedControl(interfaceManager) });

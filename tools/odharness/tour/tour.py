@@ -208,9 +208,12 @@ def run(engine, work, build):
         odh("stop", "by")
         dmb = work / "odtour.dmb"
         newest = max(f.stat().st_mtime for f in (work / "odtour.dme", work / "odtour_tour.dm"))
-        if not dmb.exists() or dmb.stat().st_mtime < newest:
+        # CBT as TGMC's own build (see odh.game_defines); the mark tells a dmb made without it
+        mark = work / "odtour.dmb.defines"
+        if not dmb.exists() or dmb.stat().st_mtime < newest or not mark.exists() or mark.read_text("utf-8") != "CBT":
             print("compiling with BYOND...", flush=True)
-            print(odh("compile-by", work, "odtour.dme")[-400:])
+            print(odh("compile-by", work, "odtour.dme", "-D", "CBT")[-400:])
+            mark.write_text("CBT", "utf-8")
         odh("by-server", work, "odtour.dmb")
         time.sleep(5)
         odh("by-client")
@@ -268,6 +271,14 @@ def run(engine, work, build):
             else:
                 if probe and step.startswith("multiz"):
                     (folder / "screen.json").write_text(json.dumps(probe.screen()), "utf-8")
+                    # TOUR_DEBUG_PLANES="-206,-150": a shot of each plane alone (cvar opendream.debug_plane)
+                    for plane in filter(None, os.environ.get("TOUR_DEBUG_PLANES", "").split(",")):
+                        probe.set_cvar("opendream.debug_plane", int(plane))
+                        time.sleep(0.4)
+                        odh("shot", "tourtmp", engine)
+                        shutil.copy(OUT / f"tourtmp_{engine}.png", folder / f"plane_{plane}.png")
+                    if os.environ.get("TOUR_DEBUG_PLANES"):
+                        probe.set_cvar("opendream.debug_plane", -2147483648)
                 handles = capture_windows(engine, folder, kind == "popup")
                 if kind == "popup" and not step.startswith("tgui"):
                     close_prompts(engine, handles)

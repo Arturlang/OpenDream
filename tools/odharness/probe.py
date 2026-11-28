@@ -95,6 +95,10 @@ class Probe:
         """Run a client command as if typed, e.g. '.winset map.right-click=false'"""
         return self.send("command", text)
 
+    def set_cvar(self, name, value):
+        """Set a client cvar, e.g. set_cvar("opendream.debug_plane", -206) shows only that plane"""
+        return self.send("cvar", name, value)
+
     def focus(self):
         """{focus: "window.control"} that has keyboard focus (a UI type name if not a skin control, or None)"""
         return self.send("focus")
