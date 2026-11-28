@@ -97,7 +97,8 @@ internal static class TestProbeHook {
                 ["not_drawn"] = notDrawn,
                 ["no_plane_master"] = noPlaneMaster,
                 ["runs"] = runs,
-                ["lost"] = lost
+                ["lost"] = lost,
+                ["info"] = InfoRuns(watched.ProbeWatchInfo)
             });
             _pendingWatchId = null;
         }
@@ -140,6 +141,7 @@ internal static class TestProbeHook {
 
                         watchOverlay.ProbeWatch.Clear();
                         watchOverlay.ProbeWatchPlanes.Clear();
+                        watchOverlay.ProbeWatchInfo.Clear();
                         watchOverlay.ProbeWatchFramesLeft = int.Parse(parts[2], CultureInfo.InvariantCulture);
                         _pendingWatchId = id;
                         break;
@@ -218,6 +220,20 @@ internal static class TestProbeHook {
     }
 
     private static Dictionary<string, object?> Error(string message) => new() { ["error"] = message };
+
+    /// <summary>Same lines in a row as one entry: "N x line"</summary>
+    private static List<object?> InfoRuns(List<string> lines) {
+        var runs = new List<object?>();
+        for (var i = 0; i < lines.Count;) {
+            var j = i;
+            while (j < lines.Count && lines[j] == lines[i])
+                j++;
+            runs.Add($"{j - i} x {lines[i]}");
+            i = j;
+        }
+
+        return runs;
+    }
 
     private static string? FocusedControl(IDreamInterfaceManager interfaceManager) {
         var focused = IoCManager.Resolve<Robust.Client.UserInterface.IUserInterfaceManager>().KeyboardFocused;
