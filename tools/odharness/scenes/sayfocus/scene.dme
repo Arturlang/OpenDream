@@ -1,0 +1,3 @@
+// A hidden skin window with a browser gets keyboard focus when it is shown, as TGMC's say box
+#include "skin.dmf"
+#include "scene.dm"

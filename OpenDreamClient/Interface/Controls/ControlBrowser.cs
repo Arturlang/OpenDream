@@ -893,6 +893,11 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         return _panel;
     }
 
+    public override void Focus() {
+        if (!_webView.Disposed)
+            _webView.GrabKeyboardFocus();
+    }
+
     protected override void UpdateElementDescriptor() {
         base.UpdateElementDescriptor();
 

@@ -313,6 +313,27 @@ def run_contextmenu(case, golden):
         return [f"{case}: probe: {e}"]
 
 
+def run_sayfocus(case, golden):
+    """A hidden skin window shown with winset takes keyboard focus, as BYOND (scenes/sayfocus, TGMC's say box). OD
+    showed the window but left focus on the map: T opened the say box, but keys still moved the mob and Esc did
+    nothing."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        time.sleep(1)
+        p.command(".output saywin.browser:openSay")
+        got = None
+        for _ in range(40):
+            got = p.focus().get("focus")
+            if got == "saywin.browser":
+                return []
+            time.sleep(0.1)
+        return [f"{case}: focus on {got} after the say window was shown, BYOND saywin.browser"]
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+
+
 def run_turfflip(case, golden):
     """A turf that gets a new look every tick stays drawn, and so do the tiles behind it. The client hid a turf whose
     new appearance had not come yet, and the view algorithm then hid the tiles behind it: TGMC lighting changes
@@ -457,7 +478,8 @@ def run_animations(case, golden):
 CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
          "floatlayers": run_floatlayers, "turfflip": run_turfflip,
-         "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu}
+         "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
+         "sayfocus": run_sayfocus}
 
 
 def main(a):
