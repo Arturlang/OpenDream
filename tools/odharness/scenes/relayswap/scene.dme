@@ -1,0 +1,3 @@
+// Entering a new body swaps the HUD's render relays (TGMC); a plane must not lose its relay in between
+#include "skin.dmf"
+#include "scene.dm"

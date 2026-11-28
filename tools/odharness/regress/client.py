@@ -372,6 +372,23 @@ def run_planeswap(case, golden):
     return []
 
 
+def run_relayswap(case, golden):
+    """Entering a new body swaps the HUD's render relays for new objects in one tick (TGMC). The plane masters were
+    held until the new ones came (planeswap), the relays not: with no relay drawing the plane's render target, the
+    view went black, HUD and all. 1500 frames over several swaps; every frame must have the relay."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 3, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        r = p.framewatch(1500)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    lost = [x for x in r["lost"] if "r*game" in x]
+    if r["not_drawn"] or lost:
+        return [f"{case}: {len(lost)} frames without the relay, {r['not_drawn']} not drawn; {lost[:6]}"]
+    return []
+
+
 def run_easing(case, golden):
     """Each easing curve with no flag, EASE_IN, EASE_OUT and both (scenes/easing), against BYOND's curves filmed with
     odh.py film (golden: progress at each tenth of the move). OD clients kept the default tick rate, so animations
@@ -479,7 +496,7 @@ CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmac
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
          "floatlayers": run_floatlayers, "turfflip": run_turfflip,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
-         "sayfocus": run_sayfocus}
+         "sayfocus": run_sayfocus, "relayswap": run_relayswap}
 
 
 def main(a):
