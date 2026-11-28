@@ -2,7 +2,6 @@
 // code/__HELPERS/unsorted.dm), copied as they are, each on an arrow named after its proc. Each is started again
 // every 4 s from a reset look (the two endless spins start once). Client case "animations" samples them with the
 // probe; compare with BYOND by eye with odh.py burst.
-#define ANIMATION_PARALLEL 2
 #define NONE 0
 #define NOINTERACT 1
 #define MOUSE_OPACITY_TRANSPARENT 0

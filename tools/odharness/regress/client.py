@@ -547,6 +547,12 @@ def run_animations(case, golden):
         sectors = {int(angle(s) // 60) for s in samples.get(name, []) if any(s["transform"][:2])}
         if len(sectors) < 4:
             fails.append(f"{case}: {name}: turned through {len(sectors)} of 6 sectors; a spin goes all the way round")
+    # BYOND keeps the size while it turns (scenes/animations/measure.py on both films); OD mixed the matrix numbers,
+    # and a turning sprite shrank to half its size at 90 degrees
+    for name in ("SpinAnimation", "animation_spin", "animation_wrist_flick"):
+        scales = [math.hypot(s["transform"][0], s["transform"][3]) for s in samples.get(name, [])]
+        if scales and min(scales) < 0.95:
+            fails.append(f"{case}: {name}: scale went down to {min(scales):.2f} while it turned, BYOND keeps 1")
     for name in ("animation_toss_snatch", "animation_toss_flick"):
         ys = [s["y"] for s in samples.get(name, [])]
         if not ys or max(ys) - min(ys) < 8:
@@ -555,6 +561,12 @@ def run_animations(case, golden):
         colors = {tuple(round(v, 2) for v in s.get("color") or []) for s in samples.get(name, [])}
         if len(colors) < 2:
             fails.append(f"{case}: {name}: colour never changed")
+    # Spooky in goes from white to #551a8b (0.33, 0.10, 0.55) and back. OD mixed the colours and then turned the
+    # mix from sRGB to linear: the purple came out near black
+    spooky = [s.get("color") for s in samples.get("animation_teleport_spooky_in", []) if s.get("color")]
+    if spooky and min(c[2] for c in spooky) < 0.45:
+        fails.append(f"{case}: animation_teleport_spooky_in: blue went down to {min(c[2] for c in spooky):.2f}, "
+                     f"#551a8b is 0.55")
     alphas = [s.get("alpha", 1) for s in samples.get("animation_teleport_quick_out", [])]
     if alphas and min(alphas) > 0.3:
         fails.append(f"{case}: animation_teleport_quick_out: alpha never under {min(alphas):.2f}, BYOND fades to 0")

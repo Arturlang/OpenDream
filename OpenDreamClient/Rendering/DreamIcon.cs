@@ -587,12 +587,14 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             }
 
             if (endAppearance.Color != _appearance.Color) {
-                _animatedAppearance.Color = Color.FromSrgb(new Color(
+                // Colours are raw sRGB values, as BYOND mixes them. A Color.FromSrgb here made each colour on the way
+                // much darker (TGMC's purple teleports went near black)
+                _animatedAppearance.Color = new Color(
                     Math.Clamp(((1-factor) * _appearance.Color.R) + (factor * endAppearance.Color.R), 0, 1),
                     Math.Clamp(((1-factor) * _appearance.Color.G) + (factor * endAppearance.Color.G), 0, 1),
                     Math.Clamp(((1-factor) * _appearance.Color.B) + (factor * endAppearance.Color.B), 0, 1),
                     Math.Clamp(((1-factor) * _appearance.Color.A) + (factor * endAppearance.Color.A), 0, 1)
-                ));
+                );
             }
 
             if (!endAppearance.ColorMatrix.Equals(_appearance.ColorMatrix)){
@@ -648,12 +650,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             }
 
             if (!endAppearance.Transform.SequenceEqual(_appearance.Transform)) {
-                _animatedAppearance.Transform[0] = (1.0f-factor)*_appearance.Transform[0] + (factor * endAppearance.Transform[0]);
-                _animatedAppearance.Transform[1] = (1.0f-factor)*_appearance.Transform[1] + (factor * endAppearance.Transform[1]);
-                _animatedAppearance.Transform[2] = (1.0f-factor)*_appearance.Transform[2] + (factor * endAppearance.Transform[2]);
-                _animatedAppearance.Transform[3] = (1.0f-factor)*_appearance.Transform[3] + (factor * endAppearance.Transform[3]);
-                _animatedAppearance.Transform[4] = (1.0f-factor)*_appearance.Transform[4] + (factor * endAppearance.Transform[4]);
-                _animatedAppearance.Transform[5] = (1.0f-factor)*_appearance.Transform[5] + (factor * endAppearance.Transform[5]);
+                InterpolateTransform(_appearance.Transform, endAppearance.Transform, factor,
+                    (animation.Flags & AnimationFlags.AnimationLinearTransform) != 0, _animatedAppearance.Transform);
             }
 
             if (timeFactor >= 1f) {
@@ -814,6 +812,49 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     private void DirtyTexture() {
         _textureDirty = true;
         CachedTexture = null;
+    }
+
+    /// <summary>
+    /// A transform between two, as BYOND: "interpolated in a way that preserves size during rotation, by pulling the
+    /// rotation step out" (shortest way round). A plain mix of the numbers made a turning sprite shrink to half its
+    /// size at 90 degrees (TGMC SpinAnimation, wrist flick). ANIMATION_LINEAR_TRANSFORM, or a mirror at either end,
+    /// mixes the numbers. Arrays in [a,d,b,e,c,f] order; BYOND's Turn(t) is a=cos t, b=sin t, d=-sin t, e=cos t.
+    /// </summary>
+    internal static void InterpolateTransform(float[] from, float[] to, float factor, bool linear, float[] result) {
+        if (!linear && from[0] * from[3] - from[2] * from[1] >= 0 && to[0] * to[3] - to[2] * to[1] >= 0) {
+            var (angleFrom, u1) = Unrotate(from);
+            var (angleTo, u2) = Unrotate(to);
+            var delta = (angleTo - angleFrom) % MathF.Tau;
+            if (delta > MathF.PI)
+                delta -= MathF.Tau;
+            else if (delta < -MathF.PI)
+                delta += MathF.Tau;
+
+            var angle = angleFrom + delta * factor;
+            float u11 = Lerp(u1.U11, u2.U11), u12 = Lerp(u1.U12, u2.U12), u21 = Lerp(u1.U21, u2.U21), u22 = Lerp(u1.U22, u2.U22);
+            float c = MathF.Cos(angle), s = MathF.Sin(angle);
+            result[0] = c * u11 + s * u21; // a
+            result[1] = -s * u11 + c * u21; // d
+            result[2] = c * u12 + s * u22; // b
+            result[3] = -s * u12 + c * u22; // e
+            result[4] = Lerp(from[4], to[4]);
+            result[5] = Lerp(from[5], to[5]);
+            return;
+        }
+
+        for (var i = 0; i < 6; i++)
+            result[i] = Lerp(from[i], to[i]);
+        return;
+
+        float Lerp(float x, float y) => (1f - factor) * x + factor * y;
+    }
+
+    /// <summary>The turn of a transform and what is left without it (scale and shear)</summary>
+    private static (float Angle, (float U11, float U12, float U21, float U22) Shape) Unrotate(float[] m) {
+        float a = m[0], d = m[1], b = m[2], e = m[3];
+        var angle = MathF.Atan2(-d, a);
+        float c = MathF.Cos(angle), s = MathF.Sin(angle);
+        return (angle, (c * a - s * d, c * b - s * e, s * a + c * d, s * b + c * e));
     }
 
     private struct AppearanceAnimation(TimeSpan start, TimeSpan duration, ImmutableAppearance endAppearance, AnimationEasing easing, AnimationFlags flags, int delay, bool lastInSequence, string? tag, string? command, Action<string>? commandRunner) : IEquatable<AppearanceAnimation> {
