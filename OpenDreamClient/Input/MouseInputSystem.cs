@@ -105,6 +105,21 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         RaiseNetworkEvent(new MouseMoveEvent(atomRef, CreateClickParams(viewport, relativePos, iconPos)));
     }
 
+    /// <summary>The wheel turned over the viewport. Delta is Robust's (1 a notch, + up). Null keys: as held now.</summary>
+    public void HandleMouseWheel(ScalingViewport viewport, Vector2 relativePos, ScreenCoordinates globalPos, Vector2 delta,
+        bool? shift = null, bool? ctrl = null, bool? alt = null) {
+        if (GetAtomUnderMouse(viewport, relativePos, globalPos) is not { } under)
+            return;
+        if (!HasMouseEventEnabled(under.Atom, AtomMouseEvents.Wheel))
+            return;
+
+        var p = CreateClickParams(viewport, relativePos, under.IconPosition);
+        p = new(p.ScreenLoc, p.Button, shift ?? _inputManager.IsKeyDown(Keyboard.Key.Shift),
+            ctrl ?? _inputManager.IsKeyDown(Keyboard.Key.Control), alt ?? _inputManager.IsKeyDown(Keyboard.Key.Alt),
+            p.IconX, p.IconY, p.Control);
+        RaiseNetworkEvent(new MouseWheelEvent(under.Atom, (int)MathF.Round(delta.X * 120), (int)MathF.Round(delta.Y * 120), p));
+    }
+
     public (ClientObjectReference Atom, Vector2i IconPosition, bool IsScreen)? GetAtomUnderMouse(ScalingViewport viewport, Vector2 relativePos, ScreenCoordinates globalPos) {
         _dreamViewOverlay ??= _overlayManager.GetOverlay<DreamViewOverlay>();
         if(_dreamViewOverlay.MouseMap == null)

@@ -83,6 +83,10 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         Viewport.OnKeyBindUp += OnViewportKeyBindEvent;
         Viewport.OnMouseMove += OnViewportMouseMoveEvent;
         Viewport.OnMouseExited += OnViewportMouseExitedEvent;
+        Viewport.OnMouseWheel += e => {
+            MouseWheelAt(e.RelativePixelPosition, e.GlobalPixelPosition, e.Delta);
+            e.Handle();
+        };
         Viewport.OnVisibilityChanged += (args) => {
             if (args.Visible) {
                 OnShowEvent();
@@ -133,6 +137,13 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         var args = new GUIBoundKeyEventArgs(right ? EngineKeyFunctions.UIRightClick : EngineKeyFunctions.Use, down ? BoundKeyState.Down : BoundKeyState.Up,
             globalPos, true, relativePos / Viewport.UIScale, relativePos);
         _mouseInput.HandleViewportEvent(Viewport, args, ControlDescriptor);
+    }
+
+    /// <summary>A wheel turn at this point of the viewport. The test probe calls it with set modifier keys.</summary>
+    public void MouseWheelAt(Vector2 relativePos, ScreenCoordinates globalPos, Vector2 delta,
+        bool? shift = null, bool? ctrl = null, bool? alt = null) {
+        _entitySystemManager.Resolve(ref _mouseInput);
+        _mouseInput.HandleMouseWheel(Viewport, relativePos, globalPos, delta, shift, ctrl, alt);
     }
 
     private void OnViewportMouseExitedEvent(GUIMouseHoverEventArgs e) {

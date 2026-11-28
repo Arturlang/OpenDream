@@ -584,8 +584,10 @@ public sealed partial class AtomManager {
         }
     }
 
+    /// <summary>Registers the appearances of this tick and sends them, before PVS sends the states that use them</summary>
     public void RegisterPendingAppearances() {
         DMISpriteSystem?.RegisterPendingAppearances();
+        AppearanceSystem?.SendQueued();
     }
 
     public void SetMovableScreenLoc(DreamObjectMovable movable, ScreenLocation? screenLocation) {

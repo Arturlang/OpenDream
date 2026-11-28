@@ -30,9 +30,16 @@ namespace OpenDreamClient.Interface;
 internal static class TestProbeHook {
     /// <summary>Map frames drawn since the last probe "connect" (or since start)</summary>
     public static int FramesDrawn;
+    /// <summary>Map frames drawn while a state waited for an appearance (the old look was drawn)</summary>
+    public static int FramesWaitingAppearance;
     private static float _sinceCheck;
     private static string? _pendingScreenId;
     private static string? _pendingWatchId;
+    // movetime: the entity, where it was, and the time since the command
+    private static string? _pendingMoveId;
+    private static EntityUid _moveUid;
+    private static Vector2 _moveFrom;
+    private static readonly System.Diagnostics.Stopwatch _moveClock = new();
     // Replies not written yet: the tool can hold probe_out.txt open while it reads it
     private static readonly StringBuilder PendingOut = new();
 
@@ -105,6 +112,18 @@ internal static class TestProbeHook {
                 ["info"] = InfoRuns(watched.ProbeWatchInfo)
             });
             _pendingWatchId = null;
+        }
+
+        if (_pendingMoveId != null) {
+            var entities = IoCManager.Resolve<IEntityManager>();
+            var ms = _moveClock.Elapsed.TotalMilliseconds;
+            if (!entities.TryGetComponent<TransformComponent>(_moveUid, out var xform)) {
+                Write(resources, root, _pendingMoveId, Error("entity gone"));
+                _pendingMoveId = null;
+            } else if ((xform.LocalPosition - _moveFrom).Length() > 0.01f || ms > 3000) {
+                Write(resources, root, _pendingMoveId, new() { ["ms"] = ms, ["moved"] = ms <= 3000 });
+                _pendingMoveId = null;
+            }
         }
 
         _sinceCheck += deltaSeconds;
@@ -234,7 +253,9 @@ internal static class TestProbeHook {
                     case "status":
                         Write(resources, root, id, new() {
                             ["runlevel"] = IoCManager.Resolve<IBaseClient>().RunLevel.ToString(), ["frames"] = FramesDrawn,
-                            ["view_overlays"] = CountViewOverlays()
+                            ["view_overlays"] = CountViewOverlays(),
+                            ["frames_waiting_appearance"] = FramesWaitingAppearance,
+                            ["waiting_animations"] = systems.TryGetEntitySystem<ClientAppearanceSystem>(out var appearances) ? appearances.WaitingAnimationsInfo : null
                         });
                         break;
                     case "ui": {
@@ -272,6 +293,74 @@ internal static class TestProbeHook {
                             float.Parse(parts[2], CultureInfo.InvariantCulture), float.Parse(parts[3], CultureInfo.InvariantCulture),
                             command == "press"));
                         break;
+                    case "images": {
+                        // Client images by holder: each image entity, whether it is here and has an appearance
+                        var entities = IoCManager.Resolve<IEntityManager>();
+                        var list = new List<object?>();
+                        foreach (var (holder, images) in systems.GetEntitySystem<ClientImagesSystem>().TestDescribe()) {
+                            var each = new List<object?>();
+                            foreach (var net in images) {
+                                var uid = entities.GetEntity(net);
+                                entities.TryGetComponent<DMISpriteComponent>(uid, out var sprite);
+                                each.Add(new Dictionary<string, object?> {
+                                    ["net"] = net.Id, ["entity"] = uid.IsValid(),
+                                    ["appearance"] = sprite?.Icon.Appearance != null,
+                                    ["vis_contents"] = sprite?.Icon.Appearance?.VisContents.Length
+                                });
+                            }
+
+                            list.Add(new Dictionary<string, object?> { ["holder"] = holder, ["images"] = each });
+                        }
+
+                        Write(resources, root, id, new() { ["images"] = list });
+                        break;
+                    }
+                    case "movetime": {
+                        // movetime ICON_STATE COMMAND: run the command, answer with the ms to the first frame the
+                        // map entity with that icon_state has moved (key-to-move time, no probe round trips in it)
+                        var entities = IoCManager.Resolve<IEntityManager>();
+                        var query = entities.AllEntityQueryEnumerator<DMISpriteComponent, TransformComponent>();
+                        _moveUid = EntityUid.Invalid;
+                        while (query.MoveNext(out var uid, out var sprite, out var xform)) {
+                            if (sprite.Icon.Appearance?.IconState == parts[2] && xform.GridUid != null) {
+                                _moveUid = uid;
+                                _moveFrom = xform.LocalPosition;
+                                break;
+                            }
+                        }
+
+                        if (!_moveUid.IsValid()) {
+                            Write(resources, root, id, Error($"no map entity with icon_state '{parts[2]}'"));
+                            break;
+                        }
+
+                        _pendingMoveId = id;
+                        _moveClock.Restart();
+                        interfaceManager.RunCommand(parts[3]);
+                        break;
+                    }
+                    case "keys":
+                        // keys TEXT: SendKeys syntax, to whatever has keyboard focus (as the OS window's key events)
+                        Write(resources, root, id, new() { ["done"] = Prompts.PromptTestHook.SendKeys(parts[2]) });
+                        break;
+                    case "winget":
+                        Write(resources, root, id, new() { ["value"] = interfaceManager.WinGet(parts[2], parts[3]) });
+                        break;
+                    case "wheel": {
+                        // wheel X Y DY [shift|ctrl|alt ...]: DY in notches, + is up
+                        if (MapPoint(interfaceManager, float.Parse(parts[2], CultureInfo.InvariantCulture),
+                                float.Parse(parts[3], CultureInfo.InvariantCulture)) is not { } point) {
+                            Write(resources, root, id, Error("no default map"));
+                            break;
+                        }
+
+                        var mods = new HashSet<string>(parts[5..]);
+                        interfaceManager.DefaultMap!.MouseWheelAt(point.Relative, point.Global,
+                            new Vector2(0, float.Parse(parts[4], CultureInfo.InvariantCulture)),
+                            mods.Contains("shift"), mods.Contains("ctrl"), mods.Contains("alt"));
+                        Write(resources, root, id, new() { ["done"] = "wheel" });
+                        break;
+                    }
                     case "pick":
                     case "hover":
                         Write(resources, root, id, Point(interfaceManager, systems,

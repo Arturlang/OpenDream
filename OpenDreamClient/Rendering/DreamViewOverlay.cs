@@ -334,6 +334,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _perfTotalMs += ms;
         _perfWorstMs = Math.Max(_perfWorstMs, ms);
         TestProbeHook.FramesDrawn++;
+        if (_appearanceSystem.WaitingAppearances > 0)
+            TestProbeHook.FramesWaitingAppearance++;
         if (++_perfFrames >= 120 && _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugRenderPerf)) {
             _sawmill.Info(
                 $"RENDERPERF avg={_perfTotalMs / _perfFrames:F2}ms worst={_perfWorstMs:F2}ms " +
@@ -700,6 +702,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 current.TransformToApply = iconAppearanceTransformMatrix * parentIcon.TransformToApply;
 
             var visFlags = isVisContent ? icon.Appearance.VisFlags : VisFlags.None;
+            // A vis_contents object takes its own clicks unless VIS_INHERIT_ID (TGMC radial slices)
+            if (isVisContent && uid.IsValid() && (visFlags & VisFlags.InheritId) == 0) {
+                current.ClickUid = uid;
+                current.MouseOpacity = icon.Appearance.MouseOpacity;
+            }
+
             if ((visFlags & VisFlags.InheritPlane) != 0)
                 current.Plane = parentIcon.Plane;
             else if ((icon.Appearance.Plane < -10000)) //FLOAT_PLANE - Note: yes, this really is how it works. Yes it's dumb as shit.
@@ -950,7 +958,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
             if (!_spriteSystem.IsVisible(sprite, null, seeVis, null))
                 continue;
 
-            // TODO: click uid should be set to current.uid again
             tieBreaker++;
             ProcessIconComponents(GetVisIcon(sprite.Icon, icon, visFlags), current.Position, visContentEntity, isScreen, ref tieBreaker, result, seeVis, current, keepTogether, isVisContent: true);
         }

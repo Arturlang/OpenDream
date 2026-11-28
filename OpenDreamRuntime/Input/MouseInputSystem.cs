@@ -28,6 +28,19 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         SubscribeNetworkEvent<MouseMoveEvent>(OnMouseMove);
         SubscribeNetworkEvent<MouseDownEvent>(OnMouseDown);
         SubscribeNetworkEvent<MouseDragEvent>(OnMouseDrag);
+        SubscribeNetworkEvent<MouseWheelEvent>(OnMouseWheel);
+    }
+
+    private void OnMouseWheel(MouseWheelEvent e, EntitySessionEventArgs sessionEvent) {
+        var connection = _dreamManager.GetConnectionBySession(sessionEvent.SenderSession);
+        if (_dreamManager.GetFromClientReference(connection, e.Atom) is not DreamObjectAtom atom)
+            return;
+        if (!_atomManager.GetEnabledMouseEvents(atom).HasFlag(AtomMouseEvents.Wheel))
+            return;
+
+        connection.Client?.SpawnProc("MouseWheel", usr: connection.Mob,
+            new DreamValue(atom), new DreamValue(e.DeltaX), new DreamValue(e.DeltaY), TurfOf(atom), ControlOf(e.Params),
+            new DreamValue(ConstructClickParams(e.Params, withButton: false))).Dispose();
     }
 
     /// <summary>The turf of an atom on the map, else null (a screen object). The location argument of BYOND.</summary>
@@ -205,7 +218,8 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         connection.LastClickTime = _timing.RealTime;
     }
 
-    private string ConstructClickParams(ClickParams clickParams) {
+    /// <param name="withButton">False for the wheel: no button keys</param>
+    private string ConstructClickParams(ClickParams clickParams, bool withButton = true) {
         StringBuilder paramsBuilder = new StringBuilder(96); // Click param strings are typically ~86 chars with all modifiers held. 96 is 64*1.5
 
         // All of these parameters have been ordered with BYOND parity
@@ -215,14 +229,14 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
 
         string button = GetButtonParamName(clickParams.Button);
 
-        paramsBuilder.Append($"{button}=1;");
+        if (withButton) paramsBuilder.Append($"{button}=1;");
 
         // Modifier keys
         if (clickParams.Ctrl) paramsBuilder.Append("ctrl=1;");
         if (clickParams.Shift) paramsBuilder.Append("shift=1;");
         if (clickParams.Alt) paramsBuilder.Append("alt=1;");
 
-        paramsBuilder.Append($"button={button};");
+        if (withButton) paramsBuilder.Append($"button={button};");
 
         // Screen loc
         paramsBuilder.Append($"screen-loc={clickParams.ScreenLoc.ToCoordinates()}");

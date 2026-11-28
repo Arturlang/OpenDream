@@ -359,6 +359,13 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
     protected override void MouseMove(GUIMouseMoveEventArgs args) {
         OnMouseMove?.Invoke(args);
     }
+
+    public event Action<GUIMouseWheelEventArgs>? OnMouseWheel;
+
+    protected override void MouseWheel(GUIMouseWheelEventArgs args) {
+        base.MouseWheel(args);
+        OnMouseWheel?.Invoke(args);
+    }
 }
 
 /// <summary>
