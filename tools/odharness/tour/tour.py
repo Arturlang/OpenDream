@@ -256,6 +256,32 @@ def run(engine, work, build):
                 info["motion"] = round(film_strip(frames, folder / "strip.png"), 4)
                 shutil.rmtree(folder / "frames", ignore_errors=True)
                 shutil.move(frames, folder / "frames")
+            elif kind == "say":
+                # T as TGMC's Any macro sends it: the say box must take the keyboard, and Esc (no click) close it
+                if probe:
+                    say = {}
+                    probe.command('KeyDown T 0 0 0 0')  # the macro adds mouse pos and map size
+                    probe.command('KeyUp T 0 0 0 0')
+                    for _ in range(30):
+                        say["focus"] = probe.focus().get("focus")
+                        say["shown"] = probe.winget("tgui_say", "is-visible")
+                        if say["focus"] == "tgui_say.browser" and say["shown"] in ("true", "1"):
+                            break
+                        time.sleep(0.1)
+                    time.sleep(0.3)
+                    capture_windows(engine, folder, False)
+                    say["focus_before_esc"] = probe.focus().get("focus")
+                    probe.keys("{ESC}")
+                    for _ in range(30):
+                        say["after_esc"] = probe.winget("tgui_say", "is-visible")
+                        if say["after_esc"] in ("false", "0"):
+                            break
+                        time.sleep(0.1)
+                    (folder / "say.json").write_text(json.dumps(say, indent=1), "utf-8")
+                    if say["focus"] != "tgui_say.browser" or say["after_esc"] not in ("false", "0"):
+                        info["error"] = f"say box: {say}"
+                else:
+                    capture_windows(engine, folder, False)
             elif kind == "menu":
                 dx, dy = map(int, arg.split(","))
                 if probe:
@@ -311,8 +337,10 @@ def image_diff(a, b):
 def report():
     od, by = TOUR / "od", GOLDEN
     rows, summary = [], []
+    # By step name: a new step moves the numbers of the later ones
+    by_name = {p.name.split("_", 1)[1]: p for p in by.iterdir() if p.is_dir() and "_" in p.name} if by.exists() else {}
     for folder in sorted(p for p in od.iterdir() if p.is_dir()):
-        ref = by / folder.name
+        ref = by_name.get(folder.name.split("_", 1)[1], by / folder.name)
         cells, score, notes = [], None, []
         names = sorted({f.name for d in (folder, ref) if d.exists() for f in d.glob("*.png")})
         for img in names:

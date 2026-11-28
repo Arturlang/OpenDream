@@ -42,6 +42,7 @@ waits until `tour_<engine>.go` holds that number. Kinds:
 | `film` | writes go, then films `<arg>` ms; the report shows a strip of the part that moves |
 | `popup` | captures the main window and each other window; closes `input()` and `alert()` prompts |
 | `menu` | right clicks the tile `<arg>` (dx,dy from the player), records the entries and each entry's verbs |
+| `say` | OD: runs TGMC's T macro command, checks the say box shows with the keyboard, presses Esc (no click) and checks it hides (`say.json`); BYOND: a shot |
 
 To add a step, add the action and a `tour_step("name", "kind")` line to `tour_run()`, then record `--golden`.
 

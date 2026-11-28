@@ -1,0 +1,2 @@
+// client.eye set to a turf (TGMC reset_perspective(turf): rappel, cameras)
+#include "scene.dm"

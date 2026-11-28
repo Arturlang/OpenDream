@@ -71,6 +71,7 @@ var/global/tour_step_number = 0
 	M.key = C.key
 	sleep(30)
 	tour_step("spawn")
+	tour_step("say_box", "say") // the runner presses T and Esc
 	if(fexists("odtour_quick.txt")) // tour.py --quick
 		tour_swaps_and_multiz(M)
 		return

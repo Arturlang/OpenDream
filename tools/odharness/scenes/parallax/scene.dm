@@ -83,3 +83,19 @@
 	var/obj/parallax_home/home = new
 	home.vis_contents += new /obj/parallax_layer
 	client.screen += list(new /obj/plane_space, new /obj/plane_parallax, home)
+
+#ifdef SCROLL
+// TGMC update_parallax(): each move animates the layers' pixel_w/pixel_z by the move
+/mob/viewer/Login()
+	..()
+	spawn(5)
+		var/obj/parallax_home/home = locate() in client.screen
+		var/obj/parallax_layer/L = home.vis_contents[1]
+		while(client)
+#ifdef SET_ONLY
+			L.pixel_w -= 32
+#else
+			animate(L, pixel_w = L.pixel_w - 32, time = 2)
+#endif
+			sleep(2)
+#endif
