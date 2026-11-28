@@ -73,7 +73,7 @@ def spawn(args, log, cwd, env=None):
 
 def wait_log(log, pattern, timeout, pid=None):
     rx = re.compile(pattern)
-    t0 = time.time()
+    t0 = last_alive = time.time()
     while time.time() - t0 < timeout:
         try:
             for line in Path(log).read_text(encoding="utf-8", errors="replace").splitlines():
@@ -81,9 +81,12 @@ def wait_log(log, pattern, timeout, pid=None):
                     return line, time.time() - t0
         except FileNotFoundError:
             pass
-        if pid and not alive(pid):
-            raise SystemExit(f"process {pid} exited; see {log}")
-        time.sleep(1)
+        # tasklist costs 0.2 s: ask it now and then, and read the log often
+        if pid and time.time() - last_alive > 2:
+            last_alive = time.time()
+            if not alive(pid):
+                raise SystemExit(f"process {pid} exited; see {log}")
+        time.sleep(0.1)
     raise SystemExit(f"timed out after {timeout}s waiting for /{pattern}/ in {log}")
 
 
@@ -473,7 +476,11 @@ def cmd_scene(a):
     dme = d / "scene.dme"
     if not dme.exists():
         raise SystemExit(f"no {dme}")
-    cmd_stop(["scene"])
+    reuse = reuse_client(a)
+    if reuse:
+        cmd_stop(["scene-servers"])
+    else:
+        cmd_stop(["scene"])
     OUT.mkdir(exist_ok=True)
 
     if not by_only:
@@ -514,26 +521,87 @@ def cmd_scene(a):
     save(s)
     wait_log(OUT / "scene_od_server.log", r"-> Ready", 120, s["scene_od_server"])
 
-    s["scene_od_client"] = spawn([str(OD / "bin/Content.Client/OpenDreamClient.exe"), "--connect", "--connect-address",
-                                  f"udp://127.0.0.1:{SCENE_OD_PORT}", "--cvar", "opendream.debug_renderperf=true", *cvars(a)],
-                                 OUT / "scene_od_client.log", d)
-    if not od_only:
-        s["scene_by_client"] = spawn([str(BYOND / "dreamseeker.exe"), f"byond://127.0.0.1:{SCENE_BY_PORT}"], OUT / "scene_by_client.log", d)
-    save(s)
-    wait_log(OUT / "scene_od_client.log", "RENDERPERF", 180, s["scene_od_client"])
-    for e, pid in engines("od" if od_only else "both"):
-        for _ in range(60):
-            try:
-                print(e, ps("place", pid, "-W", w, "-H", h, "-X", 0 if e == "od" else w, "-Y", 0))
-                break
-            except SystemExit:
-                time.sleep(1)
+    client_log = OUT / "scene_od_client.log"
+    log_from = client_log.stat().st_size if reuse and client_log.exists() else 0
+    if reuse:
+        reconnect_client(reuse, w, h, s)
+    else:
+        s["scene_od_client"] = spawn([str(OD / "bin/Content.Client/OpenDreamClient.exe"), "--connect", "--connect-address",
+                                      f"udp://127.0.0.1:{SCENE_OD_PORT}", "--cvar", "opendream.debug_renderperf=true", *cvars(a)],
+                                     client_log, d)
+        s["scene_od_client_cvars"] = cvars(a)
+        if not od_only:
+            s["scene_by_client"] = spawn([str(BYOND / "dreamseeker.exe"), f"byond://127.0.0.1:{SCENE_BY_PORT}"], OUT / "scene_by_client.log", d)
+        save(s)
+        wait_log(client_log, "RENDERPERF", 180, s["scene_od_client"])
+        for e, pid in engines("od" if od_only else "both"):
+            for _ in range(60):
+                try:
+                    out = ps("place", pid, "-W", w, "-H", h, "-X", 0 if e == "od" else w, "-Y", 0)
+                    print(e, out)
+                    m = re.search(r"outer=(\d+)x(\d+) client=(\d+)x(\d+)", out)
+                    if e == "od" and m:
+                        # The frame around the client area: a reused client is sized through the probe
+                        s = load()
+                        s["scene_od_frame"] = [int(m[1]) - int(m[3]), int(m[2]) - int(m[4])]
+                        save(s)
+                    break
+                except SystemExit:
+                    time.sleep(1)
     time.sleep(settle)
-    cmd_shot([name + "".join("_" + x for x in defs), "od" if od_only else "both"])
-    errs = [l for l in (OUT / "scene_od_client.log").read_text(encoding="utf-8", errors="replace").splitlines() if "[ERRO]" in l]
+    if "--no-shot" not in a:
+        cmd_shot([name + "".join("_" + x for x in defs), "od" if od_only else "both"])
+    with open(client_log, "rb") as f:
+        f.seek(log_from)
+        client_text = f.read().decode("utf-8", "replace")
+    errs = [l for l in client_text.splitlines() if "[ERRO]" in l]
     errs += [l for l in (OUT / "scene_od_server.log").read_text(encoding="utf-8", errors="replace").splitlines() if "[ERRO]" in l or "Exception" in l]
     if errs:
         print("OD errors:\n  " + "\n  ".join(errs[:15]))
+
+
+def reuse_client(a):
+    """--reuse (with --od-only): keep the running scene client if it has the same cvars, and let it leave its server
+    through the test probe (its cvars must set opendream.test_probe_dir). A client start costs about 4 s a scene.
+    Gives the probe, or None for a new client."""
+    if "--reuse" not in a or "--od-only" not in a:
+        return None
+    s = load()
+    name = next((v.split("=", 1)[1] for v in cvars(a)[1::2] if v.startswith("opendream.test_probe_dir=")), None)
+    if not name or s.get("scene_od_client_cvars") != cvars(a) or not s.get("scene_od_frame") \
+            or not alive(s.get("scene_od_client")):
+        return None
+    sys.path.insert(0, str(HERE))
+    from probe import Probe, ProbeError
+    p = Probe(name)
+    try:
+        p.send("disconnect")
+    except ProbeError:
+        return None
+    return p
+
+
+def reconnect_client(p, w, h, s):
+    """The reused client joins the new scene server, draws a few frames, and takes the window size"""
+    from probe import ProbeError
+    deadline = time.time() + 30
+    while True:
+        try:
+            p.send("connect", SCENE_OD_PORT)
+            break
+        except ProbeError as e:  # still leaving the old server
+            if time.time() > deadline:
+                raise SystemExit(f"reused client did not connect: {e}")
+            time.sleep(0.1)
+    while True:
+        st = p.send("status")
+        if st["runlevel"] == "InGame" and st["frames"] >= 5:
+            break
+        if time.time() > deadline:
+            raise SystemExit(f"reused client did not reach the scene: {st}")
+        time.sleep(0.05)
+    fw, fh = s["scene_od_frame"]
+    p.send("size", w - fw, h - fh)
 
 
 def cmd_bench(a):
@@ -659,6 +727,7 @@ def cmd_stop(a):
     keys = {"od": ["od_client", "od_server"], "by": ["by_client", "by_server"],
             "scene": ["scene_od_client", "scene_od_server", "scene_by_client", "scene_by_server"],
             "scene-side": [k for k in s if k.startswith("scene2")],
+            "scene-servers": ["scene_od_server", "scene_by_server", "scene_by_client"],
             "od-client": ["od_client"], "od-server": ["od_server"], "by-client": ["by_client"], "by-server": ["by_server"]}
     for k in keys.get(which, keys["od"] + keys["by"]):
         if alive(s.get(k)):

@@ -6,6 +6,7 @@ using OpenDreamClient.Input;
 using OpenDreamClient.Rendering;
 using OpenDreamShared;
 using OpenDreamShared.Dream;
+using Robust.Client;
 using Robust.Client.Graphics;
 using Robust.Shared.Configuration;
 using Robust.Shared.ContentPack;
@@ -27,6 +28,8 @@ namespace OpenDreamClient.Interface;
 /// </list>
 /// </summary>
 internal static class TestProbeHook {
+    /// <summary>Map frames drawn since the last probe "connect" (or since start)</summary>
+    public static int FramesDrawn;
     private static float _sinceCheck;
     private static string? _pendingScreenId;
     private static string? _pendingWatchId;
@@ -210,6 +213,51 @@ internal static class TestProbeHook {
                             ["opaque"] = tilesOverlay.ProbeOpaqueEntities.ConvertAll(r => (object?)r)
                         });
                         break;
+                    case "disconnect":
+                        // One client for many test scenes (odh.py scene --reuse): leave the old scene's server
+                        IoCManager.Resolve<IBaseClient>().DisconnectFromServer("next test scene");
+                        Write(resources, root, id, new() { ["done"] = "disconnect" });
+                        break;
+                    case "connect": {
+                        // connect PORT: join the next scene's server on this machine
+                        var client = IoCManager.Resolve<IBaseClient>();
+                        if (client.RunLevel >= ClientRunLevel.Connecting) {
+                            Write(resources, root, id, Error($"still {client.RunLevel}"));
+                            break;
+                        }
+
+                        FramesDrawn = 0;
+                        client.ConnectToServer("127.0.0.1", ushort.Parse(parts[2], CultureInfo.InvariantCulture));
+                        Write(resources, root, id, new() { ["done"] = "connect" });
+                        break;
+                    }
+                    case "status":
+                        Write(resources, root, id, new() {
+                            ["runlevel"] = IoCManager.Resolve<IBaseClient>().RunLevel.ToString(), ["frames"] = FramesDrawn,
+                            ["view_overlays"] = CountViewOverlays()
+                        });
+                        break;
+                    case "ui": {
+                        // The UI tree of the main window, three levels: type name visible size
+                        var lines = new List<object?>();
+                        void Walk(Robust.Client.UserInterface.Control c, int depth) {
+                            lines.Add($"{new string(' ', depth * 2)}{c.GetType().Name} {c.Name} vis={c.Visible} {c.Size}");
+                            if (depth < 3)
+                                foreach (var child in c.Children)
+                                    Walk(child, depth + 1);
+                        }
+
+                        Walk(IoCManager.Resolve<Robust.Client.UserInterface.IUserInterfaceManager>().RootControl, 0);
+                        Write(resources, root, id, new() { ["tree"] = lines });
+                        break;
+                    }
+                    case "size": {
+                        // size W H: the main window's client area in pixels
+                        IoCManager.Resolve<IClyde>().MainWindow.Size = new Vector2i(
+                            int.Parse(parts[2], CultureInfo.InvariantCulture), int.Parse(parts[3], CultureInfo.InvariantCulture));
+                        Write(resources, root, id, new() { ["done"] = "size" });
+                        break;
+                    }
                     case "focus":
                         // The skin control ("window.control") that has keyboard focus, or the UI type, or null
                         Write(resources, root, id, new() { ["focus"] = FocusedControl(interfaceManager) });
@@ -293,6 +341,14 @@ internal static class TestProbeHook {
         return new() { ["done"] = down ? "press" : "release" };
     }
 
+    private static int CountViewOverlays() {
+        var count = 0;
+        foreach (var overlay in IoCManager.Resolve<IOverlayManager>().AllOverlays)
+            if (overlay is DreamViewOverlay)
+                count++;
+        return count;
+    }
+
     private static Dictionary<string, object?> Point(IDreamInterfaceManager interfaceManager, IEntitySystemManager systems,
         float x, float y, bool move) {
         var map = interfaceManager.DefaultMap;
@@ -308,8 +364,19 @@ internal static class TestProbeHook {
             map.MouseMoveTo(relative, global);
 
         var under = systems.GetEntitySystem<MouseInputSystem>().GetAtomUnderMouse(viewport, relative, global);
-        if (under == null)
-            return new() { ["atom"] = null };
+        if (under == null) {
+            // Why nothing: the mouse map and where the point falls in it
+            var overlay = IoCManager.Resolve<IOverlayManager>().GetOverlay<DreamViewOverlay>();
+            var mouseMap = overlay.MouseMap;
+            var mousePos = (relative - box.TopLeft) / box.Size * size;
+            return new() {
+                ["atom"] = null,
+                ["why"] = $"mousemap {(mouseMap == null ? "none" : mouseMap.Size.ToString())} box {box} viewport {size} " +
+                          $"at {mousePos} lookup {overlay.MouseMapLookup.Count} " +
+                          (mouseMap != null && mousePos.X < mouseMap.Size.X && mousePos.Y < mouseMap.Size.Y && mousePos.X >= 0 && mousePos.Y >= 0
+                              ? $"pixel {mouseMap.GetPixel((int)mousePos.X, (int)mousePos.Y)}" : "")
+            };
+        }
 
         return new() {
             ["atom"] = Describe(under.Value.Atom),
