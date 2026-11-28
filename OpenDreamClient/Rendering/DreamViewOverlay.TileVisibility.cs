@@ -8,6 +8,9 @@ internal partial class DreamViewOverlay {
     private ViewAlgorithm.Tile?[,]? _tileInfo;
     private bool _tileInfoDirty;
 
+    /// <summary>For the test probe: the entities that made a tile opaque in the last visibility pass</summary>
+    public readonly List<string> ProbeOpaqueEntities = new();
+
     /// <summary>
     /// Where the eye sits in <see cref="_tileInfo"/>. Normally the middle, but the array
     /// grows symmetrically when the camera pans away from the eye so that the tiles the
@@ -18,6 +21,28 @@ internal partial class DreamViewOverlay {
 
     public void DirtyTileVisibility() {
         _tileInfoDirty = true;
+    }
+
+    /// <summary>For the test probe: the last tile visibility, north row first (see the probe "tiles" command)</summary>
+    public List<string> ProbeTileRows() {
+        var rows = new List<string>();
+        if (_tileInfo == null)
+            return rows;
+
+        for (var y = _tileInfo.GetLength(1) - 1; y >= 0; y--) {
+            var row = new char[_tileInfo.GetLength(0)];
+            for (var x = 0; x < row.Length; x++) {
+                var tile = _tileInfo[x, y];
+                row[x] = x == _tileInfoEyeIndex.X && y == _tileInfoEyeIndex.Y ? '@'
+                    : tile == null ? '?'
+                    : tile.Opaque ? (tile.IsVisible ? '#' : '%')
+                    : tile.IsVisible ? '.' : ' ';
+            }
+
+            rows.Add(new string(row));
+        }
+
+        return rows;
     }
 
     private ViewAlgorithm.Tile?[,] CalculateTileVisibility(EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, int seeVis) {
@@ -80,6 +105,7 @@ internal partial class DreamViewOverlay {
             return oldTileInfo;
 
         // Apply entities' opacity
+        ProbeOpaqueEntities.Clear();
         foreach (EntityUid entity in EntitiesInView) {
             // TODO use a sprite tree.
             if (!_spriteQuery.TryGetComponent(entity, out var sprite))
@@ -98,8 +124,12 @@ internal partial class DreamViewOverlay {
                 continue;
 
             var tile = newTileInfo[tilePos.X, tilePos.Y];
-            if (tile != null)
+            if (tile != null) {
                 tile.Opaque |= sprite.Icon.Appearance.Opacity;
+                if (sprite.Icon.Appearance.Opacity)
+                    ProbeOpaqueEntities.Add($"{_entityManager.GetNetEntity(entity).Id} map {transform.MapID} " +
+                                            $"grid {transform.GridUid} eye grid {gridUid} tile {tilePos - _tileInfoEyeIndex}");
+            }
         }
 
         ViewAlgorithm.CalculateVisibility(newTileInfo);

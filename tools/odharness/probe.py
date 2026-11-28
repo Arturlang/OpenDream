@@ -103,6 +103,11 @@ class Probe:
         """{focus: "window.control"} that has keyboard focus (a UI type name if not a skin control, or None)"""
         return self.send("focus")
 
+    def tiles(self):
+        """{rows}: tile visibility around the eye, north row first. @ eye, . seen, # seen opaque, % hidden opaque,
+        space hidden, ? no tile"""
+        return self.send("tiles")
+
     def context_close(self):
         return self.send("context_close")
 

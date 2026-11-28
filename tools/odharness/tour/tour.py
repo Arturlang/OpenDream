@@ -271,6 +271,8 @@ def run(engine, work, build):
             else:
                 if probe and step.startswith("multiz"):
                     (folder / "screen.json").write_text(json.dumps(probe.screen()), "utf-8")
+                    tiles = probe.tiles()
+                    (folder / "tiles.txt").write_text("\n".join(tiles["rows"] + ["", "opaque entities:"] + tiles.get("opaque", [])) + "\n", "utf-8")
                     # TOUR_DEBUG_PLANES="-206,-150": a shot of each plane alone (cvar opendream.debug_plane)
                     for plane in filter(None, os.environ.get("TOUR_DEBUG_PLANES", "").split(",")):
                         probe.set_cvar("opendream.debug_plane", int(plane))
