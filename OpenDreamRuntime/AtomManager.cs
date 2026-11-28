@@ -642,10 +642,12 @@ public sealed partial class AtomManager {
         } else
             throw new ArgumentException($"Cannot animate appearance of {atom}");
 
-        // The first step starts from the vars as they are now, also those set in this tick that no client has yet
+        // The first step starts from the vars as they are now, also those set in this tick that no client has yet.
+        // A parallel animate() starts a new sequence too.
         uint? startAppearanceId = null;
+        var newSequence = !chainAnim || (flags & AnimationFlags.AnimationParallel) != 0;
         // A sprite's new appearance is registered at the end of the tick; register this one now to send its id
-        if (!chainAnim && targetComponent is not null && AppearanceSystem?.AddAppearance(MustGetAppearance(atom)).TryGetId(out var startId) is true)
+        if (newSequence && targetComponent is not null && AppearanceSystem?.AddAppearance(MustGetAppearance(atom)).TryGetId(out var startId) is true)
             startAppearanceId = startId;
 
         animate(appearance);
