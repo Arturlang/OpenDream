@@ -189,4 +189,11 @@ public abstract class OpenDreamCVars {
     /// </summary>
     public static readonly CVarDef<string> InfoLinksWiki =
         CVarDef.Create("infolinks.wiki", "", CVar.SERVER | CVar.REPLICATED);
+
+    /// <summary>
+    /// Apply a game state in the frame after it comes, not on the client's next tick (up to a tick later). BYOND
+    /// draws an update when it comes. Turn off if a jittery connection stutters.
+    /// </summary>
+    public static readonly CVarDef<bool> ApplyStatesOnArrival =
+        CVarDef.Create("opendream.apply_states_on_arrival", true, CVar.CLIENTONLY | CVar.ARCHIVE);
 }

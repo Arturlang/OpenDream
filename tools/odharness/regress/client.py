@@ -597,7 +597,8 @@ def movelag_ms(p, steps=6):
 def run_movelag(case, golden):
     """Key to the first frame of the move (scenes/movelag, 20 fps, timed in the client). The client kept 4 game
     states buffered (Robust's net.interp and net.buffer_size 2): ~270 ms, movement felt slow in TGMC. With each
-    state applied when it comes, as BYOND: ~130 ms."""
+    state applied when it comes, ~85 ms: the state still waited for the client's next tick. Now a tick runs as soon
+    as a state is here (StateArrivalSystem): 12-58 ms, the wait for the server tick and a frame, as BYOND."""
     p = Probe("odprobe")
     odh("scene", case, 400, 300, "--od-only", "--wait", 0, "--cvar", p.cvar)
     try:
@@ -609,7 +610,7 @@ def run_movelag(case, golden):
     if ms is None:
         return [f"{case}: the walker did not move"]
     print(f"  {case}: {ms:.0f} ms key to move")
-    return [] if ms < 200 else [f"{case}: {ms:.0f} ms from key to move, want under 200 (was ~270 with 4 states buffered)"]
+    return [] if ms < 65 else [f"{case}: {ms:.0f} ms from key to move, want under 65 (a server tick and a frame; ~85 when states waited for a client tick, ~250 with 4 buffered)"]
 
 
 def run_newlooks(case, golden):
