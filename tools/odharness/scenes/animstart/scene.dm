@@ -1,7 +1,7 @@
 // When an animate() starts on the client. Each 1.5 s the dot jumps back to the bottom (pixel_y = 0) and animate()
-// takes it up 32 px in 1 s, in one tick. BYOND (scenes/easing film, regress/golden/client_easing.json) shows the
-// jump at once and the move after it: the move lags the jump by about 30 ms. OD started the clock at the tick the
-// event came in, which is one tick before the frame that first draws it, so it finished one tick (50 ms) early.
+// takes it up 32 px in 1 s, in one tick. OD started the clock at the tick the event came in, a tick before the frame
+// that first draws it: the move was 50 ms on when the jump showed, and ended 50 ms early. BYOND's easing film
+// (regress/golden/client_easing.json) fits a start about half a tick (25 ms) before that frame.
 /world
 	view = 4
 	maxx = 9

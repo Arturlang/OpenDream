@@ -957,11 +957,12 @@ def track(p, icon_state, ms):
 
 
 def run_animstart(case, golden):
-    """When an animate() starts (scenes/animstart): the dot jumps to 0 and goes up 32 px in 1 s. BYOND's linear move
-    lags the frame that shows the jump (regress/golden/client_easing.json, filmed). OD started the clock at the tick
-    the event came in; the first frame that drew it was one tick (50 ms) later, so OD ended 50 ms early."""
-    gold = json.loads((HERE / "golden" / "client_easing.json").read_text("utf-8"))
-    by_lag = sum(gold["0 0"][str(k)] - k / 10 for k in range(1, 10)) / 9 * 2000  # ms ahead (-: behind) of the jump
+    """When an animate() starts (scenes/animstart): the dot jumps to 0 and goes up 32 px in 1 s, at fps 20. OD started
+    the clock at the tick the event came in; the first frame that drew it was a tick (50 ms) later, so the move was
+    50 ms on at the frame that showed the jump and ended 50 ms early. BYOND's easing film
+    (regress/golden/client_easing.json) fits a start half a tick (25 ms) before that frame: the steep ends of ELASTIC,
+    BACK and BOUNCE with EASE_IN match it there, and were early by about a quarter tick a side either way. The start
+    is found from the frames that move (pixel_y is whole pixels, so +0.5 px), so frame times do not matter."""
     p = Probe("odprobe")
     odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
     try:
@@ -969,22 +970,22 @@ def run_animstart(case, golden):
         rows = track(p, "dot", 3200)
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
-    spans = []
+    leads = []
     for i in range(1, len(rows)):
-        # The jump: the first frame back near the bottom (OD drew no frame at 0: it was already 1 tick in)
+        # The jump: the first frame back near the bottom (old OD drew no frame at 0: it was already a tick in)
         if rows[i - 1][1][0] >= 16 and rows[i][1][0] <= 8:
             jump = rows[i][0]
-            end = next((t for t, ys in rows[i:] if ys[0] == 32), None)
-            if end is not None:
-                spans.append(end - jump)
-    if not spans:
-        return [f"{case}: no whole move seen in 3.2 s"]
-    # Frames are a few ms apart. The whole 1 s move must show after the jump (old OD: 950 ms), and not more than
-    # BYOND's lag later. BYOND's film lag (about 30 ms) is more than one frame; OD does not add the rest.
-    want = 1000 - by_lag
-    bad = [round(s) for s in spans if s < 985 or s > want + 35]
+            moving = [(t, ys[0]) for t, ys in rows[i:] if 0 < ys[0] < 32 and t - jump < 1100]
+            if len(moving) > 20:
+                start = sum(t - (y + 0.5) / 32 * 1000 for t, y in moving) / len(moving)
+                leads.append(jump - start)
+    if not leads:
+        return [f"{case}: no move seen in 3.2 s"]
+    # BYOND: about 25 ms (half a tick at fps 20). Old OD: 50 ms and more; a whole tick later: 0 to 15 ms.
+    print(f"  {case}: the move started {[round(x) for x in leads]} ms before the frame that showed the jump")
+    bad = [round(x) for x in leads if not 15 <= x <= 45]
     if bad:
-        return [f"{case}: jump to end {bad} ms, want 985 to {want + 35:.0f} (1 s move, BYOND lag {-by_lag:.0f} ms)"]
+        return [f"{case}: the move started {bad} ms before the frame that showed the jump, BYOND about 25"]
     return []
 
 
