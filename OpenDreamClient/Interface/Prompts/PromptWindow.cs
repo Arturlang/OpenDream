@@ -22,6 +22,9 @@ public abstract class PromptWindow : OSWindow {
     /// <summary>Style class for the prompt's text: a small font, as BYOND's dialogs (DreamStylesheet)</summary>
     public const string StyleClassPromptText = "PromptText";
 
+    /// <summary>Style class for the list of a prompt: rows 15 px high, as BYOND's (10 rows in view)</summary>
+    public const string StyleClassPromptList = "PromptList";
+
     // Controls sit at fixed places, as in BYOND's dialog templates (measured from its screenshots)
     private readonly LayoutContainer _layout = new();
     protected readonly Label MessageLabel;
@@ -103,16 +106,25 @@ public abstract class PromptWindow : OSWindow {
     }
 
     /// <summary>
-    /// OK and Cancel as in BYOND's input dialog: 75x23, centred at 31% and 74.5% of the width (318 px wide window:
-    /// x 56 and 187). A lone OK keeps its place (unverified).
+    /// OK and Cancel as in BYOND's input dialog: 75x23 at x 56 and 187 in a 302 px wide inside, 89 and 253 in a
+    /// 402 px one. A lone OK is in the middle of the two places (121).
     /// </summary>
     protected void PlaceDialogButtons(float clientWidth, float y) {
-        float[] centres = { 0.31f, 0.745f };
-        for (var i = 0; i < Buttons.Count && i < centres.Length; i++)
-            Place(Buttons[i], MathF.Round(clientWidth * centres[i] - 37.5f), y, ButtonWidth, ButtonHeight);
+        var ok = MathF.Round(56 + (clientWidth - 302) * 0.33f);
+        var cancel = MathF.Round(187 + (clientWidth - 302) * 0.66f);
+        if (Buttons.Count == 1) {
+            Place(Buttons[0], MathF.Floor((ok + cancel) / 2), y, ButtonWidth, ButtonHeight);
+            return;
+        }
+
+        Place(Buttons[0], ok, y, ButtonWidth, ButtonHeight);
+        Place(Buttons[1], cancel, y, ButtonWidth, ButtonHeight);
     }
 
     protected const float ButtonWidth = 75, ButtonHeight = 23;
+
+    /// <summary>Width of a text in the font of BYOND dialogs, as a part of its width in the font used here</summary>
+    protected const float FontRatio = 0.87f;
 
     #endregion
 
@@ -127,6 +139,8 @@ public abstract class PromptWindow : OSWindow {
         _tabStops.Insert(0, control);
     }
 
+    // Not as BYOND with two prompts open: there the older prompt keeps the keyboard, and the newer one gets it when
+    // the older one closes. Here the new OS window is the active one (the engine has no call to activate a window).
     protected override void Shown() {
         base.Shown();
         if (_tabStops.Count > 0)
@@ -197,11 +211,12 @@ public abstract class PromptWindow : OSWindow {
             case Keyboard.Key.Space when button != null:
                 ButtonClicked(LabelOf(button));
                 return true;
+            // The arrows stop at the first and the last button (BYOND)
             case Keyboard.Key.Left or Keyboard.Key.Up when button != null:
-                FocusOn(Buttons[(Buttons.IndexOf(button) + Buttons.Count - 1) % Buttons.Count]);
+                FocusOn(Buttons[Math.Max(Buttons.IndexOf(button) - 1, 0)]);
                 return true;
             case Keyboard.Key.Right or Keyboard.Key.Down when button != null:
-                FocusOn(Buttons[(Buttons.IndexOf(button) + 1) % Buttons.Count]);
+                FocusOn(Buttons[Math.Min(Buttons.IndexOf(button) + 1, Buttons.Count - 1)]);
                 return true;
         }
 

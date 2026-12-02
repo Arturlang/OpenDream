@@ -13,7 +13,7 @@ internal sealed class ListPrompt : InputWindow {
 
     public ListPrompt(string title, string message, string defaultValue, bool canCancel, string[] values,
         Action<DreamValueType, object?>? onClose) : base(title, message, canCancel, onClose) {
-        _itemList = new PromptItemList { StyleClasses = { StyleClassPromptText } };
+        _itemList = new PromptItemList { StyleClasses = { StyleClassPromptText, StyleClassPromptList } };
 
         var foundDefault = false;
         foreach (var value in values) {
@@ -31,7 +31,7 @@ internal sealed class ListPrompt : InputWindow {
         if (!foundDefault) _itemList[0].Selected = true;
         // The list takes the keyboard, so Enter, Esc, arrows and typed letters work at once (BYOND)
         // BYOND: a 318x271 window for short and long lists alike
-        SetPromptControl(_itemList, null, 302, 232, 9, 32, 157);
+        SetPromptControl(_itemList, null, 302, 232, 9, 32, 158);
     }
 
     protected override void OkButtonClicked() {;
