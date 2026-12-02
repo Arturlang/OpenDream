@@ -99,8 +99,9 @@ internal static class PromptTestHook {
     };
 
     /// <summary>
-    /// "keys" action: SendKeys syntax ({ENTER}, ^ for Ctrl, + for Shift, letters, digits, space, - and .). Each key goes in where the window's own
-    /// key events go, and a letter also as typed text to the focused control. No OS focus and no real keyboard.
+    /// "keys" action: SendKeys syntax ({ENTER}, ^ for Ctrl, + for Shift, letters, digits, space, - . _ and ").
+    /// Each key goes in where the window's own key events go, and a character also as typed text to the focused
+    /// control. No OS focus and no real keyboard.
     /// </summary>
     internal static string SendKeys(string keys) {
         var input = IoCManager.Resolve<IInputManager>();
@@ -130,8 +131,14 @@ internal static class PromptTestHook {
             } else if (char.IsAsciiDigit(keys[i])) {
                 key = (Keyboard.Key)((int)Keyboard.Key.Num0 + (keys[i] - '0'));
                 text = keys[i].ToString();
-            } else if (keys[i] is ' ' or '-' or '.') {
-                key = keys[i] == ' ' ? Keyboard.Key.Space : keys[i] == '-' ? Keyboard.Key.Minus : Keyboard.Key.Period;
+            } else if (keys[i] is ' ' or '-' or '.' or '_' or '"') {
+                key = keys[i] switch {
+                    ' ' => Keyboard.Key.Space,
+                    '.' => Keyboard.Key.Period,
+                    '"' => Keyboard.Key.Apostrophe,
+                    _ => Keyboard.Key.Minus
+                };
+                shift |= keys[i] is '_' or '"';
                 text = keys[i].ToString();
             } else {
                 return $"bad key at {i}";

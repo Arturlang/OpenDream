@@ -36,6 +36,9 @@ namespace OpenDreamRuntime {
         /// <summary>Per argument: "in oview()" or "in orange()", so usr is not a choice</summary>
         public bool[]? ArgumentsExcludingUsr;
 
+        /// <summary>Per argument: "as anything", so a right-click on an atom does not fill it</summary>
+        public bool[]? ArgumentsNotMenuTarget;
+
         public int? VerbId = null; // Null until registered as a verb in ServerVerbSystem
         public string VerbName => _verbName ?? Name.Replace('_', ' '); // BYOND shows "my_verb" as "my verb"
         public readonly string? VerbDesc;

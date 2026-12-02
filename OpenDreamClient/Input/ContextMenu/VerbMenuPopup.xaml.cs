@@ -113,6 +113,28 @@ internal sealed partial class VerbMenuPopup : Popup {
         };
     }
 
+    /// <summary>The entry the keys highlight, -1 for none</summary>
+    public int Hilite { get; private set; } = -1;
+
+    public List<MenuRow> Rows() {
+        var rows = new List<MenuRow>();
+        foreach (var child in VerbMenu.Children) {
+            if (child is MenuRow row)
+                rows.Add(row);
+        }
+
+        return rows;
+    }
+
+    public void SetHilite(int index) {
+        var rows = Rows();
+        if (Hilite >= 0 && Hilite < rows.Count)
+            rows[Hilite].SetHighlight(false);
+        Hilite = index;
+        if (index >= 0 && index < rows.Count)
+            rows[index].SetHighlight(true);
+    }
+
     /// <summary>For the test probe: the text of each entry, top to bottom</summary>
     public List<string> VerbNames() {
         var names = new List<string>();

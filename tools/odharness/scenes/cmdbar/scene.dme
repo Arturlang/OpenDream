@@ -1,0 +1,3 @@
+// The command bar (the default INPUT): what each key does to a typed verb name, and what runs
+#include "skin.dmf"
+#include "scene.dm"

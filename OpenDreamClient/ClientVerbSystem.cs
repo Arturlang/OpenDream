@@ -201,6 +201,35 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     }
 
     /// <summary>
+    /// A typed atom argument ("poke bob"): the atom in view with that name, any case; else the one whose name starts
+    /// with it. Only obj and mob (a mob has sight). The prefix rule is not recorded on BYOND yet (scenes/cmdbar).
+    /// </summary>
+    public ClientObjectReference? FindAtomArgument(string typed, DreamValueType types) {
+        var appearanceSystem = _entityManager.System<ClientAppearanceSystem>();
+        var viewOverlay = _overlayManager.GetOverlay<DreamViewOverlay>();
+        ClientObjectReference? prefixMatch = null;
+        var prefixCount = 0;
+        foreach (var entity in viewOverlay.EntitiesInView) {
+            var isMob = _sightQuery.HasComponent(entity);
+            if (!((types & DreamValueType.Mob) != 0 && isMob) && !((types & DreamValueType.Obj) != 0 && !isMob))
+                continue;
+
+            var reference = new ClientObjectReference(_entityManager.GetNetEntity(entity));
+            var name = appearanceSystem.GetNameUnformatted(reference);
+            if (string.IsNullOrEmpty(name))
+                continue;
+            if (name.Equals(typed, StringComparison.OrdinalIgnoreCase))
+                return reference;
+            if (name.StartsWith(typed, StringComparison.OrdinalIgnoreCase)) {
+                prefixMatch = reference;
+                prefixCount++;
+            }
+        }
+
+        return prefixCount == 1 ? prefixMatch : null;
+    }
+
+    /// <summary>
     /// Open prompt windows for the user to enter the arguments to a verb
     /// </summary>
     /// <param name="verbInfo">The verb to get arguments for</param>
