@@ -115,7 +115,8 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     }
 
     private void RegisterAppearance(ImmutableAppearance immutableAppearance) {
-        immutableAppearance.MarkRegistered(_counter++); //lets this appearance know it needs to do GC finaliser & get an ID
+        var id = _counter++;
+        immutableAppearance.MarkRegistered(id, new AppearanceLifetime(this, id));
 
         ProxyWeakRef proxyWeakRef = new(immutableAppearance);
         _appearanceLookup.Add(proxyWeakRef);
@@ -156,6 +157,15 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
 
     //this should only be called by the ImmutableAppearance's finalizer
     [Access(typeof(ImmutableAppearance))]
+    /// <summary>Held only by its registered appearance: collected with it, and then the id is queued for removal</summary>
+    private sealed class AppearanceLifetime(ServerAppearanceSystem system, uint id) {
+        ~AppearanceLifetime() {
+            lock (system._lock) {
+                system._appearanceRemovalQueue.Enqueue(id);
+            }
+        }
+    }
+
     public override void RemoveAppearance(ImmutableAppearance appearance) {
         lock (_lock) {
             _appearanceRemovalQueue.Enqueue(appearance.MustGetId());

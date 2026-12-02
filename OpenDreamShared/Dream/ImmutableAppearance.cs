@@ -78,7 +78,10 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
     }
 
     [NonSerialized] private readonly SharedAppearanceSystem? _appearanceSystem;
-    [NonSerialized] private bool _needsFinalizer;
+    // Server: an object whose finalizer tells the appearance system that this registered appearance is gone.
+    // Not a finalizer here: most appearances are never registered (each var change makes one), and every
+    // finalizable object lives through a collection and goes through the finalizer thread.
+    [NonSerialized] private object? _lifetime;
     [NonSerialized] private int? _storedHashCode;
     [NonSerialized] private List<uint>? _overlayIDs;
     [NonSerialized] private List<uint>? _underlayIDs;
@@ -133,14 +136,9 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         }
     }
 
-    ~ImmutableAppearance() {
-        if(_needsFinalizer && _registeredId is not null)
-            _appearanceSystem!.RemoveAppearance(this);
-    }
-
-    public void MarkRegistered(uint registeredId){
+    public void MarkRegistered(uint registeredId, object? lifetime = null) {
         _registeredId = registeredId;
-        _needsFinalizer = true;
+        _lifetime = lifetime;
     }
 
     //this should only be called client-side, after network transfer
