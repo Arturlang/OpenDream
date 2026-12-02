@@ -369,6 +369,22 @@ internal static class TestProbeHook {
                         }
 
                         break;
+                    case "popups": {
+                        // browse() popups: title bar text, close button and mark sizes
+                        var list = new List<object?>();
+                        if (interfaceManager is DreamInterfaceManager manager) {
+                            foreach (var (name, popup) in manager.TestBrowsePopups) {
+                                var (button, mark) = popup.CloseSizes;
+                                list.Add(new Dictionary<string, object?> {
+                                    ["name"] = name, ["title"] = popup.TitleText,
+                                    ["close_w"] = button.X, ["close_h"] = button.Y, ["mark_w"] = mark.X, ["mark_h"] = mark.Y
+                                });
+                            }
+                        }
+
+                        Write(resources, root, id, new() { ["popups"] = list });
+                        break;
+                    }
                     case "keys":
                         // keys TEXT: SendKeys syntax, to whatever has keyboard focus (as the OS window's key events)
                         Write(resources, root, id, new() { ["done"] = Prompts.PromptTestHook.SendKeys(parts[2]) });

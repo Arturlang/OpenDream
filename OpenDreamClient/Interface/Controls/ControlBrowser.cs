@@ -115,7 +115,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                 return;
             window.__opendreamLoadShim = true;
             window.addEventListener("load", function() {
-                (new Image()).src = "byond://odloaded";
+                (new Image()).src = "byond://odloaded?title=" + encodeURIComponent(document.title || "");
             });
         })();
         </script>
@@ -919,6 +919,9 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     /// </summary>
     public event Action? PageLoaded;
 
+    /// <summary>The loaded page's title text (empty when it has none). Set before PageLoaded.</summary>
+    public string? PageTitle { get; private set; }
+
     private void HandleNativeDragBeacon(string query) {
         var what = HttpUtility.ParseQueryString(query).Get("e");
 
@@ -1079,7 +1082,11 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                         return;
                     case "odloaded":
                         // Arrives on a CEF thread, see HandleNativeDragBeacon
-                        _taskManager.RunOnMainThread(() => PageLoaded?.Invoke());
+                        var pageTitle = HttpUtility.ParseQueryString(newUri.Query).Get("title");
+                        _taskManager.RunOnMainThread(() => {
+                            PageTitle = pageTitle;
+                            PageLoaded?.Invoke();
+                        });
                         context.DoCancel();
                         return;
                     case "odwinget": { // window.BYOND, see BrowserByondApiShim

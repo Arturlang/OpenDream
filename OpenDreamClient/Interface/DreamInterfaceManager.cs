@@ -79,6 +79,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     private readonly HashSet<string> _pendingBrowseWindows = new();
     private readonly HashSet<string> _knownBrowseWindows = new();
     private readonly Dictionary<string, BrowsePopup> _browsePopups = new();
+
+    /// <summary>Test probe: the open browse() popups by window name</summary>
+    public IReadOnlyDictionary<string, BrowsePopup> TestBrowsePopups => _browsePopups;
     private Dictionary<WindowId, ControlWindow> ClydeWindowIdToControl { get; } = new();
     public CursorHolder Cursors { get; private set; } = default!;
 

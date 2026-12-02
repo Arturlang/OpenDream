@@ -757,6 +757,40 @@ def run_turfeye(case, golden):
     return [] if len(xs) >= 3 else [f"{case}: the mob did not move on the screen (x {sorted(xs)}): the eye followed it"]
 
 
+def run_browsepopup(case, golden):
+    """A browse() popup's title bar (scenes/browsepopup): the page's title (the window name when the page has none)
+    and a close button with room around its mark. The bar had no title, and the close button was a small grey box
+    with the mark against its edges."""
+    p = Probe("odprobe")
+    odh("scene", case, 700, 500, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    pops = {}
+    try:
+        p.wait_ready()
+        end = time.time() + 6
+        while time.time() < end:
+            pops = {x["name"]: x for x in p.popups()}
+            if pops.get("popone", {}).get("title") == "Popup title" and "poptwo" in pops:
+                break
+            time.sleep(0.1)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    fails = []
+    one, two = pops.get("popone"), pops.get("poptwo")
+    if not one or not two:
+        return [f"{case}: popups {sorted(pops)}, want popone and poptwo"]
+    if one["title"] != "Popup title":
+        fails.append(f"{case}: popone title '{one['title']}', want the page's title 'Popup title'")
+    if two["title"] != "poptwo":
+        fails.append(f"{case}: poptwo title '{two['title']}', want the window name (the page has no title)")
+    # Room around the mark: at least 8 px each side and 4 px above and below
+    if not (float(one["close_w"]) - float(one["mark_w"]) >= 16 and float(one["close_h"]) - float(one["mark_h"]) >= 8
+            and float(one["mark_w"]) > 0):
+        fails.append(f"{case}: close button {one['close_w']}x{one['close_h']} with a {one['mark_w']}x{one['mark_h']} mark: no room around it")
+    if float(two["close_w"]) != 0:
+        fails.append(f"{case}: poptwo has a close button (can_close=0)")
+    return fails
+
+
 def run_visturf(case, golden):
     """A turf in vis_contents (TGMC's open space shows the level below so): BYOND draws the turf and what is on it at
     the holder's place, each on its own plane. OD did not support turfs in vis_contents and drew nothing there."""
@@ -980,7 +1014,7 @@ def run_mappreview(case, golden):
 
 
 CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
-         "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
+         "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview}

@@ -63,9 +63,16 @@ internal sealed class BrowsePopup {
     }
 
     private void OnPageLoaded() {
+        _window.SetTitle(string.IsNullOrWhiteSpace(Browser.PageTitle) ? _window.Name ?? string.Empty : Browser.PageTitle);
         if (!_visibilitySet && !_closed)
             SetVisible(true);
     }
+
+    /// <summary>The title bar's text (test probe)</summary>
+    public string? TitleText => _window.TitleText;
+
+    /// <summary>Test probe: sizes of the close button and its mark</summary>
+    public (Vector2 Button, Vector2 Mark) CloseSizes => _window.CloseSizes;
 
     /// <summary>
     /// Begins moving the window from real mouse input instead of letting the page drag
@@ -309,6 +316,20 @@ internal sealed class BrowsePopup {
     /// </summary>
     private sealed class ChromelessBrowseWindow : BaseWindow {
         public float TitlebarHeight { get; }
+        private readonly Label? _title;
+        private readonly Control? _close;
+
+        /// <summary>Size of the close button and of the mark in it (test probe); zero when there is none</summary>
+        public (Vector2 Button, Vector2 Mark) CloseSizes =>
+            _close is { Visible: true } ? (_close.Size, _close.GetChild(0).Size) : (Vector2.Zero, Vector2.Zero);
+
+        /// <summary>The text in the title bar (no bar: nothing)</summary>
+        public void SetTitle(string title) {
+            if (_title != null)
+                _title.Text = title;
+        }
+
+        public string? TitleText => _title?.Text;
 
         public ChromelessBrowseWindow(string name, Vector2i size, Control contents, bool titlebar, bool canClose) {
             Name = name;
@@ -323,12 +344,43 @@ internal sealed class BrowsePopup {
                 return;
             }
 
-            var closeButton = new Button {
-                Text = "×",
+            // As a Windows caption button: wide, the mark in the middle, red under the mouse. It was a small grey
+            // button with the mark against its edges.
+            var closeNormal = new StyleBoxFlat(Color.FromHex("#202020"));
+            var closeHover = new StyleBoxFlat(Color.FromHex("#c42b1c"));
+            var cross = IoCManager.Resolve<Robust.Client.ResourceManagement.IResourceCache>()
+                .GetResource<Robust.Client.ResourceManagement.TextureResource>("/Textures/Interface/cross.svg.png").Texture;
+            var closeButton = new ContainerButton {
+                Name = "PopupClose",
                 Visible = canClose,
-                MinWidth = TitlebarHeight
+                MinSize = new Vector2(40, TitlebarHeight),
+                StyleBoxOverride = closeNormal,
+                Children = {
+                    new TextureRect {
+                        Texture = cross,
+                        Stretch = TextureRect.StretchMode.KeepAspectCentered,
+                        SetSize = new Vector2(10, 10),
+                        HorizontalAlignment = HAlignment.Center,
+                        VerticalAlignment = VAlignment.Center,
+                        MouseFilter = MouseFilterMode.Ignore
+                    }
+                }
             };
+            closeButton.OnMouseEntered += _ => closeButton.StyleBoxOverride = closeHover;
+            closeButton.OnMouseExited += _ => closeButton.StyleBoxOverride = closeNormal;
             closeButton.OnPressed += _ => Close();
+            _close = closeButton;
+
+            // BYOND shows the page's title in the bar, and the window's name when the page has none
+            _title = new Label {
+                Text = name,
+                FontColorOverride = Color.White,
+                Margin = new Thickness(8, 0, 8, 0),
+                VerticalAlignment = VAlignment.Center,
+                HorizontalExpand = true,
+                ClipText = true,
+                MouseFilter = MouseFilterMode.Ignore
+            };
 
             contents.VerticalExpand = true;
             AddChild(new BoxContainer {
@@ -341,7 +393,7 @@ internal sealed class BrowsePopup {
                             new BoxContainer {
                                 Orientation = BoxContainer.LayoutOrientation.Horizontal,
                                 Children = {
-                                    new Control { HorizontalExpand = true, MouseFilter = MouseFilterMode.Ignore },
+                                    _title,
                                     closeButton
                                 }
                             }
