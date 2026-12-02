@@ -1,0 +1,3 @@
+// A browse() popup with a title bar: its close button and title
+#include "skin.dmf"
+#include "scene.dm"

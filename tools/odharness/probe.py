@@ -143,6 +143,10 @@ class Probe:
         the client). {ms, moved}"""
         return self.send("movetime", icon_state, command)
 
+    def popups(self):
+        """The open browse() popups: [{name, title, close_w, close_h, mark_w, mark_h}]"""
+        return self.send("popups").get("popups", [])
+
     def keys(self, text):
         """Keys to the focused control, SendKeys syntax ({ESC}, ^{ENTER}, letters)"""
         return self.send("keys", text)
