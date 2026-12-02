@@ -73,6 +73,8 @@ def spawn_server(engine, cwd, dmb_or_json, log, params=""):
                 "--cvar", f"opendream.topic_port={procs.OD_TOPIC}", "--cvar", f"opendream.json_path={dmb_or_json}"]
         if params:
             args += ["--cvar", f"opendream.world_params={params}"]
+        # Robust's own counters (network, ticks), read by load_net()
+        args += ["--cvar", "metrics.enabled=true", "--cvar", f"metrics.port={odh.METRICS + 1}"]
     else:
         args = [str(odh.BYOND / "dreamdaemon.exe"), str(dmb_or_json), str(procs.BY_PORT), "-trusted", "-invisible"]
         if params:
@@ -554,6 +556,16 @@ def load_client(engine, game, count=1):
     return extra
 
 
+def load_net():
+    """{sent_packets, sent_bytes, sent_messages} of the OD server so far (Robust metrics), or {} when not there"""
+    import urllib.request
+    try:
+        text = urllib.request.urlopen(f"http://localhost:{odh.METRICS + 1}/metrics", timeout=2).read().decode()
+    except OSError:
+        return {}
+    return {m.group(1): float(m.group(2)) for m in re.finditer(r"^robust_net_(sent_\w+) ([\d.e+]+)$", text, re.M)}
+
+
 def load_run(engine, game, dme, trace_phases=(), clients=1):
     """Runs the director to DONE. Each phase: the director's own numbers, and CPU seconds and memory of the
     server process between its begin and end lines."""
@@ -577,12 +589,14 @@ def load_run(engine, game, dme, trace_phases=(), clients=1):
                 elif parts[0] == "PHASE" and parts[2] == "begin":
                     if "boot_s" not in phases:
                         phases["boot_s"] = now - t0
-                    open_phase = (parts[1], now, cpu)
+                    open_phase = (parts[1], now, cpu, load_net() if engine == "od" and clients else {})
                     if parts[1] in trace_phases and engine == "od":
                         threading.Thread(target=trace_server, args=(pid, 10, f"load_{parts[1]}"), daemon=True).start()
                 elif parts[0] == "PHASE" and parts[2] == "end" and open_phase:
                     d = {k: float(v) for k, v in (kv.split("=") for kv in parts[3:] if "=" in kv)}
                     d.update(wall_s=now - open_phase[1], proc_cpu_s=cpu - open_phase[2], mb=mb)
+                    net = load_net() if open_phase[3] else {}
+                    d.update({f"net_{k}": net[k] - v for k, v in open_phase[3].items() if k in net})
                     phases[parts[1]] = d
                     open_phase = None
             seen = len(lines)
@@ -656,6 +670,13 @@ def load_report(res, base=None):
             row += f" | {d['proc_cpu_s']:10.2f} {d['wall_s']:7.2f}" if d else " | " + " " * 18
         lines.append(row + ratios(n))
     lines.append("")
+    for n in names:  # what the OD server sent to all clients together, for each second of the phase
+        d = phase("od", n) or {}
+        if d.get("net_sent_packets") and d.get("wall_s"):
+            w = d["wall_s"]
+            lines.append(f"  net {n:14} {d['net_sent_packets'] / w:8.0f} packets/s {d['net_sent_bytes'] / w / 1024:8.0f} KiB/s"
+                         f" {d.get('net_sent_messages', 0) / w:8.0f} messages/s"
+                         f" {d['net_sent_bytes'] / max(d['net_sent_packets'], 1):6.0f} B/packet")
     extras = ("count", "xeno_moves_seen", "xenos_alive", "shots")
     for n in names:
         for e in engines:
