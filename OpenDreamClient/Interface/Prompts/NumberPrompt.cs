@@ -11,13 +11,16 @@ internal sealed class NumberPrompt : InputWindow {
         Action<DreamValueType, object?>? onClose) : base(title, message, canCancel, onClose) {
         _numberInput = new() {
             Text = defaultValue,
-            VerticalAlignment = VAlignment.Top,
             IsValid = static str => str is "" or "-" or "." or "-." || float.TryParse(str, out float _),
-            SelectAllOnFocus = true
+            SelectAllOnFocus = true,
+            StyleClasses = { StyleClassPromptText }
         };
 
         _numberInput.OnTextEntered += NumberInput_TextEntered;
-        SetPromptControl(_numberInput);
+        // BYOND: a 318x142 window, a short box with "as number" after it
+        var extra = SetPromptControl(_numberInput, null, 302, 103, 11, 35, 22, 59);
+        var asNumber = new Label { Text = "as number", StyleClasses = { StyleClassPromptText }, FontColorOverride = Color.Black };
+        Place(asNumber, 82, 38 + extra, MathF.Ceiling(TextSize(asNumber).X), OneLine);
     }
 
     protected override void OkButtonClicked() {

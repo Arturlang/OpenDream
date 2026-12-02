@@ -9,17 +9,16 @@ internal sealed class TextPrompt : InputWindow {
 
     public TextPrompt(string title, string message, string defaultValue, bool canCancel,
         Action<DreamValueType, object?>? onClose) : base(title, message, canCancel, onClose) {
-        MinHeight = 100;
-
         // The default text starts selected, so typing replaces it (BYOND)
         _textEdit = new PromptLineEdit {
             Text = defaultValue,
-            VerticalAlignment = VAlignment.Top,
-            SelectAllOnFocus = true
+            SelectAllOnFocus = true,
+            StyleClasses = { StyleClassPromptText }
         };
 
         _textEdit.OnTextEntered += TextEdit_TextEntered;
-        SetPromptControl(_textEdit);
+        // BYOND: a 318x142 window
+        SetPromptControl(_textEdit, null, 302, 103, 11, 35, 22);
     }
 
     protected override void OkButtonClicked() {

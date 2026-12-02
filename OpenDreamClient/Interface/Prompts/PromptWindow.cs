@@ -17,10 +17,14 @@ namespace OpenDreamClient.Interface.Prompts;
 /// Space presses the focused button, arrows move between buttons, Esc cancels when there is a Cancel button.
 /// </summary>
 public abstract class PromptWindow : OSWindow {
-    protected readonly Control InputControl;
     protected string DefaultButton = string.Empty;
 
-    private readonly BoxContainer _buttonPanel;
+    /// <summary>Style class for the prompt's text: a small font, as BYOND's dialogs (DreamStylesheet)</summary>
+    public const string StyleClassPromptText = "PromptText";
+
+    // Controls sit at fixed places, as in BYOND's dialog templates (measured from its screenshots)
+    private readonly LayoutContainer _layout = new();
+    protected readonly Label MessageLabel;
     private bool _promptFinished;
 
     private readonly Action<DreamValueType, object?>? _closeAction;
@@ -43,54 +47,74 @@ public abstract class PromptWindow : OSWindow {
 
         Title = !string.IsNullOrEmpty(title) ? title : "OpenDream";
 
-        Label messageLabel = new Label();
-        messageLabel.Margin = new Thickness(5);
-        messageLabel.Text = message;
-
-        _buttonPanel = new BoxContainer();
-        _buttonPanel.Margin = new Thickness(5);
-        _buttonPanel.Orientation = BoxContainer.LayoutOrientation.Horizontal;
-        _buttonPanel.HorizontalAlignment = HAlignment.Right;
-        _buttonPanel.VerticalAlignment = VAlignment.Bottom;
-
-        InputControl = new Control {
-            VerticalExpand = true
-        };
-
-        var dockPanel = new BoxContainer();
-        dockPanel.Orientation = BoxContainer.LayoutOrientation.Vertical;
-        dockPanel.Margin = new Thickness(5);
-        dockPanel.Children.Add(messageLabel);
-        dockPanel.Children.Add(InputControl);
-        dockPanel.Children.Add(_buttonPanel);
-
+        MessageLabel = new Label { Text = message, StyleClasses = { StyleClassPromptText }, FontColorOverride = Color.Black };
+        _layout.AddChild(MessageLabel);
         SizeToContent = WindowSizeToContent.WidthAndHeight;
-        MinWidth = 300;
-        MinHeight = 150;
         StartupLocation = WindowStartupLocation.CenterOwner;
         Closing += PromptWindow_Closing;
         WindowStyles = OSWindowStyles.NoTitleOptions;
 
-        AddChild(dockPanel);
+        AddChild(_layout);
     }
 
+    /// <summary>Windows' dialog grey</summary>
+    public static readonly Color DialogFace = Color.FromHex("#F0F0F0");
+
     protected void CreateButton(string text, bool isDefault) {
-        Button button = new Button() {
-            Margin = new Thickness(15, 0, 0, 0),
-            Children = { new Label { Text = text, Margin = new Thickness(5, 2, 5, 2) } },
+        Button button = new Button {
+            Text = text,
             CanKeyboardFocus = true,
-            KeyboardFocusOnClick = false
+            KeyboardFocusOnClick = false,
+            StyleBoxOverride = ButtonLook
         };
+        button.Label.StyleClasses.Add(StyleClassPromptText);
+        button.Label.FontColorOverride = Color.Black;
+        button.TextAlign = Label.AlignMode.Center;
 
         if (isDefault)
             DefaultButton = text;
 
         button.OnPressed += _ => ButtonClicked(text);
-        _buttonPanel.Children.Add(button);
+        _layout.AddChild(button);
         _buttonLabels.Add(text);
         Buttons.Add(button);
         _tabStops.Add(button);
     }
+
+    #region Layout
+
+    /// <summary>Puts a control of the prompt at a place in the window, in pixels</summary>
+    protected void Place(Control control, float x, float y, float width, float height) {
+        if (control.Parent == null)
+            _layout.AddChild(control);
+        LayoutContainer.SetPosition(control, new Vector2(x, y));
+        control.SetSize = new Vector2(width, height);
+    }
+
+    /// <summary>Size of the window's inside, without its frame and title bar</summary>
+    protected void SetClientSize(float width, float height) {
+        _layout.SetSize = new Vector2(width, height);
+    }
+
+    /// <summary>The size a label's text needs</summary>
+    protected static Vector2 TextSize(Label label) {
+        label.Measure(new Vector2(float.PositiveInfinity, float.PositiveInfinity));
+        return label.DesiredSize;
+    }
+
+    /// <summary>
+    /// OK and Cancel as in BYOND's input dialog: 75x23, centred at 31% and 74.5% of the width (318 px wide window:
+    /// x 56 and 187). A lone OK keeps its place (unverified).
+    /// </summary>
+    protected void PlaceDialogButtons(float clientWidth, float y) {
+        float[] centres = { 0.31f, 0.745f };
+        for (var i = 0; i < Buttons.Count && i < centres.Length; i++)
+            Place(Buttons[i], MathF.Round(clientWidth * centres[i] - 37.5f), y, ButtonWidth, ButtonHeight);
+    }
+
+    protected const float ButtonWidth = 75, ButtonHeight = 23;
+
+    #endregion
 
     protected readonly List<Button> Buttons = new();
     protected IReadOnlyList<string> ButtonLabels => _buttonLabels;
@@ -202,7 +226,11 @@ public abstract class PromptWindow : OSWindow {
 
     // Windows draws the focused button as the default one; with the focus elsewhere, the default button
     private static readonly StyleBox DefaultLook = new StyleBoxFlat {
-        BackgroundColor = Color.FromHex("#C0C0C0"), BorderThickness = new Thickness(2), BorderColor = Color.FromHex("#202020")
+        BackgroundColor = Color.FromHex("#E1E1E1"), BorderThickness = new Thickness(2), BorderColor = Color.FromHex("#1E1E1E")
+    };
+
+    private static readonly StyleBox ButtonLook = new StyleBoxFlat {
+        BackgroundColor = Color.FromHex("#E1E1E1"), BorderThickness = new Thickness(1), BorderColor = Color.FromHex("#A0A0A0")
     };
 
     private Button? _defaultLook;
@@ -216,7 +244,7 @@ public abstract class PromptWindow : OSWindow {
         if (look == _defaultLook)
             return;
         if (_defaultLook != null)
-            _defaultLook.StyleBoxOverride = null;
+            _defaultLook.StyleBoxOverride = ButtonLook;
         _defaultLook = look;
         if (look != null)
             look.StyleBoxOverride = DefaultLook;

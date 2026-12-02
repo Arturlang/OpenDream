@@ -179,8 +179,9 @@ def run_loginmob(case, golden):
 def run_inputkeys(case, golden):
     """Keys in input() and alert() popups: Enter, Esc, arrows, typed letters (scenes/inputkeys/drive.py), compared
     with what BYOND returned (golden/client_inputkeys.json). OD had no Esc, no arrows and no typing in lists, no
-    keys at all in alerts, and Enter did nothing in a message box. On OD the keys go in through the prompt hook
-    (no focus needed; 74 s with real keys, now about 17 s)."""
+    keys at all in alerts, and Enter did nothing in a message box. Steps 20-63 add Tab order, Space, Home/End/Page
+    keys, the focused control, the focus after close, two prompts, and window size and button places. On OD the
+    keys go in through the prompt hook (no focus needed; about 37 s for 63 steps)."""
     drive = HERE.parent / "scenes" / case / "drive.py"
     (HERE.parent / "scenes" / case / "steps.txt").unlink(missing_ok=True)
 
@@ -217,6 +218,13 @@ def run_inputkeys(case, golden):
             g = (got.get(n) or {}).get("window")
             if not g or not w.get("window") or any(abs(a - b) > 6 for a, b in zip(g, w["window"])):
                 fails.append(f"{case}: step {n}: window {g} ({source} {w.get('window')})")
+            # Buttons: same labels in the same order, each within 4 px (both are inside-window pixels)
+            want_b = [c for c in w.get("controls") or [] if c[0] == "Button"]
+            got_b = [c for c in (got.get(n) or {}).get("controls") or [] if c[0] == "Button"]
+            if want_b and [c[1].replace("&", "") for c in want_b] != [c[1] for c in got_b]:
+                fails.append(f"{case}: step {n}: buttons {[c[1] for c in got_b]} ({source} {[c[1] for c in want_b]})")
+            elif want_b and any(abs(a - b) > 4 for wc, gc in zip(want_b, got_b) for a, b in zip(wc[2:6], gc[2:6])):
+                fails.append(f"{case}: step {n}: button places {[c[2:6] for c in got_b]} ({source} {[c[2:6] for c in want_b]})")
         elif got.get(n) != w:
             fails.append(f"{case}: {lines.get(n, n + ' ' + str(got.get(n)))} ({source} {w})")
     lacking = sorted((k for k in got if k not in want and k not in assumed), key=lambda k: (int(k.split()[0]), k))

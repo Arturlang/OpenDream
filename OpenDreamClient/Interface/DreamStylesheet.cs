@@ -108,6 +108,10 @@ public static class DreamStylesheet {
             Element<HScrollBar>().Pseudo(ScrollBar.StylePseudoClassGrabbed)
                 .Prop(ScrollBar.StylePropertyGrabber, scrollBarGrabbed),
 
+            // input() and alert() text: about the size of the 8 pt font of BYOND's dialogs
+            Element().Class(Prompts.PromptWindow.StyleClassPromptText)
+                .Prop("font", notoSansFont8),
+
             // Window background default color.
             Element().Class(DefaultWindow.StyleClassWindowPanel)
                 .Prop("panel", new StyleBoxFlat { BackgroundColor = Color.FromHex("#4A4A4A") }),
