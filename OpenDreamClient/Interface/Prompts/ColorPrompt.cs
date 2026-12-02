@@ -59,7 +59,9 @@ internal sealed class ColorPrompt : InputWindow {
             }
         };
 
-        SetPromptControl(_baseControl, _hexColor);
+        _baseControl.Measure(new Vector2(280, float.PositiveInfinity));
+        var height = MathF.Ceiling(_baseControl.DesiredSize.Y);
+        SetPromptControl(_baseControl, _hexColor, 302, 32 + height + 11 + ButtonHeight + 11, 11, 32, height);
     }
 
     private void ColorSelectorSliders_OnColorChanged(Color color) {

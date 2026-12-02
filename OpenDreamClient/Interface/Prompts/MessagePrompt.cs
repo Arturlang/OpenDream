@@ -15,6 +15,7 @@ internal sealed class MessagePrompt : InputWindow {
         Action<DreamValueType, object?>? onClose) : base(title, message, canCancel, onClose) {
         _textEdit = new TextEdit {
             TextRope = new Rope.Leaf(defaultValue),
+            StyleClasses = { StyleClassPromptText },
 
             // Select all the text by default
             CursorPosition = new TextEdit.CursorPos(defaultValue.Length, TextEdit.LineBreakBias.Bottom),
@@ -37,7 +38,8 @@ internal sealed class MessagePrompt : InputWindow {
             Children = { _textEdit }
         };
 
-        SetPromptControl(box, _textEdit);
+        // BYOND: a 418x355 window
+        SetPromptControl(box, _textEdit, 402, 316, 11, 29, 247);
     }
 
     // As BYOND: Enter (also with Ctrl) adds a new line and does not submit. No key is bound to TextNewline, so Enter
