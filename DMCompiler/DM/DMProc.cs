@@ -230,7 +230,9 @@ internal sealed class DMProc {
                 arguments.Add(new ProcArgumentJson {
                     Name = parameter.Name,
                     Type = argumentType.Type,
-                    ExcludesUsr = _parametersExcludingUsr.Contains(parameter.Name)
+                    ExcludesUsr = _parametersExcludingUsr.Contains(parameter.Name),
+                    // Written "as anything": BYOND does not offer the verb on a clicked atom
+                    NotMenuTarget = parameter.ExplicitValueType is { IsAnything: true }
                 });
             }
         }

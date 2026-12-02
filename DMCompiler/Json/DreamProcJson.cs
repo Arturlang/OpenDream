@@ -28,6 +28,9 @@ public struct ProcArgumentJson {
 
     /// <summary>The argument is "in oview()" or "in orange()": usr is not a choice</summary>
     public bool ExcludesUsr { get; init; }
+
+    /// <summary>The argument is "as anything": a right-click on an atom does not fill it</summary>
+    public bool NotMenuTarget { get; init; }
 }
 
 public struct LocalVariableJson {

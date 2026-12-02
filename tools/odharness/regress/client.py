@@ -329,7 +329,8 @@ def run_ktturn(case, golden):
 def run_contextmenu(case, golden):
     """The right-click menu as BYOND shows it (scenes/contextmenu; rules measured on TGMC with the tour). OD sorted
     verbs by name only, offered an /atom/movable verb on turfs and an "in oview()" verb on usr, listed nameless
-    atoms, and put the mob's entry anywhere."""
+    atoms, put the mob's entry anywhere, and offered a verb whose argument is "as anything" (TGMC's Imaginary
+    Friend) on every atom."""
     p = Probe("odprobe")
     odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
     try:
@@ -359,7 +360,7 @@ def run_contextmenu(case, golden):
             fails.append(f"{case}: own tile: entries {items}, BYOND [<player>, 'floor']")
         else:
             got = p.context_item(0).get("verbs")
-            want = ["Beta No Category", "Movable Only", "Alpha Fun", "Zeta Debug"]
+            want = ["Beta No Category", "Give Thing", "Movable Only", "Alpha Fun", "Zeta Debug"]
             if got != want:
                 fails.append(f"{case}: own tile: verbs of the player {got}, BYOND {want}")
         p.context_close()
