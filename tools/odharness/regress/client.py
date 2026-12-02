@@ -1183,6 +1183,31 @@ def run_menukeys(case, golden):
     return run_drive_case(case, golden, (400, 400), ("menus", "calls"), Probe("odprobe").cvar, same)
 
 
+def run_jitter(case, golden):
+    """A short animated move (scenes/jitter: TGMC's do_jitter_animation with set moves, down to 1 px). Each arrow must
+    move in each 3 s cycle. OD cut the animated offset to a whole pixel toward zero, so a 1 px move never showed
+    (the jitter rolls one a third of the time: case "animations" failed now and then)."""
+    p = Probe("odprobe")
+    odh("scene", case, 700, 700, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    cycles = 2
+    looks = {}
+    try:
+        p.wait_ready()
+        t0 = time.time()
+        while time.time() - t0 < cycles * 3:
+            c = int((time.time() - t0) // 3)
+            for x in p.screen()["sprites"]:
+                if x.get("icon_state") == "arrow" and x.get("name"):
+                    looks.setdefault(x["name"], [set() for _ in range(cycles)])[c].add((round(x["x"]), round(x["y"])))
+            time.sleep(0.02)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    if len(looks) != 7:
+        return [f"{case}: {len(looks)} arrows seen, want 7"]
+    still = sorted(name for name, per in looks.items() if any(len(s) < 2 for s in per))
+    return [f"{case}: no move seen for {', '.join(still)}"] if still else []
+
+
 def run_animloop(case, golden):
     """animate(loop) (scenes/animloop; BYOND counts filmed by the main session): a two-step move plays N passes for
     loop = N, one for no loop and loop = 0; a one-step move shows one pass. OD played one pass more for N >= 1.
@@ -1241,7 +1266,8 @@ CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmac
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "premultmask": run_premultmask,
-         "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys}
+         "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
+         "jitter": run_jitter}
 
 
 def main(a):

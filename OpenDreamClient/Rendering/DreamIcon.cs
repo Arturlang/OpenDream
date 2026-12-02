@@ -325,6 +325,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     }
 
     /// <summary>The vars that differ between two appearances</summary>
+    /// <summary>An animated offset as whole pixels. A cast cuts toward zero: a 1 px move then shows only at its end.</summary>
+    private static Vector2i RoundToInt(Vector2 v) => new((int)MathF.Round(v.X), (int)MathF.Round(v.Y));
+
     private static AnimatedVars DiffVars(ImmutableAppearance a, ImmutableAppearance b) {
         var vars = AnimatedVars.None;
         if (a.Direction != b.Direction) vars |= AnimatedVars.Direction;
@@ -742,28 +745,28 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 Vector2 startingOffset = _appearance.MaptextSize;
                 Vector2 newMaptextSize = Vector2.Lerp(startingOffset, endAppearance.MaptextSize, factor);
 
-                _animatedAppearance.MaptextSize = (Vector2i)newMaptextSize;
+                _animatedAppearance.MaptextSize = RoundToInt(newMaptextSize);
             }
 
             if ((vars & AnimatedVars.MaptextOffset) != 0) {
                 Vector2 startingOffset = _appearance.MaptextOffset;
                 Vector2 newMaptextOffset = Vector2.Lerp(startingOffset, endAppearance.MaptextOffset, factor);
 
-                _animatedAppearance.MaptextOffset = (Vector2i)newMaptextOffset;
+                _animatedAppearance.MaptextOffset = RoundToInt(newMaptextOffset);
             }
 
             if ((vars & AnimatedVars.PixelOffset) != 0) {
                 Vector2 startingOffset = _appearance.PixelOffset;
                 Vector2 newPixelOffset = Vector2.Lerp(startingOffset, endAppearance.PixelOffset, factor);
 
-                _animatedAppearance.PixelOffset = (Vector2i)newPixelOffset;
+                _animatedAppearance.PixelOffset = RoundToInt(newPixelOffset);
             }
 
             if ((vars & AnimatedVars.PixelOffset2) != 0) {
                 Vector2 startingOffset = _appearance.PixelOffset2;
                 Vector2 newPixelOffset = Vector2.Lerp(startingOffset, endAppearance.PixelOffset2, factor);
 
-                _animatedAppearance.PixelOffset2 = (Vector2i)newPixelOffset;
+                _animatedAppearance.PixelOffset2 = RoundToInt(newPixelOffset);
             }
 
             if ((vars & AnimatedVars.Transform) != 0) {
