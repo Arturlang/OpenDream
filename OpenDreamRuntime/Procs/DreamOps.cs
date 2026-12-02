@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
@@ -438,19 +439,30 @@ public static class DreamOps {
 
     #region Assign operators
 
-    // += -= |= &= change an object in place and do not write the reference back.
-    // The *Assigns() checks tell the caller whether to write the result back or only drop the reference.
+    // += -= |= &= can change an object in place. Then the reference is not written back, only dropped.
 
-    /// <summary>False when a += b changes the object in place.</summary>
-    public static bool AppendAssigns(DreamValue first) {
-        if (!first.TryGetValueAsDreamObject(out var firstObj) || firstObj == null)
+    /// <summary>
+    /// True when a += b changes the object a in place: the caller drops the reference first, then calls <see cref="AppendInPlace"/>.
+    /// Otherwise the caller calls <see cref="Append"/> and writes the result back.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool TryGetAppendTarget(DreamValue first, [NotNullWhen(true)] out DreamObject? target) {
+        // An atom's pixloc += moves the atom, and an icon += makes a new icon, so both are written back
+        if (first.TryGetValueAsDreamObject(out target) && target != null && target is not (DreamObjectPixloc or DreamObjectIcon))
             return true;
 
-        // An atom's pixloc += moves the atom
-        return firstObj is DreamObjectPixloc or DreamObjectIcon;
+        target = null;
+        return false;
     }
 
-    /// <summary>The value part of a += b</summary>
+    /// <summary>a += b where a changes in place</summary>
+    [MustDisposeResource]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static DreamValue AppendInPlace(DreamObject target, DreamValue second) {
+        return target.OperatorAppend(second);
+    }
+
+    /// <summary>The value part of a += b. The caller writes the result back.</summary>
     [MustDisposeResource]
     public static DreamValue Append(DreamValue first, DreamValue second, DMProcState state) {
         if (first.TryGetValueAsDreamResource(out _) || first.TryGetValueAsDreamObject<DreamObjectIcon>(out _))
@@ -479,47 +491,51 @@ public static class DreamOps {
         return first;
     }
 
-    /// <summary>False when a -= b changes the object in place.</summary>
-    public static bool RemoveAssigns(DreamValue first) {
-        // An atom's pixloc -= moves the atom
-        return first.Type != DreamValue.DreamValueType.DreamObject || first.IsNull ||
-               first.MustGetValueAsDreamObject() is DreamObjectPixloc;
-    }
-
-    /// <summary>The value part of a -= b</summary>
+    /// <summary>
+    /// The value part of a -= b. assigns is false when a changed in place:
+    /// then the caller drops the reference and does not write the result back.
+    /// </summary>
     [MustDisposeResource]
-    public static DreamValue Remove(DreamValue first, DreamValue second) {
+    public static DreamValue Remove(DreamValue first, DreamValue second, out bool assigns) {
         switch (first.Type) {
-            case DreamValue.DreamValueType.DreamObject when !first.IsNull:
-                return first.MustGetValueAsDreamObject()!.OperatorRemove(second);
+            case DreamValue.DreamValueType.DreamObject when !first.IsNull: {
+                var firstObject = first.MustGetValueAsDreamObject()!;
+
+                // An atom's pixloc -= moves the atom
+                assigns = firstObject is DreamObjectPixloc;
+                return firstObject.OperatorRemove(second);
+            }
             case DreamValue.DreamValueType.DreamObject when first.IsNull: // null is treated as 0
             case DreamValue.DreamValueType.Float:
                 if (second.Type != DreamValue.DreamValueType.Float && !second.IsNull)
                     goto default;
 
                 // UnsafeGetValueAsFloat() so that null is treated as 0.
+                assigns = true;
                 return new DreamValue(first.UnsafeGetValueAsFloat() - second.UnsafeGetValueAsFloat());
             default:
                 throw new DMException($"Invalid remove operation on {first} and {second}");
         }
     }
 
-    /// <summary>False when a |= b changes the object in place.</summary>
-    public static bool CombineAssigns(DreamValue first) {
-        return !first.TryGetValueAsDreamObject(out var firstObj) || firstObj == null;
-    }
-
-    /// <summary>The value part of a |= b</summary>
+    /// <summary>
+    /// The value part of a |= b. assigns is false when a changed in place:
+    /// then the caller drops the reference and does not write the result back.
+    /// </summary>
     [MustDisposeResource]
-    public static DreamValue Combine(DreamValue first, DreamValue second) {
+    public static DreamValue Combine(DreamValue first, DreamValue second, out bool assigns) {
         if (first.TryGetValueAsDreamObject(out var firstObj)) {
-            if (firstObj != null)
+            if (firstObj != null) {
+                assigns = false;
                 return firstObj.OperatorCombine(second);
+            }
 
+            assigns = true;
             second.IncRef();
             return second;
         }
 
+        assigns = true;
         if (!second.IsNull) {
             if (first.TryGetValueAsInteger(out var firstInt) && second.TryGetValueAsInteger(out var secondInt))
                 return new DreamValue(firstInt | secondInt);
@@ -538,16 +554,16 @@ public static class DreamOps {
         throw new DMException("Invalid combine operation on " + first + " and " + second);
     }
 
-    /// <summary>False when a &amp;= b changes the object in place.</summary>
-    public static bool MaskAssigns(DreamValue first) {
-        return first.Type != DreamValue.DreamValueType.DreamObject || first.IsNull;
-    }
-
-    /// <summary>The value part of a &amp;= b</summary>
+    /// <summary>
+    /// The value part of a &amp;= b. assigns is false when a changed in place:
+    /// then the caller drops the reference and does not write the result back.
+    /// </summary>
     [MustDisposeResource]
-    public static DreamValue Mask(DreamValue first, DreamValue second) {
+    public static DreamValue Mask(DreamValue first, DreamValue second, out bool assigns) {
+        assigns = true;
         switch (first.Type) {
             case DreamValue.DreamValueType.DreamObject when !first.IsNull:
+                assigns = false;
                 return first.MustGetValueAsDreamObject()!.OperatorMask(second);
             case DreamValue.DreamValueType.DreamObject: // null
                 return new DreamValue(0);
@@ -644,15 +660,18 @@ public static class DreamOps {
 
     /// <summary>istype(value, typeValue)</summary>
     public static bool IsType(DreamValue value, DreamValue typeValue) {
-        return TypecheckHelper(typeValue, value, false).IsTruthy();
+        return TypeMatch(value, typeValue) != null;
     }
 
     /// <summary>astype(value, typeValue). Owned result: value itself or null.</summary>
     [MustDisposeResource]
     public static DreamValue AsType(DreamValue value, DreamValue typeValue) {
-        var result = TypecheckHelper(typeValue, value, true);
-        result.IncRef();
-        return result;
+        var match = TypeMatch(value, typeValue);
+        if (match == null)
+            return DreamValue.Null;
+
+        match.IncRef();
+        return new DreamValue(match);
     }
 
     /// <summary>istype() with a type known at compile time</summary>
@@ -661,36 +680,27 @@ public static class DreamOps {
         return value.TryGetValueAsDreamObject(out var dreamObject) && dreamObject != null && dreamObject.IsSubtypeOf(type);
     }
 
-    // Borrowed result: for astype() it is the value argument itself
-    private static DreamValue TypecheckHelper(DreamValue typeValue, DreamValue value, bool doCast) {
-        // astype() returns null, istype() returns false
-        DreamValue nullOrFalse = doCast ? DreamValue.Null : DreamValue.False;
+    // The object in value when it is of the type, else null
+    private static DreamObject? TypeMatch(DreamValue value, DreamValue typeValue) {
         TreeEntry? type;
 
         if (typeValue.TryGetValueAsDreamObject(out var typeObject)) {
             if (typeObject == null) {
-                return nullOrFalse;
+                return null;
             }
 
             type = typeObject.ObjectDefinition.TreeEntry;
         } else if (typeValue.TryGetValueAsAppearance(out _)) {
             // /image matches an appearance
-            if (value.TryGetValueAsDreamObject<DreamObjectImage>(out var imageObject)) {
-                return doCast ? new DreamValue(imageObject) : DreamValue.True;
-            }
-
-            return nullOrFalse;
+            return value.TryGetValueAsDreamObject<DreamObjectImage>(out var imageObject) ? imageObject : null;
         } else if (!typeValue.TryGetValueAsType(out type)) {
-            return nullOrFalse;
+            return null;
         }
 
-        if (value.TryGetValueAsDreamObject(out var dreamObject) && dreamObject != null) {
-            if (dreamObject.IsSubtypeOf(type)) {
-                return doCast ? new DreamValue(dreamObject) : DreamValue.True;
-            }
-        }
+        if (value.TryGetValueAsDreamObject(out var dreamObject) && dreamObject != null && dreamObject.IsSubtypeOf(type))
+            return dreamObject;
 
-        return nullOrFalse;
+        return null;
     }
 
     /// <summary>value in listValue</summary>
