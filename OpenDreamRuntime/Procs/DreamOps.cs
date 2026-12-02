@@ -1,5 +1,6 @@
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text;
 using DMCompiler;
 using DMCompiler.Bytecode;
@@ -1220,6 +1221,129 @@ public static class DreamOps {
     }
 
     #endregion Text
+
+    #region Fields and indexes
+
+    /// <summary>a.b</summary>
+    [MustDisposeResource]
+    public static DreamValue GetField(DreamValue owner, string field, AtomManager atomManager) {
+        if (owner.Type == DreamValue.DreamValueType.DreamObject) {
+            var ownerObj = owner.GetRawDreamObject();
+            if (ownerObj == null) {
+                ThrowCannotGetFieldFromOwner(owner, field);
+                return DreamValue.Null;
+            }
+
+            if (ownerObj.Deleted)
+                return DreamValue.Null;
+
+            if (!ownerObj.TryGetVariable(field, out var fieldValue))
+                ThrowTypeHasNoField(field, ownerObj);
+
+            return fieldValue;
+        } else if (owner.TryGetValueAsProc(out var ownerProc)) {
+            return ownerProc.GetField(field);
+        } else if (owner.TryGetValueAsAppearance(out var appearance)) {
+            if (!atomManager.IsValidAppearanceVar(field))
+                ThrowInvalidAppearanceVar(field);
+
+            return atomManager.GetAppearanceVar(appearance, field);
+        } else if (owner.TryGetValueAsDreamResource(out var resource)) {
+            switch (field) {
+                case "hash":
+                    return resource.ResourceData is { } data
+                        ? new DreamValue(Convert.ToHexString(MD5.HashData(data)).ToLowerInvariant())
+                        : DreamValue.Null;
+                case "name":
+                    return new DreamValue(resource.ResourcePath ?? string.Empty);
+            }
+        } else if (owner.TryGetValueAsType(out var ownerType) && ownerType.TryGetTypeVar(field, out var val)) {
+            return val; // equivalent to initial()
+        }
+
+        ThrowCannotGetFieldFromOwner(owner, field);
+        return DreamValue.Null;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowCannotGetFieldFromOwner(DreamValue owner, string field) {
+        throw new DMException($"Cannot get field \"{field}\" from {owner}");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowInvalidAppearanceVar(string field) {
+        throw new DMException($"Invalid appearance var \"{field}\"");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowTypeHasNoField(string field, DreamObject ownerObj) {
+        throw new DMException($"Type {ownerObj.ObjectDefinition.Type} has no field called \"{field}\"");
+    }
+
+    /// <summary>a.b = value. The var takes its own ref to value.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void SetField(DreamValue owner, string field, DreamValue value) {
+        if (!owner.TryGetValueAsDreamObject(out var ownerObj) || ownerObj == null)
+            ThrowCannotAssignFieldOn(field, owner);
+
+        ownerObj!.SetVariable(field, value);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowCannotAssignFieldOn(string field, DreamValue owner) {
+        throw new DMException($"Cannot assign field \"{field}\" on {owner}");
+    }
+
+    /// <summary>a[b]</summary>
+    [MustDisposeResource]
+    public static DreamValue GetIndex(DreamValue indexing, DreamValue index, DMProcState state) {
+        if (indexing.TryGetValueAsDreamList(out var listObj)) {
+            return listObj.GetValue(index);
+        }
+
+        if (indexing.TryGetValueAsString(out string? strValue)) {
+            if (!index.TryGetValueAsInteger(out int strIndex))
+                ThrowAttemptedToIndexString(index);
+
+            char c = strValue[strIndex - 1];
+            return new DreamValue(Convert.ToString(c));
+        }
+
+        if (indexing.TryGetValueAsDreamObject<DreamObject>(out var dreamObject)) {
+            return dreamObject.OperatorIndex(index, state);
+        }
+
+        ThrowCannotGetIndex(indexing, index);
+        return default;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowCannotGetIndex(DreamValue indexing, DreamValue index) {
+        throw new DMException($"Cannot get index {index} of {indexing}");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowAttemptedToIndexString(DreamValue index) {
+        throw new DMException($"Attempted to index string with {index}");
+    }
+
+    /// <summary>a[b] = value. The list takes its own ref to value.</summary>
+    public static void SetIndex(DreamValue indexing, DreamValue index, DreamValue value, DMProcState state) {
+        if (indexing.TryGetValueAsIDreamList(out var dreamList)) {
+            dreamList.SetValue(index, value);
+        } else if (indexing.TryGetValueAsDreamObject<DreamObject>(out var dreamObject)) {
+            dreamObject.OperatorIndexAssign(index, state, value);
+        } else {
+            ThrowCannotAssignListIndex(index, indexing);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowCannotAssignListIndex(DreamValue index, DreamValue indexing) {
+        throw new DMException($"Cannot assign to index {index} of {indexing}");
+    }
+
+    #endregion Fields and indexes
 
     #region Helpers
 

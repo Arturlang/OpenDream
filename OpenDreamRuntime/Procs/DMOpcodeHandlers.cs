@@ -399,7 +399,7 @@ namespace OpenDreamRuntime.Procs {
 
             // number indices always perform a normal list access here
             if (key.TryGetValueAsInteger(out _)) {
-                using var indexResult = state.GetIndex(owner, key, state);
+                using var indexResult = DreamOps.GetIndex(owner, key, state);
 
                 state.Push(indexResult);
                 return ProcStatus.Continue;
@@ -1194,7 +1194,7 @@ namespace OpenDreamRuntime.Procs {
         public static ProcStatus DereferenceField(DMProcState state) {
             string name = state.ReadString();
             using var owner = state.Pop();
-            using var value = state.DereferenceField(owner, name);
+            using var value = DreamOps.GetField(owner, name, state.Proc.AtomManager);
 
             state.Push(value);
             return ProcStatus.Continue;
@@ -2339,7 +2339,7 @@ namespace OpenDreamRuntime.Procs {
         public static ProcStatus DereferenceIndex(DMProcState state) {
             using var index = state.Pop();
             using var obj = state.Pop();
-            using var indexResult = state.GetIndex(obj, index, state);
+            using var indexResult = DreamOps.GetIndex(obj, index, state);
 
             state.Push(indexResult);
             return ProcStatus.Continue;
@@ -2350,7 +2350,7 @@ namespace OpenDreamRuntime.Procs {
             using var refValue = state.GetReferenceValue(reference);
 
             var index = new DreamValue(state.ReadString());
-            using var indexResult = state.GetIndex(refValue, index, state);
+            using var indexResult = DreamOps.GetIndex(refValue, index, state);
 
             state.Push(indexResult);
             return ProcStatus.Continue;
@@ -2545,7 +2545,7 @@ namespace OpenDreamRuntime.Procs {
             var reference = state.ReadReference();
             var fieldName = state.ReadString();
             using var owner = state.GetReferenceValue(reference);
-            using var value = state.DereferenceField(owner, fieldName);
+            using var value = DreamOps.GetField(owner, fieldName, state.Proc.AtomManager);
 
             state.Push(value);
             return ProcStatus.Continue;

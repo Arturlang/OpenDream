@@ -1123,10 +1123,7 @@ public sealed class DMProcState : ProcState {
                 break;
             case DMReference.Type.Field: {
                 var owner = peek ? Peek() : Pop();
-                if (!owner.TryGetValueAsDreamObject(out var ownerObj) || ownerObj == null)
-                    ThrowCannotAssignFieldOn(reference, owner);
-
-                ownerObj!.SetVariable(ResolveString(reference.Value), value);
+                DreamOps.SetField(owner, ResolveString(reference.Value), value);
                 if (!peek)
                     owner.Dispose();
                 break;
@@ -1135,13 +1132,7 @@ public sealed class DMProcState : ProcState {
                 GetIndexReferenceValues(reference, out var index, out var indexing, peek);
 
                 try {
-                    if (indexing.TryGetValueAsIDreamList(out var dreamList)) {
-                        dreamList.SetValue(index, value);
-                    } else if (indexing.TryGetValueAsDreamObject<DreamObject>(out var dreamObject)) {
-                        dreamObject.OperatorIndexAssign(index, this, value);
-                    } else {
-                        ThrowCannotAssignListIndex(index, indexing);
-                    }
+                    DreamOps.SetIndex(indexing, index, value, this);
                 } finally {
                     if (!peek) {
                         index.Dispose();
@@ -1160,16 +1151,6 @@ public sealed class DMProcState : ProcState {
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void ThrowCannotAssignReferenceType(DreamReference reference) {
         throw new DMException($"Cannot assign to reference type {reference.Type}");
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowCannotAssignListIndex(DreamValue index, DreamValue indexing) {
-        throw new DMException($"Cannot assign to index {index} of {indexing}");
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private void ThrowCannotAssignFieldOn(DreamReference reference, DreamValue owner) {
-        throw new DMException($"Cannot assign field \"{ResolveString(reference.Value)}\" on {owner}");
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -1231,7 +1212,7 @@ public sealed class DMProcState : ProcState {
             }
             case DMReference.Type.Field: {
                 var owner = peek ? Peek() : Pop();
-                var fieldValue = DereferenceField(owner, ResolveString(reference.Value));
+                var fieldValue = DreamOps.GetField(owner, ResolveString(reference.Value), Proc.AtomManager);
 
                 if (!peek)
                     owner.Dispose();
@@ -1249,7 +1230,7 @@ public sealed class DMProcState : ProcState {
             case DMReference.Type.ListIndex: {
                 GetIndexReferenceValues(reference, out var index, out var indexing, peek);
 
-                var value = GetIndex(indexing, index, this);
+                var value = DreamOps.GetIndex(indexing, index, this);
                 if (!peek) {
                     index.Dispose();
                     indexing.Dispose();
@@ -1309,93 +1290,6 @@ public sealed class DMProcState : ProcState {
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void ThrowPopInvalidType(DMReference.Type type) {
         throw new DMException($"Cannot pop stack values of reference type {type}");
-    }
-
-    [MustDisposeResource]
-    public DreamValue DereferenceField(DreamValue owner, string field) {
-        if (owner.Type == DreamValue.DreamValueType.DreamObject) {
-            var ownerObj = owner.GetRawDreamObject();
-            if (ownerObj == null) {
-                ThrowCannotGetFieldFromOwner(owner, field);
-                return DreamValue.Null;
-            }
-
-            if (ownerObj.Deleted)
-                return DreamValue.Null;
-
-            if (!ownerObj.TryGetVariable(field, out var fieldValue))
-                ThrowTypeHasNoField(field, ownerObj);
-
-            return fieldValue;
-        } else if (owner.TryGetValueAsProc(out var ownerProc)) {
-            return ownerProc.GetField(field);
-        } else if (owner.TryGetValueAsAppearance(out var appearance)) {
-            if (!Proc.AtomManager.IsValidAppearanceVar(field))
-                ThrowInvalidAppearanceVar(field);
-
-            return Proc.AtomManager.GetAppearanceVar(appearance, field);
-        } else if (owner.TryGetValueAsDreamResource(out var resource)) {
-            switch (field) {
-                case "hash":
-                    return resource.ResourceData is { } data
-                        ? new DreamValue(Convert.ToHexString(MD5.HashData(data)).ToLowerInvariant())
-                        : DreamValue.Null;
-                case "name":
-                    return new DreamValue(resource.ResourcePath ?? string.Empty);
-            }
-        } else if (owner.TryGetValueAsType(out var ownerType) && ownerType.TryGetTypeVar(field, out var val)) {
-            return val; // equivalent to initial()
-        }
-
-        ThrowCannotGetFieldFromOwner(owner, field);
-        return DreamValue.Null;
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowCannotGetFieldFromOwner(DreamValue owner, string field) {
-        throw new DMException($"Cannot get field \"{field}\" from {owner}");
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowInvalidAppearanceVar(string field) {
-        throw new DMException($"Invalid appearance var \"{field}\"");
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowTypeHasNoField(string field, DreamObject ownerObj) {
-        throw new DMException($"Type {ownerObj.ObjectDefinition.Type} has no field called \"{field}\"");
-    }
-
-    [MustDisposeResource]
-    public DreamValue GetIndex(DreamValue indexing, DreamValue index, DMProcState state) {
-        if (indexing.TryGetValueAsDreamList(out var listObj)) {
-            return listObj.GetValue(index);
-        }
-
-        if (indexing.TryGetValueAsString(out string? strValue)) {
-            if (!index.TryGetValueAsInteger(out int strIndex))
-                ThrowAttemptedToIndexString(index);
-
-            char c = strValue[strIndex - 1];
-            return new DreamValue(Convert.ToString(c));
-        }
-
-        if (indexing.TryGetValueAsDreamObject<DreamObject>(out var dreamObject)) {
-            return dreamObject.OperatorIndex(index, state);
-        }
-
-        ThrowCannotGetIndex(indexing, index);
-        return default;
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowCannotGetIndex(DreamValue indexing, DreamValue index) {
-        throw new DMException($"Cannot get index {index} of {indexing}");
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowAttemptedToIndexString(DreamValue index) {
-        throw new DMException($"Attempted to index string with {index}");
     }
 
     #endregion References
