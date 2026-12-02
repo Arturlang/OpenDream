@@ -355,7 +355,8 @@ internal static class TestProbeHook {
                         Write(resources, root, id, new() { ["done"] = Prompts.PromptTestHook.SendKeys(parts[2]) });
                         break;
                     case "winget":
-                        Write(resources, root, id, new() { ["value"] = interfaceManager.WinGet(parts[2], parts[3]) });
+                        // As DM's winget() gets it (true/false, not 1/0)
+                        Write(resources, root, id, new() { ["value"] = interfaceManager.WinGet(parts[2], parts[3], forceSnowflake: true) });
                         break;
                     case "wheel": {
                         // wheel X Y DY [shift|ctrl|alt ...]: DY in notches, + is up

@@ -1,0 +1,3 @@
+// Boolean skin properties through winget(), as BYOND gives them
+#include "skin.dmf"
+#include "scene.dm"

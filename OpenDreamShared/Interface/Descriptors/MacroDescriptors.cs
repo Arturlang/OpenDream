@@ -43,4 +43,10 @@ public sealed partial class MacroDescriptor : ElementDescriptor {
 
     [DataField("command")]
     public string Command { get; private set; } = default!;
+
+    [DataField("is-disabled")]
+    public DMFPropertyBool IsDisabled { get; private set; }
+
+    [DataField("pass-through")]
+    public DMFPropertyBool PassThrough { get; private set; }
 }

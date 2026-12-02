@@ -392,7 +392,7 @@ def run_sayfocus(case, golden):
         p.command("sayopen")  # TGMC T: winset command=".output ...:update <encoded json>", focus=true
         if (got := focus_on("saywin.browser")) is not None:
             return [f"{case}: focus on {got} after the say window was shown, BYOND saywin.browser"]
-        if (shown := p.winget("saywin", "is-visible")) not in ("true", "1"):
+        if (shown := p.winget("saywin", "is-visible")) != "true":
             return [f"{case}: the page's winset (with tgui's empty id=) did not show the window (is-visible {shown})"]
         # A click on the map takes focus; T again (winset focus=true on the shown window) must give it back
         p.command(".winset map.focus=true")
@@ -405,7 +405,7 @@ def run_sayfocus(case, golden):
         # (TGMC binds Escape: the bound key took the keyboard from the box when the mouse was not over it)
         p.keys("{ESC}")
         for _ in range(30):
-            if p.winget("saywin", "is-visible") in ("false", "0"):
+            if p.winget("saywin", "is-visible") == "false":
                 break
             time.sleep(0.1)
         else:
@@ -884,11 +884,45 @@ def run_animations(case, golden):
     return fails
 
 
+SKINBOOLS = {  # BYOND's values, from the parity skin suite golden
+    "text-wrap=on": "true", "text-wrap=TRUE": "false", "text-wrap=2": "true", "text-wrap=-1": "true",
+    "text-wrap=yes": "false", "text-wrap=1": "true", "text-wrap=true": "true",
+    "mainwindow.is-visible": "true", "mainwindow.is-maximized": "false", "mainwindow.is-fullscreen": "false",
+    "win2": "is-visible=true;is-minimized=false;is-maximized=false",
+    "m_item.is-disabled": "false", "m_item.is-disabled=true": "true", "f5": "pass-through=false;is-disabled=false"}
+
+
+def run_skinbools(case, golden):
+    """Boolean skin properties through winget() (scenes/skinbools). OD read "on", "2" and "-1" as false and "TRUE"
+    as true, said every shown window was maximized, and had no is-fullscreen, macro is-disabled and
+    pass-through, or menu is-disabled (winget gave ""). The probe's winget gave 1/0 where DM gets true/false."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 300, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    res = HERE.parent / "scenes" / case / "results_od.txt"
+    res.unlink(missing_ok=True)
+    fails = []
+    try:
+        p.wait_ready()
+        if (v := p.winget("win2", "is-visible")) != "false":
+            fails.append(f"{case}: probe winget win2 is-visible gave {v!r}, DM gets 'false'")
+        p.command("check")
+        for _ in range(100):
+            if res.exists() and res.read_text("utf-8").count("\n") >= len(SKINBOOLS):
+                break
+            time.sleep(0.1)
+        else:
+            return fails + [f"{case}: no results from the check verb"]
+    except ProbeError as e:
+        return fails + [f"{case}: probe: {e}"]
+    got = dict(l.split("\t", 1) for l in res.read_text("utf-8").splitlines() if "\t" in l)
+    return fails + [f"{case}: {k} gave {got.get(k)!r}, BYOND {v!r}" for k, v in SKINBOOLS.items() if got.get(k) != v]
+
+
 CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
-         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight}
+         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools}
 
 
 def main(a):

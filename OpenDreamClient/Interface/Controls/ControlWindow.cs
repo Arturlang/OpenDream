@@ -428,17 +428,7 @@ public sealed partial class ControlWindow : InterfaceControl {
                     value = new DMFPropertyBool(false);
                     return true;
                 }
-            case "is-maximized": //TODO this is currently "not isMinimised" because RT doesn't expose a maximised check
-                if (_myWindow.osWindow?.ClydeWindow != null) {
-                    value = new DMFPropertyBool(!_myWindow.osWindow.ClydeWindow.IsMinimized);
-                    return true;
-                } else if (_myWindow.clydeWindow is not null) {
-                    value = new DMFPropertyBool(!_myWindow.clydeWindow.IsMinimized);
-                    return true;
-                } else {
-                    value = new DMFPropertyBool(false);
-                    return true;
-                }
+            // is-maximized: RT cannot tell, so the skin's value. "Not minimized" made every shown window maximized.
             default:
                 return base.TryGetProperty(property, out value);
         }
