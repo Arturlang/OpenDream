@@ -1,0 +1,3 @@
+// TGMC lower z-levels: a plane master transform scales its render target image
+#include "skin.dmf"
+#include "scene.dm"
