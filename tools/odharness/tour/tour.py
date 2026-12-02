@@ -295,7 +295,8 @@ def run(engine, work, build):
                 else:
                     (folder / "menu.json").write_text(json.dumps(byond_menu(folder, dx, dy), indent=1), "utf-8")
             else:
-                if probe and step.startswith("multiz"):
+                # TOUR_PROBE_STEPS="spawn,ghost": those steps also keep screen.json, tiles.txt and plane shots
+                if probe and (step.startswith("multiz") or step in os.environ.get("TOUR_PROBE_STEPS", "").split(",")):
                     (folder / "screen.json").write_text(json.dumps(probe.screen()), "utf-8")
                     tiles = probe.tiles()
                     (folder / "tiles.txt").write_text("\n".join(tiles["rows"] + ["", "opaque entities:"] + tiles.get("opaque", [])) + "\n", "utf-8")
