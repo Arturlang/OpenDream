@@ -72,6 +72,7 @@ var/global/tour_step_number = 0
 	sleep(30)
 	tour_step("spawn")
 	tour_step("say_box", "say") // the runner presses T and Esc
+	tour_parallax(M)
 	if(fexists("odtour_quick.txt")) // tour.py --quick
 		tour_swaps_and_multiz(M)
 		return
@@ -251,3 +252,27 @@ var/global/tour_step_number = 0
 		var/turf/below = GET_TURF_BELOW(hole)
 		if(istype(below, /turf/open/floor))
 			return F
+
+// Parallax: the player goes 3 tiles and stands still; the space background must move on the screen, but less than
+// the map does. (OD sent the layers' animations to no client: the stars stayed where they were.)
+/proc/tour_parallax(mob/living/M)
+	var/turf/start = get_turf(M)
+	tour_step("parallax_before")
+	var/moved = 0
+	var/turf/T = start
+	for(var/d in list(NORTH, SOUTH))
+		for(var/i in 1 to 3)
+			var/turf/next = get_step(T, d)
+			if(!next || next.density)
+				break
+			M.forceMove(next)
+			T = next
+			moved++
+			sleep(3)
+		if(moved)
+			tour_log("NOTE parallax: moved [moved] tiles, dir [d]")
+			break
+	sleep(15)
+	tour_step("parallax_after")
+	M.forceMove(start)
+	sleep(10)
