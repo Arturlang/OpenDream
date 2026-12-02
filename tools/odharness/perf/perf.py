@@ -3,6 +3,7 @@
     python -I perf.py micro [--budget S] [--only a,b] [--engines byond,od] [--save NAME] [--baseline NAME]
     python -I perf.py tgmc [--game DIR] [--idle S] [--compile auto|yes|no] [--engines byond,od] [--dump]
                            [--save NAME] [--baseline NAME]
+    python -I perf.py load [--engines od|byond,od] [--save NAME] [--baseline NAME] [--with NAME] [--trace PHASE]
 """
 import json, os, re, shutil, statistics, subprocess, sys, threading, time
 from pathlib import Path
@@ -496,8 +497,194 @@ def cmd_tgmc(a):
     print("\n" + text + f"\n\nsaved {OUT / 'tgmc.txt'}")
 
 
+# --- load --------------------------------------------------------------------------------------------------
+
+LOAD_GAME = r"E:\GithubRepos\TerraGov-Marine-Corps-odtour"
+LOAD_SHIP = "multiz_debug"
+
+
+def load_world(game):
+    """odtourload.dme in the TGMC worktree of the tour: tgmc.dme, the lone round start and the load director.
+    (Names start with "odtour": that worktree's git excludes them.)"""
+    text = (game / "tgmc.dme").read_text("utf-8", "replace") + "\n"
+    for src, name in ((HERE.parent / "tour" / "roundstart.dm", "odtour_roundstart.dm"), (HERE / "load.dm", "odtour_load.dm")):
+        shutil.copy(src, game / name)
+        text += f'#include "{name}"\n'
+    dme = game / "odtourload.dme"
+    if not dme.exists() or dme.read_text("utf-8", "replace") != text:
+        dme.write_text(text, "utf-8")
+    (game / "data" / "next_ship.json").write_text((game / "_maps" / f"{LOAD_SHIP}.json").read_text("utf-8"), "utf-8")
+    return "odtourload.dme"
+
+
+def load_compile(engine, game, dme):
+    """Compiles when a source file or the compiler is newer than the build. CBT as TGMC's own build."""
+    target = game / (dme[:-4] + (".json" if engine == "od" else ".dmb"))
+    newest = max(newest_source(game, dme), (game / "odtour_load.dm").stat().st_mtime,
+                 od_compiler_mtime() if engine == "od" else 0)
+    if target.exists() and target.stat().st_mtime > newest:
+        return 0.0
+    t0 = time.time()
+    if engine == "od":
+        cmd = [str(odh.OD / "bin/DMCompiler/DMCompiler.exe"), "--suppress-unimplemented", "--define", "CBT", dme]
+    else:
+        cmd = [str(odh.BYOND / "dm.exe"), "-DCBT", dme]
+    r = subprocess.run(cmd, cwd=game, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    bad = r.returncode if engine == "od" else not re.search(r"\b0 errors", r.stdout)
+    if bad:
+        raise SystemExit(f"{engine} compile failed:\n" + (r.stdout + r.stderr)[-3000:])
+    return time.time() - t0
+
+
+def load_client(engine, game):
+    if engine == "od":
+        args = [str(odh.OD / "bin/Content.Client/OpenDreamClient.exe"), "--connect", "--connect-address",
+                f"udp://127.0.0.1:{procs.OD_PORT}"]
+    else:
+        args = [str(odh.BYOND / "dreamseeker.exe"), f"byond://127.0.0.1:{procs.BY_PORT}"]
+    procs.remember("od_client" if engine == "od" else "by_client", odh.spawn(args, OUT / f"load_{engine}_client.log", game))
+
+
+def load_run(engine, game, dme, trace_phase=None):
+    """Runs the director to DONE. Each phase: the director's own numbers, and CPU seconds and memory of the
+    server process between its begin and end lines."""
+    plog = game / f"load_{engine}.log"
+    plog.unlink(missing_ok=True)
+    log = OUT / f"load_{engine}.log"
+    t0 = time.time()
+    pid = spawn_server(engine, game, game / (dme[:-4] + (".json" if engine == "od" else ".dmb")), log,
+                       f"log-directory=odload_{engine}")
+    phases, notes, seen, open_phase = {}, [], 0, None
+    try:
+        while True:
+            lines = plog.read_text("utf-8", "replace").splitlines() if plog.exists() else []
+            for line in lines[seen:]:
+                now, cpu, mb = time.time(), procmem.cpu_seconds(pid) or 0.0, procmem.private_mb(pid) or 0.0
+                parts = line.split(" ")
+                if parts[0] == "WAITCLIENT":
+                    load_client(engine, game)
+                elif parts[0] == "NOTE":
+                    notes.append(line[5:])
+                elif parts[0] == "PHASE" and parts[2] == "begin":
+                    if "boot_s" not in phases:
+                        phases["boot_s"] = now - t0
+                    open_phase = (parts[1], now, cpu)
+                    if trace_phase == parts[1] and engine == "od":
+                        threading.Thread(target=trace_server, args=(pid, 10, f"load_{parts[1]}"), daemon=True).start()
+                elif parts[0] == "PHASE" and parts[2] == "end" and open_phase:
+                    d = {k: float(v) for k, v in (kv.split("=") for kv in parts[3:] if "=" in kv)}
+                    d.update(wall_s=now - open_phase[1], proc_cpu_s=cpu - open_phase[2], mb=mb)
+                    phases[parts[1]] = d
+                    open_phase = None
+            seen = len(lines)
+            if "DONE" in lines:
+                break
+            if not odh.alive(pid):
+                raise SystemExit(f"{engine}: the server ended (see {log})")
+            if time.time() - t0 > 600:
+                raise SystemExit(f"{engine}: no DONE after 600 s; phases so far {list(phases)} (see {log}, {plog})")
+            time.sleep(0.05)
+    finally:
+        procs.stop()
+    return {"phases": phases, "notes": notes, "total_s": time.time() - t0}
+
+
+def load_report(res, base=None):
+    """Timed phases (a fixed length of game time): "load" is CPU seconds of the server process for each second of
+    game time (1.0 is one core busy all the time) and "slow" is real time / game time (1.00 keeps up). One-shot
+    work (no game time passes, e.g. spawning): CPU seconds and real seconds for the whole job."""
+    engines = [e for e in ENGINES if e in res]
+    lines = []
+    for e in engines:
+        r = res[e]
+        lines.append(f"{e}: boot to first phase {r['phases'].get('boot_s', 0):.0f} s, whole run {r['total_s']:.0f} s"
+                     + (f", compile {r['compile_s']:.0f} s" if r.get("compile_s") else ""))
+        lines += [f"  note: {n}" for n in r["notes"]]
+    names = [n for n in res[engines[-1]]["phases"] if n != "boot_s"]
+
+    def phase(e, n, src=res):
+        return src.get(e, {}).get("phases", {}).get(n)
+
+    def timed(d):
+        return d.get("game_s", 0) >= 0.05
+
+    def value(d):  # the number to compare: load for a timed phase, CPU seconds for one-shot work
+        return d["proc_cpu_s"] / d["game_s"] if timed(d) else d["proc_cpu_s"]
+
+    def ratios(n):
+        out = ""
+        od, by = phase("od", n), phase("byond", n)
+        if len(engines) == 2:
+            out += f" | {value(od) / value(by):11.1f}x" if od and by and value(by) > 0 else " | " + " " * 12
+        if base:
+            old = phase("od", n, base)
+            out += f" | {value(od) / value(old):9.2f}x" if od and old and value(old) > 0 else ""
+        return out
+
+    tail = (" | OD/BYOND cpu" if len(engines) == 2 else "") + (" | OD vs base" if base else "")
+    head = f"{'timed phase':15}" + "".join(f" | {e + ' load':>10} {'slow':>5} {'cpu%max':>7} {'MB':>6}" for e in engines) + tail
+    lines += ["", head, "-" * len(head)]
+    for n in names:
+        if not any(phase(e, n) and timed(phase(e, n)) for e in engines):
+            continue
+        row = f"{n:15}"
+        for e in engines:
+            d = phase(e, n)
+            row += (f" | {value(d):10.3f} {d['real_s'] / d['game_s']:5.2f} {d.get('cpu_max', 0):7.0f} {d['mb']:6.0f}"
+                    if d and timed(d) else " | " + " " * 31)
+        lines.append(row + ratios(n))
+    head = f"{'one-shot work':15}" + "".join(f" | {e + ' cpu s':>10} {'real s':>7}" for e in engines) + tail
+    lines += ["", head, "-" * len(head)]
+    for n in names:
+        if any(phase(e, n) and timed(phase(e, n)) for e in engines):
+            continue
+        row = f"{n:15}"
+        for e in engines:
+            d = phase(e, n)
+            row += f" | {d['proc_cpu_s']:10.2f} {d['wall_s']:7.2f}" if d else " | " + " " * 18
+        lines.append(row + ratios(n))
+    lines.append("")
+    extras = ("count", "xeno_moves_seen", "xenos_alive", "shots")
+    for n in names:
+        for e in engines:
+            d = phase(e, n) or {}
+            got = [f"{k}={d[k]:.0f}" for k in extras if k in d]
+            if got:
+                lines.append(f"  {n} ({e}): " + " ".join(got))
+    return "\n".join(lines)
+
+
+def cmd_load(a):
+    """load [--client] [--engines od|byond,od] [--save NAME] [--baseline NAME] [--with NAME] [--trace PHASE]:
+    --client connects one client that watches the place as an observer (the server then sends it the fight).
+    --with NAME shows a saved run of the other engine beside this one (BYOND is run once, then kept)."""
+    game = Path(opt(a, "--game", LOAD_GAME)).resolve()
+    engines = opt(a, "--engines", "od").split(",")
+    base = load_saved("load", opt(a, "--baseline")) if "--baseline" in a else None
+    procs.stop()
+    dme = load_world(game)
+    flag = game / "odtour_load_client.txt"
+    flag.write_text("1", "utf-8") if "--client" in a else flag.unlink(missing_ok=True)
+    res = {}
+    for e in engines:
+        secs = load_compile(e, game, dme)
+        if secs:
+            print(f"{e}: compiled in {secs:.0f} s", flush=True)
+        res[e] = load_run(e, game, dme, opt(a, "--trace"))
+        res[e]["compile_s"] = secs
+        print(f"{e}: run took {res[e]['total_s']:.0f} s", flush=True)
+    save("load", opt(a, "--save", "latest_client" if "--client" in a else "latest"), res)
+    shown = dict(res)
+    if "--with" in a:
+        for e, r in load_saved("load", opt(a, "--with")).items():
+            shown.setdefault(e, r)
+    text = load_report(shown, base)
+    (OUT / "load.txt").write_text(text, encoding="utf-8")
+    print("\n" + text + f"\n\nsaved {OUT / 'load.txt'}")
+
+
 def main(a):
-    cmds = {"micro": cmd_micro, "tgmc": cmd_tgmc, "heap": cmd_heap, "profile": cmd_profile}
+    cmds = {"micro": cmd_micro, "tgmc": cmd_tgmc, "heap": cmd_heap, "profile": cmd_profile, "load": cmd_load}
     if not a or a[0] not in cmds:
         raise SystemExit(__doc__)
     cmds[a[0]](a[1:])

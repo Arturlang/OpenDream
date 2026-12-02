@@ -58,3 +58,25 @@ with the compiler's peak memory. Then boots each engine with `log-directory=odpe
    gc-verbose profile and `alloctop/` rank allocations by type and stack.
 
 BYOND has no heap tools, so the comparison on its side is totals and the per-object costs from micro.
+
+## load
+
+    python -I perf.py load [--client] --with byond[_client]     # OD only, about 2 minutes; BYOND's saved run beside it
+    python -I perf.py load [--client] --engines byond --save byond[_client]   # record BYOND again (only when load.dm or TGMC changes)
+
+A busy TGMC round with no players: `load.dm` (the director) is compiled into the tour's TGMC worktree
+(`odtourload.dme`, ship multiz_debug), the round starts alone, and at one place on the ship it runs: 60 dressed
+marines made, 40 AI runners that fight them for 10 s, 10 s of rifle fire (10 projectiles a tick), 10 explosions with
+fire, then everything deleted. `--client` connects one client that watches the place as an observer, so the
+server also sends the fight to a player.
+
+Read the report with care:
+- "load" is CPU seconds of the server process for each second of game time; "slow" is real / game time. OD's CPU
+  is the sum of all its threads (the garbage collector too), BYOND's is one thread.
+- Trust the long, busy phases (xeno_fight, gunfire) and spawn_marines. The short or light ones (idle, cleanup,
+  explosions) change 2-4x from run to run.
+- A run is slow (about 40 s boot, 45 s of phases, 15-45 s compile when a source changed): run it for a change that
+  should move these numbers, not as a routine test. `--save before` / `--baseline before` compares two OD runs.
+
+First results (2026-12-02, Tools build, other work on the machine): fight 1.6x BYOND's CPU, gunfire 1.3x (1.7x with
+a client), 60 marines made in 6.8 s of CPU against 2.1 s (3.3x). One watching client adds about a third to OD's load.
