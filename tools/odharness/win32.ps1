@@ -23,7 +23,8 @@ param(
     [string]$Title = "",
     [int]$Vk = 0,
     [int]$Ms = 1000,
-    [string]$Seq = ""
+    [string]$Seq = "",
+    [switch]$NoActivate
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -108,6 +109,17 @@ public static class OdhDlg {
     SendMessage(dlg, 0x111, (IntPtr)(GetDlgCtrlID(button) & 0xFFFF), button);
   }
   public static bool IsDefault(IntPtr button) { return (GetWindowLong(button, -16) & 0xF) == 1; }
+  [StructLayout(LayoutKind.Sequential)] public struct GUITHREADINFO {
+    public int cbSize, flags; public IntPtr active, focus, capture, menuOwner, moveSize, caret; public OdhWin.RECT caretRect;
+  }
+  [DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
+  // The active window and the control with the keyboard focus on the thread of a window, without changing them
+  public static IntPtr[] Focus(IntPtr window) {
+    uint pid; uint tid = OdhWin.GetWindowThreadProcessId(window, out pid);
+    var info = new GUITHREADINFO(); info.cbSize = Marshal.SizeOf(info);
+    if (!GetGUIThreadInfo(tid, ref info)) return new IntPtr[] { IntPtr.Zero, IntPtr.Zero };
+    return new IntPtr[] { info.active, info.focus };
+  }
 }
 "@
 }
@@ -219,6 +231,23 @@ switch ($Command) {
             "'$([OdhWin]::Text($h))' $($r.R - $r.L)x$($r.B - $r.T) at $($r.L),$($r.T) hwnd=$([int64]$h) class=$([OdhWin]::Class($h))"
         }
     }
+    'focus' {
+        # Active window and focused control of the process (no input, no focus change), and the default button
+        $af = [OdhDlg]::Focus($main)
+        $fg = [OdhWin]::GetForegroundWindow(); $fgPid = 0; [OdhWin]::GetWindowThreadProcessId($fg, [ref]$fgPid) | Out-Null
+        $def = $null
+        if ($af[0] -ne [IntPtr]::Zero) {
+            $def = [OdhWin]::Children($af[0]) | Where-Object { [OdhWin]::Class($_) -eq 'Button' -and [OdhDlg]::IsDefault($_) } |
+                ForEach-Object { [OdhWin]::Text($_) -replace '&', '' } | Select-Object -First 1
+        }
+        [ordered]@{
+            active = $(if ($af[0] -ne [IntPtr]::Zero) { [OdhWin]::Text($af[0]) } else { $null })
+            foreground = ($fgPid -eq $ProcessId)
+            class = $(if ($af[1] -ne [IntPtr]::Zero) { [OdhWin]::Class($af[1]) } else { $null })
+            text = $(if ($af[1] -ne [IntPtr]::Zero) { [OdhWin]::Text($af[1]) -replace '&', '' } else { $null })
+            default = $def
+        } | ConvertTo-Json -Compress
+    }
     'close' {
         # WM_CLOSE to the window (-Title 'hwnd:N' for one from the windows list)
         [OdhWin]::PostMessage($main, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
@@ -234,7 +263,7 @@ switch ($Command) {
             $depth = 0; $p = [OdhWin]::GetParent($h)
             while ($p -ne [IntPtr]::Zero -and $p -ne $main) { $depth++; $p = [OdhWin]::GetParent($p) }
             $text = [OdhWin]::Text($h); if ($text.Length -gt 40) { $text = $text.Substring(0, 40) }
-            "{0}{1} '{2}' pos={3},{4} size={5}x{6}" -f ('  ' * $depth), [OdhWin]::Class($h), $text, ($r.L - $o.X), ($r.T - $o.Y), ($r.R - $r.L), ($r.B - $r.T)
+            "{0}{1} '{2}' pos={3},{4} size={5}x{6} style=0x{7:X8}" -f ('  ' * $depth), [OdhWin]::Class($h), $text, ($r.L - $o.X), ($r.T - $o.Y), ($r.R - $r.L), ($r.B - $r.T), [OdhDlg]::GetWindowLong($h, -16)
         }
     }
     'place' {
@@ -347,8 +376,7 @@ public static class OdhMenu {
         "clicked $Button at client $X,$Y (screen $sx,$sy, verified target pid)"
     }
     'key' {
-        [OdhWin]::SetForegroundWindow($main) | Out-Null
-        Start-Sleep -Milliseconds 200
+        if (-not $NoActivate) { [OdhWin]::SetForegroundWindow($main) | Out-Null; Start-Sleep -Milliseconds 200 }
         $fgPid = 0; [OdhWin]::GetWindowThreadProcessId([OdhWin]::GetForegroundWindow(), [ref]$fgPid) | Out-Null
         if ($fgPid -ne $ProcessId) { throw "refusing to type: the foreground window belongs to pid $fgPid, not the target" }
         [System.Windows.Forms.SendKeys]::SendWait($Keys)
@@ -357,9 +385,11 @@ public static class OdhMenu {
     'hold' {
         # Real key down, held for -Ms milliseconds (the OS auto-repeats it like a person holding it), then up.
         # Only when the target really is the foreground window, so the keys never go anywhere else.
-        [OdhWin]::ShowWindow($main, 9) | Out-Null
-        [OdhWin]::SetForegroundWindow($main) | Out-Null
-        Start-Sleep -Milliseconds 250
+        if (-not $NoActivate) {
+            [OdhWin]::ShowWindow($main, 9) | Out-Null
+            [OdhWin]::SetForegroundWindow($main) | Out-Null
+            Start-Sleep -Milliseconds 250
+        }
         $fgPid = 0; [OdhWin]::GetWindowThreadProcessId([OdhWin]::GetForegroundWindow(), [ref]$fgPid) | Out-Null
         if ($fgPid -ne $ProcessId) { throw "refusing to press keys: the foreground window belongs to pid $fgPid, not the target" }
         $scan = [byte][OdhWin]::MapVirtualKey([uint32]$Vk, 0)

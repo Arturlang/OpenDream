@@ -183,18 +183,37 @@ def run_inputkeys(case, golden):
     (no focus needed; 74 s with real keys, now about 17 s)."""
     drive = HERE.parent / "scenes" / case / "drive.py"
     (HERE.parent / "scenes" / case / "steps.txt").unlink(missing_ok=True)
+
+    def parse(out):
+        """{"N": result, "N focus1": ..., "N moved": ..., "N layout": {...}} from the driver's output"""
+        got = {m.group(1): m.group(2) for m in re.finditer(r"^\s*(\d+) .* -> (.*?)\s*$", out, re.M)}
+        for m in re.finditer(r"^(\d+) (focus\d+|moved|first|fg\d+|layout)=(.*?)\s*$", out, re.M):
+            got[f"{m.group(1)} {m.group(2)}"] = json.loads(m.group(3)) if m.group(2) == "layout" else m.group(3)
+        return got
+
     if golden:
         odh("scene", case, 500, 400, "--by-only", "--wait", 1)
         r = subprocess.run([sys.executable, "-I", str(drive), "by"], capture_output=True, text=True, encoding="utf-8")
         odh("stop", "scene")
-        got = {m.group(1): m.group(2) for m in re.finditer(r"^\s*(\d+) .* -> (.*?)\s*$", r.stdout, re.M)}
-        (HERE / "golden" / f"client_{case}.json").write_text(json.dumps(got, indent=1), "utf-8")
+        print(r.stdout[-3000:] + r.stderr[-1500:])
+        (HERE / "golden" / f"client_{case}.json").write_text(json.dumps(parse(r.stdout), indent=1), "utf-8")
     want = json.loads((HERE / "golden" / f"client_{case}.json").read_text("utf-8"))
     odh("scene", case, 500, 400, "--od-only", "--wait", 1, "--cvar", f"opendream.test_prompt_dir={slot_name('odprompt')}")
     r = subprocess.run([sys.executable, "-I", str(drive), "od"], capture_output=True, text=True, encoding="utf-8")
     lines = {m.group(1): m.group(0).strip() for m in re.finditer(r"^\s*(\d+) .* -> (.*?)\s*$", r.stdout, re.M)}
-    got = {n: re.search(r" -> (.*?)\s*$", ln).group(1) for n, ln in lines.items()}
-    fails = [f"{case}: {lines.get(n, n + ' missing')} (BYOND {w})" for n, w in want.items() if got.get(n) != w]
+    got = parse(r.stdout)
+    fails = []
+    for n, w in want.items():
+        if n.endswith(" layout"):
+            # Outer window size within 6 px: OD draws its own frame and fonts, so a few pixels differ
+            g = (got.get(n) or {}).get("window")
+            if not g or not w.get("window") or any(abs(a - b) > 6 for a, b in zip(g, w["window"])):
+                fails.append(f"{case}: step {n}: window {g}, BYOND {w.get('window')}")
+        elif got.get(n) != w:
+            fails.append(f"{case}: {lines.get(n, n + ' ' + str(got.get(n)))} (BYOND {w})")
+    lacking = sorted((k for k in got if k not in want), key=lambda k: (int(k.split()[0]), k))
+    if lacking:
+        print(f"  {case}: not checked, no BYOND golden yet: {', '.join(lacking)}")
     # A long list keeps its selected item in view (it scrolled out of view before)
     for n, vis in re.findall(r"^(\d+) visible=(.*)$", r.stdout, re.M):
         if vis.strip() != "True":
