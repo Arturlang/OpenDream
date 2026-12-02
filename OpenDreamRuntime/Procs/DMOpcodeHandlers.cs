@@ -566,9 +566,9 @@ namespace OpenDreamRuntime.Procs {
             using var second = state.Pop();
             using var first = state.GetReferenceValue(reference, peek: true);
 
-            if (!DreamOps.AppendAssigns(first)) {
+            if (DreamOps.TryGetAppendTarget(first, out var target)) {
                 state.PopReference(reference);
-                return DreamOps.Append(first, second, state);
+                return DreamOps.AppendInPlace(target, second);
             }
 
             var result = DreamOps.Append(first, second, state);
@@ -721,8 +721,7 @@ namespace OpenDreamRuntime.Procs {
             var reference = state.ReadReference();
             using var second = state.Pop();
             using var first = state.GetReferenceValue(reference, peek: true);
-            bool assigns = DreamOps.CombineAssigns(first);
-            using var result = DreamOps.Combine(first, second);
+            using var result = DreamOps.Combine(first, second, out bool assigns);
 
             if (assigns)
                 state.AssignReference(reference, result);
@@ -762,8 +761,7 @@ namespace OpenDreamRuntime.Procs {
             var reference = state.ReadReference();
             using var second = state.Pop();
             using var first = state.GetReferenceValue(reference, peek: true);
-            bool assigns = DreamOps.MaskAssigns(first);
-            using var result = DreamOps.Mask(first, second);
+            using var result = DreamOps.Mask(first, second, out bool assigns);
 
             if (assigns)
                 state.AssignReference(reference, result);
@@ -858,8 +856,7 @@ namespace OpenDreamRuntime.Procs {
             var reference = state.ReadReference();
             using var second = state.Pop();
             using var first = state.GetReferenceValue(reference, peek: true);
-            bool assigns = DreamOps.RemoveAssigns(first);
-            using var result = DreamOps.Remove(first, second);
+            using var result = DreamOps.Remove(first, second, out bool assigns);
 
             if (assigns)
                 state.AssignReference(reference, result);
