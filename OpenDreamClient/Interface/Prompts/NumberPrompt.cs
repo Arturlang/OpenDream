@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using OpenDreamShared.Dream;
 using Robust.Client.UserInterface.Controls;
 
@@ -12,9 +12,8 @@ internal sealed class NumberPrompt : InputWindow {
         _numberInput = new() {
             Text = defaultValue,
             VerticalAlignment = VAlignment.Top,
-            IsValid = static str => float.TryParse(str, out float _),
-            SelectAllOnFocus = true,
-            Escape = EscapePressed
+            IsValid = static str => str is "" or "-" or "." or "-." || float.TryParse(str, out float _),
+            SelectAllOnFocus = true
         };
 
         _numberInput.OnTextEntered += NumberInput_TextEntered;

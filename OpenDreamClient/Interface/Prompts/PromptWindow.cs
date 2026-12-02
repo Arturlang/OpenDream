@@ -3,12 +3,19 @@ using System.Text;
 using System.Web;
 using OpenDreamShared.Dream;
 using Robust.Client.Graphics;
+using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
-using Robust.Shared.Input;
+using Robust.Shared.Timing;
+using Robust.Shared.Utility;
 
 namespace OpenDreamClient.Interface.Prompts;
 
+/// <summary>
+/// An input() or alert() window. Keys work as in BYOND's prompts, which are Windows dialogs: Tab and Shift+Tab move
+/// the focus through the input control and the buttons, Enter presses the focused button or else the default one,
+/// Space presses the focused button, arrows move between buttons, Esc cancels when there is a Cancel button.
+/// </summary>
 public abstract class PromptWindow : OSWindow {
     protected readonly Control InputControl;
     protected string DefaultButton = string.Empty;
@@ -24,10 +31,15 @@ public abstract class PromptWindow : OSWindow {
     private readonly string? _message;
     private readonly List<string> _buttonLabels = new();
 
+    /// <summary>Controls that Tab moves through, in order: the input control, then the buttons</summary>
+    private readonly List<Control> _tabStops = new();
+    private Control? _inputFocus;
+
     protected PromptWindow(string? title, string? message, Action<DreamValueType, object?>? onClose) {
         _closeAction = onClose;
         _message = message;
         PromptTestHook.Register(this);
+        HookKeys();
 
         Title = !string.IsNullOrEmpty(title) ? title : "OpenDream";
 
@@ -65,7 +77,9 @@ public abstract class PromptWindow : OSWindow {
     protected void CreateButton(string text, bool isDefault) {
         Button button = new Button() {
             Margin = new Thickness(15, 0, 0, 0),
-            Children = { new Label { Text = text, Margin = new Thickness(5, 2, 5, 2) } }
+            Children = { new Label { Text = text, Margin = new Thickness(5, 2, 5, 2) } },
+            CanKeyboardFocus = true,
+            KeyboardFocusOnClick = false
         };
 
         if (isDefault)
@@ -75,25 +89,156 @@ public abstract class PromptWindow : OSWindow {
         _buttonPanel.Children.Add(button);
         _buttonLabels.Add(text);
         Buttons.Add(button);
+        _tabStops.Add(button);
     }
 
     protected readonly List<Button> Buttons = new();
     protected IReadOnlyList<string> ButtonLabels => _buttonLabels;
 
+    /// <summary>The control that has the keyboard when the prompt opens; first in the Tab order</summary>
+    protected void SetInputFocus(Control control) {
+        if (_inputFocus != null)
+            _tabStops.Remove(_inputFocus);
+        _inputFocus = control;
+        _tabStops.Insert(0, control);
+    }
+
+    protected override void Shown() {
+        base.Shown();
+        if (_tabStops.Count > 0)
+            FocusOn(_tabStops[0]);
+    }
+
     /// <summary>Esc in the prompt. BYOND cancels when the prompt has a Cancel button, else does nothing.</summary>
     protected virtual void EscapePressed() { }
 
-    /// <summary>Whether a key event is Esc (bound to more than one function)</summary>
-    public static bool IsEscape(GUIBoundKeyEventArgs e) =>
-        e.Function == EngineKeyFunctions.TextReleaseFocus || e.Function == EngineKeyFunctions.CloseModals;
+    private void FocusOn(Control control) {
+        control.GrabKeyboardFocus();
+        // A Windows edit selects all its text when the focus moves into it (a LineEdit does so itself)
+        if (control is TextEdit edit) {
+            edit.CursorPosition = new TextEdit.CursorPos((int)Rope.CalcTotalLength(edit.TextRope), TextEdit.LineBreakBias.Bottom);
+            edit.SelectionStart = new TextEdit.CursorPos(0, TextEdit.LineBreakBias.Top);
+        }
 
-    /// <summary>Calls <see cref="EscapePressed"/> for Esc on a control in this prompt; true when it was Esc</summary>
-    protected bool HandleEscape(GUIBoundKeyEventArgs e) {
-        if (!IsEscape(e))
-            return false;
-        e.Handle();
-        EscapePressed();
-        return true;
+        UpdateDefaultLook();
+    }
+
+    #region Keys
+
+    private static bool _keysHooked;
+
+    // Raw keys, before key bindings: Tab, Space and Page Up have no binding, and Enter and the arrows have several
+    private static void HookKeys() {
+        if (_keysHooked)
+            return;
+        _keysHooked = true;
+        IoCManager.Resolve<IInputManager>().FirstChanceOnKeyEvent += OnKeyEvent;
+    }
+
+    private static void OnKeyEvent(KeyEventArgs args, KeyEventType type) {
+        if (type == KeyEventType.Up || args.Handled)
+            return;
+        var focused = IoCManager.Resolve<IUserInterfaceManager>().KeyboardFocused;
+        for (var c = focused; c != null; c = c.Parent) {
+            if (c is not PromptWindow prompt)
+                continue;
+            if (prompt.KeyDown(args.Key, args.Shift, args.Control, focused!))
+                args.Handle();
+            return;
+        }
+    }
+
+    /// <summary>A key pressed while a control of this prompt has the keyboard; true when the prompt used it</summary>
+    private bool KeyDown(Keyboard.Key key, bool shift, bool ctrl, Control focused) {
+        var button = focused as Button;
+        switch (key) {
+            case Keyboard.Key.Tab:
+                // Ctrl+Tab stays in a multi-line edit (Windows)
+                if (ctrl && focused is TextEdit)
+                    return false;
+                MoveFocus(shift ? -1 : 1);
+                return true;
+            case Keyboard.Key.Escape:
+                EscapePressed();
+                return true;
+            case Keyboard.Key.Return:
+            case Keyboard.Key.NumpadEnter:
+                if (button != null)
+                    ButtonClicked(LabelOf(button));
+                else if (focused is TextEdit)
+                    return false; // a new line (BYOND)
+                else
+                    ButtonClicked(DefaultButton);
+                return true;
+            case Keyboard.Key.Space when button != null:
+                ButtonClicked(LabelOf(button));
+                return true;
+            case Keyboard.Key.Left or Keyboard.Key.Up when button != null:
+                FocusOn(Buttons[(Buttons.IndexOf(button) + Buttons.Count - 1) % Buttons.Count]);
+                return true;
+            case Keyboard.Key.Right or Keyboard.Key.Down when button != null:
+                FocusOn(Buttons[(Buttons.IndexOf(button) + 1) % Buttons.Count]);
+                return true;
+        }
+
+        if (focused is PromptItemList list)
+            return list.MoveKey(key);
+        return false;
+    }
+
+    private void MoveFocus(int step) {
+        if (_tabStops.Count == 0)
+            return;
+        var at = _tabStops.FindIndex(c => c.HasKeyboardFocus());
+        var next = at < 0 ? 0 : (at + step + _tabStops.Count) % _tabStops.Count;
+        FocusOn(_tabStops[next]);
+    }
+
+    private string LabelOf(Button button) => _buttonLabels[Buttons.IndexOf(button)];
+
+    #endregion
+
+    #region Default button look
+
+    // Windows draws the focused button as the default one; with the focus elsewhere, the default button
+    private static readonly StyleBox DefaultLook = new StyleBoxFlat {
+        BackgroundColor = Color.FromHex("#C0C0C0"), BorderThickness = new Thickness(2), BorderColor = Color.FromHex("#202020")
+    };
+
+    private Button? _defaultLook;
+
+    /// <summary>The button that looks like the default one now</summary>
+    public string DefaultLookLabel => _defaultLook != null ? LabelOf(_defaultLook) : DefaultButton;
+
+    private void UpdateDefaultLook() {
+        var look = Buttons.Find(b => b.HasKeyboardFocus()) ??
+                   (_buttonLabels.Contains(DefaultButton) ? Buttons[_buttonLabels.IndexOf(DefaultButton)] : null);
+        if (look == _defaultLook)
+            return;
+        if (_defaultLook != null)
+            _defaultLook.StyleBoxOverride = null;
+        _defaultLook = look;
+        if (look != null)
+            look.StyleBoxOverride = DefaultLook;
+    }
+
+    // The focus can also move by mouse
+    protected override void FrameUpdate(FrameEventArgs args) {
+        base.FrameUpdate(args);
+        UpdateDefaultLook();
+    }
+
+    #endregion
+
+    /// <summary>"title:edit|list|button:Label default=Label" for the control with the keyboard, for the test hook</summary>
+    public string TestFocusName(Control focused) {
+        var name = focused switch {
+            Button b when Buttons.Contains(b) => "button:" + LabelOf(b),
+            LineEdit or TextEdit => "edit",
+            ItemList => "list",
+            _ => "other"
+        };
+        return $"{Title}:{name} default={DefaultLookLabel}";
     }
 
     public void TestDescribe(StringBuilder json) {
@@ -110,8 +255,26 @@ public abstract class PromptWindow : OSWindow {
         }
 
         json.Append(']');
+        TestDescribeLayout(json);
         TestDescribeInput(json);
         json.Append('}');
+    }
+
+    /// <summary>Client size, and the place of the input control and of each button in window pixels</summary>
+    private void TestDescribeLayout(StringBuilder json) {
+        json.Append(",\"client\":[").Append(PixelWidth).Append(',').Append(PixelHeight).Append("],\"controls\":[");
+        for (var i = 0; i < _tabStops.Count; i++) {
+            var c = _tabStops[i];
+            if (i > 0)
+                json.Append(',');
+            var kind = c is Button ? "Button" : c is ItemList ? "ListBox" : "Edit";
+            var text = c is Button b ? LabelOf(b) : string.Empty;
+            var pos = c.GlobalPixelPosition;
+            json.Append("[\"").Append(kind).Append("\",\"").Append(HttpUtility.JavaScriptStringEncode(text)).Append("\",")
+                .Append(pos.X).Append(',').Append(pos.Y).Append(',').Append(c.PixelWidth).Append(',').Append(c.PixelHeight).Append(']');
+        }
+
+        json.Append(']');
     }
 
     protected virtual void TestDescribeInput(StringBuilder json) { }

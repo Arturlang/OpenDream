@@ -1,11 +1,10 @@
-﻿using OpenDreamShared.Dream;
+using OpenDreamShared.Dream;
 using Robust.Client.UserInterface;
 
 namespace OpenDreamClient.Interface.Prompts;
 
 [Virtual]
 internal class InputWindow : PromptWindow {
-    private Control? _focusControl;
     private readonly bool _canCancel;
 
     protected InputWindow(string title, string message, bool canCancel,
@@ -20,16 +19,11 @@ internal class InputWindow : PromptWindow {
             ButtonClicked("Cancel");
     }
 
-    protected void SetPromptControl(Control promptControl, bool grabKeyboard = true) {
+    /// <param name="focus">The control that takes the keyboard, if not promptControl itself</param>
+    protected void SetPromptControl(Control promptControl, Control? focus = null) {
         InputControl.RemoveAllChildren();
         InputControl.AddChild(promptControl);
-        if (grabKeyboard) _focusControl = promptControl;
-    }
-
-    protected override void Shown() {
-        base.Shown();
-
-        _focusControl?.GrabKeyboardFocus();
+        SetInputFocus(focus ?? promptControl);
     }
 
     protected override void ButtonClicked(string button) {

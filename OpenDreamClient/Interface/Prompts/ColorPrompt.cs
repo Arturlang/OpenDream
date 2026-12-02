@@ -59,7 +59,7 @@ internal sealed class ColorPrompt : InputWindow {
             }
         };
 
-        SetPromptControl(_baseControl, grabKeyboard: false);
+        SetPromptControl(_baseControl, _hexColor);
     }
 
     private void ColorSelectorSliders_OnColorChanged(Color color) {
@@ -76,6 +76,8 @@ internal sealed class ColorPrompt : InputWindow {
     }
 
     protected override void OkButtonClicked() {
+        // Enter in the hex box presses OK before the box hands over its text
+        LineEdit_OnFinishInput(new LineEdit.LineEditEventArgs(_hexColor, _hexColor.Text));
         FinishPrompt(DreamValueType.Color, _colorSelector.Color);
     }
 
