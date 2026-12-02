@@ -91,7 +91,9 @@ var/global/load_cpu_samples
 	// perf.py load --client: a player watches the place as an observer, so the server sends it all that happens
 	if(fexists("odtour_load_client.txt"))
 		load_log("WAITCLIENT")
-		while(!length(GLOB.clients))
+		var/want = text2num(file2text("odtour_load_client.txt")) || 1
+		var/patience = 0
+		while(length(GLOB.clients) < want && patience++ < 240)
 			sleep(5)
 		sleep(30)
 		for(var/client/C as anything in GLOB.clients)

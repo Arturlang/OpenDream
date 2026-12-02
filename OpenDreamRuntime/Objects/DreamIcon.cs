@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.IO;
 using System.Linq;
+using OpenDreamRuntime.Objects.Types;
 using OpenDreamRuntime.Resources;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Resources;
@@ -18,12 +19,15 @@ namespace OpenDreamRuntime.Objects;
 
 public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager resourceManager) {
     private static readonly ArrayPool<Rgba32> PixelArrayPool = ArrayPool<Rgba32>.Shared;
-    private static readonly PngEncoder PngEncoder = new() { TextCompressionThreshold = 0 }; // Always encode the description in a zTXt chunk
+    // Always encode the description in a zTXt chunk. Fastest level: the default one took most of the time of an icon
+    // made at runtime (TGMC makes many for each equipped mob), for files a little smaller.
+    private static readonly PngEncoder PngEncoder = new() { TextCompressionThreshold = 0, CompressionLevel = PngCompressionLevel.BestSpeed };
 
     public int Width, Height;
     public readonly Dictionary<string, IconState> States = new();
 
     private IconResource? _cachedDMI;
+    private IconResource? _cachedPixels;
 
     private int FrameCount => States.Values.Sum(state => state.Frames * DMIParser.GetExportedDirectionCount(state.Directions));
 
@@ -90,6 +94,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         }
 
         _cachedDMI = other._cachedDMI;
+        _cachedPixels = other._cachedPixels;
     }
 
     /// <summary>
@@ -99,6 +104,30 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
     /// <returns>The DreamResource containing the DMI and the ParsedDMIDescription used to construct it</returns>
     /// <exception cref="NotImplementedException">Using icon states of various sizes is unimplemented</exception>
     public IconResource GenerateDMI() {
+        if (_cachedDMI != null)
+            return _cachedDMI;
+
+        var pixels = GeneratePixels();
+        var dmiImage = pixels.Texture;
+        using var dmiImageStream = new MemoryStream();
+        var pngMetadata = dmiImage.Metadata.GetPngMetadata();
+        pngMetadata.TextData.Clear();
+        pngMetadata.TextData.Add(new PngTextData("Description", pixels.DMI.ExportAsText(), string.Empty, string.Empty));
+
+        dmiImage.SaveAsPng(dmiImageStream, PngEncoder);
+
+        _cachedDMI = resourceManager.CreateIconResource(dmiImageStream.ToArray(), dmiImage, pixels.DMI);
+        return _cachedDMI;
+    }
+
+    /// <summary>
+    /// The icon's atlas and description with no PNG and no resource: an icon that is only read by the server (a
+    /// blend source, GetPixel(), a transform) is never sent, and the PNG was most of the cost.
+    /// </summary>
+    /// <returns>An unregistered resource: use only Texture and DMI</returns>
+    public IconResource GeneratePixels() {
+        if (_cachedPixels != null)
+            return _cachedPixels;
         if (_cachedDMI != null)
             return _cachedDMI;
 
@@ -166,16 +195,8 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
 
         PixelArrayPool.Return(pixels, clearArray: true);
 
-        using var dmiImageStream = new MemoryStream();
-        var pngTextData = new PngTextData("Description", newDescription.ExportAsText(), string.Empty, string.Empty);
-        var pngMetadata = dmiImage.Metadata.GetPngMetadata();
-        pngMetadata.TextData.Add(pngTextData);
-
-        dmiImage.SaveAsPng(dmiImageStream, PngEncoder);
-
-        IconResource newResource = resourceManager.CreateIconResource(dmiImageStream.GetBuffer(), dmiImage, newDescription);
-        _cachedDMI = newResource;
-        return _cachedDMI;
+        _cachedPixels = new IconResource(dmiImage, newDescription);
+        return _cachedPixels;
     }
 
     public void ApplyOperation(IDreamIconOperation operation) {
@@ -184,6 +205,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         // The operation gets applied to every current frame, but not any inserted after this
         _operations.Add( (FrameCount, operation) );
         _cachedDMI = null;
+        _cachedPixels = null;
     }
 
     public void MutateFrames(Action<Image<Rgba32>> mutate) {
@@ -411,7 +433,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         if (x < 1 || y < 1)
             return DreamValue.Null;
 
-        var resource = GenerateDMI();
+        var resource = GeneratePixels();
         string? stateName = null;
         if (stateArg.TryGetValueAsString(out var state))
             stateName = state;
@@ -448,7 +470,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
     }
 
     private void TransformFrames(Func<Image<Rgba32>, Image<Rgba32>> transform, int? newWidth = null, int? newHeight = null) {
-        var resource = GenerateDMI();
+        var resource = GeneratePixels();
         int transformedWidth = newWidth ?? Width;
         int transformedHeight = newHeight ?? Height;
         Dictionary<string, IconState> transformedStates = new(States.Count);
@@ -488,6 +510,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         Height = transformedHeight;
         _operations.Clear();
         _cachedDMI = null;
+        _cachedPixels = null;
     }
 
     private static int Mod(int value, int divisor) {
@@ -572,6 +595,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         }
 
         _cachedDMI = null;
+        _cachedPixels = null;
     }
 
     private ParsedDMIFrame[] DrawFrames(Rgba32[] pixels, int firstFrameIndex, List<IconFrame> frames, AtomDirection dir, int imageSpan, int frameColumns) {
@@ -755,7 +779,10 @@ public sealed class DreamIconOperationBlendImage : DreamIconOperationBlend {
         //TODO: Find a way to get rid of this!
         var resourceManager = IoCManager.Resolve<DreamResourceManager>();
 
-        if (!resourceManager.TryLoadIcon(blending, out var blendingIcon)) {
+        IconResource? blendingIcon;
+        if (blending.TryGetValueAsDreamObject<DreamObjectIcon>(out var blendingObject)) {
+            blendingIcon = blendingObject.Icon.GeneratePixels(); // read here only: no PNG, no resource
+        } else if (!resourceManager.TryLoadIcon(blending, out blendingIcon)) {
             throw new DMException($"Value {blending} is not a valid icon to blend");
         }
 

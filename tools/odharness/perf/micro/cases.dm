@@ -149,3 +149,7 @@
 	PERF("matrix multiply", x = M * M)
 	PERF("rgb", x = rgb(10, 20, 30))
 	PERF("icon GetPixel", x = I.GetPixel(5, 5))
+	// TGMC builds mob icons this way: a blend of two runtime icons, then the result on an image
+	var/icon/Base = icon('test.dmi', "solid")
+	PERF("icon blend of icons", var/icon/B = icon(Base); B.Blend(I, ICON_OVERLAY))
+	PERF("icon blend to image", var/icon/B2 = icon(Base); B2.Blend(I, ICON_OVERLAY); x = image(B2))

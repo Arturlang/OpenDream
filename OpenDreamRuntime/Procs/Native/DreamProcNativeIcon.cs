@@ -189,7 +189,7 @@ namespace OpenDreamRuntime.Procs.Native {
             if(!bundle.GetArgument(2, "icon_state").TryGetValueAsString(out string? iconState))
                 iconState = "";
 
-            var generatedDMI = srcDreamIcon.Icon.GenerateDMI();
+            var generatedDMI = srcDreamIcon.Icon.GeneratePixels();
             if(!generatedDMI.DMI.States.TryGetValue(iconState, out var iconStateObject)){
                 if(iconState == string.Empty)
                     iconStateObject = generatedDMI.DMI.States.First().Value;
