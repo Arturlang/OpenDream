@@ -379,7 +379,12 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
                     _textBox.GrabKeyboardFocus();
                 break;
             case "text":
+                // Setting Text raises no change event: end a completion here, or its list stayed open and took the
+                // next letters
                 _textBox.Text = value;
+                _completionMatches = null;
+                _completionIndex = -1;
+                _completionPopup?.Close();
                 break;
             default:
                 base.SetProperty(property, value, manualWinset);
