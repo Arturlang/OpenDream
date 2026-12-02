@@ -1,0 +1,37 @@
+macro "default"
+	elem "f5"
+		name = "F5"
+		command = "noop"
+menu "menu"
+	elem "m_item"
+		name = "Item"
+		command = "noop"
+window "mainwindow"
+	elem "mainwindow"
+		type = MAIN
+		pos = 0,0
+		size = 640x480
+		is-default = true
+		macro = "default"
+		menu = "menu"
+	elem "map"
+		type = MAP
+		pos = 0,0
+		size = 640x440
+		anchor1 = 0,0
+		anchor2 = 100,100
+		is-default = true
+	elem "lbl"
+		type = LABEL
+		pos = 0,440
+		size = 640x40
+		anchor1 = 0,100
+		anchor2 = 100,100
+		text = "label"
+window "win2"
+	elem "win2"
+		type = MAIN
+		pos = 100,100
+		size = 300x200
+		is-visible = false
+		saved-params = ""

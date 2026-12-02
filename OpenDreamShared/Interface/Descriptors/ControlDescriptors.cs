@@ -65,6 +65,8 @@ public sealed partial class WindowDescriptor : ControlDescriptor {
     public DMFPropertyBool IsMinimized = new(false);
     [DataField("is-maximized")]
     public DMFPropertyBool IsMaximized = new(false);
+    [DataField("is-fullscreen")]
+    public DMFPropertyBool IsFullscreen = new(false);
     [DataField("alpha")]
     public DMFPropertyNum Alpha = new(255);
     [DataField("statusbar")]

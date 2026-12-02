@@ -485,7 +485,16 @@ public struct DMFPropertyColor : IDMFProperty {
 public struct DMFPropertyBool(bool value) : IDMFProperty {
     public bool Value = value;
 
-    public DMFPropertyBool(string value) : this(value.Equals("1") || value.Equals("true", StringComparison.OrdinalIgnoreCase)) {
+    public DMFPropertyBool(string value) : this(Parse(value)) {
+    }
+
+    // As BYOND: "true" and "on" (case matters), or a number that is not 0
+    private static bool Parse(string value) {
+        value = value.Trim();
+        if (value is "true" or "on")
+            return true;
+        return double.TryParse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+            CultureInfo.InvariantCulture, out var num) && num != 0;
     }
 
     public string AsArg() {

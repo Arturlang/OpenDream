@@ -265,7 +265,7 @@ def run(engine, work, build):
                     for _ in range(30):
                         say["focus"] = probe.focus().get("focus")
                         say["shown"] = probe.winget("tgui_say", "is-visible")
-                        if say["focus"] == "tgui_say.browser" and say["shown"] in ("true", "1"):
+                        if say["focus"] == "tgui_say.browser" and say["shown"] == "true":
                             break
                         time.sleep(0.1)
                     time.sleep(0.3)
@@ -274,11 +274,11 @@ def run(engine, work, build):
                     probe.keys("{ESC}")
                     for _ in range(30):
                         say["after_esc"] = probe.winget("tgui_say", "is-visible")
-                        if say["after_esc"] in ("false", "0"):
+                        if say["after_esc"] == "false":
                             break
                         time.sleep(0.1)
                     (folder / "say.json").write_text(json.dumps(say, indent=1), "utf-8")
-                    if say["focus"] != "tgui_say.browser" or say["after_esc"] not in ("false", "0"):
+                    if say["focus"] != "tgui_say.browser" or say["after_esc"] != "false":
                         info["error"] = f"say box: {say}"
                 else:
                     capture_windows(engine, folder, False)
