@@ -521,6 +521,33 @@ def run_parallelstart(case, golden):
     return fails
 
 
+def run_newlookanim(case, golden):
+    """An animation to looks the client does not have yet (scenes/newlookanim: every 1.5 s a reset, a grow to a new
+    size and a fade, in one tick). The sprite state waited for the new end look; it came after the animations
+    started and became their base, so OD showed the end look all cycle (TGMC's animation_destruction_fade, flaky in
+    case animations). The arrow must pass sizes and alphas between the ends."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    scales, alphas = set(), set()
+    try:
+        p.wait_ready()
+        t_end = time.time() + 3.2  # two cycles
+        while time.time() < t_end:
+            for s in p.screen()["sprites"]:
+                if s.get("name") == "arrow":
+                    scales.add(round((s.get("transform") or [1])[0], 2))
+                    alphas.add(round(s.get("alpha", 1), 2))
+            time.sleep(0.02)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    fails = []
+    if len([v for v in scales if 1.01 < v < 1.09]) < 2:
+        fails.append(f"{case}: the arrow did not grow (scales {sorted(scales)})")
+    if len([v for v in alphas if 0.1 < v < 0.9]) < 2:
+        fails.append(f"{case}: the arrow did not fade (alphas {sorted(alphas)})")
+    return fails
+
+
 def run_wheelradial(case, golden):
     """Mouse wheel and radial menu clicks (scenes/wheelradial). TGMC moves or looks up and down with Ctrl/Shift +
     wheel through atom/MouseWheel(): OD never sent the wheel. TGMC radial slices are in the vis_contents of an image
@@ -834,7 +861,7 @@ CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmac
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
-         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "visturf": run_visturf, "zsight": run_zsight}
+         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "visturf": run_visturf, "zsight": run_zsight}
 
 
 def main(a):

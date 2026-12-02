@@ -245,13 +245,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         // TGMC's jump cut its fall short. They are rebased onto the new appearance once it loads instead.
         // ANIMATION_CONTINUE keeps its own handling: content like projectiles adjusts pixel offsets directly every
         // tick while a continue-flagged animate() glides them, so only those survive and nothing is rebased.
-        var rebaseAnimations = false;
-        if (_appearanceAnimations != null && _appearanceAnimations.Count > 0) {
-            if (_appearanceAnimations.Any(anim => (anim.Flags & AnimationFlags.AnimationContinue) != 0))
-                _appearanceAnimations.RemoveAll(anim => (anim.Flags & AnimationFlags.AnimationContinue) == 0);
-            else
-                rebaseAnimations = true;
-        }
+        if (_appearanceAnimations != null && _appearanceAnimations.Any(anim => (anim.Flags & AnimationFlags.AnimationContinue) != 0))
+            _appearanceAnimations.RemoveAll(anim => (anim.Flags & AnimationFlags.AnimationContinue) == 0);
 
         // An appearance still on its way is dropped once another one is set (a toggle back to a known look stays)
         _wantedAppearance = appearanceId;
@@ -280,7 +275,10 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 _direction = _visDir;
             if ((_visInherit & VisFlags.InheritIconState) != 0)
                 _iconState = _visIconState;
-            if (rebaseAnimations && _appearanceAnimations is { Count: > 0 } && _appearance != null)
+            // Decided when the look is here: a new look waits, and the animate() calls of its tick can start first.
+            // Not rebased, the end look became their base and the atom showed its end all along.
+            if (_appearanceAnimations is { Count: > 0 } && _appearance != null &&
+                !_appearanceAnimations.Any(anim => (anim.Flags & AnimationFlags.AnimationContinue) != 0))
                 appearance = RebaseAnimations(appearance);
 
             Appearance = appearance;
