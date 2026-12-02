@@ -1,0 +1,3 @@
+// Short animated moves, down to 1 px (case "jitter")
+#include "skin.dmf"
+#include "scene.dm"
