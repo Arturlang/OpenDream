@@ -83,21 +83,28 @@ internal static class PromptTestHook {
 
     private static readonly Dictionary<string, Keyboard.Key> NamedKeys = new() {
         ["ENTER"] = Keyboard.Key.Return, ["ESC"] = Keyboard.Key.Escape, ["UP"] = Keyboard.Key.Up,
-        ["DOWN"] = Keyboard.Key.Down, ["LEFT"] = Keyboard.Key.Left, ["RIGHT"] = Keyboard.Key.Right
+        ["DOWN"] = Keyboard.Key.Down, ["LEFT"] = Keyboard.Key.Left, ["RIGHT"] = Keyboard.Key.Right,
+        ["TAB"] = Keyboard.Key.Tab, ["HOME"] = Keyboard.Key.Home, ["END"] = Keyboard.Key.End,
+        ["PGUP"] = Keyboard.Key.PageUp, ["PGDN"] = Keyboard.Key.PageDown
     };
 
     /// <summary>
-    /// "keys" action: SendKeys syntax ({ENTER}, ^{ENTER} for Ctrl, letters). Each key goes in where the window's own
-    /// key events go, and a letter also as typed text to the focused control. No OS focus and no real keyboard.
+    /// "keys" action: SendKeys syntax ({ENTER}, ^ for Ctrl, + for Shift, letters, digits, space, - . _ and ").
+    /// Each key goes in where the window's own key events go, and a character also as typed text to the focused
+    /// control. No OS focus and no real keyboard.
     /// </summary>
     internal static string SendKeys(string keys) {
         var input = IoCManager.Resolve<IInputManager>();
         var ui = IoCManager.Resolve<IUserInterfaceManager>();
         var sent = 0;
         for (var i = 0; i < keys.Length; i++) {
-            var ctrl = keys[i] == '^';
-            if (ctrl)
-                i++;
+            var ctrl = false;
+            var shift = false;
+            for (; i < keys.Length && keys[i] is '^' or '+'; i++) {
+                ctrl |= keys[i] == '^';
+                shift |= keys[i] == '+';
+            }
+
             if (i >= keys.Length)
                 break;
 
@@ -114,14 +121,25 @@ internal static class PromptTestHook {
             } else if (char.IsAsciiDigit(keys[i])) {
                 key = (Keyboard.Key)((int)Keyboard.Key.Num0 + (keys[i] - '0'));
                 text = keys[i].ToString();
+            } else if (keys[i] is ' ' or '-' or '.' or '_' or '"') {
+                key = keys[i] switch {
+                    ' ' => Keyboard.Key.Space,
+                    '.' => Keyboard.Key.Period,
+                    '"' => Keyboard.Key.Apostrophe,
+                    _ => Keyboard.Key.Minus
+                };
+                shift |= keys[i] is '_' or '"';
+                text = keys[i].ToString();
             } else {
                 return $"bad key at {i}";
             }
 
-            input.KeyDown(new KeyEventArgs(key, false, false, ctrl, false, false, 0));
-            if (text != null && ui.KeyboardFocused is ITestTextTarget target)
+            // A key the focused control used (Space on a button) types nothing, as a real key would not
+            var down = new KeyEventArgs(key, false, false, ctrl, shift, false, 0);
+            input.KeyDown(down);
+            if (text != null && !down.Handled && ui.KeyboardFocused is ITestTextTarget target)
                 target.TestText(text);
-            input.KeyUp(new KeyEventArgs(key, false, false, ctrl, false, false, 0));
+            input.KeyUp(new KeyEventArgs(key, false, false, ctrl, shift, false, 0));
             sent++;
         }
 
