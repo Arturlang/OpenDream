@@ -52,6 +52,9 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
     }
 
     public Vector2i MapControlClipOffset { get; set; }
+    /// <summary>The map control's zoom; 0 fits the content to the control</summary>
+    public float MapZoom { get; set; }
+    public bool Letterbox { get; set; } = true;
 
     public Vector2i MapControlFullSize {
         get => _mapControlFullSize;
@@ -169,19 +172,43 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         var drawBoxGlobal = drawBox.Translated(GlobalPixelPosition);
         _viewport.RenderScreenOverlaysBelow(handle, this, drawBoxGlobal);
         var texture = _viewport.RenderTarget.Texture;
-        UIBox2? textureSubRegion = null;
         if (MapControlId != null &&
             _overlayManager.TryGetOverlay(typeof(DreamViewOverlay), out var overlay) &&
             overlay is DreamViewOverlay dreamOverlay) {
             var fullSize = MapControlFullSize.X > 0 && MapControlFullSize.Y > 0
                 ? MapControlFullSize
                 : drawBox.Size;
-            texture = dreamOverlay.RenderScreenObjectsForMapControl(handle.DrawingHandleWorld, fullSize, MapControlId) ?? texture;
-            textureSubRegion = UIBox2.FromDimensions(MapControlClipOffset, drawBox.Size);
+            var content = dreamOverlay.RenderScreenObjectsForMapControl(handle.DrawingHandleWorld, fullSize, MapControlId);
+            if (content != null)
+                DrawMapControlContent(handle.DrawingHandleScreen, content, drawBox, fullSize);
+        } else {
+            handle.DrawingHandleScreen.DrawTextureRect(texture, drawBox);
         }
 
-        handle.DrawingHandleScreen.DrawTextureRectRegion(texture, drawBox, textureSubRegion);
         _viewport.RenderScreenOverlaysAbove(handle, this, drawBoxGlobal);
+    }
+
+    /// <summary>
+    /// A secondary map shows its screen objects zoomed to fit the whole control (zoom 0), or at a fixed zoom,
+    /// centred. TGUI scroll clipping shows only part of the control: the clip offset says which.
+    /// </summary>
+    private void DrawMapControlContent(DrawingHandleScreen handle, Texture content, UIBox2i drawBox, Vector2i fullSize) {
+        var contentSize = (Vector2)content.Size;
+        var scale = MapZoom > 0
+            ? MapZoom
+            : Letterbox
+                ? MathF.Min(fullSize.X / contentSize.X, fullSize.Y / contentSize.Y)
+                : MathF.Max(fullSize.X / contentSize.X, fullSize.Y / contentSize.Y);
+        var size = contentSize * scale;
+        // The content's box in control pixels
+        var box = UIBox2.FromDimensions((fullSize - size) / 2 - MapControlClipOffset + drawBox.TopLeft, size);
+        var shown = new UIBox2(MathF.Max(box.Left, drawBox.Left), MathF.Max(box.Top, drawBox.Top),
+            MathF.Min(box.Right, drawBox.Right), MathF.Min(box.Bottom, drawBox.Bottom));
+        if (shown.Width <= 0 || shown.Height <= 0)
+            return;
+
+        var region = UIBox2.FromDimensions((shown.TopLeft - box.TopLeft) / scale, shown.Size / scale);
+        handle.DrawTextureRectRegion(content, shown, region);
     }
 
     public void Screenshot(CopyPixelsDelegate<Rgba32> callback) {

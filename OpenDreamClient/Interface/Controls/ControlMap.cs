@@ -33,6 +33,8 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         Viewport.ControlName = $"{Window?.Id.Value}.{Id.Value}";
         Viewport.MapControlClipOffset = MapDescriptor.OpenDreamClipOffset.Vector;
         Viewport.MapControlFullSize = MapDescriptor.OpenDreamFullSize.Vector;
+        Viewport.MapZoom = MapDescriptor.Zoom.Value;
+        Viewport.Letterbox = MapDescriptor.Letterbox.Value;
         Viewport.Visible = MapDescriptor.IsVisible.Value;
 
         Viewport.StretchMode = MapDescriptor.ZoomMode.Value switch {
