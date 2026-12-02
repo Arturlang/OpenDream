@@ -3,6 +3,7 @@ using System.Web;
 using OpenDreamShared;
 using Robust.Client.Input;
 using Robust.Client.UserInterface;
+using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Configuration;
 using Robust.Shared.ContentPack;
 using Robust.Shared.Utility;
@@ -11,7 +12,9 @@ namespace OpenDreamClient.Interface.Prompts;
 
 /// <summary>
 /// Parity test hook. Writes the open prompts to prompts.json and applies the lines of answer.txt:
-/// <c>id&lt;TAB&gt;action&lt;TAB&gt;argument</c>. The actions are text, select (0-based index), press (button label) and submit.
+/// <c>id&lt;TAB&gt;action&lt;TAB&gt;argument</c>. The actions are text, select (0-based index), press (button label), submit
+/// and keys. Id 0 takes only keys, sent to whatever has the keyboard. prompts.json also tells which control has the
+/// keyboard ("focus") and how many answer lines were applied ("serial").
 /// </summary>
 internal static class PromptTestHook {
     private static readonly List<PromptWindow> OpenPrompts = new();
@@ -19,6 +22,7 @@ internal static class PromptTestHook {
     private static float _sinceCheck;
     private static string _lastWritten = string.Empty;
     private static string _lastStatus = string.Empty;
+    private static int _serial;
 
     public static void Register(PromptWindow prompt) {
         prompt.TestId = _nextId++;
@@ -47,6 +51,7 @@ internal static class PromptTestHook {
                 answers = reader.ReadToEnd();
             resources.UserData.Delete(answerPath);
             _lastStatus = Apply(answers);
+            _serial++;
         }
 
         var json = Describe();
@@ -68,13 +73,18 @@ internal static class PromptTestHook {
                 continue;
             }
 
+            var argument = parts.Length > 2 ? parts[2] : string.Empty;
+            if (id == 0 && parts[1] == "keys") {
+                status.Append($"0: {SendKeys(argument)};");
+                continue;
+            }
+
             var prompt = OpenPrompts.Find(p => p.TestId == id);
             if (prompt == null) {
                 status.Append($"{id}: no such prompt;");
                 continue;
             }
 
-            var argument = parts.Length > 2 ? parts[2] : string.Empty;
             status.Append($"{id}: {(parts[1] == "keys" ? SendKeys(argument) : prompt.TestAnswer(parts[1], argument))};");
         }
 
@@ -83,11 +93,13 @@ internal static class PromptTestHook {
 
     private static readonly Dictionary<string, Keyboard.Key> NamedKeys = new() {
         ["ENTER"] = Keyboard.Key.Return, ["ESC"] = Keyboard.Key.Escape, ["UP"] = Keyboard.Key.Up,
-        ["DOWN"] = Keyboard.Key.Down, ["LEFT"] = Keyboard.Key.Left, ["RIGHT"] = Keyboard.Key.Right
+        ["DOWN"] = Keyboard.Key.Down, ["LEFT"] = Keyboard.Key.Left, ["RIGHT"] = Keyboard.Key.Right,
+        ["TAB"] = Keyboard.Key.Tab, ["HOME"] = Keyboard.Key.Home, ["END"] = Keyboard.Key.End,
+        ["PGUP"] = Keyboard.Key.PageUp, ["PGDN"] = Keyboard.Key.PageDown
     };
 
     /// <summary>
-    /// "keys" action: SendKeys syntax ({ENTER}, ^{ENTER} for Ctrl, letters). Each key goes in where the window's own
+    /// "keys" action: SendKeys syntax ({ENTER}, ^ for Ctrl, + for Shift, letters, digits, space, - and .). Each key goes in where the window's own
     /// key events go, and a letter also as typed text to the focused control. No OS focus and no real keyboard.
     /// </summary>
     internal static string SendKeys(string keys) {
@@ -95,9 +107,13 @@ internal static class PromptTestHook {
         var ui = IoCManager.Resolve<IUserInterfaceManager>();
         var sent = 0;
         for (var i = 0; i < keys.Length; i++) {
-            var ctrl = keys[i] == '^';
-            if (ctrl)
-                i++;
+            var ctrl = false;
+            var shift = false;
+            for (; i < keys.Length && keys[i] is '^' or '+'; i++) {
+                ctrl |= keys[i] == '^';
+                shift |= keys[i] == '+';
+            }
+
             if (i >= keys.Length)
                 break;
 
@@ -114,14 +130,21 @@ internal static class PromptTestHook {
             } else if (char.IsAsciiDigit(keys[i])) {
                 key = (Keyboard.Key)((int)Keyboard.Key.Num0 + (keys[i] - '0'));
                 text = keys[i].ToString();
+            } else if (keys[i] is ' ' or '-' or '.') {
+                key = keys[i] == ' ' ? Keyboard.Key.Space : keys[i] == '-' ? Keyboard.Key.Minus : Keyboard.Key.Period;
+                text = keys[i].ToString();
             } else {
                 return $"bad key at {i}";
             }
 
-            input.KeyDown(new KeyEventArgs(key, false, false, ctrl, false, false, 0));
-            if (text != null && ui.KeyboardFocused is ITestTextTarget target)
+            // A key the prompt used (Space on a button) types nothing, as a real key would not reach a text box
+            var down = new KeyEventArgs(key, false, false, ctrl, shift, false, 0);
+            input.KeyDown(down);
+            if (text != null && !down.Handled && ui.KeyboardFocused is ITestTextTarget target)
                 target.TestText(text);
-            input.KeyUp(new KeyEventArgs(key, false, false, ctrl, false, false, 0));
+            else if (text != null && !down.Handled && ui.KeyboardFocused is TextEdit edit)
+                edit.InsertAtCursor(text);
+            input.KeyUp(new KeyEventArgs(key, false, false, ctrl, shift, false, 0));
             sent++;
         }
 
@@ -130,7 +153,11 @@ internal static class PromptTestHook {
 
     private static string Describe() {
         var json = new StringBuilder();
-        json.Append("{\"last_answer\":\"").Append(HttpUtility.JavaScriptStringEncode(_lastStatus)).Append("\",\"prompts\":[");
+        json.Append("{\"serial\":").Append(_serial);
+        AppendString(json, "focus", FocusName());
+        AppendString(json, "keyboard", IoCManager.Resolve<IUserInterfaceManager>().KeyboardFocused?.GetType().Name);
+        AppendString(json, "last_answer", _lastStatus);
+        json.Append(",\"prompts\":[");
         for (var i = 0; i < OpenPrompts.Count; i++) {
             if (i > 0)
                 json.Append(',');
@@ -139,6 +166,17 @@ internal static class PromptTestHook {
 
         json.Append("]}");
         return json.ToString();
+    }
+
+    /// <summary>"main" when no prompt has the keyboard, else what <see cref="PromptWindow.TestFocusName"/> says</summary>
+    private static string FocusName() {
+        var focused = IoCManager.Resolve<IUserInterfaceManager>().KeyboardFocused;
+        for (var c = focused; c != null; c = c.Parent) {
+            if (c is PromptWindow prompt)
+                return prompt.TestFocusName(focused!);
+        }
+
+        return "main";
     }
 
     public static void AppendString(StringBuilder json, string key, string? value) {

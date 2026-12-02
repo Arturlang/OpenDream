@@ -206,16 +206,20 @@ def run_inputkeys(case, golden):
     r = subprocess.run([sys.executable, "-I", str(drive), "od"], capture_output=True, text=True, encoding="utf-8")
     lines = {m.group(1): m.group(0).strip() for m in re.finditer(r"^\s*(\d+) .* -> (.*?)\s*$", r.stdout, re.M)}
     got = parse(r.stdout)
+    # Where BYOND is not recorded yet: what Windows dialogs do, and window sizes from the tour's BYOND captures
+    # (golden/client_inputkeys_assumed.json). The recorded golden wins over it.
+    assumed = json.loads((HERE / "golden" / f"client_{case}_assumed.json").read_text("utf-8"))
     fails = []
-    for n, w in want.items():
+    for n, w in {**assumed, **want}.items():
+        source = "BYOND" if n in want else "assumed, not recorded on BYOND yet"
         if n.endswith(" layout"):
             # Outer window size within 6 px: OD draws its own frame and fonts, so a few pixels differ
             g = (got.get(n) or {}).get("window")
             if not g or not w.get("window") or any(abs(a - b) > 6 for a, b in zip(g, w["window"])):
-                fails.append(f"{case}: step {n}: window {g}, BYOND {w.get('window')}")
+                fails.append(f"{case}: step {n}: window {g} ({source} {w.get('window')})")
         elif got.get(n) != w:
-            fails.append(f"{case}: {lines.get(n, n + ' ' + str(got.get(n)))} (BYOND {w})")
-    lacking = sorted((k for k in got if k not in want), key=lambda k: (int(k.split()[0]), k))
+            fails.append(f"{case}: {lines.get(n, n + ' ' + str(got.get(n)))} ({source} {w})")
+    lacking = sorted((k for k in got if k not in want and k not in assumed), key=lambda k: (int(k.split()[0]), k))
     if lacking:
         print(f"  {case}: not checked, no BYOND golden yet: {', '.join(lacking)}")
     # A long list keeps its selected item in view (it scrolled out of view before)

@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using OpenDreamShared.Dream;
 using Robust.Client.UserInterface.Controls;
 
@@ -15,8 +15,7 @@ internal sealed class TextPrompt : InputWindow {
         _textEdit = new PromptLineEdit {
             Text = defaultValue,
             VerticalAlignment = VAlignment.Top,
-            SelectAllOnFocus = true,
-            Escape = EscapePressed
+            SelectAllOnFocus = true
         };
 
         _textEdit.OnTextEntered += TextEdit_TextEntered;

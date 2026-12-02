@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using OpenDreamShared.Dream;
 using Robust.Client.Graphics;
 using Robust.Client.UserInterface;
@@ -37,19 +37,12 @@ internal sealed class MessagePrompt : InputWindow {
             Children = { _textEdit }
         };
 
-        SetPromptControl(box, grabKeyboard: false);
+        SetPromptControl(box, _textEdit);
     }
 
-    protected override void Shown() {
-        base.Shown();
-        _textEdit.GrabKeyboardFocus();
-    }
-
-    // As BYOND: Enter (also with Ctrl) adds a new line and does not submit; Esc cancels when it may. No key is bound
-    // to TextNewline, so Enter did nothing, and Esc only took the keyboard away.
+    // As BYOND: Enter (also with Ctrl) adds a new line and does not submit. No key is bound to TextNewline, so Enter
+    // did nothing.
     private void TextEdit_KeyBindDown(GUIBoundKeyEventArgs e) {
-        if (HandleEscape(e))
-            return;
         if (e.Function == EngineKeyFunctions.TextSubmit) {
             e.Handle();
             _textEdit.InsertAtCursor("\n");
