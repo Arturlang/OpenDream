@@ -62,6 +62,8 @@ public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager 
     public void RunCommand(string fullCommand, bool repeating = false, NetEntity? atomContext = null, string? atomRefContext = null) {
     }
 
+    public bool RunTypedCommand(string text) => false;
+
     public void StopRepeatingCommand(string command) {
     }
 }
