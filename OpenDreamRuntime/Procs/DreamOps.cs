@@ -5,6 +5,7 @@ using JetBrains.Annotations;
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
 using OpenDreamRuntime.Procs.Native;
+using OpenDreamRuntime.Resources;
 using OpenDreamShared.Dream;
 using BlendType = OpenDreamRuntime.Objects.DreamIconOperationBlend.BlendType;
 
@@ -554,6 +555,333 @@ public static class DreamOps {
     }
 
     #endregion Assign operators
+
+    #region Comparisons
+
+    /// <summary>a &gt; b. Owned result: a itself when b is reference-like, else 1 or 0.</summary>
+    [MustDisposeResource]
+    public static DreamValue GreaterThan(DreamValue first, DreamValue second) {
+        if (TryGetReferenceComparisonResult(first, second, out var referenceResult)) {
+            referenceResult.IncRef();
+            return referenceResult;
+        }
+
+        return new DreamValue(IsGreaterThan(first, second) ? 1 : 0);
+    }
+
+    /// <summary>a &gt;= b. Owned result: a itself when b is reference-like, else 1 or 0.</summary>
+    [MustDisposeResource]
+    public static DreamValue GreaterThanOrEqual(DreamValue first, DreamValue second) {
+        if (TryGetReferenceComparisonResult(first, second, out var referenceResult)) {
+            referenceResult.IncRef();
+            return referenceResult;
+        }
+
+        if (first.TryGetValueAsFloat(out float lhs) && lhs == 0.0 && second.IsNull) return new DreamValue(1);
+        if (first.IsNull && second.TryGetValueAsFloat(out float rhs) && rhs == 0.0) return new DreamValue(1);
+        if (first.IsNull && second.TryGetValueAsString(out var s) && s == "") return new DreamValue(1);
+        return new DreamValue((IsEqual(first, second) || IsGreaterThan(first, second)) ? 1 : 0);
+    }
+
+    /// <summary>a &lt; b. Owned result: a itself when b is reference-like, else 1 or 0.</summary>
+    [MustDisposeResource]
+    public static DreamValue LessThan(DreamValue first, DreamValue second) {
+        if (TryGetReferenceComparisonResult(first, second, out var referenceResult)) {
+            referenceResult.IncRef();
+            return referenceResult;
+        }
+
+        return new DreamValue(IsLessThan(first, second) ? 1 : 0);
+    }
+
+    /// <summary>a &lt;= b. Owned result: a itself when b is reference-like, else 1 or 0.</summary>
+    [MustDisposeResource]
+    public static DreamValue LessThanOrEqual(DreamValue first, DreamValue second) {
+        if (TryGetReferenceComparisonResult(first, second, out var referenceResult)) {
+            referenceResult.IncRef();
+            return referenceResult;
+        }
+
+        if (first.TryGetValueAsFloat(out float lhs) && lhs == 0.0 && second.IsNull) return new DreamValue(1);
+        if (first.IsNull && second.TryGetValueAsFloat(out float rhs) && rhs == 0.0) return new DreamValue(1);
+        if (first.IsNull && second.TryGetValueAsString(out var s) && s == "") return new DreamValue(1);
+        return new DreamValue((IsEqual(first, second) || IsLessThan(first, second)) ? 1 : 0);
+    }
+
+    /// <summary>start &lt;= value &lt;= end. Non-numbers count as 0.</summary>
+    public static bool IsInRange(DreamValue value, DreamValue start, DreamValue end) {
+        if (value.Type != DreamValue.DreamValueType.Float) value = new DreamValue(0f);
+        if (start.Type != DreamValue.DreamValueType.Float) start = new DreamValue(0f);
+        if (end.Type != DreamValue.DreamValueType.Float) end = new DreamValue(0f);
+
+        return (IsEqual(start, value) || IsLessThan(start, value)) && (IsEqual(value, end) || IsLessThan(value, end));
+    }
+
+    /// <summary>The case test of switch: lower &lt;= value &lt;= upper</summary>
+    public static bool IsInSwitchRange(DreamValue value, DreamValue lower, DreamValue upper) {
+        bool matchesLower = IsGreaterThan(value, lower) || IsEqual(value, lower);
+        bool matchesUpper = IsLessThan(value, upper) || IsEqual(value, upper);
+        return matchesLower && matchesUpper;
+    }
+
+    /// <summary>The truth of a value, as in if(a)</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool IsTruthy(DreamValue value) => value.IsTruthy();
+
+    /// <summary>!a</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static DreamValue Not(DreamValue value) => new(value.IsTruthy() ? 0 : 1);
+
+    /// <summary>isnull(a)</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool IsNull(DreamValue value) => value.IsNull;
+
+    /// <summary>istype(value, typeValue)</summary>
+    public static bool IsType(DreamValue value, DreamValue typeValue) {
+        return TypecheckHelper(typeValue, value, false).IsTruthy();
+    }
+
+    /// <summary>astype(value, typeValue). Owned result: value itself or null.</summary>
+    [MustDisposeResource]
+    public static DreamValue AsType(DreamValue value, DreamValue typeValue) {
+        var result = TypecheckHelper(typeValue, value, true);
+        result.IncRef();
+        return result;
+    }
+
+    /// <summary>istype() with a type known at compile time</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool IsTypeDirect(DreamValue value, TreeEntry type) {
+        return value.TryGetValueAsDreamObject(out var dreamObject) && dreamObject != null && dreamObject.IsSubtypeOf(type);
+    }
+
+    // Borrowed result: for astype() it is the value argument itself
+    private static DreamValue TypecheckHelper(DreamValue typeValue, DreamValue value, bool doCast) {
+        // astype() returns null, istype() returns false
+        DreamValue nullOrFalse = doCast ? DreamValue.Null : DreamValue.False;
+        TreeEntry? type;
+
+        if (typeValue.TryGetValueAsDreamObject(out var typeObject)) {
+            if (typeObject == null) {
+                return nullOrFalse;
+            }
+
+            type = typeObject.ObjectDefinition.TreeEntry;
+        } else if (typeValue.TryGetValueAsAppearance(out _)) {
+            // /image matches an appearance
+            if (value.TryGetValueAsDreamObject<DreamObjectImage>(out var imageObject)) {
+                return doCast ? new DreamValue(imageObject) : DreamValue.True;
+            }
+
+            return nullOrFalse;
+        } else if (!typeValue.TryGetValueAsType(out type)) {
+            return nullOrFalse;
+        }
+
+        if (value.TryGetValueAsDreamObject(out var dreamObject) && dreamObject != null) {
+            if (dreamObject.IsSubtypeOf(type)) {
+                return doCast ? new DreamValue(dreamObject) : DreamValue.True;
+            }
+        }
+
+        return nullOrFalse;
+    }
+
+    /// <summary>value in listValue</summary>
+    public static bool IsInList(DreamValue value, DreamValue listValue, DreamObjectTree objectTree) {
+        if (!listValue.TryGetValueAsDreamObject(out var listObject) || listObject == null)
+            return false;
+
+        IDreamList? list;
+        switch (listObject) {
+            case DreamObjectAtom or DreamObjectWorld:
+                using (var contents = listObject.GetVariable("contents"))
+                    list = contents.MustGetValueAsDreamList();
+
+                break;
+            case DreamObjectSavefile savefile:
+                list = new SavefileDirList(objectTree.List.ObjectDefinition, savefile);
+                break;
+            case IDreamList dreamList:
+                list = dreamList;
+                break;
+            default:
+                list = (IDreamList?)null;
+                break;
+        }
+
+        // BYOND ignores all floats, strings, types, etc. here and just returns 0.
+        return list != null && list.ContainsValue(value);
+    }
+
+    /// <summary>a == b</summary>
+    public static bool IsEqual(DreamValue first, DreamValue second) {
+        // Mismatched types are unequal, except that a modified type still compares
+        // equal to the plain type it was derived from.
+        if (first.Type != second.Type) {
+            if (first.Type == DreamValue.DreamValueType.DreamType &&
+                second.Type == DreamValue.DreamValueType.ModifiedDreamType)
+                return first.MustGetValueAsType().Equals(second.MustGetValueAsType());
+
+            if (first.Type == DreamValue.DreamValueType.ModifiedDreamType &&
+                second.Type == DreamValue.DreamValueType.DreamType)
+                return first.TryGetValueAsModifiedType(out var firstModified) &&
+                    firstModified.Type.Equals(second.MustGetValueAsType());
+
+            return false;
+        }
+
+        // Now we don't have to worry about null for the rest of this method
+        switch (first.Type) {
+            case DreamValue.DreamValueType.DreamObject: {
+                DreamObject? firstValue = first.MustGetValueAsDreamObject();
+
+                return firstValue == second.MustGetValueAsDreamObject();
+            }
+            case DreamValue.DreamValueType.Float: {
+                float firstValue = first.MustGetValueAsFloat();
+
+                // ReSharper disable once CompareOfFloatsByEqualityOperator
+                return firstValue == second.MustGetValueAsFloat();
+            }
+            case DreamValue.DreamValueType.String: {
+                string firstValue = first.MustGetValueAsString();
+
+                return firstValue == second.MustGetValueAsString();
+            }
+            case DreamValue.DreamValueType.DreamType: {
+                var firstValue = first.MustGetValueAsType();
+
+                switch (second.Type) {
+                    case DreamValue.DreamValueType.DreamType: return firstValue.Equals(second.MustGetValueAsType());
+                    case DreamValue.DreamValueType.ModifiedDreamType: return firstValue.Equals(second.MustGetValueAsType());
+                    case DreamValue.DreamValueType.Float:
+                    case DreamValue.DreamValueType.DreamObject:
+                    case DreamValue.DreamValueType.String: return false;
+                }
+
+                break;
+            }
+            case DreamValue.DreamValueType.ModifiedDreamType: {
+                if (!first.TryGetValueAsModifiedType(out var firstValue))
+                    return false;
+
+                switch (second.Type) {
+                    case DreamValue.DreamValueType.ModifiedDreamType:
+                        return second.TryGetValueAsModifiedType(out var secondValue) && firstValue.Equals(secondValue);
+                    case DreamValue.DreamValueType.DreamType: return firstValue.Type.Equals(second.MustGetValueAsType());
+                    case DreamValue.DreamValueType.Float:
+                    case DreamValue.DreamValueType.DreamObject:
+                    case DreamValue.DreamValueType.String: return false;
+                }
+
+                break;
+            }
+            case DreamValue.DreamValueType.DreamProc:
+                return first.MustGetValueAsProc() == second.MustGetValueAsProc();
+            case DreamValue.DreamValueType.DreamResource: {
+                DreamResource firstValue = first.MustGetValueAsDreamResource();
+
+                return firstValue.ResourcePath == second.MustGetValueAsDreamResource().ResourcePath;
+            }
+            case DreamValue.DreamValueType.Appearance: {
+                MutableAppearance firstValue = first.MustGetValueAsAppearance();
+
+                return firstValue.Equals(second.MustGetValueAsAppearance());
+            }
+        }
+
+        throw new NotImplementedException($"Equal comparison for {first} and {second} is not implemented");
+    }
+
+    public static bool IsEquivalent(DreamValue first, DreamValue second) {
+        if (first.TryGetValueAsDreamObject<DreamObject>(out var firstObject)) {
+            using var opResult = firstObject.OperatorEquivalent(second);
+
+            return opResult.IsTruthy();
+        }
+
+        // Behaviour is otherwise equivalent (pun intended) to ==
+        return IsEqual(first, second);
+    }
+
+    public static int Compare(DreamValue first, DreamValue second) {
+        if (IsCompareEqual(first, second))
+            return 0;
+
+        return IsLessThan(first, second) ? -1 : 1;
+    }
+
+    private static bool IsCompareEqual(DreamValue first, DreamValue second) {
+        if (IsEqual(first, second))
+            return true;
+
+        if (first.TryGetValueAsFloat(out var lhs) && lhs == 0.0f && second.IsNull)
+            return true;
+
+        if (first.IsNull && second.TryGetValueAsFloat(out var rhs) && rhs == 0.0f)
+            return true;
+
+        if (first.IsNull && second.TryGetValueAsString(out var str) && str == string.Empty)
+            return true;
+
+        return false;
+    }
+
+    private static bool TryGetReferenceComparisonResult(DreamValue first, DreamValue second,
+        out DreamValue result) {
+        // BYOND leaves the left operand untouched whenever the right operand is reference-like regardless of the left operand's runtime representation
+        // The reverse is a runtime error: reference <op> null
+        if (!second.IsNull && second.Type != DreamValue.DreamValueType.Float && second.Type != DreamValue.DreamValueType.String) {
+            result = first;
+            return true;
+        }
+
+        result = default;
+        return false;
+    }
+
+    public static bool IsGreaterThan(DreamValue first, DreamValue second) {
+        switch (first.Type) {
+            case DreamValue.DreamValueType.Float when second.Type == DreamValue.DreamValueType.Float:
+                return first.MustGetValueAsFloat() > second.MustGetValueAsFloat();
+            case DreamValue.DreamValueType.Float when second.IsNull:
+                return first.MustGetValueAsFloat() > 0;
+            case DreamValue.DreamValueType.String when second.Type == DreamValue.DreamValueType.String:
+                return string.Compare(first.MustGetValueAsString(), second.MustGetValueAsString(), StringComparison.Ordinal) > 0;
+            default: {
+                if (first.IsNull) {
+                    if (second.Type == DreamValue.DreamValueType.Float) return 0 > second.MustGetValueAsFloat();
+                    if (second.TryGetValueAsString(out _)) return false;
+                    if (second.IsNull) return false;
+                }
+
+                throw new DMException("Invalid greater than comparison on " + first + " and " + second);
+            }
+        }
+    }
+
+    public static bool IsLessThan(DreamValue first, DreamValue second) {
+        switch (first.Type) {
+            case DreamValue.DreamValueType.Float when second.Type == DreamValue.DreamValueType.Float:
+                return first.MustGetValueAsFloat() < second.MustGetValueAsFloat();
+            case DreamValue.DreamValueType.Float when second.IsNull:
+                return first.MustGetValueAsFloat() < 0;
+            case DreamValue.DreamValueType.String when second.Type == DreamValue.DreamValueType.String:
+                return string.Compare(first.MustGetValueAsString(), second.MustGetValueAsString(), StringComparison.Ordinal) < 0;
+            default: {
+                if (first.IsNull) {
+                    if (second.Type == DreamValue.DreamValueType.Float) return 0 < second.MustGetValueAsFloat();
+                    if (second.TryGetValueAsString(out var s)) return s != "";
+                    if (second.IsNull) return false;
+                }
+
+                throw new DMException("Invalid less than comparison between " + first + " and " + second);
+            }
+        }
+    }
+
+    #endregion Comparisons
 
     #region Helpers
 
