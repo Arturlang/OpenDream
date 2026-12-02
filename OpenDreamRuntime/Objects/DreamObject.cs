@@ -173,6 +173,7 @@ public class DreamObject {
         // Freeing up the slot for later reuse, as well as the .NET hard ref
         DreamRefManager.DeleteRef(RefId);
 
+        ObjectDefinition.NoteWrittenVars(_varCount);
         for (var i = 0; i < _varCount; i++)
             _varValues![i].DecRef();
 
@@ -515,12 +516,14 @@ public class DreamObject {
 
         var insertAt = ~index;
         if (_varSlots is null) {
-            _varSlots = new int[4];
-            _varValues = new DreamValue[4];
+            // The size that objects of this type usually reach (4 when not known): an object that writes 40 vars
+            // while it is set up grew ten times by 4, each time with two new arrays and a copy of all of them.
+            var start = Math.Clamp(ObjectDefinition.WrittenVarsHint, 4, 96);
+            _varSlots = new int[start];
+            _varValues = new DreamValue[start];
         } else if (_varCount == _varSlots.Length) {
-            // Grown in small steps on purpose: most objects stop at a handful, and doubling
-            // would put back the slack this layout exists to remove.
-            var grown = _varCount + 4;
+            // By half, not double: this layout exists to keep slack small
+            var grown = _varCount + Math.Max(4, _varCount / 2);
             Array.Resize(ref _varSlots, grown);
             Array.Resize(ref _varValues, grown);
         }
