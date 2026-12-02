@@ -92,9 +92,16 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     }
 
     private readonly Dictionary<uint, DreamIcon> _turfIcons = new();
-    private readonly Dictionary<EntityUid, List<AnimationEvent>> _waitingAnimations = new();
-    /// <summary>Animations of atoms that are not here yet: since when they wait</summary>
-    private readonly Dictionary<EntityUid, TimeSpan> _waitingSince = new();
+    /// <summary>Animation events held back, by net entity: the atom can be one this client does not have yet</summary>
+    private readonly Dictionary<NetEntity, List<AnimationEvent>> _waitingAnimations = new();
+    /// <summary>Since when the first held event of each atom waits</summary>
+    private readonly Dictionary<NetEntity, TimeSpan> _waitingSince = new();
+    /// <summary>Atoms with held events that wait for the sprite, not for an appearance</summary>
+    private readonly HashSet<NetEntity> _waitingForSprite = new();
+    private static readonly TimeSpan MaxAnimationWait = TimeSpan.FromSeconds(2);
+
+    /// <summary>Atoms with held animation events (test probe)</summary>
+    public int WaitingAnimationCount => _waitingAnimations.Count;
     private readonly Dictionary<DreamFilter, ShaderInstance> _filterShaders = new();
 
     // The filters used this frame. Kept apart from the filters: a key that changes breaks the dictionary.
@@ -143,6 +150,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         _movableFlicks.Clear();
         _waitingAnimations.Clear();
         _waitingSince.Clear();
+        _waitingForSprite.Clear();
     }
 
     public override void Update(float frameTime) {
@@ -157,6 +165,9 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
             if (flick.Finished)
                 _movableFlicks.Remove(flickKey);
         }
+
+        if (_waitingSince.Count > 0)
+            PruneWaitingAnimations();
 
         _refreshVerbRemainingTime -= frameTime;
         if (_refreshVerbRemainingTime < 0) {
@@ -255,24 +266,65 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                 });
             }
         } else { //image or movable
-            EntityUid ent = _entityManager.GetEntity(e.Entity);
-            if (_waitingAnimations.TryGetValue(ent, out var waiting)) {
+            var net = e.Entity;
+            if (net == NetEntity.Invalid)
+                return;
+            if (_waitingAnimations.TryGetValue(net, out var waiting)) {
                 waiting.Add(e);
                 return;
             }
 
             // An atom made and animated in one tick: the animation can come before the atom. It was dropped, and
             // the atom showed its end at once. It waits for the sprite now (SpriteArrived).
+            EntityUid ent = _entityManager.GetEntity(net);
             if (!_entityManager.HasComponent<DMISpriteComponent>(ent)) {
-                _waitingAnimations[ent] = new List<AnimationEvent> { e };
-                _waitingSince[ent] = _gameTiming.RealTime;
+                HoldAnimation(net, e);
+                _waitingForSprite.Add(net);
                 return;
             }
 
             if (!TryRunAnimation(ent, e)) {
-                _waitingAnimations[ent] = new List<AnimationEvent> { e }; // not [e]: the sandbox forbids what that compiles to
-                LoadAppearance(e.TargetAppearanceId, _ => RunWaitingAnimations(ent));
+                HoldAnimation(net, e);
+                LoadAppearance(e.TargetAppearanceId, _ => RunWaitingAnimations(net));
             }
+        }
+    }
+
+    private void HoldAnimation(NetEntity net, AnimationEvent e) {
+        _waitingAnimations[net] = new List<AnimationEvent> { e }; // not [e]: the sandbox forbids what that compiles to
+        _waitingSince[net] = _gameTiming.RealTime;
+    }
+
+    private void StopWaiting(NetEntity net) {
+        _waitingAnimations.Remove(net);
+        _waitingSince.Remove(net);
+        _waitingForSprite.Remove(net);
+    }
+
+    /// <summary>
+    /// Drops held events that wait too long: for an atom that never came (made and deleted in one tick) or an
+    /// appearance that never came. The rest of an atom's events then run.
+    /// </summary>
+    private void PruneWaitingAnimations() {
+        var now = _gameTiming.RealTime;
+        List<NetEntity>? late = null;
+        foreach (var (net, since) in _waitingSince) {
+            if (now - since > MaxAnimationWait)
+                (late ??= new()).Add(net);
+        }
+
+        if (late == null)
+            return;
+
+        foreach (var net in late) {
+            if (_waitingForSprite.Contains(net) || !_waitingAnimations.TryGetValue(net, out var waiting)) {
+                StopWaiting(net);
+                continue;
+            }
+
+            waiting.RemoveAt(0);
+            _waitingSince[net] = now;
+            RunWaitingAnimations(net);
         }
     }
 
@@ -303,34 +355,43 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
 
     /// <summary>A sprite's state came: animations that came before its atom run now</summary>
     public void SpriteArrived(EntityUid ent) {
-        if (!_waitingSince.Remove(ent, out var since))
+        if (_waitingForSprite.Count == 0)
+            return;
+
+        var net = _entityManager.GetNetEntity(ent);
+        if (!_waitingForSprite.Remove(net))
             return;
 
         // Much later the animation is over; do not play it late
-        if (_gameTiming.RealTime - since > TimeSpan.FromSeconds(2)) {
-            _waitingAnimations.Remove(ent);
+        if (_gameTiming.RealTime - _waitingSince[net] > MaxAnimationWait) {
+            StopWaiting(net);
             return;
         }
 
-        RunWaitingAnimations(ent);
+        _waitingSince[net] = _gameTiming.RealTime;
+        RunWaitingAnimations(net);
     }
 
-    private void RunWaitingAnimations(EntityUid ent) {
-        if (!_waitingAnimations.TryGetValue(ent, out var waiting))
+    private void RunWaitingAnimations(NetEntity net) {
+        if (!_waitingAnimations.TryGetValue(net, out var waiting))
             return;
-        if (!_entityManager.HasComponent<DMISpriteComponent>(ent))
-            return; // SpriteArrived runs them
+
+        var ent = _entityManager.GetEntity(net);
+        if (!_entityManager.HasComponent<DMISpriteComponent>(ent)) {
+            _waitingForSprite.Add(net); // SpriteArrived runs them, or they are dropped
+            return;
+        }
 
         while (waiting.Count > 0) {
             if (!TryRunAnimation(ent, waiting[0])) {
-                LoadAppearance(waiting[0].TargetAppearanceId, _ => RunWaitingAnimations(ent));
+                LoadAppearance(waiting[0].TargetAppearanceId, _ => RunWaitingAnimations(net));
                 return;
             }
 
             waiting.RemoveAt(0);
         }
 
-        _waitingAnimations.Remove(ent);
+        StopWaiting(net);
     }
 
     private void OnFlick(FlickEvent e) {

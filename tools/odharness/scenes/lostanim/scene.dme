@@ -1,0 +1,3 @@
+// Animations of atoms that never reach the client are dropped
+#include "skin.dmf"
+#include "scene.dm"
