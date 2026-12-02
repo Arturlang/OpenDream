@@ -988,6 +988,46 @@ def run_animstart(case, golden):
     return []
 
 
+def run_drive_case(case, golden, size, keys_of, od_cvar):
+    """Shared by cmdbar and menukeys: --golden records BYOND with the scene's drive.py (real keys; a run whose keys
+    were refused writes nothing), then OD runs the same driver. Lines "N name=<json>" are compared with the golden
+    entries that exist; the others are listed as not checked."""
+    drive = HERE.parent / "scenes" / case / "drive.py"
+    golden_file = HERE / "golden" / f"client_{case}.json"
+
+    def parse(out):
+        return {f"{m.group(1)} {m.group(2)}": json.loads(m.group(3))
+                for m in re.finditer(r"^(\d+) (\w+)=(.*?)\s*$", out, re.M) if m.group(2) in keys_of}
+
+    if golden:
+        odh("scene", case, *size, "--by-only", "--wait", 1)
+        r = subprocess.run([sys.executable, "-I", str(drive), "by"], capture_output=True, text=True, encoding="utf-8")
+        odh("stop", "scene")
+        print(r.stdout[-3000:] + r.stderr[-1500:])
+        if r.returncode or "done in" not in r.stdout:
+            return [f"{case}: BYOND recording failed (exit {r.returncode}); golden NOT written"]
+        golden_file.write_text(json.dumps(parse(r.stdout), indent=1), "utf-8")
+    want = json.loads(golden_file.read_text("utf-8")) if golden_file.exists() else {}
+    odh("scene", case, *size, "--od-only", "--wait", 1, "--cvar", od_cvar)
+    r = subprocess.run([sys.executable, "-I", str(drive), "od"], capture_output=True, text=True, encoding="utf-8")
+    got = parse(r.stdout)
+    if not got:
+        return [f"{case}: driver gave no results: {(r.stdout + r.stderr)[-300:]}"]
+    fails = [f"{case}: step {k}: {json.dumps(got.get(k))}, BYOND {json.dumps(w)}" for k, w in want.items()
+             if got.get(k) != w]
+    lacking = sorted((k for k in got if k not in want), key=lambda k: (int(k.split()[0]), k))
+    if lacking:
+        print(f"  {case}: not checked, no BYOND golden yet: {', '.join(lacking)}")
+    return fails
+
+
+def run_cmdbar(case, golden):
+    """The command bar (scenes/cmdbar/drive.py): what Space, Tab and Enter do to a typed verb prefix, its case and
+    hyphens, arguments, and which verbs run. Checked against BYOND's recording (golden/client_cmdbar.json) where
+    it exists."""
+    return run_drive_case(case, golden, (640, 480), ("text", "calls"), Probe("odprobe").cvar)
+
+
 def run_animloop(case, golden):
     """animate(loop) (scenes/animloop; BYOND counts filmed by the main session): a two-step move plays N passes for
     loop = N, one for no loop and loop = 0; a one-step move shows one pass. OD played one pass more for N >= 1.
@@ -1045,7 +1085,7 @@ CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmac
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview,
-         "animstart": run_animstart, "animloop": run_animloop}
+         "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar}
 
 
 def main(a):

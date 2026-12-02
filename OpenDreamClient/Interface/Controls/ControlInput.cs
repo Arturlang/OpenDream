@@ -82,27 +82,27 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
     /// option continuing the typed prefix with that letter - or, when the selection
     /// already matches, cycles through the options for that letter.
     /// </summary>
-    private bool InterceptTextEntry(GUITextEnteredEventArgs args) {
+    private bool InterceptTextEntry(string text) {
         if (_completionPopup is not {Visible: true} || _completionMatches == null) {
             // DreamSeeker completes a partially-typed verb on SPACE. Only the first
             // word qualifies - once the verb is settled, spaces separate arguments -
             // and the space falls through when nothing matches.
-            if (args.Text == " " && string.IsNullOrEmpty(InputDescriptor.Command.Value) &&
+            if (text == " " && string.IsNullOrEmpty(InputDescriptor.Command.Value) &&
                 !string.IsNullOrWhiteSpace(_textBox.Text) && !_textBox.Text.Contains(' '))
                 return TryStartCompletion(fromSpace: true);
 
             return false;
         }
 
-        if (args.Text == " ") {
+        if (text == " ") {
             if (_completionIndex >= 0)
                 ConfirmCompletion(appendSpace: true);
 
             return true;
         }
 
-        if (args.Text.Length == 1 && char.IsLetterOrDigit(args.Text[0])) {
-            JumpCompletionToLetter(char.ToLowerInvariant(args.Text[0]));
+        if (text.Length == 1 && char.IsLetterOrDigit(text[0])) {
+            JumpCompletionToLetter(char.ToLowerInvariant(text[0]));
             return true;
         }
 
@@ -391,9 +391,17 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
     /// A LineEdit that lets its owner intercept key functions (completion list navigation)
     /// before the text field acts on them.
     /// </summary>
-    private sealed class CompletionLineEdit : LineEdit {
+    private sealed class CompletionLineEdit : LineEdit, Prompts.ITestTextTarget {
         public Func<GUIBoundKeyEventArgs, bool>? KeyBindInterceptor;
-        public Func<GUITextEnteredEventArgs, bool>? TextInterceptor;
+        public Func<string, bool>? TextInterceptor;
+
+        /// <summary>Probe "keys": a typed character, as TextEntered takes it</summary>
+        public void TestText(string text) {
+            if (TextInterceptor?.Invoke(text) == true)
+                return;
+
+            InsertAtCursor(text);
+        }
 
         protected override void KeyBindDown(GUIBoundKeyEventArgs args) {
             if (KeyBindInterceptor?.Invoke(args) == true) {
@@ -405,7 +413,7 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
         }
 
         protected override void TextEntered(GUITextEnteredEventArgs args) {
-            if (TextInterceptor?.Invoke(args) == true)
+            if (TextInterceptor?.Invoke(args.Text) == true)
                 return;
 
             base.TextEntered(args);
