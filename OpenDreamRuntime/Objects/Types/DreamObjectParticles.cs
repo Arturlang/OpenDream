@@ -14,11 +14,18 @@ public sealed class DreamObjectParticles : DreamObject {
         _particlesData = new();
 
         //populate component with settings from type
+        // The values are the vars' defaults already: writing them to the object too gave each new /particles its
+        // own copy of every var page (TGMC makes one for each bullet impact).
+        _applyingDefaults = true;
         foreach (KeyValuePair<string,DreamValue> kv in ObjectDefinition.Variables) {
             if (kv.Key is not ("parent_type" or "type" or "vars"))
                 SetVar(kv.Key, kv.Value);
         }
+
+        _applyingDefaults = false;
     }
+
+    private bool _applyingDefaults;
 
     protected override void HandleDeletion() {
         foreach(var owner in _owners.Keys) {
@@ -317,6 +324,7 @@ public sealed class DreamObjectParticles : DreamObject {
 
         //doing this here is fine 99% of the time since we're usually going to be changing particle vars
         MarkDirty(); //but this is a potentially redundant call
-        base.SetVar(varName, value); //all calls should set the internal vars, so GetVar() can just be default also
+        if (!_applyingDefaults)
+            base.SetVar(varName, value); //all calls should set the internal vars, so GetVar() can just be default also
     }
 }
