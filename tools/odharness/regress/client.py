@@ -548,6 +548,33 @@ def run_newlookanim(case, golden):
     return fails
 
 
+def run_lostanim(case, golden):
+    """Animations of atoms that never reach the client (scenes/lostanim: five atoms made, animated and deleted in
+    one tick, 1 s after login). The client holds an animation until its atom comes; it held these for ever. They
+    must be held (the case would test nothing else) and dropped within 2 s."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+
+    def held():
+        return len((p.send("status").get("waiting_animations") or "").split())
+
+    try:
+        p.wait_ready()
+        deadline = time.time() + 6
+        while held() == 0:
+            if time.time() > deadline:
+                return [f"{case}: no animation was held; the scene did not do what it is for"]
+            time.sleep(0.05)
+        t0 = time.time()
+        while (n := held()) > 0:
+            if time.time() - t0 > 4:
+                return [f"{case}: {n} atoms still hold animations {time.time() - t0:.1f} s on, the atoms never come"]
+            time.sleep(0.05)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    return []
+
+
 def run_wheelradial(case, golden):
     """Mouse wheel and radial menu clicks (scenes/wheelradial). TGMC moves or looks up and down with Ctrl/Shift +
     wheel through atom/MouseWheel(): OD never sent the wheel. TGMC radial slices are in the vis_contents of an image
@@ -861,7 +888,7 @@ CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmac
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
-         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "visturf": run_visturf, "zsight": run_zsight}
+         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight}
 
 
 def main(a):
