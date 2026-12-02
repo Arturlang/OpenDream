@@ -1010,6 +1010,26 @@ def run_mappreview(case, golden):
     bad = [m for m in dots if (float(m[2]), float(m[3])) != (8, 0)]
     if len(dots) != 4 or bad:
         return [f"{case}: the overlay should sit 8,0 from the mob in each of 4 groups; got {members}"]
+    # The control zooms to fit its screen objects (zoom 0): 4 tiles across 400 px, 100 px a tile. BYOND's capture
+    # of TGMC's preview (tour 26_tgui_preferences popup_0) shows the same: 4 figures 100 px apart in a 400x100
+    # control. OD drew them at a fixed 2x, 32 px apart, so they overlapped.
+    from PIL import Image
+    odh("shot", case, "od", "--scene")
+    im = Image.open(OUT / f"scene_{case}_od.png").convert("RGB")
+    px = im.load()
+    cols = sorted({x for x in range(im.width) for y in range(im.height) if px[x, y] == (255, 0, 0)})
+    runs = []
+    for x in cols:
+        if runs and x - runs[-1][1] <= 2:
+            runs[-1][1] = x
+        else:
+            runs.append([x, x])
+    centres = [(a + b) / 2 for a, b in runs]
+    gaps = [round(b - a) for a, b in zip(centres, centres[1:])]
+    widths = [b - a + 1 for a, b in runs]
+    if len(runs) != 4 or any(abs(g - 100) > 3 for g in gaps) or any(abs(w - 41) > 4 for w in widths):
+        return [f"{case}: want 4 arrow heads 100 px apart, about 41 px wide (zoom 3.125); got centres {centres}, "
+                f"widths {widths}"]
     return []
 
 

@@ -541,15 +541,19 @@ internal sealed partial class DreamViewOverlay : Overlay {
             $"sprite census: map={mapId} aabb={worldAABB} dmiSprites={total} onMap={onMap} inBox={inBox} inView={inView} visible={visible} noAppearance={noAppearance} detached={detached} offMapRoots={offMapRoots} maps=({histogramText}){rootText}{sampleText}");
     }
 
-    public Texture? RenderScreenObjectsForMapControl(DrawingHandleWorld handle, Vector2i viewportSize, string mapControlId) {
+    /// <summary>
+    /// The screen objects of a secondary map control, drawn at 1x into a texture the size of their tile bounds.
+    /// The control scales that texture to fit, as BYOND zooms such a map to show all its screen objects.
+    /// </summary>
+    public Texture? RenderScreenObjectsForMapControl(DrawingHandleWorld handle, Vector2i controlSize, string mapControlId) {
         var renderState = GetMapControlRenderState(mapControlId);
-        RefreshRenderTargets(handle, viewportSize, renderState.Planes, ref renderState.BaseRenderTarget);
 
         _spriteContainer.Clear();
         _sortIndex = 0;
 
         CollectScreenObjects(127, Vector2.Zero, mapControlId);
-        CenterMapControlSprites(viewportSize);
+        var viewportSize = MoveMapControlSpritesToBounds() ?? controlSize;
+        RefreshRenderTargets(handle, viewportSize, renderState.Planes, ref renderState.BaseRenderTarget);
         _spriteContainer.Sort();
         _perfSprites = _spriteContainer.Count;
 
@@ -593,7 +597,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         return state;
     }
 
-    private void CenterMapControlSprites(Vector2i viewportSize) {
+    /// <summary>Moves the screen objects so their bounds, in whole tiles, start at 0,0. Returns the bounds' pixel size.</summary>
+    private Vector2i? MoveMapControlSpritesToBounds() {
         Box2? contentBounds = null;
 
         foreach (RendererMetaData sprite in _spriteContainer) {
@@ -606,24 +611,25 @@ internal sealed partial class DreamViewOverlay : Overlay {
             contentBounds = contentBounds?.Union(spriteBounds) ?? spriteBounds;
         }
 
-        if (contentBounds == null)
-            return;
+        if (contentBounds is not { } b)
+            return null;
 
-        var targetSize = viewportSize / (float)IconSize;
-        var targetCenter = targetSize / 2.0f;
-        var contentCenter = contentBounds.Value.Center;
-        var offset = targetCenter - contentCenter;
+        // Bounds snap out to whole tiles; a tiny epsilon keeps float noise from adding a tile
+        var left = MathF.Floor(b.Left + 0.001f);
+        var bottom = MathF.Floor(b.Bottom + 0.001f);
+        var right = MathF.Max(MathF.Ceiling(b.Right - 0.001f), left + 1);
+        var top = MathF.Max(MathF.Ceiling(b.Top - 0.001f), bottom + 1);
+        var offset = new Vector2(-left, -bottom);
 
-        const float mapControlContentScale = 2.0f;
-        var mapControlScale = Matrix3x2.CreateScale(mapControlContentScale);
+        if (offset != Vector2.Zero) {
+            foreach (RendererMetaData sprite in _spriteContainer) {
+                if (!TryGetMapControlSpriteBounds(sprite, out _))
+                    continue;
 
-        foreach (RendererMetaData sprite in _spriteContainer) {
-            if (TryGetMapControlSpriteBounds(sprite, out _)) {
                 sprite.Position += offset;
                 sprite.SortPosition += offset;
-                sprite.TransformToApply = mapControlScale * sprite.TransformToApply;
 
-                // A keep-together group moves with its main icon; the group's texture takes the scale
+                // A keep-together group moves with its main icon
                 if (sprite.KeepTogetherGroup != null) {
                     foreach (var member in sprite.KeepTogetherGroup) {
                         member.Position += offset;
@@ -632,6 +638,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 }
             }
         }
+
+        return new Vector2i((int)(right - left) * IconSize, (int)(top - bottom) * IconSize);
     }
 
     private bool TryGetMapControlSpriteBounds(RendererMetaData sprite, out Box2 bounds) {
@@ -647,7 +655,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (iconSize == null)
             return false;
 
-        var size = iconSize.Value / (float)IconSize;
+        var size = iconSize.Value / (float)IconSize * new Vector2(sprite.RepeatX, sprite.RepeatY);
         bounds = Box2.FromDimensions(sprite.Position, size);
         return true;
     }
