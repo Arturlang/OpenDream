@@ -20,6 +20,18 @@ namespace OpenDreamRuntime.Objects;
 /// later write by either side never changes what the other side sees.
 /// </remarks>
 public sealed class DreamObjectDefinition {
+    /// <summary>
+    /// How many vars an object of this type has written when it is deleted (a running mean, rounded up; 0: not
+    /// known yet). A new object's var arrays start at this size, so they do not grow write by write.
+    /// </summary>
+    public int WrittenVarsHint;
+
+    /// <summary>An object of this type was deleted with this many written vars</summary>
+    public void NoteWrittenVars(int count) {
+        // Benign if two threads race: it is a hint
+        WrittenVarsHint = WrittenVarsHint == 0 ? count : (3 * WrittenVarsHint + count + 3) / 4;
+    }
+
     // IoC dependencies & entity systems for DreamObjects to use
     // TODO: Wow, remove this
     public readonly DreamManager DreamManager;
