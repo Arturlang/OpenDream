@@ -37,7 +37,7 @@ public static unsafe partial class ByondApi {
         using var left = ValueFromDreamApi(*a);
         using var right = ValueFromDreamApi(*b);
 
-        return DMOpcodeHandlers.IsEqual(left, right) ? (byte)1 : (byte)0;
+        return DreamOps.IsEqual(left, right) ? (byte)1 : (byte)0;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

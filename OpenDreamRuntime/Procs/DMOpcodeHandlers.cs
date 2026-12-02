@@ -754,7 +754,7 @@ namespace OpenDreamRuntime.Procs {
         public static ProcStatus IsNull(DMProcState state) {
             using var value = state.Pop();
 
-            state.Push(new DreamValue((value.IsNull) ? 1 : 0));
+            state.Push(new DreamValue(DreamOps.IsNull(value) ? 1 : 0));
             return ProcStatus.Continue;
         }
 
@@ -762,35 +762,7 @@ namespace OpenDreamRuntime.Procs {
             using var listValue = state.Pop();
             using var value = state.Pop();
 
-            if (listValue.TryGetValueAsDreamObject(out var listObject) && listObject != null) {
-                IDreamList? list;
-                switch (listObject) {
-                    case DreamObjectAtom or DreamObjectWorld:
-                        using (var contents = listObject.GetVariable("contents"))
-                            list = contents.MustGetValueAsDreamList();
-
-                        break;
-                    case DreamObjectSavefile savefile:
-                        list = new SavefileDirList(state.Proc.ObjectTree.List.ObjectDefinition, savefile);
-                        break;
-                    case IDreamList dreamList:
-                        list = dreamList;
-                        break;
-                    default:
-                        list = (IDreamList?)null;
-                        break;
-                }
-
-                if (list != null) {
-                    state.Push(new DreamValue(list.ContainsValue(value) ? 1 : 0));
-                } else {
-                    // BYOND ignores all floats, strings, types, etc. here and just returns 0.
-                    state.Push(DreamValue.False);
-                }
-            } else {
-                state.Push(DreamValue.False);
-            }
-
+            state.Push(DreamOps.IsInList(value, listValue, state.Proc.ObjectTree) ? DreamValue.True : DreamValue.False);
             return ProcStatus.Continue;
         }
 
@@ -1035,7 +1007,7 @@ namespace OpenDreamRuntime.Procs {
         public static ProcStatus BooleanNot(DMProcState state) {
             using var value = state.Pop();
 
-            state.Push(new DreamValue(value.IsTruthy() ? 0 : 1));
+            state.Push(DreamOps.Not(value));
             return ProcStatus.Continue;
         }
 
@@ -1225,7 +1197,7 @@ namespace OpenDreamRuntime.Procs {
             using var second = state.Pop();
             using var first = state.Pop();
 
-            state.Push(new DreamValue(IsEqual(first, second) ? 1 : 0));
+            state.Push(new DreamValue(DreamOps.IsEqual(first, second) ? 1 : 0));
             return ProcStatus.Continue;
         }
 
@@ -1233,34 +1205,23 @@ namespace OpenDreamRuntime.Procs {
             using var second = state.Pop();
             using var first = state.Pop();
 
-            state.Push(new DreamValue(IsEquivalent(first, second) ? 1 : 0));
+            state.Push(new DreamValue(DreamOps.IsEquivalent(first, second) ? 1 : 0));
             return ProcStatus.Continue;
         }
 
         public static ProcStatus CompareGreaterThan(DMProcState state) {
             using var second = state.Pop();
             using var first = state.Pop();
+            using var result = DreamOps.GreaterThan(first, second);
 
-            if (TryGetReferenceComparisonResult(first, second, out DreamValue referenceResult)) {
-                state.Push(referenceResult);
-                return ProcStatus.Continue;
-            }
-
-            state.Push(new DreamValue(IsGreaterThan(first, second) ? 1 : 0));
+            state.Push(result);
             return ProcStatus.Continue;
         }
 
         public static ProcStatus CompareGreaterThanOrEqual(DMProcState state) {
             using var second = state.Pop();
             using var first = state.Pop();
-            DreamValue result;
-
-            if (TryGetReferenceComparisonResult(first, second, out DreamValue referenceResult))
-                result = referenceResult;
-            else if (first.TryGetValueAsFloat(out float lhs) && lhs == 0.0 && second.IsNull) result = new DreamValue(1);
-            else if (first.IsNull && second.TryGetValueAsFloat(out float rhs) && rhs == 0.0) result = new DreamValue(1);
-            else if (first.IsNull && second.TryGetValueAsString(out var s) && s == "") result = new DreamValue(1);
-            else result = new DreamValue((IsEqual(first, second) || IsGreaterThan(first, second)) ? 1 : 0);
+            using var result = DreamOps.GreaterThanOrEqual(first, second);
 
             state.Push(result);
             return ProcStatus.Continue;
@@ -1269,27 +1230,16 @@ namespace OpenDreamRuntime.Procs {
         public static ProcStatus CompareLessThan(DMProcState state) {
             using var second = state.Pop();
             using var first = state.Pop();
+            using var result = DreamOps.LessThan(first, second);
 
-            if (TryGetReferenceComparisonResult(first, second, out DreamValue referenceResult)) {
-                state.Push(referenceResult);
-                return ProcStatus.Continue;
-            }
-
-            state.Push(new DreamValue(IsLessThan(first, second) ? 1 : 0));
+            state.Push(result);
             return ProcStatus.Continue;
         }
 
         public static ProcStatus CompareLessThanOrEqual(DMProcState state) {
             using var second = state.Pop();
             using var first = state.Pop();
-            DreamValue result;
-
-            if (TryGetReferenceComparisonResult(first, second, out DreamValue referenceResult))
-                result = referenceResult;
-            else if (first.TryGetValueAsFloat(out float lhs) && lhs == 0.0 && second.IsNull) result = new DreamValue(1);
-            else if (first.IsNull && second.TryGetValueAsFloat(out float rhs) && rhs == 0.0) result = new DreamValue(1);
-            else if (first.IsNull && second.TryGetValueAsString(out var s) && s == "") result = new DreamValue(1);
-            else result = new DreamValue((IsEqual(first, second) || IsLessThan(first, second)) ? 1 : 0);
+            using var result = DreamOps.LessThanOrEqual(first, second);
 
             state.Push(result);
             return ProcStatus.Continue;
@@ -1299,7 +1249,7 @@ namespace OpenDreamRuntime.Procs {
             using var second = state.Pop();
             using var first = state.Pop();
 
-            state.Push(new DreamValue(CompareValues(first, second)));
+            state.Push(new DreamValue(DreamOps.Compare(first, second)));
             return ProcStatus.Continue;
         }
 
@@ -1307,7 +1257,7 @@ namespace OpenDreamRuntime.Procs {
             using var second = state.Pop();
             using var first = state.Pop();
 
-            state.Push(new DreamValue(IsEqual(first, second) ? 0 : 1));
+            state.Push(new DreamValue(DreamOps.IsEqual(first, second) ? 0 : 1));
             return ProcStatus.Continue;
         }
 
@@ -1315,7 +1265,7 @@ namespace OpenDreamRuntime.Procs {
             using var second = state.Pop();
             using var first = state.Pop();
 
-            state.Push(new DreamValue(IsEquivalent(first, second) ? 0 : 1));
+            state.Push(new DreamValue(DreamOps.IsEquivalent(first, second) ? 0 : 1));
             return ProcStatus.Continue;
         }
 
@@ -1324,12 +1274,13 @@ namespace OpenDreamRuntime.Procs {
             var start = state.Pop();
             var var = state.Pop();
 
+            // A non-number is swapped for 0 before the Dispose() calls below, so its stack ref is never released.
+            // Kept as it was, so ref counts do not change.
             if (var.Type != DreamValue.DreamValueType.Float) var = new DreamValue(0f);
             if (start.Type != DreamValue.DreamValueType.Float) start = new DreamValue(0f);
             if (end.Type != DreamValue.DreamValueType.Float) end = new DreamValue(0f);
 
-            bool inRange = (IsEqual(start, var) || IsLessThan(start, var)) && (IsEqual(var, end) || IsLessThan(var, end));
-            state.Push(new DreamValue(inRange ? 1 : 0));
+            state.Push(new DreamValue(DreamOps.IsInRange(var, start, end) ? 1 : 0));
             end.Dispose();
             start.Dispose();
             var.Dispose();
@@ -1339,9 +1290,9 @@ namespace OpenDreamRuntime.Procs {
         public static ProcStatus AsType(DMProcState state) {
             using var typeValue = state.Pop();
             using var value = state.Pop();
+            using var result = DreamOps.AsType(value, typeValue);
 
-            state.Push(TypecheckHelper(typeValue, value, true));
-
+            state.Push(result);
             return ProcStatus.Continue;
         }
 
@@ -1349,40 +1300,8 @@ namespace OpenDreamRuntime.Procs {
             using var typeValue = state.Pop();
             using var value = state.Pop();
 
-            state.Push(TypecheckHelper(typeValue, value, false));
-
+            state.Push(DreamOps.IsType(value, typeValue) ? DreamValue.True : DreamValue.False);
             return ProcStatus.Continue;
-        }
-
-        private static DreamValue TypecheckHelper(DreamValue typeValue, DreamValue value, bool doCast) {
-            // astype() returns null, istype() returns false
-            DreamValue nullOrFalse = doCast ? DreamValue.Null : DreamValue.False;
-            TreeEntry? type;
-
-            if (typeValue.TryGetValueAsDreamObject(out var typeObject)) {
-                if (typeObject == null) {
-                    return nullOrFalse;
-                }
-
-                type = typeObject.ObjectDefinition.TreeEntry;
-            } else if (typeValue.TryGetValueAsAppearance(out _)) {
-                // /image matches an appearance
-                if (value.TryGetValueAsDreamObject<DreamObjectImage>(out var imageObject)) {
-                    return doCast ? new DreamValue(imageObject) : DreamValue.True;
-                }
-
-                return nullOrFalse;
-            } else if (!typeValue.TryGetValueAsType(out type)) {
-                return nullOrFalse;
-            }
-
-            if (value.TryGetValueAsDreamObject(out var dreamObject) && dreamObject != null) {
-                if (dreamObject.IsSubtypeOf(type)) {
-                    return doCast ? new DreamValue(dreamObject) : DreamValue.True;
-                }
-            }
-
-            return nullOrFalse;
         }
 
         #endregion Comparisons
@@ -1729,7 +1648,7 @@ namespace OpenDreamRuntime.Procs {
             using var testValue = state.Pop();
             using var value = state.Pop();
 
-            if (IsEqual(value, testValue)) {
+            if (DreamOps.IsEqual(value, testValue)) {
                 state.Jump(casePosition);
             } else {
                 state.Push(value);
@@ -1744,9 +1663,7 @@ namespace OpenDreamRuntime.Procs {
             using var rangeLower = state.Pop();
             using var value = state.Pop();
 
-            bool matchesLower = IsGreaterThan(value, rangeLower) || IsEqual(value, rangeLower);
-            bool matchesUpper = IsLessThan(value, rangeUpper) || IsEqual(value, rangeUpper);
-            if (matchesLower && matchesUpper) {
+            if (DreamOps.IsInSwitchRange(value, rangeLower, rangeUpper)) {
                 state.Jump(casePosition);
             } else {
                 state.Push(value);
@@ -2770,172 +2687,6 @@ namespace OpenDreamRuntime.Procs {
 
         #region Helpers
 
-        public static bool IsEqual(DreamValue first, DreamValue second) {
-            // Mismatched types are unequal, except that a modified type still compares
-            // equal to the plain type it was derived from.
-            if (first.Type != second.Type) {
-                if (first.Type == DreamValue.DreamValueType.DreamType &&
-                    second.Type == DreamValue.DreamValueType.ModifiedDreamType)
-                    return first.MustGetValueAsType().Equals(second.MustGetValueAsType());
-
-                if (first.Type == DreamValue.DreamValueType.ModifiedDreamType &&
-                    second.Type == DreamValue.DreamValueType.DreamType)
-                    return first.TryGetValueAsModifiedType(out var firstModified) &&
-                        firstModified.Type.Equals(second.MustGetValueAsType());
-
-                return false;
-            }
-
-            // Now we don't have to worry about null for the rest of this method
-            switch (first.Type) {
-                case DreamValue.DreamValueType.DreamObject: {
-                    DreamObject? firstValue = first.MustGetValueAsDreamObject();
-
-                    return firstValue == second.MustGetValueAsDreamObject();
-                }
-                case DreamValue.DreamValueType.Float: {
-                    float firstValue = first.MustGetValueAsFloat();
-
-                    // ReSharper disable once CompareOfFloatsByEqualityOperator
-                    return firstValue == second.MustGetValueAsFloat();
-                }
-                case DreamValue.DreamValueType.String: {
-                    string firstValue = first.MustGetValueAsString();
-
-                    return firstValue == second.MustGetValueAsString();
-                }
-                case DreamValue.DreamValueType.DreamType: {
-                    var firstValue = first.MustGetValueAsType();
-
-                    switch (second.Type) {
-                        case DreamValue.DreamValueType.DreamType: return firstValue.Equals(second.MustGetValueAsType());
-                        case DreamValue.DreamValueType.ModifiedDreamType: return firstValue.Equals(second.MustGetValueAsType());
-                        case DreamValue.DreamValueType.Float:
-                        case DreamValue.DreamValueType.DreamObject:
-                        case DreamValue.DreamValueType.String: return false;
-                    }
-
-                    break;
-                }
-                case DreamValue.DreamValueType.ModifiedDreamType: {
-                    if (!first.TryGetValueAsModifiedType(out var firstValue))
-                        return false;
-
-                    switch (second.Type) {
-                        case DreamValue.DreamValueType.ModifiedDreamType:
-                            return second.TryGetValueAsModifiedType(out var secondValue) && firstValue.Equals(secondValue);
-                        case DreamValue.DreamValueType.DreamType: return firstValue.Type.Equals(second.MustGetValueAsType());
-                        case DreamValue.DreamValueType.Float:
-                        case DreamValue.DreamValueType.DreamObject:
-                        case DreamValue.DreamValueType.String: return false;
-                    }
-
-                    break;
-                }
-                case DreamValue.DreamValueType.DreamProc:
-                    return first.MustGetValueAsProc() == second.MustGetValueAsProc();
-                case DreamValue.DreamValueType.DreamResource: {
-                    DreamResource firstValue = first.MustGetValueAsDreamResource();
-
-                    return firstValue.ResourcePath == second.MustGetValueAsDreamResource().ResourcePath;
-                }
-                case DreamValue.DreamValueType.Appearance: {
-                    MutableAppearance firstValue = first.MustGetValueAsAppearance();
-
-                    return firstValue.Equals(second.MustGetValueAsAppearance());
-                }
-            }
-
-            throw new NotImplementedException($"Equal comparison for {first} and {second} is not implemented");
-        }
-
-        private static bool IsEquivalent(DreamValue first, DreamValue second) {
-            if (first.TryGetValueAsDreamObject<DreamObject>(out var firstObject)) {
-                using var opResult = firstObject.OperatorEquivalent(second);
-
-                return opResult.IsTruthy();
-            }
-
-            // Behaviour is otherwise equivalent (pun intended) to ==
-            return IsEqual(first, second);
-        }
-
-        private static int CompareValues(DreamValue first, DreamValue second) {
-            if (IsCompareEqual(first, second))
-                return 0;
-
-            return IsLessThan(first, second) ? -1 : 1;
-        }
-
-        private static bool IsCompareEqual(DreamValue first, DreamValue second) {
-            if (IsEqual(first, second))
-                return true;
-
-            if (first.TryGetValueAsFloat(out var lhs) && lhs == 0.0f && second.IsNull)
-                return true;
-
-            if (first.IsNull && second.TryGetValueAsFloat(out var rhs) && rhs == 0.0f)
-                return true;
-
-            if (first.IsNull && second.TryGetValueAsString(out var str) && str == string.Empty)
-                return true;
-
-            return false;
-        }
-
-        private static bool TryGetReferenceComparisonResult(DreamValue first, DreamValue second,
-            out DreamValue result) {
-            // BYOND leaves the left operand untouched whenever the right operand is reference-like regardless of the left operand's runtime representation
-            // The reverse is a runtime error: reference <op> null
-            if (!second.IsNull && second.Type != DreamValue.DreamValueType.Float && second.Type != DreamValue.DreamValueType.String) {
-                result = first;
-                return true;
-            }
-
-            result = default;
-            return false;
-        }
-
-        private static bool IsGreaterThan(DreamValue first, DreamValue second) {
-            switch (first.Type) {
-                case DreamValue.DreamValueType.Float when second.Type == DreamValue.DreamValueType.Float:
-                    return first.MustGetValueAsFloat() > second.MustGetValueAsFloat();
-                case DreamValue.DreamValueType.Float when second.IsNull:
-                    return first.MustGetValueAsFloat() > 0;
-                case DreamValue.DreamValueType.String when second.Type == DreamValue.DreamValueType.String:
-                    return string.Compare(first.MustGetValueAsString(), second.MustGetValueAsString(), StringComparison.Ordinal) > 0;
-                default: {
-                    if (first.IsNull) {
-                        if (second.Type == DreamValue.DreamValueType.Float) return 0 > second.MustGetValueAsFloat();
-                        if (second.TryGetValueAsString(out _)) return false;
-                        if (second.IsNull) return false;
-                    }
-
-                    throw new DMException("Invalid greater than comparison on " + first + " and " + second);
-                }
-            }
-        }
-
-        private static bool IsLessThan(DreamValue first, DreamValue second) {
-            switch (first.Type) {
-                case DreamValue.DreamValueType.Float when second.Type == DreamValue.DreamValueType.Float:
-                    return first.MustGetValueAsFloat() < second.MustGetValueAsFloat();
-                case DreamValue.DreamValueType.Float when second.IsNull:
-                    return first.MustGetValueAsFloat() < 0;
-                case DreamValue.DreamValueType.String when second.Type == DreamValue.DreamValueType.String:
-                    return string.Compare(first.MustGetValueAsString(), second.MustGetValueAsString(), StringComparison.Ordinal) < 0;
-                default: {
-                    if (first.IsNull) {
-                        if (second.Type == DreamValue.DreamValueType.Float) return 0 < second.MustGetValueAsFloat();
-                        if (second.TryGetValueAsString(out var s)) return s != "";
-                        if (second.IsNull) return false;
-                    }
-
-                    throw new DMException("Invalid less than comparison between " + first + " and " + second);
-                }
-            }
-        }
-
         /// <summary>
         /// gradient() as in BYOND. A number before a color is its position, and a number with no color is a transparent stop.
         /// Colors without a position are spaced evenly between their neighbors, from 0 to 1.
@@ -3312,12 +3063,7 @@ namespace OpenDreamRuntime.Procs {
             int typeId = state.ReadInt();
             var typeValue = state.Proc.ObjectTree.Types[typeId];
 
-            if (value.TryGetValueAsDreamObject(out var dreamObject) && dreamObject != null) {
-                state.Push(new DreamValue(dreamObject.IsSubtypeOf(typeValue) ? 1 : 0));
-            } else {
-                state.Push(new DreamValue(0));
-            }
-
+            state.Push(new DreamValue(DreamOps.IsTypeDirect(value, typeValue) ? 1 : 0));
             return ProcStatus.Continue;
         }
 
