@@ -1,0 +1,3 @@
+// TGMC preferences character preview: a map control made by a tgui page, screen objects on it
+#include "skin.dmf"
+#include "scene.dm"

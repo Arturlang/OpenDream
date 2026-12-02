@@ -184,6 +184,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// <summary>Set by the test probe; the next Draw fills <see cref="ProbeSnapshot"/>.</summary>
     public bool ProbeSnapshotRequested;
     public List<ProbeSprite>? ProbeSnapshot;
+    /// <summary>Set by the test probe ("mapscreen ID"); the next draw of that map control fills <see cref="ProbeMapSnapshot"/>.</summary>
+    public string? ProbeMapControlRequest;
+    public List<ProbeSprite>? ProbeMapSnapshot;
+    public Vector2i ProbeMapViewportSize;
+    public List<string>? ProbeMapGroups;
 
     /// <summary>Probe "framewatch": frames still to record, and per frame (map drawn, plane masters drawn)</summary>
     public int ProbeWatchFramesLeft;
@@ -548,10 +553,33 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _spriteContainer.Sort();
         _perfSprites = _spriteContainer.Count;
 
+        // Probe: keep-together members and where they sit from their group's main icon, before drawing empties the groups
+        if (string.Equals(ProbeMapControlRequest, mapControlId, StringComparison.OrdinalIgnoreCase)) {
+            ProbeMapGroups = new();
+            foreach (var s in _spriteContainer) {
+                if (s.KeepTogetherGroup == null)
+                    continue;
+                foreach (var m in s.KeepTogetherGroup) {
+                    var rel = (m.Position - s.Position) * IconSize;
+                    ProbeMapGroups.Add(s.MainIcon?.Appearance?.IconState + "\t" + m.MainIcon?.Appearance?.IconState + "\t" +
+                                       rel.X.ToString("0.#", CultureInfo.InvariantCulture) + "\t" + rel.Y.ToString("0.#", CultureInfo.InvariantCulture));
+                }
+            }
+        }
+
         var worldAABB = Box2.FromDimensions(Vector2.Zero, viewportSize / (float)IconSize);
         ClearPlanes(renderState.Planes);
         ProcessSprites(handle, viewportSize, worldAABB, renderState.Planes);
         DrawPlanes(handle, worldAABB, renderState.Planes, renderState.BaseRenderTarget, null, drawMouseMap: false);
+
+        if (string.Equals(ProbeMapControlRequest, mapControlId, StringComparison.OrdinalIgnoreCase)) {
+            var origin = _probeOrigin;
+            _probeOrigin = Vector2.Zero;
+            ProbeMapSnapshot = TakeProbeSnapshot();
+            _probeOrigin = origin;
+            ProbeMapViewportSize = viewportSize;
+            ProbeMapControlRequest = null;
+        }
 
         return renderState.BaseRenderTarget?.Texture;
     }
@@ -594,6 +622,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 sprite.Position += offset;
                 sprite.SortPosition += offset;
                 sprite.TransformToApply = mapControlScale * sprite.TransformToApply;
+
+                // A keep-together group moves with its main icon; the group's texture takes the scale
+                if (sprite.KeepTogetherGroup != null) {
+                    foreach (var member in sprite.KeepTogetherGroup) {
+                        member.Position += offset;
+                        member.SortPosition += offset;
+                    }
+                }
             }
         }
     }

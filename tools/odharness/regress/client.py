@@ -918,11 +918,37 @@ def run_skinbools(case, golden):
     return fails + [f"{case}: {k} gave {got.get(k)!r}, BYOND {v!r}" for k, v in SKINBOOLS.items() if got.get(k) != v]
 
 
+def run_mappreview(case, golden):
+    """Screen objects on a map control a tgui page makes (scenes/mappreview, TGMC's preferences character preview).
+    The control centres its content: it moved the KEEP_TOGETHER mob but not the overlays in its group, so they
+    drew far from the body, outside the group's texture. TGMC's preview showed nothing (black)."""
+    p = Probe("odprobe")
+    odh("scene", case, 800, 600, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    got = None
+    try:
+        p.wait_ready()
+        for _ in range(50):
+            got = p.mapscreen("prefmap")
+            if len(got.get("sprites", [])) >= 4:
+                break
+            time.sleep(0.1)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    if len(got.get("sprites", [])) < 4:
+        return [f"{case}: {len(got.get('sprites', []))} sprites on prefmap, want the 4 previews"]
+    members = [g.split("\t") for g in got.get("groups") or []]
+    dots = [m for m in members if m[1] == "dot"]
+    bad = [m for m in dots if (float(m[2]), float(m[3])) != (8, 0)]
+    if len(dots) != 4 or bad:
+        return [f"{case}: the overlay should sit 8,0 from the mob in each of 4 groups; got {members}"]
+    return []
+
+
 CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
-         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools}
+         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview}
 
 
 def main(a):

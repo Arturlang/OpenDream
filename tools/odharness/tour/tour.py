@@ -308,6 +308,14 @@ def run(engine, work, build):
                     if os.environ.get("TOUR_DEBUG_PLANES"):
                         probe.set_cvar("opendream.debug_plane", -2147483648)
                 handles = capture_windows(engine, folder, kind == "popup")
+                # TOUR_MAPSCREEN="player_pref_map": what each such map control draws, for popup steps
+                if probe and kind == "popup":
+                    for control in filter(None, os.environ.get("TOUR_MAPSCREEN", "").split(",")):
+                        try:
+                            got = probe.mapscreen(control)
+                        except ProbeError as e:
+                            got = {"error": str(e)}
+                        (folder / f"mapscreen_{control}.json").write_text(json.dumps(got, indent=1), "utf-8")
                 if kind == "popup" and not step.startswith("tgui"):
                     close_prompts(engine, handles)
         except (RuntimeError, ProbeError) as e:
