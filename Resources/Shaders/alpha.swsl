@@ -7,6 +7,7 @@ uniform sampler2D mask_texture;
 uniform highp vec4 mask_rect; // The mask's frame in mask_texture: left, top, right, bottom in UV
 uniform highp vec2 mask_size; // The mask's size in pixels
 uniform highp float mask_flip; // 1 when mask_texture rows go top to bottom
+uniform bool premultiplied; // The image is a render target (a plane master's): its colour carries its alpha
 
 // The mask, centred on the image and moved by x and y. Outside the mask is transparent.
 highp vec4 sample_mask(highp vec2 uv) {
@@ -30,7 +31,11 @@ void fragment() {
     // BYOND uses the alpha of the mask. With MASK_SWAP the mask is drawn, cut by the image's alpha.
     highp vec4 new_color = mask_swap_flag ? mask_color : image_color;
     highp float mask = mask_swap_flag ? image_color.a : mask_color.a;
-    new_color.a *= mask_invert_flag ? 1.0 - mask : mask;
+    highp float keep = mask_invert_flag ? 1.0 - mask : mask;
+    if (premultiplied && !mask_swap_flag)
+        new_color *= keep;
+    else
+        new_color.a *= keep;
 
     COLOR = new_color;
 }

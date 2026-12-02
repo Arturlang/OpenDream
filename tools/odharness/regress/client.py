@@ -1054,11 +1054,28 @@ def run_planescale(case, golden):
     return []
 
 
+def run_premultmask(case, golden):
+    """An alpha mask filter on a plane master scales the plane's colour with its alpha: the image is premultiplied
+    (scenes/premultmask; TGMC's lighting plate masked by emissives). It scaled only the alpha, so a white multiply
+    plane at half alpha made the floor 1.5x brighter. BYOND: BLEND_MULTIPLY by white leaves the floor as it is, and
+    the tour's BYOND captures show lit vendors at their icon colours. The masked tile must match the rest."""
+    from PIL import Image
+    odh("scene", case, 400, 400, "--od-only", "--wait", 2, "--shot")
+    im = Image.open(OUT / f"scene_{case}_od.png").convert("RGB")
+    # View 7x7 tiles in the 361x361 map at 19,31: tile 2,2 is the second column, second row from the bottom
+    tile = 361 / 7
+    masked = im.getpixel((round(19 + 1.5 * tile), round(31 + 361 - 1.5 * tile)))
+    plain = im.getpixel((round(19 + 4.5 * tile), round(31 + 361 - 4.5 * tile)))
+    if plain != (128, 128, 128) or max(abs(a - b) for a, b in zip(masked, plain)) > 3:
+        return [f"{case}: the floor should be (128, 128, 128) everywhere; masked tile {masked}, elsewhere {plain}"]
+    return []
+
+
 CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
-         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale}
+         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "premultmask": run_premultmask}
 
 
 def main(a):

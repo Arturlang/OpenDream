@@ -466,6 +466,18 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         return false;
     }
 
+    /// <param name="premultiplied">The image is premultiplied (a plane master's render target). An alpha mask must
+    /// then scale its colour too: TGMC's lighting plate, masked by emissives, brightened lit machines 1.5x.</param>
+    public ShaderInstance GetFilterShader(DreamFilter filter, Dictionary<string, IRenderTexture> renderSourceLookup, bool premultiplied) {
+        var shader = GetFilterShader(filter, renderSourceLookup);
+        if (!premultiplied || filter is not DreamFilterAlpha)
+            return shader;
+
+        shader = shader.Duplicate();
+        shader.SetParameter("premultiplied", true);
+        return shader;
+    }
+
     public ShaderInstance GetFilterShader(DreamFilter filter, Dictionary<string, IRenderTexture> renderSourceLookup) {
         if (!_filterShaders.TryGetValue(filter, out var instance)) {
             instance = _protoManager.Index<ShaderPrototype>(filter.FilterType).InstanceUnique();
