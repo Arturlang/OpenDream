@@ -788,6 +788,15 @@ def run_browsepopup(case, golden):
         fails.append(f"{case}: close button {one['close_w']}x{one['close_h']} with a {one['mark_w']}x{one['mark_h']} mark: no room around it")
     if float(two["close_w"]) != 0:
         fails.append(f"{case}: poptwo has a close button (can_close=0)")
+    # A popup goes with its server: on the next server the client must have none (they stayed, on top of the map)
+    try:
+        odh("scene", "loginmob", 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+        p.wait_ready()
+        left = sorted(x["name"] for x in p.popups())
+        if left:
+            fails.append(f"{case}: popups {left} are still open on the next server")
+    except ProbeError as e:
+        fails.append(f"{case}: probe on the next server: {e}")
     return fails
 
 
