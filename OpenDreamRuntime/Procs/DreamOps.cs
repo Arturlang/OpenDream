@@ -1,12 +1,16 @@
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Text;
 using DMCompiler;
+using DMCompiler.Bytecode;
 using JetBrains.Annotations;
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
 using OpenDreamRuntime.Procs.Native;
+using OpenDreamRuntime.Rendering;
 using OpenDreamRuntime.Resources;
 using OpenDreamShared.Dream;
+using FormatSuffix = DMCompiler.Bytecode.StringFormatEncoder.FormatSuffix;
 using BlendType = OpenDreamRuntime.Objects.DreamIconOperationBlend.BlendType;
 
 namespace OpenDreamRuntime.Procs;
@@ -882,6 +886,340 @@ public static class DreamOps {
     }
 
     #endregion Comparisons
+
+    #region Text
+
+    /// <summary>
+    /// Helper function of <see cref="FormatString"/> to handle text macros that are "suffix" (coming after the noun) pronouns
+    /// </summary>
+    /// <param name="formattedString"></param>
+    /// <param name="interps"></param>
+    /// <param name="prevInterpIndex"></param>
+    /// <param name="pronouns">This should be in MALE,FEMALE,PLURAL,NEUTER order.</param>
+    private static void HandleSuffixPronoun(ref StringBuilder formattedString, ReadOnlySpan<DreamValue> interps, int prevInterpIndex, string[] pronouns) {
+        if (prevInterpIndex == -1 || prevInterpIndex >= interps.Length) // We should probably be throwing here
+            return;
+        if (!interps[prevInterpIndex].TryGetValueAsDreamObject<DreamObject>(out var dreamObject))
+            return;
+        if (!dreamObject.TryGetVariable("gender", out var objectGender)) // NOTE: in DM, this has to be a native property.
+            return;
+        if (!objectGender.TryGetValueAsString(out var genderStr))
+            return;
+
+        switch(genderStr) {
+            case "male":
+                formattedString.Append(pronouns[0]);
+                return;
+            case "female":
+                formattedString.Append(pronouns[1]);
+                return;
+            case "plural":
+                formattedString.Append(pronouns[2]);
+                return;
+            case "neuter":
+                formattedString.Append(pronouns[3]);
+                return;
+            default:
+                return;
+        }
+    }
+
+    private static readonly (int Value, string Numeral)[] RomanNumerals = [
+        (1000, "m"), (900, "cm"), (500, "d"), (400, "cd"), (100, "c"), (90, "xc"),
+        (50, "l"), (40, "xl"), (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")
+    ];
+
+    private static void ToRoman(ref StringBuilder formattedString, ReadOnlySpan<DreamValue> interps, int nextInterpIndex, bool upperCase) {
+        if(!interps[nextInterpIndex].TryGetValueAsFloat(out float value)) {
+            return;
+        }
+
+        if(float.IsNaN(value)) {
+            formattedString.Append('-'); //BYOND prints - for this
+            return;
+        }
+
+        if(value < 0) {
+            formattedString.Append('-');
+            value = MathF.Abs(value);
+        }
+
+        if (float.IsInfinity(value)) {
+            formattedString.Append("inf");
+            return;
+        }
+
+        var intValue = (int)value;
+        foreach (var (numeralValue, numeral) in RomanNumerals) {
+            for (; intValue >= numeralValue; intValue -= numeralValue)
+                formattedString.Append(upperCase ? numeral.ToUpperInvariant() : numeral);
+        }
+    }
+
+    /// <summary>
+    /// "text [a] more [b]": fills the interpolations into unformattedString and runs the text macros.
+    /// The interps are borrowed.
+    /// </summary>
+    public static string FormatString(string unformattedString, ReadOnlySpan<DreamValue> interps, DMProcState state) {
+        StringBuilder formattedString = new StringBuilder();
+
+        FormatSuffix? postPrefix = null; // Prefix that needs the effects of a suffix
+
+        int nextInterpIndex = 0; // If we find a prefix macro, this is what it points to
+        int prevInterpIndex = -1; // If we find a suffix macro, this is what it points to (treating -1 as a 'null' state here)
+
+        foreach(char c in unformattedString) {
+            if (!StringFormatEncoder.Decode(c, out var formatType)) {
+                formattedString.Append(c);
+                continue;
+            }
+
+            switch (formatType) {
+                //Interp values
+                case FormatSuffix.StringifyWithArticle:{
+                    // TODO: use postPrefix for \th interpolation
+                    formattedString.Append(StringifyForInterpolation(interps[nextInterpIndex], state, formattedString.Length == 0));
+                    prevInterpIndex = nextInterpIndex;
+                    nextInterpIndex++;
+                    continue;
+                }
+                case FormatSuffix.ReferenceOfValue: {
+                    var refStr = state.Proc.RefManager.GetRefString(interps[nextInterpIndex]);
+                    formattedString.Append(refStr);
+
+                    //suffix macro marker is not updated because suffixes do not point to \ref[] interpolations
+                    nextInterpIndex++;
+                    continue;
+                }
+                case FormatSuffix.StringifyNoArticle: {
+                    if (interps[nextInterpIndex].TryGetValueAsDreamObject<DreamObject>(out var dreamObject)) {
+                        if (dreamObject.TryOperatorStringify(state, out var operatorResult)) {
+                            formattedString.Append(operatorResult.Stringify());
+                            operatorResult.Dispose();
+                        } else {
+                            formattedString.Append(dreamObject.GetNameUnformatted());
+                        }
+                    } else if (postPrefix is not (FormatSuffix.LowerRoman or FormatSuffix.UpperRoman) &&
+                               interps[nextInterpIndex].TryGetValueAsString(out var interpStr)) {
+                        formattedString.Append(StringFormatDecoder.RemoveFormatting(interpStr));
+                    }
+
+                    // NOTE probably should put this above the TryGetAsDreamObject function and continue if formatting has occured
+                    if(postPrefix != null) { // Cursed Hack
+                        switch (postPrefix) {
+                            case FormatSuffix.LowerRoman:
+                                ToRoman(ref formattedString, interps, nextInterpIndex, false);
+                                break;
+                            case FormatSuffix.UpperRoman:
+                                ToRoman(ref formattedString, interps, nextInterpIndex, true);
+                                break;
+                        }
+
+                        postPrefix = null;
+                    }
+
+                    //Things that aren't objects or strings just print nothing in this case
+                    prevInterpIndex = nextInterpIndex;
+                    nextInterpIndex++;
+                    continue;
+                }
+                case FormatSuffix.NoStringify:
+                    prevInterpIndex = nextInterpIndex;
+                    nextInterpIndex++;
+                    break;
+
+                //Macro values//
+                //Prefix macros
+                case FormatSuffix.UpperDefiniteArticle:
+                case FormatSuffix.LowerDefiniteArticle: {
+                    if (interps[nextInterpIndex].TryGetValueAsDreamObject<DreamObject>(out var dreamObject)) {
+                        if (dreamObject.TryGetVariable("name", out var objectName)) {
+                            string nameStr = objectName.Stringify();
+                            if (!DreamObject.StringIsProper(nameStr)) {
+                                formattedString.Append(formatType == FormatSuffix.UpperDefiniteArticle ? "The " : "the ");
+                            }
+
+                            objectName.Dispose();
+                        }
+                    } else if (interps[nextInterpIndex].TryGetValueAsString(out var textValue) && !DreamObject.StringIsProper(textValue)) {
+                        formattedString.Append(formatType == FormatSuffix.UpperDefiniteArticle ? "The " : "the ");
+                    }
+
+                    continue;
+                }
+                case FormatSuffix.UpperIndefiniteArticle:
+                case FormatSuffix.LowerIndefiniteArticle: {
+                    var interpValue = interps[nextInterpIndex];
+                    string displayName;
+                    bool isPlural = false;
+
+                    if (interpValue.TryGetValueAsDreamObject<DreamObject>(out var dreamObject)) {
+                        displayName = dreamObject.GetRawName();
+
+                        // Aayy babe whats ya pronouns
+                        if (dreamObject.TryGetVariable("gender", out var gender) &&
+                            gender.TryGetValueAsString(out var genderStr)) {
+                            // NOTE: In Byond, this part does not work if var/gender is not a native property of this object.
+                            isPlural = (genderStr == "plural");
+                        }
+
+                        gender.Dispose();
+                    } else if (interpValue.TryGetValueAsString(out var interpStr)) {
+                        displayName = interpStr;
+                    } else {
+                        break;
+                    }
+
+                    if (DreamObject.StringIsProper(displayName))
+                        break; // Proper nouns don't need articles, I guess.
+
+                    // saves some wordiness with the ternaries below
+                    bool wasCapital = formatType == FormatSuffix.UpperIndefiniteArticle;
+
+                    if (isPlural)
+                        formattedString.Append(wasCapital ? "Some " : "some ");
+                    else if (DreamObject.StringStartsWithVowel(displayName))
+                        formattedString.Append(wasCapital ? "An " : "an ");
+                    else
+                        formattedString.Append(wasCapital ? "A " : "a ");
+
+                    break;
+                }
+                //Suffix macros
+                case FormatSuffix.UpperSubjectPronoun:
+                    HandleSuffixPronoun(ref formattedString, interps, prevInterpIndex, new[] { "He", "She", "They", "Tt" });
+                    break;
+                case FormatSuffix.LowerSubjectPronoun:
+                    HandleSuffixPronoun(ref formattedString, interps, prevInterpIndex, new[] { "he", "she", "they", "it" });
+                    break;
+                case FormatSuffix.UpperPossessiveAdjective:
+                    HandleSuffixPronoun(ref formattedString, interps, prevInterpIndex, new[] { "His", "Her", "Their", "Its" });
+                    break;
+                case FormatSuffix.LowerPossessiveAdjective:
+                    HandleSuffixPronoun(ref formattedString, interps, prevInterpIndex, new[] { "his", "her", "their", "its" });
+                    break;
+                case FormatSuffix.ObjectPronoun:
+                    HandleSuffixPronoun(ref formattedString, interps, prevInterpIndex, new[] { "him", "her", "them", "it" });
+                    break;
+                case FormatSuffix.ReflexivePronoun:
+                    HandleSuffixPronoun(ref formattedString, interps, prevInterpIndex, new[] { "himself", "herself", "themself", "itself" });
+                    break;
+                case FormatSuffix.UpperPossessivePronoun:
+                    HandleSuffixPronoun(ref formattedString, interps, prevInterpIndex, new[] { "His", "Hers", "Theirs", "Its" });
+                    break;
+                case FormatSuffix.LowerPossessivePronoun:
+                    HandleSuffixPronoun(ref formattedString, interps, prevInterpIndex, new[] { "his", "hers", "theirs", "its" });
+                    break;
+                case FormatSuffix.PluralSuffix:
+                    if (interps[prevInterpIndex].TryGetValueAsFloat(out var pluralNumber) && pluralNumber.Equals(1f))
+                        continue;
+
+                    formattedString.Append("s");
+                    continue;
+                case FormatSuffix.OrdinalIndicator:
+                    var interp = interps[prevInterpIndex];
+                    if (interp.TryGetValueAsInteger(out var ordinalNumber)) {
+                        // For some mystical reason byond converts \th to integers
+                        // This is slightly hacky but the only reliable way I know how to replace the number
+                        // Need to call stringy to make sure its the right length to cut
+                        formattedString.Length -= interps[prevInterpIndex].Stringify().Length;
+                        formattedString.Append(ordinalNumber);
+                        int lastDigits = ordinalNumber % 100;
+                        formattedString.Append(lastDigits is < 0 or (>= 11 and <= 13) ? "th" : (lastDigits % 10) switch {
+                            1 => "st",
+                            2 => "nd",
+                            3 => "rd",
+                            _ => "th"
+                        });
+                    } else if (interp.IsNull) {
+                        formattedString.Append("0th");
+                    } else if(interp.TryGetValueAsString(out var interpString)) {
+                        var lastIdx = formattedString.ToString().LastIndexOf(interpString);
+                        if (lastIdx != -1) { // Can this even fail?
+                            formattedString.Remove(lastIdx, interpString.Length);
+                            formattedString.Append("0th");
+                        }
+                    } else if (interp.TryGetValueAsDreamObject(out var interpObj) && interpObj != null) {
+                        var typeStr = interpObj.ObjectDefinition.Type;
+                        var lastIdx = formattedString.ToString().LastIndexOf(typeStr);
+                        if (lastIdx != -1) { // Can this even fail?
+                            formattedString.Remove(lastIdx, typeStr.Length);
+                            formattedString.Append("0th");
+                        }
+                    } else {
+                        // TODO: if the preceding expression value is not a float, it should be replaced with 0 (0th)
+                        // we support this behavior for some non-floats but not all, so just append 0th anyways for now
+                        formattedString.Append("0th");
+                    }
+
+                    continue;
+                case FormatSuffix.LowerRoman:
+                    postPrefix = formatType;
+                    continue;
+                case FormatSuffix.UpperRoman:
+                    postPrefix = formatType;
+                    continue;
+                case FormatSuffix.Icon:
+                    var iconValue = interps[nextInterpIndex];
+                    if (!iconValue.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom))
+                        continue;
+                    if (!state.Proc.AtomManager.TryGetAppearance(atom, out var appearance))
+                        continue;
+
+                    var entitySystemManager = IoCManager.Resolve<IEntitySystemManager>();
+                    if (!entitySystemManager.TryGetEntitySystem(out ServerAppearanceSystem? appearanceSystem))
+                        continue;
+                    if (!appearanceSystem.AddAppearance(appearance).TryGetId(out var appearanceId))
+                        continue;
+
+                    // Encode the 4-byte appearance ID as characters in the string
+                    var upper = (char)(((ushort)(appearanceId & 0xFFFF0000)) >> 16);
+                    var lower = (char)((ushort)(appearanceId & 0xFFFF));
+                    formattedString.Append(StringFormatting.Icon);
+                    formattedString.Append(upper);
+                    formattedString.Append(lower);
+                    continue;
+                default:
+                    if (Enum.IsDefined(typeof(FormatSuffix), formatType)) {
+                        //Likely an unimplemented text macro, ignore it
+                        break;
+                    }
+
+                    throw new Exception("Invalid special character");
+            }
+        }
+
+        return formattedString.ToString();
+    }
+
+    /// <summary>addtext() and other joins of many values: the text values in order, others give nothing</summary>
+    public static string Concatenate(ReadOnlySpan<DreamValue> values) {
+        // An approximate guess at how big this string is going to be.
+        int estimatedStringSize = values.Length * 10; // FIXME: We can do better with string size prediction here.
+        var builder = new StringBuilder(estimatedStringSize);
+
+        foreach (DreamValue add in values) {
+            if (add.TryGetValueAsString(out var addStr)) {
+                builder.Append(addStr);
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    private static string StringifyForInterpolation(DreamValue value, DMProcState state, bool atTextStart) {
+        if (!value.TryGetValueAsDreamObject<DreamObject>(out var dreamObject))
+            return value.Stringify();
+
+        if (!dreamObject.TryOperatorStringify(state, out var operatorResult))
+            return dreamObject.GetTextName(atTextStart);
+
+        string result = operatorResult.Stringify();
+        operatorResult.Dispose();
+        return result;
+    }
+
+    #endregion Text
 
     #region Helpers
 
