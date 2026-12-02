@@ -457,7 +457,7 @@ def cmd_trace(a):
 
 
 def cmd_scene(a):
-    """scene <name> [W H] [--wait SECS] [--od-only]: compile scenes/<name>/scene.dme with both compilers,
+    """scene <name> [W H] [--wait SECS] [--od-only] [--by-port N] [--dme FILE]: compile scenes/<name>/scene.dme with both compilers,
     boot both engines on the scene ports, size both windows the same and capture them side by side."""
     global PREFIX
     PREFIX = "scene_"
@@ -470,37 +470,52 @@ def cmd_scene(a):
     by_only = "--by-only" in a
     defs = [x for i, x in enumerate(a) if i > 0 and a[i - 1] == "-D"]
     cv = [a[i + 1] for i, x in enumerate(a) if x == "--cvar"]
-    rest = [x for x in rest if x not in defs and x != "-D" and x not in cv]
+    by_port = int(a[a.index("--by-port") + 1]) if "--by-port" in a else SCENE_BY_PORT
+    dme_name = a[a.index("--dme") + 1] if "--dme" in a else "scene.dme"
+    opt_vals = [str(by_port), dme_name, str(settle)]
+    rest = [x for x in rest if x not in defs and x != "-D" and x not in cv and x not in opt_vals]
     w, h = (int(rest[0]), int(rest[1])) if len(rest) >= 2 else (900, 700)
     d = SCENES / name
-    dme = d / "scene.dme"
+    dme = d / dme_name
+    dmb = dme.with_suffix(".dmb").name
     if not dme.exists():
         raise SystemExit(f"no {dme}")
-    reuse = reuse_client(a)
-    if reuse:
-        cmd_stop(["scene-servers"])
+    reuse = None
+    if "--by-port" in a:
+        # side instance: own state keys, so the default scene keeps running
+        PREFIX = f"scene{by_port}_"
+        st = load()
+        for k in ("by_client", "by_server"):
+            if alive(st.get(PREFIX + k)):
+                subprocess.run(["taskkill", "/PID", str(st[PREFIX + k]), "/F"], capture_output=True)
+            st.pop(PREFIX + k, None)
+        save(st)
     else:
-        cmd_stop(["scene"])
+        reuse = reuse_client(a)
+        if reuse:
+            cmd_stop(["scene-servers"])
+        else:
+            cmd_stop(["scene"])
     OUT.mkdir(exist_ok=True)
 
     if not by_only:
         r = subprocess.run([str(OD / "bin/DMCompiler/DMCompiler.exe"), "--suppress-unimplemented",
-                            *sum((["--define", x] for x in defs), []), "scene.dme"],
+                            *sum((["--define", x] for x in defs), []), dme_name],
                            cwd=d, capture_output=True, text=True)
         if r.returncode:
             raise SystemExit("OD compile failed:\n" + r.stdout[-3000:] + r.stderr[-2000:])
     if not od_only:
-        r = subprocess.run([str(BYOND / "dm.exe"), *[f"-D{x}" for x in defs], "scene.dme"], cwd=d, capture_output=True, text=True)
+        r = subprocess.run([str(BYOND / "dm.exe"), *[f"-D{x}" for x in defs], dme_name], cwd=d, capture_output=True, text=True)
         if r.returncode or not re.search(r"\b0 errors", r.stdout):
             raise SystemExit("BYOND compile failed:\n" + r.stdout[-3000:])
 
     s = load()
     if by_only:
-        s["scene_by_server"] = spawn([str(BYOND / "dreamdaemon.exe"), "scene.dmb", str(SCENE_BY_PORT), "-trusted", "-invisible"],
-                                     OUT / "scene_by_server.log", d)
+        s[PREFIX + "by_server"] = spawn([str(BYOND / "dreamdaemon.exe"), dmb, str(by_port), "-trusted", "-invisible"],
+                                     OUT / f"{PREFIX}by_server.log", d)
         save(s)
         time.sleep(3)
-        s["scene_by_client"] = spawn([str(BYOND / "dreamseeker.exe"), f"byond://127.0.0.1:{SCENE_BY_PORT}"], OUT / "scene_by_client.log", d)
+        s[PREFIX + "by_client"] = spawn([str(BYOND / "dreamseeker.exe"), f"byond://127.0.0.1:{by_port}"], OUT / f"{PREFIX}by_client.log", d)
         save(s)
         for e, pid in engines("by"):
             for _ in range(60):
@@ -516,8 +531,8 @@ def cmd_scene(a):
                                   "--cvar", f"net.port={SCENE_OD_PORT}", "--cvar", f"opendream.topic_port={SCENE_OD_TOPIC}",
                                   "--cvar", f"opendream.json_path={d / 'scene.json'}"], OUT / "scene_od_server.log", d)
     if not od_only:
-        s["scene_by_server"] = spawn([str(BYOND / "dreamdaemon.exe"), "scene.dmb", str(SCENE_BY_PORT), "-trusted", "-invisible"],
-                                     OUT / "scene_by_server.log", d)
+        s[PREFIX + "by_server"] = spawn([str(BYOND / "dreamdaemon.exe"), dmb, str(by_port), "-trusted", "-invisible"],
+                                     OUT / f"{PREFIX}by_server.log", d)
     save(s)
     wait_log(OUT / "scene_od_server.log", r"-> Ready", 120, s["scene_od_server"])
 
@@ -531,7 +546,7 @@ def cmd_scene(a):
                                      client_log, d)
         s["scene_od_client_cvars"] = cvars(a)
         if not od_only:
-            s["scene_by_client"] = spawn([str(BYOND / "dreamseeker.exe"), f"byond://127.0.0.1:{SCENE_BY_PORT}"], OUT / "scene_by_client.log", d)
+            s[PREFIX + "by_client"] = spawn([str(BYOND / "dreamseeker.exe"), f"byond://127.0.0.1:{by_port}"], OUT / f"{PREFIX}by_client.log", d)
         save(s)
         wait_log(client_log, "RENDERPERF", 180, s["scene_od_client"])
         for e, pid in engines("od" if od_only else "both"):

@@ -73,6 +73,9 @@ BYOND only (no OpenDream build), and a short animated capture of a running scene
 
 `scenes/fog` is the TGMC camera-fog prototype (soft reveal disks masked by server LOS markers; see its scene.dme).
 
+`--by-port N --dme FILE` runs a BYOND-only side copy with its own state keys, so an open scene keeps running
+(`stop scene-side` ends side copies).
+
 Scenes live in `scenes/<name>/scene.dme`, are compiled by both compilers, run on their own ports
 (OD 26410, BYOND 26010) so a game can stay up, and land in `out/scene_<name>[_DEFINES].png`.
 Add `--scene` to shot/click/perf/windows to act on the scene engines. `mkdmi.py` makes solid-colour
