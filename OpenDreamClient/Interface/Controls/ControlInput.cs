@@ -1,6 +1,7 @@
 ﻿using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Numerics;
+using OpenDreamShared.Dream;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
 using Robust.Client.UserInterface;
@@ -18,268 +19,181 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
     private Color? _appliedTextColor;
 
     private IEntitySystemManager? _entitySystems;
-    private IUserInterfaceManager? _uiManager;
-    private Popup? _completionPopup;
-    private ItemList? _completionList;
-    private List<string>? _completionMatches;
-    private string _completionPrefix = "";
-    private int _completionIndex = -1;
-    private bool _applyingCompletion;
-
-    private const int CompletionMaxVisibleRows = 8;
-    private const float CompletionRowHeight = 24;
 
     private ControlDescriptorInput InputDescriptor => (ControlDescriptorInput)ControlDescriptor;
 
+    /// <summary>Client commands that start with a dot (DreamInterfaceManager.RunCommand)</summary>
+    private static readonly string[] DotCommands = { ".quit", ".screenshot", ".configure", ".winset", ".output", ".sound" };
+
     protected override Control CreateUIElement() {
-        _textBox = new CompletionLineEdit { KeyBindInterceptor = InterceptKeyBind, TextInterceptor = InterceptTextEntry };
+        _textBox = new CompletionLineEdit { TextInterceptor = InterceptTextEntry };
         _textBox.OnTextEntered += TextBox_OnSubmit;
-        _textBox.OnTextChanged += TextBox_OnTextChanged;
-        _textBox.OnTabComplete += TextBox_OnTabComplete;
+        _textBox.OnTabComplete += _ => {
+            if (TakesVerbs)
+                Complete(false);
+        };
 
         return _textBox;
     }
 
-    private void TextBox_OnTextChanged(LineEdit.LineEditEventArgs args) {
-        // Any edit that isn't ours invalidates an in-progress completion.
-        if (_applyingCompletion)
-            return;
-
-        _completionMatches = null;
-        _completionIndex = -1;
-        _completionPopup?.Close();
+    /// <summary>The bar's text is a verb with its arguments (no fixed command in front of it)</summary>
+    private bool TakesVerbs {
+        get {
+            var command = InputDescriptor.Command.Value;
+            return string.IsNullOrEmpty(command) || command.StartsWith('!');
+        }
     }
 
-    /// <summary>
-    /// Handles list navigation keys while the completion popup is open: arrows move the
-    /// selection, Enter confirms. Returns true when the key was consumed.
-    /// </summary>
-    private bool InterceptKeyBind(GUIBoundKeyEventArgs args) {
-        if (_completionPopup is not {Visible: true} || _completionMatches == null)
-            return false;
-
-        if (args.Function == EngineKeyFunctions.TextHistoryPrev) {
-            MoveCompletionSelection(-1);
-            return true;
-        }
-
-        if (args.Function == EngineKeyFunctions.TextHistoryNext) {
-            MoveCompletionSelection(1);
-            return true;
-        }
-
-        if (args.Function == EngineKeyFunctions.TextSubmit) {
-            ConfirmCompletion();
-            return true;
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// Handles typed characters while the completion popup is open: space confirms the
-    /// selection (leaving the verb ready to take arguments), and a letter jumps to the
-    /// option continuing the typed prefix with that letter - or, when the selection
-    /// already matches, cycles through the options for that letter.
-    /// </summary>
+    /// <summary>A typed character; true when it must not go into the text as it is</summary>
     private bool InterceptTextEntry(string text) {
-        if (_completionPopup is not {Visible: true} || _completionMatches == null) {
-            // DreamSeeker completes a partially-typed verb on SPACE. Only the first
-            // word qualifies - once the verb is settled, spaces separate arguments -
-            // and the space falls through when nothing matches.
-            if (text == " " && string.IsNullOrEmpty(InputDescriptor.Command.Value) &&
-                !string.IsNullOrWhiteSpace(_textBox.Text) && !_textBox.Text.Contains(' '))
-                return TryStartCompletion(fromSpace: true);
-
+        if (!TakesVerbs || _textBox.CursorPosition != _textBox.Text.Length)
             return false;
-        }
-
-        if (text == " ") {
-            if (_completionIndex >= 0)
-                ConfirmCompletion(appendSpace: true);
-
-            return true;
-        }
-
-        if (text.Length == 1 && char.IsLetterOrDigit(text[0])) {
-            JumpCompletionToLetter(char.ToLowerInvariant(text[0]));
+        if (text == " ")
+            return Complete(true);
+        if (text == "\"" && Scan(_textBox.Text) is { InString: true, LastTextArgument: true }) {
+            // BYOND: a quote typed in the text of the last argument is a part of the text
+            SetText(_textBox.Text + "\\\"");
             return true;
         }
 
         return false;
     }
 
-    private void JumpCompletionToLetter(char letter) {
-        if (_completionMatches == null || _completionMatches.Count == 0)
-            return;
+    private void SetText(string text) {
+        _textBox.Text = text;
+        _textBox.CursorPosition = text.Length;
+    }
 
-        // The options usually all share the typed prefix, so jump by the first letter
-        // after it; fall back to the literal first letter of the option. Compared
-        // per-character: building prefix+letter strings trips the content sandbox
-        // (the compiler lowers char concatenation through ReadOnlySpan).
-        var prefixLength = _completionPrefix.Length;
-        var candidates = new List<int>();
-        for (int i = 0; i < _completionMatches.Count; i++) {
-            var option = _completionMatches[i];
-            if (option.Length > prefixLength && char.ToLowerInvariant(option[prefixLength]) == letter)
-                candidates.Add(i);
+    /// <summary>Where the end of the bar's text is: in which argument of which verb</summary>
+    private struct TextEnd {
+        public VerbSystem.VerbInfo? Verb;
+        /// <summary>Index of the argument at the end of the text</summary>
+        public int Argument;
+        /// <summary>Where that argument starts in the text</summary>
+        public int WordStart;
+        /// <summary>The argument has no characters yet</summary>
+        public bool Empty;
+        /// <summary>The end of the text is in a quoted string that is still open</summary>
+        public bool InString;
+        public bool LastTextArgument;
+    }
+
+    private ClientVerbSystem? Verbs {
+        get {
+            _entitySystems ??= IoCManager.Resolve<IEntitySystemManager>();
+            return _entitySystems.TryGetEntitySystem<ClientVerbSystem>(out var verbSystem) ? verbSystem : null;
         }
+    }
 
-        if (candidates.Count == 0) {
-            for (int i = 0; i < _completionMatches.Count; i++) {
-                if (char.ToLowerInvariant(_completionMatches[i][0]) == letter)
-                    candidates.Add(i);
+    /// <summary>Null when the text has no space yet (the verb name is not complete)</summary>
+    private TextEnd? Scan(string text) {
+        var firstSpace = text.IndexOf(' ');
+        if (firstSpace < 0)
+            return null;
+
+        var end = new TextEnd { WordStart = firstSpace + 1, Empty = true };
+        end.Verb = Verbs?.FindVerbWithCommandName(text[..firstSpace].ToLowerInvariant(), true)?.VerbInfo;
+        for (var i = firstSpace + 1; i < text.Length; i++) {
+            var c = text[i];
+            if (end.InString) {
+                if (c == '\\')
+                    i++;
+                else if (c == '"')
+                    end.InString = false;
+            } else if (c == '"') {
+                end.InString = true;
+                end.Empty = false;
+            } else if (c == ' ') {
+                if (!end.Empty)
+                    end.Argument++;
+                end.Empty = true;
+                end.WordStart = i + 1;
+            } else {
+                end.Empty = false;
             }
         }
 
-        if (candidates.Count == 0)
-            return;
-
-        // Same letter again cycles through its options
-        var position = candidates.IndexOf(_completionIndex);
-        _completionIndex = candidates[position == -1 ? 0 : (position + 1) % candidates.Count];
-        HighlightCompletion(_completionIndex);
+        if (end.Verb is { } verb)
+            end.LastTextArgument = end.Argument == verb.Arguments.Length - 1 && IsText(verb.Arguments[end.Argument].Types);
+        return end;
     }
 
-    private void MoveCompletionSelection(int delta) {
-        if (_completionMatches == null || _completionMatches.Count == 0)
-            return;
+    private static bool IsText(DreamValueType types) => types is DreamValueType.Text or DreamValueType.Message;
 
-        _completionIndex = ((_completionIndex < 0 ? 0 : _completionIndex) + delta + _completionMatches.Count) % _completionMatches.Count;
-        HighlightCompletion(_completionIndex);
-    }
-
-    private void ConfirmCompletion(bool appendSpace = false) {
-        if (_completionMatches == null || _completionIndex < 0)
-            return;
-
-        ApplyCompletion(_completionMatches[_completionIndex] + (appendSpace ? " " : ""));
-        _completionMatches = null;
-        _completionIndex = -1;
-        _completionPopup?.Close();
-        _textBox.GrabKeyboardFocus();
+    /// <summary>A quote, when the argument at this index is a text: BYOND opens the string by itself</summary>
+    private static string OpenQuote(VerbSystem.VerbInfo? verb, int argument) {
+        return verb is { } v && argument < v.Arguments.Length && IsText(v.Arguments[argument].Types) ? "\"" : string.Empty;
     }
 
     /// <summary>
-    /// DreamSeeker completes on SPACE, not Tab, so Tab is left to the text field.
-    /// Kept as a no-op rather than removed so the LineEdit's tab-complete event has
-    /// somewhere to land without falling through to a default behaviour.
+    /// Space or Tab at the end of the text, as in BYOND's command bar. The word at the end grows to the verb (or the
+    /// atom in view, for a mob or obj argument) that starts with it, shown with the case of its name and a hyphen for
+    /// each space, and gets a space after it. With more than one match it grows to what they all start with, and
+    /// gets no space. With no match nothing changes, and the space is not typed. No list opens.
     /// </summary>
-    private void TextBox_OnTabComplete(LineEdit.LineEditEventArgs args) {
-    }
+    /// <returns>False when the space must go into the text as it is</returns>
+    private bool Complete(bool space) {
+        var text = _textBox.Text;
+        if (text.Length == 0 || _textBox.CursorPosition != text.Length || Verbs is not { } verbSystem)
+            return !space;
 
-    /// <summary>
-    /// Completes the typed verb prefix: a single match completes immediately, multiple
-    /// matches extend to their longest common prefix and open the list. Returns false
-    /// when there is nothing to complete (no prefix or no matches).
-    /// </summary>
-    private bool TryStartCompletion(bool fromSpace) {
-        var prefix = _textBox.Text;
-        if (string.IsNullOrWhiteSpace(prefix))
-            return false;
+        if (Scan(text) is not { } end) {
+            var names = new List<string>();
+            var verbs = new List<VerbSystem.VerbInfo>();
+            foreach (var verb in verbSystem.GetExecutableVerbs(text.StartsWith('.'))) {
+                var name = verb.VerbInfo.Name.Replace(' ', '-');
+                if (!name.StartsWith(text, StringComparison.OrdinalIgnoreCase) || names.Contains(name))
+                    continue;
+                names.Add(name);
+                verbs.Add(verb.VerbInfo);
+            }
 
-        _entitySystems ??= IoCManager.Resolve<IEntitySystemManager>();
-        if (!_entitySystems.TryGetEntitySystem<ClientVerbSystem>(out var verbSystem))
-            return false;
+            foreach (var name in DotCommands) {
+                if (name.StartsWith(text, StringComparison.OrdinalIgnoreCase) && !names.Contains(name)) {
+                    names.Add(name);
+                    verbs.Add(default);
+                }
+            }
 
-        var matches = verbSystem.GetExecutableVerbs()
-            .Select(verb => verb.VerbInfo.GetCommandName())
-            .Where(name => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            .Distinct()
-            .Order(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        switch (matches.Count) {
-            case 0:
-                return false;
-            case 1:
-                // Completing via space leaves the verb ready for arguments
-                ApplyCompletion(matches[0] + (fromSpace ? " " : ""));
-                return true;
+            if (PickMatch(names, text) is { } at)
+                SetText(names[at] + " " + (names[at].StartsWith('.') ? string.Empty : OpenQuote(verbs[at], 0)));
+            else if (names.Count > 0)
+                SetText(LongestCommonPrefix(names));
+            return true;
         }
 
-        // Multiple matches: fill in as much as is unambiguous, then offer the list.
-        var common = LongestCommonPrefix(matches);
-        if (common.Length > prefix.Length)
-            ApplyCompletion(common);
+        if (end.InString || end.Empty || end.Verb is not { } typedVerb)
+            return !space;
 
-        _completionMatches = matches;
-        _completionPrefix = common.Length > prefix.Length ? common : prefix;
-        _completionIndex = 0; // The first entry starts selected
-        ShowCompletionPopup(matches);
+        var types = end.Argument < typedVerb.Arguments.Length ? typedVerb.Arguments[end.Argument].Types : DreamValueType.Anything;
+        if ((types & (DreamValueType.Mob | DreamValueType.Obj)) == 0) {
+            if (space)
+                SetText(text + " " + OpenQuote(typedVerb, end.Argument + 1));
+            return true;
+        }
+
+        var word = text[end.WordStart..];
+        var atoms = new List<string>();
+        foreach (var (_, name) in verbSystem.AtomArguments(types)) {
+            if (name.StartsWith(word, StringComparison.OrdinalIgnoreCase) && !atoms.Contains(name))
+                atoms.Add(name);
+        }
+
+        if (PickMatch(atoms, word) is { } atom)
+            SetText(text[..end.WordStart] + atoms[atom] + " " + OpenQuote(typedVerb, end.Argument + 1));
+        else if (atoms.Count > 0)
+            SetText(text[..end.WordStart] + LongestCommonPrefix(atoms));
         return true;
     }
 
-    private void ApplyCompletion(string completion) {
-        _applyingCompletion = true;
-        _textBox.Text = completion;
-        _textBox.CursorPosition = completion.Length;
-        _applyingCompletion = false;
-    }
-
-    private void ShowCompletionPopup(List<string> matches) {
-        _uiManager ??= IoCManager.Resolve<IUserInterfaceManager>();
-
-        if (_completionPopup == null) {
-            _completionList = new ItemList();
-            _completionList.OnItemSelected += eventArgs => {
-                if (_applyingCompletion || _completionMatches == null)
-                    return;
-
-                _completionIndex = eventArgs.ItemIndex;
-                ConfirmCompletion();
-            };
-
-            _completionPopup = new Popup();
-            _completionPopup.AddChild(_completionList);
-            _uiManager.ModalRoot.AddChild(_completionPopup);
+    /// <summary>The name that the typed word is: the same name (any case), or the only one that starts with it</summary>
+    private static int? PickMatch(List<string> names, string typed) {
+        for (var i = 0; i < names.Count; i++) {
+            if (names[i].Equals(typed, StringComparison.OrdinalIgnoreCase))
+                return i;
         }
 
-        _completionList!.Clear();
-        foreach (var match in matches) {
-            _completionList.AddItem(match);
-        }
-
-        HighlightCompletion(0);
-
-        var uiScale = _uiManager.ModalRoot.UIScale;
-        var inputTopLeft = _textBox.GlobalPixelPosition / uiScale;
-        var inputSize = _textBox.PixelSize / uiScale;
-
-        var screen = _uiManager.ModalRoot.PixelSize / uiScale;
-        var width = Math.Max(inputSize.X, 250);
-
-        // Prefer above the input, which is where DreamSeeker puts it, but take
-        // whichever side has more room and never exceed it: the input bar sits at the
-        // bottom of most skins, so a list sized purely by match count ran off-screen
-        // and the rows past the edge were unreachable.
-        var spaceAbove = inputTopLeft.Y;
-        var spaceBelow = screen.Y - (inputTopLeft.Y + inputSize.Y);
-        var above = spaceAbove >= spaceBelow;
-        var available = Math.Max(above ? spaceAbove : spaceBelow, CompletionRowHeight + 4);
-
-        var height = Math.Min(Math.Min(matches.Count, CompletionMaxVisibleRows) * CompletionRowHeight + 4, available);
-        var y = above ? inputTopLeft.Y - height : inputTopLeft.Y + inputSize.Y;
-
-        // Keep it inside the window horizontally too.
-        var x = Math.Clamp(inputTopLeft.X, 0, Math.Max(0, screen.X - width));
-
-        _completionPopup.Open(UIBox2.FromDimensions(new Vector2(x, y), new Vector2(width, height)));
-        _textBox.GrabKeyboardFocus();
-    }
-
-    private void HighlightCompletion(int index) {
-        if (_completionList == null)
-            return;
-
-        _applyingCompletion = true;
-        _completionList.ClearSelected();
-        _completionList[index].Selected = true;
-        // The list is taller than the popup once there are more than a few matches,
-        // so keyboard navigation has to drag the view along or the selection walks
-        // out of sight.
-        _completionList.EnsureCurrentIsVisible();
-        _applyingCompletion = false;
+        return names.Count == 1 ? 0 : null;
     }
 
     private static string LongestCommonPrefix(List<string> values) {
@@ -298,16 +212,18 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
     }
 
     private void TextBox_OnSubmit(LineEdit.LineEditEventArgs lineEditEventArgs) {
-        _completionMatches = null;
-        _completionIndex = -1;
-        _completionPopup?.Close();
-
         if (InputDescriptor.NoCommand.Value)
             return;
 
-        ResetText();
-
         var command = InputDescriptor.Command.Value;
+        if (string.IsNullOrEmpty(command)) {
+            // A line that does not run stays in the bar (BYOND)
+            if (InterfaceManager.RunTypedCommand(lineEditEventArgs.Text))
+                ResetText();
+            return;
+        }
+
+        ResetText();
         if (command.StartsWith('!')) {
             InterfaceManager.RunCommand(lineEditEventArgs.Text);
         } else {
@@ -379,12 +295,7 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
                     _textBox.GrabKeyboardFocus();
                 break;
             case "text":
-                // Setting Text raises no change event: end a completion here, or its list stayed open and took the
-                // next letters
                 _textBox.Text = value;
-                _completionMatches = null;
-                _completionIndex = -1;
-                _completionPopup?.Close();
                 break;
             default:
                 base.SetProperty(property, value, manualWinset);
@@ -393,11 +304,9 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
     }
 
     /// <summary>
-    /// A LineEdit that lets its owner intercept key functions (completion list navigation)
-    /// before the text field acts on them.
+    /// A LineEdit that lets its owner take typed characters before the text field does.
     /// </summary>
     private sealed class CompletionLineEdit : LineEdit, Prompts.ITestTextTarget {
-        public Func<GUIBoundKeyEventArgs, bool>? KeyBindInterceptor;
         public Func<string, bool>? TextInterceptor;
 
         /// <summary>Probe "keys": a typed character, as TextEntered takes it</summary>
@@ -406,15 +315,6 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
                 return;
 
             InsertAtCursor(text);
-        }
-
-        protected override void KeyBindDown(GUIBoundKeyEventArgs args) {
-            if (KeyBindInterceptor?.Invoke(args) == true) {
-                args.Handle();
-                return;
-            }
-
-            base.KeyBindDown(args);
         }
 
         protected override void TextEntered(GUITextEnteredEventArgs args) {

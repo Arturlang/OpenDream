@@ -189,9 +189,11 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     /// </summary>
     /// <param name="commandName">Command-name to look for</param>
     /// <returns>The ID, target, and verb information if a verb was found</returns>
-    public (int Id, ClientObjectReference Src, VerbInfo VerbInfo)? FindVerbWithCommandName(string commandName) {
-        // "my_verb" is the command "my-verb". The underscore form still works.
-        commandName = commandName.Replace('_', '-');
+    /// <param name="exact">Typed in the command bar: BYOND takes only the form with hyphens there</param>
+    public (int Id, ClientObjectReference Src, VerbInfo VerbInfo)? FindVerbWithCommandName(string commandName, bool exact = false) {
+        // "my_verb" is the command "my-verb". The underscore form still works in a macro or a skin command.
+        if (!exact)
+            commandName = commandName.Replace('_', '-');
         foreach (var verb in GetExecutableVerbs(true)) {
             if (verb.VerbInfo.GetCommandName().Replace('_', '-') == commandName)
                 return verb;
@@ -202,22 +204,13 @@ public sealed partial class ClientVerbSystem : VerbSystem {
 
     /// <summary>
     /// A typed atom argument ("poke bob"): the atom in view with that name, any case; else the one whose name starts
-    /// with it. Only obj and mob (a mob has sight). The prefix rule is not recorded on BYOND yet (scenes/cmdbar).
+    /// with it. Only obj and mob (a mob has sight). A space in a name is typed as a hyphen.
     /// </summary>
-    public ClientObjectReference? FindAtomArgument(string typed, DreamValueType types) {
-        var appearanceSystem = _entityManager.System<ClientAppearanceSystem>();
-        var viewOverlay = _overlayManager.GetOverlay<DreamViewOverlay>();
+    /// <param name="exact">Typed in the command bar: BYOND takes only a whole name there</param>
+    public ClientObjectReference? FindAtomArgument(string typed, DreamValueType types, bool exact = false) {
         ClientObjectReference? prefixMatch = null;
         var prefixCount = 0;
-        foreach (var entity in viewOverlay.EntitiesInView) {
-            var isMob = _sightQuery.HasComponent(entity);
-            if (!((types & DreamValueType.Mob) != 0 && isMob) && !((types & DreamValueType.Obj) != 0 && !isMob))
-                continue;
-
-            var reference = new ClientObjectReference(_entityManager.GetNetEntity(entity));
-            var name = appearanceSystem.GetNameUnformatted(reference);
-            if (string.IsNullOrEmpty(name))
-                continue;
+        foreach (var (reference, name) in AtomArguments(types)) {
             if (name.Equals(typed, StringComparison.OrdinalIgnoreCase))
                 return reference;
             if (name.StartsWith(typed, StringComparison.OrdinalIgnoreCase)) {
@@ -226,7 +219,23 @@ public sealed partial class ClientVerbSystem : VerbSystem {
             }
         }
 
-        return prefixCount == 1 ? prefixMatch : null;
+        return prefixCount == 1 && !exact ? prefixMatch : null;
+    }
+
+    /// <summary>The atoms in view that can be a typed argument of these types, each with its name as typed</summary>
+    public IEnumerable<(ClientObjectReference Atom, string Name)> AtomArguments(DreamValueType types) {
+        var appearanceSystem = _entityManager.System<ClientAppearanceSystem>();
+        var viewOverlay = _overlayManager.GetOverlay<DreamViewOverlay>();
+        foreach (var entity in viewOverlay.EntitiesInView) {
+            var isMob = _sightQuery.HasComponent(entity);
+            if (!((types & DreamValueType.Mob) != 0 && isMob) && !((types & DreamValueType.Obj) != 0 && !isMob))
+                continue;
+
+            var reference = new ClientObjectReference(_entityManager.GetNetEntity(entity));
+            var name = appearanceSystem.GetNameUnformatted(reference);
+            if (!string.IsNullOrEmpty(name))
+                yield return (reference, name.Replace(' ', '-'));
+        }
     }
 
     /// <summary>

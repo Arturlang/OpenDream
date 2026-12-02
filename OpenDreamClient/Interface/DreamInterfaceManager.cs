@@ -928,67 +928,83 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 break;
             }
 
-            default: {
-                string[] argsRaw = fullCommand!.Split(' ', 2, StringSplitOptions.TrimEntries);
-                string command = argsRaw[0].ToLowerInvariant(); // Case-insensitive
-
-                if (!_entitySystemManager.TryGetEntitySystem(out ClientVerbSystem? verbSystem))
-                    return;
-                var ret = verbSystem.FindVerbWithCommandName(command);
-                if (ret is not var (verbId, verbSrc, verbInfo))
-                    return;
-
-                if (argsRaw.Length == 1) { // No args given; Let the verb system handle the possible prompting
-                    if (repeating) {
-                        verbSystem.StartRepeatingVerb(verbSrc, verbId);
-                    } else {
-                        verbSystem.ExecuteVerb(verbSrc, verbId);
-                    }
-                } else { // Attempt to parse the given arguments
-                    // A command_text argument alone takes the rest of the line as it is
-                    var args = verbInfo.Arguments is [{ Types: DreamValueType.CommandText }]
-                        ? new List<string> { ExpandCommandEmbeds(fullCommand[(fullCommand.IndexOf(' ') + 1)..]) }
-                        : ParseCommandArguments(ExpandCommandEmbeds(argsRaw[1]));
-
-                    if (args.Count != verbInfo.Arguments.Length) {
-                        _sawmill.Error(
-                            $"Attempted to call a verb with {verbInfo.Arguments.Length} argument(s) with only {args.Count}: {fullCommand}");
-                        return;
-                    }
-
-                    var arguments = new object?[verbInfo.Arguments.Length];
-                    for (int i = 0; i < verbInfo.Arguments.Length; i++) {
-                        DreamValueType argumentType = verbInfo.Arguments[i].Types;
-
-                        if (argumentType is DreamValueType.Text or DreamValueType.Message or DreamValueType.CommandText) {
-                            arguments[i] = args[i];
-                        } else if (argumentType == DreamValueType.Num) {
-                            if (!float.TryParse(args[i], out var numArg)) {
-                                _sawmill.Error(
-                                    $"Invalid number argument \"{args[i]}\"; ignoring command ({fullCommand})");
-                                return;
-                            }
-
-                            arguments[i] = numArg;
-                        } else if ((argumentType & (DreamValueType.Mob | DreamValueType.Obj)) != 0) {
-                            if (verbSystem.FindAtomArgument(args[i], argumentType) is not { } atom) {
-                                _sawmill.Error($"No atom in view named \"{args[i]}\"; ignoring command ({fullCommand})");
-                                return;
-                            }
-
-                            arguments[i] = atom;
-                        } else {
-                            _sawmill.Error($"Parsing verb args of type {argumentType} is unimplemented; ignoring command ({fullCommand})");
-                            return;
-                        }
-                    }
-
-                    verbSystem.ExecuteVerb(verbSrc, verbId, arguments);
-                }
-
+            default:
+                RunVerbCommand(fullCommand!, repeating, false);
                 break;
-            }
         }
+    }
+
+    /// <inheritdoc/>
+    public bool RunTypedCommand(string text) {
+        if (text.StartsWith('.') || text.Contains('\n')) {
+            RunCommand(text);
+            return true;
+        }
+
+        return RunVerbCommand(text, false, true);
+    }
+
+    /// <summary>A verb with its arguments. False when it did not run.</summary>
+    /// <param name="typed">From the command bar: the verb name and each atom name must be whole (BYOND)</param>
+    private bool RunVerbCommand(string fullCommand, bool repeating, bool typed) {
+        string[] argsRaw = fullCommand!.Split(' ', 2, StringSplitOptions.TrimEntries);
+        string command = argsRaw[0].ToLowerInvariant(); // Case-insensitive
+
+        if (!_entitySystemManager.TryGetEntitySystem(out ClientVerbSystem? verbSystem))
+            return false;
+        var ret = verbSystem.FindVerbWithCommandName(command, typed);
+        if (ret is not var (verbId, verbSrc, verbInfo))
+            return false;
+
+        if (argsRaw.Length == 1) { // No args given; Let the verb system handle the possible prompting
+            if (repeating) {
+                verbSystem.StartRepeatingVerb(verbSrc, verbId);
+            } else {
+                verbSystem.ExecuteVerb(verbSrc, verbId);
+            }
+        } else { // Attempt to parse the given arguments
+            // A command_text argument alone takes the rest of the line as it is
+            var args = verbInfo.Arguments is [{ Types: DreamValueType.CommandText }]
+                ? new List<string> { ExpandCommandEmbeds(fullCommand[(fullCommand.IndexOf(' ') + 1)..]) }
+                : ParseCommandArguments(ExpandCommandEmbeds(argsRaw[1]));
+
+            if (args.Count != verbInfo.Arguments.Length) {
+                _sawmill.Error(
+                    $"Attempted to call a verb with {verbInfo.Arguments.Length} argument(s) with only {args.Count}: {fullCommand}");
+                return false;
+            }
+
+            var arguments = new object?[verbInfo.Arguments.Length];
+            for (int i = 0; i < verbInfo.Arguments.Length; i++) {
+                DreamValueType argumentType = verbInfo.Arguments[i].Types;
+
+                if (argumentType is DreamValueType.Text or DreamValueType.Message or DreamValueType.CommandText) {
+                    arguments[i] = args[i];
+                } else if (argumentType == DreamValueType.Num) {
+                    if (!float.TryParse(args[i], out var numArg)) {
+                        _sawmill.Error(
+                            $"Invalid number argument \"{args[i]}\"; ignoring command ({fullCommand})");
+                        return false;
+                    }
+
+                    arguments[i] = numArg;
+                } else if ((argumentType & (DreamValueType.Mob | DreamValueType.Obj)) != 0) {
+                    if (verbSystem.FindAtomArgument(args[i], argumentType, typed) is not { } atom) {
+                        _sawmill.Error($"No atom in view named \"{args[i]}\"; ignoring command ({fullCommand})");
+                        return false;
+                    }
+
+                    arguments[i] = atom;
+                } else {
+                    _sawmill.Error($"Parsing verb args of type {argumentType} is unimplemented; ignoring command ({fullCommand})");
+                    return false;
+                }
+            }
+
+            verbSystem.ExecuteVerb(verbSrc, verbId, arguments);
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -1908,6 +1924,12 @@ public interface IDreamInterfaceManager {
     public void OpenAlert(string title, string message, string button1, string? button2, string? button3, Action<DreamValueType, object?>? onClose);
     public void Prompt(DreamValueType types, string title, string message, string defaultValue, Action<DreamValueType, object?>? onClose);
     public void RunCommand(string fullCommand, bool isRepeating = false, NetEntity? atomContext = null, string? atomRefContext = null);
+
+    /// <summary>
+    /// A command typed in the command bar, at Enter. False when it did not run (no verb of that name, a wrong
+    /// argument): the bar keeps its text then, as in BYOND.
+    /// </summary>
+    public bool RunTypedCommand(string text);
     public void StopRepeatingCommand(string command);
     public void WinSet(string? controlId, string winsetParams);
     public string WinGet(string controlId, string queryValue, bool forceJson = false, bool forceSnowflake = false);
