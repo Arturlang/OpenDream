@@ -1670,6 +1670,13 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             window.UIElement.Orphan();
         }
 
+        // browse() popups go with their server (BYOND). Left open, they stayed on top of the next server's map.
+        foreach (var popup in _browsePopups.Values.ToArray())
+            popup.Close();
+        _browsePopups.Clear();
+        _pendingBrowseWindows.Clear();
+        _knownBrowseWindows.Clear();
+
         Windows.Clear();
         Menus.Clear();
         MacroSets.Clear();
