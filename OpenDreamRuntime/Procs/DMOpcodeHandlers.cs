@@ -873,51 +873,10 @@ namespace OpenDreamRuntime.Procs {
 
             using var second = state.Pop();
             using var first = state.Pop();
+            using var result = DreamOps.Add(first, second, state);
 
-            if (first.TryGetValueAsDreamObject<DreamObject>(out var firstDreamObject)) {
-                using var result = firstDreamObject.OperatorAdd(second, state);
-
-                state.Push(result);
-                return ProcStatus.Continue;
-            }
-
-            DreamValue output = default;
-
-            if (first.IsNull) {
-                output = second;
-            } else if (first.TryGetValueAsDreamResource(out _) || first.TryGetValueAsDreamObject<DreamObjectIcon>(out _)) {
-                output = IconOperation(state, BlendType.Add, first, second);
-            } else if (first.TryGetValueAsType(out _) || first.TryGetValueAsProc(out _)) {
-                output = default; // Always errors
-            } else if (second.IsNull) {
-                output = first;
-            } else switch (first.Type) {
-                case DreamValue.DreamValueType.Float: {
-                    float firstFloat = first.MustGetValueAsFloat();
-
-                    if (second.Type == DreamValue.DreamValueType.Float) {
-                        output = new DreamValue(firstFloat + second.MustGetValueAsFloat());
-                    }
-
-                    break;
-                }
-                case DreamValue.DreamValueType.String when second.Type == DreamValue.DreamValueType.String:
-                    output = new DreamValue(first.MustGetValueAsString() + second.MustGetValueAsString());
-                    break;
-            }
-
-            if (output.Type != default) {
-                state.Push(output);
-            } else {
-                ThrowInvalidAddOperation(first, second);
-            }
-
+            state.Push(result);
             return ProcStatus.Continue;
-        }
-
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void ThrowInvalidAddOperation(DreamValue first, DreamValue second) {
-            throw new DMException("Invalid add operation on " + first + " and " + second);
         }
 
         public static ProcStatus Append(DMProcState state) {
@@ -941,40 +900,12 @@ namespace OpenDreamRuntime.Procs {
             using var second = state.Pop();
             using var first = state.GetReferenceValue(reference, peek: true);
 
-            DreamValue result;
-            if (first.TryGetValueAsDreamResource(out _) || first.TryGetValueAsDreamObject<DreamObjectIcon>(out _)) {
-                result = IconOperation(state, BlendType.Add, first, second);
-            } else if (first.TryGetValueAsDreamObject(out var firstObj)) {
-                if (firstObj is DreamObjectPixloc) {
-                    // Assigned back, so an atom's pixloc += moves the atom
-                    var appended = firstObj.OperatorAppend(second);
-                    state.AssignReference(reference, appended);
-                    return appended;
-                }
-
-                if (firstObj != null) {
-                    state.PopReference(reference);
-                    return firstObj.OperatorAppend(second);
-                }
-
-                result = second;
-                result.IncRef();
-            } else if (!second.IsNull) {
-                switch (first.Type) {
-                    case DreamValue.DreamValueType.Float when second.Type == DreamValue.DreamValueType.Float:
-                        result = new DreamValue(first.MustGetValueAsFloat() + second.MustGetValueAsFloat());
-                        break;
-                    case DreamValue.DreamValueType.String when second.Type == DreamValue.DreamValueType.String:
-                        result = new DreamValue(first.MustGetValueAsString() + second.MustGetValueAsString());
-                        break;
-                    default:
-                        throw new DMException("Invalid append operation on " + first + " and " + second);
-                }
-            } else {
-                result = first;
-                result.IncRef();
+            if (!DreamOps.AppendAssigns(first)) {
+                state.PopReference(reference);
+                return DreamOps.Append(first, second, state);
             }
 
+            var result = DreamOps.Append(first, second, state);
             state.AssignReference(reference, result);
             return result;
         }
@@ -998,9 +929,8 @@ namespace OpenDreamRuntime.Procs {
         private static ProcStatus IncrementDecrement(DMProcState state, float adjustment, bool returnPrevious) {
             var reference = state.ReadReference();
             using var value = state.GetReferenceValue(reference, peek: true);
-            DreamValue result = new(value.UnsafeGetValueAsFloat() + adjustment);
+            DreamValue result = DreamOps.Increment(value, adjustment);
 
-            // BYOND coerces every non-number including null to 0 for ++ and --
             state.AssignReference(reference, result);
 
             state.Push(returnPrevious ? value : result);
@@ -1010,93 +940,25 @@ namespace OpenDreamRuntime.Procs {
         public static ProcStatus BitAnd(DMProcState state) {
             using var second = state.Pop();
             using var first = state.Pop();
+            using var result = DreamOps.BitAnd(first, second, state.Proc.ObjectTree);
 
-            if (!first.IsDreamObject<DreamList>() && !first.IsNull && !second.IsNull) {
-                state.Push(new DreamValue(first.MustGetValueAsInteger() & second.MustGetValueAsInteger()));
-            } else if (first.TryGetValueAsDreamList(out var list)) {
-                DreamList newList = state.Proc.ObjectTree.CreateList();
-
-                if (second.TryGetValueAsDreamList(out var secondList)) {
-                    int len = list.GetLength();
-
-                    for (int i = 1; i <= len; i++) {
-                        using var value = list.GetValue(new DreamValue(i));
-
-                        if (secondList.ContainsValue(value)) {
-                            using var associativeValue = list.GetValue(value);
-
-                            newList.AddValue(value);
-                            if (!associativeValue.IsNull) newList.SetValue(value, associativeValue);
-                        }
-                    }
-                } else {
-                    int len = list.GetLength();
-
-                    for (int i = 1; i <= len; i++) {
-                        using var value = list.GetValue(new DreamValue(i));
-
-                        if (value == second) {
-                            using var associativeValue = list.GetValue(value);
-
-                            newList.AddValue(value);
-                            if (!associativeValue.IsNull) newList.SetValue(value, associativeValue);
-                        }
-                    }
-                }
-
-                state.Push(new DreamValue(newList));
-                newList.DecRef();
-            } else {
-                state.Push(new DreamValue(0));
-            }
-
+            state.Push(result);
             return ProcStatus.Continue;
         }
 
         public static ProcStatus BitNot(DMProcState state) {
             using var input = state.Pop();
 
-            if (input.TryGetValueAsInteger(out var value)) {
-                state.Push(new DreamValue((~value) & 0xFFFFFF));
-            } else {
-                if (input.TryGetValueAsDreamObject<DreamObjectMatrix>(out _)) { // TODO ~ on /matrix
-                    throw new NotImplementedException("/matrix does not support the '~' operator yet");
-                }
-
-                state.Push(new DreamValue(16777215)); // 2^24 - 1
-            }
-
+            state.Push(DreamOps.BitNot(input));
             return ProcStatus.Continue;
         }
 
-        public static ProcStatus BitOr(DMProcState state) {                        // x | y
+        public static ProcStatus BitOr(DMProcState state) {
             using var second = state.Pop();
             using var first = state.Pop();
+            using var result = DreamOps.BitOr(first, second, state);
 
-            if (first.IsNull) {
-                state.Push(second);
-            } else if (first.TryGetValueAsDreamObject<DreamObject>(out var firstDreamObject)) {              // Object | y
-                if (!first.IsNull) {
-                    using var result = firstDreamObject.OperatorOr(second, state);
-
-                    state.Push(result);
-                } else {
-                    state.Push(DreamValue.Null);
-                }
-            } else if (!second.IsNull) {                                      // Non-Object | y
-                switch (first.Type) {
-                    case DreamValue.DreamValueType.Float when second.Type == DreamValue.DreamValueType.Float:
-                        state.Push(new DreamValue(first.MustGetValueAsInteger() | second.MustGetValueAsInteger()));
-                        break;
-                    default:
-                        throw new DMException("Invalid or operation on " + first + " and " + second);
-                }
-            } else if (first.TryGetValueAsInteger(out int firstInt)) {
-                state.Push(new DreamValue(firstInt));
-            } else {
-                throw new DMException("Invalid or operation on " + first + " and " + second);
-            }
-
+            state.Push(result);
             return ProcStatus.Continue;
         }
 
@@ -1104,20 +966,7 @@ namespace OpenDreamRuntime.Procs {
             using var second = state.Pop();
             using var first = state.Pop();
 
-            switch (first.Type) {
-                case DreamValue.DreamValueType.DreamObject when first.IsNull:
-                    state.Push(new DreamValue(0));
-                    break;
-                case DreamValue.DreamValueType.Float when second.Type == DreamValue.DreamValueType.Float:
-                    state.Push(new DreamValue(SharedOperations.BitShiftLeft(first.MustGetValueAsInteger(), second.MustGetValueAsInteger())));
-                    break;
-                case DreamValue.DreamValueType.Float when second.IsNull:
-                    state.Push(new DreamValue(first.MustGetValueAsInteger()));
-                    break;
-                default:
-                    throw new DMException($"Invalid bit shift left operation on {first} and {second}");
-            }
-
+            state.Push(DreamOps.BitShiftLeft(first, second));
             return ProcStatus.Continue;
         }
 
@@ -1125,21 +974,7 @@ namespace OpenDreamRuntime.Procs {
             DreamReference reference = state.ReadReference();
             using var second = state.Pop();
             using var first = state.GetReferenceValue(reference, peek: true);
-
-            DreamValue result;
-            switch (first.Type) {
-                case DreamValue.DreamValueType.DreamObject when first.IsNull:
-                    result = new DreamValue(0);
-                    break;
-                case DreamValue.DreamValueType.Float when second.Type == DreamValue.DreamValueType.Float:
-                    result = new DreamValue(SharedOperations.BitShiftLeft(first.MustGetValueAsInteger(), second.MustGetValueAsInteger()));
-                    break;
-                case DreamValue.DreamValueType.Float when second.IsNull:
-                    result = new DreamValue(first.MustGetValueAsInteger());
-                    break;
-                default:
-                    throw new DMException($"Invalid bit shift left operation on {first} and {second}");
-            }
+            DreamValue result = DreamOps.BitShiftLeft(first, second);
 
             state.AssignReference(reference, result);
             state.Push(result);
@@ -1150,20 +985,7 @@ namespace OpenDreamRuntime.Procs {
             using var second = state.Pop();
             using var first = state.Pop();
 
-            switch (first.Type) {
-                case DreamValue.DreamValueType.DreamObject when first.IsNull:
-                    state.Push(new DreamValue(0));
-                    break;
-                case DreamValue.DreamValueType.Float when second.Type == DreamValue.DreamValueType.Float:
-                    state.Push(new DreamValue(SharedOperations.BitShiftRight(first.MustGetValueAsInteger(), second.MustGetValueAsInteger())));
-                    break;
-                case DreamValue.DreamValueType.Float when second.IsNull:
-                    state.Push(new DreamValue(first.MustGetValueAsInteger()));
-                    break;
-                default:
-                    throw new DMException($"Invalid bit shift right operation on {first} and {second}");
-            }
-
+            state.Push(DreamOps.BitShiftRight(first, second));
             return ProcStatus.Continue;
         }
 
@@ -1171,21 +993,7 @@ namespace OpenDreamRuntime.Procs {
             var reference = state.ReadReference();
             using var second = state.Pop();
             using var first = state.GetReferenceValue(reference, peek: true);
-
-            DreamValue result;
-            switch (first.Type) {
-                case DreamValue.DreamValueType.DreamObject when first.IsNull:
-                    result = new DreamValue(0);
-                    break;
-                case DreamValue.DreamValueType.Float when second.Type == DreamValue.DreamValueType.Float:
-                    result = new DreamValue(SharedOperations.BitShiftRight(first.MustGetValueAsInteger(), second.MustGetValueAsInteger()));
-                    break;
-                case DreamValue.DreamValueType.Float when second.IsNull:
-                    result = new DreamValue(first.MustGetValueAsInteger());
-                    break;
-                default:
-                    throw new DMException($"Invalid bit shift right operation on {first} and {second}");
-            }
+            DreamValue result = DreamOps.BitShiftRight(first, second);
 
             state.AssignReference(reference, result);
             state.Push(result);
@@ -1195,7 +1003,7 @@ namespace OpenDreamRuntime.Procs {
         public static ProcStatus BitXor(DMProcState state) {
             using var second = state.Pop();
             using var first = state.Pop();
-            using var result = BitXorValues(state.Proc.ObjectTree, first, second);
+            using var result = DreamOps.BitXor(first, second, state.Proc.ObjectTree);
 
             state.Push(result);
             return ProcStatus.Continue;
@@ -1205,7 +1013,7 @@ namespace OpenDreamRuntime.Procs {
             using var second = state.Pop();
             DreamReference reference = state.ReadReference();
             using var first = state.GetReferenceValue(reference, peek: true);
-            using var result = BitXorValues(state.Proc.ObjectTree, first, second);
+            using var result = DreamOps.BitXor(first, second, state.Proc.ObjectTree);
 
             state.AssignReference(reference, result);
             state.Push(result);
@@ -1247,33 +1055,13 @@ namespace OpenDreamRuntime.Procs {
             var reference = state.ReadReference();
             using var second = state.Pop();
             using var first = state.GetReferenceValue(reference, peek: true);
+            bool assigns = DreamOps.CombineAssigns(first);
+            using var result = DreamOps.Combine(first, second);
 
-            DreamValue result;
-            if (first.TryGetValueAsDreamObject(out var firstObj)) {
-                if (firstObj != null) {
-                    using var opResult = firstObj.OperatorCombine(second);
-
-                    state.PopReference(reference);
-                    state.Push(opResult);
-                    return ProcStatus.Continue;
-                } else {
-                    result = second;
-                }
-            } else if (!second.IsNull) {
-                if (first.TryGetValueAsInteger(out var firstInt) && second.TryGetValueAsInteger(out var secondInt)) {
-                    result = new DreamValue(firstInt | secondInt);
-                } else if (first.IsNull) {
-                    result = second;
-                } else {
-                    throw new DMException("Invalid combine operation on " + first + " and " + second);
-                }
-            } else if (first.Type == DreamValue.DreamValueType.Float) {
-                result = first;
-            } else {
-                throw new DMException("Invalid combine operation on " + first + " and " + second);
-            }
-
-            state.AssignReference(reference, result);
+            if (assigns)
+                state.AssignReference(reference, result);
+            else
+                state.PopReference(reference);
             state.Push(result);
             return ProcStatus.Continue;
         }
@@ -1287,34 +1075,9 @@ namespace OpenDreamRuntime.Procs {
 
             using var second = state.Pop();
             using var first = state.Pop();
+            using var result = DreamOps.Divide(first, second, state);
 
-            switch (first.Type) {
-                case DreamValue.DreamValueType.DreamObject when first.IsNull:
-                    state.Push(new DreamValue(0));
-                    break;
-                case DreamValue.DreamValueType.Float when second.IsNull:
-                    throw new DMException($"Attempted to divide {first} by null");
-                case DreamValue.DreamValueType.Float when second.Type == DreamValue.DreamValueType.Float:
-                    var secondFloat = second.MustGetValueAsFloat();
-                    if (secondFloat == 0) {
-                        throw new DMException("Division by zero");
-                    }
-
-                    state.Push(new DreamValue(first.MustGetValueAsFloat() / secondFloat));
-                    break;
-                case DreamValue.DreamValueType.Float when second.TryGetValueAsDreamObject<DreamObjectVector>(out _):
-                    state.Push(first); // A number divided by a vector stays the same, as in BYOND
-                    break;
-                case DreamValue.DreamValueType.DreamObject:
-                    var result = first.MustGetValueAsDreamObject()!.OperatorDivide(second, state);
-
-                    state.Push(result);
-                    result.Dispose();
-                    break;
-                default:
-                    throw new DMException($"Invalid divide operation on {first} and {second}");
-            }
-
+            state.Push(result);
             return ProcStatus.Continue;
         }
 
@@ -1322,24 +1085,10 @@ namespace OpenDreamRuntime.Procs {
             var reference = state.ReadReference();
             using var second = state.Pop();
             using var first = state.GetReferenceValue(reference, peek: true);
+            using var result = DreamOps.DivideRef(first, second, state);
 
-            if (first.TryGetValueAsFloat(out var firstFloat) || first.IsNull) {
-                if (second.TryGetValueAsDreamObject<DreamObjectVector>(out _))
-                    throw new DMException($"Undefined operation: {first.Stringify()} /= {second}");
-
-                var secondFloat = second.UnsafeGetValueAsFloat(); // Non-numbers are always treated as 0 here
-                DreamValue result = new DreamValue(firstFloat / secondFloat);
-                state.AssignReference(reference, result);
-                state.Push(result);
-            } else if (first.TryGetValueAsDreamObject<DreamObject>(out var firstDreamObject)) {
-                using var result = firstDreamObject.OperatorDivideRef(second, state);
-
-                state.AssignReference(reference, result);
-                state.Push(result);
-            } else {
-                throw new DMException($"Invalid divide operation on {first} and {second}");
-            }
-
+            state.AssignReference(reference, result);
+            state.Push(result);
             return ProcStatus.Continue;
         }
 
@@ -1347,30 +1096,13 @@ namespace OpenDreamRuntime.Procs {
             var reference = state.ReadReference();
             using var second = state.Pop();
             using var first = state.GetReferenceValue(reference, peek: true);
+            bool assigns = DreamOps.MaskAssigns(first);
+            using var result = DreamOps.Mask(first, second);
 
-            DreamValue result;
-            switch (first.Type) {
-                case DreamValue.DreamValueType.DreamObject when !first.IsNull: {
-                    using var opResult = first.MustGetValueAsDreamObject()!.OperatorMask(second);
-
-                    state.PopReference(reference);
-                    state.Push(opResult);
-                    return ProcStatus.Continue;
-                }
-                case DreamValue.DreamValueType.DreamObject: // null
-                    result = new DreamValue(0);
-                    break;
-                case DreamValue.DreamValueType.Float when second.Type == DreamValue.DreamValueType.Float:
-                    result = new DreamValue(first.MustGetValueAsInteger() & second.MustGetValueAsInteger());
-                    break;
-                case DreamValue.DreamValueType.Float when second.IsNull:
-                    result = new DreamValue(0);
-                    break;
-                default:
-                    throw new DMException("Invalid mask operation on " + first + " and " + second);
-            }
-
-            state.AssignReference(reference, result);
+            if (assigns)
+                state.AssignReference(reference, result);
+            else
+                state.PopReference(reference);
             state.Push(result);
             return ProcStatus.Continue;
         }
@@ -1378,8 +1110,8 @@ namespace OpenDreamRuntime.Procs {
         public static ProcStatus Modulus(DMProcState state) {
             using var second = state.Pop();
             using var first = state.Pop();
+            using var result = DreamOps.Modulus(first, second);
 
-            using var result = ModulusValues(first, second);
             state.Push(result);
             return ProcStatus.Continue;
         }
@@ -1387,8 +1119,8 @@ namespace OpenDreamRuntime.Procs {
         public static ProcStatus ModulusModulus(DMProcState state) {
             using var second = state.Pop();
             using var first = state.Pop();
+            using var result = DreamOps.ModulusModulus(first, second);
 
-            using var result = ModulusModulusValues(first, second);
             state.Push(result);
             return ProcStatus.Continue;
         }
@@ -1397,7 +1129,7 @@ namespace OpenDreamRuntime.Procs {
             using var second = state.Pop();
             var reference = state.ReadReference();
             using var first = state.GetReferenceValue(reference, peek: true);
-            using var result = ModulusValues(first, second, inPlace: true);
+            using var result = DreamOps.Modulus(first, second, inPlace: true);
 
             state.AssignReference(reference, result);
             state.Push(result);
@@ -1408,7 +1140,7 @@ namespace OpenDreamRuntime.Procs {
             using var second = state.Pop();
             var reference = state.ReadReference();
             using var first = state.GetReferenceValue(reference, peek: true);
-            using var result = ModulusModulusValues(first, second, inPlace: true);
+            using var result = DreamOps.ModulusModulus(first, second, inPlace: true);
 
             state.AssignReference(reference, result);
             state.Push(result);
@@ -1423,18 +1155,9 @@ namespace OpenDreamRuntime.Procs {
 
             using var second = state.Pop();
             using var first = state.Pop();
+            using var result = DreamOps.Multiply(first, second, state);
 
-            if (first.TryGetValueAsFloat(out var firstFloat) || first.IsNull) {
-                var secondFloat = second.UnsafeGetValueAsFloat(); // Non-numbers are always treated as 0 here
-                state.Push(new DreamValue(firstFloat * secondFloat));
-            } else if (first.TryGetValueAsDreamObject<DreamObject>(out var firstDreamObject)) {
-                using var result = firstDreamObject.OperatorMultiply(second, state);
-
-                state.Push(result);
-            } else {
-                throw new DMException($"Invalid multiply operation on {first} and {second}");
-            }
-
+            state.Push(result);
             return ProcStatus.Continue;
         }
 
@@ -1442,42 +1165,18 @@ namespace OpenDreamRuntime.Procs {
             var reference = state.ReadReference();
             using var second = state.Pop();
             using var first = state.GetReferenceValue(reference, peek: true);
-            DreamValue result;
-
-            if (first.TryGetValueAsFloat(out var firstFloat) || first.IsNull) {
-                var secondFloat = second.UnsafeGetValueAsFloat(); // Non-numbers are always treated as 0 here
-
-                result = new DreamValue(firstFloat * secondFloat);
-            } else if (first.TryGetValueAsDreamResource(out _) || first.TryGetValueAsDreamObject<DreamObjectIcon>(out _)) {
-                result = IconOperation(state, BlendType.Multiply, first, second);
-            } else if (first.TryGetValueAsDreamObject<DreamObject>(out var firstDreamObject)) {
-                result = firstDreamObject.OperatorMultiplyRef(second, state);
-            } else {
-                throw new DMException($"Invalid multiply operation on {first} and {second}");
-            }
+            using var result = DreamOps.MultiplyRef(first, second, state);
 
             state.AssignReference(reference, result);
             state.Push(result);
-            result.Dispose();
             return ProcStatus.Continue;
         }
 
         public static ProcStatus Negate(DMProcState state) {
             using var first = state.Pop();
-            if (first.TryGetValueAsDreamObject<DreamObjectVector>(out var vector)) {
-                using var negated = new DreamValue(vector.Negated());
-                state.Push(negated);
-                return ProcStatus.Continue;
-            }
+            using var result = DreamOps.Negate(first);
 
-            if (first.TryGetValueAsDreamObject<DreamObjectPixloc>(out _)) {
-                state.Push(new DreamValue(-0f)); // As BYOND
-                return ProcStatus.Continue;
-            }
-
-            float value = first.UnsafeGetValueAsFloat();
-
-            state.Push(new DreamValue(value == 0 ? 0 : -value)); // BYOND gives 0, not -0
+            state.Push(result);
             return ProcStatus.Continue;
         }
 
@@ -1485,12 +1184,7 @@ namespace OpenDreamRuntime.Procs {
             using var second = state.Pop();
             using var first = state.Pop();
 
-            if (!first.TryGetValueAsFloat(out var floatFirst) && !first.IsNull)
-                throw new DMException($"Invalid power operation on {first} and {second}");
-
-            var floatSecond = second.UnsafeGetValueAsFloat(); // Non-numbers treated as 0 here
-
-            state.Push(new DreamValue(MathF.Pow(floatFirst, floatSecond)));
+            state.Push(DreamOps.Power(first, second));
             return ProcStatus.Continue;
         }
 
@@ -1498,34 +1192,13 @@ namespace OpenDreamRuntime.Procs {
             var reference = state.ReadReference();
             using var second = state.Pop();
             using var first = state.GetReferenceValue(reference, peek: true);
+            bool assigns = DreamOps.RemoveAssigns(first);
+            using var result = DreamOps.Remove(first, second);
 
-            DreamValue result;
-            switch (first.Type) {
-                case DreamValue.DreamValueType.DreamObject when !first.IsNull: {
-                    var firstObject = first.MustGetValueAsDreamObject()!;
-                    using var opResult = firstObject.OperatorRemove(second);
-
-                    // Assigned back, so an atom's pixloc -= moves the atom
-                    if (firstObject is DreamObjectPixloc)
-                        state.AssignReference(reference, opResult);
-                    else
-                        state.PopReference(reference);
-                    state.Push(opResult);
-                    return ProcStatus.Continue;
-                }
-                case DreamValue.DreamValueType.DreamObject when first.IsNull: // null is treated as 0
-                case DreamValue.DreamValueType.Float:
-                    if (second.Type != DreamValue.DreamValueType.Float && !second.IsNull)
-                        goto default;
-
-                    // UnsafeGetValueAsFloat() so that null is treated as 0.
-                    result = new DreamValue(first.UnsafeGetValueAsFloat() - second.UnsafeGetValueAsFloat());
-                    break;
-                default:
-                    throw new DMException($"Invalid remove operation on {first} and {second}");
-            }
-
-            state.AssignReference(reference, result);
+            if (assigns)
+                state.AssignReference(reference, result);
+            else
+                state.PopReference(reference);
             state.Push(result);
             return ProcStatus.Continue;
         }
@@ -1538,23 +1211,9 @@ namespace OpenDreamRuntime.Procs {
 
             using var second = state.Pop();
             using var first = state.Pop();
-            DreamValue output = default;
+            using var result = DreamOps.Subtract(first, second, state);
 
-            if (first.TryGetValueAsFloat(out var firstFloat) || first.IsNull) {
-                if (second.TryGetValueAsFloat(out var secondFloat) || second.IsNull) {
-                    output = new(firstFloat - secondFloat);
-                }
-            } else if (first.TryGetValueAsDreamObject<DreamObject>(out var firstObject)) {
-                output = firstObject.OperatorSubtract(second, state);
-            }
-
-            if (output.Type != default) {
-                state.Push(output);
-                output.Dispose();
-            } else {
-                throw new DMException($"Invalid subtract operation on {first} and {second}");
-            }
-
+            state.Push(result);
             return ProcStatus.Continue;
         }
 
@@ -3277,93 +2936,6 @@ namespace OpenDreamRuntime.Procs {
             }
         }
 
-        [MustDisposeResource]
-        private static DreamValue BitXorValues(DreamObjectTree objectTree, DreamValue first, DreamValue second) {
-            if (first.TryGetValueAsDreamList(out var list)) {
-                DreamList newList = objectTree.CreateList();
-                List<DreamValue> values;
-
-                if (second.TryGetValueAsDreamList(out var secondList)) {
-                    values = secondList.EnumerateValues().ToList();
-                } else {
-                    values = new List<DreamValue> { second };
-                }
-
-                foreach (DreamValue value in values) {
-                    bool inFirstList = list.ContainsValue(value);
-                    bool inSecondList = secondList?.ContainsValue(value) == true;
-
-                    if (inFirstList ^ inSecondList) {
-                        newList.AddValue(value);
-
-                        using var associatedValue = inFirstList ? list.GetValue(value) : secondList?.GetValue(value) ?? DreamValue.Null;
-                        if (!associatedValue.IsNull) newList.SetValue(value, associatedValue);
-                    }
-                }
-
-                return new DreamValue(newList);
-            }
-
-            switch (first.Type) {
-                case DreamValue.DreamValueType.Float when second.Type == DreamValue.DreamValueType.Float:
-                    return new DreamValue(first.MustGetValueAsInteger() ^ second.MustGetValueAsInteger());
-                case DreamValue.DreamValueType.DreamObject when first.IsNull && second.IsNull:
-                    return DreamValue.Null;
-                case DreamValue.DreamValueType.DreamObject when first.IsNull && second.Type == DreamValue.DreamValueType.Float:
-                    return new DreamValue(second.MustGetValueAsInteger());
-                case DreamValue.DreamValueType.Float when second.IsNull:
-                    return new DreamValue(first.MustGetValueAsInteger());
-                default:
-                    throw new DMException($"Invalid xor operation on {first} and {second}");
-            }
-        }
-
-        /// <summary>% and %% of a vector, or of a pixloc as vector(x, y). Only a vector changes in place.</summary>
-        private static bool TryVectorModulus(DreamValue first, DreamValue second, bool fractional, bool inPlace, out DreamValue result) {
-            if (first.TryGetValueAsDreamObject<DreamObjectVector>(out var vector)) {
-                result = vector.Modulus(second, fractional, inPlace);
-                return true;
-            }
-
-            if (first.TryGetValueAsDreamObject<DreamObjectPixloc>(out var pixloc)) {
-                result = pixloc.Modulus(second, fractional);
-                return true;
-            }
-
-            result = default;
-            return false;
-        }
-
-        [MustDisposeResource]
-        private static DreamValue ModulusValues(DreamValue first, DreamValue second, bool inPlace = false) {
-            if (TryVectorModulus(first, second, false, inPlace, out var vectorResult))
-                return vectorResult;
-
-            if (first.TryGetValueAsInteger(out var firstInt) || first.IsNull) {
-                if (second.TryGetValueAsInteger(out var secondInt)) {
-                    return new DreamValue(firstInt % secondInt);
-                }
-            }
-
-            throw new DMException($"Invalid modulus operation on {first} and {second}");
-        }
-
-        [MustDisposeResource]
-        private static DreamValue ModulusModulusValues(DreamValue first, DreamValue second, bool inPlace = false) {
-            if (TryVectorModulus(first, second, true, inPlace, out var vectorResult))
-                return vectorResult;
-
-            if (first.TryGetValueAsFloat(out var firstFloat) && second.TryGetValueAsFloat(out var secondFloat)) {
-                // BYOND docs say that A %% B is equivalent to B * fract(A/B)
-                // BREAKING CHANGE: The floating point precision is slightly different between OD and BYOND, giving slightly different values
-                var fraction = firstFloat / secondFloat;
-                fraction -= MathF.Truncate(fraction);
-                return new DreamValue(fraction * secondFloat);
-            }
-
-            throw new DMException("Invalid modulusmodulus operation on " + first + " and " + second);
-        }
-
         /// <summary>
         /// gradient() as in BYOND. A number before a color is its position, and a number with no color is a transparent stop.
         /// Colors without a position are spaced evenly between their neighbors, from 0 to 1.
@@ -3509,20 +3081,6 @@ namespace OpenDreamRuntime.Procs {
                 var vector = space == SharedOperations.ColorSpace.HSV ? Color.ToHsv(color) : Color.ToHsl(color);
                 return (vector.X * 360, vector.Y * 100, vector.Z * 100);
             }
-        }
-
-        private static DreamValue IconOperation(DMProcState state, BlendType blendType, DreamValue icon, DreamValue blend) {
-            // Create a new /icon and blend it
-            // Note that BYOND creates something other than an /icon, but it behaves the same as one in most reasonable interactions
-            var iconObj = state.Proc.ObjectTree.CreateObject<DreamObjectIcon>(state.Proc.ObjectTree.Icon);
-            if (!state.Proc.DreamResourceManager.TryLoadIcon(icon, out var from)) {
-                iconObj.DecRef();
-                throw new DMException($"Failed to create an icon from {from}");
-            }
-
-            iconObj.Icon.InsertStates(from, DreamValue.Null, DreamValue.Null, DreamValue.Null);
-            DreamProcNativeIcon.Blend(iconObj.Icon, blend, blendType, 0, 0);
-            return new DreamValue(iconObj);
         }
 
         #endregion Helpers
