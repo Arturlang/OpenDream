@@ -394,8 +394,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             Appearance = startAppearance;
 
         // In a tick, CurTime is that tick's start; the next frame draws at the next tick's time. Started at CurTime,
-        // the first frame was one tick in, and the animation ended one tick early (BYOND shows its start first).
-        var now = gameTiming.InSimulation ? gameTiming.CurTime + gameTiming.TickPeriod : gameTiming.CurTime;
+        // the first frame was a tick in and the animation ended a tick early. BYOND's easing film fits half a tick:
+        // its first frame comes on average half a frame after the update (client cases easing and animstart).
+        var now = gameTiming.InSimulation ? gameTiming.CurTime + gameTiming.TickPeriod / 2 : gameTiming.CurTime;
         TimeSpan start = now + TimeSpan.FromMilliseconds(delay * 100);
         // A state at this animate()'s own end came with it: those vars were not set after the old animation
         if (_setAfterAppearance != null)
