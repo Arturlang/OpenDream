@@ -19,14 +19,14 @@ H = HERE.parent
 sys.path.insert(0, str(H))
 sys.path.insert(0, str(H / "smoke"))
 import smoke  # noqa: E402
-from probe import Probe, ProbeError  # noqa: E402
+from probe import Probe, ProbeError, slot_name  # noqa: E402
 
 OUT = H / "out"
 TOUR = OUT / "tour"
 # Its own TGMC worktree (branch od-tour), so work in progress in the main checkout does not break the tour
 GAME = Path(os.environ.get("OD_TOUR_GAME", r"E:\GithubRepos\TerraGov-Marine-Corps-odtour"))
 GOLDEN = Path(os.environ.get("OD_TOUR_GOLDEN", r"E:\ToolData\AI-tools\opendream\tour_golden"))
-PROMPT_DIR = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / "odprompt"
+PROMPT_DIR = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / slot_name("odprompt")
 SIZE = (1280, 800)
 STEP_TIMEOUT = 120
 
@@ -203,7 +203,7 @@ def run(engine, work, build):
     if engine == "od":
         probe = Probe("odprobe", timeout=20)
         odh("play", work, "--dme", "odtour.dme", *([] if build else ["--no-build"]), "--cvar", probe.cvar,
-            "--cvar", "opendream.test_prompt_dir=odprompt")
+            "--cvar", f"opendream.test_prompt_dir={slot_name('odprompt')}")
     else:
         odh("stop", "by")
         dmb = work / "odtour.dmb"
