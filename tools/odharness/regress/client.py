@@ -1177,8 +1177,9 @@ def run_animloop(case, golden):
     odh("scene", case, 700, 700, "--od-only", "--wait", 1, "--cvar", p.cvar)
     try:
         p.wait_ready()
-        # A cycle is 8 s: a 1 s rest, the passes (up to 1.8 s), then nothing. 10.6 s hold a rest and a whole cycle.
-        rows = track(p, "dot", 10600)
+        # A cycle is 5 s: a 1 s rest, the passes (up to 1.8 s), then nothing. From any start, 10 s hold a whole rest
+        # and the 2.6 s after it (the worst case starts just inside a rest: 1 + 5 + 1 + 2.6).
+        rows = track(p, "dot", 10000)
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
     names = ["no loop", "loop=0", "loop=1", "loop=2", "loop=3", "loop=-1", "1 step loop=3"]
@@ -1195,7 +1196,7 @@ def run_animloop(case, golden):
                 break
             since = None
     if j0 is None or rows[-1][0] - rows[j0][0] < 2600:
-        return [f"{case}: no rest and whole cycle in 10.6 s"]
+        return [f"{case}: no rest and whole cycle in 10 s"]
     fails = []
     t_start = rows[j0][0]
     # animate(D) and pixel_y = 0 1 s before the start: the loop=-1 dot (still moving) and the one-step dot (at the
@@ -1206,7 +1207,7 @@ def run_animloop(case, golden):
             fails.append(f"{case}: {names[k]} dot not at 0 after animate(D) and pixel_y = 0 ({late[0]} ms before the "
                          f"start), BYOND at once")
     want = [1, 1, 1, 2, 3, None, 1]
-    cycle = [r for r in rows[j0:] if r[0] - t_start < 5500]
+    cycle = [r for r in rows[j0:] if r[0] - t_start < 3900]  # before the next rest
     for k, name in enumerate(names):
         if want[k] is None:
             continue

@@ -1,4 +1,4 @@
-// animate() loop counts. One dot a column, started together every 8 s after 1 s at rest at the bottom (animate(D) to
+// animate() loop counts. One dot a column, started together every 5 s after 1 s at rest at the bottom (animate(D) to
 // stop, then pixel_y = 0). Columns 1-6 go up 96 px and down again (two steps of 0.3 s), so each pass shows:
 //   1: no loop argument   2: loop = 0   3: loop = 1   4: loop = 2   5: loop = 3   6: loop = -1
 //   7: one step up, loop = 3
@@ -58,4 +58,4 @@ var/global/animloop_started = FALSE
 			// One step: each pass starts where the last one ended, so nothing shows after the first
 			D = dots[7]
 			animate(D, pixel_y = 96, time = 3, loop = 3)
-			sleep(70)
+			sleep(40)
