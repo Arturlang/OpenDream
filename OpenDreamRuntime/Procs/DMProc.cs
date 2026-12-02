@@ -429,8 +429,8 @@ public sealed class DMProcState : ProcState {
 
     public DMProcState() { }
 
-    /// <remarks>This handles spawn() threads</remarks>
-    private DMProcState(DMProcState other, DreamThread thread) {
+    /// <summary>A copy of a running state for a spawn() thread</summary>
+    private void InitializeSpawn(DMProcState other, DreamThread thread) {
         base.Initialize(thread, other.WaitFor);
         _proc = other._proc;
         Instance = other.Instance;
@@ -604,7 +604,10 @@ public sealed class DMProcState : ProcState {
     public DreamThread Spawn() {
         var thread = new DreamThread(Proc.ToString());
 
-        var state = new DMProcState(this, thread);
+        // From the pool, as a call: a new state has a 256-slot local array (6 KB), and TGMC spawns all the time
+        if (!Pool.TryPop(out var state))
+            state = new DMProcState();
+        state.InitializeSpawn(this, thread);
         thread.PushProcState(state);
 
         return thread;

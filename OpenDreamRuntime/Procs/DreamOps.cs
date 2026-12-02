@@ -972,8 +972,14 @@ public static class DreamOps {
     /// "text [a] more [b]": fills the interpolations into unformattedString and runs the text macros.
     /// The interps are borrowed.
     /// </summary>
+    // One builder kept between calls: a new one each time (with its buffers) was a tenth of the server's garbage
+    [ThreadStatic] private static StringBuilder? _formatBuilder;
+
     public static string FormatString(string unformattedString, ReadOnlySpan<DreamValue> interps, DMProcState state) {
-        StringBuilder formattedString = new StringBuilder();
+        // Taken while in use: an interpolated value can run DM code that formats a string too
+        StringBuilder formattedString = _formatBuilder ?? new StringBuilder(256);
+        _formatBuilder = null;
+        formattedString.Clear();
 
         FormatSuffix? postPrefix = null; // Prefix that needs the effects of a suffix
 
@@ -1201,7 +1207,10 @@ public static class DreamOps {
             }
         }
 
-        return formattedString.ToString();
+        var formatted = formattedString.ToString();
+        if (formattedString.Capacity <= 8192)
+            _formatBuilder = formattedString;
+        return formatted;
     }
 
     /// <summary>addtext() and other joins of many values: the text values in order, others give nothing</summary>

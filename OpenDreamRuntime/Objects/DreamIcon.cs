@@ -28,6 +28,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
 
     private IconResource? _cachedDMI;
     private IconResource? _cachedPixels;
+    [ThreadStatic] private static Rgba32[]? _frameScratch;
 
     private int FrameCount => States.Values.Sum(state => state.Frames * DMIParser.GetExportedDirectionCount(state.Directions));
 
@@ -601,8 +602,11 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
     private ParsedDMIFrame[] DrawFrames(Rgba32[] pixels, int firstFrameIndex, List<IconFrame> frames, AtomDirection dir, int imageSpan, int frameColumns) {
         ParsedDMIFrame[] newFrames = new ParsedDMIFrame[frames.Count];
 
-        // Operations work on one frame at a time, in frame coordinates (0,0 is the top left of the frame)
-        Rgba32[] framePixels = new Rgba32[Width * Height];
+        // Operations work on one frame at a time, in frame coordinates (0,0 is the top left of the frame).
+        // The scratch frame is kept: a new one for each state and direction was 120 arrays for one mob sheet.
+        if (_frameScratch == null || _frameScratch.Length != Width * Height)
+            _frameScratch = new Rgba32[Width * Height];
+        Rgba32[] framePixels = _frameScratch;
         var frameBounds = UIBox2i.FromDimensions(0, 0, Width, Height);
 
         for (var frameIndex = 0; frameIndex < frames.Count; frameIndex++) {

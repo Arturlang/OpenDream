@@ -579,7 +579,16 @@ def load_net():
     return {m.group(1): float(m.group(2)) for m in re.finditer(r"^robust_net_(sent_\w+) ([\d.e+]+)$", text, re.M)}
 
 
-def load_run(engine, game, dme, trace_phases=(), clients=1):
+def alloc_server(pid, secs, name):
+    """Captures the OD server's allocations for secs (dotnet-trace gc-verbose: one sample for each ~100 KB
+    allocated, with its type and stack). Rank it with: dotnet run --project alloctop -- <file> [topN] [frames]"""
+    out = OUT / f"{name}.nettrace"
+    subprocess.run(["dotnet-trace", "collect", "-p", str(pid), "--profile", "gc-verbose",
+                    "--duration", f"00:00:00:{secs:02d}", "-o", str(out)], check=True, capture_output=True)
+    return out
+
+
+def load_run(engine, game, dme, trace_phases=(), clients=1, alloc_phases=()):
     """Runs the director to DONE. Each phase: the director's own numbers, and CPU seconds and memory of the
     server process between its begin and end lines."""
     plog = game / f"load_{engine}.log"
@@ -604,6 +613,8 @@ def load_run(engine, game, dme, trace_phases=(), clients=1):
                         phases["boot_s"] = now - t0
                     open_phase = (parts[1], now, cpu, load_net() if engine == "od" and clients else {},
                                   load_kinds() if engine == "od" and clients else {})
+                    if parts[1] in alloc_phases and engine == "od":
+                        threading.Thread(target=alloc_server, args=(pid, 10, f"alloc_{parts[1]}"), daemon=True).start()
                     if parts[1] in trace_phases and engine == "od":
                         threading.Thread(target=trace_server, args=(pid, 10, f"load_{parts[1]}"), daemon=True).start()
                 elif parts[0] == "PHASE" and parts[2] == "end" and open_phase:
@@ -719,7 +730,8 @@ def load_report(res, base=None):
 def cmd_load(a):
     """load [--client] [--engines od|byond,od] [--save NAME] [--baseline NAME] [--with NAME] [--trace PHASE]:
     --client connects one client that watches the place as an observer (the server then sends it the fight);
-    --clients N connects N (OD only). --trace a,b samples the OD server for 10 s from the start of each phase.
+    --clients N connects N (OD only). --trace a,b samples the OD server for 10 s from the start of each phase;
+    --alloc a,b captures its allocations the same way (out/perf/alloc_<phase>.nettrace, read with alloctop).
     --with NAME shows a saved run of the other engine beside this one (BYOND is run once, then kept)."""
     game = Path(opt(a, "--game", LOAD_GAME)).resolve()
     engines = opt(a, "--engines", "od").split(",")
@@ -734,7 +746,7 @@ def cmd_load(a):
         secs = load_compile(e, game, dme)
         if secs:
             print(f"{e}: compiled in {secs:.0f} s", flush=True)
-        res[e] = load_run(e, game, dme, opt(a, "--trace", "").split(","), clients)
+        res[e] = load_run(e, game, dme, opt(a, "--trace", "").split(","), clients, opt(a, "--alloc", "").split(","))
         res[e]["compile_s"] = secs
         print(f"{e}: run took {res[e]['total_s']:.0f} s", flush=True)
     save("load", opt(a, "--save", f"latest_clients{clients}" if clients else "latest"), res)

@@ -1858,6 +1858,23 @@ internal static class DreamProcNativeRoot {
     /// The arguments go from the last to the first; the items of one list argument go from the first.
     /// </summary>
     private static DreamValue MinMax(NativeProc.Bundle bundle, bool isMax) {
+        // Numbers only, the usual call: no lists
+        if (bundle.Arguments.Length > 1) {
+            var numbers = true;
+            float best = 0;
+            for (int i = 0; i < bundle.Arguments.Length; i++) {
+                if (!bundle.Arguments[i].TryGetValueAsFloat(out var number) || float.IsNaN(number)) {
+                    numbers = false;
+                    break;
+                }
+
+                best = i == 0 ? number : (isMax ? MathF.Max(best, number) : MathF.Min(best, number));
+            }
+
+            if (numbers)
+                return new DreamValue(best);
+        }
+
         List<DreamValue> values;
         bool fromEnd = true;
         if (bundle.Arguments.Length == 1) {
