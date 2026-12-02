@@ -15,7 +15,8 @@ next to this file, so commands can be issued one at a time from any shell.
   film       <od|by> <ms> <name>                       fast shots in one process for ms -> out/<name>_<engine>/<ms>.png
   click      <od|by|both> X Y [--right] [--double] [--hover]  click at client-area coords (--hover: move only)
   hold       <od|by|both> <KEY> [ms]                  hold a key with auto-repeat, then release
-  key        <od|by|both> KEYS                         SendKeys-syntax keys to the window
+  key        <od|by|both> KEYS [--no-activate]         SendKeys-syntax keys to the window (--no-activate: to the focused one)
+  focus      <od|by>                                   active window and focused control as JSON
   windows    [od|by|both]                              list visible top-level windows (popups included), with hwnd
   close      <od|by> --title hwnd:N                    close one of those windows
   menus      <od|by> [dir]                             open native popup menus as JSON; dir: screen shot of each
@@ -269,19 +270,34 @@ def cmd_click(a):
         time.sleep(0.3)
 
 
+def no_activate(a):
+    """--no-activate: send keys to whatever window of the client has the focus now (it must be in front)"""
+    if "--no-activate" not in a:
+        return a, ()
+    return [x for x in a if x != "--no-activate"], ("-NoActivate",)
+
+
 def cmd_key(a):
+    a, extra = no_activate(a)
     for e, pid in engines(a[0]):
-        print(e, ps("key", pid, "-Keys", a[1]))
+        print(e, ps("key", pid, "-Keys", a[1], *extra))
 
 
 def cmd_hold(a):
     """hold <od|by|both> <key letter or vk number> [ms]: hold a key down (with auto-repeat), then release"""
+    a, extra = no_activate(a)
     which, key = a[0], a[1]
     vk = ord(key.upper()) if len(key) == 1 else int(key, 0)
     ms = a[2] if len(a) > 2 else "1000"
     for e, pid in engines(which):
-        print(e, ps("hold", pid, "-Vk", vk, "-Ms", ms))
+        print(e, ps("hold", pid, "-Vk", vk, "-Ms", ms, *extra))
         time.sleep(0.5)
+
+
+def cmd_focus(a):
+    """focus <od|by>: the active window and focused control as JSON (no input, no focus change)"""
+    for e, pid in engines(a[0] if a else "by"):
+        print(ps("focus", pid))
 
 
 def cmd_seq(a):
