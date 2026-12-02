@@ -158,6 +158,12 @@ internal sealed partial class ContextMenuPopup : Popup {
         return icons;
     }
 
+    /// <summary>The entry the keys highlight, -1 for none</summary>
+    public int Hilite { get; private set; } = -1;
+
+    /// <summary>The open verb submenu, if any</summary>
+    public VerbMenuPopup? OpenVerbMenu => _currentVerbMenu is { Visible: true } ? _currentVerbMenu : null;
+
     /// <summary>For the test probe: point at an entry as the mouse does, and give the verbs its submenu shows</summary>
     public List<string>? ActivateItem(int index) {
         if (index < 0 || index >= ContextMenu.ChildCount || ContextMenu.GetChild(index) is not ContextMenuItem item)

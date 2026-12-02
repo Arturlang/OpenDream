@@ -1,0 +1,77 @@
+// Keys in the right-click menu. The tile east of the player holds apple, apricot and banana (drawn in that order,
+// top first) on a floor, so the menu reads: apple, apricot, banana, floor. Each takes the verbs Alpha, Another,
+// Beta and Gamma. drive.py writes go.txt with a step number before it opens the menu; a verb that runs notes
+// "N call=<verb> <target>" in events_<engine>.txt.
+#ifdef OPENDREAM
+#define ENGINE "od"
+#else
+#define ENGINE "byond"
+#endif
+
+/world
+	view = 3
+	maxx = 7
+	maxy = 7
+	maxz = 1
+	turf = /turf/floor
+
+/turf/floor
+	name = "floor"
+	icon = 'arrow.dmi'
+	icon_state = "floor"
+
+/obj/thing
+	icon = 'arrow.dmi'
+	icon_state = "dot"
+
+/mob
+	icon = 'arrow.dmi'
+	icon_state = "arrow"
+
+var/global/step = 0
+
+/proc/note(text)
+	text2file("[text]", "events_[ENGINE].txt")
+
+/mob/Login()
+	..()
+	loc = locate(4, 4, 1)
+	fdel("events_[ENGINE].txt")
+	var/obj/thing/T = new(locate(5, 4, 1))
+	T.name = "apple"
+	T.layer = 5
+	T = new(locate(5, 4, 1))
+	T.name = "apricot"
+	T.layer = 4
+	T = new(locate(5, 4, 1))
+	T.name = "banana"
+	T.layer = 3
+	verbs += /mob/proc/alpha
+	verbs += /mob/proc/another
+	verbs += /mob/proc/beta
+	verbs += /mob/proc/gamma
+	note("login")
+	spawn(5)
+		while(client)
+			if(fexists("go.txt"))
+				var/n = text2num(file2text("go.txt"))
+				fdel("go.txt")
+				step = n
+				note("[n] ready")
+			sleep(1)
+
+/mob/proc/alpha(atom/A as obj|mob|turf in view())
+	set name = "Alpha"
+	note("[step] call=Alpha [A.name]")
+
+/mob/proc/another(atom/A as obj|mob|turf in view())
+	set name = "Another"
+	note("[step] call=Another [A.name]")
+
+/mob/proc/beta(atom/A as obj|mob|turf in view())
+	set name = "Beta"
+	note("[step] call=Beta [A.name]")
+
+/mob/proc/gamma(atom/A as obj|mob|turf in view())
+	set name = "Gamma"
+	note("[step] call=Gamma [A.name]")

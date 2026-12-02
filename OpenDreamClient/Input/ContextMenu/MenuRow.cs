@@ -88,6 +88,9 @@ internal sealed class MenuRow : PanelContainer {
         PanelOverride = on ? Highlight : Normal;
     }
 
+    /// <summary>As a click: for keys in the menu</summary>
+    public void Press() => OnPressed?.Invoke();
+
     protected override void KeyBindDown(GUIBoundKeyEventArgs args) {
         base.KeyBindDown(args);
         if (args.Function != EngineKeyFunctions.UIClick)

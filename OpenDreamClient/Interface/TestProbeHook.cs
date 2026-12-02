@@ -317,6 +317,24 @@ internal static class TestProbeHook {
                         systems.GetEntitySystem<MouseInputSystem>().ContextMenu.CloseAll();
                         Write(resources, root, id, new() { ["done"] = "context_close" });
                         break;
+                    case "menus": {
+                        // The open right-click menus, top menu first: entries and the one the keys highlight
+                        var top = systems.GetEntitySystem<MouseInputSystem>().ContextMenu;
+                        var open = new List<object?>();
+                        if (top.Visible) {
+                            open.Add(new Dictionary<string, object?> {
+                                ["items"] = top.ItemNames().ConvertAll(s => (object?)s), ["hilite"] = top.Hilite
+                            });
+                            if (top.OpenVerbMenu is { } sub) {
+                                open.Add(new Dictionary<string, object?> {
+                                    ["items"] = sub.VerbNames().ConvertAll(s => (object?)s), ["hilite"] = sub.Hilite
+                                });
+                            }
+                        }
+
+                        Write(resources, root, id, new() { ["menus"] = open });
+                        break;
+                    }
                     case "press":
                     case "release":
                         Write(resources, root, id, Button(interfaceManager,
