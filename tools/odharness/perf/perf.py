@@ -536,16 +536,25 @@ def load_compile(engine, game, dme):
     return time.time() - t0
 
 
-def load_client(engine, game):
-    if engine == "od":
-        args = [str(odh.OD / "bin/Content.Client/OpenDreamClient.exe"), "--connect", "--connect-address",
-                f"udp://127.0.0.1:{procs.OD_PORT}"]
-    else:
-        args = [str(odh.BYOND / "dreamseeker.exe"), f"byond://127.0.0.1:{procs.BY_PORT}"]
-    procs.remember("od_client" if engine == "od" else "by_client", odh.spawn(args, OUT / f"load_{engine}_client.log", game))
+def load_client(engine, game, count=1):
+    """Connects the watching clients. More than one only on OD (each with its own name); the extra ones are kept
+    under their own state keys and stopped by load_run."""
+    extra = []
+    for i in range(count if engine == "od" else 1):
+        if engine == "od":
+            args = [str(odh.OD / "bin/Content.Client/OpenDreamClient.exe"), "--connect", "--connect-address",
+                    f"udp://127.0.0.1:{procs.OD_PORT}", "--username", f"load{i + 1}"]
+        else:
+            args = [str(odh.BYOND / "dreamseeker.exe"), f"byond://127.0.0.1:{procs.BY_PORT}"]
+        pid = odh.spawn(args, OUT / f"load_{engine}_client{i + 1}.log", game)
+        if i == 0:
+            procs.remember("od_client" if engine == "od" else "by_client", pid)
+        else:
+            extra.append(pid)
+    return extra
 
 
-def load_run(engine, game, dme, trace_phase=None):
+def load_run(engine, game, dme, trace_phases=(), clients=1):
     """Runs the director to DONE. Each phase: the director's own numbers, and CPU seconds and memory of the
     server process between its begin and end lines."""
     plog = game / f"load_{engine}.log"
@@ -554,7 +563,7 @@ def load_run(engine, game, dme, trace_phase=None):
     t0 = time.time()
     pid = spawn_server(engine, game, game / (dme[:-4] + (".json" if engine == "od" else ".dmb")), log,
                        f"log-directory=odload_{engine}")
-    phases, notes, seen, open_phase = {}, [], 0, None
+    phases, notes, seen, open_phase, extra_clients = {}, [], 0, None, []
     try:
         while True:
             lines = plog.read_text("utf-8", "replace").splitlines() if plog.exists() else []
@@ -562,14 +571,14 @@ def load_run(engine, game, dme, trace_phase=None):
                 now, cpu, mb = time.time(), procmem.cpu_seconds(pid) or 0.0, procmem.private_mb(pid) or 0.0
                 parts = line.split(" ")
                 if parts[0] == "WAITCLIENT":
-                    load_client(engine, game)
+                    extra_clients = load_client(engine, game, clients)
                 elif parts[0] == "NOTE":
                     notes.append(line[5:])
                 elif parts[0] == "PHASE" and parts[2] == "begin":
                     if "boot_s" not in phases:
                         phases["boot_s"] = now - t0
                     open_phase = (parts[1], now, cpu)
-                    if trace_phase == parts[1] and engine == "od":
+                    if parts[1] in trace_phases and engine == "od":
                         threading.Thread(target=trace_server, args=(pid, 10, f"load_{parts[1]}"), daemon=True).start()
                 elif parts[0] == "PHASE" and parts[2] == "end" and open_phase:
                     d = {k: float(v) for k, v in (kv.split("=") for kv in parts[3:] if "=" in kv)}
@@ -586,6 +595,9 @@ def load_run(engine, game, dme, trace_phase=None):
             time.sleep(0.05)
     finally:
         procs.stop()
+        for p in extra_clients:  # PIDs this run started
+            if odh.alive(p):
+                subprocess.run(["taskkill", "/PID", str(p), "/F"], capture_output=True)
     return {"phases": phases, "notes": notes, "total_s": time.time() - t0}
 
 
@@ -656,7 +668,8 @@ def load_report(res, base=None):
 
 def cmd_load(a):
     """load [--client] [--engines od|byond,od] [--save NAME] [--baseline NAME] [--with NAME] [--trace PHASE]:
-    --client connects one client that watches the place as an observer (the server then sends it the fight).
+    --client connects one client that watches the place as an observer (the server then sends it the fight);
+    --clients N connects N (OD only). --trace a,b samples the OD server for 10 s from the start of each phase.
     --with NAME shows a saved run of the other engine beside this one (BYOND is run once, then kept)."""
     game = Path(opt(a, "--game", LOAD_GAME)).resolve()
     engines = opt(a, "--engines", "od").split(",")
@@ -664,16 +677,17 @@ def cmd_load(a):
     procs.stop()
     dme = load_world(game)
     flag = game / "odtour_load_client.txt"
-    flag.write_text("1", "utf-8") if "--client" in a else flag.unlink(missing_ok=True)
+    clients = int(opt(a, "--clients", "1" if "--client" in a else "0"))
+    flag.write_text(str(clients), "utf-8") if clients else flag.unlink(missing_ok=True)
     res = {}
     for e in engines:
         secs = load_compile(e, game, dme)
         if secs:
             print(f"{e}: compiled in {secs:.0f} s", flush=True)
-        res[e] = load_run(e, game, dme, opt(a, "--trace"))
+        res[e] = load_run(e, game, dme, opt(a, "--trace", "").split(","), clients)
         res[e]["compile_s"] = secs
         print(f"{e}: run took {res[e]['total_s']:.0f} s", flush=True)
-    save("load", opt(a, "--save", "latest_client" if "--client" in a else "latest"), res)
+    save("load", opt(a, "--save", f"latest_clients{clients}" if clients else "latest"), res)
     shown = dict(res)
     if "--with" in a:
         for e, r in load_saved("load", opt(a, "--with")).items():

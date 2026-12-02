@@ -16,6 +16,13 @@ public sealed class IconResource : DreamResource {
 
     public IconResource(int id, byte[] data) : base(id, data) { }
 
+    /// <summary>Pixels only: not registered, no id and no data. For the server's own icon work (blend sources,
+    /// GetPixel, transforms), which reads Texture and DMI. See DreamIcon.GeneratePixels().</summary>
+    public IconResource(Image<Rgba32> texture, DMIParser.ParsedDMIDescription dmi) : base(-1, null, null) {
+        _texture = texture;
+        _dmi = dmi;
+    }
+
     public IconResource(int id, byte[] data, Image<Rgba32> texture, DMIParser.ParsedDMIDescription dmi) :
         base(id, data) {
         _texture = texture;
