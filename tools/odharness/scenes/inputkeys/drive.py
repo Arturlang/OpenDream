@@ -116,7 +116,22 @@ def odh(*args, check=True):
                        encoding="utf-8", errors="replace")
     if check and r.returncode:
         raise RuntimeError(r.stdout[-500:] + r.stderr[-500:])
-    return r.returncode == 0, r.stdout
+    return r.returncode == 0, (r.stdout if r.returncode == 0 else r.stdout + r.stderr)
+
+
+# The last step may leave BYOND with an error box; the steps before it still count
+RISKY = 63
+
+
+class Stuck(Exception):
+    pass
+
+
+def fail(why):
+    """A BYOND run that could not press its keys (session locked, another program in front) records nothing true:
+    stop with exit code 3 so no golden is written from it"""
+    print(f"RECORDING FAILED: {why}", flush=True)
+    sys.exit(3)
 
 
 def events():
@@ -194,6 +209,10 @@ def close(title):
             else:
                 odh("key", ENGINE, "{ENTER}", "--title", title, check=False)
             time.sleep(0.5)
+    if ENGINE != "od" and popup_open(title):
+        if title == f"P{RISKY}":
+            raise Stuck()
+        fail(f"could not close {title}")
 
 
 # Keys that SendKeys sends without the extended-key flag (OD would read them as numpad keys): sent through hold
@@ -202,20 +221,23 @@ HELD = {"{UP}": 38, "{DOWN}": 40, "{LEFT}": 37, "{RIGHT}": 39, "{HOME}": 36, "{E
 
 def send(keys, title):
     """Real keys to a BYOND popup (title None: to the focused window, nothing brought to the front).
-    False when the first call fails (the popup window is not there yet, or another program is in front)."""
+    The error text when the first call fails (the popup window is not there yet, or another program is in front),
+    else None. A later key that fails stops the run."""
     where = ["--title", title] if title else ["--no-activate"]
     first = True
     for part in re.split(r"(\{(?:UP|DOWN|LEFT|RIGHT|HOME|END|PGUP|PGDN)\})", keys):
         if not part:
             continue
         if part in HELD:
-            ok, _ = odh("hold", ENGINE, HELD[part], 40, *where, check=False)
+            ok, out = odh("hold", ENGINE, HELD[part], 40, *where, check=False)
         else:
-            ok, _ = odh("key", ENGINE, part, *where, check=False)
-        if first and not ok:
-            return False
+            ok, out = odh("key", ENGINE, part, *where, check=False)
+        if not ok:
+            if first:
+                return out.strip()[-300:] or "key call failed"
+            fail(f"key {part!r} to {title or 'the focused window'} refused: {out.strip()[-300:]}")
         first = False
-    return True
+    return None
 
 
 def focus_name():
@@ -227,13 +249,15 @@ def focus_name():
         f = json.loads(out.strip().splitlines()[-1])
     except (ValueError, IndexError):
         return "unknown"
+    if not f.get("foreground"):
+        fail(f"BYOND is not the foreground window ({out.strip()[-200:]})")
     active = f.get("active") or ""
     if not re.fullmatch(r"P\d+a?", active):
         return "main"
     cls = f.get("class") or ""
     control = ("edit" if "edit" in cls.lower() else "list" if "listbox" in cls.lower() else
                f"button:{f.get('text')}" if cls == "Button" else cls.lower() or "none")
-    return f"{active}:{control} default={f.get('default')}" + ("" if f.get("foreground") else " (background)")
+    return f"{active}:{control} default={f.get('default')}"
 
 
 def layout(title):
@@ -277,8 +301,8 @@ def run_actions(n, actions, title):
             fg_count += 1
             if ENGINE == "od":
                 od_send(f"0\tkeys\t{act[3:]}")
-            elif not send(act[3:], None):
-                print(f"{n} fg{fg_count}=refused", flush=True)
+            elif (err := send(act[3:], None)) is not None:
+                fail(f"step {n}: keys to the focused window refused: {err}")
         elif ENGINE == "od":
             p = next((q for q in od_prompts() if q.get("title") == title), None)
             if p:
@@ -286,7 +310,9 @@ def run_actions(n, actions, title):
         else:
             # The first key call fails while the popup window is not there yet
             t0 = time.time()
-            while not send(act, title) and time.time() - t0 < 5:
+            while (err := send(act, title)) is not None:
+                if time.time() - t0 > 5:
+                    fail(f"step {n}: keys {act!r} to {title} refused: {err}")
                 time.sleep(0.25)
 
 
@@ -327,7 +353,13 @@ for n in steps:
     extra = ""
     if r is None:
         extra = " (stays open)"
-        close(title)
+        try:
+            close(title)
+        except Stuck:
+            print(f"{n:2} {what:45} {actions:16} -> stuck (popup would not close)", flush=True)
+            break
         r = wait_for(lambda: result(n), 3)
+    if r is None and ENGINE != "od":
+        fail(f"step {n}: no result")
     print(f"{n:2} {what:45} {actions:16} -> {r}{extra}", flush=True)
 print(f"done in {time.time() - t_all:.0f}s")
