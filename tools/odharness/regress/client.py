@@ -1008,14 +1008,20 @@ def run_drive_case(case, golden, size, keys_of, od_cvar):
             return [f"{case}: BYOND recording failed (exit {r.returncode}); golden NOT written"]
         golden_file.write_text(json.dumps(parse(r.stdout), indent=1), "utf-8")
     want = json.loads(golden_file.read_text("utf-8")) if golden_file.exists() else {}
+    # Not recorded on BYOND yet: what OD does by an inference (golden/client_<case>_assumed.json). The recording wins.
+    assumed_file = HERE / "golden" / f"client_{case}_assumed.json"
+    assumed = json.loads(assumed_file.read_text("utf-8")) if assumed_file.exists() else {}
     odh("scene", case, *size, "--od-only", "--wait", 1, "--cvar", od_cvar)
     r = subprocess.run([sys.executable, "-I", str(drive), "od"], capture_output=True, text=True, encoding="utf-8")
     got = parse(r.stdout)
     if not got:
         return [f"{case}: driver gave no results: {(r.stdout + r.stderr)[-300:]}"]
-    fails = [f"{case}: step {k}: {json.dumps(got.get(k))}, BYOND {json.dumps(w)}" for k, w in want.items()
-             if got.get(k) != w]
-    lacking = sorted((k for k in got if k not in want), key=lambda k: (int(k.split()[0]), k))
+    fails = []
+    for k, w in {**assumed, **want}.items():
+        if got.get(k) != w:
+            source = "BYOND" if k in want else "assumed, not recorded on BYOND"
+            fails.append(f"{case}: step {k}: {json.dumps(got.get(k))} ({source} {json.dumps(w)})")
+    lacking = sorted((k for k in got if k not in want and k not in assumed), key=lambda k: (int(k.split()[0]), k))
     if lacking:
         print(f"  {case}: not checked, no BYOND golden yet: {', '.join(lacking)}")
     return fails
@@ -1024,8 +1030,15 @@ def run_drive_case(case, golden, size, keys_of, od_cvar):
 def run_cmdbar(case, golden):
     """The command bar (scenes/cmdbar/drive.py): what Space, Tab and Enter do to a typed verb prefix, its case and
     hyphens, arguments, and which verbs run. Checked against BYOND's recording (golden/client_cmdbar.json) where
-    it exists."""
+    it exists, else against golden/client_cmdbar_assumed.json (not recorded on BYOND)."""
     return run_drive_case(case, golden, (640, 480), ("text", "calls"), Probe("odprobe").cvar)
+
+
+def run_menukeys(case, golden):
+    """Keys in the right-click menu (scenes/menukeys/drive.py): letters, arrows, Enter, Esc. BYOND's menu is a native
+    Windows menu; OD's took no keys. Checked against BYOND's recording (golden/client_menukeys.json) where it exists,
+    else against Windows menu rules (golden/client_menukeys_assumed.json, not recorded on BYOND)."""
+    return run_drive_case(case, golden, (400, 400), ("menus", "calls"), Probe("odprobe").cvar)
 
 
 def run_animloop(case, golden):
@@ -1085,7 +1098,7 @@ CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmac
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview,
-         "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar}
+         "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys}
 
 
 def main(a):
