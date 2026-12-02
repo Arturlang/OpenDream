@@ -196,7 +196,11 @@ def run_inputkeys(case, golden):
         r = subprocess.run([sys.executable, "-I", str(drive), "by"], capture_output=True, text=True, encoding="utf-8")
         odh("stop", "scene")
         print(r.stdout[-3000:] + r.stderr[-1500:])
-        (HERE / "golden" / f"client_{case}.json").write_text(json.dumps(parse(r.stdout), indent=1), "utf-8")
+        got = parse(r.stdout)
+        # A run that could not press its keys must never replace good data
+        if r.returncode or "done in" not in r.stdout or not all(str(n) in got for n in range(1, 63)):
+            return [f"{case}: BYOND recording failed (exit {r.returncode}); golden NOT written"]
+        (HERE / "golden" / f"client_{case}.json").write_text(json.dumps(got, indent=1), "utf-8")
     want = json.loads((HERE / "golden" / f"client_{case}.json").read_text("utf-8"))
     odh("scene", case, 500, 400, "--od-only", "--wait", 1, "--cvar", f"opendream.test_prompt_dir={slot_name('odprompt')}")
     r = subprocess.run([sys.executable, "-I", str(drive), "od"], capture_output=True, text=True, encoding="utf-8")
