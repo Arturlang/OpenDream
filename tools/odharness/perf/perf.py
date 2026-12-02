@@ -74,7 +74,8 @@ def spawn_server(engine, cwd, dmb_or_json, log, params=""):
         if params:
             args += ["--cvar", f"opendream.world_params={params}"]
         # Robust's own counters (network, ticks), read by load_net()
-        args += ["--cvar", "metrics.enabled=true", "--cvar", f"metrics.port={odh.METRICS + 1}"]
+        args += ["--cvar", "metrics.enabled=true", "--cvar", f"metrics.port={odh.METRICS + 1}",
+                 "--cvar", f"net.send_stats={SEND_STATS}"]
     else:
         args = [str(odh.BYOND / "dreamdaemon.exe"), str(dmb_or_json), str(procs.BY_PORT), "-trusted", "-invisible"]
         if params:
@@ -556,6 +557,18 @@ def load_client(engine, game, count=1):
     return extra
 
 
+SEND_STATS = OUT / "load_send_stats.tsv"
+
+
+def load_kinds():
+    """{kind: (messages, bytes)} sent by the OD server so far (cvar net.send_stats; written each second)"""
+    try:
+        rows = [ln.split("\t") for ln in SEND_STATS.read_text("utf-8").splitlines()]
+    except OSError:
+        return {}
+    return {r[0]: (int(r[1]), int(r[2])) for r in rows if len(r) == 3}
+
+
 def load_net():
     """{sent_packets, sent_bytes, sent_messages} of the OD server so far (Robust metrics), or {} when not there"""
     import urllib.request
@@ -589,14 +602,21 @@ def load_run(engine, game, dme, trace_phases=(), clients=1):
                 elif parts[0] == "PHASE" and parts[2] == "begin":
                     if "boot_s" not in phases:
                         phases["boot_s"] = now - t0
-                    open_phase = (parts[1], now, cpu, load_net() if engine == "od" and clients else {})
+                    open_phase = (parts[1], now, cpu, load_net() if engine == "od" and clients else {},
+                                  load_kinds() if engine == "od" and clients else {})
                     if parts[1] in trace_phases and engine == "od":
                         threading.Thread(target=trace_server, args=(pid, 10, f"load_{parts[1]}"), daemon=True).start()
                 elif parts[0] == "PHASE" and parts[2] == "end" and open_phase:
                     d = {k: float(v) for k, v in (kv.split("=") for kv in parts[3:] if "=" in kv)}
+                    d["clients"] = clients
                     d.update(wall_s=now - open_phase[1], proc_cpu_s=cpu - open_phase[2], mb=mb)
                     net = load_net() if open_phase[3] else {}
                     d.update({f"net_{k}": net[k] - v for k, v in open_phase[3].items() if k in net})
+                    if open_phase[4]:
+                        time.sleep(1.1)  # the server writes the file once a second
+                        kinds = load_kinds()
+                        d["kinds"] = {k: [c - open_phase[4].get(k, (0, 0))[0], b - open_phase[4].get(k, (0, 0))[1]]
+                                      for k, (c, b) in kinds.items() if c > open_phase[4].get(k, (0, 0))[0]}
                     phases[parts[1]] = d
                     open_phase = None
             seen = len(lines)
@@ -677,6 +697,15 @@ def load_report(res, base=None):
             lines.append(f"  net {n:14} {d['net_sent_packets'] / w:8.0f} packets/s {d['net_sent_bytes'] / w / 1024:8.0f} KiB/s"
                          f" {d.get('net_sent_messages', 0) / w:8.0f} messages/s"
                          f" {d['net_sent_bytes'] / max(d['net_sent_packets'], 1):6.0f} B/packet")
+    for n in ("xeno_fight", "gunfire"):  # by kind of message: for each client, each second (before compression)
+        d = phase("od", n) or {}
+        if d.get("kinds"):
+            per = d["wall_s"] * max(d.get("clients", 1), 1)
+            total = sum(b for _, b in d["kinds"].values())
+            lines.append(f"  sent in {n}, a client a second ({total / per / 1024:.0f} KiB/s):")
+            for kind, (count, size) in sorted(d["kinds"].items(), key=lambda kv: -kv[1][1])[:9]:
+                lines.append(f"    {size / per / 1024:7.1f} KiB/s {100 * size / total:5.1f}% {count / per:7.0f} msg/s"
+                             f" {size / max(count, 1):7.0f} B each  {kind}")
     extras = ("count", "xeno_moves_seen", "xenos_alive", "shots")
     for n in names:
         for e in engines:
