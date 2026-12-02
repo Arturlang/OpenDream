@@ -46,7 +46,7 @@ var/global/step = 0
 	T = new(locate(5, 4, 1))
 	T.name = "banana"
 	T.layer = 3
-	verbs += /mob/proc/alpha
+	verbs += /mob/proc/verb_alpha // not "alpha": BYOND has a built-in of that name
 	verbs += /mob/proc/another
 	verbs += /mob/proc/beta
 	verbs += /mob/proc/gamma
@@ -60,7 +60,7 @@ var/global/step = 0
 				note("[n] ready")
 			sleep(1)
 
-/mob/proc/alpha(atom/A as obj|mob|turf in view())
+/mob/proc/verb_alpha(atom/A as obj|mob|turf in view())
 	set name = "Alpha"
 	note("[step] call=Alpha [A.name]")
 
