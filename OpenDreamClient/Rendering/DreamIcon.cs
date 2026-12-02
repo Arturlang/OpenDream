@@ -840,7 +840,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         }, Color.Black.WithAlpha(0));
 
         foreach (DreamFilter filterId in iconMetaData.MainIcon!.Appearance!.Filters) {
-            ShaderInstance s = appearanceSystem.GetFilterShader(filterId, viewOverlay.RenderSourceLookup);
+            ShaderInstance s = appearanceSystem.GetFilterShader(filterId, viewOverlay.RenderSourceLookup,
+                iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource);
             if (!appearanceSystem.IsFilterReady(filterId))
                 _textureDirty = true; // Draw again once the filter's mask has loaded
 

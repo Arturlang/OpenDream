@@ -1,0 +1,3 @@
+// TGMC lighting plate: a multiply plane masked by emissives (alpha mask filter on a premultiplied plane)
+#include "skin.dmf"
+#include "scene.dm"
