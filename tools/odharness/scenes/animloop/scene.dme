@@ -1,0 +1,3 @@
+// How many passes animate() plays for each loop value, and where the object rests after
+#include "skin.dmf"
+#include "scene.dm"

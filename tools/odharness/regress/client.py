@@ -945,11 +945,107 @@ def run_mappreview(case, golden):
     return []
 
 
+def track(p, icon_state, ms):
+    """Probe "track": [(ms, [pixel_y of each entity with the icon_state, left to right])] of each frame for ms"""
+    old = p.timeout
+    p.timeout = ms / 1000 + 10
+    try:
+        rows = p.send("track", icon_state, ms)["rows"]
+    finally:
+        p.timeout = old
+    return [(r[0], r[1:]) for r in rows]
+
+
+def run_animstart(case, golden):
+    """When an animate() starts (scenes/animstart): the dot jumps to 0 and goes up 32 px in 1 s. BYOND's linear move
+    lags the frame that shows the jump (regress/golden/client_easing.json, filmed). OD started the clock at the tick
+    the event came in; the first frame that drew it was one tick (50 ms) later, so OD ended 50 ms early."""
+    gold = json.loads((HERE / "golden" / "client_easing.json").read_text("utf-8"))
+    by_lag = sum(gold["0 0"][str(k)] - k / 10 for k in range(1, 10)) / 9 * 2000  # ms ahead (-: behind) of the jump
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        rows = track(p, "dot", 3200)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    spans = []
+    for i in range(1, len(rows)):
+        # The jump: the first frame back near the bottom (OD drew no frame at 0: it was already 1 tick in)
+        if rows[i - 1][1][0] >= 16 and rows[i][1][0] <= 8:
+            jump = rows[i][0]
+            end = next((t for t, ys in rows[i:] if ys[0] == 32), None)
+            if end is not None:
+                spans.append(end - jump)
+    if not spans:
+        return [f"{case}: no whole move seen in 3.2 s"]
+    # Frames are a few ms apart. The whole 1 s move must show after the jump (old OD: 950 ms), and not more than
+    # BYOND's lag later. BYOND's film lag (about 30 ms) is more than one frame; OD does not add the rest.
+    want = 1000 - by_lag
+    bad = [round(s) for s in spans if s < 985 or s > want + 35]
+    if bad:
+        return [f"{case}: jump to end {bad} ms, want 985 to {want + 35:.0f} (1 s move, BYOND lag {-by_lag:.0f} ms)"]
+    return []
+
+
+def run_animloop(case, golden):
+    """animate(loop) (scenes/animloop; BYOND counts filmed by the main session): a two-step move plays N passes for
+    loop = N, one for no loop and loop = 0; a one-step move shows one pass. OD played one pass more for N >= 1.
+    After animate(D) (stop) and pixel_y = 0, BYOND shows the dot at 0 at once; OD kept the old animated place."""
+    p = Probe("odprobe")
+    odh("scene", case, 700, 700, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        # A cycle is 8 s: a 1 s rest, the passes (up to 1.8 s), then nothing. 10.6 s hold a rest and a whole cycle.
+        rows = track(p, "dot", 10600)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    names = ["no loop", "loop=0", "loop=1", "loop=2", "loop=3", "loop=-1", "1 step loop=3"]
+    if not rows or len(rows[0][1]) != len(names):
+        return [f"{case}: probe saw {len(rows[0][1]) if rows else 0} dots, want {len(names)}"]
+    # A start: the first frame where a dot of 1-5 leaves 0 after all of them were at 0 for 0.8 s
+    j0, since = None, None
+    for j, (t, ys) in enumerate(rows):
+        if all(y == 0 for y in ys[:5]):
+            since = t if since is None else since
+        else:
+            if since is not None and t - since >= 800 and j > 0 and rows[0][0] < since:
+                j0 = j
+                break
+            since = None
+    if j0 is None or rows[-1][0] - rows[j0][0] < 2600:
+        return [f"{case}: no rest and whole cycle in 10.6 s"]
+    fails = []
+    t_start = rows[j0][0]
+    # animate(D) and pixel_y = 0 1 s before the start: the loop=-1 dot (still moving) and the one-step dot (at the
+    # top) must rest at 0 from then on
+    for k in (5, 6):
+        late = [round(t - t_start) for t, ys in rows[:j0] if -900 <= t - t_start < -50 and ys[k] != 0]
+        if late:
+            fails.append(f"{case}: {names[k]} dot not at 0 after animate(D) and pixel_y = 0 ({late[0]} ms before the "
+                         f"start), BYOND at once")
+    want = [1, 1, 1, 2, 3, None, 1]
+    cycle = [r for r in rows[j0:] if r[0] - t_start < 5500]
+    for k, name in enumerate(names):
+        if want[k] is None:
+            continue
+        passes, up = 0, False
+        for t, ys in cycle:
+            if ys[k] >= 90 and not up:
+                passes, up = passes + 1, True
+            elif ys[k] <= 10:
+                up = False
+        if passes != want[k]:
+            fails.append(f"{case}: {name}: {passes} passes, BYOND {want[k]}")
+    return fails
+
+
 CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
-         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview}
+         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview,
+         "animstart": run_animstart, "animloop": run_animloop}
 
 
 def main(a):

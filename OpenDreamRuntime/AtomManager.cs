@@ -675,7 +675,7 @@ public sealed partial class AtomManager {
         AppearanceSystem?.Animate(targetEntity, appearance, duration, easing, loop, flags, delay, chainAnim, turfId, tag, command, atomRef, startAppearanceId);
     }
 
-    public void StopAppearanceAnimation(DreamObject atom, string tag) {
+    public void StopAppearanceAnimation(DreamObject atom, string? tag) {
         EntityUid entity = EntityUid.Invalid;
         uint? turfId = null;
 

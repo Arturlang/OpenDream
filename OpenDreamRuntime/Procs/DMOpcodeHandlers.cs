@@ -1649,6 +1649,14 @@ namespace OpenDreamRuntime.Procs {
                 obj.IncRef();
                 state.Thread.LastAnimatedObject?.Dispose();
                 state.Thread.LastAnimatedObject = new DreamValue(obj);
+                // animate(Object) alone stops its animations (DM reference). It was sent as an empty step that put
+                // back the vars at the call, over vars set after it in the same tick (animate(D); D.pixel_y = 0).
+                if (!chainAnim && callArguments.Count == 1 && !obj.IsSubtypeOf(state.Proc.ObjectTree.Filter)) {
+                    state.Proc.AtomManager.StopAppearanceAnimation(obj, null);
+                    state.Push(DreamValue.Null);
+                    return ProcStatus.Continue;
+                }
+
                 if (obj.IsSubtypeOf(state.Proc.ObjectTree.Filter)) { //TODO animate filters
                     state.Push(DreamValue.Null);
                     return ProcStatus.Continue;
