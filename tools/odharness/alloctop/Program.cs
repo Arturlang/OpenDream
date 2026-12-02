@@ -11,6 +11,38 @@ var depth = args.Length > 2 ? int.Parse(args[2]) : 6;
 
 var etlx = TraceLog.CreateFromEventPipeDataFile(path);
 using var log = TraceLog.OpenOrConvert(etlx);
+
+// The real cost of collection: how long the runtime was stopped (suspend start to restart end), by generation.
+// A sampling CPU profile cannot tell this: its own samples stop the runtime the same way.
+{
+    double first = double.MaxValue, last = 0, suspendAt = -1;
+    var pauses = new List<(double Ms, int Gen)>();
+    var gen = -1;
+    foreach (var ev in log.Events) {
+        first = Math.Min(first, ev.TimeStampRelativeMSec);
+        last = Math.Max(last, ev.TimeStampRelativeMSec);
+        switch (ev) {
+            case GCSuspendEETraceData:
+                suspendAt = ev.TimeStampRelativeMSec;
+                gen = -1;
+                break;
+            case GCStartTraceData start:
+                gen = Math.Max(gen, start.Depth);
+                break;
+            case GCNoUserDataTraceData when ev.EventName == "GC/RestartEEStop" && suspendAt >= 0:
+                pauses.Add((ev.TimeStampRelativeMSec - suspendAt, gen));
+                suspendAt = -1;
+                break;
+        }
+    }
+
+    var span = Math.Max(last - first, 1);
+    Console.WriteLine($"capture {span / 1000:N1} s; runtime stopped for collection {pauses.Sum(p => p.Ms):N0} ms " +
+                      $"({100 * pauses.Sum(p => p.Ms) / span:N1}% of the time) in {pauses.Count} pauses, longest {pauses.Select(p => p.Ms).DefaultIfEmpty().Max():N1} ms");
+    foreach (var g in pauses.GroupBy(p => p.Gen).OrderBy(g => g.Key))
+        Console.WriteLine($"  gen {g.Key}: {g.Count()} pauses, {g.Sum(p => p.Ms):N0} ms, mean {g.Average(p => p.Ms):N2} ms, longest {g.Max(p => p.Ms):N1} ms");
+    Console.WriteLine();
+}
 var byType = new Dictionary<string, long>();
 var byStack = new Dictionary<string, long>();
 long total = 0;

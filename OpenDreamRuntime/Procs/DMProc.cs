@@ -443,7 +443,7 @@ public sealed class DMProcState : ProcState {
         Result = other.Result;
         Result.IncRef();
 
-        RentStack(other._stack.Length);
+        RentStack(other._stackUsed);
         _stackIndex = other._stackIndex;
         Array.Copy(other._stack, _stack, _stackIndex);
         Array.Copy(other._stackOwned, _stackOwned, _stackIndex);
@@ -692,7 +692,9 @@ public sealed class DMProcState : ProcState {
         _callee = null;
 
         // The buffers stay with the pooled state. Clear the flags so that the next Push does not DecRef old values.
-        Array.Clear(_stackOwned);
+        // Only the part this call could use: a state that once ran a proc with a very large stack keeps that buffer,
+        // and clearing all of it on each call was a third of the main thread under load.
+        Array.Clear(_stackOwned, 0, _stackUsed);
         _stackIndex = 0;
         _stack = null!;
         _stackOwned = null!;
@@ -732,6 +734,8 @@ public sealed class DMProcState : ProcState {
     private int _stackIndex;
     // Kept while the state is in the pool, so a call does not rent or allocate a stack
     private DreamValue[]? _stackBuffer;
+    // The length of the buffer that this use of the state asked for (the buffer can be longer)
+    private int _stackUsed;
     private bool[]? _stackOwnedBuffer;
     public ReadOnlyMemory<DreamValue> DebugStack() => _stack.AsMemory(0, _stackIndex);
 
@@ -745,6 +749,7 @@ public sealed class DMProcState : ProcState {
 
         _stack = _stackBuffer;
         _stackOwned = _stackOwnedBuffer!;
+        _stackUsed = size;
     }
 
     public int CountStackReferences(DreamObject dreamObject) {
