@@ -34,6 +34,7 @@ internal static class TestProbeHook {
     public static int FramesWaitingAppearance;
     private static float _sinceCheck;
     private static string? _pendingScreenId;
+    private static string? _pendingMapScreenId;
     private static string? _pendingWatchId;
     // movetime: the entity, where it was, and the time since the command
     private static string? _pendingMoveId;
@@ -52,9 +53,17 @@ internal static class TestProbeHook {
         var root = new ResPath(dir).ToRootedPath();
         FlushOut(resources, root);
         if (_pendingScreenId != null && overlayManager.TryGetOverlay<DreamViewOverlay>(out var view) && view.ProbeSnapshot != null) {
-            Write(resources, root, _pendingScreenId, DescribeScreen(view));
+            Write(resources, root, _pendingScreenId, DescribeScreen(view.ProbeSnapshot, view.ProbeViewportSize));
             view.ProbeSnapshot = null;
             _pendingScreenId = null;
+        }
+
+        if (_pendingMapScreenId != null && overlayManager.TryGetOverlay<DreamViewOverlay>(out var mapView) && mapView.ProbeMapSnapshot != null) {
+            var described = DescribeScreen(mapView.ProbeMapSnapshot, mapView.ProbeMapViewportSize);
+            described["groups"] = mapView.ProbeMapGroups;
+            Write(resources, root, _pendingMapScreenId, described);
+            mapView.ProbeMapSnapshot = null;
+            _pendingMapScreenId = null;
         }
 
         if (_pendingWatchId != null && overlayManager.TryGetOverlay<DreamViewOverlay>(out var watched) &&
@@ -154,6 +163,16 @@ internal static class TestProbeHook {
 
                         overlay.ProbeSnapshotRequested = true;
                         _pendingScreenId = id;
+                        break;
+                    case "mapscreen":
+                        // mapscreen ID: as screen, for a secondary map control (drawn only while it is shown)
+                        if (!overlayManager.TryGetOverlay<DreamViewOverlay>(out var mapScreenOverlay)) {
+                            Write(resources, root, id, Error("no map overlay"));
+                            break;
+                        }
+
+                        mapScreenOverlay.ProbeMapControlRequest = parts[2];
+                        _pendingMapScreenId = id;
                         break;
                     case "framewatch":
                         // framewatch N: record the next N frames (map drawn, plane masters drawn); one reply at the end
@@ -496,11 +515,11 @@ internal static class TestProbeHook {
         };
     }
 
-    private static Dictionary<string, object?> DescribeScreen(DreamViewOverlay view) {
+    private static Dictionary<string, object?> DescribeScreen(List<DreamViewOverlay.ProbeSprite> snapshot, Vector2i size) {
         var entities = IoCManager.Resolve<IEntityManager>();
-        var height = view.ProbeViewportSize.Y;
+        var height = size.Y;
         var sprites = new List<object?>();
-        foreach (var s in view.ProbeSnapshot!) {
+        foreach (var s in snapshot) {
             sprites.Add(new Dictionary<string, object?> {
                 ["entity"] = entities.TryGetNetEntity(s.ClickUid, out var net) ? net.Value.Id : 0,
                 ["name"] = s.Name,
@@ -523,7 +542,7 @@ internal static class TestProbeHook {
             });
         }
 
-        return new() { ["width"] = view.ProbeViewportSize.X, ["height"] = height, ["sprites"] = sprites };
+        return new() { ["width"] = size.X, ["height"] = height, ["sprites"] = sprites };
     }
 
     private static void Write(IResourceManager resources, ResPath root, string id, Dictionary<string, object?> result) {

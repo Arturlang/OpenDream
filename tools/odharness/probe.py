@@ -84,6 +84,10 @@ class Probe:
     def screen(self):
         return self.send("screen")
 
+    def mapscreen(self, control):
+        """As screen(), for a secondary map control (only while it is shown)"""
+        return self.send("mapscreen", control)
+
     def pick(self, x, y):
         return self.send("pick", x, y)
 
