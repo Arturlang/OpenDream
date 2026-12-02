@@ -8,7 +8,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import odh  # noqa: E402
 
-OD_PORT, OD_TOPIC, BY_PORT = 26420, 26421, 26020
+OD_PORT, OD_TOPIC, BY_PORT = (p + 40 * odh.SLOT for p in (26420, 26421, 26020))
 STATE = HERE / "state.json"
 KEYS = ("od_server", "by_server", "od_client", "by_client")
 

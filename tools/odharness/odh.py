@@ -41,7 +41,10 @@ STATE = HERE / "state.json"
 OUT = HERE / "out"
 OD = Path(os.environ.get("OD_ROOT", HERE.parents[1]))
 BYOND = Path(os.environ.get("BYOND_BIN", r"C:\Program Files (x86)\BYOND\bin"))
-OD_PORT, OD_TOPIC, BY_PORT, METRICS = 26400, 26401, 25999, 44880
+# ODH_SLOT=N (1, 2, ...): a second harness (another worktree) beside this one, on its own ports and client
+# data folders (probe.slot_name)
+SLOT = int(os.environ.get("ODH_SLOT", "0"))
+OD_PORT, OD_TOPIC, BY_PORT, METRICS = (p + 40 * SLOT for p in (26400, 26401, 25999, 44880))
 WIN32 = HERE / "win32.ps1"
 
 
@@ -92,7 +95,7 @@ def wait_log(log, pattern, timeout, pid=None):
 
 TITLE = None  # --title X on any command targets a popup window by title substring
 PREFIX = ""   # --scene on any command acts on the scene engines instead of the game ones
-SCENE_OD_PORT, SCENE_OD_TOPIC, SCENE_BY_PORT = 26410, 26411, 26010
+SCENE_OD_PORT, SCENE_OD_TOPIC, SCENE_BY_PORT = (p + 40 * SLOT for p in (26410, 26411, 26010))
 SCENES = HERE / "scenes"
 
 

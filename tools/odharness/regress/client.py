@@ -15,14 +15,15 @@ HERE = Path(__file__).resolve().parent
 ODH = HERE.parent / "odh.py"
 OUT = HERE.parent / "out"
 sys.path.insert(0, str(HERE.parent))
-from probe import Probe, ProbeError  # noqa: E402
+from probe import Probe, ProbeError, slot_name  # noqa: E402
 
 TOLERANCE = 0.1  # tiles
 
 
 # One OD client for all OD-only scenes (odh.py scene --reuse): each case gets the same cvars, so the client of the
 # last case can join the next scene's server. A client start costs about 4 s a case.
-SCENE_CVARS = ["--cvar", "opendream.test_probe_dir=odprobe", "--cvar", "opendream.test_prompt_dir=odprompt"]
+SCENE_CVARS = ["--cvar", f"opendream.test_probe_dir={slot_name('odprobe')}",
+               "--cvar", f"opendream.test_prompt_dir={slot_name('odprompt')}"]
 
 
 def odh(*args):
@@ -189,7 +190,7 @@ def run_inputkeys(case, golden):
         got = {m.group(1): m.group(2) for m in re.finditer(r"^\s*(\d+) .* -> (.*?)\s*$", r.stdout, re.M)}
         (HERE / "golden" / f"client_{case}.json").write_text(json.dumps(got, indent=1), "utf-8")
     want = json.loads((HERE / "golden" / f"client_{case}.json").read_text("utf-8"))
-    odh("scene", case, 500, 400, "--od-only", "--wait", 1, "--cvar", "opendream.test_prompt_dir=odprompt")
+    odh("scene", case, 500, 400, "--od-only", "--wait", 1, "--cvar", f"opendream.test_prompt_dir={slot_name('odprompt')}")
     r = subprocess.run([sys.executable, "-I", str(drive), "od"], capture_output=True, text=True, encoding="utf-8")
     lines = {m.group(1): m.group(0).strip() for m in re.finditer(r"^\s*(\d+) .* -> (.*?)\s*$", r.stdout, re.M)}
     got = {n: re.search(r" -> (.*?)\s*$", ln).group(1) for n, ln in lines.items()}
