@@ -46,6 +46,20 @@ STEPS = {
     20: ("bb", "b twice"),
     21: ("B", "upper case B"),
     22: ("b{DOWN}{ENTER}", "b, Down, Enter"),
+    # In the submenu of apple (BYOND's first menu takes no letters: its entries are drawn by DreamSeeker)
+    23: ("{DOWN}{RIGHT}g", "submenu: g (one verb)"),
+    24: ("{DOWN}{RIGHT}a", "submenu: a (two verbs)"),
+    25: ("{DOWN}{RIGHT}aa", "submenu: a twice"),
+    26: ("{DOWN}{RIGHT}a{ENTER}", "submenu: a, Enter"),
+    27: ("{DOWN}{RIGHT}{ENTER}", "submenu: Enter on the first verb"),
+    28: ("{DOWN}{RIGHT}{DOWN}{ENTER}", "submenu: Down, Enter"),
+    29: ("{DOWN}{RIGHT}{UP}", "submenu: Up from the first verb"),
+    30: ("{DOWN}{RIGHT}{RIGHT}", "submenu: Right"),
+    31: ("{DOWN}{RIGHT}{ESC}", "submenu: Esc"),
+    32: ("{DOWN}{RIGHT}z", "submenu: no verb starts with z"),
+    33: ("{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}", "Down past the last entry"),
+    34: ("{DOWN}{RIGHT}{DOWN}{DOWN}{DOWN}{DOWN}", "submenu: Down past the last verb"),
+    35: ("{DOWN}{RIGHT}B", "submenu: upper case B"),
 }
 
 HELD = {"{UP}": 38, "{DOWN}": 40, "{LEFT}": 37, "{RIGHT}": 39}

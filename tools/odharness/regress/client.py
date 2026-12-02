@@ -1115,7 +1115,7 @@ def run_animstart(case, golden):
     return []
 
 
-def run_drive_case(case, golden, size, keys_of, od_cvar):
+def run_drive_case(case, golden, size, keys_of, od_cvar, same=lambda key, got, want: got == want):
     """Shared by cmdbar and menukeys: --golden records BYOND with the scene's drive.py (real keys; a run whose keys
     were refused writes nothing), then OD runs the same driver. Lines "N name=<json>" are compared with the golden
     entries that exist; the others are listed as not checked."""
@@ -1145,7 +1145,7 @@ def run_drive_case(case, golden, size, keys_of, od_cvar):
         return [f"{case}: driver gave no results: {(r.stdout + r.stderr)[-300:]}"]
     fails = []
     for k, w in {**assumed, **want}.items():
-        if got.get(k) != w:
+        if not same(k, got.get(k), w):
             source = "BYOND" if k in want else "assumed, not recorded on BYOND"
             fails.append(f"{case}: step {k}: {json.dumps(got.get(k))} ({source} {json.dumps(w)})")
     lacking = sorted((k for k in got if k not in want and k not in assumed), key=lambda k: (int(k.split()[0]), k))
@@ -1164,8 +1164,14 @@ def run_cmdbar(case, golden):
 def run_menukeys(case, golden):
     """Keys in the right-click menu (scenes/menukeys/drive.py): letters, arrows, Enter, Esc. BYOND's menu is a native
     Windows menu; OD's took no keys. Checked against BYOND's recording (golden/client_menukeys.json) where it exists,
-    else against Windows menu rules (golden/client_menukeys_assumed.json, not recorded on BYOND)."""
-    return run_drive_case(case, golden, (400, 400), ("menus", "calls"), Probe("odprobe").cvar)
+    else against Windows menu rules (golden/client_menukeys_assumed.json, not recorded on BYOND). BYOND draws the
+    entries of the first menu itself, so the recording has no names for them: only their count is compared."""
+    def same(key, got, want):
+        if key.endswith(" menus") and got and want and all(i == "" for i in want[0]["items"]):
+            got = [{**got[0], "items": [""] * len(got[0]["items"])}] + got[1:]
+        return got == want
+
+    return run_drive_case(case, golden, (400, 400), ("menus", "calls"), Probe("odprobe").cvar, same)
 
 
 def run_animloop(case, golden):

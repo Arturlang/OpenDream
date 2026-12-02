@@ -131,7 +131,10 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
             if (sub != null)
                 CloseSubmenu();
         } else if (f == EngineKeyFunctions.TextSubmit) {
-            if (sub == null)
+            // Enter with nothing highlighted closes the menu (BYOND)
+            if (sub == null && Hilite < 0)
+                CloseAll();
+            else if (sub == null)
                 OpenHilited();
             else if (sub.Hilite >= 0 && sub.Hilite < sub.Rows().Count)
                 sub.Rows()[sub.Hilite].Press();
@@ -160,19 +163,18 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
     }
 
     /// <summary>
-    /// A letter, as a Windows menu with no marked letters takes it: the one entry that starts with it is chosen (its
-    /// verbs open, or the verb runs); with several, the next of them is highlighted. Not recorded on BYOND yet.
+    /// A letter in the verbs of an entry, as a Windows menu with no marked letters takes it: the one verb that starts
+    /// with it runs; with several, the next of them is highlighted (not recorded on BYOND yet). The first menu takes
+    /// no letters: BYOND draws its entries itself, so Windows knows no names there (recorded).
     /// </summary>
     public void TypeLetter(char letter) {
         var sub = _keysInSubmenu ? OpenVerbMenu : null;
+        if (sub == null)
+            return;
+
         var names = new List<string>();
-        if (sub != null) {
-            foreach (var row in sub.Rows())
-                names.Add(row.Text);
-        } else {
-            foreach (var item in Items())
-                names.Add(item.ItemName);
-        }
+        foreach (var row in sub.Rows())
+            names.Add(row.Text);
 
         var matches = new List<int>();
         for (var i = 0; i < names.Count; i++) {
