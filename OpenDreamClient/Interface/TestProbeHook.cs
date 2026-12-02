@@ -41,6 +41,13 @@ internal static class TestProbeHook {
     private static EntityUid _moveUid;
     private static Vector2 _moveFrom;
     private static readonly System.Diagnostics.Stopwatch _moveClock = new();
+    // track: map entities with an icon_state, left to right, and their drawn pixel_y each frame for some ms
+    private static string? _pendingTrackId;
+    private static string _trackState = string.Empty;
+    private static double _trackMs;
+    private static List<EntityUid>? _trackUids;
+    private static readonly List<object?> _trackRows = new();
+    private static readonly System.Diagnostics.Stopwatch _trackClock = new();
     // Replies not written yet: the tool can hold probe_out.txt open while it reads it
     private static readonly StringBuilder PendingOut = new();
 
@@ -134,6 +141,9 @@ internal static class TestProbeHook {
                 _pendingMoveId = null;
             }
         }
+
+        if (_pendingTrackId != null)
+            TrackFrame(resources, root);
 
         _sinceCheck += deltaSeconds;
         if (_sinceCheck < 0.05f)
@@ -307,6 +317,24 @@ internal static class TestProbeHook {
                         systems.GetEntitySystem<MouseInputSystem>().ContextMenu.CloseAll();
                         Write(resources, root, id, new() { ["done"] = "context_close" });
                         break;
+                    case "menus": {
+                        // The open right-click menus, top menu first: entries and the one the keys highlight
+                        var top = systems.GetEntitySystem<MouseInputSystem>().ContextMenu;
+                        var open = new List<object?>();
+                        if (top.Visible) {
+                            open.Add(new Dictionary<string, object?> {
+                                ["items"] = top.ItemNames().ConvertAll(s => (object?)s), ["hilite"] = top.Hilite
+                            });
+                            if (top.OpenVerbMenu is { } sub) {
+                                open.Add(new Dictionary<string, object?> {
+                                    ["items"] = sub.VerbNames().ConvertAll(s => (object?)s), ["hilite"] = sub.Hilite
+                                });
+                            }
+                        }
+
+                        Write(resources, root, id, new() { ["menus"] = open });
+                        break;
+                    }
                     case "press":
                     case "release":
                         Write(resources, root, id, Button(interfaceManager,
@@ -359,6 +387,16 @@ internal static class TestProbeHook {
                         interfaceManager.RunCommand(parts[3]);
                         break;
                     }
+                    case "track":
+                        // track ICON_STATE MS: each frame for MS ms, [ms, pixel_y of each map entity with that
+                        // icon_state, left to right], as drawn (animations included); one reply at the end
+                        _trackState = parts[2];
+                        _trackMs = double.Parse(parts[3], CultureInfo.InvariantCulture);
+                        _trackUids = null;
+                        _trackRows.Clear();
+                        _trackClock.Restart();
+                        _pendingTrackId = id;
+                        break;
                     case "js":
                         // js CONTROL SCRIPT: run a script in a browser control's page (it can report with odlog)
                         if (interfaceManager.FindElementWithId(parts[2]) is Controls.ControlBrowser browser) {
@@ -422,6 +460,39 @@ internal static class TestProbeHook {
                 Write(resources, root, id, Error(e.Message));
             }
         }
+    }
+
+    private static void TrackFrame(IResourceManager resources, ResPath root) {
+        var entities = IoCManager.Resolve<IEntityManager>();
+        if (_trackUids == null) {
+            var found = new List<(float X, EntityUid Uid)>();
+            var query = entities.AllEntityQueryEnumerator<DMISpriteComponent, TransformComponent>();
+            while (query.MoveNext(out var uid, out var sprite, out var xform)) {
+                if (sprite.Icon.Appearance?.IconState == _trackState && xform.GridUid != null)
+                    found.Add((xform.LocalPosition.X, uid));
+            }
+
+            found.Sort((a, b) => a.X.CompareTo(b.X));
+            _trackUids = new List<EntityUid>();
+            foreach (var f in found)
+                _trackUids.Add(f.Uid);
+        }
+
+        var ms = _trackClock.Elapsed.TotalMilliseconds;
+        var row = new List<object?> { (float)Math.Round(ms, 1) };
+        foreach (var uid in _trackUids) {
+            row.Add(entities.TryGetComponent<DMISpriteComponent>(uid, out var sprite) && sprite.Icon.Appearance is { } look
+                ? look.PixelOffset.Y
+                : null);
+        }
+
+        _trackRows.Add(row);
+        if (ms < _trackMs)
+            return;
+
+        Write(resources, root, _pendingTrackId!, new() { ["rows"] = new List<object?>(_trackRows) });
+        _trackRows.Clear();
+        _pendingTrackId = null;
     }
 
     private static Dictionary<string, object?> Error(string message) => new() { ["error"] = message };

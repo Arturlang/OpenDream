@@ -970,6 +970,13 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                             }
 
                             arguments[i] = numArg;
+                        } else if ((argumentType & (DreamValueType.Mob | DreamValueType.Obj)) != 0) {
+                            if (verbSystem.FindAtomArgument(args[i], argumentType) is not { } atom) {
+                                _sawmill.Error($"No atom in view named \"{args[i]}\"; ignoring command ({fullCommand})");
+                                return;
+                            }
+
+                            arguments[i] = atom;
                         } else {
                             _sawmill.Error($"Parsing verb args of type {argumentType} is unimplemented; ignoring command ({fullCommand})");
                             return;

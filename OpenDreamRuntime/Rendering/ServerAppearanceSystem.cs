@@ -195,7 +195,7 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
         RaiseAnimationEvent(entity, animateEvent);
     }
 
-    public void StopAnimation(EntityUid entity, uint? turfId, string tag) {
+    public void StopAnimation(EntityUid entity, uint? turfId, string? tag) {
         var netEntity = GetNetEntity(entity);
         var stopEvent = new AnimationEvent(netEntity, 0, TimeSpan.Zero, default, 0, default, 0, false, turfId, tag, null, null, stop: true);
 

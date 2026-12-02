@@ -364,7 +364,8 @@ def run_ktturn(case, golden):
 def run_contextmenu(case, golden):
     """The right-click menu as BYOND shows it (scenes/contextmenu; rules measured on TGMC with the tour). OD sorted
     verbs by name only, offered an /atom/movable verb on turfs and an "in oview()" verb on usr, listed nameless
-    atoms, and put the mob's entry anywhere."""
+    atoms, put the mob's entry anywhere, and offered a verb whose argument is "as anything" (TGMC's Imaginary
+    Friend) on every atom."""
     p = Probe("odprobe")
     odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
     try:
@@ -394,7 +395,7 @@ def run_contextmenu(case, golden):
             fails.append(f"{case}: own tile: entries {items}, BYOND [<player>, 'floor']")
         else:
             got = p.context_item(0).get("verbs")
-            want = ["Beta No Category", "Movable Only", "Alpha Fun", "Zeta Debug"]
+            want = ["Beta No Category", "Give Thing", "Movable Only", "Alpha Fun", "Zeta Debug"]
             if got != want:
                 fails.append(f"{case}: own tile: verbs of the player {got}, BYOND {want}")
         p.context_close()
@@ -1071,11 +1072,161 @@ def run_premultmask(case, golden):
     return []
 
 
+def track(p, icon_state, ms):
+    """Probe "track": [(ms, [pixel_y of each entity with the icon_state, left to right])] of each frame for ms"""
+    old = p.timeout
+    p.timeout = ms / 1000 + 10
+    try:
+        rows = p.send("track", icon_state, ms)["rows"]
+    finally:
+        p.timeout = old
+    return [(r[0], r[1:]) for r in rows]
+
+
+def run_animstart(case, golden):
+    """When an animate() starts (scenes/animstart): the dot jumps to 0 and goes up 32 px in 1 s, at fps 20. OD started
+    the clock at the tick the event came in; the first frame that drew it was a tick (50 ms) later, so the move was
+    50 ms on at the frame that showed the jump and ended 50 ms early. BYOND's easing film
+    (regress/golden/client_easing.json) fits a start half a tick (25 ms) before that frame: the steep ends of ELASTIC,
+    BACK and BOUNCE with EASE_IN match it there, and were early by about a quarter tick a side either way. The start
+    is found from the frames that move (pixel_y is whole pixels, so +0.5 px), so frame times do not matter."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        rows = track(p, "dot", 3200)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    leads = []
+    for i in range(1, len(rows)):
+        # The jump: the first frame back near the bottom (old OD drew no frame at 0: it was already a tick in)
+        if rows[i - 1][1][0] >= 16 and rows[i][1][0] <= 8:
+            jump = rows[i][0]
+            moving = [(t, ys[0]) for t, ys in rows[i:] if 0 < ys[0] < 32 and t - jump < 1100]
+            if len(moving) > 20:
+                start = sum(t - (y + 0.5) / 32 * 1000 for t, y in moving) / len(moving)
+                leads.append(jump - start)
+    if not leads:
+        return [f"{case}: no move seen in 3.2 s"]
+    # BYOND: about 25 ms (half a tick at fps 20). Old OD: 50 ms and more; a whole tick later: 0 to 15 ms.
+    print(f"  {case}: the move started {[round(x) for x in leads]} ms before the frame that showed the jump")
+    bad = [round(x) for x in leads if not 15 <= x <= 45]
+    if bad:
+        return [f"{case}: the move started {bad} ms before the frame that showed the jump, BYOND about 25"]
+    return []
+
+
+def run_drive_case(case, golden, size, keys_of, od_cvar):
+    """Shared by cmdbar and menukeys: --golden records BYOND with the scene's drive.py (real keys; a run whose keys
+    were refused writes nothing), then OD runs the same driver. Lines "N name=<json>" are compared with the golden
+    entries that exist; the others are listed as not checked."""
+    drive = HERE.parent / "scenes" / case / "drive.py"
+    golden_file = HERE / "golden" / f"client_{case}.json"
+
+    def parse(out):
+        return {f"{m.group(1)} {m.group(2)}": json.loads(m.group(3))
+                for m in re.finditer(r"^(\d+) (\w+)=(.*?)\s*$", out, re.M) if m.group(2) in keys_of}
+
+    if golden:
+        odh("scene", case, *size, "--by-only", "--wait", 1)
+        r = subprocess.run([sys.executable, "-I", str(drive), "by"], capture_output=True, text=True, encoding="utf-8")
+        odh("stop", "scene")
+        print(r.stdout[-3000:] + r.stderr[-1500:])
+        if r.returncode or "done in" not in r.stdout:
+            return [f"{case}: BYOND recording failed (exit {r.returncode}); golden NOT written"]
+        golden_file.write_text(json.dumps(parse(r.stdout), indent=1), "utf-8")
+    want = json.loads(golden_file.read_text("utf-8")) if golden_file.exists() else {}
+    # Not recorded on BYOND yet: what OD does by an inference (golden/client_<case>_assumed.json). The recording wins.
+    assumed_file = HERE / "golden" / f"client_{case}_assumed.json"
+    assumed = json.loads(assumed_file.read_text("utf-8")) if assumed_file.exists() else {}
+    odh("scene", case, *size, "--od-only", "--wait", 1, "--cvar", od_cvar)
+    r = subprocess.run([sys.executable, "-I", str(drive), "od"], capture_output=True, text=True, encoding="utf-8")
+    got = parse(r.stdout)
+    if not got:
+        return [f"{case}: driver gave no results: {(r.stdout + r.stderr)[-300:]}"]
+    fails = []
+    for k, w in {**assumed, **want}.items():
+        if got.get(k) != w:
+            source = "BYOND" if k in want else "assumed, not recorded on BYOND"
+            fails.append(f"{case}: step {k}: {json.dumps(got.get(k))} ({source} {json.dumps(w)})")
+    lacking = sorted((k for k in got if k not in want and k not in assumed), key=lambda k: (int(k.split()[0]), k))
+    if lacking:
+        print(f"  {case}: not checked, no BYOND golden yet: {', '.join(lacking)}")
+    return fails
+
+
+def run_cmdbar(case, golden):
+    """The command bar (scenes/cmdbar/drive.py): what Space, Tab and Enter do to a typed verb prefix, its case and
+    hyphens, arguments, and which verbs run. Checked against BYOND's recording (golden/client_cmdbar.json) where
+    it exists, else against golden/client_cmdbar_assumed.json (not recorded on BYOND)."""
+    return run_drive_case(case, golden, (640, 480), ("text", "calls"), Probe("odprobe").cvar)
+
+
+def run_menukeys(case, golden):
+    """Keys in the right-click menu (scenes/menukeys/drive.py): letters, arrows, Enter, Esc. BYOND's menu is a native
+    Windows menu; OD's took no keys. Checked against BYOND's recording (golden/client_menukeys.json) where it exists,
+    else against Windows menu rules (golden/client_menukeys_assumed.json, not recorded on BYOND)."""
+    return run_drive_case(case, golden, (400, 400), ("menus", "calls"), Probe("odprobe").cvar)
+
+
+def run_animloop(case, golden):
+    """animate(loop) (scenes/animloop; BYOND counts filmed by the main session): a two-step move plays N passes for
+    loop = N, one for no loop and loop = 0; a one-step move shows one pass. OD played one pass more for N >= 1.
+    After animate(D) (stop) and pixel_y = 0, BYOND shows the dot at 0 at once; OD kept the old animated place."""
+    p = Probe("odprobe")
+    odh("scene", case, 700, 700, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        # A cycle is 8 s: a 1 s rest, the passes (up to 1.8 s), then nothing. 10.6 s hold a rest and a whole cycle.
+        rows = track(p, "dot", 10600)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    names = ["no loop", "loop=0", "loop=1", "loop=2", "loop=3", "loop=-1", "1 step loop=3"]
+    if not rows or len(rows[0][1]) != len(names):
+        return [f"{case}: probe saw {len(rows[0][1]) if rows else 0} dots, want {len(names)}"]
+    # A start: the first frame where a dot of 1-5 leaves 0 after all of them were at 0 for 0.8 s
+    j0, since = None, None
+    for j, (t, ys) in enumerate(rows):
+        if all(y == 0 for y in ys[:5]):
+            since = t if since is None else since
+        else:
+            if since is not None and t - since >= 800 and j > 0 and rows[0][0] < since:
+                j0 = j
+                break
+            since = None
+    if j0 is None or rows[-1][0] - rows[j0][0] < 2600:
+        return [f"{case}: no rest and whole cycle in 10.6 s"]
+    fails = []
+    t_start = rows[j0][0]
+    # animate(D) and pixel_y = 0 1 s before the start: the loop=-1 dot (still moving) and the one-step dot (at the
+    # top) must rest at 0 from then on
+    for k in (5, 6):
+        late = [round(t - t_start) for t, ys in rows[:j0] if -900 <= t - t_start < -50 and ys[k] != 0]
+        if late:
+            fails.append(f"{case}: {names[k]} dot not at 0 after animate(D) and pixel_y = 0 ({late[0]} ms before the "
+                         f"start), BYOND at once")
+    want = [1, 1, 1, 2, 3, None, 1]
+    cycle = [r for r in rows[j0:] if r[0] - t_start < 5500]
+    for k, name in enumerate(names):
+        if want[k] is None:
+            continue
+        passes, up = 0, False
+        for t, ys in cycle:
+            if ys[k] >= 90 and not up:
+                passes, up = passes + 1, True
+            elif ys[k] <= 10:
+                up = False
+        if passes != want[k]:
+            fails.append(f"{case}: {name}: {passes} passes, BYOND {want[k]}")
+    return fails
+
+
 CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
-         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "premultmask": run_premultmask}
+         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "premultmask": run_premultmask,
+         "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys}
 
 
 def main(a):

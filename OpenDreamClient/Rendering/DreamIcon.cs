@@ -118,6 +118,13 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     private int _animationFrame;
     private List<AppearanceAnimation>? _appearanceAnimations;
 
+    /// <summary>
+    /// Animated vars the server set after the animate() (a state with another value than the sequence's end), and that
+    /// state. An animate() that ends the running ones puts them at these values: animate(D) then D.pixel_y = 0.
+    /// </summary>
+    private AnimatedVars _setAfterAnimate;
+    private ImmutableAppearance? _setAfterAppearance;
+
     /// <summary>The sequence the last animate() call added to: a chained call (no object) adds its step there</summary>
     private AnimationSequence? _lastSequence;
 
@@ -129,6 +136,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     private sealed class AnimationSequence(TimeSpan start, int loops) {
         /// <summary>Start and end of one pass; a loop plays each step again one pass later</summary>
         public TimeSpan Start = start, End = start;
+        /// <summary>Passes still to play after this one; -1 forever</summary>
         public int Loops = loops;
     }
 
@@ -297,6 +305,15 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
         for (var i = 0; i < _appearanceAnimations!.Count; i++) {
             var animation = _appearanceAnimations[i];
+            // An animated var the server has at another value than the sequence's end was set after the animate()
+            if (animation.LastInSequence) {
+                var setAfter = DiffVars(updated, animation.EndAppearance) & animation.Vars;
+                if (setAfter != AnimatedVars.None) {
+                    _setAfterAnimate |= setAfter;
+                    _setAfterAppearance = updated;
+                }
+            }
+
             var target = updated.ToMutable();
             CopyVars(animation.Vars, animation.EndAppearance, target);
             CopyVars(animation.Vars, oldBase, newBase);
@@ -376,7 +393,14 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         if (startAppearance != null && !chained && !running)
             Appearance = startAppearance;
 
-        TimeSpan start = gameTiming.CurTime + TimeSpan.FromMilliseconds(delay * 100);
+        // In a tick, CurTime is that tick's start; the next frame draws at the next tick's time. Started at CurTime,
+        // the first frame was a tick in and the animation ended a tick early. BYOND's easing film fits half a tick:
+        // its first frame comes on average half a frame after the update (client cases easing and animstart).
+        var now = gameTiming.InSimulation ? gameTiming.CurTime + gameTiming.TickPeriod / 2 : gameTiming.CurTime;
+        TimeSpan start = now + TimeSpan.FromMilliseconds(delay * 100);
+        // A state at this animate()'s own end came with it: those vars were not set after the old animation
+        if (_setAfterAppearance != null)
+            _setAfterAnimate &= DiffVars(_setAfterAppearance, endingAppearance);
         if (!chainAnim)
             EndAppearanceAnimation(null);
 
@@ -394,7 +418,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             if (index >= 0)
                 _appearanceAnimations[index] = _appearanceAnimations[index].NotLast();
         } else {
-            sequence = new AnimationSequence(start, loops);
+            // loop = N plays N passes (BYOND, scenes/animloop); 0 and no loop play one
+            sequence = new AnimationSequence(start, loops > 0 ? loops - 1 : loops);
             from = startAppearance ?? _appearance!;
             // A parallel sequence beside others starts its vars from the call; the base still held the old values
             if (parallel && running && startAppearance != null && _appearance != null)
@@ -413,8 +438,11 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     }
 
     public void StopAppearanceAnimation(string? tag) {
-        if (tag == null)
+        // animate(Object) alone: every animation jumps to its end; the vars set after it in the tick stay
+        if (tag == null) {
+            EndAppearanceAnimation(null);
             return;
+        }
 
         _appearance = CalculateAnimatedAppearance();
         RemoveAppearanceAnimationsByTag(tag);
@@ -427,16 +455,29 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     private void EndAppearanceAnimation(AppearanceAnimation? appearanceAnimation) {
         if (appearanceAnimation == null) {
             if (_appearanceAnimations?.Count > 0 && _appearance != null) {
-                // Each animated var at the end of the steps that change it
+                // Each animated var at the end of its sequence: the last step last (a loop's steps are in the list in
+                // pass order, so its first step could come last), then the vars the server set after the animate()
                 var end = _appearance.ToMutable();
-                foreach (var animation in _appearanceAnimations)
-                    CopyVars(animation.Vars, animation.EndAppearance, end);
+                foreach (var animation in _appearanceAnimations) {
+                    if (!animation.LastInSequence)
+                        CopyVars(animation.Vars, animation.EndAppearance, end);
+                }
+
+                foreach (var animation in _appearanceAnimations) {
+                    if (animation.LastInSequence)
+                        CopyVars(animation.Vars, animation.EndAppearance, end);
+                }
+
+                if (_setAfterAppearance != null)
+                    CopyVars(_setAfterAnimate, _setAfterAppearance, end);
 
                 _appearanceAnimations.Clear();
                 Appearance = new ImmutableAppearance(end, null);
             }
 
             _appearanceAnimations?.Clear();
+            _setAfterAnimate = AnimatedVars.None;
+            _setAfterAppearance = null;
             return;
         }
 
@@ -757,6 +798,17 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             foreach (AppearanceAnimation animation in toReAdd) {
                 _appearanceAnimations.Add(animation);
             }
+
+        if (_appearanceAnimations.Count == 0) {
+            // All done: the vars set after the animate() hold, as on the server
+            if (_setAfterAppearance != null) {
+                _appearance = WithVars(_appearance, _setAfterAnimate, _setAfterAppearance);
+                CopyVars(_setAfterAnimate, _setAfterAppearance, _animatedAppearance);
+            }
+
+            _setAfterAnimate = AnimatedVars.None;
+            _setAfterAppearance = null;
+        }
 
         return new(_animatedAppearance, null); //one of the very few times it's okay to do this.
     }

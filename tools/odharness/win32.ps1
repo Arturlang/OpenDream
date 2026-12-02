@@ -308,6 +308,15 @@ public static class OdhMenu {
   [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern int GetMenuItemCount(IntPtr menu);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetMenuString(IntPtr menu, uint item, StringBuilder text, int max, uint flags);
+  [DllImport("user32.dll")] public static extern uint GetMenuState(IntPtr menu, uint item, uint flags);
+  public static int Hilite(IntPtr window) {
+    IntPtr menu = SendMessage(window, 0x01E1, IntPtr.Zero, IntPtr.Zero);
+    if (menu == IntPtr.Zero) return -1;
+    int n = GetMenuItemCount(menu);
+    for (int i = 0; i < n; i++)
+      if ((GetMenuState(menu, (uint)i, 0x400) & 0x80) != 0) return i; // MF_BYPOSITION, MF_HILITE
+    return -1;
+  }
   public static string[] Items(IntPtr window) {
     IntPtr menu = SendMessage(window, 0x01E1, IntPtr.Zero, IntPtr.Zero); // MN_GETHMENU
     if (menu == IntPtr.Zero) return new string[0];
@@ -338,7 +347,7 @@ public static class OdhMenu {
                 $g.CopyFromScreen($r.L, $r.T, 0, 0, (New-Object System.Drawing.Size $w, $hh))
                 $bmp.Save($file); $g.Dispose(); $bmp.Dispose()
             }
-            $found += [ordered]@{ x = $r.L; y = $r.T; w = $w; h = $hh; items = @([OdhMenu]::Items($h)); file = $file }
+            $found += [ordered]@{ x = $r.L; y = $r.T; w = $w; h = $hh; items = @([OdhMenu]::Items($h)); hilite = [OdhMenu]::Hilite($h); file = $file }
             $n++
         }
         ConvertTo-Json -InputObject @($found) -Compress -Depth 4
