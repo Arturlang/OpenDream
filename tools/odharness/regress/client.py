@@ -1033,11 +1033,32 @@ def run_mappreview(case, golden):
     return []
 
 
+def run_planescale(case, golden):
+    """A plane master's transform scales its render target image, so the relay shows the plane scaled about the view
+    centre (scenes/planescale; TGMC scales lower z-levels 0.965 a level). The BYOND tour captures of multiz_debug show
+    the lower level shrunk toward the centre. OD drew the image unscaled: red sat on green, full size."""
+    odh("scene", case, 400, 400, "--od-only", "--wait", 2, "--shot")
+    found = boxes(OUT / f"scene_{case}_od.png", {"red": "#FF0000", "green": "#00FF00", "blue": "#0000FF"})
+    if len(found) != 3:
+        return [f"{case}: want red, green and blue on screen; got {found}"]
+
+    def centre(b):
+        return (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+
+    (gx, gy), (bx, by), (rx, ry) = centre(found["green"]), centre(found["blue"]), centre(found["red"])
+    gw, rw = found["green"][2] - found["green"][0] + 1, found["red"][2] - found["red"][0] + 1
+    want = ((gx + bx) / 2, (gy + by) / 2)
+    if abs(rw - gw / 2) > 2 or abs(rx - want[0]) > 2 or abs(ry - want[1]) > 2:
+        return [f"{case}: red should be half of green ({gw} px) half way to blue, at {want}; got {rw} px at "
+                f"{(rx, ry)}"]
+    return []
+
+
 CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
-         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview}
+         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale}
 
 
 def main(a):

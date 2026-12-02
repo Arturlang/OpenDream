@@ -90,18 +90,27 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
 
         if (_temporaryRenderTarget != null) {
             // Draw again, but with the color applied
-            handle.RenderInRenderTarget(_temporaryRenderTarget, () => {
-                if (Master == null || !Enabled)
-                    return;
-
+            Texture? texture = null;
+            var transformed = false;
+            if (Master != null && Enabled) {
                 Master.TextureOverride = mainRenderTarget.Texture;
-                var texture = Master.GetTexture(overlay, handle);
+                texture = Master.GetTexture(overlay, handle);
                 Master.TextureOverride = null;
-                if (texture == null)
+                // BYOND's plane image carries the master's transform, so relays show it scaled
+                transformed = DreamViewOverlay.TransformsPlane(Master);
+                if (texture != null && transformed && (Master.AppearanceFlags & AppearanceFlags.PixelScale) == 0)
+                    texture = overlay.SmoothForTransform(handle, texture);
+            }
+
+            handle.RenderInRenderTarget(_temporaryRenderTarget, () => {
+                if (Master == null || texture == null)
                     return;
 
+                var offset = Master.MainIcon?.TextureRenderOffset ?? Vector2.Zero;
                 handle.UseShader(overlay.GetBlendAndColorShader(Master, useOverlayMode: true));
-                handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(_temporaryRenderTarget.Size, Master.MainIcon?.TextureRenderOffset ?? Vector2.Zero));
+                handle.SetTransform(transformed
+                    ? DreamViewOverlay.CalculateDrawingMatrix(Master.TransformToApply, offset, texture.Size, _temporaryRenderTarget.Size)
+                    : DreamViewOverlay.CreateRenderTargetFlipMatrix(_temporaryRenderTarget.Size, offset));
                 handle.DrawTextureRect(texture, new Box2(Vector2.Zero, texture.Size), Color.ToSrgb(Master.ColorToApply));
             }, new Color());
         }

@@ -1245,20 +1245,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // PIXEL_SCALE keeps the nearest sampling, so pixels stay sharp.
         if ((IsScalingOrRotating(iconMetaData.TransformToApply) || HasSubPixelTranslation(iconMetaData.TransformToApply)) &&
             (iconMetaData.AppearanceFlags & AppearanceFlags.PixelScale) == 0) {
-            var smoothed = _renderTargetPool.RentFiltered(frame.Size);
-
-            handle.RenderInRenderTarget(smoothed, () => {
-                // A blend_mode none copy: alpha-blending here would multiply RGB by
-                // alpha a second time and darken the result. The shader also bleeds
-                // edge colors into transparent texels so the bilinear sampling below
-                // doesn't interpolate soft edges toward black and outline the icon.
-                handle.UseShader(_edgeBleedInstance);
-                handle.SetTransform(CreateRenderTargetFlipMatrix(smoothed.Size, Vector2.Zero));
-                handle.DrawTextureRect(frame, new Box2(Vector2.Zero, frame.Size));
-            }, Color.Black.WithAlpha(0));
-
-            _renderTargetPool.ReturnAtEndOfFrame(smoothed);
-            frame = smoothed.Texture;
+            frame = SmoothForTransform(handle, frame);
         }
 
         handle.UseShader(GetBlendAndColorShader(iconMetaData, ignoreColor: true));
@@ -1311,6 +1298,28 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// True if the matrix's linear part does anything besides translate, i.e. drawing
     /// with it will resample the texture off its pixel grid.
     /// </summary>
+    /// <summary>A bilinear-sampled copy of the texture, for drawing through a scaling or rotating transform</summary>
+    public Texture SmoothForTransform(DrawingHandleWorld handle, Texture frame) {
+        var smoothed = _renderTargetPool.RentFiltered(frame.Size);
+
+        handle.RenderInRenderTarget(smoothed, () => {
+            // A blend_mode none copy: alpha-blending here would multiply RGB by
+            // alpha a second time and darken the result. The shader also bleeds
+            // edge colors into transparent texels so the bilinear sampling below
+            // doesn't interpolate soft edges toward black and outline the icon.
+            handle.UseShader(_edgeBleedInstance);
+            handle.SetTransform(CreateRenderTargetFlipMatrix(smoothed.Size, Vector2.Zero));
+            handle.DrawTextureRect(frame, new Box2(Vector2.Zero, frame.Size));
+        }, Color.Black.WithAlpha(0));
+
+        _renderTargetPool.ReturnAtEndOfFrame(smoothed);
+        return smoothed.Texture;
+    }
+
+    /// <summary>Whether a plane master's transform changes its plane's image (TGMC scales lower z-levels)</summary>
+    public static bool TransformsPlane(RendererMetaData master) =>
+        IsScalingOrRotating(master.TransformToApply) || master.TransformToApply.M31 != 0 || master.TransformToApply.M32 != 0;
+
     private static bool IsScalingOrRotating(in Matrix3x2 transform) {
         const float epsilon = 0.001f;
 
