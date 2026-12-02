@@ -76,6 +76,9 @@ BYOND only (no OpenDream build), and a short animated capture of a running scene
 `--by-port N --dme FILE` runs a BYOND-only side copy with its own state keys, so an open scene keeps running
 (`stop scene-side` ends side copies).
 
+`ODH_SLOT=N` (1, 2, ...) in the environment runs a second harness beside this one (another worktree of the
+repository): its own ports (+40 a slot) and client data folders. Each worktree has its own `state.json`.
+
 Scenes live in `scenes/<name>/scene.dme`, are compiled by both compilers, run on their own ports
 (OD 26410, BYOND 26010) so a game can stay up, and land in `out/scene_<name>[_DEFINES].png`.
 Add `--scene` to shot/click/perf/windows to act on the scene engines. `mkdmi.py` makes solid-colour

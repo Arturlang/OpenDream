@@ -17,7 +17,7 @@ ODH = HERE.parents[1] / "odh.py"
 ENGINE = sys.argv[1]
 ONLY = {int(x) for x in sys.argv[2:]}
 EVENTS = HERE / f"events_{'od' if ENGINE == 'od' else 'byond'}.txt"
-PROMPT_DIR = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / "odprompt"
+PROMPT_DIR = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / ("odprompt" if os.environ.get("ODH_SLOT", "0") == "0" else "odprompt_" + os.environ["ODH_SLOT"])
 
 # step -> (keys in SendKeys syntax, what it checks)
 STEPS = {

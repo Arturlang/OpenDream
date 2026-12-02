@@ -11,6 +11,12 @@ from pathlib import Path
 USER_DATA = Path(os.environ["APPDATA"]) / "Space Station 14" / "data"
 
 
+def slot_name(name):
+    """The client data folder name for this harness slot (ODH_SLOT, see odh.py): each slot has its own"""
+    slot = os.environ.get("ODH_SLOT", "0")
+    return name if slot == "0" else f"{name}_{slot}"
+
+
 class ProbeError(Exception):
     pass
 
@@ -19,6 +25,7 @@ class Probe:
     _ids = itertools.count(1)
 
     def __init__(self, name="odprobe", timeout=5.0):
+        name = slot_name(name)
         self.dir = USER_DATA / name
         self.timeout = timeout
         self.dir.mkdir(parents=True, exist_ok=True)
