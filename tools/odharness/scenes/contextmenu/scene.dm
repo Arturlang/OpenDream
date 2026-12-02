@@ -3,6 +3,8 @@
 // - verbs: sorted by category, then by name, a verb with no category first; not in the order they were added
 // - an untyped /atom/movable argument takes an obj or a mob, so the verb is not offered on a turf
 // - an argument "in oview()" is not offered on usr
+// - an argument "as anything" is not offered on any atom (TGMC's "Imaginary Friend": "mob/living/M AS in list",
+//   AS is "as anything"); the same verb without "as" is offered on mobs ("Give Mob")
 // The player stands at (4,4); a crate and a nameless obj are at (5,4).
 /world
 	view = 3
@@ -43,6 +45,18 @@
 	verbs += /mob/proc/beta_nocat
 	verbs += /mob/proc/movable_only
 	verbs += /mob/proc/not_on_me
+	client.verbs += /client/proc/give_thing
+	client.verbs += /client/proc/imaginary_thing
+
+/client/proc/give_thing(mob/M in world)
+	set category = "Admin"
+	set name = "Give Thing"
+	set popup_menu = TRUE
+
+/client/proc/imaginary_thing(mob/M as anything in world)
+	set category = "Admin"
+	set name = "Imaginary Thing"
+	set popup_menu = TRUE
 
 /mob/proc/zeta_debug(atom/A as obj|mob|turf in view())
 	set category = "Debug"

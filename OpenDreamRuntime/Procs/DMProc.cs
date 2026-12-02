@@ -43,6 +43,7 @@ public sealed class DMProc : DreamProc {
         : base(id, owningType, name ?? json.Name, null, json.Attributes, GetArgumentNames(json), GetArgumentTypes(json), json.VerbSrc, json.VerbName, json.VerbCategory, json.VerbDesc, json.Invisibility, json.IsVerb) {
         Bytecode = json.Bytecode ?? [];
         ArgumentsExcludingUsr = json.Arguments?.Select(a => a.ExcludesUsr).ToArray();
+        ArgumentsNotMenuTarget = json.Arguments?.Select(a => a.NotMenuTarget).ToArray();
         LocalNames = json.Locals ?? [];
         SourceInfo = json.SourceInfo;
         LocalCount = json.MaxVariableId;

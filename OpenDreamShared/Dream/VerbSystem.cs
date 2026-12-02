@@ -70,7 +70,7 @@ public class VerbSystem : EntitySystem {
         // If the verb's first argument is an atom type, it takes that type as a target
         [Pure]
         public DreamValueType? GetTargetType() =>
-            (Arguments.Length != 0) ? Arguments[0].Types : null;
+            (Arguments.Length != 0 && !Arguments[0].NotMenuTarget) ? Arguments[0].Types : null;
 
         public override string ToString() => GetCommandName();
     }
@@ -89,6 +89,9 @@ public class VerbSystem : EntitySystem {
 
         /// <summary>The argument is "in oview()" or "in orange()": usr is not a choice</summary>
         public bool ExcludesUsr;
+
+        /// <summary>The argument is "as anything": a right-click on an atom does not fill it</summary>
+        public bool NotMenuTarget;
     }
 
     [Serializable, NetSerializable]
