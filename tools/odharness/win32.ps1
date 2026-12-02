@@ -45,6 +45,21 @@ public static class OdhWin {
   [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool repaint);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  // To the front also when another program has the foreground: Windows refuses SetForegroundWindow then,
+  // but not from a thread joined to the foreground thread's input queue.
+  public static bool Front(IntPtr h) {
+    IntPtr fg = GetForegroundWindow();
+    if (fg == h) return true;
+    uint pid; uint fgThread = GetWindowThreadProcessId(fg, out pid); uint me = GetCurrentThreadId();
+    bool joined = fgThread != 0 && fgThread != me && AttachThreadInput(me, fgThread, true);
+    BringWindowToTop(h);
+    bool ok = SetForegroundWindow(h);
+    if (joined) AttachThreadInput(me, fgThread, false);
+    return ok;
+  }
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, UIntPtr e);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
@@ -353,7 +368,7 @@ public static class OdhMenu {
         $o = Get-ClientOrigin $main
         $sx = $o.X + $X; $sy = $o.Y + $Y
         [OdhWin]::ShowWindow($main, 9) | Out-Null
-        [OdhWin]::SetForegroundWindow($main) | Out-Null
+        [OdhWin]::Front($main) | Out-Null
         Start-Sleep -Milliseconds 200
         $pt = New-Object OdhWin+POINT; $pt.X = $sx; $pt.Y = $sy
         $hit = [OdhWin]::WindowFromPoint($pt)
@@ -376,7 +391,7 @@ public static class OdhMenu {
         "clicked $Button at client $X,$Y (screen $sx,$sy, verified target pid)"
     }
     'key' {
-        if (-not $NoActivate) { [OdhWin]::SetForegroundWindow($main) | Out-Null; Start-Sleep -Milliseconds 200 }
+        if (-not $NoActivate) { [OdhWin]::Front($main) | Out-Null; Start-Sleep -Milliseconds 200 }
         $fgPid = 0; [OdhWin]::GetWindowThreadProcessId([OdhWin]::GetForegroundWindow(), [ref]$fgPid) | Out-Null
         if ($fgPid -ne $ProcessId) { throw "refusing to type: the foreground window belongs to pid $fgPid, not the target" }
         [System.Windows.Forms.SendKeys]::SendWait($Keys)
@@ -387,7 +402,7 @@ public static class OdhMenu {
         # Only when the target really is the foreground window, so the keys never go anywhere else.
         if (-not $NoActivate) {
             [OdhWin]::ShowWindow($main, 9) | Out-Null
-            [OdhWin]::SetForegroundWindow($main) | Out-Null
+            [OdhWin]::Front($main) | Out-Null
             Start-Sleep -Milliseconds 250
         }
         $fgPid = 0; [OdhWin]::GetWindowThreadProcessId([OdhWin]::GetForegroundWindow(), [ref]$fgPid) | Out-Null
@@ -405,7 +420,7 @@ public static class OdhMenu {
         # A key script: "D+" presses D, "D-" releases it, a bare number waits that many ms. While waiting, the most
         # recently pressed key that is still held auto-repeats every 33 ms, as Windows does for a held key.
         [OdhWin]::ShowWindow($main, 9) | Out-Null
-        [OdhWin]::SetForegroundWindow($main) | Out-Null
+        [OdhWin]::Front($main) | Out-Null
         Start-Sleep -Milliseconds 250
         $fgPid = 0; [OdhWin]::GetWindowThreadProcessId([OdhWin]::GetForegroundWindow(), [ref]$fgPid) | Out-Null
         if ($fgPid -ne $ProcessId) { throw "refusing to press keys: the foreground window belongs to pid $fgPid, not the target" }
