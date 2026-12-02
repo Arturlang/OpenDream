@@ -16,14 +16,14 @@ internal sealed class AlertWindow : PromptWindow {
         // The first button has the keyboard (PromptWindow); Esc does nothing (BYOND)
 
         // BYOND, three buttons: a 287x105 window, the message centred on top, buttons 75x23 at x 12, 100, 187.
-        // Fewer buttons stay in the middle of the same width (unverified).
+        // One button and a 77 px message: 113 inside, the button at x 25. Two buttons: not measured.
         var text = TextSize(MessageLabel);
         var group = Buttons.Count * ButtonWidth + (Buttons.Count - 1) * 13;
-        var width = MathF.Max(MathF.Max(271, group + 20), MathF.Ceiling(text.X) + 24);
+        var width = MathF.Max(group + 20, MathF.Ceiling(text.X * FontRatio) + 36);
         var extra = MathF.Max(0, MathF.Ceiling(text.Y) - 16);
         MessageLabel.Align = Label.AlignMode.Center;
         Place(MessageLabel, 0, 9, width, MathF.Ceiling(text.Y));
-        var left = MathF.Round((width - group) / 2) + 2;
+        var left = MathF.Round((width - group) / 2) + (Buttons.Count == 1 ? 6 : 2);
         for (var i = 0; i < Buttons.Count; i++)
             Place(Buttons[i], MathF.Round(left + i * (ButtonWidth + 12.5f)), 33 + extra, ButtonWidth, ButtonHeight);
         SetClientSize(width, 66 + extra);

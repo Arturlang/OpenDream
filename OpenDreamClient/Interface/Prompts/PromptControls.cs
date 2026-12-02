@@ -17,19 +17,17 @@ internal sealed class PromptLineEdit : LineEdit, ITestTextTarget {
 
 /// <summary>
 /// The list of an input() in list. As a Windows list box: Up, Down, Home, End, Page Up and Page Down move the
-/// selection (<see cref="MoveKey"/>, from the prompt), typed letters select the first item that starts with them
-/// (letters typed close together add up).
+/// selection (<see cref="MoveKey"/>, from the prompt), a typed letter selects the next item after the selected
+/// one that starts with it (round to the top; letters do not add up).
 /// </summary>
 internal sealed class PromptItemList : ItemList, ITestTextTarget {
     public void TestText(string text) => TextEntered(new GUITextEnteredEventArgs(this, new TextEnteredEventArgs(text)));
 
-    private static readonly TimeSpan TypeAheadReset = TimeSpan.FromSeconds(1);
-    private string _typed = string.Empty;
-    private TimeSpan _lastTyped;
-
     public PromptItemList() {
         CanKeyboardFocus = true;
         KeyboardFocusOnClick = true;
+        // Rows 15 px apart, as BYOND's list (the font is 16 px high)
+        ItemSeparation = -1;
     }
 
     public int SelectedIndex {
@@ -56,9 +54,9 @@ internal sealed class PromptItemList : ItemList, ITestTextTarget {
     private int PageStep {
         get {
             var region = Count > 0 ? this[0].Region : null;
-            if (region is not { } r || r.Height <= 0)
+            if (region is not { } r || r.Height + ItemSeparation <= 0)
                 return 1;
-            return Math.Max(1, (int)(PixelHeight / r.Height) - 1);
+            return Math.Max(1, (int)(PixelHeight / (r.Height + ItemSeparation)) - 1);
         }
     }
 
@@ -89,24 +87,18 @@ internal sealed class PromptItemList : ItemList, ITestTextTarget {
 
     protected override void TextEntered(GUITextEnteredEventArgs args) {
         base.TextEntered(args);
-        var now = IoCManager.Resolve<IGameTiming>().RealTime;
-        _typed = now - _lastTyped > TypeAheadReset ? args.Text : _typed + args.Text;
-        _lastTyped = now;
-
-        if (!SelectStartingWith(_typed)) {
-            _typed = args.Text;
-            SelectStartingWith(_typed);
-        }
+        foreach (var rune in args.Text.EnumerateRunes())
+            SelectNextStartingWith(rune.ToString());
     }
 
-    private bool SelectStartingWith(string prefix) {
-        for (var i = 0; i < Count; i++) {
-            if (this[i].Text?.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) == true) {
+    private void SelectNextStartingWith(string letter) {
+        var at = SelectedIndex;
+        for (var n = 1; n <= Count; n++) {
+            var i = (at + n) % Count;
+            if (this[i].Text?.StartsWith(letter, StringComparison.OrdinalIgnoreCase) == true) {
                 Select(i);
-                return true;
+                return;
             }
         }
-
-        return false;
     }
 }

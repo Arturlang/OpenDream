@@ -207,12 +207,11 @@ def run_inputkeys(case, golden):
     r = subprocess.run([sys.executable, "-I", str(drive), "od"], capture_output=True, text=True, encoding="utf-8")
     lines = {m.group(1): m.group(0).strip() for m in re.finditer(r"^\s*(\d+) .* -> (.*?)\s*$", r.stdout, re.M)}
     got = parse(r.stdout)
-    # Where BYOND is not recorded yet: what Windows dialogs do, and window sizes from the tour's BYOND captures
-    # (golden/client_inputkeys_assumed.json). The recorded golden wins over it.
-    assumed = json.loads((HERE / "golden" / f"client_{case}_assumed.json").read_text("utf-8"))
+    # Known differences from BYOND (golden/client_inputkeys_od_differs.json): what OD must keep doing there
+    assumed = json.loads((HERE / "golden" / f"client_{case}_od_differs.json").read_text("utf-8"))
     fails = []
-    for n, w in {**assumed, **want}.items():
-        source = "BYOND" if n in want else "assumed, not recorded on BYOND yet"
+    for n, w in {**want, **assumed}.items():
+        source = "known OD difference" if n in assumed else "BYOND"
         if n.endswith(" layout"):
             # Outer window size within 6 px: OD draws its own frame and fonts, so a few pixels differ
             g = (got.get(n) or {}).get("window")

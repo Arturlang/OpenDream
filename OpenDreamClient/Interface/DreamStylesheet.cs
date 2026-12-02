@@ -228,6 +228,18 @@ public static class DreamStylesheet {
                     Padding = new Thickness(2, 2, 1, 1)
                 }),
 
+            // The list of a prompt: rows with no space above and below the text
+            Element<ItemList>().Class(Prompts.PromptWindow.StyleClassPromptList)
+                .Prop(ItemList.StylePropertyItemBackground, new StyleBoxFlat {
+                    ContentMarginLeftOverride = 4,
+                    ContentMarginRightOverride = 8
+                })
+                .Prop(ItemList.StylePropertySelectedItemBackground, new StyleBoxFlat {
+                    BackgroundColor = Color.FromHex("#0000aa99"),
+                    ContentMarginLeftOverride = 4,
+                    ContentMarginRightOverride = 8
+                }),
+
             // TabContainer
             Element<TabContainer>()
                 .Prop(TabContainer.StylePropertyPanelStyleBox, new StyleBoxInfoPanel(DefaultBackgroundColor))
