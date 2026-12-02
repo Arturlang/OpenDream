@@ -19,6 +19,8 @@ stay out of the repository.
 Multi-z steps (`--ship multiz_debug`) also keep `screen.json` (the probe's sprites, in draw order) and `tiles.txt`
 (the client's tile sight around the eye: `.` seen, `#` opaque, space hidden; and the entities that made a tile
 opaque).
+`TOUR_PROBE_STEPS="spawn,ghost"` keeps the same for other steps; with `TOUR_DEBUG_PLANES` they also get a shot of
+each plane alone.
 
 ## TGMC checkout
 
