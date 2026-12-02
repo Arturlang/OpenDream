@@ -8,13 +8,14 @@ using Robust.Client.Player;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Client.UserInterface.XAML;
+using Robust.Shared.Input;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
 
 namespace OpenDreamClient.Input.ContextMenu;
 
 [GenerateTypedNameReferences]
-internal sealed partial class ContextMenuPopup : Popup {
+internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestTextTarget {
     [Dependency] private IPlayerManager _playerManager = default!;
     [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
@@ -46,6 +47,167 @@ internal sealed partial class ContextMenuPopup : Popup {
         _spriteQuery = _entityManager.GetEntityQuery<DMISpriteComponent>();
         _xformQuery = _entityManager.GetEntityQuery<TransformComponent>();
         _mobSightQuery = _entityManager.GetEntityQuery<DreamMobSightComponent>();
+
+        // Keys go to the menu while it is open, as in BYOND's Windows menu. Esc is ours: the UI's own Esc closed
+        // every popup at once, the submenu and the menu together.
+        CanKeyboardFocus = true;
+        MouseFilter = MouseFilterMode.Stop; // Ignore kept the keys from it
+        CloseOnEscape = false;
+    }
+
+    public override void Open(UIBox2? box = null, Vector2? altPos = null, Vector2? altPosUp = null) {
+        base.Open(box, altPos, altPosUp);
+        Hilite = -1;
+        _keysInSubmenu = false;
+        GrabKeyboardFocus();
+    }
+
+    /// <summary>The keys act on the open submenu (opened by a key), not on the entries</summary>
+    private bool _keysInSubmenu;
+
+    private List<ContextMenuItem> Items() {
+        var items = new List<ContextMenuItem>();
+        foreach (var child in ContextMenu.Children) {
+            if (child is ContextMenuItem item)
+                items.Add(item);
+        }
+
+        return items;
+    }
+
+    private void SetHilite(int index) {
+        var items = Items();
+        for (var i = 0; i < items.Count; i++)
+            items[i].Row.SetHighlight(i == index);
+        Hilite = index;
+    }
+
+    /// <summary>The submenu of the highlighted entry, its first verb highlighted, as Windows opens one by a key</summary>
+    private void OpenHilited() {
+        var items = Items();
+        if (Hilite < 0 || Hilite >= items.Count)
+            return;
+
+        SetActiveItem(items[Hilite]);
+        if (_currentVerbMenu == null)
+            return;
+
+        _currentVerbMenu.SetHilite(0);
+        _keysInSubmenu = true;
+    }
+
+    private void CloseSubmenu() {
+        _currentVerbMenu?.Close();
+        _keysInSubmenu = false;
+        SetHilite(Hilite);
+    }
+
+    /// <summary>
+    /// Up and Down move, wrapping; Right or Enter opens the entry's verbs; in the verbs Enter runs one, Left or Esc
+    /// goes back; Esc closes the menu. Windows menu rules: not recorded on BYOND yet (scenes/menukeys).
+    /// </summary>
+    protected override void KeyBindDown(GUIBoundKeyEventArgs args) {
+        base.KeyBindDown(args);
+        if (args.Handled)
+            return;
+
+        var sub = _keysInSubmenu ? OpenVerbMenu : null;
+        var f = args.Function;
+        if (f == EngineKeyFunctions.TextHistoryNext || f == EngineKeyFunctions.TextHistoryPrev) {
+            var delta = f == EngineKeyFunctions.TextHistoryNext ? 1 : -1;
+            var count = sub?.Rows().Count ?? Items().Count;
+            if (count > 0) {
+                var from = sub?.Hilite ?? Hilite;
+                var to = from < 0 ? (delta > 0 ? 0 : count - 1) : (from + delta + count) % count;
+                if (sub != null)
+                    sub.SetHilite(to);
+                else
+                    SetHilite(to);
+            }
+        } else if (f == EngineKeyFunctions.TextCursorRight) {
+            if (sub == null)
+                OpenHilited();
+        } else if (f == EngineKeyFunctions.TextCursorLeft) {
+            if (sub != null)
+                CloseSubmenu();
+        } else if (f == EngineKeyFunctions.TextSubmit) {
+            if (sub == null)
+                OpenHilited();
+            else if (sub.Hilite >= 0 && sub.Hilite < sub.Rows().Count)
+                sub.Rows()[sub.Hilite].Press();
+        } else if (f == EngineKeyFunctions.TextReleaseFocus || f == EngineKeyFunctions.CloseModals) {
+            if (sub != null)
+                CloseSubmenu();
+            else
+                CloseAll();
+        } else {
+            return;
+        }
+
+        args.Handle();
+    }
+
+    protected override void TextEntered(GUITextEnteredEventArgs args) {
+        base.TextEntered(args);
+        if (args.Text.Length > 0)
+            TypeLetter(args.Text[0]);
+    }
+
+    /// <summary>Probe "keys": a typed character</summary>
+    public void TestText(string text) {
+        if (text.Length > 0)
+            TypeLetter(text[0]);
+    }
+
+    /// <summary>
+    /// A letter, as a Windows menu with no marked letters takes it: the one entry that starts with it is chosen (its
+    /// verbs open, or the verb runs); with several, the next of them is highlighted. Not recorded on BYOND yet.
+    /// </summary>
+    public void TypeLetter(char letter) {
+        var sub = _keysInSubmenu ? OpenVerbMenu : null;
+        var names = new List<string>();
+        if (sub != null) {
+            foreach (var row in sub.Rows())
+                names.Add(row.Text);
+        } else {
+            foreach (var item in Items())
+                names.Add(item.ItemName);
+        }
+
+        var matches = new List<int>();
+        for (var i = 0; i < names.Count; i++) {
+            if (names[i].Length > 0 && char.ToLowerInvariant(names[i][0]) == char.ToLowerInvariant(letter))
+                matches.Add(i);
+        }
+
+        if (matches.Count == 0)
+            return;
+
+        var current = sub?.Hilite ?? Hilite;
+        if (matches.Count == 1) {
+            if (sub != null) {
+                sub.Rows()[matches[0]].Press();
+            } else {
+                SetHilite(matches[0]);
+                OpenHilited();
+            }
+
+            return;
+        }
+
+        // The next match after the highlighted entry, round to the first
+        var next = matches[0];
+        foreach (var i in matches) {
+            if (i > current) {
+                next = i;
+                break;
+            }
+        }
+
+        if (sub != null)
+            sub.SetHilite(next);
+        else
+            SetHilite(next);
     }
 
     public void RepopulateEntities(ScalingViewport viewport, Vector2 relativePos, ScreenCoordinates pointerLocation) {
