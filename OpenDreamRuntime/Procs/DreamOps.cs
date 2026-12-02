@@ -23,8 +23,9 @@ namespace OpenDreamRuntime.Procs;
 /// Ownership: arguments are borrowed (the helper does not keep or release them).
 /// A returned DreamValue is owned: the caller must Dispose() it, normally after a Push().
 /// When a helper returns one of its arguments, it adds a ref to it first.
-/// A DMProcState argument is only the caller context for operator overload procs and new objects.
-/// Helpers never touch its stack.
+/// A helper that sets a var or list item lets the var or list take its own ref.
+/// A DMProcState argument is only context: the caller of operator overload procs, the object tree and managers.
+/// Helpers never touch its value stack.
 /// </remarks>
 public static class DreamOps {
     #region Math
