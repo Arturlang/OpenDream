@@ -1382,7 +1382,44 @@ def run_animloop(case, golden):
     return fails
 
 
-CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+def run_bigdoor(case, golden):
+    """TGMC multi-tile doors (scenes/bigdoor): 64 px icon, bound_width/bound_height 64 set in New(). BYOND (screenshot):
+    the sprite covers both tiles, and the second turf lists the door in its contents (parity suite bigatom), so a
+    click on the second tile hits the door. Also the scene sets maxx/maxy but no maxz: OD made no z-level, so the
+    mob was in nullspace and the view was black."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        s = p.wait_ready(timeout=20)
+    except ProbeError as e:
+        return [f"{case}: probe: {e} (no frame: is the mob on the map?)"]
+    log = (OUT / "scene_od_server.log").read_text("utf-8", "replace")
+    want_log = 'contents 3,5: ["hdoor"] 6,3: ["vdoor"]'
+    if want_log not in log:
+        fails.append(f"{case}: server log has no '{want_log}'")
+    w, h = s["width"], s["height"]
+    tile = w / 7
+    sprites = {x["name"]: x for x in s["sprites"] if x["name"] in ("hdoor", "vdoor")}
+    for name, size in (("hdoor", (2, 1)), ("vdoor", (1, 2))):
+        sp = sprites.get(name)
+        if not sp:
+            fails.append(f"{case}: {name} not drawn")
+        elif (round(sp["w"] / tile, 1), round(sp["h"] / tile, 1)) != size:
+            fails.append(f"{case}: {name} drawn {sp['w']}x{sp['h']} px, want {size} tiles of {tile} px")
+
+    def at(x, y):  # tile centre, view 3 around 4,4
+        return (x - 0.5) * tile, (7.5 - y) * h / 7
+
+    for (x, y), want in (((2, 5), "hdoor"), ((3, 5), "hdoor"), ((4, 5), "turf"), ((6, 2), "vdoor"), ((6, 3), "vdoor"),
+                         ((6, 4), "turf")):
+        got = p.pick(*at(x, y)).get("name")
+        if got != want:
+            fails.append(f"{case}: click on {x},{y} hits {got}, want {want}")
+    return fails
+
+
+CASES = {"bigdoor": run_bigdoor, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
