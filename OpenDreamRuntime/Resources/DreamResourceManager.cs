@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading.Tasks;
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
 using OpenDreamShared.Network.Messages;
@@ -40,6 +41,7 @@ public sealed partial class DreamResourceManager {
         _netManager.RegisterNetMessage<MsgRequestResource>(RxRequestResource);
         _netManager.RegisterNetMessage<MsgResource>();
         _netManager.RegisterNetMessage<MsgResourceHash>();
+        _netManager.RegisterNetMessage<MsgResourceHashes>();
         _netManager.RegisterNetMessage<MsgNotifyResourceUpdate>();
     }
 
@@ -70,6 +72,15 @@ public sealed partial class DreamResourceManager {
             // First resource is the hardcoded console resource
             DebugTools.Assert(loaded.Id == i + 1, "Resource IDs not consistent!");
         }
+
+        // Hashed on another thread from the files, so the data of unused resources does not stay in memory
+        var files = new List<string>();
+        foreach (var resource in _resourceCache) {
+            if (resource.FilePath != null)
+                files.Add(resource.FilePath);
+        }
+
+        _liveHashes = Task.Run(() => HashFiles(files));
 
         _aczProvider = new DreamAczProvider(_dependencyCollection, rootPath, resources);
         _statusHost.SetMagicAczProvider(_aczProvider);
@@ -267,6 +278,31 @@ public sealed partial class DreamResourceManager {
         _md5ToGeneratedIcon[md5] = resource;  // Would override in the case of collisions, but whatever
         _aczProvider.AddResource(resourceId, data);
         return resource;
+    }
+
+    /// <summary>Hashes of the resource files a client keeps on disk, one after the other</summary>
+    private Task<byte[]> _liveHashes = Task.FromResult(Array.Empty<byte>());
+
+    private byte[] HashFiles(List<string> files) {
+        using var hashes = new MemoryStream();
+        foreach (var file in files) {
+            try {
+                var info = new FileInfo(file);
+                if (!info.Exists || info.Length < MsgResourceHash.MinCachedSize)
+                    continue;
+
+                hashes.Write(CryptoGenericHashBlake2B.Hash(MsgResourceHash.HashLength, File.ReadAllBytes(file), ReadOnlySpan<byte>.Empty));
+            } catch (IOException e) {
+                _sawmill.Warning($"Could not hash {file}: {e.Message}");
+            }
+        }
+
+        return hashes.ToArray();
+    }
+
+    /// <summary>At connect: the client deletes the files in its disk cache that no server uses</summary>
+    public void SendLiveHashes(INetChannel channel) {
+        channel.SendMessage(new MsgResourceHashes { Hashes = _liveHashes.GetAwaiter().GetResult() });
     }
 
     public void RxRequestResource(MsgRequestResource pRequestResource) {
