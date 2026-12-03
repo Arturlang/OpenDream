@@ -261,6 +261,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         var request = ++_appearanceRequest;
         if (appearanceId == null) {
             _iconWaitSince = null;
+            _waitingAppearance = null;
             EndAppearanceAnimation(null);
             Appearance = null;
             return;
@@ -270,9 +271,19 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             if (_wantedAppearance != appearance.MustGetId())
                 return;
 
+            _waitingAppearance = appearance;
             WhenIconsLoaded(appearance, request, () => ApplyAppearance(appearance, parentDir, parentIconState));
         });
     }
+
+    /// <summary>A look that waits for its icon files (null when the newest look is on)</summary>
+    private ImmutableAppearance? _waitingAppearance;
+
+    /// <summary>
+    /// glide_size of the newest look. A look that waits for its icon files still glides its atom: a new body walks
+    /// before it is drawn, and the view (its eye) must glide with it.
+    /// </summary>
+    public float? GlideSize => _waitingAppearance?.GlideSize ?? Appearance?.GlideSize;
 
     /// <summary>The latest <see cref="SetAppearance"/> call: only its look is put on</summary>
     private int _appearanceRequest;
@@ -353,6 +364,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
     private void ApplyAppearance(ImmutableAppearance appearance, AtomDirection? parentDir, string? parentIconState) {
         _iconWaitSince = null;
+        _waitingAppearance = null;
         if (parentDir != null && appearance.InheritsDirection) {
             _direction = parentDir.Value;
         } else {
