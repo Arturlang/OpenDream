@@ -1,6 +1,7 @@
 using System.Text;
 using System.Web;
 using OpenDreamShared;
+using Robust.Client.Graphics;
 using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
@@ -162,6 +163,7 @@ internal static class PromptTestHook {
         var json = new StringBuilder();
         json.Append("{\"serial\":").Append(_serial);
         AppendString(json, "focus", FocusName());
+        AppendString(json, "os_window", ActiveWindowName());
         AppendString(json, "keyboard", IoCManager.Resolve<IUserInterfaceManager>().KeyboardFocused?.GetType().Name);
         AppendString(json, "last_answer", _lastStatus);
         json.Append(",\"prompts\":[");
@@ -178,12 +180,39 @@ internal static class PromptTestHook {
     /// <summary>"main" when no prompt has the keyboard, else what <see cref="PromptWindow.TestFocusName"/> says</summary>
     private static string FocusName() {
         var focused = IoCManager.Resolve<IUserInterfaceManager>().KeyboardFocused;
+        var name = "main";
         for (var c = focused; c != null; c = c.Parent) {
-            if (c is PromptWindow prompt)
-                return prompt.TestFocusName(focused!);
+            if (c is PromptWindow prompt) {
+                name = prompt.TestFocusName(focused!);
+                break;
+            }
         }
 
-        return "main";
+        // Real keys go to the active OS window. When one of ours is active (the client is in front), the keyboard
+        // control must be in it, else the test would pass while real keys go elsewhere.
+        var active = ActiveWindow();
+        if (active == null || (focused?.Root as WindowRoot)?.Window == active)
+            return name;
+        if (focused == null && active == IoCManager.Resolve<IClyde>().MainWindow)
+            return name;
+        return $"{name} (OS window in front: {ActiveWindowName()})";
+    }
+
+    /// <summary>Our OS window that is active, or null when another program is in front</summary>
+    private static IClydeWindow? ActiveWindow() {
+        foreach (var window in IoCManager.Resolve<IClyde>().AllWindows) {
+            if (window.IsFocused)
+                return window;
+        }
+
+        return null;
+    }
+
+    private static string? ActiveWindowName() {
+        var active = ActiveWindow();
+        if (active == null)
+            return null;
+        return active == IoCManager.Resolve<IClyde>().MainWindow ? "main" : active.Title;
     }
 
     public static void AppendString(StringBuilder json, string key, string? value) {
