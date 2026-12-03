@@ -3856,6 +3856,10 @@ file2text#c429de1fab	L(3)[t:"one\n", t:"one\ntwo\n", n:10~10]
 file2text#a9dedf0ea2	L(2)[t:"one\n", t:"one\ntwo\n"]
 file2text#fd52d8287d	L(2)[null, t:"now\n"]
 file2text#d3c9b425d7	L(3)[null, t:"now\n", n:5~5]
+file2text#d3d6df1549	L(4)[t:"one\n", n:5~5, t:"444bbb761e4019a61231b6f54ab82280", n:0~0]
+file2text#5bf6a64fa4	L(2)[t:"one\n", t:"two\n"]
+file2text#02bfa90760	L(2)[t:"one\n", t:"one\ntwo\n"]
+file2text#338c5b89ab	L(2)[t:"one\n", t:"one\n"]
 fexists#a05ce84bcd	n:1~1
 fexists#7a3417ac56	n:0~0
 fexists#413e4f0865	n:0~0
@@ -4067,8 +4071,8 @@ flist#c3f23dce41	L(2)[n:1~1, L(8)[t:".hid", t:"a.txt", t:"A2.TXT", t:"ab.txt", t
 flist#6b44548bf6	L(2)[n:1~1, L(8)[t:".hid", t:"a.txt", t:"A2.TXT", t:"ab.txt", t:"adir/", t:"b.txt", t:"bdir/", t:"c.dat"]]
 flist#01846cc6b1	L(2)[n:1~1, L(1)[t:".hid"]]
 flist#a6db76283d	L(2)[n:1~1, L(0)[]]
-flist#f545e28846	L(2)[n:1~1, L(19)[t:"cases.dm", t:"defs.dm", t:"defs_spans.json", t:"fs_tmp/", t:"parity.dm", t:"pre.dm", t:"rect.dmi", t:"render.dmi", t:"results_byond.txt", t:"scene.dmb", t:"scene.dme", t:"scene.dyn.rsc", t:"scene.dyn.rsc.lk", t:"scene.rsc", t:"scene.rsc.lk", t:"skip.txt", t:"small.dmi", t:"spans.json", t:"test.dmi"]]
-flist#da9f12ae5d	L(2)[n:1~1, L(19)[t:"cases.dm", t:"defs.dm", t:"defs_spans.json", t:"fs_tmp/", t:"parity.dm", t:"pre.dm", t:"rect.dmi", t:"render.dmi", t:"results_byond.txt", t:"scene.dmb", t:"scene.dme", t:"scene.dyn.rsc", t:"scene.dyn.rsc.lk", t:"scene.rsc", t:"scene.rsc.lk", t:"skip.txt", t:"small.dmi", t:"spans.json", t:"test.dmi"]]
+flist#f545e28846	L(2)[n:1~1, L(20)[t:"cases.dm", t:"defs.dm", t:"defs_spans.json", t:"fs_tmp/", t:"inputs.json", t:"parity.dm", t:"pre.dm", t:"rect.dmi", t:"render.dmi", t:"results_byond.txt", t:"scene.dmb", t:"scene.dme", t:"scene.dyn.rsc", t:"scene.dyn.rsc.lk", t:"scene.rsc", t:"scene.rsc.lk", t:"skip.txt", t:"small.dmi", t:"spans.json", t:"test.dmi"]]
+flist#da9f12ae5d	L(2)[n:1~1, L(20)[t:"cases.dm", t:"defs.dm", t:"defs_spans.json", t:"fs_tmp/", t:"inputs.json", t:"parity.dm", t:"pre.dm", t:"rect.dmi", t:"render.dmi", t:"results_byond.txt", t:"scene.dmb", t:"scene.dme", t:"scene.dyn.rsc", t:"scene.dyn.rsc.lk", t:"scene.rsc", t:"scene.rsc.lk", t:"skip.txt", t:"small.dmi", t:"spans.json", t:"test.dmi"]]
 flist#84080cf142	L(2)[n:1~1, L(1)[t:"x.txt"]]
 flist#faf22647c5	L(2)[n:1~1, L(4)[t:"a.txt", t:"A2.TXT", t:"ab.txt", t:"adir/"]]
 flist#1b68ce016d	L(2)[n:1~1, L(1)[t:"c.dat"]]

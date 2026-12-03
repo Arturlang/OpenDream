@@ -51,6 +51,11 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
         ResourceData = data;
     }
 
+    /// <summary>A cache entry with the name of a file: it keeps this data when the file changes or goes</summary>
+    public static DreamResource CacheCopy(int id, byte[] data, string? resourcePath) {
+        return new DreamResource(id, null, resourcePath) { ResourceData = data };
+    }
+
     /// <summary>
     /// Invalidates any caching this resource may have, causing it to be re-read from disk.
     /// Calling this alone will not update what clients are holding.

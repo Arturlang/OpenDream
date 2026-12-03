@@ -34,6 +34,7 @@ public sealed partial class DreamResourceManager {
     private readonly List<DreamResource> _resourceCache = new();
     private readonly Dictionary<string, int> _resourcePathToId = new();
     private readonly Dictionary<string, IconResource> _md5ToGeneratedIcon = new();
+    private readonly Dictionary<(string, string), DreamResource> _cacheCopies = new();
     private readonly Dictionary<string, string[]> _listingCache = new();
     private readonly List<string> _queuedResourceLoads = new();
 
@@ -249,6 +250,27 @@ public sealed partial class DreamResourceManager {
 
         _resourceCache.Add(resource);
         _aczProvider.AddResource(resourceId, data);
+        return resource;
+    }
+
+    /// <summary>
+    /// fcopy_rsc() of a file: a cache entry with the file's name and its data now.
+    /// Later changes to the file (fdel, text2file) do not change it, as in BYOND.
+    /// </summary>
+    public DreamResource? CopyFileToCache(string resourcePath) {
+        var source = LoadResource(resourcePath);
+        var data = source.ReadDataUnheld();
+        if (data == null)
+            return null;
+
+        var key = (source.ResourcePath ?? resourcePath, CalculateMd5(data));
+        if (_cacheCopies.TryGetValue(key, out var existing))
+            return existing;
+
+        var resource = DreamResource.CacheCopy(_resourceCache.Count, data, source.ResourcePath);
+        _resourceCache.Add(resource);
+        _aczProvider.AddResource(resource.Id, data);
+        _cacheCopies[key] = resource;
         return resource;
     }
 

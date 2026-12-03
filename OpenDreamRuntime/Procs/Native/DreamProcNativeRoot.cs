@@ -696,8 +696,8 @@ internal static class DreamProcNativeRoot {
         if (!arg1.TryGetValueAsString(out var filePath))
             return DreamValue.Null;
 
-        var resource = bundle.ResourceManager.LoadResource(filePath);
-        return resource.ResourceData == null ? DreamValue.Null : new DreamValue(resource);
+        var resource = bundle.ResourceManager.CopyFileToCache(filePath);
+        return resource == null ? DreamValue.Null : new DreamValue(resource);
     }
 
     [DreamProc("load_resource")]

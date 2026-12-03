@@ -192,6 +192,11 @@ def build(s):
         (['text2file("one", "@/t.txt")', 'var/a = file2text("@/t.txt")', 'var/F = file("@/t.txt")', 'F << "two"'], 'list(a, file2text("@/t.txt"))'),
         (['var/a = file2text("@/t.txt")', 'text2file("now", "@/t.txt")'], 'list(a, file2text("@/t.txt"))'),
         (['var/F = file("@/t.txt")', 'var/a = file2text(F)', 'text2file("now", "@/t.txt")'], 'list(a, file2text(F), length(F))'),
+        # A cache entry keeps its contents when the file changes (TGMC spritesheets: fcopy_rsc, then fdel)
+        (['text2file("one", "@/t.txt")', 'var/R = fcopy_rsc("@/t.txt")', 'fdel("@/t.txt")'], 'list(file2text(R), length(R), md5(R), fexists("@/t.txt"))'),
+        (['text2file("one", "@/t.txt")', 'var/R = fcopy_rsc("@/t.txt")', 'fdel("@/t.txt")', 'text2file("two", "@/t.txt")'], 'list(file2text(R), file2text("@/t.txt"))'),
+        (['text2file("one", "@/t.txt")', 'var/R = fcopy_rsc("@/t.txt")', 'text2file("two", "@/t.txt")'], 'list(file2text(R), file2text("@/t.txt"))'),
+        (['text2file("one", "@/t.txt")', 'var/a = file2text("@/t.txt")', 'var/R = fcopy_rsc("@/t.txt")', 'fdel("@/")'], 'list(a, file2text(R))'),
     ]:
         fc("file2text", lines, expr)
 
