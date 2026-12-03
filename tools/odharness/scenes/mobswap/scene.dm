@@ -54,6 +54,10 @@
 
 /mob/body/New()
 	..()
+	// Its HUD's icon comes from a file of the body: with a cold cache the new HUD waits for it
+	for(var/obj/hud/H as anything in hud)
+		H.icon = 'o16.dmi'
+		H.icon_state = "noise1"
 	var/list/files = list('o01.dmi', 'o02.dmi', 'o03.dmi', 'o04.dmi', 'o05.dmi', 'o06.dmi', 'o07.dmi', 'o08.dmi',
 		'o09.dmi', 'o10.dmi', 'o11.dmi', 'o12.dmi', 'o13.dmi', 'o14.dmi', 'o15.dmi', 'o16.dmi')
 	var/n = 0
