@@ -55,7 +55,10 @@ waits until `tour_<engine>.go` holds that number. Kinds:
 | `menu` | right clicks the tile `<arg>` (dx,dy from the player), records the entries and each entry's verbs |
 | `say` | OD: runs TGMC's T macro command, checks the say box shows with the keyboard, presses Esc (no click) and checks it hides (`say.json`); BYOND: a shot |
 
-The body swap films (`ghost_swap`, `body_swap`, `fresh_body`) walk the new body 4 steps right after the swap (client/Move, as a held key) and log `length(client.screen)` for the first ticks (`NOTE` lines in the log).
+The body swap films (`ghost_swap`, `body_swap`, `ghost_again`, `take_swap`, `fresh_body`) walk the new body 4 steps right after the swap (client/Move, as a held key) and log `length(client.screen)` for the first ticks (`NOTE` lines in the log). The swaps are the ones an admin makes: the Aghost verb out and back in, and Give Mob (`take_over`) from the admin ghost. The client is an admin through TGMC's `LOCALHOST_RANK` (log line `NOTE admin: yes`).
+
+The film shots (PrintWindow) start late and miss frames: the swap is often over before the first shot. `TOUR_FRAMEDUMP="ghost_swap,body_swap"` takes those film steps with the probe's `framedump` instead: every frame the client drew, as the GPU drew it, in `<step>/dump/<frame>_<ms>.png` (a frame the same as the one before is only listed in `index.txt`; at most 150 kept).
+The stored BYOND films of the swap steps do not show the swap (it came before the first shot).
 
 To add a step, add the action and a `tour_step("name", "kind")` line to `tour_run()`, then record `--golden`.
 

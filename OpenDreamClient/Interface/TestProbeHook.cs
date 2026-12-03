@@ -12,6 +12,8 @@ using Robust.Shared.Configuration;
 using Robust.Shared.ContentPack;
 using Robust.Shared.Map;
 using Robust.Shared.Utility;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
 
 namespace OpenDreamClient.Interface;
 
@@ -48,6 +50,12 @@ internal static class TestProbeHook {
     private static List<EntityUid>? _trackUids;
     private static readonly List<object?> _trackRows = new();
     private static readonly System.Diagnostics.Stopwatch _trackClock = new();
+    // framedump: the window's pixels of each frame; a frame the same as the last kept one is only counted
+    private static string? _pendingDumpId;
+    private static int _dumpAsked, _dumpQueued, _dumpGot, _dumpMaxKept;
+    private static readonly System.Diagnostics.Stopwatch _dumpClock = new();
+    private static readonly List<(Image<Rgb24> Image, int Frame, double Ms)> _dumpKept = new();
+    private static readonly List<string> _dumpIndex = new();
     // Replies not written yet: the tool can hold probe_out.txt open while it reads it
     private static readonly StringBuilder PendingOut = new();
 
@@ -146,6 +154,9 @@ internal static class TestProbeHook {
         if (_pendingTrackId != null)
             TrackFrame(resources, root);
 
+        if (_pendingDumpId != null)
+            DumpFrame(resources, root);
+
         _sinceCheck += deltaSeconds;
         if (_sinceCheck < 0.05f)
             return;
@@ -199,6 +210,19 @@ internal static class TestProbeHook {
                         watchOverlay.ProbeWatchClock.Restart();
                         watchOverlay.ProbeWatchFramesLeft = int.Parse(parts[2], CultureInfo.InvariantCulture);
                         _pendingWatchId = id;
+                        break;
+                    case "framedump":
+                        // framedump N [max kept]: the window's pixels for the next N frames into framedump/; one reply at the end
+                        foreach (var kept in _dumpKept)
+                            kept.Image.Dispose();
+                        _dumpKept.Clear();
+                        _dumpIndex.Clear();
+                        _dumpAsked = int.Parse(parts[2], CultureInfo.InvariantCulture);
+                        _dumpMaxKept = parts.Length > 3 ? int.Parse(parts[3], CultureInfo.InvariantCulture) : 200;
+                        _dumpQueued = 0;
+                        _dumpGot = 0;
+                        _dumpClock.Restart();
+                        _pendingDumpId = id;
                         break;
                     case "mousemap":
                         // Show the mouse map in place of the map (again: the map), for a screenshot of the click areas
@@ -466,6 +490,53 @@ internal static class TestProbeHook {
                 Write(resources, root, id, Error(e.Message));
             }
         }
+    }
+
+    private static void DumpFrame(IResourceManager resources, ResPath root) {
+        if (_dumpQueued < _dumpAsked) {
+            var frame = _dumpQueued++;
+            var ms = _dumpClock.Elapsed.TotalMilliseconds;
+            IoCManager.Resolve<IClyde>().Screenshot(ScreenshotType.Final, image => {
+                _dumpGot++;
+                var last = _dumpKept.Count > 0 ? _dumpKept[^1].Image : null;
+                if (last != null && last.Width == image.Width && last.Height == image.Height &&
+                    ImageOps.GetPixelSpan(last).SequenceEqual(ImageOps.GetPixelSpan(image))) {
+                    _dumpIndex.Add($"{frame} {ms:F1} same");
+                    image.Dispose();
+                } else if (_dumpKept.Count >= _dumpMaxKept) {
+                    _dumpIndex.Add($"{frame} {ms:F1} dropped");
+                    image.Dispose();
+                } else {
+                    _dumpIndex.Add($"{frame} {ms:F1} kept");
+                    _dumpKept.Add((image, frame, ms));
+                }
+            });
+            return;
+        }
+
+        if (_dumpGot < _dumpAsked)
+            return;
+
+        var dir = root / "framedump";
+        if (resources.UserData.Exists(dir)) {
+            foreach (var file in resources.UserData.DirectoryEntries(dir))
+                resources.UserData.Delete(dir / file);
+        }
+
+        resources.UserData.CreateDir(dir);
+        foreach (var (image, frame, ms) in _dumpKept) {
+            using (var stream = resources.UserData.OpenWrite(dir / $"{frame:D4}_{(int)ms:D6}.png"))
+                image.SaveAsPng(stream);
+            image.Dispose();
+        }
+
+        using (var writer = resources.UserData.OpenWriteText(dir / "index.txt"))
+            writer.Write(string.Join('\n', _dumpIndex) + "\n");
+        Write(resources, root, _pendingDumpId!, new() {
+            ["frames"] = _dumpAsked, ["kept"] = _dumpKept.Count, ["ms"] = _dumpClock.Elapsed.TotalMilliseconds
+        });
+        _dumpKept.Clear();
+        _pendingDumpId = null;
     }
 
     private static void TrackFrame(IResourceManager resources, ResPath root) {

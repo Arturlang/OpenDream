@@ -245,18 +245,51 @@ var/global/tour_step_number = 0
 
 /proc/tour_swaps_and_multiz(mob/living/carbon/human/M)
 	// Ghost. Each body swap is filmed: OD flashed the whole view when the client went into a new mob
+	// As an admin does it: the Aghost verb out and in again (localhost is an admin, config LOCALHOST_RANK)
+	var/client/C = M.client
+	tour_log("NOTE admin: [C?.holder ? "yes" : "no"]")
 	tour_film("ghost_swap", 2500)
-	var/mob/dead/observer/ghost = M.ghostize(TRUE, TRUE)
+	var/mob/dead/observer/ghost
+	if(C?.holder)
+		SSadmin_verbs.dynamic_invoke_verb(C, /datum/admin_verb/aghost)
+		ghost = C.mob
+	else
+		ghost = M.ghostize(TRUE, TRUE)
 	tour_walk(ghost)
 	sleep(5)
 	tour_step("ghost")
 	tour_film("body_swap", 2500)
-	if(ghost)
+	if(C?.holder)
+		SSadmin_verbs.dynamic_invoke_verb(C, /datum/admin_verb/aghost)
+	else if(ghost)
 		usr = ghost
 		ghost.reenter_corpse()
 	tour_walk(M)
 	sleep(5)
 	tour_step("back_in_body")
+
+	// An admin ghost takes another body (Give Mob: take_over), then the Aghost verb back into the first one
+	var/mob/living/carbon/human/taken = new(get_step(M, EAST))
+	var/datum/outfit/taken_outfit = new /datum/outfit/job/command/fieldcommander
+	taken_outfit.equip(taken)
+	taken.name = "Tour Taken"
+	sleep(10)
+	tour_film("ghost_again", 1500)
+	if(C?.holder)
+		SSadmin_verbs.dynamic_invoke_verb(C, /datum/admin_verb/aghost)
+	else
+		M.ghostize(TRUE, TRUE)
+	sleep(20)
+	tour_film("take_swap", 2500)
+	var/mob/dead/observer/taker = C?.mob
+	if(istype(taker))
+		taken.take_over(taker, TRUE)
+	tour_walk(taken)
+	sleep(5)
+	tour_step("in_taken_body")
+	if(taken.mind)
+		taken.mind.transfer_to(M, TRUE)
+	sleep(10)
 
 	// A new dressed body, made and entered in one tick (an admin's spawn). OD showed its overlays one by one.
 	tour_film("fresh_body", 2500)
