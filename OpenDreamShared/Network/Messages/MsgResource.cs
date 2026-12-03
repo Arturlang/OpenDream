@@ -6,7 +6,22 @@ using Robust.Shared.Serialization;
 namespace OpenDreamShared.Network.Messages;
 
 public sealed class MsgResource : NetMessage {
-    public override NetDeliveryMethod DeliveryMethod => NetDeliveryMethod.ReliableUnordered;
+    /// <summary>
+    /// Resource files go on their own ordered channels, not on the one reliable-unordered channel that large game
+    /// states use too. Each channel has its own window of 64 packets in flight: on one window a download got about
+    /// 44 KB a round trip (under 1 MB/s at 50 ms), and the game states waited behind the file's packets.
+    /// Only the sender picks the channel.
+    /// </summary>
+    public const int FirstChannel = 8;
+    public const int MaxChannels = 8;
+
+    /// <summary>Sender only: 1 to <see cref="MaxChannels"/> for a resource channel, 0 for the shared channel</summary>
+    public int Channel;
+
+    public override NetDeliveryMethod DeliveryMethod =>
+        Channel > 0 ? NetDeliveryMethod.ReliableOrdered : NetDeliveryMethod.ReliableUnordered;
+
+    public override int SequenceChannel => Channel > 0 ? FirstChannel + Channel - 1 : 0;
 
     public int ResourceId;
     public byte[] ResourceData = Array.Empty<byte>();

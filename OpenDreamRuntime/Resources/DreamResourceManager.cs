@@ -6,9 +6,11 @@ using System.Text;
 using System.Threading.Tasks;
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
+using OpenDreamShared;
 using OpenDreamShared.Network.Messages;
 using OpenDreamShared.Resources;
 using Robust.Server.ServerStatus;
+using Robust.Shared.Configuration;
 using Robust.Shared.Network;
 using Robust.Shared.Serialization.Manager;
 using Robust.Shared.Utility;
@@ -23,6 +25,7 @@ public sealed partial class DreamResourceManager {
     [Dependency] private IStatusHost _statusHost = default!;
     [Dependency] private IDependencyCollection _dependencyCollection = default!;
     [Dependency] private ISerializationManager _serializationManager = default!;
+    [Dependency] private IConfigurationManager _cfg = default!;
 
     public string RootPath { get; private set; } = default!;
     public DMFResource? InterfaceFile { get; private set; }
@@ -307,6 +310,9 @@ public sealed partial class DreamResourceManager {
         channel.SendMessage(new MsgResourceHashes { Hashes = _liveHashes.GetAwaiter().GetResult() });
     }
 
+    /// <summary>Files go out on the resource channels in turn, so a download uses all of their windows</summary>
+    private uint _nextResourceChannel;
+
     public void RxRequestResource(MsgRequestResource pRequestResource) {
         if (TryLoadResource(pRequestResource.ResourceId, out var resource)) {
             if(resource.ResourceData is null) {
@@ -321,8 +327,10 @@ public sealed partial class DreamResourceManager {
                 return;
             }
 
+            var channels = Math.Clamp(_cfg.GetCVar(OpenDreamCVars.ResourceChannels), 0, MsgResource.MaxChannels);
             var msg = new MsgResource {
-                ResourceId = resource.Id, ResourceData = resource.ResourceData
+                ResourceId = resource.Id, ResourceData = resource.ResourceData,
+                Channel = channels > 0 ? 1 + (int)(_nextResourceChannel++ % (uint)channels) : 0
             };
 
             pRequestResource.MsgChannel.SendMessage(msg);
