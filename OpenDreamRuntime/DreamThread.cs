@@ -224,8 +224,9 @@ namespace OpenDreamRuntime {
 
         /// <summary>
         /// Stores the last object that was animated, so that animate() can be called without the object parameter. Does not need to be passed to spawn calls, only current execution context.
+        /// Not reference counted: BYOND does not keep the object alive for this. A deleted object is ignored.
         /// </summary>
-        public DreamValue? LastAnimatedObject = null;
+        public DreamObject? LastAnimatedObject;
 
         public string Name { get; } = name;
 
@@ -440,12 +441,6 @@ namespace OpenDreamRuntime {
                 count += CountStackReferences(state, dreamObject);
             }
 
-            if (LastAnimatedObject is { } lastAnimatedObject &&
-                lastAnimatedObject.TryGetValueAsDreamObject(out var animatedObject) &&
-                ReferenceEquals(animatedObject, dreamObject)) {
-                count++;
-            }
-
             return count;
         }
 
@@ -476,12 +471,6 @@ namespace OpenDreamRuntime {
             var index = 0;
             foreach (var state in _stack) {
                 AppendReferenceDescription(builder, $"stack[{index++}]", state, dreamObject);
-            }
-
-            if (LastAnimatedObject is { } lastAnimatedObject &&
-                lastAnimatedObject.TryGetValueAsDreamObject(out var animatedObject) &&
-                ReferenceEquals(animatedObject, dreamObject)) {
-                builder.Append(" lastAnimatedObject=1");
             }
 
             return builder.ToString();
