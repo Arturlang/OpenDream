@@ -27,7 +27,7 @@ next to this file, so commands can be issued one at a time from any shell.
   perf       [seconds]                                 server CPU/RAM + metrics deltas, client FPS/CPU
   threads    <od-server|od-client|...> [seconds]       exact per-thread CPU with names
   trace      <od-client|od-server> [seconds]           dotnet-trace sample + main-thread hot path summary
-  scene      <name> [W H] [-D DEF ...] [--wait S] [--od-only]  run scenes/<name>/scene.dme on both engines, side-by-side shot
+  scene      <name> [W H] [-D DEF ...] [--wait S] [--od-only] [--server-cvar k=v]  run scenes/<name>/scene.dme on both engines, side-by-side shot
   bench      [scene]                                   headless per-operation timings, BYOND vs OD (one engine at a time)
   (any command) --scene                                act on the scene engines (shot/click/key/windows/tree)
   parity     <suite> [--od-only] [--build-only]         builtin proc parity vs BYOND golden (parity/README.md)
@@ -491,7 +491,8 @@ def cmd_scene(a):
     od_only = "--od-only" in a
     by_only = "--by-only" in a
     defs = [x for i, x in enumerate(a) if i > 0 and a[i - 1] == "-D"]
-    cv = [a[i + 1] for i, x in enumerate(a) if x == "--cvar"]
+    cv = [a[i + 1] for i, x in enumerate(a) if x in ("--cvar", "--server-cvar")]
+    server_cvars = sum((["--cvar", a[i + 1]] for i, x in enumerate(a) if x == "--server-cvar"), [])
     by_port = int(a[a.index("--by-port") + 1]) if "--by-port" in a else SCENE_BY_PORT
     dme_name = a[a.index("--dme") + 1] if "--dme" in a else "scene.dme"
     opt_vals = [str(by_port), dme_name, str(settle)]
@@ -551,7 +552,8 @@ def cmd_scene(a):
         return
     s["scene_od_server"] = spawn([str(OD / "bin/Content.Server/OpenDreamServer.exe"),
                                   *LOCAL_ONLY, "--cvar", f"net.port={SCENE_OD_PORT}", "--cvar", f"opendream.topic_port={SCENE_OD_TOPIC}",
-                                  "--cvar", f"opendream.json_path={d / 'scene.json'}"], OUT / "scene_od_server.log", d)
+                                  "--cvar", f"opendream.json_path={d / 'scene.json'}", *server_cvars],
+                                 OUT / "scene_od_server.log", d)
     if not od_only:
         s[PREFIX + "by_server"] = spawn([str(BYOND / "dreamdaemon.exe"), dmb, str(by_port), "-trusted", "-invisible"],
                                      OUT / f"{PREFIX}by_server.log", d)

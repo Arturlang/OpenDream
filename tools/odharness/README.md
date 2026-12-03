@@ -64,7 +64,10 @@ Full game, side by side:
 
 Minimal repro scene (the fastest way to settle "is it OD or the game?"):
 
-    python -I odh.py scene parallax 900 700 [-D DEFINE] [--cvar k=v] [--od-only]
+    python -I odh.py scene parallax 900 700 [-D DEFINE] [--cvar k=v] [--server-cvar k=v] [--od-only]
+
+`--cvar` goes to the client, `--server-cvar` to the OD server (e.g. `net.fakelagmin=0.05`, `net.fakeloss=0.01`:
+the server delays or drops its own packets, a link with latency for the client).
 
 BYOND only (no OpenDream build), and a short animated capture of a running scene:
 
