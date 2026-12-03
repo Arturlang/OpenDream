@@ -304,12 +304,8 @@ public static class DreamOps {
             for (int i = 1; i <= len; i++) {
                 using var value = list.GetValue(new DreamValue(i));
 
-                if (secondList.ContainsValue(value)) {
-                    using var associativeValue = list.GetValue(value);
-
-                    newList.AddValue(value);
-                    if (!associativeValue.IsNull) newList.SetValue(value, associativeValue);
-                }
+                if (secondList.ContainsValue(value))
+                    AddWithAssociation(list, newList, value);
             }
         } else {
             int len = list.GetLength();
@@ -317,16 +313,26 @@ public static class DreamOps {
             for (int i = 1; i <= len; i++) {
                 using var value = list.GetValue(new DreamValue(i));
 
-                if (value == second) {
-                    using var associativeValue = list.GetValue(value);
-
-                    newList.AddValue(value);
-                    if (!associativeValue.IsNull) newList.SetValue(value, associativeValue);
-                }
+                if (value == second)
+                    AddWithAssociation(list, newList, value);
             }
         }
 
         return new DreamValue(newList);
+    }
+
+    /// <summary>
+    /// Adds the value and its associated value. A number has none: list[number] is an index, so it read another
+    /// element or failed out of bounds (TGMC: armor_features_flags &amp; ARMOR_FIRE_RESISTANT).
+    /// </summary>
+    private static void AddWithAssociation(DreamList list, DreamList newList, DreamValue value) {
+        newList.AddValue(value);
+        if (value.Type == DreamValue.DreamValueType.Float)
+            return;
+
+        using var associativeValue = list.GetValue(value);
+        if (!associativeValue.IsNull)
+            newList.SetValue(value, associativeValue);
     }
 
     /// <summary>~a</summary>
