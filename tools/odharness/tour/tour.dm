@@ -88,8 +88,24 @@ var/global/tour_step_number = 0
 	outfit.equip(M)
 	M.name = "Tour Commander"
 	M.real_name = "Tour Commander"
+	// The same face on both engines (a new human's look is random): long red hair, no beard, blue eyes
+	M.gender = MALE
+	M.physique = MALE
+	M.h_style = "Braid Long"
+	M.r_hair = 128
+	M.g_hair = 0
+	M.b_hair = 0
+	M.f_style = "Shaved"
+	M.grad_style = "None"
+	M.ethnicity = "Western"
+	M.r_eyes = 0
+	M.g_eyes = 0
+	M.b_eyes = 200
+	M.update_body()
+	M.update_hair()
 	M.key = C.key
 	sleep(30)
+	tour_hair(M)
 	tour_step("spawn")
 	tour_step("say_box", "say") // the runner presses T and Esc
 	tour_parallax(M)
@@ -279,9 +295,16 @@ var/global/list/tour_tgui_init = list()
 		ghost = C.mob
 	else
 		ghost = M.ghostize(TRUE, TRUE)
+	tour_look("ghost", ghost)
+	tour_look("body", M)
 	tour_walk(ghost)
 	sleep(5)
 	tour_step("ghost")
+	// The ghost alone, a tile east of the body: its look (alpha, overlays) without the body under it
+	ghost.abstract_move(get_step(M, EAST))
+	sleep(5)
+	tour_step("ghost_apart")
+	ghost.abstract_move(get_turf(M))
 	tour_film("body_swap", 2500)
 	if(C?.holder)
 		SSadmin_verbs.dynamic_invoke_verb(C, /datum/admin_verb/aghost)
@@ -361,6 +384,30 @@ var/global/list/tour_tgui_init = list()
 		sleep(30)
 		tour_step("multiz_level[i]")
 	tour_log("DONE")
+
+// Pixels of the hair icon, made at runtime (icon Blend): the same face must give the same on both engines
+/proc/tour_hair(mob/living/carbon/human/M)
+	var/mutable_appearance/hair = M.overlays_standing[HAIR_LAYER]
+	if(!hair?.icon)
+		tour_log("NOTE hair: none")
+		return
+	var/icon/I = icon(hair.icon)
+	var/list/px = list()
+	for(var/y in list(20, 24, 26, 28, 30))
+		for(var/x in list(10, 14, 16, 18, 22))
+			px += "[I.GetPixel(x, y, dir = SOUTH)]"
+	tour_log("NOTE hair [M.h_style]: [jointext(px, " ")]")
+
+// The look of an atom and its overlays (LOOK lines in the log), to compare the engines
+/proc/tour_look(name, atom/A)
+	tour_look_part(name, A, "")
+
+/proc/tour_look_part(name, mutable_appearance/A, indent)
+	tour_log("LOOK [name] [indent][A.icon]:[A.icon_state] alpha [A.alpha] color [json_encode(A.color)] flags [A.appearance_flags] plane [A.plane] layer [A.layer] blend [A.blend_mode] invis [A.invisibility] dir [A.dir] px [A.pixel_x],[A.pixel_y] render [A.render_source]/[A.render_target]")
+	for(var/mutable_appearance/U as anything in A.underlays)
+		tour_look_part(name, U, indent + "u ")
+	for(var/mutable_appearance/O as anything in A.overlays)
+		tour_look_part(name, O, indent + "o ")
 
 // Right after a body swap: 4 moves as a held key makes them (client/Move), there and back, so the film shows
 // whether the new body glides from the first step

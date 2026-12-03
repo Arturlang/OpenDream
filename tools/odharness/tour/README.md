@@ -64,6 +64,12 @@ BYOND captures of the `--quick` steps (spatial_agent included; BYOND waits 1.5 s
 The film shots (PrintWindow) start late and miss frames: the swap is often over before the first shot. `TOUR_FRAMEDUMP="ghost_swap,body_swap"` takes those film steps with the probe's `framedump` instead: every frame the client drew, as the GPU drew it, in `<step>/dump/<frame>_<ms>.png` (a frame the same as the one before is only listed in `index.txt`; at most 150 kept).
 The stored BYOND films of the swap steps do not show the swap (it came before the first shot).
 
+The player's body gets a fixed face (long red hair, blue eyes, no beard): TGMC gives each new human a random look, so
+the engines showed different hair and skin, and a grey-haired body made OD's ghost look grey. `ghost_apart` is the
+admin ghost a tile east of its body, so its look (alpha 127, the body's overlays) is seen alone. After the aghost the
+log has `LOOK ghost` and `LOOK body` lines (icon, alpha, color, flags, plane, layer of the atom and each overlay; the
+same on both engines). Captures recorded before the fixed face show other faces.
+
 To add a step, add the action and a `tour_step("name", "kind")` line to `tour_run()`, then record `--golden`.
 
 ## What is compared
