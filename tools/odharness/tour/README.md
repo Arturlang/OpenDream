@@ -26,8 +26,10 @@ each plane alone.
 
 Steps with `preferences` in the name also keep `mapscreen_player_pref_map.json` (what the character preview map
 draws) and fail when it has fewer than the 4 figures. The lobby steps open the preferences as the Setup Character
-button does, again after a close, and with a marine and a xenomorph job (TGMC shows a larva then). They have no
-BYOND captures yet. `TOUR_MAPSCREEN="name,..."` dumps other map controls on popup steps.
+button does, again after a close, and with a marine and a xenomorph job (TGMC shows a larva then). Their BYOND
+captures were recorded on their own (`--golden --until lobby_preferences_xeno` with `OD_TOUR_GOLDEN` set to another
+folder, `tour_golden_lobby`; a full `--golden` deletes the folder first) and copied into the golden folder. BYOND
+shows the preferences as a separate window (popup_0.png); OD draws it in the main window. `TOUR_MAPSCREEN="name,..."` dumps other map controls on popup steps.
 
 ## TGMC checkout
 
