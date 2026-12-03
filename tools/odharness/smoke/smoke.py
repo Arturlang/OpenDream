@@ -1,6 +1,6 @@
 """TGMC smoke test: TGMC's unit tests plus tests.dm, run on OpenDream and compared with BYOND. See README.md.
 
-    python -I smoke.py [--game DIR] [--full] [--byond] [--save-baseline] [--json OUT]
+    python -I smoke.py [--game DIR] [--full] [--byond | --od-only] [--save-baseline] [--json OUT]
 
 Builds odsmoke.dme in out/smoke/world (junctions to the game folders) (UNIT_TESTS on, tests.dm included), compiles it when sources changed, runs
 it headless and reads data/unit_tests.json plus the runtime and notice lines. The BYOND result is cached until
@@ -164,7 +164,10 @@ def main(a):
     by = json.loads(by_file.read_text()) if by_file.exists() else None
     tests_hash = hashlib.sha1((HERE / "tests.dm").read_bytes() + (b"full" if not fast else b"")).hexdigest()
     by_fresh = by and by.get("tests_hash") == tests_hash
-    if compile_if_needed(game, "byond") or "--byond" in a or not by_fresh:
+    # --od-only: no BYOND compile or run; compare with byond.json as it is (it may be older than the game)
+    if "--od-only" in a:
+        pass
+    elif compile_if_needed(game, "byond") or "--byond" in a or not by_fresh:
         by = run(game, "byond", fast)
         if by:
             by["tests_hash"] = tests_hash

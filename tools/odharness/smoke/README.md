@@ -6,6 +6,7 @@ engines. Results are compared test by test, with runtimes and test notices.
     python -I smoke.py                 # fast mode, about 75 s on OD when nothing needs compiling
     python -I smoke.py --full          # also create_and_destroy and spawn_humans (minutes)
     python -I smoke.py --byond         # run BYOND again instead of the cached result
+    python -I smoke.py --od-only       # never compile or run BYOND; compare with byond.json as it is
     python -I smoke.py --save-baseline # current OD result becomes the baseline for "new" lines
 
 `smoke.py` writes `odsmoke.dme` and `odsmoke_tests.dm` next to `tgmc.dme` (excluded from the game's git status in
