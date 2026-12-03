@@ -37,6 +37,8 @@ public sealed partial class DreamResourceManager {
     private ISawmill _sawmill = default!;
 
     public void PreInitialize() {
+        // Icon files can come from players: no decoders that no icon needs
+        ImageFormats.RestrictToGameFormats();
         _sawmill = Logger.GetSawmill("opendream.res");
         _netManager.RegisterNetMessage<MsgRequestResource>(RxRequestResource);
         _netManager.RegisterNetMessage<MsgResource>();
