@@ -51,7 +51,7 @@ class Live:
         for e in self.engines:
             d = self.dir(e)
             if e == "od":
-                args = [str(odh.OD / "bin/Content.Server/OpenDreamServer.exe"), "--cvar", f"net.port={procs.OD_PORT}",
+                args = [str(odh.OD / "bin/Content.Server/OpenDreamServer.exe"), *odh.LOCAL_ONLY, "--cvar", f"net.port={procs.OD_PORT}",
                         "--cvar", f"opendream.topic_port={procs.OD_TOPIC}", "--cvar", f"opendream.json_path={d / 'scene.json'}"]
                 procs.remember("od_server", odh.spawn(args, odh.OUT / f"live_{self.suite}_od_server.log", d))
             else:
