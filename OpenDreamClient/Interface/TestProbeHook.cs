@@ -447,7 +447,11 @@ internal static class TestProbeHook {
                                     ["close_w"] = button.X, ["close_h"] = button.Y, ["mark_w"] = mark.X, ["mark_h"] = mark.Y,
                                     // Frames drawn since the page was sent, and those with a page frame of another size
                                     ["drawn"] = popup.Browser.DrawnFrames, ["stale"] = popup.Browser.StaleFrames,
-                                    ["first_frame"] = popup.Browser.FirstFrame, ["sizes"] = popup.Browser.DrawnSizes
+                                    ["first_frame"] = popup.Browser.FirstFrame, ["sizes"] = popup.Browser.DrawnSizes,
+                                    // Shows after a wait, and those that ended with no page frame at the window's size
+                                    ["shows"] = popup.Shows, ["show_timeouts"] = popup.ShowTimeouts,
+                                    // Size changes with no page frame at the new size for 250 ms, and the longest wait
+                                    ["paint_stalls"] = popup.Browser.PaintStalls, ["paint_lag_max"] = popup.Browser.PaintLagMaxMs
                                 });
                             }
                         }

@@ -1611,6 +1611,42 @@ def run_bigdoor(case, golden):
     return fails
 
 
+def run_paintstall(case, golden):
+    """A shown popup (scenes/paintstall) takes 30 new sizes, 0.3 s apart, its page the same. Each size must get a
+    page frame at that size within 250 ms. The web view asked CEF for a copy of the old frame on each resize; about
+    1 resize in 5 then got no frame at its size until the page changed (TGMC: a TGUI prompt showed after the 1 s
+    wait with the last prompt's frame stretched, for about 4 s)."""
+    p = Probe("odprobe")
+    odh("scene", case, 700, 500, "--od-only", "--wait", 0, "--cvar", p.cvar)
+
+    def pop():
+        return next((x for x in p.popups() if x["name"] == "tgstall"), {})
+
+    try:
+        p.wait_ready()
+        end = time.time() + 10
+        while time.time() < end and not pop().get("shows"):
+            time.sleep(0.05)
+        p.command("resizes 30")
+        end, res = time.time() + 15, {}
+        while time.time() < end:
+            res = pop()
+            if res.get("sizes", "").count(",") >= 30:
+                break
+            time.sleep(0.1)
+        time.sleep(0.4)
+        res = pop()
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    fails = []
+    if res.get("sizes", "").count(",") < 30:
+        fails.append(f"{case}: drawn sizes {res.get('sizes')!r}, want 31 sizes")
+    if res.get("paint_stalls") or res.get("show_timeouts"):
+        fails.append(f"{case}: {res.get('paint_stalls')} sizes with no page frame at that size in 250 ms (longest wait"
+                     f" {res.get('paint_lag_max')} ms), {res.get('show_timeouts')} shows timed out")
+    return fails
+
+
 def run_tguifirst(case, golden):
     """A popup that shows itself as TGUI does (scenes/tguifirst): hidden, is-visible, then size and pos after a winget.
     Each drawn frame must show a page frame of the popup's size, and the popup must show at its final size. The first
@@ -1645,7 +1681,7 @@ def run_tguifirst(case, golden):
     return fails
 
 
-CASES = {"bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+CASES = {"bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
