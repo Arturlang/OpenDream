@@ -1653,20 +1653,16 @@ namespace OpenDreamRuntime.Procs {
                         return ProcStatus.Continue;
                     }
 
-                    if (state.Thread.LastAnimatedObject is null || state.Thread.LastAnimatedObject.Value.IsNull) {
-                        state.Push(DreamValue.Null);
-                        return ProcStatus.Continue;
-                    } else if (!state.Thread.LastAnimatedObject.Value.TryGetValueAsDreamObject<DreamObject>(out obj)) {
+                    if (state.Thread.LastAnimatedObject is not { Deleted: false, Deleting: false } lastObj) {
                         state.Push(DreamValue.Null);
                         return ProcStatus.Continue;
                     }
 
+                    obj = lastObj;
                     chainAnim = true;
                 }
 
-                obj.IncRef();
-                state.Thread.LastAnimatedObject?.Dispose();
-                state.Thread.LastAnimatedObject = new DreamValue(obj);
+                state.Thread.LastAnimatedObject = obj;
                 // animate(Object) alone stops its animations (DM reference). It was sent as an empty step that put
                 // back the vars at the call, over vars set after it in the same tick (animate(D); D.pixel_y = 0).
                 if (!chainAnim && callArguments.Count == 1 && !obj.IsSubtypeOf(state.Proc.ObjectTree.Filter)) {
