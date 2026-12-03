@@ -34,6 +34,9 @@ public interface IDreamResourceManager {
     ResPath GetCacheFilePath(string filename);
     public bool EnsureCacheFile(string filename, int timeoutSeconds = 5);
 
+    /// <summary>If the resource is loaded: a load would give it at once</summary>
+    bool IsLoaded(int resourceId);
+
     int PreloadFilesLeft { get; }
     long PreloadBytesLeft { get; }
     int PreloadFilesDone { get; }
@@ -627,6 +630,10 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
 
         _sawmill.Debug($"Cache was ensured for {filename}, but it did not arrive after requesting it from the server.");
         return false;
+    }
+
+    public bool IsLoaded(int resourceId) {
+        return _resourceCache.ContainsKey(resourceId);
     }
 
     private DreamResource? GetCachedResource(int resourceId) {

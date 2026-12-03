@@ -1280,6 +1280,32 @@ def run_coldrsc(case, golden):
     return []
 
 
+def run_iconwait(case, golden):
+    """A look whose icon files do not come in opendream.icon_wait seconds (here 0.3 s; files of scenes/mobswap cold,
+    50 ms lag, no preload) is drawn without them, then each part as its file comes: an atom never waits for ever."""
+    scene = HERE.parent / "scenes" / "mobswap"
+    mobswap_cold()
+    holder = {}
+
+    def short_wait(p):
+        holder["p"] = p
+        p.set_cvar("opendream.icon_wait", 0.3)
+
+    try:
+        seen = mobswap_overlays(scene, 5, *LAG, "opendream.preload_rate=0", before_go=short_wait)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    finally:
+        if "p" in holder:  # the client is kept for the next cases
+            holder["p"].set_cvar("opendream.icon_wait", 4)
+    print(f"  {case}: overlays seen (s, count): {seen}")
+    if not seen or seen[-1][1] != 16:
+        return [f"{case}: the 16 files did not come in 5 s: {seen}"]
+    if seen[0][1] == 16 or seen[0][0] > 1.2:
+        return [f"{case}: the body was not drawn in part after the 0.3 s wait: {seen}"]
+    return []
+
+
 def run_preload(case, golden):
     """Preload (opendream.preload_rate): none of the 16 files of scenes/mobswap in the cache, 50 ms latency. The
     client gets the files it does not have in the background after connect, as BYOND does. When the swap comes
@@ -1626,7 +1652,7 @@ CASES = {"bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "screen_layout": ru
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
          "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
          "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
-         "preload": run_preload, "preloadbusy": run_preloadbusy}
+         "preload": run_preload, "preloadbusy": run_preloadbusy, "iconwait": run_iconwait}
 
 
 def main(a):

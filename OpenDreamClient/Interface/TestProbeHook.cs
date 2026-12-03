@@ -270,9 +270,10 @@ internal static class TestProbeHook {
                         break;
                     case "cvar":
                         // cvar NAME VALUE: set a client cvar (opendream.debug_plane N shows one plane)
-                        cfg.SetCVar(parts[2], cfg.GetCVarType(parts[2]) == typeof(int)
-                            ? int.Parse(parts[3], CultureInfo.InvariantCulture)
-                            : cfg.GetCVarType(parts[2]) == typeof(bool) ? bool.Parse(parts[3]) : parts[3]);
+                        var cvarType = cfg.GetCVarType(parts[2]);
+                        cfg.SetCVar(parts[2], cvarType == typeof(int) ? int.Parse(parts[3], CultureInfo.InvariantCulture)
+                            : cvarType == typeof(float) ? float.Parse(parts[3], CultureInfo.InvariantCulture)
+                            : cvarType == typeof(bool) ? bool.Parse(parts[3]) : parts[3]);
                         Write(resources, root, id, new() { ["done"] = "cvar" });
                         break;
                     case "tiles":
