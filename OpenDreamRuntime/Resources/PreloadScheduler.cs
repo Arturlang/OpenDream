@@ -1,15 +1,20 @@
 using System.Diagnostics;
+using System.Threading.Tasks;
 
 namespace OpenDreamRuntime.Resources;
 
 /// <summary>
 /// The preloads of resource files to clients: which file goes to which client, and when. Each client gets at most
 /// opendream.preload_rate, and all clients together at most opendream.preload_rate_total, split evenly.
+/// Files are read on other threads, a quarter second of the rate ahead: the game thread only sends them.
 /// </summary>
 public sealed class PreloadScheduler<TClient> where TClient : notnull {
     public sealed class Preload {
         public readonly Queue<(int Id, int Size)> Files = new();
         public readonly HashSet<int> Queued = new();
+        /// <summary>Files read ahead, in the order to send</summary>
+        public readonly Queue<(int Id, int Size, Task<byte[]?> Data)> Reads = new();
+        public long ReadBytes;
         public double Budget;
         public long BytesSent;
         public int FilesSent;
@@ -46,8 +51,12 @@ public sealed class PreloadScheduler<TClient> where TClient : notnull {
         return preload.Files.Count;
     }
 
-    public void Stop(TClient client) {
-        _preloads.Remove(client);
+    /// <summary>Ends the client's preload (it left). Gives the files it did not get, or -1 if it had no preload.</summary>
+    public int Stop(TClient client) {
+        if (!_preloads.Remove(client, out var preload))
+            return -1;
+
+        return preload.Files.Count + preload.Reads.Count;
     }
 
     /// <summary>The file was asked for and sent: the preload does not send it again</summary>
@@ -57,12 +66,12 @@ public sealed class PreloadScheduler<TClient> where TClient : notnull {
     }
 
     /// <summary>
-    /// Sends each client the files its share of the rate allows since the last update. send(client, id) gives the
-    /// bytes sent, 0 if the file is gone, or -1 if the client cannot take it now (it stays first in the queue).
+    /// Sends each client the files its share of the rate allows since the last update. read(id) gives a file's
+    /// data (null if it is gone); send(client, id, data) is false if the client cannot take it now: it stays first.
     /// Gives the preloads that are done.
     /// </summary>
     public List<(TClient Client, Preload Preload)>? Update(double seconds, double rate, double total,
-        Func<TClient, int, int> send) {
+        Func<int, Task<byte[]?>> read, Func<TClient, int, byte[], bool> send) {
         if (_preloads.Count == 0)
             return null;
 
@@ -72,30 +81,33 @@ public sealed class PreloadScheduler<TClient> where TClient : notnull {
             var t0 = Stopwatch.GetTimestamp();
             // Not more than a quarter second of data saved up
             preload.Budget = Math.Min(preload.Budget + share * seconds, share / 4);
-            while (preload.Budget > 0 && preload.Files.TryPeek(out var file)) {
-                if (!preload.Queued.Contains(file.Id)) {
-                    preload.Files.Dequeue();
-                    continue;
+            ReadAhead(preload, share / 4, read);
+            while (preload.Budget > 0 && preload.Reads.TryPeek(out var file)) {
+                if (preload.Queued.Contains(file.Id)) {
+                    if (!file.Data.IsCompleted)
+                        break;
+
+                    var data = file.Data.IsCompletedSuccessfully ? file.Data.Result : null;
+                    if (data != null) {
+                        if (!send(client, file.Id, data))
+                            break;
+
+                        preload.Budget -= data.Length;
+                        preload.BytesSent += data.Length;
+                        preload.FilesSent++;
+                    }
                 }
 
-                var sent = send(client, file.Id);
-                if (sent < 0)
-                    break;
-
-                preload.Files.Dequeue();
+                preload.Reads.Dequeue();
+                preload.ReadBytes -= file.Size;
                 preload.Queued.Remove(file.Id);
-                if (sent == 0)
-                    continue;
-
-                preload.Budget -= sent;
-                preload.BytesSent += sent;
-                preload.FilesSent++;
+                ReadAhead(preload, share / 4, read);
             }
 
             var ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
             preload.GameMs += ms;
             preload.MaxMs = Math.Max(preload.MaxMs, ms);
-            if (preload.Files.Count == 0 || rate <= 0)
+            if ((preload.Files.Count == 0 && preload.Reads.Count == 0) || rate <= 0)
                 (done ??= new()).Add((client, preload));
         }
 
@@ -105,5 +117,16 @@ public sealed class PreloadScheduler<TClient> where TClient : notnull {
         }
 
         return done;
+    }
+
+    /// <summary>Starts reads of the next files, up to `bytes` ahead (at least one file)</summary>
+    private static void ReadAhead(Preload preload, double bytes, Func<int, Task<byte[]?>> read) {
+        while ((preload.Reads.Count == 0 || preload.ReadBytes < bytes) && preload.Files.TryDequeue(out var file)) {
+            if (!preload.Queued.Contains(file.Id))
+                continue;
+
+            preload.Reads.Enqueue((file.Id, file.Size, read(file.Id)));
+            preload.ReadBytes += file.Size;
+        }
     }
 }

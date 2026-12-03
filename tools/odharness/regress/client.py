@@ -1402,6 +1402,102 @@ def run_preloadtotal(case, golden):
     return []
 
 
+def run_preloadslow(case, golden):
+    """A client on a link slower than the preload rate (scenes/mobswap cold; 300 ms latency: 4 windows of 64
+    packets each round trip; preload 8192 KB/s). The server queued the files at its rate, and held them in memory
+    until the link took them: TGMC's 119 MB at 2 MB/s for a client with less. Now a preload file goes only on a
+    channel with no file waiting for its window: about 2 files a channel on the way. The files sent by the server
+    (net.send_stats, written each second) less those the client has must stay at 10 or less, up to the time the
+    server has sent all 16 (it was 13 at once)."""
+    scene = HERE.parent / "scenes" / "mobswap"
+    mobswap_cold()
+    stats = HERE.parent / "out" / "scene_send_stats.txt"
+    stats.unlink(missing_ok=True)
+    got = {"queued": 0}
+
+    def measure(p):
+        t0 = time.time()
+        while time.time() - t0 < 30:
+            info = p.send("status").get("preload") or {}
+            try:
+                sent = next((int(l.split("\t")[1]) for l in stats.read_text("utf-8").splitlines()
+                             if l.startswith("MsgResource\t")), 0)
+            except (OSError, ValueError):
+                sent = 0
+            got["queued"] = max(got["queued"], sent - info.get("files_done", 0))
+            got["last"] = (round(time.time() - t0, 1), sent, info)
+            if sent >= 16 or (info.get("files_done") and info.get("files_left") == 0):
+                return
+            time.sleep(0.05)
+
+    try:
+        mobswap_overlays(scene, 0, "opendream.preload_rate=8192", "opendream.preload_rate_total=0",
+                         "net.fakelagmin=0.3", f"net.send_stats={stats}", before_go=measure)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    finally:
+        odh("stop", "scene")
+    print(f"  {case}: {got}")
+    if "last" not in got or got["last"][1] < 16 and got["last"][2].get("files_left") != 0:
+        return [f"{case}: the preload was not done in 30 s"]
+    if got["queued"] > 10:
+        return [f"{case}: {got['queued']} files sent and not at the client yet: the server held them queued"]
+    return []
+
+
+def run_preloadresume(case, golden):
+    """A client that leaves during its preload and joins again (scenes/mobswap cold, preload 1024 KB/s). The server
+    must stop that preload ("stopped" in its log), and the client must ask again only for the files it did not get."""
+    scene = HERE.parent / "scenes" / "mobswap"
+    paths = mobswap_cold()
+    log = HERE.parent / "out" / "scene_od_server.log"
+    port = 26410 + 40 * int(os.environ.get("ODH_SLOT", "0"))
+    got = {}
+
+    def resume(p):
+        t0 = time.time()
+        while time.time() - t0 < 10:
+            info = p.send("status").get("preload") or {}
+            if info.get("files_done", 0) >= 4:
+                break
+            time.sleep(0.05)
+        p.send("disconnect")
+        got["left_at_disconnect"] = info
+        deadline = time.time() + 15
+        while True:
+            try:
+                p.send("connect", port)
+                break
+            except ProbeError:
+                if time.time() > deadline:
+                    raise
+                time.sleep(0.1)
+        got["on_disk"] = sum(x.exists() for x in paths)
+        while time.time() < deadline:
+            info = p.send("status").get("preload") or {}
+            if info.get("files_left") == 0 and info.get("files_done"):
+                break
+            time.sleep(0.1)
+        got["after"] = info
+
+    try:
+        mobswap_overlays(scene, 0, "opendream.preload_rate=1024", before_go=resume)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    finally:
+        odh("stop", "scene")
+    print(f"  {case}: {got}")
+    fails = []
+    if "stopped" not in log.read_text("utf-8", "replace"):
+        fails.append(f"{case}: no 'stopped' in the server log: the left client's preload was kept")
+    after = got.get("after") or {}
+    if after.get("files_left") != 0 or after.get("files_done") != 16 - got.get("on_disk", 0):
+        fails.append(f"{case}: after the join {after}, {got.get('on_disk')} of the 16 files were on disk")
+    if got.get("on_disk", 0) < 4:
+        fails.append(f"{case}: {got.get('on_disk')} files on disk when the client left: want 4 or more")
+    return fails
+
+
 def run_mobswap(case, golden):
     """A change of body (scenes/mobswap): the new body has 16 overlays, each from an icon file of about 400 KB. OD
     got each file over the network again in each session (about 80 ms a file on localhost), so the body showed
@@ -1788,7 +1884,7 @@ CASES = {"bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_p
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
          "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
          "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
-         "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "iconwait": run_iconwait,
+         "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
          "coldglide": run_coldglide}
 
 
