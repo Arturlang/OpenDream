@@ -125,7 +125,8 @@ internal static class TestProbeHook {
                 ["runs"] = runs,
                 ["lost"] = lost,
                 ["last_planes"] = watchedPlanes.Count > 0 ? watchedPlanes[^1] : "",
-                ["info"] = InfoRuns(watched.ProbeWatchInfo)
+                ["info"] = InfoRuns(watched.ProbeWatchInfo),
+                ["detail"] = new List<object?>(watched.ProbeWatchDetail)
             });
             _pendingWatchId = null;
         }
@@ -194,6 +195,8 @@ internal static class TestProbeHook {
                         watchOverlay.ProbeWatch.Clear();
                         watchOverlay.ProbeWatchPlanes.Clear();
                         watchOverlay.ProbeWatchInfo.Clear();
+                        watchOverlay.ProbeWatchDetail.Clear();
+                        watchOverlay.ProbeWatchClock.Restart();
                         watchOverlay.ProbeWatchFramesLeft = int.Parse(parts[2], CultureInfo.InvariantCulture);
                         _pendingWatchId = id;
                         break;

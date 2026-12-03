@@ -220,6 +220,9 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         return icon;
     }
 
+    /// <summary>For the test probe: the last NewAppearancesEvent, as "client tick/count"</summary>
+    public string LastNewAppearances = string.Empty;
+
     private void OnNewAppearances(NewAppearancesEvent e) {
         var decompressed = MsgAllAppearances.DecompressAppearances(new(e.Data));
         var count = decompressed.ReadInt32();
@@ -230,6 +233,8 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
             ids[i] = appearance.MustGetId();
             _appearances[ids[i]] = appearance;
         }
+
+        LastNewAppearances = $"{_gameTiming.CurTick.Value}/{count}";
 
         // If we haven't received the MsgAllAppearances yet, leave this initialization for later
         if (!_receivedAllAppearancesMsg)
