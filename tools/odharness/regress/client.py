@@ -1461,6 +1461,54 @@ def run_bodyswap(case, golden):
     return fails
 
 
+def run_coldglide(case, golden):
+    """A change of body while its icon files are still on the way (scenes/mobswap, its own empty disk cache, 50 ms
+    lag, no preload; TGMC: an admin's ctrl-shift click spawn soon after join). The body is not drawn until its files
+    come (opendream.icon_wait), but it walks at once: the view must glide with it. OD glided only an atom with a
+    drawn look, so the view jumped a tile at each step (TGMC tour step spatial_agent, cold)."""
+    import shutil, threading
+    scene = HERE.parent / "scenes" / "mobswap"
+    if not (scene / "o16.dmi").exists():
+        subprocess.run([sys.executable, "-I", str(scene / "mkicons.py")], check=True, capture_output=True)
+    folder = "RscCacheColdglide"
+    shutil.rmtree(Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / "OpenDream" / folder, ignore_errors=True)
+    (scene / "go.txt").unlink(missing_ok=True)
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "mobswap", 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar,
+        *sum((["--server-cvar", c] for c in (*LAG, "opendream.preload_rate=0")), []))
+    p.wait_ready()
+    p.set_cvar("opendream.rsc_cache", folder)
+    try:
+        watch = {}
+        t = threading.Thread(target=lambda: watch.update(p.framewatch(300)))
+        t.start()
+        time.sleep(0.2)
+        (scene / "go.txt").write_text("1", "utf-8")
+        t.join()
+    finally:
+        p.set_cvar("opendream.rsc_cache", "RscCache")
+    rows = []
+    for line in watch.get("detail") or []:
+        m = re.match(r"(\d+) eye (\d+) at ([\d.-]+),([\d.-]+) self (\d+)/(\d+)", line)
+        if m:
+            rows.append((int(m[1]), int(m[2]), float(m[3]), int(m[5])))
+    swap = next((i for i, r in enumerate(rows) if rows and r[1] != rows[0][1]), None)
+    if swap is None:
+        return [f"{case}: the view did not go to the body"]
+    after = rows[swap:]
+    xs = [r[2] for r in after]
+    end = next((i for i, x in enumerate(xs) if x >= 5.0), len(xs))
+    gliding = [x for x in xs[:end] if 4.0 < x < 5.0]
+    hidden = sum(1 for r in after[:end] if r[3] == 0)
+    print(f"  {case}: first step: {len(gliding)} frames on the way, {hidden} of them with the body not drawn yet")
+    fails = []
+    if hidden == 0:
+        fails.append(f"{case}: the body's files were there at the swap (not cold): the case checks nothing")
+    if len(gliding) < 3:
+        fails.append(f"{case}: the view did not glide on the first step while the body waited for its files: x went {xs[:30]}")
+    return fails
+
+
 def run_mapfont(case, golden):
     """HUD maptext in a font of the game (scenes/mapfont): the first frame that shows the text must be the same as the
     frames after it. OD fetched a font when a maptext first used it and drew the text in the default face until it
@@ -1693,7 +1741,8 @@ CASES = {"bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_p
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
          "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
          "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
-         "preload": run_preload, "preloadbusy": run_preloadbusy, "iconwait": run_iconwait}
+         "preload": run_preload, "preloadbusy": run_preloadbusy, "iconwait": run_iconwait,
+         "coldglide": run_coldglide}
 
 
 def main(a):

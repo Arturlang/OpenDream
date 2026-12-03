@@ -66,14 +66,14 @@ public sealed partial class AtomGlideSystem : EntitySystem {
         for (int i = 0; i < _currentGlides.Count; i++) {
             var glide = _currentGlides[i];
 
-            if (_entityManager.Deleted(glide.Uid) || glide.Sprite.Icon.Appearance == null) {
+            if (_entityManager.Deleted(glide.Uid) || glide.Sprite.Icon.GlideSize is not { } glideSize) {
                 _currentGlides.RemoveSwap(i--);
                 continue;
             }
 
             var currentPos = glide.Transform.LocalPosition;
             var newPos = currentPos;
-            var movementSpeed = CalculateMovementSpeed(_interfaceManager.IconSize, glide.Sprite.Icon.Appearance.GlideSize);
+            var movementSpeed = CalculateMovementSpeed(_interfaceManager.IconSize, glideSize);
             var movement = movementSpeed * frameTime;
 
             // Move X towards the end position at a constant speed
@@ -117,7 +117,8 @@ public sealed partial class AtomGlideSystem : EntitySystem {
                     _currentGlides.RemoveSwap(i);
             return;
         }
-        if (!_spriteQuery.TryGetComponent(e.Sender, out var sprite) || sprite.Icon?.Appearance is null)
+        // A look that waits for its icon files glides too (DreamIcon.GlideSize)
+        if (!_spriteQuery.TryGetComponent(e.Sender, out var sprite) || sprite.Icon?.GlideSize is null)
             return;
 
         _ignoreMoveEvent = true;
