@@ -36,6 +36,18 @@ internal sealed partial class DreamViewOverlay : Overlay {
     public bool MouseMapRenderEnabled;
 
     public int IconSize => _interfaceManager.IconSize;
+
+    /// <summary>
+    /// Size of a plane's image: the view plus one tile on each side, as BYOND. A plane master scaled down (TGMC lower
+    /// z-levels) shows that margin at the view edge; without it the edge was black.
+    /// </summary>
+    private Vector2i PlaneSize(Vector2i viewportSize) => viewportSize + new Vector2i(2 * IconSize, 2 * IconSize);
+
+    /// <summary>Where a plane's image goes on the view: the margin falls outside</summary>
+    private Box2 PlaneBox(DreamPlane plane, Vector2i viewportSize) => plane.HasMargin
+        ? Box2.FromTwoPoints(new Vector2(-IconSize), viewportSize + new Vector2(IconSize))
+        : Box2.FromTwoPoints(Vector2.Zero, viewportSize);
+
     public Texture? MouseMap => _mouseMapRenderTarget?.Texture;
     public readonly Dictionary<int, DreamPlane> Planes = new();
     public readonly ShaderInstance BlockColorInstance;
@@ -1351,7 +1363,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             baseRenderTarget = _clyde.CreateRenderTarget(size, new(RenderTargetColorFormat.Rgba8), name: "Base Render Target");
 
             foreach (var (planeId, plane) in planes) {
-                plane.SetMainRenderTarget(_clyde.CreateRenderTarget(size, new(RenderTargetColorFormat.Rgba8), name: $"Plane {planeId}"));
+                plane.SetMainRenderTarget(_clyde.CreateRenderTarget(PlaneSize(size), new(RenderTargetColorFormat.Rgba8), name: $"Plane {planeId}"));
             }
         }
     }
@@ -1364,7 +1376,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             mouseMapRenderTarget = _clyde.CreateRenderTarget(size, new(RenderTargetColorFormat.Rgba8), name: "MouseMap");
 
             foreach (var (planeId, plane) in planes) {
-                plane.SetMainRenderTarget(_clyde.CreateRenderTarget(size, new(RenderTargetColorFormat.Rgba8), name: $"Plane {planeId}"));
+                plane.SetMainRenderTarget(_clyde.CreateRenderTarget(PlaneSize(size), new(RenderTargetColorFormat.Rgba8), name: $"Plane {planeId}"));
             }
         } else {
             // Clear the mouse map lookup dictionary
@@ -1407,7 +1419,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (planes.TryGetValue(planeIndex, out var plane))
             return plane;
 
-        var renderTarget = _clyde.CreateRenderTarget(viewportSize, new(RenderTargetColorFormat.Rgba8), name: $"Plane {planeIndex}");
+        var renderTarget = _clyde.CreateRenderTarget(PlaneSize(viewportSize), new(RenderTargetColorFormat.Rgba8), name: $"Plane {planeIndex}");
 
         plane = new(renderTarget);
         planes.Add(planeIndex, plane);
@@ -1492,13 +1504,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
                             continue;
 
                         plane.Master.TextureOverride = plane.RenderTarget.Texture;
-                        DrawIcon(handle, baseRenderTarget.Size, plane.Master, Vector2.Zero);
+                        // The plane's own image has the margin: it starts one tile left of and below the view
+                        DrawIcon(handle, baseRenderTarget.Size, plane.Master, plane.HasMargin ? -Vector2.One : Vector2.Zero);
                     } else {
                         // Plane content is premultiplied; the default shader's SrcAlpha
                         // blend would apply the plane's alpha a second time.
                         handle.UseShader(_blendOverlayPremultInstance);
                         handle.SetTransform(CreateRenderTargetFlipMatrix(baseRenderTarget.Size, Vector2.Zero));
-                        handle.DrawTextureRect(plane.RenderTarget.Texture, Box2.FromTwoPoints(Vector2.Zero, baseRenderTarget.Size));
+                        handle.DrawTextureRect(plane.RenderTarget.Texture, PlaneBox(plane, baseRenderTarget.Size));
                     }
                 }
 
@@ -1510,7 +1523,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                         _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugPlaneAlpha));
                     handle.UseShader(_debugBlitInstance);
                     handle.SetTransform(CreateRenderTargetFlipMatrix(baseRenderTarget.Size, Vector2.Zero));
-                    handle.DrawTextureRect(dbg.RenderTarget.Texture, Box2.FromTwoPoints(Vector2.Zero, baseRenderTarget.Size));
+                    handle.DrawTextureRect(dbg.RenderTarget.Texture, PlaneBox(dbg, baseRenderTarget.Size));
                 }
             }, new Color());
         }

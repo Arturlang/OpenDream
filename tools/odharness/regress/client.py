@@ -1063,6 +1063,22 @@ def run_planescale(case, golden):
     return []
 
 
+def run_planemargin(case, golden):
+    """A plane's render target image is the view plus one tile on each side (BYOND, measured: a bare relay lines up
+    at 1:-32,1:-32), so a plane master scaled down shows that margin at the view edge (scenes/planemargin; TGMC lower
+    z-levels, tour multiz_level2/3 had black strips at the screen border). Red fills a 9x9 map on a plane scaled 0.5
+    in a 7x7 view: 4.5 tiles wide, not 3.5."""
+    odh("scene", case, 400, 400, "--od-only", "--wait", 2, "--shot")
+    found = boxes(OUT / f"scene_{case}_od.png", {"red": "#FF0000", "blue": "#0000FF"})
+    if len(found) != 2:
+        return [f"{case}: want red and blue on screen; got {found}"]
+    tile = found["blue"][2] - found["blue"][0] + 1
+    red = found["red"][2] - found["red"][0] + 1, found["red"][3] - found["red"][1] + 1
+    if any(abs(r / tile - 4.5) > 0.1 for r in red):
+        return [f"{case}: the scaled plane should be 4.5 tiles ({tile} px a tile) wide and high; got {red} px"]
+    return []
+
+
 def run_premultmask(case, golden):
     """An alpha mask filter on a plane master scales the plane's colour with its alpha: the image is premultiplied
     (scenes/premultmask; TGMC's lighting plate masked by emissives). It scaled only the alpha, so a white multiply
@@ -1356,7 +1372,7 @@ CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmac
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
-         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "premultmask": run_premultmask,
+         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
          "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
          "jitter": run_jitter, "mobswap": run_mobswap, "coldrsc": run_coldrsc}
 
