@@ -404,6 +404,21 @@ public sealed class DMProcState : ProcState {
     private readonly Stack<int> _catchVarIndex = new();
     private readonly Stack<(int Start, int Count)> _activeArgumentStackRanges = new();
     private ProcArgsList? _argsList;
+
+    /// <summary>
+    /// Storage for the arguments of a call with named arguments or arglist(). The callee copies them before this
+    /// state makes another call (DreamProcArguments is a ref struct), so one buffer for each state is enough.
+    /// </summary>
+    private DreamValue[] _namedArgumentBuffer = [];
+
+    private Span<DreamValue> RentNamedArguments(int length) {
+        if (_namedArgumentBuffer.Length < length)
+            _namedArgumentBuffer = new DreamValue[Math.Max(length, 8)];
+
+        var span = _namedArgumentBuffer.AsSpan(0, length);
+        span.Fill(DreamValue.Null);
+        return span;
+    }
     private static readonly int SlowProcLogMs = int.TryParse(Environment.GetEnvironmentVariable("OPENDREAM_SLOW_PROC_MS"), out var slowProcMs) ? slowProcMs : 0;
     private static long _nextSlowProcLogTick;
 
@@ -684,6 +699,7 @@ public sealed class DMProcState : ProcState {
         Usr = null;
         _argsList?.DecRef();
         _argsList = null;
+        Array.Clear(_namedArgumentBuffer); // no stale references in the pool
         Array.Clear(_localVariables, 0, ArgumentCount + _proc.LocalCount);
         ArgumentCount = 0;
         _pc = 0;
@@ -1450,12 +1466,11 @@ public sealed class DMProcState : ProcState {
 
                     DreamProc targetProc = proc ?? throw new Exception("Cannot use named arguments here");
                     var argumentCount = Count;
-                    var arguments = new DreamValue[Math.Max(argumentCount, targetProc.ArgumentNames?.Count ?? 0)];
+                    var arguments = _state.RentNamedArguments(Math.Max(argumentCount, targetProc.ArgumentNames?.Count ?? 0));
                     var skippingArg = false;
                     var isImageConstructor = targetProc == _state.Proc.DreamManager.ImageConstructor ||
                                              targetProc == _state.Proc.DreamManager.ImageFactoryProc;
 
-                    Array.Fill(arguments, DreamValue.Null);
                     for (int i = 0; i < argumentCount; i++) {
                         var key = _values[i * 2];
                         var value = _values[i * 2 + 1];
@@ -1480,7 +1495,7 @@ public sealed class DMProcState : ProcState {
                         }
                     }
 
-                    return new DreamProcArguments(arguments);
+                    return new DreamProcArguments((ReadOnlySpan<DreamValue>)arguments);
                 }
                 case DMCallArgumentsType.FromArgumentList: {
                     if (proc == null)
@@ -1494,12 +1509,11 @@ public sealed class DMProcState : ProcState {
 
                     DreamProc targetProc = proc ?? throw new Exception("Cannot use an arglist here");
                     var listValueCount = argList.GetLength();
-                    var arguments = new DreamValue[Math.Max(listValueCount, targetProc.ArgumentNames?.Count ?? 0)];
+                    var arguments = _state.RentNamedArguments(Math.Max(listValueCount, targetProc.ArgumentNames?.Count ?? 0));
                     var skippingArg = false;
                     var isImageConstructor = targetProc == _state.Proc.DreamManager.ImageConstructor ||
                                              targetProc == _state.Proc.DreamManager.ImageFactoryProc;
 
-                    Array.Fill(arguments, DreamValue.Null);
                     var i = 0;
                     foreach (var value in argList.EnumerateValues()) {
 
@@ -1528,7 +1542,7 @@ public sealed class DMProcState : ProcState {
                         i++;
                     }
 
-                    var procArgs = new DreamProcArguments(arguments);
+                    var procArgs = new DreamProcArguments((ReadOnlySpan<DreamValue>)arguments);
                     foreach (var arg in arguments)
                         arg.Dispose();
 
