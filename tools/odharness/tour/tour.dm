@@ -49,6 +49,26 @@ var/global/tour_step_number = 0
 
 /proc/tour_run(client/C)
 	tour_step("lobby")
+	// Preferences from the lobby (its Setup Character button), then closed and opened again
+	C.prefs.ShowChoices(C.mob)
+	sleep(40)
+	tour_step("lobby_preferences", "popup")
+	SStgui.close_user_uis(C.mob)
+	sleep(10)
+	C.prefs.ShowChoices(C.mob)
+	sleep(40)
+	tour_step("lobby_preferences_again", "popup")
+	SStgui.close_user_uis(C.mob)
+	// The preview of a dressed marine, and the larva a xenomorph job shows (not saved)
+	var/list/old_jobs = C.prefs.job_preferences
+	for(var/job in list(SQUAD_MARINE, ROLE_XENOMORPH))
+		C.prefs.job_preferences = list("[job]" = JOBS_PRIORITY_HIGH)
+		sleep(10)
+		C.prefs.ShowChoices(C.mob)
+		sleep(40)
+		tour_step("lobby_preferences_[job == SQUAD_MARINE ? "marine" : "xeno"]", "popup")
+		SStgui.close_user_uis(C.mob)
+	C.prefs.job_preferences = old_jobs
 	tour_log("NOTE after lobby: state [SSticker.current_state], latejoin [length(GLOB.latejoin)]")
 	var/waited = 0
 	while(!length(GLOB.latejoin) || SSticker.current_state < GAME_STATE_PLAYING)
@@ -75,6 +95,10 @@ var/global/tour_step_number = 0
 	tour_parallax(M)
 	if(fexists("odtour_quick.txt")) // tour.py --quick
 		tour_swaps_and_multiz(M)
+		return
+	if(fexists("odtour_tgui.txt")) // tour.py --tgui
+		tour_tgui(C, M, spot)
+		tour_log("DONE")
 		return
 
 	// Overlays in each direction
@@ -164,6 +188,27 @@ var/global/tour_step_number = 0
 	sleep(10)
 	tour_step("alert", "popup")
 
+	tour_tgui(C, M, spot)
+
+	// Right click menu: three items and a mob on one tile, one tile south
+	var/turf/south = locate(spot.x, spot.y - 1, spot.z)
+	new /obj/item/tool/wrench(south)
+	new /obj/item/tool/screwdriver(south)
+	new /obj/item/tool/crowbar(south)
+	var/mob/living/carbon/human/crowd = new(south)
+	crowd.name = "tour crowd"
+	// As with Shift held in TGMC's skin: a right click opens the menu and is not sent to the game
+	winset(C, null, "map.right-click=false")
+	sleep(15)
+	tour_step("menu_stack", "menu", "0,-1")
+	tour_step("menu_self", "menu", "0,0")
+	winset(C, null, "map.right-click=true")
+	tour_swaps_and_multiz(M)
+
+/proc/tour_tgui(client/C, mob/living/carbon/human/M, turf/spot)
+	var/list/many = list()
+	for(var/i in 1 to 60)
+		many += "item [i]"
 	// TGUI prompts
 	spawn(0)
 		tgui_alert(M, "Tour TGUI alert", "Tour TGUI alert", list("Yes", "No", "Maybe"))
@@ -197,21 +242,6 @@ var/global/tour_step_number = 0
 	sleep(40)
 	tour_step("tgui_vendor", "popup")
 	SStgui.close_user_uis(M)
-
-	// Right click menu: three items and a mob on one tile, one tile south
-	var/turf/south = locate(spot.x, spot.y - 1, spot.z)
-	new /obj/item/tool/wrench(south)
-	new /obj/item/tool/screwdriver(south)
-	new /obj/item/tool/crowbar(south)
-	var/mob/living/carbon/human/crowd = new(south)
-	crowd.name = "tour crowd"
-	// As with Shift held in TGMC's skin: a right click opens the menu and is not sent to the game
-	winset(C, null, "map.right-click=false")
-	sleep(15)
-	tour_step("menu_stack", "menu", "0,-1")
-	tour_step("menu_self", "menu", "0,0")
-	winset(C, null, "map.right-click=true")
-	tour_swaps_and_multiz(M)
 
 /proc/tour_swaps_and_multiz(mob/living/carbon/human/M)
 	// Ghost. Each body swap is filmed: OD flashed the whole view when the client went into a new mob
