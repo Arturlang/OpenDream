@@ -493,6 +493,9 @@ public interface IDreamMapManager {
         public readonly DreamObjectTurf Turf;
         public readonly List<DreamObjectMovable> Movables = new();
 
+        /// <summary>Movables on another turf whose bounds cover this one. turf.contents lists them after Movables.</summary>
+        public List<DreamObjectMovable>? Covering;
+
         private DreamObjectArea _area;
 
         public Cell(DreamObjectArea area, DreamObjectTurf turf) {
