@@ -1479,7 +1479,41 @@ def run_bigdoor(case, golden):
     return fails
 
 
-CASES = {"bigdoor": run_bigdoor, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+def run_tguifirst(case, golden):
+    """A popup that shows itself as TGUI does (scenes/tguifirst): hidden, is-visible, then size and pos after a winget.
+    Each drawn frame must show a page frame of the popup's size, and the popup must show at its final size. The first
+    open showed a white 400x400 box, then the page frame of another size, for about 300 ms."""
+    p = Probe("odprobe")
+    odh("scene", case, 700, 500, "--od-only", "--wait", 0, "--cvar", p.cvar)
+
+    def wait_pop(sizes_end, secs=6):
+        end, pop = time.time() + secs, {}
+        while time.time() < end:
+            pop = next((x for x in p.popups() if x["name"] == "tgtest"), {})
+            if pop.get("sizes", "").endswith(sizes_end) and pop.get("drawn", 0) > 5:
+                break
+            time.sleep(0.05)
+        return pop
+
+    try:
+        p.wait_ready()
+        first = wait_pop("325x330")
+        p.command("reopen")
+        time.sleep(0.3)
+        second = wait_pop("400x120")
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    fails = []
+    if first.get("first_frame") != "325x330/325x330":
+        fails.append(f"{case}: first drawn frame (popup/page) {first.get('first_frame')!r}, want '325x330/325x330'")
+    if second.get("sizes") != "|325x330|400x120":
+        fails.append(f"{case}: drawn popup sizes {second.get('sizes')!r}, want '|325x330|400x120' (shown at its size)")
+    if second.get("stale"):
+        fails.append(f"{case}: {second['stale']} of {second['drawn']} frames drew a page frame of another size")
+    return fails
+
+
+CASES = {"bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,

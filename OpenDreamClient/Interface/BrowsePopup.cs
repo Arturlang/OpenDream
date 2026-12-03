@@ -63,6 +63,7 @@ internal sealed class BrowsePopup {
     }
 
     private void OnPageLoaded() {
+        Logger.GetSawmill("opendream.popup").Debug($"loaded [{_window.Name}] {Browser.PageMs}ms");
         _window.SetTitle(string.IsNullOrWhiteSpace(Browser.PageTitle) ? _window.Name ?? string.Empty : Browser.PageTitle);
         if (!_visibilitySet && !_closed)
             SetVisible(true);
@@ -109,6 +110,7 @@ internal sealed class BrowsePopup {
     /// that follow each move and stutters.
     /// </summary>
     public void ProcessNativeDrag() {
+        UpdatePendingShow();
         if (!_nativeDragging || _inputManager == null)
             return;
 
@@ -124,6 +126,48 @@ internal sealed class BrowsePopup {
     public void Open() {
         _window.OpenHiddenCentered();
         UpdateBrowserGeometry();
+    }
+
+    // A show waits until the page painted a frame at the window's size after the request, and the page and the
+    // server sent no geometry for SettleMs: TGUI sets is-visible before its size and pos (they follow a winget of
+    // pos). BYOND shows the window laid out; shown at once, it was a white box, then a page frame of another size.
+    private const long SettleMs = 50;
+    private const long MaxShowWaitMs = 1000;
+    private bool _showPending;
+    private int _showPaintMark;
+    private readonly System.Diagnostics.Stopwatch _showClock = new();
+    private readonly System.Diagnostics.Stopwatch _settleClock = new();
+
+    private void RequestShow() {
+        if (!_showPending) {
+            _showPending = true;
+            _showClock.Restart();
+        }
+
+        _settleClock.Restart();
+        _showPaintMark = Browser.PaintCount;
+        Browser.RepaintPage();
+    }
+
+    private void UpdatePendingShow() {
+        if (!_showPending)
+            return;
+
+        if (_closed) {
+            _showPending = false;
+            return;
+        }
+
+        var settled = _settleClock.ElapsedMilliseconds >= SettleMs && Browser.BridgeIdleMs >= SettleMs;
+        var painted = Browser.PaintCount > _showPaintMark && Browser.PaintedAtViewSize;
+        var timedOut = _showClock.ElapsedMilliseconds >= MaxShowWaitMs;
+        if (!(settled && painted) && !timedOut)
+            return;
+
+        Logger.GetSawmill("opendream.popup").Debug(
+            $"show [{_window.Name}] {Browser.PageMs}ms after {_showClock.ElapsedMilliseconds}ms{(timedOut && !(settled && painted) ? " (timed out)" : "")}");
+        _showPending = false;
+        ShowNow();
     }
 
     /// <summary>Focuses the page, for a popup that was already visible.</summary>
@@ -173,6 +217,9 @@ internal sealed class BrowsePopup {
     }
 
     public void SetProperty(string property, string value) {
+        if (property is "pos" or "size" or "is-visible")
+            Logger.GetSawmill("opendream.popup").Debug($"winset [{_window.Name}] {Browser.PageMs}ms {property}={value}");
+
         switch (property) {
             case "pos":
                 SetPosition(new DMFPropertyPos(value).Vector);
@@ -213,7 +260,7 @@ internal sealed class BrowsePopup {
             case "is-visible":
                 // BYOND shows a popup at once. Here it waits for its page, so the page can hide itself without a
                 // flash, but it counts as visible meanwhile.
-                var showing = !_visibilitySet && !_closed && !_hiddenByClose;
+                var showing = (!_visibilitySet || _showPending) && !_closed && !_hiddenByClose;
                 value = new DMFPropertyBool((_window.Visible && _window.IsOpen) || showing);
                 return true;
             case "can-resize":
@@ -240,11 +287,13 @@ internal sealed class BrowsePopup {
     }
 
     private void SetPosition(Vector2i position) {
+        _settleClock.Restart();
         LayoutContainer.SetPosition(_window, PixelToParentUiPosition(position));
         UpdateBrowserGeometry();
     }
 
     private void SetSize(Vector2i size) {
+        _settleClock.Restart();
         _size = new Vector2i(Math.Max(size.X, 150), Math.Max(size.Y, 50));
         size = new Vector2i(Math.Max(size.X, 150), Math.Max(size.Y, 50));
         _window.SetSize = size + new Vector2(0, _window.TitlebarHeight);
@@ -256,14 +305,26 @@ internal sealed class BrowsePopup {
     }
 
     private void SetVisible(bool visible) {
+        if (visible && !(_window.Visible && _window.IsOpen)) {
+            RequestShow();
+            return;
+        }
+
+        _showPending = false;
         _window.Visible = visible;
-        if (visible && _window is { IsOpen: false })
-            _window.OpenCentered();
-
         UpdateBrowserGeometry();
-
         if (visible)
             FocusBrowser();
+    }
+
+    private void ShowNow() {
+        if (_window is { IsOpen: false })
+            _window.OpenCentered();
+
+        _window.Visible = true;
+        Browser.MarkShown();
+        UpdateBrowserGeometry();
+        FocusBrowser();
     }
 
     /// <summary>
@@ -333,6 +394,8 @@ internal sealed class BrowsePopup {
 
         public ChromelessBrowseWindow(string name, Vector2i size, Control contents, bool titlebar, bool canClose) {
             Name = name;
+            // Laid out while hidden, so the page is painted at the window's size before it shows
+            ReservesSpace = true;
             TitlebarHeight = titlebar ? 22 : 0;
             SetSize = size + new Vector2(0, TitlebarHeight);
             MinSize = new Vector2(150, 50);

@@ -32,7 +32,8 @@ PROJECTS = {
                ["OpenDreamRuntime", "OpenDreamServer", "OpenDreamShared", "RobustToolbox/Robust.Server",
                 "RobustToolbox/Robust.Shared"]),
     "client": ("OpenDreamClient", "bin/Content.Client/OpenDreamClient.dll",
-               ["OpenDreamClient", "OpenDreamShared", "RobustToolbox/Robust.Client", "RobustToolbox/Robust.Shared"]),
+               ["OpenDreamClient", "OpenDreamShared", "RobustToolbox/Robust.Client", "RobustToolbox/Robust.Shared",
+                "RobustToolbox/Robust.Client.WebView"]),
 }
 SOURCE_EXT = (".cs", ".csproj", ".dm", ".xaml", ".props", ".targets")
 
