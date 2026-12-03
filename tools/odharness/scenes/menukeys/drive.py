@@ -9,6 +9,7 @@ the menu ("context") and sends the keys ("keys", no real keyboard), "menus" read
 Run the scene first (OD with --cvar opendream.test_probe_dir=odprobe, slot name from ODH_SLOT). Prints per step:
     N menus=<json>   the open menus left to right: [{"items": [...], "hilite": index or -1}]
     N calls=<json>   the verbs that ran: "Verb target"
+    N keys=<json>    the keys the game got (the scene's Any macro)
 """
 import json, re, subprocess, sys, time
 from pathlib import Path
@@ -22,12 +23,12 @@ ENGINE = sys.argv[1]
 ONLY = {int(x) for x in sys.argv[2:]}
 EVENTS = HERE / f"events_{'od' if ENGINE == 'od' else 'byond'}.txt"
 
-# The menu: apple, apricot, banana, floor. Each submenu: Alpha, Another, Beta, Gamma.
+# The menu: pear, plum, banana, floor. Each submenu: Alpha, Another, Beta, Gamma.
 STEPS = {
     1: ("b", "one entry starts with b"),
-    2: ("a", "two entries start with a"),
-    3: ("aa", "a twice"),
-    4: ("a{ENTER}", "a, Enter"),
+    2: ("p", "two entries start with p"),
+    3: ("pp", "p twice"),
+    4: ("p{ENTER}", "p, Enter"),
     5: ("z", "no entry starts with z"),
     6: ("{DOWN}", "Down"),
     7: ("{DOWN}{DOWN}", "Down twice"),
@@ -37,7 +38,7 @@ STEPS = {
     11: ("{DOWN}{RIGHT}{LEFT}", "Down, Right, Left"),
     12: ("{RIGHT}", "Right with nothing highlighted"),
     13: ("bg", "b, then g in the submenu (one verb)"),
-    14: ("ba", "b, then a in the submenu (two verbs)"),
+    14: ("ba", "b, then a in the submenu (a movement key: to the game)"),
     15: ("baa", "b, then a twice"),
     16: ("ba{ENTER}", "b, a, Enter"),
     17: ("b{ESC}", "b, Esc"),
@@ -46,7 +47,7 @@ STEPS = {
     20: ("bb", "b twice"),
     21: ("B", "upper case B"),
     22: ("b{DOWN}{ENTER}", "b, Down, Enter"),
-    # In the submenu of apple (BYOND's first menu takes no letters: its entries are drawn by DreamSeeker)
+    # In the submenu of the first entry
     23: ("{DOWN}{RIGHT}g", "submenu: g (one verb)"),
     24: ("{DOWN}{RIGHT}a", "submenu: a (two verbs)"),
     25: ("{DOWN}{RIGHT}aa", "submenu: a twice"),
@@ -60,6 +61,8 @@ STEPS = {
     33: ("{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}", "Down past the last entry"),
     34: ("{DOWN}{RIGHT}{DOWN}{DOWN}{DOWN}{DOWN}", "submenu: Down past the last verb"),
     35: ("{DOWN}{RIGHT}B", "submenu: upper case B"),
+    36: ("w", "a movement key goes to the game"),
+    37: ("wb", "a movement key, then b"),
 }
 
 HELD = {"{UP}": 38, "{DOWN}": 40, "{LEFT}": 37, "{RIGHT}": 39}
@@ -98,6 +101,10 @@ def wait_for(fn, timeout, step=0.05):
 
 def calls(n):
     return [m.group(1) for m in re.finditer(rf"^{n} call=(.*)$", events(), re.M)]
+
+
+def game_keys(n):
+    return [m.group(1) for m in re.finditer(rf"^{n} key=(.*)$", events(), re.M)]
 
 
 probe = Probe("odprobe") if ENGINE == "od" else None
@@ -202,6 +209,7 @@ for n in sorted(ONLY) if ONLY else list(STEPS):
     wait_for(lambda: calls(n), 0.8 if ENGINE != "od" else 0.4)
     print(f"{n} menus={json.dumps(open_now)}", flush=True)
     print(f"{n} calls={json.dumps(calls(n))}", flush=True)
+    print(f"{n} keys={json.dumps(game_keys(n))}", flush=True)
     close_all()
     print(f"{n:2} {what:40} {keys!r:20} -> {json.dumps(open_now)} {calls(n)}", flush=True)
 print(f"done in {time.time() - t_all:.0f}s")
