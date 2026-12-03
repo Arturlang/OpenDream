@@ -91,6 +91,10 @@ public sealed partial class DreamMapManager : IDreamMapManager {
             }
         }
 
+        // BYOND makes one level when maxx and maxy are set without maxz or a map
+        if (maxZ < 1 && maxX > 0 && maxY > 0)
+            maxZ = 1;
+
         Size = new Vector2i(maxX, maxY);
         SetZLevels(maxZ);
 
