@@ -23,6 +23,9 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     /// </summary>
     private readonly HashSet<ProxyWeakRef> _appearanceLookup = new();
 
+    /// <summary>The key for lookups in <see cref="_appearanceLookup"/>; used under <see cref="_lock"/></summary>
+    private readonly ProxyWeakRef _lookupProbe = new();
+
     /// <summary>
     /// This system is used by the PVS thread, we need to be thread-safe
     /// </summary>
@@ -145,7 +148,10 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
             appearance.Underlays[i] = AddAppearanceLocked(appearance.Underlays[i], registerAppearance);
         }
 
-        if(_appearanceLookup.TryGetValue(new(appearance), out var weakReference) && weakReference.TryGetTarget(out var originalImmutable)) {
+        _lookupProbe.SetProbe(appearance);
+        var found = _appearanceLookup.TryGetValue(_lookupProbe, out var weakReference);
+        _lookupProbe.ClearProbe();
+        if(found && weakReference!.TryGetTarget(out var originalImmutable)) {
             return originalImmutable;
         } else if (registerAppearance) {
             RegisterAppearance(appearance);
@@ -227,16 +233,40 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
 
 //this class lets us hold a weakref and also do quick lookups in hash tables
 internal sealed class ProxyWeakRef: IEquatable<ProxyWeakRef> {
-    private readonly uint? _registeredId;
-    private readonly int _hashCode;
-    public bool TryGetTarget([NotNullWhen(true)] out ImmutableAppearance? target) => _weakRef.TryGetTarget(out target);
+    private uint? _registeredId;
+    private int _hashCode;
 
-    private readonly WeakReference<ImmutableAppearance> _weakRef;
+    public bool TryGetTarget([NotNullWhen(true)] out ImmutableAppearance? target) {
+        if (_weakRef != null)
+            return _weakRef.TryGetTarget(out target);
+
+        target = _probe;
+        return target != null;
+    }
+
+    private readonly WeakReference<ImmutableAppearance>? _weakRef;
+
+    /// <summary>Lookup key only (no weak reference): holds the appearance strongly between SetProbe and ClearProbe</summary>
+    private ImmutableAppearance? _probe;
 
     public ProxyWeakRef(ImmutableAppearance appearance) {
         appearance.TryGetId(out _registeredId);
         _weakRef = new(appearance);
         _hashCode = appearance.GetHashCode();
+    }
+
+    /// <summary>A reusable lookup key. A new key for each lookup made a WeakReference (a GC handle) each time.</summary>
+    public ProxyWeakRef() { }
+
+    public void SetProbe(ImmutableAppearance appearance) {
+        appearance.TryGetId(out _registeredId);
+        _probe = appearance;
+        _hashCode = appearance.GetHashCode();
+    }
+
+    public void ClearProbe() {
+        _probe = null;
+        _registeredId = null;
     }
 
     public override int GetHashCode() {
@@ -250,7 +280,7 @@ internal sealed class ProxyWeakRef: IEquatable<ProxyWeakRef> {
             return false;
         if(_registeredId is not null && _registeredId == proxy._registeredId)
             return true;
-        if(_weakRef.TryGetTarget(out ImmutableAppearance? thisRef) && proxy._weakRef.TryGetTarget(out ImmutableAppearance? thatRef))
+        if(TryGetTarget(out ImmutableAppearance? thisRef) && proxy.TryGetTarget(out ImmutableAppearance? thatRef))
             return thisRef.Equals(thatRef);
         return false;
     }
