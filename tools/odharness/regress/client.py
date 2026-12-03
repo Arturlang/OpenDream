@@ -1039,6 +1039,20 @@ def run_mappreview(case, golden):
     if len(runs) != 4 or any(abs(g - 100) > 3 for g in gaps) or any(abs(w - 41) > 4 for w in widths):
         return [f"{case}: want 4 arrow heads 100 px apart, about 41 px wide (zoom 3.125); got centres {centres}, "
                 f"widths {widths}"]
+    # Each preview has the 40,40,40 floor tile under it. The control must show those bytes, as the main map does
+    # (BYOND shows TGMC's larva preview in the icon's own colours). OD sRGB-encoded the control's image a second
+    # time: the tile came out lighter and the larva pink instead of dark red.
+    # The control: 400x100 around the arrows (the main map's own floor is the same grey, so only look there)
+    red_rows = [y for y in range(im.height) if px[round(centres[0]), y] == (255, 0, 0)]
+    x0, y0 = round(centres[0]) - 45, red_rows[0] - 8
+    area = [(x, y) for x in range(x0, x0 + 390) for y in range(y0, y0 + 80)]
+    tile = (40, 40, 40)
+    near = sum(1 for x, y in area if all(abs(a - b) <= 2 for a, b in zip(px[x, y], tile)))
+    if near < len(area) // 2:
+        from collections import Counter
+        common = Counter(px[x, y] for x, y in area).most_common(3)
+        return [f"{case}: want the 40,40,40 floor under the previews (at least {len(area) // 2} px), got {near}; "
+                f"most common colours there {common}"]
     return []
 
 
