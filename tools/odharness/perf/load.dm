@@ -35,6 +35,7 @@ var/global/load_cpu_sum
 var/global/load_cpu_max
 var/global/load_cpu_over
 var/global/load_cpu_samples
+var/global/list/load_gc_start
 
 /proc/load_log(text)
 	text2file("[text]\n", "load_[LOAD_ENGINE].log")
@@ -47,6 +48,9 @@ var/global/load_cpu_samples
 	load_cpu_max = 0
 	load_cpu_over = 0
 	load_cpu_samples = 0
+#ifdef OPENDREAM
+	load_gc_start = __od_gc_stats()
+#endif
 	load_log("PHASE [name] begin")
 	spawn(0)
 		while(load_phase_name == name)
@@ -63,6 +67,12 @@ var/global/load_cpu_samples
 	var/game = (world.time - load_phase_time) / 10
 	var/name = load_phase_name
 	load_phase_name = null
+#ifdef OPENDREAM
+	// GC change over the phase (OD only): MiB allocated, collections by generation, ms the runtime was stopped
+	var/list/gc = __od_gc_stats()
+	var/gc_text = "alloc_mb=[round(gc[1] - load_gc_start[1], 0.1)] gc0=[gc[2] - load_gc_start[2]] gc1=[gc[3] - load_gc_start[3]] gc2=[gc[4] - load_gc_start[4]] gc_pause_ms=[round(gc[5] - load_gc_start[5], 0.1)]"
+	extra = extra ? "[extra] [gc_text]" : gc_text
+#endif
 	load_log("PHASE [name] end real_s=[real] game_s=[game] ticks=[load_cpu_samples] cpu_avg=[load_cpu_samples ? round(load_cpu_sum / load_cpu_samples, 0.1) : 0] cpu_max=[round(load_cpu_max, 0.1)] ticks_over=[load_cpu_over][extra ? " [extra]" : ""]")
 
 /world/New()

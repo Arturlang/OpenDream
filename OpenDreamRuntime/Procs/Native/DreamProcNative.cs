@@ -75,6 +75,7 @@ internal static class DreamProcNative {
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc___od_set_blocker);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc___od_take_blocker);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc___od_gc_heap);
+        objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc___od_gc_stats);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_isnum);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_ispath);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_istext);
