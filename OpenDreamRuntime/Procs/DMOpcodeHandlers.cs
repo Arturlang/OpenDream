@@ -142,17 +142,35 @@ namespace OpenDreamRuntime.Procs {
                 if (list is WorldContentsList)
                     return new WorldContentsEnumerator(atomManager, filterType);
 
-                var values = list.CopyToArray();
-                var assocValues = list.IsAssociative ? list.CopyAssocValues() : null;
-                foreach (var copiedValue in values)
-                    copiedValue.IncRef();
+                // A plain list copies into pooled storage, which the enumerator gives back on Dispose
+                DreamValue[] values;
+                int count;
+                bool rented, pooledAssoc = false;
+                Dictionary<DreamValue, DreamValue>? assocValues = null;
+                if (list is DreamList plainList && plainList.TryRentCopy(out var rentedValues, out count)) {
+                    rented = rentedValues != null;
+                    values = rentedValues ?? [];
+                    if (plainList.IsAssociative) {
+                        assocValues = DreamValueArrayEnumeratorBase.RentAssoc();
+                        plainList.CopyAssocValuesTo(assocValues);
+                        pooledAssoc = true;
+                    }
+                } else {
+                    values = list.CopyToArray();
+                    count = values.Length;
+                    rented = false;
+                    assocValues = list.IsAssociative ? list.CopyAssocValues() : null;
+                }
+
+                for (var i = 0; i < count; i++)
+                    values[i].IncRef();
                 if (assocValues != null)
                     foreach (var copiedAssocValue in assocValues.Values)
                         copiedAssocValue.IncRef();
 
                 return filterType == null
-                    ? new DreamValueArrayEnumerator(values, assocValues)
-                    : new FilteredDreamValueArrayEnumerator(values, assocValues, filterType);
+                    ? new DreamValueArrayEnumerator(values, count, rented, assocValues, pooledAssoc)
+                    : new FilteredDreamValueArrayEnumerator(values, count, rented, assocValues, pooledAssoc, filterType);
             }
 
             // BYOND ignores all floats, strings, types, etc. here and just doesn't run the loop.

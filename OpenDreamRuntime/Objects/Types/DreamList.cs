@@ -182,6 +182,35 @@ public class DreamList : DreamObject, IDreamList {
         return new(_associativeValues);
     }
 
+    /// <summary>
+    /// The same copy as <see cref="CopyToArray"/>, into an array from <see cref="System.Buffers.ArrayPool{T}"/>
+    /// (null when empty). Plain lists only: false for a subtype, which has its own storage.
+    /// </summary>
+    public virtual bool TryRentCopy(out DreamValue[]? rented, out int count) {
+        rented = null;
+        count = 0;
+        if (GetType() != typeof(DreamList))
+            return false;
+
+        count = _values?.Count ?? 0;
+        if (count > 0) {
+            rented = System.Buffers.ArrayPool<DreamValue>.Shared.Rent(count);
+            _values!.CopyTo(rented);
+        }
+
+        return true;
+    }
+
+    /// <summary>The same copy as <see cref="CopyAssocValues"/>, into an empty dictionary the caller reuses</summary>
+    public void CopyAssocValuesTo(Dictionary<DreamValue, DreamValue> target) {
+        if (_associativeValues is null)
+            return;
+
+        target.EnsureCapacity(_associativeValues.Count);
+        foreach (var (key, value) in _associativeValues)
+            target.Add(key, value);
+    }
+
     public Dictionary<DreamValue, DreamValue> GetAssociativeValues() {
         return _associativeValues ??= new Dictionary<DreamValue, DreamValue>();
     }
@@ -1862,6 +1891,24 @@ public sealed class TurfContentsList(DreamObjectDefinition listDef, DreamObjectT
     public override IEnumerable<DreamValue> EnumerateValues() {
         foreach (var movable in Cell.Movables)
             yield return new(movable);
+    }
+
+    // for (x in turf): no enumerator and no growing array
+    public override DreamValue[] CopyToArray() {
+        var movables = Cell.Movables;
+        var values = new DreamValue[movables.Count];
+        for (var i = 0; i < values.Length; i++)
+            values[i] = new(movables[i]);
+        return values;
+    }
+
+    public override bool TryRentCopy(out DreamValue[]? rented, out int count) {
+        var movables = Cell.Movables;
+        count = movables.Count;
+        rented = count > 0 ? System.Buffers.ArrayPool<DreamValue>.Shared.Rent(count) : null;
+        for (var i = 0; i < count; i++)
+            rented![i] = new(movables[i]);
+        return true;
     }
 
     public override void SetValue(DreamValue key, DreamValue value, bool allowGrowth = false) {
