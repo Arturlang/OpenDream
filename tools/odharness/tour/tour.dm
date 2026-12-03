@@ -247,13 +247,15 @@ var/global/tour_step_number = 0
 	// Ghost. Each body swap is filmed: OD flashed the whole view when the client went into a new mob
 	tour_film("ghost_swap", 2500)
 	var/mob/dead/observer/ghost = M.ghostize(TRUE, TRUE)
-	sleep(20)
+	tour_walk(ghost)
+	sleep(5)
 	tour_step("ghost")
 	tour_film("body_swap", 2500)
 	if(ghost)
 		usr = ghost
 		ghost.reenter_corpse()
-	sleep(20)
+	tour_walk(M)
+	sleep(5)
 	tour_step("back_in_body")
 
 	// A new dressed body, made and entered in one tick (an admin's spawn). OD showed its overlays one by one.
@@ -263,7 +265,8 @@ var/global/tour_step_number = 0
 	fresh_outfit.equip(fresh)
 	fresh.name = "Tour Fresh"
 	fresh.key = M.key
-	sleep(25)
+	tour_walk(fresh)
+	sleep(10)
 	tour_step("in_fresh_body")
 	M.key = fresh.key
 	sleep(10)
@@ -279,6 +282,30 @@ var/global/tour_step_number = 0
 		sleep(30)
 		tour_step("multiz_level[i]")
 	tour_log("DONE")
+
+// Right after a body swap: 4 moves as a held key makes them (client/Move), there and back, so the film shows
+// whether the new body glides from the first step
+/proc/tour_walk(mob/M)
+	var/list/seen = list("[world.time]:[M.client ? length(M.client.screen) : -1]")
+	for(var/i in 1 to 4)
+		sleep(world.tick_lag)
+		seen += "[world.time]:[M.client ? length(M.client.screen) : -1]"
+	tour_log("NOTE screen after swap (time:count) [jointext(seen, " ")] fps [world.fps]")
+	var/list/moves = list()
+	for(var/i in 1 to 4)
+		var/client/C = M.client
+		if(!C)
+			break
+		var/d = i <= 2 ? EAST : WEST
+		var/turf/T = get_step(M, d)
+		if(!T || T.density)
+			d = turn(d, 180)
+			T = get_step(M, d)
+		C.move_delay = 0
+		var/moved = C.Move(T, d)
+		moves += "[moved ? "moved" : "stuck"] [dir2text(d)] glide [M.glide_size]"
+		sleep(3)
+	tour_log("NOTE walk [M.type]: [jointext(moves, ", ")]")
 
 /// A floor on level z with open space to its east and a floor under that, the first in x then y order
 /proc/tour_hole_side(z)

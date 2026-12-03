@@ -211,7 +211,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
     public readonly List<string> ProbeWatchPlanes = new();
     /// <summary>Per watched frame: eye entity and place, sprites, screen sprites</summary>
     public readonly List<string> ProbeWatchInfo = new();
+    /// <summary>Per watched frame: ms, eye, its drawn place, eye sprites drawn/all, screen sprites drawn/all, changes</summary>
+    public readonly List<string> ProbeWatchDetail = new();
+    public readonly System.Diagnostics.Stopwatch ProbeWatchClock = new();
     private Dictionary<EntityUid, string>? _probeLastScreen;
+    private HashSet<EntityUid>? _probeLastDrawn;
+    private string ProbeMs() => ProbeWatchClock.Elapsed.TotalMilliseconds.ToString("F0", CultureInfo.InvariantCulture);
     public Vector2i ProbeViewportSize => _probeViewportSize;
     private Vector2 _probeOrigin;
     private Vector2i _probeViewportSize;
@@ -255,6 +260,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 ProbeWatch.Add((false, 0));
                 ProbeWatchPlanes.Add("not drawn");
                 ProbeWatchInfo.Add("no eye");
+                ProbeWatchDetail.Add(ProbeMs() + " no eye");
             }
 
             return;
@@ -297,11 +303,27 @@ internal sealed partial class DreamViewOverlay : Overlay {
             planes.Sort(StringComparer.Ordinal);
             ProbeWatchPlanes.Add(string.Join(",", planes));
             var screenSprites = 0;
+            int screenDrawn = 0, selfAll = 0, selfDrawn = 0;
             var screenNow = new Dictionary<EntityUid, string>();
+            var drawnNow = new HashSet<EntityUid>();
             foreach (var sprite in _spriteContainer) {
-                if (!sprite.IsScreen)
+                var hasTexture = sprite.RenderedTexture is { Width: > 0 };
+                if (!sprite.IsScreen) {
+                    if (sprite.ClickUid == eye.Value) {
+                        selfAll++;
+                        if (hasTexture)
+                            selfDrawn++;
+                    }
+
                     continue;
+                }
+
                 screenSprites++;
+                if (hasTexture) {
+                    screenDrawn++;
+                    drawnNow.Add(sprite.Uid);
+                }
+
                 screenNow.TryAdd(sprite.Uid,
                     $"{sprite.MainIcon?.Appearance?.Name}|p{sprite.Plane}|{(sprite.RenderSource != null ? "src" : "")}{(sprite.RenderTarget != null ? "tgt" : "")}");
             }
@@ -331,6 +353,43 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 ? GetLogicalMapCoordinates(eye.Value, eyeXform).ToString()
                 : "no transform";
             ProbeWatchInfo.Add($"eye {eye.Value} {eyePlace} sprites {_spriteContainer.Count} screen {screenSprites}");
+            if (ProbeWatchDetail.Count == 0)
+                _probeLastDrawn = null;
+            int drawnGone = 0, drawnCame = 0;
+            if (_probeLastDrawn != null) {
+                foreach (var uid in _probeLastDrawn)
+                    if (!drawnNow.Contains(uid))
+                        drawnGone++;
+                foreach (var uid in drawnNow)
+                    if (!_probeLastDrawn.Contains(uid))
+                        drawnCame++;
+            }
+
+            _probeLastDrawn = drawnNow;
+            // Why the eye is not drawn, and screen objects not ready (no entity or sprite, no look, no icon file)
+            string eyeWhy;
+            if (!_spriteQuery.TryGetComponent(eye.Value, out var eyeSprite))
+                eyeWhy = "nosprite";
+            else if (eyeSprite.Icon.Appearance == null)
+                eyeWhy = "nolook";
+            else if (eyeSprite.Icon.DMI == null)
+                eyeWhy = "nodmi";
+            else if (eyeXform != null && eyeXform.ParentUid != eyeXform.GridUid)
+                eyeWhy = "notongrid";
+            else
+                eyeWhy = EntitiesInView.Contains(eye.Value) ? "ok" : "notinview";
+            int scrNoEnt = 0, scrNoLook = 0, scrNoDmi = 0;
+            foreach (var uid in _screenOverlaySystem.ScreenObjects) {
+                if (!_spriteQuery.TryGetComponent(uid, out var scr))
+                    scrNoEnt++;
+                else if (scr.Icon.Appearance == null)
+                    scrNoLook++;
+                else if (scr.Icon.DMI == null && scr.Icon.Appearance.Icon != null)
+                    scrNoDmi++;
+            }
+
+            var drawnAt = eyeXform != null ? eyeXform.LocalPosition : Vector2.Zero;
+            ProbeWatchDetail.Add(ProbeMs() + $" eye {eye.Value} at {drawnAt.X.ToString("F2", CultureInfo.InvariantCulture)},{drawnAt.Y.ToString("F2", CultureInfo.InvariantCulture)} self {selfDrawn}/{selfAll} screen {screenDrawn}/{screenSprites} +{drawnCame} -{drawnGone} why {eyeWhy} objs {_screenOverlaySystem.ScreenObjects.Count} noent {scrNoEnt} nolook {scrNoLook} nodmi {scrNoDmi} waitlooks {_appearanceSystem.WaitingAppearances} tick {_gameTiming.CurTick.Value} looksev {_appearanceSystem.LastNewAppearances}");
             var frameMs = _gameTiming.RealFrameTime.TotalMilliseconds;
             if (frameMs > 40)
                 ProbeWatchInfo.Add($"long frame {frameMs:F0} ms");

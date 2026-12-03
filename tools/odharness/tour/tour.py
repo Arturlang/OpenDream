@@ -255,6 +255,8 @@ def run(engine, work, build):
                     info["frames"] = {k: watch.get(k) for k in ("frames", "not_drawn", "no_plane_master", "runs")}
                     info["frames"]["lost"] = (watch.get("lost") or [])[:40]
                     info["frames"]["info"] = (watch.get("info") or [])[:200]
+                    # Per frame: ms, eye, its drawn place (glide), eye sprites and screen sprites with a texture
+                    (folder / "detail.txt").write_text("".join(x + "\n" for x in watch.get("detail") or []), "utf-8")
                 frames = OUT / f"tourfilm_{engine}"
                 info["motion"] = round(film_strip(frames, folder / "strip.png"), 4)
                 shutil.rmtree(folder / "frames", ignore_errors=True)

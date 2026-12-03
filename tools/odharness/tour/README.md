@@ -50,10 +50,12 @@ waits until `tour_<engine>.go` holds that number. Kinds:
 | Kind | The runner does |
 |---|---|
 | `shot` | captures the main window |
-| `film` | writes go, then films `<arg>` ms; the report shows a strip of the part that moves |
+| `film` | writes go, then films `<arg>` ms; the report shows a strip of the part that moves. On OD it also keeps `detail.txt`: per drawn frame the ms, the eye, its drawn place (a glide shows as places between tiles), its sprites and the screen sprites with a texture / all |
 | `popup` | captures the main window and each other window; closes `input()` and `alert()` prompts |
 | `menu` | right clicks the tile `<arg>` (dx,dy from the player), records the entries and each entry's verbs |
 | `say` | OD: runs TGMC's T macro command, checks the say box shows with the keyboard, presses Esc (no click) and checks it hides (`say.json`); BYOND: a shot |
+
+The body swap films (`ghost_swap`, `body_swap`, `fresh_body`) walk the new body 4 steps right after the swap (client/Move, as a held key) and log `length(client.screen)` for the first ticks (`NOTE` lines in the log).
 
 To add a step, add the action and a `tour_step("name", "kind")` line to `tour_run()`, then record `--golden`.
 

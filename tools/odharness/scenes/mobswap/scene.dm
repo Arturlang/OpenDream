@@ -1,12 +1,19 @@
-// A change of body, as an admin does in TGMC (ctrl-click to spawn in as a mob): the new body has 16 overlays, each
-// from an icon file the client has not loaded (o01.dmi .. o16.dmi, about 400 KB each, made by mkicons.py). BYOND
-// shows the body whole. OD drew the overlays one by one as their files came, over a second (seen by the user).
-// The client case writes go.txt; the scene then makes the body 2 tiles east and moves the client into it.
+// A change of body, as an admin does in TGMC (ctrl-click to spawn in as a mob, or aghost and back): the new body has
+// 16 overlays, each from an icon file the client has not loaded this session (o01.dmi .. o16.dmi, about 400 KB each,
+// made by mkicons.py), and its own HUD of 450 screen objects, set on Login as TGMC does (client.screen = list(),
+// then the HUD; one object twice). BYOND draws the body whole and the new HUD in the frame the view switches, and the
+// body glides from its first step.
+// OD drew the overlays one by one as their files came, the body not at all for some frames (its look came a tick
+// after its state), and the HUD over several frames (one network message per screen object).
+// The client case writes go.txt; the scene then makes the body 1 tile east, moves the client into it, and a tick
+// later the body walks east and back, 2 tiles each way, one step each 4 ticks with glide_size 8.
 #ifdef OPENDREAM
 #define ENGINE "od"
 #else
 #define ENGINE "byond"
 #endif
+
+#define HUD_SIZE 450
 
 /world
 	view = 3
@@ -20,13 +27,27 @@
 	icon = 'arrow.dmi'
 	icon_state = "floor"
 
+/obj/hud
+	icon = 'arrow.dmi'
+	icon_state = "dot"
+	layer = 20
+
 /mob
 	icon = 'arrow.dmi'
 	icon_state = "dot"
+	var/list/hud = list()
+
+/mob/New()
+	..()
+	for(var/i in 1 to HUD_SIZE)
+		var/obj/hud/H = new
+		H.screen_loc = "1:[i % 32],1:[round(i / 32)]"
+		hud += H
 
 /mob/body
 	name = "body"
 	icon_state = "arrow"
+	glide_size = 8
 
 /proc/note(text)
 	text2file("[text]", "events_[ENGINE].txt")
@@ -42,7 +63,14 @@
 
 /mob/Login()
 	..()
+	client.screen = list()
+	client.screen += hud
+	client.screen += hud[1]
 	if(istype(src, /mob/body))
+		spawn(world.tick_lag)
+			for(var/d in list(EAST, EAST, WEST, WEST))
+				step(src, d)
+				sleep(world.tick_lag * 4)
 		return
 	loc = locate(3, 4, 1)
 	fdel("events_[ENGINE].txt")
@@ -51,7 +79,7 @@
 		while(client)
 			if(fexists("go.txt"))
 				fdel("go.txt")
-				var/mob/body/B = new(locate(5, 4, 1))
+				var/mob/body/B = new(locate(4, 4, 1))
 				B.key = key
 				note("swap")
 				return

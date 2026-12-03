@@ -1304,6 +1304,64 @@ def run_mobswap(case, golden):
     return fails
 
 
+def run_bodyswap(case, golden):
+    """A change of body (scenes/mobswap, the 16 icon files in the disk cache): in the frame the view goes to the new
+    body, the body must be drawn whole and its HUD of 450 screen objects all there, and the body must glide on its
+    first step (one tick after the swap). OD drew the body not at all for some frames (its look came a tick after its
+    state: TGMC's new HUD sent one message per screen object, and the looks waited behind them), the HUD over several
+    frames, the overlays a frame late (each icon file asked for when first drawn), and a step in those frames jumped."""
+    scene = HERE.parent / "scenes" / "mobswap"
+    if not (scene / "o16.dmi").exists():
+        subprocess.run([sys.executable, "-I", str(scene / "mkicons.py")], check=True, capture_output=True)
+    cache = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / "OpenDream" / "RscCache"
+    cache.mkdir(parents=True, exist_ok=True)
+    for n in range(1, 17):
+        data = (scene / f"o{n:02}.dmi").read_bytes()
+        cached = cache / hashlib.blake2b(data, digest_size=32).hexdigest().upper()
+        if not cached.exists():
+            cached.write_bytes(data)
+    (scene / "go.txt").unlink(missing_ok=True)
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "mobswap", 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    p.wait_ready()
+    import threading
+    watch = {}
+    t = threading.Thread(target=lambda: watch.update(p.framewatch(300)))
+    t.start()
+    time.sleep(0.2)
+    (scene / "go.txt").write_text("1", "utf-8")
+    t.join()
+    # "<ms> eye <uid> at <x>,<y> self <drawn>/<all> screen <drawn>/<all> ..."
+    rows = []
+    for line in watch.get("detail") or []:
+        m = re.match(r"(\d+) eye (\d+) at ([\d.-]+),([\d.-]+) self (\d+)/(\d+) screen (\d+)/(\d+)", line)
+        if m:
+            rows.append((int(m[1]), int(m[2]), float(m[3]), float(m[4]), int(m[5]), int(m[6]), int(m[7])))
+    if not rows:
+        return [f"{case}: no frames watched"]
+    swap = next((i for i, r in enumerate(rows) if r[1] != rows[0][1]), None)
+    if swap is None:
+        return [f"{case}: the view did not go to the body in {rows[-1][0]} ms"]
+    after = rows[swap:]
+    hud = after[-1][6]
+    first = after[0]
+    print(f"  {case}: first frame in the body: self {first[4]}/{first[5]}, HUD {first[6]} of {hud}")
+    fails = []
+    if first[4] != 17 or first[5] != 17:
+        fails.append(f"{case}: the body was not drawn whole in the first frame: {first[4]} of {first[5]} sprites (want 17)")
+    short = [(r[0] - first[0], r[6]) for r in after if r[6] < hud]
+    if hud < 450 or short:
+        fails.append(f"{case}: the HUD ({hud} drawn at the end, want 450) was not whole from the first frame: {short[:6]}")
+    # The first step goes from x 4 to 5: frames drawn on the way
+    xs = [r[2] for r in after]
+    end = next((i for i, x in enumerate(xs) if x >= 5.0), len(xs))
+    gliding = [x for x in xs[:end] if 4.0 < x < 5.0]
+    print(f"  {case}: frames on the way of the first step: {len(gliding)}")
+    if len(gliding) < 3:
+        fails.append(f"{case}: the first step did not glide: x went {xs[:40]}")
+    return fails
+
+
 def run_jitter(case, golden):
     """A short animated move (scenes/jitter: TGMC's do_jitter_animation with set moves, down to 1 px). Each arrow must
     move in each 3 s cycle. OD cut the animated offset to a whole pixel toward zero, so a 1 px move never showed
@@ -1425,7 +1483,7 @@ CASES = {"bigdoor": run_bigdoor, "screen_layout": run_layout, "maptext_hover": r
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
          "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
-         "jitter": run_jitter, "mobswap": run_mobswap, "coldrsc": run_coldrsc}
+         "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc}
 
 
 def main(a):
