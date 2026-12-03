@@ -48,6 +48,15 @@ public sealed class InterfaceMacroSet : InterfaceElement {
     public void SetActive() {
         _inputManager.Contexts.SetActiveContext($"{InputContextPrefix}{ElementDescriptor.Id}");
     }
+
+    /// <summary>
+    /// The skin goes (a new server). An Any macro left on the key event ran again beside the next skin's: each key
+    /// was sent two times after a reconnect.
+    /// </summary>
+    public void Shutdown() {
+        foreach (var macro in Macros.Values)
+            macro.Shutdown();
+    }
 }
 
 internal struct ParsedKeybind {
@@ -292,6 +301,11 @@ public sealed class InterfaceMacro : InterfaceElement {
         inputContext.AddFunction(function);
         inputManager.RegisterBinding(in binding);
         inputManager.SetInputCommand(function, InputCmdHandler.FromDelegate(OnMacroPress, OnMacroRelease, outsidePrediction: false));
+    }
+
+    public void Shutdown() {
+        if (_isAny)
+            _inputManager.FirstChanceOnKeyEvent -= FirstChanceKeyHandler;
     }
 
     private void FirstChanceKeyHandler(KeyEventArgs args, KeyEventType type) {

@@ -1679,6 +1679,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
         Windows.Clear();
         Menus.Clear();
+        foreach (var macroSet in MacroSets.Values)
+            macroSet.Shutdown();
         MacroSets.Clear();
         // The main window keeps its id over a reconnect; left in, the next skin's load threw and the map never drew
         ClydeWindowIdToControl.Clear();
