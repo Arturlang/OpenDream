@@ -12,6 +12,14 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.download_timeout", 30, CVar.CLIENTONLY);
 
     /// <summary>
+    /// Server: how many network channels resource files are sent on (1 to 8; 0: the old shared channel). Each
+    /// channel has 64 packets (about 44 KB) in flight per round trip, so more channels download faster over
+    /// latency. A slow link queues more data in front of game traffic while a download runs.
+    /// </summary>
+    public static readonly CVarDef<int> ResourceChannels =
+        CVarDef.Create("opendream.resource_channels", 8, CVar.SERVERONLY);
+
+    /// <summary>
     /// Skips the browser storage shim and leaves TGUI's own storage CDN reference intact.
     /// Diagnostic toggle: the shim replaces TGUI's storage backend, so it is the first thing
     /// to rule out when TGUI dies with a bare "Script error." that master does not produce.
