@@ -1264,15 +1264,23 @@ def run_coldrsc(case, golden):
     430 KB in the cache; the server delays its packets 50 ms and drops 1 %; no preload). The files went on one
     reliable channel with 64 packets in flight per round trip: about 44 KB each 50 ms, 12 s for the 6.9 MB. The
     resource channels (opendream.resource_channels) take about 2 s. The body must show whole: OD drew each overlay
-    when its file came (4, 6, 8, 9, 13, 16 over a second); BYOND does not draw an atom in pieces."""
+    when its file came (4, 6, 8, 9, 13, 16 over a second); BYOND does not draw an atom in pieces.
+    With the preload off, the probe must give no preload files left: it gave all 16 for ever."""
     scene = HERE.parent / "scenes" / "mobswap"
     mobswap_cold()
     limit = 5
+    preload = {}
+
+    def check_preload(p):
+        preload.update(p.send("status").get("preload") or {})
+
     try:
-        seen = mobswap_overlays(scene, limit, *LAG, "opendream.preload_rate=0")
+        seen = mobswap_overlays(scene, limit, *LAG, "opendream.preload_rate=0", before_go=check_preload)
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
-    print(f"  {case}: overlays seen (s, count): {seen}")
+    print(f"  {case}: preload {preload}; overlays seen (s, count): {seen}")
+    if preload.get("files_left"):
+        return [f"{case}: preload off, but the probe gives {preload['files_left']} files left to preload"]
     if not seen or seen[-1][1] != 16:
         return [f"{case}: the 16 files did not come in {limit} s over 50 ms latency: {seen}"]
     if seen[0][1] != 16:

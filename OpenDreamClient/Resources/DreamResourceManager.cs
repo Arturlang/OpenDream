@@ -231,10 +231,11 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             var userData = _resourceManager.UserData;
             userData.CreateDir(RscServersDirectory);
 
-            // The files not on disk: the server sends them in the background, in its order (icons first)
+            // The files not on disk: the server sends them in the background, in its order (icons first).
+            // Preload off on the server: ask for none.
             var have = new HashSet<string>(userData.DirectoryEntries(RscCacheDirectory));
             var ids = new List<int>();
-            for (var i = 0; i < count; i++) {
+            for (var i = 0; i < count && message.PreloadRate > 0; i++) {
                 if (have.Contains(hexes[i]) || !_preloadLeft.TryAdd(message.Ids[i], (message.Sizes[i], hexes[i])))
                     continue;
 

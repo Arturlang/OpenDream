@@ -324,7 +324,10 @@ public sealed partial class DreamResourceManager {
     /// </summary>
     public void SendLiveHashes(INetChannel channel) {
         var (ids, sizes, hashes) = _liveHashes.GetAwaiter().GetResult();
-        channel.SendMessage(new MsgResourceHashes { Ids = ids, Sizes = sizes, Hashes = hashes });
+        channel.SendMessage(new MsgResourceHashes {
+            Ids = ids, Sizes = sizes, Hashes = hashes,
+            PreloadRate = Math.Max(0, _cfg.GetCVar(OpenDreamCVars.PreloadRate))
+        });
     }
 
     private readonly PreloadScheduler<INetChannel> _preloads = new();
