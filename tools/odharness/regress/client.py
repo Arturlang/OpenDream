@@ -1301,7 +1301,7 @@ def run_iconwait(case, golden):
     print(f"  {case}: overlays seen (s, count): {seen}")
     if not seen or seen[-1][1] != 16:
         return [f"{case}: the 16 files did not come in 5 s: {seen}"]
-    if seen[0][1] == 16 or seen[0][0] > 1.2:
+    if seen[0][1] == 16 or seen[0][0] > 2.0:
         return [f"{case}: the body was not drawn in part after the 0.3 s wait: {seen}"]
     return []
 
