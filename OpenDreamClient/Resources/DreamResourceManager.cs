@@ -72,6 +72,7 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         _netManager.RegisterNetMessage<MsgLookupResource>();
         _netManager.RegisterNetMessage<MsgLookupResourceResponse>(RxLookupResourceResponse);
         _netManager.RegisterNetMessage<MsgResource>(RxResource);
+        _netManager.RegisterNetMessage<MsgResourceHash>(RxResourceHash);
         _netManager.RegisterNetMessage<MsgNotifyResourceUpdate>(RxResourceUpdateNotification);
 
         // Resource ids are the server's. Kept over a reconnect, the next server's ids gave the old files, or a load
@@ -162,7 +163,66 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         CreateCacheFile(filename, message.Data);
     }
 
+    /// <summary>
+    /// Resources kept on disk between sessions, named by the hash of their data (as BYOND's cache). Without it
+    /// each icon file came over the network again in each session: a new body showed its overlays one by one.
+    /// </summary>
+    private static readonly ResPath RscCacheDirectory = new("/OpenDream/RscCache");
+
+    private static ResPath RscCachePath(byte[] hash) {
+        return RscCacheDirectory / BitConverter.ToString(hash).Replace("-", "");
+    }
+
+    private static byte[] RscHash(byte[] data) {
+        return CryptoGenericHashBlake2B.Hash(MsgResourceHash.HashLength, data, ReadOnlySpan<byte>.Empty);
+    }
+
+    private void RxResourceHash(MsgResourceHash message) {
+        if (!_loadingResources.ContainsKey(message.ResourceId))
+            return;
+
+        byte[]? data = null;
+        try {
+            var path = RscCachePath(message.Hash);
+            if (_resourceManager.UserData.Exists(path)) {
+                data = _resourceManager.UserData.ReadAllBytes(path);
+                // A file cut short by a crash
+                if (!RscHash(data).SequenceEqual(message.Hash)) {
+                    data = null;
+                    _resourceManager.UserData.Delete(path);
+                }
+            }
+        } catch (IOException e) {
+            _sawmill.Warning($"Resource cache read failed for id {message.ResourceId}: {e.Message}");
+            data = null;
+        }
+
+        if (data != null) {
+            ResourceReceived(message.ResourceId, data);
+            return;
+        }
+
+        _netManager.ClientSendMessage(new MsgRequestResource { ResourceId = message.ResourceId, Download = true });
+    }
+
     private void RxResource(MsgResource message) {
+        if (message.ResourceData.Length >= MsgResourceHash.MinCachedSize) {
+            try {
+                var path = RscCachePath(RscHash(message.ResourceData));
+                if (!_resourceManager.UserData.Exists(path)) {
+                    _resourceManager.UserData.CreateDir(RscCacheDirectory);
+                    WriteCacheFile(path, message.ResourceData);
+                }
+            } catch (IOException e) {
+                _sawmill.Warning($"Resource cache write failed for id {message.ResourceId}: {e.Message}");
+            }
+        }
+
+        ResourceReceived(message.ResourceId, message.ResourceData);
+    }
+
+    private void ResourceReceived(int resourceId, byte[] resourceData) {
+        var message = (ResourceId: resourceId, ResourceData: resourceData);
         if (_loadingResources.ContainsKey(message.ResourceId)) {
             LoadingResourceEntry entry = _loadingResources[message.ResourceId];
             DreamResource resource;

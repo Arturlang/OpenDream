@@ -11,6 +11,7 @@ using Robust.Server.ServerStatus;
 using Robust.Shared.Network;
 using Robust.Shared.Serialization.Manager;
 using Robust.Shared.Utility;
+using SpaceWizards.Sodium;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 
@@ -38,6 +39,7 @@ public sealed partial class DreamResourceManager {
         _sawmill = Logger.GetSawmill("opendream.res");
         _netManager.RegisterNetMessage<MsgRequestResource>(RxRequestResource);
         _netManager.RegisterNetMessage<MsgResource>();
+        _netManager.RegisterNetMessage<MsgResourceHash>();
         _netManager.RegisterNetMessage<MsgNotifyResourceUpdate>();
     }
 
@@ -272,6 +274,15 @@ public sealed partial class DreamResourceManager {
             if(resource.ResourceData is null) {
                 throw new Exception($"Attempted to send a bad resource {resource.ResourcePath} with ID {resource.Id}");
             }
+            // A large file: its hash first. The client can have it on disk from an earlier session.
+            if (!pRequestResource.Download && resource.ResourceData.Length >= MsgResourceHash.MinCachedSize) {
+                pRequestResource.MsgChannel.SendMessage(new MsgResourceHash {
+                    ResourceId = resource.Id,
+                    Hash = CryptoGenericHashBlake2B.Hash(MsgResourceHash.HashLength, resource.ResourceData, ReadOnlySpan<byte>.Empty)
+                });
+                return;
+            }
+
             var msg = new MsgResource {
                 ResourceId = resource.Id, ResourceData = resource.ResourceData
             };

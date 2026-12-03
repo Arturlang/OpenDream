@@ -6,7 +6,7 @@ Cases run a scene (scenes/<name>) with odh.py. Layout cases find each solid-colo
 screenshot and compare its place, in tiles from the marker object, with golden/client_<case>.json (measured on
 BYOND with --golden). Input cases drive the OD client through the test probe (probe.py) and read the server log.
 """
-import json, re, subprocess, sys, time
+import hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -1186,6 +1186,51 @@ def run_menukeys(case, golden):
     return run_drive_case(case, golden, (400, 400), ("menus", "calls", "keys"), Probe("odprobe").cvar, same)
 
 
+def run_mobswap(case, golden):
+    """A change of body (scenes/mobswap): the new body has 16 overlays, each from an icon file of about 400 KB. OD
+    got each file over the network again in each session (about 80 ms a file on localhost), so the body showed
+    its overlays one by one (the user saw it over a second on TGMC, on a ctrl-click spawn as an admin). The client
+    now keeps resources on disk by hash, as BYOND does. Here 15 of the files are in the cache and one is not: the
+    15 must show together, the last one after its download, and it must be in the cache afterwards."""
+    scene = HERE.parent / "scenes" / case
+    if not (scene / "o16.dmi").exists():
+        subprocess.run([sys.executable, "-I", str(scene / "mkicons.py")], check=True, capture_output=True)
+    cache = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / "OpenDream" / "RscCache"
+    cache.mkdir(parents=True, exist_ok=True)
+    cached = {}
+    for n in range(1, 17):
+        data = (scene / f"o{n:02}.dmi").read_bytes()
+        cached[n] = cache / hashlib.blake2b(data, digest_size=32).hexdigest().upper()
+        if n < 16:
+            cached[n].write_bytes(data)
+    cached[16].unlink(missing_ok=True)
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    seen = []
+    try:
+        p.wait_ready()
+        (scene / "go.txt").write_text("1", "utf-8")
+        t0 = time.time()
+        while time.time() - t0 < 6:
+            # A sprite with no texture yet has no width
+            n = len({x["icon_state"] for x in p.screen()["sprites"] if x.get("w") and re.fullmatch(r"s\d\d", x.get("icon_state") or "")})
+            if n and (not seen or seen[-1][1] != n):
+                seen.append((round(time.time() - t0, 2), n))
+            if n == 16:
+                break
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    print(f"  {case}: overlays seen (s, count): {seen}")
+    if not seen or seen[-1][1] != 16:
+        return [f"{case}: the body never showed its 16 overlays: {seen}"]
+    fails = []
+    if seen[0][1] < 15:
+        fails.append(f"{case}: the 15 cached overlays came in steps over {seen[-1][0] - seen[0][0]:.2f} s: {seen}")
+    if not cached[16].exists():
+        fails.append(f"{case}: the downloaded file is not in the cache ({cached[16].name})")
+    return fails
+
+
 def run_jitter(case, golden):
     """A short animated move (scenes/jitter: TGMC's do_jitter_animation with set moves, down to 1 px). Each arrow must
     move in each 3 s cycle. OD cut the animated offset to a whole pixel toward zero, so a 1 px move never showed
@@ -1270,7 +1315,7 @@ CASES = {"screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmac
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "premultmask": run_premultmask,
          "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
-         "jitter": run_jitter}
+         "jitter": run_jitter, "mobswap": run_mobswap}
 
 
 def main(a):

@@ -22,3 +22,5 @@ scenes/*/results_*.txt
 scenes/t2f/out.txt
 scenes/t2f/res.txt
 scenes/**/hover_*.txt
+scenes/mobswap/o*.dmi
+scenes/*/go.txt

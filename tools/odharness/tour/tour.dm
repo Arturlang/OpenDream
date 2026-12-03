@@ -226,6 +226,18 @@ var/global/tour_step_number = 0
 	sleep(20)
 	tour_step("back_in_body")
 
+	// A new dressed body, made and entered in one tick (an admin's spawn). OD showed its overlays one by one.
+	tour_film("fresh_body", 2500)
+	var/mob/living/carbon/human/fresh = new(get_step(M, WEST))
+	var/datum/outfit/fresh_outfit = new /datum/outfit/job/command/fieldcommander
+	fresh_outfit.equip(fresh)
+	fresh.name = "Tour Fresh"
+	fresh.key = M.key
+	sleep(25)
+	tour_step("in_fresh_body")
+	M.key = fresh.key
+	sleep(10)
+
 	// Multi-z (tour.py --ship multiz_debug): on each upper ship level, stand by a hole and look at the levels below
 	var/list/ship_z = SSmapping.levels_by_trait(ZTRAIT_MARINE_MAIN_SHIP)
 	for(var/i in 2 to length(ship_z))

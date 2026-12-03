@@ -1,0 +1,3 @@
+// A body with many overlays, each from an icon file the client has not loaded (case "mobswap")
+#include "skin.dmf"
+#include "scene.dm"
