@@ -3,7 +3,7 @@
 Run with `python -I odh.py <command> ...`. State (PIDs, ports, log paths) lives in state.json
 next to this file, so commands can be issued one at a time from any shell.
 
-  play       <game_dir> [--dme X.dme] [--by] [--no-build] [--recompile]  build if stale, compile if stale, restart server+client
+  play       <game_dir> [--dme X.dme] [--by] [--no-build] [--recompile] [--cvar k=v] [--server-cvar k=v]  build if stale, compile if stale, restart server+client
   od-server  <game_dir> [--json X.json] [--wait REGEX] [--cvar k=v] [--env K=V]  boot OpenDreamServer (metrics on :44880) and wait
   od-client  <game_dir> [--uncapped] [--skin-dump] [--cvar k=v]...boot OpenDreamClient, wait for first frame
   by-server  <game_dir> <x.dmb>                        boot DreamDaemon on the BYOND port
@@ -749,7 +749,8 @@ def cmd_play(a):
             cmd_compile_by([str(game), dme.name, *d_args])
             mark_by()
         cmd_by_server([str(game), dmb.name])
-    cmd_od_server([str(game), "--json", js.name])
+    cmd_od_server([str(game), "--json", js.name,
+                   *sum((["--cvar", a[i + 1]] for i, x in enumerate(a) if x == "--server-cvar"), [])])
     cmd_od_client([str(game), *cvars(a)])
     if by:
         cmd_by_client([])

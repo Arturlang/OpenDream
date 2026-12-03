@@ -27,6 +27,14 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<int> PreloadRate =
         CVarDef.Create("opendream.preload_rate", 2048, CVar.SERVERONLY);
 
+    /// <summary>
+    /// Client: seconds a new look waits for its icon files (its own, its overlays' and underlays') before it is drawn
+    /// without the missing ones. Until then the atom keeps its old look, or is not drawn. 0: each part is drawn when
+    /// its file comes.
+    /// </summary>
+    public static readonly CVarDef<float> IconWait =
+        CVarDef.Create("opendream.icon_wait", 4f, CVar.CLIENTONLY);
+
     /// <summary>Client: the folder (in user data, under OpenDream) of the disk cache of resource files. For tests.</summary>
     public static readonly CVarDef<string> RscCacheFolder =
         CVarDef.Create("opendream.rsc_cache", "RscCache", CVar.CLIENTONLY);

@@ -258,7 +258,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
         // An appearance still on its way is dropped once another one is set (a toggle back to a known look stays)
         _wantedAppearance = appearanceId;
+        var request = ++_appearanceRequest;
         if (appearanceId == null) {
+            _iconWaitSince = null;
             EndAppearanceAnimation(null);
             Appearance = null;
             return;
@@ -268,29 +270,111 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             if (_wantedAppearance != appearance.MustGetId())
                 return;
 
-            if (parentDir != null && appearance.InheritsDirection) {
-                _direction = parentDir.Value;
-            } else {
-                _direction = appearance.Direction;
-            }
-
-            // BYOND only inherits an overlay's icon_state when it is also using
-            // the parent's icon. An appearance with its own icon but no
-            // icon_state should render that icon's default state instead of
-            // trying to use the parent's state.
-            _iconState = (appearance.Icon == null) ? appearance.IconState ?? parentIconState : appearance.IconState;
-            if ((_visInherit & VisFlags.InheritDir) != 0)
-                _direction = _visDir;
-            if ((_visInherit & VisFlags.InheritIconState) != 0)
-                _iconState = _visIconState;
-            // Decided when the look is here: a new look waits, and the animate() calls of its tick can start first.
-            // Not rebased, the end look became their base and the atom showed its end all along.
-            if (_appearanceAnimations is { Count: > 0 } && _appearance != null &&
-                !_appearanceAnimations.Any(anim => (anim.Flags & AnimationFlags.AnimationContinue) != 0))
-                appearance = RebaseAnimations(appearance);
-
-            Appearance = appearance;
+            WhenIconsLoaded(appearance, request, () => ApplyAppearance(appearance, parentDir, parentIconState));
         });
+    }
+
+    /// <summary>The latest <see cref="SetAppearance"/> call: only its look is put on</summary>
+    private int _appearanceRequest;
+
+    /// <summary>When the look began to wait for its icon files</summary>
+    private TimeSpan? _iconWaitSince;
+
+    private static readonly ISawmill IconSawmill = Logger.GetSawmill("opendream.icon");
+
+    /// <summary>
+    /// Puts on a look once the icon files of it, its overlays and underlays (and theirs) are loaded, so the atom shows
+    /// whole: drawn as each file came, a new body built up over a second from its overlays. Until then the old look
+    /// stays (or nothing is drawn). After opendream.icon_wait seconds the look goes on without the missing files.
+    /// </summary>
+    private void WhenIconsLoaded(ImmutableAppearance appearance, int request, Action apply) {
+        var resources = IoCManager.Resolve<IDreamResourceManager>();
+        List<int>? missing = null;
+        var icon = (_visInherit & VisFlags.InheritIcon) != 0
+            ? _visIcon
+            : appearance.Icon ?? (appearance.IconState != null ? _parentIcon : null);
+        MissingIcons(appearance, icon, resources, ref missing);
+        var wait = missing == null ? 0 : IoCManager.Resolve<Robust.Shared.Configuration.IConfigurationManager>().GetCVar(OpenDreamShared.OpenDreamCVars.IconWait);
+        if (missing == null || wait <= 0) {
+            apply();
+            return;
+        }
+
+        var now = gameTiming.RealTime;
+        _iconWaitSince ??= now;
+        var left = _iconWaitSince.Value + TimeSpan.FromSeconds(wait) - now;
+        var pending = 1;
+        var applied = false;
+
+        void Done() {
+            if (--pending > 0 || applied)
+                return;
+
+            applied = true;
+            if (request == _appearanceRequest)
+                apply();
+        }
+
+        foreach (var id in missing) {
+            pending++;
+            resources.LoadResourceAsync<DMIResource>(id, _ => Done());
+        }
+
+        Done();
+        if (applied)
+            return;
+
+        if (left <= TimeSpan.Zero) {
+            applied = true;
+            apply();
+            return;
+        }
+
+        Robust.Shared.Timing.Timer.Spawn(left, () => {
+            if (applied || request != _appearanceRequest)
+                return;
+
+            applied = true;
+            IconSawmill.Warning($"Appearance {appearance.MustGetId()} drawn after {wait} s without icon files: {string.Join(", ", missing.Where(id => !resources.IsLoaded(id)))}");
+            apply();
+        });
+    }
+
+    private static void MissingIcons(ImmutableAppearance appearance, int? icon, IDreamResourceManager resources, ref List<int>? missing) {
+        if (icon is { } id && !resources.IsLoaded(id))
+            (missing ??= new()).Add(id);
+
+        // As UpdateIcon: an overlay with an icon_state and no icon uses its parent's icon
+        foreach (var overlay in appearance.Overlays)
+            MissingIcons(overlay, overlay.Icon ?? (overlay.IconState != null ? icon : null), resources, ref missing);
+        foreach (var underlay in appearance.Underlays)
+            MissingIcons(underlay, underlay.Icon ?? (underlay.IconState != null ? icon : null), resources, ref missing);
+    }
+
+    private void ApplyAppearance(ImmutableAppearance appearance, AtomDirection? parentDir, string? parentIconState) {
+        _iconWaitSince = null;
+        if (parentDir != null && appearance.InheritsDirection) {
+            _direction = parentDir.Value;
+        } else {
+            _direction = appearance.Direction;
+        }
+
+        // BYOND only inherits an overlay's icon_state when it is also using
+        // the parent's icon. An appearance with its own icon but no
+        // icon_state should render that icon's default state instead of
+        // trying to use the parent's state.
+        _iconState = (appearance.Icon == null) ? appearance.IconState ?? parentIconState : appearance.IconState;
+        if ((_visInherit & VisFlags.InheritDir) != 0)
+            _direction = _visDir;
+        if ((_visInherit & VisFlags.InheritIconState) != 0)
+            _iconState = _visIconState;
+        // Decided when the look is here: a new look waits, and the animate() calls of its tick can start first.
+        // Not rebased, the end look became their base and the atom showed its end all along.
+        if (_appearanceAnimations is { Count: > 0 } && _appearance != null &&
+            !_appearanceAnimations.Any(anim => (anim.Flags & AnimationFlags.AnimationContinue) != 0))
+            appearance = RebaseAnimations(appearance);
+
+        Appearance = appearance;
     }
 
     /// <summary>
