@@ -1682,7 +1682,9 @@ public sealed class ClientScreenList(DreamObjectTree objectTree, ServerScreenOve
         if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
             return;
 
-        screenOverlaySystem?.AddScreenObject(connection, movable);
+        // The client is told once per object: a copy already in the list is no change for it
+        if (!_screenObjects.Contains(value))
+            screenOverlaySystem?.AddScreenObject(connection, movable);
         _screenObjects.Add(value);
         value.IncRef();
     }
@@ -1691,23 +1693,30 @@ public sealed class ClientScreenList(DreamObjectTree objectTree, ServerScreenOve
         if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
             return;
 
-        screenOverlaySystem?.RemoveScreenObject(connection, movable);
-        if (_screenObjects.Remove(value))
-            value.DecRef();
+        // Removing what is not in the list changes nothing; the removal must not cancel an add in the same tick
+        if (!_screenObjects.Remove(value))
+            return;
+
+        value.DecRef();
+        if (!_screenObjects.Contains(value))
+            screenOverlaySystem?.RemoveScreenObject(connection, movable);
     }
 
     public override void Cut(int start = 1, int end = 0) {
         if (end == 0 || end > _screenObjects.Count + 1) end = _screenObjects.Count + 1;
 
-        for (int i = start - 1; i < end - 1; i++) {
-            using var value = _screenObjects[i];
-            if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
+        var cut = _screenObjects.GetRange(start - 1, end - start);
+        _screenObjects.RemoveRange(start - 1, end - start);
+        HashSet<DreamObjectMovable>? told = null;
+        foreach (var value in cut) {
+            using var _ = value;
+            // Once per object, also when the list had it more than once
+            if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable) || _screenObjects.Contains(value) ||
+                !(told ??= new()).Add(movable))
                 continue;
 
             screenOverlaySystem?.RemoveScreenObject(connection, movable);
         }
-
-        _screenObjects.RemoveRange(start - 1, end - start);
     }
 
     public override int GetLength() {

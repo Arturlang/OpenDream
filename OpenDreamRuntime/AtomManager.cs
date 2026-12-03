@@ -103,6 +103,14 @@ public sealed partial class AtomManager {
         }
     }
 
+    private ServerScreenOverlaySystem? ScreenOverlaySystem {
+        get {
+            if(field is null)
+                _entitySystemManager.TryGetEntitySystem(out field);
+            return field;
+        }
+    }
+
     private ServerVerbSystem? VerbSystem {
         get {
             if(field is null)
@@ -584,10 +592,12 @@ public sealed partial class AtomManager {
         }
     }
 
-    /// <summary>Registers the appearances of this tick and sends them, before PVS sends the states that use them</summary>
+    /// <summary>Registers the appearances of this tick and sends them, then the client.screen changes that use them,
+    /// before PVS sends the states</summary>
     public void RegisterPendingAppearances() {
         DMISpriteSystem?.RegisterPendingAppearances();
         AppearanceSystem?.SendQueued();
+        ScreenOverlaySystem?.SendPending();
     }
 
     public void SetMovableScreenLoc(DreamObjectMovable movable, ScreenLocation? screenLocation) {
