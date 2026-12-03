@@ -75,6 +75,9 @@ Read the report with care:
   is the sum of all its threads (the garbage collector too), BYOND's is one thread.
 - Trust the long, busy phases (xeno_fight, gunfire) and spawn_marines. The short or light ones (idle, cleanup,
   explosions) change 2-4x from run to run.
+- The "gc" lines are OD's GC change over each phase (`__od_gc_stats()`): MiB allocated is stable from run to run;
+  collection counts are small (server GC, large gen0 budget) and the pause ms depend on where a collection falls.
+  `--alloc xeno_fight,gunfire` adds a gc-verbose capture of each (read with `alloctop`; it slows the server).
 - A run is slow (about 40 s boot, 45 s of phases, 15-45 s compile when a source changed): run it for a change that
   should move these numbers, not as a routine test. `--save before` / `--baseline before` compares two OD runs.
 
