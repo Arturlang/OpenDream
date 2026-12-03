@@ -205,6 +205,19 @@ var/global/tour_step_number = 0
 	winset(C, null, "map.right-click=true")
 	tour_swaps_and_multiz(M)
 
+// The time from a TGUI window's initialize() to its first message from the page (the page is loaded): a NOTE line
+var/global/list/tour_tgui_init = list()
+
+/datum/tgui_window/initialize(strict_mode = FALSE, assets = list(), inline_html = "", inline_js = "", inline_css = "")
+	tour_tgui_init[id] = world.timeofday
+	return ..()
+
+/datum/tgui_window/on_message(type, payload, href_list)
+	if(status != TGUI_WINDOW_READY && (id in tour_tgui_init))
+		tour_log("NOTE tgui [id] loaded ([type]) after [(world.timeofday - tour_tgui_init[id]) * 100] ms")
+		tour_tgui_init -= id
+	return ..()
+
 // tour.py --tguifilm: each TGUI window opens in a film step (<name>_open), so every frame of the open is kept
 /proc/tour_tgui_film(name)
 	if(fexists("odtour_tguifilm.txt"))
