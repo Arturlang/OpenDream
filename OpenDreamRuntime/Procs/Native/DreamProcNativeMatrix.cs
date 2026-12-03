@@ -132,11 +132,12 @@ internal static class DreamProcNativeMatrix {
     [DreamProcParameter("angle", Type = DreamValueTypeFlag.Float)]
     public static DreamValue NativeProc_Turn(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         DreamValue angleArg = bundle.GetArgument(0, "angle");
+        // The return value holds a reference; without it the caller's matrix was deleted (TGMC: Turn(null), then Scale)
+        src!.IncRef();
         if (!angleArg.TryGetValueAsFloat(out float angle)) {
-            return new DreamValue(src!); // Defaults to input on invalid angle
+            return new DreamValue(src); // Defaults to input on invalid angle
         }
 
-        src!.IncRef();
         return _NativeProc_TurnInternal(bundle.ObjectTree, (DreamObjectMatrix)src, angle);
     }
 
