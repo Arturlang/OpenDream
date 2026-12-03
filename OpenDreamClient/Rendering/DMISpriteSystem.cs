@@ -18,6 +18,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     [Dependency] private IPlayerManager _playerManager = default!;
     [Dependency] private EntityLookupSystem _lookupSystem = default!;
     [Dependency] private TransformSystem _transformSystem = default!;
+    [Dependency] private ClientScreenOverlaySystem _screenOverlaySystem = default!;
 
     public RenderTargetPool RenderTargetPool = default!;
 
@@ -110,7 +111,8 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         _mapOverlay.DirtyTileVisibility();
     }
 
-    private static void HandleComponentRemove(EntityUid uid, DMISpriteComponent component, ref ComponentRemove args) {
-        component.Icon.Dispose();
+    private void HandleComponentRemove(EntityUid uid, DMISpriteComponent component, ref ComponentRemove args) {
+        if (!_screenOverlaySystem.KeepRemoved(uid, component))
+            component.Icon.Dispose();
     }
 }

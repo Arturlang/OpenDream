@@ -31,6 +31,18 @@
 	icon = 'arrow.dmi'
 	icon_state = "dot"
 	layer = 20
+	plane = 10
+
+// Each HUD has its plane master and a relay of it, as TGMC's
+/obj/hud/master
+	screen_loc = "CENTER"
+	appearance_flags = PLANE_MASTER
+	render_target = "*hud"
+
+/obj/hud/relay
+	screen_loc = "1,1"
+	plane = 20
+	render_source = "*hud"
 
 /mob
 	icon = 'arrow.dmi'
@@ -43,6 +55,8 @@
 		var/obj/hud/H = new
 		H.screen_loc = "1:[i % 32],1:[round(i / 32)]"
 		hud += H
+	hud += new /obj/hud/master
+	hud += new /obj/hud/relay
 
 /mob/body
 	name = "body"
@@ -92,6 +106,9 @@
 				fdel("go.txt")
 				var/mob/body/B = new(locate(4, 4, 1))
 				B.key = key
+				// The old HUD is deleted in the same tick, as TGMC deletes the ghost of a spatial agent
+				for(var/obj/hud/H as anything in hud)
+					del(H)
 				note("swap")
 				return
 			sleep(1)

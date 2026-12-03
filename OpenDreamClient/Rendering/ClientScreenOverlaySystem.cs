@@ -9,6 +9,9 @@ internal sealed partial class ClientScreenOverlaySystem : SharedScreenOverlaySys
     [Dependency] private readonly IGameTiming _timing = default!;
     [Dependency] private readonly IConfigurationManager _cfg = default!;
 
+    /// <summary>A deleted screen object stays drawn this long for the screen change that removes it</summary>
+    private static readonly TimeSpan KeepForRemoval = TimeSpan.FromSeconds(0.1);
+
     /// <summary>
     /// client.screen as drawn, by net entity: an object can be in it before its entity comes, and its entity can leave
     /// PVS (and be deleted here) before its removal comes. Kept by EntityUid, those were lost or never removed.
@@ -21,6 +24,28 @@ internal sealed partial class ClientScreenOverlaySystem : SharedScreenOverlaySys
     /// <summary>When the latest screen began to wait for its new objects; null when it is drawn</summary>
     private TimeSpan? _waitSince;
 
+    /// <summary>
+    /// Sprites of drawn screen objects whose entity was deleted (the old HUD of a deleted mob, TGMC's spatial agent).
+    /// They stay drawn while the new screen waits, then their icons are disposed.
+    /// </summary>
+    public readonly Dictionary<NetEntity, DMISpriteComponent> Kept = new();
+
+    /// <summary>When the first of <see cref="Kept"/> was deleted</summary>
+    private TimeSpan? _keptSince;
+
+    /// <summary>
+    /// Keeps the sprite of a deleted entity that is in the drawn screen: the screen change that removes it can come
+    /// some ticks after it. False: the caller disposes it.
+    /// </summary>
+    public bool KeepRemoved(EntityUid uid, DMISpriteComponent sprite) {
+        if (sprite.ScreenLocation == null || !TryGetNetEntity(uid, out var net) || !ScreenObjects.Contains(net.Value))
+            return false;
+
+        Kept[net.Value] = sprite;
+        _keptSince ??= _timing.RealTime;
+        return true;
+    }
+
     public override void Initialize() {
         SubscribeNetworkEvent<ScreenObjectsChangedEvent>(OnScreenObjectsChanged);
     }
@@ -29,6 +54,7 @@ internal sealed partial class ClientScreenOverlaySystem : SharedScreenOverlaySys
         ScreenObjects.Clear();
         _latest.Clear();
         _waitSince = null;
+        DisposeKept();
     }
 
     private void OnScreenObjectsChanged(ScreenObjectsChangedEvent e) {
@@ -43,6 +69,8 @@ internal sealed partial class ClientScreenOverlaySystem : SharedScreenOverlaySys
     public override void FrameUpdate(float frameTime) {
         if (_waitSince != null)
             SwitchWhenReady();
+        else if (_keptSince != null && _timing.RealTime - _keptSince > KeepForRemoval)
+            DisposeKept(); // Deleted, and no screen change came
     }
 
     /// <summary>
@@ -68,5 +96,13 @@ internal sealed partial class ClientScreenOverlaySystem : SharedScreenOverlaySys
         ScreenObjects.Clear();
         ScreenObjects.UnionWith(_latest);
         _waitSince = null;
+        DisposeKept();
+    }
+
+    private void DisposeKept() {
+        foreach (var sprite in Kept.Values)
+            sprite.Icon.Dispose();
+        Kept.Clear();
+        _keptSince = null;
     }
 }
