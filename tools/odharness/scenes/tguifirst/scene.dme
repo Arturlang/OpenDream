@@ -1,0 +1,3 @@
+// A browse() popup that shows itself as TGUI does: hidden, then is-visible, then size and pos after a winget
+#include "skin.dmf"
+#include "scene.dm"

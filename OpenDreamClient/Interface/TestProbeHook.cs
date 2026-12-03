@@ -418,7 +418,10 @@ internal static class TestProbeHook {
                                 var (button, mark) = popup.CloseSizes;
                                 list.Add(new Dictionary<string, object?> {
                                     ["name"] = name, ["title"] = popup.TitleText,
-                                    ["close_w"] = button.X, ["close_h"] = button.Y, ["mark_w"] = mark.X, ["mark_h"] = mark.Y
+                                    ["close_w"] = button.X, ["close_h"] = button.Y, ["mark_w"] = mark.X, ["mark_h"] = mark.Y,
+                                    // Frames drawn since the page was sent, and those with a page frame of another size
+                                    ["drawn"] = popup.Browser.DrawnFrames, ["stale"] = popup.Browser.StaleFrames,
+                                    ["first_frame"] = popup.Browser.FirstFrame, ["sizes"] = popup.Browser.DrawnSizes
                                 });
                             }
                         }

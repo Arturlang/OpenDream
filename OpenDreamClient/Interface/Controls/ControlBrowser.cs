@@ -874,6 +874,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                 (_webView = new WebViewControl {AlwaysActive = true})
             }
         };
+        _panel.AddChild(new FrameWatchControl(this, _webView));
 
         _webView.AddResourceRequestHandler(RequestHandler);
         _webView.AddBeforeBrowseHandler(BeforeBrowseHandler);
@@ -977,6 +978,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     private static int _outputPages;
 
     public void SetFileSource(ResPath? filepath) {
+        ResetFrameWatch();
         if (filepath != null) {
             _webView.AlwaysActive = true; // A hidden popup's browser was shut down, see ShutdownBrowser()
             // hostname must be the localhost IP for TGUI to work properly
@@ -1240,6 +1242,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     /// </summary>
     /// <param name="query">The query portion of the embedded winset</param>
     private void HandleEmbeddedWinset(string query) {
+        _bridgeClock.Restart();
         // Strip the question mark out before parsing
         // Also replace ';' with '&' because they're both usable here
         var queryParams = HttpUtility.ParseQueryString(query.Substring(1).Replace(';', '&'));
@@ -1270,6 +1273,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     // Example: byond://winget?id=browseroutput&property=size&callback=JSFunction
     // (Not in the XML comment because '&' breaks that apparently)
     private void HandleEmbeddedWinget(string query) {
+        _bridgeClock.Restart();
         // Strip the question mark out before parsing
         // Also replace ';' with '&' because they're both usable here
         var queryParams = HttpUtility.ParseQueryString(query.Substring(1).Replace(';', '&'));
