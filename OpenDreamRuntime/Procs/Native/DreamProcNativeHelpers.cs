@@ -821,31 +821,61 @@ internal static partial class DreamProcNativeHelpers {
             return double.IsNegative(value) ? "-0" : "0";
 
         precision = Math.Clamp(precision, 1, 100);
-        string scientific = Math.Abs(value).ToString("E" + (precision - 1), CultureInfo.InvariantCulture);
-        int exponentAt = scientific.IndexOf('E');
-        int exponent = int.Parse(scientific.AsSpan(exponentAt + 1), CultureInfo.InvariantCulture);
-        string mantissa = scientific[..exponentAt].Replace(".", "");
+        // On the stack: num2text runs often, and the string steps made seven strings for each number
+        var format = SignificantFormats[precision] ??= "E" + (precision - 1);
+        Span<char> scientific = stackalloc char[precision + 16];
+        Math.Abs(value).TryFormat(scientific, out var written, format, CultureInfo.InvariantCulture);
+        int exponentAt = scientific[..written].IndexOf('E');
+        int exponent = int.Parse(scientific[(exponentAt + 1)..written], CultureInfo.InvariantCulture);
 
-        var builder = new StringBuilder(precision + 8);
-        if (value < 0)
-            builder.Append('-');
-        if (exponent < -4 || exponent >= precision) {
-            builder.Append(mantissa[0]);
-            string fraction = mantissa[1..].TrimEnd('0');
-            if (fraction.Length > 0)
-                builder.Append('.').Append(fraction);
-            builder.Append(exponent < 0 ? "e-" : "e+").Append(Math.Abs(exponent).ToString("00", CultureInfo.InvariantCulture));
-        } else if (exponent >= 0) {
-            builder.Append(mantissa, 0, exponent + 1);
-            string fraction = mantissa[(exponent + 1)..].TrimEnd('0');
-            if (fraction.Length > 0)
-                builder.Append('.').Append(fraction);
-        } else {
-            builder.Append("0.").Append('0', -exponent - 1).Append(mantissa.TrimEnd('0'));
+        Span<char> mantissaBuffer = stackalloc char[precision + 1];
+        var mantissaLength = 0;
+        foreach (var c in scientific[..exponentAt]) {
+            if (c != '.')
+                mantissaBuffer[mantissaLength++] = c;
         }
 
-        return builder.ToString();
+        ReadOnlySpan<char> mantissa = mantissaBuffer[..mantissaLength];
+        Span<char> output = stackalloc char[precision + 16];
+        var length = 0;
+        if (value < 0)
+            output[length++] = '-';
+        if (exponent < -4 || exponent >= precision) {
+            output[length++] = mantissa[0];
+            var fraction = mantissa[1..].TrimEnd('0');
+            if (fraction.Length > 0) {
+                output[length++] = '.';
+                fraction.CopyTo(output[length..]);
+                length += fraction.Length;
+            }
+
+            output[length++] = 'e';
+            output[length++] = exponent < 0 ? '-' : '+';
+            Math.Abs(exponent).TryFormat(output[length..], out var exponentWritten, "00", CultureInfo.InvariantCulture);
+            length += exponentWritten;
+        } else if (exponent >= 0) {
+            mantissa[..(exponent + 1)].CopyTo(output[length..]);
+            length += exponent + 1;
+            var fraction = mantissa[(exponent + 1)..].TrimEnd('0');
+            if (fraction.Length > 0) {
+                output[length++] = '.';
+                fraction.CopyTo(output[length..]);
+                length += fraction.Length;
+            }
+        } else {
+            output[length++] = '0';
+            output[length++] = '.';
+            output.Slice(length, -exponent - 1).Fill('0');
+            length += -exponent - 1;
+            var digits = mantissa.TrimEnd('0');
+            digits.CopyTo(output[length..]);
+            length += digits.Length;
+        }
+
+        return new string(output[..length]);
     }
+
+    private static readonly string?[] SignificantFormats = new string?[101];
 
     /// <summary>
     /// Returns the string with all non-alphanumeric characters (except @) removed, and all letters converted to lowercase.
