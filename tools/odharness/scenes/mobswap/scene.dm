@@ -72,9 +72,12 @@
 		status.icon_state = "arrow"
 		client.images += status
 		spawn(world.tick_lag)
+			// As a held key moves it; client.Move() gives what mob.Move() gave (OD gave null)
+			var/list/moves = list()
 			for(var/d in list(EAST, EAST, WEST, WEST))
-				step(src, d)
+				moves += "[client?.Move(get_step(src, d), d)]"
 				sleep(world.tick_lag * 4)
+			note("moves [jointext(moves, ",")]")
 		return
 	loc = locate(3, 4, 1)
 	fdel("events_[ENGINE].txt")

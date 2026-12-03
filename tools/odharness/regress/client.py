@@ -1453,6 +1453,11 @@ def run_bodyswap(case, golden):
     print(f"  {case}: frames on the way of the first step: {len(gliding)}")
     if len(gliding) < 3:
         fails.append(f"{case}: the first step did not glide: x went {xs[:40]}")
+    # The steps are client.Move() calls: each gives what mob.Move() gave, 32 for a step (BYOND scene run); OD gave null
+    events = (scene / "events_od.txt").read_text("utf-8", "replace") if (scene / "events_od.txt").exists() else ""
+    moves = re.search(r"moves (\S*)", events)
+    if not moves or moves[1] != "32,32,32,32":
+        fails.append(f"{case}: client.Move() gave {moves[1] if moves else 'nothing'}, want 32,32,32,32")
     return fails
 
 
