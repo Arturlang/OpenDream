@@ -116,7 +116,8 @@
 		var/list/crossed = src.contents
 		for (var/i = crossed.len; i >= 1; i--)
 			var/atom/movable/content = crossed[i]
-			if (content != O && !content.Cross(O))
+			// A movable from another turf whose bounds cover this one is asked by Move(), not here
+			if (content != O && content.loc == src && !(isturf(oldloc) && (content in oldloc)) && !content.Cross(O))
 				__od_set_blocker(O, content)
 				return FALSE
 
@@ -132,8 +133,10 @@
 		if (!src.Uncross(O))
 			return FALSE
 
+		// A wide movable that also covers newloc is not left
+		var/newturf = isturf(newloc) ? newloc : null
 		for (var/atom/movable/content in src)
-			if (content != O && !content.Uncross(O))
+			if (content != O && !(newturf && (content in newturf)) && !content.Uncross(O))
 				return FALSE
 
 		return TRUE

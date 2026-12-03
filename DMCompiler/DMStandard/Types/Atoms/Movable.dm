@@ -56,6 +56,14 @@
 
 		__od_set_blocker(src, null)
 		var/loc_entered = NewLoc.Enter(src, loc)
+		if (loc_entered && isturf(NewLoc))
+			// Movables from other turfs whose bounds cover NewLoc
+			var/oldturf = isturf(loc) ? loc : null
+			for (var/atom/movable/cover in NewLoc)
+				if (cover.loc != NewLoc && cover != src && !(oldturf && (cover in oldturf)) && !cover.Cross(src))
+					__od_set_blocker(src, cover)
+					loc_entered = FALSE
+					break
 		var/area_entered = !consider_area || isnull(newarea) || newarea.Enter(src, loc)
 		if (!loc_entered || !area_entered)
 			// Bump the atom that refused, or the turf when an Enter() override refused
@@ -74,8 +82,12 @@
 
 			// First, call Exited() on the old turf and Uncrossed() on its contents
 			oldloc?.Exited(src, NewLoc)
+			// A wide movable that covers both turfs is neither left nor entered
+			var/newturf = isturf(loc) ? loc : null
+			var/oldturf = isturf(oldloc) ? oldloc : null
 			for (var/atom/movable/uncrossed in oldloc)
-				uncrossed.Uncrossed(src)
+				if (!(newturf && (uncrossed in newturf)))
+					uncrossed.Uncrossed(src)
 			
 			// Second, call Exited() on the old area
 			if (consider_area)
@@ -84,7 +96,7 @@
 			// Third, call Entered() on the new turf and Crossed() on its contents
 			loc.Entered(src, oldloc)
 			for (var/atom/movable/crossed in loc)
-				if(crossed != src)
+				if(crossed != src && !(oldturf && (crossed in oldturf)))
 					crossed.Crossed(src)
 
 			// Fourth, call Entered() on the new area

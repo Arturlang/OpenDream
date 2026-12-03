@@ -2097,6 +2097,21 @@ internal static class DreamProcNativeRoot {
             }
             foreach (var movable in cell.Movables)
                 AddFromCell(movable);
+            if (cell.Covering is not { Count: > 0 } covering)
+                return;
+
+            // A movable that covers this cell is also in its own cell, so from now on every add checks "added"
+            if (!hasPreAdded) {
+                foreach (var item in list.EnumerateValues()) {
+                    if (item.TryGetValueAsDreamObject(out var itemObject) && itemObject != null)
+                        added.Add(itemObject);
+                }
+
+                hasPreAdded = true;
+            }
+
+            foreach (var movable in covering)
+                Add(movable);
         }
 
         void AddContents(DreamObjectAtom atom) {

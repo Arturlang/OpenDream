@@ -45,6 +45,8 @@ public class DreamObjectMovable : DreamObjectAtom {
     private double? _boundWidth;
     private double? _boundHeight;
     private bool _hasLocRef;
+    // Turfs other than loc that the bounds cover
+    private List<DreamObjectTurf>? _coveredTurfs;
 
     public bool HasLocRef => _hasLocRef;
 
@@ -170,15 +172,10 @@ public class DreamObjectMovable : DreamObjectAtom {
                 DreamList locs = ObjectTree.CreateList();
                 switch (Loc) {
                     case DreamObjectTurf turf: {
-                        var iconSize = DreamManager.WorldInstance.IconSize;
-                        var tileWidth = Math.Max(1, (int)Math.Ceiling((_boundWidth ?? iconSize) / iconSize));
-                        var tileHeight = Math.Max(1, (int)Math.Ceiling((_boundHeight ?? iconSize) / iconSize));
-
-                        for (int x = turf.X; x < turf.X + tileWidth; x++) {
-                            for (int y = turf.Y; y < turf.Y + tileHeight; y++) {
-                                if (DreamMapManager.TryGetTurfAt((x, y), turf.Z, out var locTurf))
-                                    locs.AddValue(new(locTurf));
-                            }
+                        locs.AddValue(new(turf));
+                        if (_coveredTurfs != null) {
+                            foreach (var covered in _coveredTurfs)
+                                locs.AddValue(new(covered));
                         }
 
                         break;
@@ -285,6 +282,8 @@ public class DreamObjectMovable : DreamObjectAtom {
         loc?.IncRef();
         Loc?.DecRef();
         Loc = loc;
+        if (_coveredTurfs is { Count: > 0 } || _boundWidth != null || _boundHeight != null)
+            UpdateCovering();
         if (TransformSystem == null)
             return;
 
@@ -362,6 +361,39 @@ public class DreamObjectMovable : DreamObjectAtom {
         var width = (int)MathF.Round((float)(_boundWidth ?? iconSize));
         var height = (int)MathF.Round((float)(_boundHeight ?? iconSize));
         AtomManager.SetMovableBounds(this, (boundX, boundY), (width, height));
+        UpdateCovering();
+    }
+
+    /// <summary>
+    /// Puts this in the Covering list of each turf other than loc that its bounds cover, so turf.contents lists it there
+    /// (BYOND does). Order is row by row from loc, as in locs.
+    /// </summary>
+    private void UpdateCovering() {
+        if (_coveredTurfs != null) {
+            foreach (var old in _coveredTurfs)
+                old.Cell.Covering?.Remove(this);
+            _coveredTurfs.Clear();
+        }
+
+        if (Loc is not DreamObjectTurf turf)
+            return;
+
+        var iconSize = DreamManager.WorldInstance.IconSize;
+        var tileWidth = Math.Max(1, (int)Math.Ceiling((_boundWidth ?? iconSize) / iconSize));
+        var tileHeight = Math.Max(1, (int)Math.Ceiling((_boundHeight ?? iconSize) / iconSize));
+        if (tileWidth == 1 && tileHeight == 1)
+            return;
+
+        for (int y = turf.Y; y < turf.Y + tileHeight; y++) {
+            for (int x = turf.X; x < turf.X + tileWidth; x++) {
+                if ((x == turf.X && y == turf.Y) || !DreamMapManager.TryGetTurfAt((x, y), turf.Z, out var covered))
+                    continue;
+
+                _coveredTurfs ??= new();
+                _coveredTurfs.Add(covered);
+                (covered.Cell.Covering ??= new()).Add(this);
+            }
+        }
     }
 
     public override bool TryGetPixelPosition(out float x, out float y, out int z) {

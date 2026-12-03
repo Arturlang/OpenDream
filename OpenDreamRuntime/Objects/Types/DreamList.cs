@@ -1875,10 +1875,11 @@ public sealed class TurfContentsList(DreamObjectDefinition listDef, DreamObjectT
     public override DreamValue GetValue(DreamValue key) {
         if (!key.TryGetValueAsInteger(out var index))
             throw new DMException($"Invalid index into turf contents list: {key}");
-        if (index < 1 || index > Cell.Movables.Count)
+        if (index < 1 || index > GetLength())
             throw new DMException($"Out of bounds index on turf contents list: {index}");
 
-        var value = Cell.Movables[index - 1];
+        var movables = Cell.Movables;
+        var value = index <= movables.Count ? movables[index - 1] : Cell.Covering![index - movables.Count - 1];
         value.IncRef();
         return new DreamValue(value);
     }
@@ -1888,27 +1889,40 @@ public sealed class TurfContentsList(DreamObjectDefinition listDef, DreamObjectT
         return EnumerateValues().ToList();
     }
 
+    // Movables on the turf, then movables from other turfs whose bounds cover it
     public override IEnumerable<DreamValue> EnumerateValues() {
         foreach (var movable in Cell.Movables)
+            yield return new(movable);
+        if (Cell.Covering == null)
+            yield break;
+        foreach (var movable in Cell.Covering)
             yield return new(movable);
     }
 
     // for (x in turf): no enumerator and no growing array
     public override DreamValue[] CopyToArray() {
-        var movables = Cell.Movables;
-        var values = new DreamValue[movables.Count];
-        for (var i = 0; i < values.Length; i++)
-            values[i] = new(movables[i]);
+        var values = new DreamValue[GetLength()];
+        CopyInto(values);
         return values;
     }
 
     public override bool TryRentCopy(out DreamValue[]? rented, out int count) {
-        var movables = Cell.Movables;
-        count = movables.Count;
+        count = GetLength();
         rented = count > 0 ? System.Buffers.ArrayPool<DreamValue>.Shared.Rent(count) : null;
-        for (var i = 0; i < count; i++)
-            rented![i] = new(movables[i]);
+        if (rented != null)
+            CopyInto(rented);
         return true;
+    }
+
+    private void CopyInto(DreamValue[] values) {
+        var movables = Cell.Movables;
+        for (var i = 0; i < movables.Count; i++)
+            values[i] = new(movables[i]);
+        var covering = Cell.Covering;
+        if (covering == null)
+            return;
+        for (var i = 0; i < covering.Count; i++)
+            values[movables.Count + i] = new(covering[i]);
     }
 
     public override void SetValue(DreamValue key, DreamValue value, bool allowGrowth = false) {
@@ -1932,9 +1946,10 @@ public sealed class TurfContentsList(DreamObjectDefinition listDef, DreamObjectT
     }
 
     public override int GetLength() {
-        return Cell.Movables.Count;
+        return Cell.Movables.Count + (Cell.Covering?.Count ?? 0);
     }
 
+    // BYOND's Find() does not see the covering movables
     public override int FindValue(DreamValue value, int start = 1, int end = 0) {
         if (end == 0 || end > Cell.Movables.Count) end = Cell.Movables.Count;
 
@@ -1950,7 +1965,7 @@ public sealed class TurfContentsList(DreamObjectDefinition listDef, DreamObjectT
         if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var dreamObject))
             return false;
 
-        return dreamObject.Loc == turf;
+        return dreamObject.Loc == turf || (Cell.Covering?.Contains(dreamObject) ?? false);
     }
 }
 
@@ -1970,11 +1985,14 @@ public sealed class AreaContentsList(DreamObjectDefinition listDef, DreamObjectA
             }
 
             index -= 1;
-            int contentsLength = turf.Contents.GetLength();
+            // Only movables on the turf: a wide one is listed once, at its own turf
+            var movables = turf.Cell.Movables;
+            int contentsLength = movables.Count;
 
             if (index <= contentsLength) { // The index references one of the turf's contents
-                var contentsItem = turf.Contents.GetValue(new(index));
-                return contentsItem;
+                var contentsItem = movables[index - 1];
+                contentsItem.IncRef();
+                return new(contentsItem);
             }
 
             index -= contentsLength;
@@ -1992,8 +2010,8 @@ public sealed class AreaContentsList(DreamObjectDefinition listDef, DreamObjectA
         foreach (var turf in area.Turfs) {
             yield return new(turf);
 
-            foreach (var content in turf.Contents.EnumerateValues())
-                yield return content;
+            foreach (var movable in turf.Cell.Movables)
+                yield return new(movable);
         }
     }
 
@@ -2023,7 +2041,7 @@ public sealed class AreaContentsList(DreamObjectDefinition listDef, DreamObjectA
         int length = area.Turfs.Count;
 
         foreach (var turf in area.Turfs)
-            length += turf.Contents.GetLength();
+            length += turf.Cell.Movables.Count;
 
         return length;
     }

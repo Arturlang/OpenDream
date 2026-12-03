@@ -41,16 +41,31 @@
 	var/min_y = max(round(bottom / world.icon_size) + 1, 1)
 	var/max_y = min(-round(-top / world.icon_size), world.maxy)
 
-	// A movable's box can reach past its own turf, so look a little further for movables
-	for (var/ty = max(min_y - 2, 1), ty <= min(max_y + 2, world.maxy), ty++)
-		for (var/tx = max(min_x - 2, 1), tx <= min(max_x + 2, world.maxx), tx++)
+	// Turfs in the box, each with its contents (a wide movable is in the contents of each turf it covers)
+	for (var/ty = min_y, ty <= max_y, ty++)
+		for (var/tx = min_x, tx <= max_x, tx++)
 			var/turf/T = locate(tx, ty, z)
 			if (!T)
 				continue
-			if (T != excluded && tx >= min_x && tx <= max_x && ty >= min_y && ty <= max_y)
+			if (T != excluded)
 				found += T
 			for (var/atom/movable/AM in T)
-				if (AM == excluded)
+				if (AM == excluded || (AM.loc != T && (AM in found)))
+					continue
+				var/list/other = __od_pixel_box(AM)
+				if (other[1] < right && other[3] > left && other[2] < top && other[4] > bottom)
+					found += AM
+
+	// A movable's step offsets can move its box past its own turf, so look a little further for movables
+	for (var/ty = max(min_y - 2, 1), ty <= min(max_y + 2, world.maxy), ty++)
+		for (var/tx = max(min_x - 2, 1), tx <= min(max_x + 2, world.maxx), tx++)
+			if (tx >= min_x && tx <= max_x && ty >= min_y && ty <= max_y)
+				continue
+			var/turf/T = locate(tx, ty, z)
+			if (!T)
+				continue
+			for (var/atom/movable/AM in T)
+				if (AM == excluded || AM.loc != T || (AM in found))
 					continue
 				var/list/other = __od_pixel_box(AM)
 				if (other[1] < right && other[3] > left && other[2] < top && other[4] > bottom)
