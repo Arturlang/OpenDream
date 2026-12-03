@@ -280,6 +280,7 @@ public sealed partial class DreamManager {
 
         MaybeCompactHeap();
         LogEntityCensus();
+        _dreamResourceManager.UpdatePreloads();
 
         using (Profiler.BeginZone("Tick", color: (uint)Color.OrangeRed.ToArgb())) {
             CurrentTickStart = System.Diagnostics.Stopwatch.GetTimestamp();

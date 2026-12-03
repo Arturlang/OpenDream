@@ -20,6 +20,18 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.resource_channels", 8, CVar.SERVERONLY);
 
     /// <summary>
+    /// Server: KB per second of each client's background download of the resource files it does not have on disk
+    /// (icons first), as BYOND's preload at connect. 0: no preload, files come only when first used. There is no
+    /// congestion control: this cap per client keeps joining players from filling the uplink.
+    /// </summary>
+    public static readonly CVarDef<int> PreloadRate =
+        CVarDef.Create("opendream.preload_rate", 2048, CVar.SERVERONLY);
+
+    /// <summary>Client: the folder (in user data, under OpenDream) of the disk cache of resource files. For tests.</summary>
+    public static readonly CVarDef<string> RscCacheFolder =
+        CVarDef.Create("opendream.rsc_cache", "RscCache", CVar.CLIENTONLY);
+
+    /// <summary>
     /// Skips the browser storage shim and leaves TGUI's own storage CDN reference intact.
     /// Diagnostic toggle: the shim replaces TGUI's storage backend, so it is the first thing
     /// to rule out when TGUI dies with a bare "Script error." that master does not produce.

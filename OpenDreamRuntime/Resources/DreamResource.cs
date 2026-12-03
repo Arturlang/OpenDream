@@ -38,6 +38,11 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
 
     private byte[]? _resourceDataBacking;
 
+    /// <summary>The data, read from the file if not held, and not kept: a preload does not keep all files in memory</summary>
+    public byte[]? ReadDataUnheld() {
+        return _resourceDataBacking ?? (File.Exists(filePath) ? File.ReadAllBytes(filePath) : null);
+    }
+
     #if TOOLS
     private ProfilerMemory? _tracyMemoryId;
     #endif

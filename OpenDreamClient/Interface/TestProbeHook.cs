@@ -312,7 +312,8 @@ internal static class TestProbeHook {
                             ["view_overlays"] = CountViewOverlays(),
                             ["frames_waiting_appearance"] = FramesWaitingAppearance,
                             ["waiting_animations"] = systems.TryGetEntitySystem<ClientAppearanceSystem>(out var appearances) ? appearances.WaitingAnimationsInfo : null,
-                            ["waiting_animation_count"] = appearances?.WaitingAnimationCount ?? 0
+                            ["waiting_animation_count"] = appearances?.WaitingAnimationCount ?? 0,
+                            ["preload"] = PreloadInfo()
                         });
                         break;
                     case "ui": {
@@ -623,6 +624,16 @@ internal static class TestProbeHook {
 
         interfaceManager.DefaultMap!.MouseButtonAt(point.Relative, point.Global, down);
         return new() { ["done"] = down ? "press" : "release" };
+    }
+
+    /// <summary>The background download of resource files: files and bytes left, done, seconds since it started</summary>
+    private static Dictionary<string, object?> PreloadInfo() {
+        var res = IoCManager.Resolve<OpenDreamClient.Resources.IDreamResourceManager>();
+        return new() {
+            ["files_left"] = res.PreloadFilesLeft, ["bytes_left"] = res.PreloadBytesLeft,
+            ["files_done"] = res.PreloadFilesDone, ["bytes_done"] = res.PreloadBytesDone,
+            ["seconds"] = (float)Math.Round(res.PreloadSeconds, 2)
+        };
     }
 
     private static int CountViewOverlays() {
