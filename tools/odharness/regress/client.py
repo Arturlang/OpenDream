@@ -1116,11 +1116,13 @@ def run_animstart(case, golden):
                 leads.append(jump - start)
     if not leads:
         return [f"{case}: no move seen in 3.2 s"]
-    # BYOND: about 25 ms (half a tick at fps 20). Old OD: 50 ms and more; a whole tick later: 0 to 15 ms.
+    # Half a tick at fps 20 is 25 ms. The place is read in whole pixels, 31 ms each here: since animated offsets
+    # round to the nearest pixel (they were cut down: half a pixel, 16 ms, late) a right start reads 40 to 50.
+    # Old OD: 65 and more; a whole tick later: 15 to 30. BYOND's film (case easing) fits OD's timing to 2 ms.
     print(f"  {case}: the move started {[round(x) for x in leads]} ms before the frame that showed the jump")
-    bad = [round(x) for x in leads if not 15 <= x <= 45]
+    bad = [round(x) for x in leads if not 32 <= x <= 60]
     if bad:
-        return [f"{case}: the move started {bad} ms before the frame that showed the jump, BYOND about 25"]
+        return [f"{case}: the move started {bad} ms before the frame that showed the jump, want 40 to 50"]
     return []
 
 
