@@ -33,6 +33,12 @@ public interface IDreamResourceManager {
 
     ResPath GetCacheFilePath(string filename);
     public bool EnsureCacheFile(string filename, int timeoutSeconds = 5);
+
+    int PreloadFilesLeft { get; }
+    long PreloadBytesLeft { get; }
+    int PreloadFilesDone { get; }
+    long PreloadBytesDone { get; }
+    double PreloadSeconds { get; }
 }
 
 internal sealed partial class DreamResourceManager : IDreamResourceManager {
@@ -74,6 +80,7 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         _netManager.RegisterNetMessage<MsgResource>(RxResource);
         _netManager.RegisterNetMessage<MsgResourceHash>(RxResourceHash);
         _netManager.RegisterNetMessage<MsgResourceHashes>(RxResourceHashes);
+        _netManager.RegisterNetMessage<MsgPreloadResources>();
         _netManager.RegisterNetMessage<MsgNotifyResourceUpdate>(RxResourceUpdateNotification);
 
         // Resource ids are the server's. Kept over a reconnect, the next server's ids gave the old files, or a load
@@ -92,6 +99,10 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
 
             _cacheDirectory = default;
             _liveHashes = null;
+            _preloadLeft.Clear();
+            _preloadClock.Reset();
+            PreloadBytesLeft = PreloadBytesDone = 0;
+            PreloadFilesDone = 0;
         };
     }
 
@@ -171,10 +182,11 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     /// Resources kept on disk between sessions, named by the hash of their data (as BYOND's cache). Without it
     /// each icon file came over the network again in each session: a new body showed its overlays one by one.
     /// </summary>
-    private static readonly ResPath RscCacheDirectory = new("/OpenDream/RscCache");
+    private ResPath RscCacheDirectory =>
+        new ResPath("/OpenDream") / new ResPath(_cfg.GetCVar(OpenDreamCVars.RscCacheFolder)).Filename;
 
     /// <summary>One file for each server: the day it was last joined, then the hashes of its resource files</summary>
-    private static readonly ResPath RscServersDirectory = RscCacheDirectory / "servers";
+    private ResPath RscServersDirectory => RscCacheDirectory / "servers";
 
     /// <summary>A server not joined for this many days no longer keeps files in the cache</summary>
     private const int RscServerKeepDays = 90;
@@ -186,7 +198,7 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         return BitConverter.ToString(hash.ToArray()).Replace("-", "");
     }
 
-    private static ResPath RscCachePath(byte[] hash) {
+    private ResPath RscCachePath(byte[] hash) {
         return RscCacheDirectory / RscHex(hash);
     }
 
@@ -200,8 +212,13 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     /// </summary>
     private void RxResourceHashes(MsgResourceHashes message) {
         var live = new HashSet<string>();
-        for (var i = 0; i + MsgResourceHash.HashLength <= message.Hashes.Length; i += MsgResourceHash.HashLength)
-            live.Add(RscHex(message.Hashes.AsSpan(i, MsgResourceHash.HashLength)));
+        var count = Math.Min(message.Ids.Length, message.Hashes.Length / MsgResourceHash.HashLength);
+        var hexes = new string[count];
+        for (var i = 0; i < count; i++) {
+            hexes[i] = RscHex(message.Hashes.AsSpan(i * MsgResourceHash.HashLength, MsgResourceHash.HashLength));
+            live.Add(hexes[i]);
+        }
+
         _liveHashes = live;
 
         if (_netManager.ServerChannel is not { } channel)
@@ -210,6 +227,23 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         try {
             var userData = _resourceManager.UserData;
             userData.CreateDir(RscServersDirectory);
+
+            // The files not on disk: the server sends them in the background, in its order (icons first)
+            var have = new HashSet<string>(userData.DirectoryEntries(RscCacheDirectory));
+            var ids = new List<int>();
+            for (var i = 0; i < count; i++) {
+                if (have.Contains(hexes[i]) || !_preloadLeft.TryAdd(message.Ids[i], (message.Sizes[i], hexes[i])))
+                    continue;
+
+                ids.Add(message.Ids[i]);
+                PreloadBytesLeft += message.Sizes[i];
+            }
+
+            if (ids.Count > 0) {
+                _preloadClock.Restart();
+                _sawmill.Info($"Preload: {ids.Count} files, {PreloadBytesLeft / 1024} KB not in the cache");
+                _netManager.ClientSendMessage(new MsgPreloadResources { Ids = ids.ToArray() });
+            }
 
             var text = new StringBuilder();
             text.Append(Today()).Append('\n');
@@ -294,7 +328,64 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         _netManager.ClientSendMessage(new MsgRequestResource { ResourceId = message.ResourceId, Download = true });
     }
 
+    /// <summary>Preload files not here yet: size and hash (hex)</summary>
+    private readonly Dictionary<int, (int Size, string Hash)> _preloadLeft = new();
+    private readonly System.Diagnostics.Stopwatch _preloadClock = new();
+
+    /// <summary>For tests (probe status): the preload's files and bytes left, and those it wrote to the cache</summary>
+    public int PreloadFilesLeft => _preloadLeft.Count;
+    public long PreloadBytesLeft { get; private set; }
+    public int PreloadFilesDone { get; private set; }
+    public long PreloadBytesDone { get; private set; }
+    public double PreloadSeconds => _preloadClock.Elapsed.TotalSeconds;
+
+    /// <summary>A preloaded file goes to the disk cache only, not decoded: it is read from there when first used</summary>
+    private void RxPreload(MsgResource message) {
+        if (!_preloadLeft.Remove(message.ResourceId, out var expected))
+            return;
+
+        PreloadBytesLeft -= expected.Size;
+        var hash = RscHash(message.ResourceData);
+        if (RscHex(hash) != expected.Hash) {
+            _sawmill.Warning($"Preload: resource id {message.ResourceId} does not match its hash");
+        } else {
+            try {
+                var path = RscCachePath(hash);
+                if (!_resourceManager.UserData.Exists(path)) {
+                    _resourceManager.UserData.CreateDir(RscCacheDirectory);
+                    WriteCacheFile(path, message.ResourceData);
+                }
+
+                PreloadFilesDone++;
+                PreloadBytesDone += message.ResourceData.Length;
+            } catch (IOException e) {
+                _sawmill.Warning($"Preload: cache write failed for id {message.ResourceId}: {e.Message}");
+            }
+        }
+
+        // Something waits for it now
+        if (_loadingResources.ContainsKey(message.ResourceId))
+            ResourceReceived(message.ResourceId, message.ResourceData);
+
+        if (_preloadLeft.Count == 0) {
+            _preloadClock.Stop();
+            _sawmill.Info($"Preload done: {PreloadFilesDone} files, {PreloadBytesDone / 1024} KB in {PreloadSeconds:0.0} s");
+        }
+    }
+
     private void RxResource(MsgResource message) {
+        if (message.Preload) {
+            RxPreload(message);
+            return;
+        }
+
+        // Asked for before the preload came to it: the server takes it off the preload
+        if (_preloadLeft.Remove(message.ResourceId, out var preloadEntry)) {
+            PreloadBytesLeft -= preloadEntry.Size;
+            if (_preloadLeft.Count == 0)
+                _preloadClock.Stop();
+        }
+
         if (!_loadingResources.ContainsKey(message.ResourceId)) {
             if (!_resourceCache.ContainsKey(message.ResourceId))
                 _sentData[message.ResourceId] = message.ResourceData;

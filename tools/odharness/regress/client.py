@@ -1218,9 +1218,9 @@ def run_menukeys(case, golden):
     return run_drive_case(case, golden, (400, 400), ("menus", "calls", "keys"), Probe("odprobe").cvar, same)
 
 
-def mobswap_overlays(scene, limit, *server_cvars):
+def mobswap_overlays(scene, limit, *server_cvars, before_go=None):
     """Run scenes/mobswap, swap into the body with 16 overlays and return [(seconds, overlays with a texture)] at
-    each change, up to all 16 or `limit` seconds"""
+    each change, up to all 16 or `limit` seconds. before_go(probe) runs after the first frame, before the swap."""
     # A go.txt left from an earlier run swaps the body before the clock starts
     (scene / "go.txt").unlink(missing_ok=True)
     p = Probe("odprobe")
@@ -1228,6 +1228,8 @@ def mobswap_overlays(scene, limit, *server_cvars):
         *sum((["--server-cvar", c] for c in server_cvars), []))
     seen = []
     p.wait_ready()
+    if before_go:
+        before_go(p)
     (scene / "go.txt").write_text("1", "utf-8")
     t0 = time.time()
     while time.time() - t0 < limit:
@@ -1240,26 +1242,90 @@ def mobswap_overlays(scene, limit, *server_cvars):
     return seen
 
 
-def run_coldrsc(case, golden):
-    """First download of resource files over a link with latency (scenes/mobswap, none of the 16 files of about
-    430 KB in the cache; the server delays its packets 50 ms and drops 1 %). The files went on one reliable channel
-    with 64 packets in flight per round trip: about 44 KB each 50 ms, 12 s for the 6.9 MB. The resource channels
-    (opendream.resource_channels) take about 2 s."""
+def mobswap_cold():
+    """Deletes the 16 icon files of scenes/mobswap from the client's disk cache (only those). Returns their cache paths."""
     scene = HERE.parent / "scenes" / "mobswap"
     if not (scene / "o16.dmi").exists():
         subprocess.run([sys.executable, "-I", str(scene / "mkicons.py")], check=True, capture_output=True)
     cache = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / "OpenDream" / "RscCache"
+    paths = []
     for n in range(1, 17):
         data = (scene / f"o{n:02}.dmi").read_bytes()
-        (cache / hashlib.blake2b(data, digest_size=32).hexdigest().upper()).unlink(missing_ok=True)
+        paths.append(cache / hashlib.blake2b(data, digest_size=32).hexdigest().upper())
+        paths[-1].unlink(missing_ok=True)
+    return paths
+
+
+LAG = ("net.fakelagmin=0.05", "net.fakeloss=0.01")
+
+
+def run_coldrsc(case, golden):
+    """First download of resource files over a link with latency (scenes/mobswap, none of the 16 files of about
+    430 KB in the cache; the server delays its packets 50 ms and drops 1 %; no preload). The files went on one
+    reliable channel with 64 packets in flight per round trip: about 44 KB each 50 ms, 12 s for the 6.9 MB. The
+    resource channels (opendream.resource_channels) take about 2 s. The body must show whole: OD drew each overlay
+    when its file came (4, 6, 8, 9, 13, 16 over a second); BYOND does not draw an atom in pieces."""
+    scene = HERE.parent / "scenes" / "mobswap"
+    mobswap_cold()
     limit = 5
     try:
-        seen = mobswap_overlays(scene, limit, "net.fakelagmin=0.05", "net.fakeloss=0.01")
+        seen = mobswap_overlays(scene, limit, *LAG, "opendream.preload_rate=0")
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
     print(f"  {case}: overlays seen (s, count): {seen}")
     if not seen or seen[-1][1] != 16:
         return [f"{case}: the 16 files did not come in {limit} s over 50 ms latency: {seen}"]
+    if seen[0][1] != 16:
+        return [f"{case}: the body was drawn in pieces: {seen}"]
+    return []
+
+
+def run_preload(case, golden):
+    """Preload (opendream.preload_rate): none of the 16 files of scenes/mobswap in the cache, 50 ms latency. The
+    client gets the files it does not have in the background after connect, as BYOND does. When the swap comes
+    after the preload, the files are on disk and the body is whole at once."""
+    scene = HERE.parent / "scenes" / "mobswap"
+    paths = mobswap_cold()
+    info = {}
+
+    def wait_preload(p):
+        t0 = time.time()
+        while time.time() - t0 < 15:
+            info.update(p.send("status").get("preload") or {})
+            if info.get("files_done", 0) >= 16 and info.get("files_left") == 0:
+                return
+            time.sleep(0.1)
+
+    try:
+        seen = mobswap_overlays(scene, 5, *LAG, before_go=wait_preload)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    print(f"  {case}: preload {info}; overlays seen (s, count): {seen}")
+    fails = []
+    if info.get("files_left") != 0 or info.get("files_done", 0) < 16:
+        fails.append(f"{case}: the preload did not finish in 15 s: {info}")
+    missing = [p.name for p in paths if not p.exists()]
+    if missing:
+        fails.append(f"{case}: {len(missing)} of the 16 files are not in the cache after the preload")
+    if not seen or seen[0][1] != 16 or seen[0][0] > 0.5:
+        fails.append(f"{case}: the body was not whole at once after the preload: {seen}")
+    return fails
+
+
+def run_preloadbusy(case, golden):
+    """A file needed now while the preload is busy: preload at 512 KB/s (the 6.9 MB of scenes/mobswap take about
+    14 s), 50 ms latency, the swap at once. The files the body needs are asked for and must come as without a
+    preload (about 2 s), not behind the preload."""
+    scene = HERE.parent / "scenes" / "mobswap"
+    mobswap_cold()
+    limit = 6
+    try:
+        seen = mobswap_overlays(scene, limit, *LAG, "opendream.preload_rate=512")
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    print(f"  {case}: overlays seen (s, count): {seen}")
+    if not seen or seen[-1][1] != 16 or seen[-1][0] > 4:
+        return [f"{case}: the body's files did not come in 4 s while the preload ran: {seen}"]
     return []
 
 
@@ -1559,7 +1625,8 @@ CASES = {"bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "screen_layout": ru
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
          "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
-         "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont}
+         "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
+         "preload": run_preload, "preloadbusy": run_preloadbusy}
 
 
 def main(a):

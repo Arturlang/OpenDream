@@ -47,6 +47,7 @@ public sealed partial class DreamResourceManager {
         _netManager.RegisterNetMessage<MsgResource>();
         _netManager.RegisterNetMessage<MsgResourceHash>();
         _netManager.RegisterNetMessage<MsgResourceHashes>();
+        _netManager.RegisterNetMessage<MsgPreloadResources>(RxPreloadResources);
         _netManager.RegisterNetMessage<MsgNotifyResourceUpdate>();
     }
 
@@ -78,11 +79,17 @@ public sealed partial class DreamResourceManager {
             DebugTools.Assert(loaded.Id == i + 1, "Resource IDs not consistent!");
         }
 
-        // Hashed on another thread from the files, so the data of unused resources does not stay in memory
-        var files = new List<string>();
+        // Hashed on another thread from the files, so the data of unused resources does not stay in memory.
+        // Icons first: a preload sends them in this order.
+        var files = new List<(int Id, string Path)>();
         foreach (var resource in _resourceCache) {
-            if (resource.FilePath != null)
-                files.Add(resource.FilePath);
+            if (resource is IconResource && resource.FilePath != null)
+                files.Add((resource.Id, resource.FilePath));
+        }
+
+        foreach (var resource in _resourceCache) {
+            if (resource is not IconResource && resource.FilePath != null)
+                files.Add((resource.Id, resource.FilePath));
         }
 
         _liveHashes = Task.Run(() => HashFiles(files));
@@ -285,29 +292,113 @@ public sealed partial class DreamResourceManager {
         return resource;
     }
 
-    /// <summary>Hashes of the resource files a client keeps on disk, one after the other</summary>
-    private Task<byte[]> _liveHashes = Task.FromResult(Array.Empty<byte>());
+    /// <summary>The resource files a client keeps on disk: ids, sizes, and hashes one after the other</summary>
+    private Task<(int[] Ids, int[] Sizes, byte[] Hashes)> _liveHashes =
+        Task.FromResult((Array.Empty<int>(), Array.Empty<int>(), Array.Empty<byte>()));
 
-    private byte[] HashFiles(List<string> files) {
+    private (int[], int[], byte[]) HashFiles(List<(int Id, string Path)> files) {
+        var ids = new List<int>();
+        var sizes = new List<int>();
         using var hashes = new MemoryStream();
-        foreach (var file in files) {
+        foreach (var (id, file) in files) {
             try {
                 var info = new FileInfo(file);
                 if (!info.Exists || info.Length < MsgResourceHash.MinCachedSize)
                     continue;
 
-                hashes.Write(CryptoGenericHashBlake2B.Hash(MsgResourceHash.HashLength, File.ReadAllBytes(file), ReadOnlySpan<byte>.Empty));
+                var data = File.ReadAllBytes(file);
+                hashes.Write(CryptoGenericHashBlake2B.Hash(MsgResourceHash.HashLength, data, ReadOnlySpan<byte>.Empty));
+                ids.Add(id);
+                sizes.Add(data.Length);
             } catch (IOException e) {
                 _sawmill.Warning($"Could not hash {file}: {e.Message}");
             }
         }
 
-        return hashes.ToArray();
+        return (ids.ToArray(), sizes.ToArray(), hashes.ToArray());
     }
 
-    /// <summary>At connect: the client deletes the files in its disk cache that no server uses</summary>
+    /// <summary>
+    /// At connect: the client deletes the files in its disk cache that no server uses, and asks for the ones it does
+    /// not have (<see cref="MsgPreloadResources"/>)
+    /// </summary>
     public void SendLiveHashes(INetChannel channel) {
-        channel.SendMessage(new MsgResourceHashes { Hashes = _liveHashes.GetAwaiter().GetResult() });
+        var (ids, sizes, hashes) = _liveHashes.GetAwaiter().GetResult();
+        channel.SendMessage(new MsgResourceHashes { Ids = ids, Sizes = sizes, Hashes = hashes });
+    }
+
+    /// <summary>A client's preload: ids still to send, and the bytes it may be sent now</summary>
+    private sealed class Preload {
+        public readonly Queue<int> Ids = new();
+        public readonly HashSet<int> Queued = new();
+        public double Budget;
+        public long Bytes;
+        public int Files;
+        public readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
+    }
+
+    private readonly Dictionary<INetChannel, Preload> _preloads = new();
+    private long _preloadLastTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+
+    private void RxPreloadResources(MsgPreloadResources message) {
+        if (_cfg.GetCVar(OpenDreamCVars.PreloadRate) <= 0)
+            return;
+
+        var preload = new Preload();
+        foreach (var id in message.Ids) {
+            // Only files of the list sent at connect: not one made while the game runs
+            if (id <= 0 || id >= _resourceCache.Count || _resourceCache[id].FilePath == null || !preload.Queued.Add(id))
+                continue;
+
+            preload.Ids.Enqueue(id);
+        }
+
+        if (preload.Ids.Count == 0)
+            return;
+
+        _preloads[message.MsgChannel] = preload;
+        _sawmill.Debug($"Preload for {message.MsgChannel}: {preload.Ids.Count} files");
+    }
+
+    /// <summary>
+    /// Each tick: sends each client the next preload files that its rate allows (opendream.preload_rate), on the
+    /// preload channel. A file asked for (<see cref="RxRequestResource"/>) goes at once on the other channels.
+    /// </summary>
+    public void UpdatePreloads() {
+        var now = System.Diagnostics.Stopwatch.GetTimestamp();
+        var seconds = (now - _preloadLastTicks) / (double)System.Diagnostics.Stopwatch.Frequency;
+        _preloadLastTicks = now;
+        if (_preloads.Count == 0)
+            return;
+
+        var rate = _cfg.GetCVar(OpenDreamCVars.PreloadRate) * 1024.0;
+        List<INetChannel>? done = null;
+        foreach (var (channel, preload) in _preloads) {
+            // Not more than a quarter second of data saved up
+            preload.Budget = Math.Min(preload.Budget + rate * seconds, rate / 4);
+            while (preload.Budget > 0 && preload.Ids.TryDequeue(out var id)) {
+                if (!preload.Queued.Remove(id) || _resourceCache[id].ReadDataUnheld() is not { } data)
+                    continue;
+
+                channel.SendMessage(new MsgResource {
+                    ResourceId = id, ResourceData = data, Preload = true,
+                    Channel = MsgResource.PreloadChannel + preload.Files % MsgResource.PreloadChannels
+                });
+                preload.Budget -= data.Length;
+                preload.Bytes += data.Length;
+                preload.Files++;
+            }
+
+            if (preload.Ids.Count == 0 || rate <= 0) {
+                _sawmill.Debug($"Preload for {channel} done: {preload.Files} files, {preload.Bytes / 1024} KB in {preload.Clock.Elapsed.TotalSeconds:0.0} s");
+                (done ??= new()).Add(channel);
+            }
+        }
+
+        if (done != null) {
+            foreach (var channel in done)
+                _preloads.Remove(channel);
+        }
     }
 
     /// <summary>Files go out on the resource channels in turn, so a download uses all of their windows</summary>
@@ -351,6 +442,7 @@ public sealed partial class DreamResourceManager {
 
     public void ForgetChannel(INetChannel channel) {
         _sentUnasked.Remove(channel);
+        _preloads.Remove(channel);
     }
 
     public void RxRequestResource(MsgRequestResource pRequestResource) {
@@ -366,6 +458,10 @@ public sealed partial class DreamResourceManager {
                 });
                 return;
             }
+
+            // Asked for now: the preload need not send it again
+            if (_preloads.TryGetValue(pRequestResource.MsgChannel, out var preload))
+                preload.Queued.Remove(resource.Id);
 
             var channels = Math.Clamp(_cfg.GetCVar(OpenDreamCVars.ResourceChannels), 0, MsgResource.MaxChannels);
             var msg = new MsgResource {
