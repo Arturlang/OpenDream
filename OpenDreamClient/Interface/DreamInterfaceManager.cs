@@ -1,5 +1,6 @@
 ﻿using System.IO;
 using System.Text;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Threading.Tasks;
 using OpenDreamClient.Audio;
@@ -82,6 +83,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
     /// <summary>Test probe: the open browse() popups by window name</summary>
     public IReadOnlyDictionary<string, BrowsePopup> TestBrowsePopups => _browsePopups;
+
+    /// <summary>The browse() popup with this window id</summary>
+    public bool TryGetBrowsePopup(string id, [NotNullWhen(true)] out BrowsePopup? popup) {
+        return _browsePopups.TryGetValue(id, out popup);
+    }
     private Dictionary<WindowId, ControlWindow> ClydeWindowIdToControl { get; } = new();
     public CursorHolder Cursors { get; private set; } = default!;
 

@@ -1909,7 +1909,54 @@ def run_browsersc(case, golden):
     return fails
 
 
-CASES = {"browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+def tguiscale_run(p, scale):
+    """scenes/tguiscale at a UI scale: the page's report as a dict"""
+    events = HERE.parent / "scenes" / "tguiscale" / "events_od.txt"
+    events.unlink(missing_ok=True)
+    p.set_cvar("display.uiScale", scale)
+    p.command("open")
+    deadline, text = time.time() + 8, ""
+    while time.time() < deadline and "place=" not in text:
+        text = events.read_text("utf-8", "replace") if events.exists() else ""
+        time.sleep(0.1)
+    p.command('.winset "tgscale.is-visible=false"')
+    print(f"  tguiscale {scale}: {text.strip()}")
+    return dict(x.split("=", 1) for x in text.strip().split(";") if "=" in x)
+
+
+def run_tguiscale(case, golden):
+    """TGUI's window geometry at UI scale 1.25 (scenes/tguiscale). TGUI gives winset size and pos in display pixels:
+    CSS pixels times devicePixelRatio (OD's page has the UI scale as devicePixelRatio). It reads the place back as
+    screenLeft/screenTop times devicePixelRatio. OD took the size as UI units, so the window and the page were 1.25
+    times too big (the page 375x250 CSS pixels, not 300x200), and winget gave the size in UI units."""
+    p = Probe("odprobe")
+    odh("scene", case, 700, 500, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        for scale in (1.0, 1.25):
+            got = tguiscale_run(p, scale)
+            if "place" not in got:
+                fails.append(f"{case} {scale}: no report from the page")
+                continue
+            if got.get("inner") != "300x200":
+                fails.append(f"{case} {scale}: page {got.get('inner')} CSS px, want 300x200 (asked {got.get('asked')} display px, dpr {got.get('dpr')})")
+            if got.get("winget") != got.get("asked"):
+                fails.append(f"{case} {scale}: winget size {got.get('winget')}, want what was set: {got.get('asked')}")
+            want_place = f"{round(100 * scale)},{round(80 * scale)}"
+            if got.get("place") != want_place:
+                fails.append(f"{case} {scale}: screenLeft/Top * dpr {got.get('place')}, want the pos set: {want_place}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            p.set_cvar("display.uiScale", 0)
+        except ProbeError:
+            pass
+    return fails
+
+
+CASES = {"tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
