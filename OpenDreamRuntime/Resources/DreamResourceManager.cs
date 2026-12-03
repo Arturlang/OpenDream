@@ -313,6 +313,46 @@ public sealed partial class DreamResourceManager {
     /// <summary>Files go out on the resource channels in turn, so a download uses all of their windows</summary>
     private uint _nextResourceChannel;
 
+    // Per client: the resources it was sent without asking (a hash, or a small file's data)
+    private readonly Dictionary<INetChannel, HashSet<int>> _sentUnasked = new();
+    // Hashes of large resources, with the data they were made from
+    private readonly Dictionary<int, (byte[] Data, byte[] Hash)> _hashes = new();
+
+    private byte[] ResourceHash(DreamResource resource, byte[] data) {
+        if (_hashes.TryGetValue(resource.Id, out var known) && ReferenceEquals(known.Data, data))
+            return known.Hash;
+
+        var hash = CryptoGenericHashBlake2B.Hash(MsgResourceHash.HashLength, data, ReadOnlySpan<byte>.Empty);
+        _hashes[resource.Id] = (data, hash);
+        return hash;
+    }
+
+    /// <summary>
+    /// The icons of new appearances, sent before the appearances: the hash of a large file (the client reads it from
+    /// its disk cache) or a small file's data. Asked for when first drawn, each cost a round trip: a new body drew
+    /// its first frames without the icons not loaded yet.
+    /// </summary>
+    public void SendIcons(IEnumerable<INetChannel> channels, HashSet<int> resourceIds) {
+        foreach (var channel in channels) {
+            if (!_sentUnasked.TryGetValue(channel, out var sent))
+                _sentUnasked[channel] = sent = new();
+
+            foreach (var id in resourceIds) {
+                if (!sent.Add(id) || !TryLoadResource(id, out var resource) || resource.ResourceData is not { } data)
+                    continue;
+
+                if (data.Length >= MsgResourceHash.MinCachedSize)
+                    channel.SendMessage(new MsgResourceHash { ResourceId = id, Hash = ResourceHash(resource, data) });
+                else
+                    channel.SendMessage(new MsgResource { ResourceId = id, ResourceData = data });
+            }
+        }
+    }
+
+    public void ForgetChannel(INetChannel channel) {
+        _sentUnasked.Remove(channel);
+    }
+
     public void RxRequestResource(MsgRequestResource pRequestResource) {
         if (TryLoadResource(pRequestResource.ResourceId, out var resource)) {
             if(resource.ResourceData is null) {
@@ -322,7 +362,7 @@ public sealed partial class DreamResourceManager {
             if (!pRequestResource.Download && resource.ResourceData.Length >= MsgResourceHash.MinCachedSize) {
                 pRequestResource.MsgChannel.SendMessage(new MsgResourceHash {
                     ResourceId = resource.Id,
-                    Hash = CryptoGenericHashBlake2B.Hash(MsgResourceHash.HashLength, resource.ResourceData, ReadOnlySpan<byte>.Empty)
+                    Hash = ResourceHash(resource, resource.ResourceData)
                 });
                 return;
             }

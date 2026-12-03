@@ -40,6 +40,8 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     [Dependency] private AtomManager _atomManager = default!;
     [Dependency] private IPlayerManager _playerManager = default!;
     [Dependency] private IRobustSerializer _serializer = default!;
+    [Dependency] private Resources.DreamResourceManager _resourceManager = default!;
+    private readonly HashSet<int> _icons = new();
 
     public override void Initialize() {
         UpdatesOutsidePrediction = true;
@@ -73,6 +75,7 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     public void SendQueued() {
         lock (_lock) {
             if (_appearanceSendQueue.Count > 0) {
+                SendIcons(_appearanceSendQueue);
                 using var compressed = MsgAllAppearances.CompressAppearances(_appearanceSendQueue, _appearanceSendQueue.Count, _serializer);
 
                 RaiseNetworkEvent(new NewAppearancesEvent(compressed.ToArray()));
@@ -100,6 +103,30 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
         }
     }
 
+    /// <summary>The icon files of these appearances go to the clients first (see DreamResourceManager.SendIcons)</summary>
+    private void SendIcons(IEnumerable<ImmutableAppearance> appearances, ICommonSession? only = null) {
+        _icons.Clear();
+        foreach (var appearance in appearances) {
+            if (appearance.Icon is { } icon)
+                _icons.Add(icon);
+        }
+
+        if (_icons.Count == 0)
+            return;
+
+        var channels = new List<Robust.Shared.Network.INetChannel>();
+        if (only != null) {
+            channels.Add(only.Channel);
+        } else {
+            foreach (var session in _playerManager.Sessions) {
+                if (session.Status == SessionStatus.InGame)
+                    channels.Add(session.Channel);
+            }
+        }
+
+        _resourceManager.SendIcons(channels, _icons);
+    }
+
     private void OnPlayerStatusChanged(object? sender, SessionStatusEventArgs e) {
         if (e.NewStatus == SessionStatus.InGame) {
             //todo this is probably stupid slow
@@ -112,6 +139,7 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
                 }
 
                 Logger.GetSawmill("appearance").Debug($"Sending {sendData.Count} appearances to new player {e.Session.Name}");
+                SendIcons(sendData.Values, e.Session);
                 e.Session.Channel.SendMessage(new MsgAllAppearances(sendData));
             }
         }

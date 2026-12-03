@@ -81,6 +81,8 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         _netManager.Disconnect += (_, _) => {
             _loadingResources.Clear();
             _resourceCache.Clear();
+            _sentHashes.Clear();
+            _sentData.Clear();
             _pendingResourceLookups.Clear();
             _resourcePathToIdCache.Clear();
             lock (_browseRscLock) {
@@ -252,26 +254,38 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         return CryptoGenericHashBlake2B.Hash(MsgResourceHash.HashLength, data, ReadOnlySpan<byte>.Empty);
     }
 
-    private void RxResourceHash(MsgResourceHash message) {
-        if (!_loadingResources.ContainsKey(message.ResourceId))
-            return;
+    // Sent by the server before it was asked for: the hash of a large file, a small file's data (icons of new
+    // appearances). A load uses them with no round trip.
+    private readonly Dictionary<int, byte[]> _sentHashes = new();
+    private readonly Dictionary<int, byte[]> _sentData = new();
 
-        byte[]? data = null;
+    private byte[]? ReadCachedFile(int resourceId, byte[] hash) {
         try {
-            var path = RscCachePath(message.Hash);
-            if (_resourceManager.UserData.Exists(path)) {
-                data = _resourceManager.UserData.ReadAllBytes(path);
-                // A file cut short by a crash
-                if (!RscHash(data).SequenceEqual(message.Hash)) {
-                    data = null;
-                    _resourceManager.UserData.Delete(path);
-                }
-            }
+            var path = RscCachePath(hash);
+            if (!_resourceManager.UserData.Exists(path))
+                return null;
+
+            var data = _resourceManager.UserData.ReadAllBytes(path);
+            // A file cut short by a crash
+            if (RscHash(data).SequenceEqual(hash))
+                return data;
+
+            _resourceManager.UserData.Delete(path);
         } catch (IOException e) {
-            _sawmill.Warning($"Resource cache read failed for id {message.ResourceId}: {e.Message}");
-            data = null;
+            _sawmill.Warning($"Resource cache read failed for id {resourceId}: {e.Message}");
         }
 
+        return null;
+    }
+
+    private void RxResourceHash(MsgResourceHash message) {
+        if (!_loadingResources.ContainsKey(message.ResourceId)) {
+            if (!_resourceCache.ContainsKey(message.ResourceId))
+                _sentHashes[message.ResourceId] = message.Hash;
+            return;
+        }
+
+        var data = ReadCachedFile(message.ResourceId, message.Hash);
         if (data != null) {
             ResourceReceived(message.ResourceId, data);
             return;
@@ -281,6 +295,12 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     }
 
     private void RxResource(MsgResource message) {
+        if (!_loadingResources.ContainsKey(message.ResourceId)) {
+            if (!_resourceCache.ContainsKey(message.ResourceId))
+                _sentData[message.ResourceId] = message.ResourceData;
+            return;
+        }
+
         // A file made while the game runs is not in the server's list: it would be deleted at the next connect
         if (message.ResourceData.Length >= MsgResourceHash.MinCachedSize && _liveHashes != null) {
             try {
@@ -330,6 +350,8 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     }
 
     private void RxResourceUpdateNotification(MsgNotifyResourceUpdate message) {
+        _sentHashes.Remove(message.ResourceId);
+        _sentData.Remove(message.ResourceId);
         if (!_loadingResources.ContainsKey(message.ResourceId) && _resourceCache.TryGetValue(message.ResourceId, out var cached)) { //either we're already requesting it, or we don't have it so don't need to update
             _sawmill.Debug($"Resource id {message.ResourceId} was updated, reloading");
             _loadingResources[message.ResourceId] = new LoadingResourceEntry(cached.GetType());
@@ -375,11 +397,28 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             return;
         }
 
+        // Sent before it was asked for
+        if (_sentData.Remove(resourceId, out var sentData)) {
+            onLoadCallback((T)LoadResourceFromData(typeof(T), resourceId, sentData));
+            return;
+        }
+
+        var download = false;
+        if (_sentHashes.Remove(resourceId, out var sentHash) && !_loadingResources.ContainsKey(resourceId)) {
+            var cached = ReadCachedFile(resourceId, sentHash);
+            if (cached != null) {
+                onLoadCallback((T)LoadResourceFromData(typeof(T), resourceId, cached));
+                return;
+            }
+
+            download = true; // Not on disk: the hash would only come again
+        }
+
         // File does not exist locally. Send a request to the server.
         if (!_loadingResources.ContainsKey(resourceId)) {
             _loadingResources[resourceId] = new LoadingResourceEntry(typeof(T));
 
-            var msg = new MsgRequestResource { ResourceId = resourceId };
+            var msg = new MsgRequestResource { ResourceId = resourceId, Download = download };
             _netManager.ClientSendMessage(msg);
 
             var timeout = _cfg.GetCVar(OpenDreamCVars.DownloadTimeout);
