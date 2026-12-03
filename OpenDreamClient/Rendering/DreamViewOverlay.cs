@@ -268,6 +268,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         _perfWatch.Restart();
 
+        // The map's style each frame, not only at the first maptext: its fonts are fetched before a maptext needs them
+        if (_interfaceManager.DefaultMap is {} styleMap) {
+            _mapTextRenderer.SetMapStyle(styleMap.MapDescriptor.Style.Value,
+                styleMap.MapDescriptor.FontFamily.Value, (int)styleMap.MapDescriptor.FontSize.Value);
+        }
+
         //Main drawing of sprites happens here
         try {
             var viewportSize = (Vector2i)(args.Viewport.Size / args.Viewport.RenderScale);

@@ -88,6 +88,8 @@ public sealed class MapTextRenderer {
         _mapFontFamily = family;
         _mapFontSize = size;
         _fontCache.Clear();
+        if (family != null && !_fontFamilies.ContainsKey(family))
+            RequestFontFamily(family);
     }
 
     /// <summary>
@@ -122,6 +124,18 @@ public sealed class MapTextRenderer {
                 _classRules[name] = _classRules.TryGetValue(name, out var existing)
                     ? existing + ";" + body
                     : body;
+            }
+
+            // Fetch the fonts the classes name now, as BYOND has them from the start. Fetched at the first maptext
+            // in them, that maptext was drawn in the default face until the font came (TGMC's HUD after a swap).
+            foreach (var declaration in body.Split(';')) {
+                var colon = declaration.IndexOf(':');
+                if (colon < 0 || !declaration[..colon].Trim().Equals("font-family", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var family = ParseFontFamily(declaration[(colon + 1)..]);
+                if (family != null && !_fontFamilies.ContainsKey(family))
+                    RequestFontFamily(family);
             }
 
             i = close + 1;

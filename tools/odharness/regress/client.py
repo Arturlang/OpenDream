@@ -1364,6 +1364,46 @@ def run_bodyswap(case, golden):
     return fails
 
 
+def run_mapfont(case, golden):
+    """HUD maptext in a font of the game (scenes/mapfont): the first frame that shows the text must be the same as the
+    frames after it. OD fetched a font when a maptext first used it and drew the text in the default face until it
+    came (TGMC's observer buttons on the first aghost: "28:5" over "1", big, for a tick). The font has a new name
+    each run, so a reused client has not seen it."""
+    import shutil, threading
+    from PIL import Image, ImageChops
+    scene = HERE.parent / "scenes" / "mapfont"
+    name = f"F{int(time.time() * 1000) % 10**9}"
+    fonts = scene / "fonts"
+    shutil.rmtree(fonts, ignore_errors=True)
+    fonts.mkdir()
+    shutil.copy(HERE.parent.parent.parent / "Resources" / "Fonts" / "NotoSans-Italic.ttf", fonts / f"{name}.ttf")
+    (scene / "font.dm").write_text(f'#define FONT_NAME "{name}"\n#define FONT_FILE \'fonts/{name}.ttf\'\n', "utf-8")
+    (scene / "go.txt").unlink(missing_ok=True)
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "mapfont", 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    p.wait_ready()
+    time.sleep(0.5)
+    dump = {}
+    t = threading.Thread(target=lambda: dump.update(p.framedump(240, 20)))
+    t.start()
+    time.sleep(0.3)
+    (scene / "go.txt").write_text("1", "utf-8")
+    t.join()
+    frames = sorted((p.dir / "framedump").glob("*.png"))
+    looks = []  # distinct looks in order, each with its first frame
+    for f in frames:
+        im = Image.open(f).convert("RGB")
+        if not looks or ImageChops.difference(im, looks[-1][1]).getbbox():
+            looks.append((f.name, im))
+    print(f"  {case}: {len(frames)} kept frames, looks {[n for n, _ in looks]}")
+    if len(looks) < 2:
+        return [f"{case}: the text did not show in {dump.get('ms', 0):.0f} ms"]
+    if len(looks) > 2:
+        return [f"{case}: the text showed in {len(looks) - 1} looks, want 1 (first {looks[1][0]}, then {looks[2][0]}): "
+                f"see {p.dir / 'framedump'}"]
+    return []
+
+
 def run_jitter(case, golden):
     """A short animated move (scenes/jitter: TGMC's do_jitter_animation with set moves, down to 1 px). Each arrow must
     move in each 3 s cycle. OD cut the animated offset to a whole pixel toward zero, so a 1 px move never showed
@@ -1519,7 +1559,7 @@ CASES = {"bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "screen_layout": ru
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
          "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
-         "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc}
+         "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont}
 
 
 def main(a):
