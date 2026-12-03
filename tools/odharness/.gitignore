@@ -24,3 +24,5 @@ scenes/t2f/res.txt
 scenes/**/hover_*.txt
 scenes/mobswap/o*.dmi
 scenes/*/go.txt
+scenes/mapfont/font.dm
+scenes/mapfont/fonts/

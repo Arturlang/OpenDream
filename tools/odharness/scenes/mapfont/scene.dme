@@ -1,0 +1,4 @@
+// HUD maptext in a font of the game (case "mapfont"). font.dm is written by the client case.
+#include "skin.dmf"
+#include "font.dm"
+#include "scene.dm"
