@@ -27,6 +27,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
     public static ShaderInstance ColorInstance = default!;
     private ShaderInstance _edgeBleedInstance = default!;
     private ShaderInstance _srgbDecodeInstance = default!;
+    /// <summary>Draws a world texture (raw sRGB bytes) into the sRGB screen unchanged</summary>
+    public ShaderInstance SrgbDecodeShader => _srgbDecodeInstance;
     private ShaderInstance _blendOverlayPremultInstance = default!;
     private ShaderInstance _debugBlitInstance = default!;
 

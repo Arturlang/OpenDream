@@ -179,8 +179,12 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
                 ? MapControlFullSize
                 : drawBox.Size;
             var content = dreamOverlay.RenderScreenObjectsForMapControl(handle.DrawingHandleWorld, fullSize, MapControlId);
-            if (content != null)
+            if (content != null) {
+                // The content holds raw sRGB bytes, as the main map's: decode, or the screen encodes them again
+                handle.DrawingHandleScreen.UseShader(dreamOverlay.SrgbDecodeShader);
                 DrawMapControlContent(handle.DrawingHandleScreen, content, drawBox, fullSize);
+                handle.DrawingHandleScreen.UseShader(null);
+            }
         } else {
             handle.DrawingHandleScreen.DrawTextureRect(texture, drawBox);
         }

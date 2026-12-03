@@ -55,5 +55,7 @@ call("?prefready=1");
 		var/obj/O = new
 		O.appearance = mob.appearance
 		O.dir = D
+		// A dark grey tile (40,40,40): the control must show the icon's bytes, not lighter
+		O.underlays += image('arrow.dmi', icon_state = "floor")
 		O.screen_loc = "prefmap:[pos],1"
 		screen += O
