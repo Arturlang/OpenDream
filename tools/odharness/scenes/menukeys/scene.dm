@@ -1,7 +1,8 @@
-// Keys in the right-click menu. The tile east of the player holds apple, apricot and banana (drawn in that order,
-// top first) on a floor, so the menu reads: apple, apricot, banana, floor. Each takes the verbs Alpha, Another,
+// Keys in the right-click menu. The tile east of the player holds pear, plum and banana (drawn in that order,
+// top first) on a floor, so the menu reads: pear, plum, banana, floor. Each takes the verbs Alpha, Another,
 // Beta and Gamma. drive.py writes go.txt with a step number before it opens the menu; a verb that runs notes
 // "N call=<verb> <target>" in events_<engine>.txt.
+// The Any macro notes "N key=<key>" for each key the game gets (W, A, S, D go to the game with a menu open).
 #ifdef OPENDREAM
 #define ENGINE "od"
 #else
@@ -38,10 +39,10 @@ var/global/step = 0
 	loc = locate(4, 4, 1)
 	fdel("events_[ENGINE].txt")
 	var/obj/thing/T = new(locate(5, 4, 1))
-	T.name = "apple"
+	T.name = "pear"
 	T.layer = 5
 	T = new(locate(5, 4, 1))
-	T.name = "apricot"
+	T.name = "plum"
 	T.layer = 4
 	T = new(locate(5, 4, 1))
 	T.name = "banana"
@@ -75,3 +76,8 @@ var/global/step = 0
 /mob/proc/gamma(atom/A as obj|mob|turf in view())
 	set name = "Gamma"
 	note("[step] call=Gamma [A.name]")
+
+/client/verb/KeyDown(_key as text)
+	set instant = TRUE
+	set hidden = TRUE
+	note("[step] key=[_key]")

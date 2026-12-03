@@ -1174,13 +1174,16 @@ def run_menukeys(case, golden):
     """Keys in the right-click menu (scenes/menukeys/drive.py): letters, arrows, Enter, Esc. BYOND's menu is a native
     Windows menu; OD's took no keys. Checked against BYOND's recording (golden/client_menukeys.json) where it exists,
     else against Windows menu rules (golden/client_menukeys_assumed.json, not recorded on BYOND). BYOND draws the
-    entries of the first menu itself, so the recording has no names for them: only their count is compared."""
+    entries of the first menu itself, so the recording has no names for them: only their count is compared.
+    The letter steps of the 2026-12-02 recording are not in the golden: they showed no effect of letters in the first
+    menu, but the user sees letters select there on BYOND. W, A, S and D go to the game ("keys"), not to the menu:
+    the user's choice, not BYOND's rule (a key goes through only when no entry starts with it)."""
     def same(key, got, want):
         if key.endswith(" menus") and got and want and all(i == "" for i in want[0]["items"]):
             got = [{**got[0], "items": [""] * len(got[0]["items"])}] + got[1:]
         return got == want
 
-    return run_drive_case(case, golden, (400, 400), ("menus", "calls"), Probe("odprobe").cvar, same)
+    return run_drive_case(case, golden, (400, 400), ("menus", "calls", "keys"), Probe("odprobe").cvar, same)
 
 
 def run_jitter(case, golden):
