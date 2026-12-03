@@ -69,7 +69,7 @@ class Sampler:
 
 def spawn_server(engine, cwd, dmb_or_json, log, params=""):
     if engine == "od":
-        args = [str(odh.OD / "bin/Content.Server/OpenDreamServer.exe"), "--cvar", f"net.port={procs.OD_PORT}",
+        args = [str(odh.OD / "bin/Content.Server/OpenDreamServer.exe"), *odh.LOCAL_ONLY, "--cvar", f"net.port={procs.OD_PORT}",
                 "--cvar", f"opendream.topic_port={procs.OD_TOPIC}", "--cvar", f"opendream.json_path={dmb_or_json}"]
         if params:
             args += ["--cvar", f"opendream.world_params={params}"]

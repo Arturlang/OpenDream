@@ -131,7 +131,7 @@ def run_engine(engine, suite, timeout, resume=False):
         if out.exists():
             out.unlink()
         if engine == "od":
-            args = [str(odh.OD / "bin/Content.Server/OpenDreamServer.exe"), "--cvar", f"net.port={procs.OD_PORT}",
+            args = [str(odh.OD / "bin/Content.Server/OpenDreamServer.exe"), *odh.LOCAL_ONLY, "--cvar", f"net.port={procs.OD_PORT}",
                     "--cvar", f"opendream.topic_port={procs.OD_TOPIC}", "--cvar", f"opendream.json_path={d / 'scene.json'}"]
         else:
             args = [str(odh.BYOND / "dreamdaemon.exe"), "scene.dmb", str(procs.BY_PORT), "-trusted", "-invisible"]

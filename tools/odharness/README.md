@@ -76,6 +76,9 @@ BYOND only (no OpenDream build), and a short animated capture of a running scene
 `--by-port N --dme FILE` runs a BYOND-only side copy with its own state keys, so an open scene keeps running
 (`stop scene-side` ends side copies).
 
+OD servers started by the harness listen on 127.0.0.1 only (no Windows Firewall prompt per exe path);
+`ODH_PUBLIC=1` in the environment lets other machines connect.
+
 `ODH_SLOT=N` (1, 2, ...) in the environment runs a second harness beside this one (another worktree of the
 repository): its own ports (+40 a slot) and client data folders. Each worktree has its own `state.json`.
 

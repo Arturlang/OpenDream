@@ -46,6 +46,9 @@ BYOND = Path(os.environ.get("BYOND_BIN", r"C:\Program Files (x86)\BYOND\bin"))
 # data folders (probe.slot_name)
 SLOT = int(os.environ.get("ODH_SLOT", "0"))
 OD_PORT, OD_TOPIC, BY_PORT, METRICS = (p + 40 * SLOT for p in (26400, 26401, 25999, 44880))
+# An OD server listens on loopback only: Windows Firewall asks about each new exe path that listens on the
+# network, and its prompt covers the windows the tests click. ODH_PUBLIC=1 lets other machines connect.
+LOCAL_ONLY = [] if os.environ.get("ODH_PUBLIC") else ["--cvar", "net.bindto=127.0.0.1", "--cvar", "status.enabled=false"]
 WIN32 = HERE / "win32.ps1"
 
 
@@ -138,7 +141,7 @@ def cmd_od_server(a):
     wait = a[a.index("--wait") + 1] if "--wait" in a else r"Initializations complete"
     log = OUT / "od_server.log"
     pid = spawn([str(OD / "bin/Content.Server/OpenDreamServer.exe"),
-                 "--cvar", f"net.port={OD_PORT}", "--cvar", f"opendream.topic_port={OD_TOPIC}",
+                 *LOCAL_ONLY, "--cvar", f"net.port={OD_PORT}", "--cvar", f"opendream.topic_port={OD_TOPIC}",
                  "--cvar", f"opendream.json_path={js}", "--cvar", "metrics.enabled=true",
                  "--cvar", f"metrics.port={METRICS}", *cvars(a)], log, game, envs(a))
     s = load(); s.update(od_server=pid, od_server_log=str(log), game=str(game)); save(s)
@@ -547,7 +550,7 @@ def cmd_scene(a):
         cmd_shot([name + "".join("_" + x for x in defs), "by"])
         return
     s["scene_od_server"] = spawn([str(OD / "bin/Content.Server/OpenDreamServer.exe"),
-                                  "--cvar", f"net.port={SCENE_OD_PORT}", "--cvar", f"opendream.topic_port={SCENE_OD_TOPIC}",
+                                  *LOCAL_ONLY, "--cvar", f"net.port={SCENE_OD_PORT}", "--cvar", f"opendream.topic_port={SCENE_OD_TOPIC}",
                                   "--cvar", f"opendream.json_path={d / 'scene.json'}"], OUT / "scene_od_server.log", d)
     if not od_only:
         s[PREFIX + "by_server"] = spawn([str(BYOND / "dreamdaemon.exe"), dmb, str(by_port), "-trusted", "-invisible"],
@@ -655,7 +658,7 @@ def cmd_bench(a):
 
     runs = {
         "byond": ([str(BYOND / "dreamdaemon.exe"), "scene.dmb", str(SCENE_BY_PORT), "-trusted", "-invisible"], "scene_by_server"),
-        "od": ([str(OD / "bin/Content.Server/OpenDreamServer.exe"), "--cvar", f"net.port={SCENE_OD_PORT}",
+        "od": ([str(OD / "bin/Content.Server/OpenDreamServer.exe"), *LOCAL_ONLY, "--cvar", f"net.port={SCENE_OD_PORT}",
                 "--cvar", f"opendream.topic_port={SCENE_OD_TOPIC}", "--cvar", f"opendream.json_path={d / 'scene.json'}"], "scene_od_server"),
     }
     for engine, (args, key) in runs.items():
