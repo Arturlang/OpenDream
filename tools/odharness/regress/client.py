@@ -1877,7 +1877,39 @@ def run_tguifirst(case, golden):
     return fails
 
 
-CASES = {"bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+def run_browsersc(case, golden):
+    """browse_rsc() files a page asks for (scenes/browsersc, 50 ms lag). sheet: a cache entry made as TGMC makes
+    spritesheet_chat.css (text2file, fcopy_rsc, fdel): OD's entry read the deleted file and sent nothing, and the chat
+    asked for it each 0.5 s for the whole session. never: a file that never comes must give 404 at once; each ask
+    blocked the browser's IO thread 100 ms. big: asked for just after its browse_rsc, data still on the way: OD gave
+    404 at once (TGUI then tries again 0.5 s later)."""
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    events.unlink(missing_ok=True)
+    odh("scene", case, 500, 400, "--od-only", "--wait", 0, "--server-cvar", "net.fakelagmin=0.05")
+    deadline, text = time.time() + 15, ""
+    while time.time() < deadline and "big=" not in text:
+        text = events.read_text("utf-8", "replace") if events.exists() else ""
+        time.sleep(0.1)
+    print(f"  {case}: {text.strip()}")
+    got = dict(x.split("=", 1) for x in text.strip().split(";") if "=" in x)
+    if "big" not in got:
+        return [f"{case}: no result from the page in 15 s: {text.strip()[:300]!r}"]
+    fails = []
+    if got.get("sheet") != "37px":
+        fails.append(f"{case}: sheet style width {got.get('sheet')!r}, want '37px' (the fcopy_rsc'd stylesheet did not come)")
+    never = [tuple(int(v) for v in x.split("/")) for x in got.get("never", "").split(",") if x]
+    if any(s != 404 for s, _, _ in never):
+        fails.append(f"{case}: a file that never comes gave {[s for s, _, _ in never]}, want 404 each time")
+    slow = [ms for _, _, ms in never[1:] if ms >= 50]
+    if slow:
+        fails.append(f"{case}: asks after the first for a file that never comes took {slow} ms, want < 50: {got['never']}")
+    s, n, ms = (int(v) for v in got["big"].split("/"))
+    if s != 200 or n < 50000:
+        fails.append(f"{case}: a file on its way gave {s} with {n} bytes after {ms} ms, want 200 and the whole file")
+    return fails
+
+
+CASES = {"browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,

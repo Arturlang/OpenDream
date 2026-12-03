@@ -10,6 +10,7 @@ using Robust.Shared.Asynchronous;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using SpaceWizards.Sodium;
 
@@ -62,8 +63,10 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
 
     private ISawmill _sawmill = default!;
 
+    /// <summary>Files the server sent with browse_rsc() whose data is on its way</summary>
     private readonly HashSet<string> _activeBrowseRscRequests = new();
-    private readonly Dictionary<string, DateTime> _lastSpeculativeBrowseRscRequest = new();
+    /// <summary>Files the browser asked for before a browse_rsc(): asked of the server once</summary>
+    private readonly HashSet<string> _speculativeBrowseRscRequests = new();
     private readonly object _browseRscLock = new();
 
     private static string NormalizeCacheFilename(string filename) {
@@ -97,7 +100,8 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             _resourcePathToIdCache.Clear();
             lock (_browseRscLock) {
                 _activeBrowseRscRequests.Clear();
-                _lastSpeculativeBrowseRscRequest.Clear();
+                _speculativeBrowseRscRequests.Clear();
+                Monitor.PulseAll(_browseRscLock);
             }
 
             _cacheDirectory = default;
@@ -135,11 +139,6 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         if(_resourceManager.UserData.Exists(cacheFilePath) && GetFileHash(cacheFilePath).SequenceEqual(message.DataHash)){
             _sawmill.Verbose($"Cache hit for {filename}");
         } else {
-            var requestAlreadyActive = false;
-            lock (_browseRscLock) {
-                requestAlreadyActive = !_activeBrowseRscRequests.Add(filename);
-            }
-
             if (_resourceManager.UserData.Exists(cacheFilePath)) {
                 _sawmill.Debug($"Cache hit for {filename} but hashes did not match (hash: {BitConverter.ToString(GetFileHash(cacheFilePath))}). Re-requesting!");
                 _resourceManager.UserData.Delete(cacheFilePath);
@@ -147,12 +146,11 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
                 _sawmill.Debug($"Cache miss for {filename}, requesting from server.");
             }
 
-            // A browser subresource can request a file before the server has permitted it with browse_rsc().
-            // That speculative request can sit in _activeBrowseRscRequests without producing data. When the
-            // authoritative browse_rsc() announcement arrives, ask again even if the speculative request is
-            // still marked active.
-            if (requestAlreadyActive)
-                _sawmill.Debug($"Browse_rsc announcement arrived while {filename} already had an active request. Re-requesting now that it is permitted.");
+            // The file is on its way: a browser request for it waits for it (EnsureCacheFile)
+            lock (_browseRscLock) {
+                _activeBrowseRscRequests.Add(filename);
+                Monitor.PulseAll(_browseRscLock);
+            }
 
             _netManager.ServerChannel?.SendMessage(new MsgBrowseResourceRequest { Filename = filename });
         }
@@ -168,17 +166,14 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     private void RxBrowseResourceResponse(MsgBrowseResourceResponse message) {
         var filename = NormalizeCacheFilename(message.Filename);
 
-        bool expected;
-        lock (_browseRscLock) {
-            expected = _activeBrowseRscRequests.Remove(filename);
-            _lastSpeculativeBrowseRscRequest.Remove(filename);
-        }
-
-        if (!expected)
-            _sawmill.Debug($"Received a browse_rsc response for a file we were no longer waiting for: {filename}");
-
         EnsureCacheDirectory();
         CreateCacheFile(filename, message.Data);
+
+        lock (_browseRscLock) {
+            _activeBrowseRscRequests.Remove(filename);
+            _speculativeBrowseRscRequests.Remove(filename);
+            Monitor.PulseAll(_browseRscLock);
+        }
     }
 
     /// <summary>
@@ -581,11 +576,12 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     }
 
     /// <summary>
-    /// Blocking check for the existence of a cached file from `browse_rsc()`. Returns true when the file is ready, or returns false if the file is not ready within timeoutSeconds.
+    /// Blocking check for a cached file from `browse_rsc()`, on the browser's request thread.
+    /// A file sent with browse_rsc() whose data is on its way: wait up to timeoutSeconds.
+    /// A file not sent yet: ask the server once and wait up to 100 ms; later asks give false at once.
     /// </summary>
     /// <param name="filename">filepath of the cached resource (eg `./foo.png`)</param>
-    /// <param name="timeoutSeconds">how long to block for while waiting for the resource. Default 5 seconds.</param>
-    /// <returns></returns>
+    /// <param name="timeoutSeconds">how long to wait for a file on its way</param>
     public bool EnsureCacheFile(string filename, int timeoutSeconds = 5) {
         filename = NormalizeCacheFilename(filename);
         var actualPath = GetCacheFilePath(filename);
@@ -593,43 +589,32 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             return true;
         }
 
+        var start = DateTime.UtcNow;
+        var onWayEnd = start.AddSeconds(timeoutSeconds);
+        var askEnd = start;
         lock (_browseRscLock) {
-            if (_activeBrowseRscRequests.Add(filename)) {
-                var now = DateTime.UtcNow;
-                if (_lastSpeculativeBrowseRscRequest.TryGetValue(filename, out var lastRequest) &&
-                    now - lastRequest < TimeSpan.FromSeconds(2)) {
-                    _activeBrowseRscRequests.Remove(filename);
-                    return false;
-                }
+            if (!_activeBrowseRscRequests.Contains(filename) && _speculativeBrowseRscRequests.Add(filename)) {
+                // The browser can ask before the browse_rsc() message is here. The server answers when it permits
+                // the file (now for a resource ref, else at its browse_rsc()).
+                askEnd = start.AddMilliseconds(100);
+                _taskManager.RunOnMainThread(() =>
+                    _netManager.ServerChannel?.SendMessage(new MsgBrowseResourceRequest { Filename = filename }));
+            }
 
-                _lastSpeculativeBrowseRscRequest[filename] = now;
+            while (true) {
+                if (_resourceManager.UserData.Exists(actualPath))
+                    return true;
 
-                // The embedded browser can request subresources before the browse_rsc()
-                // announcement packet has been processed locally. Ask the server; it
-                // will only answer if this file was actually permitted.
-                _netManager.ServerChannel?.SendMessage(new MsgBrowseResourceRequest { Filename = filename });
-            } else {
-                _sawmill.Debug($"Cache was ensured for {filename}, but it is already waiting for browse_rsc data.");
-                return false;
+                var end = _activeBrowseRscRequests.Contains(filename) ? onWayEnd : askEnd;
+                var left = end - DateTime.UtcNow;
+                if (left <= TimeSpan.Zero)
+                    break;
+
+                Monitor.Wait(_browseRscLock, left);
             }
         }
 
-        // Browser subresource requests run on CEF's request path, so keep speculative
-        // waits short. A later browse_rsc() announcement will re-request even while
-        // this filename is marked active.
-        DateTime thresholdTime = DateTime.Now.AddMilliseconds(100);
-        while (!_resourceManager.UserData.Exists(actualPath) && DateTime.Now < thresholdTime) {
-            Task.Delay(10).GetAwaiter().GetResult();
-        }
-
-        if (_resourceManager.UserData.Exists(actualPath))
-            return true;
-
-        lock (_browseRscLock) {
-            _activeBrowseRscRequests.Remove(filename);
-        }
-
-        _sawmill.Debug($"Cache was ensured for {filename}, but it did not arrive after requesting it from the server.");
+        _sawmill.Debug($"Cache was ensured for {filename}, but it is not here after {(DateTime.UtcNow - start).TotalMilliseconds:F0} ms.");
         return false;
     }
 

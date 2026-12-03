@@ -26,3 +26,4 @@ scenes/mobswap/o*.dmi
 scenes/*/go.txt
 scenes/mapfont/font.dm
 scenes/mapfont/fonts/
+scenes/browsersc/data/

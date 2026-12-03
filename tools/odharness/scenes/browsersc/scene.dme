@@ -1,0 +1,3 @@
+// browse_rsc() files a page asks for: one made from a deleted file, one that never comes, one on the way
+#include "skin.dmf"
+#include "scene.dm"
