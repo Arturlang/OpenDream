@@ -231,9 +231,13 @@ internal sealed class BrowsePopup {
             case "pos":
                 SetPosition(new DMFPropertyPos(value).Vector);
                 break;
-            case "size":
-                SetSize(new DMFPropertySize(value).Vector);
+            case "size": {
+                // Display pixels, as pos (TGUI: CSS pixels times devicePixelRatio, which is the UI scale)
+                var pixels = new DMFPropertySize(value).Vector;
+                var scale = UIScale;
+                SetSize(new Vector2i((int)MathF.Round(pixels.X / scale), (int)MathF.Round(pixels.Y / scale)));
                 break;
+            }
             case "is-visible":
                 _visibilitySet = true;
                 SetVisible(new DMFPropertyBool(value).Value);
@@ -261,7 +265,9 @@ internal sealed class BrowsePopup {
             case "outer-size": {
                 // A window that is not laid out yet has no size, so it gives the size it was given
                 var size = _window.Size - new Vector2(0, _window.TitlebarHeight);
-                value = new DMFPropertySize(size.X > 0 && size.Y > 0 ? size : _size);
+                if (size.X <= 0 || size.Y <= 0)
+                    size = _size;
+                value = new DMFPropertySize(new Vector2i((int)MathF.Round(size.X * UIScale), (int)MathF.Round(size.Y * UIScale)));
                 return true;
             }
             case "is-visible":
@@ -292,6 +298,9 @@ internal sealed class BrowsePopup {
                 return WindowElement.TryGetProperty(property, out value);
         }
     }
+
+    /// <summary>Display pixels per UI unit, also before the window is in the tree</summary>
+    private float UIScale => _window.Root?.UIScale ?? IoCManager.Resolve<IUserInterfaceManager>().RootControl.UIScale;
 
     private void SetPosition(Vector2i position) {
         _settleClock.Restart();

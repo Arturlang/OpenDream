@@ -281,19 +281,23 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                 }
             }
 
-            defineWindowNumber("screenLeft", function() { return geometry.x; });
-            defineWindowNumber("screenTop", function() { return geometry.y; });
-            defineWindowNumber("screenX", function() { return geometry.x; });
-            defineWindowNumber("screenY", function() { return geometry.y; });
+            // The geometry is in display pixels; the page gives CSS pixels. TGUI multiplies by devicePixelRatio
+            // (the UI scale) to get display pixels again.
+            function css(v) { return v / (window.devicePixelRatio || 1); }
+
+            defineWindowNumber("screenLeft", function() { return css(geometry.x); });
+            defineWindowNumber("screenTop", function() { return css(geometry.y); });
+            defineWindowNumber("screenX", function() { return css(geometry.x); });
+            defineWindowNumber("screenY", function() { return css(geometry.y); });
 
             try {
                 Object.defineProperty(MouseEvent.prototype, "screenX", {
                     configurable: true,
-                    get: function() { return geometry.x + this.clientX; }
+                    get: function() { return css(geometry.x) + this.clientX; }
                 });
                 Object.defineProperty(MouseEvent.prototype, "screenY", {
                     configurable: true,
-                    get: function() { return geometry.y + this.clientY; }
+                    get: function() { return css(geometry.y) + this.clientY; }
                 });
             } catch (err) {
             }
@@ -311,10 +315,10 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                 }
             }
 
-            defineScreenNumber("width", function() { return screenDims.w; });
-            defineScreenNumber("height", function() { return screenDims.h; });
-            defineScreenNumber("availWidth", function() { return screenDims.w; });
-            defineScreenNumber("availHeight", function() { return screenDims.h; });
+            defineScreenNumber("width", function() { return css(screenDims.w); });
+            defineScreenNumber("height", function() { return css(screenDims.h); });
+            defineScreenNumber("availWidth", function() { return css(screenDims.w); });
+            defineScreenNumber("availHeight", function() { return css(screenDims.h); });
             defineScreenNumber("availLeft", function() { return 0; });
             defineScreenNumber("availTop", function() { return 0; });
 
@@ -1342,6 +1346,20 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         }
 
         foreach (var id in ids) {
+            // A popup's window gives its geometry in display pixels (see BrowsePopup)
+            if (InterfaceManager is DreamInterfaceManager manager && manager.TryGetBrowsePopup(id, out var popup)) {
+                foreach (var property in properties) {
+                    if (property is "size" or "inner-size" or "outer-size" &&
+                        popup.TryGetProperty(property, out var popupValue) && popupValue != null) {
+                        Add(prefixed ? $"{id}.{property}" : property, WingetValueJson(popup.WindowElement, property, popupValue));
+                    } else if (popup.WindowElement.TryGetProperty(property, out var value)) {
+                        Add(prefixed ? $"{id}.{property}" : property, WingetValueJson(popup.WindowElement, property, value));
+                    }
+                }
+
+                continue;
+            }
+
             var element = InterfaceManager.FindElementWithId(id);
             if (element == null) {
                 foreach (var property in properties)
