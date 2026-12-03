@@ -95,7 +95,7 @@
 	proc/MeasureText(text, style, width=0)
 
 	proc/Move(loc, dir)
-		mob.Move(loc, dir)
+		return mob.Move(loc, dir)
 
 	verb/North()
 		set name = ".north"
