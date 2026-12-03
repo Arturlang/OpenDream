@@ -362,22 +362,40 @@ public sealed partial class DreamResourceManager {
 
         var rate = _cfg.GetCVar(OpenDreamCVars.PreloadRate) * 1024.0;
         var total = _cfg.GetCVar(OpenDreamCVars.PreloadRateTotal) * 1024.0;
-        var done = _preloads.Update(seconds, rate, total, (channel, id) => {
-            if (_resourceCache[id].ReadDataUnheld() is not { } data)
-                return 0;
-
-            channel.SendMessage(new MsgResource {
-                ResourceId = id, ResourceData = data, Preload = true,
-                Channel = MsgResource.PreloadChannel + (int)(_nextPreloadChannel++ % MsgResource.PreloadChannels)
-            });
-            return data.Length;
-        });
+        var done = _preloads.Update(seconds, rate, total, ReadPreloadFile, SendPreloadFile);
 
         if (done == null)
             return;
 
         foreach (var (channel, preload) in done)
             _sawmill.Info($"Preload for {channel} done: {preload.FilesSent} files, {preload.BytesSent / 1024} KB in {preload.Clock.Elapsed.TotalSeconds:0.0} s; game thread {preload.GameMs:0} ms, at most {preload.MaxMs:0.0} ms in a tick");
+    }
+
+    private Task<byte[]?> ReadPreloadFile(int id) {
+        var resource = _resourceCache[id];
+        return Task.Run(resource.ReadDataUnheld);
+    }
+
+    /// <summary>
+    /// On a preload channel with no file waiting for its window. Else false: a client on a slow link does not get
+    /// more queued than its link takes, so the server does not hold the files in memory.
+    /// </summary>
+    private bool SendPreloadFile(INetChannel channel, int id, byte[] data) {
+        for (var i = 0; i < MsgResource.PreloadChannels; i++) {
+            var msg = new MsgResource {
+                ResourceId = id, ResourceData = data, Preload = true,
+                Channel = MsgResource.PreloadChannel + (int)((_nextPreloadChannel + i) % MsgResource.PreloadChannels)
+            };
+
+            if (!channel.CanSendImmediately(msg.DeliveryMethod, msg.SequenceChannel))
+                continue;
+
+            channel.SendMessage(msg);
+            _nextPreloadChannel += (uint)i + 1;
+            return true;
+        }
+
+        return false;
     }
 
     private uint _nextPreloadChannel;
@@ -423,7 +441,9 @@ public sealed partial class DreamResourceManager {
 
     public void ForgetChannel(INetChannel channel) {
         _sentUnasked.Remove(channel);
-        _preloads.Stop(channel);
+        var left = _preloads.Stop(channel);
+        if (left >= 0)
+            _sawmill.Info($"Preload for {channel} stopped: the client left, {left} files not sent");
     }
 
     public void RxRequestResource(MsgRequestResource pRequestResource) {

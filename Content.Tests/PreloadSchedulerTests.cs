@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using NUnit.Framework;
 using OpenDreamRuntime.Resources;
 
@@ -12,8 +13,11 @@ namespace Content.Tests;
 [TestFixture]
 public sealed class PreloadSchedulerTests {
     private const int FileSize = 10 * 1024;
+    private static readonly byte[] Data = new byte[FileSize];
 
     private static IEnumerable<(int, int)> Files(int count) => Enumerable.Range(1, count).Select(i => (i, FileSize));
+
+    private static Task<byte[]?> Read(int id) => Task.FromResult<byte[]?>(Data);
 
     /// <summary>Runs 10 s of 50 ms ticks and gives the KB per second each client got</summary>
     private static Dictionary<string, double> Run(double rateKb, double totalKb, params string[] clients) {
@@ -25,9 +29,9 @@ public sealed class PreloadSchedulerTests {
         }
 
         for (var tick = 0; tick < 200; tick++) {
-            scheduler.Update(0.05, rateKb * 1024, totalKb * 1024, (client, _) => {
-                bytes[client] += FileSize;
-                return FileSize;
+            scheduler.Update(0.05, rateKb * 1024, totalKb * 1024, Read, (client, _, data) => {
+                bytes[client] += data.Length;
+                return true;
             });
         }
 
@@ -66,9 +70,9 @@ public sealed class PreloadSchedulerTests {
         scheduler.Start("a", Files(3));
         scheduler.Forget("a", 2);
         var sent = new List<int>();
-        var done = scheduler.Update(1, 1024 * 1024, 0, (_, id) => {
+        var done = scheduler.Update(1, 1024 * 1024, 0, Read, (_, id, _) => {
             sent.Add(id);
-            return FileSize;
+            return true;
         });
 
         Assert.That(sent, Is.EqualTo(new[] { 1, 3 }));
@@ -82,16 +86,48 @@ public sealed class PreloadSchedulerTests {
         scheduler.Start("a", Files(2));
         var blocked = true;
         var sent = new List<int>();
-        int Send(string _, int id) {
+        bool Send(string _, int id, byte[] data) {
             if (blocked)
-                return -1;
+                return false;
             sent.Add(id);
-            return FileSize;
+            return true;
         }
 
-        scheduler.Update(1, 1024 * 1024, 0, Send);
+        scheduler.Update(1, 1024 * 1024, 0, Read, Send);
         blocked = false;
-        scheduler.Update(1, 1024 * 1024, 0, Send);
+        scheduler.Update(1, 1024 * 1024, 0, Read, Send);
         Assert.That(sent, Is.EqualTo(new[] { 1, 2 }));
+    }
+
+    /// <summary>
+    /// Files are read on other threads: a read not done yet holds the queue, and the game thread does not wait.
+    /// Reads go a quarter second of the rate ahead, not the whole list (TGMC: 119 MB for each client).
+    /// </summary>
+    [Test]
+    public void ReadsGoAheadButNotAll() {
+        var scheduler = new PreloadScheduler<string>();
+        scheduler.Start("a", Files(1000));
+        var reads = new List<TaskCompletionSource<byte[]?>>();
+        var sent = 0;
+        Task<byte[]?> SlowRead(int id) {
+            reads.Add(new TaskCompletionSource<byte[]?>());
+            return reads[^1].Task;
+        }
+
+        bool Send(string _, int id, byte[] data) {
+            sent++;
+            return true;
+        }
+
+        // 400 KB/s: a quarter second is 10 files
+        scheduler.Update(0.05, 400 * 1024, 0, SlowRead, Send);
+        Assert.That(sent, Is.EqualTo(0));
+        Assert.That(reads, Has.Count.EqualTo(10));
+        foreach (var read in reads)
+            read.SetResult(Data);
+        scheduler.Update(0.05, 400 * 1024, 0, SlowRead, Send);
+        // 0.1 s at 400 KB/s, up to the file that takes the budget below 0
+        Assert.That(sent, Is.EqualTo(4));
+        Assert.That(reads, Has.Count.EqualTo(14));
     }
 }
