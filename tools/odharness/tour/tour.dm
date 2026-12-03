@@ -304,6 +304,28 @@ var/global/tour_step_number = 0
 	M.key = fresh.key
 	sleep(10)
 
+	// Spatial agent, as an admin makes one: ctrl-shift click on the own ghost (CtrlShiftClickOn in observer.dm).
+	// A new human gets the key, then its outfit, and the ghost is deleted, all in one tick.
+	if(C?.holder)
+		SSadmin_verbs.dynamic_invoke_verb(C, /datum/admin_verb/aghost)
+		sleep(20)
+		var/mob/dead/observer/agent_ghost = C.mob
+		if(istype(agent_ghost))
+			tour_film("spatial_agent", 2500)
+#ifndef OPENDREAM
+			sleep(15) // BYOND's film shots start late
+#endif
+			usr = agent_ghost
+			agent_ghost.CtrlShiftClickOn(agent_ghost)
+			var/mob/agent = C.mob
+			tour_log("NOTE spatial agent: [agent.type]")
+			tour_walk(agent)
+			sleep(5)
+			tour_step("in_spatial_agent")
+			M.key = agent.key
+			qdel(agent)
+			sleep(10)
+
 	// Multi-z (tour.py --ship multiz_debug): on each upper ship level, stand by a hole and look at the levels below
 	var/list/ship_z = SSmapping.levels_by_trait(ZTRAIT_MARINE_MAIN_SHIP)
 	for(var/i in 2 to length(ship_z))

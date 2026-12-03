@@ -206,7 +206,10 @@ def run(engine, work, build):
     if engine == "od":
         probe = Probe("odprobe", timeout=20)
         odh("play", work, "--dme", "odtour.dme", *([] if build else ["--no-build"]), "--cvar", probe.cvar,
-            "--cvar", f"opendream.test_prompt_dir={slot_name('odprompt')}")
+            "--cvar", f"opendream.test_prompt_dir={slot_name('odprompt')}",
+            # TOUR_CVARS="opendream.rsc_cache=RscCacheTour" (client), TOUR_SERVER_CVARS="net.fakelagmin=0.05"
+            *sum((["--cvar", c] for c in filter(None, os.environ.get("TOUR_CVARS", "").split(","))), []),
+            *sum((["--server-cvar", c] for c in filter(None, os.environ.get("TOUR_SERVER_CVARS", "").split(","))), []))
     else:
         odh("stop", "by")
         dmb = work / "odtour.dmb"
