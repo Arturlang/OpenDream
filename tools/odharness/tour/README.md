@@ -8,6 +8,7 @@ It finds what a player would see: wrong overlays, animations, prompts, TGUI wind
     python -I tour.py --report     # make the report again from the captures on disk
     python -I tour.py --golden     # run BYOND and store its captures
     python -I tour.py --tgui       # lobby, spawn, then the TGUI windows only (about 2 minutes); out/tour_tgui
+    python -I tour.py --tguifilm   # as --tgui, and each window's open as a framedump film (<step>_open/dump)
     python -I tour.py --until lobby_preferences_xeno   # stop after that step (here: the lobby steps only)
 
 Run `--golden` only when BYOND, TGMC or the steps change. It uses the real mouse for the right-click menu steps
