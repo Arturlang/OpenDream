@@ -379,8 +379,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             else
                 eyeWhy = EntitiesInView.Contains(eye.Value) ? "ok" : "notinview";
             int scrNoEnt = 0, scrNoLook = 0, scrNoDmi = 0;
-            foreach (var uid in _screenOverlaySystem.ScreenObjects) {
-                if (!_spriteQuery.TryGetComponent(uid, out var scr))
+            foreach (var net in _screenOverlaySystem.ScreenObjects) {
+                if (!_entityManager.TryGetEntity(net, out var uid) || !_spriteQuery.TryGetComponent(uid, out var scr))
                     scrNoEnt++;
                 else if (scr.Icon.Appearance == null)
                     scrNoLook++;
@@ -1742,11 +1742,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
             int invisibleObjects = 0;
             int wrongMapControl = 0;
             int matchingObjects = 0;
-            foreach (EntityUid uid in _screenOverlaySystem.ScreenObjects) {
+            foreach (var net in _screenOverlaySystem.ScreenObjects) {
                 totalScreenObjects++;
                 // Pending: the entity or its appearance has not come yet. No screen_loc is not pending: TGMC keeps
                 // such objects in client.screen for good, and the holds below then never ended.
-                if (!_entityManager.TryGetComponent(uid, out DMISpriteComponent? sprite)) {
+                if (!_entityManager.TryGetEntity(net, out var uidOrNull) || uidOrNull is not { } uid ||
+                    !_entityManager.TryGetComponent(uid, out DMISpriteComponent? sprite)) {
                     nullSpriteOrLocation++;
                     pending++;
                     continue;

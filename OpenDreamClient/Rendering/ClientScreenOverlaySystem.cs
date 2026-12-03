@@ -3,26 +3,24 @@
 namespace OpenDreamClient.Rendering;
 
 internal sealed partial class ClientScreenOverlaySystem : SharedScreenOverlaySystem {
-    public readonly HashSet<EntityUid> ScreenObjects = new();
-
-    [Dependency] private IEntityManager _entityManager = default!;
+    /// <summary>
+    /// client.screen, by net entity: an object can be in it before its entity comes, and its entity can leave PVS
+    /// (and be deleted here) before its removal comes. Kept by EntityUid, those were lost or never removed.
+    /// </summary>
+    public readonly HashSet<NetEntity> ScreenObjects = new();
 
     public override void Initialize() {
-        SubscribeNetworkEvent<AddScreenObjectEvent>(OnAddScreenObject);
-        SubscribeNetworkEvent<RemoveScreenObjectEvent>(OnRemoveScreenObject);
+        SubscribeNetworkEvent<ScreenObjectsChangedEvent>(OnScreenObjectsChanged);
     }
 
     public override void Shutdown() {
         ScreenObjects.Clear();
     }
 
-    private void OnAddScreenObject(AddScreenObjectEvent e) {
-        EntityUid ent = _entityManager.GetEntity(e.ScreenObject);
-        ScreenObjects.Add(ent);
-    }
-
-    private void OnRemoveScreenObject(RemoveScreenObjectEvent e) {
-        EntityUid ent = _entityManager.GetEntity(e.ScreenObject);
-        ScreenObjects.Remove(ent);
+    private void OnScreenObjectsChanged(ScreenObjectsChangedEvent e) {
+        foreach (var removed in e.Removed)
+            ScreenObjects.Remove(removed);
+        foreach (var added in e.Added)
+            ScreenObjects.Add(added);
     }
 }

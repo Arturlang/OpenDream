@@ -30,8 +30,9 @@ internal sealed partial class ScreenObjectsDebugWindow : OSWindow {
     private void Update() {
         ScreenObjectsList.RemoveAllChildren();
 
-        foreach (var screenObjectEntity in _screenOverlaySystem.ScreenObjects) {
-            if (!_entityManager.TryGetComponent(screenObjectEntity, out DMISpriteComponent? screenObject))
+        foreach (var net in _screenOverlaySystem.ScreenObjects) {
+            if (!_entityManager.TryGetEntity(net, out var screenObjectEntity) ||
+                !_entityManager.TryGetComponent(screenObjectEntity, out DMISpriteComponent? screenObject))
                 continue;
 
             AddScreenObject(screenObject);

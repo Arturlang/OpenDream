@@ -6,21 +6,19 @@ using System;
 namespace OpenDreamShared.Rendering {
     [Virtual]
     public class SharedScreenOverlaySystem : EntitySystem {
+        /// <summary>
+        /// The changes to client.screen in one tick, in one message. One message per object filled the reliable
+        /// channel when a new body swapped its HUD (hundreds a tick): the HUD and the appearances sent after it came
+        /// over several frames.
+        /// </summary>
         [Serializable, NetSerializable]
-        public sealed class AddScreenObjectEvent : EntityEventArgs {
-            public NetEntity ScreenObject;
+        public sealed class ScreenObjectsChangedEvent : EntityEventArgs {
+            public NetEntity[] Removed;
+            public NetEntity[] Added;
 
-            public AddScreenObjectEvent(NetEntity screenObject) {
-                ScreenObject = screenObject;
-            }
-        }
-
-        [Serializable, NetSerializable]
-        public sealed class RemoveScreenObjectEvent : EntityEventArgs {
-            public NetEntity ScreenObject;
-
-            public RemoveScreenObjectEvent(NetEntity screenObject) {
-                ScreenObject = screenObject;
+            public ScreenObjectsChangedEvent(NetEntity[] removed, NetEntity[] added) {
+                Removed = removed;
+                Added = added;
             }
         }
     }
