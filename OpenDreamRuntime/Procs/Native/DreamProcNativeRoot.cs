@@ -2703,6 +2703,21 @@ internal static class DreamProcNativeRoot {
         return new DreamValue(GC.GetTotalMemory(false) / 1024f);
     }
 
+    /// <summary>
+    /// GC counters of the server process, no collection: list(allocated MiB, gen0, gen1, gen2, pause ms).
+    /// For tools/odharness/perf load: the director takes the change over a phase.
+    /// </summary>
+    [DreamProc("__od_gc_stats")]
+    public static DreamValue NativeProc___od_gc_stats(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        var list = bundle.ObjectTree.CreateList();
+        list.AddValue(new DreamValue(GC.GetTotalAllocatedBytes() / 1048576.0f));
+        list.AddValue(new DreamValue(GC.CollectionCount(0)));
+        list.AddValue(new DreamValue(GC.CollectionCount(1)));
+        list.AddValue(new DreamValue(GC.CollectionCount(2)));
+        list.AddValue(new DreamValue((float)GC.GetTotalPauseDuration().TotalMilliseconds));
+        return new DreamValue(list);
+    }
+
     /// <summary>Returns and clears the atom that refused a movable in Enter()</summary>
     [DreamProc("__od_take_blocker")]
     [DreamProcParameter("Mover", Type = DreamValueTypeFlag.DreamObject)]

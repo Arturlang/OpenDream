@@ -717,6 +717,12 @@ def load_report(res, base=None):
             for kind, (count, size) in sorted(d["kinds"].items(), key=lambda kv: -kv[1][1])[:9]:
                 lines.append(f"    {size / per / 1024:7.1f} KiB/s {100 * size / total:5.1f}% {count / per:7.0f} msg/s"
                              f" {size / max(count, 1):7.0f} B each  {kind}")
+    for n in names:  # OD garbage collection over the phase (load.dm, __od_gc_stats)
+        d = phase("od", n) or {}
+        if "alloc_mb" in d and d.get("wall_s"):
+            lines.append(f"  gc {n:15} {d['alloc_mb']:8.0f} MiB allocated ({d['alloc_mb'] / d['wall_s']:6.0f} MiB/s)"
+                         f" gen0/1/2 {d['gc0']:.0f}/{d['gc1']:.0f}/{d['gc2']:.0f}"
+                         f" paused {d['gc_pause_ms']:.0f} ms ({100 * d['gc_pause_ms'] / 1000 / d['wall_s']:.1f}% of real time)")
     extras = ("count", "xeno_moves_seen", "xenos_alive", "shots")
     for n in names:
         for e in engines:

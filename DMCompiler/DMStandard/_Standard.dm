@@ -199,6 +199,7 @@ proc/get_dist(atom/Loc1, atom/Loc2) as num
 proc/__od_set_blocker(atom/movable/Mover, atom/Blocker)
 proc/__od_take_blocker(atom/movable/Mover)
 proc/__od_gc_heap()
+proc/__od_gc_stats()
 
 proc/get_step_towards(atom/movable/Ref, /atom/Trg)
 	var/dir = get_dir(Ref, Trg)
