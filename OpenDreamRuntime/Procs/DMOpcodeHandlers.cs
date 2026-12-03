@@ -125,7 +125,7 @@ namespace OpenDreamRuntime.Procs {
             if (!value.TryGetValueAsIDreamList(out var list)) {
                 if (value.TryGetValueAsDreamObject(out var dreamObject)) {
                     if (dreamObject == null)
-                        return new DreamValueArrayEnumerator([], null);
+                        return DreamValueArrayEnumerator.Create([], null);
 
                     if (dreamObject is DreamObjectAtom) {
                         using var contents = dreamObject.GetVariable("contents");
@@ -169,12 +169,12 @@ namespace OpenDreamRuntime.Procs {
                         copiedAssocValue.IncRef();
 
                 return filterType == null
-                    ? new DreamValueArrayEnumerator(values, count, rented, assocValues, pooledAssoc)
-                    : new FilteredDreamValueArrayEnumerator(values, count, rented, assocValues, pooledAssoc, filterType);
+                    ? DreamValueArrayEnumerator.Create(values, count, rented, assocValues, pooledAssoc)
+                    : FilteredDreamValueArrayEnumerator.Create(values, count, rented, assocValues, pooledAssoc, filterType);
             }
 
             // BYOND ignores all floats, strings, types, etc. here and just doesn't run the loop.
-            return new DreamValueArrayEnumerator([], null);
+            return DreamValueArrayEnumerator.Create([], null);
         }
 
         public static ProcStatus CreateListEnumerator(DMProcState state) {

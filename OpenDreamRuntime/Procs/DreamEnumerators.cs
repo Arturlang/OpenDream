@@ -78,20 +78,38 @@ internal sealed class DreamObjectEnumerator(IEnumerable<DreamObject> dreamObject
 /// <summary>
 /// The copy of a list that a for loop goes over. The arrays come from ArrayPool and the dictionaries from a pool,
 /// and go back on Dispose: a for loop over a list was a new array, and a new dictionary for an assoc list.
+/// The enumerators are pooled too. Their owner (DMProcState.Enumerators) drops them after Dispose.
 /// </summary>
-internal abstract class DreamValueArrayEnumeratorBase(DreamValue[] values, int count, bool rentedValues, Dictionary<DreamValue, DreamValue>? assocValues, bool pooledAssoc) {
+internal abstract class DreamValueArrayEnumeratorBase {
     private static readonly Stack<Dictionary<DreamValue, DreamValue>> AssocPool = new();
+    protected const int PoolLimit = 64;
 
-    protected DreamValue[] Values = values;
-    protected int Count = count;
-    protected Dictionary<DreamValue, DreamValue>? AssocValues = assocValues;
+    protected DreamValue[] Values = [];
+    protected int Count;
+    protected Dictionary<DreamValue, DreamValue>? AssocValues;
     protected int Current = -1;
+    private bool _rentedValues, _pooledAssoc, _live;
+
+    protected void Set(DreamValue[] values, int count, bool rentedValues, Dictionary<DreamValue, DreamValue>? assocValues, bool pooledAssoc) {
+        Values = values;
+        Count = count;
+        AssocValues = assocValues;
+        Current = -1;
+        _rentedValues = rentedValues;
+        _pooledAssoc = pooledAssoc;
+        _live = true;
+    }
+
+    protected abstract void ReturnToPool();
 
     public static Dictionary<DreamValue, DreamValue> RentAssoc() {
         return AssocPool.TryPop(out var dict) ? dict : new();
     }
 
     public void Dispose() {
+        if (!_live)
+            return;
+
         for (var i = Current + 1; i < Count; i++) {
             Values[i].Dispose();
         }
@@ -100,22 +118,23 @@ internal abstract class DreamValueArrayEnumeratorBase(DreamValue[] values, int c
             foreach (var assocValue in AssocValues.Values)
                 assocValue.Dispose();
 
-        if (rentedValues) {
+        if (_rentedValues) {
             Array.Clear(Values, 0, Count);
             System.Buffers.ArrayPool<DreamValue>.Shared.Return(Values);
-            rentedValues = false;
         }
 
         Values = [];
         Count = 0;
         Current = -1;
-        if (pooledAssoc && AssocValues != null) {
+        if (_pooledAssoc && AssocValues != null) {
             AssocValues.Clear();
-            if (AssocPool.Count < 64)
+            if (AssocPool.Count < PoolLimit)
                 AssocPool.Push(AssocValues);
         }
 
         AssocValues = null;
+        _live = false;
+        ReturnToPool();
     }
 
     public int CountReferences(DreamObject dreamObject) {
@@ -141,10 +160,27 @@ internal abstract class DreamValueArrayEnumeratorBase(DreamValue[] values, int c
 /// Enumerates over an array of DreamValues
 /// <code>for (var/i in list(1, 2, 3))</code>
 /// </summary>
-internal sealed class DreamValueArrayEnumerator(DreamValue[] values, int count, bool rentedValues, Dictionary<DreamValue, DreamValue>? assocValues, bool pooledAssoc)
-    : DreamValueArrayEnumeratorBase(values, count, rentedValues, assocValues, pooledAssoc), IDreamValueEnumerator {
-    public DreamValueArrayEnumerator(DreamValue[] values, Dictionary<DreamValue, DreamValue>? assocValues)
-        : this(values, values.Length, false, assocValues, false) { }
+internal sealed class DreamValueArrayEnumerator : DreamValueArrayEnumeratorBase, IDreamValueEnumerator {
+    private static readonly Stack<DreamValueArrayEnumerator> Pool = new();
+
+    private DreamValueArrayEnumerator() { }
+
+    public static DreamValueArrayEnumerator Create(DreamValue[] values, int count, bool rentedValues, Dictionary<DreamValue, DreamValue>? assocValues, bool pooledAssoc) {
+        if (!Pool.TryPop(out var enumerator))
+            enumerator = new();
+
+        enumerator.Set(values, count, rentedValues, assocValues, pooledAssoc);
+        return enumerator;
+    }
+
+    public static DreamValueArrayEnumerator Create(DreamValue[] values, Dictionary<DreamValue, DreamValue>? assocValues) {
+        return Create(values, values.Length, false, assocValues, false);
+    }
+
+    protected override void ReturnToPool() {
+        if (Pool.Count < PoolLimit)
+            Pool.Push(this);
+    }
 
     public bool Enumerate(DMProcState state, DreamReference reference, DreamReference assocReference) {
         Current++;
@@ -167,8 +203,28 @@ internal sealed class DreamValueArrayEnumerator(DreamValue[] values, int count, 
 /// Enumerates over an array of DreamValues, filtering for a certain type
 /// <code>for (var/obj/item/I in contents)</code>
 /// </summary>
-internal sealed class FilteredDreamValueArrayEnumerator(DreamValue[] values, int count, bool rentedValues, Dictionary<DreamValue, DreamValue>? assocValues, bool pooledAssoc, TreeEntry filterType)
-    : DreamValueArrayEnumeratorBase(values, count, rentedValues, assocValues, pooledAssoc), IDreamValueEnumerator {
+internal sealed class FilteredDreamValueArrayEnumerator : DreamValueArrayEnumeratorBase, IDreamValueEnumerator {
+    private static readonly Stack<FilteredDreamValueArrayEnumerator> Pool = new();
+
+    private TreeEntry _filterType = default!;
+
+    private FilteredDreamValueArrayEnumerator() { }
+
+    public static FilteredDreamValueArrayEnumerator Create(DreamValue[] values, int count, bool rentedValues, Dictionary<DreamValue, DreamValue>? assocValues, bool pooledAssoc, TreeEntry filterType) {
+        if (!Pool.TryPop(out var enumerator))
+            enumerator = new();
+
+        enumerator.Set(values, count, rentedValues, assocValues, pooledAssoc);
+        enumerator._filterType = filterType;
+        return enumerator;
+    }
+
+    protected override void ReturnToPool() {
+        _filterType = default!;
+        if (Pool.Count < PoolLimit)
+            Pool.Push(this);
+    }
+
     public bool Enumerate(DMProcState state, DreamReference reference, DreamReference assocReference) {
         do {
             Current++;
@@ -179,7 +235,7 @@ internal sealed class FilteredDreamValueArrayEnumerator(DreamValue[] values, int
             }
 
             DreamValue value = Values[Current];
-            if (value.TryGetValueAsDreamObject(out var dreamObject) && (dreamObject?.IsSubtypeOf(filterType) ?? false)) {
+            if (value.TryGetValueAsDreamObject(out var dreamObject) && (dreamObject?.IsSubtypeOf(_filterType) ?? false)) {
                 state.AssignReference(reference, value);
                 if (assocReference != DreamReference.NoRef)
                     state.AssignReference(assocReference, AssocValues?.GetValueOrDefault(value, DreamValue.Null) ?? DreamValue.Null);
