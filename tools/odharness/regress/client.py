@@ -1608,7 +1608,8 @@ def run_coldglide(case, golden):
     """A change of body while its icon files are still on the way (scenes/mobswap, its own empty disk cache, 50 ms
     lag, no preload; TGMC: an admin's ctrl-shift click spawn soon after join). The body is not drawn until its files
     come (opendream.icon_wait), but it walks at once: the view must glide with it. OD glided only an atom with a
-    drawn look, so the view jumped a tile at each step (TGMC tour step spatial_agent, cold)."""
+    drawn look, so the view jumped a tile at each step (TGMC tour step spatial_agent, cold). The new HUD's icon file
+    is also on the way: OD took the old HUD off at once and drew no HUD for some frames (TGMC: about 50 ms)."""
     import shutil, threading
     scene = HERE.parent / "scenes" / "mobswap"
     if not (scene / "o16.dmi").exists():
@@ -1632,9 +1633,9 @@ def run_coldglide(case, golden):
         p.set_cvar("opendream.rsc_cache", "RscCache")
     rows = []
     for line in watch.get("detail") or []:
-        m = re.match(r"(\d+) eye (\d+) at ([\d.-]+),([\d.-]+) self (\d+)/(\d+)", line)
+        m = re.match(r"(\d+) eye (\d+) at ([\d.-]+),([\d.-]+) self (\d+)/(\d+) screen (\d+)/(\d+)", line)
         if m:
-            rows.append((int(m[1]), int(m[2]), float(m[3]), int(m[5])))
+            rows.append((int(m[1]), int(m[2]), float(m[3]), int(m[5]), int(m[7])))
     swap = next((i for i, r in enumerate(rows) if rows and r[1] != rows[0][1]), None)
     if swap is None:
         return [f"{case}: the view did not go to the body"]
@@ -1645,6 +1646,11 @@ def run_coldglide(case, golden):
     hidden = sum(1 for r in after[:end] if r[3] == 0)
     print(f"  {case}: first step: {len(gliding)} frames on the way, {hidden} of them with the body not drawn yet")
     fails = []
+    # The new HUD's icon is in a file of the body: the old HUD must stay until the new one can be drawn
+    empty = [(r[0] - rows[0][0], r[4]) for r in rows if r[4] < 450]
+    print(f"  {case}: frames with less than the 450 HUD objects drawn: {len(empty)} of {len(rows)}")
+    if empty:
+        fails.append(f"{case}: {len(empty)} frames showed the HUD in part or not at all (ms, drawn): {empty[:8]}")
     if hidden == 0:
         fails.append(f"{case}: the body's files were there at the swap (not cold): the case checks nothing")
     if len(gliding) < 3:
