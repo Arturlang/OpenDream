@@ -28,6 +28,13 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.preload_rate", 2048, CVar.SERVERONLY);
 
     /// <summary>
+    /// Server: KB per second of the preload to all clients together, split evenly between the clients that preload
+    /// (each still at most opendream.preload_rate). At round start many players join at once. 0: no total cap.
+    /// </summary>
+    public static readonly CVarDef<int> PreloadRateTotal =
+        CVarDef.Create("opendream.preload_rate_total", 8192, CVar.SERVERONLY);
+
+    /// <summary>
     /// Client: seconds a new look waits for its icon files (its own, its overlays' and underlays') before it is drawn
     /// without the missing ones. Until then the atom keeps its old look, or is not drawn. 0: each part is drawn when
     /// its file comes.

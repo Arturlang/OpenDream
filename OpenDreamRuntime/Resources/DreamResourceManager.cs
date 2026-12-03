@@ -327,42 +327,28 @@ public sealed partial class DreamResourceManager {
         channel.SendMessage(new MsgResourceHashes { Ids = ids, Sizes = sizes, Hashes = hashes });
     }
 
-    /// <summary>A client's preload: ids still to send, and the bytes it may be sent now</summary>
-    private sealed class Preload {
-        public readonly Queue<int> Ids = new();
-        public readonly HashSet<int> Queued = new();
-        public double Budget;
-        public long Bytes;
-        public int Files;
-        public readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
-    }
-
-    private readonly Dictionary<INetChannel, Preload> _preloads = new();
+    private readonly PreloadScheduler<INetChannel> _preloads = new();
     private long _preloadLastTicks = System.Diagnostics.Stopwatch.GetTimestamp();
 
     private void RxPreloadResources(MsgPreloadResources message) {
         if (_cfg.GetCVar(OpenDreamCVars.PreloadRate) <= 0)
             return;
 
-        var preload = new Preload();
-        foreach (var id in message.Ids) {
-            // Only files of the list sent at connect: not one made while the game runs
-            if (id <= 0 || id >= _resourceCache.Count || _resourceCache[id].FilePath == null || !preload.Queued.Add(id))
-                continue;
+        var (liveIds, liveSizes, _) = _liveHashes.GetAwaiter().GetResult();
+        var sizes = new Dictionary<int, int>(liveIds.Length);
+        for (var i = 0; i < liveIds.Length; i++)
+            sizes[liveIds[i]] = liveSizes[i];
 
-            preload.Ids.Enqueue(id);
-        }
-
-        if (preload.Ids.Count == 0)
-            return;
-
-        _preloads[message.MsgChannel] = preload;
-        _sawmill.Debug($"Preload for {message.MsgChannel}: {preload.Ids.Count} files");
+        // Only files of the list sent at connect: not one made while the game runs
+        var files = message.Ids.Where(id => sizes.ContainsKey(id)).Select(id => (id, sizes[id]));
+        var count = _preloads.Start(message.MsgChannel, files);
+        _sawmill.Debug($"Preload for {message.MsgChannel}: {count} files");
     }
 
     /// <summary>
-    /// Each tick: sends each client the next preload files that its rate allows (opendream.preload_rate), on the
-    /// preload channel. A file asked for (<see cref="RxRequestResource"/>) goes at once on the other channels.
+    /// Each tick: sends each client the next preload files that its share of the rate allows
+    /// (opendream.preload_rate, opendream.preload_rate_total), on the preload channels. A file asked for
+    /// (<see cref="RxRequestResource"/>) goes at once on the other channels.
     /// </summary>
     public void UpdatePreloads() {
         var now = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -372,34 +358,26 @@ public sealed partial class DreamResourceManager {
             return;
 
         var rate = _cfg.GetCVar(OpenDreamCVars.PreloadRate) * 1024.0;
-        List<INetChannel>? done = null;
-        foreach (var (channel, preload) in _preloads) {
-            // Not more than a quarter second of data saved up
-            preload.Budget = Math.Min(preload.Budget + rate * seconds, rate / 4);
-            while (preload.Budget > 0 && preload.Ids.TryDequeue(out var id)) {
-                if (!preload.Queued.Remove(id) || _resourceCache[id].ReadDataUnheld() is not { } data)
-                    continue;
+        var total = _cfg.GetCVar(OpenDreamCVars.PreloadRateTotal) * 1024.0;
+        var done = _preloads.Update(seconds, rate, total, (channel, id) => {
+            if (_resourceCache[id].ReadDataUnheld() is not { } data)
+                return 0;
 
-                channel.SendMessage(new MsgResource {
-                    ResourceId = id, ResourceData = data, Preload = true,
-                    Channel = MsgResource.PreloadChannel + preload.Files % MsgResource.PreloadChannels
-                });
-                preload.Budget -= data.Length;
-                preload.Bytes += data.Length;
-                preload.Files++;
-            }
+            channel.SendMessage(new MsgResource {
+                ResourceId = id, ResourceData = data, Preload = true,
+                Channel = MsgResource.PreloadChannel + (int)(_nextPreloadChannel++ % MsgResource.PreloadChannels)
+            });
+            return data.Length;
+        });
 
-            if (preload.Ids.Count == 0 || rate <= 0) {
-                _sawmill.Debug($"Preload for {channel} done: {preload.Files} files, {preload.Bytes / 1024} KB in {preload.Clock.Elapsed.TotalSeconds:0.0} s");
-                (done ??= new()).Add(channel);
-            }
-        }
+        if (done == null)
+            return;
 
-        if (done != null) {
-            foreach (var channel in done)
-                _preloads.Remove(channel);
-        }
+        foreach (var (channel, preload) in done)
+            _sawmill.Info($"Preload for {channel} done: {preload.FilesSent} files, {preload.BytesSent / 1024} KB in {preload.Clock.Elapsed.TotalSeconds:0.0} s; game thread {preload.GameMs:0} ms, at most {preload.MaxMs:0.0} ms in a tick");
     }
+
+    private uint _nextPreloadChannel;
 
     /// <summary>Files go out on the resource channels in turn, so a download uses all of their windows</summary>
     private uint _nextResourceChannel;
@@ -442,7 +420,7 @@ public sealed partial class DreamResourceManager {
 
     public void ForgetChannel(INetChannel channel) {
         _sentUnasked.Remove(channel);
-        _preloads.Remove(channel);
+        _preloads.Stop(channel);
     }
 
     public void RxRequestResource(MsgRequestResource pRequestResource) {
@@ -460,8 +438,7 @@ public sealed partial class DreamResourceManager {
             }
 
             // Asked for now: the preload need not send it again
-            if (_preloads.TryGetValue(pRequestResource.MsgChannel, out var preload))
-                preload.Queued.Remove(resource.Id);
+            _preloads.Forget(pRequestResource.MsgChannel, resource.Id);
 
             var channels = Math.Clamp(_cfg.GetCVar(OpenDreamCVars.ResourceChannels), 0, MsgResource.MaxChannels);
             var msg = new MsgResource {
