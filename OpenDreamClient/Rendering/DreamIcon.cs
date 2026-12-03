@@ -324,10 +324,13 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         return new ImmutableAppearance(newBase, null);
     }
 
-    /// <summary>The vars that differ between two appearances</summary>
-    /// <summary>An animated offset as whole pixels. A cast cuts toward zero: a 1 px move then shows only at its end.</summary>
+    /// <summary>
+    /// An animated offset as whole pixels, to the nearest. BYOND cuts toward zero, but it draws on tick-aligned
+    /// frames, so a step's end value shows for a frame. OD draws at any time: cut toward zero, a 1 px move never showed.
+    /// </summary>
     private static Vector2i RoundToInt(Vector2 v) => new((int)MathF.Round(v.X), (int)MathF.Round(v.Y));
 
+    /// <summary>The vars that differ between two appearances</summary>
     private static AnimatedVars DiffVars(ImmutableAppearance a, ImmutableAppearance b) {
         var vars = AnimatedVars.None;
         if (a.Direction != b.Direction) vars |= AnimatedVars.Direction;
