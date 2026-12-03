@@ -304,6 +304,7 @@ public sealed partial class DreamManager {
             }
 
             case SessionStatus.Disconnected: {
+                _dreamResourceManager.ForgetChannel(e.Session.Channel);
                 if (_connections.TryGetValue(e.Session.UserId, out var connection))
                     connection.HandleDisconnection();
 
