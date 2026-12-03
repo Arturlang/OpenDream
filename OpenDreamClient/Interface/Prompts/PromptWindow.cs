@@ -45,6 +45,10 @@ public abstract class PromptWindow : OSWindow {
     protected PromptWindow(string? title, string? message, Action<DreamValueType, object?>? onClose) {
         _closeAction = onClose;
         _message = message;
+        // BYOND: an older prompt with the keyboard keeps it, so this one opens behind it in keyboard terms
+        ActivateOnShow = !OpenPrompts.Exists(p => p.HasKeyboard());
+        OpenPrompts.Add(this);
+        Closed += PromptWindow_Closed;
         PromptTestHook.Register(this);
         HookKeys();
 
@@ -139,13 +143,66 @@ public abstract class PromptWindow : OSWindow {
         _tabStops.Insert(0, control);
     }
 
-    // Not as BYOND with two prompts open: there the older prompt keeps the keyboard, and the newer one gets it when
-    // the older one closes. Here the new OS window is the active one (the engine has no call to activate a window).
     protected override void Shown() {
         base.Shown();
-        if (_tabStops.Count > 0)
-            FocusOn(_tabStops[0]);
+        if (ActivateOnShow)
+            TakeKeyboard();
     }
+
+    #region Keyboard between prompts
+
+    // Open prompts, oldest first
+    private static readonly List<PromptWindow> OpenPrompts = new();
+
+    // The control that had the keyboard last in this prompt
+    private Control? _lastFocus;
+
+    // The prompt had the keyboard when it closed: the next open prompt gets it (BYOND)
+    private bool _handOff;
+
+    // Its OS window was the active one when it closed. If not, another program is in front: do not raise a window.
+    private bool _wasActive;
+
+    private bool HasKeyboard() {
+        for (var c = IoCManager.Resolve<IUserInterfaceManager>().KeyboardFocused; c != null; c = c.Parent) {
+            if (c == this)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Give the keyboard to the control that had it last here, else to the first in the Tab order</summary>
+    private void TakeKeyboard() {
+        if (_lastFocus != null && _lastFocus.IsInsideTree && _tabStops.Contains(_lastFocus)) {
+            _lastFocus.GrabKeyboardFocus();
+            UpdateDefaultLook();
+        } else if (_tabStops.Count > 0) {
+            FocusOn(_tabStops[0]);
+        }
+    }
+
+    // The OS window of a prompt became active (click, or Activate): its control takes the keyboard back. The engine
+    // restores only a control that had the keyboard in that window before.
+    private static void OnWindowFocused(WindowFocusedEventArgs args) {
+        if (!args.Focused)
+            return;
+        var prompt = OpenPrompts.Find(p => p.ClydeWindow == args.Window);
+        if (prompt != null && !prompt.HasKeyboard())
+            prompt.TakeKeyboard();
+    }
+
+    private void PromptWindow_Closed() {
+        OpenPrompts.Remove(this);
+        if (!_handOff || OpenPrompts.Count == 0)
+            return;
+        var next = OpenPrompts[0];
+        if (_wasActive)
+            next.Activate();
+        next.TakeKeyboard();
+    }
+
+    #endregion
 
     /// <summary>Esc in the prompt. BYOND cancels when the prompt has a Cancel button, else does nothing.</summary>
     protected virtual void EscapePressed() { }
@@ -171,6 +228,7 @@ public abstract class PromptWindow : OSWindow {
             return;
         _keysHooked = true;
         IoCManager.Resolve<IInputManager>().FirstChanceOnKeyEvent += OnKeyEvent;
+        IoCManager.Resolve<IClyde>().OnWindowFocused += OnWindowFocused;
     }
 
     private static void OnKeyEvent(KeyEventArgs args, KeyEventType type) {
@@ -268,6 +326,9 @@ public abstract class PromptWindow : OSWindow {
     // The focus can also move by mouse
     protected override void FrameUpdate(FrameEventArgs args) {
         base.FrameUpdate(args);
+        var focused = IoCManager.Resolve<IUserInterfaceManager>().KeyboardFocused;
+        if (focused != null && HasKeyboard())
+            _lastFocus = focused;
         UpdateDefaultLook();
     }
 
@@ -357,6 +418,8 @@ public abstract class PromptWindow : OSWindow {
             e.Cancel = true;
         } else {
             Owner = null;
+            _handOff = HasKeyboard();
+            _wasActive = ClydeWindow?.IsFocused ?? false;
         }
     }
 }

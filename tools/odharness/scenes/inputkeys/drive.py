@@ -286,6 +286,9 @@ def run_actions(n, actions, title):
         if act == "focus":
             focus_count += 1
             print(f"{n} focus{focus_count}={focus_name()}", flush=True)
+            if ENGINE == "od":
+                # Not compared: which OD window the OS has in front (None: another program is in front)
+                print(f"{n} os{focus_count}={od_state().get('os_window')}", flush=True)
         elif act == "layout":
             print(f"{n} layout={json.dumps(layout(title))}", flush=True)
         elif act == "pause":
