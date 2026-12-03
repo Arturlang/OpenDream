@@ -1355,6 +1355,45 @@ def run_preloadbusy(case, golden):
     return []
 
 
+def preload_rate(p, seconds):
+    """KB/s of the preload in its first `seconds`, or until done (probe status: its clock starts at the request)"""
+    t0 = time.time()
+    info = {}
+    while time.time() - t0 < 10 + seconds:
+        info = p.send("status").get("preload") or {}
+        if info.get("seconds", 0) >= seconds or (info.get("files_done") and info.get("files_left") == 0):
+            return info.get("bytes_done", 0) / 1024 / info["seconds"], info
+        time.sleep(0.05)
+    return None, info
+
+
+def run_preloadtotal(case, golden):
+    """The preload's cap for all clients together (opendream.preload_rate_total): here 512 KB/s, the cap per client
+    2048. With only the cap per client, 50 players at round start got 100 MB/s. One client must get 512 KB/s (files
+    in its first 2.5 s), not 2048. The split between clients: Content.Tests PreloadSchedulerTests."""
+    scene = HERE.parent / "scenes" / "mobswap"
+    mobswap_cold()
+    got = {}
+
+    def measure(p):
+        got["rate"], got["info"] = preload_rate(p, 2.5)
+
+    try:
+        mobswap_overlays(scene, 0, "opendream.preload_rate=2048", "opendream.preload_rate_total=512",
+                         before_go=measure)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    finally:
+        # The client still writes files to the cache: the next case must find it cold
+        odh("stop", "scene")
+    print(f"  {case}: {got}")
+    if got.get("rate") is None:
+        return [f"{case}: the preload did not start: {got}"]
+    if got["rate"] > 1024:
+        return [f"{case}: the preload got {got['rate']:.0f} KB/s, over the 512 KB/s for all clients"]
+    return []
+
+
 def run_mobswap(case, golden):
     """A change of body (scenes/mobswap): the new body has 16 overlays, each from an icon file of about 400 KB. OD
     got each file over the network again in each session (about 80 ms a file on localhost), so the body showed
@@ -1741,7 +1780,7 @@ CASES = {"bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_p
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
          "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
          "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
-         "preload": run_preload, "preloadbusy": run_preloadbusy, "iconwait": run_iconwait,
+         "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "iconwait": run_iconwait,
          "coldglide": run_coldglide}
 
 
