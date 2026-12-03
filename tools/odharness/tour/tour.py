@@ -7,6 +7,7 @@
     python -I tour.py --ship multiz_debug   # that ship map (multi-z steps); out/tour_<ship>, golden <GOLDEN>_<ship>
     python -I tour.py --quick         # spawn, body swaps and multi-z only, for a fast check; out/<tour>_quick
     python -I tour.py --tgui          # spawn, then the TGUI windows only; out/<tour>_tgui
+    python -I tour.py --tguifilm      # as --tgui, and every frame of each window's open (<step>_open/dump)
     python -I tour.py --until NAME   # stop after the step NAME (lobby_preferences_again: the lobby steps only)
 
 The steps are in tour.dm (the director, added to a TGMC debug build in the smoke test's work folder). No real
@@ -244,7 +245,8 @@ def run(engine, work, build):
         info = {"n": n, "name": step, "kind": kind}
         t0 = time.time()
         try:
-            if kind == "film" and probe and step in os.environ.get("TOUR_FRAMEDUMP", "").split(","):
+            if kind == "film" and probe and (step.endswith("_open") or
+                                             step in os.environ.get("TOUR_FRAMEDUMP", "").split(",")):
                 # TOUR_FRAMEDUMP="ghost_swap,body_swap": every frame the client drew, in place of the film shots
                 go.write_text(str(n), "utf-8")
                 info["framedump"] = probe.framedump(int(arg) * 240 // 1000)
@@ -440,7 +442,9 @@ def set_ship(a):
             next_ship.write_text((GAME / "_maps" / f"{ship}.json").read_text("utf-8"), "utf-8")
     elif "--report" not in a:
         next_ship.unlink(missing_ok=True)
-    for flag in ("quick", "tgui"):
+    if "--tguifilm" in a and "--tgui" not in a:
+        a.append("--tgui")
+    for flag in ("quick", "tgui", "tguifilm"):
         mark = GAME / f"odtour_{flag}.txt"
         if f"--{flag}" in a:
             TOUR = OUT / f"{TOUR.name}_{flag}"
