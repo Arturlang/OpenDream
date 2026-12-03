@@ -73,6 +73,14 @@ public sealed partial class DMISpriteSystem : EntitySystem {
         ent.Comp.Appearance = appearance;
     }
 
+    /// <summary>As above; an appearance not registered yet is registered with this tick's, before PVS reads it.
+    /// Registered by PVS, it went to the clients a tick after the state that used it.</summary>
+    public void SetSpriteAppearanceRegistered(Entity<DMISpriteComponent> ent, ImmutableAppearance appearance) {
+        ent.Comp.Appearance = appearance;
+        if (!appearance.TryGetId(out _))
+            _pendingAppearances.Add(ent.Owner);
+    }
+
     public void SetSpriteScreenLocation(Entity<DMISpriteComponent> ent, ScreenLocation? screenLocation) {
         DMISpriteComponent component = ent.Comp;
         component.ScreenLocation = screenLocation;

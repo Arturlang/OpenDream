@@ -345,7 +345,7 @@ public sealed class DreamObjectImage : DreamObject {
 
         if (_entitylessAppearance != null) {
             // Fresh entities send a full state, no need to dirty.
-            DMISpriteSystem.SetSpriteAppearance(new(Entity, SpriteComponent), _entitylessAppearance);
+            AtomManager.SetSpriteAppearance(new(Entity, SpriteComponent), _entitylessAppearance);
             _entitylessAppearance = null;
         }
 

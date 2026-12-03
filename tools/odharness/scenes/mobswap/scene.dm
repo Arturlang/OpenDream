@@ -1,8 +1,8 @@
 // A change of body, as an admin does in TGMC (ctrl-click to spawn in as a mob, or aghost and back): the new body has
 // 16 overlays, each from an icon file the client has not loaded this session (o01.dmi .. o16.dmi, about 400 KB each,
 // made by mkicons.py), and its own HUD of 450 screen objects, set on Login as TGMC does (client.screen = list(),
-// then the HUD; one object twice). BYOND draws the body whole and the new HUD in the frame the view switches, and the
-// body glides from its first step.
+// then the HUD; one object twice), and a status image over it. BYOND draws the body whole and the new HUD in the
+// frame the view switches, and the body glides from its first step.
 // OD drew the overlays one by one as their files came, the body not at all for some frames (its look came a tick
 // after its state), and the HUD over several frames (one network message per screen object).
 // The client case writes go.txt; the scene then makes the body 1 tile east, moves the client into it, and a tick
@@ -67,6 +67,10 @@
 	client.screen += hud
 	client.screen += hud[1]
 	if(istype(src, /mob/body))
+		// A status image over the body, its look set after it was made (TGMC's health HUD icons)
+		var/image/status = image('arrow.dmi', src, "dot", 25)
+		status.icon_state = "arrow"
+		client.images += status
 		spawn(world.tick_lag)
 			for(var/d in list(EAST, EAST, WEST, WEST))
 				step(src, d)
