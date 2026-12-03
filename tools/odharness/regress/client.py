@@ -1191,7 +1191,8 @@ def run_mobswap(case, golden):
     got each file over the network again in each session (about 80 ms a file on localhost), so the body showed
     its overlays one by one (the user saw it over a second on TGMC, on a ctrl-click spawn as an admin). The client
     now keeps resources on disk by hash, as BYOND does. Here 15 of the files are in the cache and one is not: the
-    15 must show together, the last one after its download, and it must be in the cache afterwards."""
+    15 must show together, the last one after its download, and it must be in the cache afterwards. The server
+    sends the hashes of its files at connect; a cached file in no server's list must be deleted then."""
     scene = HERE.parent / "scenes" / case
     if not (scene / "o16.dmi").exists():
         subprocess.run([sys.executable, "-I", str(scene / "mkicons.py")], check=True, capture_output=True)
@@ -1204,6 +1205,9 @@ def run_mobswap(case, golden):
         if n < 16:
             cached[n].write_bytes(data)
     cached[16].unlink(missing_ok=True)
+    # A file that no server uses: the client deletes it when the server's list of hashes comes
+    unused = cache / hashlib.blake2b(b"mobswap: no server uses this", digest_size=32).hexdigest().upper()
+    unused.write_bytes(b"x" * 9000)
     p = Probe("odprobe")
     odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
     seen = []
@@ -1228,6 +1232,10 @@ def run_mobswap(case, golden):
         fails.append(f"{case}: the 15 cached overlays came in steps over {seen[-1][0] - seen[0][0]:.2f} s: {seen}")
     if not cached[16].exists():
         fails.append(f"{case}: the downloaded file is not in the cache ({cached[16].name})")
+    if unused.exists():
+        fails.append(f"{case}: a cached file that no server uses was not deleted")
+    if not all(cached[n].exists() for n in range(1, 16)):
+        fails.append(f"{case}: cached files that the server uses were deleted")
     return fails
 
 

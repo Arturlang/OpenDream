@@ -73,6 +73,7 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         _netManager.RegisterNetMessage<MsgLookupResourceResponse>(RxLookupResourceResponse);
         _netManager.RegisterNetMessage<MsgResource>(RxResource);
         _netManager.RegisterNetMessage<MsgResourceHash>(RxResourceHash);
+        _netManager.RegisterNetMessage<MsgResourceHashes>(RxResourceHashes);
         _netManager.RegisterNetMessage<MsgNotifyResourceUpdate>(RxResourceUpdateNotification);
 
         // Resource ids are the server's. Kept over a reconnect, the next server's ids gave the old files, or a load
@@ -88,6 +89,7 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             }
 
             _cacheDirectory = default;
+            _liveHashes = null;
         };
     }
 
@@ -169,8 +171,81 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     /// </summary>
     private static readonly ResPath RscCacheDirectory = new("/OpenDream/RscCache");
 
+    /// <summary>One file for each server: the day it was last joined, then the hashes of its resource files</summary>
+    private static readonly ResPath RscServersDirectory = RscCacheDirectory / "servers";
+
+    /// <summary>A server not joined for this many days no longer keeps files in the cache</summary>
+    private const int RscServerKeepDays = 90;
+
+    /// <summary>Hashes (hex) of the connected server's resource files. Only these are written to the cache.</summary>
+    private HashSet<string>? _liveHashes;
+
+    private static string RscHex(ReadOnlySpan<byte> hash) {
+        return BitConverter.ToString(hash.ToArray()).Replace("-", "");
+    }
+
     private static ResPath RscCachePath(byte[] hash) {
-        return RscCacheDirectory / BitConverter.ToString(hash).Replace("-", "");
+        return RscCacheDirectory / RscHex(hash);
+    }
+
+    private static int Today() {
+        return (int)(DateTime.UtcNow - DateTime.UnixEpoch).TotalDays;
+    }
+
+    /// <summary>
+    /// The server's list of resource hashes. It is kept for this server, and the cached files that are in no
+    /// server's list are deleted, so the cache does not grow without end.
+    /// </summary>
+    private void RxResourceHashes(MsgResourceHashes message) {
+        var live = new HashSet<string>();
+        for (var i = 0; i + MsgResourceHash.HashLength <= message.Hashes.Length; i += MsgResourceHash.HashLength)
+            live.Add(RscHex(message.Hashes.AsSpan(i, MsgResourceHash.HashLength)));
+        _liveHashes = live;
+
+        if (_netManager.ServerChannel is not { } channel)
+            return;
+
+        try {
+            var userData = _resourceManager.UserData;
+            userData.CreateDir(RscServersDirectory);
+
+            var text = new StringBuilder();
+            text.Append(Today()).Append('\n');
+            foreach (var hash in live)
+                text.Append(hash).Append('\n');
+            // Colons are not legal in a Windows file name
+            var server = channel.RemoteEndPoint.ToString().Replace(':', '.').Replace('[', '_').Replace(']', '_');
+            userData.WriteAllText(RscServersDirectory / (server + ".txt"), text.ToString());
+
+            var used = new HashSet<string>();
+            var today = Today();
+            foreach (var name in userData.DirectoryEntries(RscServersDirectory).ToArray()) {
+                var path = RscServersDirectory / name;
+                var lines = userData.ReadAllText(path).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+                if (lines.Length == 0 || !int.TryParse(lines[0], out var day) || today - day > RscServerKeepDays) {
+                    userData.Delete(path);
+                    continue;
+                }
+
+                for (var i = 1; i < lines.Length; i++)
+                    used.Add(lines[i]);
+            }
+
+            var deleted = 0;
+            foreach (var name in userData.DirectoryEntries(RscCacheDirectory).ToArray()) {
+                // Only the cache's own files: a hash in hex
+                if (name.Length != MsgResourceHash.HashLength * 2 || used.Contains(name))
+                    continue;
+
+                userData.Delete(RscCacheDirectory / name);
+                deleted++;
+            }
+
+            if (deleted > 0)
+                _sawmill.Debug($"Resource cache: deleted {deleted} files that no server uses");
+        } catch (IOException e) {
+            _sawmill.Warning($"Resource cache clean-up failed: {e.Message}");
+        }
     }
 
     private static byte[] RscHash(byte[] data) {
@@ -206,10 +281,12 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     }
 
     private void RxResource(MsgResource message) {
-        if (message.ResourceData.Length >= MsgResourceHash.MinCachedSize) {
+        // A file made while the game runs is not in the server's list: it would be deleted at the next connect
+        if (message.ResourceData.Length >= MsgResourceHash.MinCachedSize && _liveHashes != null) {
             try {
-                var path = RscCachePath(RscHash(message.ResourceData));
-                if (!_resourceManager.UserData.Exists(path)) {
+                var hash = RscHash(message.ResourceData);
+                var path = RscCachePath(hash);
+                if (_liveHashes.Contains(RscHex(hash)) && !_resourceManager.UserData.Exists(path)) {
                     _resourceManager.UserData.CreateDir(RscCacheDirectory);
                     WriteCacheFile(path, message.ResourceData);
                 }

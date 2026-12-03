@@ -289,6 +289,7 @@ public sealed partial class DreamManager {
                 };
 
                 e.Session.Channel.SendMessage(msgLoadInterface);
+                _dreamResourceManager.SendLiveHashes(e.Session.Channel);
                 break;
 
             case SessionStatus.InGame: {
