@@ -608,6 +608,14 @@ public sealed partial class AtomManager {
         DMISpriteSystem?.SetSpriteBounds(new(movable.Entity, movable.SpriteComponent), boundOffset, boundSize);
     }
 
+    /// <summary>A new image entity takes its entity-less appearance</summary>
+    public void SetSpriteAppearance(Entity<DMISpriteComponent> ent, ImmutableAppearance appearance) {
+        if (DMISpriteSystem != null)
+            DMISpriteSystem.SetSpriteAppearanceRegistered(ent, appearance);
+        else
+            DMISpriteSystem.SetSpriteAppearance(ent, appearance);
+    }
+
     public void SetSpriteAppearance(Entity<DMISpriteComponent> ent, MutableAppearance appearance) {
         if (DMISpriteSystem != null) {
             DMISpriteSystem.SetSpriteAppearance(ent, appearance);

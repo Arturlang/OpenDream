@@ -1345,10 +1345,12 @@ def run_bodyswap(case, golden):
     after = rows[swap:]
     hud = after[-1][6]
     first = after[0]
-    print(f"  {case}: first frame in the body: self {first[4]}/{first[5]}, HUD {first[6]} of {hud}")
+    # The body, its 16 overlays and the status image over it
+    whole = after[-1][4]
+    print(f"  {case}: first frame in the body: self {first[4]}/{first[5]} (at the end {whole}), HUD {first[6]} of {hud}")
     fails = []
-    if first[4] != 17 or first[5] != 17:
-        fails.append(f"{case}: the body was not drawn whole in the first frame: {first[4]} of {first[5]} sprites (want 17)")
+    if whole != 18 or first[4] != whole or first[5] != whole:
+        fails.append(f"{case}: the body was not drawn whole in the first frame: {first[4]} of {first[5]} sprites (want 18, at the end {whole})")
     short = [(r[0] - first[0], r[6]) for r in after if r[6] < hud]
     if hud < 450 or short:
         fails.append(f"{case}: the HUD ({hud} drawn at the end, want 450) was not whole from the first frame: {short[:6]}")
