@@ -7,6 +7,8 @@ It finds what a player would see: wrong overlays, animations, prompts, TGUI wind
     python -I tour.py --no-build   # the same, without building OpenDream first
     python -I tour.py --report     # make the report again from the captures on disk
     python -I tour.py --golden     # run BYOND and store its captures
+    python -I tour.py --tgui       # lobby, spawn, then the TGUI windows only (about 2 minutes); out/tour_tgui
+    python -I tour.py --until lobby_preferences_xeno   # stop after that step (here: the lobby steps only)
 
 Run `--golden` only when BYOND, TGMC or the steps change. It uses the real mouse for the right-click menu steps
 (BYOND's menu is a native menu), so DreamSeeker must be on top and not covered; the other steps need no focus.
@@ -21,6 +23,11 @@ Multi-z steps (`--ship multiz_debug`) also keep `screen.json` (the probe's sprit
 opaque).
 `TOUR_PROBE_STEPS="spawn,ghost"` keeps the same for other steps; with `TOUR_DEBUG_PLANES` they also get a shot of
 each plane alone.
+
+Steps with `preferences` in the name also keep `mapscreen_player_pref_map.json` (what the character preview map
+draws) and fail when it has fewer than the 4 figures. The lobby steps open the preferences as the Setup Character
+button does, again after a close, and with a marine and a xenomorph job (TGMC shows a larva then). They have no
+BYOND captures yet. `TOUR_MAPSCREEN="name,..."` dumps other map controls on popup steps.
 
 ## TGMC checkout
 

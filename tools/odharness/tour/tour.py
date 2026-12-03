@@ -6,6 +6,8 @@
     python -I tour.py --report        # only make the report again from the captures on disk
     python -I tour.py --ship multiz_debug   # that ship map (multi-z steps); out/tour_<ship>, golden <GOLDEN>_<ship>
     python -I tour.py --quick         # spawn, body swaps and multi-z only, for a fast check; out/<tour>_quick
+    python -I tour.py --tgui          # spawn, then the TGUI windows only; out/<tour>_tgui
+    python -I tour.py --until NAME   # stop after the step NAME (lobby_preferences_again: the lobby steps only)
 
 The steps are in tour.dm (the director, added to a TGMC debug build in the smoke test's work folder). No real
 mouse or keyboard is used on OpenDream. Output: out/tour/od/<step>/, out/tour/report.html. BYOND captures:
@@ -29,6 +31,7 @@ GOLDEN = Path(os.environ.get("OD_TOUR_GOLDEN", r"E:\ToolData\AI-tools\opendream\
 PROMPT_DIR = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / slot_name("odprompt")
 SIZE = (1280, 800)
 STEP_TIMEOUT = 120
+UNTIL = None  # --until NAME
 
 
 def odh(*args, check=True):
@@ -311,12 +314,18 @@ def run(engine, work, build):
                 handles = capture_windows(engine, folder, kind == "popup")
                 # TOUR_MAPSCREEN="player_pref_map": what each such map control draws, for popup steps
                 if probe and kind == "popup":
-                    for control in filter(None, os.environ.get("TOUR_MAPSCREEN", "").split(",")):
+                    controls = set(filter(None, os.environ.get("TOUR_MAPSCREEN", "").split(",")))
+                    # The character preview must show the 4 figures (it was black on OD)
+                    if "preferences" in step:
+                        controls.add("player_pref_map")
+                    for control in controls:
                         try:
                             got = probe.mapscreen(control)
                         except ProbeError as e:
                             got = {"error": str(e)}
                         (folder / f"mapscreen_{control}.json").write_text(json.dumps(got, indent=1), "utf-8")
+                        if control == "player_pref_map" and len(got.get("sprites", [])) < 4:
+                            info["error"] = f"character preview: {len(got.get('sprites', []))} sprites, want 4"
                 if kind == "popup" and not step.startswith("tgui"):
                     close_prompts(engine, handles)
         except (RuntimeError, ProbeError) as e:
@@ -328,6 +337,8 @@ def run(engine, work, build):
         print(f"  {n:02d} {step:22} {kind:5} {info.get('error', '')}", flush=True)
         done += 1
         t_last = time.time()
+        if step == UNTIL:
+            break
     (out / "steps.json").write_text(json.dumps(steps, indent=1), "utf-8")
     odh("stop", "od" if engine == "od" else "by", check=False)
     return steps
@@ -418,15 +429,18 @@ def set_ship(a):
             next_ship.write_text((GAME / "_maps" / f"{ship}.json").read_text("utf-8"), "utf-8")
     elif "--report" not in a:
         next_ship.unlink(missing_ok=True)
-    quick = GAME / "odtour_quick.txt"
-    if "--quick" in a:
-        TOUR = OUT / f"{TOUR.name}_quick"
-        quick.write_text("1", "utf-8")
-    else:
-        quick.unlink(missing_ok=True)
+    for flag in ("quick", "tgui"):
+        mark = GAME / f"odtour_{flag}.txt"
+        if f"--{flag}" in a:
+            TOUR = OUT / f"{TOUR.name}_{flag}"
+            mark.write_text("1", "utf-8")
+        else:
+            mark.unlink(missing_ok=True)
 
 
 def main(a):
+    global UNTIL
+    UNTIL = a[a.index("--until") + 1] if "--until" in a else None
     set_ship(a)
     if "--report" not in a:
         work = make_world()
