@@ -1,0 +1,3 @@
+// A TGUI-like popup shown again and again with new content and a new size each time
+#include "skin.dmf"
+#include "scene.dm"

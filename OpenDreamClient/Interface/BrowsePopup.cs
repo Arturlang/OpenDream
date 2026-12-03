@@ -111,6 +111,8 @@ internal sealed class BrowsePopup {
     /// </summary>
     public void ProcessNativeDrag() {
         UpdatePendingShow();
+        if (!_closed)
+            Browser.WatchPaintLag();
         if (!_nativeDragging || _inputManager == null)
             return;
 
@@ -133,6 +135,8 @@ internal sealed class BrowsePopup {
     // pos). BYOND shows the window laid out; shown at once, it was a white box, then a page frame of another size.
     private const long SettleMs = 50;
     private const long MaxShowWaitMs = 1000;
+    public int Shows { get; private set; }
+    public int ShowTimeouts { get; private set; }
     private bool _showPending;
     private int _showPaintMark;
     private readonly System.Diagnostics.Stopwatch _showClock = new();
@@ -166,6 +170,9 @@ internal sealed class BrowsePopup {
 
         Logger.GetSawmill("opendream.popup").Debug(
             $"show [{_window.Name}] {Browser.PageMs}ms after {_showClock.ElapsedMilliseconds}ms{(timedOut && !(settled && painted) ? " (timed out)" : "")}");
+        Shows++;
+        if (!(settled && painted))
+            ShowTimeouts++;
         _showPending = false;
         ShowNow();
     }

@@ -33,6 +33,40 @@ internal sealed partial class ControlBrowser {
 
     public void RepaintPage() => _webView.RepaintPage();
 
+    private const long PaintStallMs = 250;
+
+    /// <summary>Test probe: size changes of the web view with no frame at the new size for PaintStallMs</summary>
+    public int PaintStalls { get; private set; }
+
+    /// <summary>Test probe: most milliseconds from a size change to a frame at that size</summary>
+    public long PaintLagMaxMs { get; private set; }
+
+    private Vector2i _lagSize;
+    private bool _lagWaiting;
+    private readonly System.Diagnostics.Stopwatch _lagClock = new();
+
+    /// <summary>Called each frame, also while hidden: times each size change until a frame at that size</summary>
+    public void WatchPaintLag() {
+        var size = _webView.PixelSize;
+        if (size != _lagSize || PaintCount == 0) {
+            if (_lagWaiting && _lagClock.ElapsedMilliseconds >= PaintStallMs)
+                PaintStalls++;
+
+            _lagSize = size;
+            _lagWaiting = PaintCount > 0;
+            _lagClock.Restart();
+        }
+
+        if (!_lagWaiting || !PaintedAtViewSize)
+            return;
+
+        var lag = _lagClock.ElapsedMilliseconds;
+        PaintLagMaxMs = Math.Max(PaintLagMaxMs, lag);
+        if (lag >= PaintStallMs)
+            PaintStalls++;
+        _lagWaiting = false;
+    }
+
     /// <summary>Test probe: control sizes drawn, in order; "|" where the popup was shown</summary>
     public string DrawnSizes => _drawnSizes.ToString();
 
