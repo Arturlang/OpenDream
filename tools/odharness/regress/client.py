@@ -1609,7 +1609,8 @@ def run_coldglide(case, golden):
     lag, no preload; TGMC: an admin's ctrl-shift click spawn soon after join). The body is not drawn until its files
     come (opendream.icon_wait), but it walks at once: the view must glide with it. OD glided only an atom with a
     drawn look, so the view jumped a tile at each step (TGMC tour step spatial_agent, cold). The new HUD's icon file
-    is also on the way: OD took the old HUD off at once and drew no HUD for some frames (TGMC: about 50 ms)."""
+    is also on the way: OD took the old HUD off at once and drew no HUD for some frames (TGMC: about 50 ms). The old
+    HUD is deleted in the swap tick (TGMC's spatial agent deletes the ghost): it must stay drawn until the switch."""
     import shutil, threading
     scene = HERE.parent / "scenes" / "mobswap"
     if not (scene / "o16.dmi").exists():

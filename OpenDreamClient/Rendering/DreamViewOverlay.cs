@@ -1754,9 +1754,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 // such objects in client.screen for good, and the holds below then never ended.
                 if (!_entityManager.TryGetEntity(net, out var uidOrNull) || uidOrNull is not { } uid ||
                     !_entityManager.TryGetComponent(uid, out DMISpriteComponent? sprite)) {
-                    nullSpriteOrLocation++;
-                    pending++;
-                    continue;
+                    // Deleted while the new screen waits: drawn with no entity, as a held plane master
+                    if (!_screenOverlaySystem.Kept.TryGetValue(net, out sprite)) {
+                        nullSpriteOrLocation++;
+                        pending++;
+                        continue;
+                    }
+
+                    uid = EntityUid.Invalid;
                 }
 
                 if (sprite.Icon.Appearance == null)
