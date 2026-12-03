@@ -36,6 +36,9 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
 
     private IRenderTexture? _temporaryRenderTarget;
 
+    /// <summary>True when <see cref="RenderTarget"/> is the plane's own image, one tile larger than the view on each side</summary>
+    public bool HasMargin => _temporaryRenderTarget == null;
+
     public void Clear() {
         Master = null;
         Sprites.Clear();
@@ -74,7 +77,8 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 return;
 
             foreach (var sprite in Sprites) {
-                var positionOffset = -worldAABB.BottomLeft;
+                // The image starts one tile left of and below the view (the margin)
+                var positionOffset = -worldAABB.BottomLeft + Vector2.One;
 
                 if (sprite.HasRenderSource) {
                     // A render_source with no render_target to match draws nothing
@@ -106,7 +110,8 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 if (Master == null || texture == null)
                     return;
 
-                var offset = Master.MainIcon?.TextureRenderOffset ?? Vector2.Zero;
+                // The render target is the size of the view: the margin falls outside, unless the transform pulls it in
+                var offset = (Master.MainIcon?.TextureRenderOffset ?? Vector2.Zero) - new Vector2(overlay.IconSize);
                 handle.UseShader(overlay.GetBlendAndColorShader(Master, useOverlayMode: true));
                 handle.SetTransform(transformed
                     ? DreamViewOverlay.CalculateDrawingMatrix(Master.TransformToApply, offset, texture.Size, _temporaryRenderTarget.Size)

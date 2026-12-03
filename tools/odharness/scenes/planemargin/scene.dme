@@ -1,0 +1,3 @@
+// A scaled plane shows the one-tile margin of its render target at the view edge
+#include "skin.dmf"
+#include "scene.dm"
