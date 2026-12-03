@@ -241,7 +241,13 @@ def run(engine, work, build):
         info = {"n": n, "name": step, "kind": kind}
         t0 = time.time()
         try:
-            if kind == "film":
+            if kind == "film" and probe and step in os.environ.get("TOUR_FRAMEDUMP", "").split(","):
+                # TOUR_FRAMEDUMP="ghost_swap,body_swap": every frame the client drew, in place of the film shots
+                go.write_text(str(n), "utf-8")
+                info["framedump"] = probe.framedump(int(arg) * 240 // 1000)
+                shutil.rmtree(folder / "dump", ignore_errors=True)
+                shutil.copytree(probe.dir / "framedump", folder / "dump")
+            elif kind == "film":
                 # On OD the probe also checks each drawn frame (a flash of one frame falls between film shots)
                 watch = {}
                 if probe:

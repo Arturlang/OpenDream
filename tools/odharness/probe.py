@@ -126,6 +126,15 @@ class Probe:
         """Toggle: the window shows the mouse map (one flat colour per clickable sprite) in place of the map"""
         return self.send("mousemap")
 
+    def framedump(self, frames, max_kept=150):
+        """The window's pixels of the next frames, as the GPU drew them, into <probe dir>/framedump/<frame>_<ms>.png;
+        a frame the same as the one before is not kept (index.txt lists every frame). {frames, kept, ms}"""
+        old, self.timeout = self.timeout, max(self.timeout, frames / 20 + max_kept * 0.15)
+        try:
+            return self.send("framedump", frames, max_kept)
+        finally:
+            self.timeout = old
+
     def framewatch(self, frames):
         """Record the next frames: {frames, not_drawn, no_plane_master, runs, lost}. Waits for all of them."""
         old, self.timeout = self.timeout, max(self.timeout, frames / 20)
