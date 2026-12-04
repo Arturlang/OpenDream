@@ -2142,7 +2142,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var index = tile - eyeTile.GridIndices + _tileInfoEyeIndex;
         if (index.X < 0 || index.Y < 0 || index.X >= tiles.GetLength(0) || index.Y >= tiles.GetLength(1))
             return false;
-        if (rank < _viewGridRank)
+        if (rank < _viewGridRank && !_mergedView) // Merged with a lined-up host: its tiles have their own sight
             return true;
 
         return tiles[index.X, index.Y]?.IsVisible is true;

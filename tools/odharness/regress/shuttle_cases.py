@@ -151,7 +151,11 @@ def check_board(pose):
         x, y = shot.expect(MOB_SHIP, (6, 4))
         if shot.px[int(x), int(y)] == COLOURS["shipfloor"]:
             fails.append("tile 6,4 behind the wall is drawn")
-        black = black_outside(shot, MOB_SHIP, (1.5, 1.5, 6.5, 5.5), 5)
+        # A ship on whole host tiles at a quarter turn is one level with the host for sight (as when docked, stage 4):
+        # its walls then shade the outside. Else they do not.
+        o = origin(*pose)
+        lined_up = pose[2] % 90 == 0 and abs(o[0] - round(o[0])) < 1e-3 and abs(o[1] - round(o[1])) < 1e-3
+        black = 0 if lined_up else black_outside(shot, MOB_SHIP, (1.5, 1.5, 6.5, 5.5), 5)
         if black:
             fails.append(f"{black} black pixels outside the ship within 5 tiles (shadow of its own walls)")
         return fails
@@ -567,3 +571,185 @@ def wait_fly(p, check, timeout=4.0):
                 return shot, []
         time.sleep(0.1)
     return (shot if "shot" in locals() else None), fails
+
+
+# scenes/shuttledock
+DOCK_COLOURS = {"mob": (255, 255, 255), "floor": (0x30, 0x50, 0xC0), "wall": (0x80, 0x88, 0x90),
+                "shipdoor": (0x30, 0xB0, 0x60), "stationdoor": (0x90, 0x90, 0x30), "seat": (0xA0, 0x60, 0x20),
+                "crate": (0xFF, 0x80, 0x00), "arrow": (0xF0, 0xC0, 0x00), "notch": (0xFF, 0x30, 0x30),
+                "space": (0x10, 0x18, 0x28)}
+
+
+DOCK_OUT = Path(__file__).resolve().parent.parent / "out" / "shuttledock"
+DOCK_LEAVE = (12, 22)  # The player's station turf after "leave"
+DOCK_STATUS_ROWS = 32  # The status text at the bottom of the map: it changes at the dock, so it is left out
+DOCK_TOL = 24  # A pixel differs when a channel differs by more than this
+DOCK_MAX_PX = 40  # Most differing pixels in a frame (of 608 x 576)
+
+
+def dock_frames(p, command, frames=40):
+    """The kept frames of a dump that runs the command as its clock starts, as RGB images, and their files"""
+    p.framedump(frames, frames, command)
+    files = sorted((p.dir / "framedump").glob("*.png"))
+    return [(f, Image.open(f).convert("RGB")) for f in files]
+
+
+def frame_diff(a, b, mask=None):
+    """Pixels of a and b (same size) that differ by more than DOCK_TOL in a channel, out of the status rows and
+    mask (a set of excluded pixels as an L image, 255 = excluded)"""
+    w, h = a.size
+    pa, pb = a.load(), b.load()
+    pm = mask.load() if mask is not None else None
+    count = 0
+    for y in range(0, h - DOCK_STATUS_ROWS):
+        for x in range(w):
+            if pm is not None and pm[x, y]:
+                continue
+            ca, cb = pa[x, y], pb[x, y]
+            if abs(ca[0] - cb[0]) > DOCK_TOL or abs(ca[1] - cb[1]) > DOCK_TOL or abs(ca[2] - cb[2]) > DOCK_TOL:
+                count += 1
+    return count
+
+
+def mob_centre(im):
+    """The player's white box centre in a frame"""
+    px = im.load()
+    w, h = im.size
+    pts = [(x, y) for y in range(h) for x in range(w) if px[x, y] == (255, 255, 255)]
+    if not pts:
+        return None
+    xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+    return ((min(xs) + max(xs) + 1) / 2, (min(ys) + max(ys) + 1) / 2)
+
+
+def turned(im, quarter):
+    """The frame turned quarter times counterclockwise about the player, and the mask of what has no source (off the
+    frame or from the status rows)"""
+    centre = mob_centre(im)
+    w, h = im.size
+    band = Image.new("L", im.size, 0)
+    band.paste(255, (0, h - DOCK_STATUS_ROWS, w, h))
+    out = im.rotate(90 * quarter, center=centre, resample=Image.NEAREST, fillcolor=(255, 0, 255))
+    mask = band.rotate(90 * quarter, center=centre, resample=Image.NEAREST, fillcolor=255)
+    return out, mask
+
+
+def keep_frames(label, frames):
+    DOCK_OUT.mkdir(parents=True, exist_ok=True)
+    if frames:
+        (DOCK_OUT / f"{label}_first.png").write_bytes(frames[0][0].read_bytes())
+        (DOCK_OUT / f"{label}_last.png").write_bytes(frames[-1][0].read_bytes())
+
+
+def check_same(case, label, frames, quarter=0):
+    """Each kept frame of a dock or undock is the first frame (quarter 0), or (on board, the view turns at the fold)
+    either the first or the first turned quarter times; the last must be the turned one"""
+    keep_frames(label, frames)
+    if len(frames) < 2:  # The status text changes at a dock and an undock: a dump with one frame has none
+        return [f"{case}: {label}: {len(frames)} kept frames: the dump did not see the dock or undock"]
+    first = frames[0][1]
+    want_end, mask = turned(first, quarter) if quarter else (first, None)
+    fails, worst = [], 0
+    for f, im in frames[1:]:
+        same = frame_diff(first, im)
+        end = frame_diff(want_end, im, mask) if quarter else same
+        worst = max(worst, min(same, end))
+        if min(same, end) > DOCK_MAX_PX:
+            fails.append(f"{case}: {label}: frame {f.name} differs in {same} px from the first frame"
+                         + (f" and in {end} px from it turned {quarter * 90} degrees" if quarter else "")
+                         + f" ({DOCK_OUT})")
+            break
+    last = frames[-1][1]
+    if quarter and frame_diff(want_end, last, mask) > DOCK_MAX_PX:
+        fails.append(f"{case}: {label}: the last frame is not the first turned {quarter * 90} degrees")
+    print(f"  {case}: {label}: {len(frames)} kept frames, most differing pixels {worst}")
+    return fails
+
+
+def run_shuttledock(case, golden, odh, Probe, ProbeError):
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "shuttledock", 624, 647, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+
+    def settle():
+        time.sleep(0.6)  # The ship's glide to a placed pose is a tick; the client has its states
+
+    try:
+        p.wait_ready()
+        # From the station. A dock by the pilot (F): the final approach from a pose a little off ends docked, drawn
+        # as the forced dock below draws it.
+        p.command("leave")
+        p.command("dockpose 0")
+        p.command("pose 19.15 22.1 4")
+        settle()
+        approach = dock_frames(p, "dock", frames=400)
+        keep_frames("station_approach", approach)
+        p.command("undock")
+        # The snapped ship and the docked ship are the same pixels; so is the undock
+        for q in (0, 1):
+            p.command(f"dockpose {q}")
+            settle()
+            frames = dock_frames(p, f"forcedock {q}")
+            fails += check_same(case, f"station_dock{q}", frames)
+            if q == 0:
+                fails += check_docked_view(case, p)
+                if approach and frames:
+                    n = frame_diff(frames[-1][1], approach[-1][1])
+                    print(f"  {case}: the approach's last frame differs from the forced dock in {n} px "
+                          f"({len(approach)} kept frames)")
+                    if n > DOCK_MAX_PX:
+                        fails.append(f"{case}: the final approach ended drawn other than the forced dock: {n} px")
+            fails += check_same(case, f"station_undock{q}", dock_frames(p, "undock"))
+
+        # On board: at a dock at 90 degrees the view turns from the ship's angle to 0 in one frame, with no wrong
+        # frame between; the undock does not move the view
+        p.command("board")
+        for q in (0, 1):
+            p.command(f"dockpose {q}")
+            settle()
+            fails += check_same(case, f"board_dock{q}", dock_frames(p, f"forcedock {q}"), quarter=q)
+            fails += check_same(case, f"board_undock{q}", dock_frames(p, "undock"))
+        p.command("leave")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def check_docked_view(case, p):
+    """Docked at 0 degrees (the ship x 16-22, y 20-24, its west door at 16,22 by the station door at 15,22): the
+    station player sees into the ship through the doors and not through its walls. Each tile of a box round the ship
+    is drawn (not black) where the server's view() has it, black where not. A click on a ship floor tile gives that
+    turf with host coordinates."""
+    fails = []
+    box = (14, 17, 25, 27)
+    mark = len(fly_log(0))
+    p.command(f"viewlog {box[0]} {box[1]} {box[2]} {box[3]}")
+    rows = wait_log("viewlog", mark, 5)
+    if not rows:
+        return [f"{case}: no viewlog from the server"]
+    files = sorted((p.dir / "framedump").glob("*.png"))
+    shot = Shot(files[-1])
+    im = Image.open(files[-1]).convert("RGB")
+    seen = hidden = 0
+    for i, row in enumerate(rows):
+        y = box[3] - i
+        for j, ch in enumerate(row):
+            x = box[0] + j
+            px, py = shot.expect(DOCK_LEAVE, (x, y))
+            if not (0 <= px < im.size[0] and 0 <= py < im.size[1] - DOCK_STATUS_ROWS):
+                continue
+            drawn = im.getpixel((int(px), int(py))) != (0, 0, 0)
+            if ch == "1":
+                seen += 1
+            else:
+                hidden += 1
+            if drawn != (ch == "1"):
+                fails.append(f"{case}: docked, from the station: tile {x},{y} is {'drawn' if drawn else 'black'}, "
+                             f"the server's view() {'has' if ch == '1' else 'has not'} it")
+    print(f"  {case}: docked view from the station: {seen} tiles seen, {hidden} hidden, {len(fails)} wrong")
+    if seen < 10 or hidden < 10:
+        fails.append(f"{case}: docked view: {seen} seen and {hidden} hidden tiles is too few to check")
+    got = pick_at(p, shot, shot.expect(DOCK_LEAVE, (18, 22)))
+    if got.get("atom") != "turf:18,22,1":
+        fails.append(f"{case}: pick on the docked ship's floor at 18,22 gives {got}, want turf:18,22,1")
+    return fails[:8]
