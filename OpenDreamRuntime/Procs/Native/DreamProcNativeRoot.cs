@@ -2760,6 +2760,52 @@ internal static class DreamProcNativeRoot {
         return DreamValue.Null;
     }
 
+    /// <summary>
+    /// Test-only (shuttle grids, stage 2): puts level z's grid on level host_z's map, grid point (0, 0) (the centre
+    /// of turf 0,0) at (x, y) of the host, turned angle degrees counterclockwise. host_z 0: back on its own map.
+    /// </summary>
+    [DreamProc("__od_level_place")]
+    [DreamProcParameter("z", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("host_z", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("x", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("y", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("angle", Type = DreamValueTypeFlag.Float)]
+    public static DreamValue NativeProc___od_level_place(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (bundle.MapManager is not Map.DreamMapManager maps)
+            return DreamValue.False;
+
+        bundle.GetArgument(0, "z").TryGetValueAsFloat(out var z);
+        bundle.GetArgument(1, "host_z").TryGetValueAsFloat(out var hostZ);
+        bundle.GetArgument(2, "x").TryGetValueAsFloat(out var x);
+        bundle.GetArgument(3, "y").TryGetValueAsFloat(out var y);
+        bundle.GetArgument(4, "angle").TryGetValueAsFloat(out var angle);
+        return maps.PlaceLevel((int)z, (int)hostZ, new Vector2(x, y), angle) ? DreamValue.True : DreamValue.False;
+    }
+
+    /// <summary>Test-only (shuttle grids, stage 2): only turfs x1,y1 to x2,y2 of level z have grid tiles</summary>
+    [DreamProc("__od_level_bounds")]
+    [DreamProcParameter("z", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("x1", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("y1", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("x2", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("y2", Type = DreamValueTypeFlag.Float)]
+    public static DreamValue NativeProc___od_level_bounds(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (bundle.MapManager is not Map.DreamMapManager maps)
+            return DreamValue.Null;
+
+        bundle.GetArgument(0, "z").TryGetValueAsFloat(out var z);
+        if (!bundle.GetArgument(1, "x1").TryGetValueAsFloat(out var x1)) {
+            maps.SetLevelTileBounds((int)z, null);
+            return DreamValue.Null;
+        }
+
+        bundle.GetArgument(2, "y1").TryGetValueAsFloat(out var y1);
+        bundle.GetArgument(3, "x2").TryGetValueAsFloat(out var x2);
+        bundle.GetArgument(4, "y2").TryGetValueAsFloat(out var y2);
+        maps.SetLevelTileBounds((int)z, new Box2i((int)x1, (int)y1, (int)x2, (int)y2));
+        return DreamValue.Null;
+    }
+
     /// <summary>Returns and clears the atom that refused a movable in Enter()</summary>
     [DreamProc("__od_take_blocker")]
     [DreamProcParameter("Mover", Type = DreamValueTypeFlag.DreamObject)]

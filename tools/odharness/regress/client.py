@@ -2019,6 +2019,11 @@ CASES = {"tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
          "coldglide": run_coldglide, "screendel": run_screendel}
 
+sys.path.insert(0, str(HERE))
+import shuttle_cases  # noqa: E402
+CASES["shuttleout"] = lambda case, golden: shuttle_cases.run_shuttleout(case, golden, odh, Probe, ProbeError)
+CASES["shuttleboard"] = lambda case, golden: shuttle_cases.run_shuttleboard(case, golden, odh, Probe, ProbeError)
+
 
 def main(a):
     golden = "--golden" in a

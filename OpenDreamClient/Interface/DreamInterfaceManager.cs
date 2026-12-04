@@ -656,7 +656,14 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         var attached = _playerManager.LocalSession?.AttachedEntity;
         if (attached is {} uid && _entityManager.TryGetComponent<TransformComponent>(uid, out var transform)) {
             var coords = _transformSystem.GetMapCoordinates(uid, transform);
-            if (_mapSystem.TryFindGridAt(coords, out var gridUid, out var grid)) {
+            // A level on another level's map (a shuttle) is not the DM map: no pan. Where grids overlap, the one the
+            // player is on.
+            var found = _mapSystem.TryFindGridAt(coords, out var gridUid, out var grid);
+            if (found && transform.GridUid is { } own && own != gridUid)
+                found = _entityManager.TryGetComponent(gridUid = own, out grid);
+            if (found && _entitySystemManager.GetEntitySystem<DreamLevelSystem>().IsHosted(gridUid))
+                found = false;
+            if (found && grid != null) {
                 var bounds = grid.LocalAABB;
                 var eyeTile = _mapSystem.WorldToTile(gridUid, grid, coords.Position);
 

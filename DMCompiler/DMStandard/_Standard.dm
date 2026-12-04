@@ -201,6 +201,8 @@ proc/__od_take_blocker(atom/movable/Mover)
 proc/__od_gc_heap()
 proc/__od_gc_stats()
 proc/__od_proc_profile(file)
+proc/__od_level_place(z, host_z, x, y, angle)
+proc/__od_level_bounds(z, x1, y1, x2, y2)
 
 proc/get_step_towards(atom/movable/Ref, /atom/Trg)
 	var/dir = get_dir(Ref, Trg)

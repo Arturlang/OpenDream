@@ -1,0 +1,3 @@
+// Shuttle grids stage 2: a second level's grid on level 1's map, moved and turned from DM (OD only)
+#include "skin.dmf"
+#include "scene.dm"
