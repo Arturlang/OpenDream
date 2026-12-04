@@ -201,6 +201,9 @@
 	PERF("list add/remove", L += "z"; L -= "z")
 	PERF("list copy (100)", x = nums.Copy())
 	PERF("list Find (100)", x = nums.Find(-1))
+	// "if(x in L) L -= x" and "if(!(x in L)) L += x", as SS13 code does on long lists
+	PERF("list in, -=, += (1000)", if("item500" in L) L -= "item500"; if(!("item500" in L)) L += "item500")
+	PERF("list in, -=, += obj (100)", if(D2 in things) things -= D2; if(!(D2 in things)) things += D2)
 
 	// Map and appearances
 	PERF("locate xyz", x = locate(5, 5, 1))

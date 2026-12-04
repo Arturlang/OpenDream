@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using JetBrains.Annotations;
 using OpenDreamRuntime.Map;
 using OpenDreamRuntime.Procs;
@@ -21,7 +22,48 @@ public class DreamList : DreamObject, IDreamList {
     // Null until the first value comes. Most lists stay empty or small, so do not pay for an empty List.
     private List<DreamValue>? _values;
     private Dictionary<DreamValue, DreamValue>? _associativeValues;
-    private HashSet<DreamValue>? _valueSet;
+    // For "in" on a long list: how many copies of each item the list has. Made by the first "in" on a list of
+    // 64 or more items, then kept up to date, so "if(x in L) L -= x" does not make it again each time.
+    private ItemCounts? _valueCounts;
+
+    private sealed class ItemCounts(int capacity) : Dictionary<DreamValue, int>(capacity) {
+        // Changes since the last "in". Many changes and no "in" cost more than to make the counts again later.
+        public int Changes;
+    }
+
+    // An object's hash changes when it is deleted, and a deleted object equals null. So the counts can be wrong for
+    // null and deleted objects: those are looked for in the list itself.
+    private static bool Countable(DreamValue value) {
+        return value.Type != DreamValue.DreamValueType.DreamObject || value.GetRawDreamObject() is { Deleted: false };
+    }
+
+    /// <summary>The counts if they are to be kept up to date for one more change, else null</summary>
+    private ItemCounts? CountsToChange() {
+        var counts = _valueCounts;
+        if (counts != null && ++counts.Changes > (counts.Count >> 1) + 32) {
+            _valueCounts = null;
+            return null;
+        }
+
+        return counts;
+    }
+
+    private void CountAdd(DreamValue value) {
+        if (CountsToChange() is { } counts)
+            CollectionsMarshal.GetValueRefOrAddDefault(counts, value, out _)++;
+    }
+
+    private void CountRemove(DreamValue value) {
+        if (CountsToChange() is not { } counts)
+            return;
+
+        ref var count = ref CollectionsMarshal.GetValueRefOrNullRef(counts, value);
+        if (Unsafe.IsNullRef(ref count))
+            return;
+
+        if (--count <= 0)
+            counts.Remove(value);
+    }
 
     public DreamList(DreamObjectDefinition listDef, int size) : base(listDef) {
         if (size >= DreamManager.ListPoolThreshold && ListPool.TryPop(out var poppedValues)) {
@@ -108,7 +150,7 @@ public class DreamList : DreamObject, IDreamList {
 
         if (_values != null && _values.Capacity > DreamManager.ListPoolThreshold && ListPool.Count < DreamManager.ListPoolSize) {
             _values.Clear();
-            _valueSet?.Clear();
+            _valueCounts = null;
             ListPool.Push(_values);
             // The pool owns it now. Do not let this deleted list share it with the next list.
             _values = null;
@@ -255,9 +297,10 @@ public class DreamList : DreamObject, IDreamList {
             if (_associativeValues?.Remove(replaced, out var replacedAssociation) is true)
                 replacedAssociation.DecRef();
 
+            CountRemove(replaced);
+            CountAdd(value);
             replaced.DecRef();
             values[keyInteger - 1] = value;
-            _valueSet = null;
         } else {
             if (_associativeValues?.TryGetValue(key, out var oldValue) is true) {
                 value.IncRef();
@@ -276,7 +319,7 @@ public class DreamList : DreamObject, IDreamList {
 
             if (!ContainsValue(key)) {
                 Values.Add(key);
-                _valueSet?.Add(key);
+                CountAdd(key);
                 key.IncRef();
             }
 
@@ -288,8 +331,18 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     public virtual void RemoveValue(DreamValue value) {
-        int valueIndex = _values?.LastIndexOf(value) ?? -1;
+        // The counts, when there are some, tell at once that the value is not in the list
+        ref var count = ref Unsafe.NullRef<int>();
+        var counts = _valueCounts;
+        if (counts != null && Countable(value)) {
+            count = ref CollectionsMarshal.GetValueRefOrNullRef(counts, value);
+            if (Unsafe.IsNullRef(ref count)) {
+                UpdateTracyContentsMemory();
+                return;
+            }
+        }
 
+        int valueIndex = _values?.LastIndexOf(value) ?? -1;
         if (valueIndex != -1) {
             if (_associativeValues?.TryGetValue(value, out var associatedValue) is true)  {
                 associatedValue.DecRef();
@@ -297,7 +350,13 @@ public class DreamList : DreamObject, IDreamList {
             }
 
             _values!.RemoveAt(valueIndex);
-            _valueSet = null;
+            if (!Unsafe.IsNullRef(ref count)) {
+                if (CountsToChange() != null && --count <= 0)
+                    counts!.Remove(value);
+            } else {
+                CountRemove(value);
+            }
+
             value.DecRef();
         }
 
@@ -306,23 +365,29 @@ public class DreamList : DreamObject, IDreamList {
 
     public virtual void AddValue(DreamValue value) {
         Values.Add(value);
-        _valueSet?.Add(value);
+        CountAdd(value);
         value.IncRef();
         UpdateTracyContentsMemory();
     }
 
     //Does not include associations
     public virtual bool ContainsValue(DreamValue value) {
-        if (_valueSet != null)
-            return _valueSet.Contains(value);
+        var countable = Countable(value);
+        if (_valueCounts is { } counts && countable) {
+            counts.Changes = 0;
+            return counts.ContainsKey(value);
+        }
 
         var values = _values;
         if (values == null)
             return false;
 
-        if (values.Count >= 64) {
-            _valueSet = new HashSet<DreamValue>(values);
-            return _valueSet.Contains(value);
+        if (values.Count >= 64 && countable) {
+            counts = new ItemCounts(values.Count);
+            foreach (var item in values)
+                CollectionsMarshal.GetValueRefOrAddDefault(counts, item, out _)++;
+
+            _valueCounts = counts;            return counts.ContainsKey(value);
         }
 
         for (int i = 0; i < values.Count; i++) {
@@ -413,12 +478,15 @@ public class DreamList : DreamObject, IDreamList {
         }
 
         if (end > start) {
+            if (end - start == count)
+                _valueCounts = null;
+
             for (int i = start; i < end; i++) {
+                CountRemove(_values![i - 1]);
                 _values![i - 1].DecRef();
             }
 
             _values!.RemoveRange(start - 1, end - start);
-            _valueSet = null;
         }
 
         UpdateTracyContentsMemory();
@@ -426,7 +494,7 @@ public class DreamList : DreamObject, IDreamList {
 
     public virtual void Insert(int index, DreamValue value) {
         Values.Insert(index - 1, value);
-        _valueSet = null;
+        CountAdd(value);
         value.IncRef();
         UpdateTracyContentsMemory();
     }
@@ -435,8 +503,8 @@ public class DreamList : DreamObject, IDreamList {
         // Exchanged in place: associations belong to the keys and move with them. Going through SetValue would drop
         // them, since replacing an item by index discards its association.
         if (_values != null && index1 >= 1 && index2 >= 1 && index1 <= _values.Count && index2 <= _values.Count) {
+            // The same items, so the counts stay right
             (_values[index1 - 1], _values[index2 - 1]) = (_values[index2 - 1], _values[index1 - 1]);
-            _valueSet = null;
             return;
         }
 
