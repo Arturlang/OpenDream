@@ -55,6 +55,13 @@ var/global/list/load_gc_start
 	load_gc_start = __od_gc_stats()
 #endif
 	load_log("PHASE [name] begin")
+	// perf.py load --procs a,b: proc self times of these phases, load_procs_<engine>_<phase>.tsv
+	if(fexists("odtour_load_procs.txt") && findtext(file2text("odtour_load_procs.txt"), ",[name],"))
+#ifdef OPENDREAM
+		__od_proc_profile()
+#else
+		world.Profile(PROFILE_RESTART)
+#endif
 	spawn(0)
 		while(load_phase_name == name)
 			var/c = world.cpu
@@ -70,6 +77,19 @@ var/global/list/load_gc_start
 	var/game = (world.time - load_phase_time) / 10
 	var/name = load_phase_name
 	load_phase_name = null
+	if(fexists("odtour_load_procs.txt") && findtext(file2text("odtour_load_procs.txt"), ",[name],"))
+		var/out = "load_procs_[LOAD_ENGINE]_[name].tsv"
+		fdel(out)
+#ifdef OPENDREAM
+		__od_proc_profile(out)
+#else
+		// name, self, total, real, over, calls for each proc after the 6 column names; self in seconds
+		var/list/prof = world.Profile(PROFILE_STOP)
+		var/list/lines = list()
+		for(var/i = 7; i + 5 <= length(prof); i += 6)
+			lines += "[prof[i]]\t[prof[i + 1] * 1000]"
+		text2file(jointext(lines, "\n") + "\n", out)
+#endif
 #ifdef OPENDREAM
 	// GC change over the phase (OD only): MiB allocated, collections by generation, ms the runtime was stopped
 	var/list/gc = __od_gc_stats()

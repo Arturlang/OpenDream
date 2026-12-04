@@ -200,6 +200,7 @@ proc/__od_set_blocker(atom/movable/Mover, atom/Blocker)
 proc/__od_take_blocker(atom/movable/Mover)
 proc/__od_gc_heap()
 proc/__od_gc_stats()
+proc/__od_proc_profile(file)
 
 proc/get_step_towards(atom/movable/Ref, /atom/Trg)
 	var/dir = get_dir(Ref, Trg)

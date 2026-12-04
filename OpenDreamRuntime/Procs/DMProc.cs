@@ -20,6 +20,12 @@ using Robust.Shared.Utility;
 namespace OpenDreamRuntime.Procs;
 
 public sealed class DMProc : DreamProc {
+    /// <summary>__od_proc_profile(): when on, each resume adds its time to its proc (self time, natives included)</summary>
+    public static bool ProfileOn;
+    public static long ProfileNested;
+    public static readonly List<DMProc> ProfiledProcs = new();
+    public long ProfileTicks;
+
     public readonly byte[] Bytecode;
 
     public readonly bool IsNullProc;
@@ -492,11 +498,19 @@ public sealed class DMProcState : ProcState {
     }
 
     public override unsafe ProcStatus Resume() {
-        long startTimestamp = 0;
+        long startTimestamp = 0, outerNested = 0;
         TimeSpan gcStart = default;
         if (SlowProcLogMs > 0) {
             startTimestamp = Stopwatch.GetTimestamp();
             gcStart = GC.GetTotalPauseDuration();
+        } else if (DMProc.ProfileOn) {
+            startTimestamp = Stopwatch.GetTimestamp();
+        }
+
+        if (DMProc.ProfileOn) {
+            // Resumes nested in this one (spawn(-1), call() from a native) are not its self time
+            outerNested = DMProc.ProfileNested;
+            DMProc.ProfileNested = 0;
         }
 
         try {
@@ -543,6 +557,14 @@ public sealed class DMProcState : ProcState {
 
         return ProcStatus.Returned;
         } finally {
+            if (DMProc.ProfileOn && startTimestamp != 0) {
+                var elapsed = Stopwatch.GetTimestamp() - startTimestamp;
+                if (_proc.ProfileTicks == 0)
+                    DMProc.ProfiledProcs.Add(_proc);
+                _proc.ProfileTicks += Math.Max(1, elapsed - DMProc.ProfileNested);
+                DMProc.ProfileNested = outerNested + elapsed;
+            }
+
             if (SlowProcLogMs > 0) {
                 double elapsedMs = (Stopwatch.GetTimestamp() - startTimestamp) * 1000.0 / Stopwatch.Frequency;
                 long currentTick = Environment.TickCount64;
