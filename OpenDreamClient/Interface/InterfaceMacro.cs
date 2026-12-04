@@ -171,11 +171,20 @@ internal struct ParsedKeybind {
         return keyNameToKey.GetValueOrDefault(key, Keyboard.Key.Unknown);
     }
 
+    /// <summary>
+    /// The key name that [[*]] gives, as BYOND writes it: "Shift", "Ctrl", "North", "Space", "Numpad1", "LWin".
+    /// The game compares these names (TGMC binds "Ctrl", "Space", "North").
+    /// </summary>
     public static string? KeyToKeyName(Key key) {
         if (keyToKeyName == null) {
             keyToKeyName = new Dictionary<Key, string>();
             foreach (KeyValuePair<string, Key> entry in keyNameToKey) {
-                keyToKeyName[entry.Value] = entry.Key;
+                var name = entry.Key;
+                if (name is "LWIN" or "RWIN")
+                    name = string.Concat(name.Substring(0, 1), "Win");
+                else if (name.Length > 1)
+                    name = string.Concat(name.Substring(0, 1), name.Substring(1).ToLowerInvariant());
+                keyToKeyName[entry.Value] = name;
             }
         }
 

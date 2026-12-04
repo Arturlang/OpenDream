@@ -2167,7 +2167,34 @@ def run_decalflicker(case, golden):
     return []
 
 
-CASES = {"decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+def run_keynames(case, golden):
+    """The key names the Any macro gives in [[*]] (scenes/tgkeys), as BYOND writes them. BYOND (recorded in
+    tgkeys): "Shift", "Ctrl", "`"; the other names from BYOND's key list. OD gave "SHIFT", "CTRL", "NORTH",
+    "SPACE": TGMC binds "Ctrl", "Space", "North", so keybinds on these keys (block movement) did nothing."""
+    events = HERE.parent / "scenes" / "tgkeys" / "events_od.txt"
+    p = Probe("odprobe")
+    odh("scene", "tgkeys", 400, 300, "--od-only", "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        p.keys("{SHIFT}{CTRL}{ALT}{UP}{PGUP} {F1}{NUMPAD1}{BACK}{INSERT}A")
+        want = ["Shift", "Ctrl", "Alt", "North", "Northeast", "Space", "F1", "Numpad1", "Back", "Insert", "A"]
+        deadline = time.time() + 5
+        got = []
+        while time.time() < deadline:
+            text = events.read_text("utf-8", "replace") if events.exists() else ""
+            got = re.findall(r"\tdown ([^\t]*)\t", text)
+            if len(got) >= len(want):
+                break
+            time.sleep(0.1)
+        if got != want:
+            fails.append(f"{case}: KeyDown names {got}, want {want}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+CASES = {"keynames": run_keynames, "decalflicker": run_decalflicker,"tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "menuclose": run_menuclose,
