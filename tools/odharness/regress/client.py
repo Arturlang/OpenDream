@@ -2114,7 +2114,60 @@ def run_tguiscale(case, golden):
     return fails
 
 
-CASES = {"tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+def decal_boil(frames):
+    """Per pair of frames: (scroll in px, pixels that differ after that scroll, not the mob or the edge). The scroll is
+    found from the magenta marks (no transform), which a whole-pixel scroll moves as one."""
+    import numpy as np
+    from PIL import Image
+    margin = 40
+    rows, prev = [], None
+    for f in frames:
+        a = np.asarray(Image.open(f).convert("RGB")).astype(np.int16)
+        mark = ((a[:, :, 0] == 255) & (a[:, :, 1] == 0) & (a[:, :, 2] == 255)).sum(axis=0)
+        if prev is not None:
+            pa, pmark = prev
+            w = a.shape[1]
+            dx = min(range(-margin + 1, margin), key=lambda s: int(np.abs(pmark[margin + s:w - margin + s] - mark[margin:w - margin]).sum()))
+            aa = pa[margin:-margin, margin + dx:w - margin + dx]
+            bb = a[margin:-margin, margin:w - margin]
+            white = (aa.min(axis=2) == 255) | (bb.min(axis=2) == 255)
+            near = white.copy()
+            for s in (-2, -1, 1, 2):
+                near |= np.roll(white, s, axis=0) | np.roll(white, s, axis=1)
+            rows.append((dx, int(((np.abs(aa - bb).sum(axis=2) > 0) & ~near).sum())))
+        prev = (a, mark)
+    return rows
+
+
+def run_decalflicker(case, golden):
+    """Turned decals stay the same while the view scrolls (scenes/decalflicker: TGMC turns each blood and oil decal at
+    random; a turned or scaled sprite is drawn with bilinear filtering). OD drew the map at the eye's place to a
+    fraction of a pixel during a glide, so each frame sampled such a sprite at another sub-pixel place: the decals
+    flickered while the player walked. BYOND scrolls in whole pixels. The window is 704x704, the map at 2x: a frame
+    must be the one before moved by whole pixels."""
+    p = Probe("odprobe")
+    odh("scene", case, 720, 743, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        dump = p.framedump(60, 60)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    frames = sorted((p.dir / "framedump").glob("*.png"))
+    from PIL import Image
+    if not frames or Image.open(frames[0]).size != (704, 704):
+        return [f"{case}: want 704x704 frames, got {Image.open(frames[0]).size if frames else 'none'}"]
+    rows = decal_boil(frames)
+    moved = [n for dx, n in rows if dx]
+    if len(moved) < 5:
+        return [f"{case}: the view scrolled in {len(moved)} of {len(rows)} frame pairs, want 5 or more ({dump})"]
+    bad = [n for n in moved if n]
+    if bad:
+        return [f"{case}: {len(bad)} of {len(moved)} scrolled frames changed more than the scroll "
+                f"({sum(bad)} px; {[r for r in rows if r[0]][:8]}); see {p.dir / 'framedump'}"]
+    return []
+
+
+CASES = {"decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "menuclose": run_menuclose,

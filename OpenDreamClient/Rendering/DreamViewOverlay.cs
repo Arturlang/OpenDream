@@ -449,7 +449,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var sight = mobSight?.Sight ?? 0;
 
         var worldHandle = args.WorldHandle;
+        // The map is drawn from a corner on whole pixels, as BYOND scrolls it. During a glide the eye is at a part of a
+        // pixel. A sprite with a transform is sampled bilinear, so at each new part its edges changed (TGMC's turned
+        // blood and oil decals flickered). The image still goes to the eye's own corner, so screen objects stay put.
         var worldAABB = args.WorldAABB;
+        var corner = worldAABB.BottomLeft;
+        worldAABB = worldAABB.Translated(new Vector2(MathF.Round(corner.X * IconSize), MathF.Round(corner.Y * IconSize)) / IconSize - corner);
         _probeOrigin = worldAABB.BottomLeft;
         _probeViewportSize = viewportSize;
         var mapControlId = (args.ViewportControl as ScalingViewport)?.MapControlId;
