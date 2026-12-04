@@ -402,6 +402,13 @@ def trace_server(pid, secs, name):
     return summary
 
 
+def threads_server(pid, secs, name):
+    """Exact CPU of each OD server thread for secs (OS thread times, with names): out/perf/<name>_threads.txt"""
+    r = subprocess.run(["pwsh", "-NoProfile", "-File", str(HERE.parent / "threads.ps1"), "-ProcessId", str(pid),
+                        "-Seconds", str(secs), "-Top", "25"], capture_output=True, text=True)
+    (OUT / f"{name}_threads.txt").write_text(r.stdout + r.stderr, encoding="utf-8")
+
+
 def heap_audit(pid):
     """Dumps the OpenDream server and attributes the managed heap to DM types and vars (DMHeapAudit)."""
     dmp, report = OUT / "tgmc_od.dmp", OUT / "tgmc_od_heap.txt"
@@ -588,7 +595,7 @@ def alloc_server(pid, secs, name):
     return out
 
 
-def load_run(engine, game, dme, trace_phases=(), clients=1, alloc_phases=()):
+def load_run(engine, game, dme, trace_phases=(), clients=1, alloc_phases=(), thread_phases=()):
     """Runs the director to DONE. Each phase: the director's own numbers, and CPU seconds and memory of the
     server process between its begin and end lines."""
     plog = game / f"load_{engine}.log"
@@ -615,6 +622,8 @@ def load_run(engine, game, dme, trace_phases=(), clients=1, alloc_phases=()):
                                   load_kinds() if engine == "od" and clients else {})
                     if parts[1] in alloc_phases and engine == "od":
                         threading.Thread(target=alloc_server, args=(pid, 10, f"alloc_{parts[1]}"), daemon=True).start()
+                    if parts[1] in thread_phases and engine == "od":
+                        threading.Thread(target=threads_server, args=(pid, 8, f"load_{parts[1]}"), daemon=True).start()
                     if parts[1] in trace_phases and engine == "od":
                         threading.Thread(target=trace_server, args=(pid, 10, f"load_{parts[1]}"), daemon=True).start()
                 elif parts[0] == "PHASE" and parts[2] == "end" and open_phase:
@@ -738,6 +747,7 @@ def cmd_load(a):
     --client connects one client that watches the place as an observer (the server then sends it the fight);
     --clients N connects N (OD only). --trace a,b samples the OD server for 10 s from the start of each phase;
     --alloc a,b captures its allocations the same way (out/perf/alloc_<phase>.nettrace, read with alloctop).
+    --threads a,b writes the exact CPU of each server thread over 8 s of each phase (out/perf/load_<phase>_threads.txt).
     --with NAME shows a saved run of the other engine beside this one (BYOND is run once, then kept)."""
     game = Path(opt(a, "--game", LOAD_GAME)).resolve()
     engines = opt(a, "--engines", "od").split(",")
@@ -752,7 +762,8 @@ def cmd_load(a):
         secs = load_compile(e, game, dme)
         if secs:
             print(f"{e}: compiled in {secs:.0f} s", flush=True)
-        res[e] = load_run(e, game, dme, opt(a, "--trace", "").split(","), clients, opt(a, "--alloc", "").split(","))
+        res[e] = load_run(e, game, dme, opt(a, "--trace", "").split(","), clients, opt(a, "--alloc", "").split(","),
+                          opt(a, "--threads", "").split(","))
         res[e]["compile_s"] = secs
         print(f"{e}: run took {res[e]['total_s']:.0f} s", flush=True)
     save("load", opt(a, "--save", f"latest_clients{clients}" if clients else "latest"), res)

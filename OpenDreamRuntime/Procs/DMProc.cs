@@ -493,8 +493,11 @@ public sealed class DMProcState : ProcState {
 
     public override unsafe ProcStatus Resume() {
         long startTimestamp = 0;
-        if (SlowProcLogMs > 0)
+        TimeSpan gcStart = default;
+        if (SlowProcLogMs > 0) {
             startTimestamp = Stopwatch.GetTimestamp();
+            gcStart = GC.GetTotalPauseDuration();
+        }
 
         try {
         if (Instance?.Deleted == true) {
@@ -550,6 +553,8 @@ public sealed class DMProcState : ProcState {
                     var builder = new StringBuilder();
                     builder.Append("Slow DM proc resume took ");
                     builder.Append(elapsedMs.ToString("F2"));
+                    builder.Append(" ms, GC pause in it ");
+                    builder.Append((GC.GetTotalPauseDuration() - gcStart).TotalMilliseconds.ToString("F1"));
                     builder.AppendLine(" ms");
                     Thread.AppendStackTrace(builder);
                     Logger.GetSawmill("opendream.slow_proc").Warning(builder.ToString());

@@ -39,6 +39,9 @@ var/global/list/load_gc_start
 
 /proc/load_log(text)
 	text2file("[text]\n", "load_[LOAD_ENGINE].log")
+#ifdef OPENDREAM
+	world.log << "LOAD [text] (tick [round(world.time / world.tick_lag)])"
+#endif
 
 /proc/load_begin(name)
 	load_phase_name = name
