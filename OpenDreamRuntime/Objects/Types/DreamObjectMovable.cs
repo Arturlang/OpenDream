@@ -21,6 +21,7 @@ public class DreamObjectMovable : DreamObjectAtom {
     public int Z => Loc is DreamObjectTurf turf ? turf.Z : (int)_transformComponent.MapID;
 
     private readonly TransformComponent _transformComponent;
+    private readonly MetaDataComponent _metaDataComponent;
 
     /// <summary>Mobs in this movable's contents, at any depth</summary>
     public void CollectContainedMobs(List<DreamObjectMob> mobs) {
@@ -92,6 +93,7 @@ public class DreamObjectMovable : DreamObjectAtom {
         UpdateSpriteBounds();
 
         _transformComponent = EntityManager.GetComponent<TransformComponent>(Entity);
+        _metaDataComponent = EntityManager.GetComponent<MetaDataComponent>(Entity);
     }
 
     public override void Initialize(DreamProcArguments args) {
@@ -294,7 +296,7 @@ public class DreamObjectMovable : DreamObjectAtom {
             ViewCache.OpacityChanged();
 
         // The entity is gone when a container's deletion took it along. Only the references are left to update.
-        if (!EntityManager.HasComponent<TransformComponent>(Entity)) {
+        if (_transformComponent.Deleted) {
             if (loc is DreamObjectTurf or DreamObjectMovable) {
                 if (loc is DreamObjectTurf deadTurf) {
                     deadTurf.Cell.Movables.Add(this);
@@ -318,7 +320,7 @@ public class DreamObjectMovable : DreamObjectAtom {
                 var zLevelEntity = DreamMapManager.GetZLevelEntity(turf.Z);
                 if (zLevelEntity != EntityUid.Invalid) {
                     // One move, local to the z-level grid. SetWorldPosition searched for the grid at the point.
-                    TransformSystem.SetCoordinates(Entity, new EntityCoordinates(zLevelEntity, new Vector2(turf.X, turf.Y)));
+                    TransformSystem.SetCoordinates((Entity, _transformComponent, _metaDataComponent), new EntityCoordinates(zLevelEntity, new Vector2(turf.X, turf.Y)));
                 }
 
                 turf.Cell.Movables.Add(this);
@@ -330,8 +332,8 @@ public class DreamObjectMovable : DreamObjectAtom {
                 }
                 break;
             case DreamObjectMovable movable:
-                TransformSystem.SetParent(Entity, movable.Entity);
-                TransformSystem.SetLocalPosition(Entity, Vector2.Zero);
+                // One move. SetParent kept the world position, and a second move set it to zero.
+                TransformSystem.SetCoordinates((Entity, _transformComponent, _metaDataComponent), new EntityCoordinates(movable.Entity, Vector2.Zero), Angle.Zero);
                 if (!_hasLocRef) {
                     IncRef();
                     _hasLocRef = true;
@@ -340,7 +342,7 @@ public class DreamObjectMovable : DreamObjectAtom {
             case null:
                 // A new entity is already in nullspace. Moving it there again costs a full engine move.
                 if (_transformComponent.ParentUid.IsValid())
-                    TransformSystem.SetParent(Entity, MapManager.GetMapOrInvalid(MapId.Nullspace));
+                    TransformSystem.DetachEntity(Entity, _transformComponent, _metaDataComponent, null);
                 if (_hasLocRef) {
                     ReleaseLocRef();
                     _hasLocRef = false;
