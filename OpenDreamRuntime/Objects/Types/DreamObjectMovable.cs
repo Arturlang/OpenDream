@@ -1,4 +1,5 @@
 using OpenDreamRuntime.Procs;
+using OpenDreamRuntime.Procs.Native;
 using OpenDreamRuntime.Rendering;
 using OpenDreamShared.Dream;
 using Robust.Shared.Map;
@@ -287,13 +288,19 @@ public class DreamObjectMovable : DreamObjectAtom {
         if (TransformSystem == null)
             return;
 
-        oldMapCell?.Movables.Remove(this);
+        // An opaque movable that goes on or off a turf changes what views see
+        bool opaque = SpriteComponent?.Appearance?.Opacity ?? false;
+        if (oldMapCell?.Movables.Remove(this) == true && opaque)
+            ViewCache.OpacityChanged();
 
         // The entity is gone when a container's deletion took it along. Only the references are left to update.
         if (!EntityManager.HasComponent<TransformComponent>(Entity)) {
             if (loc is DreamObjectTurf or DreamObjectMovable) {
-                if (loc is DreamObjectTurf deadTurf)
+                if (loc is DreamObjectTurf deadTurf) {
                     deadTurf.Cell.Movables.Add(this);
+                    if (opaque)
+                        ViewCache.OpacityChanged();
+                }
                 if (!_hasLocRef) {
                     IncRef();
                     _hasLocRef = true;
@@ -315,6 +322,8 @@ public class DreamObjectMovable : DreamObjectAtom {
                 }
 
                 turf.Cell.Movables.Add(this);
+                if (opaque)
+                    ViewCache.OpacityChanged();
                 if (!_hasLocRef) {
                     IncRef();
                     _hasLocRef = true;

@@ -2,6 +2,7 @@
 using System.Collections.Concurrent;
 using OpenDreamShared.Rendering;
 using Robust.Shared.GameStates;
+using OpenDreamRuntime.Procs.Native;
 
 namespace OpenDreamRuntime.Rendering;
 
@@ -47,7 +48,7 @@ public sealed partial class DMISpriteSystem : EntitySystem {
         while (_registeredOffThread.TryDequeue(out var entry)) {
             var (uid, unregistered, registered) = entry;
             if (TryComp<DMISpriteComponent>(uid, out var component) && ReferenceEquals(component.Appearance, unregistered))
-                component.Appearance = registered;
+                SetAppearance(component, registered);
         }
 
         if (_pendingAppearances.Count == 0)
@@ -55,7 +56,7 @@ public sealed partial class DMISpriteSystem : EntitySystem {
 
         foreach (var uid in _pendingAppearances) {
             if (TryComp<DMISpriteComponent>(uid, out var component) && component.Appearance != null)
-                component.Appearance = _appearance.AddAppearance(component.Appearance);
+                SetAppearance(component, _appearance.AddAppearance(component.Appearance));
         }
 
         _pendingAppearances.Clear();
@@ -70,13 +71,20 @@ public sealed partial class DMISpriteSystem : EntitySystem {
     }
 
     public static void SetSpriteAppearance(Entity<DMISpriteComponent> ent, ImmutableAppearance appearance) {
-        ent.Comp.Appearance = appearance;
+        SetAppearance(ent.Comp, appearance);
+    }
+
+    // The only place that sets a sprite's appearance, so a change of opacity always reaches the view cache
+    private static void SetAppearance(DMISpriteComponent component, ImmutableAppearance appearance) {
+        if ((component.Appearance?.Opacity ?? false) != appearance.Opacity)
+            ViewCache.OpacityChanged();
+        component.Appearance = appearance;
     }
 
     /// <summary>As above; an appearance not registered yet is registered with this tick's, before PVS reads it.
     /// Registered by PVS, it went to the clients a tick after the state that used it.</summary>
     public void SetSpriteAppearanceRegistered(Entity<DMISpriteComponent> ent, ImmutableAppearance appearance) {
-        ent.Comp.Appearance = appearance;
+        SetAppearance(ent.Comp, appearance);
         if (!appearance.TryGetId(out _))
             _pendingAppearances.Add(ent.Owner);
     }

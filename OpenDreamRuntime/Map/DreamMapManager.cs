@@ -5,6 +5,7 @@ using DMCompiler.Json;
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
 using OpenDreamRuntime.Procs;
+using OpenDreamRuntime.Procs.Native;
 using OpenDreamRuntime.Rendering;
 using OpenDreamShared.Dream;
 using Robust.Server.GameObjects;
@@ -185,6 +186,8 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         var turfId = appearance.MustGetId();
         var turfPos = new Vector2i(turf.X, turf.Y);
         level.QueuedTileUpdates.Add( (turfPos, new Tile((int)turfId)) );
+        if ((turf.Appearance?.Opacity ?? false) != appearance.Opacity)
+            ViewCache.OpacityChanged();
         turf.Appearance = appearance;
     }
 
@@ -253,6 +256,7 @@ public sealed partial class DreamMapManager : IDreamMapManager {
     }
 
     public void SetWorldSize(Vector2i size) {
+        ViewCache.OpacityChanged(); // Tiles that exist change
         Vector2i oldSize = Size;
 
         var newX = Math.Max(oldSize.X, size.X);
@@ -309,9 +313,12 @@ public sealed partial class DreamMapManager : IDreamMapManager {
                 }
             }
         }
+
+        ViewCache.OpacityChanged(); // New turfs ran DM code, which can look at views
     }
 
     public void SetZLevels(int levels) {
+        ViewCache.OpacityChanged(); // Tiles that exist change
         levels = Math.Max(levels, 0);
 
         if (levels > Levels) {
@@ -341,6 +348,8 @@ public sealed partial class DreamMapManager : IDreamMapManager {
                 _mapSystem.DeleteMap(new MapId(z));
             }
         }
+
+        ViewCache.OpacityChanged(); // New turfs ran DM code, which can look at views
     }
 
     private bool IsInvalidCoordinate(Vector2i pos, int z) {
