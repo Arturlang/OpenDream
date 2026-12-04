@@ -1,3 +1,4 @@
+using OpenDreamRuntime.Procs;
 using OpenDreamShared.Dream;
 
 namespace OpenDreamRuntime.Objects.Types;
@@ -10,6 +11,9 @@ public sealed class DreamObjectFilter(DreamObjectDefinition objectDefinition) : 
 
     public DreamFilter Filter = null!;
 
+    /// <summary>A filter of a static appearance. BYOND ignores changes to it.</summary>
+    public bool ReadOnly;
+
     protected override bool TryGetVar(string varName, out DreamValue value) {
         value = DreamFilterHelpers.GetVar(Filter, varName, ObjectTree);
         return true;
@@ -17,6 +21,9 @@ public sealed class DreamObjectFilter(DreamObjectDefinition objectDefinition) : 
 
     // A filter that is not on an atom keeps its changes too
     protected override void SetVar(string varName, DreamValue value) {
+        if (ReadOnly)
+            return;
+
         var newFilter = DreamFilterHelpers.SetVar(Filter, varName, value);
         if (newFilter == null)
             return;
@@ -67,5 +74,55 @@ public sealed class DreamObjectFilter(DreamObjectDefinition objectDefinition) : 
         }
 
         return TryCreateFilter(objectTree, EnumerateProperties(list));
+    }
+}
+
+/// <summary>
+/// The filters of an appearance with no object (overlays[i], atom.appearance).
+/// As in BYOND, each read makes a new list, and the list and its filters do not change.
+/// </summary>
+public sealed class DreamAppearanceFilterList : DreamList {
+    public DreamAppearanceFilterList(DreamObjectTree objectTree, IEnumerable<DreamFilter> filters)
+        : base(objectTree.List.ObjectDefinition, 0) {
+        foreach (var filter in filters) {
+            var filterObject = objectTree.CreateObject<DreamObjectFilter>(objectTree.Filter);
+            filterObject.Filter = filter;
+            filterObject.ReadOnly = true;
+            base.AddValue(new(filterObject));
+            filterObject.DecRef();
+        }
+    }
+
+    public override DreamValue GetValue(DreamValue key) {
+        if (!key.TryGetValueAsString(out var name))
+            return base.GetValue(key);
+
+        foreach (var value in EnumerateValues()) {
+            if (value.TryGetValueAsDreamObject<DreamObjectFilter>(out var filterObject) && filterObject.Filter.FilterName == name) {
+                value.IncRef();
+                return value;
+            }
+        }
+
+        return DreamValue.Null;
+    }
+
+    protected override bool TryGetVar(string varName, out DreamValue value) {
+        if (varName == "type") // BYOND: a special list has no type
+            throw new DMException("Cannot read .type");
+
+        return base.TryGetVar(varName, out value);
+    }
+
+    public override void SetValue(DreamValue key, DreamValue value, bool allowGrowth = false) { }
+
+    public override void AddValue(DreamValue value) { }
+
+    public override void RemoveValue(DreamValue value) { }
+
+    public override void Insert(int index, DreamValue value) { }
+
+    public override void Cut(int start = 1, int end = 0) {
+        throw new DMException("special list may not be cut");
     }
 }

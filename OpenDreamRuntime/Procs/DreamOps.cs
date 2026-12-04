@@ -1270,10 +1270,10 @@ public static class DreamOps {
         } else if (owner.TryGetValueAsProc(out var ownerProc)) {
             return ownerProc.GetField(field);
         } else if (owner.TryGetValueAsAppearance(out var appearance)) {
-            if (!atomManager.IsValidAppearanceVar(field))
+            if (!atomManager.TryGetBareAppearanceVar(appearance, field, out var appearanceValue))
                 ThrowInvalidAppearanceVar(field);
 
-            return atomManager.GetAppearanceVar(appearance, field);
+            return appearanceValue;
         } else if (owner.TryGetValueAsDreamResource(out var resource)) {
             switch (field) {
                 case "hash":
@@ -1317,6 +1317,9 @@ public static class DreamOps {
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void ThrowCannotAssignFieldOn(string field, DreamValue owner) {
+        if (owner.Type == DreamValue.DreamValueType.Appearance)
+            throw new DMException($"Static appearances are not modifiable. (Attempted to assign appearance.{field}.)");
+
         throw new DMException($"Cannot assign field \"{field}\" on {owner}");
     }
 

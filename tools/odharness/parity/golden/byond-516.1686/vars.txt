@@ -1,3 +1,435 @@
+appbare.var#623a83000e	t:"t:"nm""
+appbare.var#e15984b3d6	t:"t:"ds""
+appbare.var#b02ad48125	t:"t:"sf""
+appbare.var#a86758db46	t:"t:"t""
+appbare.var#640036a368	t:"icon:test.dmi"
+appbare.var#f09c2912ba	t:"t:"grad""
+appbare.var#0d5ea8c316	t:"n:0~0"
+appbare.var#5dd04d75e2	t:"n:3~3"
+appbare.var#1df7fa7f0b	t:"n:-2~-2"
+appbare.var#b9e32aa817	t:"n:5~5"
+appbare.var#6f3bb7a255	t:"n:6~6"
+appbare.var#89cef29c74	t:"n:0~0"
+appbare.var#a668499966	t:"n:0~0"
+appbare.var#05f4fa62cd	t:"t:"#ff0000""
+appbare.var#a9f3d278c6	t:"n:120~120"
+appbare.var#870820d3bb	t:"n:7~7"
+appbare.var#4483485d3b	t:"n:2~2"
+appbare.var#5b47d100db	t:"n:4~4"
+appbare.var#bfc46aa33f	t:"n:1~1"
+appbare.var#6c42791e0a	t:"n:1~1"
+appbare.var#c1de74b9c1	t:"n:2~2"
+appbare.var#701279d01d	t:"t:"female""
+appbare.var#820d7d5850	t:"n:2~2"
+appbare.var#6f1b6a1ad3	t:"n:1~1"
+appbare.var#fc694d00fe	t:"n:2~2"
+appbare.var#5800bd1c70	t:"n:3~3"
+appbare.var#b8195037ea	t:"n:1~1"
+appbare.var#bc9cd81582	t:"n:2~2"
+appbare.var#1ef388f475	t:"n:34~34"
+appbare.var#5ec769c105	t:"t:"rs""
+appbare.var#338847a56f	t:"t:"rt""
+appbare.var#2d8b66a8bd	ERR undefined variable /var/vis_flags
+appbare.var#700c5dd307	t:"t:"mt""
+appbare.var#432c12c510	t:"n:1~1"
+appbare.var#79b5b25867	t:"n:2~2"
+appbare.var#4b988012e1	t:"n:64~64"
+appbare.var#ab2349a03c	t:"n:48~48"
+appbare.var#9962f520bb	t:"m:[2~2, 0~0, 0~0, 0~0, 2~2, 0~0]"
+appbare.var#6f4277867a	t:"t:"2,3""
+appbare.var#2263eab99a	t:"n:4~4"
+appbare.var#ea3af05032	t:"n:1~1"
+appbare.var#f4f634f236	t:"L len=0 []"
+appbare.var#745cf1675c	t:"L len=0 []"
+appbare.var#42fe82cffa	t:"L len=2 [o:blur/b, o:drop_shadow/ds]"
+appbare.var#dfbffababe	t:"L len=0 []"
+appbare.var#57bca537ec	ERR undefined variable /var/vis_contents
+appbare.var#1c0d7ba2e0	ERR undefined variable /var/particles
+appbare.var#47bb6da4c4	t:"n:1~1"
+appbare.var#6a2991f1a8	t:"p:/image"
+appbare.var#795a2669aa	t:"p:/datum"
+appbare.var#d07992c5a6	ERR undefined variable /var/loc
+appbare.var#921f2efe00	ERR undefined variable /var/x
+appbare.var#3bdff14e0d	t:"null"
+appbare.var#469b262fbc	ERR undefined variable /var/contents
+appbare.var#91f4dbacaf	ERR undefined variable /var/vars
+appbare.var#017f946dc6	t:"t:"nm""
+appbare.var#f4e5f0806e	t:"t:"ds""
+appbare.var#e203a88fd3	t:"t:"sf""
+appbare.var#8892de3be5	t:"t:"t""
+appbare.var#205b5cea5c	t:"icon:test.dmi"
+appbare.var#d899a909f2	t:"t:"grad""
+appbare.var#1700dcba7a	t:"n:4~4"
+appbare.var#bf9ce6dfad	t:"n:3~3"
+appbare.var#c08388519a	t:"n:-2~-2"
+appbare.var#8f59ebd059	t:"n:5~5"
+appbare.var#bdc2dae09a	t:"n:6~6"
+appbare.var#c814a5fcab	t:"n:0~0"
+appbare.var#02e01787d4	t:"n:0~0"
+appbare.var#3e74c8baff	t:"t:"#ff0000""
+appbare.var#c33bd41085	t:"n:120~120"
+appbare.var#8ec571841e	t:"n:7~7"
+appbare.var#ffdb2de45d	t:"n:2~2"
+appbare.var#43e9a8a7a8	t:"n:4~4"
+appbare.var#91727b7c92	t:"n:1~1"
+appbare.var#ed21f18b88	t:"n:1~1"
+appbare.var#5f7890a759	t:"n:2~2"
+appbare.var#460e7edb27	t:"t:"female""
+appbare.var#09927b340e	t:"n:2~2"
+appbare.var#b8a25f39e8	t:"n:1~1"
+appbare.var#5717f8d026	t:"n:2~2"
+appbare.var#d7775e75db	t:"n:3~3"
+appbare.var#83edf3389e	t:"n:1~1"
+appbare.var#32fd40e6ef	t:"n:2~2"
+appbare.var#9d3e8e4ffe	t:"n:34~34"
+appbare.var#84e381358a	t:"t:"rs""
+appbare.var#445b701385	t:"t:"rt""
+appbare.var#397fa90979	ERR undefined variable /var/vis_flags
+appbare.var#d1654ff2ba	t:"t:"mt""
+appbare.var#37a02d0377	t:"n:1~1"
+appbare.var#5e54ea8b14	t:"n:2~2"
+appbare.var#83aa34ca11	t:"n:64~64"
+appbare.var#59c87b8988	t:"n:48~48"
+appbare.var#ca6e1c407b	t:"m:[2~2, 0~0, 0~0, 0~0, 2~2, 0~0]"
+appbare.var#c81d0eb4bd	t:"t:"2,3""
+appbare.var#944e8851b1	t:"n:4~4"
+appbare.var#125803376c	t:"n:1~1"
+appbare.var#e6183cec93	t:"L len=0 []"
+appbare.var#8f0af8fb1e	t:"L len=0 []"
+appbare.var#b58ad14684	t:"L len=2 [o:blur/b, o:drop_shadow/ds]"
+appbare.var#a3694ff8de	t:"L len=0 []"
+appbare.var#7852c93ab0	ERR undefined variable /var/vis_contents
+appbare.var#7d78633d60	ERR undefined variable /var/particles
+appbare.var#5390de652a	t:"n:1~1"
+appbare.var#e1f6d829ed	t:"p:/image"
+appbare.var#f3937b09bc	t:"p:/datum"
+appbare.var#b311712594	ERR undefined variable /var/loc
+appbare.var#102dec8d84	ERR undefined variable /var/x
+appbare.var#81b26f6d4c	t:"null"
+appbare.var#65e23f7053	ERR undefined variable /var/contents
+appbare.var#f74ced0e8f	ERR undefined variable /var/vars
+appbare.var#4c389b9c88	t:"t:"obj""
+appbare.var#9136dd80e9	t:"null"
+appbare.var#727ae2be6f	t:"null"
+appbare.var#2b68ebf301	t:"t:"o""
+appbare.var#940dc1fc93	t:"null"
+appbare.var#d5099bb194	t:"null"
+appbare.var#360879ca10	t:"n:2~2"
+appbare.var#acaad25373	t:"n:0~0"
+appbare.var#6c4f9dcd2a	t:"n:0~0"
+appbare.var#7ce0d6c60c	t:"n:0~0"
+appbare.var#2b76a5af62	t:"n:0~0"
+appbare.var#260e431995	t:"n:0~0"
+appbare.var#58a87ef6b1	t:"n:0~0"
+appbare.var#6ee6e44a90	t:"null"
+appbare.var#a9c0c85dbe	t:"n:255~255"
+appbare.var#f17eb63e17	t:"n:3~3"
+appbare.var#62703249bd	t:"n:0~0"
+appbare.var#c9e38afee9	t:"n:0~0"
+appbare.var#174de32e6f	t:"n:0~0"
+appbare.var#16a521acad	t:"n:0~0"
+appbare.var#7226dad96c	t:"n:0~0"
+appbare.var#d59eb16548	t:"t:"neuter""
+appbare.var#fe9f758a91	t:"n:1~1"
+appbare.var#f1fa7a9614	t:"null"
+appbare.var#4e55fae843	t:"null"
+appbare.var#cdcd2ddb24	t:"n:1~1"
+appbare.var#27a98e4948	t:"n:0~0"
+appbare.var#e5a93b0772	t:"n:0~0"
+appbare.var#4cdfc7ff11	t:"n:0~0"
+appbare.var#f87caaa117	t:"null"
+appbare.var#daf13f389d	t:"null"
+appbare.var#9feeb6093c	ERR undefined variable /var/vis_flags
+appbare.var#1ecd3e6608	t:"null"
+appbare.var#9eaaf10012	t:"n:0~0"
+appbare.var#a9d8d7bc2a	t:"n:0~0"
+appbare.var#9b3eebe420	t:"n:32~32"
+appbare.var#7188b64a64	t:"n:32~32"
+appbare.var#28da175ae6	t:"m:[1~1, 0~0, 0~0, 0~0, 1~1, 0~0]"
+appbare.var#96bc51b0ec	t:"null"
+appbare.var#6f81b8c113	t:"n:0~0"
+appbare.var#e527d77d8b	t:"n:0~0"
+appbare.var#030e370d0e	t:"L len=0 []"
+appbare.var#49675465c8	t:"L len=0 []"
+appbare.var#e7692b24ab	t:"L len=0 []"
+appbare.var#57edbd9ad5	t:"L len=0 []"
+appbare.var#9579856cf0	ERR undefined variable /var/vis_contents
+appbare.var#6269fb21db	ERR undefined variable /var/particles
+appbare.var#9bb309e2d7	t:"n:1~1"
+appbare.var#9641fd8bba	t:"p:/image"
+appbare.var#a8db4382e1	t:"p:/datum"
+appbare.var#b0da633f5d	ERR undefined variable /var/loc
+appbare.var#abb23cf695	ERR undefined variable /var/x
+appbare.var#193be07709	t:"null"
+appbare.var#e1c06d1bc1	ERR undefined variable /var/contents
+appbare.var#3750d51055	ERR undefined variable /var/vars
+appbare.var#ad5f5dd229	t:"t:"nm""
+appbare.var#324ac4fca9	t:"t:"ds""
+appbare.var#54b80c568e	t:"t:"sf""
+appbare.var#1e1004ac4f	t:"t:"t""
+appbare.var#eaacd458dc	t:"icon:test.dmi"
+appbare.var#0d8fb5d837	t:"t:"grad""
+appbare.var#4120602a1c	t:"n:0~0"
+appbare.var#a6c6c5e75a	t:"n:3~3"
+appbare.var#63020e3327	t:"n:-2~-2"
+appbare.var#bb21093cb6	t:"n:5~5"
+appbare.var#1f92aa5926	t:"n:6~6"
+appbare.var#49c3462c2b	t:"n:0~0"
+appbare.var#a6098840ba	t:"n:0~0"
+appbare.var#2a317437a6	t:"t:"#ff0000""
+appbare.var#24c39adb4a	t:"n:120~120"
+appbare.var#43c46138e3	t:"n:7~7"
+appbare.var#ec74454977	t:"n:2~2"
+appbare.var#8a10bc51eb	t:"n:4~4"
+appbare.var#18ff2eeba6	t:"n:1~1"
+appbare.var#8269a63ad3	t:"n:1~1"
+appbare.var#5ab019b6a4	t:"n:2~2"
+appbare.var#cb042c7bff	t:"t:"female""
+appbare.var#9c7f237f57	t:"n:2~2"
+appbare.var#3f82f4ac6b	t:"n:1~1"
+appbare.var#292ee9c67e	t:"n:2~2"
+appbare.var#7cceb239d3	t:"n:3~3"
+appbare.var#d000652683	t:"n:1~1"
+appbare.var#331a0a2c67	t:"n:2~2"
+appbare.var#21d1ac8fc0	t:"n:34~34"
+appbare.var#b8955f0c22	t:"t:"rs""
+appbare.var#d64e38be4f	t:"t:"rt""
+appbare.var#36b4e05ff1	ERR undefined variable /var/vis_flags
+appbare.var#bacbe337ef	t:"t:"mt""
+appbare.var#ea1a23025f	t:"n:1~1"
+appbare.var#08479ad0a3	t:"n:2~2"
+appbare.var#f744694b29	t:"n:64~64"
+appbare.var#79760392a6	t:"n:48~48"
+appbare.var#77688f8e93	t:"m:[2~2, 0~0, 0~0, 0~0, 2~2, 0~0]"
+appbare.var#8272a1d7a1	t:"t:"2,3""
+appbare.var#cb073ebc57	t:"n:4~4"
+appbare.var#533fee59c6	t:"n:1~1"
+appbare.var#434848c880	t:"L len=0 []"
+appbare.var#fd423a7ee4	t:"L len=0 []"
+appbare.var#117951299d	t:"L len=2 [o:blur/b, o:drop_shadow/ds]"
+appbare.var#c89f21f4b4	t:"L len=0 []"
+appbare.var#d638bb4828	ERR undefined variable /var/vis_contents
+appbare.var#284dd1f314	ERR undefined variable /var/particles
+appbare.var#83df7647fc	t:"n:1~1"
+appbare.var#a0d24d0570	t:"p:/image"
+appbare.var#59c6802003	t:"p:/datum"
+appbare.var#a91679d54e	ERR undefined variable /var/loc
+appbare.var#a860a9cb03	ERR undefined variable /var/x
+appbare.var#c3ccf499c7	t:"null"
+appbare.var#8113ab6529	ERR undefined variable /var/contents
+appbare.var#ea566670e0	ERR undefined variable /var/vars
+appbare.var#be0be386bd	t:"t:"nm""
+appbare.var#688a61ac5c	t:"t:"ds""
+appbare.var#8512abc76d	t:"t:"sf""
+appbare.var#1487bd18ab	t:"t:"t""
+appbare.var#93042bbe98	t:"icon:test.dmi"
+appbare.var#0d37e8de59	t:"t:"grad""
+appbare.var#f2e502a084	t:"n:4~4"
+appbare.var#46d2fdc053	t:"n:3~3"
+appbare.var#ca69b952e0	t:"n:-2~-2"
+appbare.var#3e6321cc1f	t:"n:5~5"
+appbare.var#a7b292eaaa	t:"n:6~6"
+appbare.var#763c4d2dd7	t:"n:0~0"
+appbare.var#cd5f59d55a	t:"n:0~0"
+appbare.var#886c283c2a	t:"t:"#ff0000""
+appbare.var#d09cfeefc6	t:"n:120~120"
+appbare.var#223cb8ab9f	t:"n:7~7"
+appbare.var#cdaaf5417a	t:"n:2~2"
+appbare.var#9bc7a502ea	t:"n:4~4"
+appbare.var#d3070aaf89	t:"n:1~1"
+appbare.var#a7674f4fa6	t:"n:1~1"
+appbare.var#404ecf5f48	t:"n:2~2"
+appbare.var#97634cdbf2	t:"t:"female""
+appbare.var#f2a540c592	t:"n:2~2"
+appbare.var#eaf87a7c6f	t:"n:1~1"
+appbare.var#64580ce2c3	t:"n:2~2"
+appbare.var#38707332ba	t:"n:3~3"
+appbare.var#6e0b75029e	t:"n:1~1"
+appbare.var#3d094af98b	t:"n:2~2"
+appbare.var#66450527cf	t:"n:34~34"
+appbare.var#a6dc73d01f	t:"t:"rs""
+appbare.var#33a9ff7bc6	t:"t:"rt""
+appbare.var#888d8d3a04	ERR undefined variable /var/vis_flags
+appbare.var#100abff854	t:"t:"mt""
+appbare.var#b137035ca1	t:"n:1~1"
+appbare.var#ce9ad4208c	t:"n:2~2"
+appbare.var#938c4c4846	t:"n:64~64"
+appbare.var#f86d9a8af4	t:"n:48~48"
+appbare.var#c846e68b87	t:"m:[2~2, 0~0, 0~0, 0~0, 2~2, 0~0]"
+appbare.var#6dfb704054	t:"t:"2,3""
+appbare.var#44de5ae5e4	t:"n:4~4"
+appbare.var#ca5dc4f4c6	t:"n:1~1"
+appbare.var#a29ae14212	t:"L len=0 []"
+appbare.var#bd24880d7d	t:"L len=0 []"
+appbare.var#9b3c22e057	t:"L len=2 [o:blur/b, o:drop_shadow/ds]"
+appbare.var#26f5540f37	t:"L len=0 []"
+appbare.var#ff0a54b3f2	ERR undefined variable /var/vis_contents
+appbare.var#367e8fbbc3	ERR undefined variable /var/particles
+appbare.var#c1f891b58c	t:"n:1~1"
+appbare.var#1d67a68f0a	t:"p:/image"
+appbare.var#1f18f1a2ff	t:"p:/datum"
+appbare.var#54404ce352	ERR undefined variable /var/loc
+appbare.var#7940e03eb1	ERR undefined variable /var/x
+appbare.var#05ca871fdb	t:"null"
+appbare.var#876e68e2ee	ERR undefined variable /var/contents
+appbare.var#1266b0fe27	ERR undefined variable /var/vars
+appbare.filters#074d6df072	n:1~1
+appbare.filters#d956251513	n:0~0
+appbare.filters#87a176d44b	n:0~0
+appbare.filters#960faa3155	L(0)[]
+appbare.filters#67b4605100	n:1~1
+appbare.filters#82a9ce4655	n:1~1
+appbare.filters#af0124d7e3	n:1~1
+appbare.filters#28eea717c7	L(1)[t:"blur"]
+appbare.filters#ceaa12487f	n:1~1
+appbare.filters#ac16a5db8e	n:2~2
+appbare.filters#6894c2acfc	n:2~2
+appbare.filters#34505eb25f	L(2)[t:"blur", t:"drop_shadow"]
+appbare.filters#c7acb27770	L(3)[t:"blur", n:2~2, t:"b"]
+appbare.filters#057ba21350	L(5)[t:"drop_shadow", n:3~3, n:-1~-1, n:1~1, t:"ds"]
+appbare.filters#fc070cc905	t:"o:drop_shadow/ds"
+appbare.filters#6dc3361639	t:"null"
+appbare.filters#9a6def8413	ERR list index out of bounds
+appbare.filters#213e3ab6b3	n:0~0
+appbare.filters#441d82adac	n:0~0
+appbare.filters#3bc77715ae	ERR Cannot read .type
+appbare.filters#f76972bd68	L(2)[n:2~2, n:2~2]
+appbare.filters#ae37f233e2	ERR special list may not be cut
+appbare.filters#d4823ca5c0	L(2)[n:2~2, n:2~2]
+appbare.filters#6849251ed3	ERR Static appearances are not modifiable. (Attempted to assign appearance.filters.)
+appbare.filters#9b9b35ac18	n:2~2
+appbare.filters#9e0f8bac11	ERR Static appearances are not modifiable. (Attempted to assign appearance.filters.)
+appbare.filters#3303e3dccb	n:1~1
+appbare.filters#de184140d5	n:0~0
+appbare.filters#e2d3ac4b2f	n:0~0
+appbare.filters#4ea6a81835	L(0)[]
+appbare.filters#d30c8e9b61	n:1~1
+appbare.filters#462b381e48	n:1~1
+appbare.filters#91f3dab932	n:1~1
+appbare.filters#024323241b	L(1)[t:"blur"]
+appbare.filters#145447e065	n:1~1
+appbare.filters#c22d5bfb06	n:2~2
+appbare.filters#bfa093ad53	n:2~2
+appbare.filters#130b16305a	L(2)[t:"blur", t:"drop_shadow"]
+appbare.filters#3bf7fd8396	L(3)[t:"blur", n:2~2, t:"b"]
+appbare.filters#3c2317bea3	L(5)[t:"drop_shadow", n:3~3, n:-1~-1, n:1~1, t:"ds"]
+appbare.filters#277a505827	t:"o:drop_shadow/ds"
+appbare.filters#940831925a	t:"null"
+appbare.filters#bec7d1b850	ERR list index out of bounds
+appbare.filters#f9534dd770	n:0~0
+appbare.filters#982d855615	n:0~0
+appbare.filters#fd68c4e01e	ERR Cannot read .type
+appbare.filters#aea0ab494b	L(2)[n:2~2, n:2~2]
+appbare.filters#4c4f49e0db	ERR special list may not be cut
+appbare.filters#13d1eb7980	L(2)[n:2~2, n:2~2]
+appbare.filters#76147c48fb	ERR Static appearances are not modifiable. (Attempted to assign appearance.filters.)
+appbare.filters#f7873ec6d9	n:2~2
+appbare.filters#71cbb03a69	ERR Static appearances are not modifiable. (Attempted to assign appearance.filters.)
+appbare.filters#4a7b8d6b52	n:1~1
+appbare.filters#da15fe2c24	n:0~0
+appbare.filters#adfdb66728	n:0~0
+appbare.filters#045f7bbe3c	L(0)[]
+appbare.filters#93b78d450c	n:1~1
+appbare.filters#e00d93c473	n:1~1
+appbare.filters#227aacb58c	n:1~1
+appbare.filters#2d622a1bcd	L(1)[t:"blur"]
+appbare.filters#da85d69c0f	n:1~1
+appbare.filters#3b7d119e39	n:2~2
+appbare.filters#5acd08b334	n:2~2
+appbare.filters#f62cd7c5ac	L(2)[t:"blur", t:"drop_shadow"]
+appbare.filters#dfecd77a2c	L(3)[t:"blur", n:2~2, t:"b"]
+appbare.filters#d5d14c653f	L(5)[t:"drop_shadow", n:3~3, n:-1~-1, n:1~1, t:"ds"]
+appbare.filters#56154a99bd	t:"o:drop_shadow/ds"
+appbare.filters#498f04dbbf	t:"null"
+appbare.filters#91c894f0d7	ERR list index out of bounds
+appbare.filters#2fd9f902e4	n:0~0
+appbare.filters#472c9f763e	n:0~0
+appbare.filters#3eb75fc0d4	ERR Cannot read .type
+appbare.filters#05c744d485	L(2)[n:2~2, n:2~2]
+appbare.filters#72a42fcca6	ERR special list may not be cut
+appbare.filters#8c60ae56a1	L(2)[n:2~2, n:2~2]
+appbare.filters#836d1ca144	ERR Static appearances are not modifiable. (Attempted to assign appearance.filters.)
+appbare.filters#08622480f9	n:2~2
+appbare.filters#b10405ac1e	ERR Static appearances are not modifiable. (Attempted to assign appearance.filters.)
+appbare.filters#7d6cef50aa	n:1~1
+appbare.filters#0f314b9dae	n:0~0
+appbare.filters#d51c672f2a	n:0~0
+appbare.filters#5d75a7bc92	L(0)[]
+appbare.filters#0f11643725	n:1~1
+appbare.filters#68bebe6f6d	n:1~1
+appbare.filters#2274fe7ae0	n:1~1
+appbare.filters#c929e390a2	L(1)[t:"blur"]
+appbare.filters#da665e8a86	n:1~1
+appbare.filters#0ae007d1f3	n:2~2
+appbare.filters#99af8ddf3d	n:2~2
+appbare.filters#a8112504c0	L(2)[t:"blur", t:"drop_shadow"]
+appbare.filters#38d4735936	L(3)[t:"blur", n:2~2, t:"b"]
+appbare.filters#bc60ccbe80	L(5)[t:"drop_shadow", n:3~3, n:-1~-1, n:1~1, t:"ds"]
+appbare.filters#750ba55046	t:"o:drop_shadow/ds"
+appbare.filters#b28b6d83c7	t:"null"
+appbare.filters#7ed4835f2d	ERR list index out of bounds
+appbare.filters#f0c608f438	n:0~0
+appbare.filters#21c07a0b9a	n:0~0
+appbare.filters#da6a5a83fb	ERR Cannot read .type
+appbare.filters#daee97cc8e	L(2)[n:2~2, n:2~2]
+appbare.filters#e521e717ae	ERR special list may not be cut
+appbare.filters#bd0d5c5c4c	L(2)[n:2~2, n:2~2]
+appbare.filters#fe2ac7a93a	ERR Static appearances are not modifiable. (Attempted to assign appearance.filters.)
+appbare.filters#7c32b7803b	n:2~2
+appbare.filters#3de3adf4b8	ERR Static appearances are not modifiable. (Attempted to assign appearance.filters.)
+appbare.mafilters#74f3f7dfad	n:1~1
+appbare.mafilters#667f08b6c8	t:"L len=1 [o:blur/]"
+appbare.mafilters#4ef2de67eb	t:"L len=1 [o:blur/]"
+appbare.mafilters#5e7f04ba20	t:"L len=1 [o:blur/]"
+appbare.mafilters#a85c69377a	L(3)[n:1~1, n:1~1, n:1~1]
+appbare.mafilters#6eef645447	t:"L len=1 [o:blur/]"
+appbare.mafilters#a268f685c6	L(2)[n:0~0, n:1~1]
+appbare.mafilters#01a2e8f670	n:0~0
+appbare.mafilters#a98ce61677	n:7~7
+appbare.write#6eb1413c93	ERR Static appearances are not modifiable. (Attempted to assign appearance.name.)
+appbare.write#0e7202e49d	ERR Static appearances are not modifiable. (Attempted to assign appearance.alpha.)
+appbare.write#5db28891fa	ERR Static appearances are not modifiable. (Attempted to assign appearance.icon_state.)
+appbare.write#d3cdbba481	ERR Static appearances are not modifiable. (Attempted to assign appearance.overlays.)
+appbare.write#a3819e9738	ERR Static appearances are not modifiable. (Attempted to assign appearance.transform.)
+appbare.write#19af9a4f3e	ERR Static appearances are not modifiable. (Attempted to assign appearance.color.)
+appbare.write#1f7fd19495	ERR Static appearances are not modifiable. (Attempted to assign appearance.density.)
+appbare.write#79f5440ede	ERR Static appearances are not modifiable. (Attempted to assign appearance.render_target.)
+appbare.write#a519700720	n:0~0
+appbare.write#6999ec144b	m:[2~2, 0~0, 0~0, 0~0, 2~2, 0~0]
+appbare.write#eedebce5eb	L(2)[n:1~1, n:0~0]
+appbare.write#b692a485f9	ERR Static appearances are not modifiable. (Attempted to assign appearance.name.)
+appbare.write#5462260fc1	ERR Static appearances are not modifiable. (Attempted to assign appearance.alpha.)
+appbare.write#4d02499ecb	ERR Static appearances are not modifiable. (Attempted to assign appearance.icon_state.)
+appbare.write#c4cd3a50fc	ERR Static appearances are not modifiable. (Attempted to assign appearance.overlays.)
+appbare.write#829c19fdc6	ERR Static appearances are not modifiable. (Attempted to assign appearance.transform.)
+appbare.write#f7311067f8	ERR Static appearances are not modifiable. (Attempted to assign appearance.color.)
+appbare.write#e956f4f69d	ERR Static appearances are not modifiable. (Attempted to assign appearance.density.)
+appbare.write#8f7a514a5f	ERR Static appearances are not modifiable. (Attempted to assign appearance.render_target.)
+appbare.write#b551a0c97b	n:0~0
+appbare.write#436f9ee875	m:[2~2, 0~0, 0~0, 0~0, 2~2, 0~0]
+appbare.write#0c8edb0c43	L(2)[n:1~1, n:0~0]
+appbare.write#af6376c508	ERR Static appearances are not modifiable. (Attempted to assign appearance.name.)
+appbare.write#549790ed0a	ERR Static appearances are not modifiable. (Attempted to assign appearance.alpha.)
+appbare.write#1ac7d02420	ERR Static appearances are not modifiable. (Attempted to assign appearance.icon_state.)
+appbare.write#5ece4b058d	ERR Static appearances are not modifiable. (Attempted to assign appearance.overlays.)
+appbare.write#e9e0c410b4	ERR Static appearances are not modifiable. (Attempted to assign appearance.transform.)
+appbare.write#a01af79e5a	ERR Static appearances are not modifiable. (Attempted to assign appearance.color.)
+appbare.write#229abe3cc7	ERR Static appearances are not modifiable. (Attempted to assign appearance.density.)
+appbare.write#ba4f703b15	ERR Static appearances are not modifiable. (Attempted to assign appearance.render_target.)
+appbare.write#0b67a02307	n:0~0
+appbare.write#cf68a0f485	m:[2~2, 0~0, 0~0, 0~0, 2~2, 0~0]
+appbare.write#60159df34b	L(2)[n:1~1, n:0~0]
+appbare.write#3bf23542a3	ERR Static appearances are not modifiable. (Attempted to assign appearance.name.)
+appbare.write#02c27fdbe8	ERR Static appearances are not modifiable. (Attempted to assign appearance.alpha.)
+appbare.write#40b0c06f6d	ERR Static appearances are not modifiable. (Attempted to assign appearance.icon_state.)
+appbare.write#334ac940a7	ERR Static appearances are not modifiable. (Attempted to assign appearance.overlays.)
+appbare.write#7a0e03543a	ERR Static appearances are not modifiable. (Attempted to assign appearance.transform.)
+appbare.write#d47c1d1b5d	ERR Static appearances are not modifiable. (Attempted to assign appearance.color.)
+appbare.write#f4643b8578	ERR Static appearances are not modifiable. (Attempted to assign appearance.density.)
+appbare.write#c605fb26d7	ERR Static appearances are not modifiable. (Attempted to assign appearance.render_target.)
+appbare.write#d1a5f344d8	n:0~0
+appbare.write#2ab511fe95	m:[2~2, 0~0, 0~0, 0~0, 2~2, 0~0]
+appbare.write#803974b9fe	L(2)[n:1~1, n:0~0]
 defines#375c1018c8	n:-1~-1
 defines#989dbebe7c	n:1~1
 defines#c9163f22ea	n:2~2
@@ -332,7 +764,7 @@ dir.ops#412215fea7	n:3~3
 dir.ops#55842bfd76	n:3~3
 dir.ops#1dba20f08a	n:4~4
 dir.ops#3fd69aeee0	n:4~4
-dir.ops#340e45e2bc	L(2)[n:3~3, n:4~4]
+dir.ops#340e45e2bc	L(2)[n:3~3, n:5~5]
 dir.vars#db0032dd27	n:2~2
 dir.vars#e79606488e	n:3~3
 dir.compiletime#98c9ab5b6e	L(2)[n:2~2, n:2~2]
@@ -2180,19 +2612,19 @@ glide_size#47af8151a5	n:1.5~1.5
 glide_size#8503668cf4	n:0.25~0.25
 glide_size#fb8176c055	n:1~1
 glide_size#58c4f4c364	n:10000000~10000000
-glide_size#04c3f1320f	n:1.31722e-42~1.31722055647e-42
+glide_size#04c3f1320f	n:1.9408e-42~1.94079837309e-42
 glide_size#061a363c28	n:0~0
 glide_size#b2ca2ae214	n:nan
-glide_size#f531d55e21	n:9.80909e-45~9.80908925027e-45
+glide_size#f531d55e21	n:6.86636e-44~6.86636247519e-44
 glide_size.ma#ad55564121	n:0~0
 glide_size.ma#f51694cce6	n:1.5~1.5
 glide_size.ma#680d4a6914	n:0.25~0.25
 glide_size.ma#c6903dbcd2	n:1~1
 glide_size.ma#3b0c1b817e	n:10000000~10000000
-glide_size.ma#56af488294	n:1.31722e-42~1.31722055647e-42
+glide_size.ma#56af488294	n:1.9408e-42~1.94079837309e-42
 glide_size.ma#55a76840db	n:0~0
 glide_size.ma#71fde1413f	n:nan
-glide_size.ma#2d3e3d1a5c	n:9.80909e-45~9.80908925027e-45
+glide_size.ma#2d3e3d1a5c	n:6.86636e-44~6.86636247519e-44
 animate_movement#19c69f739f	n:0~0
 animate_movement#5cf34edb96	n:1~1
 animate_movement#6cb241af0c	n:2~2
@@ -5707,8 +6139,8 @@ exception.macro#3e4891a4a4	null
 exception.args#dd0eb9f061	t:"f.dm"
 exception.macro#4145117199	t:"defs.dm"
 exception.args#06388cf7bb	n:7~7
-exception.macro#57b33edfa9	n:275~275
-exception.macro#3d6cc54002	n:278~278
+exception.macro#57b33edfa9	n:359~359
+exception.macro#3d6cc54002	n:362~362
 exception.throw#c1a30418a9	L(3)[t:"txt", n:1~1, n:0~0]
 exception.throw#83721fb67f	L(2)[d:/datum, n:0~0]
 exception.throw#2e78879bf5	L(2)[n:5~5, n:1~1]

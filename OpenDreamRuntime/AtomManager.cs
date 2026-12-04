@@ -384,6 +384,41 @@ public sealed partial class AtomManager {
         }
     }
 
+    /// <summary>
+    /// Reads a var of an appearance with no object (overlays[i], atom.appearance), as BYOND does.
+    /// False when BYOND has no such var on an appearance.
+    /// </summary>
+    public bool TryGetBareAppearanceVar(MutableAppearance appearance, string varName, out DreamValue value) {
+        switch (varName) {
+            case "type": // BYOND gives /image
+                value = new(_objectTree.Image);
+                return true;
+            case "parent_type":
+                value = new(_objectTree.Datum);
+                return true;
+            case "tag":
+                value = DreamValue.Null;
+                return true;
+            case "override":
+                value = appearance.Override ? DreamValue.True : DreamValue.False;
+                return true;
+            case "filters":
+                value = new(new DreamAppearanceFilterList(_objectTree, appearance.Filters));
+                return true;
+            case "vis_flags": // Not an appearance var in BYOND
+                value = DreamValue.Null;
+                return false;
+        }
+
+        if (!IsValidAppearanceVar(varName)) {
+            value = DreamValue.Null;
+            return false;
+        }
+
+        value = GetAppearanceVar(appearance, varName);
+        return true;
+    }
+
     //TODO THIS IS A SUPER NASTY HACK
     [MustDisposeResource]
     public DreamValue GetAppearanceVar(MutableAppearance appearance, string varName) {
@@ -538,7 +573,9 @@ public sealed partial class AtomManager {
             DreamObjectArea area => area.Appearance,
             DreamObjectTurf turf => turf.Appearance,
             DreamObjectMovable movable => movable.SpriteComponent.Appearance!,
-            DreamObjectImage image => image.IsMutableAppearance ? AppearanceSystem!.AddAppearance(image.MutableAppearance!, registerAppearance: false) : image.Appearance!,
+            DreamObjectImage image => image.IsMutableAppearance
+                ? AppearanceSystem?.AddAppearance(image.MutableAppearance!, registerAppearance: false) ?? new ImmutableAppearance(image.MutableAppearance!, null)
+                : image.Appearance!,
             _ => throw new Exception($"Cannot get appearance of {atom}")
         };
     }
@@ -561,6 +598,12 @@ public sealed partial class AtomManager {
     }
 
     public void UpdateAppearance(DreamObject atom, Action<MutableAppearance> update) {
+        // A mutable_appearance changes its own appearance. SetMutableAppearance would make its overlays list again.
+        if (atom is DreamObjectImage { IsMutableAppearance: true, MutableAppearance: { } ownAppearance }) {
+            update(ownAppearance);
+            return;
+        }
+
         ImmutableAppearance immutableAppearance = MustGetAppearance(atom);
         using var appearance = immutableAppearance.ToMutable(); // Clone the appearance
         update(appearance);
