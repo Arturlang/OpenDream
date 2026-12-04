@@ -96,7 +96,10 @@ internal static class PromptTestHook {
         ["ENTER"] = Keyboard.Key.Return, ["ESC"] = Keyboard.Key.Escape, ["UP"] = Keyboard.Key.Up,
         ["DOWN"] = Keyboard.Key.Down, ["LEFT"] = Keyboard.Key.Left, ["RIGHT"] = Keyboard.Key.Right,
         ["TAB"] = Keyboard.Key.Tab, ["HOME"] = Keyboard.Key.Home, ["END"] = Keyboard.Key.End,
-        ["PGUP"] = Keyboard.Key.PageUp, ["PGDN"] = Keyboard.Key.PageDown
+        ["PGUP"] = Keyboard.Key.PageUp, ["PGDN"] = Keyboard.Key.PageDown, ["SHIFT"] = Keyboard.Key.Shift,
+        ["CTRL"] = Keyboard.Key.Control, ["ALT"] = Keyboard.Key.Alt, ["SPACE"] = Keyboard.Key.Space,
+        ["F1"] = Keyboard.Key.F1, ["NUMPAD1"] = Keyboard.Key.NumpadNum1, ["INSERT"] = Keyboard.Key.Insert,
+        ["BACK"] = Keyboard.Key.BackSpace
     };
 
     /// <summary>
