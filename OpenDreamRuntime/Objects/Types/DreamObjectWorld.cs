@@ -20,9 +20,21 @@ public sealed partial class DreamObjectWorld : DreamObject {
 
     // Not Environment.TickCount64: its 15.6ms granularity moved this in steps of 15
     // percentage points at 10 fps, and SS13's scheduler yields on it. Same cost anyway.
-    public float TickUsage =>
-        (float)((System.Diagnostics.Stopwatch.GetTimestamp() - DreamManager.CurrentTickStart) * TimestampToMilliseconds
-                / _gameTiming.TickPeriod.TotalMilliseconds * 100);
+    public float TickUsage {
+        get {
+            // Percent of a tick for each timestamp unit. It changes only with the tick rate.
+            var tickRate = _gameTiming.TickRate;
+            if (tickRate != _tickUsageRate) {
+                _tickUsageScale = TimestampToMilliseconds / _gameTiming.TickPeriod.TotalMilliseconds * 100;
+                _tickUsageRate = tickRate;
+            }
+
+            return (float)((System.Diagnostics.Stopwatch.GetTimestamp() - DreamManager.CurrentTickStart) * _tickUsageScale);
+        }
+    }
+
+    private ushort _tickUsageRate;
+    private double _tickUsageScale;
 
     private static readonly double TimestampToMilliseconds = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
 
