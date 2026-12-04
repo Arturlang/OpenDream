@@ -28,7 +28,19 @@ public sealed partial class DreamObjectWorld : DreamObject {
 
     public int TimeOfDay => (int)DateTime.UtcNow.TimeOfDay.TotalMilliseconds / 100;
 
-    public float Cpu { get; set; }
+    // As BYOND: the mean usage of the last 16 ticks, not the last tick only
+    public float Cpu { get; private set; }
+    private readonly float[] _cpuTicks = new float[16];
+    private int _cpuNext;
+
+    public void RecordTickUsage(float usage) {
+        _cpuTicks[_cpuNext] = usage;
+        _cpuNext = (_cpuNext + 1) % _cpuTicks.Length;
+        float sum = 0;
+        foreach (var t in _cpuTicks)
+            sum += t;
+        Cpu = sum / _cpuTicks.Length;
+    }
     public readonly int IconSize;
     public MapFormat MapFormat { get; private set; }
 
