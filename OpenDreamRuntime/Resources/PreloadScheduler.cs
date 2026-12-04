@@ -87,7 +87,7 @@ public sealed class PreloadScheduler<TClient> where TClient : notnull {
                     if (!file.Data.IsCompleted)
                         break;
 
-                    var data = file.Data.IsCompletedSuccessfully ? file.Data.Result : null;
+                    var data = file.Data.IsCompletedSuccessfully ? file.Data.GetAwaiter().GetResult() : null;
                     if (data != null) {
                         if (!send(client, file.Id, data))
                             break;
