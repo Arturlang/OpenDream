@@ -112,6 +112,16 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
         if (args.Handled)
             return;
 
+        // The menu holds the mouse (MouseFilter Stop), so it gets each mouse press made outside it. A press outside
+        // closes it. A right click goes on to the place under the mouse, so it opens that place's menu at once.
+        // Other buttons stop here: a click outside a Windows menu only closes it (not recorded on BYOND).
+        if (args.CanFocus && !HasPoint(args.RelativePosition)) {
+            CloseAll();
+            if (args.Function != EngineKeyFunctions.UIRightClick)
+                args.Handle();
+            return;
+        }
+
         var sub = _keysInSubmenu ? OpenVerbMenu : null;
         var f = args.Function;
         if (f == EngineKeyFunctions.TextHistoryNext || f == EngineKeyFunctions.TextHistoryPrev) {

@@ -254,6 +254,35 @@ internal static class TestProbeHook {
                         });
                         break;
                     }
+                    case "mouse": {
+                        // mouse X Y left|right: a button press and release at the map point, through the input
+                        // manager as an OS mouse button (open menus and other modals see it first)
+                        if (MapPoint(interfaceManager, float.Parse(parts[2], CultureInfo.InvariantCulture),
+                                float.Parse(parts[3], CultureInfo.InvariantCulture)) is not { } mousePoint) {
+                            Write(resources, root, id, Error("no default map"));
+                            break;
+                        }
+
+                        var input = IoCManager.Resolve<Robust.Client.Input.IInputManager>();
+                        var key = parts[4] == "right" ? Robust.Client.Input.Keyboard.Key.MouseRight : Robust.Client.Input.Keyboard.Key.MouseLeft;
+                        input.TestMousePosition = mousePoint.Global;
+                        try {
+                            input.KeyDown(new Robust.Client.Input.KeyEventArgs(key, false, false, false, false, false, 0));
+                            input.KeyUp(new Robust.Client.Input.KeyEventArgs(key, false, false, false, false, false, 0));
+                        } finally {
+                            input.TestMousePosition = null;
+                        }
+
+                        Write(resources, root, id, new() { ["done"] = "mouse" });
+                        break;
+                    }
+                    case "window_focus": {
+                        // window_focus true|false: the main window gains or loses focus, as the OS event (next frame)
+                        var clyde = IoCManager.Resolve<IClyde>();
+                        clyde.TestWindowFocus(clyde.MainWindow, bool.Parse(parts[2]));
+                        Write(resources, root, id, new() { ["done"] = "window_focus" });
+                        break;
+                    }
                     case "context_item": {
                         // context_item N: point at entry N of the open menu; gives the verbs of its submenu
                         var verbs = systems.GetEntitySystem<MouseInputSystem>().ContextMenu

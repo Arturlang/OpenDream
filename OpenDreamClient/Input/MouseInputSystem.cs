@@ -56,11 +56,19 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
 
         _contextMenu = new ContextMenuPopup();
         _userInterfaceManager.ModalRoot.AddChild(_contextMenu);
+        _clyde.OnWindowFocused += OnWindowFocused;
+    }
+
+    /// <summary>The right-click menu closes when its window loses focus, as a Windows menu does</summary>
+    private void OnWindowFocused(WindowFocusedEventArgs args) {
+        if (!args.Focused && _contextMenu.Visible && _contextMenu.Window?.Id == args.Window.Id)
+            _contextMenu.CloseAll();
     }
 
 
     public override void Shutdown() {
         CommandBinds.Unregister<MouseInputSystem>();
+        _clyde.OnWindowFocused -= OnWindowFocused;
         // Each connection makes a new map overlay (DMISpriteSystem); the old one's mouse map found nothing after a
         // reconnect, so no click reached the world
         _dreamViewOverlay = null;

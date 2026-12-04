@@ -122,6 +122,15 @@ class Probe:
     def context_close(self):
         return self.send("context_close")
 
+    def mouse(self, x, y, button="left"):
+        """A button press and release at the point, through the input manager as an OS mouse button: an open
+        right-click menu sees it first (the "context" and "press" commands go to the map directly)"""
+        return self.send("mouse", x, y, button)
+
+    def menus(self):
+        """The open right-click menus, top menu first: [{items, hilite}]"""
+        return self.send("menus").get("menus", [])
+
     def mousemap(self):
         """Toggle: the window shows the mouse map (one flat colour per clickable sprite) in place of the map"""
         return self.send("mousemap")
