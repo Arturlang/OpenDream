@@ -1250,6 +1250,20 @@ public static class DreamOps {
 
     #region Fields and indexes
 
+    /// <summary>a.b from the interpreter, with the string id of the name</summary>
+    [MustDisposeResource]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static DreamValue GetField(DreamValue owner, int fieldId, string field, AtomManager atomManager) {
+        if (owner.Type == DreamValue.DreamValueType.DreamObject && owner.GetRawDreamObject() is { Deleted: false } ownerObj) {
+            if (!ownerObj.TryGetVariable(fieldId, field, out var fieldValue))
+                ThrowTypeHasNoField(field, ownerObj);
+
+            return fieldValue;
+        }
+
+        return GetField(owner, field, atomManager);
+    }
+
     /// <summary>a.b</summary>
     [MustDisposeResource]
     public static DreamValue GetField(DreamValue owner, string field, AtomManager atomManager) {
@@ -1313,6 +1327,15 @@ public static class DreamOps {
             ThrowCannotAssignFieldOn(field, owner);
 
         ownerObj!.SetVariable(field, value);
+    }
+
+    /// <summary>a.b = value from the interpreter, with the string id of the name</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void SetField(DreamValue owner, int fieldId, string field, DreamValue value) {
+        if (!owner.TryGetValueAsDreamObject(out var ownerObj) || ownerObj == null)
+            ThrowCannotAssignFieldOn(field, owner);
+
+        ownerObj!.SetVariable(fieldId, field, value);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

@@ -1150,7 +1150,7 @@ public sealed class DMProcState : ProcState {
                 if (Instance == null)
                     throw new Exception("Cannot assign a src field without an instance");
 
-                Instance.SetVariable(ResolveString(reference.Value), value);
+                Instance.SetVariable(reference.Value, ResolveString(reference.Value), value);
                 break;
             case DMReference.Type.Global: DreamManager.SetGlobal(reference.Value, value); break;
             case DMReference.Type.Src:
@@ -1175,7 +1175,7 @@ public sealed class DMProcState : ProcState {
                 break;
             case DMReference.Type.Field: {
                 var owner = peek ? Peek() : Pop();
-                DreamOps.SetField(owner, ResolveString(reference.Value), value);
+                DreamOps.SetField(owner, reference.Value, ResolveString(reference.Value), value);
                 if (!peek)
                     owner.Dispose();
                 break;
@@ -1264,7 +1264,7 @@ public sealed class DMProcState : ProcState {
             }
             case DMReference.Type.Field: {
                 var owner = peek ? Peek() : Pop();
-                var fieldValue = DreamOps.GetField(owner, ResolveString(reference.Value), Proc.AtomManager);
+                var fieldValue = DreamOps.GetField(owner, reference.Value, ResolveString(reference.Value), Proc.AtomManager);
 
                 if (!peek)
                     owner.Dispose();
@@ -1274,7 +1274,7 @@ public sealed class DMProcState : ProcState {
                 var fieldName = ResolveString(reference.Value);
                 if (Instance == null)
                     ThrowCannotGetFieldSrcGlobalProc(fieldName);
-                if (!Instance!.TryGetVariable(fieldName, out var fieldValue))
+                if (!Instance!.TryGetVariable(reference.Value, fieldName, out var fieldValue))
                     ThrowTypeHasNoField(fieldName);
 
                 return fieldValue;

@@ -1207,9 +1207,9 @@ namespace OpenDreamRuntime.Procs {
         }
 
         public static ProcStatus DereferenceField(DMProcState state) {
-            string name = state.ReadString();
+            int nameId = state.ReadInt();
             using var owner = state.Pop();
-            using var value = DreamOps.GetField(owner, name, state.Proc.AtomManager);
+            using var value = DreamOps.GetField(owner, nameId, state.ResolveString(nameId), state.Proc.AtomManager);
 
             state.Push(value);
             return ProcStatus.Continue;
@@ -2562,9 +2562,9 @@ namespace OpenDreamRuntime.Procs {
 
         public static ProcStatus PushReferenceAndDereferenceField(DMProcState state) {
             var reference = state.ReadReference();
-            var fieldName = state.ReadString();
+            var fieldId = state.ReadInt();
             using var owner = state.GetReferenceValue(reference);
-            using var value = DreamOps.GetField(owner, fieldName, state.Proc.AtomManager);
+            using var value = DreamOps.GetField(owner, fieldId, state.ResolveString(fieldId), state.Proc.AtomManager);
 
             state.Push(value);
             return ProcStatus.Continue;

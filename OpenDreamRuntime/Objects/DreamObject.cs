@@ -520,6 +520,49 @@ public class DreamObject {
     }
 
     /// <summary>
+    /// <see cref="TryGetVariable(string, out DreamValue)"/> for the interpreter. <paramref name="nameId"/> is the
+    /// string id of <paramref name="name"/>; with it a plain var is read with no name lookup.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool TryGetVariable(int nameId, string name, [MustDisposeResource] out DreamValue variableValue) {
+        if (ObjectDefinition is { } definition) {
+            var access = definition.GetVarAccess(this, nameId, name);
+            if ((access & DreamObjectDefinition.VarReadable) != 0) {
+                variableValue = GetSlotValue(DreamObjectDefinition.VarAccessSlot(access));
+                variableValue.IncRef();
+                return true;
+            }
+        }
+
+        return TryGetVar(name, out variableValue);
+    }
+
+    /// <summary><see cref="SetVariable(string, DreamValue)"/> for the interpreter, see <see cref="TryGetVariable(int, string, out DreamValue)"/></summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void SetVariable(int nameId, string name, DreamValue value) {
+        if (ObjectDefinition is { } definition) {
+            var access = definition.GetVarAccess(this, nameId, name);
+            if ((access & DreamObjectDefinition.VarWritable) != 0) {
+                SetSlotValue(DreamObjectDefinition.VarAccessSlot(access), value);
+                return;
+            }
+        }
+
+        SetVar(name, value);
+    }
+
+    /// <summary>The value of a declared slot: the instance's own, else the type's initial value</summary>
+    private DreamValue GetSlotValue(int slot) {
+        if (_varCount > 0) {
+            var index = IndexOfSlot(slot);
+            if (index >= 0)
+                return _varValues![index];
+        }
+
+        return ObjectDefinition.GetSlotDefault(slot);
+    }
+
+    /// <summary>
     /// Handles setting a variable, and special behavior by calling OnVariableSet()
     /// </summary>
     public void SetVariable(string name, DreamValue value) {

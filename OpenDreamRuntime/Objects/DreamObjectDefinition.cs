@@ -1,8 +1,11 @@
 ﻿using System.Collections;
+using System.Collections.Frozen;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using OpenDreamRuntime.Map;
+using OpenDreamRuntime.Objects.Types;
 using OpenDreamRuntime.Procs;
 using OpenDreamRuntime.Rendering;
 using OpenDreamRuntime.Resources;
@@ -229,6 +232,7 @@ public sealed class DreamObjectDefinition {
             }
 
             slot = _layout.Add(variableName);
+            InvalidateVarCaches();
         }
 
         SetDefault(slot, value);
@@ -376,6 +380,7 @@ public sealed class DreamObjectDefinition {
         }
 
         GlobalVariables.Add(name, globalId);
+        InvalidateVarCaches();
     }
 
     public void AddConstVariable(string name) {
@@ -388,6 +393,7 @@ public sealed class DreamObjectDefinition {
         }
 
         ConstVariables!.Add(name);
+        InvalidateVarCaches();
     }
 
     public void AddTmpVariable(string name) {
@@ -415,6 +421,143 @@ public sealed class DreamObjectDefinition {
             RuntimeInitVariables!.Add(name);
         else
             RuntimeInitVariables!.Remove(name);
+    }
+
+    #endregion
+
+    #region Var access cache
+
+    // The interpreter reads and writes vars by name id. For each type, a small table maps a name id to the slot of
+    // a plain var: a declared var with no special code in the object's class, not static. A hit skips the name
+    // switches of the class and the name lookup. A change to any type's vars or statics clears every table.
+    public const int VarReadable = 1;
+    public const int VarWritable = 2;
+    private const int VarSlotShift = 2;
+
+    private static int _varCacheVersion;
+    private int _vcVersion = -1;
+    // The class of the objects the table is for. Objects of another class with this type use the name path.
+    private Type? _vcClass;
+    private int[]? _vcKeys;
+    private int[]? _vcValues;
+    private int _vcCount;
+
+    // Names that the class's TryGetVar or SetVar handles itself. VarAccessCacheTests checks them against the source.
+    private static readonly FrozenSet<string> DatumSpecialVars = new[] {"type", "parent_type", "vars", "tag"}
+        .ToFrozenSet(StringComparer.Ordinal);
+
+    private static readonly FrozenSet<string> AtomSpecialVars = DatumSpecialVars.Concat(AtomManager.AppearanceVarNames).Concat(new[] {
+        // DreamObjectAtom
+        "appearance", "density", "filters", "loc", "overlays", "pixloc", "underlays", "verbs", "vis_contents", "vis_locs",
+        "x", "y", "z",
+        // DreamObjectMovable
+        "bound_height", "bound_width", "bound_x", "bound_y", "contents", "desc", "locs", "name", "particles",
+        "screen_loc", "step_size",
+        // DreamObjectMob
+        "ckey", "client", "key", "see_invisible", "sight"
+        // DreamObjectTurf and DreamObjectArea: no other names
+    }).ToFrozenSet(StringComparer.Ordinal);
+
+    private static FrozenSet<string>? SpecialVarsOf(Type objectClass) {
+        if (objectClass == typeof(DreamObject))
+            return DatumSpecialVars;
+        if (objectClass == typeof(DreamObjectAtom) || objectClass == typeof(DreamObjectMovable) ||
+            objectClass == typeof(DreamObjectMob) || objectClass == typeof(DreamObjectTurf) ||
+            objectClass == typeof(DreamObjectArea))
+            return AtomSpecialVars;
+        return null;
+    }
+
+    /// <summary>False if objects of this class can have special code for the var, or the class is not known</summary>
+    public static bool IsPlainVarName(Type objectClass, string name) {
+        return SpecialVarsOf(objectClass) is { } special && !special.Contains(name);
+    }
+
+    private static void InvalidateVarCaches() {
+        _varCacheVersion++;
+    }
+
+    /// <summary>
+    /// How the interpreter can get to var <paramref name="name"/> (string id <paramref name="nameId"/>) of
+    /// <paramref name="obj"/>: the slot shifted left by 2 with <see cref="VarReadable"/> and
+    /// <see cref="VarWritable"/>, or 0 for the name path.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public int GetVarAccess(DreamObject obj, int nameId, string name) {
+        if (_vcVersion == _varCacheVersion && _vcClass == obj.GetType() && _vcKeys is { } keys) {
+            var mask = keys.Length - 1;
+            var key = nameId + 1;
+            var i = (int)((uint)key * 0x9E3779B9u >> 16) & mask;
+            while (true) {
+                var here = keys[i];
+                if (here == key)
+                    return _vcValues![i];
+                if (here == 0)
+                    break;
+                i = (i + 1) & mask;
+            }
+        }
+
+        return FillVarAccess(obj, nameId, name);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int VarAccessSlot(int access) => access >> VarSlotShift;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int FillVarAccess(DreamObject obj, int nameId, string name) {
+        if (_vcVersion != _varCacheVersion) {
+            _vcVersion = _varCacheVersion;
+            _vcClass = null;
+            _vcKeys = null;
+            _vcValues = null;
+            _vcCount = 0;
+        }
+
+        var objectClass = obj.GetType();
+        if (_vcClass is null)
+            _vcClass = objectClass;
+        else if (_vcClass != objectClass)
+            return 0;
+
+        var access = 0;
+        if (IsPlainVarName(objectClass, name) && !GlobalVariables.ContainsKey(name) &&
+            _layout.TryGetSlot(name, out var slot)) {
+            access = (slot << VarSlotShift) | VarReadable;
+            if (ConstVariables is null || !ConstVariables.Contains(name))
+                access |= VarWritable;
+        }
+
+        if (_vcKeys is null) {
+            _vcKeys = new int[8];
+            _vcValues = new int[8];
+        } else if ((_vcCount + 1) * 2 > _vcKeys.Length) {
+            var oldKeys = _vcKeys;
+            var oldValues = _vcValues!;
+            _vcKeys = new int[oldKeys.Length * 2];
+            _vcValues = new int[oldKeys.Length * 2];
+            _vcCount = 0;
+            for (var j = 0; j < oldKeys.Length; j++) {
+                if (oldKeys[j] != 0)
+                    InsertVarAccess(oldKeys[j], oldValues[j]);
+            }
+        }
+
+        InsertVarAccess(nameId + 1, access);
+        return access;
+    }
+
+    private void InsertVarAccess(int key, int access) {
+        var keys = _vcKeys!;
+        var mask = keys.Length - 1;
+        var i = (int)((uint)key * 0x9E3779B9u >> 16) & mask;
+        while (keys[i] != 0 && keys[i] != key)
+            i = (i + 1) & mask;
+
+        if (keys[i] == 0)
+            _vcCount++;
+        keys[i] = key;
+        _vcValues![i] = access;
     }
 
     #endregion

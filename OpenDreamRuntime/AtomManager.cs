@@ -56,6 +56,9 @@ public sealed partial class AtomManager {
         "vis_flags",
     }.ToFrozenSet(StringComparer.Ordinal);
 
+    /// <summary>Atom vars that are kept on the appearance</summary>
+    public static IEnumerable<string> AppearanceVarNames => AppearanceVars;
+
     public int AtomCount {
         get {
             ReadOnlySpan<RefType> atomTypes = [
