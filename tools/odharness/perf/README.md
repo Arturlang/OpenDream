@@ -7,6 +7,7 @@ harness ports, and `procs.stop()` kills only the processes this harness started.
     python -I perf.py micro --only view,step       # cases whose name contains a part
     python -I perf.py micro --save before          # out/perf/micro_before.json
     python -I perf.py micro --baseline before      # adds an "OD vs base" column
+    python -I perf.py micro --repeat 2             # each timed case twice, the faster kept (JIT warm)
     python -I perf.py tgmc [--idle 20] [--dump]    # TGMC compile, boot and idle; a few minutes
     python -I perf.py heap <dir>                   # boot a small OD project, dump it, CLR type totals
 
@@ -33,6 +34,9 @@ and "OD grow" the change from its first to its last sample.
 Read the numbers with care:
 - Timings change between runs (up to 2x on cases under 0.2 us, more when other programs use the CPU).
   Look at large ratios, or run twice.
+- For a before/after of a small change, copy the old build (bin/Content.Server, bin/DMCompiler, Resources,
+  RobustToolbox/Resources) to a folder, then run `micro --repeat 2` with `OD_ROOT=<folder>` and without, in
+  turns, a few times each. Keep the fastest result of each case.
 - "OD MB" and "OD grow" on timed cases are private memory. .NET keeps freed heap, so they show a peak,
   not what a case holds.
 

@@ -15,12 +15,23 @@
 /datum/perf_thing/proc/get()
 	return value
 
+// src var reads and writes inside a proc
+/datum/perf_thing/proc/bump()
+	value = value + c
+	a = value
+	return b
+
+/proc/perf_first(list/L)
+	for(var/n in L)
+		return n
+
 // Real game types sit 6-8 levels deep and inherit most procs
 /datum/perf_thing/a/b/c/d/e/f/g
 
 /obj/perf_obj
 	icon = 'test.dmi'
 	icon_state = "solid"
+	var/plain = 1
 
 /mob/perf_mob
 
@@ -98,6 +109,16 @@
 	var/list/nums = list()
 	for(var/i in 1 to 100)
 		nums += rand(1, 1000)
+	var/list/nums10 = nums.Copy(1, 11)
+	var/list/things = list()
+	for(var/i in 1 to 100)
+		things += new /datum/perf_thing
+	var/datum/perf_thing/D2 = things[50]
+	var/obj/perf_obj/Box = new
+	var/turf/BoxT = locate(15, 15, 1)
+	for(var/i in 1 to 20)
+		new /obj/perf_obj(Box)
+		new /obj/perf_obj(BoxT)
 	var/datum/perf_thing/D = new
 	var/datum/perf_thing/a/b/c/d/e/f/g/Deep = new
 	var/obj/perf_obj/O = new(locate(10, 10, 1))
@@ -122,6 +143,27 @@
 	PERF("istype", x = istype(D, /datum/perf_thing))
 	PERF("for in list (100)", for(var/n in nums) x = n)
 	PERF("try/catch throw", x = perf_try())
+	PERF("src var proc", x = D.bump())
+	PERF("deep datum var read", x = Deep.value)
+	PERF("obj plain var read", x = O.plain)
+	PERF("obj plain var write", O.plain = y)
+	PERF("atom var read x", x = O.x)
+	PERF("atom var read loc", x = O.loc)
+	PERF("atom var read name", x = O.name)
+	PERF("var read in loop (100)", for(var/n in 1 to 100) x = D.value)
+	PERF("for in list (10)", for(var/n in nums10) x = n)
+	PERF("for in list (1000)", for(var/n in L) x = n)
+	PERF("for typed in list (100)", for(var/datum/perf_thing/T in things) x = T)
+	PERF("for in list break (1000)", x = perf_first(L))
+	PERF("for in contents (20)", for(var/obj/C in Box) x = C)
+	PERF("for in turf (20)", for(var/obj/C in BoxT) x = C)
+	PERF("tick_usage read", x = world.tick_usage)
+	PERF("world.time read", x = world.time)
+	PERF("world.cpu read", x = world.cpu)
+	PERF("timeofday read", x = world.timeofday)
+	PERF("list remove mid (1000)", L -= "item500"; L += "item500")
+	PERF("list remove obj (100)", things -= D2; things += D2)
+	PERF("list append obj", things += D2; things.len--)
 
 	// Objects
 	PERF("new/del datum", x = new /datum/perf_thing)

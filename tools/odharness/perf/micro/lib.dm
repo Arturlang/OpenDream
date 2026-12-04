@@ -23,6 +23,8 @@ var/perf_file = "progress_[PERF_ENGINE].txt"
 // Percent of a tick, as world.tick_usage counts. Set from perf_config.txt.
 var/perf_budget = 600
 var/perf_settle = 5
+// Passes over the timed cases. perf.py keeps the fastest pass of each, so the first pass can warm up the JIT.
+var/perf_repeat = 1
 var/list/perf_only = list()
 var/list/perf_held = list()
 
@@ -34,6 +36,7 @@ var/list/perf_held = list()
 	var/budget_s = text2num(cfg["budget"]) || 0.3
 	perf_budget = budget_s * 1000 / world.tick_lag
 	perf_settle = text2num(cfg["settle"]) || 5
+	perf_repeat = text2num(cfg["repeat"]) || 1
 	if(cfg["only"])
 		perf_only = splittext(cfg["only"], ",")
 
@@ -100,6 +103,7 @@ var/list/perf_held = list()
 	perf_log("#START")
 	spawn(10)
 		// Timed cases first: the held objects would raise the memory the timed cases show
-		perf_time_cases()
+		for(var/pass in 1 to perf_repeat)
+			perf_time_cases()
 		perf_mem_cases()
 		perf_log("#DONE")

@@ -1,6 +1,6 @@
 """Quick performance and memory comparison of OpenDream and BYOND. See README.md.
 
-    python -I perf.py micro [--budget S] [--only a,b] [--engines byond,od] [--save NAME] [--baseline NAME]
+    python -I perf.py micro [--budget S] [--repeat N] [--only a,b] [--engines byond,od] [--save NAME] [--baseline NAME]
     python -I perf.py tgmc [--game DIR] [--idle S] [--compile auto|yes|no] [--engines byond,od] [--dump]
                            [--save NAME] [--baseline NAME]
     python -I perf.py load [--engines od|byond,od] [--save NAME] [--baseline NAME] [--with NAME] [--trace PHASE]
@@ -129,7 +129,7 @@ def micro_build(a):
         shutil.rmtree(d)
     shutil.copytree(HERE / "micro", d)
     shutil.copy(HERE.parent / "parity" / "fixtures" / "test.dmi", d / "test.dmi")
-    cfg = f"budget={opt(a, '--budget', '0.3')}&settle={opt(a, '--settle', '5')}"
+    cfg = f"budget={opt(a, '--budget', '0.3')}&settle={opt(a, '--settle', '5')}&repeat={opt(a, '--repeat', '1')}"
     if "--only" in a:
         cfg += "&only=" + opt(a, "--only")
     (d / "perf_config.txt").write_text(cfg)
@@ -195,8 +195,11 @@ def micro_run(engine, d):
             res["start_s"], res["start_mb"] = when - t0, mb_now
         elif f[0] == "T":
             mb = s.mb(("B", f[1]))
-            res["time"][f[1]] = {"iters": int(float(f[2])), "ms": float(f[3]), "ds": float(f[4]),
-                                 "us": 1000 * float(f[3]) / max(float(f[2]), 1),
+            us = 1000 * float(f[3]) / max(float(f[2]), 1)
+            # --repeat: the fastest pass
+            if f[1] in res["time"] and res["time"][f[1]]["us"] <= us:
+                continue
+            res["time"][f[1]] = {"iters": int(float(f[2])), "ms": float(f[3]), "ds": float(f[4]), "us": us,
                                  "peak_mb": max(mb, default=0.0), "grow_mb": (mb[-1] - mb[0]) if mb else 0.0}
         elif f[0] == "G":
             gc_kib[(f[1], f[2])] = float(f[3])
