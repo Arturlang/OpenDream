@@ -751,7 +751,7 @@ get_step_away#12bf97c874	a:/turf@9,9,1
 get_step_away#dee8c190d5	a:/turf@11,9,1
 get_step_away#f0bbe46d21	a:/turf@9,9,1
 get_step_away#baae67878f	a:/turf@9,9,1
-get_step_away#94a91c0380	a:/turf@9,9,1
+get_step_away#94a91c0380	a:/turf@11,11,1
 get_step_away#271ae39dee	a:/turf@10,9,1
 get_step_away#871e4fcc68	a:/turf@9,9,1
 get_step_away#3b6d83cbfd	null
@@ -767,8 +767,8 @@ get_step_away#042e1e34dc	a:/turf@9,9,1
 get_step_away#228373fcb6	a:/turf@11,9,1
 get_step_away#458522e5a0	a:/turf@9,9,1
 get_step_away#db88d759a1	a:/turf@9,9,1
-get_step_away#48af67776e	a:/turf@11,9,1
-get_step_away#c87d23cb38	a:/turf@10,9,1
+get_step_away#48af67776e	a:/turf@9,10,1
+get_step_away#c87d23cb38	a:/turf@9,10,1
 get_step_away#71af401195	a:/turf@9,9,1
 get_step_away#cb4905a1b1	null
 get_step_away#ceda02012f	null
@@ -799,8 +799,8 @@ get_step_away#ec5afb39db	a:/turf@9,9,1
 get_step_away#f508eb0ac1	a:/turf@11,9,1
 get_step_away#5e5b9ef165	a:/turf@9,9,1
 get_step_away#60684cb55e	a:/turf@9,9,1
-get_step_away#e5b580afd2	a:/turf@9,9,1
-get_step_away#56637c8862	a:/turf@11,10,1
+get_step_away#e5b580afd2	a:/turf@11,9,1
+get_step_away#56637c8862	a:/turf@9,11,1
 get_step_away#ce0ae7dd93	a:/turf@9,9,1
 get_step_away#8bf2d31b8b	null
 get_step_away#661a70c7e9	null
@@ -825,50 +825,50 @@ get_step_away#df06d57953	null
 get_step_away#3c229b3636	null
 get_step_away#5bc1fc88d5	a:/turf@9,10,1
 get_step_away#308a5b97a3	a:/turf@9,9,1
-get_step_away#ee0f4a360e	a:/turf@9,9,1
+get_step_away#ee0f4a360e	a:/turf@11,10,1
 get_step_away#5107a50ef4	null
 get_step_away#ea21bb3804	a:/turf@9,9,1
-get_step_away#ff127485a3	a:/turf@9,11,1
+get_step_away#ff127485a3	a:/turf@11,11,1
 get_step_away#c88a0d133f	null
 get_step_away#f858aa2b94	a:/turf@9,9,1
-get_step_away#6796be138a	a:/turf@9,10,1
+get_step_away#6796be138a	a:/turf@11,10,1
 get_step_away#b2da1a6872	a:/turf@9,10,1
 get_step_away#afb4ac9b05	a:/turf@9,9,1
-get_step_away#746cc95312	a:/turf@9,9,1
+get_step_away#746cc95312	a:/turf@10,11,1
 get_step_away#374b9e7519	a:/turf@9,10,1
 get_step_away#7010ab43ed	a:/turf@9,9,1
-get_step_away#aabe99a758	a:/turf@9,9,1
+get_step_away#aabe99a758	a:/turf@10,9,1
 get_step_away#17c54b25d7	a:/turf@9,10,1
 get_step_away#75bf090959	a:/turf@9,9,1
-get_step_away#8a3365f8cb	a:/turf@10,11,1
+get_step_away#8a3365f8cb	a:/turf@9,11,1
 get_step_away#69c4bba7e9	a:/turf@9,10,1
 get_step_away#bf787e9316	a:/turf@9,9,1
-get_step_away#dd9cb705c1	a:/turf@9,9,1
+get_step_away#dd9cb705c1	a:/turf@11,9,1
 get_step_away#c4882fe659	a:/turf@9,10,1
 get_step_away#147b906ad8	a:/turf@9,9,1
-get_step_away#4979314ee1	a:/turf@9,9,1
+get_step_away#4979314ee1	a:/turf@9,11,1
 get_step_away#8a83919eec	a:/turf@9,10,1
 get_step_away#228e066b11	a:/turf@9,9,1
-get_step_away#6e511ec04c	a:/turf@11,10,1
+get_step_away#6e511ec04c	a:/turf@9,10,1
 get_step_away#c94a566725	null
 get_step_away#fa1c85f0d8	a:/turf@9,9,1
-get_step_away#4766e33fcb	a:/turf@9,10,1
+get_step_away#4766e33fcb	a:/turf@11,11,1
 get_step_away#62f5eb8bd8	null
 get_step_away#5c3a9135fd	a:/turf@9,9,1
-get_step_away#8c4a52df06	a:/turf@11,10,1
+get_step_away#8c4a52df06	a:/turf@11,11,1
 get_step_away#d9aebd93ad	a:/turf@9,10,1
 get_step_away#93f097238d	a:/turf@9,9,1
 get_step_away#edbe4efcbe	a:/turf@9,11,1
 get_step_away#dee1a7f8c9	a:/turf@9,10,1
 get_step_away#0be95fddf4	a:/turf@9,9,1
-get_step_away#96804d47aa	a:/turf@9,11,1
+get_step_away#96804d47aa	a:/turf@10,9,1
 get_step_away#875f1e8273	null
 get_step_away#3bdb029ee1	null
 get_step_away#a8c6cf4cf5	null
 get_step_away#1279385fc6	a:/turf@9,10,1
 get_step_away#aec6c76d4c	a:/turf@9,10,1
 get_step_away#19c6cf7672	a:/turf@9,9,1
-get_step_away#953ca04d30	a:/turf@1,2,1
+get_step_away#953ca04d30	a:/turf@2,1,1
 get_step_away#61ca897590	a:/turf@1,4,1
 get_step_away#f71f99134a	a:/turf@20,19,1
 get_step_towards#0f4d3c0146	a:/turf@2,2,1
@@ -1030,8 +1030,8 @@ get_step_away#8d31d78a2b	null
 get_step_away#c146ecb0db	a:/turf@11,11,1
 get_step_away#f0525964ba	a:/turf@11,11,1
 get_step_to#b815c1c5f5	L(2)[a:/turf@11,10,1, a:/turf@10,10,1]
-get_step_to#1e90136f7f	a:/turf@11,11,1
-get_steps_to#8246fdaf0e	L(4)[n:6~6, n:5~5, n:4~4, n:4~4]
+get_step_to#1e90136f7f	a:/turf@11,9,1
+get_steps_to#8246fdaf0e	L(4)[n:5~5, n:6~6, n:4~4, n:4~4]
 get_step_towards#a1a4f3bb2d	a:/turf@11,10,1
 get_step_to#714c72a45f	a:/turf@11,11,1
 get_steps_to#04a54409ae	L(4)[n:5~5, n:5~5, n:5~5, n:5~5]
@@ -1053,13 +1053,13 @@ get_step_towards#571eaa3882	a:/turf@11,11,1
 get_step_to#23d3bed589	a:/turf@10,11,1
 get_steps_to#e37be0b545	L(4)[n:1~1, n:5~5, n:6~6, n:4~4]
 get_step_towards#2716c6ae6f	a:/turf@11,11,1
-get_step_away#7f567671ac	a:/turf@10,11,1
+get_step_away#7f567671ac	a:/turf@10,9,1
 get_step_away#74198a0f9d	null
 get_step_away#690f10af5a	a:/turf@10,11,1
 get_step_away#feb47c8a82	a:/turf@10,11,1
-get_step_to#f7c2991190	L(2)[a:/turf@10,9,1, a:/turf@10,10,1]
-get_step_to#5a7c8f1c8b	a:/turf@10,9,1
-get_steps_to#416f0dc2cd	L(6)[n:1~1, n:1~1, n:5~5, n:6~6, n:6~6, n:6~6]
+get_step_to#f7c2991190	L(2)[a:/turf@10,11,1, a:/turf@10,10,1]
+get_step_to#5a7c8f1c8b	a:/turf@10,11,1
+get_steps_to#416f0dc2cd	L(6)[n:2~2, n:2~2, n:6~6, n:5~5, n:5~5, n:5~5]
 get_step_towards#b676816946	a:/turf@11,10,1
 get_step_to#76278d7e3f	a:/turf@10,11,1
 get_steps_to#248dab1796	L(6)[n:1~1, n:1~1, n:5~5, n:5~5, n:4~4, n:4~4]
@@ -1067,13 +1067,13 @@ get_step_towards#359d382bde	a:/turf@11,11,1
 get_step_to#1304a3e4d5	a:/turf@10,11,1
 get_steps_to#0b30365843	L(5)[n:1~1, n:1~1, n:5~5, n:6~6, n:6~6]
 get_step_towards#16cc519e69	a:/turf@11,11,1
-get_step_away#64308c58d9	a:/turf@10,9,1
+get_step_away#64308c58d9	a:/turf@10,11,1
 get_step_away#6b1a261c89	null
 get_step_away#238def05b8	a:/turf@10,11,1
 get_step_away#d28ddf37a5	a:/turf@10,11,1
-get_step_to#9848e37833	L(2)[a:/turf@10,11,1, a:/turf@10,10,1]
+get_step_to#9848e37833	L(2)[a:/turf@10,9,1, a:/turf@10,10,1]
 get_step_to#6334504e40	a:/turf@9,11,1
-get_steps_to#390bb87180	L(6)[n:9~9, n:5~5, n:4~4, n:6~6, n:6~6, n:4~4]
+get_steps_to#390bb87180	L(6)[n:10~10, n:6~6, n:4~4, n:5~5, n:5~5, n:4~4]
 get_step_towards#abdc93499c	a:/turf@11,10,1
 get_step_to#3c64c86938	a:/turf@9,11,1
 get_steps_to#ce66a4dc0d	L(6)[n:9~9, n:5~5, n:5~5, n:5~5, n:4~4, n:4~4]
@@ -1081,7 +1081,7 @@ get_step_towards#ce8cf93e3c	a:/turf@11,11,1
 get_step_to#044ddcd9ab	a:/turf@9,11,1
 get_steps_to#17fc162fa1	L(5)[n:9~9, n:5~5, n:4~4, n:6~6, n:4~4]
 get_step_towards#7bddff3574	a:/turf@11,11,1
-get_step_away#81dac195fc	a:/turf@9,11,1
+get_step_away#81dac195fc	a:/turf@9,9,1
 get_step_away#6097a1dd57	null
 get_step_away#888157a410	a:/turf@9,11,1
 get_step_away#fa2f72c294	a:/turf@9,11,1
@@ -1117,8 +1117,8 @@ get_step_to#17f9ca974a	L(2)[a:/turf@11,10,1, a:/turf@10,10,1]
 get_step_to#b4d6fbfbac	a:/turf@11,10,1
 get_steps_to#1c482cec7d	L(4)[n:4~4, n:4~4, n:4~4, n:4~4]
 get_step_towards#801ec7c770	a:/turf@11,10,1
-get_step_to#43e26ff634	a:/turf@11,10,1
-get_steps_to#b32fe79fa5	L(5)[n:4~4, n:5~5, n:5~5, n:5~5, n:1~1]
+get_step_to#43e26ff634	a:/turf@10,11,1
+get_steps_to#b32fe79fa5	L(5)[n:1~1, n:5~5, n:5~5, n:5~5, n:4~4]
 get_step_towards#b61a5da3a3	a:/turf@11,11,1
 get_step_to#563d5fb514	a:/turf@11,10,1
 get_steps_to#7716ce0d2b	L(3)[n:4~4, n:5~5, n:4~4]
@@ -1126,7 +1126,7 @@ get_step_towards#a9bc470d7c	a:/turf@11,11,1
 get_step_away#521ecb68cd	a:/turf@11,10,1
 get_step_away#5245741d90	null
 get_step_away#a1d1613848	a:/turf@11,10,1
-get_step_away#278d8010ad	a:/turf@11,10,1
+get_step_away#278d8010ad	a:/turf@10,11,1
 get_step_to#854dfca056	L(2)[a:/turf@11,10,1, a:/turf@10,10,1]
 get_step_to#d10392e2d8	a:/turf@11,10,1
 get_steps_to#dfd2711314	L(4)[n:4~4, n:4~4, n:4~4, n:4~4]
@@ -4347,7 +4347,7 @@ step_to.speed#b071e3716f	L(3)[n:1~1, L(0)[], t:"A:turf@6,6,1 s0,0 d5"]
 step_to.wall#0706d3682a	L(3)[n:1~1, L(0)[], t:"A:turf@5,6,1 s0,0 d1"]
 step_to.wall#56a86fc859	L(3)[n:1~1, L(6)[t:"t@6,5,1.Enter(A,turf@5,5,1)", t:"t@6,5,1.Cross(A)", t:"t@6,5,1.Cross=1", t:"t@6,5,1.Enter=1", t:"t@6,5,1.Entered(A,turf@5,5,1)", t:"t@6,5,1.Crossed(A)"], t:"A:t@6,5,1 s0,0 d4"]
 step_to.wall#ad44e8f39e	L(3)[n:0~0, L(0)[], t:"A:turf@5,5,1 s0,0 d4"]
-step_to.wall#95c6b296e9	L(3)[n:1~1, L(0)[], t:"A:turf@6,4,1 s0,0 d6"]
+step_to.wall#95c6b296e9	L(3)[n:1~1, L(0)[], t:"A:turf@6,6,1 s0,0 d5"]
 step_to.wall#52ca9bfb33	L(4)[n:0~0, L(0)[], t:"A:turf@5,5,1 s0,0 d4", t:"B:turf@6,5,1 s0,0 d2"]
 step_to.wall#970b1093e4	L(4)[n:0~0, L(0)[], t:"A:turf@5,5,1 s0,0 d2", t:"B:turf@6,5,1 s0,0 d2"]
 step_to.wall#e2c4637972	L(4)[n:1~1, L(0)[], t:"A:turf@6,6,1 s0,0 d5", t:"C:turf@6,5,1 s0,0 d2"]
@@ -4430,17 +4430,17 @@ step_towards.ref#01403ccbe1	n:0~0
 step_towards.ref#46e6880122	ERR undefined proc or verb /turf/Move().\n
 step_towards.ref#ca6e8df4c3	n:0~0
 step_towards.ref#d749d830d8	n:0~0
-step_away#3866438f8e	L(3)[n:1~1, L(0)[], t:"A:turf@4,5,1 s0,0 d8"]
-step_away#bc6363aded	L(3)[n:1~1, L(0)[], t:"A:turf@6,5,1 s0,0 d4"]
+step_away#3866438f8e	L(3)[n:1~1, L(0)[], t:"A:turf@6,4,1 s0,0 d6"]
+step_away#bc6363aded	L(3)[n:1~1, L(0)[], t:"A:turf@6,6,1 s0,0 d5"]
 step_away#22e07e9c83	L(3)[n:1~1, L(0)[], t:"A:turf@6,4,1 s0,0 d6"]
-step_away#84a8d48231	L(3)[n:1~1, L(0)[], t:"A:turf@5,6,1 s0,0 d1"]
-step_away#2a468cf959	L(3)[n:1~1, L(0)[], t:"A:turf@6,5,1 s0,0 d4"]
-step_away#92bac79c30	L(3)[n:1~1, L(0)[], t:"A:turf@6,6,1 s0,0 d5"]
-step_away#d4ef0e8a39	L(3)[n:1~1, L(0)[], t:"A:turf@4,5,1 s0,0 d8"]
-step_away#e3a20479e5	L(3)[n:1~1, L(0)[], t:"A:turf@6,5,1 s0,0 d4"]
-step_away#97209064f5	L(3)[n:1~1, L(0)[], t:"A:turf@4,5,1 s0,0 d8"]
-step_away#17d2fe9920	L(3)[n:1~1, L(0)[], t:"A:turf@5,6,1 s0,0 d1"]
-step_away#ce671cc44f	L(3)[n:1~1, L(0)[], t:"A:turf@5,4,1 s0,0 d2"]
+step_away#84a8d48231	L(3)[n:1~1, L(0)[], t:"A:turf@6,5,1 s0,0 d4"]
+step_away#2a468cf959	L(3)[n:1~1, L(0)[], t:"A:turf@6,6,1 s0,0 d5"]
+step_away#92bac79c30	L(3)[n:1~1, L(0)[], t:"A:turf@4,6,1 s0,0 d9"]
+step_away#d4ef0e8a39	L(3)[n:1~1, L(0)[], t:"A:turf@5,6,1 s0,0 d1"]
+step_away#e3a20479e5	L(3)[n:1~1, L(0)[], t:"A:turf@4,4,1 s0,0 d10"]
+step_away#97209064f5	L(3)[n:1~1, L(0)[], t:"A:turf@4,4,1 s0,0 d10"]
+step_away#17d2fe9920	L(3)[n:1~1, L(0)[], t:"A:turf@4,4,1 s0,0 d10"]
+step_away#ce671cc44f	L(3)[n:1~1, L(0)[], t:"A:turf@4,5,1 s0,0 d8"]
 step_away#b29175c0d5	L(3)[n:1~1, L(0)[], t:"A:turf@4,5,1 s0,0 d8"]
 step_away#03f989cb10	L(3)[n:1~1, L(0)[], t:"A:turf@4,5,1 s0,0 d8"]
 step_away#714bddd1f0	L(3)[n:1~1, L(0)[], t:"A:turf@4,5,1 s0,0 d8"]
@@ -4554,11 +4554,11 @@ step_away#750af64d58	L(3)[n:1~1, L(0)[], t:"A:turf@6,6,1 s0,0 d5"]
 step_away.wall#eef394ca05	L(3)[n:1~1, L(6)[t:"t@5,5,1.Exit(A,turf@4,4,1)", t:"t@5,5,1.Uncross(A)", t:"t@5,5,1.Uncross=1", t:"t@5,5,1.Exit=1", t:"t@5,5,1.Exited(A,turf@4,4,1)", t:"t@5,5,1.Uncrossed(A)"], t:"A:turf@4,4,1 s0,0 d10"]
 step_away.wall#2348b795d6	L(3)[n:1~1, L(6)[t:"t@5,5,1.Exit(A,turf@5,4,1)", t:"t@5,5,1.Uncross(A)", t:"t@5,5,1.Uncross=1", t:"t@5,5,1.Exit=1", t:"t@5,5,1.Exited(A,turf@5,4,1)", t:"t@5,5,1.Uncrossed(A)"], t:"A:turf@5,4,1 s0,0 d2"]
 step_away.wall#a17db4b064	L(3)[n:1~1, L(0)[], t:"A:turf@1,2,1 s0,0 d1"]
-step_away.wall#ba23738fca	L(3)[n:1~1, L(0)[], t:"A:turf@1,6,1 s0,0 d1"]
+step_away.wall#ba23738fca	L(3)[n:1~1, L(0)[], t:"A:turf@1,4,1 s0,0 d2"]
 step_away.wall#6ec1b50bcf	L(4)[n:1~1, L(0)[], t:"A:turf@4,4,1 s0,0 d10", t:"C:turf@4,5,1 s0,0 d2"]
 step_away.trg#3fbb0b6bbc	L(3)[n:1~1, L(0)[], t:"A:turf@5,6,1 s0,0 d1"]
-step_away.trg#1668022e1d	L(3)[n:1~1, L(0)[], t:"A:turf@4,5,1 s0,0 d8"]
-step_away.trg#bc46445503	L(3)[n:1~1, L(0)[], t:"A:turf@5,6,1 s0,0 d1"]
+step_away.trg#1668022e1d	L(3)[n:1~1, L(0)[], t:"A:turf@5,6,1 s0,0 d1"]
+step_away.trg#bc46445503	L(3)[n:1~1, L(0)[], t:"A:turf@6,4,1 s0,0 d6"]
 step_away.trg#0223bda6a3	L(3)[n:1~1, L(0)[], t:"A:turf@4,4,1 s0,0 d10"]
 step_away.trg#beae94e7ff	L(3)[n:1~1, L(0)[], t:"A:turf@4,5,1 s0,0 d8"]
 step_away.trg#7a740d3d90	L(3)[n:1~1, L(0)[], t:"A:turf@5,6,1 s0,0 d1"]
@@ -4776,7 +4776,7 @@ step.args#255371b863	L(3)[n:1~1, L(1)[t:"Move(turf@6,6,1,5,null,null)"], t:"A:tu
 step.args#e75a487cd7	L(3)[n:1~1, L(1)[t:"Move(turf@6,6,1,5,null,null)"], t:"A:turf@6,6,1 s0,0 d5"]
 step.args#0e0784f7f6	L(3)[n:1~1, L(1)[t:"Move(turf@4,4,1,10,null,null)"], t:"A:turf@4,4,1 s0,0 d10"]
 step.args#0024b2d6a4	L(3)[n:1~1, L(1)[t:"Move(turf@4,4,1,10,null,null)"], t:"A:turf@4,4,1 s0,0 d10"]
-step.args#b092a36ac3	L(3)[n:1~1, L(1)[t:"Move(turf@6,4,1,6,null,null)"], t:"A:turf@6,4,1 s0,0 d6"]
+step.args#b092a36ac3	L(3)[n:1~1, L(1)[t:"Move(turf@6,6,1,5,null,null)"], t:"A:turf@6,6,1 s0,0 d5"]
 step.ret#29aa02c7bd	L(2)[n:1~1, L(1)[t:"Move(turf@6,5,1,4)"]]
 step.ret#5e0c516687	L(2)[n:1~1, L(1)[t:"Move(turf@6,5,1,4)"]]
 step.ret#bae59b808b	L(2)[n:1~1, L(1)[t:"Move(turf@6,5,1,4)"]]

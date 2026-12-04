@@ -544,7 +544,7 @@ public interface IDreamMapManager {
         }
 
         public readonly DreamObjectTurf Turf;
-        public readonly List<DreamObjectMovable> Movables = new();
+        public readonly ContentsOrder Movables = new();
 
         /// <summary>Movables on another turf whose bounds cover this one. turf.contents lists them after Movables.</summary>
         public List<DreamObjectMovable>? Covering;

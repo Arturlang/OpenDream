@@ -119,6 +119,12 @@
 	for(var/i in 1 to 20)
 		new /obj/perf_obj(Box)
 		new /obj/perf_obj(BoxT)
+	// 20 objs and 3 mobs: an obj that comes in goes before the mobs
+	var/turf/Crowd = locate(1, 15, 1)
+	for(var/i in 1 to 20)
+		new /obj/perf_obj(Crowd)
+	for(var/i in 1 to 3)
+		new /mob/perf_mob(Crowd)
 	var/datum/perf_thing/D = new
 	var/datum/perf_thing/a/b/c/d/e/f/g/Deep = new
 	var/obj/perf_obj/O = new(locate(10, 10, 1))
@@ -176,6 +182,9 @@
 	PERF("mob loc to turf and back", MobHopper.loc = locate(7, 8, 1); MobHopper.loc = null)
 	PERF("obj loc turf to turf", Hopper.loc = locate(7, 7, 1); Hopper.loc = locate(8, 7, 1))
 	PERF("obj loc into obj and out", Hopper.loc = O; Hopper.loc = null)
+	PERF("obj loc to crowded turf and back", Hopper.loc = Crowd; Hopper.loc = null)
+	PERF("mob loc to crowded turf and back", MobHopper.loc = Crowd; MobHopper.loc = null)
+	PERF("for in crowded turf (23)", for(var/atom/movable/C in Crowd) x = C)
 	PERF("hearers(7) with a mob on a turf", MobHopper.loc = locate(9, 9, 1); x = hearers(7, locate(10, 10, 1)); MobHopper.loc = null)
 
 	// Text
@@ -243,3 +252,11 @@
 	var/icon/Base = icon('test.dmi', "solid")
 	PERF("icon blend of icons", var/icon/B = icon(Base); B.Blend(I, ICON_OVERLAY))
 	PERF("icon blend to image", var/icon/B2 = icon(Base); B2.Blend(I, ICON_OVERLAY); x = image(B2))
+	// A missing state keeps all the file's states (TGMC blends such icons onto mobs)
+	PERF("blend of an all states icon", var/icon/B3 = icon(Base); B3.Blend(icon('test.dmi', "none"), ICON_OVERLAY))
+	// TGMC stand_icon: a 30 state, 4 dir sheet, 4 blends (one a new colour each time), then on an image
+	var/icon/Sheet = icon('test.dmi', "dirs4")
+	for(var/i in 1 to 30)
+		Sheet.Insert(icon('test.dmi', "dirs4"), "s[i]")
+	var/icon/Eyes = icon('test.dmi', "half")
+	PERF("mob sheet blends to image", var/icon/S = icon(Sheet); S.Blend(I, ICON_OVERLAY); S.Blend(Eyes, ICON_OVERLAY); S.Blend(Base, ICON_UNDERLAY); var/icon/C = icon(Eyes); C.Blend(rgb(y++ % 256, 0, 0), ICON_ADD); S.Blend(C, ICON_OVERLAY); x = image(S))
