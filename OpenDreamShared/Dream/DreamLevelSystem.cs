@@ -12,8 +12,8 @@ namespace OpenDreamShared.Dream;
 /// DM z-level of a grid entity, and the grid entity of a z-level. Before stage 2 of the shuttle work a z was its
 /// engine map; code that still has no level for a grid falls back to that.
 /// </summary>
-public sealed class DreamLevelSystem : EntitySystem {
-    [Dependency] private readonly SharedMapSystem _mapSystem = default!;
+public sealed partial class DreamLevelSystem : EntitySystem {
+    [Dependency] private SharedMapSystem _mapSystem = default!;
 
     private readonly Dictionary<int, EntityUid> _gridOfZ = new();
     private EntityQuery<DreamLevelComponent> _levelQuery;
