@@ -252,6 +252,8 @@
 	var/icon/Base = icon('test.dmi', "solid")
 	PERF("icon blend of icons", var/icon/B = icon(Base); B.Blend(I, ICON_OVERLAY))
 	PERF("icon blend to image", var/icon/B2 = icon(Base); B2.Blend(I, ICON_OVERLAY); x = image(B2))
+	// A missing state keeps all the file's states (TGMC blends such icons onto mobs)
+	PERF("blend of an all states icon", var/icon/B3 = icon(Base); B3.Blend(icon('test.dmi', "none"), ICON_OVERLAY))
 	// TGMC stand_icon: a 30 state, 4 dir sheet, 4 blends (one a new colour each time), then on an image
 	var/icon/Sheet = icon('test.dmi', "dirs4")
 	for(var/i in 1 to 30)

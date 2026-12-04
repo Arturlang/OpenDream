@@ -24,7 +24,20 @@ var/list/states = list("solid", "grad", "alpha", "half", "checker", "asym", "dir
 /proc/source()
 	if (rnd(3) == 1)
 		return rgb(rnd(256) - 1, rnd(256) - 1, rnd(256) - 1, rnd(256) - 1)
-	var/icon/S = icon('test.dmi', states[rnd(states.len)])
+	var/icon/S
+	if (rnd(3) == 1)
+		// Many states: a blend reads the "" state, else the first. A blend before an Insert is not on the new frames.
+		S = icon('test.dmi', "no such state")
+		if (rnd(2) == 1)
+			S.Blend(rgb(rnd(256) - 1, rnd(256) - 1, rnd(256) - 1, rnd(256) - 1), ICON_MULTIPLY)
+		switch (rnd(3))
+			if (1)
+				S.Insert(icon('test.dmi', states[rnd(states.len)]), "")
+			if (2)
+				S.Insert(icon('test.dmi', states[rnd(states.len)]), "solid")
+		S.Blend(rgb(rnd(256) - 1, rnd(256) - 1, rnd(256) - 1, rnd(256) - 1), ICON_OVERLAY)
+		return S
+	S = icon('test.dmi', states[rnd(states.len)])
 	if (rnd(3) == 1)
 		S.Blend(rgb(rnd(256) - 1, rnd(256) - 1, rnd(256) - 1, rnd(256) - 1), ICON_MULTIPLY)
 	return S
