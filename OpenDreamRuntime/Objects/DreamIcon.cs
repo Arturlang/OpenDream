@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using OpenDreamRuntime.Objects.Types;
 using OpenDreamRuntime.Resources;
 using OpenDreamShared.Dream;
@@ -599,7 +600,17 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         _cachedPixels = null;
     }
 
-    private ParsedDMIFrame[] DrawFrames(Rgba32[] pixels, int firstFrameIndex, List<IconFrame> frames, AtomDirection dir, int imageSpan, int frameColumns) {
+    private static void CopyRows(Image<Rgba32> image, Rgba32[] framePixels, int srcX, int srcTop, int dstTop, int copyWidth, int copyHeight, int width) {
+        image.ProcessPixelRows(accessor => {
+            for (int row = 0; row < copyHeight; row++) {
+                var rowSpan = accessor.GetRowSpan(srcTop + row).Slice(srcX, copyWidth);
+
+                rowSpan.CopyTo(framePixels.AsSpan((dstTop + row) * width, copyWidth));
+            }
+        });
+    }
+
+    private ParsedDMIFrame[] DrawFrames(Span<Rgba32> pixels, int firstFrameIndex, List<IconFrame> frames, AtomDirection dir, int imageSpan, int frameColumns) {
         ParsedDMIFrame[] newFrames = new ParsedDMIFrame[frames.Count];
 
         // Operations work on one frame at a time, in frame coordinates (0,0 is the top left of the frame).
@@ -627,15 +638,16 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
                 int copyHeight = Math.Min(frame.Height, Height);
                 int srcTop = frame.DMIFrame.Y + frame.Height - copyHeight;
                 int dstTop = Height - copyHeight;
-                int width = Width;
 
-                image.ProcessPixelRows(accessor => {
+                if (image.DangerousTryGetSinglePixelMemory(out var memory)) {
+                    var source = memory.Span;
                     for (int row = 0; row < copyHeight; row++) {
-                        var rowSpan = accessor.GetRowSpan(srcTop + row).Slice(srcX, copyWidth);
-
-                        rowSpan.CopyTo(framePixels.AsSpan((dstTop + row) * width, copyWidth));
+                        source.Slice((srcTop + row) * image.Width + srcX, copyWidth)
+                            .CopyTo(framePixels.AsSpan((dstTop + row) * Width, copyWidth));
                     }
-                });
+                } else {
+                    CopyRows(image, framePixels, srcX, srcTop, dstTop, copyWidth, copyHeight, Width);
+                }
             }
 
             foreach (var operation in _operations) {
@@ -646,7 +658,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
             }
 
             for (int row = 0; row < Height; row++) {
-                framePixels.AsSpan(row * Width, Width).CopyTo(pixels.AsSpan((y + row) * imageSpan + x, Width));
+                framePixels.AsSpan(row * Width, Width).CopyTo(pixels.Slice((y + row) * imageSpan + x, Width));
             }
         }
 
@@ -699,52 +711,58 @@ public abstract class DreamIconOperationBlend : IDreamIconOperation {
         throw new NotImplementedException();
     }
 
+    /// <summary>n / 255 rounded to the nearest integer, for n >= 0. It is never a half, so it is the same as Math.Round().</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int Div255(int n) => (n * 2 + 255) / 510;
+
     protected void BlendPixel(Rgba32[] pixels, int dstPixelPosition, Rgba32 src) {
-        Rgba32 dst = pixels[dstPixelPosition];
+        BlendPixel(ref pixels[dstPixelPosition], src);
+    }
+
+    protected void BlendPixel(ref Rgba32 pixel, Rgba32 src) {
+        Rgba32 dst = pixel;
 
         switch (_type) {
             case BlendType.And: // Byond for reasons known only to God does And as a copy of Add.
             case BlendType.Add: {
-                pixels[dstPixelPosition].R = (byte)Math.Min(dst.R + src.R, byte.MaxValue);
-                pixels[dstPixelPosition].G = (byte)Math.Min(dst.G + src.G, byte.MaxValue);
-                pixels[dstPixelPosition].B = (byte)Math.Min(dst.B + src.B, byte.MaxValue);
+                pixel.R = (byte)Math.Min(dst.R + src.R, byte.MaxValue);
+                pixel.G = (byte)Math.Min(dst.G + src.G, byte.MaxValue);
+                pixel.B = (byte)Math.Min(dst.B + src.B, byte.MaxValue);
 
-                pixels[dstPixelPosition].A = (byte)Math.Round((dst.A * src.A)/255.0);
+                pixel.A = (byte)Div255(dst.A * src.A);
                 break;
             }
             case BlendType.Subtract: {
-                pixels[dstPixelPosition].R = (byte)Math.Max(dst.R - src.R, byte.MinValue);
-                pixels[dstPixelPosition].G = (byte)Math.Max(dst.G - src.G, byte.MinValue);
-                pixels[dstPixelPosition].B = (byte)Math.Max(dst.B - src.B, byte.MinValue);
+                pixel.R = (byte)Math.Max(dst.R - src.R, byte.MinValue);
+                pixel.G = (byte)Math.Max(dst.G - src.G, byte.MinValue);
+                pixel.B = (byte)Math.Max(dst.B - src.B, byte.MinValue);
 
-                pixels[dstPixelPosition].A = (byte)Math.Round((dst.A * src.A)/255.0);
+                pixel.A = (byte)Div255(dst.A * src.A);
                 break;
             }
 
             case BlendType.Multiply: {
-                pixels[dstPixelPosition].R = (byte)Math.Round((double)dst.R * src.R / 0xFF); // It rounds!
-                pixels[dstPixelPosition].G = (byte)Math.Round((double)dst.G * src.G / 0xFF);
-                pixels[dstPixelPosition].B = (byte)Math.Round((double)dst.B * src.B / 0xFF);
+                pixel.R = (byte)Div255(dst.R * src.R); // It rounds!
+                pixel.G = (byte)Div255(dst.G * src.G);
+                pixel.B = (byte)Div255(dst.B * src.B);
 
-                pixels[dstPixelPosition].A = (byte)Math.Round((double)dst.A * src.A / 0xFF);
+                pixel.A = (byte)Div255(dst.A * src.A);
                 break;
             }
 
             case BlendType.Overlay: {
                 // When overlaying onto 0 alpha, don't multiply the RGB values by alpha.
                 if (dst.A == 0) {
-                    pixels[dstPixelPosition].R = src.R;
-                    pixels[dstPixelPosition].G = src.G;
-                    pixels[dstPixelPosition].B = src.B;
-                    pixels[dstPixelPosition].A = src.A;
+                    pixel = src;
                     break;
                 }
 
-                pixels[dstPixelPosition].R = (byte) Math.Round(dst.R + (src.R - dst.R) * src.A / 255.0);
-                pixels[dstPixelPosition].G = (byte) Math.Round(dst.G + (src.G - dst.G) * src.A / 255.0);
-                pixels[dstPixelPosition].B = (byte) Math.Round(dst.B + (src.B - dst.B) * src.A / 255.0);
+                // dst + (src - dst) * a / 255, rounded
+                pixel.R = (byte)Div255(dst.R * 255 + (src.R - dst.R) * src.A);
+                pixel.G = (byte)Div255(dst.G * 255 + (src.G - dst.G) * src.A);
+                pixel.B = (byte)Div255(dst.B * 255 + (src.B - dst.B) * src.A);
 
-                pixels[dstPixelPosition].A = (byte) Math.Round(dst.A + src.A - (dst.A * src.A)/255.0);
+                pixel.A = (byte)Div255(255 * (dst.A + src.A) - dst.A * src.A);
                 break;
             }
             case BlendType.Underlay: {
@@ -757,15 +775,15 @@ public abstract class DreamIconOperationBlend : IDreamIconOperation {
                 if (src.A == 0)
                     break;
                 if (dst.A == 0) {
-                    pixels[dstPixelPosition] = src;
+                    pixel = src;
                     break;
                 }
 
-                pixels[dstPixelPosition].R = (byte)Math.Min(dst.R + src.R, byte.MaxValue);
-                pixels[dstPixelPosition].G = (byte)Math.Min(dst.G + src.G, byte.MaxValue);
-                pixels[dstPixelPosition].B = (byte)Math.Min(dst.B + src.B, byte.MaxValue);
+                pixel.R = (byte)Math.Min(dst.R + src.R, byte.MaxValue);
+                pixel.G = (byte)Math.Min(dst.G + src.G, byte.MaxValue);
+                pixel.B = (byte)Math.Min(dst.B + src.B, byte.MaxValue);
 
-                pixels[dstPixelPosition].A = (byte) Math.Round(dst.A + src.A - (dst.A * src.A)/255.0);
+                pixel.A = (byte)Div255(255 * (dst.A + src.A) - dst.A * src.A);
                 break;
             }
             default:
@@ -776,6 +794,7 @@ public abstract class DreamIconOperationBlend : IDreamIconOperation {
 
 public sealed class DreamIconOperationBlendImage : DreamIconOperationBlend {
     private readonly Image<Rgba32> _blending;
+    private readonly Memory<Rgba32> _blendingPixels;
     private readonly ParsedDMIState? _blendingState;
     private readonly int _blendingWidth, _blendingHeight;
 
@@ -791,6 +810,13 @@ public sealed class DreamIconOperationBlendImage : DreamIconOperationBlend {
         }
 
         _blending = blendingIcon.Texture;
+        // One block of pixels for row reads. An image that is not one block (only very large ones) is copied.
+        if (!_blending.DangerousTryGetSinglePixelMemory(out _blendingPixels)) {
+            var copy = new Rgba32[_blending.Width * _blending.Height];
+            _blending.CopyPixelDataTo(copy);
+            _blendingPixels = copy;
+        }
+
         // The default ("") state when there is one, as BYOND
         _blendingState = blendingIcon.DMI.GetStateOrDefault(null) ?? blendingIcon.DMI.States.Values.FirstOrDefault();
         _blendingWidth = blendingIcon.DMI.Width;
@@ -842,22 +868,21 @@ public sealed class DreamIconOperationBlendImage : DreamIconOperationBlend {
         int left = bounds.Left + XOffset - 1;
         int top = bounds.Bottom - (YOffset - 1) - _blendingHeight;
 
-        _blending.ProcessPixelRows(accessor => {
-            for (int y = 0; y < blendHeight; y++) {
-                int dstY = top + y;
-                if (dstY < bounds.Top || dstY >= bounds.Bottom)
-                    continue;
+        // The part of the blend frame that is inside this frame
+        int y0 = Math.Max(0, bounds.Top - top), y1 = Math.Min(blendHeight, bounds.Bottom - top);
+        int x0 = Math.Max(0, bounds.Left - left), x1 = Math.Min(blendWidth, bounds.Right - left);
+        int width = x1 - x0;
+        if (width <= 0)
+            return;
 
-                var row = accessor.GetRowSpan(blendingFrame.Y + y);
-                for (int x = 0; x < blendWidth; x++) {
-                    int dstX = left + x;
-                    if (dstX < bounds.Left || dstX >= bounds.Right)
-                        continue;
-
-                    BlendPixel(pixels, (dstY * imageSpan) + dstX, row[blendingFrame.X + x]);
-                }
-            }
-        });
+        var source = _blendingPixels.Span;
+        int sourceSpan = _blending.Width;
+        for (int y = y0; y < y1; y++) {
+            var srcRow = source.Slice((blendingFrame.Y + y) * sourceSpan + blendingFrame.X + x0, width);
+            var dstRow = pixels.AsSpan((top + y) * imageSpan + left + x0, width);
+            for (int x = 0; x < width; x++)
+                BlendPixel(ref dstRow[x], srcRow[x]);
+        }
     }
 }
 
@@ -868,11 +893,9 @@ public sealed class DreamIconOperationBlendColor(DreamIconOperationBlend.BlendTy
         // TODO: x & y offsets
 
         for (int y = bounds.Top; y < bounds.Bottom; y++) {
-            for (int x = bounds.Left; x < bounds.Right; x++) {
-                int dstPixelPosition = (y * imageSpan) + x;
-
-                BlendPixel(pixels, dstPixelPosition, _color);
-            }
+            var row = pixels.AsSpan(y * imageSpan + bounds.Left, bounds.Right - bounds.Left);
+            for (int x = 0; x < row.Length; x++)
+                BlendPixel(ref row[x], _color);
         }
     }
 }

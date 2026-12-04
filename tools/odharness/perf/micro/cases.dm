@@ -252,3 +252,9 @@
 	var/icon/Base = icon('test.dmi', "solid")
 	PERF("icon blend of icons", var/icon/B = icon(Base); B.Blend(I, ICON_OVERLAY))
 	PERF("icon blend to image", var/icon/B2 = icon(Base); B2.Blend(I, ICON_OVERLAY); x = image(B2))
+	// TGMC stand_icon: a 30 state, 4 dir sheet, 4 blends (one a new colour each time), then on an image
+	var/icon/Sheet = icon('test.dmi', "dirs4")
+	for(var/i in 1 to 30)
+		Sheet.Insert(icon('test.dmi', "dirs4"), "s[i]")
+	var/icon/Eyes = icon('test.dmi', "half")
+	PERF("mob sheet blends to image", var/icon/S = icon(Sheet); S.Blend(I, ICON_OVERLAY); S.Blend(Eyes, ICON_OVERLAY); S.Blend(Base, ICON_UNDERLAY); var/icon/C = icon(Eyes); C.Blend(rgb(y++ % 256, 0, 0), ICON_ADD); S.Blend(C, ICON_OVERLAY); x = image(S))
