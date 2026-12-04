@@ -111,14 +111,21 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
 
         var pixels = GeneratePixels();
         var dmiImage = pixels.Texture;
+        var description = pixels.DMI.ExportAsText();
+        // An icon made before with the same pixels has the same PNG: no need to make it again
+        if (resourceManager.TryGetGeneratedIcon(dmiImage, description, out var pixelKey, out var known)) {
+            _cachedDMI = known;
+            return known;
+        }
+
         using var dmiImageStream = new MemoryStream();
         var pngMetadata = dmiImage.Metadata.GetPngMetadata();
         pngMetadata.TextData.Clear();
-        pngMetadata.TextData.Add(new PngTextData("Description", pixels.DMI.ExportAsText(), string.Empty, string.Empty));
+        pngMetadata.TextData.Add(new PngTextData("Description", description, string.Empty, string.Empty));
 
         dmiImage.SaveAsPng(dmiImageStream, PngEncoder);
 
-        _cachedDMI = resourceManager.CreateIconResource(dmiImageStream.ToArray(), dmiImage, pixels.DMI);
+        _cachedDMI = resourceManager.CreateIconResource(dmiImageStream.ToArray(), dmiImage, pixels.DMI, pixelKey, description);
         return _cachedDMI;
     }
 
