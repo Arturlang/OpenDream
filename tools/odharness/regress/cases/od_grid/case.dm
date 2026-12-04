@@ -1,6 +1,7 @@
 // OpenDream only: /datum/od_grid, a shuttle grid (stage 3). The golden is written by hand: BYOND has no such type.
-// A 3x3 ship is made from host turfs (3,3)-(5,5): turfs, vars, areas and contents go to the ship level, the host cells
-// get world.turf and world.area. Then pose reads, turf lookups at 0, 90 and 30 degrees, flight from set_velocity and
+// A 3x3 ship is made from host turfs (3,3)-(5,5), docked in place (stage 4); undock() takes the turfs (the same
+// objects) with their vars, areas and contents to the ship level, the host cells get world.turf and world.area. Then
+// pose reads, turf lookups at 0, 90 and 30 degrees, flight from set_velocity and
 // set_input, the brake, the host edge hook, read-only vars, landing with release() at a quarter turn, a second ship
 // on the freed level, and del.
 
@@ -38,6 +39,9 @@
 	var/mob/pilot/pilot = new(locate(5, 5, 1))
 
 	var/datum/od_grid/test/G = new(locate(3, 3, 1), locate(5, 5, 1))
+	// Made docked in place (stage 4): nothing moves until undock()
+	regress_log("made docked", "[G.docked] [G.ship_z] [world.maxz] [locate(4, 3, 1):type] [G.x] [G.y]")
+	regress_log("undock", G.undock())
 	regress_log("ship_z", G.ship_z)
 	regress_log("host_z", G.host_z)
 	regress_log("maxz", world.maxz)
@@ -117,6 +121,7 @@
 
 	// A second ship takes the freed level; del lands it
 	var/datum/od_grid/G2 = new(locate(6, 6, 1), locate(7, 7, 1))
+	G2.undock()
 	regress_log("second ship_z", "[G2.ship_z] [world.maxz]")
 	G2.place(G2.x + 1, G2.y, 0)
 	del G2
@@ -125,6 +130,7 @@
 
 	// Off the host it does not land
 	var/datum/od_grid/G3 = new(locate(1, 1, 1), locate(2, 2, 1))
+	G3.undock()
 	G3.place(1.5, 1.5, 180)
 	G3.place(0, 0, 0)
 	regress_log("land off host", "[G3.x] [G3.y] [G3.release()]")

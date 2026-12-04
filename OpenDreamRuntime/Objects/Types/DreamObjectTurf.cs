@@ -5,8 +5,13 @@ using OpenDreamShared.Dream;
 namespace OpenDreamRuntime.Objects.Types;
 
 public sealed class DreamObjectTurf : DreamObjectAtom {
-    public readonly int X, Y, Z;
+    // A shuttle moves turf objects between cells (DreamMapManager.PutCells): the same turf, a new place
+    public int X { get; private set; }
+    public int Y { get; private set; }
+    public int Z { get; private set; }
     public readonly TurfContentsList Contents;
+    /// <summary>vis_contents lists that hold this turf. They hold its place, so a move tells them.</summary>
+    public List<DreamVisContentsList>? VisHolders;
     public ImmutableAppearance Appearance;
     public IDreamMapManager.Cell Cell;
     public bool IsDense;
@@ -19,6 +24,13 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
         Cell = default!; // NEEDS to be set by DreamMapManager after creation
         Appearance = default!; // This will be set by DreamMapManager
         Contents = new TurfContentsList(ObjectTree.List.ObjectDefinition, this);
+    }
+
+    /// <summary>Only for DreamMapManager, which puts the turf's cell there</summary>
+    public void SetPlace(int x, int y, int z) {
+        X = x;
+        Y = y;
+        Z = z;
     }
 
     public override void Initialize(DreamProcArguments args) {

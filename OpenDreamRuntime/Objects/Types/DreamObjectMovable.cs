@@ -366,6 +366,22 @@ public class DreamObjectMovable : DreamObjectAtom {
         }
     }
 
+    /// <summary>
+    /// The loc turf moved to another place (a shuttle moves cells): the entity goes to the turf's new place, with no
+    /// Enter or Exit. True if the bounds cover more turfs than loc (call <see cref="UpdateCoveredTurfs"/> after all
+    /// cells moved).
+    /// </summary>
+    public bool FollowTurf() {
+        if (Loc is not DreamObjectTurf turf || TransformSystem == null || _transformComponent.Deleted)
+            return _coveredTurfs is { Count: > 0 };
+
+        var level = DreamMapManager.GetZLevelEntity(turf.Z);
+        TransformSystem.SetCoordinates((Entity, _transformComponent, _metaDataComponent), new EntityCoordinates(level, new Vector2(turf.X, turf.Y)));
+        return _coveredTurfs is { Count: > 0 } || _boundWidth != null || _boundHeight != null;
+    }
+
+    public void UpdateCoveredTurfs() => UpdateCovering();
+
     private void ReleaseLocRef() {
         if (Deleting && !Deleted) {
             RefCount--;

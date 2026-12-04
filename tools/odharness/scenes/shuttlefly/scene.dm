@@ -110,6 +110,7 @@ var/list/held = list()
 	ship.thrust = 3
 	ship.turn_thrust = 90
 	ship.max_turn = 60
+	ship.undock() // Made docked where it was built (stage 4): now it flies
 
 /world/New()
 	..()
