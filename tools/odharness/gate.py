@@ -89,8 +89,10 @@ def check_regress():
 
 
 def check_parity(suite):
+    # run.py --od-only writes parity_<suite>.txt (__quick is --procs); remove the old one so a failed run shows
+    report = HERE / "out" / f"parity_{suite}.txt"
+    report.unlink(missing_ok=True)
     r = run_py([HERE / "parity" / "run.py", suite, "--od-only"], HERE / "parity")
-    report = HERE / "out" / f"parity_{suite}__quick.txt"
     if not report.exists():
         return {f"(no report) {r.stdout[-300:]}"}
     return {ln[7:].strip() for ln in report.read_text("utf-8", "replace").splitlines() if ln.startswith("[fail] ")}
