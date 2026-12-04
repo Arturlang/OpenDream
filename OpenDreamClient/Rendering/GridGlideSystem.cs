@@ -8,7 +8,7 @@ namespace OpenDreamClient.Rendering;
 /// and RT's own lerp is off (AtomGlideSystem), so such a grid jumped once a tick. Now each new place and angle is
 /// reached over one tick, from where it was drawn.
 /// </summary>
-public sealed class GridGlideSystem : EntitySystem {
+public sealed partial class GridGlideSystem : EntitySystem {
     private sealed class Glide(EntityUid uid, TransformComponent transform) {
         public readonly EntityUid Uid = uid;
         public readonly TransformComponent Transform = transform;
