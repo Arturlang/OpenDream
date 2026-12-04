@@ -1,3 +1,5 @@
+made docked	1 1 1 /turf/shipfloor 4 4
+undock	1
 ship_z	2
 host_z	1
 maxz	2

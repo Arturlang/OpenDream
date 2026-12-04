@@ -1464,6 +1464,7 @@ public sealed class DreamVisContentsList : DreamList {
             VisTurfRef.TryEncode(turf.X, turf.Y, turf.Z, out netEntity);
             var ownerZ = OwnerZ;
             (_turfLinks ??= new())[turf] = ownerZ;
+            (turf.VisHolders ??= new()).Add(this);
             EntityManager.System<VisTurfViewSystem>().AddLink(ownerZ, turf.Z);
         } else if (value == DreamValue.Null) {
             return; // vis_contents cannot contain nulls
@@ -1528,8 +1529,43 @@ public sealed class DreamVisContentsList : DreamList {
     private void RemovePvsOverride(DreamObjectAtom atom) {
         if (atom is DreamObjectMovable movable)
             _pvsOverrideSystem?.RemoveGlobalOverride(movable.Entity);
-        else if (atom is DreamObjectTurf turf && _turfLinks != null && _turfLinks.Remove(turf, out var fromZ))
+        else if (atom is DreamObjectTurf turf && _turfLinks != null && _turfLinks.Remove(turf, out var fromZ)) {
             EntityManager.System<VisTurfViewSystem>().RemoveLink(fromZ, turf.Z);
+            turf.VisHolders?.Remove(this);
+        }
+    }
+
+    /// <summary>A turf in this list moved (a shuttle): its place in the appearance and its level link are new</summary>
+    public void TurfMoved(DreamObjectTurf turf, int oldZ) {
+        if (_turfLinks == null || !_turfLinks.TryGetValue(turf, out var fromZ))
+            return;
+
+        var visTurfView = EntityManager.System<VisTurfViewSystem>();
+        visTurfView.RemoveLink(fromZ, oldZ);
+        visTurfView.AddLink(fromZ, turf.Z);
+        VisTurfRef.TryEncode(turf.X, turf.Y, turf.Z, out var netEntity);
+        AtomManager.UpdateAppearance(_owner, appearance => {
+            for (var i = 0; i < _visContents.Count; i++) {
+                if (_visContents[i] == turf)
+                    appearance.VisContents[i] = netEntity;
+            }
+        });
+    }
+
+    /// <summary>The owner moved to another level: the links of its turfs are from the new level</summary>
+    public void OwnerMoved() {
+        if (_turfLinks == null || _turfLinks.Count == 0)
+            return;
+
+        var ownerZ = OwnerZ;
+        var visTurfView = EntityManager.System<VisTurfViewSystem>();
+        foreach (var (turf, fromZ) in _turfLinks.ToArray()) {
+            if (fromZ == ownerZ)
+                continue;
+            visTurfView.RemoveLink(fromZ, turf.Z);
+            visTurfView.AddLink(ownerZ, turf.Z);
+            _turfLinks[turf] = ownerZ;
+        }
     }
 
     public override bool ContainsValue(DreamValue value) {

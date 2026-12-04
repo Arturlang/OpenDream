@@ -14,6 +14,9 @@ internal static class DreamProcNativeGrid {
     [DreamProcParameter("brake", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
     public static DreamValue NativeProc_set_input(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         var grid = (DreamObjectGrid)src!;
+        if (grid.Mode != DreamObjectGrid.GridMode.Flying) // Docked or in the final approach: no pilot input
+            return DreamValue.Null;
+
         grid.Input = new GridFlightInput {
             Forward = Clamp(bundle, 0, "forward"),
             Strafe = Clamp(bundle, 1, "strafe"),
@@ -45,7 +48,7 @@ internal static class DreamProcNativeGrid {
     [DreamProcParameter("angular_velocity", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
     public static DreamValue NativeProc_set_velocity(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         var grid = (DreamObjectGrid)src!;
-        if (grid.ShipZ == 0)
+        if (grid.Mode != DreamObjectGrid.GridMode.Flying)
             return DreamValue.Null;
 
         grid.State.Velocity = new Vector2(Float(bundle, 0, "vel_x", 0), Float(bundle, 1, "vel_y", 0));
@@ -76,6 +79,62 @@ internal static class DreamProcNativeGrid {
     [DreamProc("release")]
     public static DreamValue NativeProc_release(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         return Maps(bundle).ReleaseGrid((DreamObjectGrid)src!, land: true) ? DreamValue.True : DreamValue.False;
+    }
+
+    [DreamProc("can_dock")]
+    [DreamProcParameter("ship_port", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("ship_dir", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("host_port", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("host_dir", Type = DreamValueTypeFlag.Float)]
+    public static DreamValue NativeProc_can_dock(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        var grid = (DreamObjectGrid)src!;
+        GetPorts(bundle, out var shipPort, out var shipDir, out var hostPort, out var hostDir);
+        var maps = Maps(bundle);
+        var check = maps.CanDock(grid, shipPort, shipDir, hostPort, hostDir);
+        maps.SetDockResult(grid, check);
+        return check.Ok ? DreamValue.True : DreamValue.False;
+    }
+
+    [DreamProc("dock")]
+    [DreamProcParameter("ship_port", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("ship_dir", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("host_port", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("host_dir", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("force", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    public static DreamValue NativeProc_dock(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        var grid = (DreamObjectGrid)src!;
+        GetPorts(bundle, out var shipPort, out var shipDir, out var hostPort, out var hostDir);
+        var force = bundle.GetArgument(4, "force").IsTruthy();
+        return Maps(bundle).BeginDock(grid, shipPort, shipDir, hostPort, hostDir, force) ? DreamValue.True : DreamValue.False;
+    }
+
+    [DreamProc("undock")]
+    public static DreamValue NativeProc_undock(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        return Maps(bundle).UndockGrid((DreamObjectGrid)src!) ? DreamValue.True : DreamValue.False;
+    }
+
+    [DreamProc("dock_blocked")]
+    [DreamProcParameter("T", Type = DreamValueTypeFlag.DreamObject)]
+    public static DreamValue NativeProc_dock_blocked(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "T").TryGetValueAsDreamObject<DreamObjectTurf>(out var turf))
+            return DreamValue.Null;
+
+        List<DreamObjectAtom>? blockers = null;
+        Maps(bundle).DefaultDockBlockers(turf, ref blockers);
+        if (blockers == null)
+            return DreamValue.Null;
+
+        var list = bundle.ObjectTree.CreateList();
+        foreach (var atom in blockers)
+            list.AddValue(new DreamValue(atom));
+        return new DreamValue(list);
+    }
+
+    private static void GetPorts(NativeProc.Bundle bundle, out DreamObjectTurf? shipPort, out int shipDir, out DreamObjectTurf? hostPort, out int hostDir) {
+        bundle.GetArgument(0, "ship_port").TryGetValueAsDreamObject(out shipPort);
+        bundle.GetArgument(1, "ship_dir").TryGetValueAsInteger(out shipDir);
+        bundle.GetArgument(2, "host_port").TryGetValueAsDreamObject(out hostPort);
+        bundle.GetArgument(3, "host_dir").TryGetValueAsInteger(out hostDir);
     }
 
     private static DreamMapManager Maps(NativeProc.Bundle bundle) => (DreamMapManager)bundle.MapManager;

@@ -1,19 +1,38 @@
-// OpenDream only (#ifdef OPENDREAM): a shuttle grid that flies over a host level in real time, as SS14 flies
-// shuttles. Units: tiles, seconds, degrees. Angles turn counterclockwise; 0 is the turfs as built (ship north is
-// host north). Host x and y are turf coordinates: x = 3 is the centre of turfs with x 3.
+// OpenDream only (#ifdef OPENDREAM): a shuttle grid that flies over a host level in real time and docks to it, as
+// SS14 flies and docks shuttles. Units: tiles, seconds, degrees. Angles turn counterclockwise; 0 is the turfs as
+// built (ship north is host north). Host x and y are turf coordinates: x = 3 is the centre of turfs with x 3.
 //
-// new /datum/od_grid(turf/corner1, turf/corner2): the block of turfs and all on them go to a new level (ship_z) at
-// the same x and y; the host cells get world.turf and world.area. New() is not called on the moved turfs. The turf
-// objects on the ship are new objects with the same type, vars and look: hold ship turfs from turfs, not the old
-// host turfs.
+// The ship's turf objects stay the same objects all the time (refs, vars, contents, area): only their x, y, z change.
+//
+// new /datum/od_grid(turf/corner1, turf/corner2): the block of turfs is a ship, docked where it is. Nothing moves
+// until undock(). (A /tg/ shuttle at the station.)
 // new /datum/od_grid(z, host_z): an existing level flies over host_z (all its turfs, or the bounds the test proc
 // __od_level_bounds set).
 //
-// The ship flies each tick from its input (set_input) and stops only by brake or damping. Its pivot is the centre of
-// its turfs; x and y are where the pivot is on the host. The pivot is kept on the host's turfs: at an edge the
-// velocity out of it is dropped and on_out_of_bounds() is called once.
-// del (or release()) lands the ship: its turfs and all on them go back onto the host turfs under them, the pose
-// rounded to whole tiles and quarter turns.
+// Docked: the ship's turfs are turfs of the host level (host x, y, z), so locate(), get_step(), Move(), view() and
+// the rest see them as part of the map. The host turfs they cover wait off the map and come back at undock().
+// set_input(), place() and set_velocity() do nothing. x and y are the centre of its turfs, angle is 0.
+//
+// undock(): the ship flies, at rest, where it sat. Its frame is the host's as it sat: a ship that docked turned has
+// its turfs laid out turned from then on (see dock()), and its angle is 0. Where a ship made docked sat, the host gets
+// world.turf and world.area.
+//
+// In flight the ship moves each tick from its input (set_input) and stops only by brake or damping. Its pivot is the
+// centre of its turfs; x and y are where the pivot is on the host. The pivot is kept on the host's turfs: at an edge
+// the velocity out of it is dropped and on_out_of_bounds() is called once.
+//
+// dock(ship_port, ship_dir, host_port, host_dir, force): ports are a ship turf and a host turf, each with the dir it
+// faces out (cardinal). Docked, the ship's port turf is next to the host port turf on its host_dir side, facing it.
+// Without force the ship must pass can_dock(); it then moves to the dock pose over dock_time seconds (input ignored),
+// waits two ticks, and docks. With force it is placed and docked at once from any pose (blockers are ignored).
+// At the dock the ship's frame becomes the host's. A dock turned a quarter turn or more turns the ship's atoms, so it
+// looks the same as just before: dir, pixel_x/y, pixel_w/z of turfs and movables on them, step_x/y and bound_* of
+// movables. Then on_rotate(quarter_turns) is called (1 to 3, counterclockwise) for what the game turns itself, then
+// on_dock(). Host movables under the ship go onto the ship turfs over them (they keep their place).
+//
+// del (or release()) ends the ship. Docked, its turfs stay where they are. In flight it lands: it docks where it is,
+// rounded to whole tiles and a quarter turn, with no checks (the host turfs under it are lost; host movables there
+// go onto the ship's turfs).
 /datum/od_grid
 	// Read-only, updated each tick
 	var/x // Pivot on the host, tiles
@@ -24,8 +43,13 @@
 	var/angular_velocity // Degrees a second, counterclockwise
 	var/speed // Length of the velocity
 	var/host_z
-	var/ship_z // Level of the ship's own turfs, 0 after release
+	var/ship_z // Level of the ship's turfs now (host_z when docked), 0 after release
 	var/list/turfs // The ship's turfs (a new list on each read)
+	var/docked // TRUE while docked
+	var/docking // TRUE in the final approach of dock()
+	var/turf/docked_to // The host port turf given to dock(), while docked
+	var/dock_reason // Why the last can_dock() or dock() said no: "too far", "too turned", "too fast", "blocked", "off host", "bad port", "docked", "docking"; "" for yes
+	var/list/dock_blockers // What blocked the last can_dock() or dock()
 
 	// Tuning; SS14 values where SS14 has one
 	var/thrust = 4 // Acceleration of each ship axis, tiles/s^2
@@ -34,6 +58,11 @@
 	var/max_turn = 229.183 // Degrees a second (SS14 MaxAngularVelocity, 4 radians a second)
 	var/damping = 0.05 // Speed lost a second, as a part of it (SS14: air friction 0.2 x shuttle modifier 0.25)
 	var/brake_factor = 1.5 // The brake uses thrust times this (SS14 BrakeCoefficient)
+	var/dock_range = 1.2 // Most distance between the port centres (SS14 DockRange)
+	var/dock_angle = 15 // Each port faces the other within this, degrees (SS14 AlignmentTolerance)
+	var/dock_max_speed = 2 // Tiles a second (SS14 has no limit)
+	var/dock_max_turn = 20 // Degrees a second
+	var/dock_time = 0.5 // Seconds of the final approach
 
 // Pilot input, held until set again. Each -1 to 1. forward: along the ship's own +y (its north); strafe: along its
 // +x; turn > 0 turns counterclockwise; brake 0 to 1 thrusts against all motion and turning.
@@ -44,14 +73,40 @@
 
 /datum/od_grid/proc/set_velocity(vel_x = 0, vel_y = 0, angular_velocity = 0)
 
-// The host turf under the centre of ship turf T now (null if off the host)
+// The host turf under the centre of ship turf T now (null if off the host). Docked: T itself.
 /datum/od_grid/proc/get_host_turf(turf/T)
 
-// The ship turf over the centre of host turf T now (null if no ship turf there)
+// The ship turf over the centre of host turf T now (null if no ship turf there). Docked: T itself if it is the ship's.
 /datum/od_grid/proc/get_ship_turf(turf/T)
 
-// Lands the ship (see above). FALSE, with no change, when a turf would land off the host.
+// Ends the ship (see above). FALSE, with no change, when a turf would land off the host.
 /datum/od_grid/proc/release()
+
+// TRUE if the ship can dock at the ports now: in flight, the port centres within dock_range, each port facing the
+// other within dock_angle (SS14 SharedDockingSystem.CanDock), speed and turn within dock_max_speed and dock_max_turn,
+// all of the ship on the host, and dock_blocked() empty for each host turf it would cover. Sets dock_reason and
+// dock_blockers.
+/datum/od_grid/proc/can_dock(turf/ship_port, ship_dir, turf/host_port, host_dir)
+
+// See above. TRUE if the dock started (or, with force, was done).
+/datum/od_grid/proc/dock(turf/ship_port, ship_dir, turf/host_port, host_dir, force = 0)
+
+// See above. FALSE if not docked.
+/datum/od_grid/proc/undock()
+
+// What keeps the ship from covering host turf T: null, an atom, or a list of atoms. Default: T if it is not of
+// world.turf's type, and each dense movable on T. Override for a game's own rule.
+/datum/od_grid/proc/dock_blocked(turf/T)
 
 // Called when the pivot reaches an edge of the host
 /datum/od_grid/proc/on_out_of_bounds()
+
+// Called after a dock (not after a release)
+/datum/od_grid/proc/on_dock()
+
+// Called after undock()
+/datum/od_grid/proc/on_undock()
+
+// Called when a dock or landing turned the ship's layout, after its atoms were turned (quarter_turns: 1 to 3,
+// counterclockwise), so the game can turn what it knows of (smoothing, wall mounts; /tg/ shuttleRotate)
+/datum/od_grid/proc/on_rotate(quarter_turns)

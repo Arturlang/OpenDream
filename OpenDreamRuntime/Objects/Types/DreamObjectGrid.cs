@@ -4,22 +4,48 @@ using OpenDreamRuntime.Procs;
 namespace OpenDreamRuntime.Objects.Types;
 
 /// <summary>
-/// /datum/od_grid (OpenDream only): a shuttle. Its turfs are a level of their own (ship_z) whose grid flies over a
-/// host level. Pose and velocity vars are read-only; tuning vars can be set. See DMStandard/Types/OdGrid.dm.
+/// /datum/od_grid (OpenDream only): a shuttle. Docked, its turfs are cells of the host level. In flight they are cells
+/// of a level of its own (ship_z) whose grid flies over the host level. Pose and velocity vars are read-only; tuning
+/// vars can be set. See DMStandard/Types/OdGrid.dm.
 /// </summary>
 public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : DreamObject(objectDefinition) {
-    /// <summary>The level of the ship's turfs, 0 after release</summary>
+    public enum GridMode { None, Flying, Approach, Docked }
+
+    public GridMode Mode;
+    /// <summary>The level the ship flies on (its cells are there in flight). 0 before the first undock and after
+    /// release.</summary>
     public int ShipZ;
     public int HostZ;
-    /// <summary>The ship's turfs (inclusive) in its own level</summary>
+    /// <summary>The ship's turfs (inclusive) in its own frame. Docked, the frame is the host's: these are host
+    /// places.</summary>
     public Box2i Bounds;
     /// <summary>The point of the ship that <see cref="State"/> places and turns about: the centre of its turfs</summary>
     public Vector2 Pivot;
     public GridFlightState State;
     public GridFlightInput Input;
     public GridFlightTuning Tuning = new();
+    public GridDockTuning DockTuning = new();
     /// <summary>True while the pivot is held at the host's edge</summary>
     public bool AtEdge;
+
+    /// <summary>Docked: for each host place the ship covers, the ship level slot that holds the host's cell from
+    /// there. Null when the ship was made docked (nothing was there before it).</summary>
+    public List<(Vector2i Host, Vector2i Slot)>? Stash;
+    /// <summary>The host port turf given to dock(), null otherwise</summary>
+    public DreamObjectTurf? DockedTo;
+
+    /// <summary>Final approach: from the pose at its start to the dock pose</summary>
+    public GridFlightState ApproachFrom;
+    public Vector2 ApproachPosition;
+    public Vector2i ApproachOrigin;
+    public int ApproachQuarter;
+    public float ApproachTime;
+    public float ApproachDuration;
+    public DreamObjectTurf? ApproachPort;
+
+    /// <summary>Last can_dock() result, for a console</summary>
+    public string DockReason = "";
+    public DreamList? DockBlockers;
 
     private DreamMapManager Maps => (DreamMapManager)DreamMapManager;
 
@@ -32,6 +58,11 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
         Tuning.MaxTurn = DefinitionFloat("max_turn", Tuning.MaxTurn);
         Tuning.Damping = DefinitionFloat("damping", Tuning.Damping);
         Tuning.BrakeFactor = DefinitionFloat("brake_factor", Tuning.BrakeFactor);
+        DockTuning.Range = DefinitionFloat("dock_range", DockTuning.Range);
+        DockTuning.Angle = DefinitionFloat("dock_angle", DockTuning.Angle);
+        DockTuning.MaxSpeed = DefinitionFloat("dock_max_speed", DockTuning.MaxSpeed);
+        DockTuning.MaxTurn = DefinitionFloat("dock_max_turn", DockTuning.MaxTurn);
+        DockTuning.Time = DefinitionFloat("dock_time", DockTuning.Time);
 
         var first = args.GetArgument(0);
         var second = args.GetArgument(1);
@@ -49,15 +80,24 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
 
     protected override void HandleDeletion() {
         // del lands the ship; where it cannot, its level goes back to its own map
-        if (ShipZ != 0 && !Maps.ReleaseGrid(this, land: true, deleting: true))
+        if (Mode != GridMode.None && !Maps.ReleaseGrid(this, land: true, deleting: true))
             Maps.ReleaseGrid(this, land: false, deleting: true);
 
+        DockBlockers?.DecRef();
+        DockBlockers = null;
         base.HandleDeletion();
     }
 
     private float DefinitionFloat(string name, float fallback) {
         return ObjectDefinition.Variables.TryGetValue(name, out var value) && value.TryGetValueAsFloat(out var f) ? f : fallback;
     }
+
+    /// <summary>The level of the ship's turfs now</summary>
+    public int TurfZ => Mode switch {
+        GridMode.None => 0,
+        GridMode.Docked => HostZ,
+        _ => ShipZ
+    };
 
     protected override bool TryGetVar(string varName, out DreamValue value) {
         switch (varName) {
@@ -68,12 +108,21 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
             case "vel_y": value = new(State.Velocity.Y); return true;
             case "angular_velocity": value = new(State.AngularVelocity); return true;
             case "speed": value = new(State.Velocity.Length()); return true;
-            case "host_z": value = new(ShipZ == 0 ? 0 : HostZ); return true;
-            case "ship_z": value = new(ShipZ); return true;
+            case "host_z": value = new(Mode == GridMode.None ? 0 : HostZ); return true;
+            case "ship_z": value = new(TurfZ); return true;
+            case "docked": value = Mode == GridMode.Docked ? DreamValue.True : DreamValue.False; return true;
+            case "docking": value = Mode == GridMode.Approach ? DreamValue.True : DreamValue.False; return true;
+            case "docked_to": value = Mode == GridMode.Docked && DockedTo != null ? new(DockedTo) : DreamValue.Null; return true;
+            case "dock_reason": value = new(DockReason); return true;
+            case "dock_blockers":
+                DockBlockers ??= ObjectTree.CreateList();
+                DockBlockers.IncRef();
+                value = new(DockBlockers);
+                return true;
             case "turfs":
-                value = ShipZ == 0
+                value = TurfZ == 0
                     ? new(ObjectTree.CreateList())
-                    : new(DreamMapManager.CreateTurfsBlock(Bounds.Left, Bounds.Bottom, ShipZ, Bounds.Right, Bounds.Top, ShipZ));
+                    : new(DreamMapManager.CreateTurfsBlock(Bounds.Left, Bounds.Bottom, TurfZ, Bounds.Right, Bounds.Top, TurfZ));
                 return true;
             case "thrust": value = new(Tuning.Thrust); return true;
             case "turn_thrust": value = new(Tuning.TurnThrust); return true;
@@ -81,6 +130,11 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
             case "max_turn": value = new(Tuning.MaxTurn); return true;
             case "damping": value = new(Tuning.Damping); return true;
             case "brake_factor": value = new(Tuning.BrakeFactor); return true;
+            case "dock_range": value = new(DockTuning.Range); return true;
+            case "dock_angle": value = new(DockTuning.Angle); return true;
+            case "dock_max_speed": value = new(DockTuning.MaxSpeed); return true;
+            case "dock_max_turn": value = new(DockTuning.MaxTurn); return true;
+            case "dock_time": value = new(DockTuning.Time); return true;
             default:
                 return base.TryGetVar(varName, out value);
         }
@@ -98,13 +152,23 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
             case "host_z":
             case "ship_z":
             case "turfs":
-                throw new DMException($"/datum/od_grid: {varName} is read-only (use place() or set_velocity())");
+            case "docked":
+            case "docking":
+            case "docked_to":
+            case "dock_reason":
+            case "dock_blockers":
+                throw new DMException($"/datum/od_grid: {varName} is read-only (use place(), set_velocity(), dock() or undock())");
             case "thrust": Tuning.Thrust = Math.Max(0, Float(value)); break;
             case "turn_thrust": Tuning.TurnThrust = Math.Max(0, Float(value)); break;
             case "max_speed": Tuning.MaxSpeed = Math.Max(0, Float(value)); break;
             case "max_turn": Tuning.MaxTurn = Math.Max(0, Float(value)); break;
             case "damping": Tuning.Damping = Math.Max(0, Float(value)); break;
             case "brake_factor": Tuning.BrakeFactor = Math.Max(0, Float(value)); break;
+            case "dock_range": DockTuning.Range = Math.Max(0, Float(value)); break;
+            case "dock_angle": DockTuning.Angle = Math.Max(0, Float(value)); break;
+            case "dock_max_speed": DockTuning.MaxSpeed = Math.Max(0, Float(value)); break;
+            case "dock_max_turn": DockTuning.MaxTurn = Math.Max(0, Float(value)); break;
+            case "dock_time": DockTuning.Time = Math.Max(0, Float(value)); break;
             default:
                 base.SetVar(varName, value);
                 break;
@@ -112,4 +176,18 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
     }
 
     private static float Float(DreamValue value) => value.TryGetValueAsFloat(out var f) ? f : 0;
+}
+
+/// <summary>When a ship can dock: SS14 SharedDockingSystem's numbers where it has one</summary>
+public sealed class GridDockTuning {
+    /// <summary>Most distance between the two port centres, tiles (SS14 DockRange 1 + 0.2)</summary>
+    public float Range = 1.2f;
+    /// <summary>Each port must face the other within this, degrees (SS14 AlignmentTolerance 15)</summary>
+    public float Angle = 15f;
+    /// <summary>Most speed, tiles a second (SS14 has no limit: its weld joint pulls the grids)</summary>
+    public float MaxSpeed = 2f;
+    /// <summary>Most turn speed, degrees a second (ours, as MaxSpeed)</summary>
+    public float MaxTurn = 20f;
+    /// <summary>Time of the final approach to the dock pose, seconds</summary>
+    public float Time = 0.5f;
 }
