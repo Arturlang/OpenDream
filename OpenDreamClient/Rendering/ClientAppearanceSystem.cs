@@ -125,6 +125,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     [Dependency] private IPlayerManager _playerManager = default!;
     [Dependency] private SharedMapSystem _mapManager = default!;
     [Dependency] private MapSystem _mapSystem = default!;
+    [Dependency] private DreamLevelSystem _levelSystem = default!;
     [Dependency] private IPrototypeManager _protoManager = default!;
     [Dependency] private IRobustSerializer _serializer = default!;
     [Dependency] private ClientVerbSystem _verbSystem = default!;
@@ -654,8 +655,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                 appearance = sprite.Icon.Appearance;
                 return appearance != null;
             case ClientObjectReference.RefType.Turf:
-                var mapCoords = new MapCoordinates(reference.TurfX, reference.TurfY, new(reference.TurfZ));
-                if (!_mapManager.TryFindGridAt(mapCoords, out _, out var grid))
+                if (!_levelSystem.TryGetTurfGrid(reference.TurfX, reference.TurfY, reference.TurfZ, out _, out var grid))
                     break;
                 if (!_mapSystem.TryGetTile(grid, new(reference.TurfX, reference.TurfY), out var tile))
                     break;

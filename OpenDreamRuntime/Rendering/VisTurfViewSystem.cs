@@ -15,6 +15,7 @@ public sealed class VisTurfViewSystem : EntitySystem {
     [Dependency] private readonly DreamManager _dreamManager = default!;
     [Dependency] private readonly ViewSubscriberSystem _viewSubscriber = default!;
     [Dependency] private readonly SharedTransformSystem _transform = default!;
+    [Dependency] private readonly Map.IDreamMapManager _mapManager = default!;
 
     private const int MaxDepth = 4;
 
@@ -84,7 +85,7 @@ public sealed class VisTurfViewSystem : EntitySystem {
                 continue;
 
             foreach (var z in _wanted) {
-                var coords = new MapCoordinates(eyeX, eyeY, new MapId(z));
+                var coords = _mapManager.LevelToMap(z, new Vector2(eyeX, eyeY));
                 if (points.TryGetValue(z, out var point) && !Deleted(point)) {
                     if (_transform.GetMapCoordinates(point) != coords)
                         _transform.SetMapCoordinates(point, coords);

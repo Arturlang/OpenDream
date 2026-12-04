@@ -41,6 +41,7 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     [Dependency] private IPlayerManager _playerManager = default!;
     [Dependency] private IRobustSerializer _serializer = default!;
     [Dependency] private Resources.DreamResourceManager _resourceManager = default!;
+    [Dependency] private Map.IDreamMapManager _dreamMapManager = default!;
     private readonly HashSet<int> _icons = new();
 
     public override void Initialize() {
@@ -251,7 +252,7 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
 
     public void Flick(DreamObjectAtom atom, int iconId, string? iconState) {
         var position = _atomManager.GetAtomPosition(atom);
-        var mapCoords = new MapCoordinates(position.X, position.Y, new(position.Z));
+        var mapCoords = _dreamMapManager.LevelToMap(position.Z, new Vector2(position.X, position.Y));
         var clientRef = _dreamManager.GetClientReference(atom);
         var flickEvent = new FlickEvent(clientRef, iconId, iconState);
 

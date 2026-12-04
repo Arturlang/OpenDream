@@ -90,6 +90,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private readonly ClientImagesSystem _imagesSystem;
     private readonly DMISpriteSystem _spriteSystem;
     private readonly AtomGlideSystem _atomGlideSystem;
+    private readonly DreamLevelSystem _levelSystem;
     private readonly EntityQuery<DMISpriteComponent> _spriteQuery;
     private readonly EntityQuery<TransformComponent> _xformQuery;
     private readonly EntityQuery<DreamMobSightComponent> _mobSightQuery;
@@ -140,6 +141,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _imagesSystem = _entitySystemManager.GetEntitySystem<ClientImagesSystem>();
         _spriteSystem = _entitySystemManager.GetEntitySystem<DMISpriteSystem>();
         _atomGlideSystem = _entitySystemManager.GetEntitySystem<AtomGlideSystem>();
+        _levelSystem = _entitySystemManager.GetEntitySystem<DreamLevelSystem>();
         _spriteQuery = _entityManager.GetEntityQuery<DMISpriteComponent>();
         _xformQuery = _entityManager.GetEntityQuery<TransformComponent>();
         _mobSightQuery = _entityManager.GetEntityQuery<DreamMobSightComponent>();
@@ -1067,7 +1069,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private void ProcessVisContents(DreamIcon icon, RendererMetaData current, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis, bool keepTogether, bool underlays) {
         foreach (var visContent in icon.Appearance!.VisContents) {
             if (VisTurfRef.TryDecode(visContent, out var turfX, out var turfY, out var turfZ)) {
-                ProcessVisTurf(new Vector2i(turfX, turfY), new MapId(turfZ), icon, current, isScreen, ref tieBreaker, result, seeVis, keepTogether, underlays);
+                ProcessVisTurf(new Vector2i(turfX, turfY), turfZ, icon, current, isScreen, ref tieBreaker, result, seeVis, keepTogether, underlays);
                 continue;
             }
 
@@ -1091,15 +1093,15 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// (TGMC's open space shows the level below on that level's planes). The client has the turf's level from the
     /// server's extra view point there (VisTurfViewSystem).
     /// </summary>
-    private void ProcessVisTurf(Vector2i tile, MapId map, DreamIcon icon, RendererMetaData current, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis, bool keepTogether, bool underlays) {
-        if (!_mapSystem.TryFindGridAt(new MapCoordinates(tile.X + 0.5f, tile.Y + 0.5f, map), out var gridUid, out var grid))
+    private void ProcessVisTurf(Vector2i tile, int z, DreamIcon icon, RendererMetaData current, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis, bool keepTogether, bool underlays) {
+        if (!_levelSystem.TryGetTurfGrid(tile.X, tile.Y, z, out var gridUid, out var grid))
             return;
 
         var tileRef = _mapSystem.GetTileRef(gridUid, grid, tile);
         if (tileRef.Tile.IsEmpty)
             return;
 
-        var turfIcon = TurfIconToDraw(tile, map, (uint)tileRef.Tile.TypeId);
+        var turfIcon = TurfIconToDraw(tile, z, (uint)tileRef.Tile.TypeId);
         var visFlags = turfIcon.Appearance?.VisFlags ?? VisFlags.None;
         if ((visFlags & VisFlags.Hide) != 0 || ((visFlags & VisFlags.Underlay) != 0) != underlays)
             return;
@@ -1108,7 +1110,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         ProcessIconComponents(GetVisIcon(turfIcon, icon, visFlags), current.Position, EntityUid.Invalid, isScreen, ref tieBreaker, result, seeVis, current, keepTogether, isVisContent: true);
 
         // What is on the turf, at the same place relative to it
-        foreach (var entity in VisTurfContents(map, gridUid, tile)) {
+        foreach (var entity in VisTurfContents(gridUid, tile)) {
             if (!_spriteQuery.TryGetComponent(entity, out var sprite) || !_spriteSystem.IsVisible(sprite, null, seeVis, null))
                 continue;
 
@@ -1119,12 +1121,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     /// <summary>The movables on a tile of another level (on the level's grid itself, not screen objects); one lookup per level and frame</summary>
-    private List<EntityUid> VisTurfContents(MapId map, EntityUid gridUid, Vector2i tile) {
-        if (!_visTurfContents.TryGetValue(map, out var byTile)) {
+    private List<EntityUid> VisTurfContents(EntityUid gridUid, Vector2i tile) {
+        if (!_visTurfContents.TryGetValue(gridUid, out var byTile)) {
             byTile = new();
-            _visTurfContents[map] = byTile;
+            _visTurfContents[gridUid] = byTile;
             _visTurfLookup.Clear();
-            _lookupSystem.GetEntitiesIntersecting(map, _visTurfArea, _visTurfLookup, MapLookupFlags);
+            _lookupSystem.GetEntitiesIntersecting(_xformQuery.GetComponent(gridUid).MapID, _visTurfArea, _visTurfLookup, MapLookupFlags);
             foreach (var entity in _visTurfLookup) {
                 if (!_spriteQuery.TryGetComponent(entity, out var sprite) || sprite.ScreenLocation != null)
                     continue;
@@ -1144,7 +1146,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     private static readonly List<EntityUid> NoEntities = new();
     // Per frame: the entities on each tile of the levels that turfs in vis_contents came from, and the area to look in
-    private readonly Dictionary<MapId, Dictionary<Vector2i, List<EntityUid>>> _visTurfContents = new();
+    private readonly Dictionary<EntityUid, Dictionary<Vector2i, List<EntityUid>>> _visTurfContents = new();
     private readonly HashSet<EntityUid> _visTurfLookup = new();
     private Box2 _visTurfArea;
 
@@ -1626,11 +1628,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
     // icon. Before, the tile drew nothing: TGMC lighting changes turf underlays, so shooting flashed black tiles.
     // A turf that changes every tick may never have its newest appearance in time, so the icon asked for last frame
     // is kept too: it becomes the one drawn once its appearance comes.
-    private readonly Dictionary<(Vector2i Tile, MapId Map), (DreamIcon? Loaded, DreamIcon Requested)> _turfIconsOnTile = new();
+    private readonly Dictionary<(Vector2i Tile, int Z), (DreamIcon? Loaded, DreamIcon Requested)> _turfIconsOnTile = new();
 
-    private DreamIcon TurfIconToDraw(Vector2i tile, MapId map, uint appearanceId) {
+    private DreamIcon TurfIconToDraw(Vector2i tile, int z, uint appearanceId) {
         var icon = _appearanceSystem.GetTurfIcon(appearanceId);
-        var key = (tile, map);
+        var key = (tile, z);
         _turfIconsOnTile.TryGetValue(key, out var known);
 
         var loaded = known.Loaded;
@@ -1650,6 +1652,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // This exists purely because the tiebreaker var needs to exist somewhere
         // It's set to 0 again before every unique call to ProcessIconComponents
         int tValue;
+        var eyeZ = _levelSystem.GetZ(gridUid);
 
         // Visible turf sprites
         foreach (var tile in tiles) {
@@ -1661,12 +1664,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
             Vector2i tilePos = eyeTile.GridIndices + (tile.DeltaX, tile.DeltaY);
             TileRef tileRef = _mapSystem.GetTileRef(gridUid, grid, tilePos);
             MapCoordinates worldPos = _mapSystem.GridTileToWorld(gridUid, grid, tilePos);
-            var flick = _appearanceSystem.GetTurfFlick(tilePos.X, tilePos.Y, (int) worldPos.MapId);
+            var flick = _appearanceSystem.GetTurfFlick(tilePos.X, tilePos.Y, eyeZ);
 
             tValue = 0;
             //pass the turf coords for client.images lookup
-            Vector3 turfCoords = new Vector3(tileRef.X, tileRef.Y, (int) worldPos.MapId);
-            ProcessIconComponents(TurfIconToDraw(tilePos, worldPos.MapId, (uint)tileRef.Tile.TypeId), worldPos.Position - Vector2.One, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis, turfCoords: turfCoords, flick: flick);
+            Vector3 turfCoords = new Vector3(tileRef.X, tileRef.Y, eyeZ);
+            ProcessIconComponents(TurfIconToDraw(tilePos, eyeZ, (uint)tileRef.Tile.TypeId), worldPos.Position - Vector2.One, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis, turfCoords: turfCoords, flick: flick);
         }
 
         // Visible entities
