@@ -55,6 +55,8 @@ public sealed partial class DreamObjectTree {
     public TreeEntry Obj { get; private set; } = default!;
     public TreeEntry Mob { get; private set; } = default!;
     public TreeEntry Generator { get; private set; } = default!;
+    /// <summary>/datum/od_grid, a shuttle (OpenDream only). Null when the code was compiled without it.</summary>
+    public TreeEntry? OdGrid { get; private set; }
     public TreeEntry Particles { get; private set; } = default!;
 
     private FrozenDictionary<string, TreeEntry> _pathToType = FrozenDictionary<string, TreeEntry>.Empty;
@@ -155,7 +157,7 @@ public sealed partial class DreamObjectTree {
     // through every special type check below each time
     private enum ObjectKind : byte {
         Unclassified, List, AssocList, Savefile, DatabaseQuery, Database, Matrix, Sound, Regex, Image, Icon,
-        Filter, Mob, Movable, Area, Atom, Particles, Client, Turf, Exception, Callee, Vector, Pixloc, Generator, Datum
+        Filter, Mob, Movable, Area, Atom, Particles, Client, Turf, Exception, Callee, Vector, Pixloc, Generator, OdGrid, Datum
     }
 
     private ObjectKind Classify(TreeEntry type) {
@@ -184,6 +186,7 @@ public sealed partial class DreamObjectTree {
         if (def.IsSubtypeOf(Vector)) return ObjectKind.Vector;
         if (def.IsSubtypeOf(PixLoc)) return ObjectKind.Pixloc;
         if (def.IsSubtypeOf(Generator)) return ObjectKind.Generator;
+        if (OdGrid != null && def.IsSubtypeOf(OdGrid)) return ObjectKind.OdGrid;
         return ObjectKind.Datum;
     }
 
@@ -217,6 +220,7 @@ public sealed partial class DreamObjectTree {
             ObjectKind.Vector => new DreamObjectVector(def),
             ObjectKind.Pixloc => new DreamObjectPixloc(def),
             ObjectKind.Generator => new DreamObjectGenerator(def),
+            ObjectKind.OdGrid => new DreamObjectGrid(def),
             _ => new DreamObject(def)
         };
     }
@@ -381,6 +385,7 @@ public sealed partial class DreamObjectTree {
         Mob = GetTreeEntry("/mob");
         Particles = GetTreeEntry("/particles");
         Generator = GetTreeEntry("/generator");
+        OdGrid = TryGetTreeEntry("/datum/od_grid", out var odGrid) ? odGrid : null;
 
         // Load procs first so types can set their init proc's super proc
         LoadProcsFromJson(procs, globalProcs);
