@@ -29,6 +29,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
 
     private IconResource? _cachedDMI;
     private IconResource? _cachedPixels;
+    private IconResource? _cachedBlendSource;
     [ThreadStatic] private static Rgba32[]? _frameScratch;
 
     private int FrameCount => States.Values.Sum(state => state.Frames * DMIParser.GetExportedDirectionCount(state.Directions));
@@ -97,6 +98,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
 
         _cachedDMI = other._cachedDMI;
         _cachedPixels = other._cachedPixels;
+        _cachedBlendSource = other._cachedBlendSource;
     }
 
     /// <summary>
@@ -140,10 +142,33 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         if (_cachedDMI != null)
             return _cachedDMI;
 
+        _cachedPixels = BuildPixels(null);
+        return _cachedPixels;
+    }
+
+    /// <summary>
+    /// As <see cref="GeneratePixels"/> for a Blend() source, which reads only its default ("") state, else its first
+    /// state. With more states only that one is drawn (TGMC blends icons of a 30 state file onto its mobs).
+    /// </summary>
+    public IconResource GenerateBlendSource() {
+        if (_cachedPixels != null)
+            return _cachedPixels;
+        if (_cachedDMI != null)
+            return _cachedDMI;
+        if (States.Count <= 1)
+            return GeneratePixels();
+
+        return _cachedBlendSource ??= BuildPixels(States.ContainsKey(string.Empty) ? string.Empty : States.Keys.First());
+    }
+
+    /// <param name="onlyState">Draw only this state. Its frames keep their place in the whole icon for operations.</param>
+    private IconResource BuildPixels(string? onlyState) {
         if(Width == 0 && Height == 0)
            Width = Height = dreamManager.WorldInstance.IconSize;
 
-        int frameCount = FrameCount;
+        int frameCount = onlyState == null
+            ? FrameCount
+            : States[onlyState].Frames * DMIParser.GetExportedDirectionCount(States[onlyState].Directions);
 
         int frameWidth = Width, frameHeight = Height;
         if (frameCount == 0) { // No frames creates a blank world.icon_size square image
@@ -161,25 +186,33 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         Rgba32[] pixels = PixelArrayPool.Rent(span * imageHeight);
         Array.Clear(pixels, 0, span * imageHeight);
 
-        int currentFrame = 0;
+        int currentFrame = 0; // Index in the whole icon, for operations
+        int currentSlot = 0; // Index in this atlas
         foreach (var iconStatePair in States) {
             var iconState = iconStatePair.Value;
+            int exportedDirectionCount = DMIParser.GetExportedDirectionCount(iconState.Directions);
+            if (onlyState != null && iconStatePair.Key != onlyState) {
+                currentFrame += iconState.Frames * exportedDirectionCount;
+                continue;
+            }
+
             ParsedDMIState newState = new(iconStatePair.Key) { Rewind = false };
 
             newDescription.States.Add(newState.Name, newState);
 
-            int exportedDirectionCount = DMIParser.GetExportedDirectionCount(iconState.Directions);
             for (int directionIndex = 0; directionIndex < exportedDirectionCount; directionIndex++) {
                 AtomDirection direction = DMIParser.DMIFrameDirections[directionIndex];
                 int firstFrame = currentFrame;
+                int firstSlot = currentSlot;
 
                 currentFrame += iconState.Frames;
+                currentSlot += iconState.Frames;
                 if (!iconState.Directions.TryGetValue(direction, out var frames)) {
                     // A dir with no frames is blank, not a fallback to south. Its atlas cells stay clear.
                     var other = iconState.Directions.Values.FirstOrDefault(f => f.Count > 0);
                     var blank = new ParsedDMIFrame[iconState.Frames];
                     for (int i = 0; i < blank.Length; i++) {
-                        int atlasFrame = firstFrame + i;
+                        int atlasFrame = firstSlot + i;
                         blank[i] = new ParsedDMIFrame {
                             X = atlasFrame % frameColumns * Width, Y = atlasFrame / frameColumns * Height,
                             Delay = other != null && i < other.Count ? other[i].DMIFrame.Delay : TimeSpan.FromMilliseconds(100)
@@ -190,7 +223,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
                     continue;
                 }
 
-                var newFrames = DrawFrames(pixels, firstFrame, frames, direction, span, frameColumns);
+                var newFrames = DrawFrames(pixels, firstFrame, firstSlot, frames, direction, span, frameColumns);
                 newState.Directions.Add(direction, newFrames);
             }
         }
@@ -204,8 +237,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
 
         PixelArrayPool.Return(pixels, clearArray: true);
 
-        _cachedPixels = new IconResource(dmiImage, newDescription);
-        return _cachedPixels;
+        return new IconResource(dmiImage, newDescription);
     }
 
     public void ApplyOperation(IDreamIconOperation operation) {
@@ -215,6 +247,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         _operations.Add( (FrameCount, operation) );
         _cachedDMI = null;
         _cachedPixels = null;
+        _cachedBlendSource = null;
     }
 
     public void MutateFrames(Action<Image<Rgba32>> mutate) {
@@ -520,6 +553,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         _operations.Clear();
         _cachedDMI = null;
         _cachedPixels = null;
+        _cachedBlendSource = null;
     }
 
     private static int Mod(int value, int divisor) {
@@ -605,6 +639,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
 
         _cachedDMI = null;
         _cachedPixels = null;
+        _cachedBlendSource = null;
     }
 
     private static void CopyRows(Image<Rgba32> image, Rgba32[] framePixels, int srcX, int srcTop, int dstTop, int copyWidth, int copyHeight, int width) {
@@ -617,7 +652,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         });
     }
 
-    private ParsedDMIFrame[] DrawFrames(Span<Rgba32> pixels, int firstFrameIndex, List<IconFrame> frames, AtomDirection dir, int imageSpan, int frameColumns) {
+    private ParsedDMIFrame[] DrawFrames(Span<Rgba32> pixels, int firstFrameIndex, int firstSlot, List<IconFrame> frames, AtomDirection dir, int imageSpan, int frameColumns) {
         ParsedDMIFrame[] newFrames = new ParsedDMIFrame[frames.Count];
 
         // Operations work on one frame at a time, in frame coordinates (0,0 is the top left of the frame).
@@ -629,7 +664,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
 
         for (var frameIndex = 0; frameIndex < frames.Count; frameIndex++) {
             var frame = frames[frameIndex];
-            int atlasFrame = firstFrameIndex + frameIndex;
+            int atlasFrame = firstSlot + frameIndex;
             int x = atlasFrame % frameColumns * Width;
             int y = atlasFrame / frameColumns * Height;
 
@@ -811,7 +846,7 @@ public sealed class DreamIconOperationBlendImage : DreamIconOperationBlend {
 
         IconResource? blendingIcon;
         if (blending.TryGetValueAsDreamObject<DreamObjectIcon>(out var blendingObject)) {
-            blendingIcon = blendingObject.Icon.GeneratePixels(); // read here only: no PNG, no resource
+            blendingIcon = blendingObject.Icon.GenerateBlendSource(); // read here only: no PNG, no resource
         } else if (!resourceManager.TryLoadIcon(blending, out blendingIcon)) {
             throw new DMException($"Value {blending} is not a valid icon to blend");
         }
