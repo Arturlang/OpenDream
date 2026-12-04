@@ -156,6 +156,9 @@ var/list/held = list()
 /mob/verb/board()
 	loc = locate(23, 22, ship.ship_z)
 
+/mob/verb/report()
+	world.log << "report [ship.x] [ship.y] [ship.angle] [ship.speed] [ship.angular_velocity]"
+
 /mob/verb/stop()
 	ship.set_input()
 	ship.set_velocity()
