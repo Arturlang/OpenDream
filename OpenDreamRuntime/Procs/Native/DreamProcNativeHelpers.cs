@@ -335,9 +335,8 @@ internal static partial class DreamProcNativeHelpers {
     }
 
     /// <summary>
-    /// True when the center position is on a visible tile of the mob's view. Uses a kept buffer and looks at the
-    /// one tile that can hold the position: viewers() and hearers() call this for every mob in range, and the
-    /// new tile array per call was most of TGMC's spawn time.
+    /// True when the center position is on a visible tile of the mob's view. viewers() and hearers() call this for
+    /// every mob in range, so the views are kept in <see cref="ViewCache"/>.
     /// </summary>
     private static bool MobSeesPosition(NativeProc.Bundle bundle, DreamObjectMob mob, (int X, int Y, int Z) centerPos, bool ignoreLight) {
         var (_, range) = ResolveViewArguments(bundle.DreamManager, mob, bundle.Arguments);
@@ -347,26 +346,8 @@ internal static partial class DreamProcNativeHelpers {
         if (viewX < 0 || viewY < 0 || viewX >= range.Width || viewY >= range.Height)
             return false; // Outside the view rect: no tile can hold it
 
-        // In a square view of odd width, a tile at ring R (max of the x and y distances from the eye) gets the same
-        // result from any square view that has ring R + 1. The shadow loops go from the inside out, and the wall
-        // and corner checks look only at the 8 neighbours. So use the smallest view that has ring R + 1.
-        int width = range.Width, height = range.Height;
-        if (width == height && (width & 1) == 1) {
-            int ring = Math.Max(Math.Abs(centerPos.X - eyePos.X), Math.Abs(centerPos.Y - eyePos.Y));
-            int window = Math.Min(ring + 1, width / 2);
-            width = height = window * 2 + 1;
-            viewX = centerPos.X - eyePos.X + window;
-            viewY = centerPos.Y - eyePos.Y + window;
-        }
-
-        var buffer = RentViewBuffer(width, height);
-        try {
-            CollectViewData(bundle.AtomManager, bundle.MapManager, eyePos, buffer);
-            ViewAlgorithm.CalculateVisibility(buffer.Tiles, ignoreLight);
-            return buffer.Tiles[viewX, viewY] is { IsVisible: true };
-        } finally {
-            ReturnViewBuffer(buffer);
-        }
+        return ViewCache.IsVisible(bundle.AtomManager, bundle.MapManager, eyePos, range.Width, range.Height,
+            centerPos.X - eyePos.X, centerPos.Y - eyePos.Y, ignoreLight);
     }
 
     public static DreamValue HandleOviewersOhearers(NativeProc.Bundle bundle, DreamObject? usr, bool ignoreLight) {

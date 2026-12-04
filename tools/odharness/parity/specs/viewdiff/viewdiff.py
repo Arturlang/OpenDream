@@ -1,10 +1,10 @@
 """Seeded random maps for view(), oview(), range(), orange(), viewers(), oviewers(), hearers() and ohearers().
 
-Each case builds one map from its seed (turf walls, opaque objs, plain objs, mobs), asks 8 questions with random
-centers and ranges, and changes the map between the questions in the same tick (opacity on and off, opaque objs
-moved, made, deleted or put in a mob, walls made and removed, turf opacity set, a viewer moved, an appearance
-set). So a cache of view results that does not see a change gives a different answer. The result is the length and
-a short md5 of each answer, in order: "len:md5 len:md5 ...".
+Each case builds one map from its seed (turf walls, opaque objs, plain objs, mobs) and asks 8 questions with random
+centers and ranges. After each question it changes the map near the center in the same tick (opacity on and off,
+opaque objs moved, made, deleted or put in a mob, walls made and removed, turf opacity set, a viewer moved, an
+appearance set) and asks the same question again. So a cache of view results that does not see a change gives a
+different answer. The result is the length and a short md5 of each answer, in order: "len:md5 len:md5 ...".
 
 Made to check that speed changes to the view code keep OD's results (run --od-only before and after and compare
 results/viewdiff_od.txt). The BYOND golden shows how far OD is from BYOND here (OD has no lighting).
@@ -175,71 +175,101 @@ var/global/vd_n = 0
 		P += vd_d1(x)
 	return "[P.len]:[copytext(md5(jointext(P, " ")), 1, 7)]"
 
+// Near the last center most of the time, so the change can matter to the question asked again
+var/global/turf/vd_near
+
+/proc/vd_nspot()
+	if(!vd_near || vd_rand(4) == 1)
+		return vd_spot()
+	var/x = min(max(vd_near.x + vd_rand(9) - 5, 1), world.maxx)
+	var/y = min(max(vd_near.y + vd_rand(9) - 5, 1), world.maxy)
+	return locate(x, y, 1)
+
+/proc/vd_npick(list/L)
+	if(vd_near && vd_rand(4) != 1)
+		var/list/close = list()
+		for(var/atom/A in L)
+			if(A.z == 1 && get_dist(A, vd_near) <= 4)
+				close += A
+		if(close.len)
+			return vd_pick(close)
+	return vd_pick(L)
+
 /proc/vd_mutate()
-	switch(vd_rand(12))
+	switch(vd_rand(13))
 		if(1)
-			var/obj/O = vd_pick(vd_blocks)
+			var/obj/O = vd_npick(vd_blocks)
 			if(O)
 				O.opacity = !O.opacity
 		if(2)
 			var/obj/O = vd_pick(vd_blocks)
 			if(O)
-				O.loc = vd_spot()
+				O.loc = vd_nspot()
 		if(3)
-			vd_wall(vd_spot())
+			vd_wall(vd_nspot())
 		if(4)
-			var/turf/T = vd_pick(vd_walls)
+			var/turf/T = vd_npick(vd_walls)
 			if(T)
 				vd_walls -= T
 				new /turf(T)
 		if(5)
-			var/obj/O = vd_pick(vd_blocks)
+			var/obj/O = vd_npick(vd_blocks)
 			if(O)
 				vd_blocks -= O
 				vd_all -= O
 				del O
 		if(6)
-			vd_blocks += vd_new(/obj/vd_block, vd_spot())
+			vd_blocks += vd_new(/obj/vd_block, vd_nspot())
 		if(7)
-			var/mob/M = vd_pick(vd_mobs)
+			var/mob/M = vd_npick(vd_mobs)
 			if(M)
-				M.loc = vd_spot()
+				M.loc = vd_nspot()
 		if(8)
-			var/obj/O = vd_pick(vd_blocks)
+			var/obj/O = vd_npick(vd_blocks)
 			var/mob/M = vd_pick(vd_mobs)
 			if(O && M)
-				O.loc = (O.loc == M) ? vd_spot() : M
+				O.loc = (O.loc == M) ? vd_nspot() : M
 		if(9)
-			var/turf/T = vd_spot()
+			var/turf/T = vd_nspot()
 			if(!istype(T, /turf/vd_wall))
 				T.opacity = !T.opacity
 				vd_opq |= T
 		if(10)
-			var/obj/O = vd_pick(vd_blocks)
+			var/obj/O = vd_npick(vd_blocks)
 			var/obj/P = locate(/obj/vd_thing) in vd_all
 			if(O && P)
 				O.appearance = P.appearance
 		if(11)
-			var/mob/M = vd_pick(vd_mobs)
+			var/mob/M = vd_npick(vd_mobs)
 			if(M)
 				M.see_in_dark = vd_rand(8)
 				M.sight ^= SEE_TURFS
 		if(12)
-			var/obj/O = vd_pick(vd_blocks)
+			var/obj/O = vd_npick(vd_blocks)
 			if(O)
 				O.icon_state = "x[vd_rand(3)]"
+		if(13)
+			// Opacity from a mutable appearance
+			var/obj/O = vd_npick(vd_all)
+			if(isobj(O))
+				var/mutable_appearance/MA = new(O)
+				MA.opacity = !O.opacity
+				O.appearance = MA
 
 /proc/vd_run(seed, p)
 	vd_build(seed)
 	var/list/out = list()
 	for(var/i in 1 to 8)
-		var/C = vd_center()
+		var/atom/C = vd_center()
 		var/d = vd_range()
+		vd_near = C
+		while(vd_near && !isturf(vd_near))
+			vd_near = vd_near.loc
 		out += vd_sig(vd_q(p, d, C))
-		// Same question again in the same tick, with nothing changed
-		if(i == 1)
-			out += vd_sig(vd_q(p, d, C))
 		vd_mutate()
+		// The same question again in the same tick, after the change
+		out += vd_sig(vd_q(p, d, C))
+	vd_near = null
 	vd_restore()
 	return jointext(out, " ")
 '''
