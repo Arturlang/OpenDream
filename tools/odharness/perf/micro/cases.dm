@@ -174,6 +174,8 @@
 	PERF("obj loc to turf and back", Hopper.loc = locate(7, 7, 1); Hopper.loc = null)
 	// TGMC's /mob/oranges_ear: an invisible mob put on a turf for one hearers() call, then taken off
 	PERF("mob loc to turf and back", MobHopper.loc = locate(7, 8, 1); MobHopper.loc = null)
+	PERF("obj loc turf to turf", Hopper.loc = locate(7, 7, 1); Hopper.loc = locate(8, 7, 1))
+	PERF("obj loc into obj and out", Hopper.loc = O; Hopper.loc = null)
 	PERF("hearers(7) with a mob on a turf", MobHopper.loc = locate(9, 9, 1); x = hearers(7, locate(10, 10, 1)); MobHopper.loc = null)
 
 	// Text
