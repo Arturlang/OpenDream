@@ -1,0 +1,6 @@
+after_1600_peak	100ish
+after_1600_ticks_near_100	14-17
+after_1600_first	100ish
+after_1600_last	idle
+steady_30_tick2	under 15
+steady_30_tick24	25-45

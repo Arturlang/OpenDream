@@ -308,7 +308,7 @@ public sealed partial class DreamManager {
             if (_entityManager.EntitySysManager.TryGetEntitySystem<Rendering.VisTurfViewSystem>(out var visTurfView))
                 visTurfView.PlaceViewPoints(); // not in the unit test world
 
-            WorldInstance.Cpu = WorldInstance.TickUsage;
+            WorldInstance.RecordTickUsage(WorldInstance.TickUsage);
         }
 
         Profiler.EmitFrameMark();
