@@ -1,13 +1,23 @@
+using OpenDreamRuntime.Objects;
+using OpenDreamRuntime.Objects.Types;
+using OpenDreamRuntime.Procs;
 using OpenDreamRuntime.Procs.Native;
 using Robust.Shared.Map;
 using Robust.Shared.Utility;
 using Level = OpenDreamRuntime.Map.IDreamMapManager.Level;
+using Cell = OpenDreamRuntime.Map.IDreamMapManager.Cell;
 
 namespace OpenDreamRuntime.Map;
 
-// Levels whose grid sits on another level's map (shuttles). Test-only API for now (__od_level_place/_bounds).
+// Levels whose grid sits on another level's map (shuttles): /datum/od_grid, and the test natives
+// __od_level_place/_bounds.
 public sealed partial class DreamMapManager {
     [Dependency] private IEntityManager _entityManager = default!;
+
+    /// <summary>Ships in flight, updated each tick. Each holds a reference to its datum.</summary>
+    private readonly List<DreamObjectGrid> _grids = new();
+    /// <summary>Levels of landed ships, given to the next ship</summary>
+    private readonly Stack<int> _freeShipLevels = new();
 
     /// <summary>
     /// Puts level z's grid on host level hostZ's map: grid point (0, 0), the centre of turf (0, 0), at (x, y) of the
@@ -54,6 +64,268 @@ public sealed partial class DreamMapManager {
         }
 
         ViewCache.OpacityChanged();
+    }
+
+    /// <summary>
+    /// Makes a ship of the turfs from start to end. They and all on them go to a level of the ship's own, at the
+    /// same x and y; the host cells get the world's default turf and area. The ship starts where the turfs were.
+    /// </summary>
+    public void MakeGridFromBlock(DreamObjectGrid grid, DreamObjectTurf start, DreamObjectTurf end) {
+        if (start.Z != end.Z)
+            throw new DMException("/datum/od_grid: the corners are on different levels");
+        if (!_levels.TryGetValue(start.Z - 1, out var host) || host.HostZ != 0)
+            throw new DMException("/datum/od_grid: the turfs must be on a level on its own map, not on a ship");
+
+        var bounds = new Box2i(Math.Min(start.X, end.X), Math.Min(start.Y, end.Y), Math.Max(start.X, end.X), Math.Max(start.Y, end.Y));
+        var shipZ = TakeShipLevel();
+        var ship = _levels[shipZ - 1];
+        var defaultTurf = _objectTree.GetTreeEntry(_defaultTurf.Type).ObjectDefinition;
+
+        SetLevelTileBounds(shipZ, bounds);
+        for (var y = bounds.Bottom; y <= bounds.Top; y++) {
+            for (var x = bounds.Left; x <= bounds.Right; x++) {
+                var from = host.Cells[x - 1, y - 1];
+                MoveCell(from, ship.Cells[x - 1, y - 1]);
+                ClearCell(from, defaultTurf);
+            }
+        }
+
+        StartGrid(grid, shipZ, host.Z, bounds);
+    }
+
+    /// <summary>Makes a ship of an existing level: its tile bounds (all of it when not set) fly over hostZ</summary>
+    public void MakeGridFromLevel(DreamObjectGrid grid, int z, int hostZ) {
+        if (!_levels.TryGetValue(z - 1, out var level) || !_levels.TryGetValue(hostZ - 1, out var host) || z == hostZ)
+            throw new DMException($"/datum/od_grid: no level {z} or host level {hostZ}");
+        if (host.HostZ != 0)
+            throw new DMException("/datum/od_grid: the host must be a level on its own map");
+        if (FindGrid(z) != null)
+            throw new DMException($"/datum/od_grid: level {z} is a ship already");
+
+        var bounds = level.TileBounds ?? new Box2i(1, 1, Size.X, Size.Y);
+        StartGrid(grid, z, hostZ, bounds);
+    }
+
+    private void StartGrid(DreamObjectGrid grid, int shipZ, int hostZ, Box2i bounds) {
+        grid.ShipZ = shipZ;
+        grid.HostZ = hostZ;
+        grid.Bounds = bounds;
+        grid.Pivot = new Vector2((bounds.Left + bounds.Right) / 2f, (bounds.Bottom + bounds.Top) / 2f);
+        grid.State = new GridFlightState { Position = grid.Pivot };
+        grid.AtEdge = false;
+        grid.IncRef(); // Held while it flies; del lands it
+        _grids.Add(grid);
+        PlaceGrid(grid);
+    }
+
+    private int TakeShipLevel() {
+        if (_freeShipLevels.TryPop(out var z) && _levels.TryGetValue(z - 1, out var level) && level.HostZ == 0)
+            return z;
+
+        SetZLevels(Levels + 1);
+        return Levels;
+    }
+
+    private DreamObjectGrid? FindGrid(int shipZ) {
+        foreach (var grid in _grids) {
+            if (grid.ShipZ == shipZ)
+                return grid;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Moves a cell's turf (type, vars set on it, look) and area to another cell, and the movables on it, with no
+    /// Enter/Exit calls (as a loc set). The turf object does not move: the target turf gets the same values.
+    /// </summary>
+    private void MoveCell(Cell from, Cell to) {
+        var source = from.Turf;
+        var target = to.Turf;
+        if (to.Area != from.Area)
+            to.Area = from.Area;
+
+        target.SetTurfType(source.ObjectDefinition);
+        source.CopyInstanceVariablesTo(target);
+        target.IsDense = source.IsDense;
+        SetTurfAppearance(target, source.Appearance);
+
+        if (from.Movables.Count == 0)
+            return;
+
+        foreach (var movable in from.Movables.ToArray())
+            movable.SetLoc(target);
+    }
+
+    /// <summary>The world's default turf (New() is called) and area</summary>
+    private void ClearCell(Cell cell, DreamObjectDefinition defaultTurf) {
+        if (cell.Area != DefaultArea)
+            cell.Area = DefaultArea;
+        SetTurf(new Vector2i(cell.Turf.X, cell.Turf.Y), cell.Turf.Z, defaultTurf, new());
+    }
+
+    /// <summary>Puts the ship's grid where its state says</summary>
+    private void PlaceGrid(DreamObjectGrid grid) {
+        PlaceLevel(grid.ShipZ, grid.HostZ, GridOrigin(grid.State.Position, grid.Pivot, grid.State.Angle), grid.State.Angle);
+    }
+
+    /// <summary>The host point of ship point (0, 0), with the pivot at position</summary>
+    private static Vector2 GridOrigin(Vector2 position, Vector2 pivot, double angle) {
+        var (sin, cos) = Math.SinCos(angle * Math.PI / 180);
+        return position - new Vector2((float)(pivot.X * cos - pivot.Y * sin), (float)(pivot.X * sin + pivot.Y * cos));
+    }
+
+    /// <summary>One flight step of each ship. After DM ran this tick (its input counts now), before tiles and PVS.</summary>
+    public void UpdateGrids(float dt) {
+        for (var i = 0; i < _grids.Count; i++) {
+            var grid = _grids[i];
+            if (grid.Input.IsZero && grid.State.AtRest)
+                continue;
+
+            GridFlight.Step(ref grid.State, grid.Input, grid.Tuning, dt);
+            if (KeepInHost(grid) && !grid.AtEdge) {
+                grid.AtEdge = true;
+                grid.SpawnProc("on_out_of_bounds").Dispose();
+            }
+
+            if (grid.ShipZ != 0) // The hook can end it
+                PlaceGrid(grid);
+        }
+    }
+
+    /// <summary>
+    /// Holds the pivot inside the host's turfs (SS14 space has no edge; a level has). Velocity out of the edge is
+    /// dropped. True while it is held.
+    /// </summary>
+    private bool KeepInHost(DreamObjectGrid grid) {
+        var min = new Vector2(0.5f, 0.5f);
+        var max = new Vector2(Size.X + 0.5f, Size.Y + 0.5f);
+        var p = grid.State.Position;
+        var v = grid.State.Velocity;
+        var held = false;
+        if (p.X <= min.X || p.X >= max.X) {
+            p.X = Math.Clamp(p.X, min.X, max.X);
+            if ((p.X <= min.X && v.X < 0) || (p.X >= max.X && v.X > 0))
+                v.X = 0;
+            held = true;
+        }
+
+        if (p.Y <= min.Y || p.Y >= max.Y) {
+            p.Y = Math.Clamp(p.Y, min.Y, max.Y);
+            if ((p.Y <= min.Y && v.Y < 0) || (p.Y >= max.Y && v.Y > 0))
+                v.Y = 0;
+            held = true;
+        }
+
+        if (!held) {
+            grid.AtEdge = false;
+            return false;
+        }
+
+        grid.State.Position = p;
+        grid.State.Velocity = v;
+        return true;
+    }
+
+    /// <summary>Sets the pose (pivot at x, y of the host, angle). Velocity is kept unless stop.</summary>
+    public void SetGridPose(DreamObjectGrid grid, Vector2 position, float angle, bool stop) {
+        if (grid.ShipZ == 0)
+            return;
+
+        grid.State.Position = position;
+        grid.State.Angle = GridFlight.NormalizeAngle(angle);
+        if (stop) {
+            grid.State.Velocity = Vector2.Zero;
+            grid.State.AngularVelocity = 0;
+        }
+
+        KeepInHost(grid);
+        PlaceGrid(grid);
+    }
+
+    /// <summary>The host turf under the centre of a ship turf now, or null</summary>
+    public DreamObjectTurf? GetHostTurf(DreamObjectGrid grid, DreamObjectTurf shipTurf) {
+        if (grid.ShipZ == 0 || shipTurf.Z != grid.ShipZ || !InBounds(grid.Bounds, new Vector2i(shipTurf.X, shipTurf.Y)))
+            return null;
+
+        var (sin, cos) = Math.SinCos(grid.State.Angle * Math.PI / 180);
+        double dx = shipTurf.X - grid.Pivot.X, dy = shipTurf.Y - grid.Pivot.Y;
+        var hx = grid.State.Position.X + dx * cos - dy * sin;
+        var hy = grid.State.Position.Y + dx * sin + dy * cos;
+        return TryGetTurfAt(new Vector2i(RoundTile(hx), RoundTile(hy)), grid.HostZ, out var turf) ? turf : null;
+    }
+
+    /// <summary>The ship turf whose tile holds the centre of a host turf now, or null</summary>
+    public DreamObjectTurf? GetShipTurf(DreamObjectGrid grid, DreamObjectTurf hostTurf) {
+        if (grid.ShipZ == 0 || hostTurf.Z != grid.HostZ)
+            return null;
+
+        var (sin, cos) = Math.SinCos(grid.State.Angle * Math.PI / 180);
+        double dx = hostTurf.X - grid.State.Position.X, dy = hostTurf.Y - grid.State.Position.Y;
+        var sx = grid.Pivot.X + dx * cos + dy * sin;
+        var sy = grid.Pivot.Y - dx * sin + dy * cos;
+        var pos = new Vector2i(RoundTile(sx), RoundTile(sy));
+        if (!InBounds(grid.Bounds, pos))
+            return null;
+
+        return TryGetTurfAt(pos, grid.ShipZ, out var turf) ? turf : null;
+    }
+
+    /// <summary>Nearest whole tile. A point on a tile's edge (x.5) goes up; the small slack keeps 2.4999999 from a
+    /// turn on the same side as 2.5.</summary>
+    private static int RoundTile(double v) => (int)Math.Floor(v + 0.5 + 1e-4);
+
+    /// <summary>
+    /// Ends a ship. land: its turfs and all on them go back onto the host where they are now, the pose rounded to
+    /// whole tiles and a quarter turn (host turfs under it are overwritten; host movables there stay). False, and
+    /// nothing changes, when a ship turf would land off the host. Not land: the level goes back to its own map as it
+    /// is. Either way the datum is then empty (ship_z 0).
+    /// </summary>
+    public bool ReleaseGrid(DreamObjectGrid grid, bool land, bool deleting = false) {
+        if (grid.ShipZ == 0)
+            return false;
+
+        var shipZ = grid.ShipZ;
+        var ship = _levels[shipZ - 1];
+        if (land) {
+            var host = _levels[grid.HostZ - 1];
+            var quarter = ((int)Math.Round(grid.State.Angle / 90) % 4 + 4) % 4;
+            var (sin, cos) = quarter switch { 0 => (0, 1), 1 => (1, 0), 2 => (0, -1), _ => (-1, 0) };
+            var origin = GridOrigin(grid.State.Position, grid.Pivot, quarter * 90);
+            var ox = (int)Math.Round(origin.X);
+            var oy = (int)Math.Round(origin.Y);
+            var b = grid.Bounds;
+
+            for (var y = b.Bottom; y <= b.Top; y++) {
+                for (var x = b.Left; x <= b.Right; x++) {
+                    var hx = ox + x * cos - y * sin;
+                    var hy = oy + x * sin + y * cos;
+                    if (hx < 1 || hy < 1 || hx > Size.X || hy > Size.Y)
+                        return false;
+                }
+            }
+
+            var defaultTurf = _objectTree.GetTreeEntry(_defaultTurf.Type).ObjectDefinition;
+            for (var y = b.Bottom; y <= b.Top; y++) {
+                for (var x = b.Left; x <= b.Right; x++) {
+                    var from = ship.Cells[x - 1, y - 1];
+                    MoveCell(from, host.Cells[ox + x * cos - y * sin - 1, oy + x * sin + y * cos - 1]);
+                    ClearCell(from, defaultTurf);
+                }
+            }
+
+            SetLevelTileBounds(shipZ, new Box2i(1, 1, 0, 0));
+            _freeShipLevels.Push(shipZ);
+        }
+
+        PlaceLevel(shipZ, 0, Vector2.Zero, 0);
+        grid.ShipZ = 0;
+        grid.State = default;
+        grid.Input = default;
+        _grids.Remove(grid);
+        if (!deleting) // A datum in deletion is past its references
+            grid.DecRef();
+        return true;
     }
 
     private TransformComponent Transform(EntityUid uid) => _entityManager.GetComponent<TransformComponent>(uid);

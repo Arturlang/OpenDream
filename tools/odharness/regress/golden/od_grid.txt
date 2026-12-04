@@ -1,0 +1,39 @@
+ship_z	2
+host_z	1
+maxz	2
+pose	4 4 0 0 0 0
+turfs	9
+host cell	/turf /area
+ship turf	/turf/shipfloor 43 /area/ship
+box	1 moved
+pilot	5,5,2
+tuning	4 90 60 229 0.05 1.5
+host of 3,3	3,3,1
+ship of 5,4	5,4,2
+ship of 8,8	null
+host of host turf	null
+90 host of 5,4	4,5,1
+90 host of 5,5	3,5,1
+90 ship of 3,5	5,5,2
+30 host of 5,5	4,5,1
+30 host of 5,3	5,4,1
+30 ship of 3,5	4,5,2
+place -90	7 7 270
+0 host of 3,3	6,6,1
+drift 1s	ok 4 1
+forward at 90	ok ok 1
+braked	0 0
+turn	1 1
+turn braked	0
+edge	10.5 0 1
+set x	error
+release	1
+after release	0 0
+landed 6,7	/turf/shipfloor 54 /area/ship
+landed 7,5	/turf/shipfloor 33
+box landed	7,6,1 moved
+pilot landed	5,7,1
+ship level	/turf
+second ship_z	2 2
+del landed	/turf/shipfloor 54 /turf
+land off host	0.5 0.5 0

@@ -1,4 +1,4 @@
-// Shuttle grids, stage 2 (OD only): level 2 is a small ship (turfs 2,2 to 6,5) whose grid sits on level 1's map at
+// Shuttle grids, stage 2 (OD only): level 2 is a small ship (turfs 2,2 to 6,5), a /datum/od_grid over level 1, at
 // a place and angle set from DM. Marks: marka (2,2), markb (6,2), markc (2,5); a crate at (4,3); an opaque wall at
 // (5,4). Host marks on level 1: hostmark (10,12), hostmark2 (15,13).
 // Verbs (the test runs them as commands): pose cx cy a (ship centre on level 1, angle in degrees, counterclockwise),
@@ -57,14 +57,18 @@ var/ship_a = 0
 var/ship_flying = 0
 var/ship_step = 0
 
+var/datum/od_grid/ship
+
 /proc/ship_place(cx, cy, a)
 	ship_cx = cx
 	ship_cy = cy
 	ship_a = a
-	// Grid origin so that the ship centre (4, 3.5) lands on (cx, cy)
-	var/px = cx - (4 * cos(a) - 3.5 * sin(a))
-	var/py = cy - (4 * sin(a) + 3.5 * cos(a))
-	__od_level_place(2, 1, px, py, a)
+	// The datum's pivot is the centre of the ship's turfs, (4, 3.5). The datum keeps it on level 1's turfs: a test
+	// that puts the ship far off the level (out of PVS range) uses the test proc.
+	if(cx > world.maxx + 50)
+		__od_level_place(2, 1, cx, cy, a)
+	else
+		ship.place(cx, cy, a)
 	world.log << "pose [world.time] [cx] [cy] [a]"
 
 /proc/ship_fly()
@@ -106,4 +110,5 @@ var/ship_step = 0
 	new /turf/ship/c(locate(2, 5, 2))
 	new /turf/ship/wall(locate(5, 4, 2))
 	new /obj/crate(locate(4, 3, 2))
+	ship = new /datum/od_grid(2, 1)
 	ship_place(12, 7.5, 0)

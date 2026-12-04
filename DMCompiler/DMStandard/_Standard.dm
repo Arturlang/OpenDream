@@ -153,6 +153,7 @@ proc/winset(player, control_id, params)
 #include "Types\Image.dm"
 #include "Types\List.dm"
 #include "Types\Matrix.dm"
+#include "Types\OdGrid.dm"
 #include "Types\Mutable_Appearance.dm"
 #include "Types\Particles.dm"
 #include "Types\PixLoc.dm"
