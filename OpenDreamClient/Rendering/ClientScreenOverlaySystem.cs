@@ -9,7 +9,11 @@ internal sealed partial class ClientScreenOverlaySystem : SharedScreenOverlaySys
     [Dependency] private readonly IGameTiming _timing = default!;
     [Dependency] private readonly IConfigurationManager _cfg = default!;
 
-    /// <summary>A deleted screen object stays drawn this long for the screen change that removes it</summary>
+    /// <summary>
+    /// A deleted screen object stays drawn at most this long for the screen change that removes it. The server sends
+    /// that change in the tick of the deletion, but the client applies a tick's state (the deletion) before the
+    /// tick's events, and a lost packet makes the event later.
+    /// </summary>
     private static readonly TimeSpan KeepForRemoval = TimeSpan.FromSeconds(0.1);
 
     /// <summary>
