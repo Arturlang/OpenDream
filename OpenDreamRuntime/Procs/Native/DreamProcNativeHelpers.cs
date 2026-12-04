@@ -229,17 +229,23 @@ internal static partial class DreamProcNativeHelpers {
     // Larger buffers are not kept
     private const int MaxKeptViewBufferTiles = 4096;
     private static ViewBuffer? _keptViewBuffer;
+    // One kept square buffer for each width, because MobSeesPosition uses many sizes
+    private static readonly ViewBuffer?[] KeptSquareBuffers = new ViewBuffer?[65];
 
     public static ViewBuffer RentViewBuffer(int width, int height) {
         // Exchange, so that a second user at the same time gets a new buffer
-        var buffer = Interlocked.Exchange(ref _keptViewBuffer, null);
+        var buffer = width == height && width < KeptSquareBuffers.Length
+            ? Interlocked.Exchange(ref KeptSquareBuffers[width], null)
+            : Interlocked.Exchange(ref _keptViewBuffer, null);
         if (buffer == null || buffer.Width != width || buffer.Height != height)
             buffer = new ViewBuffer(width, height);
         return buffer;
     }
 
     public static void ReturnViewBuffer(ViewBuffer buffer) {
-        if (buffer.Width * buffer.Height <= MaxKeptViewBufferTiles)
+        if (buffer.Width == buffer.Height && buffer.Width < KeptSquareBuffers.Length)
+            KeptSquareBuffers[buffer.Width] = buffer;
+        else if (buffer.Width * buffer.Height <= MaxKeptViewBufferTiles)
             _keptViewBuffer = buffer;
     }
 
@@ -341,7 +347,19 @@ internal static partial class DreamProcNativeHelpers {
         if (viewX < 0 || viewY < 0 || viewX >= range.Width || viewY >= range.Height)
             return false; // Outside the view rect: no tile can hold it
 
-        var buffer = RentViewBuffer(range.Width, range.Height);
+        // In a square view of odd width, a tile at ring R (max of the x and y distances from the eye) gets the same
+        // result from any square view that has ring R + 1. The shadow loops go from the inside out, and the wall
+        // and corner checks look only at the 8 neighbours. So use the smallest view that has ring R + 1.
+        int width = range.Width, height = range.Height;
+        if (width == height && (width & 1) == 1) {
+            int ring = Math.Max(Math.Abs(centerPos.X - eyePos.X), Math.Abs(centerPos.Y - eyePos.Y));
+            int window = Math.Min(ring + 1, width / 2);
+            width = height = window * 2 + 1;
+            viewX = centerPos.X - eyePos.X + window;
+            viewY = centerPos.Y - eyePos.Y + window;
+        }
+
+        var buffer = RentViewBuffer(width, height);
         try {
             CollectViewData(bundle.AtomManager, bundle.MapManager, eyePos, buffer);
             ViewAlgorithm.CalculateVisibility(buffer.Tiles, ignoreLight);
