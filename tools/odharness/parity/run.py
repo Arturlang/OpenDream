@@ -195,13 +195,48 @@ def run_engine(engine, suite, timeout, resume=False):
     raise SystemExit(f"{engine}: too many crashes")
 
 
-def case_hash(suite):
-    """Everything the BYOND build is made from: generated DM, the library, fixtures and resources."""
+TEXT_INPUTS = (".dm", ".dme", ".dmf", ".dmm", ".txt", ".json", ".html", ".js", ".css")
+
+
+def case_hash(suite, raw=False):
+    """Everything the BYOND build is made from: generated DM, the library, fixtures and resources.
+    Line ends of text files do not count: one checkout has CRLF, a new worktree LF, and a golden recorded in one
+    did not match in the other ("no matching golden"). raw=True gives the old hash of the bytes as they are."""
     d = gen.BUILD / suite / "byond"
     h = hashlib.sha1()
     for name in sorted(set(json.loads((d / "inputs.json").read_text()))):
-        h.update(name.encode() + b"\0" + (d / name).read_bytes())
+        data = (d / name).read_bytes()
+        if not raw and name.lower().endswith(TEXT_INPUTS):
+            data = data.replace(b"\r\n", b"\n")
+        h.update(name.encode() + b"\0" + data)
     return h.hexdigest()
+
+
+def golden_matches(suite, ghash):
+    """True when the saved hash is this build's. A hash from before line ends were ignored is taken when it
+    matches the bytes as LF or as they are here, and is then written again in the new form."""
+    if not ghash.exists():
+        return False
+    saved, new = ghash.read_text().strip(), case_hash(suite)
+    if saved == new:
+        return True
+    d = gen.BUILD / suite / "byond"
+    for crlf in (False, True):
+        h = hashlib.sha1()
+        for name in sorted(set(json.loads((d / "inputs.json").read_text()))):
+            data = (d / name).read_bytes()
+            if name.lower().endswith(TEXT_INPUTS):
+                data = data.replace(b"\r\n", b"\n")
+                if crlf:
+                    data = data.replace(b"\n", b"\r\n")
+            h.update(name.encode() + b"\0" + data)
+        if saved == h.hexdigest():
+            ghash.write_text(new)
+            return True
+    if saved == case_hash(suite, raw=True):
+        ghash.write_text(new)
+        return True
+    return False
 
 
 def quick(suite, only, timeout):
@@ -250,7 +285,7 @@ def main(a):
     gfile, ghash = gdir / f"{suite}.txt", gdir / f"{suite}.hash"
     h = case_hash(suite)
 
-    if "--od-only" in a and ghash.exists() and ghash.read_text().strip() == h:
+    if "--od-only" in a and golden_matches(suite, ghash):
         print(f"byond: using saved golden {gfile}")
     elif "--od-only" not in a:
         res = run_engine("byond", suite, timeout, resume="--resume" in a)
