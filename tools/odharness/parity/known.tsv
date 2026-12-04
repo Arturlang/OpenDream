@@ -3,3 +3,4 @@ appbare.filters#3bc77715ae	L.type of a typed var/list: OD's compiler gives /list
 appbare.filters#fd68c4e01e	L.type of a typed var/list: OD's compiler gives /list; BYOND errors on a special list (appearance filters)
 appbare.filters#3eb75fc0d4	L.type of a typed var/list: OD's compiler gives /list; BYOND errors on a special list (appearance filters)
 appbare.filters#da6a5a83fb	L.type of a typed var/list: OD's compiler gives /list; BYOND errors on a special list (appearance filters)
+crossref	diagnostic: shows Crossed order next to BYOND ref ids; refs differ between engines

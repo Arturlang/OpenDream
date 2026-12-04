@@ -2120,7 +2120,7 @@ public sealed class AreaContentsList(DreamObjectDefinition listDef, DreamObjectA
         if (!key.TryGetValueAsInteger(out var index))
             throw new DMException($"Invalid index into area contents list: {key}");
 
-        foreach (var turf in area.Turfs) {
+        foreach (var turf in area.OrderedTurfs) {
             if (index < 1)
                 break;
 
@@ -2152,7 +2152,7 @@ public sealed class AreaContentsList(DreamObjectDefinition listDef, DreamObjectA
     }
 
     public override IEnumerable<DreamValue> EnumerateValues() {
-        foreach (var turf in area.Turfs) {
+        foreach (var turf in area.OrderedTurfs) {
             yield return new(turf);
 
             foreach (var movable in turf.Cell.Movables)
@@ -2223,29 +2223,16 @@ public sealed class AreaContentsList(DreamObjectDefinition listDef, DreamObjectA
 }
 
 // mob.contents, obj.contents list
-public sealed class MovableContentsList(DreamObjectDefinition listDef, DreamObjectMovable owner, TransformComponent transform) : DreamList(listDef, 0) {
+public sealed class MovableContentsList(DreamObjectDefinition listDef, DreamObjectMovable owner) : DreamList(listDef, 0) {
     public override DreamValue GetValue(DreamValue key) {
         if (!key.TryGetValueAsInteger(out var index))
             throw new DMException($"Invalid index into movable contents list: {key}");
-        if (index < 1 || index > transform.ChildCount)
+        if (index < 1 || index > GetLength())
             throw new DMException($"Out of bounds index on movable contents list: {index}");
 
-        using var childEnumerator = transform.ChildEnumerator;
-        while (index >= 1) {
-            childEnumerator.MoveNext(out EntityUid child);
-
-            if (index == 1) {
-                if (AtomManager.TryGetMovableFromEntity(child, out var childObject)) {
-                    childObject.IncRef();
-                    return new DreamValue(childObject);
-                } else
-                    throw new DMException($"Invalid child in movable contents list: {child}");
-            }
-
-            index--;
-        }
-
-        throw new DMException($"Out of bounds index on movable contents list after iterating: {key}");
+        var value = owner.Inside![index - 1];
+        value.IncRef();
+        return new DreamValue(value);
     }
 
     [Obsolete("Deprecated. Use EnumerateValues() instead.")]
@@ -2254,30 +2241,38 @@ public sealed class MovableContentsList(DreamObjectDefinition listDef, DreamObje
     }
 
     public override IEnumerable<DreamValue> EnumerateValues() {
-        using var childEnumerator = transform.ChildEnumerator;
+        return CopyToArray();
+    }
 
-        while (childEnumerator.MoveNext(out EntityUid child)) {
-            if (!AtomManager.TryGetMovableFromEntity(child, out var childObject))
-                continue;
+    public override DreamValue[] CopyToArray() {
+        var inside = owner.Inside;
+        if (inside is not { Count: > 0 })
+            return Array.Empty<DreamValue>();
 
-            yield return new DreamValue(childObject);
-        }
+        var values = new DreamValue[inside.Count];
+        for (var i = 0; i < values.Length; i++)
+            values[i] = new(inside[i]);
+        return values;
+    }
+
+    public override bool TryRentCopy(out DreamValue[]? rented, out int count) {
+        var inside = owner.Inside;
+        count = inside?.Count ?? 0;
+        rented = count > 0 ? System.Buffers.ArrayPool<DreamValue>.Shared.Rent(count) : null;
+        for (var i = 0; i < count; i++)
+            rented![i] = new(inside![i]);
+        return true;
     }
 
     public override int FindValue(DreamValue value, int start = 1, int end = 0) {
-        if (end == 0 || end > transform.ChildCount) end = transform.ChildCount;
+        var inside = owner.Inside;
+        if (inside == null)
+            return 0;
+        if (end == 0 || end > inside.Count) end = inside.Count;
 
-        using var childEnumerator = transform.ChildEnumerator;
-
-        int i = 0;
-        while (childEnumerator.MoveNext(out EntityUid child)) {
-            if (!AtomManager.TryGetMovableFromEntity(child, out var childObject))
-                continue;
-            i++;
-            if (i >= start && new DreamValue(childObject).Equals(value))
+        for (var i = Math.Max(start, 1); i <= end; i++) {
+            if (new DreamValue(inside[i - 1]).Equals(value))
                 return i;
-            if (i > end)
-                return 0;
         }
 
         return 0;
@@ -2315,7 +2310,7 @@ public sealed class MovableContentsList(DreamObjectDefinition listDef, DreamObje
     }
 
     public override int GetLength() {
-        return transform.ChildCount;
+        return owner.Inside?.Count ?? 0;
     }
 }
 

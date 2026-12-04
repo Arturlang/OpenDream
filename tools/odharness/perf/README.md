@@ -48,8 +48,21 @@ Read the numbers with care:
 A behaviour guard for speed work on movement. `locdiff/case.dm` does 400 seeded loc changes (turfs on two
 z-levels, null, containers, Move(), step(), x set, delete while inside, on and off a turf in one proc, hooks
 that move things) and logs loc, x/y/z, contents in order and locate()/range()/view() after each. The
-reference is OD's own old result, not BYOND's: BYOND lists objs before mobs in turf contents and OD does not
-(a parity gap), so the two runs part at once.
+reference is OD's own old result, not BYOND's: BYOND gives Crossed()/Uncrossed() in ref id order and OD does
+not, so the two runs part soon. A change that is meant to change the result needs a new `--ref` (the contents
+order change of 2026-12-04 did: objs before mobs, and contents of a container in nullspace).
+
+## refdiff (newdeldiff, icondiff)
+
+    python -I refdiff.py newdeldiff icondiff --ref    # on the old code (or OD_ROOT=<old build copy>): save OD's result
+    python -I refdiff.py newdeldiff icondiff          # after a change: the same lines
+
+More guards of the locdiff kind, one folder with a `case.dm` each (`parity/fixtures/test.dmi` is copied in):
+- `newdeldiff`: seeded creates and deletes of objs and mobs (on turfs, in containers, nested, null loc, deleted in
+  New(), deleted while a proc holds a reference, made in another atom's Del()); New/Del hooks in order, loc and
+  contents of each live atom, turf contents, counts in world.
+- `icondiff`: seeded Blend() of icons and colours (each blend mode, alpha, offsets, many states and dirs), GetPixel()
+  of a grid in each state and dir, the same after image(), and which generated icons are the same resource.
 
 ## tgmc
 

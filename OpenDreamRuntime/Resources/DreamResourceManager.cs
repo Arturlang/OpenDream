@@ -1,6 +1,8 @@
 ﻿using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
+using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
@@ -34,6 +36,8 @@ public sealed partial class DreamResourceManager {
     private readonly List<DreamResource> _resourceCache = new();
     private readonly Dictionary<string, int> _resourcePathToId = new();
     private readonly Dictionary<string, IconResource> _md5ToGeneratedIcon = new();
+    // Generated icons by a hash of their atlas pixels and description. The texture is the one the PNG was made from.
+    private readonly Dictionary<ulong, (IconResource Icon, Image<Rgba32> Texture, string Description)> _pixelsToGeneratedIcon = new();
     private readonly Dictionary<(string, string), DreamResource> _cacheCopies = new();
     private readonly Dictionary<string, string[]> _listingCache = new();
     private readonly List<string> _queuedResourceLoads = new();
@@ -280,6 +284,51 @@ public sealed partial class DreamResourceManager {
     /// <param name="data">The resource's data</param>
     /// <param name="texture">The image texture</param>
     /// <param name="dmi">The image's DMI information, assumed to be equal to what's in the data argument</param>
+    /// <summary>
+    /// The icon resource made before from the same atlas pixels and description, if any. The same pixels and
+    /// description give the same PNG, so this is the resource that the PNG's md5 would find, with no PNG made.
+    /// </summary>
+    public bool TryGetGeneratedIcon(Image<Rgba32> texture, string description, out ulong pixelKey,
+        [NotNullWhen(true)] out IconResource? icon) {
+        icon = null;
+        pixelKey = 0;
+        if (!texture.DangerousTryGetSinglePixelMemory(out var memory))
+            return false;
+
+        var bytes = MemoryMarshal.AsBytes(memory.Span);
+        pixelKey = PixelKey(bytes, texture.Width, description);
+        if (!_pixelsToGeneratedIcon.TryGetValue(pixelKey, out var known))
+            return false;
+        if (known.Description != description || known.Texture.Width != texture.Width ||
+            known.Texture.Height != texture.Height || !known.Texture.DangerousTryGetSinglePixelMemory(out var knownMemory) ||
+            !MemoryMarshal.AsBytes(knownMemory.Span).SequenceEqual(bytes))
+            return false;
+
+        icon = known.Icon;
+        return true;
+    }
+
+    private static ulong PixelKey(ReadOnlySpan<byte> bytes, int width, string description) {
+        ulong hash = 14695981039346656037UL ^ (ulong)width ^ ((ulong)(uint)description.GetHashCode() << 32);
+        var words = MemoryMarshal.Cast<byte, ulong>(bytes);
+        foreach (var word in words)
+            hash = BitOperations.RotateLeft((hash ^ word) * 0x9E3779B97F4A7C15UL, 31);
+        for (int i = words.Length * 8; i < bytes.Length; i++)
+            hash = (hash ^ bytes[i]) * 1099511628211UL;
+
+        return hash;
+    }
+
+    /// <summary>A generated icon: as the other overload, and kept for <see cref="TryGetGeneratedIcon"/></summary>
+    public IconResource CreateIconResource(byte[] data, Image<Rgba32> texture, DMIParser.ParsedDMIDescription dmi,
+        ulong pixelKey, string description) {
+        var resource = CreateIconResource(data, texture, dmi);
+        if (pixelKey != 0)
+            _pixelsToGeneratedIcon[pixelKey] = (resource, texture, description);
+
+        return resource;
+    }
+
     public IconResource CreateIconResource(byte[] data, Image<Rgba32> texture, DMIParser.ParsedDMIDescription dmi) {
         var resourceId = _resourceCache.Count;
         var md5 = CalculateMd5(data);

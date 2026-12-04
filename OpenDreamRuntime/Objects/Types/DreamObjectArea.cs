@@ -53,6 +53,22 @@ public sealed class DreamObjectArea : DreamObjectAtom {
     /// </summary>
     public void ResetCoordinateCache() {
         _cachedX = _cachedY = _cachedZ = null;
+        _orderedTurfs = null;
+    }
+
+    private DreamObjectTurf[]? _orderedTurfs;
+
+    /// <summary>Turfs in BYOND's area.contents order: by z, then y, then x. Made again after Turfs changes.</summary>
+    public DreamObjectTurf[] OrderedTurfs {
+        get {
+            if (_orderedTurfs != null)
+                return _orderedTurfs;
+
+            var turfs = new DreamObjectTurf[Turfs.Count];
+            Turfs.CopyTo(turfs);
+            Array.Sort(turfs, static (a, b) => a.Z != b.Z ? a.Z.CompareTo(b.Z) : a.Y != b.Y ? a.Y.CompareTo(b.Y) : a.X.CompareTo(b.X));
+            return _orderedTurfs = turfs;
+        }
     }
 
     protected override bool TryGetVar(string varName, out DreamValue value) {

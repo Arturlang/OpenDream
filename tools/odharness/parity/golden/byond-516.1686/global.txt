@@ -9091,7 +9091,7 @@ noise_hash#4ee9752f38	n:0~0
 noise_hash#0ea020449e	n:0~0
 noise_hash#fe4ea903a5	n:0~0
 noise_hash#a3c7be0437	n:0~0
-noise_hash#a5633b7ba3	n:0.650779~0.650778949261
+noise_hash#a5633b7ba3	n:0.039973~0.0399729609489
 noise_hash#b22b1ffe39	n:1~1
 noise_hash#bd0fcf1195	n:1~1
 literal#f71cfbab60	n:31~31
@@ -9311,7 +9311,7 @@ lerp_ext#69f84ff28e	px:(n:-63~-63, n:-127~-127, n:1~1)
 lerp_ext#079799e65e	L(3)[n:0~0, n:1~1, px:(n:10.6~10.6000003815, n:10.6~10.6000003815, n:1~1)]
 noise_hash#b56e5b06b5	L(2)[n:1~1, n:1~1]
 noise_hash#8210040f9e	n:0.534492~0.534491598606
-noise_hash#8c0c06003b	n:0.55899~0.558989882469
+noise_hash#8c0c06003b	n:0.856577~0.856577277184
 noise_hash#0b01a56d35	n:0~0
 noise_hash#f4de09235c	n:0.635524~0.635524392128
 noise_hash#b544ba096a	n:0~0
@@ -10562,7 +10562,7 @@ pick#36f80dcb63	COMPILE_ERROR
 pick#67db803268	COMPILE_ERROR
 pick#4c16cbe251	COMPILE_ERROR
 pick#ccfbc22c4f	SKIP abort
-pick#5b6d380b41	ERR BYOND Error: bad instruction: 12669
+pick#5b6d380b41	SKIP hang
 pick#e65444c3b4	t:"a"
 pick#eebffc502a	L(1)[t:"a"]
 pick#94da504408	n:2~2

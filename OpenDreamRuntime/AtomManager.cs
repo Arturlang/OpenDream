@@ -129,8 +129,8 @@ public sealed partial class AtomManager {
         if (filterType == _objectTree.Atom) // Filtering by /atom is the same as no filter
             filterType = null;
 
-        // Movables are newest first, as in BYOND
-        if (filterType?.IsSubtypeOf(_objectTree.Mob) != false) {
+        // Movables are newest first, as in BYOND. A /atom/movable filter also takes mobs.
+        if (filterType == null || filterType.IsSubtypeOf(_objectTree.Mob) || _objectTree.Mob.IsSubtypeOf(filterType)) {
             foreach (var mob in System.Linq.Enumerable.Reverse(_refManager.EnumerateType(RefType.DreamObjectMob))) {
                 if (filterType == null || mob.IsSubtypeOf(filterType))
                     yield return (DreamObjectMob)mob;
