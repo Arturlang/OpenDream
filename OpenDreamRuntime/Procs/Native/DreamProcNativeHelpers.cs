@@ -270,7 +270,7 @@ internal static partial class DreamProcNativeHelpers {
                 }
 
                 var tile = tileObjects[viewX, viewY] ??= new ViewAlgorithm.Tile();
-                tile.Opaque = atomManager.MustGetAppearance(cell.Turf)?.Opacity ?? false;
+                tile.Opaque = ViewCache.IsOpaque(atomManager, cell);
                 tile.Luminosity = 0;
                 tile.InfraredLuminosity = 0;
                 tile.DeltaX = deltaX;
@@ -278,16 +278,6 @@ internal static partial class DreamProcNativeHelpers {
                 tile.Vis = 0;
                 tile.Vis2 = 0;
                 tile.Visibility = 0;
-
-                // One opaque movable is sufficient
-                if (!tile.Opaque) {
-                    foreach (var movable in cell.Movables) {
-                        if (atomManager.MustGetAppearance(movable)?.Opacity ?? false) {
-                            tile.Opaque = true;
-                            break;
-                        }
-                    }
-                }
 
                 tiles[viewX, viewY] = tile;
                 cells[viewX, viewY] = cell;

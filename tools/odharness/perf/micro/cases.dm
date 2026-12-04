@@ -31,16 +31,20 @@
 	opacity = 1
 
 // z 2: walls in a fixed pattern and 16 mobs, for the view cases. Returns the center.
-/proc/perf_view_map()
-	if(world.maxz < 2)
-		world.maxz = 2
+// clutter: objs on each floor turf (TGMC turfs hold cables, pipes, decals and lighting objects)
+/proc/perf_view_map(z = 2, clutter = 0)
+	if(world.maxz < z)
+		world.maxz = z
 	for(var/x in 1 to world.maxx)
 		for(var/y in 1 to world.maxy)
 			if((x * 7 + y * 13) % 11 == 0)
-				new /turf/perf_wall(locate(x, y, 2))
+				new /turf/perf_wall(locate(x, y, z))
+			else
+				for(var/i in 1 to clutter)
+					new /obj/perf_obj(locate(x, y, z))
 	for(var/i in 1 to 16)
-		new /mob/perf_mob(locate(3 + (i * 5) % 15, 3 + (i * 3) % 15, 2))
-	return new /obj/perf_obj(locate(10, 10, 2))
+		new /mob/perf_mob(locate(3 + (i * 5) % 15, 3 + (i * 3) % 15, z))
+	return new /obj/perf_obj(locate(10, 10, z))
 
 /proc/perf_noop(a, b)
 	return a
@@ -170,6 +174,13 @@
 	// The map changes before each call, so nothing kept from the last call can be used
 	PERF("view(7), opacity flip each call", Door.opacity = !Door.opacity; x = view(7, VC))
 	PERF("hearers(7), opacity flip each call", Door.opacity = !Door.opacity; x = hearers(7, VC))
+	var/obj/perf_obj/CC = perf_view_map(3, 6)
+	var/mob/perf_mob/Walker = locate(/mob/perf_mob) in range(7, CC)
+	var/turf/WalkA = Walker.loc
+	var/turf/WalkB = locate(WalkA.x + 1, WalkA.y, 3)
+	PERF("view(7), walls, 6 objs a turf", x = view(7, CC))
+	// One mob in range moves before each call, so its view is new each time
+	PERF("hearers(7), 6 objs a turf, a mob moves", Walker.loc = (Walker.loc == WalkA ? WalkB : WalkA); x = hearers(7, CC))
 	PERF("get_dist", x = get_dist(O, Mover))
 	PERF("step there and back", step(Mover, EAST); step(Mover, WEST))
 	PERF("icon_state change", O.icon_state = (O.icon_state == "solid" ? "grad" : "solid"))

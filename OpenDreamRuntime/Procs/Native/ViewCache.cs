@@ -34,6 +34,31 @@ public static class ViewCache {
     }
 
     /// <summary>
+    /// True if the cell's turf or a movable in it is opaque. Kept on the cell until the next
+    /// <see cref="OpacityChanged"/>, so a cell with many movables is not looked at each time.
+    /// </summary>
+    public static bool IsOpaque(AtomManager atomManager, IDreamMapManager.Cell cell) {
+        // One field, so it is read and written in one step: bit 0 opaque, bit 1 set, the stamp above
+        long kept = Volatile.Read(ref cell.ViewOpacity);
+        long stampBits = (long)(uint)Volatile.Read(ref _stamp) << 2;
+        if ((kept & ~1L) == (stampBits | 2))
+            return (kept & 1) != 0;
+
+        bool opaque = atomManager.MustGetAppearance(cell.Turf)?.Opacity ?? false;
+        if (!opaque) {
+            foreach (var movable in cell.Movables) {
+                if (atomManager.MustGetAppearance(movable)?.Opacity ?? false) {
+                    opaque = true;
+                    break;
+                }
+            }
+        }
+
+        Volatile.Write(ref cell.ViewOpacity, stampBits | 2 | (opaque ? 1 : 0));
+        return opaque;
+    }
+
+    /// <summary>
     /// True if the tile at (dx, dy) from the eye is visible in a view of width x height around the eye.
     /// The tile must be in that view.
     /// </summary>
