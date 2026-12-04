@@ -24,6 +24,24 @@
 
 /mob/perf_mob
 
+/turf/perf_wall
+	opacity = 1
+
+/obj/perf_door
+	opacity = 1
+
+// z 2: walls in a fixed pattern and 16 mobs, for the view cases. Returns the center.
+/proc/perf_view_map()
+	if(world.maxz < 2)
+		world.maxz = 2
+	for(var/x in 1 to world.maxx)
+		for(var/y in 1 to world.maxy)
+			if((x * 7 + y * 13) % 11 == 0)
+				new /turf/perf_wall(locate(x, y, 2))
+	for(var/i in 1 to 16)
+		new /mob/perf_mob(locate(3 + (i * 5) % 15, 3 + (i * 3) % 15, 2))
+	return new /obj/perf_obj(locate(10, 10, 2))
+
 /proc/perf_noop(a, b)
 	return a
 
@@ -142,6 +160,16 @@
 	PERF("locate xyz", x = locate(5, 5, 1))
 	PERF("view(5)", x = view(5, O))
 	PERF("range(3)", x = range(3, O))
+	var/obj/perf_obj/VC = perf_view_map()
+	var/obj/perf_door/Door = new(locate(12, 10, 2))
+	PERF("view(7), walls", x = view(7, VC))
+	PERF("range(7), walls", x = range(7, VC))
+	PERF("hearers(7), walls, 16 mobs", x = hearers(7, VC))
+	PERF("viewers(5), walls, 16 mobs", x = viewers(5, VC))
+	PERF("ohearers(7), walls, 16 mobs", x = ohearers(7, VC))
+	// The map changes before each call, so nothing kept from the last call can be used
+	PERF("view(7), opacity flip each call", Door.opacity = !Door.opacity; x = view(7, VC))
+	PERF("hearers(7), opacity flip each call", Door.opacity = !Door.opacity; x = hearers(7, VC))
 	PERF("get_dist", x = get_dist(O, Mover))
 	PERF("step there and back", step(Mover, EAST); step(Mover, WEST))
 	PERF("icon_state change", O.icon_state = (O.icon_state == "solid" ? "grad" : "solid"))
