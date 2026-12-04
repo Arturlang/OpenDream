@@ -78,6 +78,16 @@ Read the report with care:
 - The "gc" lines are OD's GC change over each phase (`__od_gc_stats()`): MiB allocated is stable from run to run;
   collection counts are small (server GC, large gen0 budget) and the pause ms depend on where a collection falls.
   `--alloc xeno_fight,gunfire` adds a gc-verbose capture of each (read with `alloctop`; it slows the server).
+- "cpu%max" is the highest world.cpu of the phase. On both engines world.cpu is the mean of the last 16 ticks
+  (BYOND, recorded), so one long tick of N% shows as about N/16 for 16 ticks. The first tick of a phase also holds
+  the one-shot work before it (spawn_xenos lands in xeno_fight's first tick, the qdel of all mobs in cleanup's).
+- Long ticks: env `ROBUST_SLOW_TICK_MS=60` logs each longer tick in `load_od.log` with its parts (engine systems,
+  content = DM, game state, flush) and the GC pause in it; `OPENDREAM_SLOW_PROC_MS=30` logs slow proc resumes with
+  their stack and GC pause (one entry each 2 s). On OD `load.dm` also writes its PHASE lines to the server log.
+- `--threads a,b`: exact CPU of each server thread (OS thread times) over 8 s of each phase. Use it, not the
+  sampled profile, for thread shares: the sampler (dotnet-sampled-thread-time) counts waits and spins as CPU and
+  shows the DM interpreter loop as an unnamed `?!?` frame under `DMProcState.Resume` (its GC poll), with
+  `PollGCWorker` under it.
 - A run is slow (about 40 s boot, 45 s of phases, 15-45 s compile when a source changed): run it for a change that
   should move these numbers, not as a routine test. `--save before` / `--baseline before` compares two OD runs.
 
