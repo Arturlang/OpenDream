@@ -96,4 +96,5 @@ q1 stepper	0 8 22 4 8 16
 q1 after	8 0 4 0
 hooks total	6 7 1 2 3 1
 set docked	error
+over docked ship	0 other ship 0
 del docked	1 1 1

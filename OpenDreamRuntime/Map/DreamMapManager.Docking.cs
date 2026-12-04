@@ -204,6 +204,9 @@ public sealed partial class DreamMapManager {
         }
 
         var b = grid.Bounds;
+        if (OverDockedShip(grid, pose.Quarter, pose.Origin))
+            return new(false, "other ship", null, pose.Quarter, pose.Origin);
+
         List<DreamObjectAtom>? blockers = null;
         for (var y = b.Bottom; y <= b.Top; y++) {
             for (var x = b.Left; x <= b.Right; x++) {
@@ -217,6 +220,23 @@ public sealed partial class DreamMapManager {
         if (blockers != null)
             return new(false, "blocked", blockers, pose.Quarter, pose.Origin);
         return new(true, "", null, pose.Quarter, pose.Origin);
+    }
+
+    /// <summary>
+    /// If the ship at this dock pose would cover a ship docked on the host. Never allowed, not even by force: that
+    /// ship's cells would go to this ship's level, and its undock would take the wrong cells.
+    /// </summary>
+    private bool OverDockedShip(DreamObjectGrid grid, int quarter, Vector2i origin) {
+        var b = grid.Bounds;
+        var c1 = ToHost(new Vector2i(b.Left, b.Bottom), quarter, origin);
+        var c2 = ToHost(new Vector2i(b.Right, b.Top), quarter, origin);
+        var footprint = new Box2i(Vector2i.ComponentMin(c1, c2), Vector2i.ComponentMax(c1, c2));
+        foreach (var other in _grids) {
+            if (other != grid && other.Mode == GridMode.Docked && other.HostZ == grid.HostZ && other.Bounds.Intersects(footprint))
+                return true;
+        }
+
+        return false;
     }
 
     private static double AngleDiff(double a, double b) {
@@ -344,6 +364,9 @@ public sealed partial class DreamMapManager {
     /// ship turf would be off the host.
     /// </summary>
     private bool DockNow(DreamObjectGrid grid, int quarter, Vector2i origin, DreamObjectTurf? port, bool hooks) {
+        if (OverDockedShip(grid, quarter, origin))
+            return false;
+
         var host = _levels[grid.HostZ - 1];
         var ship = _levels[grid.ShipZ - 1];
         var b = grid.Bounds;

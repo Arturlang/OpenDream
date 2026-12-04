@@ -48,7 +48,7 @@
 	var/docked // TRUE while docked
 	var/docking // TRUE in the final approach of dock()
 	var/turf/docked_to // The host port turf given to dock(), while docked
-	var/dock_reason // Why the last can_dock() or dock() said no: "too far", "too turned", "too fast", "blocked", "off host", "bad port", "docked", "docking"; "" for yes
+	var/dock_reason // Why the last can_dock() or dock() said no: "too far", "too turned", "too fast", "blocked", "off host", "other ship" (a docked ship is there: refused even by force), "bad port", "docked", "docking"; "" for yes
 	var/list/dock_blockers // What blocked the last can_dock() or dock()
 
 	// Tuning; SS14 values where SS14 has one
