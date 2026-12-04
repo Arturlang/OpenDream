@@ -88,6 +88,8 @@ Read the report with care:
   sampled profile, for thread shares: the sampler (dotnet-sampled-thread-time) counts waits and spins as CPU and
   shows the DM interpreter loop as an unnamed `?!?` frame under `DMProcState.Resume` (its GC poll), with
   `PollGCWorker` under it.
+- `--procs a,b` (use `--engines byond,od` once, then OD alone): DM proc self time of each phase on both engines,
+  side by side, most OD excess first (`perf.py procs a,b` prints it again). It slows both engines: not a reference run.
 - A run is slow (about 40 s boot, 45 s of phases, 15-45 s compile when a source changed): run it for a change that
   should move these numbers, not as a routine test. `--save before` / `--baseline before` compares two OD runs.
 
