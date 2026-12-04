@@ -7,6 +7,7 @@ namespace OpenDreamClient.Rendering;
 internal partial class DreamViewOverlay {
     private ViewAlgorithm.Tile?[,]? _tileInfo;
     private bool _tileInfoDirty;
+    private bool _tileInfoFilled;
 
     /// <summary>For the test probe: the entities that made a tile opaque in the last visibility pass</summary>
     public readonly List<string> ProbeOpaqueEntities = new();
@@ -23,7 +24,8 @@ internal partial class DreamViewOverlay {
         _tileInfoDirty = true;
     }
 
-    /// <summary>For the test probe: the last tile visibility, north row first (see the probe "tiles" command)</summary>
+    /// <summary>For the test probe: the last tile visibility, north row first (see the probe "tiles" command).
+    /// A place with no tile of the eye's grid while other grids show: ',' seen, '_' hidden.</summary>
     public List<string> ProbeTileRows() {
         var rows = new List<string>();
         if (_tileInfo == null)
@@ -35,6 +37,7 @@ internal partial class DreamViewOverlay {
                 var tile = _tileInfo[x, y];
                 row[x] = x == _tileInfoEyeIndex.X && y == _tileInfoEyeIndex.Y ? '@'
                     : tile == null ? '?'
+                    : tile.NoTile ? (tile.IsVisible ? ',' : '_')
                     : tile.Opaque ? (tile.IsVisible ? '#' : '%')
                     : tile.IsVisible ? '.' : ' ';
             }
@@ -45,7 +48,7 @@ internal partial class DreamViewOverlay {
         return rows;
     }
 
-    private ViewAlgorithm.Tile?[,] CalculateTileVisibility(EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, int seeVis) {
+    private ViewAlgorithm.Tile?[,] CalculateTileVisibility(EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, int seeVis, bool fillEmpty = false) {
         using var _ = _prof.Group("visible turfs");
 
         var viewRange = _interfaceManager.View;
@@ -64,6 +67,9 @@ internal partial class DreamViewOverlay {
 
         _tileInfoEyeIndex = new Vector2i(viewRange.CenterX + 1 + padX, viewRange.CenterY + 1 + padY);
 
+        // Another grid came or went: the places with no tile of the eye's grid change
+        if (fillEmpty != _tileInfoFilled)
+            _tileInfoDirty = true;
         if (!_tileInfoDirty)
             return _tileInfo;
 
@@ -115,11 +121,13 @@ internal partial class DreamViewOverlay {
             var transform = _xformQuery.GetComponent(entity);
             if (!_spriteSystem.IsVisible(sprite, transform, seeVis, null))
                 continue;
+            if (fillEmpty && transform.GridUid != gridUid) // Other grids do not block sight on this one (yet)
+                continue;
             if (sprite.Icon.Appearance == null) //appearance hasn't loaded yet
                 continue;
 
             var worldPos = GetLogicalWorldPosition(entity, transform);
-            var tilePos = _mapSystem.WorldToTile(gridUid, grid, worldPos) - eyeTile.GridIndices + _tileInfoEyeIndex;
+            var tilePos = ViewTile(gridUid, grid, worldPos) - eyeTile.GridIndices + _tileInfoEyeIndex;
             if (tilePos.X < 0 || tilePos.Y < 0 || tilePos.X >= newTileInfo.GetLength(0) ||
                 tilePos.Y >= newTileInfo.GetLength(1))
                 continue;
@@ -133,8 +141,24 @@ internal partial class DreamViewOverlay {
             }
         }
 
+        // Other grids on the map: a place with no tile of this grid is see-through, so they show there
+        if (fillEmpty) {
+            for (var x = 0; x < width; x++) {
+                for (var y = 0; y < height; y++) {
+                    if (newTileInfo[x, y] != null)
+                        continue;
+                    newTileInfo[x, y] = new ViewAlgorithm.Tile {
+                        NoTile = true,
+                        DeltaX = x - _tileInfoEyeIndex.X,
+                        DeltaY = y - _tileInfoEyeIndex.Y
+                    };
+                }
+            }
+        }
+
         ViewAlgorithm.CalculateVisibility(newTileInfo);
         _tileInfo = newTileInfo;
+        _tileInfoFilled = fillEmpty;
         _tileInfoDirty = false;
         return _tileInfo;
     }

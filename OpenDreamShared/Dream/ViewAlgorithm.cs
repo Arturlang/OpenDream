@@ -16,6 +16,9 @@ public static class ViewAlgorithm {
         public int Luminosity;
         public int InfraredLuminosity;
 
+        /// <summary>A place with no tile of the eye's grid, made see-through so the view reaches other grids</summary>
+        public bool NoTile;
+
         /// <summary>
         /// The distance from the eye in tiles
         /// </summary>

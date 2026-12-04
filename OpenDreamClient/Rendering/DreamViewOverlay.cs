@@ -1,4 +1,5 @@
-﻿using System.Globalization;
+﻿using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Linq;
 using OpenDreamClient.Interface;
 using Robust.Client.Graphics;
@@ -237,6 +238,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var pos = (sprite.Position - _probeOrigin) * IconSize - sprite.KeepTogetherPixelOffset;
             if (sprite.MainIcon != null)
                 pos += sprite.MainIcon.TextureRenderOffset;
+            if (sprite.GridToView is { } toView && texture != null) {
+                var half = new Vector2(texture.Width, texture.Height) / 2;
+                pos = Vector2.Transform(pos + half, GridPixelMatrix(toView, -_probeOrigin, IconSize)) - half;
+            }
 
             result.Add(new ProbeSprite(sprite.Uid, sprite.ClickUid, appearance?.Name, appearance?.IconState, sprite.IsScreen,
                 sprite.Maptext != null, pos.X, pos.Y, texture?.Width ?? 0, texture?.Height ?? 0, sprite.Plane,
@@ -457,7 +462,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var mapControlId = (args.ViewportControl as ScalingViewport)?.MapControlId;
 
         var eyeCoords = GetLogicalMapCoordinates(eye, eyeTransform);
-        if (!_mapSystem.TryFindGridAt(eyeCoords, out var gridUid, out var grid)) {
+        if (!TryGetEyeGrid(eyeTransform, eyeCoords, out var gridUid, out var grid)) {
+            ResetViewFrame(mapControlId);
             RefreshRenderTargets(args.WorldHandle, viewportSize);
 
             _spriteContainer.Clear();
@@ -479,6 +485,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
             return;
         }
 
+        SetViewFrame(gridUid, eyeCoords.MapId, worldAABB, mapControlId, out var viewAABB, out var lookupBox);
+        _probeOrigin = viewAABB.BottomLeft;
+
         using (_prof.Group("lookup")) {
             //TODO use a sprite tree.
             //the scaling is to attempt to prevent pop-in, by getting sprites that are *just* offscreen
@@ -486,24 +495,33 @@ internal sealed partial class DreamViewOverlay : Overlay {
             // after a z change they blocked sight and were drawn. The eye's level, as the tiles: for a frame after a
             // z change the viewport's map is still the old one.
             EntitiesInView.Clear();
-            _lookupSystem.GetEntitiesIntersecting(eyeCoords.MapId, worldAABB.Scale(1.2f), EntitiesInView, MapLookupFlags);
+            _lookupSystem.GetEntitiesIntersecting(eyeCoords.MapId, lookupBox.Scale(1.2f), EntitiesInView, MapLookupFlags);
             _visTurfContents.Clear();
-            _visTurfArea = worldAABB.Scale(1.2f);
+            _visTurfArea = lookupBox.Scale(1.2f);
+
+            // The atoms of a grid on another level's map are its children. The client's lookup did not find them
+            // after the grid came to this map.
+            if (_viewGridRank > 0)
+                AddGridChildren(gridUid);
+            foreach (var other in _otherGrids) {
+                if (_otherGridFrames[other.Owner].Rank > 0)
+                    AddGridChildren(other.Owner);
+            }
         }
 
         LogSpriteCensus(args.MapId, worldAABB, seeVis);
 
-        var eyeTile = _mapSystem.GetTileRef(gridUid, grid, eyeCoords);
-        var tiles = CalculateTileVisibility(gridUid, grid, eyeTile, seeVis);
+        var eyeTile = _mapSystem.GetTileRef(gridUid, grid, ViewTile(gridUid, grid, eyeCoords.Position));
+        var tiles = CalculateTileVisibility(gridUid, grid, eyeTile, seeVis, fillEmpty: _otherGrids.Count > 0);
 
         RefreshRenderTargets(args.WorldHandle, viewportSize);
 
-        CollectVisibleSprites(tiles, gridUid, grid, eyeTile, seeVis, sight, worldAABB, mapControlId);
+        CollectVisibleSprites(tiles, gridUid, grid, eyeTile, seeVis, sight, viewAABB, lookupBox, mapControlId);
         ClearPlanes();
-        ProcessSprites(worldHandle, viewportSize, worldAABB);
+        ProcessSprites(worldHandle, viewportSize, viewAABB);
 
         //Final draw
-        DrawPlanes(worldHandle, worldAABB);
+        DrawPlanes(worldHandle, viewAABB);
 
         //At this point all the sprites have been rendered to the base target, now we just draw it to the viewport!
         //The base target holds raw sRGB bytes; decode so the viewport's sRGB encode
@@ -1247,6 +1265,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (icon == null)
             return;
 
+        // Before the keep-together shift below: the matrix is for the render target's own pixels
+        Matrix3x2? gridPixels = iconMetaData.GridToView is { } toView ? GridPixelMatrix(toView, positionOffset, IconSize) : null;
+
         //KEEP_TOGETHER groups
         bool keepTogether = iconMetaData.KeepTogetherGroup?.Count > 0; // Building the group texture empties the group
         if (keepTogether) {
@@ -1312,7 +1333,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         //if frame is null, this doesn't require a draw, so return NOP
         if (frame == null) {
             // An atom with no icon still draws its particles: TGMC particle holders have none
-            DrawParticles(handle, iconMetaData, pixelPosition, renderTargetSize);
+            DrawParticles(handle, iconMetaData, pixelPosition, renderTargetSize, gridPixels);
             return;
         }
 
@@ -1357,22 +1378,22 @@ internal sealed partial class DreamViewOverlay : Overlay {
             for (int tileY = 0; tileY < iconMetaData.RepeatY; tileY++) {
                 var tilePosition = pixelPosition + new Vector2(tileStep.X * tileX, tileStep.Y * tileY);
 
-                handle.SetTransform(CalculateDrawingMatrix(iconMetaData.TransformToApply, tilePosition, frame.Size, renderTargetSize, pivot));
+                handle.SetTransform(CalculateDrawingMatrix(iconMetaData.TransformToApply, tilePosition, frame.Size, renderTargetSize, pivot, gridPixels));
                 handle.DrawTextureRect(frame, Box2.FromDimensions(Vector2.Zero, frame.Size), srgbColor);
             }
         }
 
-        DrawParticles(handle, iconMetaData, pixelPosition, renderTargetSize);
+        DrawParticles(handle, iconMetaData, pixelPosition, renderTargetSize, gridPixels);
     }
 
-    private void DrawParticles(DrawingHandleWorld handle, RendererMetaData iconMetaData, Vector2 pixelPosition, Vector2i renderTargetSize) {
+    private void DrawParticles(DrawingHandleWorld handle, RendererMetaData iconMetaData, Vector2 pixelPosition, Vector2i renderTargetSize, Matrix3x2? gridPixels) {
         if (iconMetaData.Particles is null)
             return;
 
         handle.UseShader(GetBlendAndColorShader(iconMetaData, ignoreColor: true));
         // Particle positions count from the centre of the atom (BYOND)
         iconMetaData.Particles.Draw(handle, CalculateDrawingMatrix(iconMetaData.TransformToApply,
-            pixelPosition + new Vector2(IconSize / 2f), iconMetaData.Particles.RenderSize, renderTargetSize));
+            pixelPosition + new Vector2(IconSize / 2f), iconMetaData.Particles.RenderSize, renderTargetSize, grid: gridPixels));
     }
 
     /// <summary>
@@ -1546,10 +1567,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// In a separate method to prevent unused closure allocations.
     /// </summary>
     private void DrawOnRenderTarget(DrawingHandleWorld handle, IRenderTarget renderTarget, RendererMetaData sprite, bool clearTarget) {
+        var toView = sprite.GridToView;
+        sprite.GridToView = null;
         handle.RenderInRenderTarget(renderTarget, () => {
             //draw the sprite centered on the RenderTarget
             DrawIcon(handle, renderTarget.Size, sprite, -sprite.Position);
         }, clearTarget ? new Color() : null);
+        sprite.GridToView = toView;
     }
 
     private void DrawPlanes(DrawingHandleWorld handle, Box2 worldAABB) {
@@ -1645,7 +1669,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         return icon.Appearance != null ? icon : loaded ?? icon;
     }
 
-    private void CollectVisibleSprites(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, sbyte seeVis, SightFlags sight, Box2 worldAABB, string? mapControlId) {
+    private void CollectVisibleSprites(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, sbyte seeVis, SightFlags sight, Box2 worldAABB, Box2 lookupBox, string? mapControlId) {
         _spriteContainer.Clear();
         _sortIndex = 0;
 
@@ -1660,6 +1684,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 continue;
             if (!tile.IsVisible && (sight & SightFlags.SeeTurfs) == 0)
                 continue;
+            if (tile.NoTile)
+                continue;
 
             Vector2i tilePos = eyeTile.GridIndices + (tile.DeltaX, tile.DeltaY);
             TileRef tileRef = _mapSystem.GetTileRef(gridUid, grid, tilePos);
@@ -1669,8 +1695,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
             tValue = 0;
             //pass the turf coords for client.images lookup
             Vector3 turfCoords = new Vector3(tileRef.X, tileRef.Y, eyeZ);
-            ProcessIconComponents(TurfIconToDraw(tilePos, eyeZ, (uint)tileRef.Tile.TypeId), worldPos.Position - Vector2.One, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis, turfCoords: turfCoords, flick: flick);
+            var first = _spriteContainer.Count;
+            ProcessIconComponents(TurfIconToDraw(tilePos, eyeZ, (uint)tileRef.Tile.TypeId), ToView(worldPos.Position) - Vector2.One, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis, turfCoords: turfCoords, flick: flick);
+            TagGrid(first, gridUid, null, _viewGridRank);
         }
+
+        // Turfs of the other grids on the map, each in its own frame
+        foreach (var other in _otherGrids)
+            CollectOtherGridTurfs(other, tiles, eyeTile, seeVis, sight, worldAABB);
 
         // Visible entities
         using (var _ = _prof.Group("process entities")) {
@@ -1680,8 +1712,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     continue;
 
                 var transform = _xformQuery.GetComponent(entity);
-                if (!_spriteSystem.IsVisible(sprite, transform, seeVis, worldAABB))
+                if (!_spriteSystem.IsVisible(sprite, transform, seeVis, lookupBox))
                     continue;
+
+                if (_otherGrids.Count > 0 && transform.GridUid != gridUid) {
+                    CollectOtherGridEntity(entity, sprite, transform, tiles, eyeTile, seeVis, sight);
+                    continue;
+                }
 
                 var worldPos = _transformSystem.GetWorldPosition(transform);
                 // Sorting uses the visual (glide-interpolated) position: side-map rows
@@ -1694,7 +1731,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 // Check for visibility if the eye doesn't have SEE_OBJS or SEE_MOBS
                 // TODO: Differentiate between objs and mobs
                 if ((sight & (SightFlags.SeeObjs|SightFlags.SeeMobs)) == 0 && _tileInfo != null) {
-                    var tilePos = _mapSystem.WorldToTile(gridUid, grid, sortPos) - eyeTile.GridIndices + _tileInfoEyeIndex;
+                    var tilePos = ViewTile(gridUid, grid, worldPos) - eyeTile.GridIndices + _tileInfoEyeIndex;
                     if (tilePos.X < 0 || tilePos.Y < 0 || tilePos.X >= _tileInfo.GetLength(0) || tilePos.Y >= _tileInfo.GetLength(1))
                         continue;
 
@@ -1704,9 +1741,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 }
 
                 var flick = _appearanceSystem.GetMovableFlick(entity);
+                var viewPos = ToView(worldPos);
+                sortPos = viewPos;
 
                 tValue = 0;
-                ProcessIconComponents(sprite.Icon, worldPos - new Vector2(0.5f), entity, false, ref tValue, _spriteContainer, seeVis, flick: flick, boundOffset: sprite.BoundOffset, sortPosition: sortPos - new Vector2(0.5f), footprintRows: BoundRows(sprite.BoundSize));
+                var first = _spriteContainer.Count;
+                ProcessIconComponents(sprite.Icon, viewPos - new Vector2(0.5f), entity, false, ref tValue, _spriteContainer, seeVis, flick: flick, boundOffset: sprite.BoundOffset, sortPosition: sortPos - new Vector2(0.5f), footprintRows: BoundRows(sprite.BoundSize));
+                TagGrid(first, gridUid, null, _viewGridRank);
             }
         }
 
@@ -1867,6 +1908,195 @@ internal sealed partial class DreamViewOverlay : Overlay {
         public readonly Dictionary<int, DreamPlane> Planes = new();
     }
 
+    // The view's frame: the tiles of the eye's grid. A level on its own map is at the origin, so the frame is the
+    // world and nothing below changes. A grid on another level's map (a shuttle) can be moved and turned: the view
+    // then turns with it, so it stays upright (as SS14 turns the eye).
+    private bool _viewIsWorld = true;
+    private Matrix3x2 _viewFromWorld = Matrix3x2.Identity;
+    private Matrix3x2 _worldFromView = Matrix3x2.Identity;
+    private int _viewGridRank;
+    private List<Entity<MapGridComponent>> _otherGrids = new();
+    private readonly Dictionary<EntityUid, (Matrix3x2 ToView, int Z, int Rank)> _otherGridFrames = new();
+
+    /// <summary>For the mouse on the default map: false when its view is not the world (the eye is on a moved grid)</summary>
+    public bool MainViewIsWorld { get; private set; } = true;
+    private Vector2 _mainViewShift;
+    private Matrix3x2 _mainWorldFromView = Matrix3x2.Identity;
+
+    private Vector2 ToView(Vector2 world) => _viewIsWorld ? world : Vector2.Transform(world, _viewFromWorld);
+
+    /// <summary>The eye grid's tile at a world point. On a turned grid the point comes back a little off (3 as
+    /// 2.9999998), so it is rounded first.</summary>
+    private Vector2i ViewTile(EntityUid gridUid, MapGridComponent grid, Vector2 world) {
+        if (_viewIsWorld)
+            return _mapSystem.WorldToTile(gridUid, grid, world);
+
+        var local = ToView(world);
+        return new Vector2i((int)MathF.Floor(local.X + 0.001f), (int)MathF.Floor(local.Y + 0.001f));
+    }
+
+    /// <summary>A point of the engine's view of the default map (ScreenToMap) as a point of the drawn view</summary>
+    public Vector2 EngineToView(Vector2 enginePos) => MainViewIsWorld ? enginePos : enginePos + _mainViewShift;
+
+    /// <summary>A point of the drawn default view as a world point</summary>
+    public Vector2 ViewToWorld(Vector2 viewPos) => MainViewIsWorld ? viewPos : Vector2.Transform(viewPos, _mainWorldFromView);
+
+    /// <summary>A point of the view in the frame the sprite was placed in (its grid's tiles for another grid)</summary>
+    public static Vector2 SpriteFrame(RendererMetaData sprite, Vector2 viewPos) {
+        return sprite.GridToView is { } toView && Matrix3x2.Invert(toView, out var inverse)
+            ? Vector2.Transform(viewPos, inverse)
+            : viewPos;
+    }
+
+    /// <summary>A grid-to-view matrix (tiles) for render target pixels, whose origin is positionOffset tiles away</summary>
+    public static Matrix3x2 GridPixelMatrix(Matrix3x2 gridToView, Vector2 positionOffset, int iconSize) {
+        return Matrix3x2.CreateScale(1f / iconSize)
+               * Matrix3x2.CreateTranslation(-positionOffset)
+               * gridToView
+               * Matrix3x2.CreateTranslation(positionOffset)
+               * Matrix3x2.CreateScale(iconSize);
+    }
+
+    /// <summary>
+    /// The grid the eye is on. The grid at the eye's place, as before; where grids overlap, the one the eye entity is
+    /// on (a mob under a shuttle stays on its level).
+    /// </summary>
+    private bool TryGetEyeGrid(TransformComponent eyeTransform, MapCoordinates eyeCoords, out EntityUid gridUid, [NotNullWhen(true)] out MapGridComponent? grid) {
+        var found = _mapSystem.TryFindGridAt(eyeCoords, out gridUid, out grid);
+        if (found && eyeTransform.GridUid is { } own && own != gridUid &&_entityManager.TryGetComponent(own, out MapGridComponent? ownGrid)) {
+            gridUid = own;
+            grid = ownGrid;
+            return true;
+        }
+
+        return found;
+    }
+
+    private void ResetViewFrame(string? mapControlId) {
+        _viewIsWorld = true;
+        _viewFromWorld = _worldFromView = Matrix3x2.Identity;
+        _viewGridRank = 0;
+        _otherGrids.Clear();
+        _otherGridFrames.Clear();
+        if (mapControlId == null)
+            MainViewIsWorld = true;
+    }
+
+    private void SetViewFrame(EntityUid gridUid, MapId mapId, Box2 worldAABB, string? mapControlId, out Box2 viewAABB, out Box2 lookupBox) {
+        ResetViewFrame(mapControlId);
+        var world = _transformSystem.GetWorldMatrix(gridUid);
+        _viewGridRank = _levelSystem.IsHosted(gridUid) ? 1 : 0;
+        viewAABB = worldAABB;
+        lookupBox = worldAABB;
+        if (!world.IsIdentity && Matrix3x2.Invert(world, out var inverse)) {
+            _viewIsWorld = false;
+            _worldFromView = world;
+            _viewFromWorld = inverse;
+            viewAABB = Box2.CenteredAround(Vector2.Transform(worldAABB.Center, inverse), worldAABB.Size);
+            lookupBox = BoundsOf(viewAABB, world);
+        }
+
+        if (mapControlId == null) {
+            MainViewIsWorld = _viewIsWorld;
+            _mainViewShift = viewAABB.BottomLeft - worldAABB.BottomLeft;
+            _mainWorldFromView = _worldFromView;
+        }
+
+        _mapSystem.FindGridsIntersecting(mapId, lookupBox.Scale(1.2f), ref _otherGrids, approx: true, includeMap: false);
+        for (var i = _otherGrids.Count - 1; i >= 0; i--) {
+            var other = _otherGrids[i].Owner;
+            if (other == gridUid) {
+                _otherGrids.RemoveAt(i);
+                continue;
+            }
+
+            var toView = _transformSystem.GetWorldMatrix(other) * _viewFromWorld;
+            _otherGridFrames[other] = (toView, _levelSystem.GetZ(other), _levelSystem.IsHosted(other) ? 1 : 0);
+        }
+    }
+
+    private void AddGridChildren(EntityUid gridUid) {
+        using var children = _xformQuery.GetComponent(gridUid).ChildEnumerator;
+        while (children.MoveNext(out var child)) {
+            if (_spriteQuery.HasComponent(child))
+                EntitiesInView.Add(child);
+        }
+    }
+
+    private static Box2 BoundsOf(Box2 box, Matrix3x2 matrix) {
+        var a = Vector2.Transform(box.BottomLeft, matrix);
+        var b = Vector2.Transform(box.BottomRight, matrix);
+        var c = Vector2.Transform(box.TopLeft, matrix);
+        var d = Vector2.Transform(box.TopRight, matrix);
+        return new Box2(Vector2.Min(Vector2.Min(a, b), Vector2.Min(c, d)), Vector2.Max(Vector2.Max(a, b), Vector2.Max(c, d)));
+    }
+
+    /// <summary>Sprites added from index first are on this grid</summary>
+    private void TagGrid(int first, EntityUid gridUid, Matrix3x2? toView, int rank) {
+        for (var i = first; i < _spriteContainer.Count; i++) {
+            var sprite = _spriteContainer[i];
+            sprite.GridUid = gridUid;
+            sprite.GridToView = toView;
+            sprite.GridRank = rank;
+        }
+    }
+
+    /// <summary>
+    /// If a view point (the centre of a sprite of another grid) is on a tile the eye sees. The eye grid's tile there
+    /// decides, or the see-through place with no tile of it.
+    /// </summary>
+    private bool ViewPointSeen(Vector2 viewPos, ViewAlgorithm.Tile?[,] tiles, TileRef eyeTile) {
+        var tile = new Vector2i((int)MathF.Floor(viewPos.X + 0.5f), (int)MathF.Floor(viewPos.Y + 0.5f));
+        var index = tile - eyeTile.GridIndices + _tileInfoEyeIndex;
+        if (index.X < 0 || index.Y < 0 || index.X >= tiles.GetLength(0) || index.Y >= tiles.GetLength(1))
+            return false;
+
+        return tiles[index.X, index.Y]?.IsVisible is true;
+    }
+
+    private void CollectOtherGridTurfs(Entity<MapGridComponent> other, ViewAlgorithm.Tile?[,] tiles, TileRef eyeTile, sbyte seeVis, SightFlags sight, Box2 viewAABB) {
+        var (toView, z, rank) = _otherGridFrames[other.Owner];
+        if (!Matrix3x2.Invert(toView, out var fromView))
+            return;
+
+        // The grid's tiles under the view; a drawn tile (x, y) has its centre at grid point (x, y)
+        var local = BoundsOf(viewAABB, fromView).Enlarged(1f).Translated(new Vector2(0.5f));
+        var shown = viewAABB.Enlarged(1f);
+        var tileRefs = _mapSystem.GetLocalTilesIntersecting(other.Owner, other.Comp, local);
+        while (tileRefs.MoveNext(out var tileRef)) {
+            var tilePos = tileRef.GridIndices;
+            var viewPos = Vector2.Transform((Vector2)tilePos, toView);
+            if (!shown.Contains(viewPos))
+                continue;
+            if ((sight & SightFlags.SeeTurfs) == 0 && !ViewPointSeen(viewPos, tiles, eyeTile))
+                continue;
+
+            var tValue = 0;
+            var first = _spriteContainer.Count;
+            ProcessIconComponents(TurfIconToDraw(tilePos, z, (uint)tileRef.Tile.TypeId), (Vector2)tilePos - new Vector2(0.5f), EntityUid.Invalid, false,
+                ref tValue, _spriteContainer, seeVis, turfCoords: new Vector3(tilePos.X, tilePos.Y, z),
+                flick: _appearanceSystem.GetTurfFlick(tilePos.X, tilePos.Y, z));
+            TagGrid(first, other.Owner, toView, rank);
+        }
+    }
+
+    private void CollectOtherGridEntity(EntityUid entity, DMISpriteComponent sprite, TransformComponent transform, ViewAlgorithm.Tile?[,] tiles, TileRef eyeTile, sbyte seeVis, SightFlags sight) {
+        if (transform.GridUid is not { } other || !_otherGridFrames.TryGetValue(other, out var frame))
+            return;
+
+        // Parented to its grid (IsVisible): the local place is the place in the grid's tiles
+        var local = transform.LocalPosition;
+        if ((sight & (SightFlags.SeeObjs | SightFlags.SeeMobs)) == 0 && !ViewPointSeen(Vector2.Transform(local, frame.ToView), tiles, eyeTile))
+            return;
+
+        var tValue = 0;
+        var first = _spriteContainer.Count;
+        ProcessIconComponents(sprite.Icon, local - new Vector2(0.5f), entity, false, ref tValue, _spriteContainer, seeVis,
+            flick: _appearanceSystem.GetMovableFlick(entity), boundOffset: sprite.BoundOffset,
+            sortPosition: local - new Vector2(0.5f), footprintRows: BoundRows(sprite.BoundSize));
+        TagGrid(first, other, frame.ToView, frame.Rank);
+    }
+
     private MapCoordinates GetLogicalMapCoordinates(EntityUid uid, TransformComponent transform) {
         var coords = _transformSystem.GetMapCoordinates(uid, transform);
         return _atomGlideSystem.TryGetLogicalPosition(uid, transform, out var logicalPosition)
@@ -1922,7 +2152,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         min -= new Vector2(margin);
         max += new Vector2(margin);
 
-        if (IsScalingOrRotating(iconMetaData.TransformToApply)) {
+        if (IsScalingOrRotating(iconMetaData.TransformToApply) || iconMetaData.GridToView != null) {
             var center = mainSize / 2;
             var extent = Vector2.Max(center - min, max - center);
             min = center - extent;
@@ -1944,6 +2174,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private Texture ProcessKeepTogether(DrawingHandleWorld handle, RendererMetaData iconMetaData, Vector2i size, Vector2 ktOffset) {
         //store the parent's transform, color, blend, and alpha - then clear them for drawing to the render target
         Matrix3x2 ktParentTransform = iconMetaData.TransformToApply;
+        Matrix3x2? ktParentGrid = iconMetaData.GridToView;
+        iconMetaData.GridToView = null;
         Color ktParentColor = iconMetaData.ColorToApply;
         float ktParentAlpha = iconMetaData.AlphaToApply;
         BlendMode ktParentBlendMode = iconMetaData.BlendMode;
@@ -1992,6 +2224,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         iconMetaData.ColorToApply = ktParentColor;
         iconMetaData.AlphaToApply = ktParentAlpha;
         iconMetaData.BlendMode = ktParentBlendMode;
+        iconMetaData.GridToView = ktParentGrid;
 
         _renderTargetPool.ReturnAtEndOfFrame(ktTexture);
         return ktTexture.Texture;
@@ -2013,7 +2246,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     /// <param name="pivot">The point the linear part applies about, in frame pixels. The frame centre if null.</param>
-    public static Matrix3x2 CalculateDrawingMatrix(Matrix3x2 transform, Vector2 pixelPosition, Vector2i frameSize, Vector2i renderTargetSize, Vector2? pivot = null) {
+    public static Matrix3x2 CalculateDrawingMatrix(Matrix3x2 transform, Vector2 pixelPosition, Vector2i frameSize, Vector2i renderTargetSize, Vector2? pivot = null, Matrix3x2? grid = null) {
         // BYOND's matrix translation (c, f) is a post-transform pixel offset; it must
         // not pass through the linear part, or scaled icons drift (e.g. a light overlay
         // scaled 2.5x with Translate(-32,-32) lands 48px off where DreamSeeker puts it).
@@ -2023,6 +2256,15 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         // The linear part applies about the pivot. Skew must not be split into rotate and scale.
         Vector2 centre = pivot ?? frameSize / 2;
+        if (grid is { } gridPixels) {
+            return Matrix3x2.CreateTranslation(-centre)
+                * transform
+                * Matrix3x2.CreateTranslation(centre)
+                * Matrix3x2.CreateTranslation(pixelPosition + translation)
+                * gridPixels
+                * CreateRenderTargetFlipMatrix(renderTargetSize, Vector2.Zero);
+        }
+
         return
             Matrix3x2.CreateTranslation(-centre)
             * transform

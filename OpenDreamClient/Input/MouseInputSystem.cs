@@ -14,6 +14,7 @@ using Robust.Shared.Configuration;
 using Robust.Shared.Input;
 using Robust.Shared.Input.Binding;
 using Robust.Shared.Map;
+using Robust.Shared.Map.Components;
 
 namespace OpenDreamClient.Input;
 
@@ -142,18 +143,40 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         if (underMouse == null)
             return null;
 
+        // The drawn view turns with the eye's grid when that grid is moved; a sprite of another grid has its own frame
+        var turned = !_dreamViewOverlay.MainViewIsWorld || underMouse.GridToView != null;
+        var spritePos = DreamViewOverlay.SpriteFrame(underMouse, _dreamViewOverlay.EngineToView(mapCoords.Position));
         if (underMouse.ClickUid == EntityUid.Invalid) { // A turf
-            var turf = GetTurfUnderMouse(mapCoords, out _);
+            var turf = turned && underMouse.GridUid.IsValid()
+                ? GetTurfOnGrid(underMouse.GridUid, spritePos, out _)
+                : GetTurfUnderMouse(mapCoords, out _);
             if (turf == null)
                 return null;
 
             return (turf.Value.Atom, turf.Value.IconPosition, false);
         } else {
-            var iconPosition = (Vector2i) ((mapCoords.Position - underMouse.Position) * _dreamInterfaceManager.IconSize);
+            var iconPosition = (Vector2i) (((turned ? spritePos : mapCoords.Position) - underMouse.Position) * _dreamInterfaceManager.IconSize);
             var reference = new ClientObjectReference(_entityManager.GetNetEntity(underMouse.ClickUid));
 
             return (reference, iconPosition, underMouse.IsScreen);
         }
+    }
+
+    /// <summary>The turf of a grid under a point in that grid's tiles, as the renderer places them</summary>
+    public (ClientObjectReference Atom, Vector2i IconPosition)? GetTurfOnGrid(EntityUid gridEntity, Vector2 local, out uint? turfId) {
+        turfId = null;
+        if (!_entityManager.TryGetComponent(gridEntity, out MapGridComponent? grid))
+            return null;
+
+        // Grid coordinates are half a meter off from entity coordinates
+        local += new Vector2(0.5f);
+        var position = new Vector2i((int)MathF.Floor(local.X), (int)MathF.Floor(local.Y));
+        if (!_mapSystem.TryGetTile(grid, position, out Tile tile) || tile.IsEmpty)
+            return null;
+
+        turfId = (uint)tile.TypeId;
+        Vector2i turfIconPosition = (Vector2i) ((local - position) * _dreamInterfaceManager.IconSize);
+        return (new(position, _levelSystem.GetZ(gridEntity)), turfIconPosition);
     }
 
     public (ClientObjectReference Atom, Vector2i IconPosition)? GetTurfUnderMouse(MapCoordinates mapCoords, out uint? turfId) {
