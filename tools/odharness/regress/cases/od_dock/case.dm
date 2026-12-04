@@ -342,5 +342,11 @@ var/obj/stepper/stepper
 	G.place(26, 26, 0)
 	var/turf/ship/door/D = port_facing(WEST)
 	G.dock(D, WEST, host_port, EAST, TRUE)
+
+	// A second ship may not dock over a docked one, not even by force
+	var/datum/od_grid/G2 = new(locate(25, 25, 1), locate(26, 26, 1))
+	G2.undock()
+	regress_log("over docked ship", "[G2.dock(locate(25, 25, G2.ship_z), WEST, host_port, EAST, TRUE)] [G2.dock_reason] [G2.docked]")
+	del G2
 	del G
 	regress_log("del docked", "[locate(11, 15, 1) == D] [D.z] [arrow.z]")
