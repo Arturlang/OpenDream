@@ -25,21 +25,22 @@ public class DreamObjectMovable : DreamObjectAtom {
 
     /// <summary>Mobs in this movable's contents, at any depth</summary>
     public void CollectContainedMobs(List<DreamObjectMob> mobs) {
-        if (_transformComponent.ChildCount == 0)
+        if (Inside is not { Count: > 0 } inside)
             return;
 
-        using var children = _transformComponent.ChildEnumerator;
-        while (children.MoveNext(out var child)) {
-            if (!AtomManager.TryGetMovableFromEntity(child, out var movable))
-                continue;
+        foreach (var movable in inside) {
             if (movable is DreamObjectMob mob)
                 mobs.Add(mob);
             movable.CollectContainedMobs(mobs);
         }
     }
-    // Made on first read of contents; it is a view of the transform's children
+
+    /// <summary>Movables with this as loc, in BYOND's contents order. Null until something comes in.</summary>
+    public ContentsOrder? Inside;
+
+    // Made on first read of contents; it is a view of Inside
     private MovableContentsList? _contents;
-    private MovableContentsList Contents => _contents ??= new(ObjectTree.List.ObjectDefinition, this, _transformComponent);
+    private MovableContentsList Contents => _contents ??= new(ObjectTree.List.ObjectDefinition, this);
     private string? _screenLoc;
     private DreamObjectParticles? _particles;
     private double? _boundX;
@@ -285,6 +286,10 @@ public class DreamObjectMovable : DreamObjectAtom {
         loc?.IncRef();
         Loc?.DecRef();
         Loc = loc;
+        if (oldLoc is DreamObjectMovable oldHolder)
+            oldHolder.Inside?.Leave(this);
+        if (loc is DreamObjectMovable newHolder)
+            (newHolder.Inside ??= new()).Enter(this);
         if (_coveredTurfs is { Count: > 0 } || _boundWidth != null || _boundHeight != null)
             UpdateCovering();
         if (TransformSystem == null)
@@ -292,14 +297,14 @@ public class DreamObjectMovable : DreamObjectAtom {
 
         // An opaque movable that goes on or off a turf changes what views see
         bool opaque = SpriteComponent?.Appearance?.Opacity ?? false;
-        if (oldMapCell?.Movables.Remove(this) == true && opaque)
+        if (oldMapCell?.Movables.Leave(this) == true && opaque)
             ViewCache.OpacityChanged();
 
         // The entity is gone when a container's deletion took it along. Only the references are left to update.
         if (_transformComponent.Deleted) {
             if (loc is DreamObjectTurf or DreamObjectMovable) {
                 if (loc is DreamObjectTurf deadTurf) {
-                    deadTurf.Cell.Movables.Add(this);
+                    deadTurf.Cell.Movables.Enter(this);
                     if (opaque)
                         ViewCache.OpacityChanged();
                 }
@@ -323,7 +328,7 @@ public class DreamObjectMovable : DreamObjectAtom {
                     TransformSystem.SetCoordinates((Entity, _transformComponent, _metaDataComponent), new EntityCoordinates(zLevelEntity, new Vector2(turf.X, turf.Y)));
                 }
 
-                turf.Cell.Movables.Add(this);
+                turf.Cell.Movables.Enter(this);
                 if (opaque)
                     ViewCache.OpacityChanged();
                 if (!_hasLocRef) {
