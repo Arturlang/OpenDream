@@ -403,6 +403,111 @@ def run_contextmenu(case, golden):
         return [f"{case}: probe: {e}"]
 
 
+def run_menuclose(case, golden):
+    """Clicks while the right-click menu is open (scenes/menuclose), sent through the input manager as OS mouse
+    buttons. OD's menu took every click outside it and did nothing: a left click left it open, a right click on
+    another tile did not open that tile's menu. Now a left click outside closes it and goes no further (Windows
+    menu rule, not recorded on BYOND); a right click elsewhere closes it and opens the menu of that place at once.
+    Esc, a verb picked, and a lost window focus close it too."""
+    p = Probe("odprobe")
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    fails = []
+
+    def log():
+        return events.read_text("utf-8", "replace") if events.exists() else ""
+
+    def wait_line(start, line, timeout=3.0):
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            got = log()[start:]
+            if line in got.splitlines():
+                return got
+            time.sleep(0.05)
+        return None
+
+    try:
+        s = p.wait_ready()
+        cx, cy = s["width"] / 2, s["height"] / 2
+        # Tiles 5,4 and 3,4, and 7,1: no turf there, and not under the crate's menu
+        crate, barrel, nothing = (cx + 32, cy), (cx - 32, cy), (cx + 96, cy + 96)
+        outside, other = (cx - 32, cy - 64), (cx, cy + 64)  # tiles 3,6 and 4,2
+
+        def names():
+            return [m["items"] for m in p.menus()]
+
+        def opened(label, at, want):
+            p.context_close()
+            p.mouse(*at, "right")
+            if names() != [want]:
+                fails.append(f"{case}: {label}: menus {names()}, want [{want}]")
+                return False
+            return True
+
+        # 1. A left click outside closes the menu. It does not reach Click(): the next click, with no menu, does.
+        if opened("right click on the crate", crate, ["crate", "floor"]):
+            start = len(log())
+            p.mouse(*outside, "left")
+            if names():
+                fails.append(f"{case}: left click outside: menus {names()} still open, want none")
+            p.mouse(*other, "left")
+            got = wait_line(start, "Click object=4,2")
+            if got is None:
+                fails.append(f"{case}: left click with no menu gave no Click(): {log()[start:].splitlines()}")
+            elif "Click object=3,6" in got.splitlines():
+                fails.append(f"{case}: the left click that closed the menu also reached Click() (Windows menu: not)")
+
+        # 2. A right click on another tile: one menu, of that tile
+        if opened("right click on the crate", crate, ["crate", "floor"]):
+            p.mouse(*barrel, "right")
+            if names() != [["barrel", "floor"]]:
+                fails.append(f"{case}: right click on the barrel with the crate's menu open: menus {names()}, "
+                             f"want [['barrel', 'floor']]")
+
+        # 3. A right click on a place with nothing to list only closes it
+        if opened("right click on the crate", crate, ["crate", "floor"]):
+            p.mouse(*nothing, "right")
+            if names():
+                fails.append(f"{case}: right click where nothing is listed: menus {names()}, want none")
+
+        # 4. Esc closes it
+        if opened("right click on the crate", crate, ["crate", "floor"]):
+            p.keys("{ESC}")
+            if names():
+                fails.append(f"{case}: Esc: menus {names()}, want none")
+
+        # 5. A verb picked runs and closes both menus
+        if opened("right click on the crate", crate, ["crate", "floor"]):
+            start = len(log())
+            p.keys("{DOWN}{RIGHT}{ENTER}")
+            if wait_line(start, "call=Poke crate") is None:
+                fails.append(f"{case}: Poke picked on the crate did not run: {log()[start:].splitlines()}")
+            if names():
+                fails.append(f"{case}: verb picked: menus {names()}, want none")
+
+        # 6. With the verb submenu open, a left click outside closes both
+        if opened("right click on the crate", crate, ["crate", "floor"]):
+            p.context_item(0)
+            if len(names()) != 2:
+                fails.append(f"{case}: crate's verbs: menus {names()}, want the menu and its submenu")
+            p.mouse(*outside, "left")
+            if names():
+                fails.append(f"{case}: left click outside the submenu: menus {names()}, want none")
+
+        # 7. The window loses focus: closed
+        if opened("right click on the crate", crate, ["crate", "floor"]):
+            p.send("window_focus", "false")  # handled with the next frame's window events
+            t0 = time.time()
+            while names() and time.time() - t0 < 2:
+                time.sleep(0.05)
+            if names():
+                fails.append(f"{case}: window lost focus: menus {names()}, want none")
+            p.send("window_focus", "true")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def run_sayfocus(case, golden):
     """A hidden skin window shown with winset takes keyboard focus, as BYOND (scenes/sayfocus, TGMC's say box). OD
     showed the window but left focus on the map: T opened the say box, but keys still moved the mob and Esc did
@@ -2012,7 +2117,7 @@ def run_tguiscale(case, golden):
 CASES = {"tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
-         "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
+         "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "menuclose": run_menuclose,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
          "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
          "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
