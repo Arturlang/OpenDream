@@ -157,6 +157,17 @@ internal partial class DreamViewOverlay {
         }
 
         ViewAlgorithm.CalculateVisibility(newTileInfo);
+
+        // The eye grid's opacity hides only its own tiles: a place with no tile of it is always seen. Its walls do
+        // not cast shadows on the outside (SS14 shades by sight lines across grids; not done yet). The shadows were
+        // cut in this grid's tiles, so the outside showed black cells in a zigzag.
+        if (fillEmpty) {
+            foreach (var tile in newTileInfo) {
+                if (tile is { NoTile: true })
+                    tile.Visibility |= ViewAlgorithm.VisibilityFlags.Normal;
+            }
+        }
+
         _tileInfo = newTileInfo;
         _tileInfoFilled = fillEmpty;
         _tileInfoDirty = false;

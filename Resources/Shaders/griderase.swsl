@@ -1,0 +1,7 @@
+// Makes the pixels it covers transparent: the host under a shuttle grid's tiles (DreamViewOverlay.EraseUnderGrids)
+light_mode unshaded;
+blend_mode none;
+
+void fragment() {
+    COLOR = vec4(0.0, 0.0, 0.0, 0.0);
+}

@@ -4,7 +4,11 @@ angle set from DM. Checked from frame dumps (the window's pixels) and probe pick
 shuttleout: eye on level 1. The ship's marks are where its transform puts them at 0, 90 and 30 degrees, the crate
     keeps its tile, picks find the crate and a ship turf, and in flight the ship moves between server ticks.
 shuttleboard: eye on the ship. The ship stays upright and still on screen while level 1's marks move and turn; the
-    wall hides the tile behind it; picks find a ship turf and a level 1 turf.
+    wall hides the tile behind it; picks find a ship turf and a level 1 turf; the outside of the ship has no black
+    cells (the ship's own walls do not shade the host).
+shuttlefly: scenes/shuttlefly, a /datum/od_grid flown by set_input. A set flight ends at the pose that this file's copy
+    of the flight model (OpenDreamRuntime/Map/GridFlight.cs) gives; on board the host's beacons are where that pose
+    puts them; the ship hides host atoms on a higher plane under it, on board and from outside; key to pixel of a turn.
 """
 import math, time
 from pathlib import Path
@@ -147,8 +151,27 @@ def check_board(pose):
         x, y = shot.expect(MOB_SHIP, (6, 4))
         if shot.px[int(x), int(y)] == COLOURS["shipfloor"]:
             fails.append("tile 6,4 behind the wall is drawn")
+        black = black_outside(shot, MOB_SHIP, (1.5, 1.5, 6.5, 5.5), 5)
+        if black:
+            fails.append(f"{black} black pixels outside the ship within 5 tiles (shadow of its own walls)")
         return fails
     return check
+
+
+def black_outside(shot, eye, ship_box, radius):
+    """Black pixels within radius tiles of the eye that are off the ship's tiles (ship_box in the eye's frame)"""
+    m, t = shot.at("mob"), shot.scale()
+    count = 0
+    for py in range(int(m[1] - radius * t), int(m[1] + radius * t), 3):
+        for px in range(int(m[0] - radius * t), int(m[0] + radius * t), 3):
+            vx, vy = eye[0] + (px - m[0]) / t, eye[1] - (py - m[1]) / t
+            if math.hypot(vx - eye[0], vy - eye[1]) > radius:
+                continue
+            if ship_box[0] - 0.1 <= vx <= ship_box[2] + 0.1 and ship_box[1] - 0.1 <= vy <= ship_box[3] + 0.1:
+                continue
+            if 0 <= px < shot.size[0] and 0 <= py < shot.size[1] and shot.px[px, py] == (0, 0, 0):
+                count += 1
+    return count
 
 
 def rt_point(p, shot, wx, wy):
@@ -261,3 +284,286 @@ def run_shuttleboard(case, golden, odh, Probe, ProbeError):
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
+
+
+# scenes/shuttlefly
+FLY_COLOURS = {"mob": (255, 255, 255), "nose": (0xF0, 0xE0, 0x00), "seat": (0xA0, 0x60, 0x20),
+               "crate": (0xFF, 0x80, 0x00), "beacon": (0x00, 0xA0, 0x00), "hostobj": (0xE0, 0x00, 0xE0),
+               "hostmob": (0x00, 0xE0, 0xE0)}
+FLY_PIVOT = (23, 22)  # Centre of the ship's turfs 20,20 to 26,24: the datum's pivot
+FLY_SEAT = (23, 22)  # The player's ship turf
+FLY_LEAVE = (23, 15)  # The player's host turf after "leave"
+FLY_BEACONS = [(x, y) for x in range(4, 45, 8) for y in range(4, 45, 8)]
+FLY_TUNING = dict(thrust=3.0, turn_thrust=90.0, max_speed=8.0, max_turn=60.0, damping=0.05, brake=1.5)
+FLY_SCRIPT = [(20, 1, 0, 0, 0), (10, 0, 0, 1, 0), (10, 1, 0, 0, 0), (10, 0, 1, 0, 0), (30, 0, 0, 0, 1)]  # scene.dm
+
+
+class FlyShot(Shot):
+    def __init__(self, path):
+        global COLOURS
+        old, COLOURS = COLOURS, FLY_COLOURS
+        try:
+            super().__init__(path)
+        finally:
+            COLOURS = old
+        self.path = path
+
+    def count(self, name):
+        want = FLY_COLOURS[name]
+        w, h = self.size
+        return sum(1 for y in range(0, h, 2) for x in range(0, w, 2) if self.px[x, y] == want)
+
+    def blobs(self, name):
+        """Centres of the connected areas of a colour (20 pixels or more)"""
+        want = FLY_COLOURS[name]
+        w, h = self.size
+        seen, out = set(), []
+        for y in range(h):
+            for x in range(w):
+                if (x, y) in seen or self.px[x, y] != want:
+                    continue
+                stack, pts = [(x, y)], []
+                seen.add((x, y))
+                while stack:
+                    a, b = stack.pop()
+                    pts.append((a, b))
+                    for c, d in ((a + 1, b), (a - 1, b), (a, b + 1), (a, b - 1)):
+                        if 0 <= c < w and 0 <= d < h and (c, d) not in seen and self.px[c, d] == want:
+                            seen.add((c, d))
+                            stack.append((c, d))
+                if len(pts) >= 20:
+                    out.append((sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)))
+        return out
+
+
+def fly_step(s, inp, dt):
+    """One tick of GridFlight.Step (OpenDreamRuntime/Map/GridFlight.cs). s: [x, y, angle, vx, vy, w]."""
+    x, y, a, vx, vy, w = s
+    forward, strafe, turn, brake = inp
+    t = FLY_TUNING
+    sin, cos = math.sin(math.radians(a)), math.cos(math.radians(a))
+    to_ship = lambda v: (v[0] * cos + v[1] * sin, -v[0] * sin + v[1] * cos)
+    to_host = lambda v: (v[0] * cos - v[1] * sin, v[0] * sin + v[1] * cos)
+    sign = lambda v: (v > 0) - (v < 0)
+    if brake > 0:
+        b = min(brake, 1) * t["brake"]
+        if (vx, vy) != (0, 0):
+            lx, ly = to_ship((vx, vy))
+            cx, cy = to_host((-sign(lx) * t["thrust"] * b, -sign(ly) * t["thrust"] * b))
+            cx, cy = cx * dt, cy * dt
+            if math.hypot(cx, cy) >= math.hypot(vx, vy):
+                vx = vy = 0.0
+            else:
+                vx, vy = vx + cx, vy + cy
+        if w != 0:
+            c = t["turn_thrust"] * b * dt
+            w = 0.0 if abs(w) <= c else w - sign(w) * c
+    wx, wy = strafe, forward
+    if (wx, wy) != (0, 0):
+        n = math.hypot(wx, wy)
+        k = t["thrust"] * n / max(abs(wx), abs(wy))
+        fx, fy = wx * k, wy * k
+        lv = to_ship((vx, vy))
+        fn = math.hypot(fx, fy)
+        mwx, mwy = fx / fn * t["max_speed"], fy / fn * t["max_speed"]
+        px_, py_ = (mwx - lv[0]) / dt, (mwy - lv[1]) / dt
+        pn = math.hypot(px_, py_)
+        final = (0.0, 0.0)
+        if pn > 0:
+            dx, dy = px_ / pn, py_ / pn
+            d = fx * dx + fy * dy
+            final = (d * dx, d * dy)
+            if math.hypot(*lv) >= t["max_speed"] and fx * lv[0] + fy * lv[1] > 0:
+                final = (0.0, 0.0)
+            if math.hypot(*final) > pn:
+                final = (px_, py_)
+        hx, hy = to_host(final)
+        vx, vy = vx + hx * dt, vy + hy * dt
+    if turn != 0:
+        acc = max((-t["max_turn"] - w) / dt, min((t["max_turn"] - w) / dt, t["turn_thrust"] * turn))
+        w += acc * dt
+    keep = max(0.0, min(1.0, 1 - dt * t["damping"]))
+    vx, vy, w = vx * keep, vy * keep, w * keep
+    return [x + vx * dt, y + vy * dt, (a + w * dt) % 360, vx, vy, w]
+
+
+def fly_expected(start, dt):
+    s = [start[0], start[1], start[2], 0.0, 0.0, 0.0]
+    for ticks, forward, strafe, turn, brake in FLY_SCRIPT:
+        for _ in range(ticks):
+            s = fly_step(s, (forward, strafe, turn, brake), dt)
+    return s
+
+
+def fly_log(after):
+    """Lines of world.log in the scene's server log after a marker line count"""
+    path = Path(__file__).resolve().parent.parent / "out" / "scene_od_server.log"
+    lines = path.read_text("utf-8", "replace").splitlines() if path.exists() else []
+    return lines[after:]
+
+
+def wait_log(prefix, after, timeout):
+    end = time.time() + timeout
+    while time.time() < end:
+        for ln in fly_log(after):
+            if f"world.log: {prefix}" in ln:
+                return ln.split(f"world.log: {prefix}", 1)[1].split()
+        time.sleep(0.1)
+    return None
+
+
+def fly_host_to_ship(pose, h):
+    """A host point in the ship's frame (pivot FLY_PIVOT at pose (x, y, angle))"""
+    v = rot(-pose[2], (h[0] - pose[0], h[1] - pose[1]))
+    return (FLY_PIVOT[0] + v[0], FLY_PIVOT[1] + v[1])
+
+
+def fly_ship_to_host(pose, v):
+    r = rot(pose[2], (v[0] - FLY_PIVOT[0], v[1] - FLY_PIVOT[1]))
+    return (pose[0] + r[0], pose[1] + r[1])
+
+
+def fly_shot(p, frames=3):
+    p.framedump(frames, frames)
+    files = sorted((p.dir / "framedump").glob("*.png"))
+    return FlyShot(files[-1]) if files else None
+
+
+def run_shuttlefly(case, golden, odh, Probe, ProbeError):
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "shuttlefly", 624, 647, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        # The set flight, on board. The server's end pose against the flight model here (20 ticks a second).
+        mark = len(fly_log(0))
+        p.command("script")
+        start = wait_log("script start", mark, 10)
+        done = wait_log("script done", mark, 15)
+        if not start or not done:
+            return [f"{case}: the set flight did not start or end"]
+        want = fly_expected((float(start[1]), float(start[2]), float(start[3])), 0.05)
+        got = [float(x) for x in done[1:6]]
+        print(f"  {case}: flight end {got[0]:.3f},{got[1]:.3f} {got[2]:.2f} deg, model {want[0]:.3f},{want[1]:.3f} "
+              f"{want[2]:.2f} deg; ticks {(float(done[0]) - float(start[0])) * 2:.0f}")
+        if math.hypot(got[0] - want[0], got[1] - want[1]) > 0.05 or angle_diff(got[2], want[2]) > 0.5:
+            fails.append(f"{case}: flight ended at {got[:3]}, the model gives {[round(x, 3) for x in want[:3]]}")
+        if got[3] != 0 or got[4] != 0:
+            fails.append(f"{case}: not stopped after the brake: speed {got[3]}, turn {got[4]}")
+        end = (got[0], got[1], got[2])
+
+        # On board after the flight: the ship upright, each beacon in view where the end pose puts it
+        def board_check(shot):
+            f = []
+            nose, seat = shot.at("nose"), shot.at("mob")
+            want_nose = shot.expect(FLY_SEAT, (23, 24))
+            if nose is None or dist(nose, want_nose) > TOL_PX:
+                f.append(f"nose at {nose}, want {want_nose} (ship upright)")
+            blobs = shot.blobs("beacon")
+            for b in FLY_BEACONS:
+                v = fly_host_to_ship(end, b)
+                if abs(v[0] - FLY_SEAT[0]) > 7.5 or abs(v[1] - FLY_SEAT[1]) > 7.5:
+                    continue
+                if 19.4 <= v[0] <= 26.6 and 19.4 <= v[1] <= 24.6:
+                    continue  # under the ship
+                w = shot.expect(FLY_SEAT, v)
+                near = min(blobs, key=lambda c: dist(c, w)) if blobs else None
+                if near is None or dist(near, w) > TOL_PX:
+                    f.append(f"beacon {b} at {near}, want {w[0]:.1f},{w[1]:.1f}")
+            black = black_outside(shot, FLY_SEAT, (19.5, 19.5, 26.5, 24.5), 6)
+            if black:
+                f.append(f"{black} black pixels outside the ship")
+            return f
+
+        shot, f = wait_fly(p, board_check)
+        fails += [f"{case}: on board after the flight: {x}" for x in f]
+
+        # The ship over host atoms on plane 5 (it is on plane 0): they do not show through it
+        p.command("pose 30 22 30")
+        over = (30, 22, 30)
+
+        def board_over(shot):
+            f = [f"{n} drawn ({shot.count(n)} px) under the ship" for n in ("hostobj", "hostmob") if shot.count(n)]
+            nose = shot.at("nose")
+            if nose is None or dist(nose, shot.expect(FLY_SEAT, (23, 24))) > TOL_PX:
+                f.append("ship not upright on screen")
+            return f
+
+        shot, f = wait_fly(p, board_over)
+        fails += [f"{case}: on board over host atoms: {x}" for x in f]
+        if shot is not None:
+            Path(p.dir / "shuttlefly_board_over.png").write_bytes(Path(shot.path).read_bytes())
+
+        p.command("leave")
+
+        def out_over(shot):
+            f = [f"{n} drawn ({shot.count(n)} px) under the ship" for n in ("hostobj", "hostmob") if shot.count(n)]
+            seat, want = shot.at("seat"), None
+            if shot.at("mob") is not None:
+                want = shot.expect(FLY_LEAVE, fly_ship_to_host(over, (23, 22)))
+            if seat is None or want is None or dist(seat, want) > TOL_PX:
+                f.append(f"seat at {seat}, want {want}")
+            return f
+
+        shot, f = wait_fly(p, out_over)
+        fails += [f"{case}: outside, ship over host atoms: {x}" for x in f]
+        if shot is not None:
+            Path(p.dir / "shuttlefly_out_over.png").write_bytes(Path(shot.path).read_bytes())
+            # The mouse finds the ship's seat there, not the host obj under it on a higher plane
+            got = pick_at(p, shot, shot.at("seat"))
+            if got.get("name") != "seat":
+                fails.append(f"{case}: pick on the seat over the host obj gives {got}")
+            # And the host mob at the ship's edge tile (31,22 is under ship tile 24,22)
+            got = pick_at(p, shot, shot.expect(FLY_LEAVE, (31, 22)))
+            if got.get("name") == "hostmob":
+                fails.append(f"{case}: pick on the ship over the host mob gives {got}")
+
+        # Ship away: the host atoms show (the check above can see them)
+        p.command("pose 23 22 0")
+
+        def out_away(shot):
+            f = []
+            for n, h in (("hostobj", (30, 22)), ("hostmob", (31, 22))):
+                at = shot.at(n)
+                want = shot.expect(FLY_LEAVE, h) if shot.at("mob") else None
+                if at is None or want is None or dist(at, want) > TOL_PX:
+                    f.append(f"{n} at {at}, want {want}")
+            return f
+
+        shot, f = wait_fly(p, out_away)
+        fails += [f"{case}: outside, ship away: {x}" for x in f]
+
+        # Key to pixel of a turn, on board (reported; machine load moves it)
+        p.command("board")
+        time.sleep(0.5)
+        firsts = []
+        for _ in range(3):
+            p.command("pose 23 22 0")
+            time.sleep(0.6)
+            p.framedump(40, 40, "turnpulse")
+            files = sorted((p.dir / "framedump").glob("*.png"))
+            if len(files) > 1:
+                firsts.append(float(files[1].stem.split("_")[1]))
+            time.sleep(1.8)
+        if firsts:
+            firsts.sort()
+            print(f"  {case}: key to first pixel of a turn {firsts[len(firsts) // 2]:.0f} ms (of {firsts})")
+            if firsts[len(firsts) // 2] > 400:
+                fails.append(f"{case}: key to first pixel {firsts} ms")
+        p.command("pose 23 22 0")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def wait_fly(p, check, timeout=4.0):
+    end = time.time() + timeout
+    fails = ["no frame"]
+    while time.time() < end:
+        shot = fly_shot(p)
+        if shot is not None and "mob" in shot.found:
+            fails = check(shot)
+            if not fails:
+                return shot, []
+        time.sleep(0.1)
+    return (shot if "shot" in locals() else None), fails

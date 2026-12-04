@@ -212,7 +212,8 @@ internal static class TestProbeHook {
                         _pendingWatchId = id;
                         break;
                     case "framedump":
-                        // framedump N [max kept]: the window's pixels for the next N frames into framedump/; one reply at the end
+                        // framedump N [max kept] [command]: the window's pixels for the next N frames into framedump/; one
+                        // reply at the end. A command runs as the clock starts: the dump's times are from it (key to pixel).
                         foreach (var kept in _dumpKept)
                             kept.Image.Dispose();
                         _dumpKept.Clear();
@@ -223,6 +224,8 @@ internal static class TestProbeHook {
                         _dumpGot = 0;
                         _dumpClock.Restart();
                         _pendingDumpId = id;
+                        if (parts.Length > 4)
+                            interfaceManager.RunCommand(string.Join('\t', parts[4..]));
                         break;
                     case "mousemap":
                         // Show the mouse map in place of the map (again: the map), for a screenshot of the click areas

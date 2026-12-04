@@ -1,0 +1,195 @@
+// Shuttle grids, stage 3 (OD only): fly a small ship by hand over a host level.
+// Keys as SS14's defaults: W/S thrust forward/back, A/D strafe left/right, Q/E turn left/right, Space brake.
+// "Forward" is the ship's own north (the nose, yellow). The view turns with the ship while you are on board.
+// Verbs: leave (stand on the host and watch), board (back to the seat), script (a set flight, for the tests),
+// pose x y angle (put the ship there, stopped), stop.
+// Host: space, green beacons every 8 tiles, grey wall blocks, a magenta obj (plane 5, layer 10) and a cyan mob at
+// 30,22 under the scripted path. Ship: turfs 20,20 to 26,24 of level 1 made into a /datum/od_grid (ship_z 2).
+/world
+	maxx = 48
+	maxy = 48
+	maxz = 1
+	fps = 20
+	view = 9
+	turf = /turf/space
+	mob = /mob/pilot
+
+/turf/space
+	icon = 'tiles.dmi'
+	icon_state = "space"
+
+/turf/beacon
+	icon = 'tiles.dmi'
+	icon_state = "beacon"
+
+/turf/hostwall
+	icon = 'tiles.dmi'
+	icon_state = "hostwall"
+	density = 1
+	opacity = 1
+
+/turf/ship
+	icon = 'tiles.dmi'
+	icon_state = "floor"
+
+/turf/ship/wall
+	icon_state = "wall"
+	density = 1
+	opacity = 1
+
+/turf/ship/glass
+	icon_state = "glass"
+	density = 1
+
+/turf/ship/nose
+	icon_state = "nose"
+	density = 1
+
+/obj/seat
+	icon = 'tiles.dmi'
+	icon_state = "seat"
+	layer = 2.5
+
+/obj/crate
+	icon = 'tiles.dmi'
+	icon_state = "crate"
+
+// Host atoms on a higher plane than the ship's floor: the ship must still draw over them
+/obj/hostobj
+	icon = 'tiles.dmi'
+	icon_state = "hostobj"
+	plane = 5
+	layer = 10
+
+/mob/hostmob
+	icon = 'tiles.dmi'
+	icon_state = "hostmob"
+	plane = 5
+
+/mob/pilot
+	icon = 'tiles.dmi'
+	icon_state = "mob"
+	layer = 5
+	plane = 1
+
+/obj/status
+	screen_loc = "1,1"
+	maptext_width = 480
+	maptext_height = 32
+	plane = 20
+
+var/datum/od_grid/ship
+var/obj/status/status_text = new
+var/list/held = list()
+
+/proc/build()
+	for(var/x = 4 to 44 step 8)
+		for(var/y = 4 to 44 step 8)
+			new /turf/beacon(locate(x, y, 1))
+	for(var/turf/T in block(locate(10, 30, 1), locate(12, 32, 1)))
+		new /turf/hostwall(T)
+	for(var/turf/T in block(locate(34, 10, 1), locate(35, 14, 1)))
+		new /turf/hostwall(T)
+	new /obj/hostobj(locate(30, 22, 1))
+	new /mob/hostmob(locate(31, 22, 1))
+
+	for(var/turf/T in block(locate(20, 20, 1), locate(26, 24, 1)))
+		if(T.x == 20 || T.x == 26 || T.y == 20 || T.y == 24)
+			new /turf/ship/wall(T)
+		else
+			new /turf/ship(T)
+	new /turf/ship/nose(locate(23, 24, 1))
+	new /turf/ship/glass(locate(22, 24, 1))
+	new /turf/ship/glass(locate(24, 24, 1))
+	new /turf/ship/glass(locate(20, 22, 1))
+	new /turf/ship/glass(locate(26, 22, 1))
+	new /obj/seat(locate(23, 22, 1))
+	new /obj/crate(locate(21, 21, 1))
+	ship = new /datum/od_grid(locate(20, 20, 1), locate(26, 24, 1))
+	ship.max_speed = 8
+	ship.thrust = 3
+	ship.turn_thrust = 90
+	ship.max_turn = 60
+
+/world/New()
+	..()
+	build()
+	spawn(0)
+		status_loop()
+
+/proc/status_loop()
+	while(1)
+		var/heading = round(ship.angle)
+		status_text.maptext = "<span style='color:#d8d8d8'>speed [round(ship.speed, 0.1)] t/s, heading [heading], turn [round(ship.angular_velocity)] deg/s, at [round(ship.x, 0.1)],[round(ship.y, 0.1)]</span>"
+		sleep(world.tick_lag)
+
+/mob/pilot/Login()
+	..()
+	loc = locate(23, 22, ship.ship_z)
+	client.screen += status_text
+
+// Keys (the skin sends every key down and up)
+/client/verb/KeyDown(key as text)
+	set instant = 1
+	set hidden = 1
+	held[lowertext(key)] = 1
+	apply_keys()
+
+/client/verb/KeyUp(key as text)
+	set instant = 1
+	set hidden = 1
+	held -= lowertext(key)
+	apply_keys()
+
+/proc/key_held(k)
+	return held[k] ? 1 : 0
+
+/proc/apply_keys()
+	var/forward = key_held("w") - key_held("s")
+	var/strafe = key_held("d") - key_held("a")
+	var/turn = key_held("q") - key_held("e")
+	ship.set_input(forward, strafe, turn, key_held("space"))
+
+/mob/verb/leave()
+	loc = locate(23, 15, 1)
+
+/mob/verb/board()
+	loc = locate(23, 22, ship.ship_z)
+
+/mob/verb/stop()
+	ship.set_input()
+	ship.set_velocity()
+
+/mob/verb/pose(x as num, y as num, a as num)
+	ship.set_input()
+	ship.place(x, y, a)
+	world.log << "pose [x] [y] [a]"
+
+// Key to pixel: a turn as a key starts it (the test runs it from the probe as the frame clock starts)
+/mob/verb/turnpulse()
+	world.log << "turnpulse [world.time]"
+	ship.set_input(turn = 1)
+	sleep(10)
+	ship.set_input(brake = 1)
+	sleep(20)
+	ship.set_input()
+
+// A set flight: each step is a number of ticks of one input. regress/shuttle_cases.py flies the same steps in its
+// copy of the flight model and checks the end pose.
+var/list/script_steps = list(
+	list(20, 1, 0, 0, 0),
+	list(10, 0, 0, 1, 0),
+	list(10, 1, 0, 0, 0),
+	list(10, 0, 1, 0, 0),
+	list(30, 0, 0, 0, 1))
+
+/mob/verb/script()
+	ship.set_input()
+	ship.place(23, 22, 0)
+	world.log << "script start [world.time] [ship.x] [ship.y] [ship.angle]"
+	for(var/list/step in script_steps)
+		ship.set_input(step[2], step[3], step[4], step[5])
+		for(var/i = 1 to step[1])
+			sleep(world.tick_lag)
+	ship.set_input()
+	world.log << "script done [world.time] [ship.x] [ship.y] [ship.angle] [ship.speed] [ship.angular_velocity]"
