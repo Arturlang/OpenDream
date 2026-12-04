@@ -33,9 +33,8 @@ public sealed class DreamObjectImage : DreamObject {
     private DreamList VisContents => _visContents ??= IsMutableAppearance
         ? ObjectTree.CreateList()
         : new DreamVisContentsList(ObjectTree.List.ObjectDefinition, PvsOverrideSystem, this);
-    private DreamList Filters => _filters ??= IsMutableAppearance
-        ? ObjectTree.CreateList()
-        : new DreamFilterList(ObjectTree.List.ObjectDefinition, this);
+    // A mutable_appearance's filters are in its appearance too, so they go with it into overlays and appearance
+    private DreamList Filters => _filters ??= new DreamFilterList(ObjectTree.List.ObjectDefinition, this);
     public readonly bool IsMutableAppearance;
     public MutableAppearance? MutableAppearance;
 
@@ -250,7 +249,7 @@ public sealed class DreamObjectImage : DreamObject {
 
                 // New() sets filters from the type's default. Do not make the list only to clear it.
                 if (_filters == null && (value.IsNull || valueList?.GetLength() == 0) &&
-                    (IsMutableAppearance || AtomManager.MustGetAppearance(this).Filters.Length == 0))
+                    (IsMutableAppearance ? MutableAppearance!.Filters.Count : AtomManager.MustGetAppearance(this).Filters.Length) == 0)
                     break;
 
                 Filters.Cut();

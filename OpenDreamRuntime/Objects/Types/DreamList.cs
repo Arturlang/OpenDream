@@ -1475,6 +1475,8 @@ public sealed class DreamVisContentsList : DreamList {
 // atom.filters list
 // Operates on an object's appearance
 public sealed class DreamFilterList(DreamObjectDefinition listDef, DreamObject owner) : DreamList(listDef, 0) {
+    private readonly List<DreamObjectFilter> _filterObjects = new();
+
     private DreamFilter CopyFilter(DreamFilter filter) {
         if (filter is DreamFilterColor color) {
             return new DreamFilterColor {
@@ -1568,16 +1570,42 @@ public sealed class DreamFilterList(DreamObjectDefinition listDef, DreamObject o
     }
 
     public override IEnumerable<DreamValue> EnumerateValues() {
-        ImmutableAppearance appearance = GetAppearance();
+        var filters = GetAppearance().Filters;
 
-        foreach (var filter in appearance.Filters) {
+        // The list keeps one object for each filter. A copy of the values (a for loop) then has live objects.
+        for (int i = 0; i < filters.Length; i++) {
+            if (i < _filterObjects.Count && !_filterObjects[i].Deleted && _filterObjects[i].Filter == filters[i])
+                continue;
+
             DreamObjectFilter filterObject = ObjectTree.CreateObject<DreamObjectFilter>(ObjectTree.Filter);
-            filterObject.Filter = filter;
+            filterObject.Filter = filters[i];
             filterObject.AttachedTo = this;
-
-            yield return new DreamValue(filterObject);
-            filterObject.DecRef();
+            if (i < _filterObjects.Count) {
+                _filterObjects[i].DecRef();
+                _filterObjects[i] = filterObject;
+            } else {
+                _filterObjects.Add(filterObject);
+            }
         }
+
+        while (_filterObjects.Count > filters.Length) {
+            _filterObjects[^1].DecRef();
+            _filterObjects.RemoveAt(_filterObjects.Count - 1);
+        }
+
+        var values = new DreamValue[_filterObjects.Count];
+        for (int i = 0; i < values.Length; i++)
+            values[i] = new DreamValue(_filterObjects[i]);
+
+        return values;
+    }
+
+    protected override void HandleDeletion() {
+        foreach (var filterObject in _filterObjects)
+            filterObject.DecRef();
+
+        _filterObjects.Clear();
+        base.HandleDeletion();
     }
 
     public override void SetValue(DreamValue key, DreamValue value, bool allowGrowth = false) {
