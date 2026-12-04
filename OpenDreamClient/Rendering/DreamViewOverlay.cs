@@ -99,6 +99,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private readonly List<RendererMetaData> _spriteContainer = new();
 
     private readonly Dictionary<BlendMode, ShaderInstance> _blendModeInstances;
+    private readonly ShaderInstance _gridEraseInstance;
 
     private IRenderTexture? _mouseMapRenderTarget;
     private IRenderTexture? _baseRenderTarget;
@@ -128,7 +129,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             BlendAdd = "blend_add",
             BlendSubtract = "blend_subtract",
             BlendMultiply = "blend_multiply",
-            BlendInsetOverlay = "blend_inset_overlay";
+            BlendInsetOverlay = "blend_inset_overlay",
+            GridErase = "grid_erase";
     }
 
     public DreamViewOverlay(RenderTargetPool renderTargetPool) {
@@ -152,6 +154,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _srgbDecodeInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.SrgbDecode).InstanceUnique();
         ColorInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.Color).InstanceUnique();
         _edgeBleedInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.EdgeBleed).InstanceUnique();
+        _gridEraseInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.GridErase).InstanceUnique();
         _blendModeInstances = new(6) {
             {BlendMode.Default, _protoManager.Index<ShaderPrototype>(OdShaderId.BlendOverlay).InstanceUnique()}, //BLEND_DEFAULT (Same as BLEND_OVERLAY when there's no parent)
             {BlendMode.Overlay, _protoManager.Index<ShaderPrototype>(OdShaderId.BlendOverlay).InstanceUnique()}, //BLEND_OVERLAY
@@ -1978,6 +1981,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _viewGridRank = 0;
         _otherGrids.Clear();
         _otherGridFrames.Clear();
+        _footprintCount = 0;
         if (mapControlId == null)
             MainViewIsWorld = true;
     }
@@ -2011,8 +2015,94 @@ internal sealed partial class DreamViewOverlay : Overlay {
             }
 
             var toView = _transformSystem.GetWorldMatrix(other) * _viewFromWorld;
-            _otherGridFrames[other] = (toView, _levelSystem.GetZ(other), _levelSystem.IsHosted(other) ? 1 : 0);
+            var rank = _levelSystem.IsHosted(other) ? 1 : 0;
+            _otherGridFrames[other] = (toView, _levelSystem.GetZ(other), rank);
+            if (rank > 0)
+                AddFootprint(other, _otherGrids[i].Comp, toView);
         }
+
+        if (_viewGridRank > 0 && _otherGrids.Count > 0 && _entityManager.TryGetComponent(gridUid, out MapGridComponent? eyeGrid))
+            AddFootprint(gridUid, eyeGrid, Matrix3x2.Identity);
+    }
+
+    /// <summary>The tiles of a grid on another level's map (a shuttle), in rows, and its frame</summary>
+    private sealed class GridFootprint {
+        public Matrix3x2 ToView;
+        public Matrix3x2 FromView;
+        public readonly HashSet<Vector2i> Tiles = new();
+        public readonly List<(int Y, int X0, int X1)> Rows = new();
+    }
+
+    private readonly List<GridFootprint> _footprints = new();
+    private int _footprintCount;
+
+    /// <summary>If shuttle grids cover the host in this view: their footprints hide the host under them</summary>
+    public bool HasGridFootprints => _footprintCount > 0;
+
+    private void AddFootprint(EntityUid uid, MapGridComponent grid, Matrix3x2 toView) {
+        if (!Matrix3x2.Invert(toView, out var fromView))
+            return;
+        if (_footprintCount == _footprints.Count)
+            _footprints.Add(new GridFootprint());
+
+        var footprint = _footprints[_footprintCount++];
+        footprint.ToView = toView;
+        footprint.FromView = fromView;
+        footprint.Tiles.Clear();
+        footprint.Rows.Clear();
+        var tiles = _mapSystem.GetAllTilesEnumerator(uid, grid);
+        while (tiles.MoveNext(out var tileRef))
+            footprint.Tiles.Add(tileRef.Value.GridIndices);
+
+        foreach (var tile in footprint.Tiles) {
+            if (footprint.Tiles.Contains(tile - new Vector2i(1, 0)))
+                continue;
+
+            var end = tile.X;
+            while (footprint.Tiles.Contains(new Vector2i(end + 1, tile.Y)))
+                end++;
+            footprint.Rows.Add((tile.Y, tile.X, end));
+        }
+    }
+
+    /// <summary>
+    /// Makes the render target transparent under the tiles of the shuttle grids in view, so the host drawn so far does
+    /// not show over a ship on a higher plane. A drawn tile (x, y) of a grid is centred on its point (x, y).
+    /// </summary>
+    public void EraseUnderGrids(DrawingHandleWorld handle, Vector2i renderTargetSize, Vector2 positionOffset) {
+        handle.UseShader(_gridEraseInstance);
+        for (var i = 0; i < _footprintCount; i++) {
+            var footprint = _footprints[i];
+            handle.SetTransform(GridPixelMatrix(footprint.ToView, positionOffset, IconSize) * CreateRenderTargetFlipMatrix(renderTargetSize, Vector2.Zero));
+            foreach (var (y, x0, x1) in footprint.Rows) {
+                handle.DrawRect(new Box2((x0 - 0.5f + positionOffset.X) * IconSize, (y - 0.5f + positionOffset.Y) * IconSize,
+                    (x1 + 0.5f + positionOffset.X) * IconSize, (y + 0.5f + positionOffset.Y) * IconSize), Color.White);
+            }
+        }
+
+        handle.UseShader(null);
+    }
+
+    /// <summary>If a host sprite is under a shuttle tile (its centre; for the mouse map, which cannot erase)</summary>
+    public bool UnderGridFootprint(RendererMetaData sprite) {
+        if (_footprintCount == 0 || sprite.GridRank > 0 || sprite.IsScreen)
+            return false;
+
+        var centre = SpriteCentre(sprite);
+        for (var i = 0; i < _footprintCount; i++) {
+            var footprint = _footprints[i];
+            var local = Vector2.Transform(centre, footprint.FromView);
+            if (footprint.Tiles.Contains(new Vector2i((int)MathF.Floor(local.X + 0.5f), (int)MathF.Floor(local.Y + 0.5f))))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>The centre of a sprite's main tile in the view</summary>
+    private static Vector2 SpriteCentre(RendererMetaData sprite) {
+        var centre = sprite.Position + new Vector2(0.5f);
+        return sprite.GridToView is { } toView ? Vector2.Transform(centre, toView) : centre;
     }
 
     private void AddGridChildren(EntityUid gridUid) {
@@ -2042,14 +2132,18 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     /// <summary>
-    /// If a view point (the centre of a sprite of another grid) is on a tile the eye sees. The eye grid's tile there
-    /// decides, or the see-through place with no tile of it.
+    /// If a view point (the centre of a sprite of another grid of that rank) is on a tile the eye sees. The eye grid's
+    /// tile there decides, or the see-through place with no tile of it. For the host of the eye's grid (a lower rank)
+    /// all places in view are seen: the ship's tiles cover the host under them (EraseUnderGrids), and a host sprite
+    /// under a hidden ship tile still shows where it reaches past the hull.
     /// </summary>
-    private bool ViewPointSeen(Vector2 viewPos, ViewAlgorithm.Tile?[,] tiles, TileRef eyeTile) {
+    private bool ViewPointSeen(Vector2 viewPos, ViewAlgorithm.Tile?[,] tiles, TileRef eyeTile, int rank) {
         var tile = new Vector2i((int)MathF.Floor(viewPos.X + 0.5f), (int)MathF.Floor(viewPos.Y + 0.5f));
         var index = tile - eyeTile.GridIndices + _tileInfoEyeIndex;
         if (index.X < 0 || index.Y < 0 || index.X >= tiles.GetLength(0) || index.Y >= tiles.GetLength(1))
             return false;
+        if (rank < _viewGridRank)
+            return true;
 
         return tiles[index.X, index.Y]?.IsVisible is true;
     }
@@ -2068,7 +2162,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var viewPos = Vector2.Transform((Vector2)tilePos, toView);
             if (!shown.Contains(viewPos))
                 continue;
-            if ((sight & SightFlags.SeeTurfs) == 0 && !ViewPointSeen(viewPos, tiles, eyeTile))
+            if ((sight & SightFlags.SeeTurfs) == 0 && !ViewPointSeen(viewPos, tiles, eyeTile, rank))
                 continue;
 
             var tValue = 0;
@@ -2086,7 +2180,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         // Parented to its grid (IsVisible): the local place is the place in the grid's tiles
         var local = transform.LocalPosition;
-        if ((sight & (SightFlags.SeeObjs | SightFlags.SeeMobs)) == 0 && !ViewPointSeen(Vector2.Transform(local, frame.ToView), tiles, eyeTile))
+        if ((sight & (SightFlags.SeeObjs | SightFlags.SeeMobs)) == 0 && !ViewPointSeen(Vector2.Transform(local, frame.ToView), tiles, eyeTile, frame.Rank))
             return;
 
         var tValue = 0;

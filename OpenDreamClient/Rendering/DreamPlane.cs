@@ -76,9 +76,21 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             if (!Enabled) // Inside the RenderInRenderTarget() to ensure it gets cleared
                 return;
 
+            // The image starts one tile left of and below the view (the margin)
+            var positionOffset = -worldAABB.BottomLeft + Vector2.One;
+            // Shuttles hide the host under them on every plane: the host's world sprites sort first, then erase
+            var erase = overlay.HasGridFootprints;
+            var hostDrawn = false;
             foreach (var sprite in Sprites) {
-                // The image starts one tile left of and below the view (the margin)
-                var positionOffset = -worldAABB.BottomLeft + Vector2.One;
+                if (erase) {
+                    if (sprite.IsScreen || sprite.GridRank > 0) {
+                        if (hostDrawn)
+                            overlay.EraseUnderGrids(handle, mainRenderTarget.Size, positionOffset);
+                        erase = false;
+                    } else {
+                        hostDrawn = true;
+                    }
+                }
 
                 if (sprite.HasRenderSource) {
                     // A render_source with no render_target to match draws nothing
@@ -90,6 +102,9 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
 
                 overlay.DrawIcon(handle, mainRenderTarget.Size, sprite, positionOffset);
             }
+
+            if (erase && hostDrawn)
+                overlay.EraseUnderGrids(handle, mainRenderTarget.Size, positionOffset);
         }, new Color());
 
         if (_temporaryRenderTarget != null) {
@@ -154,6 +169,11 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
 
                 continue;
             }
+
+            // The host under a shuttle is hidden (DreamViewOverlay.EraseUnderGrids). The mouse map has every plane
+            // in one image, so it leaves out each host sprite whose centre is under a ship tile.
+            if (overlay.UnderGridFootprint(sprite))
+                continue;
 
             var texture = sprite.RenderedTexture;
             if (texture == null) {
