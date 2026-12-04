@@ -48,8 +48,9 @@ Read the numbers with care:
 A behaviour guard for speed work on movement. `locdiff/case.dm` does 400 seeded loc changes (turfs on two
 z-levels, null, containers, Move(), step(), x set, delete while inside, on and off a turf in one proc, hooks
 that move things) and logs loc, x/y/z, contents in order and locate()/range()/view() after each. The
-reference is OD's own old result, not BYOND's: BYOND lists objs before mobs in turf contents and OD does not
-(a parity gap), so the two runs part at once.
+reference is OD's own old result, not BYOND's: BYOND gives Crossed()/Uncrossed() in ref id order and OD does
+not, so the two runs part soon. A change that is meant to change the result needs a new `--ref` (the contents
+order change of 2026-12-04 did: objs before mobs, and contents of a container in nullspace).
 
 ## tgmc
 

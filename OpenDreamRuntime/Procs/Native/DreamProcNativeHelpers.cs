@@ -371,14 +371,12 @@ internal static partial class DreamProcNativeHelpers {
         if (depthValue is null || !depthValue.Value.TryGetValueAsInteger(out var depth))
             depth = bundle.DreamManager.WorldInstance.DefaultView.Range;
 
-        foreach (var atom in bundle.AtomManager.EnumerateAtoms(bundle.ObjectTree.Mob)) {
-            var mob = (DreamObjectMob)atom;
-
-            if (mob.X == centerPos.X && mob.Y == centerPos.Y)
+        // As hearers(), without the center and its contents (BYOND keeps a mob on the same turf as an obj center)
+        foreach (var mob in bundle.MapManager.GetMobsInRange(centerPos, depth)) {
+            if (mob == center || mob.Loc == center)
                 continue;
 
-            if (centerPos.Z == mob.Z && Math.Abs(centerPos.X - mob.X) <= depth && Math.Abs(centerPos.Y - mob.Y) <= depth &&
-                MobSeesPosition(bundle, mob, centerPos, ignoreLight))
+            if (MobSeesPosition(bundle, mob, centerPos, ignoreLight))
                 view.AddValue(new DreamValue(mob));
         }
 

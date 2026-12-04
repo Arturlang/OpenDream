@@ -119,6 +119,12 @@
 	for(var/i in 1 to 20)
 		new /obj/perf_obj(Box)
 		new /obj/perf_obj(BoxT)
+	// 20 objs and 3 mobs: an obj that comes in goes before the mobs
+	var/turf/Crowd = locate(1, 15, 1)
+	for(var/i in 1 to 20)
+		new /obj/perf_obj(Crowd)
+	for(var/i in 1 to 3)
+		new /mob/perf_mob(Crowd)
 	var/datum/perf_thing/D = new
 	var/datum/perf_thing/a/b/c/d/e/f/g/Deep = new
 	var/obj/perf_obj/O = new(locate(10, 10, 1))
@@ -176,6 +182,9 @@
 	PERF("mob loc to turf and back", MobHopper.loc = locate(7, 8, 1); MobHopper.loc = null)
 	PERF("obj loc turf to turf", Hopper.loc = locate(7, 7, 1); Hopper.loc = locate(8, 7, 1))
 	PERF("obj loc into obj and out", Hopper.loc = O; Hopper.loc = null)
+	PERF("obj loc to crowded turf and back", Hopper.loc = Crowd; Hopper.loc = null)
+	PERF("mob loc to crowded turf and back", MobHopper.loc = Crowd; MobHopper.loc = null)
+	PERF("for in crowded turf (23)", for(var/atom/movable/C in Crowd) x = C)
 	PERF("hearers(7) with a mob on a turf", MobHopper.loc = locate(9, 9, 1); x = hearers(7, locate(10, 10, 1)); MobHopper.loc = null)
 
 	// Text

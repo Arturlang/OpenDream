@@ -28,6 +28,8 @@
 		if (isnull(NewLoc))
 			return FALSE
 		if (loc == NewLoc)
+			// BYOND puts the mover at the end of its group in contents again
+			loc = NewLoc
 			return TRUE
 		if (!Dir && isturf(loc) && isturf(NewLoc))
 			var/new_dir = 0

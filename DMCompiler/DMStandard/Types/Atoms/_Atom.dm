@@ -102,7 +102,7 @@
 	proc/Uncross(atom/movable/O)
 		return TRUE
 
-	// Turf: Cross() of the turf, then of its contents from the top. Move() bumps the atom that refuses.
+	// Turf: Cross() of the turf, then of its contents in contents order (objs, then mobs). Move() bumps the atom that refuses.
 	proc/Enter(atom/movable/O, atom/oldloc)
 		if (istype(src, /area))
 			return src.Cross(O)
@@ -113,9 +113,7 @@
 			__od_set_blocker(O, src)
 			return FALSE
 
-		var/list/crossed = src.contents
-		for (var/i = crossed.len; i >= 1; i--)
-			var/atom/movable/content = crossed[i]
+		for (var/atom/movable/content in src)
 			// A movable from another turf whose bounds cover this one is asked by Move(), not here
 			if (content != O && content.loc == src && !(isturf(oldloc) && (content in oldloc)) && !content.Cross(O))
 				__od_set_blocker(O, content)
