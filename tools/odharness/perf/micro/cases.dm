@@ -81,6 +81,7 @@
 	var/obj/perf_obj/O = new(locate(10, 10, 1))
 	var/obj/perf_obj/Mover = new(locate(5, 5, 1))
 	var/obj/perf_obj/Hopper = new
+	var/mob/perf_mob/MobHopper = new
 	var/icon/I = icon('test.dmi', "grad")
 	var/image/Img = image('test.dmi', "solid")
 	var/matrix/M = matrix()
@@ -107,6 +108,9 @@
 	PERF("new/del obj on turf", del(new /obj/perf_obj(locate(3, 3, 1))))
 	PERF("new/del obj, null loc", del(new /obj/perf_obj))
 	PERF("obj loc to turf and back", Hopper.loc = locate(7, 7, 1); Hopper.loc = null)
+	// TGMC's /mob/oranges_ear: an invisible mob put on a turf for one hearers() call, then taken off
+	PERF("mob loc to turf and back", MobHopper.loc = locate(7, 8, 1); MobHopper.loc = null)
+	PERF("hearers(7) with a mob on a turf", MobHopper.loc = locate(9, 9, 1); x = hearers(7, locate(10, 10, 1)); MobHopper.loc = null)
 
 	// Text
 	PERF("string interpolate", x = "a[y]b")

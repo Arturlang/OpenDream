@@ -742,12 +742,43 @@ def load_report(res, base=None):
     return "\n".join(lines)
 
 
+def load_procs_report(phases, top=40):
+    """Proc self ms of each phase, OD beside BYOND (out/perf/load_procs_<engine>_<phase>.tsv), most OD time first.
+    Names lose "/proc" and "/verb" (BYOND leaves them out)."""
+    def read(engine, phase):
+        f = OUT / f"load_procs_{engine}_{phase}.tsv"
+        rows = {}
+        if f.exists():
+            for line in f.read_text("utf-8", "replace").splitlines():
+                name, _, ms = line.rpartition("\t")
+                if name:
+                    name = name.replace("/proc/", "/").replace("/verb/", "/")
+                    rows[name] = rows.get(name, 0.0) + float(ms or 0)
+        return rows
+
+    out = []
+    for phase in phases:
+        od, by = read("od", phase), read("byond", phase)
+        if not od and not by:
+            continue
+        out.append(f"\nproc self ms in {phase}: OD {sum(od.values()):.0f}, BYOND {sum(by.values()):.0f}"
+                   f" (OD procs {len(od)}, BYOND procs {len(by)})")
+        out.append(f"  {'OD ms':>8} {'BYOND ms':>9} {'OD/BY':>6} {'OD-BY':>7}  proc")
+        for name in sorted(set(od) | set(by), key=lambda n: -(od.get(n, 0) - by.get(n, 0)))[:top]:
+            o, b = od.get(name, 0.0), by.get(name, 0.0)
+            ratio = f"{o / b:6.1f}" if b > 0 else "     -"
+            out.append(f"  {o:8.1f} {b:9.1f} {ratio} {o - b:7.1f}  {name}")
+    return "\n".join(out)
+
+
 def cmd_load(a):
     """load [--client] [--engines od|byond,od] [--save NAME] [--baseline NAME] [--with NAME] [--trace PHASE]:
     --client connects one client that watches the place as an observer (the server then sends it the fight);
     --clients N connects N (OD only). --trace a,b samples the OD server for 10 s from the start of each phase;
     --alloc a,b captures its allocations the same way (out/perf/alloc_<phase>.nettrace, read with alloctop).
     --threads a,b writes the exact CPU of each server thread over 8 s of each phase (out/perf/load_<phase>_threads.txt).
+    --procs a,b: DM proc self time over each phase (BYOND world.Profile, OD __od_proc_profile), out/perf/
+    load_procs_<engine>_<phase>.tsv and a side by side table. Profiling slows both engines: do not --save such a run.
     --with NAME shows a saved run of the other engine beside this one (BYOND is run once, then kept)."""
     game = Path(opt(a, "--game", LOAD_GAME)).resolve()
     engines = opt(a, "--engines", "od").split(",")
@@ -757,15 +788,24 @@ def cmd_load(a):
     flag = game / "odtour_load_client.txt"
     clients = int(opt(a, "--clients", "1" if "--client" in a else "0"))
     flag.write_text(str(clients), "utf-8") if clients else flag.unlink(missing_ok=True)
+    procs_flag, proc_phases = game / "odtour_load_procs.txt", opt(a, "--procs", "")
+    procs_flag.write_text(f",{proc_phases},", "utf-8") if proc_phases else procs_flag.unlink(missing_ok=True)
     res = {}
     for e in engines:
         secs = load_compile(e, game, dme)
         if secs:
             print(f"{e}: compiled in {secs:.0f} s", flush=True)
+        for old in game.glob(f"load_procs_{e}_*.tsv"):
+            old.unlink()
         res[e] = load_run(e, game, dme, opt(a, "--trace", "").split(","), clients, opt(a, "--alloc", "").split(","),
                           opt(a, "--threads", "").split(","))
         res[e]["compile_s"] = secs
+        for got in game.glob(f"load_procs_{e}_*.tsv"):
+            shutil.copy(got, OUT / got.name)
         print(f"{e}: run took {res[e]['total_s']:.0f} s", flush=True)
+    procs_flag.unlink(missing_ok=True)
+    if proc_phases:
+        print(load_procs_report(proc_phases.split(",")))
     save("load", opt(a, "--save", f"latest_clients{clients}" if clients else "latest"), res)
     shown = dict(res)
     if "--with" in a:
@@ -777,7 +817,8 @@ def cmd_load(a):
 
 
 def main(a):
-    cmds = {"micro": cmd_micro, "tgmc": cmd_tgmc, "heap": cmd_heap, "profile": cmd_profile, "load": cmd_load}
+    cmds = {"micro": cmd_micro, "tgmc": cmd_tgmc, "heap": cmd_heap, "profile": cmd_profile, "load": cmd_load,
+            "procs": lambda b: print(load_procs_report(b[0].split(","), int(b[1]) if len(b) > 1 else 40))}
     if not a or a[0] not in cmds:
         raise SystemExit(__doc__)
     cmds[a[0]](a[1:])
