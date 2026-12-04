@@ -75,9 +75,9 @@ internal sealed partial class VerbMenuPopup : Popup {
                     var mapSystem = entitySystemManager.GetEntitySystem<MapSystem>();
                     var appearanceSystem = entitySystemManager.GetEntitySystem<ClientAppearanceSystem>();
 
-                    var mapId = new MapId(_target.TurfZ);
+                    var levelSystem = entitySystemManager.GetEntitySystem<DreamLevelSystem>();
                     var mapPos = new Vector2(_target.TurfX, _target.TurfY);
-                    if (!mapSystem.TryFindGridAt(mapId, mapPos, out var gridUid, out var grid)) {
+                    if (!levelSystem.TryGetTurfGrid(_target.TurfX, _target.TurfY, _target.TurfZ, out var gridUid, out var grid)) {
                         Logger.GetSawmill("opendream")
                             .Error($"Failed to get icon for {_target} when trying to debug its icon");
                         return;

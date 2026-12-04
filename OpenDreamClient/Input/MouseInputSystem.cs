@@ -29,6 +29,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     [Dependency] private ClientAppearanceSystem _appearanceSystem = default!;
     [Dependency] private IClyde _clyde = default!;
     [Dependency] private ILogManager _logManager = default!;
+    [Dependency] private DreamLevelSystem _levelSystem = default!;
     private ISawmill _sawmill = default!;
 
     private DreamViewOverlay? _dreamViewOverlay;
@@ -164,9 +165,8 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
             _mapSystem.TryGetTile(grid, position, out Tile tile);
             turfId = (uint)tile.TypeId;
             Vector2i turfIconPosition = (Vector2i) ((mapCoords.Position - position) * _dreamInterfaceManager.IconSize);
-            MapCoordinates worldPosition = _mapSystem.GridTileToWorld(gridEntity, grid, position);
 
-            return (new(position, (int)worldPosition.MapId), turfIconPosition);
+            return (new(position, _levelSystem.GetZ(gridEntity)), turfIconPosition);
         }
 
         turfId = null;

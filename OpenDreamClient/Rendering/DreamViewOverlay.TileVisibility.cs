@@ -72,6 +72,7 @@ internal partial class DreamViewOverlay {
         var populatedTiles = 0;
 
         var eyeWorldPos = _mapSystem.GridTileToWorld(gridUid, grid, eyeTile.GridIndices);
+        var eyeZ = _levelSystem.GetZ(gridUid);
         var tileRefs = _mapSystem.GetTilesEnumerator(gridUid, grid,
             Box2.CenteredAround(eyeWorldPos.Position, new Vector2(newTileInfo.GetLength(0), newTileInfo.GetLength(1))));
 
@@ -80,7 +81,7 @@ internal partial class DreamViewOverlay {
             var delta = tileRef.GridIndices - eyeTile.GridIndices;
             // While a turf's new appearance is on its way the tile keeps its last one. A tile left out here hid the
             // tile and the ones behind it from view until the appearance came: TGMC lighting flashed black wedges.
-            var appearance = TurfIconToDraw(tileRef.GridIndices, eyeWorldPos.MapId, (uint)tileRef.Tile.TypeId).Appearance;
+            var appearance = TurfIconToDraw(tileRef.GridIndices, eyeZ, (uint)tileRef.Tile.TypeId).Appearance;
             if (appearance == null)
                 continue;
 

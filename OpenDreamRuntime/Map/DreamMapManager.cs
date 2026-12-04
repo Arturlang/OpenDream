@@ -26,6 +26,8 @@ public sealed partial class DreamMapManager : IDreamMapManager {
     // Set in Initialize
     private ServerAppearanceSystem _appearanceSystem = default!;
     private SharedMapSystem _mapSystem = default!;
+    private SharedTransformSystem _transformSystem = default!;
+    private DreamLevelSystem _levelSystem = default!;
 
     public Vector2i Size { get; private set; }
     public int Levels => _levels.Count;
@@ -45,6 +47,8 @@ public sealed partial class DreamMapManager : IDreamMapManager {
     public void Initialize() {
         _appearanceSystem = _entitySystemManager.GetEntitySystem<ServerAppearanceSystem>();
         _mapSystem = _entitySystemManager.GetEntitySystem<MapSystem>();
+        _transformSystem = _entitySystemManager.GetEntitySystem<SharedTransformSystem>();
+        _levelSystem = _entitySystemManager.GetEntitySystem<DreamLevelSystem>();
 
         DreamObjectDefinition worldDefinition = _objectTree.World.ObjectDefinition;
 
@@ -185,7 +189,8 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         var level = _levels[turf.Z - 1];
         var turfId = appearance.MustGetId();
         var turfPos = new Vector2i(turf.X, turf.Y);
-        level.QueuedTileUpdates.Add( (turfPos, new Tile((int)turfId)) );
+        if (level.TileBounds is not { } bounds || InBounds(bounds, turfPos))
+            level.QueuedTileUpdates.Add( (turfPos, new Tile((int)turfId)) );
         if ((turf.Appearance?.Opacity ?? false) != appearance.Opacity)
             ViewCache.OpacityChanged();
         turf.Appearance = appearance;
@@ -329,7 +334,8 @@ public sealed partial class DreamMapManager : IDreamMapManager {
                 _mapSystem.CreateMap(mapId);
 
                 var grid = _mapSystem.CreateGridEntity(mapId);
-                Level level = new Level(z, grid, defaultTurfDef, DefaultArea, Size);
+                _levelSystem.SetLevel(grid, z, 0);
+                Level level = new Level(z, grid, mapId, defaultTurfDef, DefaultArea, Size);
                 _levels.Add(level);
 
                 for (int x = 1; x <= Size.X; x++) {
@@ -343,13 +349,15 @@ public sealed partial class DreamMapManager : IDreamMapManager {
 
             UpdateTiles();
         } else if (levels < Levels) {
+            // TODO: the maps and grids of the removed levels stay (they always did: this loop ran from the new count)
             _levels.RemoveRange(levels, Levels - levels);
-            for (int z = Levels; z > levels; z--) {
-                _mapSystem.DeleteMap(new MapId(z));
-            }
         }
 
         ViewCache.OpacityChanged(); // New turfs ran DM code, which can look at views
+    }
+
+    private static bool InBounds(Box2i bounds, Vector2i pos) {
+        return pos.X >= bounds.Left && pos.X <= bounds.Right && pos.Y >= bounds.Bottom && pos.Y <= bounds.Top;
     }
 
     private bool IsInvalidCoordinate(Vector2i pos, int z) {
@@ -438,6 +446,23 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         return _levels[z - 1].Grid.Owner;
     }
 
+    public bool TryGetLevel(int z, [NotNullWhen(true)] out Level? level) {
+        return _levels.TryGetValue(z - 1, out level);
+    }
+
+    public int GetZOfGrid(EntityUid grid, TransformComponent? xform = null) {
+        return _levelSystem.GetZ(grid, xform);
+    }
+
+    public MapCoordinates LevelToMap(int z, Vector2 position) {
+        if (!_levels.TryGetValue(z - 1, out var level))
+            return new MapCoordinates(position, new MapId(z));
+        if (level.HostZ == 0)
+            return new MapCoordinates(position, level.MapId);
+
+        return new MapCoordinates(Vector2.Transform(position, _transformSystem.GetWorldMatrix(level.Grid.Owner)), level.MapId);
+    }
+
     /// <summary>
     /// Mobs on the turfs within distance (a square, as BYOND ranges are) and in their contents. Walks the cells:
     /// the engine's range query also visited every item on the turfs, which made hearers() most of TGMC's spawn time.
@@ -463,15 +488,30 @@ public sealed partial class DreamMapManager : IDreamMapManager {
 }
 
 public interface IDreamMapManager {
+    /// <summary>
+    /// A DM z-level: a grid of cells. Its engine grid has a tile for each turf, grid tile (x, y) = turf (x, y). The
+    /// grid sits on <see cref="MapId"/>: the level's own map at the origin, or (<see cref="HostZ"/>) the map of
+    /// another level at any place and angle.
+    /// </summary>
     public sealed class Level {
         public readonly int Z;
         public readonly Entity<MapGridComponent> Grid;
+        /// <summary>The engine map this level made for itself</summary>
+        public readonly MapId OwnMap;
+        /// <summary>The engine map the grid is on now</summary>
+        public MapId MapId;
+        /// <summary>The level whose map the grid is on, 0 for its own map</summary>
+        public int HostZ;
+        /// <summary>When set, only turfs in these bounds (inclusive) have grid tiles</summary>
+        public Box2i? TileBounds;
         public Cell[,] Cells;
         public readonly List<(Vector2i, Tile)> QueuedTileUpdates = new();
 
-        public Level(int z, Entity<MapGridComponent> grid, DreamObjectDefinition turfType, DreamObjectArea area, Vector2i size) {
+        public Level(int z, Entity<MapGridComponent> grid, MapId mapId, DreamObjectDefinition turfType, DreamObjectArea area, Vector2i size) {
             Z = z;
             Grid = grid;
+            OwnMap = mapId;
+            MapId = mapId;
 
             Cells = new Cell[size.X, size.Y];
             for (int x = 0; x < size.X; x++) {
@@ -541,6 +581,11 @@ public interface IDreamMapManager {
     public void SetZLevels(int levels);
     public void SetWorldSize(Vector2i size);
     public EntityUid GetZLevelEntity(int z);
+    public bool TryGetLevel(int z, [NotNullWhen(true)] out Level? level);
+    /// <summary>The z-level of a grid entity</summary>
+    public int GetZOfGrid(EntityUid grid, TransformComponent? xform = null);
+    /// <summary>A point of a level (in its tiles) on the engine map its grid is on</summary>
+    public MapCoordinates LevelToMap(int z, Vector2 position);
 
     public IEnumerable<DreamObjectMob> GetMobsInRange((int X, int Y, int Z) loc, int distance);
 

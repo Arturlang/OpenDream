@@ -12,13 +12,21 @@ public class DreamObjectMovable : DreamObjectAtom {
     public readonly DMISpriteComponent SpriteComponent;
     public DreamObjectAtom? Loc;
 
-    // TODO: Cache this shit. GetWorldPosition is slow.
-    public Vector2i Position => Loc is DreamObjectTurf turf
+    // In a container: the turf of the outermost one. The world position was the same while each level was at its
+    // map's origin; a level on another level's map is not.
+    public Vector2i Position => OuterTurf() is { } turf
         ? (turf.X, turf.Y)
         : (Vector2i?)TransformSystem?.GetWorldPosition(_transformComponent) ?? (0, 0);
     public int X => Position.X;
     public int Y => Position.Y;
-    public int Z => Loc is DreamObjectTurf turf ? turf.Z : (int)_transformComponent.MapID;
+    public int Z => OuterTurf() is { } turf ? turf.Z : (int)_transformComponent.MapID;
+
+    private DreamObjectTurf? OuterTurf() {
+        var loc = Loc;
+        for (var depth = 0; loc is DreamObjectMovable movable && depth < 64; depth++)
+            loc = movable.Loc;
+        return loc as DreamObjectTurf;
+    }
 
     private readonly TransformComponent _transformComponent;
     private readonly MetaDataComponent _metaDataComponent;
