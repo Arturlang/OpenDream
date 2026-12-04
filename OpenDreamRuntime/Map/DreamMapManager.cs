@@ -509,6 +509,9 @@ public interface IDreamMapManager {
         /// <summary>Movables on another turf whose bounds cover this one. turf.contents lists them after Movables.</summary>
         public List<DreamObjectMovable>? Covering;
 
+        /// <summary>For the view code: if the turf or a movable in it is opaque. See <see cref="ViewCache.IsOpaque"/>.</summary>
+        public long ViewOpacity;
+
         private DreamObjectArea _area;
 
         public Cell(DreamObjectArea area, DreamObjectTurf turf) {
