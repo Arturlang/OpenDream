@@ -177,8 +177,8 @@ public sealed partial class DreamManager {
         var histogramText = string.Join(",", histogram.OrderBy(pair => pair.Key.GetHashCode()).Select(pair => $"{pair.Key}:{pair.Value}"));
 
         // The same lookup query the client's renderer makes, asked of the server's own
-        // trees. PVS sending is driven by this data - an empty answer here while the
-        // transform histogram is full means entities never entered the lookup trees.
+        // trees. Atom entities are not in the server's trees (AtomManager.CreateMovableEntity), so it
+        // finds other entities only. PVS uses its own chunks, not these trees.
         var lookupSystem = _entityManager.System<Robust.Shared.GameObjects.EntityLookupSystem>();
         var probe = new HashSet<EntityUid>();
         try {

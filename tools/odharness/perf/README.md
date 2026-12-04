@@ -40,6 +40,17 @@ Read the numbers with care:
 - "OD MB" and "OD grow" on timed cases are private memory. .NET keeps freed heap, so they show a peak,
   not what a case holds.
 
+## locdiff
+
+    python -I locdiff/locdiff.py --ref     # on the old code: save OD's result
+    python -I locdiff/locdiff.py           # after a change: OD's result must be the same, line for line
+
+A behaviour guard for speed work on movement. `locdiff/case.dm` does 400 seeded loc changes (turfs on two
+z-levels, null, containers, Move(), step(), x set, delete while inside, on and off a turf in one proc, hooks
+that move things) and logs loc, x/y/z, contents in order and locate()/range()/view() after each. The
+reference is OD's own old result, not BYOND's: BYOND lists objs before mobs in turf contents and OD does not
+(a parity gap), so the two runs part at once.
+
 ## tgmc
 
 Compiles TGMC when the source or the OD compiler is newer than the build (`--compile yes|no` to force),
