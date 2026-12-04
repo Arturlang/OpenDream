@@ -92,6 +92,9 @@ public class DreamObject {
         //handle to the list of vars on this object so that it's only created once and refs to object.vars are consistent
         public DreamListVars? VarsList;
 
+        /// <summary>Lists that drop this object when it is deleted (client.screen, client.images)</summary>
+        public List<IDropsDeleted>? Holders;
+
 #if TOOLS
         public ProfilerMemory? TracyMemory;
         public ProfilerMemory? TracyContentsMemory;
@@ -99,6 +102,36 @@ public class DreamObject {
     }
 
     private RareFields? _rare;
+
+    /// <summary>
+    /// A list that drops an object when it is deleted, as BYOND's client.screen and client.images do.
+    /// It is told before the object's entity goes.
+    /// </summary>
+    public interface IDropsDeleted {
+        void DropDeleted(DreamObject deleted);
+    }
+
+    /// <summary>Add a holder once only</summary>
+    public void AddHolder(IDropsDeleted holder) {
+        ((_rare ??= new()).Holders ??= new(1)).Add(holder);
+    }
+
+    public void RemoveHolder(IDropsDeleted holder) {
+        _rare?.Holders?.Remove(holder);
+    }
+
+    public bool HasHolder(IDropsDeleted holder) {
+        return _rare?.Holders is { } holders && holders.Contains(holder);
+    }
+
+    private void DropFromHolders() {
+        if (_rare?.Holders is not { } holders)
+            return;
+
+        _rare.Holders = null;
+        foreach (var holder in holders)
+            holder.DropDeleted(this);
+    }
 
 #if TOOLS
     protected ProfilerMemory? TracyMemoryId {
@@ -316,6 +349,7 @@ public class DreamObject {
             return;
         }
 
+        DropFromHolders();
         HandleDeletion();
     }
 

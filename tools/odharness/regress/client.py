@@ -1659,6 +1659,52 @@ def run_coldglide(case, golden):
     return fails
 
 
+def run_screendel(case, golden):
+    """Screen objects deleted with no change of client.screen (scenes/mobswap: 50 of the 452 HUD objects, del.txt).
+    BYOND takes a deleted object out of client.screen (parity screendel): it goes off the screen in that tick. The OD
+    server kept it in client.screen (len the same) and told the client nothing, so the client drew it 0.1 s more
+    (a deleted screen object's sprite was kept for a screen change that did not come)."""
+    import threading
+    scene = HERE.parent / "scenes" / "mobswap"
+    for f in ("go.txt", "del.txt"):
+        (scene / f).unlink(missing_ok=True)
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "mobswap", 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    p.wait_ready()
+    watch = {}
+    t = threading.Thread(target=lambda: watch.update(p.framewatch(120)))
+    t.start()
+    time.sleep(0.2)
+    (scene / "del.txt").write_text("1", "utf-8")
+    t.join()
+    rows = []
+    for line in watch.get("detail") or []:
+        m = re.match(r"(\d+) eye (\d+) .* screen (\d+)/(\d+) .* objs (\d+)", line)
+        if m:
+            rows.append((int(m[1]), int(m[2]), int(m[3]), int(m[5])))
+    if not rows:
+        return [f"{case}: no frames watched"]
+    tick = next((i for i, r in enumerate(rows) if r[1] != rows[0][1]), None)
+    if tick is None:
+        return [f"{case}: the eye did not move in {rows[-1][0] - rows[0][0]} ms"]
+    events = (scene / "events_od.txt").read_text("utf-8") if (scene / "events_od.txt").exists() else ""
+    m = re.search(r"del (\d+)", events)
+    server_len = int(m[1]) if m else None
+    base_drawn, base_objs = rows[0][2], rows[0][3]
+    late = [(r[0] - rows[tick][0], r[2]) for r in rows[tick:] if r[2] > base_drawn - 50]
+    end_objs = rows[-1][3]
+    print(f"  {case}: before {base_drawn} drawn, {base_objs} in client.screen; server client.screen.len after del "
+          f"{server_len}; client.screen at the end {end_objs}; frames with deleted objects still drawn {len(late)}")
+    fails = []
+    if server_len != base_objs - 50:
+        fails.append(f"{case}: client.screen.len on the server after del() of 50 is {server_len}, want {base_objs - 50}")
+    if end_objs != base_objs - 50:
+        fails.append(f"{case}: the client's screen has {end_objs} objects at the end, want {base_objs - 50}")
+    if late:
+        fails.append(f"{case}: deleted screen objects drawn after their tick (ms, drawn): {late[:8]}")
+    return fails
+
+
 def run_mapfont(case, golden):
     """HUD maptext in a font of the game (scenes/mapfont): the first frame that shows the text must be the same as the
     frames after it. OD fetched a font when a maptext first used it and drew the text in the default face until it
@@ -1971,7 +2017,7 @@ CASES = {"tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_
          "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
          "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
-         "coldglide": run_coldglide}
+         "coldglide": run_coldglide, "screendel": run_screendel}
 
 
 def main(a):

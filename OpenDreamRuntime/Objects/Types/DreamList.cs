@@ -1642,9 +1642,10 @@ public sealed class DreamFilterList(DreamObjectDefinition listDef, DreamObject o
     }
 }
 
-// client.screen list
+// client.screen list. As BYOND, it holds each object once, and a deleted object goes out of it.
+// Each object knows the screen lists that hold it (its holders), so a deletion does not look at all clients.
 public sealed class ClientScreenList(DreamObjectTree objectTree, ServerScreenOverlaySystem? screenOverlaySystem, DreamConnection connection)
-    : DreamList(objectTree.List.ObjectDefinition, 0) {
+    : DreamList(objectTree.List.ObjectDefinition, 0), DreamObject.IDropsDeleted {
     private readonly List<DreamValue> _screenObjects = new();
 
     protected override void HandleDeletion() {
@@ -1653,7 +1654,21 @@ public sealed class ClientScreenList(DreamObjectTree objectTree, ServerScreenOve
     }
 
     public override bool ContainsValue(DreamValue value) {
-        return _screenObjects.Contains(value);
+        return value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable) && movable.HasHolder(this);
+    }
+
+    /// <summary>The object is deleted: it goes out of the list, and the client is told in this tick's screen changes</summary>
+    public void DropDeleted(DreamObject deleted) {
+        if (deleted is not DreamObjectMovable movable)
+            return;
+
+        var index = _screenObjects.FindIndex(v => v.TryGetValueAsDreamObject(out var o) && o == deleted);
+        if (index < 0)
+            return;
+
+        // No DecRef: the object is in deletion
+        _screenObjects.RemoveAt(index);
+        screenOverlaySystem?.RemoveScreenObject(connection, movable);
     }
 
     public override DreamValue GetValue(DreamValue key) {
@@ -1682,24 +1697,27 @@ public sealed class ClientScreenList(DreamObjectTree objectTree, ServerScreenOve
         if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
             return;
 
-        // The client is told once per object: a copy already in the list is no change for it
-        if (!_screenObjects.Contains(value))
-            screenOverlaySystem?.AddScreenObject(connection, movable);
+        // BYOND: an object already in the screen is not added again
+        if (movable.HasHolder(this))
+            return;
+
+        movable.AddHolder(this);
         _screenObjects.Add(value);
         value.IncRef();
+        screenOverlaySystem?.AddScreenObject(connection, movable);
     }
 
     public override void RemoveValue(DreamValue value) {
-        if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
+        if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable) || !movable.HasHolder(this))
             return;
 
         // Removing what is not in the list changes nothing; the removal must not cancel an add in the same tick
         if (!_screenObjects.Remove(value))
             return;
 
+        movable.RemoveHolder(this);
         value.DecRef();
-        if (!_screenObjects.Contains(value))
-            screenOverlaySystem?.RemoveScreenObject(connection, movable);
+        screenOverlaySystem?.RemoveScreenObject(connection, movable);
     }
 
     public override void Cut(int start = 1, int end = 0) {
@@ -1707,14 +1725,12 @@ public sealed class ClientScreenList(DreamObjectTree objectTree, ServerScreenOve
 
         var cut = _screenObjects.GetRange(start - 1, end - start);
         _screenObjects.RemoveRange(start - 1, end - start);
-        HashSet<DreamObjectMovable>? told = null;
         foreach (var value in cut) {
             using var _ = value;
-            // Once per object, also when the list had it more than once
-            if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable) || _screenObjects.Contains(value) ||
-                !(told ??= new()).Add(movable))
+            if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
                 continue;
 
+            movable.RemoveHolder(this);
             screenOverlaySystem?.RemoveScreenObject(connection, movable);
         }
     }
@@ -1735,9 +1751,28 @@ public sealed class ClientScreenList(DreamObjectTree objectTree, ServerScreenOve
     }
 }
 
-// client.images list
-public sealed class ClientImagesList(DreamObjectTree objectTree, ServerClientImagesSystem? clientImagesSystem, DreamConnection connection) : DreamList(objectTree.List.ObjectDefinition, 0) {
+// client.images list. As BYOND, it holds each image once, and a deleted image goes out of it.
+public sealed class ClientImagesList(DreamObjectTree objectTree, ServerClientImagesSystem? clientImagesSystem, DreamConnection connection)
+    : DreamList(objectTree.List.ObjectDefinition, 0), DreamObject.IDropsDeleted {
     private readonly List<DreamValue> _imageObjects = new();
+
+    protected override void HandleDeletion() {
+        Cut();
+        base.HandleDeletion();
+    }
+
+    public void DropDeleted(DreamObject deleted) {
+        if (deleted is not DreamObjectImage image)
+            return;
+
+        var index = _imageObjects.FindIndex(v => v.TryGetValueAsDreamObject(out var o) && o == deleted);
+        if (index < 0)
+            return;
+
+        // No DecRef: the image is in deletion
+        _imageObjects.RemoveAt(index);
+        clientImagesSystem?.RemoveImageObject(connection, image);
+    }
 
     public override DreamValue GetValue(DreamValue key) {
         if (!key.TryGetValueAsInteger(out var imageIndex) || imageIndex < 1 || imageIndex > _imageObjects.Count)
@@ -1762,23 +1797,26 @@ public sealed class ClientImagesList(DreamObjectTree objectTree, ServerClientIma
     }
 
     public override void AddValue(DreamValue value) {
-        if (!value.TryGetValueAsDreamObject<DreamObjectImage>(out var image))
+        // BYOND: an image already in the list is not added again
+        if (!value.TryGetValueAsDreamObject<DreamObjectImage>(out var image) || image.HasHolder(this))
             return;
 
+        image.AddHolder(this);
         clientImagesSystem?.AddImageObject(connection, image);
         value.IncRef(); // the list keeps the image, as BYOND
         _imageObjects.Add(value);
     }
 
     public override void RemoveValue(DreamValue value) {
-        if (!value.TryGetValueAsDreamObject<DreamObjectImage>(out var image))
+        if (!value.TryGetValueAsDreamObject<DreamObjectImage>(out var image) || !image.HasHolder(this))
             return;
 
-        clientImagesSystem?.RemoveImageObject(connection, image);
         var index = _imageObjects.IndexOf(value);
         if (index < 0)
             return;
 
+        image.RemoveHolder(this);
+        clientImagesSystem?.RemoveImageObject(connection, image);
         _imageObjects[index].DecRef();
         _imageObjects.RemoveAt(index);
     }
@@ -1790,6 +1828,7 @@ public sealed class ClientImagesList(DreamObjectTree objectTree, ServerClientIma
             if (!_imageObjects[i].TryGetValueAsDreamObject<DreamObjectImage>(out var image))
                 continue;
 
+            image.RemoveHolder(this);
             clientImagesSystem?.RemoveImageObject(connection, image);
         }
 
@@ -1812,7 +1851,8 @@ public sealed class ClientImagesList(DreamObjectTree objectTree, ServerClientIma
         return 0;
     }
 
-    public override bool ContainsValue(DreamValue value) => _imageObjects.Contains(value);
+    public override bool ContainsValue(DreamValue value) =>
+        value.TryGetValueAsDreamObject<DreamObjectImage>(out var image) && image.HasHolder(this);
 }
 
 // world.contents list

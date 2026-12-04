@@ -111,4 +111,15 @@
 					del(H)
 				note("swap")
 				return
+			if(fexists("del.txt"))
+				fdel("del.txt")
+				// 50 HUD objects deleted, and no change of client.screen. BYOND takes them out of client.screen.
+				// The eye goes to a new object in the same tick, so the client case sees the tick.
+				for(var/i in 1 to 50)
+					del(hud[i])
+				var/obj/M = new(locate(6, 6, 1))
+				M.icon = 'arrow.dmi'
+				M.icon_state = "dot"
+				client.eye = M
+				note("del [client.screen.len]")
 			sleep(1)
