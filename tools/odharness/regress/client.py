@@ -2194,7 +2194,38 @@ def run_keynames(case, golden):
     return fails
 
 
-CASES = {"keynames": run_keynames, "decalflicker": run_decalflicker,"tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+def run_screenrange(case, golden):
+    """A screen object stretched over six tiles ("4:16,2:16 to 9:16,2:16", scenes/screenrange) takes clicks on each
+    tile, as it is drawn on each. TGMC's storage slots are such an object: OD's mouse map had only its first tile, so
+    an item could go into a belt only by a click on the first slot (T6)."""
+    clicks = HERE.parent / "scenes" / case / "clicks_od.txt"
+    p = Probe("odprobe")
+    odh("scene", case, 640, 480, "--od-only", "--cvar", p.cvar)
+    fails = []
+    try:
+        s = p.wait_ready()
+        box = p.find(s, name="boxes")
+        if not box:
+            return [f"{case}: no boxes sprite in the probe screen dump"]
+        b = box[0]
+        for i in range(6):
+            r = p.pick(b["x"] + 16 + 32 * i, b["y"] + 16)
+            if r.get("name") != "boxes":
+                fails.append(f"{case}: pick on tile {i + 1} gave {r.get('name') or r.get('atom')}")
+        p.mouse(b["x"] + 8 + 32 * 5, b["y"] + 16, "left")  # the left half of tile 6: x 9:24
+        deadline = time.time() + 3
+        text = ""
+        while time.time() < deadline and "click" not in text:
+            text = clicks.read_text("utf-8", "replace") if clicks.exists() else ""
+            time.sleep(0.1)
+        if not text.startswith("click 9:"):
+            fails.append(f"{case}: a click on tile 6 gave {text.strip() or 'no Click()'}, want screen-loc 9:..")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+CASES = {"screenrange": run_screenrange, "keynames": run_keynames,"decalflicker": run_decalflicker,"tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "menuclose": run_menuclose,
