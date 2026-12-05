@@ -742,7 +742,7 @@ def newest_dm(game):
 
 
 def cmd_play(a):
-    """play <game_dir> [--dme X.dme] [--by] [--no-build] [--recompile]: one command to play a game on OD.
+    """play <game_dir> [--dme X.dme] [--by] [--no-build] [--recompile] [--detach] [--follow]: one command to play a game on OD.
     Builds OD and compiles the DM when stale, stops the last harness game, starts server and client.
     --by also runs it on BYOND, side by side."""
     game = Path(a[0]).resolve()
@@ -779,6 +779,37 @@ def cmd_play(a):
     if by:
         cmd_by_client([])
         cmd_place(["both"])
+    # In a terminal, play stays with the server: its log is shown here, and Ctrl+C stops the game.
+    # --detach, or output that is not a terminal (a script, a test): return at once, as before. --follow: always.
+    if "--follow" in a or ("--detach" not in a and sys.stdout and sys.stdout.isatty()):
+        follow_server()
+
+
+def follow_server():
+    """Print the OD server's log from its start and then each new line, until the server ends or Ctrl+C;
+    then stop the game this harness slot started (server and clients)."""
+    s = load()
+    pid, log = s.get("od_server"), Path(s.get("od_server_log") or OUT / "od_server.log")
+    print(f"--- server log ({log}); Ctrl+C stops the server and the client ---", flush=True)
+    try:
+        with open(log, "r", encoding="utf-8", errors="replace") as f:
+            checked = time.time()
+            while True:
+                line = f.readline()
+                if line:
+                    sys.stdout.write(line)
+                    continue
+                sys.stdout.flush()
+                time.sleep(0.2)
+                if time.time() - checked > 2:  # tasklist costs 0.2 s
+                    checked = time.time()
+                    if not alive(pid):
+                        sys.stdout.write(f.read())
+                        print("--- the server has ended ---")
+                        break
+    except KeyboardInterrupt:
+        print("\n--- stopping the game ---")
+    cmd_stop(["all"])
 
 
 def opt_arg(a, name, default=None):
