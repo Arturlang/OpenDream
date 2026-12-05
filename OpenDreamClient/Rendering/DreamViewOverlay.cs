@@ -1952,10 +1952,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
             min = center - extent;
             max = center + extent;
         } else {
-            var origin = (iconMetaData.Position + positionOffset) * IconSize;
+            // The group is drawn moved by its transform's translation: keep the part that is on the screen there.
+            // Without it, TGMC's parallax in shuttle transit (layers moved 480 px by transform) kept only the
+            // part that was on the screen before the move, and the space showed no stars.
+            var translation = new Vector2(iconMetaData.TransformToApply.M31, iconMetaData.TransformToApply.M32);
+            var origin = (iconMetaData.Position + positionOffset) * IconSize + translation;
             min = Vector2.Max(min, -origin - new Vector2(margin));
-            max = Vector2.Min(max, renderTargetSize - origin + new Vector2(margin));
-        }
+            max = Vector2.Min(max, renderTargetSize - origin + new Vector2(margin));        }
 
         // Rounded up so a moving group keeps reusing the same pooled render targets
         min = new Vector2(MathF.Floor(min.X), MathF.Floor(min.Y));
