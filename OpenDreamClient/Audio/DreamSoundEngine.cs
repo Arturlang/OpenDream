@@ -4,6 +4,7 @@ using OpenDreamShared.Network.Messages;
 using Robust.Client.Audio;
 using Robust.Shared.Audio;
 using Robust.Shared.Audio.Components;
+using Robust.Shared.Audio.Effects;
 using Robust.Shared.Map;
 using Robust.Shared.Network;
 
@@ -21,8 +22,9 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
     [Dependency] private Robust.Client.Player.IPlayerManager _playerManager = default!;
     private AudioSystem? _audioSystem;
 
-    // One reverb per sound.environment preset, made when first used
-    private readonly Dictionary<int, EntityUid> _environmentAuxiliaries = new();
+    // The one environment reverb (BYOND has one for all 3D sounds): its slot, its effect, and what it is now
+    private EntityUid? _environmentAux, _environmentEffect;
+    private string _environmentName = "off";
 
     /// <summary>Beyond this distance (tiles) a 3D sound gets no quieter; BYOND has no cut-off either</summary>
     private const float SoundMaxDistance = 1000f;
@@ -63,6 +65,9 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
             }
         }
 
+        var logEntry = AddLog("play", soundData);
+        logEntry.ChannelUsed = channel;
+        logEntry.Replaced = ChannelPlaying(channel);
         StopChannel(channel);
 
         var stream = sound.GetStream(format, _audioManager);
@@ -88,38 +93,96 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
             if (offset != Vector2.Zero) {
                 var coordinates = new EntityCoordinates(atomEntity.Value, offset);
                 source = _audioSystem.PlayStatic(stream, coordinates, null, audioParams);
+                logEntry.Mode = "atom_offset";
             } else {
                 source = _audioSystem.PlayEntity(stream, atomEntity.Value, null, audioParams);
+                logEntry.Mode = "atom";
             }
         } else if (soundData.OffsetPosition != default && _playerManager.LocalEntity is { } listener) {
             // A 3D sound without an atom: placed relative to the player. TGMC plays nearly all sounds this way.
             source = _audioSystem.PlayStatic(stream, new EntityCoordinates(listener, offset), null, audioParams);
+            logEntry.Mode = "listener_static";
         } else {
             source = _audioSystem.PlayGlobal(stream, null, audioParams);
+            logEntry.Mode = "global";
         }
-
-        if (source != null && soundData.Environment >= 0 && soundData.Environment < SoundSettings.EnvironmentPresets.Length)
-            _audioSystem.SetAuxiliary(source.Value.Entity, source.Value.Component, EnvironmentAuxiliary(soundData.Environment));
 
         if (source == null) {
             _sawmill.Error($"Failed to play audio ${sound}");
             return;
         }
 
-        _channels[channel - 1] = new DreamSoundChannel(_audioSystem, source.Value, soundData);
+        var is3D = SoundSettings.Is3D(soundData.OffsetPosition, soundData.Atom != NetEntity.Invalid,
+            soundData.Environment, soundData.EnvironmentList != null);
+        var newChannel = new DreamSoundChannel(_audioSystem, source.Value, soundData) {
+            Is3D = is3D,
+            RoomSend = SoundSettings.RoomSend(soundData.Echo)
+        };
+
+        _channels[channel - 1] = newChannel;
+        SetEnvironment(soundData);
+        SetReverbSend(newChannel);
+        logEntry.Source = source;
+        logEntry.AtStart = ReadState(source);
     }
 
-    /// <summary>The reverb for a sound.environment preset; made once and kept</summary>
-    private EntityUid EnvironmentAuxiliary(int environment) {
-        if (_environmentAuxiliaries.TryGetValue(environment, out var existing) && !_entityManager.Deleted(existing))
-            return existing;
+    /// <summary>
+    /// BYOND: sound.environment sets the reverb of all 3D sounds until another is set. -1 is no change, below -1
+    /// is off, 0 to 25 a preset, a list custom settings. Off at first.
+    /// </summary>
+    private void SetEnvironment(SoundData soundData) {
+        ReverbProperties properties;
+        if (soundData.EnvironmentList != null) {
+            properties = SoundSettings.CustomEnvironment(soundData.EnvironmentList);
+            _environmentName = "custom";
+        } else if (soundData.Environment >= 0 && soundData.Environment < SoundSettings.EnvironmentPresets.Length) {
+            properties = SoundSettings.EnvironmentPresets[soundData.Environment];
+            _environmentName = $"preset {soundData.Environment}";
+        } else if (soundData.Environment < -1) {
+            if (_environmentName == "off")
+                return;
 
-        var aux = _audioSystem!.CreateAuxiliary();
-        var effect = _audioSystem.CreateEffect();
-        _audioSystem.SetEffectPreset(effect.Entity, effect.Component, SoundSettings.EnvironmentPresets[environment]);
-        _audioSystem.SetEffect(aux.Entity, aux.Component, effect.Entity);
-        _environmentAuxiliaries[environment] = aux.Entity;
-        return aux.Entity;
+            _environmentName = "off";
+            UpdateReverbSends();
+            return;
+        } else {
+            return;
+        }
+
+        if (_environmentAux == null || _entityManager.Deleted(_environmentAux.Value) ||
+            _environmentEffect == null || _entityManager.Deleted(_environmentEffect.Value)) {
+            var aux = _audioSystem!.CreateAuxiliary();
+            var effect = _audioSystem.CreateEffect();
+            _environmentAux = aux.Entity;
+            _environmentEffect = effect.Entity;
+            _audioSystem.SetEffectPreset(effect.Entity, effect.Component, properties);
+            _audioSystem.SetEffect(aux.Entity, aux.Component, effect.Entity);
+        } else if (_entityManager.TryGetComponent<AudioEffectComponent>(_environmentEffect.Value, out var effectComp)) {
+            _audioSystem!.SetEffectPreset(_environmentEffect.Value, effectComp, properties);
+        }
+
+        UpdateReverbSends();
+    }
+
+    /// <summary>The playing 3D sounds take the environment of now</summary>
+    private void UpdateReverbSends() {
+        foreach (var ch in _channels) {
+            if (ch != null && !_entityManager.Deleted(ch.Source.Entity))
+                SetReverbSend(ch);
+        }
+    }
+
+    /// <summary>A 3D sound goes to the environment reverb at its echo Room level; other sounds stay dry</summary>
+    private void SetReverbSend(DreamSoundChannel ch) {
+        var on = ch.Is3D && _environmentName != "off" && _environmentAux != null;
+        _audioSystem!.SetAuxiliarySend(ch.Source.Entity, ch.Source.Component, on ? _environmentAux : null,
+            on ? ch.RoomSend.Gain : 0f, ch.RoomSend.GainHF);
+    }
+
+    /// <summary>A source on the channel is still playing</summary>
+    private bool ChannelPlaying(int channel) {
+        var ch = _channels[channel - 1];
+        return ch != null && !_entityManager.Deleted(ch.Source.Entity) && ReadState(ch.Source) is { Playing: true };
     }
 
     public void PlaySound(SoundData soundData, MsgSound.FormatType format, string resourcePath) {
@@ -145,6 +208,7 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
     }
 
     private void RxSound(MsgSound msg) {
+        AddLog(msg.ResourceId.HasValue ? "message" : msg.SoundData.Channel == 0 ? "stop_all" : "stop", msg.SoundData);
         if (msg.ResourceId.HasValue) {
             _resourceManager.LoadResourceAsync<ResourceSound>(msg.ResourceId.Value,
                 sound => PlaySound(msg.SoundData, msg.Format!.Value, sound));

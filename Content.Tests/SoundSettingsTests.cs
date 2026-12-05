@@ -41,6 +41,48 @@ public sealed class SoundSettingsTests {
     }
 
     [Test]
+    public void EchoRoomIsTheReverbSend() {
+        // TGMC's /sound echo: Room and RoomHF -10000, so no reverb
+        var tgmc = new float[] { 0, 0, -10000, -10000, 0, 0, 0, 0.25f, 1.5f, 1, 0, 1, 0, 0, 0, 0, 1, 0 };
+        Assert.That(SoundSettings.RoomSend(tgmc), Is.EqualTo((0f, 0f)));
+        Assert.That(SoundSettings.RoomSend(null), Is.EqualTo((1f, 1f)), "no echo: full send");
+        var (gain, gainHF) = SoundSettings.RoomSend(new[] { 0f, 0f, -2000f, float.NaN });
+        Assert.That(gain, Is.EqualTo(0.1f).Within(1e-5));
+        Assert.That(gainHF, Is.EqualTo(1f), "a value not given takes the default (0 mB)");
+    }
+
+    [Test]
+    public void ThreeDSounds() {
+        Assert.That(SoundSettings.Is3D(Vector3.Zero, false, -1, false), Is.False);
+        Assert.That(SoundSettings.Is3D(new Vector3(0, 1, 0), false, -1, false), Is.True);
+        Assert.That(SoundSettings.Is3D(Vector3.Zero, true, -1, false), Is.True);
+        Assert.That(SoundSettings.Is3D(Vector3.Zero, false, 2, false), Is.True, "an environment makes it 3D");
+        Assert.That(SoundSettings.Is3D(Vector3.Zero, false, -1, true), Is.True);
+    }
+
+    [Test]
+    public void CustomEnvironmentList() {
+        // TGMC's /sound environment
+        var tgmc = new float[] {
+            100, 0.5f, -250, -1000, 0, 1.5f, 0.75f, 1, -2000, 0.01f, 500, 0.015f, 0.25f, 0.1f, 0.25f, 0.1f, -10,
+            5000, 250, 1, 10, 10, 255
+        };
+        var r = SoundSettings.CustomEnvironment(tgmc);
+        Assert.That(r.Gain, Is.EqualTo(0.7499f).Within(1e-3));
+        Assert.That(r.GainHF, Is.EqualTo(0.3162f).Within(1e-3));
+        Assert.That(r.DecayTime, Is.EqualTo(1.5f));
+        Assert.That(r.ReflectionsGain, Is.EqualTo(0.1f).Within(1e-4));
+        Assert.That(r.LateReverbGain, Is.EqualTo(1.7783f).Within(1e-3));
+        Assert.That(r.Density, Is.EqualTo(0.1f).Within(1e-5));
+        Assert.That(r.Diffusion, Is.EqualTo(0.5f));
+        Assert.That(r.DecayHFLimit, Is.EqualTo(1));
+        // All missing: BYOND's defaults
+        var d = SoundSettings.CustomEnvironment(new float[0]);
+        Assert.That(d.DecayTime, Is.EqualTo(1.49f));
+        Assert.That(d.Gain, Is.EqualTo(0.3162f).Within(1e-3));
+    }
+
+    [Test]
     public void ReadsTheSampleRate() {
         var wav = new byte[44];
         "RIFF"u8.ToArray().CopyTo(wav, 0);

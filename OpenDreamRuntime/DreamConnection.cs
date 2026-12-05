@@ -336,8 +336,11 @@ public sealed partial class DreamConnection {
                     OffsetPosition = GetSoundOffset(sound),
                     Falloff = GetSoundFloatVar(sound, "falloff"),
                     Frequency = GetSoundFloatVar(sound, "frequency"),
-                    // A number picks a preset; a list of reverb settings is not supported yet and plays dry
-                    Environment = GetSoundEnvironment(sound)
+                    Environment = GetSoundEnvironment(sound),
+                    EnvironmentList = GetSoundFloatList(sound, "environment"),
+                    Echo = GetSoundFloatList(sound, "echo"),
+                    Status = (byte)Math.Clamp(GetSoundFloatVar(sound, "status"), 0f, 255f),
+                    Wait = GetSoundFloatVar(sound, "wait") != 0
                 }
             };
 
@@ -399,6 +402,19 @@ public sealed partial class DreamConnection {
     private static int GetSoundEnvironment(DreamObjectSound sound) {
         using DreamValue value = sound.GetVariable("environment");
         return value.TryGetValueAsInteger(out var preset) ? preset : -1;
+    }
+
+    /// <summary>A /sound list var as numbers (NaN for a value that is not a number), or null if not a list</summary>
+    private static float[]? GetSoundFloatList(DreamObjectSound sound, string varName) {
+        using DreamValue value = sound.GetVariable(varName);
+        if (!value.TryGetValueAsDreamList(out var list))
+            return null;
+
+        var values = list.GetValues();
+        var result = new float[values.Count];
+        for (var i = 0; i < values.Count; i++)
+            result[i] = values[i].TryGetValueAsFloat(out var f) ? f : float.NaN;
+        return result;
     }
 
     private static float GetSoundFloatVar(DreamObjectSound sound, string varName) {
