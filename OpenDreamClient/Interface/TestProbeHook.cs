@@ -589,7 +589,7 @@ internal static class TestProbeHook {
                             foreach (var (name, popup) in manager.TestBrowsePopups) {
                                 var (button, mark) = popup.CloseSizes;
                                 list.Add(new Dictionary<string, object?> {
-                                    ["name"] = name, ["title"] = popup.TitleText,
+                                    ["name"] = name, ["title"] = popup.TitleText, ["title_shown"] = popup.TitleShown,
                                     ["close_w"] = button.X, ["close_h"] = button.Y, ["mark_w"] = mark.X, ["mark_h"] = mark.Y,
                                     // Frames drawn since the page was sent, and those with a page frame of another size
                                     ["drawn"] = popup.Browser.DrawnFrames, ["stale"] = popup.Browser.StaleFrames,
