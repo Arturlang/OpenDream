@@ -1938,9 +1938,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
 public sealed class CursorHolder(IClyde clyde) {
     public readonly ICursor? BaseCursor;
-    public readonly ICursor? DragCursor = clyde.GetStandardCursor(StandardCursorShape.Crosshair);
+    public readonly ICursor? DragCursor = OpenDreamClient.Input.ByondCursors.Drag(clyde);
     public readonly ICursor? OverCursor;
-    public readonly ICursor? DropCursor = clyde.GetStandardCursor(StandardCursorShape.Hand);
+    public readonly ICursor? DropCursor = OpenDreamClient.Input.ByondCursors.Drop(clyde);
     public readonly bool AllStateSet;
 
     public CursorHolder(IClyde clyde, DMIResource resource) : this(clyde) {
@@ -1955,8 +1955,8 @@ public sealed class CursorHolder(IClyde clyde) {
         } else {
             BaseCursor = resource.GetStateAsImage(clyde, "");
             OverCursor = resource.GetStateAsImage(clyde, "over");
-            DragCursor = resource.GetStateAsImage(clyde, "drag");
-            DropCursor = resource.GetStateAsImage(clyde, "drop");
+            DragCursor = resource.GetStateAsImage(clyde, "drag") ?? DragCursor;
+            DropCursor = resource.GetStateAsImage(clyde, "drop") ?? DropCursor;
         }
     }
 }
