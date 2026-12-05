@@ -508,6 +508,15 @@ var/global/tour_mute = FALSE
 	other.real_name = "Tour Marine"
 	sleep(10)
 
+	// T11 eye blur (pain: shock stage 40 and up calls blur_eyes(1 or 2)): a blur filter on the game render plate,
+	// size clamp(eye_blurry * 0.1, 0.6, 3). First, so --until looks_eyeblur_30 is a short run.
+	for(var/blur in list(2, 20, 30))
+		M.set_blurriness(blur)
+		sleep(10)
+		tour_step("looks_eyeblur_[blur]")
+	M.set_blurriness(0)
+	sleep(3)
+
 	// T1 runechat
 	M.say("Tour: a runechat line, long enough to wrap over two lines.")
 	other.say("TO ME MY MEN!!")

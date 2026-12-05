@@ -32,7 +32,7 @@ GAME = Path(os.environ.get("OD_TOUR_GAME", r"E:\GithubRepos\TerraGov-Marine-Corp
 GOLDEN = Path(os.environ.get("OD_TOUR_GOLDEN", r"E:\ToolData\AI-tools\opendream\tour_golden"))
 PROMPT_DIR = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / slot_name("odprompt")
 SIZE = (1280, 800)
-STEP_TIMEOUT = 120
+STEP_TIMEOUT = int(os.environ.get("TOUR_STEP_TIMEOUT", "120"))  # BYOND's TGMC boot can take longer on a busy machine
 UNTIL = None  # --until NAME
 
 

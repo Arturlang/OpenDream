@@ -3136,7 +3136,76 @@ def run_soundcheck(case, golden):
     return fails
 
 
-CASES = {"turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+BLUR_SIZES = [0.6, 1.8, 2, 3, 5]
+
+
+def blur_edges(png):
+    """scenes/blurplane: {size: (10%-90% width of the white/black edges in map px, white level, black level)}"""
+    from PIL import Image
+    im = Image.open(png).convert("RGB")
+    w, h = im.size
+    px = im.load()
+    blue = [(x, y) for y in range(h) for x in range(w) if px[x, y] == (0, 0, 255)]
+    if not blue:
+        return {}
+    x0, y1 = min(p[0] for p in blue), max(p[1] for p in blue)
+    tile = max(p[0] for p in blue) - x0 + 1
+    out = {}
+    for k, size in enumerate(BLUR_SIZES):
+        cy = round(y1 + 1 - (2 * k + 0.5) * tile)
+        if cy < 0:
+            continue
+        lum = [sum(px[x, cy]) / 3 for x in range(w)]
+        widths = []
+        for b in range(2, 8):
+            edge = x0 + b * tile
+            seg = lum[edge - tile // 2:edge + tile // 2]
+            mn, mx = min(seg), max(seg)
+            if mx - mn < 1:
+                continue
+            norm = [(v - mn) / (mx - mn) for v in seg]
+            if seg[-1] < seg[0]:
+                norm = [1 - v for v in norm]
+            cross = []
+            for t in (0.1, 0.9):
+                cross.append(next((i - 1 + (t - norm[i - 1]) / (norm[i] - norm[i - 1])
+                                   for i in range(1, len(norm)) if norm[i - 1] < t <= norm[i]), None))
+            if None not in cross:
+                widths.append((cross[1] - cross[0]) * 32 / tile)
+        out[size] = (round(sum(widths) / len(widths), 2) if widths else None,
+                     round(max(lum[x0 + i * tile + tile // 2] for i in (2, 4, 6))),
+                     round(min(lum[x0 + i * tile + tile // 2] for i in (1, 3, 5))))
+    return out
+
+
+def run_blurplane(case, golden):
+    """T11 (TGMC pain: eye blur, a blur filter of size 0.6 to 3 on the game render plate). BYOND's blur is a Gaussian
+    with standard deviation `size` (scenes/blurplane, BYOND 516: the 10%-90% width of an edge is 2.5 to 2.6 times
+    the size from size 1 up, in map px, at zoom 1 and 3). OD used a box of 2 * size + 1 px: narrower edges (size 5:
+    8.7 px, BYOND 12.7), and for a size that is not a whole number fewer samples than the divisor, so the plane lost
+    alpha (0.6: white 233 over grey, 1.8: 224). TGMC's plate then let the black under it through: the view 25 %
+    darker at eye_blurry 2 (tour looks_eyeblur_2)."""
+    golden_file = HERE / "golden" / f"client_{case}.json"
+    if golden:
+        odh("scene", case, 420, 420, "--wait", 3)
+        golden_file.write_text(json.dumps(blur_edges(OUT / f"scene_{case}_by.png"), indent=1), "utf-8")
+    else:
+        odh("scene", case, 420, 420, "--od-only", "--wait", 2, "--shot")
+    want = {float(k): v for k, v in json.loads(golden_file.read_text("utf-8")).items()}
+    got = blur_edges(OUT / f"scene_{case}_od.png")
+    print(f"  {case}: size: (width map px, white, black) OD {got}")
+    fails = []
+    for size, (width, white, black) in want.items():
+        g = got.get(size)
+        if not g or g[0] is None:
+            fails.append(f"{case}: size {size}: no edge found ({g})")
+        elif abs(g[0] - width) > max(0.5, 0.15 * width) or abs(g[1] - white) > 3 or abs(g[2] - black) > 3:
+            fails.append(f"{case}: size {size}: edge {g[0]} map px, white {g[1]}, black {g[2]}; BYOND {width}, "
+                         f"{white}, {black}")
+    return fails
+
+
+CASES = {"blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,

@@ -1,0 +1,3 @@
+// T11: blur filter on a TGMC-style render plate, one chain per size
+#include "skin.dmf"
+#include "scene.dm"
