@@ -2031,12 +2031,20 @@ def run_tguifirst(case, golden):
     try:
         p.wait_ready()
         first = wait_pop("325x330")
+        # G7 (/tg/: TGUI inputs had no focus when opened): a shown popup's page takes the keys, as BYOND
+        focus = None
+        for _ in range(20):
+            if (focus := p.focus().get("focus")) == "tgtest.browser":
+                break
+            time.sleep(0.1)
         p.command("reopen")
         time.sleep(0.3)
         second = wait_pop("400x120")
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
     fails = []
+    if focus != "tgtest.browser":
+        fails.append(f"{case}: keyboard focus {focus!r} after the popup was shown, want 'tgtest.browser' (its page)")
     if first.get("first_frame") != "325x330/325x330":
         fails.append(f"{case}: first drawn frame (popup/page) {first.get('first_frame')!r}, want '325x330/325x330'")
     if second.get("sizes") != "|325x330|400x120":

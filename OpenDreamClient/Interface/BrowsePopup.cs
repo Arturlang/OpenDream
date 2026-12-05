@@ -353,8 +353,8 @@ internal sealed class BrowsePopup {
         if (_closed || !_window.IsOpen || !_window.Visible)
             return;
 
-        if (Browser.UIElement.CanKeyboardFocus)
-            Browser.UIElement.GrabKeyboardFocus();
+        // The web view inside the browser's panel takes the keys; the panel itself cannot (TGUI inputs had none)
+        Browser.Focus();
     }
 
     private void UpdateBrowserGeometry() {
