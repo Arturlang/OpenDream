@@ -1663,7 +1663,9 @@ namespace OpenDreamRuntime.Procs {
                         return ProcStatus.Continue;
                     }
 
-                    if (state.Thread.LastAnimatedObject is not { Deleted: false, Deleting: false } lastObj) {
+                    // A filter object read from a list (O.filters[1]) is gone once no var holds it; its filter is not
+                    if (state.Thread.LastAnimatedObject is not ({ Deleted: false, Deleting: false } or DreamObjectFilter) ||
+                        state.Thread.LastAnimatedObject is not { } lastObj) {
                         state.Push(DreamValue.Null);
                         return ProcStatus.Continue;
                     }
@@ -1675,16 +1677,19 @@ namespace OpenDreamRuntime.Procs {
                 state.Thread.LastAnimatedObject = obj;
                 // animate(Object) alone stops its animations (DM reference). It was sent as an empty step that put
                 // back the vars at the call, over vars set after it in the same tick (animate(D); D.pixel_y = 0).
-                if (!chainAnim && callArguments.Count == 1 && !obj.IsSubtypeOf(state.Proc.ObjectTree.Filter)) {
-                    state.Proc.AtomManager.StopAppearanceAnimation(obj, null);
+                if (!chainAnim && callArguments.Count == 1) {
+                    if (obj is DreamObjectFilter stopFilter) {
+                        if (FilterOwner(stopFilter) is { } stopOwner)
+                            state.Proc.AtomManager.StopAppearanceAnimation(stopOwner.Owner, FilterAnimationTag(stopOwner, stopFilter));
+                    } else {
+                        state.Proc.AtomManager.StopAppearanceAnimation(obj, null);
+                    }
+
                     state.Push(DreamValue.Null);
                     return ProcStatus.Continue;
                 }
 
-                if (obj.IsSubtypeOf(state.Proc.ObjectTree.Filter)) { //TODO animate filters
-                    state.Push(DreamValue.Null);
-                    return ProcStatus.Continue;
-                }
+                var chainStep = chainAnim;
 
                 arguments.TryGetValue("time", out var timeArg);
                 arguments.TryGetValue("loop", out var loopArg);
@@ -1721,6 +1726,13 @@ namespace OpenDreamRuntime.Procs {
                     chainAnim = false;
 
                 var atomManager = state.Proc.AtomManager;
+                if (obj is DreamObjectFilter filterObject) {
+                    AnimateFilter(state, filterObject, arguments, TimeSpan.FromMilliseconds(time * 100), (AnimationEasing)easing,
+                        loop, flags, delay, chainStep && (flags & AnimationFlags.AnimationEndNow) == 0, command);
+                    state.Push(DreamValue.Null);
+                    return ProcStatus.Continue;
+                }
+
                 if (tag is not null && !arguments.Any(arg => atomManager.IsValidAppearanceVar(arg.Key))) {
                     atomManager.StopAppearanceAnimation(obj, tag);
                     state.Push(DreamValue.Null);
@@ -1801,6 +1813,78 @@ namespace OpenDreamRuntime.Procs {
                 foreach (var argument in arguments.Values)
                     argument.Dispose();
             }
+        }
+
+        /// <summary>The filter list of the atom that has this filter now, or null</summary>
+        private static DreamFilterList? FilterOwner(DreamObjectFilter filter) {
+            if (filter.ReadOnly || filter.AttachedTo is not { } list || list.Owner.Deleted)
+                return null;
+
+            return list.GetIndexOfFilter(filter.Filter) >= 0 ? list : null;
+        }
+
+        /// <summary>The client animation tag of one filter of an atom: its steps run beside the atom's own</summary>
+        private static string FilterAnimationTag(DreamFilterList list, DreamObjectFilter filter) {
+            return "\u0001filter " + (filter.Filter.FilterName ?? list.GetIndexOfFilter(filter.Filter).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        /// <summary>
+        /// animate() of a filter. The vars change at once on the server, as for an atom. The client animates the
+        /// filter as a parallel step of the owner atom's appearance, with a tag for the filter.
+        /// </summary>
+        private static void AnimateFilter(DMProcState state, DreamObjectFilter filterObject, Dictionary<string, DreamValue> arguments,
+            TimeSpan duration, AnimationEasing easing, int loop, AnimationFlags flags, int delay, bool chainStep, string? command) {
+            var relative = (flags & AnimationFlags.AnimationRelative) != 0;
+
+            DreamFilter Apply(DreamFilter filter) {
+                foreach (var (name, value) in arguments) {
+                    if (name == "Object" || Array.IndexOf(AnimatePositionalParams, name) >= 0)
+                        continue;
+
+                    var newValue = value;
+                    if (relative && value.TryGetValueAsFloat(out var add)) {
+                        try {
+                            using var old = DreamFilterHelpers.GetVar(filter, name, state.Proc.ObjectTree);
+                            if (old.TryGetValueAsFloat(out var oldFloat))
+                                newValue = new DreamValue(oldFloat + add);
+                        } catch (Exception) {
+                        }
+                    }
+
+                    try {
+                        filter = DreamFilterHelpers.SetVar(filter, name, newValue) ?? filter;
+                    } catch (Exception) {
+                        throw new DMException($"bad arg name '{name}'"); // BYOND's error for a var the filter has not
+                    }
+                }
+
+                return filter;
+            }
+
+            if (filterObject.ReadOnly)
+                return;
+
+            var list = FilterOwner(filterObject);
+            if (list == null)
+                throw new DMException("Cannot animate abstract filter");
+
+            var tag = FilterAnimationTag(list, filterObject);
+            // The first step has the tag (the client runs it in parallel); a chained step joins its sequence
+            state.Proc.AtomManager.AnimateAppearance(list.Owner, duration, easing, loop, flags & ~AnimationFlags.AnimationParallel,
+                delay, chainStep, chainStep ? null : tag, command, appearance => {
+                    var index = -1;
+                    for (var i = 0; i < appearance.Filters.Count; i++) {
+                        if (appearance.Filters[i] == filterObject.Filter) {
+                            index = i;
+                            break;
+                        }
+                    }
+
+                    var newFilter = Apply(filterObject.Filter);
+                    filterObject.Filter = newFilter;
+                    if (index >= 0)
+                        appearance.Filters[index] = newFilter;
+                });
         }
 
         public static ProcStatus LocateCoord(DMProcState state) {

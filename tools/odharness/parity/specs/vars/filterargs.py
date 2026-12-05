@@ -88,6 +88,29 @@ def build(s):
     s.body("filterargs.atom", hd, 'fa_alpha(O.filters[1])')
     s.body("filterargs.atom", hd + ['animate(O.filters[1], alpha = 200, time = 10, loop = -1)'], 'fa_alpha(O.filters[1])')
     s.body("filterargs.atom", hd + ['animate(O.filters[1], size = 3, time = 10)'], 'fa_size(O.filters[1])')
+    # animate() of a filter: the vars read back after the call
+    ob = ['var/obj/O = parity_track(new /obj(locate(1, 1, 1)))']
+    s.body("filterargs.anim", ob + ['O.filters += filter(type = "outline", size = 1, alpha = 0)',
+                                    'animate(O.filters[1], alpha = 200, time = 10, loop = -1)', 'animate(alpha = 50, time = 10)'],
+           'fa_outline(O.filters[1])')
+    s.body("filterargs.anim", ob + ['O.filters += filter(type = "drop_shadow", x = 1)',
+                                    'animate(O.filters[1], x = 5, y = 2, time = 10, flags = ANIMATION_RELATIVE)'],
+           '"[O.filters[1]:x] [O.filters[1]:y]"')
+    s.body("filterargs.anim", ob + ['O.filters += filter(type = "outline", color = "#ff0000")',
+                                    'animate(O.filters[1], color = "#00ff0080", time = 5)'], 'fa_outline(O.filters[1])')
+    s.body("filterargs.anim", ob + ['O.filters += filter(type = "blur", size = 1)', 'animate(O.filters[1], bogus = 3, time = 5)'],
+           'fa_size(O.filters[1])')
+    s.body("filterargs.anim", ob + ['O.filters += filter(type = "blur", size = 1)', 'animate(O.filters[1], size = 4, time = 5)',
+                                    'animate(O.filters[1])'], 'fa_size(O.filters[1])')
+    s.body("filterargs.anim", ob + ['O.filters += filter(type = "blur", size = 1, name = "b")',
+                                    'animate(O.filters["b"], size = 4, time = 5)'], 'fa_size(O.filters["b"])')
+    s.body("filterargs.anim", ob + ['O.filters += filter(type = "wave", x = 1, size = 2, offset = 0)',
+                                    'animate(O.filters[1], offset = 3, size = 5, time = 5, easing = SINE_EASING)'],
+           '"[O.filters[1]:offset] [O.filters[1]:size]"')
+    s.body("filterargs.anim", ['var/F = filter(type = "blur", size = 1)', 'animate(F, size = 4, time = 10)'], 'fa_size(F)')
+    s.body("filterargs.anim", ob + ['O.filters += filter(type = "blur", size = 1)', 'animate(O.filters[1], size = 4, time = 5)'],
+           'length(O.filters)')
+    s.body("filterargs.make", ['var/F = filter(type = "blur", name = "nm")'], '"[F]"')
     s.body("filterargs.atom", ['var/obj/O = parity_track(new /obj(locate(1, 1, 1)))',
                                'O.filters += filter(type = "outline", size = 1, alpha = 0)',
                                'O.filters += filter(type = "blur", size = 1)'], 'length(O.filters)')

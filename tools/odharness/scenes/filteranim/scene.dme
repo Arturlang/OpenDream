@@ -1,0 +1,3 @@
+// animate() of a filter (case "filteranim")
+#include "skin.dmf"
+#include "scene.dm"

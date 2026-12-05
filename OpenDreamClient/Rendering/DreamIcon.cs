@@ -149,7 +149,19 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         MaptextSize = 1 << 10, MaptextOffset = 1 << 11,
         // Each pixel offset alone: a parallel animate() of pixel_y took pixel_x too, and stopped a pixel_x slide
         PixelX = 1 << 12, PixelY = 1 << 13, PixelW = 1 << 14, PixelZ = 1 << 15,
-        Transform = 1 << 16
+        Transform = 1 << 16, Filters = 1 << 17
+    }
+
+    private static bool SameFilters(DreamFilter[] a, DreamFilter[] b) {
+        if (a.Length != b.Length)
+            return false;
+
+        for (var i = 0; i < a.Length; i++) {
+            if (!DreamFilter.SameValues(a[i], b[i]))
+                return false;
+        }
+
+        return true;
     }
     private Box2? _cachedAABB;
     private bool _textureDirty = true;
@@ -451,6 +463,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         if (a.PixelOffset2.X != b.PixelOffset2.X) vars |= AnimatedVars.PixelW;
         if (a.PixelOffset2.Y != b.PixelOffset2.Y) vars |= AnimatedVars.PixelZ;
         if (!a.Transform.SequenceEqual(b.Transform)) vars |= AnimatedVars.Transform;
+        if (!SameFilters(a.Filters, b.Filters)) vars |= AnimatedVars.Filters;
         return vars;
     }
 
@@ -473,6 +486,10 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         if ((vars & AnimatedVars.PixelW) != 0) into.PixelOffset2.X = source.PixelOffset2.X;
         if ((vars & AnimatedVars.PixelZ) != 0) into.PixelOffset2.Y = source.PixelOffset2.Y;
         if ((vars & AnimatedVars.Transform) != 0) into.Transform = (float[])source.Transform.Clone();
+        if ((vars & AnimatedVars.Filters) != 0) {
+            into.Filters.Clear();
+            into.Filters.AddRange(source.Filters);
+        }
     }
 
     private static ImmutableAppearance WithVars(ImmutableAppearance appearance, AnimatedVars vars, ImmutableAppearance source) {
@@ -523,6 +540,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             start = sequence.End;
             var previous = _appearanceAnimations.FindLast(a => a.Sequence == sequence);
             from = previous.EndAppearance;
+            // A step chained to a tagged sequence has its tag: a stop by tag (a filter's animate()) ends all of it
+            tag ??= previous.Tag;
 
             // Only one step of a sequence is its last
             var index = _appearanceAnimations.FindLastIndex(a => a.Sequence == sequence && a.LastInSequence);
@@ -882,6 +901,15 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             if ((vars & AnimatedVars.Transform) != 0) {
                 InterpolateTransform(_appearance.Transform, endAppearance.Transform, factor,
                     (animation.Flags & AnimationFlags.AnimationLinearTransform) != 0, _animatedAppearance.Transform);
+            }
+
+            // animate() of a filter: each filter goes from its start to its end vars
+            if ((vars & AnimatedVars.Filters) != 0) {
+                var from = _appearance.Filters;
+                var to = endAppearance.Filters;
+                _animatedAppearance.Filters.Clear();
+                for (var f = 0; f < to.Length; f++)
+                    _animatedAppearance.Filters.Add(from.Length == to.Length ? DreamFilter.Interpolate(from[f], to[f], factor) : to[f]);
             }
 
             if (timeFactor >= 1f) {

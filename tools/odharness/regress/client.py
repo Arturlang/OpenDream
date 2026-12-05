@@ -2632,7 +2632,50 @@ def run_screenrange(case, golden):
     return fails
 
 
-CASES = {"screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+def _dump_colours(p, ms, points, names):
+    """framedump of about `ms` ms; per kept frame (ms, {point name: colour letter}). `points` are render-target
+    pixels (probe screen coordinates); the window shows the map scaled to fit and centred."""
+    from PIL import Image
+    shot = p.screen()
+    rw, rh = shot["width"], shot["height"]
+    rate = float(p.framedump(60, 1)["ms"]) / 60  # ms per frame here
+    p.framedump(int(ms / max(rate, 1)), 400)
+    files = sorted((p.dir / "framedump").glob("*.png"), key=lambda f: int(f.stem.split("_")[0]))
+    rows = []
+    for f in files:
+        im = Image.open(f).convert("RGB")
+        scale = min(im.size[0] / rw, im.size[1] / rh)
+        ox, oy = (im.size[0] - rw * scale) / 2, (im.size[1] - rh * scale) / 2
+        rows.append((int(f.stem.split("_")[1]), {k: names.get(im.getpixel((int(ox + x * scale), int(oy + y * scale))), "?")
+                                                for k, (x, y) in points.items()}))
+    return rows
+
+
+def run_filteranim(case, golden):
+    """animate() of a filter (scenes/filteranim; /tg/ healthdoll wound outline). The filter's vars as drawn (probe
+    screen "filters") must change over time: "pulse" outline alpha up and down, "grow" blur size beside the arrow's own
+    pixel_y animation, "resync" after animate(F) and a new start. OD ignored animate() of a filter: no change."""
+    p = Probe("odprobe", timeout=30)
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    p.wait_ready()
+    seen = {"pulse": set(), "grow": set(), "resync": set()}
+    ys = set()
+    t0 = time.time()
+    while time.time() - t0 < 4:
+        for s in p.screen()["sprites"]:
+            n = s.get("name")
+            if n in seen and s.get("filters"):
+                seen[n].add(s["filters"])
+            if n == "grow":
+                ys.add(round(s["y"]))
+        time.sleep(0.05)
+    fails = [f"{case}: {n}: {len(v)} filter looks in 4 s, want many" for n, v in seen.items() if len(v) < 5]
+    if len(ys) < 3:
+        fails.append(f"{case}: grow's own pixel_y animation stopped: y {sorted(ys)}")
+    return fails
+
+
+CASES = {"filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
