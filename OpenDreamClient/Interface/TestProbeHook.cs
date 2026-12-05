@@ -781,7 +781,8 @@ internal static class TestProbeHook {
             ["name"] = systems.GetEntitySystem<ClientAppearanceSystem>().GetNameUnformatted(under.Value.Atom),
             ["icon_x"] = under.Value.IconPosition.X,
             ["icon_y"] = under.Value.IconPosition.Y,
-            ["screen"] = under.Value.IsScreen
+            ["screen"] = under.Value.IsScreen,
+            ["cursor"] = systems.GetEntitySystem<MouseInputSystem>().CursorName
         };
     }
 

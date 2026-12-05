@@ -403,6 +403,37 @@ def run_contextmenu(case, golden):
         return [f"{case}: probe: {e}"]
 
 
+def run_dragptr(case, golden):
+    """The pointer while an atom is dragged (scenes/dragptr; playtest T15). Recorded on BYOND 516 with a real drag
+    (E:/ToolData/AI-tools/opendream/dragcursor.py): MOUSE_ACTIVE_POINTER and MOUSE_DRAG_POINTER show an arrow over a
+    dotted box, over a drop zone the box gets a plus; MOUSE_INACTIVE_POINTER and the default show the normal
+    pointer, also over a drop zone. OD showed a crosshair, and a hand over every drop zone."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    fails = []
+
+    def at(x, y):
+        return (x - 0.5) * 32, (5 - y + 0.5) * 32
+
+    # obj tile x on row 3: over the floor below it, over the drop zone at (3,1)
+    want = {"inactive": (1, "default", "default"), "active": (2, "drag", "drop"), "drag": (3, "drag", None),
+            "default": (5, "default", "default")}
+    try:
+        p.wait_ready()
+        for name, (x, floor, zone) in want.items():
+            p.press(*at(x, 3))
+            got_floor = p.hover(*at(x, 2)).get("cursor")
+            got_zone = p.hover(*at(3, 1)).get("cursor")
+            p.release(*at(x, 2))
+            if got_floor != floor:
+                fails.append(f"{case}: {name} dragged over the floor: pointer {got_floor}, BYOND {floor}")
+            if zone and got_zone != zone:
+                fails.append(f"{case}: {name} dragged over the drop zone: pointer {got_zone}, BYOND {zone}")
+        return fails
+    except ProbeError as e:
+        return fails + [f"{case}: probe: {e}"]
+
+
 def run_eyepod(case, golden):
     """client.eye on the obj that holds the mob (scenes/eyepod; TGMC's cryo pod, playtest T10). OD took the eye as the
     client's mob: in the pod the right-click menu listed objects with no verbs (no sight data), and an "in usr" verb
@@ -2529,7 +2560,7 @@ def run_screenrange(case, golden):
 CASES = {"screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
-         "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
+         "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
          "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
          "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,

@@ -277,8 +277,9 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
                 return;
             }
 
-            var define = mouseOverAppearance.MouseDropZone
-                ? mouseOverAppearance.MouseDropPointer
+            // BYOND: an atom with MOUSE_INACTIVE_POINTER (the default) shows no drag pointer, also over a drop zone
+            var define = draggingAppearance.MouseDragPointer == 0 ? 0
+                : mouseOverAppearance.MouseDropZone ? mouseOverAppearance.MouseDropPointer
                 : draggingAppearance.MouseDragPointer;
             var cursor = mouseOverAppearance.MouseDropZone
                 ? _dreamInterfaceManager.Cursors.DropCursor
@@ -299,8 +300,8 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
                 0 => _dreamInterfaceManager.Cursors.BaseCursor, //MOUSE_INACTIVE_POINTER
                 1 => activeCursor, //MOUSE_ACTIVE_POINTER
                 //skipping 2 is intentional, it's what byond does
-                3 => _clyde.GetStandardCursor(StandardCursorShape.Crosshair), //MOUSE_DRAG_POINTER
-                4 => _clyde.GetStandardCursor(StandardCursorShape.Hand), //MOUSE_DROP_POINTER
+                3 => _dreamInterfaceManager.Cursors.DragCursor, //MOUSE_DRAG_POINTER
+                4 => _dreamInterfaceManager.Cursors.DropCursor, //MOUSE_DROP_POINTER
                 5 => _clyde.GetStandardCursor(StandardCursorShape.Arrow), //MOUSE_ARROW_POINTER
                 6 => _clyde.GetStandardCursor(StandardCursorShape.Crosshair), //MOUSE_CROSSHAIRS_POINTER
                 7 => _clyde.GetStandardCursor(StandardCursorShape.Hand), //MOUSE_HAND_POINTER
@@ -309,7 +310,17 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         }
 
         _clyde.SetCursor(viewport.CustomCursorShape);
+        var cursors = _dreamInterfaceManager.Cursors;
+        var shape = viewport.CustomCursorShape;
+        CursorName = shape == null ? "default"
+            : shape == _clyde.GetStandardCursor(StandardCursorShape.Crosshair) ? "crosshair"
+            : shape == _clyde.GetStandardCursor(StandardCursorShape.Hand) ? "hand"
+            : shape == cursors.DragCursor ? "drag" : shape == cursors.DropCursor ? "drop"
+            : shape == cursors.BaseCursor ? "base" : shape == cursors.OverCursor ? "over" : "standard";
     }
+
+    /// <summary>For tests: the pointer last set over the map (default, base, over, drag, drop, standard)</summary>
+    public string CursorName { get; private set; } = "default";
 
     private ClickParams CreateClickParams(ScalingViewport viewport, GUIBoundKeyEventArgs args, Vector2i iconPos) {
         MouseButton button = GetMouseButton(args.Function);
