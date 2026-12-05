@@ -1,5 +1,4 @@
-﻿using OpenDreamClient.Input.ContextMenu;
-using OpenDreamShared.Interface.Descriptors;
+﻿using OpenDreamShared.Interface.Descriptors;
 using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Shared.Input;
@@ -265,7 +264,6 @@ public sealed class InterfaceMacro : InterfaceElement {
     private readonly bool _isRepeating;
     private readonly bool _isRelease;
     private readonly bool _isAny;
-    private readonly Key? _key;
 
     /// <summary>Keys whose ANY press was sent to the game and whose release has not been yet</summary>
     private static readonly HashSet<Keyboard.Key> AnyPressesDelivered = new();
@@ -289,7 +287,6 @@ public sealed class InterfaceMacro : InterfaceElement {
         _isRepeating = parsedKeybind.Rep;
         _isRelease = parsedKeybind.Up;
         _isAny = parsedKeybind.IsAny;
-        _key = parsedKeybind.Key;
 
         if (_isAny && (parsedKeybind.Shift || parsedKeybind.Ctrl || parsedKeybind.Alt || parsedKeybind.Rep))
             throw new Exception("ANY can only be combined with the +UP modifier");
@@ -330,7 +327,7 @@ public sealed class InterfaceMacro : InterfaceElement {
         // A release always follows a press the game was told about, even if a control took the keyboard in between
         // (clicking the stat panel mid-move). Otherwise the game never hears the key go up and keeps moving forever.
         var releasingDeliveredPress = _isRelease && AnyPressesDelivered.Contains(args.Key);
-        if (_uiManager.KeyboardFocused != null && !releasingDeliveredPress && !MenuLetsThrough(args.Key)) {
+        if (_uiManager.KeyboardFocused != null && !releasingDeliveredPress) {
             // don't trigger  macros if we're typing somewhere
             // Ideally this would be way more robust and would instead go through the RT keybind pipeline, most importantly passing through control.KeyBindDown.
             // However, currently it all seems to be internal, protected or protected internal so no luck.
@@ -357,14 +354,9 @@ public sealed class InterfaceMacro : InterfaceElement {
         if (_isRelease)
             return;
         // Typing in a text field: the key is the field's (SS13 binds a macro to every key)
-        if (_uiManager.KeyboardFocused != null && !(_key is { } key && MenuLetsThrough(key)))
+        if (_uiManager.KeyboardFocused != null)
             return;
         InterfaceManager.RunCommand(Command, _isRepeating);
-    }
-
-    /// <summary>An open right-click menu has the keyboard, and the key is one it leaves to the game</summary>
-    private bool MenuLetsThrough(Key key) {
-        return ContextMenuPopup.IsGameKey(key) && ContextMenuPopup.HasKeyboard(_uiManager.KeyboardFocused);
     }
 
     private void OnMacroRelease(ICommonSession? session) {

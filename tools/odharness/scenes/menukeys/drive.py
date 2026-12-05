@@ -38,7 +38,7 @@ STEPS = {
     11: ("{DOWN}{RIGHT}{LEFT}", "Down, Right, Left"),
     12: ("{RIGHT}", "Right with nothing highlighted"),
     13: ("bg", "b, then g in the submenu (one verb)"),
-    14: ("ba", "b, then a in the submenu (a movement key: to the game)"),
+    14: ("ba", "b, then a in the submenu (two verbs)"),
     15: ("baa", "b, then a twice"),
     16: ("ba{ENTER}", "b, a, Enter"),
     17: ("b{ESC}", "b, Esc"),
@@ -61,8 +61,10 @@ STEPS = {
     33: ("{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}", "Down past the last entry"),
     34: ("{DOWN}{RIGHT}{DOWN}{DOWN}{DOWN}{DOWN}", "submenu: Down past the last verb"),
     35: ("{DOWN}{RIGHT}B", "submenu: upper case B"),
-    36: ("w", "a movement key goes to the game"),
+    36: ("w", "a movement key: the menu keeps it"),
     37: ("wb", "a movement key, then b"),
+    38: ("t", "t: no entry; the game's T macro does not run"),
+    39: ("{ESC}w", "Esc, then w: the game gets it again"),
 }
 
 HELD = {"{UP}": 38, "{DOWN}": 40, "{LEFT}": 37, "{RIGHT}": 39}

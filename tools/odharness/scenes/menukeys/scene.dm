@@ -2,7 +2,7 @@
 // top first) on a floor, so the menu reads: pear, plum, banana, floor. Each takes the verbs Alpha, Another,
 // Beta and Gamma. drive.py writes go.txt with a step number before it opens the menu; a verb that runs notes
 // "N call=<verb> <target>" in events_<engine>.txt.
-// The Any macro notes "N key=<key>" for each key the game gets (W, A, S, D go to the game with a menu open).
+// The Any macro notes "N key=<key>" for each key the game gets, the T macro "N key=Tmacro".
 #ifdef OPENDREAM
 #define ENGINE "od"
 #else
