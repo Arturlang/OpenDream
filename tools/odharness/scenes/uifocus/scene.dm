@@ -26,7 +26,7 @@
 /proc/ev(t)
 	text2file("[t]\n", EVENTS)
 
-var/global/vv_page = {"<html><head><title>VV test</title></head>
+var/global/vv_page = {"<html><head><title>VV test</title><style>body{background:#304050}input{background:#8899aa}</style></head>
 <body onload='var f=document.getElementById("filter");f.focus();f.select();'>
 <select id='opts' onchange='location.href="byond://?pick="+this.value;this.selectedIndex=0;'>
 <option value=''>Select option</option><option value='one'>One</option><option value='two'>Two</option>

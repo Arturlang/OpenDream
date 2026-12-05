@@ -2220,6 +2220,34 @@ def run_paintstall(case, golden):
     return fails
 
 
+def uifocus_select(case, p, wait_event):
+    """VV's "Select option" menu: a click opens the list, which must be drawn, and a click on an item picks it. CEF
+    paints an open <select> list as a popup widget in a buffer of its own; OD drew only the view, so the list never
+    showed (a blind click still picked)."""
+    from PIL import Image
+    dump = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / slot_name("odprobe") / "framedump"
+
+    def light_px():
+        p.framedump(3, 3)
+        newest = max(dump.glob("*.png"), key=lambda f: f.stat().st_mtime)
+        return Image.open(newest).convert("L").point(lambda v: 255 if v > 235 else 0).histogram()[255]
+
+    closed = light_px()
+    p.send("mouseat", "vv", 30, 10, "left")  # the <select> at 8,8 100x19
+    opened = 0
+    for _ in range(20):
+        if (opened := light_px()) > closed + 5000:
+            break
+        time.sleep(0.05)
+    fails = []
+    if opened <= closed + 5000:
+        fails.append(f"{case}: vv: the open <select> list is not drawn ({closed} light px closed, {opened} open)")
+    p.send("mouseat", "vv", 30, 87, "left")  # "Two", the third row of the list under the menu
+    if (got := wait_event("pick two")) is not None:
+        fails.append(f"{case}: vv: a click on 'Two' in the open list: events {got!r}, want 'pick two'")
+    return fails
+
+
 def run_uifocus(case, golden):
     """T24 (TGMC: windows that open do not take the keys, e.g. View Variables and tgui_input_text). scenes/uifocus.
     A page that focuses its text box itself (VV on load, TGUI from a timer) must get the typed text at once, and after
@@ -2266,6 +2294,8 @@ def run_uifocus(case, golden):
             p.keys(typed + "{ENTER}")
             if (got := wait_event(want)) is not None:
                 fails.append(f"{case}: {verb}: typed '{typed}' and Enter, events {got!r}, want '{want}'")
+            if verb == "vv":
+                fails += uifocus_select(case, p, wait_event)
         # The TGUI input closed and gave focus to the map: the arrow keys move the mob
         if (got := wait_focus(None)) is not None:
             fails.append(f"{case}: after the TGUI input closed: focus {got}, want none (the map)")
