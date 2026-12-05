@@ -153,9 +153,26 @@ public sealed class DreamObjectImage : DreamObject {
             case "loc":
                 // The image holds one ref to its loc
                 value.TryGetValueAsDreamObject(out var newLoc);
+                if (newLoc == _loc)
+                    break;
+
+                // A client that shows the image is told its loc: it is drawn at the new one, as BYOND
+                // (TGMC's shuttle landing outline moves its images this way)
+                var holders = Holders;
+                if (holders != null) {
+                    foreach (var holder in holders)
+                        (holder as ClientImagesList)?.HideImage(this);
+                }
+
                 newLoc?.IncRef();
                 _loc?.DecRef();
                 _loc = newLoc;
+
+                if (holders != null) {
+                    foreach (var holder in holders)
+                        (holder as ClientImagesList)?.ShowImage(this);
+                }
+
                 break;
             case "overlays": {
                 value.TryGetValueAsDreamList(out var valueList);

@@ -2601,6 +2601,42 @@ def run_keynames(case, golden):
     return fails
 
 
+def run_imageloc(case, golden):
+    """TGMC shuttle docker landing outline (T26, scenes/imageloc): images in client.images moved by image.loc. OD told
+    the client an image's loc only when it went into client.images, so a move was never seen ("walker" stayed on
+    one tile, "late" on the turf it was made on) and a removal after a move left the image drawn ("gone")."""
+    p = Probe("odprobe")
+    odh("scene", case, 320, 320, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        cols, late, gone_last = set(), set(), 0.0
+        t0 = time.time()
+        while time.time() - t0 < 3.5:
+            s = p.screen()
+            me = p.find(s, name="viewer")
+            if me:
+                mx, my = me[0]["x"], me[0]["y"]
+                for sp in s["sprites"]:
+                    tile = (round((sp["x"] - mx) / 32), round((my - sp["y"]) / 32))
+                    if sp.get("name") == "walker":
+                        cols.add(tile)
+                    elif sp.get("name") == "late":
+                        late.add(tile)
+                    elif sp.get("name") == "gone":
+                        gone_last = time.time() - t0
+            time.sleep(0.05)
+        if len(cols) < 4 or any(t[1] != 2 for t in cols):
+            fails.append(f"{case}: walker drawn on tiles {sorted(cols)}, want many along the row y +2")
+        if late != {(3, -2)}:
+            fails.append(f"{case}: late drawn on tiles {sorted(late)}, want only (3, -2)")
+        if gone_last > 2.0:
+            fails.append(f"{case}: gone still drawn {gone_last:.1f} s after start, it left client.images at 0.6 s")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def run_screenrange(case, golden):
     """A screen object stretched over six tiles ("4:16,2:16 to 9:16,2:16", scenes/screenrange) takes clicks on each
     tile, as it is drawn on each. TGMC's storage slots are such an object: OD's mouse map had only its first tile, so
@@ -2724,7 +2760,7 @@ def run_filteranim(case, golden):
     return fails
 
 
-CASES = {"animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+CASES = {"imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
