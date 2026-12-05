@@ -131,7 +131,8 @@ public partial record DreamFilter {
 
                 break;
             case DreamFilterBlur blur:
-                requiredSpace += new Vector2(blur.Size) * 2;
+                // A Gaussian with standard deviation `size`: it reaches about three deviations out
+                requiredSpace += new Vector2(MathF.Ceiling(blur.Size * 3f)) * 2;
                 break;
             case DreamFilterDropShadow dropShadow:
                 // The blur is a Gaussian with standard deviation `size`, so it is still

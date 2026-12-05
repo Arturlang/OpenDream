@@ -1,4 +1,4 @@
-// Second pass of our blur filter, doing the vertical blur
+// Second pass of our blur filter, doing the vertical blur (see blur_horizontal.swsl)
 
 light_mode unshaded;
 blend_mode none;
@@ -6,11 +6,16 @@ blend_mode none;
 uniform highp float size;
 
 void fragment() {
-    vec4 total_color = vec4(0);
-    for (highp float i = -size; i <= size; i += 1.0) {
-        total_color += texture(TEXTURE, UV + vec2(0, i) * TEXTURE_PIXEL_SIZE);
+    highp float sigma = max(size, 0.0001);
+    highp float radius = ceil(sigma * 3.0);
+    highp float denom = 2.0 * sigma * sigma;
+    highp vec4 total_color = vec4(0.0);
+    highp float weight_total = 0.0;
+    for (highp float i = -radius; i <= radius; i += 1.0) {
+        highp float weight = exp(-(i * i) / denom);
+        total_color += texture(TEXTURE, UV + vec2(0.0, i) * TEXTURE_PIXEL_SIZE) * weight;
+        weight_total += weight;
     }
-    
-    total_color /= 2.0 * size + 1.0;
-    COLOR = total_color;
+
+    COLOR = total_color / weight_total;
 }
