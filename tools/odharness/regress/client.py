@@ -2890,33 +2890,39 @@ def run_turfoutline(case, golden):
     """TGMC order on a floor (T3, scenes/turfoutline -D SIDE): an override copy of a turf with a 1 px outline. In
     SIDE_MAP BYOND 516 shows the ring's north and west edges (scene shot): rows from the north, and in a row the
     west turf first. OD drew a row from the east (the TOPDOWN order), so the ring showed its north and east edges.
-    Checked by draw order (probe screen): the west turf before the copy, the east turf after it."""
+    -D TDL: the turfs at TOPDOWN_LAYER + 2, as TGMC's floors: BYOND shows the west and south edges (from the
+    south-west, no rows; also the TGMC tour's looks_order_floor). Checked by draw order (probe screen): a
+    neighbour drawn before the copy leaves that edge seen."""
     p = Probe("odprobe")
-    odh("scene", case, 300, 300, "--od-only", "--wait", 0, "--cvar", p.cvar, "-D", "SIDE")
-    try:
-        s = p.wait_ready(timeout=20)
-        for _ in range(40):
-            if any(x["name"] == "copy" for x in s["sprites"]):
-                break
-            time.sleep(0.1)
-            s = p.screen()
-    except ProbeError as e:
-        return [f"{case}: probe: {e}"]
-    order = [(x["name"], round(x["x"]), round(x["y"])) for x in s["sprites"]]
-    copy = next((o for o in order if o[0] == "copy"), None)
-    if not copy:
-        return [f"{case}: copy not drawn"]
-    at = order.index(copy)
-    cx, cy = copy[1] + 1, copy[2] + 1  # the ring makes the copy 1 px bigger on each side
-    west = next((i for i, o in enumerate(order) if o == ("turf", cx - 32, cy)), None)
-    east = next((i for i, o in enumerate(order) if o == ("turf", cx + 32, cy)), None)
     fails = []
-    if west is None or east is None:
-        return [f"{case}: neighbour turfs not found near {cx},{cy}"]
-    if west > at:
-        fails.append(f"{case}: west turf drawn after the copy ({west} > {at}): the ring's west edge hidden, BYOND shows it")
-    if east < at:
-        fails.append(f"{case}: east turf drawn before the copy ({east} < {at}): the ring's east edge shown, BYOND hides it")
+    # defines: the edges BYOND shows
+    for defs, seen in ((("SIDE",), {"north", "west"}), (("SIDE", "TDL"), {"south", "west"})):
+        odh("scene", case, 300, 300, "--od-only", "--wait", 0, "--cvar", p.cvar, *sum((["-D", d] for d in defs), []))
+        try:
+            s = p.wait_ready(timeout=20)
+            for _ in range(40):
+                if any(x["name"] == "copy" for x in s["sprites"]):
+                    break
+                time.sleep(0.1)
+                s = p.screen()
+        except ProbeError as e:
+            return [f"{case}: probe: {e}"]
+        order = [(x["name"], round(x["x"]), round(x["y"])) for x in s["sprites"]]
+        copy = next((o for o in order if o[0] == "copy"), None)
+        if not copy:
+            fails.append(f"{case} {defs}: copy not drawn")
+            continue
+        at = order.index(copy)
+        cx, cy = copy[1] + 1, copy[2] + 1  # the ring makes the copy 1 px bigger on each side
+        shown = set()
+        for side, (dx, dy) in {"west": (-32, 0), "east": (32, 0), "north": (0, -32), "south": (0, 32)}.items():
+            i = next((i for i, o in enumerate(order) if o == ("turf", cx + dx, cy + dy)), None)
+            if i is None:
+                fails.append(f"{case} {defs}: {side} turf not found")
+            elif i < at:
+                shown.add(side)
+        if shown != seen:
+            fails.append(f"{case} {'+'.join(defs)}: ring edges seen {sorted(shown)}, BYOND {sorted(seen)}")
     return fails
 
 

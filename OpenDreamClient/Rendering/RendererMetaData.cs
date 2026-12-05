@@ -40,6 +40,8 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     /// BACKGROUND_LAYER content: renders behind everything on its plane and, like
     /// TOPDOWN content, takes no part in the SIDE_MAP row sort.
     public bool IsBackgroundLayer;
+    /// BYOND's TOPDOWN_LAYER: in SIDE_MAP, layers from here up are drawn as in TOPDOWN
+    public const float TopdownLayer = 10000;
 
     /// How many times this sprite tiles, for a stretched "a to b" screen_loc.
     /// The tiles are one sprite with a repeat count rather than N separate sprites:
@@ -173,7 +175,8 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
             // rows let SS13's black lighting backdrop land a row south of a turf,
             // where southern-rows-in-front drew it OVER that turf's lighting - the
             // top half of every turf blacking out at each tile transition.
-            if (IsBackgroundLayer || other.IsBackgroundLayer) {
+            // TOPDOWN_LAYER and up: drawn as in TOPDOWN, no rows (TGMC's floors)
+            if (IsBackgroundLayer || other.IsBackgroundLayer || (Layer >= TopdownLayer && other.Layer >= TopdownLayer)) {
                 val = Layer.CompareTo(other.Layer);
                 if (val != 0) {
                     return val;

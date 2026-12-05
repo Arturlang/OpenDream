@@ -1664,6 +1664,22 @@ internal sealed partial class DreamViewOverlay : Overlay {
     // is kept too: it becomes the one drawn once its appearance comes.
     private readonly Dictionary<(Vector2i Tile, MapId Map), (DreamIcon? Loaded, DreamIcon Requested)> _turfIconsOnTile = new();
 
+    /// <summary>
+    /// Draw order of turfs on one layer (below 0, lower first), as BYOND 516 (scene turfoutline): TOPDOWN from the
+    /// north-east; SIDE_MAP rows from the north, each from the west; SIDE_MAP at TOPDOWN_LAYER (TGMC's floors)
+    /// from the south-west.
+    /// </summary>
+    private int TurfSortId(int x, int y, float layer) {
+        int sx = x & 0x3FFF, sy = y & 0xFFFF;
+        if (_interfaceManager.MapFormat == MapFormat.Side) {
+            sx = 0x3FFF - sx;
+            if (layer >= RendererMetaData.TopdownLayer)
+                sy = 0xFFFF - sy;
+        }
+
+        return -1 - (sy << 14 | sx);
+    }
+
     private DreamIcon TurfIconToDraw(Vector2i tile, MapId map, uint appearanceId) {
         var icon = _appearanceSystem.GetTurfIcon(appearanceId);
         var key = (tile, map);
@@ -1702,10 +1718,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
             tValue = 0;
             //pass the turf coords for client.images lookup
             Vector3 turfCoords = new Vector3(tileRef.X, tileRef.Y, (int) worldPos.MapId);
-            // TOPDOWN: from the north-east. SIDE_MAP: rows from the north, in a row from the west (BYOND 516)
-            var sortX = _interfaceManager.MapFormat == MapFormat.Side ? 0x3FFF - (tileRef.X & 0x3FFF) : tileRef.X & 0x3FFF;
-            _turfSortId = -1 - ((tileRef.Y & 0xFFFF) << 14 | sortX);
-            ProcessIconComponents(TurfIconToDraw(tilePos, worldPos.MapId, (uint)tileRef.Tile.TypeId), worldPos.Position - Vector2.One, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis, turfCoords: turfCoords, flick: flick);
+            var turfIcon = TurfIconToDraw(tilePos, worldPos.MapId, (uint)tileRef.Tile.TypeId);
+            _turfSortId = TurfSortId(tileRef.X, tileRef.Y, turfIcon.Appearance?.Layer ?? 0);
+            ProcessIconComponents(turfIcon, worldPos.Position - Vector2.One, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis, turfCoords: turfCoords, flick: flick);
         }
 
         _turfSortId = 0;
