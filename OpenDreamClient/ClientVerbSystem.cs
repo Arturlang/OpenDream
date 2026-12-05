@@ -79,9 +79,10 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     /// <param name="ignoreHiddenAttr">Whether to ignore "set hidden = TRUE"</param>
     /// <returns>The ID, src, and information of every executable verb</returns>
     public IEnumerable<(int Id, ClientObjectReference Src, VerbInfo VerbInfo)> GetExecutableVerbs(bool ignoreHiddenAttr = false) {
+        var mob = GetMob();
         sbyte? seeInvisibility = null;
-        if (_playerManager.LocalEntity != null) {
-            _sightQuery.TryGetComponent(_playerManager.LocalEntity.Value, out var mobSight);
+        if (mob != null) {
+            _sightQuery.TryGetComponent(mob.Value, out var mobSight);
 
             seeInvisibility = mobSight?.SeeInvisibility;
         }
@@ -100,7 +101,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
 
         // Then, the verbs on objects around us
         var viewOverlay = _overlayManager.GetOverlay<DreamViewOverlay>();
-        foreach (var entity in viewOverlay.EntitiesInView) {
+        foreach (var entity in VerbSources(viewOverlay.EntitiesInView, mob)) {
             if (!_spriteQuery.TryGetComponent(entity, out var sprite))
                 continue;
             if (sprite.Icon.Appearance is not { } appearance)
@@ -119,12 +120,12 @@ public sealed partial class ClientVerbSystem : VerbSystem {
                 // Check the verb's "set src" allows us to execute this
                 switch (verb.Accessibility) {
                     case VerbAccessibility.Usr:
-                        if (entity != _playerManager.LocalEntity)
+                        if (entity != mob)
                             continue;
 
                         break;
                     case VerbAccessibility.InUsr:
-                        if (_transformSystem.GetParentUid(entity) != _playerManager.LocalEntity)
+                        if (_transformSystem.GetParentUid(entity) != mob)
                             continue;
 
                         break;
@@ -136,6 +137,33 @@ public sealed partial class ClientVerbSystem : VerbSystem {
         }
 
         // TODO: Turfs, Areas
+    }
+
+    /// <summary>
+    /// The client's mob. The view is attached to client.eye, which is not the mob when the mob is in a pod or the
+    /// eye is on a camera; the server sends the mob apart. Before that comes, the eye.
+    /// </summary>
+    public EntityUid? GetMob() {
+        if (_interfaceManager.Mob.IsValid() && _entityManager.TryGetEntity(_interfaceManager.Mob, out var mob))
+            return mob;
+
+        return _playerManager.LocalEntity;
+    }
+
+    /// <summary>The atoms in view, then the mob and what it holds if they are not in view: BYOND always offers those.</summary>
+    private IEnumerable<EntityUid> VerbSources(HashSet<EntityUid> inView, EntityUid? mob) {
+        foreach (var entity in inView)
+            yield return entity;
+
+        if (mob == null || inView.Contains(mob.Value) || !_entityManager.TryGetComponent<TransformComponent>(mob.Value, out var xform))
+            yield break;
+
+        yield return mob.Value;
+        var children = xform.ChildEnumerator;
+        while (children.MoveNext(out var child)) {
+            if (!inView.Contains(child))
+                yield return child;
+        }
     }
 
     /// <summary>
@@ -159,7 +187,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
 
             // "in oview()" or "in orange()": not on usr (TGMC's Pull was offered on yourself)
             if (verb.VerbInfo.Arguments[0].ExcludesUsr && target.Type == ClientObjectReference.RefType.Entity &&
-                _entityManager.GetEntity(target.Entity) == _playerManager.LocalEntity)
+                _entityManager.GetEntity(target.Entity) == GetMob())
                 continue;
 
             if (targetType == DreamValueType.Anything) {

@@ -125,6 +125,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     public bool ShowPopupMenus { get; private set; } = true;
+    public NetEntity Mob { get; private set; } = NetEntity.Invalid;
 
     /// <summary>client.color: a color matrix over the whole view, except for NO_CLIENT_COLOR</summary>
     public OpenDreamShared.Dream.ColorMatrix ClientColor { get; private set; } = OpenDreamShared.Dream.ColorMatrix.Identity;
@@ -601,9 +602,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         var cursorResource = msg.CursorResource;
         var fps = msg.Fps;
         var clientColor = msg.ClientColor;
+        var mob = msg.Mob;
 
         RunOnMainThread(() => {
             ClientColor = clientColor;
+            Mob = mob;
             // BYOND draws at client.fps, so a game asking for 60 doesn't render 240 frames on a 240Hz monitor
             _gameController.ContentMaxFps = fps;
             UpdateClientInfo(iconSize, view, mapFormat, showPopupMenus, cursorResource);
@@ -1987,6 +1990,8 @@ public interface IDreamInterfaceManager {
     void UpdateDefaultMapScreenBounds(ScreenLocationBounds bounds);
 
     public bool ShowPopupMenus { get; }
+    /// <summary>client.mob. The view is attached to client.eye, which can be another atom.</summary>
+    public NetEntity Mob { get; }
     public OpenDreamShared.Dream.ColorMatrix ClientColor { get; }
     public int IconSize { get; }
     public MapFormat MapFormat { get; }

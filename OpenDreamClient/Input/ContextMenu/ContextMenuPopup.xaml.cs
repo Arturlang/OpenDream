@@ -17,7 +17,6 @@ namespace OpenDreamClient.Input.ContextMenu;
 
 [GenerateTypedNameReferences]
 internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestTextTarget {
-    [Dependency] private IPlayerManager _playerManager = default!;
     [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
     [Dependency] private IUserInterfaceManager _uiManager = default!;
@@ -410,9 +409,8 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
 
     /// <returns>The see_invisible of our current mob</returns>
     private sbyte GetSeeInvisible() {
-        if (_playerManager.LocalSession == null)
-            return 127;
-        if (!_mobSightQuery.TryGetComponent(_playerManager.LocalSession.AttachedEntity, out DreamMobSightComponent? sight))
+        // The mob, not the eye: in a pod the eye is the pod, which has no sight
+        if (!_mobSightQuery.TryGetComponent(_verbSystem.GetMob(), out DreamMobSightComponent? sight))
             return 127;
 
         return sight.SeeInvisibility;

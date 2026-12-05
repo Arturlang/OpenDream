@@ -1,5 +1,6 @@
 ﻿using Lidgren.Network;
 using OpenDreamShared.Dream;
+using Robust.Shared.GameObjects;
 using Robust.Shared.Network;
 using Robust.Shared.Serialization;
 
@@ -21,8 +22,11 @@ public sealed class MsgUpdateClientInfo : NetMessage {
     public int Fps;
     /// <summary>client.color as a color matrix</summary>
     public ColorMatrix ClientColor = ColorMatrix.Identity;
+    /// <summary>client.mob. The view is attached to client.eye, which can be another atom (a pod that holds the mob).</summary>
+    public NetEntity Mob = NetEntity.Invalid;
 
     public override void ReadFromBuffer(NetIncomingMessage buffer, IRobustSerializer serializer) {
+        Mob = buffer.ReadNetEntity();
         IconSize = buffer.ReadInt32();
         View = new(buffer.ReadInt32(), buffer.ReadInt32());
         MapFormat = (MapFormat)buffer.ReadInt32();
@@ -38,6 +42,7 @@ public sealed class MsgUpdateClientInfo : NetMessage {
     }
 
     public override void WriteToBuffer(NetOutgoingMessage buffer, IRobustSerializer serializer) {
+        buffer.Write(Mob);
         buffer.Write(IconSize);
         buffer.Write(View.Width);
         buffer.Write(View.Height);
