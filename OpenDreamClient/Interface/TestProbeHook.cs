@@ -257,7 +257,7 @@ internal static class TestProbeHook {
                         break;
                     }
                     case "mouse": {
-                        // mouse X Y left|right: a button press and release at the map point, through the input
+                        // mouse X Y left|right|middle: a button press and release at the map point, through the input
                         // manager as an OS mouse button (open menus and other modals see it first)
                         if (MapPoint(interfaceManager, float.Parse(parts[2], CultureInfo.InvariantCulture),
                                 float.Parse(parts[3], CultureInfo.InvariantCulture)) is not { } mousePoint) {
@@ -267,7 +267,11 @@ internal static class TestProbeHook {
 
                         // (mouse X Y left|right shift|ctrl|alt ...: those keys held down during the click)
                         var input = IoCManager.Resolve<Robust.Client.Input.IInputManager>();
-                        var key = parts[4] == "right" ? Robust.Client.Input.Keyboard.Key.MouseRight : Robust.Client.Input.Keyboard.Key.MouseLeft;
+                        var key = parts[4] switch {
+                            "right" => Robust.Client.Input.Keyboard.Key.MouseRight,
+                            "middle" => Robust.Client.Input.Keyboard.Key.MouseMiddle,
+                            _ => Robust.Client.Input.Keyboard.Key.MouseLeft
+                        };
                         var held = new List<Robust.Client.Input.Keyboard.Key>();
                         foreach (var mod in parts[5..]) {
                             held.Add(mod switch {
