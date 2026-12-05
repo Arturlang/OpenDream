@@ -76,9 +76,8 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
             return;
         }
 
-        var db = 20 * MathF.Log10(soundData.Volume / 100.0f); // convert from DM volume (0-100) to OpenAL volume (db)
         AudioParams audioParams = AudioParams.Default
-            .WithVolume(db)
+            .WithVolume(Robust.Shared.Audio.Systems.SharedAudioSystem.GainToVolume(SoundSettings.Gain(soundData.Volume, soundData.Echo)))
             .WithPlayOffset(soundData.Offset)
             .WithLoop(soundData.Repeat != 0)
             .WithPitchScale(SoundSettings.PitchScale(soundData.Frequency, sound.SampleRate))
