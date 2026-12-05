@@ -293,6 +293,13 @@ internal partial class DMCodeTree {
                 return true;
             }
 
+            // The game's code is defined before DMStandard in each pass: "/turf layer = 10002" was replaced by
+            // DMStandard's "layer = TURF_LAYER". The game's value wins, as BYOND.
+            if (varOverride.Location.InDMStandard && dmObject.CodeOverrides.Contains(VarName)) {
+                _finished = true;
+                return true;
+            }
+
             variable = new DMVariable(variable);
 
             if (!TryBuildValue(new(compiler, dmObject, null), varOverride.Value, variable.Type, ScopeMode.Normal, out var value))
@@ -303,6 +310,8 @@ internal partial class DMCodeTree {
                     "var \"tag\" cannot be set to a value at compile-time");
 
             dmObject.VariableOverrides[variable.Name] = variable;
+            if (!varOverride.Location.InDMStandard)
+                dmObject.CodeOverrides.Add(VarName);
             _finished = TrySetVariableValue(compiler, dmObject, variable, value, true);
 
             return _finished;
