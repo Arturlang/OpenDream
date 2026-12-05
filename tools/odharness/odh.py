@@ -37,6 +37,7 @@ next to this file, so commands can be issued one at a time from any shell.
   stop       [scene|od|by|od-client|od-server|by-client|by-server|all]  kill harness-started processes by PID
   status                                               what is running
 """
+import io
 import json, os, re, subprocess, sys, time, urllib.request
 from pathlib import Path
 
@@ -92,10 +93,31 @@ def spawn(args, log, cwd, env=None):
     return p.pid
 
 
-def wait_log(log, pattern, timeout, pid=None):
+ECHO_POS = 0  # how much of the server log play has printed
+
+
+def echo_log(log):
+    """Print the part of the log that was not printed yet (whole lines only)"""
+    global ECHO_POS
+    try:
+        with open(log, "rb") as f:
+            f.seek(ECHO_POS)
+            data = f.read()
+    except FileNotFoundError:
+        return
+    data = data[:data.rfind(b"\n") + 1]
+    if data:
+        ECHO_POS += len(data)
+        sys.stdout.write(data.decode("utf-8", errors="replace").replace("\r\n", "\n"))
+        sys.stdout.flush()
+
+
+def wait_log(log, pattern, timeout, pid=None, echo=False):
     rx = re.compile(pattern)
     t0 = last_alive = time.time()
     while time.time() - t0 < timeout:
+        if echo:
+            echo_log(log)
         try:
             for line in Path(log).read_text(encoding="utf-8", errors="replace").splitlines():
                 if rx.search(line):
@@ -159,8 +181,8 @@ def cmd_od_server(a):
                  "--cvar", f"opendream.json_path={js}", "--cvar", "metrics.enabled=true",
                  "--cvar", f"metrics.port={METRICS}", *cvars(a)], log, game, envs(a))
     s = load(); s.update(od_server=pid, od_server_log=str(log), game=str(game)); save(s)
-    line, dt = wait_log(log, wait, 900, pid)
-    print(f"od-server pid={pid} ready in {dt:.1f}s: {line.strip()}")
+    line, dt = wait_log(log, wait, 900, pid, echo="--echo" in a)
+    print(f"od-server pid={pid} ready in {dt:.1f}s: {line.strip()}", flush=True)
 
 
 def cmd_od_client(a):
@@ -773,26 +795,36 @@ def cmd_play(a):
             cmd_compile_by([str(game), dme.name, *d_args])
             mark_by()
         cmd_by_server([str(game), dmb.name])
-    cmd_od_server([str(game), "--json", js.name,
-                   *sum((["--cvar", a[i + 1]] for i, x in enumerate(a) if x == "--server-cvar"), [])])
-    cmd_od_client([str(game), *cvars(a)])
+    # The client starts when the server takes connections, as a player joins a BYOND server while the game
+    # starts. No wait for a line of the game: only some games print "Initializations complete".
+    follow = "--follow" in a or ("--detach" not in a and sys.stdout and sys.stdout.isatty())
+    if follow:
+        print("--- server log; Ctrl+C stops the server and the client ---", flush=True)
+    try:
+        cmd_od_server([str(game), "--json", js.name, "--wait", "-> Ready", *(["--echo"] if follow else []),
+                       *sum((["--cvar", a[i + 1]] for i, x in enumerate(a) if x == "--server-cvar"), [])])
+        cmd_od_client([str(game), *cvars(a)])
+    except (SystemExit, KeyboardInterrupt):
+        cmd_stop(["all" if by else "od"])  # no server stays behind a start that failed
+        raise
     if by:
         cmd_by_client([])
         cmd_place(["both"])
     # In a terminal, play stays with the server: its log is shown here, and Ctrl+C stops the game.
     # --detach, or output that is not a terminal (a script, a test): return at once, as before. --follow: always.
-    if "--follow" in a or ("--detach" not in a and sys.stdout and sys.stdout.isatty()):
+    if follow:
         follow_server()
 
 
 def follow_server():
-    """Print the OD server's log from its start and then each new line, until the server ends or Ctrl+C;
+    """Print each new line of the OD server's log, until the server ends or Ctrl+C;
     then stop the game this harness slot started (server and clients)."""
     s = load()
     pid, log = s.get("od_server"), Path(s.get("od_server_log") or OUT / "od_server.log")
-    print(f"--- server log ({log}); Ctrl+C stops the server and the client ---", flush=True)
     try:
-        with open(log, "r", encoding="utf-8", errors="replace") as f:
+        with open(log, "rb") as f:
+            f.seek(ECHO_POS)
+            f = io.TextIOWrapper(f, encoding="utf-8", errors="replace")
             checked = time.time()
             while True:
                 line = f.readline()
