@@ -23,7 +23,7 @@ public sealed class AppearanceOffsetTests {
     }
 
     [Test]
-    public void SideMapRootIconsApplyBoundingBoxAnchor() {
+    public void SideMapRootIconsIgnoreBoundingBoxOffset() {
         MutableAppearance appearance = MutableAppearance.Get();
         try {
             appearance.PixelOffset2 = new Vector2i(8, 16);
@@ -33,7 +33,7 @@ public sealed class AppearanceOffsetTests {
 
             Assert.That(
                 AppearancePositioning.GetPixelOffset(immutable, MapFormat.Side, new Vector2i(32, 32), new Vector2i(4, 7), true),
-                Is.EqualTo(new Vector2i(9, 18)));
+                Is.EqualTo(new Vector2i(5, 11)));
         } finally {
             appearance.Dispose();
         }
