@@ -105,6 +105,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private readonly Stack<RendererMetaData> _rendererMetaDataRental = new();
     private readonly Stack<RendererMetaData> _rendererMetaDataToReturn = new();
     private int _sortIndex;
+
+    /// <summary>
+    /// Sort id of the turf being collected (atoms with no entity). It is below 0, so turfs stay under movables
+    /// on the same layer. BYOND draws turfs of one layer from the north-east corner: a turf's overlay or filter
+    /// that spills onto the west or south turf is under that turf. A turf's overlays stay with their turf.
+    /// </summary>
+    private int _turfSortId;
     private readonly Dictionary<VisVariantKey, VisVariant> _visVariants = new();
     private uint _drawFrame;
     [Dependency] private MapTextRenderer _mapTextRenderer = default!;
@@ -767,11 +774,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // drawn into, not in the group's buffer.
         var apartTarget = keepApartTarget ?? result;
 
-        result.EnsureCapacity(result.Count + icon.Underlays.Count + icon.Overlays.Count + 1);
         RendererMetaData current = RentRendererMetaData();
-        current.MainIcon = icon;
         current.SortIndex = _sortIndex++;
-        current.AppearanceLayer = icon.Appearance.Layer;
         Vector2i iconSize = icon.DMI?.IconSize ?? new Vector2i(IconSize, IconSize);
         Vector2i pixelOffset = AppearancePositioning.GetPixelOffset(
             icon.Appearance,
@@ -781,6 +785,25 @@ internal sealed partial class DreamViewOverlay : Overlay {
             parentIcon == null && !isScreen);
 
         current.Position = position + (pixelOffset / (float)IconSize);
+
+        // An override client image takes the place of the whole appearance: its overlays, underlays, colour,
+        // alpha, transform, layer, plane and filters. The atom's pixel offset stays and the image's is added.
+        // Before, only the icon was swapped: the colour of TGMC's order flash did not show.
+        List<NetEntity>? attachedClientImages = null;
+        if (parentIcon == null && _imagesSystem.TryGetClientImages(uid, turfCoords, out attachedClientImages)) {
+            foreach (NetEntity ciNetEntity in attachedClientImages) {
+                if (!_spriteQuery.TryGetComponent(_entityManager.GetEntity(ciNetEntity), out var imageSprite))
+                    continue;
+                if (imageSprite.Icon.Appearance is not { Override: true } imageAppearance)
+                    continue;
+                icon = imageSprite.Icon;
+                current.Position += imageAppearance.GetTotalPixelOffset(_interfaceManager.MapFormat) / (float)IconSize;
+            }
+        }
+
+        result.EnsureCapacity(result.Count + icon.Underlays.Count + icon.Overlays.Count + 1);
+        current.MainIcon = icon;
+        current.AppearanceLayer = icon.Appearance!.Layer;
         current.MapFormat = _interfaceManager.MapFormat;
         current.SortPosition = parentIcon?.SortPosition ?? sortPosition ?? position;
         // A big movable in a turf's vis_contents keeps its own rows (TGMC tram seen through open space)
@@ -791,7 +814,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         // Children sort with their root atom, vis_contents too. The order their entities were made in does not matter.
         current.Uid = parentIcon?.Uid ?? uid;
-        current.NetId = parentIcon?.NetId ?? _entityManager.GetNetEntity(uid).Id;
+        current.NetId = parentIcon?.NetId ?? (uid.IsValid() ? _entityManager.GetNetEntity(uid).Id : _turfSortId);
         current.ClickUid = uid;
         current.IsScreen = isScreen;
         current.TieBreaker = tieBreaker;
@@ -961,18 +984,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
         //client images act as either an overlay or replace the main icon
         //notably they cannot be applied to overlays, so don't check for them if this is an under/overlay
         //note also that we use turfCoords and not current.Position because we want world-coordinates, not screen coordinates. This is only used for turfs.
-        if(parentIcon == null && _imagesSystem.TryGetClientImages(current.Uid, turfCoords, out List<NetEntity>? attachedClientImages)){
+        if (attachedClientImages != null) {
             foreach(NetEntity ciNetEntity in attachedClientImages) {
                 EntityUid imageEntity = _entityManager.GetEntity(ciNetEntity);
                 if (!_spriteQuery.TryGetComponent(imageEntity, out var sprite))
                     continue;
-                if(sprite.Icon.Appearance == null)
+                if (sprite.Icon.Appearance == null || sprite.Icon.Appearance.Override)
                     continue;
-                if(sprite.Icon.Appearance.Override) {
-                    current.MainIcon = sprite.Icon;
-                    current.Position += (sprite.Icon.Appearance.GetTotalPixelOffset(_interfaceManager.MapFormat) / (float)IconSize);
-                } else
-                    ProcessIconComponents(sprite.Icon, current.Position, uid, isScreen, ref tieBreaker, result, seeVis, current);
+                ProcessIconComponents(sprite.Icon, current.Position, uid, isScreen, ref tieBreaker, result, seeVis, current);
             }
         }
 
@@ -1671,8 +1690,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
             tValue = 0;
             //pass the turf coords for client.images lookup
             Vector3 turfCoords = new Vector3(tileRef.X, tileRef.Y, (int) worldPos.MapId);
+            _turfSortId = -1 - ((tileRef.Y & 0xFFFF) << 14 | (tileRef.X & 0x3FFF));
             ProcessIconComponents(TurfIconToDraw(tilePos, worldPos.MapId, (uint)tileRef.Tile.TypeId), worldPos.Position - Vector2.One, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis, turfCoords: turfCoords, flick: flick);
         }
+
+        _turfSortId = 0;
 
         // Visible entities
         using (var _ = _prof.Group("process entities")) {
@@ -1970,12 +1992,16 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // where the (One, 1-SrcAlpha) blend adds a texel's color regardless of its
         // alpha. White-alpha-0 padding would then wash out everything behind the
         // group's full render-target quad.
+        // The group's filters are applied to the group texture later, so not to the main icon in it (an outline
+        // was drawn twice: around the group and again around the main icon).
+        iconMetaData.NoFilters = true;
         handle.RenderInRenderTarget(tempTexture, () => {
             foreach (RendererMetaData ktItem in ktItems) {
                 //draw relative to the main icon, which sits ktOffset tiles into the KT render target
                 DrawIcon(handle, tempTexture.Size, ktItem, -iconMetaData.Position + ktOffset);
             }
         }, Color.Black.WithAlpha(0));
+        iconMetaData.NoFilters = false;
 
         //but keep the handle to the final KT group's render target so we don't override it later in the render cycle
         IRenderTexture ktTexture = _renderTargetPool.Rent(tempTexture.Size);
