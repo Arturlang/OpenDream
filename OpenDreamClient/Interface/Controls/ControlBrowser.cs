@@ -803,6 +803,11 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         if (string.IsNullOrEmpty(text))
             return;
 
+        if (text.StartsWith("probe:", StringComparison.Ordinal)) { // A test probe script's answer
+            TestProbeHook.JsReplies.Enqueue(ControlDescriptor.Id.Value + " " + text.Substring(6));
+            return;
+        }
+
         _sawmill.Error($"[{ControlDescriptor.Id.Value}] {text}");
     }
 

@@ -58,6 +58,8 @@ internal static class TestProbeHook {
     private static readonly List<string> _dumpIndex = new();
     // Replies not written yet: the tool can hold probe_out.txt open while it reads it
     private static readonly StringBuilder PendingOut = new();
+    /// <summary>"probe:" texts from browser pages (byond://odlog), "control text"; any thread adds</summary>
+    public static readonly System.Collections.Concurrent.ConcurrentQueue<string> JsReplies = new();
 
     public static void FrameUpdate(float deltaSeconds, IConfigurationManager cfg, IResourceManager resources,
         IDreamInterfaceManager interfaceManager, IOverlayManager overlayManager, IEntitySystemManager systems) {
@@ -263,17 +265,67 @@ internal static class TestProbeHook {
                             break;
                         }
 
+                        // (mouse X Y left|right shift|ctrl|alt ...: those keys held down during the click)
                         var input = IoCManager.Resolve<Robust.Client.Input.IInputManager>();
                         var key = parts[4] == "right" ? Robust.Client.Input.Keyboard.Key.MouseRight : Robust.Client.Input.Keyboard.Key.MouseLeft;
+                        var held = new List<Robust.Client.Input.Keyboard.Key>();
+                        foreach (var mod in parts[5..]) {
+                            held.Add(mod switch {
+                                "shift" => Robust.Client.Input.Keyboard.Key.Shift,
+                                "ctrl" => Robust.Client.Input.Keyboard.Key.Control,
+                                _ => Robust.Client.Input.Keyboard.Key.Alt
+                            });
+                        }
+
                         input.TestMousePosition = mousePoint.Global;
                         try {
+                            foreach (var mod in held)
+                                input.KeyDown(new Robust.Client.Input.KeyEventArgs(mod, false, false, false, false, false, 0));
                             input.KeyDown(new Robust.Client.Input.KeyEventArgs(key, false, false, false, false, false, 0));
                             input.KeyUp(new Robust.Client.Input.KeyEventArgs(key, false, false, false, false, false, 0));
+                            foreach (var mod in held)
+                                input.KeyUp(new Robust.Client.Input.KeyEventArgs(mod, false, false, false, false, false, 0));
                         } finally {
                             input.TestMousePosition = null;
                         }
 
                         Write(resources, root, id, new() { ["done"] = "mouse" });
+                        break;
+                    }
+                    case "mouseat": {
+                        // mouseat TARGET X Y left|right [N]: N presses and releases (a double click is 2) at a point
+                        // of a control, through the input manager as OS mouse buttons. TARGET: "prompt:<id>"
+                        // (an input()/alert() window, id from prompts.json), a browse() popup id, or a skin
+                        // element id. X Y in pixels from the control's top left.
+                        Robust.Client.UserInterface.Control? target = null;
+                        if (parts[2].StartsWith("prompt:", StringComparison.Ordinal))
+                            target = Prompts.PromptTestHook.Find(int.Parse(parts[2].Substring(7), CultureInfo.InvariantCulture));
+                        else if (interfaceManager is DreamInterfaceManager atManager && atManager.TryGetBrowsePopup(parts[2], out var atPopup))
+                            target = atPopup.Browser.UIElement;
+                        else if (interfaceManager.FindElementWithId(parts[2]) is Controls.InterfaceControl atElement)
+                            target = atElement.UIElement;
+
+                        if (target?.Root?.Window is not { } atWindow) {
+                            Write(resources, root, id, Error($"no shown control '{parts[2]}'"));
+                            break;
+                        }
+
+                        var atPos = new ScreenCoordinates(target.GlobalPixelPosition + new Vector2(
+                            float.Parse(parts[3], CultureInfo.InvariantCulture), float.Parse(parts[4], CultureInfo.InvariantCulture)), atWindow.Id);
+                        var atInput = IoCManager.Resolve<Robust.Client.Input.IInputManager>();
+                        var atKey = parts[5] == "right" ? Robust.Client.Input.Keyboard.Key.MouseRight : Robust.Client.Input.Keyboard.Key.MouseLeft;
+                        var presses = parts.Length > 6 ? int.Parse(parts[6], CultureInfo.InvariantCulture) : 1;
+                        atInput.TestMousePosition = atPos;
+                        try {
+                            for (var n = 0; n < presses; n++) {
+                                atInput.KeyDown(new Robust.Client.Input.KeyEventArgs(atKey, false, false, false, false, false, 0));
+                                atInput.KeyUp(new Robust.Client.Input.KeyEventArgs(atKey, false, false, false, false, false, 0));
+                            }
+                        } finally {
+                            atInput.TestMousePosition = null;
+                        }
+
+                        Write(resources, root, id, new() { ["done"] = "mouseat" });
                         break;
                     }
                     case "window_focus": {
@@ -457,14 +509,27 @@ internal static class TestProbeHook {
                         break;
                     case "js":
                         // js CONTROL SCRIPT: run a script in a browser control's page (it can report with odlog)
+                        // (a browse() popup by its window id too). A script reports back with
+                        // byond://odlog?text=probe:<text>; "jsreplies" gives those texts.
                         if (interfaceManager.FindElementWithId(parts[2]) is Controls.ControlBrowser browser) {
                             browser.TestRunScript(parts[3]);
+                            Write(resources, root, id, new() { ["done"] = "js" });
+                        } else if (interfaceManager is DreamInterfaceManager jsManager &&
+                                   jsManager.TryGetBrowsePopup(parts[2], out var jsPopup)) {
+                            jsPopup.Browser.TestRunScript(parts[3]);
                             Write(resources, root, id, new() { ["done"] = "js" });
                         } else {
                             Write(resources, root, id, Error($"no browser '{parts[2]}'"));
                         }
 
                         break;
+                    case "jsreplies": {
+                        var replies = new List<object?>();
+                        while (JsReplies.TryDequeue(out var reply))
+                            replies.Add(reply);
+                        Write(resources, root, id, new() { ["replies"] = replies });
+                        break;
+                    }
                     case "popups": {
                         // browse() popups: title bar text, close button and mark sizes
                         var list = new List<object?>();
