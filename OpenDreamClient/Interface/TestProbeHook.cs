@@ -827,6 +827,7 @@ internal static class TestProbeHook {
                 ["icon_state"] = s.IconState,
                 ["screen"] = s.IsScreen,
                 ["maptext"] = s.IsMaptext,
+                ["maptext_text"] = s.MaptextText,
                 // Bottom-left origin in the render target; flip to top left like the mouse map
                 ["x"] = s.X,
                 ["y"] = height - s.Y - s.Height,
