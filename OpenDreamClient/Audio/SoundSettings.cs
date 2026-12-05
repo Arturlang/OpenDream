@@ -53,6 +53,13 @@ public static class SoundSettings {
         ReverbPresets.Dizzy, ReverbPresets.Psychotic
     ];
 
+    /// <summary>
+    /// The amplitude gain of a sound: volume (0 to 100) as a fraction, linear as FMOD's channel volume, times the
+    /// sound's echo Direct level (value 1, millibels, default 0).
+    /// </summary>
+    public static float Gain(float volume, float[]? echo) =>
+        Math.Clamp(volume, 0f, 100f) / 100f * MillibelToGain(ListValue(echo, 0, 0f));
+
     /// <summary>EAX levels are in millibels; -10000 is silence</summary>
     public static float MillibelToGain(float mb) => mb <= -10000f ? 0f : MathF.Pow(10f, mb / 2000f);
 

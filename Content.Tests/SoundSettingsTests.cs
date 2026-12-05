@@ -43,6 +43,15 @@ public sealed class SoundSettingsTests {
     }
 
     [Test]
+    public void VolumeIsLinear() {
+        Assert.That(SoundSettings.Gain(50, null), Is.EqualTo(0.5f));
+        Assert.That(SoundSettings.Gain(100, null), Is.EqualTo(1f));
+        Assert.That(SoundSettings.Gain(0, null), Is.EqualTo(0f));
+        // echo Direct -600 mB
+        Assert.That(SoundSettings.Gain(100, new[] { -600f }), Is.EqualTo(0.5012f).Within(1e-3));
+    }
+
+    [Test]
     public void EchoRoomIsTheReverbSend() {
         // TGMC's /sound echo: Room and RoomHF -10000, so no reverb
         var tgmc = new float[] { 0, 0, -10000, -10000, 0, 0, 0, 0.25f, 1.5f, 1, 0, 1, 0, 0, 0, 0, 1, 0 };
