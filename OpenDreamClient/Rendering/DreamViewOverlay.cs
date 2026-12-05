@@ -1779,6 +1779,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private readonly Dictionary<string, Dictionary<string, (DreamIcon Icon, Vector2 Offset, EntityUid Uid, int Age)>> _heldPlaneMasters = new();
     // A hold covers a new HUD's objects on their way (a server tick or two); never longer
     private const int MaxHeldFrames = 60;
+    private int _lastShownScreenObjects;
+    private int _lastPlaneMasters;
 
     private void CollectScreenObjects(sbyte seeVis, Vector2 viewOffset, string? mapControlId) {
         if (ScreenOverlayEnabled) {
@@ -1912,7 +1914,36 @@ internal sealed partial class DreamViewOverlay : Overlay {
             held.Clear();
             foreach (var (plane, now) in planeMastersNow)
                 held[plane] = now;
+
+            if (mapControlId == null)
+                CountScreenLoss(planeMastersNow.Count, screenObjects, totalScreenObjects, pending, nullSpriteOrLocation,
+                    invisibleObjects, wrongMapControl, seeVis);
         }
+    }
+
+    // Probe and log: a main map frame that draws no plane master or no screen object with a look, after one that drew some
+    // (/tg/ G14: the HUD and plane masters flashed off for one frame)
+    private void CountScreenLoss(int planeMasters,
+        List<(EntityUid Uid, DMISpriteComponent Sprite, ScreenLocation ScreenLocation, Vector2i IconSize)> screenObjects,
+        int total, int pending, int noEntityOrLocation, int invisible, int otherMap, sbyte seeVis) {
+        var shown = 0;
+        foreach (var entry in screenObjects) {
+            if (entry.Sprite.Icon.Appearance != null)
+                shown++;
+        }
+
+        if ((shown == 0 && _lastShownScreenObjects > 0) || (planeMasters == 0 && _lastPlaneMasters > 0)) {
+            TestProbeHook.FramesNoScreen++;
+            TestProbeHook.LastNoScreen = $"shown {shown} (last {_lastShownScreenObjects}) planemasters {planeMasters} " +
+                                         $"(last {_lastPlaneMasters}) screen {total} matched {screenObjects.Count} " +
+                                         $"pending {pending} noentity {noEntityOrLocation} invisible {invisible} " +
+                                         $"othermap {otherMap} seeinvisible {seeVis} tick {_gameTiming.CurTick.Value}";
+            if (TestProbeHook.FramesNoScreen <= 20)
+                _sawmill.Warning($"Frame with no HUD: {TestProbeHook.LastNoScreen}");
+        }
+
+        _lastShownScreenObjects = shown;
+        _lastPlaneMasters = planeMasters;
     }
 
     private sealed class MapControlRenderState {

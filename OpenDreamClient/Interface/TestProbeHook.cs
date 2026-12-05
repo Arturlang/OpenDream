@@ -34,6 +34,10 @@ internal static class TestProbeHook {
     public static int FramesDrawn;
     /// <summary>Map frames drawn while a state waited for an appearance (the old look was drawn)</summary>
     public static int FramesWaitingAppearance;
+    /// <summary>Main map frames drawn with no screen object while the frame before had some (the HUD flashed off)</summary>
+    public static int FramesNoScreen;
+    /// <summary>Why the last such frame drew no screen object</summary>
+    public static string? LastNoScreen;
     private static float _sinceCheck;
     private static string? _pendingScreenId;
     private static string? _pendingMapScreenId;
@@ -410,6 +414,7 @@ internal static class TestProbeHook {
                         }
 
                         FramesDrawn = 0;
+                        FramesNoScreen = 0;
                         client.ConnectToServer("127.0.0.1", ushort.Parse(parts[2], CultureInfo.InvariantCulture));
                         Write(resources, root, id, new() { ["done"] = "connect" });
                         break;
@@ -419,6 +424,7 @@ internal static class TestProbeHook {
                             ["runlevel"] = IoCManager.Resolve<IBaseClient>().RunLevel.ToString(), ["frames"] = FramesDrawn,
                             ["view_overlays"] = CountViewOverlays(),
                             ["frames_waiting_appearance"] = FramesWaitingAppearance,
+                            ["frames_no_screen"] = FramesNoScreen, ["last_no_screen"] = LastNoScreen,
                             ["waiting_animations"] = systems.TryGetEntitySystem<ClientAppearanceSystem>(out var appearances) ? appearances.WaitingAnimationsInfo : null,
                             ["waiting_animation_count"] = appearances?.WaitingAnimationCount ?? 0,
                             ["preload"] = PreloadInfo()
