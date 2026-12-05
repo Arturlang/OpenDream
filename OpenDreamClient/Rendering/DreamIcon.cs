@@ -223,7 +223,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             frame = textureOverride;
         }
 
-        var canSkipFullRender = Appearance?.Filters.Length is 0 or null &&
+        var canSkipFullRender = (Appearance?.Filters.Length is 0 or null || iconMetaData.NoFilters) &&
                                     iconMetaData.ColorMatrixToApply.Equals(ColorMatrix.Identity) &&
                                     iconMetaData.AlphaToApply.Equals(1.0f);
 
@@ -966,7 +966,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     [SuppressMessage("ReSharper", "AccessToModifiedClosure")] // RenderInRenderTarget executes immediately, shouldn't be an issue
     private IRenderTexture FullRenderTexture(DreamViewOverlay viewOverlay, DrawingHandleWorld handle, RendererMetaData iconMetaData, Texture frame) {
         Vector2 requiredRenderSpace = frame.Size;
-        foreach (var filter in iconMetaData.MainIcon!.Appearance!.Filters) {
+        var filters = iconMetaData.NoFilters ? Array.Empty<DreamFilter>() : iconMetaData.MainIcon!.Appearance!.Filters;
+        foreach (var filter in filters) {
             var requiredSpace = filter.CalculateRequiredRenderSpace(frame.Size,
                 renderSource => viewOverlay.RenderSourceLookup.GetValueOrDefault(renderSource)?.Size ?? new(0, 0));
 
@@ -993,7 +994,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             handle.DrawTextureRect(frame, new Box2(Vector2.Zero, frame.Size));
         }, Color.Black.WithAlpha(0));
 
-        foreach (DreamFilter filterId in iconMetaData.MainIcon!.Appearance!.Filters) {
+        foreach (DreamFilter filterId in filters) {
             ShaderInstance s = appearanceSystem.GetFilterShader(filterId, viewOverlay.RenderSourceLookup,
                 iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource);
             if (!appearanceSystem.IsFilterReady(filterId))
