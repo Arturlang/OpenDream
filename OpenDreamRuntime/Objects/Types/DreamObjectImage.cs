@@ -122,6 +122,10 @@ public sealed class DreamObjectImage : DreamObject {
                 Filters.IncRef();
                 value = new(Filters);
                 return true;
+            case "override": // Kept on the appearance, not a var of the object
+                var overrides = IsMutableAppearance ? MutableAppearance!.Override : AtomManager.MustGetAppearance(this).Override;
+                value = overrides ? DreamValue.True : DreamValue.False;
+                return true;
             default: {
                 // vis_flags is an appearance var of atoms and mutable_appearance, not /image
                 if (AtomManager.IsValidAppearanceVar(varName) && (varName != "vis_flags" || IsMutableAppearance)) {
