@@ -2972,7 +2972,91 @@ def run_filteranim(case, golden):
     return fails
 
 
-CASES = {"obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+def run_soundcheck(case, golden):
+    """TGMC sound (T23, scenes/soundcheck): what the client gives OpenAL for each DM sound, read with the probe
+    "sounds" (test clients are silent). Wanted (BYOND reference, FMOD Ex): one source per sound; no reverb for a sound
+    whose echo Room is -10000 (TGMC's /sound default) or for a non-3D sound; the room reverb for a 3D sound with no
+    echo; no HRTF; x right, y up, z ahead from the listener, full volume within falloff, then falloff / distance;
+    pitch from frequency; SOUND_UPDATE changes the volume of the playing sound; an auto channel is not taken by a
+    numbered one."""
+    p = Probe("odprobe")
+    odh("scene", case, 320, 320, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        deadline = time.time() + 15
+        log = None
+        while time.time() < deadline:
+            log = p.send("sounds")
+            if any(s["kind"] == "play" and s["channel"] == 141 for s in log["sounds"]):
+                break
+            time.sleep(0.1)
+        time.sleep(0.3)  # an audio tick or more: sources placed by the engine have their position
+        log = p.send("sounds")
+        (OUT / "soundcheck_od.json").write_text(json.dumps(log, indent=1), "utf-8")
+        sounds = log["sounds"]
+        plays = [s for s in sounds if s["kind"] == "play"]
+        by_ch = {}
+        for s in plays:
+            by_ch.setdefault(s["channel"], []).append(s)
+        msgs = [s for s in sounds if s["kind"] == "message"]
+        if len(plays) != len(msgs):
+            fails.append(f"{case}: {len(msgs)} sound messages gave {len(plays)} plays, want one each")
+        if log["listener"]["hrtf"]:
+            fails.append(f"{case}: HRTF on, BYOND (FMOD Ex) pans without it")
+
+        def al(s):
+            return s["al"] or s["al_start"] or {}
+
+        for ch in range(101, 108):
+            s = (by_ch.get(ch) or [None])[0]
+            if not s:
+                fails.append(f"{case}: no play on channel {ch}")
+                continue
+            a = al(s)
+            if a.get("aux") or a.get("send_gain"):
+                fails.append(f"{case}: ch {ch} reverb send {a.get('send_gain')} (aux {a.get('aux')}), want none: "
+                             "echo Room -10000")
+            x, y, z, falloff = s["x"], s["y"], s["z"], s["falloff"] or 1
+            d = (x * x + y * y + z * z) ** 0.5
+            want_gain = falloff / max(d, falloff)
+            want_pan = x / d if d else 0
+            got_gain = a.get("distance_gain", -1)
+            got_pan = a.get("pan", -9)
+            if abs(got_gain - want_gain) > 0.03 * want_gain or abs(got_pan - want_pan) > 0.03:
+                fails.append(f"{case}: ch {ch} at x {x} y {y} z {z} falloff {falloff}: distance gain {got_gain:.3f}"
+                             f" pan {got_pan:+.3f}, want {want_gain:.3f} {want_pan:+.3f} (distance {a.get('distance', 0):.2f},"
+                             f" want {d:.2f})")
+            if abs(a.get("gain", 0) - 0.5) > 0.01:
+                fails.append(f"{case}: ch {ch} gain {a.get('gain')}, want 0.5 (volume 50)")
+        for ch, want in ((101, 32000 / 44100), (102, 55000 / 44100), (140, 2.0), (141, 2.0)):
+            s = (by_ch.get(ch) or [None])[0]
+            if s and abs(al(s).get("pitch", 0) - want) > 0.01:
+                fails.append(f"{case}: ch {ch} pitch {al(s).get('pitch')}, want {want:.3f}")
+        g = (by_ch.get(120) or [None])[0]
+        if g and (al(g).get("aux") or al(g).get("send_gain")):
+            fails.append(f"{case}: non-3D sound (ch 120) has a reverb send, want none")
+        r = (by_ch.get(121) or [None])[0]
+        if r and not (al(r).get("aux") and al(r).get("send_gain", 0) > 0.99):
+            fails.append(f"{case}: 3D sound with no echo (ch 121): send {al(r).get('send_gain')}, want the room reverb at 1")
+        twice = by_ch.get(130, [])
+        if len(twice) != 2 or not twice[1]["replaced"] or twice[0]["alive"]:
+            fails.append(f"{case}: ch 130 sent twice: {[(t['replaced'], t['alive']) for t in twice]}, want the second"
+                         " to replace the first")
+        upd = (by_ch.get(131) or [None])[0]
+        if not upd or not upd["alive"] or abs(al(upd).get("gain", 0) - 0.2) > 0.01:
+            fails.append(f"{case}: ch 131 after SOUND_UPDATE volume 20: alive {upd and upd['alive']}, gain "
+                         f"{upd and al(upd).get('gain')}, want playing at 0.2")
+        auto = (by_ch.get(0) or [None])[0]
+        if not auto or not auto["alive"]:
+            fails.append(f"{case}: the auto-channel sound stopped when channel 1 played (used "
+                         f"{auto and auto['channel_used']})")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+CASES = {"soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,

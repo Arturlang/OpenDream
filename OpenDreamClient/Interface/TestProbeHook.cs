@@ -605,6 +605,13 @@ internal static class TestProbeHook {
                         Write(resources, root, id, new() { ["popups"] = list });
                         break;
                     }
+                    case "sounds":
+                        // sounds [clear]: each sound message, how it was played and its OpenAL values; the listener
+                        if (IoCManager.Resolve<OpenDreamClient.Audio.IDreamSoundEngine>() is OpenDreamClient.Audio.DreamSoundEngine soundEngine)
+                            Write(resources, root, id, soundEngine.DescribeLog(parts.Length > 2 && parts[2] == "clear"));
+                        else
+                            Write(resources, root, id, Error("no sound engine"));
+                        break;
                     case "keys":
                         // keys TEXT: SendKeys syntax, to whatever has keyboard focus (as the OS window's key events)
                         Write(resources, root, id, new() { ["done"] = Prompts.PromptTestHook.SendKeys(parts[2]) });
