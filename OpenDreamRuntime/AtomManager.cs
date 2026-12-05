@@ -54,6 +54,7 @@ public sealed partial class AtomManager {
         "mouse_drop_zone",
         "mouse_over_pointer",
         "vis_flags",
+        "animate_movement",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>Atom vars that are kept on the appearance</summary>
@@ -378,6 +379,9 @@ public sealed partial class AtomManager {
                 value.TryGetValueAsInteger(out var visFlags);
                 appearance.VisFlags = (VisFlags)visFlags;
                 break;
+            case "animate_movement":
+                value.TryGetValueAsInteger(out appearance.AnimateMovement);
+                break;
             case "mouse_drop_zone":
                 appearance.MouseDropZone = value.IsTruthy();
                 break;
@@ -539,6 +543,8 @@ public sealed partial class AtomManager {
                 return new(appearance.MouseDropPointer);
             case "vis_flags":
                 return new((int)appearance.VisFlags);
+            case "animate_movement":
+                return new(appearance.AnimateMovement);
             case "mouse_drop_zone":
                 return appearance.MouseDropZone ? DreamValue.True : DreamValue.False;
             case "mouse_over_pointer":
@@ -877,6 +883,8 @@ public sealed partial class AtomManager {
 	    SetAppearanceVar(appearance, "mouse_drop_pointer", mouseDropPointer);
 	    SetAppearanceVar(appearance, "mouse_drop_zone", mouseDropZone);
         SetAppearanceVar(appearance, "vis_flags", visFlagsVar);
+        if (def.TryGetVariable("animate_movement", out var animateMovementVar)) // movables only
+            SetAppearanceVar(appearance, "animate_movement", animateMovementVar);
 
         if (def.TryGetVariable("transform", out var transformVar) && transformVar.TryGetValueAsDreamObject<DreamObjectMatrix>(out var transformMatrix)) {
             appearance.Transform = DreamObjectMatrix.MatrixToTransformFloatArray(transformMatrix);

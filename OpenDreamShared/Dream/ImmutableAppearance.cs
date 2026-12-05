@@ -66,6 +66,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
     [ViewVariables] public int MouseOverPointer = MutableAppearance.Default.MouseOverPointer;
     [ViewVariables] public int MouseDropPointer = MutableAppearance.Default.MouseDropPointer;
     [ViewVariables] public VisFlags VisFlags = MutableAppearance.Default.VisFlags;
+    [ViewVariables] public int AnimateMovement = MutableAppearance.Default.AnimateMovement;
 
     /// <summary> The Transform property of this appearance, in [a,d,b,e,c,f] order</summary>
     [ViewVariables] public readonly float[] Transform = MutableAppearance.Default.Transform;
@@ -121,6 +122,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         MouseOverPointer = appearance.MouseOverPointer;
         MouseDropPointer = appearance.MouseDropPointer;
         VisFlags = appearance.VisFlags;
+        AnimateMovement = appearance.AnimateMovement;
 
         Overlays = appearance.Overlays.ToArray();
         Underlays = appearance.Underlays.ToArray();
@@ -197,6 +199,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         if (immutableAppearance.MouseOverPointer != MouseOverPointer) return false;
         if (immutableAppearance.MouseDropPointer != MouseDropPointer) return false;
         if (immutableAppearance.VisFlags != VisFlags) return false;
+        if (immutableAppearance.AnimateMovement != AnimateMovement) return false;
 
         for (int i = 0; i < Filters.Length; i++) {
             if (immutableAppearance.Filters[i] != Filters[i]) return false;
@@ -275,6 +278,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         hashCode.Add(MouseOverPointer);
         hashCode.Add(MouseDropPointer);
         hashCode.Add(VisFlags);
+        hashCode.Add(AnimateMovement);
 
         foreach (ImmutableAppearance overlay in Overlays) {
             hashCode.Add(overlay.GetHashCode());
@@ -495,6 +499,10 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
                     VisFlags = (VisFlags)buffer.ReadVariableInt32();
                     break;
                 }
+                case IconAppearanceProperty.AnimateMovement: {
+                    AnimateMovement = buffer.ReadVariableInt32();
+                    break;
+                }
                 default:
                     throw new Exception($"Invalid property {property}");
             }
@@ -544,6 +552,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         result.MouseOverPointer = MouseOverPointer;
         result.MouseDropPointer = MouseDropPointer;
         result.VisFlags = VisFlags;
+        result.AnimateMovement = AnimateMovement;
 
         result.Overlays.EnsureCapacity(Overlays.Length);
         result.Underlays.EnsureCapacity(Underlays.Length);
@@ -792,6 +801,11 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         if (VisFlags != MutableAppearance.Default.VisFlags) {
             buffer.Write((byte)IconAppearanceProperty.VisFlags);
             buffer.WriteVariableInt32((int)VisFlags);
+        }
+
+        if (AnimateMovement != MutableAppearance.Default.AnimateMovement) {
+            buffer.Write((byte)IconAppearanceProperty.AnimateMovement);
+            buffer.WriteVariableInt32(AnimateMovement);
         }
 
         buffer.Write((byte)IconAppearanceProperty.End);
