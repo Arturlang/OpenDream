@@ -541,6 +541,17 @@ def run_sayfocus(case, golden):
         p.command("sayagain")
         if (got := focus_on("saywin.browser")) is not None:
             return [f"{case}: winset saywin.browser focus=true left focus on {got}"]
+        # T14: a long text makes tgui-say set a bigger size on the window and the browser (Byond.winset(null, ...)).
+        # The contents must fill the window: OD grew the OS window only, so the box sat 20 px down and was cut off.
+        p.send("js", "saywin.browser", "location.href='byond://winset?id=&saywin.size=231x70&saywin.browser.size=231x70'")
+        for _ in range(30):
+            if p.winget("saywin", "size") == "231x70":
+                break
+            time.sleep(0.1)
+        grown = (p.winget("saywin", "size"), p.winget("saywin.browser", "pos"), p.winget("saywin.browser", "size"))
+        if grown != ("231x70", "0,0", "231x70"):
+            return [f"{case}: after the page set 231x70: window size, browser pos and size {grown}, want "
+                    f"('231x70', '0,0', '231x70')"]
         # Esc, with no click on the window, reaches the page: it hides the window
         # (TGMC binds Escape: the bound key took the keyboard from the box when the mouse was not over it)
         p.keys("{ESC}")

@@ -87,6 +87,9 @@ public sealed partial class ControlWindow : InterfaceControl {
         if(UIElement.Parent is not null)
             UIElement.Orphan();
         window.Children.Add(UIElement);
+        // The contents fill the OS window. A size set before the window was made fixed them: when the window
+        // grew (TGMC's say box going to 2 lines) the contents kept the old size in its middle.
+        LetParentControlSizeWindow();
 
         if (ControlDescriptor.Size.X == 0)
             window.SetWidth = window.MaxWidth;
@@ -445,6 +448,10 @@ public sealed partial class ControlWindow : InterfaceControl {
                     UIElement.SetSize = size.Vector;
 
                 if (_myWindow.osWindow is {ClydeWindow: not null}) {
+                    // The window's contents take the new size too. Before, only the OS window grew: the contents
+                    // kept the old size in its middle (TGMC's say box going to 2 lines: text 20 px down, cut off).
+                    (_myWindow.osWindow.SetWidth, _myWindow.osWindow.SetHeight) = (size.X, size.Y);
+                    _appliedSize = (Vector2i)size.Vector;
                     var osSize = new DMFPropertySize(value);
                     var uiScale = _myWindow.osWindow.UIScale;
                     osSize.X = (int)(osSize.X * uiScale); // TODO: RT should probably do this itself

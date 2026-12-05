@@ -157,6 +157,8 @@ internal static class PromptTestHook {
                 target.TestText(text);
             else if (text != null && !down.Handled && ui.KeyboardFocused is TextEdit edit)
                 edit.InsertAtCursor(text);
+            else if (text != null && ui.KeyboardFocused is not (ITestTextTarget or TextEdit or null))
+                ui.TestTextEntered(text); // A browser: its raw key input takes the key, the OS text goes on to it
             input.KeyUp(new KeyEventArgs(key, false, false, ctrl, shift, false, 0));
             sent++;
         }
