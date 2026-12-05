@@ -2186,59 +2186,6 @@ def run_decalflicker(case, golden):
     return []
 
 
-def run_keynames(case, golden):
-    """The key names the Any macro gives in [[*]] (scenes/tgkeys), as BYOND writes them. BYOND (recorded in
-    tgkeys): "Shift", "Ctrl", "`"; the other names from BYOND's key list. OD gave "SHIFT", "CTRL", "NORTH",
-    "SPACE": TGMC binds "Ctrl", "Space", "North", so keybinds on these keys (block movement) did nothing."""
-    events = HERE.parent / "scenes" / "tgkeys" / "events_od.txt"
-    p = Probe("odprobe")
-    odh("scene", "tgkeys", 400, 300, "--od-only", "--cvar", p.cvar)
-    fails = []
-    try:
-        p.wait_ready()
-        p.keys("{SHIFT}{CTRL}{ALT}{UP}{PGUP} {F1}{NUMPAD1}{BACK}{INSERT}A")
-        want = ["Shift", "Ctrl", "Alt", "North", "Northeast", "Space", "F1", "Numpad1", "Back", "Insert", "A"]
-        deadline = time.time() + 5
-        got = []
-        while time.time() < deadline:
-            text = events.read_text("utf-8", "replace") if events.exists() else ""
-            got = re.findall(r"\tdown ([^\t]*)\t", text)
-            if len(got) >= len(want):
-                break
-            time.sleep(0.1)
-        if got != want:
-            fails.append(f"{case}: KeyDown names {got}, want {want}")
-    except ProbeError as e:
-        fails.append(f"{case}: probe: {e}")
-    return fails
-
-
-def run_screenrange(case, golden):
-    """A screen object stretched over six tiles ("4:16,2:16 to 9:16,2:16", scenes/screenrange) takes clicks on each
-    tile, as it is drawn on each. TGMC's storage slots are such an object: OD's mouse map had only its first tile, so
-    an item could go into a belt only by a click on the first slot (T6)."""
-    clicks = HERE.parent / "scenes" / case / "clicks_od.txt"
-    p = Probe("odprobe")
-    odh("scene", case, 640, 480, "--od-only", "--cvar", p.cvar)
-    fails = []
-    try:
-        s = p.wait_ready()
-        box = p.find(s, name="boxes")
-        if not box:
-            return [f"{case}: no boxes sprite in the probe screen dump"]
-        b = box[0]
-        for i in range(6):
-            r = p.pick(b["x"] + 16 + 32 * i, b["y"] + 16)
-            if r.get("name") != "boxes":
-                fails.append(f"{case}: pick on tile {i + 1} gave {r.get('name') or r.get('atom')}")
-        p.mouse(b["x"] + 8 + 32 * 5, b["y"] + 16, "left")  # the left half of tile 6: x 9:24
-        deadline = time.time() + 3
-        text = ""
-        while time.time() < deadline and "click" not in text:
-            text = clicks.read_text("utf-8", "replace") if clicks.exists() else ""
-            time.sleep(0.1)
-        if not text.startswith("click 9:"):
-            fails.append(f"{case}: a click on tile 6 gave {text.strip() or 'no Click()'}, want screen-loc 9:..")
 def prompts_now():
     """The open prompts of the scene client (prompt hook's prompts.json)"""
     f = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / slot_name("odprompt") / "prompts.json"
@@ -2312,8 +2259,6 @@ def run_dblclick(case, golden):
     return fails
 
 
-CASES = {"screenrange": run_screenrange, "keynames": run_keynames,"decalflicker": run_decalflicker,"tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
-CASES = {"dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
 def run_twoclients(case, golden):
     """Two clients on this machine in one game (scenes/emailui; the second through odh.py od-client --second). Each
     must get its own folder for browse() files: both used Cache/<server>, wrote the same files at once, and one lost
@@ -2421,8 +2366,65 @@ def run_relaunch(case, golden):
         return [f"{case}: probe: {e}"]
     return []
 
+def run_keynames(case, golden):
+    """The key names the Any macro gives in [[*]] (scenes/tgkeys), as BYOND writes them. BYOND (recorded in
+    tgkeys): "Shift", "Ctrl", "`"; the other names from BYOND's key list. OD gave "SHIFT", "CTRL", "NORTH",
+    "SPACE": TGMC binds "Ctrl", "Space", "North", so keybinds on these keys (block movement) did nothing."""
+    events = HERE.parent / "scenes" / "tgkeys" / "events_od.txt"
+    p = Probe("odprobe")
+    odh("scene", "tgkeys", 400, 300, "--od-only", "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        p.keys("{SHIFT}{CTRL}{ALT}{UP}{PGUP} {F1}{NUMPAD1}{BACK}{INSERT}A")
+        want = ["Shift", "Ctrl", "Alt", "North", "Northeast", "Space", "F1", "Numpad1", "Back", "Insert", "A"]
+        deadline = time.time() + 5
+        got = []
+        while time.time() < deadline:
+            text = events.read_text("utf-8", "replace") if events.exists() else ""
+            got = re.findall(r"\tdown ([^\t]*)\t", text)
+            if len(got) >= len(want):
+                break
+            time.sleep(0.1)
+        if got != want:
+            fails.append(f"{case}: KeyDown names {got}, want {want}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
 
-CASES = {"relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+
+def run_screenrange(case, golden):
+    """A screen object stretched over six tiles ("4:16,2:16 to 9:16,2:16", scenes/screenrange) takes clicks on each
+    tile, as it is drawn on each. TGMC's storage slots are such an object: OD's mouse map had only its first tile, so
+    an item could go into a belt only by a click on the first slot (T6)."""
+    clicks = HERE.parent / "scenes" / case / "clicks_od.txt"
+    p = Probe("odprobe")
+    odh("scene", case, 640, 480, "--od-only", "--cvar", p.cvar)
+    fails = []
+    try:
+        s = p.wait_ready()
+        box = p.find(s, name="boxes")
+        if not box:
+            return [f"{case}: no boxes sprite in the probe screen dump"]
+        b = box[0]
+        for i in range(6):
+            r = p.pick(b["x"] + 16 + 32 * i, b["y"] + 16)
+            if r.get("name") != "boxes":
+                fails.append(f"{case}: pick on tile {i + 1} gave {r.get('name') or r.get('atom')}")
+        p.mouse(b["x"] + 8 + 32 * 5, b["y"] + 16, "left")  # the left half of tile 6: x 9:24
+        deadline = time.time() + 3
+        text = ""
+        while time.time() < deadline and "click" not in text:
+            text = clicks.read_text("utf-8", "replace") if clicks.exists() else ""
+            time.sleep(0.1)
+        if not text.startswith("click 9:"):
+            fails.append(f"{case}: a click on tile 6 gave {text.strip() or 'no Click()'}, want screen-loc 9:..")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+CASES = {"screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "menuclose": run_menuclose,
