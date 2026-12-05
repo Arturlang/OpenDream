@@ -422,6 +422,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         CleanUpVisVariants();
 
         RenderSourceLookup.Clear();
+        _filledRenderTargets.Clear();
+        _foreignSourceThisFrame = false;
 
         _renderTargetPool.HandleEndOfFrame();
 
@@ -1538,6 +1540,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private void ProcessSprites(DrawingHandleWorld handle, Vector2i viewportSize, Box2 worldAABB, Dictionary<int, DreamPlane> planes) {
         using var _ = _prof.Group("process sprites / draw render targets");
         HashSet<string>? clearedRenderTargets = null;
+        _renderTargetPlanes.Clear();
 
         //all sprites with render targets get handled first - these are ordered by sprites.Sort(), so we can just iterate normally
         foreach (var sprite in _spriteContainer) {
@@ -1556,6 +1559,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     sprite.Position = Vector2.Zero; //plane masters should not have a position offset
                     plane.Master = sprite;
                     plane.SetTemporaryRenderTarget(tmpRenderTarget);
+                    _renderTargetPlanes[sprite.RenderTarget] = plane;
                 } else { //if not a plane master, draw the sprite to the render target
                     //note we don't draw this to the mouse-map because that's handled when the RenderTarget is used as a source later
                     clearedRenderTargets ??= new();
@@ -1580,11 +1584,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// Used by <see cref="ProcessSprites"/> to render an icon onto its render_target.
     /// In a separate method to prevent unused closure allocations.
     /// </summary>
-    private void DrawOnRenderTarget(DrawingHandleWorld handle, IRenderTarget renderTarget, RendererMetaData sprite, bool clearTarget) {
+    private void DrawOnRenderTarget(DrawingHandleWorld handle, IRenderTexture renderTarget, RendererMetaData sprite, bool clearTarget) {
         handle.RenderInRenderTarget(renderTarget, () => {
             //draw the sprite centered on the RenderTarget
             DrawIcon(handle, renderTarget.Size, sprite, -sprite.Position);
         }, clearTarget ? new Color() : null);
+        NoteRenderTargetFilled(sprite.RenderTarget!, renderTarget);
     }
 
     private void DrawPlanes(DrawingHandleWorld handle, Box2 worldAABB) {
@@ -2035,6 +2040,84 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         _lastShownScreenObjects = shown;
         _lastPlaneMasters = planeMasters;
+    }
+
+    // Planes whose master has a render_target, by that name
+    private readonly Dictionary<string, DreamPlane> _renderTargetPlanes = new();
+
+    internal void DrawRenderSourcesOf(DreamPlane plane, DrawingHandleWorld handle, Box2 worldAABB) {
+        if (_renderTargetPlanes.Count == 0)
+            return;
+
+        foreach (var sprite in plane.Sprites) {
+            if (sprite.HasRenderSource)
+                DrawRenderSource(sprite.RenderSource!, handle, worldAABB);
+            DrawFilterSources(sprite, handle, worldAABB);
+        }
+
+        if (plane.Master != null)
+            DrawFilterSources(plane.Master, handle, worldAABB);
+    }
+
+    private void DrawFilterSources(RendererMetaData sprite, DrawingHandleWorld handle, Box2 worldAABB) {
+        if (sprite.NoFilters || sprite.MainIcon?.Appearance is not { } appearance)
+            return;
+
+        foreach (var filter in appearance.Filters) {
+            var source = FilterRenderSource(filter);
+            if (source != null)
+                DrawRenderSource(source, handle, worldAABB);
+        }
+    }
+
+    private void DrawRenderSource(string name, DrawingHandleWorld handle, Box2 worldAABB) {
+        if (_renderTargetPlanes.TryGetValue(name, out var source) && !source.Drawn)
+            source.Draw(this, handle, worldAABB);
+    }
+
+    /// <summary>The render target a filter reads, or null</summary>
+    public static string? FilterRenderSource(DreamFilter filter) {
+        var source = filter switch {
+            DreamFilterAlpha alpha => alpha.RenderSource,
+            DreamFilterDisplace displace => displace.RenderSource,
+            DreamFilterLayer layer => layer.RenderSource,
+            _ => null
+        };
+
+        return string.IsNullOrEmpty(source) ? null : source;
+    }
+
+    // Render targets filled in this frame, and the render target each pooled texture held last
+    private readonly HashSet<string> _filledRenderTargets = new();
+    private readonly Dictionary<IRenderTexture, string> _renderTargetContent = new();
+    private bool _foreignSourceThisFrame;
+
+    internal void NoteRenderTargetFilled(string name, IRenderTexture texture) {
+        _filledRenderTargets.Add(name);
+        if (_renderTargetContent.Count > 4096)
+            _renderTargetContent.Clear();
+        _renderTargetContent[texture] = name;
+    }
+
+    // Probe and log: a render_source read before its render target was drawn in this frame. The pool can give
+    // the name another texture each frame, so the read can get the image of another render target (/tg/ G14).
+    internal void NoteRenderSourceRead(string name) {
+        if (_filledRenderTargets.Contains(name) || !RenderSourceLookup.TryGetValue(name, out var texture))
+            return;
+
+        TestProbeHook.EarlySourceReads++;
+        if (_renderTargetContent.TryGetValue(texture, out var held) && held == name)
+            return;
+
+        TestProbeHook.ForeignSourceReads++;
+        TestProbeHook.LastForeignSource = $"{name} read with the image of {held ?? "nothing"} tick {_gameTiming.CurTick.Value}";
+        if (_foreignSourceThisFrame)
+            return;
+
+        _foreignSourceThisFrame = true;
+        TestProbeHook.FramesForeignSource++;
+        if (TestProbeHook.FramesForeignSource <= 20)
+            _sawmill.Warning($"Render source read with another image: {TestProbeHook.LastForeignSource}");
     }
 
     private sealed class MapControlRenderState {
