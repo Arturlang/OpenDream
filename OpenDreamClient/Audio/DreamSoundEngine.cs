@@ -31,7 +31,8 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
 
     private ISawmill _sawmill = default!;
 
-    private readonly DreamSoundChannel?[] _channels = new DreamSoundChannel[SoundChannelLimit];
+    // Channels 1 to 1024, then as many for sounds on channel 0 (auto)
+    private readonly DreamSoundChannel?[] _channels = new DreamSoundChannel[SoundChannelLimit * 2];
 
     public void Initialize() {
         _sawmill = _logManager.GetSawmill("opendream.audio");
@@ -50,8 +51,8 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
         var channel = (int)soundData.Channel;
 
         if (channel == 0) {
-            //First available channel
-            for (int i = 0; i < _channels.Length; i++) {
+            // First free auto channel. BYOND: auto channels never conflict with numbered ones.
+            for (int i = SoundChannelLimit; i < _channels.Length; i++) {
                 //if it's null, deleted, or queued for deletion, it's free
                 if (_channels[i] == null || _entityManager.Deleted(_channels[i]!.Source.Entity) || _entityManager.IsQueuedForDeletion(_channels[i]!.Source.Entity) ) {
                     channel = i + 1;
@@ -123,8 +124,16 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
             soundData.Environment, soundData.EnvironmentList != null);
         var newChannel = new DreamSoundChannel(_audioSystem, source.Value, soundData) {
             Is3D = is3D,
-            RoomSend = SoundSettings.RoomSend(soundData.Echo)
+            RoomSend = SoundSettings.RoomSend(soundData.Echo),
+            Relative3D = logEntry.Mode == "listener_relative",
+            SampleRate = sound.SampleRate
         };
+
+        // SOUND_MUTE: plays with no sound, so a SOUND_UPDATE can unmute it. SOUND_PAUSED: waits for an update.
+        if ((soundData.Status & SoundData.StatusMute) != 0)
+            _audioSystem.SetVolume(source.Value.Entity, float.NegativeInfinity, source.Value.Component);
+        if ((soundData.Status & SoundData.StatusPaused) != 0)
+            _audioSystem.SetState(source.Value.Entity, AudioState.Paused, component: source.Value.Component);
 
         _channels[channel - 1] = newChannel;
         SetEnvironment(soundData);
@@ -209,13 +218,70 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
     }
 
     public void StopAllChannels() {
-        for (int i = 0; i < SoundChannelLimit; i++) {
+        for (int i = 0; i < _channels.Length; i++) {
             StopChannel(i + 1);
         }
     }
 
+    /// <summary>
+    /// SOUND_UPDATE: the sound on the channel takes the new settings and plays on (BYOND). Volume, mute, pause,
+    /// repeat, frequency, echo and environment; x/y/z and falloff for a 3D sound placed from the listener.
+    /// </summary>
+    private void UpdateChannel(DreamSoundChannel ch, SoundData data) {
+        var (entity, component) = ch.Source;
+        var muted = (data.Status & SoundData.StatusMute) != 0;
+        _audioSystem!.SetVolume(entity, Robust.Shared.Audio.Systems.SharedAudioSystem.GainToVolume(
+            muted ? 0f : SoundSettings.Gain(data.Volume, data.Echo)), component);
+        component.Pitch = SoundSettings.PitchScale(data.Frequency, ch.SampleRate);
+        component.Looping = data.Repeat != 0;
+        if (ch.Relative3D && data.OffsetPosition != Vector3.Zero) {
+            _audioSystem.SetPosition3D(component, SoundSettings.ListenerOffset(data.OffsetPosition), true);
+            component.ReferenceDistance = SoundSettings.FullVolumeDistance(data.Falloff);
+        }
+
+        if ((data.Status & SoundData.StatusPaused) != 0)
+            _audioSystem.SetState(entity, AudioState.Paused, component: component);
+        else if (component.State == AudioState.Paused)
+            _audioSystem.SetState(entity, AudioState.Playing, component: component);
+
+        ch.RoomSend = SoundSettings.RoomSend(data.Echo);
+        ch.Update(data);
+        SetEnvironment(data);
+        SetReverbSend(ch);
+    }
+
+    private DreamSoundChannel? LiveChannel(int channel) {
+        var ch = _channels[channel - 1];
+        return ch != null && !_entityManager.Deleted(ch.Source.Entity) ? ch : null;
+    }
+
     private void RxSound(MsgSound msg) {
-        AddLog(msg.ResourceId.HasValue ? "message" : msg.SoundData.Channel == 0 ? "stop_all" : "stop", msg.SoundData);
+        var data = msg.SoundData;
+        if ((data.Status & SoundData.StatusUpdate) != 0) {
+            if (data.Channel == 0 && !msg.ResourceId.HasValue) {
+                // No file on channel 0: the settings go to all channels
+                AddLog("update_all", data);
+                foreach (var each in _channels) {
+                    if (each != null && !_entityManager.Deleted(each.Source.Entity))
+                        UpdateChannel(each, data);
+                }
+
+                return;
+            }
+
+            if (data.Channel != 0 && LiveChannel(data.Channel) is { } live) {
+                AddLog("update", data);
+                UpdateChannel(live, data);
+                return;
+            }
+
+            if (!msg.ResourceId.HasValue) { // Nothing plays there to update
+                AddLog("update_none", data);
+                return;
+            }
+        }
+
+        AddLog(msg.ResourceId.HasValue ? "message" : data.Channel == 0 ? "stop_all" : "stop", data);
         if (msg.ResourceId.HasValue) {
             _resourceManager.LoadResourceAsync<ResourceSound>(msg.ResourceId.Value,
                 sound => PlaySound(msg.SoundData, msg.Format!.Value, sound));

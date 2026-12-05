@@ -15,6 +15,24 @@ public sealed class DreamSoundChannel(AudioSystem audioSystem, (EntityUid Entity
     /// <summary>The gain of its send to the environment reverb (sound.echo Room, RoomHF)</summary>
     public (float Gain, float GainHF) RoomSend = (1f, 1f);
 
+    /// <summary>Placed from the listener by x/y/z (no atom)</summary>
+    public bool Relative3D;
+
+    /// <summary>The file's sample rate, for sound.frequency in Hz</summary>
+    public int SampleRate;
+
+    /// <summary>A SOUND_UPDATE: keep its settings for SoundQuery()</summary>
+    public void Update(SoundData data) {
+        _soundData.Volume = data.Volume;
+        _soundData.Repeat = data.Repeat;
+        _soundData.Frequency = data.Frequency;
+        _soundData.Status = data.Status;
+        if (Relative3D && data.OffsetPosition != Vector3.Zero) {
+            _soundData.OffsetPosition = data.OffsetPosition;
+            _soundData.Falloff = data.Falloff;
+        }
+    }
+
     public SoundData SoundData {
         get {
             _soundData.Offset = Source.Component.PlaybackPosition;
