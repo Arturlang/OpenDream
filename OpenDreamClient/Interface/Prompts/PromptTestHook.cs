@@ -153,12 +153,14 @@ internal static class PromptTestHook {
             // A key the prompt used (Space on a button) types nothing, as a real key would not reach a text box
             var down = new KeyEventArgs(key, false, false, ctrl, shift, false, 0);
             input.KeyDown(down);
-            if (text != null && !down.Handled && ui.KeyboardFocused is ITestTextTarget target)
-                target.TestText(text);
-            else if (text != null && !down.Handled && ui.KeyboardFocused is TextEdit edit)
+            // The OS sends typed text only while the window's text input is on
+            var textInput = ui.KeyboardFocused?.Root?.Window?.TextInputActive == true;
+            if (text != null && !down.Handled && ui.KeyboardFocused is ITestTextTarget target) {
+                if (textInput)
+                    target.TestText(text);
+            } else if (text != null && !down.Handled && ui.KeyboardFocused is TextEdit edit)
                 edit.InsertAtCursor(text);
-            else if (text != null && ui.KeyboardFocused is not (ITestTextTarget or TextEdit or null)
-                     && ui.KeyboardFocused.Root?.Window?.TextInputActive == true)
+            else if (text != null && ui.KeyboardFocused is not (ITestTextTarget or TextEdit or null) && textInput)
                 ui.TestTextEntered(text); // A browser: its raw key input takes the key; the OS sends text only while text input is on
             input.KeyUp(new KeyEventArgs(key, false, false, ctrl, shift, false, 0));
             sent++;

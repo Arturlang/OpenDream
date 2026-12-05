@@ -1581,8 +1581,9 @@ def run_menukeys(case, golden):
     else against Windows menu rules (golden/client_menukeys_assumed.json, not recorded on BYOND). BYOND draws the
     entries of the first menu itself, so the recording has no names for them: only their count is compared.
     The letter steps of the 2026-12-02 recording are not in the golden: they showed no effect of letters in the first
-    menu, but the user sees letters select there on BYOND. W, A, S and D go to the game ("keys"), not to the menu:
-    the user's choice, not BYOND's rule (a key goes through only when no entry starts with it)."""
+    menu, but the user sees letters select there on BYOND. Every letter, W, A, S and D too, goes to the menu and
+    the game gets no key ("keys") while it is open, also for a letter no entry starts with (T31, the user's
+    choice); after Esc the game gets keys again. Letters reach the menu only while the OS text input is on."""
     def same(key, got, want):
         if key.endswith(" menus") and got and want and all(i == "" for i in want[0]["items"]):
             got = [{**got[0], "items": [""] * len(got[0]["items"])}] + got[1:]

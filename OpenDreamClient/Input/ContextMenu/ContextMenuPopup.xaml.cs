@@ -62,6 +62,17 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
         GrabKeyboardFocus();
     }
 
+    // Typed letters arrive only while the window takes text input, as for a LineEdit
+    protected override void KeyboardFocusEntered() {
+        base.KeyboardFocusEntered();
+        Root?.Window?.TextInputStart();
+    }
+
+    protected override void KeyboardFocusExited() {
+        base.KeyboardFocusExited();
+        Root?.Window?.TextInputStop();
+    }
+
     /// <summary>The keys act on the open submenu (opened by a key), not on the entries</summary>
     private bool _keysInSubmenu;
 
@@ -173,32 +184,12 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
     }
 
     /// <summary>
-    /// W, A, S and D go to the game while a menu is open, so the player can move. The menu does not take their
-    /// letters. (BYOND lets a key through only when no entry starts with it; the user did not want that rule.)
-    /// </summary>
-    public static bool IsGameKey(Keyboard.Key key) {
-        return key is Keyboard.Key.W or Keyboard.Key.A or Keyboard.Key.S or Keyboard.Key.D;
-    }
-
-    /// <summary>True if the control with the keyboard is a right-click menu or a part of one</summary>
-    public static bool HasKeyboard(Control? focused) {
-        for (var control = focused; control != null; control = control.Parent) {
-            if (control is ContextMenuPopup or VerbMenuPopup)
-                return true;
-        }
-
-        return false;
-    }
-
-    /// <summary>
     /// A letter, as a Windows menu with no marked letters takes it: the one entry that starts with it is chosen (its
     /// verbs open, or the verb runs); with several, the next of them is highlighted. As the user sees it on BYOND;
     /// the recording of 2026-12-02 showed no effect of letters in the first menu and is not trusted for them.
+    /// All letters, W, A, S and D too: the game gets no key while the menu is open (the user's choice).
     /// </summary>
     public void TypeLetter(char letter) {
-        if (char.ToLowerInvariant(letter) is 'w' or 'a' or 's' or 'd')
-            return;
-
         var sub = _keysInSubmenu ? OpenVerbMenu : null;
         var names = new List<string>();
         if (sub != null) {
