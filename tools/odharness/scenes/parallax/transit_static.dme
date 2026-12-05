@@ -1,0 +1,4 @@
+// Debug: the layer moved 480 px north by its transform, no animation
+#define TRANSIT
+#define TRANSIT_STATIC
+#include "scene.dm"

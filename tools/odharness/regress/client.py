@@ -854,6 +854,28 @@ def run_parallax(case, golden):
     return []
 
 
+def run_transit(case, golden):
+    """TGMC shuttle transit (T9): the parallax layers (KEEP_TOGETHER, tiled by far overlays) are moved 480 px north by
+    their transform (scenes/parallax, transit_static.dme). OD built the group texture only for the part on the screen
+    before the move, so most of the space showed white (no layer). The space part of the map must have no white."""
+    from PIL import Image
+    odh("scene", "parallax", 500, 500, "--od-only", "--wait", 3, "--dme", "transit_static.dme", "--shot")
+    im = Image.open(OUT / "scene_parallax_od.png").convert("RGB")
+    px = im.load()
+    floor = [(x, y) for y in range(im.height) for x in range(im.width) if px[x, y] == (80, 88, 96)]
+    if not floor:
+        return [f"{case}: no floor found in the shot"]
+    x0, y0 = min(p[0] for p in floor), min(p[1] for p in floor)
+    x1, y1 = max(p[0] for p in floor), max(p[1] for p in floor)
+    # The floor is the south-east quarter of the view: the space is the other three quarters
+    w, h = x1 - x0 + 1, y1 - y0 + 1
+    space = [(x, y) for y in range(y0 - h, y1 + 1) for x in range(x0 - w, x1 + 1) if not (x >= x0 and y >= y0)]
+    white = sum(1 for x, y in space if px[x, y] == (255, 255, 255))
+    share = white / max(len(space), 1)
+    print(f"  {case}: white share of the space {share:.3f}")
+    return [] if share < 0.01 else [f"{case}: {share:.0%} of the space is white: the parallax layer is not drawn there"]
+
+
 def run_turfeye(case, golden):
     """client.eye can be a turf (scenes/turfeye; TGMC reset_perspective(turf)). OD threw and kept the view on the
     mob, so the walking mob stayed in the middle of the screen."""
@@ -2425,7 +2447,7 @@ def run_screenrange(case, golden):
 
 
 CASES = {"screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
-         "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
+         "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "menuclose": run_menuclose,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,

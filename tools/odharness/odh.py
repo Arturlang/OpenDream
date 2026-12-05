@@ -575,7 +575,8 @@ def cmd_scene(a):
         return
     s["scene_od_server"] = spawn([str(OD / "bin/Content.Server/OpenDreamServer.exe"),
                                   *LOCAL_ONLY, "--cvar", f"net.port={SCENE_OD_PORT}", "--cvar", f"opendream.topic_port={SCENE_OD_TOPIC}",
-                                  "--cvar", f"opendream.json_path={d / 'scene.json'}", *server_cvars],
+                                  # the json of the dme compiled (--dme), not always scene.json
+                                  "--cvar", f"opendream.json_path={dme.with_suffix('.json')}", *server_cvars],
                                  OUT / "scene_od_server.log", d)
     if not od_only:
         s[PREFIX + "by_server"] = spawn([str(BYOND / "dreamdaemon.exe"), dmb, str(by_port), "-trusted", "-invisible"],

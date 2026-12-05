@@ -1,0 +1,3 @@
+// TGMC shuttle transit: the parallax layer scrolls north in a loop (see TRANSIT in scene.dm)
+#define TRANSIT
+#include "scene.dm"
