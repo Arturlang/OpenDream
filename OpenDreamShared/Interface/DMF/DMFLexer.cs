@@ -63,6 +63,7 @@ public sealed class DMFLexer(string source, bool urlDecode = false) {
                 _parsingAttributeName = true; // Still parsing an attribute name, the last one was actually an element name!
                 return new(TokenType.Period, c);
             case ';':
+            case '&' when urlDecode: // list2params() text, as winset() with a list
                 Advance();
                 _parsingAttributeName = true;
                 return new(TokenType.Semicolon, c);
@@ -134,7 +135,7 @@ public sealed class DMFLexer(string source, bool urlDecode = false) {
                 var textBuilder = new StringBuilder();
                 textBuilder.Append(c);
 
-                while (!char.IsWhiteSpace(Advance()) && GetCurrent() is not ';' and not '=' and not '?' and not ':' && !(_parsingAttributeName && GetCurrent() == '.') && !AtEndOfSource)
+                while (!char.IsWhiteSpace(Advance()) && GetCurrent() is not ';' and not '=' and not '?' and not ':' && !(urlDecode && GetCurrent() == '&') && !(_parsingAttributeName && GetCurrent() == '.') && !AtEndOfSource)
                     textBuilder.Append(GetCurrent());
 
                 var text = textBuilder.ToString();
