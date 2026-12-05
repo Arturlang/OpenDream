@@ -1,0 +1,5 @@
+// TGMC shuttle landing dust (shuttle.dm create_ripples): a particle holder on the landing turf, in its vis_contents
+// on WALL_PLANE, /particles/shuttle_dust made for a TAD (width 7, height 9: its position, width and height are
+// set after the datum is on the holder). The dust starts 1 s after login and stops (holder deleted) 4 s later,
+// again every 8 s.
+#include "scene.dm"
