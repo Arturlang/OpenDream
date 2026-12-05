@@ -24,7 +24,7 @@
 	var/maxz = null as num|null
 	var/icon_size = 32 as num
 	var/view = 5 as text|num
-	var/movement_mode = LEGACY_MOVEMENT_MODE as opendream_compiletimereadonly
+	var/movement_mode = LEGACY_MOVEMENT_MODE
 
 	var/byond_version = DM_VERSION
 	var/byond_build = DM_BUILD
