@@ -73,7 +73,14 @@ public sealed class DreamObjectParticles : DreamObject {
         }
     }
 
-    private bool TryConvertVector(DreamValue value, out Vector3 newVec) {
+    /// <param name="noZ">z for a vector of 2</param>
+    private bool TryConvertVector(DreamValue value, out Vector3 newVec, float noZ = 0) {
+        // A list of 2 is x and y (/tg/ smoke: gravity = list(0, 0.95)). It was dropped: no gravity, the smoke did not rise
+        if (DreamObjectVector.TryGetComponents(value, out var x, out var y, out var z, out var is3D)) {
+            newVec = new Vector3(x, y, is3D ? z : noZ);
+            return true;
+        }
+
         if (value.TryGetValueAsIDreamList(out var vectorList) && vectorList.GetLength() >= 3) {
             using var boundXValue = vectorList.GetValue(new(1));
             using var boundYValue = vectorList.GetValue(new(2));
@@ -112,12 +119,12 @@ public sealed class DreamObjectParticles : DreamObject {
                 _particlesData.Spawning = value.UnsafeGetValueAsFloat();
                 break;
             case "bound1": //list or vector
-                if(TryConvertVector(value, out var bound1Vec))
+                if(TryConvertVector(value, out var bound1Vec, float.MinValue))
                     _particlesData.Bound1 = bound1Vec;
 
                 break;
             case "bound2": //list or vector
-                if(TryConvertVector(value, out var bound2Vec))
+                if(TryConvertVector(value, out var bound2Vec, float.MaxValue))
                     _particlesData.Bound2 = bound2Vec;
 
                 break;
