@@ -29,7 +29,8 @@ def build(case):
     shutil.copy(HERE / "lib.dm", d / "lib.dm")
     for f in (HERE / "cases" / case).iterdir():  # case.dm plus any icons it uses
         shutil.copy(f, d / f.name)
-    (d / "scene.dme").write_text('#include "lib.dm"\n#include "case.dm"\n')
+    if not (d / "scene.dme").exists():  # a case can give its own (include order matters to it)
+        (d / "scene.dme").write_text('#include "lib.dm"\n#include "case.dm"\n')
     return d
 
 
