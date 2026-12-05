@@ -523,6 +523,13 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             chainAnim = true;
         }
 
+        // No look to start from (the atom's appearance is not here yet and the event's start is not loaded): show
+        // the end. The step threw on the null start, and the exception stopped the tick's whole state update.
+        if (startAppearance == null && _appearance == null) {
+            Appearance = endingAppearance;
+            return;
+        }
+
         var parallel = (flags & AnimationFlags.AnimationParallel) != 0;
         var running = _appearanceAnimations is { Count: > 0 };
         // A chained step joins the last sequence while it still has steps; else it starts one, as a new animate()

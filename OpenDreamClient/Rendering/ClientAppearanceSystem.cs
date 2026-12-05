@@ -288,9 +288,9 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                 return;
             }
 
-            if (!TryRunAnimation(ent, e)) {
+            if (!TryRunAnimation(ent, e, out var missing)) {
                 HoldAnimation(net, e);
-                LoadAppearance(e.TargetAppearanceId, _ => RunWaitingAnimations(net));
+                LoadAppearance(missing, _ => RunWaitingAnimations(net));
             }
         }
     }
@@ -337,7 +337,8 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     /// Runs an entity's animation event, if its target appearance is here. The events must run in the order they came:
     /// a step back to a known appearance ran before earlier steps that waited for new ones (a spin went back and forth).
     /// </summary>
-    private bool TryRunAnimation(EntityUid ent, AnimationEvent e) {
+    private bool TryRunAnimation(EntityUid ent, AnimationEvent e, out uint missing) {
+        missing = e.TargetAppearanceId;
         if (!_entityManager.TryGetComponent<DMISpriteComponent>(ent, out var sprite))
             return true;
 
@@ -352,6 +353,13 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         ImmutableAppearance? startAppearance = null;
         if (e.StartAppearanceId is { } startId)
             _appearances.TryGetValue(startId, out startAppearance);
+
+        // A new atom animated in the tick it was made (alpha = 0, then animate(alpha = 255)): the end can be a look
+        // the client has while the atom's own look is still on its way. Wait for the start
+        if (startAppearance == null && sprite.Icon.Appearance == null && e.StartAppearanceId is { } waitId) {
+            missing = waitId;
+            return false;
+        }
 
         sprite.Icon.StartAppearanceAnimation(targetAppearance, e.Duration, e.Easing, e.Loop, e.Flags, e.Delay, e.ChainAnim, e.Tag, e.Command,
             command => _interfaceManager.RunCommand(command, atomContext: e.Entity, atomRefContext: e.AtomRef), startAppearance);
@@ -388,8 +396,8 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         }
 
         while (waiting.Count > 0) {
-            if (!TryRunAnimation(ent, waiting[0])) {
-                LoadAppearance(waiting[0].TargetAppearanceId, _ => RunWaitingAnimations(net));
+            if (!TryRunAnimation(ent, waiting[0], out var missing)) {
+                LoadAppearance(missing, _ => RunWaitingAnimations(net));
                 return;
             }
 
