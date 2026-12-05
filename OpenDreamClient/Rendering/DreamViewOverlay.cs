@@ -201,6 +201,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         public float[] Transform { get; init; } = [];
         public float[] Color { get; init; } = [];
         public float Alpha { get; init; }
+        /// <summary>The maptext as drawn, or null</summary>
+        public string? MaptextText { get; init; }
         /// <summary>Side-map sort row</summary>
         public int SortRow { get; init; }
     }
@@ -253,6 +255,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     sprite.TransformToApply.M12, sprite.TransformToApply.M22, sprite.TransformToApply.M32],
                 Color = [sprite.ColorToApply.R, sprite.ColorToApply.G, sprite.ColorToApply.B, sprite.ColorToApply.A],
                 Alpha = sprite.AlphaToApply,
+                MaptextText = sprite.Maptext,
                 SortRow = sprite.SortRow
             });
         }
