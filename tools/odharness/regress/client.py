@@ -663,6 +663,26 @@ def run_sayfocus(case, golden):
         if grown != ("231x70", "0,0", "231x70"):
             return [f"{case}: after the page set 231x70: window size, browser pos and size {grown}, want "
                     f"('231x70', '0,0', '231x70')"]
+        # tgui-say multiplies its sizes by devicePixelRatio (display pixels, as BYOND takes them). At UI scale 1.25
+        # the page must still be 231x30 CSS px: OD took 288.75x37.5 as UI units, so the page was 288x38 CSS px, cut
+        # off at the bottom and right of its window, and blurred
+        p.set_cvar("display.uiScale", "1.25")
+        try:
+            time.sleep(0.3)
+            p.send("js", "saywin.browser", "location.href='byond://winset?id=&saywin.size='+(231*devicePixelRatio)+'x'"
+                   "+(30*devicePixelRatio)+'&saywin.browser.size='+(231*devicePixelRatio)+'x'+(30*devicePixelRatio)")
+            page = None
+            for _ in range(30):
+                page = p.js_eval("saywin.browser", "devicePixelRatio+' '+innerWidth+'x'+innerHeight")
+                if page == "1.25 231x30":
+                    break
+                time.sleep(0.1)
+            if page != "1.25 231x30":
+                return [f"{case}: at UI scale 1.25 the page set its size times devicePixelRatio: page "
+                        f"(dpr, CSS size) {page!r}, want '1.25 231x30'"]
+        finally:
+            p.set_cvar("display.uiScale", "1")
+        p.send("js", "saywin.browser", "location.href='byond://winset?id=&saywin.size=231x30&saywin.browser.size=231x30'")
         # Esc, with no click on the window, reaches the page: it hides the window
         # (TGMC binds Escape: the bound key took the keyboard from the box when the mouse was not over it)
         p.keys("{ESC}")

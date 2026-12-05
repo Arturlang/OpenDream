@@ -1301,6 +1301,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             if (paramKey == null || queryParams[paramKey] is not { } paramValue)
                 continue;
 
+            paramValue = PageSizeToUnits(element, paramKey, paramValue);
             winsets.Add($"{paramKey}=\"{paramValue.Replace("\\", "\\\\").Replace("\"", "\\\"")}\"");
         }
 
@@ -1308,6 +1309,31 @@ internal sealed partial class ControlBrowser : InterfaceControl {
 
         // We can finally call winset
         InterfaceManager.WinSet(element, modifiedQuery);
+    }
+
+    /// <summary>
+    /// A size a page sets on a skin control is in display pixels: the page multiplies CSS pixels by
+    /// devicePixelRatio, which is the UI scale here (TGMC's tgui-say at 1.25 set 288.75x37.5 for 231x30 CSS px,
+    /// and the window got 1.25 times too big for the page). Skin sizes are UI units, so divide by the scale.
+    /// A browse() popup does this itself (BrowsePopup.SetProperty).
+    /// </summary>
+    private string PageSizeToUnits(string? element, string key, string value) {
+        var scale = _webView.UIScale;
+        if (Math.Abs(scale - 1) < 0.001f || !(key == "size" || key.EndsWith(".size", StringComparison.Ordinal)))
+            return value;
+
+        var target = key == "size" ? element : key.Substring(0, key.Length - 5);
+        if (string.IsNullOrEmpty(target) ||
+            (InterfaceManager is DreamInterfaceManager manager && manager.TryGetBrowsePopup(target.Split('.')[0], out _)))
+            return value;
+
+        var parts = value.Split('x');
+        if (parts.Length != 2 || !float.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var w) ||
+            !float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var h))
+            return value;
+
+        return MathF.Round(w / scale).ToString(CultureInfo.InvariantCulture) + "x" +
+               MathF.Round(h / scale).ToString(CultureInfo.InvariantCulture);
     }
 
     /// <summary>
