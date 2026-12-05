@@ -1297,8 +1297,10 @@ public static class DreamOps {
                 case "name":
                     return new DreamValue(resource.ResourcePath ?? string.Empty);
             }
-        } else if (owner.TryGetValueAsType(out var ownerType) && ownerType.TryGetTypeVar(field, out var val)) {
-            return val; // equivalent to initial()
+        } else if (owner.TryGetValueAsType(out var ownerType)) {
+            // The type's initial value. A var the type does not have is null, no runtime (BYOND 516;
+            // Goonstation's IS_ABSTRACT reads type:_always_abstract from every type)
+            return ownerType.TryGetTypeVar(field, out var val) ? val : DreamValue.Null;
         }
 
         ThrowCannotGetFieldFromOwner(owner, field);
