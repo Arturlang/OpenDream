@@ -11,7 +11,7 @@ alloctop/obj/
 scenes/**/*.dmb
 scenes/**/*.rsc
 scenes/**/*.lk
-scenes/**/scene.json
+scenes/**/*.json
 scenes/fog/static_candidates/
 parity/build/
 parity/results/
