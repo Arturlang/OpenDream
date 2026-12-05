@@ -2651,6 +2651,55 @@ def _dump_colours(p, ms, points, names):
     return rows
 
 
+def run_animrestart(case, golden):
+    """Icon animations and appearance changes (scenes/animrestart, G10: /tg/ airlocks stuttered while opening).
+    BYOND (filmed 2026-12-05): a change of opacity or name does not start an icon animation again, and an overlay
+    runs on its parent's clock: its play-once state plays when the parent's icon_state changes, and shows its last
+    frame when the overlay alone is added. OD started the animation again on any appearance change ("main" stayed
+    red; "door" went back to black at the opacity change) and started each overlay when it was made."""
+    p = Probe("odprobe", timeout=30)
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    p.wait_ready()
+    time.sleep(1)
+    # Places from "ctrl" at (2,6): an object with no icon of its own has no texture, so no place in the probe
+    ctrl = [s for s in p.screen()["sprites"] if s.get("name") == "ctrl"]
+    if not ctrl:
+        return [f"{case}: ctrl not seen"]
+    tiles = {"ctrl": (2, 6), "main": (4, 6), "ovl": (6, 6), "door": (4, 3), "doorovl": (6, 3), "doornew": (8, 3)}
+    cx, cy = ctrl[0]["x"] + 16, ctrl[0]["y"] + 16
+    pos = {k: (cx + (tx - 2) * 32, cy - (ty - 6) * 32) for k, (tx, ty) in tiles.items()}
+    names = {(255, 0, 0): "R", (0, 255, 0): "G", (0, 0, 255): "B", (255, 255, 0): "Y", (0, 0, 0): "K",
+             (255, 255, 255): "W", (96, 96, 96): "."}
+    rows = _dump_colours(p, 7000, pos, names)
+    if not rows or rows[-1][0] < 4000:
+        return [f"{case}: {len(rows)} frames, {rows[-1][0] if rows else 0} ms: too few to judge"]
+    fails = []
+    runs = {k: [] for k in pos}
+    for ms, c in rows:
+        for k in pos:
+            if not runs[k] or runs[k][-1][1] != c[k]:
+                runs[k].append((ms, c[k]))
+    text = {k: " ".join(f"{c}@{ms}" for ms, c in v) for k, v in runs.items()}
+    print(f"  {case}: {len(rows)} frames to {rows[-1][0]} ms")
+    for k, v in text.items():
+        print(f"    {k:8s} {v[:300]}")
+    for k in ("main", "ovl"):
+        if [c for _, c in runs[k]] != [c for _, c in runs["ctrl"]]:
+            fails.append(f"{case}: {k} does not cycle with ctrl (opacity changes started it again): {text[k][:160]}")
+    order = "KRGBYW"
+    for k in ("door", "doornew"):
+        seq = "".join(c for _, c in runs[k])
+        for part in seq.split("."):
+            if any(order.index(a) > order.index(b) for a, b in zip(part, part[1:]) if a in order and b in order):
+                fails.append(f"{case}: {k} went back in its play-once animation: {part} ({text[k][:160]})")
+                break
+        if not any(sum(c in part for c in order) >= 5 for part in seq.split(".")):
+            fails.append(f"{case}: {k} did not play its animation: {seq}")
+    if set(c for _, c in runs["doorovl"]) - {"W", "."}:
+        fails.append(f"{case}: doorovl must show only its last frame (BYOND): {text['doorovl'][:160]}")
+    return fails
+
+
 def run_filteranim(case, golden):
     """animate() of a filter (scenes/filteranim; /tg/ healthdoll wound outline). The filter's vars as drawn (probe
     screen "filters") must change over time: "pulse" outline alpha up and down, "grow" blur size beside the arrow's own
@@ -2675,7 +2724,7 @@ def run_filteranim(case, golden):
     return fails
 
 
-CASES = {"filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+CASES = {"animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,

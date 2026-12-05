@@ -171,6 +171,19 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     private IRenderTexture? _cachedTexture;
     private TimeSpan _animationStartTime;
 
+    /// <summary>The icon and icon_state the animation clock started with</summary>
+    private bool _animationKeySet;
+    private int? _animationIcon;
+    private string? _animationIconState;
+
+    /// <summary>
+    /// An overlay or underlay runs on its parent's animation clock (BYOND, scenes/animrestart): its icon animation
+    /// starts when the parent's icon_state changes, not when the overlay is added.
+    /// </summary>
+    private DreamIcon? _clockParent;
+
+    private TimeSpan AnimationClockStart => _clockParent?.AnimationClockStart ?? _animationStartTime;
+
     public DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfaceManager interfaceManager, IGameTiming gameTiming, IClyde clyde, ClientAppearanceSystem appearanceSystem, uint appearanceId,
         AtomDirection? parentDir = null, string? parentIconState = null, int? parentIcon = null) : this(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem) {
         _parentIcon = parentIcon;
@@ -662,7 +675,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         if (sequenceDuration.Ticks <= 0)
             return;
 
-        var elapsed = gameTiming.CurTime - _animationStartTime;
+        var elapsed = gameTiming.CurTime - AnimationClockStart;
         if (elapsed < TimeSpan.Zero)
             elapsed = TimeSpan.Zero;
 
@@ -967,13 +980,24 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             ? _visIcon
             : Appearance.Icon ?? (Appearance.IconState != null ? _parentIcon : null);
         _effectiveIcon = icon;
+        // The icon animation starts again only for a new icon or icon_state. Other changes (opacity, name, overlays)
+        // keep it going, as BYOND (scenes/animrestart: a /tg/ airlock sets opacity while "opening" plays).
+        var restart = !_animationKeySet || _animationIcon != icon || _animationIconState != _iconState;
+        _animationKeySet = true;
+        _animationIcon = icon;
+        _animationIconState = _iconState;
         if (icon == null) {
             DMI = null;
+            if (restart)
+                _animationStartTime = gameTiming.CurTime;
         } else {
             IoCManager.Resolve<IDreamResourceManager>().LoadResourceAsync<DMIResource>(icon.Value, dmi => {
                 if (dmi.Id != _effectiveIcon) return; //Icon changed while resource was loading
                 dmi.OnUpdateCallbacks.Add(DirtyTexture);
                 DMI = dmi;
+                if (!restart)
+                    return;
+
                 _animationFrame = 0;
                 _animationComplete = false;
                 _animationStartTime = gameTiming.CurTime;
@@ -984,6 +1008,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         foreach (var overlayAppearance in Appearance.Overlays) {
             DreamIcon overlay = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem, overlayAppearance.MustGetId(), _direction, _iconState, _effectiveIcon);
             overlay.SizeChanged += CheckSizeChange;
+            overlay._clockParent = this;
 
             Overlays.Add(overlay);
         }
@@ -992,6 +1017,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         foreach (var underlayAppearance in Appearance.Underlays) {
             DreamIcon underlay = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem, underlayAppearance.MustGetId(), _direction, _iconState, _effectiveIcon);
             underlay.SizeChanged += CheckSizeChange;
+            underlay._clockParent = this;
 
             Underlays.Add(underlay);
         }
