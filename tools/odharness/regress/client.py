@@ -1133,7 +1133,8 @@ def run_browsepopup(case, golden):
         end = time.time() + 6
         while time.time() < end:
             pops = {x["name"]: x for x in p.popups()}
-            if pops.get("popone", {}).get("title") == "Popup title" and "poptwo" in pops:
+            if (pops.get("popone", {}).get("title") == "Popup title" and "poptwo" in pops
+                    and pops.get("popthree", {}).get("title", "").startswith("Captain")):
                 break
             time.sleep(0.1)
     except ProbeError as e:
@@ -1152,6 +1153,14 @@ def run_browsepopup(case, golden):
         fails.append(f"{case}: close button {one['close_w']}x{one['close_h']} with a {one['mark_w']}x{one['mark_h']} mark: no room around it")
     if float(two["close_w"]) != 0:
         fails.append(f"{case}: poptwo has a close button (can_close=0)")
+    # A title wider than the bar is cut and ends with "...", as Windows does (TGMC View Variables). OD cut it in the
+    # middle of a letter at the close button.
+    three = pops.get("popthree") or {}
+    full, shown = three.get("title") or "", three.get("title_shown") or ""
+    if not (shown.endswith("...") and full.startswith(shown[:-3]) and 10 < len(shown) < len(full)):
+        fails.append(f"{case}: popthree long title drawn as {shown!r}, want the start of {full!r} ending with '...'")
+    if one.get("title_shown") != "Popup title":
+        fails.append(f"{case}: popone short title drawn as {one.get('title_shown')!r}, want 'Popup title'")
     # A popup goes with its server: on the next server the client must have none (they stayed, on top of the map)
     try:
         odh("scene", "loginmob", 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)

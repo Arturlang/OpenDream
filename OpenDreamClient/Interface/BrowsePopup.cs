@@ -72,6 +72,9 @@ internal sealed class BrowsePopup {
     /// <summary>The title bar's text (test probe)</summary>
     public string? TitleText => _window.TitleText;
 
+    /// <summary>The title bar's text as drawn, cut to fit (test probe)</summary>
+    public string? TitleShown => _window.TitleShown;
+
     /// <summary>Test probe: sizes of the close button and its mark</summary>
     public (Vector2 Button, Vector2 Mark) CloseSizes => _window.CloseSizes;
 
@@ -393,7 +396,7 @@ internal sealed class BrowsePopup {
     /// </summary>
     private sealed class ChromelessBrowseWindow : BaseWindow {
         public float TitlebarHeight { get; }
-        private readonly Label? _title;
+        private readonly EllipsisLabel? _title;
         private readonly Control? _close;
 
         /// <summary>Size of the close button and of the mark in it (test probe); zero when there is none</summary>
@@ -403,10 +406,13 @@ internal sealed class BrowsePopup {
         /// <summary>The text in the title bar (no bar: nothing)</summary>
         public void SetTitle(string title) {
             if (_title != null)
-                _title.Text = title;
+                _title.FullText = title;
         }
 
-        public string? TitleText => _title?.Text;
+        public string? TitleText => _title?.FullText;
+
+        /// <summary>The title as drawn: cut with "..." when it is wider than the bar (test probe)</summary>
+        public string? TitleShown => _title?.Text;
 
         public ChromelessBrowseWindow(string name, Vector2i size, Control contents, bool titlebar, bool canClose) {
             Name = name;
@@ -451,8 +457,8 @@ internal sealed class BrowsePopup {
             _close = closeButton;
 
             // BYOND shows the page's title in the bar, and the window's name when the page has none
-            _title = new Label {
-                Text = name,
+            _title = new EllipsisLabel {
+                FullText = name,
                 FontColorOverride = Color.White,
                 Margin = new Thickness(8, 0, 8, 0),
                 VerticalAlignment = VAlignment.Center,
@@ -514,6 +520,69 @@ internal sealed class BrowsePopup {
                 mode = DragMode.Move;
 
             return mode;
+        }
+    }
+
+    /// <summary>
+    /// One line of text. When it is wider than the label, it is cut and ends with "...", as Windows does in a title
+    /// bar. Before, the title was cut off in the middle of a letter at the close button.
+    /// </summary>
+    private sealed class EllipsisLabel : Label {
+        private string _fullText = string.Empty;
+        private float _fitWidth = -1;
+
+        public EllipsisLabel() {
+            ClipText = true;
+        }
+
+        public string FullText {
+            get => _fullText;
+            set {
+                _fullText = value;
+                _fitWidth = -1;
+                Text = value;
+                InvalidateArrange();
+            }
+        }
+
+        protected override Vector2 ArrangeOverride(Vector2 finalSize) {
+            if (finalSize.X != _fitWidth) {
+                _fitWidth = finalSize.X;
+                var fitted = Fit(finalSize.X * UIScale);
+                if (fitted != Text)
+                    Text = fitted;
+            }
+
+            return base.ArrangeOverride(finalSize);
+        }
+
+        private string Fit(float pixels) {
+            if (!TryGetStyleProperty<Font>(StylePropertyFont, out var font))
+                font = UserInterfaceManager.ThemeDefaults.LabelFont;
+
+            var scale = UIScale;
+            float Width(string text) {
+                var width = 0f;
+                foreach (var rune in text.EnumerateRunes())
+                    width += font.GetCharMetrics(rune, scale)?.Advance ?? 0;
+                return width;
+            }
+
+            if (Width(_fullText) <= pixels)
+                return _fullText;
+
+            const string dots = "...";
+            var room = pixels - Width(dots);
+            var width = 0f;
+            var end = 0;
+            foreach (var rune in _fullText.EnumerateRunes()) {
+                width += font.GetCharMetrics(rune, scale)?.Advance ?? 0;
+                if (width > room)
+                    break;
+                end += rune.Value > 0xFFFF ? 2 : 1;
+            }
+
+            return _fullText.Substring(0, end).TrimEnd() + dots;
         }
     }
 }
