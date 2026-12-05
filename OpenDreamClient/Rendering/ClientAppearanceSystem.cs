@@ -477,7 +477,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     /// then scale its colour too: TGMC's lighting plate, masked by emissives, brightened lit machines 1.5x.</param>
     public ShaderInstance GetFilterShader(DreamFilter filter, Dictionary<string, IRenderTexture> renderSourceLookup, bool premultiplied) {
         var shader = GetFilterShader(filter, renderSourceLookup);
-        if (!premultiplied || filter is not DreamFilterAlpha)
+        if (!premultiplied || filter is not (DreamFilterAlpha or DreamFilterDropShadow))
             return shader;
 
         shader = shader.Duplicate();
