@@ -1481,7 +1481,7 @@ namespace OpenDreamRuntime.Procs {
             var argumentInfo = state.ReadProcArguments();
             DreamValue result;
 
-            // With named arguments the index must be named too
+            // With named arguments, the index is named or it is the last argument with no name (BYOND)
             if (argumentInfo.Type == DMCallArgumentsType.FromStackKeyed) {
                 var stack = state.PopCount(argumentInfo.StackSize);
                 try {
@@ -1497,11 +1497,16 @@ namespace OpenDreamRuntime.Procs {
                             items.Add(stack[i + 1]);
                     }
 
-                    // gradient(list, index) takes its index by position and its space from the list
+                    // gradient(list, index) takes its index from the second argument, if it has no name, and its
+                    // space from the list
                     if (items.Count > 0 && items[0].TryGetValueAsDreamList(out _)) {
-                        index = items.Count > 1 ? items[1] : null;
+                        index = stack.Length > 3 && stack[2].IsNull ? stack[3] : null;
                         space = null;
                         items.RemoveRange(1, items.Count - 1);
+                    } else if (index == null && stack.Length >= 2 && stack[^2].IsNull) {
+                        // /tg/ BlendHSV: gradient(0, a, 1, b, "loop", space = COLORSPACE_HSV, amount)
+                        index = stack[^1];
+                        items.RemoveAt(items.Count - 1);
                     }
 
                     if (index is not { } indexValue)
@@ -2516,6 +2521,15 @@ namespace OpenDreamRuntime.Procs {
 
             var (h1, s1, v1) = ToColorSpace(space, a);
             var (h2, s2, v2) = ToColorSpace(space, b);
+            // A colour with no hue (grey) takes the hue of the other. In HSV, black also takes its saturation
+            // (BYOND 516, parity global gradient: black to #ff8000 at 0.5 is #804000).
+            if (s1 == 0) h1 = h2;
+            if (s2 == 0) h2 = h1;
+            if (space == SharedOperations.ColorSpace.HSV) {
+                if (v1 == 0) s1 = s2;
+                if (v2 == 0) s2 = s1;
+            }
+
             // The hue takes the short way around. At 180 degrees it goes down.
             double delta = h2 - h1;
             if (delta >= 180)
