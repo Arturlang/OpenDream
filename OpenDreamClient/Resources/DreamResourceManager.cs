@@ -105,6 +105,8 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             }
 
             _cacheDirectory = default;
+            _cacheLock?.Dispose();
+            _cacheLock = null;
             _liveHashes = null;
             _preloadLeft.Clear();
             _preloadClock.Reset();
@@ -122,13 +124,31 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         var address = _netManager.ServerChannel.RemoteEndPoint.ToString();
         address = address.Replace(':', '.'); // colons aren't legal on Windows
 
-        _cacheDirectory = new ResPath($"/OpenDream/Cache/{address}");
-        _resourceManager.UserData.CreateDir(_cacheDirectory);
-        if (!_resourceManager.UserData.Exists(_cacheDirectory))
-            throw new Exception($"Could not create cache directory at {_cacheDirectory}");
+        // Another client on this machine joined the same server: it has the folder locked, so take the next one.
+        // Two clients in one folder wrote the same browse() files (a client lost its chat page).
+        for (var n = 0; n < 16; n++) {
+            var dir = new ResPath(n == 0 ? $"/OpenDream/Cache/{address}" : $"/OpenDream/Cache/{address}_{n}");
+            _resourceManager.UserData.CreateDir(dir);
+            if (!_resourceManager.UserData.Exists(dir))
+                throw new Exception($"Could not create cache directory at {dir}");
 
+            try {
+                _cacheLock = _resourceManager.UserData.Open(dir / "client.lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            } catch (IOException) {
+                continue;
+            }
+
+            _cacheDirectory = dir;
+            break;
+        }
+
+        if (_cacheDirectory == default)
+            throw new Exception($"No free cache directory for {address}");
         _sawmill.Debug($"Cache directory is {_cacheDirectory}");
     }
+
+    /// <summary>Held open while connected, so another client on this machine takes another cache folder</summary>
+    private Stream? _cacheLock;
 
     private void RxBrowseResource(MsgBrowseResource message) {
         var filename = NormalizeCacheFilename(message.Filename);

@@ -6,6 +6,9 @@ next to this file, so commands can be issued one at a time from any shell.
   play       <game_dir> [--dme X.dme] [--by] [--no-build] [--recompile] [--cvar k=v] [--server-cvar k=v]  build if stale, compile if stale, restart server+client
   od-server  <game_dir> [--json X.json] [--wait REGEX] [--cvar k=v] [--env K=V]  boot OpenDreamServer (metrics on :44880) and wait
   od-client  <game_dir> [--uncapped] [--skin-dump] [--cvar k=v]...boot OpenDreamClient, wait for first frame
+             [--second] [--address IP] [--username NAME] [--no-wait]   --second: another player beside the first
+             (state od_client2, out/od_client2.log); --address: connect there, not 127.0.0.1 (a LAN address needs
+             the server started with ODH_PUBLIC=1); --no-wait: do not wait for a map frame (a lobby with no map)
   by-server  <game_dir> <x.dmb>                        boot DreamDaemon on the BYOND port
   by-client                                            boot DreamSeeker against it
   compile-od <game_dir> <x.dme> [-D DEF ...]           DMCompiler, prints phase timings
@@ -162,16 +165,25 @@ def cmd_od_server(a):
 
 def cmd_od_client(a):
     game = Path(a[0]).resolve()
-    log = OUT / "od_client.log"
+    second = "--second" in a
+    key = "od_client2" if second else "od_client"
+    log = OUT / f"{key}.log"
+    address = a[a.index("--address") + 1] if "--address" in a else "127.0.0.1"
+    port = SCENE_OD_PORT if "--scene" in sys.argv else OD_PORT  # --scene: join the running scene's server
     args = [str(OD / "bin/Content.Client/OpenDreamClient.exe"), "--connect", "--connect-address",
-            f"udp://127.0.0.1:{OD_PORT}", "--cvar", "opendream.debug_renderperf=true"]
+            f"udp://{address}:{port}", "--cvar", "opendream.debug_renderperf=true"]
+    if "--username" in a:
+        args += ["--username", a[a.index("--username") + 1]]
     if "--uncapped" in a:
         args += ["--cvar", "display.vsync=false"]
     args += cvars(a)
     if "--skin-dump" in a:
         args += ["--cvar", "opendream.skin_dump_path=/odh_skin_dump.json", "--cvar", "opendream.skin_dump_delay=20"]
     pid = spawn(args, log, game)
-    s = load(); s.update(od_client=pid, od_client_log=str(log)); save(s)
+    s = load(); s.update({key: pid, f"{key}_log": str(log)}); save(s)
+    if "--no-wait" in a:
+        print(f"od-client pid={pid} started")
+        return
     _, dt = wait_log(log, "RENDERPERF", 300, pid)
     print(f"od-client pid={pid} rendering after {dt:.1f}s")
 
@@ -775,11 +787,11 @@ def opt_arg(a, name, default=None):
 def cmd_stop(a):
     which = a[0] if a else "all"
     s = load()
-    keys = {"od": ["od_client", "od_server"], "by": ["by_client", "by_server"],
+    keys = {"od": ["od_client", "od_client2", "od_server"], "by": ["by_client", "by_server"],
             "scene": ["scene_od_client", "scene_od_server", "scene_by_client", "scene_by_server"],
             "scene-side": [k for k in s if k.startswith("scene2")],
             "scene-servers": ["scene_od_server", "scene_by_server", "scene_by_client"],
-            "od-client": ["od_client"], "od-server": ["od_server"], "by-client": ["by_client"], "by-server": ["by_server"]}
+            "od-client": ["od_client"], "od-client2": ["od_client2"], "od-server": ["od_server"], "by-client": ["by_client"], "by-server": ["by_server"]}
     for k in keys.get(which, keys["od"] + keys["by"]):
         if alive(s.get(k)):
             subprocess.run(["taskkill", "/PID", str(s[k]), "/F"], capture_output=True)

@@ -1,0 +1,3 @@
+// TGMC's Personal Computer (emails.dm): a browse() page whose links change the machine and send the page again
+#include "skin.dmf"
+#include "scene.dm"

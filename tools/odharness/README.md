@@ -82,6 +82,11 @@ BYOND only (no OpenDream build), and a short animated capture of a running scene
 OD servers started by the harness listen on 127.0.0.1 only (no Windows Firewall prompt per exe path);
 `ODH_PUBLIC=1` in the environment lets other machines connect.
 
+A second player: `odh.py od-client <game> --second --username Player2 [--no-wait] [--scene] [--address IP]
+--cvar opendream.test_probe_dir=odprobeB_<slot>` (state `od_client2`, `out/od_client2.log`; `--scene` joins the
+scene server; another address than 127.0.0.1 needs the server started with `ODH_PUBLIC=1`). It gets the next free
+CEF cache and browse() file folder.
+
 `ODH_SLOT=N` (1, 2, ...) in the environment runs a second harness beside this one (another worktree of the
 repository): its own ports (+40 a slot) and client data folders. Each worktree has its own `state.json`.
 
