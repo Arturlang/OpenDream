@@ -1,0 +1,10 @@
+// Maptext outline (-dm-text-outline): each offset copy of a letter adds its coverage, so two half-strength corners
+// make a full one, as on BYOND. The draw colour is the outline colour; the target is premultiplied.
+// The engine multiplies the result by the draw colour (MODULATE) after this.
+light_mode unshaded;
+blend_mode add;
+
+void fragment() {
+    highp float a = zTexture(UV).a;
+    COLOR = vec4(vec3(a * MODULATE.a), a);
+}

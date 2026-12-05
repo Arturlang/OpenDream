@@ -6,6 +6,7 @@ uniform highp float offset;
 uniform highp float x;
 uniform highp float y;
 uniform highp vec4 shadow_color;
+uniform bool premultiplied; // The image is a render target (a plane master's): in and out are premultiplied
 
 void fragment() {
     highp vec2 ps = TEXTURE_PIXEL_SIZE;
@@ -45,7 +46,14 @@ void fragment() {
     // shows - which drew as a white halo.
     highp float under = shadow_alpha * (1.0 - texture_color.a);
     highp float alpha = texture_color.a + under;
-    highp vec3 premultiplied = texture_color.rgb * texture_color.a + shadow_color.rgb * under;
-    COLOR.rgb = alpha > 0.0 ? premultiplied / alpha : vec3(0.0);
-    COLOR.a = alpha;
+    // A premultiplied image stays premultiplied: a straight result there added the shadow's full colour wherever
+    // its alpha was small (TGMC's runechat shadow drew as a light halo).
+    if (premultiplied) {
+        COLOR.rgb = texture_color.rgb + shadow_color.rgb * under;
+        COLOR.a = alpha;
+    } else {
+        highp vec3 blended = texture_color.rgb * texture_color.a + shadow_color.rgb * under;
+        COLOR.rgb = alpha > 0.0 ? blended / alpha : vec3(0.0);
+        COLOR.a = alpha;
+    }
 }

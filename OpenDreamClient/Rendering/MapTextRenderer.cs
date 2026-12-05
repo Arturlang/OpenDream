@@ -10,6 +10,7 @@ using Robust.Client.Graphics;
 using Robust.Client.ResourceManagement;
 using Robust.Client.UserInterface.RichText;
 using Robust.Shared.ContentPack;
+using Robust.Shared.Prototypes;
 using Robust.Shared.Utility;
 
 namespace OpenDreamClient.Rendering;
@@ -23,6 +24,8 @@ public sealed class MapTextRenderer {
     [Dependency] private MarkupTagManager _tagManager = default!;
     [Dependency] private IDreamResourceManager _dreamResourceManager = default!;
     [Dependency] private readonly IResourceManagerInternal _resourceManager = default!;
+    [Dependency] private readonly IPrototypeManager _prototypeManager = default!;
+    private ShaderInstance? _outlineShader;
 
     private const float Scale = 1f;
 
@@ -225,6 +228,17 @@ public sealed class MapTextRenderer {
             var (height, lineBreaks) = ProcessWordWrap(message, texture.Size.X);
             var alignment = GetTextAlignment(message);
             var lineWidths = GetLineWidths(message, lineBreaks);
+
+            // Pass 0 draws the outlines, pass 1 the letters, as BYOND does: drawn per letter, the outline of a
+            // letter covered the edge of the letter before it.
+            for (var pass = 0; pass < 2; pass++) {
+            if (pass == 0) {
+                _outlineShader ??= _prototypeManager.Index<ShaderPrototype>("maptext_outline").Instance();
+                handle.UseShader(_outlineShader);
+            } else {
+                handle.UseShader(null);
+            }
+
             var context = CreateContext();
 
             var currentLine = 0;
@@ -239,6 +253,9 @@ public sealed class MapTextRenderer {
                 var text = ProcessNode(node, context);
                 if (!context.Drawing.Color.TryPeek(out var color))
                     color = _defaultColor;
+                // The engine makes a draw colour linear; the map works on sRGB bytes, as BYOND does.
+                // Without this, text colours came out darker and more saturated (TGMC runechat names).
+                color = Color.ToSrgb(color);
                 if (!context.Drawing.Font.TryPeek(out var font))
                     font = DefaultFont;
                 context.Outline.TryPeek(out var outline);
@@ -265,15 +282,26 @@ public sealed class MapTextRenderer {
                     if (metric.HasValue)
                         mod.Y += metric.Value.BearingY - (metric.Value.Height - metric.Value.BearingY);
 
-                    if (outline is { } textOutline) {
-                        for (var y = -textOutline.Size; y <= textOutline.Size; y++) {
-                            for (var x = -textOutline.Size; x <= textOutline.Size; x++) {
-                                if (x == 0 && y == 0)
-                                    continue;
+                    if (pass == 0) {
+                        var outlineAdvance = metric?.Advance ?? 0f;
+                        if (outline is { } textOutline) {
+                            // The corners of the outline are at half strength, as on BYOND
+                            var outlineColor = Color.ToSrgb(textOutline.Color);
+                            var cornerColor = Color.ToSrgb(textOutline.Color.WithAlpha(textOutline.Color.A * 0.5f));
+                            for (var y = -textOutline.Size; y <= textOutline.Size; y++) {
+                                for (var x = -textOutline.Size; x <= textOutline.Size; x++) {
+                                    if (x == 0 && y == 0)
+                                        continue;
 
-                                font.DrawChar(handle, rune, baseLine + mod + new Vector2(x, y), Scale, textOutline.Color);
+                                    var corner = Math.Abs(x) == textOutline.Size && Math.Abs(y) == textOutline.Size;
+                                    outlineAdvance = font.DrawChar(handle, rune, baseLine + mod + new Vector2(x, y), Scale, corner ? cornerColor : outlineColor);
+                                }
                             }
                         }
+
+                        baseLine.X += outlineAdvance;
+                        globalBreakCounter += 1;
+                        continue;
                     }
 
                     var advance = font.DrawChar(handle, rune, baseLine + mod, Scale, color);
@@ -291,6 +319,7 @@ public sealed class MapTextRenderer {
                     globalBreakCounter += 1;
                 }
             }
+            }
         // Clear to the premultiplied identity, not Color.Transparent - that is WHITE
         // with zero alpha, and this target is composited as a premultiplied source,
         // where a texel contributes its colour regardless of alpha.
@@ -302,7 +331,8 @@ public sealed class MapTextRenderer {
             return 0;
 
         return alignment switch {
-            TextAlignment.Center => MathF.Max(0, (width - lineWidths[line]) / 2),
+            // Whole pixels, rounded down as BYOND does: at a half pixel the letters were drawn blurred
+            TextAlignment.Center => MathF.Max(0, MathF.Floor((width - lineWidths[line]) / 2)),
             TextAlignment.Right => MathF.Max(0, width - lineWidths[line]),
             _ => 0
         };
@@ -344,6 +374,8 @@ public sealed class MapTextRenderer {
         var result = new List<float> {0};
         var lineBreakIndex = 0;
         var globalBreakCounter = 0;
+        // Spaces at the end of a line do not count, as on BYOND: a wrapped line was centred a pixel to the left
+        var trailing = 0f;
 
         foreach (var node in message) {
             var text = ProcessNode(node, context);
@@ -352,17 +384,22 @@ public sealed class MapTextRenderer {
 
             foreach (var rune in text.EnumerateRunes()) {
                 if (lineBreakIndex < lineBreaks.Count && lineBreaks[lineBreakIndex] == globalBreakCounter) {
+                    result[^1] -= trailing;
+                    trailing = 0;
                     result.Add(0);
                     lineBreakIndex += 1;
                 }
 
-                if (font.TryGetCharMetrics(rune, Scale, out var metric))
+                if (font.TryGetCharMetrics(rune, Scale, out var metric)) {
                     result[^1] += metric.Advance;
+                    trailing = Rune.IsWhiteSpace(rune) ? trailing + metric.Advance : 0;
+                }
 
                 globalBreakCounter += 1;
             }
         }
 
+        result[^1] -= trailing;
         return result;
     }
 
@@ -469,10 +506,11 @@ public sealed class MapTextRenderer {
         context.Underline.Push(underline);
     }
 
-    /// The height of a line drawn by a span: its font's leading, scaled by its CSS multiplier.
+    /// The height of a line drawn by a span: its font's ascent plus descent, scaled by its CSS multiplier.
+    /// BYOND puts no line gap between lines: with the gap, Grand9K Pixel lines were 13 pixels apart, 12 on BYOND.
     private static float LineHeightOf(Font font, MapTextContext context) {
         var multiplier = context.LineHeight.TryPeek(out var m) && m > 0 ? m : 1f;
-        return font.GetLineHeight(Scale) * multiplier;
+        return font.GetHeight(Scale) * multiplier;
     }
 
     /// <summary>
@@ -696,7 +734,7 @@ public sealed class MapTextRenderer {
         return (TotalHeight(), lineBreaks);
 
         int TotalHeight() =>
-            (int)MathF.Ceiling(height + (firstLineHeight ?? DefaultFont.GetLineHeight(Scale)));
+            (int)MathF.Ceiling(height + (firstLineHeight ?? DefaultFont.GetHeight(Scale)));
 
         bool ProcessRune(Rune rune, out int? outBreakLine) {
             wordWrap.NextRune(rune, out breakLine, out var breakNewLine, out var skip);

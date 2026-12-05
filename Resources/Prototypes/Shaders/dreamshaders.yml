@@ -212,3 +212,7 @@
     size: 0
     offset: 0
     flags: 0 
+- type: shader
+  id: maptext_outline
+  kind: source
+  path: "/Shaders/maptext_outline.swsl"
