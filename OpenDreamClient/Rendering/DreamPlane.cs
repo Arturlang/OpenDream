@@ -39,10 +39,14 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     /// <summary>True when <see cref="RenderTarget"/> is the plane's own image, one tile larger than the view on each side</summary>
     public bool HasMargin => _temporaryRenderTarget == null;
 
+    /// <summary>True when the plane was drawn in this frame</summary>
+    public bool Drawn { get; private set; }
+
     public void Clear() {
         Master = null;
         Sprites.Clear();
         _temporaryRenderTarget = null;
+        Drawn = false;
     }
 
     public void Dispose() {
@@ -71,6 +75,15 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     /// Clears this plane's render target, then draws all the plane's icons onto it
     /// </summary>
     public void Draw(DreamViewOverlay overlay, DrawingHandleWorld handle, Box2 worldAABB) {
+        if (Drawn)
+            return;
+
+        Drawn = true;
+        // The render targets this plane reads are drawn first, also those of higher planes (/tg/ relays its
+        // overlay lighting plane 21 to plane 12). Else the read gets the pool's texture with an old image.
+        if (Enabled)
+            overlay.DrawRenderSourcesOf(this, handle, worldAABB);
+
         // Draw all icons
         handle.RenderInRenderTarget(mainRenderTarget, () => {
             if (!Enabled) // Inside the RenderInRenderTarget() to ensure it gets cleared
@@ -85,6 +98,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                     if (!overlay.RenderSourceLookup.TryGetValue(sprite.RenderSource!, out var renderSourceTexture))
                         continue;
 
+                    overlay.NoteRenderSourceRead(sprite.RenderSource!);
                     sprite.TextureOverride = renderSourceTexture.Texture;
                 }
 
@@ -118,6 +132,8 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                     : DreamViewOverlay.CreateRenderTargetFlipMatrix(_temporaryRenderTarget.Size, offset));
                 handle.DrawTextureRect(texture, new Box2(Vector2.Zero, texture.Size), Color.ToSrgb(Master.ColorToApply));
             }, new Color());
+            if (Master?.RenderTarget != null)
+                overlay.NoteRenderTargetFilled(Master.RenderTarget, _temporaryRenderTarget);
         }
     }
 

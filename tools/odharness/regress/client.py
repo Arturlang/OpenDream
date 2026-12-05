@@ -793,6 +793,43 @@ def run_relayswap(case, golden):
     return fails
 
 
+def run_relayorder(case, golden):
+    """G14 (/tg/: one darker frame while walking, new tiles unlit). /tg/ relays its overlay lighting plane (21,
+    render_target) down to the turf lighting plane (12). OD drew planes from low to high: the relay read the render
+    target before it was drawn in that frame, from a pool texture that, when a render target came or went, last held
+    another plane (scenes/relayorder: the white "*mask" every 5 ticks, the view 40 % darker for a frame). Counters:
+    no render_source read before its render target is drawn; film: no frame darker than the rest."""
+    import numpy as np
+    from PIL import Image
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        before = p.send("status")
+        r = p.framedump(120, 120)
+        after = p.send("status")
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    means = []
+    for f in sorted((p.dir / "framedump").glob("*.png")):
+        im = np.asarray(Image.open(f).convert("L"), dtype=np.float32)
+        means.append(im[im.shape[0] // 4:3 * im.shape[0] // 4, im.shape[1] // 4:3 * im.shape[1] // 4].mean())
+    fails = []
+    early = after["early_source_reads"] - before["early_source_reads"]
+    foreign = after["frames_foreign_source"] - before["frames_foreign_source"]
+    frames = after["frames"] - before["frames"]
+    if early or foreign:
+        fails.append(f"{case}: {early} render_source reads before their render target was drawn, {foreign} of "
+                     f"{frames} frames read the image of another one; last {after.get('last_foreign_source')}")
+    if not means:
+        return fails + [f"{case}: no frames dumped ({r})"]
+    top = max(means)
+    dark = [round(m, 1) for m in means if m < top * 0.9]
+    if dark:
+        fails.append(f"{case}: {len(dark)} of {len(means)} kept frames darker than the brightest ({top:.1f}): {dark[:8]}")
+    return fails
+
+
 def run_parallelstart(case, golden):
     """A parallel animation runs beside an endless one, from the vars at the call (scenes/parallelstart: pixel_x set
     to 0 and a 1 s slide to 16 in one tick, while a 40 s turn runs). OD drew no slide: the turn held every var
@@ -3301,7 +3338,7 @@ CASES = {"earlynav": run_earlynav, "blurplane": run_blurplane, "turfoutline": ru
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
-         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
+         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
          "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
          "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,

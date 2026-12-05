@@ -38,6 +38,13 @@ internal static class TestProbeHook {
     public static int FramesNoScreen;
     /// <summary>Why the last such frame drew no screen object</summary>
     public static string? LastNoScreen;
+    /// <summary>render_source reads before their render target was drawn in that frame</summary>
+    public static int EarlySourceReads;
+    /// <summary>Of those, reads whose texture last held another render target or nothing</summary>
+    public static int ForeignSourceReads;
+    /// <summary>Frames with one or more such reads</summary>
+    public static int FramesForeignSource;
+    public static string? LastForeignSource;
     private static float _sinceCheck;
     private static string? _pendingScreenId;
     private static string? _pendingMapScreenId;
@@ -415,6 +422,9 @@ internal static class TestProbeHook {
 
                         FramesDrawn = 0;
                         FramesNoScreen = 0;
+                        EarlySourceReads = 0;
+                        ForeignSourceReads = 0;
+                        FramesForeignSource = 0;
                         client.ConnectToServer("127.0.0.1", ushort.Parse(parts[2], CultureInfo.InvariantCulture));
                         Write(resources, root, id, new() { ["done"] = "connect" });
                         break;
@@ -425,6 +435,8 @@ internal static class TestProbeHook {
                             ["view_overlays"] = CountViewOverlays(),
                             ["frames_waiting_appearance"] = FramesWaitingAppearance,
                             ["frames_no_screen"] = FramesNoScreen, ["last_no_screen"] = LastNoScreen,
+                            ["early_source_reads"] = EarlySourceReads, ["foreign_source_reads"] = ForeignSourceReads,
+                            ["frames_foreign_source"] = FramesForeignSource, ["last_foreign_source"] = LastForeignSource,
                             ["waiting_animations"] = systems.TryGetEntitySystem<ClientAppearanceSystem>(out var appearances) ? appearances.WaitingAnimationsInfo : null,
                             ["waiting_animation_count"] = appearances?.WaitingAnimationCount ?? 0,
                             ["preload"] = PreloadInfo()

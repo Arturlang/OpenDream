@@ -1067,6 +1067,10 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         }, Color.Black.WithAlpha(0));
 
         foreach (DreamFilter filterId in filters) {
+            var filterSource = DreamViewOverlay.FilterRenderSource(filterId);
+            if (filterSource != null)
+                viewOverlay.NoteRenderSourceRead(filterSource);
+
             ShaderInstance s = appearanceSystem.GetFilterShader(filterId, viewOverlay.RenderSourceLookup,
                 iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource);
             if (!appearanceSystem.IsFilterReady(filterId))
