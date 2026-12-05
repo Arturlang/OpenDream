@@ -7,6 +7,7 @@
     python -I tour.py --ship multiz_debug   # that ship map (multi-z steps); out/tour_<ship>, golden <GOLDEN>_<ship>
     python -I tour.py --quick         # spawn, body swaps and multi-z only, for a fast check; out/<tour>_quick
     python -I tour.py --tgui          # spawn, then the TGUI windows only; out/<tour>_tgui
+    python -I tour.py --looks         # spawn, then the looks of the playtest (runechat, orders, fullscreens, foam, dust, transit)
     python -I tour.py --tguifilm      # as --tgui, and every frame of each window's open (<step>_open/dump)
     python -I tour.py --until NAME   # stop after the step NAME (lobby_preferences_again: the lobby steps only)
 
@@ -444,7 +445,7 @@ def set_ship(a):
         next_ship.unlink(missing_ok=True)
     if "--tguifilm" in a and "--tgui" not in a:
         a.append("--tgui")
-    for flag in ("quick", "tgui", "tguifilm"):
+    for flag in ("quick", "tgui", "tguifilm", "looks"):
         mark = GAME / f"odtour_{flag}.txt"
         if f"--{flag}" in a:
             TOUR = OUT / f"{TOUR.name}_{flag}"

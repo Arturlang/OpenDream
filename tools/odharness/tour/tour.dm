@@ -48,6 +48,15 @@ var/global/tour_step_number = 0
 	sleep(5)
 
 /proc/tour_run(client/C)
+	// tour.py --looks: no lobby steps, and no sound (DreamSeeker has no mute of its own)
+	tour_mute = fexists("odtour_looks.txt")
+	if(tour_mute)
+		C << sound(null)
+	else
+		tour_lobby(C)
+	tour_round(C)
+
+/proc/tour_lobby(client/C)
 	tour_step("lobby")
 	// Preferences from the lobby (its Setup Character button), then closed and opened again
 	C.prefs.ShowChoices(C.mob)
@@ -69,6 +78,8 @@ var/global/tour_step_number = 0
 		tour_step("lobby_preferences_[job == SQUAD_MARINE ? "marine" : "xeno"]", "popup")
 		SStgui.close_user_uis(C.mob)
 	C.prefs.job_preferences = old_jobs
+
+/proc/tour_round(client/C)
 	tour_log("NOTE after lobby: state [SSticker.current_state], latejoin [length(GLOB.latejoin)]")
 	var/waited = 0
 	while(!length(GLOB.latejoin) || SSticker.current_state < GAME_STATE_PLAYING)
@@ -107,6 +118,10 @@ var/global/tour_step_number = 0
 	sleep(30)
 	tour_hair(M)
 	tour_step("spawn")
+	if(fexists("odtour_looks.txt")) // tour.py --looks
+		tour_looks(C, M, spot)
+		tour_log("DONE")
+		return
 	tour_step("say_box", "say") // the runner presses T and Esc
 	tour_parallax(M)
 	if(fexists("odtour_quick.txt")) // tour.py --quick
@@ -471,3 +486,100 @@ var/global/list/tour_tgui_init = list()
 	tour_step("parallax_after")
 	M.forceMove(start)
 	sleep(10)
+
+var/global/tour_mute = FALSE
+
+/mob/playsound_local(turf/turf_source, soundin, vol, vary, frequency, falloff, is_global, channel = 0, sound/sound_to_use, distance_multiplier = 1)
+	if(tour_mute)
+		return
+	return ..()
+
+/// A free floor tile at dx, dy from T, or T
+/proc/tour_near(turf/T, dx, dy)
+	var/turf/N = locate(T.x + dx, T.y + dy, T.z)
+	return (N && !N.density) ? N : T
+
+// tour.py --looks: what players saw look wrong (playtest 2026-12-05): runechat (T1), the order designator's copies of
+// a human and of a turf (T2, T3), the fullscreen overlays (T11), foam (T12), shuttle dust (T8), transit parallax (T9)
+/proc/tour_looks(client/C, mob/living/carbon/human/M, turf/spot)
+	C << sound(null)
+	var/mob/living/carbon/human/other = new(tour_near(spot, 2, 0))
+	other.name = "Tour Marine"
+	other.real_name = "Tour Marine"
+	sleep(10)
+
+	// T1 runechat
+	M.say("Tour: a runechat line, long enough to wrap over two lines.")
+	other.say("TO ME MY MEN!!")
+	sleep(15)
+	tour_step("looks_runechat")
+	sleep(60) // the messages fade
+
+	// T2, T3 the order designator: the marine picked (a copy of him with an outline), then a floor ordered
+	var/datum/action/ability/activable/build_designator/D = new(M)
+	D.owner = M
+	D.select_mob_to_interact(other)
+	sleep(5)
+	tour_step("looks_order_select")
+	var/turf/floor = tour_near(spot, 1, 2)
+	var/image/I = D.get_alt_image(floor)
+	floor.add_alt_appearance(/datum/atom_hud/alternate_appearance/basic/one_person, "tour_order_floor", I, M)
+	sleep(5)
+	tour_step("looks_order_floor")
+	floor.remove_alt_appearance("tour_order_floor")
+	tour_film("looks_order_flash", 1500)
+	D.designate_target(floor)
+	sleep(15)
+	D.unindicate_target(other)
+	sleep(5)
+
+	// T11 fullscreen overlays, one at a time
+	var/list/screens = list(
+		list(/atom/movable/screen/fullscreen/damage/brute, 6), list(/atom/movable/screen/fullscreen/damage/oxy, 7),
+		list(/atom/movable/screen/fullscreen/impaired, 2), list(/atom/movable/screen/fullscreen/impaired/crit, 9),
+		list(/atom/movable/screen/fullscreen/pain, 2), list(/atom/movable/screen/fullscreen/blind, 0),
+		list(/atom/movable/screen/fullscreen/flash, 0), list(/atom/movable/screen/fullscreen/machine, 0))
+	for(var/list/S in screens)
+		var/path = S[1]
+		M.overlay_fullscreen("tour_fs", path, S[2])
+		sleep(10)
+		tour_step("looks_fs_[replacetext(replacetext("[path]", "/atom/movable/screen/fullscreen/", ""), "/", "_")]")
+		M.clear_fullscreen("tour_fs", 0)
+		sleep(3)
+
+	// T12 foam, as a foam grenade makes it
+	var/datum/reagents/R = new(1000)
+	R.add_reagent(/datum/reagent/water, 100)
+	var/datum/effect_system/foam_spread/F = new
+	F.set_up(30, tour_near(spot, 0, 3), R)
+	tour_film("looks_foam_spread", 3000)
+	F.start()
+	sleep(120)
+	tour_film("looks_foam_end", 3000)
+	sleep(60)
+
+	// T8 the dust of a landing shuttle (create_ripples of a TAD: 7x9)
+	var/obj/effect/abstract/particle_holder/P = new(tour_near(spot, 0, 3), /particles/shuttle_dust)
+	P.plane = WALL_PLANE
+	P.particles.position = generator(GEN_CIRCLE, 7 * 12, 9 * 12, NORMAL_RAND)
+	P.particles.width = 7 * 65
+	P.particles.height = 9 * 65
+	tour_film("looks_dust", 2500)
+	sleep(25)
+	qdel(P)
+	sleep(10)
+
+	// T9 transit: the parallax goes north, then stops (arrival)
+	tour_film("looks_transit", 4000)
+	M.hud_used.set_parallax_movedir(NORTH, FALSE, M)
+	sleep(40)
+	tour_film("looks_arrive", 3000)
+	M.hud_used.set_parallax_movedir(NONE, FALSE, M)
+	sleep(30)
+
+	// T12 a metal foam grenade: foam, then foamed metal walls that smooth with each other
+	var/obj/item/explosive/grenade/chem_grenade/metalfoam/G = new(tour_near(spot, 0, 3))
+	tour_film("looks_metalfoam", 3000)
+	G.prime()
+	sleep(170)
+	tour_step("looks_metalfoam_walls")
