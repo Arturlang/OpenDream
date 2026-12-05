@@ -699,8 +699,13 @@ public sealed partial class AtomManager {
             targetComponent = movable.SpriteComponent;
             appearance = MustGetAppearance(atom).ToMutable();
         } else if (atom is DreamObjectImage { IsMutableAppearance: false } image) {
+            // An image animated before a client shows it (TGMC's order copies flash, then go into client.images):
+            // the client runs the animation from now, as BYOND. So it needs its entity now.
+            if (image.SpriteComponent == null && DMISpriteSystem != null)
+                image.GetOrCreateEntity();
+
             if (image.SpriteComponent == null) {
-                // No entity means no client can see this image; just apply the end state.
+                // No sprite system (DM unit tests): the end state
                 using var endAppearance = MustGetAppearance(atom).ToMutable();
                 animate(endAppearance);
                 SetAtomAppearance(atom, endAppearance);
