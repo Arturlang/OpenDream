@@ -339,6 +339,28 @@ internal static class TestProbeHook {
                         Write(resources, root, id, new() { ["done"] = "window_focus" });
                         break;
                     }
+                    case "oswindows": {
+                        // Each OS window: title, OS size (px), shown, the size of its UI root and of the root's children
+                        var uiMgr = IoCManager.Resolve<Robust.Client.UserInterface.IUserInterfaceManager>();
+                        var list = new List<object?>();
+                        foreach (var w in IoCManager.Resolve<IClyde>().AllWindows) {
+                            var wroot = uiMgr.GetWindowRoot(w);
+                            var kids = new List<object?>();
+                            if (wroot != null) {
+                                foreach (var child in wroot.Children)
+                                    kids.Add($"{child.GetType().Name} {child.Position} {child.Size}");
+                            }
+
+                            list.Add(new Dictionary<string, object?> {
+                                ["id"] = w.Id.Value, ["title"] = w.Title, ["size"] = $"{w.Size.X}x{w.Size.Y}",
+                                ["visible"] = w.IsVisible, ["root"] = wroot == null ? null : $"{wroot.Size}",
+                                ["children"] = kids
+                            });
+                        }
+
+                        Write(resources, root, id, new() { ["windows"] = list });
+                        break;
+                    }
                     case "context_item": {
                         // context_item N: point at entry N of the open menu; gives the verbs of its submenu
                         var verbs = systems.GetEntitySystem<MouseInputSystem>().ContextMenu
