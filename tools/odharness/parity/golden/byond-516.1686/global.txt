@@ -2531,6 +2531,28 @@ gradient#2aac9b1a4a	t:"#bf003f"
 gradient#81044595b8	ERR missing index
 gradient#cee292450a	t:"#bf003f"
 gradient#af09c0f847	t:"#bf003f"
+gradient#42eb87bda1	t:"#ff0080"
+gradient#fc454d0c2d	t:"#804000"
+gradient#c265ba9427	t:"#bf003f"
+gradient#0315185966	t:"#00000000"
+gradient#d1f0c46b26	t:"#bf003f"
+gradient#d9a081f85c	t:"#00000000"
+gradient#75bd0f8a92	ERR missing index
+gradient#edf09b5952	ERR missing index
+gradient#c038f31051	t:"#bf003f"
+gradient#9298a55807	ERR missing index
+gradient#529e7fef5f	t:"#804000"
+gradient#b703b03b22	t:"#bf6000"
+gradient#11812556b2	t:"#6060c0"
+gradient#f265fc72ce	t:"#8080ff"
+gradient#f605f10346	t:"#404040"
+gradient#4fabb6d205	t:"#604020"
+gradient#92367b32df	t:"#4040bf"
+gradient#6e5b2f9b0d	t:"#9f9fdf"
+gradient#1e4139f8d3	t:"#674726"
+gradient#0fd66feeb1	t:"#4343a7"
+gradient#c157526d11	t:"#8b1db0"
+gradient#385f79d204	t:"#000080"
 gradient#18cc50fe26	t:"#00ff00"
 gradient#a5e7c82e09	t:"#00ff00"
 gradient#96f5d1aa2d	t:"#55aaaa"
@@ -9091,7 +9113,7 @@ noise_hash#4ee9752f38	n:0~0
 noise_hash#0ea020449e	n:0~0
 noise_hash#fe4ea903a5	n:0~0
 noise_hash#a3c7be0437	n:0~0
-noise_hash#a5633b7ba3	n:0.039973~0.0399729609489
+noise_hash#a5633b7ba3	n:0.238821~0.238820672035
 noise_hash#b22b1ffe39	n:1~1
 noise_hash#bd0fcf1195	n:1~1
 literal#f71cfbab60	n:31~31
@@ -9310,8 +9332,8 @@ lerp_ext#9d8cbeff4b	px:(n:97~97, n:193~193, n:1~1)
 lerp_ext#69f84ff28e	px:(n:-63~-63, n:-127~-127, n:1~1)
 lerp_ext#079799e65e	L(3)[n:0~0, n:1~1, px:(n:10.6~10.6000003815, n:10.6~10.6000003815, n:1~1)]
 noise_hash#b56e5b06b5	L(2)[n:1~1, n:1~1]
-noise_hash#8210040f9e	n:0.534492~0.534491598606
-noise_hash#8c0c06003b	n:0.856577~0.856577277184
+noise_hash#8210040f9e	n:0.0678446~0.0678446292877
+noise_hash#8c0c06003b	n:0.707403~0.707403421402
 noise_hash#0b01a56d35	n:0~0
 noise_hash#f4de09235c	n:0.635524~0.635524392128
 noise_hash#b544ba096a	n:0~0
@@ -14543,7 +14565,7 @@ locate#f194fb3f53	null
 locate#144aa77d2f	L(3)[null, null, null]
 locate#d117083101	null
 locate#f8d8292a02	null
-locate#e918454b86	L(3)[a:/obj/typecheck_thing@1,1,1 t:"thing", t:"typecheck_dup", t:"typecheck_dup"]
+locate#e918454b86	L(3)[a:/obj/typecheck_thing/child@1,1,1 t:"child", t:"typecheck_dup", t:"typecheck_dup"]
 locate#26f40906ce	a:/turf@1,1,1
 locate#ceeb52ca86	a:/obj/typecheck_thing@1,1,1 t:"thing"
 locate#369a283024	n:1~1
