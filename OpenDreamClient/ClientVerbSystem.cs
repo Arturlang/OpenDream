@@ -109,7 +109,9 @@ public sealed partial class ClientVerbSystem : VerbSystem {
             foreach (var verbId in appearance.Verbs) {
                 if (!_verbs.TryGetValue(verbId, out var verb))
                     continue;
-                if (verb.IsHidden(ignoreHiddenAttr, seeInvisibility!.Value))
+                // No sight data (no mob, or a mob that has none yet): as for the client's own verbs, 0.
+                // A null here threw and no object verb was listed at all.
+                if (verb.IsHidden(ignoreHiddenAttr, seeInvisibility ?? 0))
                     continue;
 
                 var src = new ClientObjectReference(_entityManager.GetNetEntity(entity));
