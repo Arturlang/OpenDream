@@ -10,6 +10,8 @@ namespace OpenDreamClient.Interface;
 /// Used in unit testing to run a headless client.
 /// </summary>
 public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager {
+    public void Reconnect(string? address, bool relaunch) { }
+
     public Dictionary<string, ControlWindow> Windows { get; } = new();
     public Dictionary<string, InterfaceMenu> Menus { get; } = new();
     public Dictionary<string, InterfaceMacroSet> MacroSets { get; } = new();

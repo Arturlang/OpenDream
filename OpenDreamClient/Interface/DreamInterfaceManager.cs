@@ -60,6 +60,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     [Dependency] private MapTextRenderer _mapTextRenderer = default!;
     [Dependency] private IPlayerManager _playerManager = default!;
     [Dependency] private IEntityManager _entityManager = default!;
+    [Dependency] private IGameTiming _timing = default!;
 
     // Resolved on first use: entity systems do not exist yet when this manager is built.
     private SharedTransformSystem? _transformSystem;
@@ -689,7 +690,59 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         return (mapMin + mapMax) / 2f - (eyeTile + 0.5f);
     }
 
+    /// <summary>Where a reconnect goes once the client has left the server</summary>
+    private (string Host, ushort Port)? _reconnectTo;
+
+    /// <summary>A .quit before this time is the second half of a relaunch: this client stays (see Reconnect)</summary>
+    private TimeSpan _relaunchQuitUntil;
+
+    /// <summary>When a .quit shuts the client down</summary>
+    private TimeSpan? _quitAt;
+
+    /// <summary>
+    /// Leaves the server and joins it (or the address given) again in this client: .reconnect, and a page that
+    /// goes to byond://address (tgchat's relaunch button: BYOND starts a new client there, then the page sends
+    /// .quit to the old one). A .quit just after a relaunch is ignored, so the client does not exit.
+    /// </summary>
+    public void Reconnect(string? address, bool relaunch) {
+        string host;
+        int port;
+        if (address != null) {
+            var colon = address.LastIndexOf(':');
+            if (colon <= 0 || !int.TryParse(address[(colon + 1)..], out port)) {
+                _sawmill.Warning($"Cannot connect to \"{address}\": no port");
+                return;
+            }
+
+            host = address[..colon];
+        } else if (_netManager.ServerChannel?.RemoteEndPoint is { } endPoint) {
+            host = endPoint.Address.ToString();
+            port = endPoint.Port;
+        } else {
+            return;
+        }
+
+        if (relaunch)
+            _relaunchQuitUntil = _timing.RealTime + TimeSpan.FromSeconds(5);
+        _reconnectTo = (host, (ushort)port);
+        if (_client.RunLevel >= ClientRunLevel.Connecting)
+            _client.DisconnectFromServer(relaunch ? "Relaunch" : "Reconnect");
+    }
+
     public void FrameUpdate(FrameEventArgs frameEventArgs) {
+        if (_quitAt is { } quitAt && _timing.RealTime >= quitAt) {
+            _quitAt = null;
+            if (_timing.RealTime < _relaunchQuitUntil)
+                _sawmill.Info(".quit with a relaunch: the client stays and joins again");
+            else
+                _gameController.Shutdown(".quit used");
+        }
+
+        if (_reconnectTo is var (reconnectHost, reconnectPort) && _client.RunLevel < ClientRunLevel.Connecting) {
+            _reconnectTo = null;
+            _client.ConnectToServer(reconnectHost, reconnectPort);
+        }
+
         if (_wingetsDue.Count > 0) {
             foreach (var winget in _wingetsDue)
                 winget();
@@ -877,7 +930,13 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
         switch (fullCommand) {
             case not null when fullCommand.StartsWith(".quit"):
-                _gameController.Shutdown(".quit used");
+                // A page's relaunch sends the server address and .quit at once, and the two can come in either
+                // order: the quit waits a moment, and a relaunch in that time keeps the client
+                _quitAt ??= _timing.RealTime + TimeSpan.FromSeconds(0.3);
+                break;
+
+            case not null when fullCommand.StartsWith(".reconnect"):
+                Reconnect(null, false);
                 break;
 
             case not null when fullCommand.StartsWith(".screenshot"):
@@ -1900,6 +1959,9 @@ public sealed class CursorHolder(IClyde clyde) {
 }
 
 public interface IDreamInterfaceManager {
+    /// <summary>Leave the server and join it, or the address ("host:port"), again in this client</summary>
+    void Reconnect(string? address, bool relaunch);
+
     Dictionary<string, ControlWindow> Windows { get; }
     Dictionary<string, InterfaceMenu> Menus { get; }
     Dictionary<string, InterfaceMacroSet> MacroSets { get; }

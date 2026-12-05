@@ -128,6 +128,22 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             if (window.__opendreamByondApi)
                 return;
             window.__opendreamByondApi = true;
+
+            // A navigation to a server (byond://host:port) goes as an image load. Two navigations in one script
+            // task cancel the first in Chromium: tgchat's relaunch does location.href = "byond://" + url, then
+            // .quit (a navigation too), and BYOND does both. Other byond:// navigations stay as they are.
+            var navCount = 0;
+            if (window.navigation && window.navigation.addEventListener) {
+                window.navigation.addEventListener("navigate", function(e) {
+                    var url = e.destination && e.destination.url;
+                    if (!e.cancelable || !url || !/^byond:\/\/[^\/?#]+:\d+\/?$/.test(url))
+                        return;
+                    e.preventDefault();
+                    // A new address each time: an image of an address loaded before comes from the cache, no request
+                    (new Image()).src = "byond://odnav?n=" + (++navCount) + "_" + Date.now() + "&url=" + encodeURIComponent(url);
+                });
+            }
+
             if (window.BYOND)
                 return;
 
@@ -1043,34 +1059,44 @@ internal sealed partial class ControlBrowser : InterfaceControl {
 
             if (newUri.Scheme == "byond" || isLocalTopicNavigation) {
                 context.DoCancel();
-
-                switch (newUri.Host) {
-                    case "winset":
-                        HandleEmbeddedWinset(newUri.Query);
-                        return;
-                    case "winget":
-                        HandleEmbeddedWinget(newUri.Query);
-                        return;
-                    case "odlog":
-                        HandleBrowserLog(newUri.Query);
-                        return;
-                    case "oddrag":
-                        HandleNativeDragBeacon(newUri.Query);
-                        return;
-                    default: {
-                        var url = context.Url;
-                        if (url.Contains('#')) // BYOND sends no topic for a link with a fragment
-                            break;
-
-                        var queryStart = url.IndexOf('?');
-                        var msg = new MsgTopic { Query = queryStart >= 0 ? url[queryStart..] : newUri.Query };
-                        _netManager.ClientSendMessage(msg);
-                        break;
-                    }
-                }
+                HandleByondNavigation(newUri, context.Url);
             }
         } catch (Exception e) {
             _sawmill.Error($"Exception in BeforeBrowseHandler: {e}");
+        }
+    }
+
+    /// <summary>A page went to a byond:// address (or a topic link of the page's own server)</summary>
+    private void HandleByondNavigation(Uri newUri, string url) {
+        switch (newUri.Host) {
+            case "winset":
+                HandleEmbeddedWinset(newUri.Query);
+                return;
+            case "winget":
+                HandleEmbeddedWinget(newUri.Query);
+                return;
+            case "odlog":
+                HandleBrowserLog(newUri.Query);
+                return;
+            case "oddrag":
+                HandleNativeDragBeacon(newUri.Query);
+                return;
+            default: {
+                if (url.Contains('#')) // BYOND sends no topic for a link with a fragment
+                    return;
+
+                // byond://host:port is a server: BYOND joins it (tgchat's relaunch button)
+                if (newUri.Scheme == "byond" && newUri.Port > 0 && newUri.Query == string.Empty) {
+                    var address = $"{newUri.Host}:{newUri.Port}";
+                    _taskManager.RunOnMainThread(() => InterfaceManager.Reconnect(address, relaunch: true));
+                    return;
+                }
+
+                var queryStart = url.IndexOf('?');
+                var msg = new MsgTopic { Query = queryStart >= 0 ? url[queryStart..] : newUri.Query };
+                _netManager.ClientSendMessage(msg);
+                return;
+            }
         }
     }
 
@@ -1109,6 +1135,15 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                     case "odwinset": {
                         var query = newUri.Query;
                         _taskManager.RunOnMainThread(() => HandleEmbeddedWinset(query));
+                        context.DoCancel();
+                        return;
+                    }
+                    case "odnav": { // A byond:// navigation the page's shim stopped and sent here, see BrowserByondApiShim
+                        var navUrl = HttpUtility.ParseQueryString(newUri.Query).Get("url");
+                        if (navUrl != null) {
+                            var navUri = new Uri(navUrl); // The try of RequestHandler takes a bad address
+                            _taskManager.RunOnMainThread(() => HandleByondNavigation(navUri, navUrl));
+                        }
                         context.DoCancel();
                         return;
                     }

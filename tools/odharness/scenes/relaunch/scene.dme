@@ -1,0 +1,3 @@
+// tgchat's relaunch button: the page goes to byond://<this server>, then sends .quit
+#include "skin.dmf"
+#include "scene.dm"
