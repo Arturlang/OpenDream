@@ -2306,6 +2306,67 @@ def run_dblclick(case, golden):
 
 CASES = {"screenrange": run_screenrange, "keynames": run_keynames,"decalflicker": run_decalflicker,"tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
 CASES = {"dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+def run_twoclients(case, golden):
+    """Two clients on this machine in one game (scenes/emailui; the second through odh.py od-client --second). Each
+    must get its own folder for browse() files: both used Cache/<server>, wrote the same files at once, and one lost
+    its chat page ("already exists"; seen with two TGMC clients). Then the Personal Computer's links, clicked by
+    each player in turn, must update the page of both (T17 path; passes)."""
+    p1, p2 = Probe("odprobe"), Probe("odprobeB")
+    odh("scene", "emailui", 500, 400, "--od-only", "--wait", 0, "--cvar", p1.cvar)
+    odh("od-client", ".", "--scene", "--second", "--username", "Player2", "--no-wait", "--cvar", p2.cvar)
+    fails = []
+    try:
+        p1.wait_ready()
+        p2.wait_ready()
+        for p in (p1, p2):
+            p.command("use")
+        end = time.time() + 10
+        while time.time() < end and not all(any(x["name"] == "email" and x["drawn"] for x in p.popups()) for p in (p1, p2)):
+            time.sleep(0.1)
+        dirs = []
+        for log in (HERE.parent / "out" / "scene_od_client.log", HERE.parent / "out" / "od_client2.log"):
+            m = re.search(r"Cache directory is (\S+)", log.read_text("utf-8", "replace"))
+            dirs.append(m.group(1) if m else None)
+        if None in dirs or dirs[0] == dirs[1]:
+            fails.append(f"{case}: browse() file folders of the two clients {dirs}, want two different folders")
+
+        def page(p):
+            return p.js_eval("email", "document.getElementById('screen').innerText")
+
+        def click(p, name):
+            pos = p.js_eval("email", "(function(){var a=Array.from(document.querySelectorAll('a')).find(function(a)"
+                            "{return a.innerText=='%s'});if(!a)return 'none';var r=a.getBoundingClientRect();"
+                            "return Math.round(r.x+r.width/2)+','+Math.round(r.y+r.height/2)})()" % name)
+            if pos == "none":
+                return False
+            p.send("mouseat", "email", *pos.split(","), "left")
+            return True
+
+        for who, p, link, want in (("second", p2, "Inbox", "1"), ("second", p2, "Close", "0"),
+                                   ("first", p1, "Inbox", "1"), ("first", p1, "Close", "0")):
+            got = None
+            end = time.time() + 6
+            while time.time() < end and not click(p, link):
+                time.sleep(0.2)
+            while time.time() < end:
+                got = (page(p1), page(p2))
+                if got == (want, want):
+                    break
+                time.sleep(0.2)
+            if got != (want, want):
+                fails.append(f"{case}: after the {who} player clicked {link}: screens {got}, want both {want}")
+                break
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            odh("stop", "od-client2")
+        except RuntimeError:
+            pass
+    return fails
+
+
+CASES = {"twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "menuclose": run_menuclose,
