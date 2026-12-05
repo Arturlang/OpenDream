@@ -1,0 +1,3 @@
+// Status text of the atom under the mouse goes up from a pane with no on-status to the window that shows it (/tg/ skin)
+#include "skin.dmf"
+#include "scene.dm"
