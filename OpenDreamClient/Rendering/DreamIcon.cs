@@ -142,12 +142,14 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
     /// <summary>The vars an animation step changes</summary>
     [Flags]
-    private enum AnimatedVars : ushort {
+    private enum AnimatedVars : uint {
         None = 0,
         Direction = 1 << 0, Icon = 1 << 1, IconState = 1 << 2, Invisibility = 1 << 3, Maptext = 1 << 4,
         Alpha = 1 << 5, Color = 1 << 6, ColorMatrix = 1 << 7, GlideSize = 1 << 8, Layer = 1 << 9,
-        MaptextSize = 1 << 10, MaptextOffset = 1 << 11, PixelOffset = 1 << 12, PixelOffset2 = 1 << 13,
-        Transform = 1 << 14
+        MaptextSize = 1 << 10, MaptextOffset = 1 << 11,
+        // Each pixel offset alone: a parallel animate() of pixel_y took pixel_x too, and stopped a pixel_x slide
+        PixelX = 1 << 12, PixelY = 1 << 13, PixelW = 1 << 14, PixelZ = 1 << 15,
+        Transform = 1 << 16
     }
     private Box2? _cachedAABB;
     private bool _textureDirty = true;
@@ -444,8 +446,10 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         if (!a.Layer.Equals(b.Layer)) vars |= AnimatedVars.Layer;
         if (a.MaptextSize != b.MaptextSize) vars |= AnimatedVars.MaptextSize;
         if (a.MaptextOffset != b.MaptextOffset) vars |= AnimatedVars.MaptextOffset;
-        if (a.PixelOffset != b.PixelOffset) vars |= AnimatedVars.PixelOffset;
-        if (a.PixelOffset2 != b.PixelOffset2) vars |= AnimatedVars.PixelOffset2;
+        if (a.PixelOffset.X != b.PixelOffset.X) vars |= AnimatedVars.PixelX;
+        if (a.PixelOffset.Y != b.PixelOffset.Y) vars |= AnimatedVars.PixelY;
+        if (a.PixelOffset2.X != b.PixelOffset2.X) vars |= AnimatedVars.PixelW;
+        if (a.PixelOffset2.Y != b.PixelOffset2.Y) vars |= AnimatedVars.PixelZ;
         if (!a.Transform.SequenceEqual(b.Transform)) vars |= AnimatedVars.Transform;
         return vars;
     }
@@ -464,8 +468,10 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         if ((vars & AnimatedVars.Layer) != 0) into.Layer = source.Layer;
         if ((vars & AnimatedVars.MaptextSize) != 0) into.MaptextSize = source.MaptextSize;
         if ((vars & AnimatedVars.MaptextOffset) != 0) into.MaptextOffset = source.MaptextOffset;
-        if ((vars & AnimatedVars.PixelOffset) != 0) into.PixelOffset = source.PixelOffset;
-        if ((vars & AnimatedVars.PixelOffset2) != 0) into.PixelOffset2 = source.PixelOffset2;
+        if ((vars & AnimatedVars.PixelX) != 0) into.PixelOffset.X = source.PixelOffset.X;
+        if ((vars & AnimatedVars.PixelY) != 0) into.PixelOffset.Y = source.PixelOffset.Y;
+        if ((vars & AnimatedVars.PixelW) != 0) into.PixelOffset2.X = source.PixelOffset2.X;
+        if ((vars & AnimatedVars.PixelZ) != 0) into.PixelOffset2.Y = source.PixelOffset2.Y;
         if ((vars & AnimatedVars.Transform) != 0) into.Transform = (float[])source.Transform.Clone();
     }
 
@@ -857,18 +863,20 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 _animatedAppearance.MaptextOffset = RoundToInt(newMaptextOffset);
             }
 
-            if ((vars & AnimatedVars.PixelOffset) != 0) {
-                Vector2 startingOffset = _appearance.PixelOffset;
-                Vector2 newPixelOffset = Vector2.Lerp(startingOffset, endAppearance.PixelOffset, factor);
-
-                _animatedAppearance.PixelOffset = RoundToInt(newPixelOffset);
+            if ((vars & (AnimatedVars.PixelX | AnimatedVars.PixelY)) != 0) {
+                var offset = RoundToInt(Vector2.Lerp(_appearance.PixelOffset, endAppearance.PixelOffset, factor));
+                if ((vars & AnimatedVars.PixelX) != 0)
+                    _animatedAppearance.PixelOffset.X = offset.X;
+                if ((vars & AnimatedVars.PixelY) != 0)
+                    _animatedAppearance.PixelOffset.Y = offset.Y;
             }
 
-            if ((vars & AnimatedVars.PixelOffset2) != 0) {
-                Vector2 startingOffset = _appearance.PixelOffset2;
-                Vector2 newPixelOffset = Vector2.Lerp(startingOffset, endAppearance.PixelOffset2, factor);
-
-                _animatedAppearance.PixelOffset2 = RoundToInt(newPixelOffset);
+            if ((vars & (AnimatedVars.PixelW | AnimatedVars.PixelZ)) != 0) {
+                var offset = RoundToInt(Vector2.Lerp(_appearance.PixelOffset2, endAppearance.PixelOffset2, factor));
+                if ((vars & AnimatedVars.PixelW) != 0)
+                    _animatedAppearance.PixelOffset2.X = offset.X;
+                if ((vars & AnimatedVars.PixelZ) != 0)
+                    _animatedAppearance.PixelOffset2.Y = offset.Y;
             }
 
             if ((vars & AnimatedVars.Transform) != 0) {
