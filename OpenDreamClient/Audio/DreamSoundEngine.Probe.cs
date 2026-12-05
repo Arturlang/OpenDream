@@ -107,7 +107,8 @@ public sealed partial class DreamSoundEngine {
             ["gain"] = s.Gain, ["pitch"] = s.Pitch, ["ref"] = s.ReferenceDistance, ["rolloff"] = s.RolloffFactor,
             ["max"] = s.MaxDistance, ["looping"] = s.Looping, ["playing"] = s.Playing, ["occlusion"] = s.Occlusion,
             ["aux"] = s.AuxiliarySlot, ["send_gain"] = s.SendGain, ["send_gain_hf"] = s.SendGainHF,
-            ["distance_gain"] = distanceGain, ["pan"] = distance > 0 ? rel.X / distance : 0f
+            ["distance_gain"] = distanceGain, ["pan"] = distance > 0 ? rel.X / distance : 0f,
+            ["channels"] = s.Channels, ["spatialize"] = s.Spatialize
         };
     }
 }
