@@ -471,6 +471,8 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         return false;
     }
 
+    private static Vector4 AsVector(Color color) => new(color.R, color.G, color.B, color.A);
+
     /// <param name="premultiplied">The image is premultiplied (a plane master's render target). An alpha mask must
     /// then scale its colour too: TGMC's lighting plate, masked by emissives, brightened lit machines 1.5x.</param>
     public ShaderInstance GetFilterShader(DreamFilter filter, Dictionary<string, IRenderTexture> renderSourceLookup, bool premultiplied) {
@@ -521,7 +523,8 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                     instance.SetParameter("size", dropShadow.Size);
                     instance.SetParameter("x", dropShadow.X);
                     instance.SetParameter("y", dropShadow.Y);
-                    instance.SetParameter("shadow_color", dropShadow.Color);
+                    // A Color parameter is made linear by the engine. Filter colours are sRGB, as BYOND uses them.
+                    instance.SetParameter("shadow_color", AsVector(dropShadow.Color));
                     // TODO: offset
                     break;
                 case DreamFilterLayer layer: {
@@ -529,7 +532,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                     instance.SetParameter("y", layer.Y);
                     instance.SetParameter("flags", (int)layer.Flags);
                     instance.SetParameter("blend", (int)layer.BlendMode);
-                    instance.SetParameter("layer_color", new Vector4(layer.Color.R, layer.Color.G, layer.Color.B, layer.Color.A));
+                    instance.SetParameter("layer_color", AsVector(layer.Color));
 
                     // The shader maps the image back into the layer, so it needs the inverse transform.
                     // Transform holds BYOND's matrix(a, b, c, d, e, f) as M11 = a, M12 = d, M21 = b, M22 = e, M31 = c, M32 = f.
@@ -552,7 +555,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                     break;
                 case DreamFilterOutline outline:
                     instance.SetParameter("size", outline.Size);
-                    instance.SetParameter("color", outline.Color);
+                    instance.SetParameter("color", AsVector(outline.Color));
                     instance.SetParameter("flags", outline.Flags);
                     break;
                 case DreamFilterRadialBlur radialBlur:
