@@ -27,6 +27,10 @@ seconds per case.
 | `atom_exit_override` | Game overrides `/atom/Enter()`/`/atom/Exit()` without `..()`. DMStandard had turf rules in `/turf/Exit()`, below the game override, so `Uncross()` of contents still ran and TGMC moves failed (WASD, throw). |
 | `tgmc_screen_snippets` | Probe of TGMC screen code (buildmode grid maths, atom colour lists). Passes; kept as a guard. |
 | `world_cpu_average` | world.cpu was the last tick only (5000 after TGMC's 2.5 s marine spawn; stoplag() then slept 50 times longer). BYOND gives the mean of the last 16 ticks. |
+| `static_init_files` | /tg/ say, whisper, me, point, examine got no arguments: their VERB_ARG statics (with `__TYPE__`/`__PROC__`) ran before the genesis static that makes GLOB. BYOND runs static initializers with `__TYPE__` or `__PROC__` after all others. Has its own `scene.dme` (genesis file first, as tgstation.dme). |
+| `hearers_ears` | /tg/ speech hearers: ears put on turfs by `loc =`, then `hearers()`, in one tick and the next. Passes; kept as a guard. |
+
+A case folder may hold its own `scene.dme` (when the include order matters) and more `.dm` files.
 
 Output and server logs are in `out/regress/<case>/`.
 

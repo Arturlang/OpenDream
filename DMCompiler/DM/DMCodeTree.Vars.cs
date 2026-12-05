@@ -14,6 +14,27 @@ internal partial class DMCodeTree {
 
         protected bool IsFirstPass => (LastError == null);
 
+        /// <summary>The last value built has __TYPE__ or __PROC__</summary>
+        protected bool UsesTypeOrProc;
+
+        /// <summary>
+        /// Adds the static's initializer to the global init proc. BYOND runs initializers with __TYPE__ or
+        /// __PROC__ after all the others (/tg/'s VERB_ARG statics need GLOB, made by an earlier static).
+        /// </summary>
+        protected void EmitGlobalInit(DMCompiler compiler, DMObject dmObject, int globalId, DMExpression value) {
+            void Emit() {
+                compiler.GlobalInitProc.DebugSource(value.Location);
+                value.EmitPushValue(new(compiler, dmObject, compiler.GlobalInitProc));
+                compiler.GlobalInitProc.Assign(DMReference.CreateGlobal(globalId));
+                compiler.GlobalInitProc.Pop();
+            }
+
+            if (UsesTypeOrProc)
+                compiler.LateGlobalInits.Add((this, Emit));
+            else
+                Emit();
+        }
+
         public abstract bool TryDefineVar(DMCompiler compiler, int pass);
 
         protected bool TryBuildValue(ExpressionContext ctx, DMASTExpression ast, DreamPath? inferredType,
@@ -21,6 +42,7 @@ internal partial class DMCodeTree {
             var exprBuilder = new DMExpressionBuilder(ctx, scope);
 
             value = exprBuilder.CreateIgnoreUnknownReference(ast, inferredType);
+            UsesTypeOrProc = exprBuilder.UsesTypeOrProc;
             if (value is UnknownReference unknownRef) {
                 LastError = unknownRef;
                 value = null;
@@ -166,10 +188,7 @@ internal partial class DMCodeTree {
 
             if (dmObject == compiler.DMObjectTree.Root || global.Type != DreamPath.MutableAppearance) {
                 compiler.VerbosePrint($"Adding {dmObject.Path}/var/static/{global.Name} to global init on pass {pass}");
-                compiler.GlobalInitProc.DebugSource(value.Location);
-                value.EmitPushValue(new(compiler, dmObject, compiler.GlobalInitProc));
-                compiler.GlobalInitProc.Assign(DMReference.CreateGlobal(globalId));
-                compiler.GlobalInitProc.Pop();
+                EmitGlobalInit(compiler, dmObject, globalId, value);
             } else {
                 compiler.VerbosePrint($"Adding lazy initializer for {dmObject.Path}/var/static/{global.Name} on pass {pass}");
                 EmitGlobalInitializerProc(compiler, dmObject, global, globalId, value);
@@ -320,10 +339,7 @@ internal partial class DMCodeTree {
             if (value != null) {
                 // Initialize its value in the global init proc
                 compiler.VerbosePrint($"Adding {dmObject.Path}/proc/{proc.Name}/var/static/{global.Name} to global init on pass {pass}");
-                compiler.GlobalInitProc.DebugSource(value.Location);
-                value.EmitPushValue(new(compiler, dmObject, compiler.GlobalInitProc));
-                compiler.GlobalInitProc.Assign(DMReference.CreateGlobal(globalId));
-                compiler.GlobalInitProc.Pop();
+                EmitGlobalInit(compiler, dmObject, globalId, value);
             }
 
             return true;
