@@ -203,6 +203,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         public float Alpha { get; init; }
         /// <summary>The maptext as drawn, or null</summary>
         public string? MaptextText { get; init; }
+        /// <summary>The filters as drawn (animated vars at this frame), or null</summary>
+        public string? FiltersText { get; init; }
         /// <summary>Side-map sort row</summary>
         public int SortRow { get; init; }
     }
@@ -256,6 +258,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 Color = [sprite.ColorToApply.R, sprite.ColorToApply.G, sprite.ColorToApply.B, sprite.ColorToApply.A],
                 Alpha = sprite.AlphaToApply,
                 MaptextText = sprite.Maptext,
+                FiltersText = appearance is { Filters.Length: > 0 } ? string.Join(";", appearance.Filters.Select(f => f.ToString())) : null,
                 SortRow = sprite.SortRow
             });
         }

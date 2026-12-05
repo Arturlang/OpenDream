@@ -738,7 +738,10 @@ public sealed partial class AtomManager {
 
         if(targetComponent is not null) {
             // Don't send the updated appearance to clients, they will animate it
-            DMISpriteSystem?.SetSpriteAppearance(new(targetEntity, targetComponent), appearance, dirty: false);
+            if (DMISpriteSystem != null)
+                DMISpriteSystem.SetSpriteAppearance(new(targetEntity, targetComponent), appearance, dirty: false);
+            else // No sprite system (DM unit tests): the end state still holds on the server
+                SetSpriteAppearance(new(targetEntity, targetComponent), appearance);
         } else if (atom is DreamObjectTurf turf) {
             //TODO: turf appearances are just set to the end appearance, they do not get properly animated
             _dreamMapManager.SetTurfAppearance(turf, appearance);

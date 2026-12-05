@@ -828,6 +828,7 @@ internal static class TestProbeHook {
                 ["screen"] = s.IsScreen,
                 ["maptext"] = s.IsMaptext,
                 ["maptext_text"] = s.MaptextText,
+                ["filters"] = s.FiltersText,
                 // Bottom-left origin in the render target; flip to top left like the mouse map
                 ["x"] = s.X,
                 ["y"] = height - s.Y - s.Height,

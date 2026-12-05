@@ -764,7 +764,7 @@ dir.ops#412215fea7	n:3~3
 dir.ops#55842bfd76	n:3~3
 dir.ops#1dba20f08a	n:4~4
 dir.ops#3fd69aeee0	n:4~4
-dir.ops#340e45e2bc	L(2)[n:3~3, n:2~2]
+dir.ops#340e45e2bc	L(2)[n:3~3, n:1~1]
 dir.vars#db0032dd27	n:2~2
 dir.vars#e79606488e	n:3~3
 dir.compiletime#98c9ab5b6e	L(2)[n:2~2, n:2~2]
@@ -6319,6 +6319,16 @@ filterargs.atom#01f93939e6	t:"type=outline color=#ff003300 size=1.2 alpha=0 flag
 filterargs.atom#7fd5736213	t:"alpha=0"
 filterargs.atom#06fc1859b6	t:"alpha=200"
 filterargs.atom#6563a4db69	t:"size=3"
+filterargs.anim#d68c78215e	t:"type=outline color=#00000032 size=1 alpha=50 flags=0"
+filterargs.anim#d2b922644f	t:"6 1"
+filterargs.anim#1cb5d81c57	t:"type=outline color=#00ff0080 size=1 alpha=128 flags=0"
+filterargs.anim#82e991f435	ERR bad arg name 'bogus'
+filterargs.anim#28ee31911c	t:"size=4"
+filterargs.anim#e4c304a533	t:"size=4"
+filterargs.anim#b24ae50475	t:"3 5"
+filterargs.anim#a25bd2d3ab	ERR Cannot animate abstract filter
+filterargs.anim#ae022a2cf5	n:1~1
+filterargs.make#3b6a926784	t:""
 filterargs.atom#7e0820f107	n:2~2
 filterargs.atom#928f24696c	t:"size=2"
 overlays.obj.add#5fa27ba536	L(2)[t:"ok", t:"len=1: {icon=null icon_state=t:"solid" layer=n:-1~-1 plane=n:-32767~-32767 dir=n:2~2 name=null pixel_x=n:0~0 pixel_y=n:0~0 alpha=n:255~255 color=null invisibility=n:0~0 ov=(len=0: ) un=(len=0: )}"]

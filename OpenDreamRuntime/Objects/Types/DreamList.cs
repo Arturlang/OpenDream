@@ -1545,6 +1545,9 @@ public sealed class DreamVisContentsList : DreamList {
 public sealed class DreamFilterList(DreamObjectDefinition listDef, DreamObject owner) : DreamList(listDef, 0) {
     private readonly List<DreamObjectFilter> _filterObjects = new();
 
+    /// <summary>The atom (or image) whose filters these are</summary>
+    public DreamObject Owner => owner;
+
     private DreamFilter CopyFilter(DreamFilter filter) {
         if (filter is DreamFilterColor color) {
             return new DreamFilterColor {
