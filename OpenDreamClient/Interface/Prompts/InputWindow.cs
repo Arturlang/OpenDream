@@ -33,7 +33,8 @@ internal class InputWindow : PromptWindow {
         float controlHeight, float? controlWidth = null) {
         SetInputFocus(focus ?? promptControl);
 
-        var text = TextSize(MessageLabel);
+        // BYOND keeps the width and wraps a long message (input() of a 200-letter text: 302 inside, 4 lines)
+        var text = WrapMessage(width - 2 * MessageX);
         width = MathF.Max(width, MathF.Ceiling(text.X) + 2 * MessageX);
         // Lines past the first push the rest down
         var extra = MathF.Max(0, MathF.Ceiling(text.Y) - OneLine);

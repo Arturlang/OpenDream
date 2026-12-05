@@ -110,6 +110,32 @@ public abstract class PromptWindow : OSWindow {
     }
 
     /// <summary>
+    /// Breaks the message into lines no wider than maxWidth, at spaces, as BYOND's dialogs do; a word wider than
+    /// that stays on its own line. The message label gets the lines. Returns the size of the wrapped text.
+    /// </summary>
+    protected Vector2 WrapMessage(float maxWidth) {
+        var lines = new List<string>();
+        foreach (var paragraph in (_message ?? string.Empty).Replace("\r", string.Empty).Split('\n')) {
+            var line = string.Empty;
+            foreach (var word in paragraph.Split(' ')) {
+                var longer = line.Length == 0 ? word : line + " " + word;
+                MessageLabel.Text = longer;
+                if (line.Length > 0 && TextSize(MessageLabel).X > maxWidth) {
+                    lines.Add(line);
+                    line = word;
+                } else {
+                    line = longer;
+                }
+            }
+
+            lines.Add(line);
+        }
+
+        MessageLabel.Text = string.Join("\n", lines);
+        return TextSize(MessageLabel);
+    }
+
+    /// <summary>
     /// OK and Cancel as in BYOND's input dialog: 75x23 at x 56 and 187 in a 302 px wide inside, 89 and 253 in a
     /// 402 px one. A lone OK is in the middle of the two places (121).
     /// </summary>
@@ -378,6 +404,15 @@ public abstract class PromptWindow : OSWindow {
                 .Append(pos.X).Append(',').Append(pos.Y).Append(',').Append(c.PixelWidth).Append(',').Append(c.PixelHeight).Append(']');
         }
 
+        // The message: its place and size, and the size its (wrapped) text needs
+        var mpos = MessageLabel.GlobalPixelPosition;
+        var placed = MessageLabel.SetSize;
+        MessageLabel.SetSize = new Vector2(float.NaN, float.NaN);
+        var need = (Vector2i)(TextSize(MessageLabel) * MessageLabel.UIScale);
+        MessageLabel.SetSize = placed;
+        json.Append(",[\"Static\",\"").Append(HttpUtility.JavaScriptStringEncode(MessageLabel.Text ?? string.Empty)).Append("\",")
+            .Append(mpos.X).Append(',').Append(mpos.Y).Append(',').Append(MessageLabel.PixelWidth).Append(',')
+            .Append(MessageLabel.PixelHeight).Append(',').Append(need.X).Append(',').Append(need.Y).Append(']');
         json.Append(']');
     }
 
