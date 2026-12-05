@@ -2459,6 +2459,37 @@ def run_tguifirst(case, golden):
     return fails
 
 
+def run_earlynav(case, golden):
+    """T32: a page that calls the game with location.href = "byond://..." while it loads, as TGUI's Byond.call does
+    (scenes/earlynav: is-visible from its head). OD cancelled the navigation, but Chromium had stopped loading the
+    page: no body, no load event, no paint; the popup showed white after its 1 s show wait and stayed white. The page
+    must load (its title, set at its load event) and the popup must be drawn only with a page frame."""
+    p = Probe("odprobe")
+    odh("scene", case, 640, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    pop = {}
+    try:
+        p.wait_ready()
+        end = time.time() + 6
+        while time.time() < end:
+            pop = next((x for x in p.popups() if x["name"] == "tgslow"), {})
+            if pop.get("drawn", 0) > 20 and pop.get("title") == "earlynav loaded":
+                break
+            time.sleep(0.05)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    print(f"  {case}: title {pop.get('title')!r}, first frame {pop.get('first_frame')!r}, {pop.get('stale')} of "
+          f"{pop.get('drawn')} frames with no page frame at the popup's size, show timeouts {pop.get('show_timeouts')}")
+    fails = []
+    if pop.get("title") != "earlynav loaded":
+        fails.append(f"{case}: the page did not load (title {pop.get('title')!r}, want 'earlynav loaded')")
+    if not pop.get("drawn"):
+        fails.append(f"{case}: the popup was not drawn in 6 s")
+    elif pop.get("first_frame", "").endswith("/0x0") or pop.get("stale"):
+        fails.append(f"{case}: {pop.get('stale')} of {pop.get('drawn')} frames drawn with no page frame (white), "
+                     f"first {pop.get('first_frame')!r}")
+    return fails
+
+
 def run_browsersc(case, golden):
     """browse_rsc() files a page asks for (scenes/browsersc, 50 ms lag). sheet: a cache entry made as TGMC makes
     spritesheet_chat.css (text2file, fcopy_rsc, fdel): OD's entry read the deleted file and sent nothing, and the chat
@@ -3266,7 +3297,7 @@ def run_blurplane(case, golden):
     return fails
 
 
-CASES = {"blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+CASES = {"earlynav": run_earlynav, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
