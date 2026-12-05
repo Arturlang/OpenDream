@@ -31,8 +31,8 @@
 		Sounds()
 
 // TGMC playsound_local() for a source turf dx, dy from the listener
-/mob/viewer/proc/PlayAt(dx, dy, vol, freq, channel, is_global = FALSE)
-	var/sound/S = sound('tone44k.wav')
+/mob/viewer/proc/PlayAt(dx, dy, vol, freq, channel, is_global = FALSE, file = 'tone44k.wav')
+	var/sound/S = sound(file)
 	S.wait = 0
 	S.channel = channel
 	S.volume = vol
@@ -54,6 +54,8 @@
 	PlayAt(0, 5, 50, 44100, 105)
 	PlayAt(10, 0, 50, 44100, 106)
 	PlayAt(3, 4, 50, 44100, 107)
+	// a stereo file (a quarter of TGMC's sounds): placed and quieter with distance like a mono one
+	PlayAt(10, 0, 50, 22050, 108, FALSE, 'tone_stereo.wav')
 	// 2: is_global (no x/z, environment stays the custom list)
 	PlayAt(0, 0, 50, 0, 120, TRUE)
 	// 3: a plain 3D sound with no echo list: BYOND gives it the room reverb

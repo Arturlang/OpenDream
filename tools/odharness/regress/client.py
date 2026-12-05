@@ -3008,12 +3008,15 @@ def run_soundcheck(case, golden):
         def al(s):
             return s["al"] or s["al_start"] or {}
 
-        for ch in range(101, 108):
+        for ch in range(101, 109):
             s = (by_ch.get(ch) or [None])[0]
             if not s:
                 fails.append(f"{case}: no play on channel {ch}")
                 continue
             a = al(s)
+            if a.get("channels") == 2 and a.get("spatialize") != 1:
+                fails.append(f"{case}: ch {ch} stereo file not spatialized (AL_SOURCE_SPATIALIZE_SOFT "
+                             f"{a.get('spatialize')}): OpenAL plays it with no position or distance gain")
             if a.get("aux") or a.get("send_gain"):
                 fails.append(f"{case}: ch {ch} reverb send {a.get('send_gain')} (aux {a.get('aux')}), want none: "
                              "echo Room -10000")
