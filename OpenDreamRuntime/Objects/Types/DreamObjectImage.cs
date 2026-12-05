@@ -75,6 +75,7 @@ public sealed class DreamObjectImage : DreamObject {
         int argIndex = 1;
         DreamValue loc = args.GetArgument(1);
         if (loc.TryGetValueAsDreamObject(out _loc)) { // If it's not a DreamObject, it's actually icon_state and not loc
+            _loc?.IncRef();
             argIndex = 2;
         }
 
@@ -150,8 +151,11 @@ public sealed class DreamObjectImage : DreamObject {
                 newAppearance.Dispose();
                 break;
             case "loc":
+                // The image holds one ref to its loc
+                value.TryGetValueAsDreamObject(out var newLoc);
+                newLoc?.IncRef();
                 _loc?.DecRef();
-                value.TryGetValueAsDreamObject(out _loc);
+                _loc = newLoc;
                 break;
             case "overlays": {
                 value.TryGetValueAsDreamList(out var valueList);
@@ -385,6 +389,9 @@ public sealed class DreamObjectImage : DreamObject {
         }
 
         MutableAppearance?.Dispose();
+        var loc = _loc;
+        _loc = null;
+        loc?.DecRef();
         _overlays?.DecRef();
         _underlays?.DecRef();
         _visContents?.DecRef();

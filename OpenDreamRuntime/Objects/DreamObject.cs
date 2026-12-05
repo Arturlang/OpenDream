@@ -259,6 +259,10 @@ public class DreamObject {
         }
 
         if (IsManagedByQdel()) {
+            // A turf stays on the map: no refs is not an end for it, also after qdel
+            if (!ShouldDelete())
+                return;
+
             Deleting = true;
             HandleDeletion();
         } else if (ShouldGarbageCollect) {
