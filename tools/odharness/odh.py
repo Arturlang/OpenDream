@@ -45,6 +45,11 @@ BYOND = Path(os.environ.get("BYOND_BIN", r"C:\Program Files (x86)\BYOND\bin"))
 # ODH_SLOT=N (1, 2, ...): a second harness (another worktree) beside this one, on its own ports and client
 # data folders (probe.slot_name)
 SLOT = int(os.environ.get("ODH_SLOT", "0"))
+# Background mode (client windows take no focus, stay under other windows, make no sound) is the default when the
+# output is not a terminal: a test run by a script or an agent. A person at a terminal gets normal windows.
+# ODH_BACKGROUND=0 or 1 sets it by hand. In the environment, so win32.ps1 and child harness scripts see it too.
+if os.environ.get("ODH_BACKGROUND") is None and not (sys.stdout and sys.stdout.isatty()):
+    os.environ["ODH_BACKGROUND"] = "1"
 OD_PORT, OD_TOPIC, BY_PORT, METRICS = (p + 40 * SLOT for p in (26400, 26401, 25999, 44880))
 # An OD server listens on loopback only: Windows Firewall asks about each new exe path that listens on the
 # network, and its prompt covers the windows the tests click. ODH_PUBLIC=1 lets other machines connect.
