@@ -129,16 +129,18 @@ public sealed partial class AtomManager {
         if (filterType == _objectTree.Atom) // Filtering by /atom is the same as no filter
             filterType = null;
 
-        // Movables are newest first, as in BYOND. A /atom/movable filter also takes mobs.
+        // Movables go by their ref id, lowest first, as in BYOND: oldest first, and a new atom can take the id of a
+        // deleted one (scenes measured: m1..m6 made, m2 and m4 deleted, m7 and m8 made: m1 m8 m3 m7 m5 m6).
+        // A /atom/movable filter also takes mobs.
         if (filterType == null || filterType.IsSubtypeOf(_objectTree.Mob) || _objectTree.Mob.IsSubtypeOf(filterType)) {
-            foreach (var mob in System.Linq.Enumerable.Reverse(_refManager.EnumerateType(RefType.DreamObjectMob))) {
+            foreach (var mob in _refManager.EnumerateType(RefType.DreamObjectMob)) {
                 if (filterType == null || mob.IsSubtypeOf(filterType))
                     yield return (DreamObjectMob)mob;
             }
         }
 
         if (filterType?.IsSubtypeOf(_objectTree.Movable) != false) {
-            foreach (var movable in System.Linq.Enumerable.Reverse(_refManager.EnumerateType(RefType.DreamObjectMovable))) {
+            foreach (var movable in _refManager.EnumerateType(RefType.DreamObjectMovable)) {
                 if (filterType == null || movable.IsSubtypeOf(filterType))
                     yield return (DreamObjectMovable)movable;
             }
