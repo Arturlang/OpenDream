@@ -663,6 +663,26 @@ def run_sayfocus(case, golden):
         if grown != ("231x70", "0,0", "231x70"):
             return [f"{case}: after the page set 231x70: window size, browser pos and size {grown}, want "
                     f"('231x70', '0,0', '231x70')"]
+        # Enter sends the text: tgui-say hides the window and sets 231x30 in one winset, then shows it at the next
+        # T. A resize of a hidden window sent no event: shown again, the OS window was 231x30 but its UI root kept
+        # 231x70, so the 30 px bar was drawn squeezed in the middle with white above and below.
+        p.send("js", "saywin.browser", "location.href='byond://winset?id=&saywin.is-visible=false"
+               "&saywin.size=231x30&saywin.browser.size=231x30'")
+        for _ in range(30):
+            if p.winget("saywin", "is-visible") == "false":
+                break
+            time.sleep(0.1)
+        time.sleep(0.3)
+        p.send("js", "saywin.browser", "location.href='byond://winset?id=&saywin.is-visible=true'")
+        shown = []
+        for _ in range(30):
+            shown = [w for w in p.send("oswindows")["windows"] if w["id"] != 1 and w["visible"]]
+            if len(shown) == 1 and shown[0]["root"] == "<231  30>":
+                break
+            time.sleep(0.1)
+        else:
+            return [f"{case}: hidden, set to 231x30 and shown again: shown OS windows (size, UI root) "
+                    f"{[(w['size'], w['root']) for w in shown]}, want one 231x30 with root 231x30"]
         # tgui-say multiplies its sizes by devicePixelRatio (display pixels, as BYOND takes them). At UI scale 1.25
         # the page must still be 231x30 CSS px: OD took 288.75x37.5 as UI units, so the page was 288x38 CSS px, cut
         # off at the bottom and right of its window, and blurred
