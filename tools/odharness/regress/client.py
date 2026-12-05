@@ -2510,6 +2510,37 @@ def prompts_now():
         return []
 
 
+def run_obcannon(case, golden):
+    """T22 (TGMC: the orbital cannon is drawn in the wrong place). scenes/obcannon -D SIDE: TGMC's cannon, a 128x96
+    icon with bound_y 64, in SIDE_MAP. BYOND 516 (scene shot, also TOPDOWN) draws the icon at its loc, as with no
+    bounds; OD moved it up by bound_y, two tiles. Cannon at 2,2 (mapped) and 6,7 (new()), view 5 around 6,6."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar, "-D", "SIDE")
+    got = {}
+    try:
+        s = p.wait_ready(timeout=20)
+        for _ in range(40):
+            got = {x["name"]: x for x in s["sprites"] if x["name"] in ("cannon", "cannon2", "tray2")}
+            if len(got) == 3:
+                break
+            time.sleep(0.1)
+            s = p.screen()
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    fails = []
+    tile = s["width"] / 11
+    # name: (x, y) of its loc and its pixel offset; the view is x 1..11, y 11..1 from the top left
+    for name, (x, y), (px, py) in (("cannon", (2, 2), (0, 0)), ("cannon2", (6, 7), (0, 0)), ("tray2", (7, 8), (-6, -9))):
+        sp = got.get(name)
+        if not sp:
+            fails.append(f"{case}: {name} not drawn")
+            continue
+        want = ((x - 1) * tile + px * tile / 32, (11 - y + 1) * tile - sp["h"] - py * tile / 32)
+        if abs(sp["x"] - want[0]) > 1 or abs(sp["y"] - want[1]) > 1:
+            fails.append(f"{case}: {name} drawn at {sp['x']},{sp['y']}, want {want[0]:.0f},{want[1]:.0f} (its loc)")
+    return fails
+
+
 def run_alerttext(case, golden):
     """alert() and input() windows fit their message (scenes/alerttext, BYOND sizes in golden/client_alerttext.json).
     TGMC's VV edit alert: OD's window was narrower than the one line of text, so both ends were cut off ("diting this
@@ -2912,7 +2943,7 @@ def run_filteranim(case, golden):
     return fails
 
 
-CASES = {"uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+CASES = {"obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
