@@ -129,16 +129,14 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                 return;
             window.__opendreamByondApi = true;
 
-            // A byond:// navigation goes as an image load, as BYOND takes it: the page stays as it is. Two
-            // navigations in one script task cancel the first in Chromium: tgchat's relaunch does
-            // location.href = "byond://" + url, then .quit (a navigation too), and BYOND does both. A navigation
-            // while the page loads stops the load, also when it is cancelled: TGUI's Byond.call does
-            // location.href = "byond://..." and a page that did it before its first paint stayed white.
+            // A navigation to a server (byond://host:port) goes as an image load. Two navigations in one script
+            // task cancel the first in Chromium: tgchat's relaunch does location.href = "byond://" + url, then
+            // .quit (a navigation too), and BYOND does both. Other byond:// navigations stay as they are.
             var navCount = 0;
             if (window.navigation && window.navigation.addEventListener) {
                 window.navigation.addEventListener("navigate", function(e) {
                     var url = e.destination && e.destination.url;
-                    if (!e.cancelable || !url || !/^byond:/i.test(url))
+                    if (!e.cancelable || !url || !/^byond:\/\/[^\/?#]+:\d+\/?$/.test(url))
                         return;
                     e.preventDefault();
                     // A new address each time: an image of an address loaded before comes from the cache, no request
