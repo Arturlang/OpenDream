@@ -2374,7 +2374,55 @@ def run_twoclients(case, golden):
     return fails
 
 
-CASES = {"twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+def run_relaunch(case, golden):
+    """tgchat's relaunch button (scenes/relaunch, G16): the page goes to byond://<server> and then sends .quit.
+    BYOND starts a new client on that server and the old one quits; OD only quit, so the button closed the game.
+    The client must stay and join again (a second login), and .reconnect must join again too."""
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    events.unlink(missing_ok=True)
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+
+    def logins(want, secs=15):
+        end = time.time() + secs
+        n = 0
+        while time.time() < end:
+            n = (events.read_text("utf-8", "replace") if events.exists() else "").count("login;")
+            if n >= want:
+                break
+            time.sleep(0.2)
+        return n
+
+    try:
+        p.wait_ready()
+        end = time.time() + 10
+        url = "null"
+        while time.time() < end and url in ("null", ""):
+            try:
+                url = p.js_eval("relaunch", "url")
+            except ProbeError:
+                pass
+            time.sleep(0.2)
+        if url in ("null", ""):
+            return [f"{case}: the page got no url from winget"]
+        p.send("js", "relaunch", "relaunch()")
+        if (n := logins(2)) < 2:
+            alive = "alive" if subprocess.run(["tasklist", "/FI", f"PID eq {json.loads((HERE.parent / 'state.json').read_text()).get('scene_od_client')}"],
+                                              capture_output=True, text=True).stdout.count("OpenDreamClient") else "exited"
+            return [f"{case}: after the relaunch button: {n} login(s), want 2 (the client {alive})"]
+        end = time.time() + 20
+        while time.time() < end and p.send("status")["runlevel"] != "InGame":
+            time.sleep(0.2)
+        time.sleep(1)
+        p.command(".reconnect")
+        if (n := logins(3)) < 3:
+            return [f"{case}: after .reconnect: {n} logins, want 3"]
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    return []
+
+
+CASES = {"relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "menuclose": run_menuclose,
