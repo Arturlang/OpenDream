@@ -19,7 +19,6 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
     [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private IAudioManager _audioManager = default!;
-    [Dependency] private Robust.Client.Player.IPlayerManager _playerManager = default!;
     private AudioSystem? _audioSystem;
 
     // The one environment reverb (BYOND has one for all 3D sounds): its slot, its effect, and what it is now
