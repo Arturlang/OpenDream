@@ -402,6 +402,28 @@ internal static class TestProbeHook {
                             ["preload"] = PreloadInfo()
                         });
                         break;
+                    case "particles": {
+                        // Each particle system: live particles, mean and highest y (pixels, y up, from the atom centre)
+                        var list = new List<object?>();
+                        foreach (var kv in IoCManager.Resolve<OpenDreamClient.Rendering.Particles.ParticlesManager>().AllSystems()) {
+                            float sumY = 0, maxY = float.MinValue, sumX = 0;
+                            var n = 0;
+                            foreach (var (position, _, _) in kv.Value.ActiveParticleStates()) {
+                                sumY += position.Y;
+                                sumX += position.X;
+                                maxY = Math.Max(maxY, position.Y);
+                                n++;
+                            }
+
+                            list.Add(new Dictionary<string, object?> {
+                                ["entity"] = kv.Key.Id, ["count"] = n, ["mean_x"] = n > 0 ? sumX / n : 0,
+                                ["mean_y"] = n > 0 ? sumY / n : 0, ["max_y"] = n > 0 ? maxY : 0
+                            });
+                        }
+
+                        Write(resources, root, id, new() { ["systems"] = list });
+                        break;
+                    }
                     case "ui": {
                         // The UI tree of the main window, three levels: type name visible size
                         var lines = new List<object?>();

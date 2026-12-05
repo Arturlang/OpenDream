@@ -32,6 +32,9 @@ public sealed class ParticlesManager {
     public bool TryGetParticleSystem(EntityUid entity, [NotNullWhen(true)] out ParticleSystem? system) {
         return _particleSystems.TryGetValue(entity, out system);
     }
+
+    /// <summary>Every particle system with its entity (for tests)</summary>
+    public IEnumerable<KeyValuePair<EntityUid, ParticleSystem>> AllSystems() => _particleSystems;
 }
 
 public sealed class ParticleSystem {

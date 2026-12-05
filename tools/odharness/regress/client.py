@@ -987,6 +987,25 @@ def run_transit(case, golden):
     return [] if share < 0.01 else [f"{case}: {share:.0%} of the space is white: the parallax layer is not drawn there"]
 
 
+def run_firesmoke(case, golden):
+    """/tg/ fire smoke (G3, scenes/firesmoke): /particles/smoke/burning has gravity = list(0, 0.95), a list of 2. OD
+    took only lists of 3, so the smoke had no gravity and stayed in a heap on the burning object; BYOND's rises about
+    a tile. The live particles of each system must be 10 px or more above the atom centre on average."""
+    p = Probe("odprobe")
+    odh("scene", case, 320, 340, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        time.sleep(2)  # two lifespans
+        systems = p.send("particles")["systems"]
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    live = [s for s in systems if s["count"] > 0]
+    if len(live) < 2:
+        return [f"{case}: {len(live)} particle systems with particles, the scene has 2"]
+    print(f"  {case}: mean height " + ", ".join(f"{s['mean_y']:.1f}" for s in live) + " px")
+    return [f"{case}: smoke at {s['mean_y']:.1f} px on average, it does not rise" for s in live if s["mean_y"] < 10]
+
+
 def run_projectile(case, golden):
     """/tg/ projectiles (G12, scenes/projectile): animate_movement = NO_STEPS; each tick the bullet steps a tile, sets
     pixel_x/y back by a tile and animates to its place. OD glided the step (it had no animate_movement), so the
@@ -2586,7 +2605,7 @@ def run_screenrange(case, golden):
 
 
 CASES = {"screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
-         "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "turfeye": run_turfeye,
+         "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
