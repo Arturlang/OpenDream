@@ -1,0 +1,254 @@
+{
+ "A1": {
+  "window": [
+   208,
+   105
+  ],
+  "client": [
+   192,
+   66
+  ],
+  "controls": [
+   [
+    "Static",
+    "Short",
+    91,
+    10,
+    25,
+    13
+   ],
+   [
+    "Button",
+    "Yes",
+    16,
+    33,
+    75,
+    23
+   ],
+   [
+    "Button",
+    "No",
+    108,
+    33,
+    75,
+    23
+   ]
+  ]
+ },
+ "A2": {
+  "window": [
+   375,
+   105
+  ],
+  "client": [
+   359,
+   66
+  ],
+  "controls": [
+   [
+    "Static",
+    "Editing this var may break things. Are y",
+    25,
+    10,
+    325,
+    13
+   ],
+   [
+    "Button",
+    "Yes",
+    72,
+    33,
+    75,
+    23
+   ],
+   [
+    "Button",
+    "No",
+    219,
+    33,
+    75,
+    23
+   ]
+  ]
+ },
+ "A3": {
+  "window": [
+   437,
+   131
+  ],
+  "client": [
+   421,
+   92
+  ],
+  "controls": [
+   [
+    "Static",
+    "This is a very long message for an alert",
+    25,
+    10,
+    387,
+    39
+   ],
+   [
+    "Button",
+    "Yes",
+    93,
+    59,
+    75,
+    23
+   ],
+   [
+    "Button",
+    "No",
+    261,
+    59,
+    75,
+    23
+   ]
+  ]
+ },
+ "A4": {
+  "window": [
+   171,
+   131
+  ],
+  "client": [
+   155,
+   92
+  ],
+  "controls": [
+   [
+    "Static",
+    "First line\nSecond line, a little longer\n",
+    25,
+    10,
+    121,
+    39
+   ],
+   [
+    "Button",
+    "OK",
+    46,
+    59,
+    75,
+    23
+   ]
+  ]
+ },
+ "A5": {
+  "window": [
+   363,
+   105
+  ],
+  "client": [
+   347,
+   66
+  ],
+  "controls": [
+   [
+    "Static",
+    "Variable appears to be NUMBER. Are you s",
+    25,
+    10,
+    313,
+    13
+   ],
+   [
+    "Button",
+    "Yes",
+    31,
+    33,
+    75,
+    23
+   ],
+   [
+    "Button",
+    "No",
+    138,
+    33,
+    75,
+    23
+   ],
+   [
+    "Button",
+    "Cancel",
+    244,
+    33,
+    75,
+    23
+   ]
+  ]
+ },
+ "A6": {
+  "window": [
+   437,
+   196
+  ],
+  "client": [
+   421,
+   157
+  ],
+  "controls": [
+   [
+    "Static",
+    "This is a very long message for an alert",
+    25,
+    10,
+    387,
+    104
+   ],
+   [
+    "Button",
+    "OK",
+    179,
+    124,
+    75,
+    23
+   ]
+  ]
+ },
+ "A7": {
+  "window": [
+   318,
+   181
+  ],
+  "client": [
+   302,
+   142
+  ],
+  "controls": [
+   [
+    "Edit",
+    "",
+    11,
+    73,
+    281,
+    23
+   ],
+   [
+    "Button",
+    "OK",
+    56,
+    108,
+    75,
+    23
+   ],
+   [
+    "Button",
+    "Cancel",
+    187,
+    108,
+    75,
+    23
+   ],
+   [
+    "Static",
+    "This is a very long message for an alert",
+    11,
+    11,
+    281,
+    56
+   ]
+  ]
+ }
+}

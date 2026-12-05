@@ -2510,6 +2510,51 @@ def prompts_now():
         return []
 
 
+def run_alerttext(case, golden):
+    """alert() and input() windows fit their message (scenes/alerttext, BYOND sizes in golden/client_alerttext.json).
+    TGMC's VV edit alert: OD's window was narrower than the one line of text, so both ends were cut off ("diting this
+    v... continue"); a long message did not wrap. BYOND wraps an alert's text at 387 px and an input()'s at its
+    width (302 inside). This font is wider than BYOND's, so sizes differ a little: the checks are that the text fits,
+    that long texts wrap, and the places where the widths are the same."""
+    want = json.loads((HERE / "golden" / f"client_{case}.json").read_text("utf-8"))
+    odh("scene", case, 400, 300, "--od-only", "--wait", 0)
+    got = {}
+    end = time.time() + 15
+    while time.time() < end and len(got) < len(want):
+        got = {q["title"]: q for q in prompts_now() if q.get("title") in want and q.get("client")}
+        time.sleep(0.1)
+    fails = []
+    for title, by in want.items():
+        q = got.get(title)
+        if not q:
+            fails.append(f"{case}: {title}: no prompt")
+            continue
+        cw, ch = q["client"]
+        static = next((c for c in q["controls"] if c[0] == "Static"), None)
+        if not static or len(static) < 8:
+            fails.append(f"{case}: {title}: no message size from the prompt hook")
+            continue
+        _, _, sx, sy, sw, sh, need_w, need_h = static
+        if need_w > sw + 1 or need_h > sh + 1 or sx < 0 or sx + sw > cw + 1:
+            fails.append(f"{case}: {title}: message needs {need_w}x{need_h}, has {sw}x{sh} at x {sx} in a {cw} px "
+                         f"wide window (cut off)")
+        for c in q["controls"]:
+            if c[0] == "Button" and (c[2] < 0 or c[2] + c[4] > cw or c[3] + c[5] > ch):
+                fails.append(f"{case}: {title}: button {c[1]} at {c[2]},{c[3]} outside the {cw}x{ch} window")
+        if title in ("A3", "A6", "A7") and sh < 30:
+            fails.append(f"{case}: {title}: message {sh} px high, want more than one line (BYOND wraps it)")
+        if title in ("A3", "A6") and cw > by["client"][0] * 1.2:
+            fails.append(f"{case}: {title}: window {cw} px wide, BYOND {by['client'][0]} (it wraps at 387 px)")
+        if title == "A7" and cw != by["client"][0]:
+            fails.append(f"{case}: {title}: input() window {cw} px wide, BYOND keeps {by['client'][0]}")
+        if title == "A1":
+            mine = [(c[1], c[2], c[3]) for c in q["controls"] if c[0] == "Button"]
+            theirs = [(c[1], c[2], c[3]) for c in by["controls"] if c[0] == "Button"]
+            if cw != by["client"][0] or any(a[0] != b[0] or abs(a[1] - b[1]) > 1 or a[2] != b[2] for a, b in zip(mine, theirs)):
+                fails.append(f"{case}: {title}: window {cw} wide, buttons {mine}; BYOND {by['client'][0]}, {theirs}")
+    return fails
+
+
 def run_dblclick(case, golden):
     """Double clicks (scenes/dblclick), sent as OS mouse buttons through the input manager (probe mouseat).
     T21: a double click on an item of an input() list chooses it, as BYOND's list box; two clicks 0.7 s apart only
@@ -2867,7 +2912,7 @@ def run_filteranim(case, golden):
     return fails
 
 
-CASES = {"uifocus": run_uifocus, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+CASES = {"uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
