@@ -27,3 +27,4 @@ scenes/*/go.txt
 scenes/mapfont/font.dm
 scenes/mapfont/fonts/
 scenes/browsersc/data/
+scenes/screenrange/clicks_od.txt
