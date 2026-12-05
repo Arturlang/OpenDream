@@ -10,6 +10,9 @@ It finds what a player would see: wrong overlays, animations, prompts, TGUI wind
     python -I tour.py --tgui       # lobby, spawn, then the TGUI windows only (about 2 minutes); out/tour_tgui
     python -I tour.py --tguifilm   # as --tgui, and each window's open as a framedump film (<step>_open/dump)
     python -I tour.py --until lobby_preferences_xeno   # stop after that step (here: the lobby steps only)
+    python -I tour.py --looks      # no lobby, no sound: runechat, order designator copies, fullscreen overlays,
+                                   # foam, metal foam, shuttle dust, transit parallax (playtest 2026-12-05); out/tour_looks.
+                                   # BYOND: OD_TOUR_GOLDEN=E:\ToolData\AI-tools\opendream\tour_golden_looks with --golden
 
 Run `--golden` only when BYOND, TGMC or the steps change. It uses the real mouse for the right-click menu steps
 (BYOND's menu is a native menu), so DreamSeeker must be on top and not covered; the other steps need no focus.
