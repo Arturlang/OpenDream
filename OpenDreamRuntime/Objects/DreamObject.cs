@@ -120,6 +120,9 @@ public class DreamObject {
         _rare?.Holders?.Remove(holder);
     }
 
+    /// <summary>Lists that hold this object (client.screen, client.images), or null</summary>
+    public List<IDropsDeleted>? Holders => _rare?.Holders;
+
     public bool HasHolder(IDropsDeleted holder) {
         return _rare?.Holders is { } holders && holders.Contains(holder);
     }

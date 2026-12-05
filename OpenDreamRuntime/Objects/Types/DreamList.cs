@@ -1873,6 +1873,16 @@ public sealed class ClientImagesList(DreamObjectTree objectTree, ServerClientIma
         clientImagesSystem?.RemoveImageObject(connection, image);
     }
 
+    /// <summary>Before the image's loc changes: the client drops it from the old loc</summary>
+    public void HideImage(DreamObjectImage image) {
+        clientImagesSystem?.RemoveImageObject(connection, image);
+    }
+
+    /// <summary>After the image's loc changed: the client draws it on the new loc</summary>
+    public void ShowImage(DreamObjectImage image) {
+        clientImagesSystem?.AddImageObject(connection, image);
+    }
+
     public override DreamValue GetValue(DreamValue key) {
         if (!key.TryGetValueAsInteger(out var imageIndex) || imageIndex < 1 || imageIndex > _imageObjects.Count)
             throw new DMException($"Invalid index into client images list: {key}");
