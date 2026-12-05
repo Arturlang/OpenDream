@@ -108,8 +108,12 @@ public static class DreamFilterHelpers {
                 return filter.FilterName != null ? new(filter.FilterName) : DreamValue.Null;
         }
 
-        if (!GetFields(filter.GetType()).TryGetValue(varName, out var fieldInfo))
+        if (!GetFields(filter.GetType()).TryGetValue(varName, out var fieldInfo)) {
+            if (varName == "alpha" && TryGetColorAlpha(filter, out var alpha))
+                return new(alpha);
+
             throw NotFound(varName);
+        }
 
         object value = fieldInfo.Field.GetValue(filter)!;
         if ((filter.SetVars & fieldInfo.Bit) == 0 && ReadDefaults.TryGetValue((filter.FilterType, varName), out var readDefault))
@@ -141,10 +145,10 @@ public static class DreamFilterHelpers {
     }
 
     private static DreamValue MatrixToList(ColorMatrix matrix, DreamObjectTree objectTree) {
+        // CreateList(n) only reserves room: the list is empty
         var list = objectTree.CreateList(20);
-        int i = 1;
         foreach (var value in matrix.GetValues())
-            list.SetValue(new(i++), new(value));
+            list.AddValue(new(value));
 
         return new(list);
     }
@@ -153,10 +157,62 @@ public static class DreamFilterHelpers {
     private static bool IsMatrixColor(DreamFilter filter, string varName) =>
         varName == "color" && filter is DreamFilterRays or DreamFilterLayer;
 
+    // In BYOND, alpha of these types is the alpha of their color (/tg/ makes an outline with alpha = 0):
+    // a byte of the color for outline and drop_shadow, the color matrix's alpha factor for color, layer and rays.
+    private static bool TryGetColorAlpha(DreamFilter filter, out float alpha) {
+        switch (filter) {
+            case DreamFilterOutline outline:
+                alpha = outline.Color.AByte;
+                return true;
+            case DreamFilterDropShadow dropShadow:
+                alpha = dropShadow.Color.AByte;
+                return true;
+            case DreamFilterRays rays:
+                alpha = rays.Color.A;
+                return true;
+            case DreamFilterLayer layer:
+                alpha = layer.Color.A;
+                return true;
+            case DreamFilterColor color:
+                alpha = color.Color.c44;
+                return true;
+            default:
+                alpha = 0;
+                return false;
+        }
+    }
+
+    private static bool TrySetColorAlpha(DreamFilter filter, DreamValue value) {
+        value.TryGetValueAsFloat(out var alpha);
+        // A byte alpha is whole and from 0 to 255 (0.5 is 0, 300 is 255)
+        var byteAlpha = (byte)Math.Clamp(MathF.Truncate(alpha), 0f, 255f);
+        switch (filter) {
+            case DreamFilterOutline outline:
+                outline.Color = outline.Color.WithAlpha(byteAlpha);
+                return true;
+            case DreamFilterDropShadow dropShadow:
+                dropShadow.Color = dropShadow.Color.WithAlpha(byteAlpha);
+                return true;
+            case DreamFilterRays rays:
+                rays.Color = rays.Color.WithAlpha(alpha);
+                return true;
+            case DreamFilterLayer layer:
+                layer.Color = layer.Color.WithAlpha(alpha);
+                return true;
+            case DreamFilterColor color:
+                var matrix = color.Color;
+                matrix.c44 = alpha;
+                color.Color = matrix;
+                return true;
+            default:
+                return false;
+        }
+    }
+
     private static bool SetField(DreamFilter filter, string varName, DreamValue value) {
         var fields = GetFields(filter.GetType());
         if (!fields.TryGetValue(varName, out var fieldInfo))
-            return false;
+            return varName == "alpha" && TrySetColorAlpha(filter, value);
 
         fieldInfo.Field.SetValue(filter, Convert(filter, value, fieldInfo.Field.FieldType, varName));
         filter.SetVars |= fieldInfo.Bit;
