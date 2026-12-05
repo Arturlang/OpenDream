@@ -111,6 +111,22 @@
 					del(H)
 				note("swap")
 				return
+			if(fexists("agent.txt"))
+				fdel("agent.txt")
+				// TGMC's spatial agent (T30): a new body on the same tile, its icon made at runtime (TGMC builds each
+				// human's body icon with Blend), gets the key; the old mob's HUD is deleted in the same tick, and the old
+				// mob goes to nullspace (TGMC's qdel), then is deleted 2 s later.
+				var/mob/body/B = new(loc)
+				var/icon/I = icon('arrow.dmi', "arrow")
+				I.Blend(rgb(rand(0, 255), rand(0, 255), rand(0, 255)), ICON_ADD)
+				B.icon = I
+				B.key = key
+				for(var/obj/hud/H as anything in hud)
+					del(H)
+				note("agent")
+				loc = null
+				sleep(20)
+				del(src)
 			if(fexists("del.txt"))
 				fdel("del.txt")
 				// 50 HUD objects deleted, and no change of client.screen. BYOND takes them out of client.screen.

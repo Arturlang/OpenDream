@@ -1977,6 +1977,66 @@ def run_bodyswap(case, golden):
     return fails
 
 
+def run_agentswap(case, golden):
+    """T30, TGMC's spatial agent (an admin's ctrl-shift click on the own ghost): a new body on the same tile gets the
+    key, and the old mob is deleted in the same tick (scenes/mobswap, agent.txt; the body's icon is made at runtime,
+    as TGMC's human body icons; 50 ms server lag). BYOND (TGMC tour step spatial_agent, film): the finished body shows
+    in the next frame. OD drew no mob for some frames: the old one was gone, the new one's look not there yet (TGMC
+    tour at 50 ms lag: 5 frames, 140 ms, the new body's looks came 3 ticks after its state). Here the new look waits
+    for an icon file that is not on disk (o16.dmi, no preload). Now the old mob stays drawn until the new one can be
+    drawn."""
+    scene = HERE.parent / "scenes" / "mobswap"
+    if not (scene / "o16.dmi").exists():
+        subprocess.run([sys.executable, "-I", str(scene / "mkicons.py")], check=True, capture_output=True)
+    cache = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / "OpenDream" / "RscCache"
+    cache.mkdir(parents=True, exist_ok=True)
+    for n in range(1, 17):
+        data = (scene / f"o{n:02}.dmi").read_bytes()
+        cached = cache / hashlib.blake2b(data, digest_size=32).hexdigest().upper()
+        if n == 16:
+            cached.unlink(missing_ok=True)
+        elif not cached.exists():
+            cached.write_bytes(data)
+    (scene / "agent.txt").unlink(missing_ok=True)
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "mobswap", 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar, "--server-cvar", "net.fakelagmin=0.05",
+        "--server-cvar", "opendream.preload_rate=0")
+    p.wait_ready()
+    import threading
+    watch = {}
+    t = threading.Thread(target=lambda: watch.update(p.framewatch(800)))
+    t.start()
+    time.sleep(0.2)
+    (scene / "agent.txt").write_text("1", "utf-8")
+    t.join()
+    rows = []
+    for line in watch.get("detail") or []:
+        m = re.match(r"(\d+) eye (\d+) at \S+ self (\d+)/\d+", line)
+        held = re.search(r" held (\d+)", line)
+        if m:
+            rows.append((int(m[1]), int(m[2]), int(m[3]), int(held[1]) if held else 0))
+    if not rows:
+        return [f"{case}: no frames watched"]
+    swap = next((i for i, r in enumerate(rows) if r[1] != rows[0][1]), None)
+    if swap is None:
+        return [f"{case}: the view did not go to the new body in {rows[-1][0]} ms"]
+    after = rows[swap:]
+    # Also frames before the eye change: the old mob can leave the map a frame before the client takes the new body
+    empty = [r[0] - after[0][0] for r in rows if r[2] == 0 and r[3] == 0]
+    shown = next((r[0] - after[0][0] for r in after if r[2] > 0), None)
+    if os.environ.get("AGENTSWAP_DEBUG"):
+        for r in rows[max(swap - 5, 0):swap + 40]:
+            print("   ", r)
+    print(f"  {case}: before the swap self {rows[swap - 1][2] if swap else '?'}; new body drawn after {shown} ms; "
+          f"frames with no mob: {len(empty)} {empty[:10]}")
+    fails = []
+    if shown is None:
+        fails.append(f"{case}: the new body was never drawn")
+    if empty:
+        fails.append(f"{case}: {len(empty)} frames with no mob after the swap (ms from the swap: {empty[:10]})")
+    return fails
+
+
 def run_coldglide(case, golden):
     """A change of body while its icon files are still on the way (scenes/mobswap, its own empty disk cache, 50 ms
     lag, no preload; TGMC: an admin's ctrl-shift click spawn soon after join). The body is not drawn until its files
@@ -3213,7 +3273,7 @@ CASES = {"blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim"
          "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
          "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
-         "coldglide": run_coldglide, "screendel": run_screendel}
+         "coldglide": run_coldglide, "agentswap": run_agentswap, "screendel": run_screendel}
 
 
 def main(a):

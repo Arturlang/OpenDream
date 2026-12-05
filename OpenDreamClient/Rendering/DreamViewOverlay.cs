@@ -411,7 +411,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             }
 
             var drawnAt = eyeXform != null ? eyeXform.LocalPosition : Vector2.Zero;
-            ProbeWatchDetail.Add(ProbeMs() + $" eye {eye.Value} at {drawnAt.X.ToString("F2", CultureInfo.InvariantCulture)},{drawnAt.Y.ToString("F2", CultureInfo.InvariantCulture)} self {selfDrawn}/{selfAll} screen {screenDrawn}/{screenSprites} +{drawnCame} -{drawnGone} why {eyeWhy} objs {_screenOverlaySystem.ScreenObjects.Count} noent {scrNoEnt} nolook {scrNoLook} nodmi {scrNoDmi} waitlooks {_appearanceSystem.WaitingAppearances} tick {_gameTiming.CurTick.Value} looksev {_appearanceSystem.LastNewAppearances}");
+            ProbeWatchDetail.Add(ProbeMs() + $" eye {eye.Value} at {drawnAt.X.ToString("F2", CultureInfo.InvariantCulture)},{drawnAt.Y.ToString("F2", CultureInfo.InvariantCulture)} self {selfDrawn}/{selfAll} screen {screenDrawn}/{screenSprites} +{drawnCame} -{drawnGone} held {ProbeHeldEye} why {eyeWhy} objs {_screenOverlaySystem.ScreenObjects.Count} noent {scrNoEnt} nolook {scrNoLook} nodmi {scrNoDmi} waitlooks {_appearanceSystem.WaitingAppearances} tick {_gameTiming.CurTick.Value} looksev {_appearanceSystem.LastNewAppearances}");
             var frameMs = _gameTiming.RealFrameTime.TotalMilliseconds;
             if (frameMs > 40)
                 ProbeWatchInfo.Add($"long frame {frameMs:F0} ms");
@@ -452,6 +452,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     private void DrawAll(OverlayDrawArgs args, EntityUid eye, Vector2i viewportSize) {
+        _currentEye = eye;
         if (!_xformQuery.TryGetComponent(eye, out var eyeTransform))
             return;
 
@@ -1695,6 +1696,79 @@ internal sealed partial class DreamViewOverlay : Overlay {
         return icon.Appearance != null ? icon : loaded ?? icon;
     }
 
+    // The eye drawn last, its look, place and see_invisible. TGMC's spatial agent: the key goes to a new body and the
+    // ghost is deleted (qdel: moved to nullspace) in the same tick. The new body's look can come some ticks later (or
+    // wait for its icon files): the old mob stays drawn until then, else no mob was drawn for those frames. BYOND shows
+    // the new body in the next frame.
+    private EntityUid _currentEye;
+    private EntityUid _drawnEye;
+    private DreamIcon? _drawnEyeIcon;
+    private Vector2 _drawnEyePosition;
+    private sbyte _drawnEyeSeeVis;
+    private bool _drawnEyeDrawnNow;
+
+    /// <summary>The old eye drawn while the new one waits. Owned: its entity is deleted, the icon is ours to dispose.</summary>
+    private (EntityUid Uid, DreamIcon Icon, Vector2 Position, sbyte SeeVis, TimeSpan Since, bool Owned)? _heldEye;
+
+    /// <summary>Sprites drawn this frame for the old eye after an eye change: held, or its entity still on the map (test probe)</summary>
+    public int ProbeHeldEye;
+
+    /// <summary>
+    /// Keeps the sprite of a deleted entity that was the eye drawn last, or is held. False: the caller disposes it.
+    /// </summary>
+    public bool KeepRemovedEye(EntityUid uid, DMISpriteComponent sprite) {
+        if (_heldEye is { } held && held.Uid == uid) {
+            _heldEye = held with { Owned = true };
+            return true;
+        }
+
+        if (uid != _drawnEye)
+            return false;
+        if (sprite.Icon.Appearance == null) {
+            _drawnEye = EntityUid.Invalid; // Disposed by the caller
+            _drawnEyeIcon = null;
+            return false;
+        }
+
+        EndHeldEye();
+        _heldEye = (uid, sprite.Icon, _drawnEyePosition, _drawnEyeSeeVis, _gameTiming.RealTime, true);
+        _drawnEye = EntityUid.Invalid;
+        _drawnEyeIcon = null;
+        return true;
+    }
+
+    private void EndHeldEye() {
+        if (_heldEye is { Owned: true } held)
+            held.Icon.Dispose();
+        _heldEye = null;
+    }
+
+    private void DrawHeldEye() {
+        var ready = _spriteQuery.TryGetComponent(_currentEye, out var eyeSprite) && eyeSprite.Icon.Appearance != null;
+        // The eye went to another entity and the old one left the map (nullspace, or into a container)
+        if (_heldEye == null && !ready && _drawnEye.IsValid() && _drawnEye != _currentEye && !_drawnEyeDrawnNow &&
+            _drawnEyeIcon?.Appearance != null &&
+            (!_xformQuery.TryGetComponent(_drawnEye, out var oldXform) || oldXform.ParentUid != oldXform.GridUid)) {
+            _heldEye = (_drawnEye, _drawnEyeIcon, _drawnEyePosition, _drawnEyeSeeVis, _gameTiming.RealTime, false);
+            _drawnEye = EntityUid.Invalid;
+            _drawnEyeIcon = null;
+        }
+
+        if (_heldEye is not { } held)
+            return;
+
+        var wait = TimeSpan.FromSeconds(_configManager.GetCVar(OpenDreamShared.OpenDreamCVars.IconWait));
+        if (ready || _gameTiming.RealTime - held.Since > wait || held.Icon.Appearance == null) {
+            EndHeldEye();
+            return;
+        }
+
+        var first = _spriteContainer.Count;
+        int tValue = 0;
+        ProcessIconComponents(held.Icon, held.Position, EntityUid.Invalid, false, ref tValue, _spriteContainer, held.SeeVis);
+        ProbeHeldEye += _spriteContainer.Count - first;
+    }
+
     private void CollectVisibleSprites(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, sbyte seeVis, SightFlags sight, Box2 worldAABB, string? mapControlId) {
         _spriteContainer.Clear();
         _sortIndex = 0;
@@ -1727,6 +1801,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         // Visible entities
         using (var _ = _prof.Group("process entities")) {
+            ProbeHeldEye = 0;
             foreach (EntityUid entity in EntitiesInView) {
                 // TODO use a sprite tree.
                 if (!_spriteQuery.TryGetComponent(entity, out var sprite))
@@ -1759,8 +1834,24 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 var flick = _appearanceSystem.GetMovableFlick(entity);
 
                 tValue = 0;
+                var firstSprite = _spriteContainer.Count;
                 ProcessIconComponents(sprite.Icon, worldPos - new Vector2(0.5f), entity, false, ref tValue, _spriteContainer, seeVis, flick: flick, boundOffset: sprite.BoundOffset, sortPosition: sortPos - new Vector2(0.5f), footprintRows: BoundRows(sprite.BoundSize));
+                if (entity == _drawnEye) {
+                    _drawnEyeDrawnNow = true;
+                    if (entity != _currentEye)
+                        ProbeHeldEye += _spriteContainer.Count - firstSprite;
+                }
+                if (entity == _currentEye && sprite.Icon.Appearance != null) {
+                    _drawnEye = entity;
+                    _drawnEyeIcon = sprite.Icon;
+                    _drawnEyePosition = worldPos - new Vector2(0.5f);
+                    _drawnEyeSeeVis = seeVis;
+                    _drawnEyeDrawnNow = true;
+                }
             }
+
+            DrawHeldEye();
+            _drawnEyeDrawnNow = false;
         }
 
         CollectScreenObjects(seeVis, worldAABB.BottomLeft, mapControlId);
