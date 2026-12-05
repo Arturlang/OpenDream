@@ -16,6 +16,12 @@
 	icon = 'tile.dmi'
 	icon_state = "a"
 
+#ifdef TDL
+// TGMC floors: LOW_FLOOR_LAYER, TOPDOWN_LAYER + 2 (drawn as in TOPDOWN in a SIDE_MAP)
+/turf
+	layer = 10002
+#endif
+
 /turf/New()
 	..()
 	icon_state = (x + y) % 2 ? "a" : "b"
