@@ -987,6 +987,34 @@ def run_transit(case, golden):
     return [] if share < 0.01 else [f"{case}: {share:.0%} of the space is white: the parallax layer is not drawn there"]
 
 
+def run_projectile(case, golden):
+    """/tg/ projectiles (G12, scenes/projectile): animate_movement = NO_STEPS; each tick the bullet steps a tile, sets
+    pixel_x/y back by a tile and animates to its place. OD glided the step (it had no animate_movement), so the
+    bullet was drawn up to a tile behind on one axis: it zigzagged 30-40 px off its line. BYOND (film, measure.py)
+    keeps it within 1 px of the line. Each bullet seen in 2 s must stay within 4 px."""
+    sys.path.insert(0, str(HERE.parent / "scenes" / "projectile"))
+    from probe_paths import sample, stats
+    p = Probe("odprobe")
+    odh("scene", case, 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        paths = sample(p, 2.0)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    res = [stats(pts) for pts in paths.values() if len(pts) >= 4]
+    if len(res) < 3:
+        return [f"{case}: saw {len(res)} bullet flights, the scene fires 2 a second"]
+    worst = max(r["max_off_line"] for r in res)
+    back = sum(r["steps_back"] for r in res)
+    print(f"  {case}: {len(res)} flights, largest distance from the line {worst} px, steps back {back}")
+    fails = []
+    if worst > 4:
+        fails.append(f"{case}: a bullet went {worst} px off its line (BYOND 1)")
+    if back:
+        fails.append(f"{case}: bullets went back {back} times")
+    return fails
+
+
 def run_turfeye(case, golden):
     """client.eye can be a turf (scenes/turfeye; TGMC reset_perspective(turf)). OD threw and kept the view on the
     mob, so the walking mob stayed in the middle of the screen."""
@@ -2558,7 +2586,7 @@ def run_screenrange(case, golden):
 
 
 CASES = {"screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
-         "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "turfeye": run_turfeye,
+         "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,

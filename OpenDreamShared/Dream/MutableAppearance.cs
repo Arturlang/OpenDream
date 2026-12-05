@@ -63,6 +63,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
     [ViewVariables] public int MouseOverPointer;
     [ViewVariables] public int MouseDropPointer;
     [ViewVariables] public VisFlags VisFlags;
+    [ViewVariables] public int AnimateMovement = 1; // FORWARD_STEPS; NO_STEPS (0) does not glide
 
     /// <summary>
     /// Used by atoms to mark what mouse events are enabled. Doesn't mean anything outside the context of atoms.
@@ -154,6 +155,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         MouseOverPointer = appearance.MouseOverPointer;
         MouseDropPointer = appearance.MouseDropPointer;
         VisFlags = appearance.VisFlags;
+        AnimateMovement = appearance.AnimateMovement;
 
         Overlays.Clear();
         Underlays.Clear();
@@ -216,6 +218,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         if (MouseOverPointer != appearance.MouseOverPointer) return false;
         if (MouseDropPointer != appearance.MouseDropPointer) return false;
         if (VisFlags != appearance.VisFlags) return false;
+        if (AnimateMovement != appearance.AnimateMovement) return false;
 
         for (int i = 0; i < Filters.Count; i++) {
             if (appearance.Filters[i] != Filters[i]) return false;
@@ -312,6 +315,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         hashCode.Add(MouseOverPointer);
         hashCode.Add(MouseDropPointer);
         hashCode.Add(VisFlags);
+        hashCode.Add(AnimateMovement);
 
         foreach (var overlay in Overlays) {
             hashCode.Add(overlay.GetHashCode());
@@ -493,6 +497,7 @@ public enum IconAppearanceProperty : byte {
         MouseOverPointer,
         MouseDropPointer,
         VisFlags,
+        AnimateMovement,
         Id,
         End
     }
