@@ -112,7 +112,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     }
 
     private void HandleComponentRemove(EntityUid uid, DMISpriteComponent component, ref ComponentRemove args) {
-        if (!_screenOverlaySystem.KeepRemoved(uid, component))
+        if (!_screenOverlaySystem.KeepRemoved(uid, component) && !_mapOverlay.KeepRemovedEye(uid, component))
             component.Icon.Dispose();
     }
 }
