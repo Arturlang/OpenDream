@@ -312,6 +312,9 @@ public enum DreamProcOpcode : byte {
     Animate = 0x9C,
     [OpcodeMetadata(1, OpcodeArgType.TypeId, OpcodeArgType.String)]
     PushModifiedType = 0x9D,
+    /// <summary>The value under the top N values moves to the top (an assignment's right side, evaluated first)</summary>
+    [OpcodeMetadata(0, OpcodeArgType.ListSize)]
+    RaiseValue = 0x9E,
 }
 // ReSharper restore MissingBlankLines
 

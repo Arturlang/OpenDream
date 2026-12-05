@@ -358,6 +358,7 @@ public sealed class DMProcState : ProcState {
         {DreamProcOpcode.AssignNoPush, DMOpcodeHandlers.AssignNoPush},
         {DreamProcOpcode.PushRefAndDereferenceField, DMOpcodeHandlers.PushReferenceAndDereferenceField},
         {DreamProcOpcode.PushNRefs, DMOpcodeHandlers.PushNRefs},
+        {DreamProcOpcode.RaiseValue, DMOpcodeHandlers.RaiseValue},
         {DreamProcOpcode.PushNFloats, DMOpcodeHandlers.PushNFloats},
         {DreamProcOpcode.PushNStrings, DMOpcodeHandlers.PushNStrings},
         {DreamProcOpcode.PushNResources, DMOpcodeHandlers.PushNResources},
@@ -984,6 +985,20 @@ public sealed class DMProcState : ProcState {
         _localVariables[id].DecRef();
         _localVariables[id] = value;
         return true;
+    }
+
+    /// <summary>Moves the value under the top <paramref name="depth"/> values to the top. No ref count change.</summary>
+    public void RaiseValue(int depth) {
+        var from = _stackIndex - 1 - depth;
+        var value = _stack[from];
+        var owned = _stackOwned[from];
+        for (var i = from; i < _stackIndex - 1; i++) {
+            _stack[i] = _stack[i + 1];
+            _stackOwned[i] = _stackOwned[i + 1];
+        }
+
+        _stack[_stackIndex - 1] = value;
+        _stackOwned[_stackIndex - 1] = owned;
     }
 
     public void PopDrop() {

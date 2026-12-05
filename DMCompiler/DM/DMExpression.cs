@@ -40,6 +40,16 @@ internal abstract class DMExpression(Location location) {
 
     public virtual bool CanReferenceShortCircuit() => false;
 
+    // For the order of an assignment's two sides. Each default is the safe answer.
+    /// <summary>False only when evaluating this calls no proc and changes no var</summary>
+    public virtual bool HasSideEffects => true;
+
+    /// <summary>True only when the value comes from constants, src and this proc's locals and arguments</summary>
+    public virtual bool ReadsOnlyLocals => false;
+
+    /// <summary>False only when evaluating this cannot change a local or argument of this proc</summary>
+    public virtual bool WritesLocals => true;
+
     // Emits a reference that is to be used in an opcode that assigns/gets a value
     // May throw if this expression is unable to be referenced
     // The emitted code will jump to endLabel after pushing `null` to the stack in the event of a short-circuit
@@ -76,6 +86,17 @@ internal sealed class ArgumentList(Location location, (string? Name, DMExpressio
     public readonly (string? Name, DMExpression Expr)[] Expressions = expressions;
     public int Length => Expressions.Length;
     public Location Location = location;
+
+    public bool WritesLocals {
+        get {
+            foreach (var (_, expr) in Expressions) {
+                if (expr is Arglist || expr.WritesLocals)
+                    return true;
+            }
+
+            return false;
+        }
+    }
 
     public (DMCallArgumentsType Type, int StackSize) EmitArguments(ExpressionContext ctx, DMProc? targetProc) {
         if (Expressions.Length == 0) {

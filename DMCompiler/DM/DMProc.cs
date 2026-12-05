@@ -644,6 +644,12 @@ internal sealed class DMProc {
         WriteEnumeratorId(--_enumeratorIdCounter);
     }
 
+    /// <summary>Moves the value under the top <paramref name="depth"/> values to the top</summary>
+    public void RaiseValue(int depth) {
+        WriteOpcode(DreamProcOpcode.RaiseValue);
+        WriteListSize(depth);
+    }
+
     public void CreateList(int size) {
         ResizeStack(-(size - 1)); //Shrinks by the size of the list, grows by 1
         WriteOpcode(DreamProcOpcode.CreateList);

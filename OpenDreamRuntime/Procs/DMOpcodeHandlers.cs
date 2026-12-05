@@ -39,7 +39,7 @@ namespace OpenDreamRuntime.Procs {
         public static ProcStatus AssignInto(DMProcState state) {
             var reference = state.ReadReference();
             using var value = state.Pop();
-            using var first = state.GetReferenceValue(reference);
+            using var first = state.GetReferenceValue(reference, peek: true);
 
             //TODO call operator:= for DreamObjects
             state.AssignReference(reference, value);
@@ -475,6 +475,11 @@ namespace OpenDreamRuntime.Procs {
             using var value = state.Pop();
 
             state.Push(DreamOps.IsInList(value, listValue, state.Proc.ObjectTree) ? DreamValue.True : DreamValue.False);
+            return ProcStatus.Continue;
+        }
+
+        public static ProcStatus RaiseValue(DMProcState state) {
+            state.RaiseValue(state.ReadInt());
             return ProcStatus.Continue;
         }
 

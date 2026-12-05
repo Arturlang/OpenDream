@@ -10,6 +10,10 @@ internal abstract class BinaryOp(Location location, DMExpression lhs, DMExpressi
 
     public override DMComplexValueType ValType => LHS.ValType;
     public override bool PathIsFuzzy => true;
+
+    public override bool HasSideEffects => LHS.HasSideEffects || RHS.HasSideEffects;
+    public override bool ReadsOnlyLocals => LHS.ReadsOnlyLocals && RHS.ReadsOnlyLocals;
+    public override bool WritesLocals => LHS.WritesLocals || RHS.WritesLocals;
 }
 
 #region Simple
@@ -683,13 +687,51 @@ internal abstract class AssignmentBinaryOp(Location location, DMExpression lhs, 
     /// <param name="endLabel"></param>
     protected abstract void EmitOp(ExpressionContext ctx, DMReference reference, string endLabel);
 
+    public override bool HasSideEffects => true;
+    public override bool ReadsOnlyLocals => false;
+    public override bool WritesLocals => LHS is not (Field or GlobalField or Dereference) || LHS.WritesLocals || RHS.WritesLocals;
+
+    /// <summary>False for an op that evaluates its right side only on some condition (&amp;&amp;=, ||=)</summary>
+    protected virtual bool CanEvaluateRhsFirst => true;
+
+    // True while the right side is on the stack under the reference's operands
+    private bool _rhsPushed;
+
     public override void EmitPushValue(ExpressionContext ctx) {
         string endLabel = ctx.Proc.NewLabelName();
 
-        DMReference reference = LHS.EmitReference(ctx, endLabel);
-        EmitOp(ctx, reference, endLabel);
+        if (CanEvaluateRhsFirst && LHS is Dereference lhs && lhs.NeedsRhsFirst(RHS, ctx.Compiler)) {
+            // BYOND evaluates the right side before the left side's operands (L[i] = i++).
+            // The value then moves up over the operands.
+            RHS.EmitPushValue(ctx);
+            DMReference reference = LHS.EmitReference(ctx, endLabel);
+            var operands = reference.RefType switch {
+                DMReference.Type.Field => 1,
+                DMReference.Type.ListIndex => 2,
+                _ => 0
+            };
+
+            if (operands > 0)
+                ctx.Proc.RaiseValue(operands);
+
+            _rhsPushed = true;
+            try {
+                EmitOp(ctx, reference, endLabel);
+            } finally {
+                _rhsPushed = false;
+            }
+        } else {
+            DMReference reference = LHS.EmitReference(ctx, endLabel);
+            EmitOp(ctx, reference, endLabel);
+        }
 
         ctx.Proc.AddLabel(endLabel);
+    }
+
+    /// <summary>Pushes the right side, unless it is on the stack already</summary>
+    protected void EmitRhs(ExpressionContext ctx) {
+        if (!_rhsPushed)
+            RHS.EmitPushValue(ctx);
     }
 }
 
@@ -700,7 +742,7 @@ internal sealed class Assignment(Location location, DMExpression lhs, DMExpressi
     public override DreamPath? Path => LHS.Path;
 
     protected override void EmitOp(ExpressionContext ctx, DMReference reference, string endLabel) {
-        RHS.EmitPushValue(ctx);
+        EmitRhs(ctx);
         ctx.Proc.Assign(reference);
 
         if (!LHS.ValType.MatchesType(ctx.Compiler, RHS.ValType) && !LHS.ValType.IsUnimplemented) {
@@ -719,7 +761,7 @@ internal sealed class AssignmentInto(Location location, DMExpression lhs, DMExpr
 
     protected override void EmitOp(ExpressionContext ctx, DMReference reference,
         string endLabel) {
-        RHS.EmitPushValue(ctx);
+        EmitRhs(ctx);
         ctx.Proc.AssignInto(reference);
     }
 }
@@ -728,7 +770,7 @@ internal sealed class AssignmentInto(Location location, DMExpression lhs, DMExpr
 internal sealed class Append(Location location, DMExpression lhs, DMExpression rhs) : AssignmentBinaryOp(location, lhs, rhs) {
     protected override void EmitOp(ExpressionContext ctx, DMReference reference,
         string endLabel) {
-        RHS.EmitPushValue(ctx);
+        EmitRhs(ctx);
         ctx.Proc.Append(reference);
     }
 }
@@ -737,7 +779,7 @@ internal sealed class Append(Location location, DMExpression lhs, DMExpression r
 internal sealed class Combine(Location location, DMExpression lhs, DMExpression rhs) : AssignmentBinaryOp(location, lhs, rhs) {
     protected override void EmitOp(ExpressionContext ctx, DMReference reference,
         string endLabel) {
-        RHS.EmitPushValue(ctx);
+        EmitRhs(ctx);
         ctx.Proc.Combine(reference);
     }
 }
@@ -746,7 +788,7 @@ internal sealed class Combine(Location location, DMExpression lhs, DMExpression 
 internal sealed class Remove(Location location, DMExpression lhs, DMExpression rhs) : AssignmentBinaryOp(location, lhs, rhs) {
     protected override void EmitOp(ExpressionContext ctx, DMReference reference,
         string endLabel) {
-        RHS.EmitPushValue(ctx);
+        EmitRhs(ctx);
         ctx.Proc.Remove(reference);
     }
 }
@@ -755,13 +797,15 @@ internal sealed class Remove(Location location, DMExpression lhs, DMExpression r
 internal sealed class Mask(Location location, DMExpression lhs, DMExpression rhs) : AssignmentBinaryOp(location, lhs, rhs) {
     protected override void EmitOp(ExpressionContext ctx, DMReference reference,
         string endLabel) {
-        RHS.EmitPushValue(ctx);
+        EmitRhs(ctx);
         ctx.Proc.Mask(reference);
     }
 }
 
 // x &&= y
 internal sealed class LogicalAndAssign(Location location, DMExpression lhs, DMExpression rhs) : AssignmentBinaryOp(location, lhs, rhs) {
+    protected override bool CanEvaluateRhsFirst => false;
+
     protected override void EmitOp(ExpressionContext ctx, DMReference reference,
         string endLabel) {
         ctx.Proc.JumpIfFalseReference(reference, endLabel);
@@ -772,6 +816,8 @@ internal sealed class LogicalAndAssign(Location location, DMExpression lhs, DMEx
 
 // x ||= y
 internal sealed class LogicalOrAssign(Location location, DMExpression lhs, DMExpression rhs) : AssignmentBinaryOp(location, lhs, rhs) {
+    protected override bool CanEvaluateRhsFirst => false;
+
     protected override void EmitOp(ExpressionContext ctx, DMReference reference,
         string endLabel) {
         ctx.Proc.JumpIfTrueReference(reference, endLabel);
@@ -784,7 +830,7 @@ internal sealed class LogicalOrAssign(Location location, DMExpression lhs, DMExp
 internal sealed class MultiplyAssign(Location location, DMExpression lhs, DMExpression rhs) : AssignmentBinaryOp(location, lhs, rhs) {
     protected override void EmitOp(ExpressionContext ctx, DMReference reference,
         string endLabel) {
-        RHS.EmitPushValue(ctx);
+        EmitRhs(ctx);
         ctx.Proc.MultiplyReference(reference);
     }
 }
@@ -793,7 +839,7 @@ internal sealed class MultiplyAssign(Location location, DMExpression lhs, DMExpr
 internal sealed class DivideAssign(Location location, DMExpression lhs, DMExpression rhs) : AssignmentBinaryOp(location, lhs, rhs) {
     protected override void EmitOp(ExpressionContext ctx, DMReference reference,
         string endLabel) {
-        RHS.EmitPushValue(ctx);
+        EmitRhs(ctx);
         ctx.Proc.DivideReference(reference);
     }
 }
@@ -802,7 +848,7 @@ internal sealed class DivideAssign(Location location, DMExpression lhs, DMExpres
 internal sealed class LeftShiftAssign(Location location, DMExpression lhs, DMExpression rhs) : AssignmentBinaryOp(location, lhs, rhs) {
     protected override void EmitOp(ExpressionContext ctx, DMReference reference,
         string endLabel) {
-        RHS.EmitPushValue(ctx);
+        EmitRhs(ctx);
         ctx.Proc.BitShiftLeftReference(reference);
     }
 }
@@ -811,7 +857,7 @@ internal sealed class LeftShiftAssign(Location location, DMExpression lhs, DMExp
 internal sealed class RightShiftAssign(Location location, DMExpression lhs, DMExpression rhs) : AssignmentBinaryOp(location, lhs, rhs) {
     protected override void EmitOp(ExpressionContext ctx, DMReference reference,
         string endLabel) {
-        RHS.EmitPushValue(ctx);
+        EmitRhs(ctx);
         ctx.Proc.BitShiftRightReference(reference);
     }
 }
@@ -820,7 +866,7 @@ internal sealed class RightShiftAssign(Location location, DMExpression lhs, DMEx
 internal sealed class XorAssign(Location location, DMExpression lhs, DMExpression rhs) : AssignmentBinaryOp(location, lhs, rhs) {
     protected override void EmitOp(ExpressionContext ctx, DMReference reference,
         string endLabel) {
-        RHS.EmitPushValue(ctx);
+        EmitRhs(ctx);
         ctx.Proc.BinaryXorReference(reference);
     }
 }
@@ -829,7 +875,7 @@ internal sealed class XorAssign(Location location, DMExpression lhs, DMExpressio
 internal sealed class ModulusAssign(Location location, DMExpression lhs, DMExpression rhs) : AssignmentBinaryOp(location, lhs, rhs) {
     protected override void EmitOp(ExpressionContext ctx, DMReference reference,
         string endLabel) {
-        RHS.EmitPushValue(ctx);
+        EmitRhs(ctx);
         ctx.Proc.ModulusReference(reference);
     }
 }
@@ -838,7 +884,7 @@ internal sealed class ModulusAssign(Location location, DMExpression lhs, DMExpre
 internal sealed class ModulusModulusAssign(Location location, DMExpression lhs, DMExpression rhs) : AssignmentBinaryOp(location, lhs, rhs) {
     protected override void EmitOp(ExpressionContext ctx, DMReference reference,
         string endLabel) {
-        RHS.EmitPushValue(ctx);
+        EmitRhs(ctx);
         ctx.Proc.ModulusModulusReference(reference);
     }
 }

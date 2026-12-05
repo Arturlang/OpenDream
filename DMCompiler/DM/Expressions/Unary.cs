@@ -5,6 +5,10 @@ namespace DMCompiler.DM.Expressions;
 
 internal abstract class UnaryOp(Location location, DMExpression expr) : DMExpression(location) {
     protected DMExpression Expr { get; } = expr;
+
+    public override bool HasSideEffects => Expr.HasSideEffects;
+    public override bool ReadsOnlyLocals => Expr.ReadsOnlyLocals;
+    public override bool WritesLocals => Expr.WritesLocals;
 }
 
 // -x
@@ -70,6 +74,10 @@ internal sealed class BinaryNot(Location location, DMExpression expr) : UnaryOp(
 }
 
 internal abstract class AssignmentUnaryOp(Location location, DMExpression expr) : UnaryOp(location, expr) {
+    public override bool HasSideEffects => true;
+    public override bool ReadsOnlyLocals => false;
+    public override bool WritesLocals => Expr is not (Field or GlobalField or Dereference) || Expr.WritesLocals;
+
     protected abstract void EmitOp(DMProc proc, DMReference reference);
 
     public override void EmitPushValue(ExpressionContext ctx) {
