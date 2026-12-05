@@ -9,6 +9,7 @@ using OpenDreamRuntime.Rendering;
 using OpenDreamRuntime.Resources;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Network.Messages;
+using Robust.Server.GameStates;
 using Robust.Shared.Enums;
 using Robust.Shared.Map;
 using Robust.Shared.Player;
@@ -190,6 +191,24 @@ public sealed partial class DreamConnection {
             if(!preserveKey)
                 newMob.Key = Key;
         }
+
+        SendMob(oldMob);
+    }
+
+    /// <summary>
+    /// The client must know its mob also when client.eye is another atom (a pod that holds the mob, a camera): the
+    /// mob's verbs and see_invisible apply. The mob is always sent to this client, as BYOND always knows it.
+    /// </summary>
+    private void SendMob(DreamObjectMob? oldMob) {
+        if (Session == null || Client == null)
+            return;
+
+        var pvs = _entityManager.System<PvsOverrideSystem>();
+        if (oldMob != null && _entityManager.EntityExists(oldMob.Entity))
+            pvs.RemoveSessionOverride(oldMob.Entity, Session);
+        if (_mob != null && _entityManager.EntityExists(_mob.Entity))
+            pvs.AddSessionOverride(_mob.Entity, Session);
+        SendClientInfoUpdate();
     }
 
     public void UpdateStat() {
@@ -224,7 +243,8 @@ public sealed partial class DreamConnection {
             ShowPopupMenus = Client!.ShowPopupMenus,
             CursorResource = Client!.CursorIcon?.Id ?? 0,
             Fps = Client!.Fps,
-            ClientColor = Client!.Color
+            ClientColor = Client!.Color,
+            Mob = _mob != null && _entityManager.EntityExists(_mob.Entity) ? _entityManager.GetNetEntity(_mob.Entity) : NetEntity.Invalid
         };
 
         Session?.Channel.SendMessage(msg);

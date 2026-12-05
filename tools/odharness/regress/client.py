@@ -403,6 +403,59 @@ def run_contextmenu(case, golden):
         return [f"{case}: probe: {e}"]
 
 
+def run_eyepod(case, golden):
+    """client.eye on the obj that holds the mob (scenes/eyepod; TGMC's cryo pod, playtest T10). OD took the eye as the
+    client's mob: in the pod the right-click menu listed objects with no verbs (no sight data), and an "in usr" verb
+    of a held item and the mob's own verbs could not be used. BYOND offers them all."""
+    p = Probe("odprobe")
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    events.unlink(missing_ok=True)
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    fails = []
+
+    def log():
+        return events.read_text("utf-8", "replace").splitlines() if events.exists() else []
+
+    def wait_line(line, timeout=3.0):
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            if line in log():
+                return True
+            time.sleep(0.05)
+        return False
+
+    def crate_verbs(at, label):
+        m = p.context(*at)
+        items = m.get("items") or []
+        if "crate" not in items:
+            fails.append(f"{case}: {label}: menu entries {items}, no crate")
+        else:
+            got = p.context_item(items.index("crate")).get("verbs")
+            if got != ["Kick"]:
+                fails.append(f"{case}: {label}: verbs of the crate {got}, BYOND ['Kick']")
+        p.context_close()
+
+    try:
+        s = p.wait_ready()
+        cx, cy = s["width"] / 2, s["height"] / 2
+        if not wait_line("ready", 5):
+            return [f"{case}: no Login"]
+        crate_verbs((cx, cy - 32), "on the floor")
+        p.command("enter-pod")
+        if not wait_line("in pod"):
+            return fails + [f"{case}: Enter Pod did not run: {log()}"]
+        time.sleep(0.3)
+        # The eye is the pod at (7,6): the crate at (6,7) is one tile left and one up
+        crate_verbs((cx - 32, cy - 32), "in the pod")
+        for verb, line in (("use-tool", "tool"), ("ping-me", "ping")):
+            p.command(verb)
+            if not wait_line(line, 1.5):
+                fails.append(f"{case}: in the pod, the command {verb} did not run (BYOND runs it)")
+        return fails
+    except ProbeError as e:
+        return fails + [f"{case}: probe: {e}"]
+
+
 def run_menuclose(case, golden):
     """Clicks while the right-click menu is open (scenes/menuclose), sent through the input manager as OS mouse
     buttons. OD's menu took every click outside it and did nothing: a left click left it open, a right click on
@@ -2476,7 +2529,7 @@ def run_screenrange(case, golden):
 CASES = {"screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
-         "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
+         "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
          "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
          "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
