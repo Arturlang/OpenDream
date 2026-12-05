@@ -34,6 +34,8 @@ internal static class PromptTestHook {
         OpenPrompts.Remove(prompt);
     }
 
+    public static PromptWindow? Find(int testId) => OpenPrompts.Find(p => p.TestId == testId);
+
     public static void FrameUpdate(float deltaSeconds, IConfigurationManager cfg, IResourceManager resources) {
         var dir = cfg.GetCVar(OpenDreamCVars.TestPromptDir);
         if (string.IsNullOrWhiteSpace(dir))

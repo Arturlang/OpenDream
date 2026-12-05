@@ -169,6 +169,22 @@ class Probe:
         """Keys to the focused control, SendKeys syntax ({ESC}, ^{ENTER}, letters)"""
         return self.send("keys", text)
 
+    def js_eval(self, control, expr, timeout=5.0):
+        """The value of a JS expression (as text) in a browser control or browse() popup page"""
+        tag = f"{os.getpid()}-{next(self._ids)}"
+        script = ("(function(){var v;try{v=String(" + expr + ")}catch(e){v='ERROR '+e}"
+                  "(new Image()).src='byond://odlog?text='+encodeURIComponent('probe:" + tag + " '+v)})()")
+        self.send("js", control, script)
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            for r in self.send("jsreplies")["replies"]:
+                ctl, _, rest = r.partition(" ")
+                rtag, _, value = rest.partition(" ")
+                if rtag == tag:
+                    return value
+            time.sleep(0.05)
+        raise ProbeError(f"no answer from the page of {control} in {timeout}s")
+
     def winget(self, control, prop):
         """The client's winget value, as text"""
         return self.send("winget", control, prop).get("value")

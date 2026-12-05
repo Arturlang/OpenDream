@@ -2220,12 +2220,81 @@ def run_screenrange(case, golden):
             time.sleep(0.1)
         if not text.startswith("click 9:"):
             fails.append(f"{case}: a click on tile 6 gave {text.strip() or 'no Click()'}, want screen-loc 9:..")
+def prompts_now():
+    """The open prompts of the scene client (prompt hook's prompts.json)"""
+    f = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / slot_name("odprompt") / "prompts.json"
+    try:
+        return json.loads(f.read_text("utf-8")).get("prompts", [])
+    except (OSError, ValueError):
+        return []
+
+
+def run_dblclick(case, golden):
+    """Double clicks (scenes/dblclick), sent as OS mouse buttons through the input manager (probe mouseat).
+    T21: a double click on an item of an input() list chooses it, as BYOND's list box; two clicks 0.7 s apart only
+    select. OD needed OK. G1: a page in a browser gets dblclick, and click events with detail 1 then 2 (TGUI lists
+    choose on dblclick); OD sent every press to CEF with a click count of 1."""
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    events.unlink(missing_ok=True)
+    p = Probe("odprobe")
+    odh("scene", case, 500, 400, "--od-only", "--wait", 0, *SCENE_CVARS)
+    fails = []
+    try:
+        p.wait_ready()
+
+        def open_list():
+            p.command("pick")
+            end = time.time() + 5
+            while time.time() < end:
+                for pr in prompts_now():
+                    if pr.get("type") == "ListPrompt":
+                        box = next(c for c in pr["controls"] if c[0] == "ListBox")
+                        return pr["id"], box
+                time.sleep(0.05)
+            raise ProbeError("no list prompt in 5 s")
+
+        def picked(timeout):
+            end = time.time() + timeout
+            while time.time() < end:
+                text = events.read_text("utf-8", "replace") if events.exists() else ""
+                if text.strip():
+                    return text.strip()
+                time.sleep(0.05)
+            return ""
+
+        # Two clicks 0.7 s apart on "gamma": selected, not chosen
+        pid, box = open_list()
+        x, row = box[2] + 40, lambda i: box[3] + 15 * i + 8
+        p.send("mouseat", f"prompt:{pid}", x, row(2), "left")
+        time.sleep(0.7)
+        p.send("mouseat", f"prompt:{pid}", x, row(2), "left")
+        if picked(1):
+            fails.append(f"{case}: two clicks 0.7 s apart chose: {events.read_text()!r}")
+        sel = next((pr.get("selected") for pr in prompts_now() if pr["id"] == pid), None)
+        if sel != 2:
+            fails.append(f"{case}: after two slow clicks on gamma the selected item is {sel}, want 2 (a second click "
+                         f"must not take the selection away)")
+        p.send("mouseat", f"prompt:{pid}", x, row(1), "left", 2)
+        got = picked(3)
+        if got != "pick=beta;":
+            fails.append(f"{case}: a double click on beta gave {got!r}, want 'pick=beta;' (the list takes it, as OK)")
+
+        # The browse() popup's page
+        end = time.time() + 10
+        while time.time() < end and not any(x["name"] == "dbltest" and x["drawn"] for x in p.popups()):
+            time.sleep(0.1)
+        p.send("mouseat", "dbltest", 100, 80, "left", 2)
+        time.sleep(0.5)
+        page = p.js_eval("dbltest", "clicks + '/' + dbl + '/' + details.join(',')")
+        if page != "2/1/1,2":
+            fails.append(f"{case}: page events after a double click (clicks/dblclick/details) {page!r}, want '2/1/1,2'")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
 
 
 CASES = {"screenrange": run_screenrange, "keynames": run_keynames,"decalflicker": run_decalflicker,"tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+CASES = {"dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "menuclose": run_menuclose,

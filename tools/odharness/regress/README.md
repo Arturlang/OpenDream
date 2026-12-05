@@ -53,6 +53,7 @@ Output and server logs are in `out/regress/<case>/`.
 | `menuclose` | `scenes/menuclose`: the right-click menu open on a crate, then clicks through the probe's `mouse` (as OS buttons): a left click outside, a right click on a barrel, a right click where nothing is listed, Esc, a verb picked, a left click outside the open verb submenu, a lost window focus. | The menu took every press outside it and did nothing (MouseFilter Stop, set so it gets keys): a left click left it open, a right click elsewhere opened no new menu, and a lost focus left it open. A left click outside now only closes it (Windows menu rule, not recorded on BYOND); a right click elsewhere opens the new menu at once. |
 | `browsersc` | `scenes/browsersc`, 50 ms server lag: a page asks for a browse_rsc file made as TGMC makes its spritesheets (fcopy_rsc, then fdel), a file that never comes (8 times), and a file sent just before the ask. | The fcopy_rsc entry was empty, so TGMC's chat stylesheet never came; each ask for a missing file blocked the browser IO thread 100 ms; a file on its way gave 404 at once. |
 | `decalflicker` | `scenes/decalflicker`: turned and scaled floor decals, a mob that walks; window 704x704 (map at 2x). 60 frames; each must be the frame before moved by whole pixels (magenta marks give the move). | The map was drawn from the eye's place to a part of a pixel during a glide; turned sprites (TGMC blood and oil) are sampled bilinear, so their edges changed each frame: decals flickered while walking. |
+| `dblclick` | `scenes/dblclick`: an input() list and a browse() popup, double clicks through the probe's `mouseat` (OS mouse buttons through the input manager). | T21: a double click on an item of an input() list did nothing (BYOND takes it, as OK) and a second click took the selection away. G1: the browser got each press with a click count of 1, so pages (TGUI lists) had no dblclick. |
 
 The test probe (`../probe.py`, `OpenDreamClient/Interface/TestProbeHook.cs`) is on when the client has
 `--cvar opendream.test_probe_dir=<name>`. `screen` dumps every sprite of a frame with its rect, `pick x y`
@@ -60,3 +61,7 @@ gives the atom under a point, `hover x y` does the same mouse move a real cursor
 sends a button press and release through the input manager at a set place (engine `IInputManager.TestMousePosition`),
 so open menus and other modals see it first; `press`, `release` and `context` go to the map directly.
 `window_focus true|false` sends the main window a focus change as the OS does (engine `IClyde.TestWindowFocus`).
+`mouse x y left shift` holds shift (or ctrl, alt) for the click. `mouseat TARGET x y left|right [n]` sends n presses
+(2 is a double click) the same way at a point of another control: `prompt:<id>` (an input() or alert() window,
+ids from the prompt hook's prompts.json), a browse() popup id, or a skin element id. `Probe.js_eval(control, expr)`
+gives a JS expression's value in a browser control's or popup's page (the page answers through byond://odlog).

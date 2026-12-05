@@ -1,0 +1,3 @@
+// Double clicks: an item of an input() list (BYOND takes it, as OK) and a browser page (dblclick event)
+#include "skin.dmf"
+#include "scene.dm"
