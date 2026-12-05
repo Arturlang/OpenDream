@@ -98,10 +98,18 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
                 source = _audioSystem.PlayEntity(stream, atomEntity.Value, null, audioParams);
                 logEntry.Mode = "atom";
             }
-        } else if (soundData.OffsetPosition != default && _playerManager.LocalEntity is { } listener) {
-            // A 3D sound without an atom: placed relative to the player. TGMC plays nearly all sounds this way.
-            source = _audioSystem.PlayStatic(stream, new EntityCoordinates(listener, offset), null, audioParams);
-            logEntry.Mode = "listener_static";
+        } else if (soundData.OffsetPosition != default) {
+            // A 3D sound without an atom: x/y/z from the listener, on the listener's axes. TGMC plays nearly all
+            // sounds this way. Not placed on the map: the engine's listener is 5 units under the map.
+            source = _audioSystem.PlayGlobal(stream, null, audioParams);
+            if (source != null) {
+                var component = source.Value.Component;
+                _audioSystem.SetPosition3D(component, SoundSettings.ListenerOffset(soundData.OffsetPosition), true);
+                component.ReferenceDistance = SoundSettings.FullVolumeDistance(soundData.Falloff);
+                component.MaxDistance = SoundMaxDistance;
+            }
+
+            logEntry.Mode = "listener_relative";
         } else {
             source = _audioSystem.PlayGlobal(stream, null, audioParams);
             logEntry.Mode = "global";

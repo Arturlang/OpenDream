@@ -36,6 +36,12 @@ public static class SoundSettings {
     /// </summary>
     public static Vector2 MapOffset(Vector3 soundOffset) => new(soundOffset.X, soundOffset.Z);
 
+    /// <summary>
+    /// sound.x/y/z on OpenAL's listener axes (x right, y up, z back). BYOND: x right, y up, z ahead.
+    /// TGMC: x = dx, y = 1, z = dy, so a sound one tile east is 45 degrees right, and at its own tile 1 away.
+    /// </summary>
+    public static Vector3 ListenerOffset(Vector3 soundOffset) => new(soundOffset.X, soundOffset.Y, -soundOffset.Z);
+
     /// <summary>BYOND's sound.environment presets 0 to 25, in order (the EAX list)</summary>
     public static readonly ReverbProperties[] EnvironmentPresets = [
         ReverbPresets.Generic, ReverbPresets.PaddedCell, ReverbPresets.Room, ReverbPresets.Bathroom,

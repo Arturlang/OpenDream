@@ -33,6 +33,8 @@ public sealed class SoundSettingsTests {
     public void ZIsNorth() {
         // TGMC: x = dx, z = dy, y = 1 (height)
         Assert.That(SoundSettings.MapOffset(new Vector3(3, 1, -2)), Is.EqualTo(new Vector2(3, -2)));
+        // OpenAL's listener looks down -z: BYOND's z (ahead) is -z there; y stays up
+        Assert.That(SoundSettings.ListenerOffset(new Vector3(3, 1, -2)), Is.EqualTo(new Vector3(3, 1, 2)));
     }
 
     [Test]
