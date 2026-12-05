@@ -98,6 +98,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     private readonly Dictionary<BlendMode, ShaderInstance> _blendModeInstances;
 
+    /// <summary>Keep-together groups being drawn into their texture now (they can nest)</summary>
+    private int _keepTogetherDepth;
+
     private IRenderTexture? _mouseMapRenderTarget;
     private IRenderTexture? _baseRenderTarget;
     private readonly Dictionary<string, MapControlRenderState> _mapControlRenderStates = new();
@@ -1220,6 +1223,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     public ShaderInstance GetBlendAndColorShader(RendererMetaData iconMetaData, bool ignoreColor = false, bool useOverlayMode = false) {
         BlendMode blendMode = useOverlayMode ? BlendMode.Overlay : iconMetaData.BlendMode;
+        // BLEND_INSET_OVERLAY works in a keep-together group; elsewhere it is BLEND_OVERLAY
+        if (blendMode == BlendMode.InsertOverlay && _keepTogetherDepth == 0)
+            blendMode = BlendMode.Overlay;
 
         ColorMatrix colorMatrix;
         if (ignoreColor)
@@ -1998,12 +2004,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // The group's filters are applied to the group texture later, so not to the main icon in it (an outline
         // was drawn twice: around the group and again around the main icon).
         iconMetaData.NoFilters = true;
+        _keepTogetherDepth++;
         handle.RenderInRenderTarget(tempTexture, () => {
             foreach (RendererMetaData ktItem in ktItems) {
                 //draw relative to the main icon, which sits ktOffset tiles into the KT render target
                 DrawIcon(handle, tempTexture.Size, ktItem, -iconMetaData.Position + ktOffset);
             }
         }, Color.Black.WithAlpha(0));
+        _keepTogetherDepth--;
         iconMetaData.NoFilters = false;
 
         //but keep the handle to the final KT group's render target so we don't override it later in the render cycle
