@@ -41,7 +41,16 @@
 			client.images += shown
 			animate(shown, color = "#00ff00", time = 3, loop = 2)
 			animate(color = null, time = 3)
+			var/turf/T = locate(5, 7, 1)
+			var/image/floor = image(loc = T)
+			floor.appearance = T.appearance
+			floor.name = "floorcopy"
+			floor.override = TRUE
+			animate(floor, color = "#00ff00", time = 3, loop = 2)
+			animate(color = null, time = 3)
+			client.images += floor
 			sleep(10)
 			client.images -= flash
 			client.images -= shown
+			client.images -= floor
 			sleep(10)

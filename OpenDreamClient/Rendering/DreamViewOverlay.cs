@@ -1702,7 +1702,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
             tValue = 0;
             //pass the turf coords for client.images lookup
             Vector3 turfCoords = new Vector3(tileRef.X, tileRef.Y, (int) worldPos.MapId);
-            _turfSortId = -1 - ((tileRef.Y & 0xFFFF) << 14 | (tileRef.X & 0x3FFF));
+            // TOPDOWN: from the north-east. SIDE_MAP: rows from the north, in a row from the west (BYOND 516)
+            var sortX = _interfaceManager.MapFormat == MapFormat.Side ? 0x3FFF - (tileRef.X & 0x3FFF) : tileRef.X & 0x3FFF;
+            _turfSortId = -1 - ((tileRef.Y & 0xFFFF) << 14 | sortX);
             ProcessIconComponents(TurfIconToDraw(tilePos, worldPos.MapId, (uint)tileRef.Tile.TypeId), worldPos.Position - Vector2.One, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis, turfCoords: turfCoords, flick: flick);
         }
 

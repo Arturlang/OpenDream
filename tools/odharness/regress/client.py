@@ -2858,10 +2858,13 @@ def run_imageanim(case, golden):
     fails = []
     try:
         p.wait_ready()
-        green = {"flash": 0, "shown": 0}
-        seen = {"flash": 0, "shown": 0}
+        names = ("flash", "shown", "floorcopy")
+        green = dict.fromkeys(names, 0)
+        seen = dict.fromkeys(names, 0)
+        looks = 0
         t0 = time.time()
         while time.time() - t0 < 4.5:
+            looks += 1
             for sp in p.screen()["sprites"]:
                 name = sp.get("name")
                 if name in seen:
@@ -2870,13 +2873,50 @@ def run_imageanim(case, golden):
                     if c[0] < 0.6 and c[1] > 0.9:
                         green[name] += 1
             time.sleep(0.03)
-        for name in seen:
+        for name in names:
             if not seen[name]:
                 fails.append(f"{case}: {name} never drawn")
             elif not green[name]:
                 fails.append(f"{case}: {name} drawn in {seen[name]} looks, never green (no flash)")
+            elif seen[name] < seen["shown"] * 0.6:
+                # All three are in client.images for the same 1 s of each 2 s
+                fails.append(f"{case}: {name} drawn in {seen[name]} of {looks} looks, shown in {seen['shown']}")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def run_turfoutline(case, golden):
+    """TGMC order on a floor (T3, scenes/turfoutline -D SIDE): an override copy of a turf with a 1 px outline. In
+    SIDE_MAP BYOND 516 shows the ring's north and west edges (scene shot): rows from the north, and in a row the
+    west turf first. OD drew a row from the east (the TOPDOWN order), so the ring showed its north and east edges.
+    Checked by draw order (probe screen): the west turf before the copy, the east turf after it."""
+    p = Probe("odprobe")
+    odh("scene", case, 300, 300, "--od-only", "--wait", 0, "--cvar", p.cvar, "-D", "SIDE")
+    try:
+        s = p.wait_ready(timeout=20)
+        for _ in range(40):
+            if any(x["name"] == "copy" for x in s["sprites"]):
+                break
+            time.sleep(0.1)
+            s = p.screen()
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    order = [(x["name"], round(x["x"]), round(x["y"])) for x in s["sprites"]]
+    copy = next((o for o in order if o[0] == "copy"), None)
+    if not copy:
+        return [f"{case}: copy not drawn"]
+    at = order.index(copy)
+    cx, cy = copy[1] + 1, copy[2] + 1  # the ring makes the copy 1 px bigger on each side
+    west = next((i for i, o in enumerate(order) if o == ("turf", cx - 32, cy)), None)
+    east = next((i for i, o in enumerate(order) if o == ("turf", cx + 32, cy)), None)
+    fails = []
+    if west is None or east is None:
+        return [f"{case}: neighbour turfs not found near {cx},{cy}"]
+    if west > at:
+        fails.append(f"{case}: west turf drawn after the copy ({west} > {at}): the ring's west edge hidden, BYOND shows it")
+    if east < at:
+        fails.append(f"{case}: east turf drawn before the copy ({east} < {at}): the ring's east edge shown, BYOND hides it")
     return fails
 
 
@@ -3090,7 +3130,7 @@ def run_soundcheck(case, golden):
     return fails
 
 
-CASES = {"imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+CASES = {"turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
