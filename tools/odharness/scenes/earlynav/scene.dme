@@ -1,0 +1,3 @@
+// A browse() popup whose page asks to be shown from its head, before its first paint (T32)
+#include "skin.dmf"
+#include "scene.dm"
