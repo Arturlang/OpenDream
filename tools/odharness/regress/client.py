@@ -1006,6 +1006,34 @@ def run_firesmoke(case, golden):
     return [f"{case}: smoke at {s['mean_y']:.1f} px on average, it does not rise" for s in live if s["mean_y"] < 10]
 
 
+def run_pixelparallel(case, golden):
+    """Two animate() calls in one tick with ANIMATION_PARALLEL | ANIMATION_CONTINUE, one of pixel_x and one of
+    pixel_y (scenes/projectile -D CHAIN, every 3 s). BYOND (film) runs both at once: the dot goes up and right. OD
+    kept pixel_x and pixel_y as one animated var, so the pixel_y step took pixel_x to its end at once and the dot went
+    only up. The dot must be seen between both ends of x and y at the same time."""
+    p = Probe("odprobe")
+    odh("scene", "projectile", 480, 480, "--od-only", "--wait", 0, "-D", "CHAIN", "--cvar", p.cvar)
+    pts = []
+    try:
+        p.wait_ready()
+        t_end = time.time() + 3.5
+        while time.time() < t_end:
+            for s in p.screen()["sprites"]:
+                if s.get("icon_state") == "bullet":
+                    pts.append((s["x"], s["y"]))
+            time.sleep(0.01)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    if not pts:
+        return [f"{case}: no dot seen"]
+    xs, ys = [x for x, _ in pts], [y for _, y in pts]
+    if max(xs) - min(xs) < 48 or max(ys) - min(ys) < 48:
+        return [f"{case}: the dot did not move 64 px both ways (x {min(xs)}..{max(xs)}, y {min(ys)}..{max(ys)})"]
+    both = [1 for x, y in pts if min(xs) + 8 < x < max(xs) - 8 and min(ys) + 8 < y < max(ys) - 8]
+    print(f"  {case}: {len(both)} of {len(pts)} samples on the way in x and y at once")
+    return [] if len(both) >= 3 else [f"{case}: the dot moved one way at a time ({len(both)} samples between both ends)"]
+
+
 def run_projectile(case, golden):
     """/tg/ projectiles (G12, scenes/projectile): animate_movement = NO_STEPS; each tick the bullet steps a tile, sets
     pixel_x/y back by a tile and animates to its place. OD glided the step (it had no animate_movement), so the
@@ -2605,7 +2633,7 @@ def run_screenrange(case, golden):
 
 
 CASES = {"screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
-         "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "turfeye": run_turfeye,
+         "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
