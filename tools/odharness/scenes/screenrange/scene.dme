@@ -1,0 +1,2 @@
+// A screen object stretched over tiles ("a to b" screen_loc), as TGMC's storage slots: every tile takes clicks.
+#include "scene.dm"

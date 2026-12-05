@@ -197,9 +197,16 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             var colorB = (byte)((hash >> 16) & 0xFF);
             Color targetColor = new Color(colorR, colorG, colorB); //TODO - this could result in mis-clicks due to hash-collision since we ditch a whole byte.
             overlay.MouseMapLookup[targetColor] = sprite;
-            handle.SetTransform(DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, pos, textureSize, renderTargetSize, pivot));
-            // Pre-encode: the readback compares raw bytes against MouseMapLookup keys
-            handle.DrawTextureRect(texture, new Box2(Vector2.Zero, textureSize), Color.ToSrgb(targetColor));
+            // A stretched "a to b" screen_loc is one sprite with a repeat count: each tile takes clicks, as each is
+            // drawn (TGMC's storage slots are one "4:16,2:16 to 9:16,2:16" object; only its first slot took clicks)
+            for (int tileX = 0; tileX < sprite.RepeatX; tileX++) {
+                for (int tileY = 0; tileY < sprite.RepeatY; tileY++) {
+                    var tilePos = pos + new Vector2(textureSize.X * tileX, textureSize.Y * tileY);
+                    handle.SetTransform(DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, tilePos, textureSize, renderTargetSize, pivot));
+                    // Pre-encode: the readback compares raw bytes against MouseMapLookup keys
+                    handle.DrawTextureRect(texture, new Box2(Vector2.Zero, textureSize), Color.ToSrgb(targetColor));
+                }
+            }
         }
     }
 }
