@@ -26,6 +26,10 @@ internal sealed class ControlChild(ControlDescriptor controlDescriptor, ControlW
 
         leftWindow?.RegisterAsEmbeddedPane();
         rightWindow?.RegisterAsEmbeddedPane();
+        if (leftWindow != null)
+            leftWindow.HostWindow = Window;
+        if (rightWindow != null)
+            rightWindow.HostWindow = Window;
 
         _splitter.Left = leftWindow?.UIElement;
         _splitter.Right = rightWindow?.UIElement;

@@ -43,6 +43,9 @@ public sealed partial class ControlWindow : InterfaceControl {
 
     private string _currentStatus = string.Empty;
 
+    /// <summary>The window whose child or tab control shows this pane, if any. Status text goes up to it.</summary>
+    public ControlWindow? HostWindow { get; set; }
+
     public ControlWindow(WindowDescriptor windowDescriptor) : base(windowDescriptor, null) {
         IoCManager.InjectDependencies(this);
     }
@@ -468,7 +471,10 @@ public sealed partial class ControlWindow : InterfaceControl {
         base.SetProperty(property, value, manualWinset);
     }
 
-    // TODO: This needs to bubble up through to parent windows
+    /// <summary>
+    /// The status text (the name of the atom under the mouse) changed. A window with no on-status command passes it
+    /// up to the window it is a pane of: /tg/'s map is in pane map_screen, and mapwindow's on-status fills its status bar.
+    /// </summary>
     public void SetStatus(string status) {
         if (_currentStatus == status)
             return;
@@ -476,8 +482,11 @@ public sealed partial class ControlWindow : InterfaceControl {
         _currentStatus = status;
 
         var onStatusCommand = WindowDescriptor.OnStatus.AsRaw();
-        if (string.IsNullOrWhiteSpace(onStatusCommand))
+        if (string.IsNullOrWhiteSpace(onStatusCommand)) {
+            if (HostWindow != null && HostWindow != this)
+                HostWindow.SetStatus(status);
             return;
+        }
 
         onStatusCommand = onStatusCommand.Replace("[[*]]", new DMFPropertyString(status).AsArg());
         InterfaceManager.RunCommand(onStatusCommand);

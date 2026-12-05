@@ -508,6 +508,33 @@ def run_menuclose(case, golden):
     return fails
 
 
+def run_statusbubble(case, golden):
+    """G5: the name of the atom under the mouse goes to the status bar. /tg/'s map is in pane map_screen, which has
+    no on-status; mapwindow, the pane that shows it, has on-status '.winset "status_bar.text=[[*]]"'. OD ran only the
+    map's own window's on-status, so /tg/'s status bar stayed empty. Now a window with no on-status passes the text up
+    to the window whose child or tab shows it."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    fails = []
+    try:
+        s = p.wait_ready()
+        cx, cy = s["width"] / 2, s["height"] / 2
+        for at, want in [((cx + 32, cy), "crate"), ((cx, cy + 32), "floor"), ((cx + 32, cy), "crate")]:
+            p.hover(*at)
+            got = None
+            t0 = time.time()
+            while time.time() - t0 < 2:
+                got = p.send("winget", "status_bar", "text").get("value")
+                if got == want:
+                    break
+                time.sleep(0.05)
+            if got != want:
+                fails.append(f"{case}: mouse on the {want}: status_bar.text {got!r}, want {want!r}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def run_sayfocus(case, golden):
     """A hidden skin window shown with winset takes keyboard focus, as BYOND (scenes/sayfocus, TGMC's say box). OD
     showed the window but left focus on the map: T opened the say box, but keys still moved the mob and Esc did
@@ -2449,7 +2476,7 @@ def run_screenrange(case, golden):
 CASES = {"screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
-         "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "menuclose": run_menuclose,
+         "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
          "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
          "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
