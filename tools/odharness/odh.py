@@ -69,6 +69,11 @@ def alive(pid):
 
 def spawn(args, log, cwd, env=None):
     OUT.mkdir(exist_ok=True)
+    # ODH_BACKGROUND=1: OD client windows do not take the focus or come to the front (engine env
+    # ROBUST_WINDOW_BACKGROUND). For tests that run while the user works; real key or click helpers still
+    # bring the window to the front themselves.
+    if os.environ.get("ODH_BACKGROUND") == "1":
+        env = {**(env or {}), "ROBUST_WINDOW_BACKGROUND": "1"}
     if env:
         env = {**os.environ, **env}
     f = open(log, "w", encoding="utf-8", errors="replace")
