@@ -19,6 +19,8 @@ internal sealed class DMObject(DMCompiler compiler, int id, DreamPath path, DMOb
     public readonly Dictionary<string, DMVariable> Variables = new();
     public readonly Dictionary<string, int> GlobalVariables = new();
     public readonly Dictionary<string, DMVariable> VariableOverrides = new();
+    /// <summary>Overrides set by the game's code: DMStandard's own override of the same var does not replace them</summary>
+    public readonly HashSet<string> CodeOverrides = new();
     public readonly HashSet<string> TmpVariables = new();
     public readonly HashSet<string> ConstVariables = new();
     /// <summary>
