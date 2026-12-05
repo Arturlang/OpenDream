@@ -2220,6 +2220,63 @@ def run_paintstall(case, golden):
     return fails
 
 
+def run_uifocus(case, golden):
+    """T24 (TGMC: windows that open do not take the keys, e.g. View Variables and tgui_input_text). scenes/uifocus.
+    A page that focuses its text box itself (VV on load, TGUI from a timer) must get the typed text at once, and after
+    the TGUI input closes (winset map focus) the keys move the mob. OD gave the web view the keyboard, but the OS
+    text input was started only when CEF asked for a virtual keyboard, which it does for a click in a text box, not
+    for focus() from script: so arrows and Enter worked, typed letters went nowhere until the user clicked the box."""
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    events.unlink(missing_ok=True)
+    p = Probe("odprobe")
+    odh("scene", case, 500, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+
+    def wait_event(want, secs=4):
+        end = time.time() + secs
+        text = ""
+        while time.time() < end:
+            text = events.read_text("utf-8", "replace") if events.exists() else ""
+            if want in text:
+                return None
+            time.sleep(0.05)
+        return text.strip().replace("\n", " | ")
+
+    def wait_focus(want, secs=4):
+        end, got = time.time() + secs, {}
+        while time.time() < end:
+            got = p.focus()
+            if got.get("focus") == want and (want is None or got.get("text_input")):
+                return None
+            time.sleep(0.05)
+        return got
+
+    fails = []
+    try:
+        p.wait_ready()
+        for verb, ctl, typed, want in (("vv", "vv.browser", "abc", "vvtext abc"), ("tgin", "tgin.browser", "xyz", "tgtext xyz")):
+            p.command(verb)
+            if (got := wait_focus(ctl)) is not None:
+                fails.append(f"{case}: {verb}: focus {got}, want {ctl} with OS text input on")
+                continue
+            # The page's own focus() must have reached the box before the keys (TGUI's is from a timer)
+            for _ in range(40):
+                if p.js_eval(ctl.split(".")[0], "document.activeElement.tagName") in ("INPUT", "TEXTAREA"):
+                    break
+                time.sleep(0.05)
+            p.keys(typed + "{ENTER}")
+            if (got := wait_event(want)) is not None:
+                fails.append(f"{case}: {verb}: typed '{typed}' and Enter, events {got!r}, want '{want}'")
+        # The TGUI input closed and gave focus to the map: the arrow keys move the mob
+        if (got := wait_focus(None)) is not None:
+            fails.append(f"{case}: after the TGUI input closed: focus {got}, want none (the map)")
+        p.keys("{UP}")
+        if (got := wait_event("moved north")) is not None:
+            fails.append(f"{case}: Up after the TGUI input closed did not move the mob (events {got!r})")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def run_tguifirst(case, golden):
     """A popup that shows itself as TGUI does (scenes/tguifirst): hidden, is-visible, then size and pos after a winget.
     Each drawn frame must show a page frame of the popup's size, and the popup must show at its final size. The first
@@ -2760,7 +2817,7 @@ def run_filteranim(case, golden):
     return fails
 
 
-CASES = {"imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+CASES = {"uifocus": run_uifocus, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,

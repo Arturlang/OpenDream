@@ -447,7 +447,11 @@ internal static class TestProbeHook {
                     }
                     case "focus":
                         // The skin control ("window.control") that has keyboard focus, or the UI type, or null
-                        Write(resources, root, id, new() { ["focus"] = FocusedControl(interfaceManager) });
+                        // text_input: the OS sends typed text to the focused control's window (SDL text input on)
+                        Write(resources, root, id, new() {
+                            ["focus"] = FocusedControl(interfaceManager),
+                            ["text_input"] = IoCManager.Resolve<Robust.Client.UserInterface.IUserInterfaceManager>().KeyboardFocused?.Root?.Window?.TextInputActive ?? false
+                        });
                         break;
                     case "context_close":
                         systems.GetEntitySystem<MouseInputSystem>().ContextMenu.CloseAll();
