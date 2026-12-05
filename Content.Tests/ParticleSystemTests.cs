@@ -56,4 +56,18 @@ public sealed class ParticleSystemTests {
         Assert.That(b, Is.EqualTo(a).Within(0.01));
         Assert.That(a, Is.GreaterThan(4), "friction slows the particle, it does not stop it in a tick");
     }
+
+    [Test]
+    public void NewParticleHasItsFade() {
+        // TGMC shuttle dust: lifespan 8, fade 50. A new particle was drawn for a frame at full alpha.
+        var args = new ParticleSystemArgs(() => null, new Vector2i(500, 500), 1, 1) {
+            Lifespan = () => 8,
+            Fadeout = () => 50
+        };
+        var system = new ParticleSystem(args);
+        system.FrameUpdate(new FrameEventArgs(0.1f)); // spawns, not stepped yet
+
+        var alpha = system.ActiveParticleColors().Single().A;
+        Assert.That(alpha, Is.EqualTo(8f / 50f).Within(0.01));
+    }
 }

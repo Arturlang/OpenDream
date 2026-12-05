@@ -94,11 +94,7 @@ public sealed class ParticleSystem {
                     p.Rotation += p.Spin;
                 }
 
-                p.Color = _args.Color?.Invoke(p.Lifespan > 0 ? p.Lifetime / p.Lifespan : 0) ?? Color.White;
-                if (p.Fadein > p.Lifetime)
-                    p.Color.A *= Math.Clamp(p.Lifetime / p.Fadein, 0, 1);
-                if (p.Fadeout > p.Lifespan - p.Lifetime)
-                    p.Color.A *= Math.Clamp((p.Lifespan - p.Lifetime) / p.Fadeout, 0, 1);
+                ApplyColor(ref p);
 
                 if (p.Lifetime > p.Lifespan || p.Position.X > _upperBound.X ||
                     p.Position.Y > _upperBound.Y || p.Position.Z > _upperBound.Z ||
@@ -133,8 +129,28 @@ public sealed class ParticleSystem {
         p.Lifespan = (_args.Lifespan?.Invoke() ?? float.PositiveInfinity) * TickSeconds;
         p.Fadein = (_args.Fadein?.Invoke() ?? 0f) * TickSeconds;
         p.Fadeout = (_args.Fadeout?.Invoke() ?? 0f) * TickSeconds;
-        p.Color = _args.Color?.Invoke(0) ?? Color.White;
+        ApplyColor(ref p);
         p.Active = true;
+    }
+
+    /// <summary>
+    /// Colour at the particle's age, with its fade in and fade out. Also at spawn: a new particle was drawn for a
+    /// frame at full alpha (TGMC's shuttle dust, lifespan 8 and fade 50, flashed bright squares).
+    /// </summary>
+    private void ApplyColor(ref Particle p) {
+        p.Color = _args.Color?.Invoke(p.Lifespan > 0 ? p.Lifetime / p.Lifespan : 0) ?? Color.White;
+        if (p.Fadein > p.Lifetime)
+            p.Color.A *= Math.Clamp(p.Lifetime / p.Fadein, 0, 1);
+        if (p.Fadeout > p.Lifespan - p.Lifetime)
+            p.Color.A *= Math.Clamp((p.Lifespan - p.Lifetime) / p.Fadeout, 0, 1);
+    }
+
+    /// <summary>Colour of each live particle (for tests)</summary>
+    public IEnumerable<Color> ActiveParticleColors() {
+        foreach (var p in _particles) {
+            if (p.Active)
+                yield return p.Color;
+        }
     }
 
     /// <summary>Position, scale and rotation of each live particle (for tests)</summary>
@@ -161,7 +177,8 @@ public sealed class ParticleSystem {
                       * Matrix3x2.CreateRotation(-p.Rotation * MathF.PI / 180f)
                       * Matrix3x2.CreateTranslation(at);
             handle.SetTransform(own * _baseTransform * transform);
-            handle.DrawTextureRect(p.Texture, new Box2(-size / 2f, size / 2f), p.Color);
+            // The engine makes a draw colour linear; the map works on sRGB bytes
+            handle.DrawTextureRect(p.Texture, new Box2(-size / 2f, size / 2f), Color.ToSrgb(p.Color));
         }
     }
 }
