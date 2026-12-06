@@ -25,15 +25,224 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
     /// <summary>Client commands that start with a dot (DreamInterfaceManager.RunCommand)</summary>
     private static readonly string[] DotCommands = { ".quit", ".screenshot", ".configure", ".winset", ".output", ".sound" };
 
+    // The list of completions that opens when Space or Tab finds more than one match
+    private Popup? _listPopup;
+    private ItemList? _list;
+    /// <summary>All names that matched when the list opened; the list shows those that start with the typed word</summary>
+    private List<string>? _listAll;
+    private List<VerbSystem.VerbInfo?>? _listVerbs;
+    private List<int> _listShown = new();
+    /// <summary>The text in front of the completed word, and the verb and argument index whose quote comes after it</summary>
+    private string _listHead = string.Empty;
+    private VerbSystem.VerbInfo? _listQuoteVerb;
+    private int _listQuoteArgument;
+    private int _listHilite = -1;
+    private bool _listUpdating;
+
+    private const int ListMaxRows = 8;
+    private const float ListRowHeight = 27;
+
+    /// <summary>The command bar whose completion list is open (probe)</summary>
+    internal static ControlInput? OpenList;
+
     protected override Control CreateUIElement() {
-        _textBox = new CompletionLineEdit { TextInterceptor = InterceptTextEntry };
+        _textBox = new CompletionLineEdit { TextInterceptor = InterceptTextEntry, KeyInterceptor = InterceptKey };
         _textBox.OnTextEntered += TextBox_OnSubmit;
         _textBox.OnTabComplete += _ => {
-            if (TakesVerbs)
+            if (!TakesVerbs)
+                return;
+            if (ListOpen && _listHilite >= 0)
+                PickFromList(_listHilite);
+            else
                 Complete(false);
         };
+        _textBox.OnTextChanged += _ => NarrowList();
 
         return _textBox;
+    }
+
+    private bool ListOpen => _listPopup is { Visible: true } && _listAll != null;
+
+    /// <summary>Probe: the names in the open list and the highlighted index, or null when no list is open</summary>
+    internal (List<string> Items, int Hilite, List<float> RowsY)? TestList() {
+        if (!ListOpen)
+            return null;
+        var items = new List<string>();
+        foreach (var i in _listShown)
+            items.Add(_listAll![i]);
+        // The middle of each row in pixels from the list's top (for a click)
+        var rows = new List<float>();
+        for (var i = 0; i < _list!.Count; i++)
+            rows.Add(_list[i].Region is { } r ? (r.Top + r.Bottom) / 2 : -1);
+        return (items, _listHilite, rows);
+    }
+
+    /// <summary>Probe "mouseat completion": the open list</summary>
+    internal Control? TestListControl => ListOpen ? _list : null;
+
+    /// <summary>Up, Down and Enter while the list is open. True when the key was used.</summary>
+    private bool InterceptKey(GUIBoundKeyEventArgs args) {
+        if (!ListOpen || _listShown.Count == 0)
+            return false;
+
+        // Esc closes the list; the bar keeps the keyboard
+        if (args.Function == EngineKeyFunctions.TextReleaseFocus) {
+            CloseList();
+            return true;
+        }
+
+        if (args.Function == EngineKeyFunctions.TextHistoryPrev) {
+            HiliteList(_listHilite <= 0 ? _listShown.Count - 1 : _listHilite - 1);
+            return true;
+        }
+
+        if (args.Function == EngineKeyFunctions.TextHistoryNext) {
+            HiliteList((_listHilite + 1) % _listShown.Count);
+            return true;
+        }
+
+        if (args.Function == EngineKeyFunctions.TextSubmit && _listHilite >= 0) {
+            PickFromList(_listHilite);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Opens the list of the names that the word at the end of the text can grow to (BYOND shows such a list when
+    /// Space or Tab finds more than one). No entry is highlighted at first: Space and Tab keep their meaning until
+    /// Up or Down highlights one.
+    /// </summary>
+    private void OpenCompletionList(string head, List<string> names, List<VerbSystem.VerbInfo?> verbs,
+        VerbSystem.VerbInfo? quoteVerb, int quoteArgument) {
+        // In name order
+        var order = new List<int>();
+        for (var i = 0; i < names.Count; i++)
+            order.Add(i);
+        order.Sort((a, b) => string.Compare(names[a], names[b], StringComparison.OrdinalIgnoreCase));
+        _listHead = head;
+        _listAll = order.ConvertAll(i => names[i]);
+        _listVerbs = order.ConvertAll(i => i < verbs.Count ? verbs[i] : null);
+        _listQuoteVerb = quoteVerb;
+        _listQuoteArgument = quoteArgument;
+        _listHilite = -1;
+
+        if (_listPopup == null) {
+            _list = new ItemList();
+            _list.OnItemSelected += e => {
+                if (!_listUpdating)
+                    PickFromList(e.ItemIndex);
+            };
+            // A click on the highlighted entry deselects it
+            _list.OnItemDeselected += _ => {
+                if (!_listUpdating && _listHilite >= 0)
+                    PickFromList(_listHilite);
+            };
+            _listPopup = new Popup();
+            _listPopup.AddChild(_list);
+            _listPopup.OnPopupHide += () => {
+                // Open() on an open popup hides it first
+                if (_listUpdating)
+                    return;
+                _listAll = null;
+                _listHilite = -1;
+                if (OpenList == this)
+                    OpenList = null;
+            };
+        }
+
+        if (_listPopup.Parent == null)
+            IoCManager.Resolve<IUserInterfaceManager>().ModalRoot.AddChild(_listPopup);
+
+        NarrowList();
+    }
+
+    /// <summary>Shows the names that start with the typed word; closes the list when none does</summary>
+    private void NarrowList() {
+        if (_listUpdating || _listAll == null || _list == null || _listPopup == null)
+            return;
+
+        var text = _textBox.Text;
+        if (!text.StartsWith(_listHead, StringComparison.Ordinal) || text.IndexOf(' ', _listHead.Length) >= 0) {
+            CloseList();
+            return;
+        }
+
+        var word = text[_listHead.Length..];
+        var hilited = _listHilite >= 0 && _listHilite < _listShown.Count ? _listShown[_listHilite] : -1;
+        _listShown.Clear();
+        for (var i = 0; i < _listAll.Count; i++) {
+            if (_listAll[i].StartsWith(word, StringComparison.OrdinalIgnoreCase))
+                _listShown.Add(i);
+        }
+
+        if (_listShown.Count == 0) {
+            CloseList();
+            return;
+        }
+
+        _listUpdating = true;
+        _list.Clear();
+        foreach (var i in _listShown)
+            _list.AddItem(_listAll[i]);
+        _listUpdating = false;
+        HiliteList(_listShown.IndexOf(hilited));
+
+        var ui = IoCManager.Resolve<IUserInterfaceManager>();
+        var scale = ui.ModalRoot.UIScale;
+        var barTopLeft = _textBox.GlobalPixelPosition / scale;
+        var barSize = _textBox.PixelSize / scale;
+        var screen = ui.ModalRoot.PixelSize / scale;
+        var width = Math.Max(barSize.X, 250);
+        // Above the bar when there is more room there (the bar is at the bottom of most skins)
+        var above = barTopLeft.Y >= screen.Y - (barTopLeft.Y + barSize.Y);
+        var room = Math.Max(above ? barTopLeft.Y : screen.Y - (barTopLeft.Y + barSize.Y), ListRowHeight + 4);
+        var height = Math.Min(Math.Min(_listShown.Count, ListMaxRows) * ListRowHeight + 4, room);
+        var y = above ? barTopLeft.Y - height : barTopLeft.Y + barSize.Y;
+        var x = Math.Clamp(barTopLeft.X, 0, Math.Max(0, screen.X - width));
+        _listUpdating = true;
+        _listPopup.Open(UIBox2.FromDimensions(new Vector2(x, y), new Vector2(width, height)));
+        _listUpdating = false;
+        OpenList = this;
+        _textBox.GrabKeyboardFocus();
+    }
+
+    private void HiliteList(int index) {
+        if (_list == null)
+            return;
+        _listHilite = index;
+        _listUpdating = true;
+        _list.ClearSelected();
+        if (index >= 0) {
+            _list[index].Selected = true;
+            _list.EnsureCurrentIsVisible();
+        }
+
+        _listUpdating = false;
+    }
+
+    private void PickFromList(int shownIndex) {
+        if (_listAll == null || shownIndex < 0 || shownIndex >= _listShown.Count)
+            return;
+        var at = _listShown[shownIndex];
+        var name = _listAll[at];
+        var quote = _listQuoteVerb == null
+            ? (name.StartsWith('.') ? string.Empty : OpenQuote(_listVerbs![at], 0))
+            : OpenQuote(_listQuoteVerb, _listQuoteArgument);
+        var head = _listHead;
+        CloseList();
+        SetText(head + name + " " + quote);
+        _textBox.GrabKeyboardFocus();
+    }
+
+    private void CloseList() {
+        _listAll = null;
+        _listHilite = -1;
+        if (_listPopup is { Visible: true })
+            _listPopup.Close();
+        if (OpenList == this)
+            OpenList = null;
     }
 
     /// <summary>The bar's text is a verb with its arguments (no fixed command in front of it)</summary>
@@ -60,7 +269,9 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
     }
 
     private void SetText(string text) {
+        _listUpdating = true;
         _textBox.Text = text;
+        _listUpdating = false;
         _textBox.CursorPosition = text.Length;
     }
 
@@ -129,7 +340,7 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
     /// Space or Tab at the end of the text, as in BYOND's command bar. The word at the end grows to the verb (or the
     /// atom in view, for a mob or obj argument) that starts with it, shown with the case of its name and a hyphen for
     /// each space, and gets a space after it. With more than one match it grows to what they all start with, and
-    /// gets no space. With no match nothing changes, and the space is not typed. No list opens.
+    /// gets no space, and the list of the matches opens. With no match nothing changes, and the space is not typed.
     /// </summary>
     /// <returns>False when the space must go into the text as it is</returns>
     private bool Complete(bool space) {
@@ -139,7 +350,7 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
 
         if (Scan(text) is not { } end) {
             var names = new List<string>();
-            var verbs = new List<VerbSystem.VerbInfo>();
+            var verbs = new List<VerbSystem.VerbInfo?>();
             foreach (var verb in verbSystem.GetExecutableVerbs(text.StartsWith('.'))) {
                 var name = verb.VerbInfo.Name.Replace(' ', '-');
                 if (!name.StartsWith(text, StringComparison.OrdinalIgnoreCase) || names.Contains(name))
@@ -151,17 +362,22 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
             foreach (var name in DotCommands) {
                 if (name.StartsWith(text, StringComparison.OrdinalIgnoreCase) && !names.Contains(name)) {
                     names.Add(name);
-                    verbs.Add(default);
+                    verbs.Add(null);
                 }
             }
 
-            if (PickMatch(names, text) is { } at)
+            CloseList();
+            if (PickMatch(names, text) is { } at) {
                 SetText(names[at] + " " + (names[at].StartsWith('.') ? string.Empty : OpenQuote(verbs[at], 0)));
-            else if (names.Count > 0)
+            } else if (names.Count > 0) {
                 SetText(LongestCommonPrefix(names));
+                OpenCompletionList(string.Empty, names, verbs, null, 0);
+            }
+
             return true;
         }
 
+        CloseList();
         if (end.InString || end.Empty || end.Verb is not { } typedVerb)
             return !space;
 
@@ -179,10 +395,13 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
                 atoms.Add(name);
         }
 
-        if (PickMatch(atoms, word) is { } atom)
+        if (PickMatch(atoms, word) is { } atom) {
             SetText(text[..end.WordStart] + atoms[atom] + " " + OpenQuote(typedVerb, end.Argument + 1));
-        else if (atoms.Count > 0)
+        } else if (atoms.Count > 0) {
             SetText(text[..end.WordStart] + LongestCommonPrefix(atoms));
+            OpenCompletionList(text[..end.WordStart], atoms, new List<VerbSystem.VerbInfo?>(), typedVerb, end.Argument + 1);
+        }
+
         return true;
     }
 
@@ -212,6 +431,7 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
     }
 
     private void TextBox_OnSubmit(LineEdit.LineEditEventArgs lineEditEventArgs) {
+        CloseList();
         if (InputDescriptor.NoCommand.Value)
             return;
 
@@ -295,6 +515,8 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
                     _textBox.GrabKeyboardFocus();
                 break;
             case "text":
+                // Setting Text raises no change event: close the list here
+                CloseList();
                 _textBox.Text = value;
                 break;
             default:
@@ -308,6 +530,16 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
     /// </summary>
     private sealed class CompletionLineEdit : LineEdit, Prompts.ITestTextTarget {
         public Func<string, bool>? TextInterceptor;
+        public Func<GUIBoundKeyEventArgs, bool>? KeyInterceptor;
+
+        protected override void KeyBindDown(GUIBoundKeyEventArgs args) {
+            if (KeyInterceptor?.Invoke(args) == true) {
+                args.Handle();
+                return;
+            }
+
+            base.KeyBindDown(args);
+        }
 
         /// <summary>Probe "keys": a typed character, as TextEntered takes it</summary>
         public void TestText(string text) {
