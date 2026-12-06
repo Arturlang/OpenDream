@@ -51,7 +51,7 @@ public static class DreamOps {
         if (first.IsNull) {
             output = second;
             output.IncRef();
-        } else if (first.TryGetValueAsDreamResource(out _) || first.TryGetValueAsDreamObject<DreamObjectIcon>(out _)) {
+        } else if (first.TryGetValueAsDreamResource(out _)) {
             output = IconOperation(state, BlendType.Add, first, second);
             // The old Add handler never released this ref. Kept, so ref counts do not change.
             output.IncRef();
@@ -146,7 +146,7 @@ public static class DreamOps {
             return new DreamValue(firstFloat * secondFloat);
         }
 
-        if (first.TryGetValueAsDreamResource(out _) || first.TryGetValueAsDreamObject<DreamObjectIcon>(out _))
+        if (first.TryGetValueAsDreamResource(out _))
             return IconOperation(state, BlendType.Multiply, first, second);
         if (first.TryGetValueAsDreamObject<DreamObject>(out var firstDreamObject))
             return firstDreamObject.OperatorMultiplyRef(second, state);
@@ -453,8 +453,8 @@ public static class DreamOps {
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool TryGetAppendTarget(DreamValue first, [NotNullWhen(true)] out DreamObject? target) {
-        // An atom's pixloc += moves the atom, and an icon += makes a new icon, so both are written back
-        if (first.TryGetValueAsDreamObject(out target) && target != null && target is not (DreamObjectPixloc or DreamObjectIcon))
+        // An atom's pixloc += moves the atom, so it is written back. An icon += changes the icon, as in BYOND
+        if (first.TryGetValueAsDreamObject(out target) && target != null && target is not DreamObjectPixloc)
             return true;
 
         target = null;
@@ -471,7 +471,7 @@ public static class DreamOps {
     /// <summary>The value part of a += b. The caller writes the result back.</summary>
     [MustDisposeResource]
     public static DreamValue Append(DreamValue first, DreamValue second, DMProcState state) {
-        if (first.TryGetValueAsDreamResource(out _) || first.TryGetValueAsDreamObject<DreamObjectIcon>(out _))
+        if (first.TryGetValueAsDreamResource(out _))
             return IconOperation(state, BlendType.Add, first, second);
 
         if (first.TryGetValueAsDreamObject(out var firstObj)) {
