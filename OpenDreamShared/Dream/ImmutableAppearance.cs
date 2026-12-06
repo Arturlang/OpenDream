@@ -157,6 +157,43 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         _underlayIDs = null;
     }
 
+    /// <summary>
+    /// Client, before <see cref="ResolveOverlays"/>: true if an overlay or underlay is in neither table (the
+    /// appearance must wait for it).
+    /// </summary>
+    public bool HasUnknownOverlay(Dictionary<uint, ImmutableAppearance> known, Dictionary<uint, ImmutableAppearance> alsoKnown, out uint missing) {
+        missing = 0;
+        if (_overlayIDs is not null) {
+            foreach (var id in _overlayIDs) {
+                if (known.ContainsKey(id) || alsoKnown.ContainsKey(id))
+                    continue;
+                missing = id;
+                return true;
+            }
+        }
+
+        if (_underlayIDs is not null) {
+            foreach (var id in _underlayIDs) {
+                if (known.ContainsKey(id) || alsoKnown.ContainsKey(id))
+                    continue;
+                missing = id;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Client, before <see cref="ResolveOverlays"/>: the ids of the overlays and underlays</summary>
+    public IEnumerable<uint> UnresolvedOverlayIds() {
+        if (_overlayIDs is not null)
+            foreach (var id in _overlayIDs)
+                yield return id;
+        if (_underlayIDs is not null)
+            foreach (var id in _underlayIDs)
+                yield return id;
+    }
+
     public override bool Equals(object? obj) => obj is ImmutableAppearance immutable && Equals(immutable);
 
     public bool Equals(ImmutableAppearance? immutableAppearance) {
