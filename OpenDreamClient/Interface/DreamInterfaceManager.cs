@@ -603,10 +603,12 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         var fps = msg.Fps;
         var clientColor = msg.ClientColor;
         var mob = msg.Mob;
+        var pixelEntity = msg.PixelEntity;
 
         RunOnMainThread(() => {
             ClientColor = clientColor;
             Mob = mob;
+            _pixelEntity = pixelEntity;
             // BYOND draws at client.fps, so a game asking for 60 doesn't render 240 frames on a 240Hz monitor
             _gameController.ContentMaxFps = fps;
             UpdateClientInfo(iconSize, view, mapFormat, showPopupMenus, cursorResource);
@@ -637,6 +639,22 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
     /// <inheritdoc/>
     public Vector2 CameraPan { get; private set; }
+
+    /// <inheritdoc/>
+    public Vector2 ClientPixelOffset { get; private set; }
+
+    private NetEntity _pixelEntity = NetEntity.Invalid;
+
+    /// <summary>client.pixel_x/y (and w/z) in tiles, as animated now. They move the view, not the screen objects.</summary>
+    private Vector2 GetClientPixelOffset() {
+        if (!_pixelEntity.IsValid() || !_entityManager.TryGetEntity(_pixelEntity, out var uid) ||
+            !_entityManager.TryGetComponent<DMISpriteComponent>(uid, out var sprite) ||
+            sprite.Icon.Appearance is not { } appearance || IconSize <= 0)
+            return Vector2.Zero;
+
+        var offset = appearance.GetTotalPixelOffset(MapFormat);
+        return new Vector2(offset.X, offset.Y) / IconSize;
+    }
 
     /// <summary>
     /// How far the camera sits from the eye, in tiles.
@@ -671,11 +689,12 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         }
 
         CameraPan = pan;
+        ClientPixelOffset = GetClientPixelOffset();
 
         // Centre the camera on the whole displayed region, which is wider than the view when
         // screen objects sit outside it. CameraPan leaves this out: only the view shows the world.
         var displayed = DefaultMapBounds;
-        eye.Offset = pan + new Vector2(
+        eye.Offset = pan + ClientPixelOffset + new Vector2(
             (displayed.Left + displayed.Right - View.Width) / 2f,
             (displayed.Bottom + displayed.Top - View.Height) / 2f);
     }
@@ -1979,6 +1998,9 @@ public interface IDreamInterfaceManager {
     /// window can cover the same region the camera shows.
     /// </summary>
     public Vector2 CameraPan { get; }
+
+    /// <summary>client.pixel_x/y in tiles: the view moves by them</summary>
+    public Vector2 ClientPixelOffset { get; }
 
     /// <summary>
     /// The default map's displayed region in tiles, relative to the view's bottom-left: the view,

@@ -597,6 +597,7 @@ public sealed partial class AtomManager {
             DreamObjectImage image => image.IsMutableAppearance
                 ? AppearanceSystem?.AddAppearance(image.MutableAppearance!, registerAppearance: false) ?? new ImmutableAppearance(image.MutableAppearance!, null)
                 : image.Appearance!,
+            DreamObjectClient client when client.GetOrCreatePixelSprite()?.Appearance is { } pixelAppearance => pixelAppearance,
             _ => throw new Exception($"Cannot get appearance of {atom}")
         };
     }
@@ -723,8 +724,16 @@ public sealed partial class AtomManager {
             //TODO: animate area appearance
             //area appearance should be an overlay on turfs, so could maybe get away with animating that?
         } else if (atom is DreamObjectClient client) {
-            return;
-            //TODO: animate client appearance
+            // client.pixel_x/y/w/z live in the appearance of the client's pixel entity (TGMC's scopes and binoculars)
+            if (client.GetOrCreatePixelSprite() is not { Appearance: { } pixelAppearance } pixelSprite) {
+                using var endAppearance = MutableAppearance.Get();
+                animate(endAppearance);
+                return;
+            }
+
+            targetEntity = client.PixelEntity;
+            targetComponent = pixelSprite;
+            appearance = pixelAppearance.ToMutable();
         } else if (atom is DreamObjectFilter filter) {
             return;
             //TODO: animate filters
@@ -777,7 +786,11 @@ public sealed partial class AtomManager {
             entity = image.Entity;
         } else if (atom is DreamObjectTurf turf) {
             turfId = turf.Appearance.MustGetId();
-        } else if (atom is DreamObjectArea or DreamObjectClient or DreamObjectFilter) {
+        } else if (atom is DreamObjectClient { PixelEntity: var pixelEntity }) {
+            if (pixelEntity == EntityUid.Invalid)
+                return;
+            entity = pixelEntity;
+        } else if (atom is DreamObjectArea or DreamObjectFilter) {
             return;
         } else {
             throw new ArgumentException($"Cannot stop appearance animation of {atom}");

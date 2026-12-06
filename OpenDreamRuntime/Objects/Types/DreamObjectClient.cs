@@ -4,6 +4,7 @@ using OpenDreamRuntime.Procs.Native;
 using OpenDreamRuntime.Rendering;
 using OpenDreamRuntime.Resources;
 using OpenDreamShared.Dream;
+using Robust.Shared.Map;
 
 namespace OpenDreamRuntime.Objects.Types;
 
@@ -33,7 +34,53 @@ public sealed class DreamObjectClient : DreamObject {
             Fps = Math.Max(fps, 0);
     }
 
+    /// <summary>
+    /// Holds client.pixel_x/y/w/z in its appearance, so animate(client, pixel_x = ...) runs on the client as for an
+    /// atom. Not on the map and not drawn: the client moves its view by these offsets. Made on first use.
+    /// </summary>
+    public EntityUid PixelEntity { get; private set; } = EntityUid.Invalid;
+    public DMISpriteComponent? PixelSprite { get; private set; }
+
+    private static readonly string[] PixelVars = ["pixel_x", "pixel_y", "pixel_w", "pixel_z"];
+
+    public static bool IsPixelVar(string varName) => Array.IndexOf(PixelVars, varName) >= 0;
+
+    /// <summary>The pixel entity, made if needed. Null with no sprite system (DM unit tests).</summary>
+    public DMISpriteComponent? GetOrCreatePixelSprite() {
+        if (PixelSprite != null || AppearanceSystem == null)
+            return PixelSprite;
+
+        PixelEntity = EntityManager.SpawnEntity(null, new MapCoordinates(0, 0, MapId.Nullspace));
+        PixelSprite = EntityManager.AddComponent<DMISpriteComponent>(PixelEntity);
+        using (var appearance = MutableAppearance.Get()) {
+            foreach (var name in PixelVars)
+                AtomManager.SetAppearanceVar(appearance, name, base.TryGetVar(name, out var v) ? v : new DreamValue(0));
+            AtomManager.SetSpriteAppearance(new(PixelEntity, PixelSprite), appearance);
+        }
+
+        if (Connection.Session != null)
+            PvsOverrideSystem?.AddSessionOverride(PixelEntity, Connection.Session);
+        Connection.SendClientInfoUpdate();
+        return PixelSprite;
+    }
+
+    private float PixelVar(string name) =>
+        base.TryGetVar(name, out var v) && v.TryGetValueAsFloat(out var f) ? f : 0;
+
+    public void UpdatePvsView() {
+        if (AppearanceSystem == null)
+            return;
+
+        Connection.UpdatePvsView(new(PixelVar("pixel_x") + PixelVar("pixel_w"), PixelVar("pixel_y") + PixelVar("pixel_z")));
+    }
+
     protected override void HandleDeletion() {
+        if (PixelEntity != EntityUid.Invalid) {
+            EntityManager.DeleteEntity(PixelEntity);
+            PixelEntity = EntityUid.Invalid;
+            PixelSprite = null;
+        }
+
         Connection.Session?.Channel.Disconnect("Your client object was deleted");
         DreamManager.Clients.Remove(this);
 
@@ -121,6 +168,9 @@ public sealed class DreamObjectClient : DreamObject {
             case "mouse_pointer_icon":
                 value = CursorIcon is null ? DreamValue.Null : new(CursorIcon);
                 return true;
+            case "pixel_x" or "pixel_y" or "pixel_w" or "pixel_z" when PixelSprite?.Appearance is { } pixelAppearance:
+                value = AtomManager.GetAppearanceVar(pixelAppearance, varName);
+                return true;
             default:
                 return base.TryGetVar(varName, out value);
         }
@@ -159,6 +209,7 @@ public sealed class DreamObjectClient : DreamObject {
                     View = DreamManager.WorldInstance.DefaultView;
                 }
 
+                UpdatePvsView();
                 Connection.SendClientInfoUpdate();
                 break;
             }
@@ -244,6 +295,17 @@ public sealed class DreamObjectClient : DreamObject {
 
                 base.SetVar(varName, value);
                 Connection.SendClientInfoUpdate();
+                break;
+            }
+            case "pixel_x" or "pixel_y" or "pixel_w" or "pixel_z": {
+                base.SetVar(varName, value.TryGetValueAsFloat(out var px) ? new DreamValue(px) : new DreamValue(0));
+                if (GetOrCreatePixelSprite() is { Appearance: { } old } sprite) {
+                    using var appearance = old.ToMutable();
+                    AtomManager.SetAppearanceVar(appearance, varName, value);
+                    AtomManager.SetSpriteAppearance(new(PixelEntity, sprite), appearance);
+                }
+
+                UpdatePvsView();
                 break;
             }
             default:

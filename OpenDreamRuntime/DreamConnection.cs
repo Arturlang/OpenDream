@@ -138,6 +138,7 @@ public sealed partial class DreamConnection {
         Client.InitSpawn(new());
 
         _verbSystem?.UpdateClientVerbs(Client);
+        Client.UpdatePvsView();
         SendClientInfoUpdate();
     }
 
@@ -235,6 +236,23 @@ public sealed partial class DreamConnection {
         }).Dispose();
     }
 
+    /// <summary>
+    /// The server sends the atoms in client.view, moved by client.pixel_x/y (TGMC binoculars: view 31x27 moved 11
+    /// tiles). The engine's fixed PVS square was too small: far objects were missing.
+    /// </summary>
+    public void UpdatePvsView(Vector2 pixelOffset) {
+        if (Session == null || Client == null)
+            return;
+
+        var cfg = IoCManager.Resolve<Robust.Shared.Configuration.IConfigurationManager>();
+        var pvsSize = cfg.GetCVar(Robust.Shared.CVars.NetMaxUpdateRange);
+        var iconSize = Math.Max(_dreamManager.WorldInstance.IconSize, 1);
+        var viewSize = Math.Max(Client.View.Width, Client.View.Height) + 2;
+        var scale = pvsSize > 0 ? Math.Max(1f, viewSize / pvsSize) : 1f;
+        if (_entitySystemManager.TryGetEntitySystem<PvsOverrideSystem>(out var pvs))
+            pvs.SetSessionView(Session, pixelOffset / iconSize, scale);
+    }
+
     public void SendClientInfoUpdate() {
         MsgUpdateClientInfo msg = new() {
             IconSize = _dreamManager.WorldInstance.IconSize,
@@ -244,7 +262,8 @@ public sealed partial class DreamConnection {
             CursorResource = Client!.CursorIcon?.Id ?? 0,
             Fps = Client!.Fps,
             ClientColor = Client!.Color,
-            Mob = _mob != null && _entityManager.EntityExists(_mob.Entity) ? _entityManager.GetNetEntity(_mob.Entity) : NetEntity.Invalid
+            Mob = _mob != null && _entityManager.EntityExists(_mob.Entity) ? _entityManager.GetNetEntity(_mob.Entity) : NetEntity.Invalid,
+            PixelEntity = Client!.PixelEntity != EntityUid.Invalid ? _entityManager.GetNetEntity(Client.PixelEntity) : NetEntity.Invalid
         };
 
         Session?.Channel.SendMessage(msg);
