@@ -2,6 +2,7 @@ using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Input;
+using Robust.Shared.Map;
 using Robust.Shared.Timing;
 
 namespace OpenDreamClient.Interface.Prompts;
@@ -112,6 +113,20 @@ internal sealed class PromptItemList : ItemList, ITestTextTarget {
         _lastClickTime = now;
         if (isDouble)
             ItemActivated?.Invoke();
+    }
+
+    /// <summary>Test hook: two clicks on an item, at the middle of its row, as the mouse sends them</summary>
+    public string TestDoubleClick(int index) {
+        if (this[index].Region is not { } region)
+            return "item not drawn";
+        var at = region.Center;
+        for (var i = 0; i < 2; i++) {
+            var args = new GUIBoundKeyEventArgs(EngineKeyFunctions.UIClick, BoundKeyState.Down,
+                new ScreenCoordinates(GlobalPixelPosition + at, default), true, at / UIScale, at);
+            KeyBindDown(args);
+        }
+
+        return "double clicked";
     }
 
     // Typed letters arrive only while the window takes text input, as for a LineEdit

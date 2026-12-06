@@ -47,7 +47,11 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     public async void ExecuteVerb(ClientObjectReference src, int verbId) {
         var verbInfo = _verbs[verbId];
 
-        RaiseNetworkEvent(new ExecuteVerbEvent(src, verbId, await PromptVerbArguments(verbInfo)));
+        var arguments = await PromptVerbArguments(verbInfo);
+        if (arguments == null)
+            return; // Cancelled
+
+        RaiseNetworkEvent(new ExecuteVerbEvent(src, verbId, arguments));
     }
 
     /// <summary>
@@ -272,22 +276,27 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     /// Open prompt windows for the user to enter the arguments to a verb
     /// </summary>
     /// <param name="verbInfo">The verb to get arguments for</param>
-    /// <returns>The values the user gives</returns>
-    private async Task<object?[]> PromptVerbArguments(VerbInfo verbInfo) {
+    /// <returns>The values the user gives, or null when the user cancelled</returns>
+    private async Task<object?[]?> PromptVerbArguments(VerbInfo verbInfo) {
         var argumentCount = verbInfo.Arguments.Length;
         var arguments = (argumentCount > 0) ? new object?[argumentCount] : Array.Empty<object?>();
 
         for (int i = 0; i < argumentCount; i++) {
             var arg = verbInfo.Arguments[i];
-            var tcs = new TaskCompletionSource<object?>();
+            var tcs = new TaskCompletionSource<(DreamValueType, object?)>();
 
+            // BYOND's prompt for a verb argument has Cancel (and its X): it stops the verb.
+            // An argument that takes null gets null, as before.
             _taskManager.RunOnMainThread(() => {
-                _interfaceManager.Prompt(arg.Types, verbInfo.Name, arg.Name, string.Empty, (_, value) => {
-                    tcs.SetResult(value);
+                _interfaceManager.Prompt(arg.Types | DreamValueType.Null, verbInfo.Name, arg.Name, string.Empty, (type, value) => {
+                    tcs.SetResult((type, value));
                 });
             });
 
-            arguments[i] = await tcs.Task; // Wait for this prompt to finish before moving on to the next
+            var (responseType, response) = await tcs.Task; // Wait for this prompt to finish before moving on to the next
+            if (responseType == DreamValueType.Null && (arg.Types & DreamValueType.Null) == 0)
+                return null;
+            arguments[i] = response;
         }
 
         return arguments;

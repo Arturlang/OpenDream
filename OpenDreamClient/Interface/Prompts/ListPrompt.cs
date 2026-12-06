@@ -29,7 +29,8 @@ internal sealed class ListPrompt : InputWindow {
         }
 
         if (!foundDefault) _itemList[0].Selected = true;
-        _itemList.ItemActivated += OkButtonClicked;
+        // A double click is OK: it answers and closes the window
+        _itemList.ItemActivated += () => ButtonClicked("OK");
         // The list takes the keyboard, so Enter, Esc, arrows and typed letters work at once (BYOND)
         // BYOND: a 318x271 window for short and long lists alike
         SetPromptControl(_itemList, null, 302, 232, 9, 32, 158);
@@ -66,10 +67,12 @@ internal sealed class ListPrompt : InputWindow {
     }
 
     protected override string TestSetInput(string action, string argument) {
-        if (action != "select")
+        if (action is not ("select" or "dblclick"))
             return base.TestSetInput(action, argument);
         if (!int.TryParse(argument, out var index) || index < 0 || index >= _itemList.Count)
             return $"no item {argument}";
+        if (action == "dblclick")
+            return _itemList.TestDoubleClick(index);
         _itemList.Select(index);
         return "selected";
     }

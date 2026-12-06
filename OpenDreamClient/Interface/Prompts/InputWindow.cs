@@ -19,6 +19,12 @@ internal class InputWindow : PromptWindow {
             ButtonClicked("Cancel");
     }
 
+    // The window closes itself after this (it is in its Closing handler), so only the answer is given here
+    protected override void CloseRequested() {
+        if (_canCancel)
+            FinishPrompt(DreamValueType.Null, null);
+    }
+
     /// <summary>
     /// Lays out the input dialog as BYOND's: the message at the top left, the input control, OK and Cancel at the
     /// bottom. Sizes are of the window's inside; a wider or longer message makes the window bigger.
