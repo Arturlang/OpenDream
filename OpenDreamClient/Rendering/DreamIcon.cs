@@ -1103,13 +1103,23 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             if (!appearanceSystem.IsFilterReady(filterId))
                 _textureDirty = true; // Draw again once the filter's mask has loaded
 
-            handle.RenderInRenderTarget(ping, () => {
-                handle.UseShader(s);
+            // The outline shader draws one pixel: size N is N passes, each over the result of the last (BYOND)
+            var passes = filterId is DreamFilterOutline outline ? (int)MathF.Ceiling(outline.Size - 0.01f) : 1;
+            if (passes <= 0) // No outline: the image stays in pong
+                continue;
 
-                // Technically this should be ping.Size, but they are the same size so avoid the extra closure alloc
-                handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, Vector2.Zero));
-                handle.DrawTextureRect(pong.Texture, new Box2(Vector2.Zero, pong.Size));
-            }, Color.Black.WithAlpha(0));
+            for (var pass = 0; pass < passes; pass++) {
+                if (pass > 0)
+                    (ping, pong) = (pong, ping);
+
+                handle.RenderInRenderTarget(ping, () => {
+                    handle.UseShader(s);
+
+                    // Technically this should be ping.Size, but they are the same size so avoid the extra closure alloc
+                    handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, Vector2.Zero));
+                    handle.DrawTextureRect(pong.Texture, new Box2(Vector2.Zero, pong.Size));
+                }, Color.Black.WithAlpha(0));
+            }
 
             // The blur filter runs a more performant two passes
             if (filterId.FilterType == "blur") {

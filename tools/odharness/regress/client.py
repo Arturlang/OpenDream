@@ -14,6 +14,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 HERE = Path(__file__).resolve().parent
 ODH = HERE.parent / "odh.py"
 OUT = HERE.parent / "out"
+SCENES = HERE.parent / "scenes"
 sys.path.insert(0, str(HERE.parent))
 from probe import Probe, ProbeError, slot_name  # noqa: E402
 
@@ -1620,6 +1621,40 @@ def run_rtshadow(case, golden):
         got = im.getpixel((round(19 + (tx + 0.5) * tile), round(31 + 361 - (ty + 0.5) * tile)))
         if max(got) > 3:
             fails.append(f"{case}: no black square at {tx + 1},{ty + 1} ({got})")
+    return fails
+
+
+def run_outlines(case, golden):
+    """T36/T51/T52 (scenes/outlines; BYOND 516 recorded, map zoom 1): outline filters, ring by ring to the right of a
+    12 px square. OD gave a full outline next to any pixel with alpha (a drop shadow's tail got a 6 px hard ring:
+    TGMC's jump shadow and xeno sprites' soft shadows looked outlined, "extra big") and drew size N in one ring of
+    samples at N px (a half alpha size 2 was 0.5, 0.5; BYOND 0.75, 0.5). Each want is the colours of the first pixels
+    past the square's right edge (OD window sized for a 1:1 map)."""
+    from PIL import Image
+    want = {0: ["ff0000", "ffffff"], 1: ["ff0000", "ff0000", "ffffff"], 3: ["ff3f3f", "ff7f7f", "ffffff"],
+            7: ["ff0000", "00ff00", "ffffff"], 9: ["ff0000", "00ff00", "0000ff", "ffffff"],
+            11: ["cc0000", "e20000", "f27171", "fac4c4", "feeeee", "fffdfd", "ffffff"],
+            12: ["ff0000", "cccccc", "e2e2e2", "f2f2f2", "fafafa", "fefefe"], 13: ["ff0000", "ffffff"],
+            20: ["ff3f3f", "ff7f7f", "ffffff"]}
+    odh("scene", case, 368, 391, "--od-only", "--wait", 2, "--shot")
+    im = Image.open(OUT / f"scene_{case}_od.png").convert("RGB")
+    px = im.load()
+    white = [(x, y) for y in range(0, im.size[1]) for x in range(0, im.size[0]) if px[x, y] == (255, 255, 255)]
+    left, top = min(p[0] for p in white), min(p[1] for p in white)
+    right = max(p[0] for p in white) + 1
+    if abs(right - left - 352) > 2:
+        return [f"{case}: map is {right - left} px wide, want 352 (1:1)"]
+    fails = []
+    for n, cols in want.items():
+        cx, cy = left + (1 + 2 * (n % 5)) * 32 + 16, top + (1 + 2 * (n // 5)) * 32 + 16
+        edge = cx
+        while px[edge, cy] in ((32, 96, 192), (143, 48, 96)) and edge < cx + 12:
+            edge += 1
+        got = ["%02x%02x%02x" % px[edge + i, cy] for i in range(len(cols))]
+        bad = [i for i, (g, w) in enumerate(zip(got, cols))
+               if max(abs(int(g[k:k + 2], 16) - int(w[k:k + 2], 16)) for k in (0, 2, 4)) > 12]
+        if bad:
+            fails.append(f"{case}: case {n} rings {got}, BYOND {cols}")
     return fails
 
 
@@ -3503,7 +3538,7 @@ CASES = {"radialanim": run_radialanim, "zoomnormal": run_zoomnormal, "earlynav":
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
-         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow,
+         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines,
          "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
          "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
