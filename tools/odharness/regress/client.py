@@ -3086,6 +3086,24 @@ def run_screenrange(case, golden):
     return fails
 
 
+def run_badscreenloc(case, golden):
+    """Screen objects with a screen_loc BYOND can't read ("MAP_PREVIEW_0;1,1" as Goonstation's character preview,
+    "foo;bar") are not drawn; "2,2" is (BYOND shot: only green). OD drew the bad ones at 1,1."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--cvar", p.cvar)
+    fails = []
+    try:
+        s = p.wait_ready()
+        if not p.find(s, name="green"):
+            fails.append(f"{case}: the 2,2 object (green) is not drawn")
+        for bad in ("red", "blue", "yellow"):
+            if p.find(s, name=bad):
+                fails.append(f"{case}: {bad} is drawn, BYOND does not draw it")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def _dump_colours(p, ms, points, names):
     """framedump of about `ms` ms; per kept frame (ms, {point name: colour letter}). `points` are render-target
     pixels (probe screen coordinates); the window shows the map scaled to fit and centred."""
@@ -3334,7 +3352,7 @@ def run_blurplane(case, golden):
     return fails
 
 
-CASES = {"earlynav": run_earlynav, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+CASES = {"earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,

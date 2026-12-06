@@ -448,7 +448,18 @@ public class DreamObjectMovable : DreamObjectAtom {
 
     private void SetScreenLoc(string? screenLoc) {
         _screenLoc = screenLoc;
-        // BYOND doesn't display a screen object without a screen_loc
-        AtomManager.SetMovableScreenLoc(this, !string.IsNullOrEmpty(screenLoc) ? new ScreenLocation(screenLoc) : null);
+        // BYOND doesn't display a screen object without a screen_loc, or with one it can't read
+        ScreenLocation? location = null;
+        if (!string.IsNullOrEmpty(screenLoc)) {
+            try {
+                location = new ScreenLocation(screenLoc);
+                if (location.Invalid || location.Range?.Invalid == true)
+                    location = null;
+            } catch (Exception) {
+                location = null;
+            }
+        }
+
+        AtomManager.SetMovableScreenLoc(this, location);
     }
 }
