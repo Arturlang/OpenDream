@@ -366,7 +366,11 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         }
     }
 
+    /// <summary>For the test probe: how many times an animation began to wait for its atom</summary>
+    public int HeldAnimationsTotal;
+
     private void HoldAnimation(NetEntity net, AnimationEvent e) {
+        HeldAnimationsTotal++;
         _waitingAnimations[net] = new List<AnimationEvent> { e }; // not [e]: the sandbox forbids what that compiles to
         _waitingSince[net] = _gameTiming.RealTime;
     }

@@ -471,6 +471,7 @@ internal static class TestProbeHook {
                             ["frames_foreign_source"] = FramesForeignSource, ["last_foreign_source"] = LastForeignSource,
                             ["waiting_animations"] = systems.TryGetEntitySystem<ClientAppearanceSystem>(out var appearances) ? appearances.WaitingAnimationsInfo : null,
                             ["waiting_animation_count"] = appearances?.WaitingAnimationCount ?? 0,
+                            ["held_animations_total"] = appearances?.HeldAnimationsTotal ?? 0,
                             ["preload"] = PreloadInfo()
                         });
                         break;

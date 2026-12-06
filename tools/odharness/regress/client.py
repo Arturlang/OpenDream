@@ -891,7 +891,8 @@ def run_newlookanim(case, golden):
 def run_lostanim(case, golden):
     """Animations of atoms that never reach the client (scenes/lostanim: five atoms made, animated and deleted in
     one tick, 1 s after login). The client holds an animation until its atom comes; it held these for ever. They
-    must be held (the case would test nothing else) and dropped within 2 s."""
+    must be held (the case would test nothing else) and dropped within 2 s. Held is read from a count the client
+    keeps: with a slow start the probe was ready after the holds were dropped, and the case failed for no fault."""
     p = Probe("odprobe")
     odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
 
@@ -901,7 +902,7 @@ def run_lostanim(case, golden):
     try:
         p.wait_ready()
         deadline = time.time() + 6
-        while held() == 0:
+        while held() == 0 and not p.send("status").get("held_animations_total"):
             if time.time() > deadline:
                 return [f"{case}: no animation was held; the scene did not do what it is for"]
             time.sleep(0.05)
