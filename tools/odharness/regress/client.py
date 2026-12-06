@@ -1044,6 +1044,36 @@ def run_parallax(case, golden):
     return []
 
 
+def run_seethrough(case, golden):
+    """T53 (TGMC: the xeno "Toggle Seethrough" does nothing): scenes/seethrough, the steps of seethrough_mob. The
+    owner's override image of a vis_contents item (that draws the mob's render target) is at alpha 170 on plane -2.
+    BYOND recorded: the mob pink (2/3 red on white), and gone with plane -2 hidden (-D HIDE_PLANE). OD took no client
+    images for vis_contents items: the mob stayed solid red."""
+    from PIL import Image
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        deadline, item = time.time() + 5, None
+        while time.time() < deadline:
+            item = next(iter(p.find(p.screen(), name="seethrough")), None)
+            if item and abs(item.get("alpha", 1) - 170 / 255) < 0.02:
+                break
+            time.sleep(0.2)
+        if not item or abs(item.get("alpha", 1) - 170 / 255) > 0.02 or item.get("plane") != -2:
+            fails.append(f"{case}: the seethrough item is drawn with alpha {item and item.get('alpha')} on plane "
+                         f"{item and item.get('plane')}, want 0.667 on -2 (the override image)")
+        odh("shot", case, "od", "--scene")
+        im = Image.open(OUT / f"scene_{case}_od.png").convert("RGB")
+        found = [px for px in im.get_flattened_data() if px[0] > 200 and px[1] < 30]
+        if found:
+            fails.append(f"{case}: {len(found)} solid red pixels, want the mob at 2/3 alpha (pink)")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def run_planetinv(case, golden):
     """T47 (TGMC: the parallax flies far too fast in the TAD): the planet layer (speed 3, the fastest) is hidden
     (invisibility 101) off the main ship, in the tick its scroll starts, after the animate() calls (scenes/parallax,
@@ -3982,6 +4012,7 @@ CASES = {"holoscan": run_holoscan, "particlecolor": run_particlecolor, "slowball
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis, "mugshot": run_mugshot,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "ktshadow": run_ktshadow, "clientpixel": run_clientpixel,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "ktshadow": run_ktshadow, "clientpixel": run_clientpixel, "planetinv": run_planetinv,
+         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "ktshadow": run_ktshadow, "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough,
          "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
          "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,

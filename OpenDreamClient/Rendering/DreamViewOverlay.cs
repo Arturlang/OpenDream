@@ -801,14 +801,18 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // An override client image takes the place of the whole appearance: its overlays, underlays, colour,
         // alpha, transform, layer, plane and filters. The atom's pixel offset stays and the image's is added.
         // Before, only the icon was swapped: the colour of TGMC's order flash did not show.
+        // A vis_contents item takes its client images too (TGMC's xeno seethrough: an override image of the item
+        // that draws the mob's render target, at alpha 170, for the owner only: T53).
         List<NetEntity>? attachedClientImages = null;
-        if (parentIcon == null && _imagesSystem.TryGetClientImages(uid, turfCoords, out attachedClientImages)) {
+        var overridden = false;
+        if ((parentIcon == null || isVisContent) && _imagesSystem.TryGetClientImages(uid, turfCoords, out attachedClientImages)) {
             foreach (NetEntity ciNetEntity in attachedClientImages) {
                 if (!_spriteQuery.TryGetComponent(_entityManager.GetEntity(ciNetEntity), out var imageSprite))
                     continue;
                 if (imageSprite.Icon.Appearance is not { Override: true } imageAppearance)
                     continue;
                 icon = imageSprite.Icon;
+                overridden = true;
                 current.Position += imageAppearance.GetTotalPixelOffset(_interfaceManager.MapFormat) / (float)IconSize;
             }
         }
@@ -874,6 +878,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
             }
 
             var visFlags = isVisContent ? icon.Appearance.VisFlags : VisFlags.None;
+            // An override image keeps its own plane: TGMC puts the seethrough image on a mouse-transparent plane
+            // (scenes/seethrough -D HIDE_PLANE, BYOND: hidden with plane -2)
+            if (overridden)
+                visFlags &= ~VisFlags.InheritPlane;
             // A vis_contents object takes its own clicks unless VIS_INHERIT_ID (TGMC radial slices)
             if (isVisContent && uid.IsValid() && (visFlags & VisFlags.InheritId) == 0) {
                 current.ClickUid = uid;
