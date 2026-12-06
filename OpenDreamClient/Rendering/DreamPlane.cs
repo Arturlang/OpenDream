@@ -42,7 +42,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     /// <summary>True when the plane was drawn in this frame</summary>
     public bool Drawn { get; private set; }
 
-    /// <summary>TEMP experiment (perf_exp 2): the plane drew nothing and leaves the map as it is</summary>
+    /// <summary>The plane has nothing to show: it is not drawn, and the map under it stays as it is</summary>
     public bool SkippedEmpty { get; private set; }
 
     public void Clear() {
@@ -53,6 +53,10 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         SkippedEmpty = false;
     }
 
+    /// <summary>
+    /// No sprite and no relay draws on the plane, and its master makes nothing from a clear image: no filter, no colour
+    /// matrix (an offset can fill it), and a blend that leaves the map as it is under a clear image.
+    /// </summary>
     private bool EmptyWithNoEffect() {
         if (Sprites.Count > 0)
             return false;
@@ -100,12 +104,20 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 DreamViewOverlay.PerfEmptyPlanesFx++;
         }
 
-        if ((DreamViewOverlay.PerfExp & 2) != 0 && EmptyWithNoEffect()) {
+        // TGMC: 32 of 66 planes are empty. Each cost a clear and a draw of the plane, the master's copy and the composite.
+        if ((DreamViewOverlay.PerfExp & 16) == 0 && EmptyWithNoEffect()) {
             SkippedEmpty = true;
-            if (_temporaryRenderTarget != null)
+            // A reader of the master's render_target gets a clear image
+            if (_temporaryRenderTarget != null) {
                 handle.RenderInRenderTarget(_temporaryRenderTarget, () => { }, new Color());
+                if (Master?.RenderTarget != null) {
+                    overlay.NoteRenderTargetFilled(Master.RenderTarget, _temporaryRenderTarget);
+                }
+            }
+
             return;
         }
+
         // The render targets this plane reads are drawn first, also those of higher planes (/tg/ relays its
         // overlay lighting plane 21 to plane 12). Else the read gets the pool's texture with an old image.
         if (Enabled)
