@@ -32,3 +32,7 @@
 			C.pixel_x = 0
 			animate(C, pixel_x = 16, time = 10, flags = ANIMATION_PARALLEL)
 			sleep(20)
+
+// The case counts frames: draw at 60, not at world.fps (client.fps 0 means world.fps, as on BYOND)
+/client
+	fps = 60

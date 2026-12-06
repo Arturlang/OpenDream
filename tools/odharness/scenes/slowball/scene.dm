@@ -60,3 +60,7 @@
 			overlays += image('tiles.dmi', icon_state = "mob", pixel_y = (n++ % 2))
 			sleep(1)
 #endif
+
+// The case counts frames: draw at 60, not at world.fps (client.fps 0 means world.fps, as on BYOND)
+/client
+	fps = 60
