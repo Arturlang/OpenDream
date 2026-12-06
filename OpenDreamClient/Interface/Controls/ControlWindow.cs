@@ -34,6 +34,9 @@ public sealed partial class ControlWindow : InterfaceControl {
     private PanelContainer _menuContainer = default!;
     private LayoutContainer _canvas = default!;
 
+    /// <summary>The window's inside, where its controls are placed (px)</summary>
+    public Vector2i CanvasPixelSize => _canvas.PixelSize;
+
     private (OSWindow? osWindow, IClydeWindow? clydeWindow) _myWindow;
 
     /// The skin size last pushed to the OS window, so a size the user dragged to is not

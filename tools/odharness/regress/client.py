@@ -3195,6 +3195,49 @@ def run_imageanim(case, golden):
     return fails
 
 
+def run_goonskin(case, golden):
+    """GOON-1 (Goonstation: "chat window seems to be going past the game window into the bottom so some text is
+    missing"). scenes/goonskin is Goonstation's main window cut down: the right pane is a splitter (rpanewindow,
+    DMF 640x499 in a 640x480 pane) with the info over the chat; the info's on-show does winset rpanewindow
+    pos=0,30 size=0x0. BYOND (tree of the scene, 516.1): a size of 0 fills to the pane's edge, so the splitter and
+    the chat end at the pane's bottom (rpanewindow 30..525 in a 525 pane, chat 147..525). OD ignored a size winset
+    on a fully anchored control, so the splitter kept its DMF overflow and its new place: 49 px past the bottom
+    (Goonstation at 1600x860: chat to 892, pane to 844). Checked at two window sizes."""
+    p = Probe("odprobe")
+    odh("scene", case, 900, 600, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        for size in (None, (1200, 800)):
+            if size:
+                p.send("size", *size)
+            rects, end = {}, time.time() + 5
+            while time.time() < end:
+                rects = {}
+                for line in p.send("skinrects")["rects"]:
+                    m = re.match(r"(\S+) tree=True vis=True at=(-?\d+),(-?\d+) size=(\d+)x(\d+)", line)
+                    if m:
+                        rects[m.group(1)] = tuple(int(x) for x in m.groups()[1:])
+                # wait for the info's on-show winset (the splitter moves to y 30) and the layout after it
+                if "rpane" in rects and "rpane.rpanewindow" in rects and rects["rpane.rpanewindow"][1] - rects["rpane"][1] == 30:
+                    break
+                time.sleep(0.2)
+            what = f"window {size or 'first'}"
+            pane, split, chat = rects.get("rpane"), rects.get("rpane.rpanewindow"), rects.get("outputwindow.browseroutput")
+            if not (pane and split and chat):
+                fails.append(f"{case}: {what}: rpane, rpanewindow or the chat not shown ({sorted(rects)})")
+                continue
+            bottom = pane[1] + pane[3]
+            if split[1] - pane[1] != 30 or abs(split[1] + split[3] - bottom) > 1:
+                fails.append(f"{case}: {what}: rpanewindow at y {split[1] - pane[1]} to {split[1] + split[3] - pane[1]} "
+                             f"in a pane {pane[3]} high (BYOND: 30 to the pane's bottom)")
+            if abs(chat[1] + chat[3] - bottom) > 1:
+                fails.append(f"{case}: {what}: the chat ends {chat[1] + chat[3] - bottom} px past the pane's bottom (BYOND 0)")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def run_promptclose(case, golden):
     """T58 (TGMC: the Spawn verb's popup does not close with its X) and T49 (a double click on a type in the list
     does not pick it). scenes/promptclose opens TGMC's pick_closest_path popups. The X of a popup with Cancel is
@@ -3730,7 +3773,7 @@ def run_blurplane(case, golden):
     return fails
 
 
-CASES = {"promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim, "zoomnormal": run_zoomnormal, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+CASES = {"goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim, "zoomnormal": run_zoomnormal, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
