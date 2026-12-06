@@ -1008,11 +1008,29 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         ResetFrameWatch();
         if (filepath != null) {
             _webView.AlwaysActive = true; // A hidden popup's browser was shut down, see ShutdownBrowser()
+            LayOutAtSkinSize();
             // hostname must be the localhost IP for TGUI to work properly
             _webView.Url = "http://127.0.0.1/" + filepath;
         } else {
             _webView.Url = "about:blank";
         }
+    }
+
+    /// <summary>
+    /// A browser on a pane that is not shown was never laid out: its page got a 1x1 px view. BYOND lays the page out
+    /// at the control's size. TGMC's chat loads hidden and finds its scroll box at its first render; at 1x1 it
+    /// found none and did not scroll (T19). The web view keeps this size while the control has none.
+    /// </summary>
+    private void LayOutAtSkinSize() {
+        if (_panel.IsInsideTree || _panel.Size != Vector2.Zero)
+            return;
+
+        var size = _panel.SetSize;
+        if (size.X <= 0 || size.Y <= 0)
+            return;
+
+        _panel.Measure(size);
+        _panel.Arrange(UIBox2.FromDimensions(Vector2.Zero, size));
     }
 
     public void ShutdownBrowser() {

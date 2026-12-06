@@ -3371,6 +3371,42 @@ def run_outlinelag(case, golden):
     return []
 
 
+def run_hiddenbrowser(case, golden):
+    """TGMC chat autoscroll (T19, scenes/hiddenbrowser): the chat page loads into a browser on a pane that is not
+    shown yet, then shows it. tgchat takes as its scroll box the nearest parent with a scrollbar at its first render,
+    else window (which never scrolls: no autoscroll). OD's hidden browser was 1x1 px until shown, so a render before
+    the show found no scrollbar (a TGMC client: scroll box window, scrollTop 0 after 1000 lines). BYOND lays the
+    page out at the control's skin size. At load the page must be wider than 100 px and have its scrollbar."""
+    p = Probe("odprobe")
+    odh("scene", case, 640, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    got = {}
+    try:
+        p.wait_ready()
+        end = time.time() + 8
+        while time.time() < end and len(got) < 2:
+            for r in p.send("jsreplies")["replies"]:
+                text = str(r)
+                for when in ("load", "later"):
+                    if when + " " in text:
+                        got[when] = text[text.index(when):]
+            time.sleep(0.1)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    print(f"  {case}: {got}")
+    fails = []
+    for when in ("load", "later"):
+        m = re.search(r"(\d+)x(\d+) scrollbar=(\w+) min=(\d+)x(\d+)", got.get(when, ""))
+        if not m:
+            fails.append(f"{case}: no '{when}' report from the page ({got})")
+        elif int(m.group(1)) < 100 or m.group(3) != "true":
+            fails.append(f"{case}: at {when} the page was {m.group(1)}x{m.group(2)} px, scrollbar {m.group(3)} "
+                         "(want its skin width and a scrollbar)")
+        elif when == "later" and int(m.group(4)) < 100:
+            fails.append(f"{case}: the page was {m.group(4)}x{m.group(5)} px for a time when its pane was shown "
+                         "(want no size under 100 px)")
+    return fails
+
+
 def run_imageanim(case, golden):
     """TGMC interact designator (T2, scenes/imageanim): an image animated (a green flash) before it goes into
     client.images. OD gave an image with no entity yet only the end of the animation, so the flash never showed;
@@ -4035,23 +4071,23 @@ def run_blurplane(case, golden):
     return fails
 
 
-CASES = {"outlinelag": run_outlinelag, "holoscan": run_holoscan, "particlecolor": run_particlecolor, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose,
-         "screentext": run_screentext, "radialanim": run_radialanim, "zoomnormal": run_zoomnormal, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane,
-         "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext,
-         "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch,
-         "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor,
-         "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob,
-         "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks,
-         "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
-         "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds, "planeswap": run_planeswap, "animations": run_animations,
-         "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose,
-         "statusbubble": run_statusbubble, "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim,
-         "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale,
-         "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines,
-         "ktshadow": run_ktshadow, "mugshot": run_mugshot, "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart,
-         "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap,
-         "coldrsc": run_coldrsc, "mapfont": run_mapfont, "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow,
-         "preloadresume": run_preloadresume, "iconwait": run_iconwait, "coldglide": run_coldglide, "agentswap": run_agentswap, "screendel": run_screendel}
+CASES = {"hiddenbrowser": run_hiddenbrowser, "outlinelag": run_outlinelag, "holoscan": run_holoscan, "particlecolor": run_particlecolor, "slowball": run_slowball, "goonskin": run_goonskin,
+         "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim, "zoomnormal": run_zoomnormal, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc,
+         "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus,
+         "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames,
+         "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc,
+         "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+         "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup,
+         "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel,
+         "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds, "planeswap": run_planeswap,
+         "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr,
+         "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart,
+         "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview,
+         "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow,
+         "outlines": run_outlines, "ktshadow": run_ktshadow, "mugshot": run_mugshot, "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough,
+         "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap,
+         "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont, "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal,
+         "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait, "coldglide": run_coldglide, "agentswap": run_agentswap, "screendel": run_screendel}
 
 
 def main(a):
