@@ -3091,6 +3091,42 @@ def run_imageanim(case, golden):
     return fails
 
 
+def run_radialanim(case, golden):
+    """T20 (TGMC: radial choices blank until the mouse goes over one; scenes/radialanim). A new slice is animated
+    (scale 0.1 to 1), then gets its choice icon as an overlay, in one tick. The client put the animation's start
+    look (the look at the animate() call, no overlay) over the newer look of the state, so the choice was lost
+    until the next change of look (the hover's icon_state). Each look: slices drawn (white) and choices (blue).
+    Also a TGMC projectile (T42): made invisible, animated, then invisibility 0 in one tick; it was not drawn."""
+    p = Probe("odprobe")
+    odh("scene", case, 320, 320, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        looks = short = bullets = 0
+        worst = None
+        t0 = time.time()
+        while time.time() - t0 < 4.5:
+            sp = p.screen()["sprites"]
+            bullets += any(x.get("name") == "bullet" for x in sp)
+            slices = [x for x in sp if x.get("layer") == 10 and (x.get("alpha") or 0) > 0]
+            choices = [x for x in sp if x.get("layer") == 11]
+            if slices:
+                looks += 1
+                if len(choices) < len(slices) or len(slices) < 3:
+                    short += 1
+                    worst = (len(slices), len(choices))
+            time.sleep(0.05)
+        if not looks:
+            fails.append(f"{case}: no slice drawn")
+        elif short > looks * 0.2:
+            fails.append(f"{case}: {short} of {looks} looks drew fewer choices than slices (last {worst[1]} of {worst[0]})")
+        if bullets < looks * 0.6:
+            fails.append(f"{case}: the bullet drawn in {bullets} of {looks} looks (it is there 1.8 s of each 2 s)")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def run_turfoutline(case, golden):
     """TGMC order on a floor (T3, scenes/turfoutline -D SIDE): an override copy of a turf with a 1 px outline. In
     SIDE_MAP BYOND 516 shows the ring's north and west edges (scene shot): rows from the north, and in a row the
@@ -3428,7 +3464,7 @@ def run_blurplane(case, golden):
     return fails
 
 
-CASES = {"zoomnormal": run_zoomnormal, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+CASES = {"radialanim": run_radialanim, "zoomnormal": run_zoomnormal, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
