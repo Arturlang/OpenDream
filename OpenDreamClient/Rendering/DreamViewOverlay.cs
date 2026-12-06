@@ -778,7 +778,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private static bool RendersElsewhere(DreamIcon icon) =>
         !string.IsNullOrEmpty(icon.Appearance?.RenderTarget);
 
-    private void ProcessIconComponents(DreamIcon icon, Vector2 position, EntityUid uid, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis, RendererMetaData? parentIcon = null, bool keepTogether = false, Vector3? turfCoords = null, ClientAppearanceSystem.Flick? flick = null, Vector2i boundOffset = default, Vector2? sortPosition = null, List<RendererMetaData>? keepApartTarget = null, bool isVisContent = false, int footprintRows = 1) {
+    private void ProcessIconComponents(DreamIcon icon, Vector2 position, EntityUid uid, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis, RendererMetaData? parentIcon = null, bool keepTogether = false, Vector3? turfCoords = null, ClientAppearanceSystem.Flick? flick = null, Vector2i boundOffset = default, Vector2? sortPosition = null, List<RendererMetaData>? keepApartTarget = null, bool isVisContent = false, int footprintRows = 1, bool groupRenderTarget = false) {
         if (icon.Appearance is null) //in the event that appearance hasn't loaded yet
             return;
 
@@ -936,7 +936,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
             renderTargetPlaceholder.ClickUid = uid;
             renderTargetPlaceholder.IsScreen = current.IsScreen;
             renderTargetPlaceholder.TieBreaker = current.TieBreaker;
-            renderTargetPlaceholder.Plane = current.Plane;
+            // An under/overlay of a KEEP_TOGETHER atom is drawn there as if it had no parent: FLOAT_PLANE is plane 0, not
+            // the parent's plane (scenes/rtshadow, BYOND). On the parent's plane TGMC's light shadows (black triangles
+            // that only feed the light's mask filter) painted black over the lighting plane.
+            renderTargetPlaceholder.Plane = groupRenderTarget
+                ? (icon.Appearance.Plane < -10000 ? icon.Appearance.Plane + 32767 : icon.Appearance.Plane)
+                : current.Plane;
             renderTargetPlaceholder.Layer = current.Layer;
             renderTargetPlaceholder.SortPosition = current.SortPosition;
             renderTargetPlaceholder.FootprintRows = current.FootprintRows;
@@ -967,7 +972,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                             RendersElsewhere(underlay);
 
             if (!keepTogether || keepApart) { //KEEP_TOGETHER wasn't set on our parent, or KEEP_APART
-                ProcessIconComponents(underlay, current.Position, uid, isScreen, ref tieBreaker, apartTarget, seeVis, current);
+                ProcessIconComponents(underlay, current.Position, uid, isScreen, ref tieBreaker, apartTarget, seeVis, current, groupRenderTarget: keepTogether && RendersElsewhere(underlay));
             } else {
                 current.KeepTogetherGroup ??= new();
                 ProcessIconComponents(underlay, current.Position, uid, isScreen, ref tieBreaker, current.KeepTogetherGroup, seeVis, current, keepTogether, keepApartTarget: apartTarget);
@@ -995,7 +1000,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                             RendersElsewhere(overlay);
 
             if (!keepTogether || keepApart) { //KEEP_TOGETHER wasn't set on our parent, or KEEP_APART
-                ProcessIconComponents(overlay, current.Position, uid, isScreen, ref tieBreaker, apartTarget, seeVis, current);
+                ProcessIconComponents(overlay, current.Position, uid, isScreen, ref tieBreaker, apartTarget, seeVis, current, groupRenderTarget: keepTogether && RendersElsewhere(overlay));
             } else {
                 current.KeepTogetherGroup ??= new();
                 ProcessIconComponents(overlay, current.Position, uid, isScreen, ref tieBreaker, current.KeepTogetherGroup, seeVis, current, keepTogether, keepApartTarget: apartTarget);

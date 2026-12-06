@@ -1596,6 +1596,33 @@ def run_ktvis(case, golden):
     return fails
 
 
+def run_rtshadow(case, golden):
+    """T34 (scenes/rtshadow; BYOND recorded): an overlay with a render_target (no "*") of a KEEP_TOGETHER atom is drawn
+    as if it had no parent, on plane 0, not on the parent's plane. TGMC's light shadows are such overlays (black,
+    they only feed the light's mask filter) on a BLEND_ADD light on the lighting plane: OD drew them on the lighting
+    plane, so black slanted shapes covered lit walls and floors. In the scene the lighting plane is relayed (shifted by
+    the relay, as in BYOND): the middle of the screen light's ring must be the grey backdrop, and the black squares
+    are at the lights' own tiles, 2,4 and 4,2."""
+    from PIL import Image
+    odh("scene", case, 400, 400, "--od-only", "--wait", 2, "--shot")
+    png = OUT / f"scene_{case}_od.png"
+    im = Image.open(png).convert("RGB")
+    fails = []
+    ring = boxes(png, {"ring": "#C0C0C0"}).get("ring")
+    if not ring:
+        fails.append(f"{case}: no light ring (#C0C0C0) drawn")
+    else:
+        got = im.getpixel(((ring[0] + ring[2]) // 2, (ring[1] + ring[3]) // 2))
+        if max(abs(a - 128) for a in got) > 3:
+            fails.append(f"{case}: middle of the light ring is {got}, want the grey backdrop (128, 128, 128)")
+    tile = 361 / 7
+    for tx, ty in ((1, 3), (3, 1)):
+        got = im.getpixel((round(19 + (tx + 0.5) * tile), round(31 + 361 - (ty + 0.5) * tile)))
+        if max(got) > 3:
+            fails.append(f"{case}: no black square at {tx + 1},{ty + 1} ({got})")
+    return fails
+
+
 def track(p, icon_state, ms):
     """Probe "track": [(ms, [pixel_y of each entity with the icon_state, left to right])] of each frame for ms"""
     old = p.timeout
@@ -3476,7 +3503,7 @@ CASES = {"radialanim": run_radialanim, "zoomnormal": run_zoomnormal, "earlynav":
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
-         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis,
+         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow,
          "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
          "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
