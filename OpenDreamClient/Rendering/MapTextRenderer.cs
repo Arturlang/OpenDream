@@ -208,7 +208,8 @@ public sealed class MapTextRenderer {
         var message = new FormattedMessage();
         HtmlParser.Parse(StringFormatDecoder.RemoveFormatting(maptext), message);
 
-        var (height, lineBreaks) = ProcessWordWrap(message, maxWidth > 0 ? maxWidth : float.MaxValue);
+        var (_, lineBreaks) = ProcessWordWrap(message, maxWidth > 0 ? maxWidth : float.MaxValue);
+        var (height, _) = GetLineBaselines(message, lineBreaks);
 
         var width = 0f;
         foreach (var lineWidth in GetLineWidths(message, lineBreaks))
@@ -225,9 +226,12 @@ public sealed class MapTextRenderer {
             var message = new FormattedMessage();
             HtmlParser.Parse(StringFormatDecoder.RemoveFormatting(maptext), message);
 
-            var (height, lineBreaks) = ProcessWordWrap(message, texture.Size.X);
+            var (_, lineBreaks) = ProcessWordWrap(message, texture.Size.X);
             var alignment = GetTextAlignment(message);
             var lineWidths = GetLineWidths(message, lineBreaks);
+            var (height, baseLines) = GetLineBaselines(message, lineBreaks);
+            // The text block is at the bottom of the box; valign moves it up. Whole pixels, so letters stay sharp.
+            var lift = MathF.Floor((texture.Size.Y - height) * GetVerticalAlignment(message));
 
             // Pass 0 draws the outlines, pass 1 the letters, as BYOND does: drawn per letter, the outline of a
             // letter covered the edge of the letter before it.
@@ -260,20 +264,17 @@ public sealed class MapTextRenderer {
                     font = DefaultFont;
                 context.Outline.TryPeek(out var outline);
                 context.Underline.TryPeek(out var underline);
-                var lineHeight = LineHeightOf(font, context);
 
                 foreach (var rune in text.EnumerateRunes()) {
                     if (!placedFirstLine) {
-                        // The baseline sits a descent above the bottom of its line box.
-                        // Without that the whole block hangs a descent too low and the
-                        // target edge shears the tail off every g, p and y.
-                        baseLine.Y = height - lineHeight + font.GetDescent(Scale);
+                        baseLine.Y = baseLines[0] + lift;
                         placedFirstLine = true;
                     }
 
                     if (lineBreakIndex < lineBreaks.Count && lineBreaks[lineBreakIndex] == globalBreakCounter) {
                         currentLine += 1;
-                        baseLine = new(GetAlignedX(texture.Size.X, lineWidths, currentLine, alignment), baseLine.Y - lineHeight);
+                        var y = currentLine < baseLines.Count ? baseLines[currentLine] : baseLines[^1];
+                        baseLine = new(GetAlignedX(texture.Size.X, lineWidths, currentLine, alignment), y + lift);
                         lineBreakIndex += 1;
                     }
 
@@ -343,7 +344,7 @@ public sealed class MapTextRenderer {
 
         foreach (var node in message) {
             if (node.Attributes.TryGetValue("align", out var alignParameter) &&
-                alignParameter.StringValue is { } align)
+                alignParameter.StringValue is { } align && align.Trim().ToLowerInvariant() is not ("top" or "middle" or "bottom"))
                 alignment = ParseAlignment(align);
 
             // Runechat centres itself with `class='center'`, so a stylesheet lookup is
@@ -358,6 +359,42 @@ public sealed class MapTextRenderer {
         }
 
         return alignment;
+    }
+
+    /// <summary>
+    /// Where the text block sits in the maptext box: 0 at the bottom (no valign, as BYOND), 0.5 middle, 1 top.
+    /// BYOND takes valign, align='top' (TGMC's nuke timer) and vertical-align.
+    /// </summary>
+    private float GetVerticalAlignment(FormattedMessage message) {
+        var result = 0f;
+
+        foreach (var node in message) {
+            if (node.Attributes.TryGetValue("valign", out var valign) && valign.StringValue is { } v)
+                result = ParseVerticalAlignment(v) ?? result;
+            // align='center' is the horizontal one
+            if (node.Attributes.TryGetValue("align", out var align) && align.StringValue is { } a &&
+                !a.Trim().Equals("center", StringComparison.OrdinalIgnoreCase))
+                result = ParseVerticalAlignment(a) ?? result;
+
+            foreach (var declarations in EnumerateDeclarations(node)) {
+                foreach (var declaration in declarations.Split(';', StringSplitOptions.RemoveEmptyEntries)) {
+                    var parts = declaration.Split(':', 2, StringSplitOptions.TrimEntries);
+                    if (parts.Length == 2 && parts[0].Equals("vertical-align", StringComparison.OrdinalIgnoreCase))
+                        result = ParseVerticalAlignment(parts[1]) ?? result;
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private static float? ParseVerticalAlignment(string value) {
+        return value.Trim().ToLowerInvariant() switch {
+            "top" => 1f,
+            "middle" or "center" => 0.5f,
+            "bottom" => 0f,
+            _ => null
+        };
     }
 
     private static TextAlignment ParseAlignment(string value) {
@@ -403,6 +440,69 @@ public sealed class MapTextRenderer {
         return result;
     }
 
+    /// <summary>
+    /// The block's height and each line's baseline (up from the block's bottom). A line is as tall as the
+    /// tallest text on it. The break of a &lt;br&gt; does not count: it is in the outer span, and TGMC's
+    /// screen texts put the &lt;br&gt; in a 20pt span between a 12pt and a 10pt line (a 20pt gap on OD before).
+    /// The baseline sits a descent above the bottom of its line box, so g, p and y are not cut.
+    /// </summary>
+    private (int Height, List<float> BaseLines) GetLineBaselines(FormattedMessage message, IReadOnlyList<int> lineBreaks) {
+        var context = CreateContext();
+        var lines = new List<(float Height, float Descent)>();
+        (float Height, float Descent)? current = null;
+        (float Height, float Descent)? breakFont = null; // for a line with no text
+        var lineBreakIndex = 0;
+        var globalBreakCounter = 0;
+
+        foreach (var node in message) {
+            var text = ProcessNode(node, context);
+            if (!context.Drawing.Font.TryPeek(out var font))
+                font = DefaultFont;
+            var metrics = (Height: LineHeightOf(font, context), Descent: (float)font.GetDescent(Scale));
+
+            foreach (var rune in text.EnumerateRunes()) {
+                if (lineBreakIndex < lineBreaks.Count && lineBreaks[lineBreakIndex] == globalBreakCounter) {
+                    lines.Add(current ?? breakFont ?? metrics);
+                    current = null;
+                    breakFont = null;
+                    lineBreakIndex += 1;
+                }
+
+                globalBreakCounter += 1;
+                if (rune == new Rune('\n')) {
+                    breakFont ??= metrics;
+                    continue;
+                }
+
+                if (current is not { } line || metrics.Height > line.Height)
+                    current = metrics;
+            }
+        }
+
+        lines.Add(current ?? breakFont ?? (LineHeightOf(DefaultFont, context), DefaultFont.GetDescent(Scale)));
+        // Breaks after the last rune (a trailing <br> that wraps nothing) still make lines
+        while (lines.Count < lineBreaks.Count + 1)
+            lines.Add(lines[^1]);
+
+        var total = 0f;
+        foreach (var line in lines)
+            total += line.Height;
+
+        var baseLines = new List<float>(lines.Count);
+        var top = 0f;
+        foreach (var line in lines) {
+            top += line.Height;
+            baseLines.Add(total - top + line.Descent);
+        }
+
+        var height = (int)MathF.Ceiling(total);
+        // Measured from the rounded-up height, as the block's bottom
+        for (var i = 0; i < baseLines.Count; i++)
+            baseLines[i] += height - total;
+
+        return (height, baseLines);
+    }
+
     private MapTextContext CreateContext() {
         var context = new MapTextContext();
         context.Drawing.Color.Push(_defaultColor);
@@ -422,7 +522,8 @@ public sealed class MapTextRenderer {
         // <u> is the tag SS13 reaches for when a clickable maptext button is hovered,
         // so it has to nest and inherit like any other styled element rather than being
         // dropped as an unknown tag.
-        if (node.Name is "span" or "div" or "u") {
+        // <font> takes the face of the text around it, as on BYOND (TGMC's cooldown numbers)
+        if (node.Name is "span" or "div" or "u" or "font") {
             if (!node.Closing) {
                 PushStyledContext(node, context, forceUnderline: node.Name == "u");
                 return "";
@@ -450,6 +551,8 @@ public sealed class MapTextRenderer {
         return tag.TextAfter(node);
     }
 
+    private static readonly int[] HtmlFontPoints = { 8, 10, 12, 14, 18, 24, 36 };
+
     private void PushStyledContext(MarkupNode node, MapTextContext context, bool forceUnderline = false) {
         var color = context.Drawing.Color.Peek();
         var font = context.Drawing.Font.Peek();
@@ -462,6 +565,22 @@ public sealed class MapTextRenderer {
         var lineHeight = context.LineHeight.Peek();
         var underline = context.Underline.Peek() || forceUnderline;
         var styled = false;
+
+        if (node.Name == "font") {
+            // HTML size 1-7 in points, as browsers have them. BYOND draws size 2 at 10pt (TGMC's cooldown numbers).
+            if (node.Attributes.TryGetValue("size", out var sizeParameter) && sizeParameter.LongValue is { } htmlSize) {
+                size = HtmlFontPoints[(int)Math.Clamp(htmlSize, 1, 7) - 1];
+                styled = true;
+            }
+
+            if (node.Attributes.TryGetValue("face", out var faceParameter) && faceParameter.StringValue is { } face) {
+                family = ParseFontFamily(face) ?? family;
+                styled = true;
+            }
+
+            if (node.Attributes.TryGetValue("color", out var colorParameter) && colorParameter.ColorValue is { } fontColor)
+                color = fontColor;
+        }
 
         foreach (var declarations in EnumerateDeclarations(node)) {
             foreach (var declaration in declarations.Split(';', StringSplitOptions.RemoveEmptyEntries)) {

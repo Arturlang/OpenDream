@@ -3195,6 +3195,77 @@ def run_imageanim(case, golden):
     return fails
 
 
+# scenes/screentext: map pixel boxes (x0, y0, x1, y1, from the top) of the text in each region, from the BYOND
+# shot scenes/screentext/byond.png (516.1, 2026-12-06), and the tolerance in pixels for each.
+SCREENTEXT_REGIONS = {
+    "squad": ((64, 56, 300, 104), (65, 66, 274, 96)), "nuke": ((300, 56, 480, 104), (310, 75, 468, 91)),
+    "hive": ((0, 112, 480, 176), (127, 130, 352, 163)), "order": ((0, 208, 480, 280), (88, 233, 389, 259)),
+    "A": ((0, 356, 92, 413), (0, 406, 28, 413)), "B": ((100, 356, 188, 413), (100, 356, 119, 364)),
+    "C": ((196, 356, 284, 413), (196, 380, 224, 389)), "D": ((292, 356, 380, 413), (292, 406, 327, 413)),
+    "E": ((388, 356, 476, 413), (388, 356, 410, 364)), "Q": ((32, 448, 64, 480), (32, 470, 39, 480)),
+    "READY": ((96, 448, 128, 480), (99, 472, 124, 479)), "cd": ((160, 448, 192, 480), (165, 457, 191, 469)),
+    "EF": ((224, 400, 256, 480), (224, 448, 229, 479)),
+}
+
+
+def screentext_boxes(path):
+    """Text boxes per region of a screentext shot, in map pixels (the map found by its floor colour)."""
+    from PIL import Image
+    im = Image.open(path).convert("RGB")
+    px = im.load()
+    w, h = im.size
+    floor = (0x30, 0x38, 0x40)
+    near = lambda c, k, d: max(abs(a - b) for a, b in zip(c[:3], k)) < d  # noqa: E731
+    xs = [x for x in range(w) if near(px[x, h // 2], floor, 6)]
+    if not xs:
+        return None
+    ys = [y for y in range(h) if near(px[min(w - 1, xs[0] + 2), y], floor, 6)]
+    x0, y0, sx, sy = xs[0], ys[0], (xs[-1] + 1 - xs[0]) / 480, (ys[-1] + 1 - ys[0]) / 480
+
+    def at(mx, my):
+        return px[min(w - 1, int(x0 + (mx + 0.5) * sx)), min(h - 1, int(y0 + (my + 0.5) * sy))]
+    bg = [floor, at(4, 360), at(40, 70)]  # floor, a green box, the squad picture
+    out = {}
+    for name, ((rx0, ry0, rx1, ry1), _) in SCREENTEXT_REGIONS.items():
+        hit = [(mx, my) for my in range(ry0, ry1) for mx in range(rx0, rx1) if not any(near(at(mx, my), k, 41) for k in bg)]
+        out[name] = (min(p[0] for p in hit), min(p[1] for p in hit), max(p[0] for p in hit) + 1,
+                     max(p[1] for p in hit) + 1) if hit else None
+    return out
+
+
+def run_screentext(case, golden):
+    """T55/T56 (TGMC screen texts and action button maptext; scenes/screentext, BYOND shot byond.png). Where the
+    text of each maptext box is. OD read no style= or color= value without quotes (TGMC: style=font-size:20pt;
+    text-align:center valign='top'), had no valign (BYOND: none is bottom; valign and align='top' move the text),
+    gave a <br> the height of its outer span, and drew <font size = 2> in NotoSans, not the face around it.
+    The hive and squad titles are in "F25 Bank", which is not the family name in f25_bank.ttf ("F25 Bank Printer"):
+    both engines draw a fallback face (Arial, NotoSans), so their tops get 10 px."""
+    p = Probe("odprobe")
+    # client area 480x480: the map at scale 1
+    odh("scene", case, 496, 519, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    loose = {"squad": (2, 10, 40, 10), "hive": (6, 10, 6, 15)}
+    wrong = {"?": ("no frame", None)}
+    try:
+        p.wait_ready()
+        t0 = time.time()
+        while wrong and time.time() - t0 < 8:
+            p.framedump(1, 1)
+            frames = sorted((p.dir / "framedump").glob("*.png"))
+            boxes = screentext_boxes(frames[-1]) if frames else None
+            if boxes is None:
+                continue
+            wrong = {}
+            for name, (_, want) in SCREENTEXT_REGIONS.items():
+                got = boxes[name]
+                tol = loose.get(name, (1, 1, 1, 1) if name == "cd" else (2, 2, 2, 2))
+                if got is None or any(abs(g - w_) > t for g, w_, t in zip(got, want, tol)):
+                    wrong[name] = (got, want)
+            time.sleep(0.2)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    return [f"{case}: {name} text at {got}, BYOND {want}" for name, (got, want) in wrong.items()]
+
+
 def run_radialanim(case, golden):
     """T20 (TGMC: radial choices blank until the mouse goes over one; scenes/radialanim). A new slice is animated
     (scale 0.1 to 1), then gets its choice icon as an overlay, in one tick. The client put the animation's start
@@ -3568,7 +3639,7 @@ def run_blurplane(case, golden):
     return fails
 
 
-CASES = {"radialanim": run_radialanim, "zoomnormal": run_zoomnormal, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+CASES = {"screentext": run_screentext, "radialanim": run_radialanim, "zoomnormal": run_zoomnormal, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
