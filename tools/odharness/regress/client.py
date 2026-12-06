@@ -1520,6 +1520,49 @@ def run_premultmask(case, golden):
     return []
 
 
+def run_goonlight(case, golden):
+    """Goonstation's lighting (scenes/goonlight): plane 5 is a BLEND_MULTIPLY plane master of BLEND_ADD corner tiles
+    (RGBA = weights of four corners, through a colour matrix), plus ambient light that a KEEP_TOGETHER BLEND_ADD
+    screen object adds from its vis_contents item, which has PLANE_MASTER in its flags. OD took that item as the
+    plane master of plane 5: the light was drawn over the world, and the floor was hidden (a grey screen in the
+    scene; white blobs and black walls in the game). BYOND (recorded): every pixel is the floor colour times
+    (0.5, 0.75, 0.5)."""
+    from PIL import Image
+    odh("scene", case, 400, 400, "--od-only", "--wait", 2, "--shot")
+    im = Image.open(OUT / f"scene_{case}_od.png").convert("RGB")
+    # View 7x7 tiles in the 361x361 map at 19,31
+    tile = 361 / 7
+    bad = []
+    for tx in range(7):
+        for ty in range(7):
+            want = (32, 96, 96) if (tx + ty) % 2 else (96, 96, 32)
+            for fx, fy in ((0.5, 0.5), (0.15, 0.2), (0.85, 0.8)):
+                got = im.getpixel((round(19 + (tx + fx) * tile), round(31 + 361 - (ty + fy) * tile)))
+                if max(abs(a - b) for a, b in zip(got, want)) > 3:
+                    bad.append(f"{tx + 1},{ty + 1}@{fx},{fy} {got} (want {want})")
+    if bad:
+        return [f"{case}: {len(bad)} of 147 points not floor x (0.5, 0.75, 0.5): {bad[:4]}"]
+    return []
+
+
+def run_ktvis(case, golden):
+    """A vis_contents item is part of its KEEP_TOGETHER holder's group (scenes/ktvis; BYOND recorded): the group gets
+    the holder's colour (red), alpha (half white) and blend (BLEND_ADD: floor + #404040), also when the item has
+    RESET_COLOR and RESET_ALPHA. OD drew the items apart: white, white, and grey over the floor. Goonstation adds its
+    ambient light so."""
+    from PIL import Image
+    odh("scene", case, 400, 400, "--od-only", "--wait", 2, "--shot")
+    im = Image.open(OUT / f"scene_{case}_od.png").convert("RGB")
+    tile = 361 / 7
+    fails = []
+    for name, (tx, ty), want in (("red", (1, 1), (255, 0, 0)), ("half", (4, 4), (160, 192, 224)),
+                                 ("add", (1, 4), (128, 192, 255))):
+        got = im.getpixel((round(19 + (tx + 0.5) * tile), round(31 + 361 - (ty + 0.5) * tile)))
+        if max(abs(a - b) for a, b in zip(got, want)) > 3:
+            fails.append(f"{case}: {name} holder at {tx + 1},{ty + 1} is {got}, want {want}")
+    return fails
+
+
 def track(p, icon_state, ms):
     """Probe "track": [(ms, [pixel_y of each entity with the icon_state, left to right])] of each frame for ms"""
     old = p.timeout
@@ -3356,7 +3399,7 @@ CASES = {"earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane"
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
-         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
+         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis,
          "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
          "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
