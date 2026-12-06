@@ -464,7 +464,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 $"kt={PerfKeepTogether / (double)_perfFrames:F1} psys={PerfParticleSystems / (double)_perfFrames:F1} " +
                 $"particles={PerfParticles / (double)_perfFrames:F0} mousemapSprites={PerfMouseMapSprites / (double)_perfFrames:F0} " +
                 $"maptext={PerfMaptext / (double)_perfFrames:F1} fullRenders={PerfFullRenders / (double)_perfFrames:F1} " +
-                $"psysAll={Particles.ParticlesManager.PerfSystems} pupdate={Particles.ParticlesManager.PerfUpdateTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / _perfFrames:F2}ms pdraw={PerfParticleDrawTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / _perfFrames:F2}ms");
+                $"psysAll={Particles.ParticlesManager.PerfSystems} emitters={Particles.ParticlesManager.PerfEmitters} pupdate={Particles.ParticlesManager.PerfUpdateTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / _perfFrames:F2}ms pdraw={PerfParticleDrawTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / _perfFrames:F2}ms");
         }
 
         if (_perfFrames >= 120) {

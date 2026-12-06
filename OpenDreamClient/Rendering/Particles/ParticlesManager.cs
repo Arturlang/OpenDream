@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Diagnostics.CodeAnalysis;
 using JetBrains.Annotations;
 using Robust.Client.Graphics;
@@ -10,39 +11,73 @@ namespace OpenDreamClient.Rendering.Particles;
 /// </summary>
 [PublicAPI]
 public sealed class ParticlesManager {
-    private readonly Dictionary<EntityUid, ParticleSystem> _particleSystems = new();
+    /// <summary>The simulation each emitter draws, and its key (see ClientDreamParticlesSystem.SimulationKey)</summary>
+    private readonly Dictionary<EntityUid, (string Key, ParticleSystem System)> _particleSystems = new();
+    /// <summary>Each simulation once, with the count of emitters that draw it</summary>
+    private readonly Dictionary<string, (ParticleSystem System, int Users)> _simulations = new();
 
     /// <summary>Stopwatch ticks spent in FrameUpdate, for RENDERPERF</summary>
     public static long PerfUpdateTicks;
-    public static int PerfSystems;
+    /// <summary>Simulations, and emitters</summary>
+    public static int PerfSystems, PerfEmitters;
 
     public void FrameUpdate(FrameEventArgs args) {
         var start = System.Diagnostics.Stopwatch.GetTimestamp();
         // can't use parallel foreach here because IoC doesn't have context in parallel tasks
-        foreach (var particleSys in _particleSystems.Values) {
+        foreach (var (particleSys, _) in _simulations.Values) {
             particleSys.FrameUpdate(args);
         }
 
         PerfUpdateTicks += System.Diagnostics.Stopwatch.GetTimestamp() - start;
-        PerfSystems = _particleSystems.Count;
+        PerfSystems = _simulations.Count;
+        PerfEmitters = _particleSystems.Count;
     }
 
-    public ParticleSystem CreateParticleSystem(EntityUid entity, ParticleSystemArgs args) {
-        var newSystem = new ParticleSystem(args);
-        _particleSystems.Add(entity, newSystem);
-        return newSystem;
+    /// <summary>The emitter draws the simulation with this key; made from the args when there is none yet</summary>
+    public ParticleSystem CreateParticleSystem(EntityUid entity, string key, Func<ParticleSystemArgs> args) {
+        DestroyParticleSystem(entity);
+        if (_simulations.TryGetValue(key, out var shared)) {
+            _simulations[key] = (shared.System, shared.Users + 1);
+        } else {
+            shared = (new ParticleSystem(args()), 1);
+            _simulations.Add(key, shared);
+        }
+
+        _particleSystems[entity] = (key, shared.System);
+        return shared.System;
     }
 
     public void DestroyParticleSystem(EntityUid entity) {
-        _particleSystems.Remove(entity);
+        if (!_particleSystems.Remove(entity, out var old))
+            return;
+
+        var shared = _simulations[old.Key];
+        if (shared.Users <= 1)
+            _simulations.Remove(old.Key);
+        else
+            _simulations[old.Key] = (shared.System, shared.Users - 1);
     }
 
     public bool TryGetParticleSystem(EntityUid entity, [NotNullWhen(true)] out ParticleSystem? system) {
-        return _particleSystems.TryGetValue(entity, out system);
+        system = _particleSystems.TryGetValue(entity, out var entry) ? entry.System : null;
+        return system != null;
     }
 
-    /// <summary>Every particle system with its entity (for tests)</summary>
-    public IEnumerable<KeyValuePair<EntityUid, ParticleSystem>> AllSystems() => _particleSystems;
+    public bool TryGetParticleSystem(EntityUid entity, out ParticleSystem? system, out string key) {
+        if (_particleSystems.TryGetValue(entity, out var entry)) {
+            system = entry.System;
+            key = entry.Key;
+            return true;
+        }
+
+        system = null;
+        key = string.Empty;
+        return false;
+    }
+
+    /// <summary>Every emitter with the simulation it draws (for tests)</summary>
+    public IEnumerable<KeyValuePair<EntityUid, ParticleSystem>> AllSystems() =>
+        _particleSystems.Select(kv => new KeyValuePair<EntityUid, ParticleSystem>(kv.Key, kv.Value.System));
 }
 
 public sealed class ParticleSystem {
