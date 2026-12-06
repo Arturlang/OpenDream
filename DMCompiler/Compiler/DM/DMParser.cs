@@ -1490,6 +1490,8 @@ namespace DMCompiler.Compiler.DM {
                     switchCases.Add(switchCase);
                 Newline();
                 Whitespace();
+                while (Newline()) // After "}" and spaces, as in Delimiter()
+                    Whitespace();
                 switchCase = SwitchCase(out empty);
             }
 
