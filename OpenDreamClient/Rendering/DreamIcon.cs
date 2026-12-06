@@ -142,6 +142,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         public ImmutableAppearance? StartLook;
         /// <summary>The vars its steps change</summary>
         public AnimatedVars Vars;
+        /// <summary>The end of its last step as the server sent it (a rebase changes the steps' ends)</summary>
+        public ImmutableAppearance? LastSentEnd;
     }
 
     /// <summary>The vars an animation step changes</summary>
@@ -585,7 +587,10 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             sequence = _lastSequence!;
             start = sequence.End;
             var previous = _appearanceAnimations.FindLast(a => a.Sequence == sequence);
-            from = previous.EndAppearance;
+            // The step goes on from the last step's end as sent. After a rebase that end has the vars set after the
+            // animate() calls: compared with it, such a var looked animated, and the step put back its old value
+            // (TGMC's planet parallax layer, hidden in the tick of its scroll, was drawn in transit: T47).
+            from = sequence.LastSentEnd ?? previous.EndAppearance;
             // A step chained to a tagged sequence has its tag: a stop by tag (a filter's animate()) ends all of it
             tag ??= previous.Tag;
 
@@ -615,6 +620,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         if (chained && sequence.StartLook != null && added != AnimatedVars.None && _appearance != null)
             _appearance = WithVars(_appearance, added, sequence.StartLook);
         sequence.Vars |= vars;
+        sequence.LastSentEnd = endingAppearance;
         _appearanceAnimations.Add(new AppearanceAnimation(start, duration, endingAppearance, easing, flags, delay, true, tag,
             command, commandRunner, vars, sequence));
     }

@@ -1,0 +1,4 @@
+// T47: the planet layer loops, then gets invisibility 101 (see PLANET in scene.dm)
+#define TRANSIT
+#define PLANET
+#include "scene.dm"
