@@ -1,0 +1,4 @@
+NotoEmoji.ttf (monochrome Noto Emoji)
+Copyright 2013, 2022 Google Inc. All Rights Reserved.
+Source: https://fonts.google.com/noto/specimen/Noto+Emoji (copied from space-station-14 Resources/Fonts)
+License: SIL Open Font License, Version 1.1 (OFL-1.1), https://openfontlicense.org/open-font-license-official-text/

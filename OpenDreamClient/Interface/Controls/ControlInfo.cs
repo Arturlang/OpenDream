@@ -281,7 +281,8 @@ public sealed partial class ControlInfo : InterfaceControl {
     private PanelContainer _container = default!;
     private TabContainer _tabControl = default!;
     private readonly Dictionary<string, StatPanel> _statPanels = new();
-    private readonly SortedDictionary<string, VerbPanel> _verbPanels = new();
+    // Verb tabs in code point order, as BYOND: Goonstation starts its admin categories with 🇦 to put them last
+    private readonly SortedDictionary<string, VerbPanel> _verbPanels = new(StringComparer.Ordinal);
 
     private bool _defaultPanelSent;
 
@@ -384,6 +385,24 @@ public sealed partial class ControlInfo : InterfaceControl {
             _netManager.ClientSendMessage(msg);
             _defaultPanelSent = true;
         }
+    }
+
+    /// <summary>Test hook: each tab's title and the code points of it that the tab font has no glyph for</summary>
+    public List<string> TestTabs() {
+        var result = new List<string>();
+        _tabControl.TryGetStyleProperty<Robust.Client.Graphics.Font>("font", out var font);
+        for (var i = 0; i < _tabControl.ChildCount; i++) {
+            var title = _tabControl.GetActualTabTitle(i) ?? string.Empty;
+            var missing = new List<string>();
+            foreach (var rune in title.EnumerateRunes()) {
+                if (font != null && font.GetCharMetrics(rune, 1f, fallback: false) == null)
+                    missing.Add($"U+{rune.Value:X4}");
+            }
+
+            result.Add($"{title}\tmissing={string.Join(',', missing)}");
+        }
+
+        return result;
     }
 
     public bool HasVerbPanel(string name) {

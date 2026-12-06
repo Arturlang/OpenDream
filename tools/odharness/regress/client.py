@@ -3233,6 +3233,23 @@ def run_goonskin(case, golden):
                              f"in a pane {pane[3]} high (BYOND: 30 to the pane's bottom)")
             if abs(chat[1] + chat[3] - bottom) > 1:
                 fails.append(f"{case}: {what}: the chat ends {chat[1] + chat[3] - bottom} px past the pane's bottom (BYOND 0)")
+        # GOON-2: Goonstation's admin verb categories start with a regional indicator (U+1F1E6). BYOND (scene
+        # shot byond.png) draws its glyph (Windows takes it from Segoe UI Emoji); OD's tab font had none and drew a
+        # missing-glyph box ("?Atom ?Debug"). BYOND puts the tabs in code point order (Status, Commands, then the two
+        # admin tabs: Goonstation's prefix is there to put them last); OD sorted by culture, which skips the prefix.
+        tabs, end = [], time.time() + 5
+        while time.time() < end and sum("Atom" in t or "Debug" in t for t in tabs) < 2:
+            tabs = p.send("infotabs")["tabs"]
+            time.sleep(0.2)
+        for t in tabs:
+            title, _, missing = t.partition("\tmissing=")
+            if missing:
+                fails.append(f"{case}: info tab {title!r}: no glyph for {missing}")
+        if sum("Atom" in t or "Debug" in t for t in tabs) < 2:
+            fails.append(f"{case}: info tabs {tabs}, want the Atom and Debug verb tabs")
+        order = [t.partition("\t")[0] for t in tabs]
+        if order != ["Status", "Commands", "\U0001F1E6Atom", "\U0001F1E6Debug"]:
+            fails.append(f"{case}: info tab order {order} (BYOND: Status, Commands, then the two admin tabs)")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
