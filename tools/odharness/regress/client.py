@@ -1711,6 +1711,69 @@ def run_outlines(case, golden):
     return fails
 
 
+def run_clientpixel(case, golden):
+    """T46 (TGMC binoculars and scopes: animate(client, pixel_x = 352)): client.pixel_x/y move the view, not the HUD
+    (scenes/clientpixel; BYOND recorded, by.png). animate(client, pixel_x = 64, pixel_y = 32, time = 10): the eye
+    tile (green) ends 1 tile right of and 2 above the HUD square at 1,1 (magenta), the tile one past the view's east
+    edge (yellow) is drawn 4 tiles right of the eye, and a click on it is a click on that turf (14,10). OD did nothing
+    with client.pixel_x/y: green 3 right and 3 above, no yellow. Also the far objs of -D FAR (see below)."""
+    clicks = HERE.parent / "scenes" / case / "clicks_od.txt"
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        time.sleep(2)  # the animation: 0.5 s wait, 1 s steps
+        odh("shot", case, "od", "--scene")
+        png = OUT / f"scene_{case}_od.png"
+        found = boxes(png, {"eye": "#00C000", "far": "#FFFF00", "hud": "#FF00FF"})
+        if "eye" not in found or "hud" not in found:
+            return [f"{case}: eye or HUD square not found in the shot"]
+        hud = found["hud"]
+        size = hud[2] - hud[0] + 1
+        def at(b):
+            return round((b[0] - hud[0]) / size, 1), round((hud[1] - b[1]) / size, 1)
+        if at(found["eye"]) != (1.0, 2.0):
+            fails.append(f"{case}: eye tile at {at(found['eye'])} tiles from the HUD square, want (1.0, 2.0)")
+        if "far" not in found:
+            fails.append(f"{case}: the tile past the view edge (yellow) is not drawn")
+        elif at(found["far"]) != (5.0, 2.0):
+            fails.append(f"{case}: yellow tile at {at(found['far'])}, want (5.0, 2.0)")
+        else:
+            # The HUD square's probe place gives the screen scale: probe pixels are map pixels
+            s = p.screen()
+            h = p.find(s, name="hud")
+            if not h:
+                fails.append(f"{case}: no hud sprite in the probe screen dump")
+            else:
+                far = found["far"]
+                x = h[0]["x"] + ((far[0] + far[2]) / 2 - hud[0]) * 32 / size
+                y = h[0]["y"] + ((far[1] + far[3]) / 2 - hud[1]) * 32 / size
+                p.mouse(round(x), round(y), "left")
+                deadline = time.time() + 3
+                text = ""
+                while time.time() < deadline and "click" not in text:
+                    text = clicks.read_text("utf-8", "replace") if clicks.exists() else ""
+                    time.sleep(0.1)
+                if not text.startswith("click 14,10 px 64,32"):
+                    fails.append(f"{case}: a click on the yellow tile gave {text.strip() or 'no Click()'}, "
+                                 f"want click 14,10 px 64,32")
+        # -D FAR, as the binoculars: view 15, pixel_x 352. The server sends the objs 12 to 26 tiles east (8). The
+        # engine's PVS square (25 tiles) sent those up to 20 tiles only (5).
+        odh("stop", "scene")
+        odh("scene", case, 800, 800, "--od-only", "-D", "FAR", "--cvar", p.cvar)
+        p.wait_ready()
+        deadline, n = time.time() + 5, 0
+        while time.time() < deadline and n < 8:
+            n = len(p.find(p.screen(), name="obj"))
+            time.sleep(0.2)
+        if n != 8:
+            fails.append(f"{case}: -D FAR: {n} far objs drawn, want 8")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def run_ktshadow(case, golden):
     """T36 (scenes/ktshadow; BYOND recorded): TGMC's jump puts a drop shadow ("#03020781", size up to 4) on the
     human, which is KEEP_TOGETHER. The group image is premultiplied, but the shadow was made as if it were not:
@@ -3904,6 +3967,7 @@ CASES = {"holoscan": run_holoscan, "particlecolor": run_particlecolor, "slowball
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "ktshadow": run_ktshadow,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis, "mugshot": run_mugshot,
+         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "ktshadow": run_ktshadow, "clientpixel": run_clientpixel,
          "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
          "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
