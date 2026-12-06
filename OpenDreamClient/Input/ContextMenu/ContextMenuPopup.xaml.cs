@@ -361,6 +361,27 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
         return _currentVerbMenu?.VerbNames();
     }
 
+    /// <summary>
+    /// The mouse points at an entry: the keys act on this menu from that entry on, and its verbs open (Windows
+    /// menu rule: the menu under the mouse takes the keys)
+    /// </summary>
+    public void HoverItem(ContextMenuItem item) {
+        _keysInSubmenu = false;
+        SetHilite(Items().IndexOf(item));
+        SetActiveItem(item);
+    }
+
+    /// <summary>For the test probe: an entry of the menu (level 0) or of the open verbs (level 1)</summary>
+    public MenuRow? TestRow(int level, int index) {
+        if (level == 0) {
+            var items = Items();
+            return Visible && index >= 0 && index < items.Count ? items[index].Row : null;
+        }
+
+        var rows = OpenVerbMenu?.Rows();
+        return rows != null && index >= 0 && index < rows.Count ? rows[index] : null;
+    }
+
     public void CloseAll() {
         _currentVerbMenu?.Close();
         Close();
@@ -382,15 +403,20 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
 
         _currentVerbMenu = new VerbMenuPopup(_verbSystem, GetSeeInvisible(), item.Target);
         _currentVerbMenu.OnVerbSelected += Close;
+        // The mouse in the verbs: they take the keys
+        _currentVerbMenu.OnRowHovered += () => _keysInSubmenu = true;
         _uiManager.ModalRoot.AddChild(_currentVerbMenu);
-        _currentVerbMenu.Measure(_uiManager.ModalRoot.Size);
+        // A popup that is not open measures as zero: measure what it holds. With a zero size it never went to the
+        // left, and the UI pushed it back over this menu, under the mouse.
+        var content = _currentVerbMenu.GetChild(0);
+        content.Measure(_uiManager.ModalRoot.Size);
 
         // Beside the entry, its top at the entry's top. Moved left or up to stay on the screen, like Windows does.
-        var size = _currentVerbMenu.DesiredSize;
+        var size = content.DesiredSize;
         var root = _uiManager.ModalRoot.Size;
         var x = item.GlobalPosition.X + item.Size.X + 2;
         if (x + size.X > root.X)
-            x = GlobalPosition.X - size.X;
+            x = item.GlobalPosition.X - size.X - 2;
         var y = Math.Min(item.GlobalPosition.Y - 3, root.Y - size.Y);
         _currentVerbMenu.Open(UIBox2.FromDimensions(new Vector2(Math.Max(x, 0), Math.Max(y, 0)),
             new Vector2(size.X, Math.Min(size.Y, root.Y))));

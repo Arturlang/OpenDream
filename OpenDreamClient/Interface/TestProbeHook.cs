@@ -499,6 +499,41 @@ internal static class TestProbeHook {
                         systems.GetEntitySystem<MouseInputSystem>().ContextMenu.CloseAll();
                         Write(resources, root, id, new() { ["done"] = "context_close" });
                         break;
+                    case "menuhover": {
+                        // menuhover LEVEL INDEX: the mouse stays on that entry of the right-click menu (0) or of its
+                        // open verbs (1), as a real cursor: the UI finds the control under it each frame.
+                        // menuhover off: the real cursor again.
+                        var hoverInput = IoCManager.Resolve<Robust.Client.Input.IInputManager>();
+                        var ui = IoCManager.Resolve<Robust.Client.UserInterface.IUserInterfaceManager>();
+                        if (parts[2] == "off") {
+                            hoverInput.TestMousePosition = null;
+                            ui.UpdateHovered();
+                            Write(resources, root, id, new() { ["done"] = "menuhover" });
+                            break;
+                        }
+
+                        var row = systems.GetEntitySystem<MouseInputSystem>().ContextMenu.TestRow(
+                            int.Parse(parts[2], CultureInfo.InvariantCulture), int.Parse(parts[3], CultureInfo.InvariantCulture));
+                        if (row?.Root?.Window is not { } rowWindow) {
+                            Write(resources, root, id, Error("no such menu entry"));
+                            break;
+                        }
+
+                        // A menu opened this frame has no layout yet: the caller asks again
+                        if (row.PixelSize.X == 0) {
+                            Write(resources, root, id, Error("entry not laid out yet"));
+                            break;
+                        }
+
+                        hoverInput.TestMousePosition = new ScreenCoordinates(new Vector2(
+                            row.GlobalPixelPosition.X + row.PixelSize.X / 2f, row.GlobalPixelPosition.Y + row.PixelSize.Y / 2f), rowWindow.Id);
+                        ui.UpdateHovered();
+                        Write(resources, root, id, new() {
+                            ["done"] = "menuhover",
+                            ["hovered"] = (ui.CurrentlyHovered as Input.ContextMenu.MenuRow)?.Text
+                        });
+                        break;
+                    }
                     case "completion": {
                         // The command bar's open completion list: entries and the highlighted one (-1: none)
                         var list = Controls.ControlInput.OpenList?.TestList();

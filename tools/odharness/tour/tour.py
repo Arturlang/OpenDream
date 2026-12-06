@@ -309,6 +309,28 @@ def run(engine, work, build):
                     capture_windows(engine, folder, False)
                     probe.context_close()
                     (folder / "menu.json").write_text(json.dumps(menu, indent=1), "utf-8")
+                    # The player's way (T31): Shift and a right click through the input manager, a pause, then the
+                    # first letter of the last entry must highlight the first entry with it (and open its verbs when
+                    # it is the only one)
+                    keys = {}
+                    probe.send("mouse", s["width"] / 2 + 32 * dx, s["height"] / 2 - 32 * dy, "right", "shift")
+                    time.sleep(1.5)
+                    keys["focus"] = probe.focus()
+                    keys["menus"] = probe.menus()
+                    items = keys["menus"][0]["items"] if keys["menus"] else []
+                    if items:
+                        probe.keys(items[-1][0].lower())
+                        time.sleep(0.5)
+                        keys["after"] = probe.menus()
+                        keys["focus_after"] = probe.focus()
+                        same = [i for i, x in enumerate(items) if x[:1].lower() == items[-1][0].lower()]
+                        if not keys["after"] or keys["after"][0]["hilite"] != same[0] or \
+                                (len(same) == 1) != (len(keys["after"]) == 2):
+                            info["error"] = f"letter {items[-1][0].lower()!r} in the menu: {keys}"[:300]
+                    else:
+                        info["error"] = f"shift right click opened no menu: {keys}"[:300]
+                    probe.context_close()
+                    (folder / "menu_keys.json").write_text(json.dumps(keys, indent=1), "utf-8")
                 else:
                     (folder / "menu.json").write_text(json.dumps(byond_menu(folder, dx, dy), indent=1), "utf-8")
             else:
