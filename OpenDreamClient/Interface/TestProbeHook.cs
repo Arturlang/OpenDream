@@ -391,6 +391,19 @@ internal static class TestProbeHook {
                         Write(resources, root, id, new() { ["rects"] = rects });
                         break;
                     }
+                    case "infotabs": {
+                        // Each info control's tabs: "title<TAB>missing=U+XXXX,..." (code points with no glyph)
+                        var tabs = new List<object?>();
+                        foreach (var window in interfaceManager.Windows.Values) {
+                            foreach (var control in window.ChildControls) {
+                                if (control is Controls.ControlInfo info)
+                                    tabs.AddRange(info.TestTabs());
+                            }
+                        }
+
+                        Write(resources, root, id, new() { ["tabs"] = tabs });
+                        break;
+                    }
                     case "context_item": {
                         // context_item N: point at entry N of the open menu; gives the verbs of its submenu
                         var verbs = systems.GetEntitySystem<MouseInputSystem>().ContextMenu
