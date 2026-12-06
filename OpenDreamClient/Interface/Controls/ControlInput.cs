@@ -82,8 +82,13 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
 
     /// <summary>Up, Down and Enter while the list is open. True when the key was used.</summary>
     private bool InterceptKey(GUIBoundKeyEventArgs args) {
-        if (!ListOpen || _listShown.Count == 0)
+        if (!ListOpen || _listShown.Count == 0) {
+            if (args.Function == EngineKeyFunctions.TextHistoryPrev)
+                return WalkHistory(-1);
+            if (args.Function == EngineKeyFunctions.TextHistoryNext)
+                return WalkHistory(1);
             return false;
+        }
 
         // Esc closes the list; the bar keeps the keyboard
         if (args.Function == EngineKeyFunctions.TextReleaseFocus) {
@@ -107,6 +112,34 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
         }
 
         return false;
+    }
+
+    // The lines entered in the bar, oldest first (T45). _historyAt == _history.Count: the line being typed.
+    private readonly List<string> _history = new();
+    private int _historyAt;
+    private string _historyTyped = string.Empty;
+    private const int HistoryMax = 100;
+
+    private void AddToHistory(string line) {
+        if (string.IsNullOrWhiteSpace(line))
+            return;
+        if (_history.Count == 0 || _history[^1] != line)
+            _history.Add(line);
+        if (_history.Count > HistoryMax)
+            _history.RemoveAt(0);
+        _historyAt = _history.Count;
+    }
+
+    /// <summary>Up (-1) shows the line entered before, Down (+1) the next, then the line being typed (BYOND)</summary>
+    private bool WalkHistory(int step) {
+        var to = _historyAt + step;
+        if (to < 0 || to > _history.Count)
+            return true;
+        if (_historyAt == _history.Count)
+            _historyTyped = _textBox.Text;
+        _historyAt = to;
+        SetText(to == _history.Count ? _historyTyped : _history[to]);
+        return true;
     }
 
     /// <summary>
@@ -134,10 +167,16 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
                 if (!_listUpdating)
                     PickFromList(e.ItemIndex);
             };
-            // A click on the highlighted entry deselects it
-            _list.OnItemDeselected += _ => {
-                if (!_listUpdating && _listHilite >= 0)
-                    PickFromList(_listHilite);
+            // A click on the highlighted entry deselects it. A click on another entry also deselects the highlighted
+            // one first: pick only when after the click no entry is selected.
+            _list.OnItemDeselected += e => {
+                if (_listUpdating)
+                    return;
+                var index = e.ItemIndex;
+                IoCManager.Resolve<IUserInterfaceManager>().DeferAction(() => {
+                    if (ListOpen && _list!.GetSelected().FirstOrDefault() == null)
+                        PickFromList(index);
+                });
             };
             _listPopup = new Popup();
             _listPopup.AddChild(_list);
@@ -435,6 +474,7 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
         if (InputDescriptor.NoCommand.Value)
             return;
 
+        AddToHistory(lineEditEventArgs.Text);
         var command = InputDescriptor.Command.Value;
         if (string.IsNullOrEmpty(command)) {
             // A line that does not run stays in the bar (BYOND)
@@ -517,6 +557,7 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
             case "text":
                 // Setting Text raises no change event: close the list here
                 CloseList();
+                _historyAt = _history.Count;
                 _textBox.Text = value;
                 break;
             default:
