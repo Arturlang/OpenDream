@@ -1848,6 +1848,9 @@ def run_ktshadow(case, golden):
                     worst, at = d, (dx, dy, a)
         if worst > 4:
             fails.append(f"{case}: shadow of the square near the square at {tx + 1},{10 - ty} is {worst} off BYOND at {at}")
+    return fails
+
+
 def run_mugshot(case, golden):
     """T2 (TGMC Send Order: the leader's mugshot in the screen text is not drawn; scenes/mugshot, BYOND byond.png).
     The mugshot is a KEEP_TOGETHER copy of the mob, scaled 3, with an alpha mask from its own overlay's render
