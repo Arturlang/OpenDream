@@ -3343,6 +3343,34 @@ def run_imageloc(case, golden):
     return fails
 
 
+def run_outlinelag(case, golden):
+    """TGMC TAD landing outline on a remote client (T48, scenes/outlinelag): 28 images in client.images follow the
+    eye, each moved by image.loc each tick; the server sends with 150 ms latency. Each image change was its own
+    reliable message (1100 a second), and only 64 can wait for an ack: the outline fell further behind the eye
+    with each step. Each frame the probe gives the eye's x and the images' mean x; the gap must stay within 2
+    tiles of the gap at rest."""
+    p = Probe("odprobe", timeout=15)
+    odh("scene", case, 352, 352, "--od-only", "--wait", 0, "--cvar", p.cvar,
+        "--server-cvar", "net.fakelagmin=0.15")
+    try:
+        p.wait_ready()
+        rows = p.send("track", "ghost", 8000, "img")["rows"]
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    rows = [r for r in rows if r[3] is not None and r[5] >= 20]
+    if len(rows) < 100:
+        return [f"{case}: {len(rows)} frames with the outline"]
+    eyes = [r[1] for r in rows]
+    if max(eyes) - min(eyes) < 10:
+        return [f"{case}: the eye did not run in the 8 s (x {min(eyes)} to {max(eyes)})"]
+    base = rows[0][3] - rows[0][1]
+    worst = max(abs(r[3] - r[1] - base) for r in rows)
+    print(f"  {case}: {len(rows)} frames, eye x {min(eyes)} to {max(eyes)}, outline off by at most {worst:.1f} tiles")
+    if worst > 2:
+        return [f"{case}: the outline was {worst:.1f} tiles away from its place by the eye (want 2 or less)"]
+    return []
+
+
 def run_imageanim(case, golden):
     """TGMC interact designator (T2, scenes/imageanim): an image animated (a green flash) before it goes into
     client.images. OD gave an image with no entity yet only the end of the animation, so the flash never showed;
@@ -4007,23 +4035,23 @@ def run_blurplane(case, golden):
     return fails
 
 
-CASES = {"holoscan": run_holoscan, "particlecolor": run_particlecolor, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext,
-         "radialanim": run_radialanim, "zoomnormal": run_zoomnormal, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline,
-         "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc,
-         "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients,
-         "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst,
-         "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "inputkeys": run_inputkeys,
-         "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax,
-         "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers,
-         "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing,
-         "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
-         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim,
-         "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin,
-         "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "ktshadow": run_ktshadow,
-         "mugshot": run_mugshot, "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop,
-         "cmdbar": run_cmdbar, "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc,
-         "mapfont": run_mapfont, "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume,
-         "iconwait": run_iconwait, "coldglide": run_coldglide, "agentswap": run_agentswap, "screendel": run_screendel}
+CASES = {"outlinelag": run_outlinelag, "holoscan": run_holoscan, "particlecolor": run_particlecolor, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose,
+         "screentext": run_screentext, "radialanim": run_radialanim, "zoomnormal": run_zoomnormal, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane,
+         "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext,
+         "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch,
+         "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor,
+         "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob,
+         "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks,
+         "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
+         "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds, "planeswap": run_planeswap, "animations": run_animations,
+         "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose,
+         "statusbubble": run_statusbubble, "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim,
+         "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale,
+         "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines,
+         "ktshadow": run_ktshadow, "mugshot": run_mugshot, "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart,
+         "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap,
+         "coldrsc": run_coldrsc, "mapfont": run_mapfont, "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow,
+         "preloadresume": run_preloadresume, "iconwait": run_iconwait, "coldglide": run_coldglide, "agentswap": run_agentswap, "screendel": run_screendel}
 
 
 def main(a):
