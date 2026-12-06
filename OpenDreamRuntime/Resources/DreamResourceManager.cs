@@ -579,15 +579,20 @@ public sealed partial class DreamResourceManager {
     }
 
     /// <summary>Replaces a file's contents, as rust_g's file_write does</summary>
-    public bool SaveTextToFile(string filePath, string text) {
+    public bool SaveTextToFile(string filePath, string text) => SaveTextToFile(filePath, text, out _);
+
+    /// <param name="error">Why the write failed; null when it worked</param>
+    public bool SaveTextToFile(string filePath, string text, out string? error) {
         try {
             Directory.GetParent(filePath)?.Create();
             File.WriteAllText(filePath, text);
             FileChanged(filePath);
-        } catch (Exception) {
+        } catch (Exception e) {
+            error = e.Message;
             return false;
         }
 
+        error = null;
         return true;
     }
 
