@@ -1,0 +1,28 @@
+// Goonstation's character preview sets screen_loc "[map id];1,1" (a ";" and not a ":") and puts the object in
+// client.screen. Which of these does each engine draw on the main map? green "2,2" is the reference.
+/world
+	maxx = 7
+	maxy = 7
+	maxz = 1
+	view = 3
+	turf = /turf/floor
+
+/turf/floor
+	icon = 'tiles.dmi'
+	icon_state = "floor"
+
+/obj/box
+	icon = 'tiles.dmi'
+
+/obj/box/New(loc, state, where)
+	icon_state = state
+	name = state
+	screen_loc = where
+
+/client/New()
+	. = ..()
+	mob.loc = locate(4, 4, 1)
+	screen += new /obj/box(null, "green", "2,2")
+	screen += new /obj/box(null, "red", "MAP_PREVIEW_0;1,1")
+	screen += new /obj/box(null, "blue", "foo;bar")
+	screen += new /obj/box(null, "yellow", "nomap:4,4")
