@@ -1658,6 +1658,40 @@ def run_outlines(case, golden):
     return fails
 
 
+def run_ktshadow(case, golden):
+    """T36 (scenes/ktshadow; BYOND recorded): TGMC's jump puts a drop shadow ("#03020781", size up to 4) on the
+    human, which is KEEP_TOGETHER. The group image is premultiplied, but the shadow was made as if it were not:
+    where the shadow's alpha is small its colour was added whole, a light ring around the jumping mob. BYOND draws
+    the shadows as scenes/ktshadow/byond.png (map zoom 1): below each square, every pixel must be within 4 of
+    BYOND's (or of a BYOND pixel next to it). Before: +7 (the shadow colour #030207 added) in a ring."""
+    from PIL import Image
+
+    def load(png, bottom_margin):
+        im = Image.open(png).convert("RGB")
+        px = im.load()
+        floor = [(x, y) for y in range(0, im.size[1] - bottom_margin, 2) for x in range(0, im.size[0], 2)
+                 if px[x, y] == (64, 72, 72)]
+        return px, min(p[0] for p in floor), min(p[1] for p in floor)
+
+    odh("scene", case, 368, 391, "--od-only", "--wait", 2, "--shot")
+    od, ol, ot = load(OUT / f"scene_{case}_od.png", 0)
+    by, bl, bt = load(SCENES / case / "byond.png", 60)
+    fails = []
+    for tx, ty in ((2, 4), (6, 4), (2, 7), (6, 7)):  # below the squares at 3,6 7,6 3,3 7,3
+        worst, at = 0, None
+        for dy in range(10, 44):
+            for dx in range(-24, 24):
+                x, y = tx * 32 + 16 + dx, ty * 32 + 16 + dy
+                a = od[ol + x, ot + y]
+                d = min(max(abs(i - j) for i, j in zip(a, by[bl + x + ex, bt + y + ey]))
+                        for ex in (-1, 0, 1) for ey in (-1, 0, 1))
+                if d > worst:
+                    worst, at = d, (dx, dy, a)
+        if worst > 4:
+            fails.append(f"{case}: shadow of the square near the square at {tx + 1},{10 - ty} is {worst} off BYOND at {at}")
+    return fails
+
+
 def track(p, icon_state, ms):
     """Probe "track": [(ms, [pixel_y of each entity with the icon_state, left to right])] of each frame for ms"""
     old = p.timeout
@@ -3538,7 +3572,7 @@ CASES = {"radialanim": run_radialanim, "zoomnormal": run_zoomnormal, "earlynav":
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
-         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines,
+         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "ktshadow": run_ktshadow,
          "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
          "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,

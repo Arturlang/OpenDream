@@ -1098,8 +1098,10 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             if (filterSource != null)
                 viewOverlay.NoteRenderSourceRead(filterSource);
 
+            // A KEEP_TOGETHER group's image is premultiplied too. A drop shadow made on it as straight alpha added
+            // its colour whole where its alpha was small: TGMC's jump shadow drew a light ring (scenes/ktshadow).
             ShaderInstance s = appearanceSystem.GetFilterShader(filterId, viewOverlay.RenderSourceLookup,
-                iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource);
+                iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource || iconMetaData.TextureOverridePremultiplied);
             if (!appearanceSystem.IsFilterReady(filterId))
                 _textureDirty = true; // Draw again once the filter's mask has loaded
 
