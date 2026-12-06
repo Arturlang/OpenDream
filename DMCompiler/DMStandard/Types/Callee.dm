@@ -20,4 +20,4 @@
 	var/name as text|null
 	var/desc as text|null
 	var/category as text|null
-	var/invisibility as num
+	var/invisibility = 0 as num
