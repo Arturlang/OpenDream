@@ -197,7 +197,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// <summary>Engine GPU stats are on (cvar display.gpu_stats): mark the parts of the map drawing</summary>
     internal static bool GpuTags;
     internal static IClyde? GpuClyde;
-    internal static int PerfExp;
     /// <summary>Counts for RENDERPERF, summed over its frames</summary>
     internal static long PerfFilterPasses, PerfParticleSystems, PerfParticles, PerfKeepTogether, PerfPlanesDrawn, PerfMouseMapSprites, PerfMaptext, PerfFullRenders, PerfEmptyPlanes, PerfEmptyPlanesFx, PerfParticleDrawTicks;
 
@@ -297,7 +296,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _perfWatch.Restart();
         GpuClyde = _clyde;
         GpuTags = _configManager.GetCVar(Robust.Shared.CVars.DisplayGpuStats) > 0;
-        PerfExp = _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.PerfExperiment);
 
         // The map's style each frame, not only at the first maptext: its fonts are fetched before a maptext needs them
         if (_interfaceManager.DefaultMap is {} styleMap) {
@@ -1736,7 +1734,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             }, new Color());
         }
 
-        if (drawMouseMap && mouseMapRenderTarget != null && (PerfExp & 4) == 0) {
+        if (drawMouseMap && mouseMapRenderTarget != null) {
             // TODO: Can this only be done once the user clicks?
             using (_prof.Group("draw planes mouse map")) {
                 var mouseStats = _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugMouseMap)
@@ -2213,7 +2211,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// (TGMC's gravity pulse plane, nearly always). It then needs no pass and no larger canvas.
     /// </summary>
     internal bool IsNoOpFilter(DreamFilter filter) =>
-        (PerfExp & 64) == 0 && filter is DreamFilterDisplace { RenderSource: { Length: > 0 } source } &&
+        filter is DreamFilterDisplace { RenderSource: { Length: > 0 } source } &&
         _clearRenderTargets.Contains(source);
 
     internal void NoteRenderTargetFilled(string name, IRenderTexture texture) {
