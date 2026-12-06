@@ -1582,7 +1582,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
             if (!string.IsNullOrEmpty(sprite.RenderTarget)) {
                 //if this sprite has a render target, draw it to a slate instead. If it needs to be drawn on the map, a second sprite instance will already have been created for that purpose
                 if (!RenderSourceLookup.TryGetValue(sprite.RenderTarget, out var tmpRenderTarget)) {
-                    var size = sprite.IsPlaneMaster ? viewportSize : sprite.MainIcon?.DMI?.IconSize ?? viewportSize;
+                    // Only a "*" target: a drawn one (no "*") is drawn at the sprite's place from its corner
+                    var size = sprite.IsPlaneMaster ? viewportSize
+                        : (sprite.RenderTarget[0] == '*' ? RenderTargetSize(sprite) : sprite.MainIcon?.DMI?.IconSize) ?? viewportSize;
                     tmpRenderTarget = _renderTargetPool.Rent(size);
                     RenderSourceLookup.Add(sprite.RenderTarget, tmpRenderTarget);
                     _renderTargetPool.ReturnAtEndOfFrame(tmpRenderTarget);
@@ -1614,13 +1616,35 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     /// <summary>
+    /// The size of a sprite's render target: its icon, made bigger to hold the icon under its transform. TGMC's
+    /// hologram scanline is scaled to the height of a 32x42 barricade; in a 32x32 target its mask cut the top and
+    /// the bottom of the hologram off (T57).
+    /// </summary>
+    private static Vector2i? RenderTargetSize(RendererMetaData sprite) {
+        if (sprite.MainIcon?.DMI?.IconSize is not { } iconSize)
+            return null;
+
+        var m = sprite.TransformToApply;
+        var half = (Vector2)iconSize / 2f;
+        var width = (int)MathF.Ceiling(2 * (MathF.Abs(m.M11) * half.X + MathF.Abs(m.M21) * half.Y) - 0.001f);
+        var height = (int)MathF.Ceiling(2 * (MathF.Abs(m.M12) * half.X + MathF.Abs(m.M22) * half.Y) - 0.001f);
+        // Even growth on each side keeps the icon on whole pixels in the middle
+        width = Math.Min(iconSize.X + Math.Max(0, (width - iconSize.X + 1) / 2 * 2), 4096);
+        height = Math.Min(iconSize.Y + Math.Max(0, (height - iconSize.Y + 1) / 2 * 2), 4096);
+        return new Vector2i(width, height);
+    }
+
+    /// <summary>
     /// Used by <see cref="ProcessSprites"/> to render an icon onto its render_target.
     /// In a separate method to prevent unused closure allocations.
     /// </summary>
     private void DrawOnRenderTarget(DrawingHandleWorld handle, IRenderTexture renderTarget, RendererMetaData sprite, bool clearTarget) {
+        // The icon in the middle of the target: a target made bigger for a transform has room on each side
+        var iconSize = sprite.MainIcon?.DMI?.IconSize ?? renderTarget.Size;
+        var margin = Vector2.Max((Vector2)(renderTarget.Size - iconSize) / 2f / IconSize, Vector2.Zero);
         handle.RenderInRenderTarget(renderTarget, () => {
             //draw the sprite centered on the RenderTarget
-            DrawIcon(handle, renderTarget.Size, sprite, -sprite.Position);
+            DrawIcon(handle, renderTarget.Size, sprite, -sprite.Position + margin);
         }, clearTarget ? new Color() : null);
         NoteRenderTargetFilled(sprite.RenderTarget!, renderTarget);
     }
