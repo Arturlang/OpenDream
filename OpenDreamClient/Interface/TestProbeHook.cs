@@ -317,6 +317,8 @@ internal static class TestProbeHook {
                             target = Prompts.PromptTestHook.Find(int.Parse(parts[2].Substring(7), CultureInfo.InvariantCulture));
                         else if (interfaceManager is DreamInterfaceManager atManager && atManager.TryGetBrowsePopup(parts[2], out var atPopup))
                             target = atPopup.Browser.UIElement;
+                        else if (parts[2] == "completion")
+                            target = Controls.ControlInput.OpenList?.TestListControl;
                         else if (interfaceManager.FindElementWithId(parts[2]) is Controls.InterfaceControl atElement)
                             target = atElement.UIElement;
 
@@ -497,6 +499,15 @@ internal static class TestProbeHook {
                         systems.GetEntitySystem<MouseInputSystem>().ContextMenu.CloseAll();
                         Write(resources, root, id, new() { ["done"] = "context_close" });
                         break;
+                    case "completion": {
+                        // The command bar's open completion list: entries and the highlighted one (-1: none)
+                        var list = Controls.ControlInput.OpenList?.TestList();
+                        Write(resources, root, id, new() {
+                            ["items"] = list?.Items.ConvertAll(s => (object?)s), ["hilite"] = list?.Hilite ?? -1,
+                            ["rows_y"] = list?.RowsY.ConvertAll(y => (object?)y)
+                        });
+                        break;
+                    }
                     case "menus": {
                         // The open right-click menus, top menu first: entries and the one the keys highlight
                         var top = systems.GetEntitySystem<MouseInputSystem>().ContextMenu;

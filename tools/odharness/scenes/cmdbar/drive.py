@@ -59,6 +59,14 @@ STEPS = {
     30: ("te {DOWN}{ENTER}", "prefix of two verbs, Space, Down, Enter"),
     31: ("te  ", "prefix of two verbs, Space twice"),
     32: ("t{TAB}{TAB}", "one letter, Tab twice"),
+    # The completion list (the user's word, not recorded on BYOND: a popup window there)
+    33: ("te {DOWN}{DOWN}{ENTER}", "list: Down twice, Enter picks the second"),
+    34: ("te{TAB}{UP}{TAB}", "list after Tab: Up goes to the last, Tab picks"),
+    35: ("te o", "list: typing narrows it"),
+    36: ("te {ESC}", "list: Esc closes it, the text stays"),
+    37: ("poke b i{DOWN}{ENTER}", "argument list: narrowed, Down, Enter picks"),
+    38: ("te {CLICK1}", "list: a click on the second entry picks it"),
+    39: ("ec{TAB}", "a verb with one match: no list"),
 }
 
 # Arrow keys go through hold (SendKeys sends them without the extended-key flag)
@@ -124,8 +132,18 @@ probe = Probe("odprobe") if ENGINE == "od" else None
 
 
 def send(keys):
-    for part in re.split(r"(\{(?:UP|DOWN|LEFT|RIGHT)\})", keys):
+    for part in re.split(r"(\{(?:UP|DOWN|LEFT|RIGHT|CLICK\d)\})", keys):
         if not part:
+            continue
+        if part.startswith("{CLICK"):
+            # A left click on an entry of the completion list (OD: through the input manager as an OS button)
+            if ENGINE != "od":
+                fail("no list clicks on BYOND")
+            row = int(part[6:-1])
+            rows = probe.send("completion").get("rows_y") or []
+            if row >= len(rows):
+                sys.exit(f"no list row {row}: {rows}")
+            probe.send("mouseat", "completion", 20, rows[row], "left")
             continue
         if ENGINE == "od":
             try:
@@ -176,6 +194,12 @@ for n in sorted(ONLY) if ONLY else list(STEPS):
     calls = [x[5:] for x in notes(n) if x.startswith("call=")]
     print(f"{n} text={json.dumps(texts[-1] if texts else '')}", flush=True)
     print(f"{n} calls={json.dumps(calls)}", flush=True)
+    if ENGINE == "od":
+        try:
+            shown = probe.send("completion")
+        except ProbeError as e:
+            shown = {"items": [f"probe: {e}"]}
+        print(f"{n} list={json.dumps([shown.get('items') or [], shown.get('hilite', -1)])}", flush=True)
     wins = other_windows()
     if wins is not None:
         print(f"{n} windows={json.dumps(wins)}", flush=True)

@@ -1665,6 +1665,11 @@ def run_drive_case(case, golden, size, keys_of, od_cvar, same=lambda key, got, w
     # Not recorded on BYOND yet: what OD does by an inference (golden/client_<case>_assumed.json). The recording wins.
     assumed_file = HERE / "golden" / f"client_{case}_assumed.json"
     assumed = json.loads(assumed_file.read_text("utf-8")) if assumed_file.exists() else {}
+    # The user's word where a recording missed something (golden/client_<case>_user.json): it wins over both
+    user_file = HERE / "golden" / f"client_{case}_user.json"
+    user = json.loads(user_file.read_text("utf-8")) if user_file.exists() else {}
+    want = {k: v for k, v in want.items() if k not in user}
+    assumed = {**assumed, **user}
     odh("scene", case, *size, "--od-only", "--wait", 1, "--cvar", od_cvar)
     r = subprocess.run([sys.executable, "-I", str(drive), "od"], capture_output=True, text=True, encoding="utf-8")
     got = parse(r.stdout)
@@ -1673,7 +1678,7 @@ def run_drive_case(case, golden, size, keys_of, od_cvar, same=lambda key, got, w
     fails = []
     for k, w in {**assumed, **want}.items():
         if not same(k, got.get(k), w):
-            source = "BYOND" if k in want else "assumed, not recorded on BYOND"
+            source = "BYOND" if k in want else "the user's word" if k in user else "assumed, not recorded on BYOND"
             fails.append(f"{case}: step {k}: {json.dumps(got.get(k))} ({source} {json.dumps(w)})")
     lacking = sorted((k for k in got if k not in want and k not in assumed), key=lambda k: (int(k.split()[0]), k))
     if lacking:
@@ -1684,8 +1689,11 @@ def run_drive_case(case, golden, size, keys_of, od_cvar, same=lambda key, got, w
 def run_cmdbar(case, golden):
     """The command bar (scenes/cmdbar/drive.py): what Space, Tab and Enter do to a typed verb prefix, its case and
     hyphens, arguments, and which verbs run. Checked against BYOND's recording (golden/client_cmdbar.json) where
-    it exists, else against golden/client_cmdbar_assumed.json (not recorded on BYOND)."""
-    return run_drive_case(case, golden, (640, 480), ("text", "calls"), Probe("odprobe").cvar)
+    it exists, else against golden/client_cmdbar_assumed.json (not recorded on BYOND). The completion list ("list":
+    entries and highlighted index) is the user's word (golden/client_cmdbar_user.json): Space or Tab with more
+    than one match opens it; the 2026-12-02 recording saw no list (it is a popup window on BYOND) and its step 30
+    (Down, Enter) is replaced there."""
+    return run_drive_case(case, golden, (640, 480), ("text", "calls", "list"), Probe("odprobe").cvar)
 
 
 def run_menukeys(case, golden):

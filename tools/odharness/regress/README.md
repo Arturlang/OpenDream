@@ -74,5 +74,7 @@ so open menus and other modals see it first; `press`, `release` and `context` go
 `window_focus true|false` sends the main window a focus change as the OS does (engine `IClyde.TestWindowFocus`).
 `mouse x y left shift` holds shift (or ctrl, alt) for the click. `mouseat TARGET x y left|right [n]` sends n presses
 (2 is a double click) the same way at a point of another control: `prompt:<id>` (an input() or alert() window,
-ids from the prompt hook's prompts.json), a browse() popup id, or a skin element id. `Probe.js_eval(control, expr)`
+ids from the prompt hook's prompts.json), a browse() popup id, `completion` (the command bar's open completion
+list), or a skin element id. `completion` gives that list's entries, the highlighted index and each row's middle
+y. `Probe.js_eval(control, expr)`
 gives a JS expression's value in a browser control's or popup's page (the page answers through byond://odlog).
