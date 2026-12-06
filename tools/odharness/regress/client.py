@@ -3439,6 +3439,38 @@ def run_screentext(case, golden):
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
     return [f"{case}: {name} text at {got}, BYOND {want}" for name, (got, want) in wrong.items()]
+def run_slowball(case, golden):
+    """T43 (TGMC: the TE tesla shock rifle's ball is very stuttery; scenes/slowball). Each 0.4 s the ball moves a
+    tile, sets pixel_x back by the tile and animates it 4.5 ds (ANIMATION_END_NOW) while the last glide still runs.
+    The client put the old glide's end over the new start look: after the first tile the ball stood still and jumped
+    32 px at each move. Probe "track bullet MS xy" gives the drawn place each frame; at a move the ball may jump
+    the last 10% of a glide (3.6 px)."""
+    p = Probe("odprobe")
+    odh("scene", case, 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        old = p.timeout
+        p.timeout = 15
+        rows = p.send("track", "bullet", 3500, "xy")["rows"]
+        p.timeout = old
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    paths = {}
+    for row in rows:
+        for nid, wx, wy, px, py in row[1:]:
+            paths.setdefault(nid, []).append(wx * 32 + px)
+    steps = [b - a for path in paths.values() for a, b in zip(path, path[1:])]
+    if len(steps) < 60:
+        return [f"{case}: the ball drawn in {len(steps)} frames"]
+    jumps = [round(d) for d in steps if d > 6 or d < -0.5]
+    moving = sum(1 for d in steps if d > 0)
+    print(f"  {case}: {len(steps)} frames, {moving} moved, jumps {jumps[:10]}")
+    if jumps:
+        fails.append(f"{case}: {len(jumps)} jumps of more than 6 px or back: {jumps[:10]}")
+    if moving < len(steps) * 0.25:
+        fails.append(f"{case}: the ball moved in {moving} of {len(steps)} frames")
+    return fails
 
 
 def run_radialanim(case, golden):
@@ -3814,7 +3846,7 @@ def run_blurplane(case, golden):
     return fails
 
 
-CASES = {"goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim, "zoomnormal": run_zoomnormal, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+CASES = {"slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim, "zoomnormal": run_zoomnormal, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,

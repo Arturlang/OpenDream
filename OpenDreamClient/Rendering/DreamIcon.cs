@@ -541,6 +541,16 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         }
 
         var parallel = (flags & AnimationFlags.AnimationParallel) != 0;
+
+        // A state at this animate()'s own end came with it: those vars were not set after the old animation
+        if (_setAfterAppearance != null)
+            _setAfterAnimate &= DiffVars(_setAfterAppearance, endingAppearance);
+        // A new animate() ends the running ones first, so its start look is put on after their ends. TGMC moves a
+        // slow projectile a tile, sets pixel_x back by the tile and animates it while the last glide still runs:
+        // the old end was put over the start, so the ball jumped a tile at a time (T43).
+        if (!chainAnim)
+            EndAppearanceAnimation(null);
+
         var running = _appearanceAnimations is { Count: > 0 };
         // A chained step joins the last sequence while it still has steps; else it starts one, as a new animate()
         var chained = chainAnim && !parallel && running && _lastSequence != null &&
@@ -567,11 +577,6 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         // its first frame comes on average half a frame after the update (client cases easing and animstart).
         var now = gameTiming.InSimulation ? gameTiming.CurTime + gameTiming.TickPeriod / 2 : gameTiming.CurTime;
         TimeSpan start = now + TimeSpan.FromMilliseconds(delay * 100);
-        // A state at this animate()'s own end came with it: those vars were not set after the old animation
-        if (_setAfterAppearance != null)
-            _setAfterAnimate &= DiffVars(_setAfterAppearance, endingAppearance);
-        if (!chainAnim)
-            EndAppearanceAnimation(null);
 
         _appearanceAnimations ??= new List<AppearanceAnimation>();
         AnimationSequence sequence;
