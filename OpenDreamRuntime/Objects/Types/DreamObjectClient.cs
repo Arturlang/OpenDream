@@ -15,7 +15,9 @@ public sealed class DreamObjectClient : DreamObject {
     public readonly ClientVerbsList ClientVerbs;
     public ViewRange View { get; private set; }
     public bool ShowPopupMenus { get; private set; } = true;
-    public int Fps { get; private set; }
+    /// <summary>The frame rate the client draws at; 0 = the world's (BYOND). client.tick_lag is 10 / fps.</summary>
+    public int Fps => (int)MathF.Round(_fps);
+    private float _fps;
     public IconResource? CursorIcon;
 
     /// <summary>client.color as a color matrix, applied to the whole view</summary>
@@ -30,8 +32,10 @@ public sealed class DreamObjectClient : DreamObject {
         DreamManager.Clients.Add(this);
 
         View = DreamManager.WorldInstance.DefaultView;
-        if (objectDefinition.Variables["fps"].TryGetValueAsInteger(out var fps))
-            Fps = Math.Max(fps, 0);
+        if (objectDefinition.Variables["fps"].TryGetValueAsFloat(out var fps) && fps > 0)
+            _fps = fps;
+        else if (objectDefinition.Variables["tick_lag"].TryGetValueAsFloat(out var tickLag) && tickLag > 0)
+            _fps = 10f / tickLag;
     }
 
     /// <summary>
@@ -112,7 +116,10 @@ public sealed class DreamObjectClient : DreamObject {
                 value = new(Connection.Eye);
                 return true;
             case "fps":
-                value = new DreamValue(Fps);
+                value = new DreamValue(_fps);
+                return true;
+            case "tick_lag":
+                value = new DreamValue(_fps > 0 ? 10f / _fps : 0f);
                 return true;
             case "view":
                 // Number if square & centerable, string representation otherwise
@@ -214,8 +221,14 @@ public sealed class DreamObjectClient : DreamObject {
                 break;
             }
             case "fps": {
-                value.TryGetValueAsInteger(out var fps);
-                Fps = Math.Max(fps, 0);
+                value.TryGetValueAsFloat(out var fps);
+                _fps = Math.Max(fps, 0);
+                Connection.SendClientInfoUpdate();
+                break;
+            }
+            case "tick_lag": { // The same value as fps, in deciseconds a frame (Goonstation sets only this)
+                value.TryGetValueAsFloat(out var tickLag);
+                _fps = tickLag > 0 ? 10f / tickLag : 0;
                 Connection.SendClientInfoUpdate();
                 break;
             }

@@ -1179,6 +1179,48 @@ def run_particlecolor(case, golden):
             fails.append(f"{case}: puff ({name}) has {red} red of {lit} lit pixels")
     return fails
 
+
+def run_fpscap(case, golden):
+    """The client draws at BYOND's rate (scenes/fpscap, world.fps 20). client.fps 0 is the world's fps: OD drew
+    uncapped (the display's rate, 145-240). client.tick_lag is 10 / client.fps; OD did not know it, so Goonstation,
+    which sets only tick_lag (0.25 = 40 fps), drew at the display's rate. Map frames a second from the probe's frame
+    count over 2 s, within 15%, and the DM values as read back (world.log FPSVARS)."""
+    p = Probe("odprobe")
+    odh("scene", case, 320, 320, "--od-only", "--wait", 0, "--cvar", p.cvar, "--cvar", "display.vsync=false")
+    errors = []
+
+    def rate():
+        a = p.send("status")["frames"]
+        t = time.time()
+        time.sleep(2)
+        return (p.send("status")["frames"] - a) / (time.time() - t)
+
+    def last_vars():
+        lines = [ln for ln in (OUT / "scene_od_server.log").read_text("utf-8", "replace").splitlines() if "FPSVARS" in ln]
+        return lines[-1].split("FPSVARS", 1)[1].strip() if lines else ""
+
+    try:
+        p.wait_ready()
+        time.sleep(1)
+        steps = ((None, 20, "login fps=0 tick_lag=0"), ("set-fps 40", 40, "fps=40 tick_lag=0.25"),
+                 ("set-tick-lag 0.5", 20, "fps=20 tick_lag=0.5"), ("set-tick-lag 0.25", 40, "fps=40 tick_lag=0.25"),
+                 ("set-fps 0", 20, "fps=0 tick_lag=0"))
+        for command, want, vars_want in steps:
+            if command:
+                p.command(command)
+                time.sleep(0.5)
+            got = rate()
+            dm = last_vars()
+            print(f"  {case}: {command or 'login'}: {got:.1f} frames/s, DM {dm}")
+            if abs(got - want) > want * 0.15:
+                errors.append(f"{case}: after {command or 'login'}: {got:.1f} frames/s, want {want}")
+            if dm != vars_want:
+                errors.append(f"{case}: after {command or 'login'}: DM reads '{dm}', want '{vars_want}'")
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    return errors
+
+
 def run_sharedparticles(case, golden):
     """T59: atoms that share one /particles datum (scenes/sharedparticles). BYOND (byond.png) runs a simulation for
     each atom, also on a shared datum. OD ran one for each atom too: 300 flamer fire tiles were 300 simulations. Now
@@ -4100,24 +4142,24 @@ def run_blurplane(case, golden):
     return fails
 
 
-CASES = {"sharedparticles": run_sharedparticles, "hiddenbrowser": run_hiddenbrowser, "outlinelag": run_outlinelag, "holoscan": run_holoscan, "particlecolor": run_particlecolor, "slowball": run_slowball,
-         "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim, "zoomnormal": run_zoomnormal, "earlynav": run_earlynav,
-         "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon,
-         "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange,
-         "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale,
-         "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover,
-         "tgmacros": run_tgmacros, "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag,
-         "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke,
-         "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
-         "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod,
-         "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder,
-         "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools,
-         "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis,
-         "rtshadow": run_rtshadow, "outlines": run_outlines, "ktshadow": run_ktshadow, "mugshot": run_mugshot, "clientpixel": run_clientpixel, "planetinv": run_planetinv,
-         "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys, "jitter": run_jitter,
-         "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont, "preload": run_preload, "preloadbusy": run_preloadbusy,
-         "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait, "coldglide": run_coldglide, "agentswap": run_agentswap,
-         "screendel": run_screendel}
+CASES = {"fpscap": run_fpscap, "sharedparticles": run_sharedparticles, "hiddenbrowser": run_hiddenbrowser, "outlinelag": run_outlinelag, "holoscan": run_holoscan, "particlecolor": run_particlecolor,
+         "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim, "zoomnormal": run_zoomnormal,
+         "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck,
+         "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim,
+         "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker,
+         "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout,
+         "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial,
+         "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile,
+         "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip,
+         "sidebounds": run_sidebounds, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
+         "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus, "relayswap": run_relayswap,
+         "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight,
+         "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight,
+         "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "ktshadow": run_ktshadow, "mugshot": run_mugshot, "clientpixel": run_clientpixel,
+         "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
+         "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont, "preload": run_preload,
+         "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait, "coldglide": run_coldglide,
+         "agentswap": run_agentswap, "screendel": run_screendel}
 
 
 def main(a):
