@@ -29,6 +29,7 @@ seconds per case.
 | `world_cpu_average` | world.cpu was the last tick only (5000 after TGMC's 2.5 s marine spawn; stoplag() then slept 50 times longer). BYOND gives the mean of the last 16 ticks. |
 | `static_init_files` | /tg/ say, whisper, me, point, examine got no arguments: their VERB_ARG statics (with `__TYPE__`/`__PROC__`) ran before the genesis static that makes GLOB. BYOND runs static initializers with `__TYPE__` or `__PROC__` after all others. Has its own `scene.dme` (genesis file first, as tgstation.dme). |
 | `hearers_ears` | /tg/ speech hearers: ears put on turfs by `loc =`, then `hearers()`, in one tick and the next. Passes; kept as a guard. |
+| `overlays_list` | Goonstation's UpdateOverlays bookkeeping (index, ref of the entry, Cut by index, length). `mutable_appearance.overlays = null` did not clear, and `= list` made a list that the appearance did not use, so `atom.appearance = ma` put old overlays on the atom; an /image's dir set after new() did not go to dir 0 as an overlay. |
 
 A case folder may hold its own `scene.dme` (when the include order matters) and more `.dm` files.
 
