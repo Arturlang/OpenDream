@@ -171,8 +171,10 @@ internal static partial class DMOpcodeHandlers {
         if (!arguments.GetArgument(1).TryGetValueAsString(out var path))
             return false;
 
+        // As rust_g: "" when the write worked, else the error text (Goonstation checks it)
         var text = arguments.GetArgument(0).Stringify();
-        result = new DreamValue(state.Proc.DreamResourceManager.SaveTextToFile(path, text) ? "1" : "0");
+        state.Proc.DreamResourceManager.SaveTextToFile(path, text, out var error);
+        result = new DreamValue(error ?? string.Empty);
         return true;
     }
 
