@@ -1044,6 +1044,19 @@ def run_parallax(case, golden):
     return []
 
 
+def run_planetinv(case, golden):
+    """T47 (TGMC: the parallax flies far too fast in the TAD): the planet layer (speed 3, the fastest) is hidden
+    (invisibility 101) off the main ship, in the tick its scroll starts, after the animate() calls (scenes/parallax,
+    transit_planet.dme -D PLANET_LATE; BYOND recorded: no planet). OD drew it: the chained steps came after the new
+    look and put the old invisibility back. No red planet pixels may be in the map."""
+    from PIL import Image
+    odh("scene", "parallax", 600, 600, "--od-only", "--wait", 5, "--dme", "transit_planet.dme", "-D", "PLANET_LATE",
+        "--shot")
+    im = Image.open(OUT / "scene_parallax_PLANET_LATE_od.png").convert("RGB")
+    red = sum(1 for r, g, b in im.get_flattened_data() if r > 120 and r > 2 * g and r > 2 * b)
+    return [] if red < 50 else [f"{case}: {red} red planet pixels drawn, the planet has invisibility 101"]
+
+
 def run_transit(case, golden):
     """TGMC shuttle transit (T9): the parallax layers (KEEP_TOGETHER, tiled by far overlays) are moved 480 px north by
     their transform (scenes/parallax, transit_static.dme). OD built the group texture only for the part on the screen
@@ -3968,6 +3981,7 @@ CASES = {"holoscan": run_holoscan, "particlecolor": run_particlecolor, "slowball
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "ktshadow": run_ktshadow,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis, "mugshot": run_mugshot,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "ktshadow": run_ktshadow, "clientpixel": run_clientpixel,
+         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "ktshadow": run_ktshadow, "clientpixel": run_clientpixel, "planetinv": run_planetinv,
          "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
          "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
