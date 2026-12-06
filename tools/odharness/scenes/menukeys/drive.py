@@ -65,6 +65,12 @@ STEPS = {
     37: ("wb", "a movement key, then b"),
     38: ("t", "t: no entry; the game's T macro does not run"),
     39: ("{ESC}w", "Esc, then w: the game gets it again"),
+    # The mouse on an entry (OD only: {HOVERm:i} keeps the cursor on entry i of menu m). Windows: the menu under the
+    # mouse takes the keys (T31 again, 2026-12-06)
+    40: ("{HOVER0:1}{HOVER1:3}g", "mouse on plum's Gamma: g runs Gamma"),
+    41: ("{HOVER0:1}{HOVER1:3}a", "mouse on plum's Gamma: a highlights Alpha"),
+    42: ("{HOVER0:1}b", "mouse on plum (its verbs open): b goes to banana"),
+    43: ("{HOVER0:1}{HOVER1:0}{HOVER0:3}f", "mouse back from the verbs to floor: f opens floor's verbs"),
 }
 
 HELD = {"{UP}": 38, "{DOWN}": 40, "{LEFT}": 37, "{RIGHT}": 39}
@@ -161,8 +167,30 @@ def open_menu():
 
 
 def send(keys):
-    for part in re.split(r"(\{(?:UP|DOWN|LEFT|RIGHT)\})", keys):
+    for part in re.split(r"(\{(?:UP|DOWN|LEFT|RIGHT|HOVER\d:\d)\})", keys):
         if not part:
+            continue
+        if part.startswith("{HOVER"):
+            if ENGINE != "od":
+                fail("no hover steps on BYOND")
+            level, index = map(int, part[6:-1].split(":"))
+            # The menu lays out in the next frames (it moves from 0,0): ask until the mouse is on that entry twice in
+            # a row, some frames apart
+            t0, got, seen = time.time(), None, 0
+            time.sleep(0.15)
+            while time.time() - t0 < 3:
+                want = (menus()[level:level + 1] or [{"items": []}])[0]["items"]
+                try:
+                    got = probe.send("menuhover", level, index).get("hovered")
+                except ProbeError as e:
+                    got = str(e)
+                seen = seen + 1 if index < len(want) and got == want[index] else 0
+                if seen == 2:
+                    break
+                time.sleep(0.1)
+            else:
+                sys.exit(f"menuhover {level} {index}: the mouse is on {got!r}")
+            print(f"  hover {level}:{index} -> {json.dumps(menus())}", flush=True)
             continue
         if ENGINE == "od":
             try:
@@ -212,6 +240,8 @@ for n in sorted(ONLY) if ONLY else list(STEPS):
     print(f"{n} menus={json.dumps(open_now)}", flush=True)
     print(f"{n} calls={json.dumps(calls(n))}", flush=True)
     print(f"{n} keys={json.dumps(game_keys(n))}", flush=True)
+    if ENGINE == "od":
+        probe.send("menuhover", "off")
     close_all()
     print(f"{n:2} {what:40} {keys!r:20} -> {json.dumps(open_now)} {calls(n)}", flush=True)
 print(f"done in {time.time() - t_all:.0f}s")

@@ -21,7 +21,7 @@ internal sealed partial class ContextMenuItem : Control {
         Target = target;
         IconTexture = icon.MenuTexture;
         Row = new MenuRow(name, IconTexture,icon.Appearance?.Color ?? Color.White, true, 21);
-        Row.OnHovered += () => menu.SetActiveItem(this);
+        Row.OnHovered += () => menu.HoverItem(this);
         Row.OnPressed += () => menu.SetActiveItem(this);
         AddChild(Row);
 

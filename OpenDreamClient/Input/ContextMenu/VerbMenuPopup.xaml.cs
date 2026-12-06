@@ -146,8 +146,16 @@ internal sealed partial class VerbMenuPopup : Popup {
         return names;
     }
 
+    /// <summary>The mouse came onto an entry (it is highlighted)</summary>
+    public event Action? OnRowHovered;
+
     private MenuRow AddButton(string text) {
         var button = new MenuRow(text, null, Color.White, false, 22);
+        var index = Rows().Count;
+        button.OnHovered += () => {
+            SetHilite(index);
+            OnRowHovered?.Invoke();
+        };
 
         button.OnPressed += () => {
             Close();
