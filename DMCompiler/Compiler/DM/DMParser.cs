@@ -2901,7 +2901,8 @@ namespace DMCompiler.Compiler.DM {
 
         private bool Delimiter() {
             bool hasDelimiter = false;
-            while (Check(TokenType.DM_Semicolon) || Newline()) {
+            // The lexer puts a newline after "}": "{ ... }  // comment" gives newline, whitespace, newline
+            while (Check(TokenType.DM_Semicolon) || Newline() || (hasDelimiter && Check(TokenType.DM_Whitespace))) {
                 hasDelimiter = true;
             }
 
