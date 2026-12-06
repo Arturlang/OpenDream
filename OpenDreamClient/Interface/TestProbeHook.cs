@@ -58,7 +58,7 @@ internal static class TestProbeHook {
     private static string? _pendingTrackId;
     private static string _trackState = string.Empty;
     private static double _trackMs;
-    private static bool _trackXY;
+    private static bool _trackXY, _trackImg;
     private static List<EntityUid>? _trackUids;
     private static readonly List<object?> _trackRows = new();
     private static readonly System.Diagnostics.Stopwatch _trackClock = new();
@@ -653,6 +653,9 @@ internal static class TestProbeHook {
                         _trackState = parts[2];
                         _trackMs = double.Parse(parts[3], CultureInfo.InvariantCulture);
                         _trackXY = parts.Length > 4 && parts[4] == "xy";
+                        // track ICON_STATE MS img: each frame [ms, eye x, eye y, mean x, mean y, count] of the
+                        // client images on turfs with that icon_state (in tiles)
+                        _trackImg = parts.Length > 4 && parts[4] == "img";
                         _trackUids = null;
                         _trackRows.Clear();
                         _trackClock.Restart();
@@ -799,6 +802,37 @@ internal static class TestProbeHook {
 
     private static void TrackFrame(IResourceManager resources, ResPath root) {
         var entities = IoCManager.Resolve<IEntityManager>();
+        if (_trackImg) {
+            var eye = IoCManager.Resolve<IEyeManager>().CurrentEye.Position.Position;
+            double sx = 0, sy = 0;
+            int n = 0;
+            foreach (var (holder, images) in entities.System<ClientImagesSystem>().TestDescribe()) {
+                if (!holder.StartsWith("turf:"))
+                    continue;
+                var xyz = holder.Substring(5).Split(',');
+                foreach (var net in images) {
+                    if (!entities.TryGetComponent<DMISpriteComponent>(entities.GetEntity(net), out var sprite) ||
+                        sprite.Icon.Appearance?.IconState != _trackState)
+                        continue;
+                    sx += double.Parse(xyz[0], CultureInfo.InvariantCulture);
+                    sy += double.Parse(xyz[1], CultureInfo.InvariantCulture);
+                    n++;
+                }
+            }
+
+            var imgRow = new List<object?> { (float)Math.Round(_trackClock.Elapsed.TotalMilliseconds, 1),
+                (float)Math.Round(eye.X, 3), (float)Math.Round(eye.Y, 3),
+                n > 0 ? (float)Math.Round(sx / n, 3) : null, n > 0 ? (float)Math.Round(sy / n, 3) : null, n };
+            _trackRows.Add(imgRow);
+            if (_trackClock.Elapsed.TotalMilliseconds < _trackMs)
+                return;
+
+            Write(resources, root, _pendingTrackId!, new() { ["rows"] = new List<object?>(_trackRows) });
+            _trackRows.Clear();
+            _pendingTrackId = null;
+            return;
+        }
+
         if (_trackXY) {
             var xformSystem = entities.System<SharedTransformSystem>();
             var xyRow = new List<object?> { (float)Math.Round(_trackClock.Elapsed.TotalMilliseconds, 1) };
