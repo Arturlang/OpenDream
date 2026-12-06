@@ -307,6 +307,8 @@ public sealed partial class DreamManager {
             // Eyes that changed level in this tick see the levels below them in this tick's states
             if (_entityManager.EntitySysManager.TryGetEntitySystem<Rendering.VisTurfViewSystem>(out var visTurfView))
                 visTurfView.PlaceViewPoints(); // not in the unit test world
+            if (_entityManager.EntitySysManager.TryGetEntitySystem<Rendering.ServerClientImagesSystem>(out var clientImages))
+                clientImages.Flush();
 
             WorldInstance.RecordTickUsage(WorldInstance.TickUsage);
         }
