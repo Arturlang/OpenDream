@@ -191,6 +191,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         };
 
         Cursors = new(_clyde);
+        // The world's fps comes as the tick rate; it also caps the frames of a client whose fps is 0
+        _cfg.OnValueChanged(Robust.Shared.CVars.NetTickrate, _ => ApplyFrameCap());
 
         _netManager.RegisterNetMessage<MsgUpdateStatPanels>(RxUpdateStatPanels);
         _netManager.RegisterNetMessage<MsgSelectStatPanel>(RxSelectStatPanel);
@@ -610,9 +612,21 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             Mob = mob;
             _pixelEntity = pixelEntity;
             // BYOND draws at client.fps, so a game asking for 60 doesn't render 240 frames on a 240Hz monitor
-            _gameController.ContentMaxFps = fps;
+            _clientFps = fps;
+            ApplyFrameCap();
             UpdateClientInfo(iconSize, view, mapFormat, showPopupMenus, cursorResource);
         });
+    }
+
+    /// <summary>client.fps as the server sent it; 0 until then (no cap)</summary>
+    private int? _clientFps;
+
+    /// <summary>The frame cap: client.fps, or with client.fps 0 the world's fps (BYOND), not the display's rate</summary>
+    private void ApplyFrameCap() {
+        if (_clientFps == null)
+            return;
+
+        _gameController.ContentMaxFps = _clientFps > 0 ? _clientFps.Value : _cfg.GetCVar(Robust.Shared.CVars.NetTickrate);
     }
 
     private void UpdateClientInfo(int iconSize, ViewRange view, MapFormat mapFormat, bool showPopupMenus, int cursorResource) {
