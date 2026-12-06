@@ -73,6 +73,7 @@ internal class DMObjectTree(DMCompiler compiler) {
                 case "dm_filter": // not a /datum in BYOND either
                 case "world":
                 case "callee":
+                case "opendream_procpath":
                     parent = GetOrCreateDMObject(DreamPath.Root);
                     break;
                 default:

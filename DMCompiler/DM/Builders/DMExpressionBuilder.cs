@@ -1425,7 +1425,8 @@ internal class DMExpressionBuilder(ExpressionContext ctx, DMExpressionBuilder.Sc
     /// Always use this to return an UnknownReference!
     /// </summary>
     private UnknownReference UnknownReference(Location location, string errorMessage) {
-        _encounteredUnknownReference = new UnknownReference(location, errorMessage);
+        // Keep the first: after it, each later dereference in the expression fails too and names the wrong word
+        _encounteredUnknownReference ??= new UnknownReference(location, errorMessage);
         return _encounteredUnknownReference;
     }
 
