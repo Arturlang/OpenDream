@@ -4098,7 +4098,7 @@ def main(a):
         for name in names:
             t0 = time.time()
             try:
-                fails = CASES[name](name, golden)
+                fails = CASES[name](name, golden) or []  # a case with no return passed
             except Exception as e:  # noqa: BLE001 - report and go on with the next case
                 fails = [f"{name}: {type(e).__name__}: {str(e)[:300]}"]
             print(f"{'FAIL' if fails else 'PASS'} {name} ({time.time() - t0:.0f}s)")
