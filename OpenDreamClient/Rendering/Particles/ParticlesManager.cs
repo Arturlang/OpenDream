@@ -210,8 +210,6 @@ public sealed class ParticleSystem {
     /// <param name="transform">Maps particle space (pixels, y up, origin at the centre of the atom) to the target</param>
     /// <returns>The count of particles drawn</returns>
     public int Draw(DrawingHandleWorld handle, Matrix3x2 transform) {
-        if ((DreamViewOverlay.PerfExp & 8) != 0) // TEMP: the old sort, for A/B
-            Array.Sort(_particles, (p1, p2) => p1.Position.Z.CompareTo(p2.Position.Z));
         // Live particles by z, lower first; equal z in slot order. Most systems (flat ones) are in order already.
         if (_order.Length < _particles.Length)
             _order = new int[_particles.Length];

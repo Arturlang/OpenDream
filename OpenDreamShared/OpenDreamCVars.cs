@@ -108,12 +108,6 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<int> ParticlePool =
         CVarDef.Create("opendream.particle_pool", 8, CVar.CLIENTONLY | CVar.ARCHIVE);
 
-    /// <summary>
-    /// TEMP (agent gpu): speed experiments, bits. 1 = particles sorted only when their z differ, 2 = empty planes
-    /// with no effect skipped, 4 = no mouse map draw.
-    /// </summary>
-    public static readonly CVarDef<int> PerfExperiment =
-        CVarDef.Create("opendream.perf_exp", 0, CVar.CLIENTONLY);
 
     /// <summary>
     /// Logs what the mouse map actually registers each second: which planes were

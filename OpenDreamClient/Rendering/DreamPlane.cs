@@ -105,7 +105,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         }
 
         // TGMC: 32 of 66 planes are empty. Each cost a clear and a draw of the plane, the master's copy and the composite.
-        if ((DreamViewOverlay.PerfExp & 16) == 0 && EmptyWithNoEffect()) {
+        if (EmptyWithNoEffect()) {
             SkippedEmpty = true;
             // A reader of the master's render_target gets a clear image
             if (_temporaryRenderTarget != null) {

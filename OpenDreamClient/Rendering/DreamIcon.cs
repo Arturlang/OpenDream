@@ -1139,19 +1139,15 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             if (filterId is DreamFilterDropShadow) {
                 // The Gaussian in two passes: along x into its own target, then along y with the image over it.
                 // At size 4 that is 2 x 25 reads a pixel, not 25 x 25.
-                var separable = (DreamViewOverlay.PerfExp & 32) == 0;
-                s.SetParameter("separable", separable);
-                if (separable) {
-                    var h = appearanceSystem.GetFilterShader(filterId with { FilterType = "drop_shadow_h" }, viewOverlay.RenderSourceLookup);
-                    var target = renderTargetPool.Rent(pong.Size);
-                    shadowH = target;
-                    handle.RenderInRenderTarget(target, () => {
-                        handle.UseShader(h);
-                        handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, Vector2.Zero));
-                        handle.DrawTextureRect(pong.Texture, new Box2(Vector2.Zero, pong.Size));
-                    }, Color.Black.WithAlpha(0));
-                    s.SetParameter("shadow_h", target.Texture);
-                }
+                var h = appearanceSystem.GetFilterShader(filterId with { FilterType = "drop_shadow_h" }, viewOverlay.RenderSourceLookup);
+                var target = renderTargetPool.Rent(pong.Size);
+                shadowH = target;
+                handle.RenderInRenderTarget(target, () => {
+                    handle.UseShader(h);
+                    handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, Vector2.Zero));
+                    handle.DrawTextureRect(pong.Texture, new Box2(Vector2.Zero, pong.Size));
+                }, Color.Black.WithAlpha(0));
+                s.SetParameter("shadow_h", target.Texture);
             }
 
             for (var pass = 0; pass < passes; pass++) {

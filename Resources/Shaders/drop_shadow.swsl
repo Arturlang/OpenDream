@@ -10,7 +10,6 @@ uniform bool premultiplied; // The image is a render target (a plane master's): 
 // Second pass: the first pass (drop_shadow_h.swsl) blurred the alpha along x into this texture, packed in red and
 // green. This pass blurs it along y. A Gaussian is the product of the two, so the result is the 2D one.
 uniform sampler2D shadow_h;
-uniform bool separable;
 
 void fragment() {
     highp vec2 ps = TEXTURE_PIXEL_SIZE;
@@ -31,22 +30,11 @@ void fragment() {
 
     highp float sampled_shadow_alpha = 0.0;
     highp float weight_total = 0.0;
-    if (separable) {
-        for (highp float blur_y = -radius; blur_y <= radius; blur_y++) {
-            highp float weight = exp(-(blur_y * blur_y) / denom);
-            highp vec4 halfway = texture(shadow_h, UV + ps * vec2(0.0, blur_y));
-            sampled_shadow_alpha += (halfway.r * 255.0 + halfway.g) / 255.0 * weight;
-            weight_total += weight;
-        }
-    } else {
-        for (highp float blur_x = -radius; blur_x <= radius; blur_x++) {
-            for (highp float blur_y = -radius; blur_y <= radius; blur_y++) {
-                highp float weight = exp(-(blur_x * blur_x + blur_y * blur_y) / denom);
-
-                sampled_shadow_alpha += zTexture(shadow_uv + ps * vec2(blur_x, blur_y)).a * weight;
-                weight_total += weight;
-            }
-        }
+    for (highp float blur_y = -radius; blur_y <= radius; blur_y++) {
+        highp float weight = exp(-(blur_y * blur_y) / denom);
+        highp vec4 halfway = texture(shadow_h, UV + ps * vec2(0.0, blur_y));
+        sampled_shadow_alpha += (halfway.r * 255.0 + halfway.g) / 255.0 * weight;
+        weight_total += weight;
     }
 
     sampled_shadow_alpha /= weight_total;
