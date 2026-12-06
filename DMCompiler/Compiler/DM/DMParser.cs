@@ -2200,7 +2200,7 @@ namespace DMCompiler.Compiler.DM {
 
             if (Check(PlusMinusTypes)) {
                 Whitespace();
-                DMASTExpression? expression = ExpressionSign();
+                DMASTExpression? expression = ExpressionUnary(isTernaryB); // -*p, -!x
                 RequireExpression(ref expression);
 
                 if (token.Type == TokenType.DM_Minus) {
