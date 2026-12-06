@@ -5,6 +5,7 @@ using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.CustomControls;
 using Robust.Shared.Graphics;
 using Robust.Shared.Map;
+using Robust.Shared.Prototypes;
 using Robust.Shared.Utility;
 using SixLabors.ImageSharp.PixelFormats;
 
@@ -35,6 +36,9 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
     private Vector2i _mapControlFullSize;
 
     private readonly List<CopyPixelsDelegate<Rgba32>> _queuedScreenshots = new();
+
+    private const string SharpScaleShader = "sharp_scale";
+    private ShaderInstance? _sharpScale;
 
     public int CurrentRenderScale => _curRenderScale;
     /// <summary>The control as BYOND names it in mouse procs: "window.control"</summary>
@@ -185,6 +189,15 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
                 DrawMapControlContent(handle.DrawingHandleScreen, content, drawBox, fullSize);
                 handle.DrawingHandleScreen.UseShader(null);
             }
+        } else if (StretchMode == ScalingViewportStretchMode.Sharp && drawBox.Size != texture.Size) {
+            // The texture holds each source pixel as a block of render scale x render scale texels
+            var source = (Vector2)texture.Size / Math.Max(_curRenderScale, 1);
+            _sharpScale ??= IoCManager.Resolve<IPrototypeManager>().Index<ShaderPrototype>(SharpScaleShader).InstanceUnique();
+            _sharpScale.SetParameter("source", source);
+            _sharpScale.SetParameter("scale", (Vector2)drawBox.Size / source);
+            handle.DrawingHandleScreen.UseShader(_sharpScale);
+            handle.DrawingHandleScreen.DrawTextureRect(texture, drawBox);
+            handle.DrawingHandleScreen.UseShader(null);
         } else {
             handle.DrawingHandleScreen.DrawTextureRect(texture, drawBox);
         }
@@ -270,7 +283,7 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         _viewport = _clyde.CreateViewport(
             ViewportSize * renderScale,
             new TextureSampleParameters {
-                Filter = StretchMode == ScalingViewportStretchMode.Bilinear,
+                Filter = StretchMode != ScalingViewportStretchMode.Nearest,
             });
 
         _viewport.RenderScale = new Vector2(renderScale, renderScale);
@@ -411,7 +424,13 @@ public enum ScalingViewportStretchMode {
     /// <summary>
     ///     Nearest neighbor sampling is used.
     /// </summary>
-    Nearest
+    Nearest,
+
+    /// <summary>
+    ///     Each source pixel stays a sharp block; at a scale that is not a whole number the screen pixels on a
+    ///     block edge blend the two neighbours (BYOND's zoom-mode "normal").
+    /// </summary>
+    Sharp
 }
 
 /// <summary>

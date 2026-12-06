@@ -1545,6 +1545,32 @@ def run_goonlight(case, golden):
     return []
 
 
+def run_zoomnormal(case, golden):
+    """T33 (TGMC: thin warning stripes flicker while walking): zoom-mode "normal", the default of a map control, at a
+    zoom that is not a whole number. scenes/zoomnormal: white vertical lines, 1 px wide, on black; a 224 px map in a
+    window of 400 (zoom about 1.61). Each line must have the same weight on the screen (the sum of its pixels across
+    one row, in whole pixels: the zoom). With nearest sampling a line was 1 or 2 pixels wide by its place."""
+    from PIL import Image
+    odh("scene", case, 400, 400, "--od-only", "--wait", 2, "--shot")
+    im = Image.open(OUT / f"scene_{case}_od.png").convert("RGB")
+    w, h = im.size
+    runs, cur = [], None
+    for x in range(w):
+        v = im.getpixel((x, h // 2))[0]
+        if v > 8:
+            cur = (cur or 0) + v
+        elif cur:
+            runs.append(cur / 255)
+            cur = None
+    if len(runs) < 20:
+        return [f"{case}: {len(runs)} lines found in the middle row, want 20 or more"]
+    mid = sorted(runs)[len(runs) // 2]
+    if not 1.3 < mid < 1.9 or max(runs) - min(runs) > 0.15:
+        return [f"{case}: line weights from {min(runs):.2f} to {max(runs):.2f} px (middle {mid:.2f}); want all the same, "
+                f"about 1.61"]
+    return []
+
+
 def run_ktvis(case, golden):
     """A vis_contents item is part of its KEEP_TOGETHER holder's group (scenes/ktvis; BYOND recorded): the group gets
     the holder's colour (red), alpha (half white) and blend (BLEND_ADD: floor + #404040), also when the item has
@@ -3402,7 +3428,7 @@ def run_blurplane(case, golden):
     return fails
 
 
-CASES = {"earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+CASES = {"zoomnormal": run_zoomnormal, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,

@@ -41,9 +41,9 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
             "blur" => ScalingViewportStretchMode.Bilinear,
             "distort" => ScalingViewportStretchMode.Nearest,
 
-            // TODO: "tries to keep the look of individual pixels,
-            //          but will adjust to non-integer zooms (like 1.1x) by blending neighboring pixels"
-            "normal" or _ => ScalingViewportStretchMode.Nearest
+            // "tries to keep the look of individual pixels, but will adjust to non-integer zooms (like 1.1x)
+            // by blending neighboring pixels"
+            "normal" or _ => ScalingViewportStretchMode.Sharp
         };
 
         UpdateViewRange(InterfaceManager.View);
