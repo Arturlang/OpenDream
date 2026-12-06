@@ -42,11 +42,25 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     /// <summary>True when the plane was drawn in this frame</summary>
     public bool Drawn { get; private set; }
 
+    /// <summary>TEMP experiment (perf_exp 2): the plane drew nothing and leaves the map as it is</summary>
+    public bool SkippedEmpty { get; private set; }
+
     public void Clear() {
         Master = null;
         Sprites.Clear();
         _temporaryRenderTarget = null;
         Drawn = false;
+        SkippedEmpty = false;
+    }
+
+    private bool EmptyWithNoEffect() {
+        if (Sprites.Count > 0)
+            return false;
+        if (Master == null)
+            return true;
+        return Master.MainIcon?.Appearance?.Filters.Length is null or 0 &&
+               Master.ColorMatrixToApply.Equals(ColorMatrix.Identity) &&
+               Master.BlendMode is BlendMode.Default or BlendMode.Overlay or BlendMode.Add;
     }
 
     public void Dispose() {
@@ -79,6 +93,19 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             return;
 
         Drawn = true;
+        DreamViewOverlay.PerfPlanesDrawn++;
+        if (Sprites.Count == 0) {
+            DreamViewOverlay.PerfEmptyPlanes++;
+            if (Master != null && (Master.MainIcon?.Appearance?.Filters.Length > 0 || !Master.ColorMatrixToApply.Equals(ColorMatrix.Identity)))
+                DreamViewOverlay.PerfEmptyPlanesFx++;
+        }
+
+        if ((DreamViewOverlay.PerfExp & 2) != 0 && EmptyWithNoEffect()) {
+            SkippedEmpty = true;
+            if (_temporaryRenderTarget != null)
+                handle.RenderInRenderTarget(_temporaryRenderTarget, () => { }, new Color());
+            return;
+        }
         // The render targets this plane reads are drawn first, also those of higher planes (/tg/ relays its
         // overlay lighting plane 21 to plane 12). Else the read gets the pool's texture with an old image.
         if (Enabled)
@@ -178,6 +205,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 continue;
             }
 
+            DreamViewOverlay.PerfMouseMapSprites++;
             if (stats != null) {
                 stats.Registered++;
                 stats.CountPlane(planeIndex);

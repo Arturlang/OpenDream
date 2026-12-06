@@ -12,11 +12,19 @@ namespace OpenDreamClient.Rendering.Particles;
 public sealed class ParticlesManager {
     private readonly Dictionary<EntityUid, ParticleSystem> _particleSystems = new();
 
+    /// <summary>Stopwatch ticks spent in FrameUpdate, for RENDERPERF</summary>
+    public static long PerfUpdateTicks;
+    public static int PerfSystems;
+
     public void FrameUpdate(FrameEventArgs args) {
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
         // can't use parallel foreach here because IoC doesn't have context in parallel tasks
         foreach (var particleSys in _particleSystems.Values) {
             particleSys.FrameUpdate(args);
         }
+
+        PerfUpdateTicks += System.Diagnostics.Stopwatch.GetTimestamp() - start;
+        PerfSystems = _particleSystems.Count;
     }
 
     public ParticleSystem CreateParticleSystem(EntityUid entity, ParticleSystemArgs args) {
@@ -165,11 +173,33 @@ public sealed class ParticleSystem {
     }
 
     /// <param name="transform">Maps particle space (pixels, y up, origin at the centre of the atom) to the target</param>
-    public void Draw(DrawingHandleWorld handle, Matrix3x2 transform) {
-        Array.Sort(_particles, (p1, p2) => p1.Position.Z.CompareTo(p2.Position.Z));
+    /// <returns>The count of particles drawn</returns>
+    public int Draw(DrawingHandleWorld handle, Matrix3x2 transform) {
+        var sort = true;
+        if ((DreamViewOverlay.PerfExp & 1) != 0) {
+            // TEMP experiment: no sort when all live particles have one z
+            float? z = null;
+            sort = false;
+            foreach (var p in _particles) {
+                if (!p.Active)
+                    continue;
+                if (z == null)
+                    z = p.Position.Z;
+                else if (z != p.Position.Z) {
+                    sort = true;
+                    break;
+                }
+            }
+        }
+
+        if (sort)
+            Array.Sort(_particles, (p1, p2) => p1.Position.Z.CompareTo(p2.Position.Z));
+        var drawn = 0;
         foreach (var p in _particles) {
             if (p is not { Active: true, Texture: not null })
                 continue;
+
+            drawn++;
 
             // Between ticks the particle goes on at its velocity, so the motion is smooth
             var step = p.TickTime / TickSeconds;
@@ -183,6 +213,8 @@ public sealed class ParticleSystem {
             // The engine makes a draw colour linear; the map works on sRGB bytes
             handle.DrawTextureRect(p.Texture, new Box2(-size / 2f, size / 2f), Color.ToSrgb(p.Color));
         }
+
+        return drawn;
     }
 }
 

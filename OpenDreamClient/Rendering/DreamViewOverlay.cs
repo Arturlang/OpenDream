@@ -194,6 +194,18 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private int _perfSprites;
     private int _perfScreenSprites;
 
+    /// <summary>Engine GPU stats are on (cvar display.gpu_stats): mark the parts of the map drawing</summary>
+    internal static bool GpuTags;
+    internal static IClyde? GpuClyde;
+    internal static int PerfExp;
+    /// <summary>Counts for RENDERPERF, summed over its frames</summary>
+    internal static long PerfFilterPasses, PerfParticleSystems, PerfParticles, PerfKeepTogether, PerfPlanesDrawn, PerfMouseMapSprites, PerfMaptext, PerfFullRenders, PerfEmptyPlanes, PerfEmptyPlanesFx;
+
+    internal static void GpuTag(string? tag) {
+        if (GpuTags)
+            GpuClyde?.GpuSection(tag);
+    }
+
     /// <summary>A sprite of the last frame, copied out for the test probe. Pixel positions are in the map's render target, origin bottom left.</summary>
     /// <summary>A drawn sprite for the test probe. Transform is BYOND's (a, b, c, d, e, f); Color and Alpha as drawn.</summary>
     public readonly record struct ProbeSprite(EntityUid Uid, EntityUid ClickUid, string? Name, string? IconState, bool IsScreen,
@@ -283,6 +295,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
 
         _perfWatch.Restart();
+        GpuClyde = _clyde;
+        GpuTags = _configManager.GetCVar(Robust.Shared.CVars.DisplayGpuStats) > 0;
+        PerfExp = _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.PerfExperiment);
 
         // The map's style each frame, not only at the first maptext: its fonts are fetched before a maptext needs them
         if (_interfaceManager.DefaultMap is {} styleMap) {
@@ -442,14 +457,21 @@ internal sealed partial class DreamViewOverlay : Overlay {
             _sawmill.Info(
                 $"RENDERPERF avg={_perfTotalMs / _perfFrames:F2}ms worst={_perfWorstMs:F2}ms " +
                 $"sprites={_perfSprites} screenSprites={_perfScreenSprites} " +
-                $"fps={_gameTiming.FramesPerSecondAvg:F0} frame={_gameTiming.RealFrameTimeAvg.TotalMilliseconds:F2}ms");
+                $"fps={_gameTiming.FramesPerSecondAvg:F0} frame={_gameTiming.RealFrameTimeAvg.TotalMilliseconds:F2}ms " +
+                $"planes={PerfPlanesDrawn / (double)_perfFrames:F1} emptyPlanes={PerfEmptyPlanes / (double)_perfFrames:F1} " +
+                $"emptyPlanesFx={PerfEmptyPlanesFx / (double)_perfFrames:F1} filterPasses={PerfFilterPasses / (double)_perfFrames:F1} " +
+                $"kt={PerfKeepTogether / (double)_perfFrames:F1} psys={PerfParticleSystems / (double)_perfFrames:F1} " +
+                $"particles={PerfParticles / (double)_perfFrames:F0} mousemapSprites={PerfMouseMapSprites / (double)_perfFrames:F0} " +
+                $"maptext={PerfMaptext / (double)_perfFrames:F1} fullRenders={PerfFullRenders / (double)_perfFrames:F1} " +
+                $"psysAll={Particles.ParticlesManager.PerfSystems} pupdate={Particles.ParticlesManager.PerfUpdateTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / _perfFrames:F2}ms");
+        }
+
+        if (_perfFrames >= 120) {
             _perfFrames = 0;
             _perfTotalMs = 0;
             _perfWorstMs = 0;
-        } else if (_perfFrames >= 120) {
-            _perfFrames = 0;
-            _perfTotalMs = 0;
-            _perfWorstMs = 0;
+            PerfFilterPasses = PerfParticleSystems = PerfParticles = PerfKeepTogether = PerfPlanesDrawn = PerfMouseMapSprites = PerfMaptext = PerfFullRenders = PerfEmptyPlanes = PerfEmptyPlanesFx = 0;
+            Particles.ParticlesManager.PerfUpdateTicks = 0;
         }
     }
 
@@ -1374,7 +1396,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     map.MapDescriptor.FontFamily.Value, (int)map.MapDescriptor.FontSize.Value);
             }
 
+            GpuTag("maptext");
+            PerfMaptext++;
             _mapTextRenderer.RenderToTarget(handle, renderTarget, iconMetaData.Maptext);
+            GpuTag(null);
             _renderTargetPool.ReturnAtEndOfFrame(renderTarget);
             iconMetaData.TextureOverride = renderTarget.Texture;
             // Text drawn into a transparent target comes out premultiplied. Without
@@ -1449,8 +1474,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         handle.UseShader(GetBlendAndColorShader(iconMetaData, ignoreColor: true));
         // Particle positions count from the centre of the atom (BYOND)
-        iconMetaData.Particles.Draw(handle, CalculateDrawingMatrix(iconMetaData.TransformToApply,
+        PerfParticles += iconMetaData.Particles.Draw(handle, CalculateDrawingMatrix(iconMetaData.TransformToApply,
             pixelPosition + new Vector2(IconSize / 2f), iconMetaData.Particles.RenderSize, renderTargetSize));
+        PerfParticleSystems++;
     }
 
     /// <summary>
@@ -1461,6 +1487,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     public Texture SmoothForTransform(DrawingHandleWorld handle, Texture frame) {
         var smoothed = _renderTargetPool.RentFiltered(frame.Size);
 
+        GpuTag("smooth");
         handle.RenderInRenderTarget(smoothed, () => {
             // A blend_mode none copy: alpha-blending here would multiply RGB by
             // alpha a second time and darken the result. The shader also bleeds
@@ -1470,6 +1497,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             handle.SetTransform(CreateRenderTargetFlipMatrix(smoothed.Size, Vector2.Zero));
             handle.DrawTextureRect(frame, new Box2(Vector2.Zero, frame.Size));
         }, Color.Black.WithAlpha(0));
+        GpuTag(null);
 
         _renderTargetPool.ReturnAtEndOfFrame(smoothed);
         return smoothed.Texture;
@@ -1671,6 +1699,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     var plane = planes[planeIndex];
 
                     plane.Draw(this, handle, worldAABB);
+                    if (plane.SkippedEmpty)
+                        continue;
 
                     if (plane.Master != null) {
                         // Don't draw this to the base render target if it has a RenderTarget starting with '*'
@@ -1702,7 +1732,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             }, new Color());
         }
 
-        if (drawMouseMap && mouseMapRenderTarget != null) {
+        if (drawMouseMap && mouseMapRenderTarget != null && (PerfExp & 4) == 0) {
             // TODO: Can this only be done once the user clicks?
             using (_prof.Group("draw planes mouse map")) {
                 var mouseStats = _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugMouseMap)
@@ -2317,6 +2347,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // was drawn twice: around the group and again around the main icon).
         iconMetaData.NoFilters = true;
         _keepTogetherDepth++;
+        PerfKeepTogether++;
+        GpuTag("kt");
         handle.RenderInRenderTarget(tempTexture, () => {
             foreach (RendererMetaData ktItem in ktItems) {
                 // A member that shows a render target (Goonstation's ambient light in a keep-together holder)
@@ -2337,6 +2369,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         //but keep the handle to the final KT group's render target so we don't override it later in the render cycle
         IRenderTexture ktTexture = _renderTargetPool.Rent(tempTexture.Size);
+        GpuTag("kt");
         handle.RenderInRenderTarget(ktTexture, () => {
             // A blend_mode none copy: alpha blending would multiply the already-
             // premultiplied group content by its alpha a second time.
@@ -2344,6 +2377,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             handle.SetTransform(CreateRenderTargetFlipMatrix(tempTexture.Size, Vector2.Zero));
             handle.DrawTextureRect(tempTexture.Texture, new Box2(Vector2.Zero, tempTexture.Size));
         }, Color.Black.WithAlpha(0));
+        GpuTag(null);
 
         _renderTargetPool.ReturnAtEndOfFrame(tempTexture);
 

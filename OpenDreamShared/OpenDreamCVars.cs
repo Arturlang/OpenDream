@@ -102,6 +102,13 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.debug_renderperf", false, CVar.CLIENTONLY);
 
     /// <summary>
+    /// TEMP (agent gpu): speed experiments, bits. 1 = particles sorted only when their z differ, 2 = empty planes
+    /// with no effect skipped, 4 = no mouse map draw.
+    /// </summary>
+    public static readonly CVarDef<int> PerfExperiment =
+        CVarDef.Create("opendream.perf_exp", 0, CVar.CLIENTONLY);
+
+    /// <summary>
     /// Logs what the mouse map actually registers each second: which planes were
     /// skipped and why, and how many sprites made it in. Clicks resolve against that
     /// map, so "the atom is drawn but not clickable" is only answerable from here.
