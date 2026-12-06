@@ -2241,27 +2241,32 @@ namespace OpenDreamRuntime.Procs {
             using var value = state.Pop();
             using var receiverStack = state.Pop();
 
+            // BYOND: a value that is not a file (null, a number, a datum) is "bad resource file"
             if (!value.TryGetValueAsDreamResource(out var file)) {
-                if (state.Proc.DreamResourceManager.TryLoadIcon(value, out var icon)) {
-                    file = icon;
-                } else {
-                    throw new NotImplementedException();
-                }
+                if (value.IsNull || value.TryGetValueAsString(out _) || !state.Proc.DreamResourceManager.TryLoadIcon(value, out var icon))
+                    throw new DMException("bad resource file");
+
+                file = icon;
             }
 
             if (!receiverStack.TryGetValueAsDreamObject<DreamObject>(out var receiver))
                 return ProcStatus.Continue;
 
-            DreamConnection? connection;
-            if (receiver is DreamObjectMob receiverMob) {
-                connection = receiverMob.Connection;
-            } else if (receiver is DreamObjectClient receiverClient) {
-                connection = receiverClient.Connection;
-            } else {
-                throw new DMException("Invalid browse_rsc() recipient");
+            var name = filename.TryGetValueAsString(out var resourceFileName) ? resourceFileName : Path.GetFileName(file.ResourcePath) ?? string.Empty;
+            switch (receiver) {
+                case DreamObjectMob receiverMob:
+                    receiverMob.Connection?.BrowseResource(file, name);
+                    break;
+                case DreamObjectClient receiverClient:
+                    receiverClient.Connection?.BrowseResource(file, name);
+                    break;
+                case DreamObjectWorld:
+                    foreach (var connection in state.DreamManager.Connections)
+                        connection.BrowseResource(file, name);
+                    break;
+                // Other receivers (a datum) are ignored, as in BYOND
             }
 
-            connection?.BrowseResource(file, filename.TryGetValueAsString(out var resourceFileName) ? resourceFileName : Path.GetFileName(file.ResourcePath) ?? string.Empty);
             return ProcStatus.Continue;
         }
 
