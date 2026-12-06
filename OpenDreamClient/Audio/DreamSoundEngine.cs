@@ -109,8 +109,7 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
                 _audioSystem.SetPosition3D(component, SoundSettings.ListenerOffset(soundData.OffsetPosition), true);
                 // A stereo file too is one point that falls off with distance (FMOD's 3D spread 0)
                 _audioSystem.SetSpatialize(component, true);
-                component.ReferenceDistance = SoundSettings.FullVolumeDistance(soundData.Falloff);
-                component.MaxDistance = SoundMaxDistance;
+                _audioSystem.SetDistances(component, SoundSettings.FullVolumeDistance(soundData.Falloff), SoundMaxDistance);
             }
 
             logEntry.Mode = "listener_relative";
@@ -236,11 +235,11 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
         var muted = (data.Status & SoundData.StatusMute) != 0;
         _audioSystem!.SetVolume(entity, Robust.Shared.Audio.Systems.SharedAudioSystem.GainToVolume(
             muted ? 0f : SoundSettings.Gain(data.Volume, data.Echo)), component);
-        component.Pitch = SoundSettings.PitchScale(data.Frequency, ch.SampleRate);
-        component.Looping = data.Repeat != 0;
+        _audioSystem.SetPitch(component, SoundSettings.PitchScale(data.Frequency, ch.SampleRate));
+        _audioSystem.SetLooping(component, data.Repeat != 0);
         if (ch.Relative3D && data.OffsetPosition != Vector3.Zero) {
             _audioSystem.SetPosition3D(component, SoundSettings.ListenerOffset(data.OffsetPosition), true);
-            component.ReferenceDistance = SoundSettings.FullVolumeDistance(data.Falloff);
+            _audioSystem.SetDistances(component, SoundSettings.FullVolumeDistance(data.Falloff));
         }
 
         if ((data.Status & SoundData.StatusPaused) != 0)
