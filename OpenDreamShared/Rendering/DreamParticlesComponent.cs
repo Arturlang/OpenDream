@@ -16,6 +16,8 @@ public sealed partial class DreamParticlesComponent : Component {
 
     [Serializable, NetSerializable]
     public sealed class ParticleData {
+        /// <summary>Which /particles datum this is (atoms that share one have the same); 0 = unknown</summary>
+        [ViewVariables(VVAccess.ReadOnly)] public int SourceId;
         [ViewVariables(VVAccess.ReadWrite)] public int Width;
         [ViewVariables(VVAccess.ReadWrite)] public int Height;
         [ViewVariables(VVAccess.ReadWrite)] public int Count;

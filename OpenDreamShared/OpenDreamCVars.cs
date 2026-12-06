@@ -102,6 +102,13 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.debug_renderperf", false, CVar.CLIENTONLY);
 
     /// <summary>
+    /// Simulations for one /particles datum on many atoms: each atom draws one of these (by its entity). 0: one for
+    /// each atom, as BYOND runs them.
+    /// </summary>
+    public static readonly CVarDef<int> ParticlePool =
+        CVarDef.Create("opendream.particle_pool", 8, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
     /// TEMP (agent gpu): speed experiments, bits. 1 = particles sorted only when their z differ, 2 = empty planes
     /// with no effect skipped, 4 = no mouse map draw.
     /// </summary>

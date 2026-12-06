@@ -495,7 +495,10 @@ internal static class TestProbeHook {
                             });
                         }
 
-                        Write(resources, root, id, new() { ["systems"] = list });
+                        var simulations = new HashSet<OpenDreamClient.Rendering.Particles.ParticleSystem>();
+                        foreach (var kv in IoCManager.Resolve<OpenDreamClient.Rendering.Particles.ParticlesManager>().AllSystems())
+                            simulations.Add(kv.Value);
+                        Write(resources, root, id, new() { ["systems"] = list, ["simulations"] = simulations.Count });
                         break;
                     }
                     case "ui": {

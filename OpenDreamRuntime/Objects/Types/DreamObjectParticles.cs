@@ -8,10 +8,12 @@ public sealed class DreamObjectParticles : DreamObject {
     private List<MutableAppearance> _icons = new();
     private List<string> _iconStates = new();
     private Dictionary<DreamObjectMovable, DreamParticlesComponent> _owners;
+    private static int _nextSourceId;
 
     public DreamObjectParticles(DreamObjectDefinition objectDefinition) : base(objectDefinition) {
         _owners = [];
-        _particlesData = new();
+        // Atoms that share this datum get the same id: the client can pool their simulations
+        _particlesData = new() { SourceId = System.Threading.Interlocked.Increment(ref _nextSourceId) };
 
         //populate component with settings from type
         // The values are the vars' defaults already: writing them to the object too gave each new /particles its
