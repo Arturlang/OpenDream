@@ -1085,6 +1085,31 @@ def run_firesmoke(case, golden):
     return [f"{case}: smoke at {s['mean_y']:.1f} px on average, it does not rise" for s in live if s["mean_y"] < 10]
 
 
+def run_particlecolor(case, golden):
+    """T41 (TGMC: melee hits show grey smoke as from a gun; scenes/particlecolor, BYOND red). A blood splatter's
+    particles get particles.color = the blood colour. OD did not use particles.color: the puffs had the icon's grey.
+    Both puffs (colour set after creation, and in the type) must be red: of their pixels brighter than the floor,
+    most must have red well over green."""
+    from PIL import Image
+    odh("scene", case, 480, 480, "--od-only", "--wait", 2, "--shot")
+    im = Image.open(OUT / f"scene_{case}_od.png").convert("RGB")
+    fails = []
+    for name, box in (("after creation", (80, 230, 200, 360)), ("in the type", (225, 230, 345, 360))):
+        region = im.crop(box)
+        px = region.load()
+        lit = red = 0
+        for x in range(region.width):
+            for y in range(region.height):
+                r, g, b = px[x, y]
+                if max(r, g, b) > 90:
+                    lit += 1
+                    red += r > g + 60
+        print(f"  {case}: {name}: {lit} lit pixels, {red} red")
+        if lit < 500 or red < lit * 0.8:
+            fails.append(f"{case}: puff ({name}) has {red} red of {lit} lit pixels")
+    return fails
+
+
 def run_pixelparallel(case, golden):
     """Two animate() calls in one tick with ANIMATION_PARALLEL | ANIMATION_CONTINUE, one of pixel_x and one of
     pixel_y (scenes/projectile -D CHAIN, every 3 s). BYOND (film) runs both at once: the dot goes up and right. OD
@@ -3846,7 +3871,7 @@ def run_blurplane(case, golden):
     return fails
 
 
-CASES = {"slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim, "zoomnormal": run_zoomnormal, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+CASES = {"particlecolor": run_particlecolor, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim, "zoomnormal": run_zoomnormal, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
