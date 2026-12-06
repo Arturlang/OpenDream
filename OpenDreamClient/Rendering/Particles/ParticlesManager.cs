@@ -175,36 +175,35 @@ public sealed class ParticleSystem {
     /// <param name="transform">Maps particle space (pixels, y up, origin at the centre of the atom) to the target</param>
     /// <returns>The count of particles drawn</returns>
     public int Draw(DrawingHandleWorld handle, Matrix3x2 transform) {
-        var sort = true;
-        if ((DreamViewOverlay.PerfExp & 1) != 0) {
-            // TEMP experiment: no sort when all live particles have one z
-            float? z = null;
-            sort = false;
-            foreach (var p in _particles) {
-                if (!p.Active)
-                    continue;
-                if (z == null)
-                    z = p.Position.Z;
-                else if (z != p.Position.Z) {
-                    sort = true;
-                    break;
-                }
-            }
-        }
-
-        if (sort)
+        if ((DreamViewOverlay.PerfExp & 8) != 0) // TEMP: the old sort, for A/B
             Array.Sort(_particles, (p1, p2) => p1.Position.Z.CompareTo(p2.Position.Z));
-        var drawn = 0;
-        foreach (var p in _particles) {
+        // Live particles by z, lower first; equal z in slot order. Most systems (flat ones) are in order already.
+        if (_order.Length < _particles.Length)
+            _order = new int[_particles.Length];
+        var count = 0;
+        var inOrder = true;
+        for (var i = 0; i < _particles.Length; i++) {
+            ref var p = ref _particles[i];
             if (p is not { Active: true, Texture: not null })
                 continue;
 
-            drawn++;
+            if (count > 0 && p.Position.Z < _particles[_order[count - 1]].Position.Z)
+                inOrder = false;
+            _order[count++] = i;
+        }
+
+        if (!inOrder) {
+            _zOrder.Particles = _particles;
+            Array.Sort(_order, 0, count, _zOrder);
+        }
+
+        for (var n = 0; n < count; n++) {
+            ref var p = ref _particles[_order[n]];
 
             // Between ticks the particle goes on at its velocity, so the motion is smooth
             var step = p.TickTime / TickSeconds;
             var at = new Vector2(p.Position.X + p.Velocity.X * step, p.Position.Y + p.Velocity.Y * step);
-            var size = p.Texture.Size;
+            var size = p.Texture!.Size;
             // Its own scale and rotation, about its own centre (rotation is clockwise; y is up here)
             var own = Matrix3x2.CreateScale(p.Scale.X, p.Scale.Y)
                       * Matrix3x2.CreateRotation(-p.Rotation * MathF.PI / 180f)
@@ -214,7 +213,20 @@ public sealed class ParticleSystem {
             handle.DrawTextureRect(p.Texture, new Box2(-size / 2f, size / 2f), Color.ToSrgb(p.Color));
         }
 
-        return drawn;
+        return count;
+    }
+
+    private int[] _order = Array.Empty<int>();
+    private readonly ZOrder _zOrder = new();
+
+    /// <summary>Slot indices by the particle's z, then by slot: a stable order</summary>
+    private sealed class ZOrder : IComparer<int> {
+        public Particle[] Particles = Array.Empty<Particle>();
+
+        public int Compare(int a, int b) {
+            var c = Particles[a].Position.Z.CompareTo(Particles[b].Position.Z);
+            return c != 0 ? c : a.CompareTo(b);
+        }
     }
 }
 

@@ -199,7 +199,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     internal static IClyde? GpuClyde;
     internal static int PerfExp;
     /// <summary>Counts for RENDERPERF, summed over its frames</summary>
-    internal static long PerfFilterPasses, PerfParticleSystems, PerfParticles, PerfKeepTogether, PerfPlanesDrawn, PerfMouseMapSprites, PerfMaptext, PerfFullRenders, PerfEmptyPlanes, PerfEmptyPlanesFx;
+    internal static long PerfFilterPasses, PerfParticleSystems, PerfParticles, PerfKeepTogether, PerfPlanesDrawn, PerfMouseMapSprites, PerfMaptext, PerfFullRenders, PerfEmptyPlanes, PerfEmptyPlanesFx, PerfParticleDrawTicks;
 
     internal static void GpuTag(string? tag) {
         if (GpuTags)
@@ -463,7 +463,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 $"kt={PerfKeepTogether / (double)_perfFrames:F1} psys={PerfParticleSystems / (double)_perfFrames:F1} " +
                 $"particles={PerfParticles / (double)_perfFrames:F0} mousemapSprites={PerfMouseMapSprites / (double)_perfFrames:F0} " +
                 $"maptext={PerfMaptext / (double)_perfFrames:F1} fullRenders={PerfFullRenders / (double)_perfFrames:F1} " +
-                $"psysAll={Particles.ParticlesManager.PerfSystems} pupdate={Particles.ParticlesManager.PerfUpdateTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / _perfFrames:F2}ms");
+                $"psysAll={Particles.ParticlesManager.PerfSystems} pupdate={Particles.ParticlesManager.PerfUpdateTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / _perfFrames:F2}ms pdraw={PerfParticleDrawTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / _perfFrames:F2}ms");
         }
 
         if (_perfFrames >= 120) {
@@ -472,6 +472,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             _perfWorstMs = 0;
             PerfFilterPasses = PerfParticleSystems = PerfParticles = PerfKeepTogether = PerfPlanesDrawn = PerfMouseMapSprites = PerfMaptext = PerfFullRenders = PerfEmptyPlanes = PerfEmptyPlanesFx = 0;
             Particles.ParticlesManager.PerfUpdateTicks = 0;
+            PerfParticleDrawTicks = 0;
         }
     }
 
@@ -1473,9 +1474,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
             return;
 
         handle.UseShader(GetBlendAndColorShader(iconMetaData, ignoreColor: true));
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
         // Particle positions count from the centre of the atom (BYOND)
         PerfParticles += iconMetaData.Particles.Draw(handle, CalculateDrawingMatrix(iconMetaData.TransformToApply,
             pixelPosition + new Vector2(IconSize / 2f), iconMetaData.Particles.RenderSize, renderTargetSize));
+        PerfParticleDrawTicks += System.Diagnostics.Stopwatch.GetTimestamp() - start;
         PerfParticleSystems++;
     }
 
