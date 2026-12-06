@@ -49,7 +49,8 @@ void fragment() {
     // A premultiplied image stays premultiplied: a straight result there added the shadow's full colour wherever
     // its alpha was small (TGMC's runechat shadow drew as a light halo).
     if (premultiplied) {
-        COLOR.rgb = texture_color.rgb + shadow_color.rgb * under;
+        // A keep-together group's clear texels hold the next texels' colour (edge bleed): cut colour to alpha
+        COLOR.rgb = min(texture_color.rgb, vec3(texture_color.a)) + shadow_color.rgb * under;
         COLOR.a = alpha;
     } else {
         highp vec3 blended = texture_color.rgb * texture_color.a + shadow_color.rgb * under;

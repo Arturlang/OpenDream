@@ -1,0 +1,3 @@
+// drop shadow on a KEEP_TOGETHER group (TGMC jump, T36)
+#include "skin.dmf"
+#include "scene.dm"
