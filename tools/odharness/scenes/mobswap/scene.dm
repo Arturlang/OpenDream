@@ -139,3 +139,7 @@
 				client.eye = M
 				note("del [client.screen.len]")
 			sleep(1)
+
+// The case counts frames: draw at 60, not at world.fps (client.fps 0 means world.fps, as on BYOND)
+/client
+	fps = 60
