@@ -2228,11 +2228,15 @@ internal sealed partial class DreamViewOverlay : Overlay {
         min -= new Vector2(margin);
         max += new Vector2(margin);
 
-        if (IsScalingOrRotating(iconMetaData.TransformToApply)) {
+        // Filters put their masks on the centre of the texture (an alpha mask from a render target, TGMC's mugshot
+        // and hologram scanline), and a transform pivots there: the main icon must be at the centre.
+        if (IsScalingOrRotating(iconMetaData.TransformToApply) || iconMetaData.MainIcon?.Appearance?.Filters.Length > 0) {
             var center = mainSize / 2;
             var extent = Vector2.Max(center - min, max - center);
-            min = center - extent;
-            max = center + extent;
+            // Round the half size, so the rounding does not move the centre
+            var half = new Vector2(Math.Min(RoundUp((int)MathF.Ceiling(extent.X * 2)), maxSize) / 2f,
+                Math.Min(RoundUp((int)MathF.Ceiling(extent.Y * 2)), maxSize) / 2f);
+            return (center - half, new Vector2i((int)(half.X * 2), (int)(half.Y * 2)));
         } else {
             // The group is drawn moved by its transform's translation: keep the part that is on the screen there.
             // Without it, TGMC's parallax in shuttle transit (layers moved 480 px by transform) kept only the

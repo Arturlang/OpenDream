@@ -1690,6 +1690,29 @@ def run_ktshadow(case, golden):
                     worst, at = d, (dx, dy, a)
         if worst > 4:
             fails.append(f"{case}: shadow of the square near the square at {tx + 1},{10 - ty} is {worst} off BYOND at {at}")
+def run_mugshot(case, golden):
+    """T2 (TGMC Send Order: the leader's mugshot in the screen text is not drawn; scenes/mugshot, BYOND byond.png).
+    The mugshot is a KEEP_TOGETHER copy of the mob, scaled 3, with an alpha mask from its own overlay's render
+    target. OD rounded the group texture up on one side only, so the main icon was off its centre by up to 64 px;
+    the mask goes on the centre and missed it: C was not drawn. The masked rect (63x54 icon px, about 117x100 here)
+    is where BYOND has it. Not the same: BYOND masks only the copy's own icon and draws its overlay (the head)
+    unmasked, under it; OD masks the whole group (TGMC: the bust with its clothes)."""
+    from PIL import Image
+    odh("scene", case, 576, 576, "--od-only", "--wait", 2, "--shot")
+    im = Image.open(OUT / f"scene_{case}_od.png").convert("RGB")
+    fails = []
+    box = (90, 340, 185, 425)
+    region = im.crop(box)
+    px = region.load()
+    drawn = sum(1 for x in range(region.width) for y in range(region.height) if px[x, y] in ((0, 255, 0), (255, 128, 0)))
+    share = drawn / (region.width * region.height)
+    if share < 0.9:
+        fails.append(f"{case}: mugshot C covers {share:.0%} of {box}, want 90% or more")
+    for name, xy, want in (("A", (107, 166), (255, 128, 0)), ("B", (344, 140), (255, 128, 0)),
+                           ("floor", (300, 250), (64, 96, 128))):
+        got = im.getpixel(xy)
+        if max(abs(a - b) for a, b in zip(got, want)) > 3:
+            fails.append(f"{case}: {name} at {xy} is {got}, want {want}")
     return fails
 
 
@@ -3796,6 +3819,7 @@ CASES = {"goonskin": run_goonskin, "promptclose": run_promptclose, "screentext":
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
          "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "ktshadow": run_ktshadow,
+         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight, "ktvis": run_ktvis, "mugshot": run_mugshot,
          "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
          "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,

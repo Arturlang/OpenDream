@@ -1,0 +1,3 @@
+// T2: an overlay render target as the alpha mask of its parent (TGMC mugshot)
+#include "skin.dmf"
+#include "scene.dm"
