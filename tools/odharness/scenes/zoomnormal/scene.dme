@@ -1,0 +1,3 @@
+// zoom-mode normal: a 1 px line keeps its share of the screen at a zoom that is not a whole number
+#include "skin.dmf"
+#include "scene.dm"
