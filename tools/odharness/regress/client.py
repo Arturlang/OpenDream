@@ -1560,6 +1560,13 @@ def run_ktvis(case, golden):
         got = im.getpixel((round(19 + (tx + 0.5) * tile), round(31 + 361 - (ty + 0.5) * tile)))
         if max(abs(a - b) for a, b in zip(got, want)) > 3:
             fails.append(f"{case}: {name} holder at {tx + 1},{ty + 1} is {got}, want {want}")
+    # The added group is one tile, as the others. The group image is copied with colour bled into its clear edge
+    # texels; BLEND_ADD added that colour too, so the square was 2 px larger on each side.
+    found = boxes(OUT / f"scene_{case}_od.png", {"red": "#FF0000", "add": "#80C0FF"})
+    if len(found) == 2:
+        sizes = {n: (b[2] - b[0] + 1, b[3] - b[1] + 1) for n, b in found.items()}
+        if any(abs(a - b) > 1 for a, b in zip(sizes["add"], sizes["red"])):
+            fails.append(f"{case}: the added square is {sizes['add']} px, the red one {sizes['red']} px")
     return fails
 
 
