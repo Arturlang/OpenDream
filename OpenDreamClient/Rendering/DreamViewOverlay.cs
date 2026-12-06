@@ -438,6 +438,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         RenderSourceLookup.Clear();
         _filledRenderTargets.Clear();
+        _clearRenderTargets.Clear();
         _foreignSourceThisFrame = false;
 
         _renderTargetPool.HandleEndOfFrame();
@@ -2201,6 +2202,19 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private readonly HashSet<string> _filledRenderTargets = new();
     private readonly Dictionary<IRenderTexture, string> _renderTargetContent = new();
     private bool _foreignSourceThisFrame;
+
+    /// <summary>Render targets that hold a clear image in this frame (their plane had nothing to draw)</summary>
+    private readonly HashSet<string> _clearRenderTargets = new();
+
+    internal void NoteRenderTargetClear(string name) => _clearRenderTargets.Add(name);
+
+    /// <summary>
+    /// The filter leaves the image as it is: a displace whose map is a render target that is clear in this frame
+    /// (TGMC's gravity pulse plane, nearly always). It then needs no pass and no larger canvas.
+    /// </summary>
+    internal bool IsNoOpFilter(DreamFilter filter) =>
+        (PerfExp & 64) == 0 && filter is DreamFilterDisplace { RenderSource: { Length: > 0 } source } &&
+        _clearRenderTargets.Contains(source);
 
     internal void NoteRenderTargetFilled(string name, IRenderTexture texture) {
         _filledRenderTargets.Add(name);
