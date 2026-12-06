@@ -1,0 +1,180 @@
+menu "menu"
+	elem
+		name = "&File"
+		command = ""
+		saved-params = "is-checked"
+
+window "mainwindow"
+	elem "mainwindow"
+		type = MAIN
+		pos = 281,0
+		size = 640x418
+		anchor1 = none
+		anchor2 = none
+		is-default = true
+		menu = "menu"
+		statusbar = false
+	elem "mainvsplit"
+		type = CHILD
+		pos = 0,0
+		size = 640x402
+		anchor1 = 0,0
+		anchor2 = 100,100
+		right = "rpane"
+		is-vert = true
+	elem "falsepadding"
+		type = LABEL
+		pos = 0,402
+		size = 5x18
+		anchor1 = 0,100
+		anchor2 = none
+		background-color = #d3b5b5
+		text = ""
+	elem "hovertooltip"
+		type = LABEL
+		pos = 2,402
+		size = 180x18
+		anchor1 = 0,100
+		anchor2 = none
+		font-size = 9
+		align = "left"
+		text = "hover"
+	elem "input"
+		type = INPUT
+		pos = 185,402
+		size = 600x18
+		anchor1 = 0,100
+		anchor2 = 100,100
+		font-size = 10
+		background-color = #d3b5b5
+		is-default = true
+	elem "saybutton"
+		type = BUTTON
+		pos = 600,402
+		size = 40x18
+		anchor1 = 100,100
+		anchor2 = none
+		text = "Chat"
+		is-flat = true
+		button-type = pushbox
+
+window "mapwindow"
+	elem "mapwindow"
+		type = MAIN
+		pos = 281,0
+		size = 640x480
+		anchor1 = none
+		anchor2 = none
+		titlebar = false
+		statusbar = false
+		can-close = false
+		can-minimize = false
+		can-resize = false
+		is-pane = true
+	elem "map"
+		type = MAP
+		pos = 0,0
+		size = 640x480
+		anchor1 = 0,0
+		anchor2 = 100,100
+		is-default = true
+		on-show = ".winset\"mainwindow.mainvsplit.left=mapwindow\""
+		on-hide = ".winset\"mainwindow.mainvsplit.left=\""
+
+window "outputwindow"
+	elem "outputwindow"
+		type = MAIN
+		pos = 281,0
+		size = 640x480
+		anchor1 = none
+		anchor2 = none
+		titlebar = false
+		statusbar = false
+		can-close = false
+		can-minimize = false
+		can-resize = false
+		is-pane = true
+	elem "browseroutput"
+		type = OUTPUT
+		pos = 0,0
+		size = 640x480
+		anchor1 = 0,0
+		anchor2 = 100,100
+		is-default = true
+
+window "rpane"
+	elem "rpane"
+		type = MAIN
+		pos = 281,0
+		size = 640x480
+		anchor1 = none
+		anchor2 = none
+		is-pane = true
+	elem "rpanewindow"
+		type = CHILD
+		pos = 0,0
+		size = 640x499
+		anchor1 = 0,0
+		anchor2 = 100,100
+		right = "outputwindow"
+		is-vert = false
+		splitter = 23
+	elem "textb"
+		type = BUTTON
+		pos = 5,5
+		size = 60x20
+		anchor1 = none
+		anchor2 = none
+		is-visible = false
+		text = "Chat"
+		command = ".winset \"rpanewindow.left=;\""
+		is-checked = true
+		group = "rpanemode"
+		button-type = pushbox
+	elem "infob"
+		type = BUTTON
+		pos = 70,5
+		size = 60x20
+		anchor1 = none
+		anchor2 = none
+		is-visible = false
+		text = "Commands"
+		command = ".winset \"rpanewindow.left=infowindow\""
+		group = "rpanemode"
+		button-type = pushbox
+	elem "mapb"
+		type = BUTTON
+		pos = 315,5
+		size = 60x20
+		anchor1 = 100,0
+		anchor2 = none
+		text = "Map"
+		group = "rpaneutil"
+	elem "wikib"
+		type = BUTTON
+		pos = 380,5
+		size = 60x20
+		anchor1 = 100,0
+		anchor2 = none
+		text = "Wiki"
+		group = "rpaneutil"
+
+window "infowindow"
+	elem "infowindow"
+		type = MAIN
+		pos = 372,0
+		size = 640x480
+		anchor1 = none
+		anchor2 = none
+		title = "Info"
+		is-pane = true
+	elem "info"
+		type = INFO
+		pos = 0,0
+		size = 640x498
+		anchor1 = 0,0
+		anchor2 = 100,100
+		is-default = true
+		highlight-color = #00aa00
+		on-show = ".winset\"rpane.infob.is-visible=true;rpane.textb.is-visible=true rpane.infob.is-checked=true rpane.rpanewindow.pos=0,30 rpane.rpanewindow.size=0x0 rpane.rpanewindow.left=infowindow\""
+		on-hide = ".winset\"rpane.infob.is-visible=false;rpane.rpanewindow.pos=0,0 rpane.rpanewindow.size=0x0 rpane.rpanewindow.left=\""

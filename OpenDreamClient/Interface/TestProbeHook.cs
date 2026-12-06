@@ -374,6 +374,23 @@ internal static class TestProbeHook {
                         Write(resources, root, id, new() { ["windows"] = list });
                         break;
                     }
+                    case "skinrects": {
+                        // Each skin window and control: in the UI tree, shown, place in its OS window and size (px)
+                        var rects = new List<object?>();
+                        void AddRect(string name, Robust.Client.UserInterface.Control c) {
+                            var pos = c.GlobalPixelPosition;
+                            rects.Add($"{name} tree={c.IsInsideTree} vis={c.VisibleInTree} at={pos.X},{pos.Y} size={c.PixelWidth}x{c.PixelHeight}");
+                        }
+
+                        foreach (var (windowId, window) in interfaceManager.Windows) {
+                            AddRect(windowId, window.UIElement);
+                            foreach (var control in window.ChildControls)
+                                AddRect($"{windowId}.{control.Id}", control.UIElement);
+                        }
+
+                        Write(resources, root, id, new() { ["rects"] = rects });
+                        break;
+                    }
                     case "context_item": {
                         // context_item N: point at entry N of the open menu; gives the verbs of its submenu
                         var verbs = systems.GetEntitySystem<MouseInputSystem>().ContextMenu
