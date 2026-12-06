@@ -252,7 +252,7 @@ namespace DMCompiler.Compiler.DM {
                 Whitespace();
 
                 // Proc return type
-                var types = AsComplexTypes();
+                var types = AsComplexTypes(procReturn: true);
 
                 DMASTProcBlockInner? procBlock = ProcBlock();
                 if (procBlock is null) {
@@ -2814,7 +2814,7 @@ namespace DMCompiler.Compiler.DM {
         /// <summary>
         /// AsTypes(), but can handle more complex types such as type paths
         /// </summary>
-        private DMComplexValueType? AsComplexTypes() {
+        private DMComplexValueType? AsComplexTypes(bool procReturn = false) {
             if (!AsTypesStart(out var parenthetical))
                 return null;
             if (parenthetical && Check(TokenType.DM_RightParenthesis)) // as ()
@@ -2825,7 +2825,7 @@ namespace DMCompiler.Compiler.DM {
 
             do {
                 Whitespace();
-                type |= SingleAsType(out var pathType, allowPath: true);
+                type |= SingleAsType(out var pathType, allowPath: true, procReturn);
                 Whitespace();
 
                 if (pathType != null) {
@@ -2856,7 +2856,7 @@ namespace DMCompiler.Compiler.DM {
             return false;
         }
 
-        private DMValueType SingleAsType(out DreamPath? path, bool allowPath = false) {
+        private DMValueType SingleAsType(out DreamPath? path, bool allowPath = false, bool procReturn = false) {
             Token typeToken = Current();
 
             if (!Check(new[] { TokenType.DM_Identifier, TokenType.DM_Null })) {
@@ -2895,6 +2895,11 @@ namespace DMCompiler.Compiler.DM {
                 case "opendream_unsupported": return DMValueType.Unsupported;
                 case "opendream_compiletimereadonly": return DMValueType.CompiletimeReadonly;
                 case "opendream_noconstfold": return DMValueType.NoConstFold;
+                // BYOND 516 also takes these after a proc's arguments ("proc/f() as list"). They do nothing at run time.
+                case "list" when procReturn: path = DreamPath.List; return DMValueType.Path;
+                case "atom" when procReturn: path = DreamPath.Atom; return DMValueType.Path;
+                case "movable" when procReturn: path = DreamPath.Movable; return DMValueType.Path;
+                case "key" or "password" when procReturn: return DMValueType.Text;
                 default:
                     Emit(WarningCode.BadToken, typeToken.Location, $"Invalid value type '{typeToken.Text}'");
                     return 0;
