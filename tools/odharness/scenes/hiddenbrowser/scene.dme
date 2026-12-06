@@ -1,0 +1,3 @@
+// A chat page loaded into a browser on a pane that is not shown, then shown by the page (TGMC tgui-panel)
+#include "skin.dmf"
+#include "scene.dm"
