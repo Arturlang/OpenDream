@@ -1,0 +1,31 @@
+// First pass of the drop shadow (see drop_shadow.swsl): the Gaussian along x of the image's alpha, sampled
+// opposite the shadow's offset. The result is packed into red (high part) and green (low part), so the 8 bit
+// target keeps it to 1/65025 and the second pass is as exact as one 2D pass.
+blend_mode none;
+light_mode unshaded;
+
+uniform highp float size;
+uniform highp float x;
+uniform highp float y;
+uniform highp vec4 shadow_color;
+uniform bool premultiplied;
+
+void fragment() {
+    highp vec2 ps = TEXTURE_PIXEL_SIZE;
+    highp vec2 shadow_uv = UV - (ps * vec2(x, y));
+    highp float sigma = max(size, 0.0001);
+    highp float radius = ceil(sigma * 3.0);
+    highp float denom = 2.0 * sigma * sigma;
+
+    highp float sum = 0.0;
+    highp float weight_total = 0.0;
+    for (highp float blur_x = -radius; blur_x <= radius; blur_x++) {
+        highp float weight = exp(-(blur_x * blur_x) / denom);
+        sum += zTexture(shadow_uv + ps * vec2(blur_x, 0.0)).a * weight;
+        weight_total += weight;
+    }
+
+    highp float v = clamp(sum / weight_total, 0.0, 1.0) * 255.0;
+    highp float high = floor(v);
+    COLOR = vec4(high / 255.0, v - high, 0.0, 1.0);
+}
