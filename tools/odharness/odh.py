@@ -3,10 +3,11 @@
 Run with `python -I odh.py <command> ...`. State (PIDs, ports, log paths) lives in state.json
 next to this file, so commands can be issued one at a time from any shell.
 
-  play       <game_dir> [--dme X.dme] [--by] [--no-build] [--recompile] [--cvar k=v] [--server-cvar k=v]  build if stale, compile if stale, restart server+client
+  play       <game_dir> [--dme X.dme] [--by] [--no-build] [--recompile] [--cvar k=v] [--server-cvar k=v] [--plain]  build if stale, compile if stale, restart server+client
+             (--plain: the client gets no cvar, as a player's: no probe, no renderperf; --cvar is dropped)
   od-server  <game_dir> [--json X.json] [--wait REGEX] [--cvar k=v] [--env K=V]  boot OpenDreamServer (metrics on :44880) and wait
   od-client  <game_dir> [--uncapped] [--skin-dump] [--cvar k=v]...boot OpenDreamClient, wait for first frame
-             [--second] [--address IP] [--username NAME] [--no-wait]   --second: another player beside the first
+             [--second] [--address IP] [--username NAME] [--no-wait] [--plain]   --second: another player beside the first
              (state od_client2, out/od_client2.log); --address: connect there, not 127.0.0.1 (a LAN address needs
              the server started with ODH_PUBLIC=1); --no-wait: do not wait for a map frame (a lobby with no map)
   by-server  <game_dir> <x.dmb>                        boot DreamDaemon on the BYOND port
@@ -193,17 +194,22 @@ def cmd_od_client(a):
     address = a[a.index("--address") + 1] if "--address" in a else "127.0.0.1"
     port = SCENE_OD_PORT if "--scene" in sys.argv else OD_PORT  # --scene: join the running scene's server
     args = [str(OD / "bin/Content.Client/OpenDreamClient.exe"), "--connect", "--connect-address",
-            f"udp://{address}:{port}", "--cvar", "opendream.debug_renderperf=true"]
+            f"udp://{address}:{port}"]
+    # --plain: as play.bat starts a player's client: no cvar at all (no probe, no renderperf); shot/film still work
+    plain = "--plain" in a
+    if not plain:
+        args += ["--cvar", "opendream.debug_renderperf=true"]
     if "--username" in a:
         args += ["--username", a[a.index("--username") + 1]]
     if "--uncapped" in a:
         args += ["--cvar", "display.vsync=false"]
-    args += cvars(a)
+    if not plain:
+        args += cvars(a)
     if "--skin-dump" in a:
         args += ["--cvar", "opendream.skin_dump_path=/odh_skin_dump.json", "--cvar", "opendream.skin_dump_delay=20"]
     pid = spawn(args, log, game)
     s = load(); s.update({key: pid, f"{key}_log": str(log)}); save(s)
-    if "--no-wait" in a:
+    if "--no-wait" in a or plain:
         print(f"od-client pid={pid} started")
         return
     _, dt = wait_log(log, "RENDERPERF", 300, pid)
@@ -803,7 +809,7 @@ def cmd_play(a):
     try:
         cmd_od_server([str(game), "--json", js.name, "--wait", "-> Ready", *(["--echo"] if follow else []),
                        *sum((["--cvar", a[i + 1]] for i, x in enumerate(a) if x == "--server-cvar"), [])])
-        cmd_od_client([str(game), *cvars(a)])
+        cmd_od_client([str(game), *cvars(a), *(["--plain"] if "--plain" in a else [])])
     except (SystemExit, KeyboardInterrupt):
         cmd_stop(["all" if by else "od"])  # no server stays behind a start that failed
         raise

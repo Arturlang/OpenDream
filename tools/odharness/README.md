@@ -87,6 +87,10 @@ A second player: `odh.py od-client <game> --second --username Player2 [--no-wait
 scene server; another address than 127.0.0.1 needs the server started with `ODH_PUBLIC=1`). It gets the next free
 CEF cache and browse() file folder.
 
+A player's client: `odh.py od-client <game> --plain` (or `play ... --plain`) starts the client as play.bat does,
+with no cvar at all (no probe, no `debug_renderperf`; `--cvar` is dropped) and does not wait for a frame. `shot`
+and `film` still capture it. Use it to check that a bug is not hidden by the test cvars.
+
 `ODH_SLOT=N` (1, 2, ...) in the environment runs a second harness beside this one (another worktree of the
 repository): its own ports (+40 a slot) and client data folders. Each worktree has its own `state.json`.
 
