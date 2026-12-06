@@ -152,6 +152,17 @@
     offset: 0
     shadow_color: "#00000080"
 
+# First pass of drop_shadow (not a BYOND filter type)
+- type: shader
+  id: drop_shadow_h
+  kind: source
+  path: "/Shaders/drop_shadow_h.swsl"
+  params:
+    x: 1
+    y: -1
+    size: 1
+    shadow_color: "#00000080"
+
 - type: shader
   id: layer
   kind: source
