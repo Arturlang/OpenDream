@@ -67,6 +67,12 @@ STEPS = {
     37: ("poke b i{DOWN}{ENTER}", "argument list: narrowed, Down, Enter picks"),
     38: ("te {CLICK1}", "list: a click on the second entry picks it"),
     39: ("ec{TAB}", "a verb with one match: no list"),
+    # History (T45, the user's word, not recorded on BYOND)
+    40: ("look{ENTER}{UP}", "history: Up shows the line entered last"),
+    41: ("look{ENTER}sample{ENTER}{UP}{UP}", "history: Up twice"),
+    42: ("look{ENTER}xy{UP}{DOWN}", "history: Up, Down gives back the line being typed"),
+    43: ("look{ENTER}te {UP}", "history and list: with the list open Up moves in the list"),
+    44: ("te {DOWN}{CLICK1}", "list: the first highlighted, a click on the second picks the second"),
 }
 
 # Arrow keys go through hold (SendKeys sends them without the extended-key flag)

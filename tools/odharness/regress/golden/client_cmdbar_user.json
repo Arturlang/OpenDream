@@ -30,5 +30,16 @@
  "38 text": "test-two ",
  "38 list": [[], -1],
  "39 text": "echo \"",
- "39 list": [[], -1]
+ "39 list": [[], -1],
+ "40 text": "look",
+ "40 calls": ["look"],
+ "41 text": "look",
+ "41 calls": ["look", "sample"],
+ "42 text": "xy",
+ "42 calls": ["look"],
+ "43 text": "test-",
+ "43 calls": ["look"],
+ "43 list": [["test-one", "test-two"], 1],
+ "44 text": "test-two ",
+ "44 list": [[], -1]
 }
