@@ -58,6 +58,7 @@ internal static class TestProbeHook {
     private static string? _pendingTrackId;
     private static string _trackState = string.Empty;
     private static double _trackMs;
+    private static bool _trackXY;
     private static List<EntityUid>? _trackUids;
     private static readonly List<object?> _trackRows = new();
     private static readonly System.Diagnostics.Stopwatch _trackClock = new();
@@ -647,8 +648,11 @@ internal static class TestProbeHook {
                     case "track":
                         // track ICON_STATE MS: each frame for MS ms, [ms, pixel_y of each map entity with that
                         // icon_state, left to right], as drawn (animations included); one reply at the end
+                        // track ICON_STATE MS xy: each frame all such entities, found again each frame (new ones
+                        // too): [ms, [net id, world x, world y, pixel_x, pixel_y] ...], position in tiles, as drawn
                         _trackState = parts[2];
                         _trackMs = double.Parse(parts[3], CultureInfo.InvariantCulture);
+                        _trackXY = parts.Length > 4 && parts[4] == "xy";
                         _trackUids = null;
                         _trackRows.Clear();
                         _trackClock.Restart();
@@ -795,6 +799,29 @@ internal static class TestProbeHook {
 
     private static void TrackFrame(IResourceManager resources, ResPath root) {
         var entities = IoCManager.Resolve<IEntityManager>();
+        if (_trackXY) {
+            var xformSystem = entities.System<SharedTransformSystem>();
+            var xyRow = new List<object?> { (float)Math.Round(_trackClock.Elapsed.TotalMilliseconds, 1) };
+            var all = entities.AllEntityQueryEnumerator<DMISpriteComponent, TransformComponent>();
+            while (all.MoveNext(out var uid, out var sprite, out var xform)) {
+                if (sprite.Icon.Appearance is not { } look || look.IconState != _trackState || xform.GridUid == null)
+                    continue;
+                var (px, py) = (look.PixelOffset.X, look.PixelOffset.Y);
+                var world = xformSystem.GetWorldPosition(xform);
+                xyRow.Add(new List<object?> { entities.GetNetEntity(uid).Id, (float)Math.Round(world.X, 3),
+                    (float)Math.Round(world.Y, 3), px, py });
+            }
+
+            _trackRows.Add(xyRow);
+            if (_trackClock.Elapsed.TotalMilliseconds < _trackMs)
+                return;
+
+            Write(resources, root, _pendingTrackId!, new() { ["rows"] = new List<object?>(_trackRows) });
+            _trackRows.Clear();
+            _pendingTrackId = null;
+            return;
+        }
+
         if (_trackUids == null) {
             var found = new List<(float X, EntityUid Uid)>();
             var query = entities.AllEntityQueryEnumerator<DMISpriteComponent, TransformComponent>();
