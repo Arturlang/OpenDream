@@ -138,6 +138,10 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         public TimeSpan Start = start, End = start;
         /// <summary>Passes still to play after this one; -1 forever</summary>
         public int Loops = loops;
+        /// <summary>The look at the animate() call, when the base took only the animated vars from it</summary>
+        public ImmutableAppearance? StartLook;
+        /// <summary>The vars its steps change</summary>
+        public AnimatedVars Vars;
     }
 
     /// <summary>The vars an animation step changes</summary>
@@ -299,7 +303,10 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 return;
 
             _waitingAppearance = appearance;
-            WhenIconsLoaded(appearance, request, () => ApplyAppearance(appearance, parentDir, parentIconState));
+            WhenIconsLoaded(appearance, request, () => {
+                ApplyAppearance(appearance, parentDir, parentIconState);
+                _appliedRequest = request;
+            });
         });
     }
 
@@ -317,6 +324,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
     /// <summary>The latest <see cref="SetAppearance"/> call: only its look is put on</summary>
     private int _appearanceRequest;
+
+    /// <summary>The <see cref="SetAppearance"/> call whose look was put on last</summary>
+    private int _appliedRequest;
 
     /// <summary>When the look began to wait for its icon files</summary>
     private TimeSpan? _iconWaitSince;
@@ -537,9 +547,20 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                       _appearanceAnimations!.Exists(a => a.Sequence == _lastSequence);
 
         // A new sequence starts from the vars at the animate() call. Vars set just before it in the same tick reach
-        // the client only here (TGMC's teleports set transform and alpha, then animate)
-        if (startAppearance != null && !chained && !running)
-            Appearance = startAppearance;
+        // the client only here (TGMC's teleports set transform and alpha, then animate).
+        // The event runs after the state of its tick. When that state's look is on, it is newer than the start: only
+        // the vars the steps change come from the start (a chained step adds its own), the rest from that look.
+        // TGMC's radial slice gets its choice overlay after the animate(), and a projectile its invisibility 0: the
+        // whole start look removed them until the next change of look (T20: choices blank until the hover).
+        ImmutableAppearance? startLook = null;
+        if (startAppearance != null && !chained && !running) {
+            if (_appearance != null && _appliedRequest == _appearanceRequest) {
+                startLook = startAppearance;
+                Appearance = WithVars(_appearance, DiffVars(startAppearance, endingAppearance), startAppearance);
+            } else {
+                Appearance = startAppearance;
+            }
+        }
 
         // In a tick, CurTime is that tick's start; the next frame draws at the next tick's time. Started at CurTime,
         // the first frame was a tick in and the animation ended a tick early. BYOND's easing film fits half a tick:
@@ -571,6 +592,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             // loop = N plays N passes (BYOND, scenes/animloop); 0 and no loop play one
             sequence = new AnimationSequence(start, loops > 0 ? loops - 1 : loops);
             from = startAppearance ?? _appearance!;
+            sequence.StartLook = startLook;
             // A parallel sequence beside others starts its vars from the call; the base still held the old values
             if (parallel && running && startAppearance != null && _appearance != null)
                 _appearance = WithVars(_appearance, DiffVars(startAppearance, endingAppearance), startAppearance);
@@ -583,6 +605,11 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         // The step changes the vars its animate() gave, not every var that differs from the base: a turn started
         // at pixel_x 0 held pixel_x there while a parallel slide moved it
         var vars = DiffVars(from, endingAppearance);
+        // A chained step's new vars also start at the animate() call (a fade after a grow: alpha 255 there)
+        var added = vars & ~sequence.Vars;
+        if (chained && sequence.StartLook != null && added != AnimatedVars.None && _appearance != null)
+            _appearance = WithVars(_appearance, added, sequence.StartLook);
+        sequence.Vars |= vars;
         _appearanceAnimations.Add(new AppearanceAnimation(start, duration, endingAppearance, easing, flags, delay, true, tag,
             command, commandRunner, vars, sequence));
     }
