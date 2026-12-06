@@ -864,6 +864,15 @@ internal sealed partial class DreamViewOverlay : Overlay {
             else
                 current.TransformToApply = iconAppearanceTransformMatrix * parentIcon.TransformToApply;
 
+            // PLANE_MASTER works only on an object in client.screen. Goonstation copies a plane master's flags to the
+            // vis_contents item that shows its image (ambient light). BYOND draws that item as a normal icon on the
+            // plane, but at the corner of the view as a plane master (scenes/goonlight).
+            if (isVisContent && (current.AppearanceFlags & AppearanceFlags.PlaneMaster) != 0) {
+                current.AppearanceFlags &= ~AppearanceFlags.PlaneMaster;
+                if (isScreen)
+                    current.Position = _screenOrigin;
+            }
+
             var visFlags = isVisContent ? icon.Appearance.VisFlags : VisFlags.None;
             // A vis_contents object takes its own clicks unless VIS_INHERIT_ID (TGMC radial slices)
             if (isVisContent && uid.IsValid() && (visFlags & VisFlags.InheritId) == 0) {
@@ -965,7 +974,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             }
         }
 
-        ProcessVisContents(icon, current, isScreen, ref tieBreaker, result, seeVis, keepTogether, true);
+        ProcessVisContents(icon, current, isScreen, ref tieBreaker, result, apartTarget, seeVis, keepTogether, true);
 
         tieBreaker++;
         current.TieBreaker = tieBreaker;
@@ -1007,7 +1016,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             }
         }
 
-        ProcessVisContents(icon, current, isScreen, ref tieBreaker, result, seeVis, keepTogether, false);
+        ProcessVisContents(icon, current, isScreen, ref tieBreaker, result, apartTarget, seeVis, keepTogether, false);
 
         //maptext is basically just an image of rendered text added as an overlay
         if(icon.Appearance.Maptext != null){ //if has maptext
@@ -1100,7 +1109,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         return ordered;
     }
 
-    private void ProcessVisContents(DreamIcon icon, RendererMetaData current, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis, bool keepTogether, bool underlays) {
+    private void ProcessVisContents(DreamIcon icon, RendererMetaData current, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, List<RendererMetaData> apartTarget, sbyte seeVis, bool keepTogether, bool underlays) {
         foreach (var visContent in icon.Appearance!.VisContents) {
             if (VisTurfRef.TryDecode(visContent, out var turfX, out var turfY, out var turfZ)) {
                 ProcessVisTurf(new Vector2i(turfX, turfY), new MapId(turfZ), icon, current, isScreen, ref tieBreaker, result, seeVis, keepTogether, underlays);
@@ -1118,7 +1127,26 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 continue;
 
             tieBreaker++;
-            ProcessIconComponents(GetVisIcon(sprite.Icon, icon, visFlags), current.Position, visContentEntity, isScreen, ref tieBreaker, result, seeVis, current, keepTogether, isVisContent: true);
+            var visIcon = GetVisIcon(sprite.Icon, icon, visFlags);
+            if (!keepTogether) {
+                ProcessIconComponents(visIcon, current.Position, visContentEntity, isScreen, ref tieBreaker, result, seeVis, current, isVisContent: true);
+                continue;
+            }
+
+            // In a KEEP_TOGETHER group as overlays are, unless KEEP_APART or on another plane (scenes/ktvis: BYOND
+            // gives the item the holder's colour, alpha and blend even with RESET_COLOR and RESET_ALPHA)
+            var visPlane = (visFlags & VisFlags.InheritPlane) != 0 ? current.Plane
+                : sprite.Icon.Appearance!.Plane < -10000 ? current.Plane + (sprite.Icon.Appearance.Plane + 32767)
+                : sprite.Icon.Appearance.Plane;
+            var keepApart = visPlane != current.Plane ||
+                            (sprite.Icon.Appearance!.AppearanceFlags & AppearanceFlags.KeepApart) != 0 ||
+                            RendersElsewhere(sprite.Icon);
+            if (keepApart) {
+                ProcessIconComponents(visIcon, current.Position, visContentEntity, isScreen, ref tieBreaker, apartTarget, seeVis, current, isVisContent: true);
+            } else {
+                current.KeepTogetherGroup ??= new();
+                ProcessIconComponents(visIcon, current.Position, visContentEntity, isScreen, ref tieBreaker, current.KeepTogetherGroup, seeVis, current, keepTogether, keepApartTarget: apartTarget, isVisContent: true);
+            }
         }
     }
 
@@ -1878,6 +1906,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private int _lastShownScreenObjects;
     private int _lastPlaneMasters;
 
+    // The place of screen_loc "1,1" for the screen objects in work now
+    private Vector2 _screenOrigin;
+
     private void CollectScreenObjects(sbyte seeVis, Vector2 viewOffset, string? mapControlId) {
         if (ScreenOverlayEnabled) {
             using var _ = _prof.Group("screen objects");
@@ -1957,6 +1988,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 _interfaceManager.UpdateDefaultMapScreenBounds(mapBounds);
 
             var planeMastersNow = new Dictionary<string, (DreamIcon Icon, Vector2 Offset, EntityUid Uid, int Age)>();
+            _screenOrigin = viewOffset;
             foreach ((EntityUid uid, DMISpriteComponent sprite, ScreenLocation screenLocation, Vector2i dmiIconSize) in screenObjects) {
                 Vector2 position = screenLocation.GetViewPosition(viewOffset, _interfaceManager.View, IconSize, dmiIconSize, screenBounds);
                 if (sprite.Icon.Appearance is { } shown) {
@@ -2053,6 +2085,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
             if (sprite.HasRenderSource)
                 DrawRenderSource(sprite.RenderSource!, handle, worldAABB);
             DrawFilterSources(sprite, handle, worldAABB);
+            if (sprite.KeepTogetherGroup == null)
+                continue;
+
+            foreach (var member in sprite.KeepTogetherGroup) {
+                if (member.HasRenderSource)
+                    DrawRenderSource(member.RenderSource!, handle, worldAABB);
+                DrawFilterSources(member, handle, worldAABB);
+            }
         }
 
         if (plane.Master != null)
@@ -2166,7 +2206,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
         const int maxSize = 8192;
 
         static int RoundUp(int value) => (value + 127) / 128 * 128;
-        Vector2 IconSizeOf(RendererMetaData item) => item.MainIcon?.DMI?.IconSize ?? new Vector2i(IconSize, IconSize);
+        Vector2 IconSizeOf(RendererMetaData item) =>
+            item.HasRenderSource && item != iconMetaData && RenderSourceLookup.TryGetValue(item.RenderSource!, out var source)
+                ? source.Size
+                : item.MainIcon?.DMI?.IconSize ?? new Vector2i(IconSize, IconSize);
 
         var mainSize = IconSizeOf(iconMetaData);
         var min = Vector2.Zero;
@@ -2235,6 +2278,15 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _keepTogetherDepth++;
         handle.RenderInRenderTarget(tempTexture, () => {
             foreach (RendererMetaData ktItem in ktItems) {
+                // A member that shows a render target (Goonstation's ambient light in a keep-together holder)
+                if (ktItem.HasRenderSource && ktItem != iconMetaData) {
+                    if (!RenderSourceLookup.TryGetValue(ktItem.RenderSource!, out var source))
+                        continue;
+
+                    NoteRenderSourceRead(ktItem.RenderSource!);
+                    ktItem.TextureOverride = source.Texture;
+                }
+
                 //draw relative to the main icon, which sits ktOffset tiles into the KT render target
                 DrawIcon(handle, tempTexture.Size, ktItem, -iconMetaData.Position + ktOffset);
             }

@@ -1,0 +1,4 @@
+// Goonstation lighting: a BLEND_MULTIPLY plane of BLEND_ADD corner tiles, with ambient light added through a
+// keep-together screen object whose vis_contents item carries PLANE_MASTER
+#include "skin.dmf"
+#include "scene.dm"
