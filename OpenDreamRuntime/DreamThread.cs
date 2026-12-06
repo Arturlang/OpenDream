@@ -88,13 +88,16 @@ namespace OpenDreamRuntime {
                 case "name":
                     return new DreamValue(VerbName);
                 case "category":
-                    return (VerbCategory != null) ? new DreamValue(VerbCategory) : DreamValue.Null;
+                    // No category is null on BYOND 516 (OD keeps it as ""; a "set category = \"\"" also gives null here)
+                    return !string.IsNullOrEmpty(VerbCategory) ? new DreamValue(VerbCategory) : DreamValue.Null;
                 case "desc":
                     return (VerbDesc != null) ? new DreamValue(VerbDesc) : DreamValue.Null;
                 case "invisibility":
                     return new DreamValue(Invisibility);
                 case "hidden":
                     return new DreamValue((Attributes & ProcAttributes.Hidden) == ProcAttributes.Hidden ? 1 : 0);
+                case "type": // BYOND 516: text, the same as "[proc]"
+                    return new DreamValue(ToString());
                 default:
                     throw new DMException($"Cannot get field \"{field}\" from {OwningType}.{Name}()");
             }
