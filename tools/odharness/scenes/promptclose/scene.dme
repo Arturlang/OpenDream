@@ -1,0 +1,2 @@
+// T58 and T49: the X of a popup and a double click in a list (case "promptclose")
+#include "scene.dm"

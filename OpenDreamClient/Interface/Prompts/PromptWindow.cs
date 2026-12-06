@@ -220,6 +220,8 @@ public abstract class PromptWindow : OSWindow {
 
     private void PromptWindow_Closed() {
         OpenPrompts.Remove(this);
+        // Listed while its window is open, answered or not: an answered prompt that stayed open was not seen
+        PromptTestHook.Unregister(this);
         if (!_handOff || OpenPrompts.Count == 0)
             return;
         var next = OpenPrompts[0];
@@ -232,6 +234,9 @@ public abstract class PromptWindow : OSWindow {
 
     /// <summary>Esc in the prompt. BYOND cancels when the prompt has a Cancel button, else does nothing.</summary>
     protected virtual void EscapePressed() { }
+
+    /// <summary>The X of the window, before an answer. A Windows dialog takes it as Cancel; with no Cancel, nothing.</summary>
+    protected virtual void CloseRequested() { }
 
     private void FocusOn(Control control) {
         control.GrabKeyboardFocus();
@@ -430,6 +435,10 @@ public abstract class PromptWindow : OSWindow {
             case "submit":
                 ButtonClicked(DefaultButton);
                 return "submitted";
+            case "close":
+                // As the X of the window: the OS asks to close it
+                Close();
+                return "close sent";
             default:
                 return TestSetInput(action, argument);
         }
@@ -442,13 +451,16 @@ public abstract class PromptWindow : OSWindow {
     protected void FinishPrompt(DreamValueType responseType, object? value) {
         if (_promptFinished) return;
         _promptFinished = true;
-        PromptTestHook.Unregister(this);
 
         _closeAction?.Invoke(responseType, value);
     }
 
     private void PromptWindow_Closing(CancelEventArgs e) {
-        //Don't allow closing if there hasn't been a response to the prompt
+        // The X of the window (or a Close() before an answer): the prompt may answer now
+        if (!_promptFinished)
+            CloseRequested();
+
+        // Don't allow closing if there hasn't been a response to the prompt
         if (!_promptFinished) {
             e.Cancel = true;
         } else {

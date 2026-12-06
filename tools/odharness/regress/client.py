@@ -3195,6 +3195,97 @@ def run_imageanim(case, golden):
     return fails
 
 
+def run_promptclose(case, golden):
+    """T58 (TGMC: the Spawn verb's popup does not close with its X) and T49 (a double click on a type in the list
+    does not pick it). scenes/promptclose opens TGMC's pick_closest_path popups. The X of a popup with Cancel is
+    Cancel (a Windows dialog: input() gives null); with no Cancel it does nothing. A double click on a list item is
+    OK on that item. OD kept the window on X (its Closing handler refused to close an unanswered prompt), and a
+    double click gave the answer but did not close the window. Not recorded on BYOND (its popups take the focus)."""
+    prompt_dir = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / slot_name("odprompt")
+    results = HERE.parent / "scenes" / case / "events_od.txt"
+    results.unlink(missing_ok=True)
+    p = Probe("odprobe")
+    odh("scene", case, 300, 300, "--od-only", "--wait", 0, "--cvar", p.cvar,
+        "--cvar", f"opendream.test_prompt_dir={slot_name('odprompt')}")
+
+    def wait(fn, timeout):
+        end = time.time() + timeout
+        while time.time() < end:
+            v = fn()
+            if v:
+                return v
+            time.sleep(0.05)
+        return None
+
+    def prompt(title):
+        return next((q for q in prompts_now() if q.get("title") == title), None)
+
+    def answer(q, action, arg=""):
+        (prompt_dir / "answer.txt").write_text(f"{q['id']}\t{action}\t{arg}\n", "utf-8")
+        wait(lambda: not (prompt_dir / "answer.txt").exists(), 3)
+
+    def result(n, timeout=2.0):
+        def get():
+            text = results.read_text("utf-8", "replace") if results.exists() else ""
+            m = re.search(rf"^{n} result=(.*)$", text, re.M)
+            return m.group(1).strip() if m else None
+        return wait(get, timeout)
+
+    fails = []
+    steps = [(1, "close", "", "null", "X of a list with Cancel"), (2, "dblclick", "2", "c", "double click on c"),
+             (3, "close", "", "null", "X of a text with Cancel"), (4, "close", "", None, "X of a list with no Cancel")]
+    for n, action, arg, want, what in steps:
+        q = wait(lambda: prompt(f"P{n}"), 15 if n == 1 else 5)
+        if not q:
+            fails.append(f"{case}: step {n}: popup P{n} did not open")
+            break
+        answer(q, action, arg)
+        got = result(n, 1.0 if want is None else 2.0)
+        still = wait(lambda: prompt(f"P{n}"), 0.3) and not wait(lambda: not prompt(f"P{n}"), 0.7)
+        if want is None:
+            if got is not None or not still:
+                fails.append(f"{case}: step {n} ({what}): result {got}, popup open {bool(still)} (want: no result, open)")
+            answer(prompt(f"P{n}") or q, "submit")
+            if result(n) != "b":
+                fails.append(f"{case}: step {n}: OK after the X gave {result(n, 0.1)} (want b)")
+            continue
+        if got != want or still:
+            fails.append(f"{case}: step {n} ({what}): result {got}, popup still open {bool(still)} (want {want}, closed)")
+        if still:  # go on with the next step
+            answer(prompt(f"P{n}") or q, "press", "Cancel")
+            result(n)
+
+    # 5: the verb's prompt for its argument (run with no argument), X then a typed answer
+    try:
+        p.command("Spawn")
+        q = wait(lambda: prompt("Spawn"), 5)
+        if not q:
+            fails.append(f"{case}: step 5: the verb's prompt did not open")
+            return fails
+        if "Cancel" not in q.get("buttons", []):
+            fails.append(f"{case}: step 5: the verb's prompt has buttons {q.get('buttons')} (want OK, Cancel)")
+        answer(q, "close")
+        still = wait(lambda: prompt("Spawn"), 0.3) and not wait(lambda: not prompt("Spawn"), 0.7)
+        got = result(5, 0.5)
+        if still or got is not None:
+            fails.append(f"{case}: step 5 (X of the verb's prompt): popup still open {bool(still)}, verb ran with {got} "
+                         "(want closed, verb not run)")
+            if still:
+                answer(prompt("Spawn"), "submit")
+                result(5)
+        results.unlink(missing_ok=True)
+        p.command("Spawn")
+        q = wait(lambda: prompt("Spawn"), 5)
+        if q:
+            answer(q, "text", "foo")
+            answer(q, "submit")
+        if result(5) != "foo":
+            fails.append(f"{case}: step 5: the verb's prompt answered foo gave {result(5, 0.1)}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 # scenes/screentext: map pixel boxes (x0, y0, x1, y1, from the top) of the text in each region, from the BYOND
 # shot scenes/screentext/byond.png (516.1, 2026-12-06), and the tolerance in pixels for each.
 SCREENTEXT_REGIONS = {
@@ -3639,7 +3730,7 @@ def run_blurplane(case, golden):
     return fails
 
 
-CASES = {"screentext": run_screentext, "radialanim": run_radialanim, "zoomnormal": run_zoomnormal, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+CASES = {"promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim, "zoomnormal": run_zoomnormal, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
