@@ -3703,9 +3703,11 @@ internal static class DreamProcNativeRoot {
             return DreamProcNativeMatrix._NativeProc_TurnInternal(bundle.ObjectTree, clonedMatrix, angle);
         }
 
-        // If Dir is not an integer, throw
+        // BYOND: turn(null, x) gives null. Other values that are not numbers give "bad turn".
+        if (dirArg.IsNull)
+            return DreamValue.Null;
         if (!dirArg.TryGetValueAsInteger(out int possibleDir)) {
-            throw new DMException("expected icon, matrix or integer");
+            throw new DMException("bad turn");
         }
 
         AtomDirection dir = (AtomDirection)possibleDir;
