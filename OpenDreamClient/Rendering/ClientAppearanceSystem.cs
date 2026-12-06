@@ -142,6 +142,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     public override void Shutdown() {
         _receivedAllAppearancesMsg = false;
         _appearances.Clear();
+        _pendingAppearances.Clear();
         _appearanceLoadCallbacks.Clear();
         _turfIcons.Clear();
         _filterShaders.Clear();
@@ -177,23 +178,102 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     }
 
     public void SetAllAppearances(Dictionary<uint, ImmutableAppearance> appearances) {
-        _appearances = appearances;
-        _receivedAllAppearancesMsg = true;
-
-        //need to do this because all overlays can't be resolved until the whole appearance table is populated
-        foreach(KeyValuePair<uint, ImmutableAppearance> pair in _appearances) {
-            pair.Value.ResolveOverlays(this);
+        // An appearance that came before this table and is not in it is newer than the table: it stays
+        var early = 0;
+        foreach (var (id, appearance) in appearances) {
+            _pendingAppearances[id] = appearance;
         }
 
-        // Callbacks called in another pass to ensure all appearances are initialized first
-        foreach (var (id, callbacks) in new List<KeyValuePair<uint, List<Action<ImmutableAppearance>>>>(_appearanceLoadCallbacks)) {
-            if (!_appearances.TryGetValue(id, out var appearance))
+        foreach (var id in _pendingAppearances.Keys) {
+            if (!appearances.ContainsKey(id))
+                early++;
+        }
+
+        _appearances = new(appearances.Count);
+        _receivedAllAppearancesMsg = true;
+        if (early > 0)
+            AppearanceSawmill.Info($"{early} appearances came before the table of {appearances.Count} and are not in it: kept");
+
+        ResolvePending();
+    }
+
+    private static readonly ISawmill AppearanceSawmill = Logger.GetSawmill("opendream.appearance");
+
+    /// <summary>Appearances that are not in use yet: they came before the table of all appearances, or an overlay or
+    /// underlay of them (or of one of those) is not here.</summary>
+    private readonly Dictionary<uint, ImmutableAppearance> _pendingAppearances = new();
+
+    private readonly List<uint> _pendingReady = new();
+    private readonly HashSet<uint> _pendingBlocked = new();
+    private int _pendingWarnings;
+    private int _lastBlocked;
+
+    /// <summary>
+    /// Moves the pending appearances whose overlays and underlays are all here to the table, and runs their load
+    /// callbacks. One with an overlay that is not here waits: it must not break the others of its batch.
+    /// </summary>
+    private void ResolvePending() {
+        if (_pendingAppearances.Count == 0)
+            return;
+
+        // Blocked: an overlay is in neither table, or is blocked itself
+        _pendingBlocked.Clear();
+        bool changed;
+        do {
+            changed = false;
+            foreach (var (id, appearance) in _pendingAppearances) {
+                if (_pendingBlocked.Contains(id))
+                    continue;
+                if (!appearance.HasUnknownOverlay(_appearances, _pendingAppearances, out var missing) && !HasBlockedOverlay(appearance))
+                    continue;
+
+                _pendingBlocked.Add(id);
+                changed = true;
+                if (missing != 0 && _pendingWarnings++ < 20)
+                    AppearanceSawmill.Warning($"Appearance {id} waits for its overlay {missing}, which the client does not have");
+            }
+        } while (changed && _pendingBlocked.Count > 0);
+
+        if (_pendingBlocked.Count != _lastBlocked) {
+            if (_pendingBlocked.Count < _lastBlocked && _pendingWarnings <= 40)
+                AppearanceSawmill.Info($"{_lastBlocked - _pendingBlocked.Count} appearances that waited for an overlay are complete; {_pendingBlocked.Count} wait");
+            _lastBlocked = _pendingBlocked.Count;
+        }
+
+        _pendingReady.Clear();
+        foreach (var (id, appearance) in _pendingAppearances) {
+            if (_pendingBlocked.Contains(id))
                 continue;
 
-            _appearanceLoadCallbacks.Remove(id);
-            foreach (var callback in callbacks)
-                callback(appearance);
+            _appearances[id] = appearance;
+            _pendingReady.Add(id);
         }
+
+        foreach (var id in _pendingReady) {
+            _pendingAppearances.Remove(id);
+            _appearances[id].ResolveOverlays(this);
+        }
+
+        // Callbacks in another pass: all appearances are whole first (an animation that waits for its target
+        // also needs its start, later in the batch)
+        foreach (var id in _pendingReady) {
+            // Once: a callback kept would hold its icon and run again
+            if (_appearanceLoadCallbacks.Remove(id, out var callbacks)) {
+                foreach (var callback in callbacks) callback(_appearances[id]);
+            }
+        }
+    }
+
+    private bool HasBlockedOverlay(ImmutableAppearance appearance) {
+        if (_pendingBlocked.Count == 0)
+            return false;
+
+        foreach (var id in appearance.UnresolvedOverlayIds()) {
+            if (_pendingBlocked.Contains(id))
+                return true;
+        }
+
+        return false;
     }
 
     public void LoadAppearance(uint appearanceId, Action<ImmutableAppearance> loadCallback) {
@@ -227,11 +307,9 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         var decompressed = MsgAllAppearances.DecompressAppearances(new(e.Data));
         var count = decompressed.ReadInt32();
 
-        var ids = new uint[count];
         for (int i = 0; i < count; i++) {
             var appearance = new ImmutableAppearance(decompressed, _serializer);
-            ids[i] = appearance.MustGetId();
-            _appearances[ids[i]] = appearance;
+            _pendingAppearances[appearance.MustGetId()] = appearance;
         }
 
         LastNewAppearances = $"{_gameTiming.CurTick.Value}/{count}";
@@ -240,20 +318,13 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         if (!_receivedAllAppearancesMsg)
             return;
 
-        // The whole batch first: an animation waiting for its target also needs its start, later in the batch
-        foreach (var id in ids)
-            _appearances[id].ResolveOverlays(this);
-        foreach (var id in ids) {
-            // Once: a callback kept would hold its icon and run again
-            if (_appearanceLoadCallbacks.Remove(id, out var callbacks)) {
-                foreach (var callback in callbacks) callback(_appearances[id]);
-            }
-        }
+        ResolvePending();
     }
 
     private void OnRemoveAppearances(RemoveAppearancesEvent e) {
         foreach (var appearanceId in e.Appearances) {
             _appearances.Remove(appearanceId);
+            _pendingAppearances.Remove(appearanceId);
             _appearanceLoadCallbacks.Remove(appearanceId);
         }
     }
