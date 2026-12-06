@@ -160,3 +160,7 @@
 		animate(P, transform = new_transform, time = 0, loop = -1, flags = ANIMATION_END_NOW)
 		animate(transform = matrix(), time = scaled_time / 2)
 #endif
+
+// The case counts frames: draw at 60, not at world.fps (client.fps 0 means world.fps, as on BYOND)
+/client
+	fps = 60

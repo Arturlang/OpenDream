@@ -44,3 +44,7 @@
 /client/verb/KeyUp(_key as text)
 	set instant = TRUE
 	set hidden = TRUE
+
+// The case counts frames: draw at 60, not at world.fps (client.fps 0 means world.fps, as on BYOND)
+/client
+	fps = 60
