@@ -1077,6 +1077,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     private IRenderTexture FullRenderTexture(DreamViewOverlay viewOverlay, DrawingHandleWorld handle, RendererMetaData iconMetaData, Texture frame) {
         Vector2 requiredRenderSpace = frame.Size;
         var filters = iconMetaData.NoFilters ? Array.Empty<DreamFilter>() : iconMetaData.MainIcon!.Appearance!.Filters;
+        DreamViewOverlay.PerfFullRenders++;
+        if (DreamViewOverlay.GpuTags)
+            DreamViewOverlay.GpuTag(iconMetaData.IsPlaneMaster ? "pm color" : "color");
         foreach (var filter in filters) {
             var requiredSpace = filter.CalculateRequiredRenderSpace(frame.Size,
                 renderSource => viewOverlay.RenderSourceLookup.GetValueOrDefault(renderSource)?.Size ?? new(0, 0));
@@ -1121,6 +1124,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             if (passes <= 0) // No outline: the image stays in pong
                 continue;
 
+            DreamViewOverlay.PerfFilterPasses += filterId.FilterType == "blur" ? passes + 1 : passes;
+            if (DreamViewOverlay.GpuTags)
+                DreamViewOverlay.GpuTag((iconMetaData.IsPlaneMaster ? "pm " : "") + "filter " + filterId.FilterType);
             for (var pass = 0; pass < passes; pass++) {
                 if (pass > 0)
                     (ping, pong) = (pong, ping);
@@ -1151,6 +1157,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             (ping, pong) = (pong, ping);
         }
 
+        DreamViewOverlay.GpuTag(null);
         renderTargetPool.Return(ping);
         TextureRenderOffset = -(pong.Texture.Size / 2 - frame.Size / 2);
         return pong;
