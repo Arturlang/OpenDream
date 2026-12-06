@@ -112,6 +112,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 handle.RenderInRenderTarget(_temporaryRenderTarget, () => { }, new Color());
                 if (Master?.RenderTarget != null) {
                     overlay.NoteRenderTargetFilled(Master.RenderTarget, _temporaryRenderTarget);
+                    overlay.NoteRenderTargetClear(Master.RenderTarget);
                 }
             }
 

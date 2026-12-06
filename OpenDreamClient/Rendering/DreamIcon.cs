@@ -1080,7 +1080,13 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         DreamViewOverlay.PerfFullRenders++;
         if (DreamViewOverlay.GpuTags)
             DreamViewOverlay.GpuTag(iconMetaData.IsPlaneMaster ? "pm color" : "color");
+        // A filter that does nothing in this frame is left out (only for render target images: they are drawn again
+        // each frame, never cached). TGMC's game rendering plate: no displace pass, and a canvas of 1x, not 2x.
+        var skipNoOps = iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource;
         foreach (var filter in filters) {
+            if (skipNoOps && viewOverlay.IsNoOpFilter(filter))
+                continue;
+
             var requiredSpace = filter.CalculateRequiredRenderSpace(frame.Size,
                 renderSource => viewOverlay.RenderSourceLookup.GetValueOrDefault(renderSource)?.Size ?? new(0, 0));
 
@@ -1111,6 +1117,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             var filterSource = DreamViewOverlay.FilterRenderSource(filterId);
             if (filterSource != null)
                 viewOverlay.NoteRenderSourceRead(filterSource);
+            if (skipNoOps && viewOverlay.IsNoOpFilter(filterId))
+                continue;
 
             // A KEEP_TOGETHER group's image is premultiplied too. A drop shadow made on it as straight alpha added
             // its colour whole where its alpha was small: TGMC's jump shadow drew a light ring (scenes/ktshadow).
