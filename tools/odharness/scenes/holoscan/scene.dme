@@ -1,0 +1,3 @@
+// T57: hologram scanline mask on a tall icon
+#include "skin.dmf"
+#include "scene.dm"

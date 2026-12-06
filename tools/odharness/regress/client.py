@@ -1085,6 +1085,33 @@ def run_firesmoke(case, golden):
     return [f"{case}: smoke at {s['mean_y']:.1f} px on average, it does not rise" for s in live if s["mean_y"] < 10]
 
 
+def run_holoscan(case, golden):
+    """T57 (TGMC: construction holograms cut off at the bottom, in places at the top; scenes/holoscan, BYOND
+    byond.png). makeHologram masks the atom with a scanline overlay's render target, the scanline scaled to the
+    atom's icon height (TGMC barricades 32x42). OD made the target the scanline's icon size (32x32): a 32x48 icon
+    kept only its middle 32 rows. Each orange icon must be its whole height: 32, 48, 48 icon px."""
+    from PIL import Image
+    odh("scene", case, 480, 480, "--od-only", "--wait", 2, "--shot")
+    found = boxes(OUT / f"scene_{case}_od.png", {"o": "#FF8000"})
+    if "o" not in found:
+        return [f"{case}: nothing orange drawn"]
+    im = Image.open(OUT / f"scene_{case}_od.png").convert("RGB")
+    px = im.load()
+    left, top, right, bottom = found["o"]
+    heights = []
+    for x in range(left, right + 1):
+        col = [y for y in range(top, bottom + 1) if px[x, y] == (255, 128, 0)]
+        heights.append(len(col))
+    # Three columns of icons: the tallest column of each third
+    third = (right - left + 1) / 3
+    tall = [max(heights[int(i * third):int((i + 1) * third)] or [0]) for i in range(3)]
+    print(f"  {case}: heights {tall} px")
+    fails = []
+    if not (tall[1] > tall[0] * 1.4 and tall[2] > tall[0] * 1.4):
+        fails.append(f"{case}: heights {tall} px, the 32x48 ones must be 1.5 times the 32x32 one")
+    return fails
+
+
 def run_particlecolor(case, golden):
     """T41 (TGMC: melee hits show grey smoke as from a gun; scenes/particlecolor, BYOND red). A blood splatter's
     particles get particles.color = the blood colour. OD did not use particles.color: the puffs had the icon's grey.
@@ -3871,7 +3898,7 @@ def run_blurplane(case, golden):
     return fails
 
 
-CASES = {"particlecolor": run_particlecolor, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim, "zoomnormal": run_zoomnormal, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
+CASES = {"holoscan": run_holoscan, "particlecolor": run_particlecolor, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim, "zoomnormal": run_zoomnormal, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
          "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye,
          "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
          "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble,
