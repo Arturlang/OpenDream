@@ -24,6 +24,8 @@ public sealed partial class DreamParticlesComponent : Component {
         [ViewVariables(VVAccess.ReadWrite)] public Vector3 Bound2;
         [ViewVariables(VVAccess.ReadWrite)] public Vector3 Gravity;
         [ViewVariables(VVAccess.ReadWrite)] public Color[] Gradient = [];
+        // color as a colour: every particle is drawn with it (a number is an index into the gradient: not used yet)
+        [ViewVariables(VVAccess.ReadWrite)] public Color? Color;
         [ViewVariables(VVAccess.ReadWrite)] public Matrix3x2 Transform;
         [ViewVariables(VVAccess.ReadWrite)] public ImmutableAppearance[] TextureList = [];
         [ViewVariables(VVAccess.ReadWrite)] public IGeneratorNum? Lifespan;

@@ -1,0 +1,3 @@
+// T41: particles.color
+#include "skin.dmf"
+#include "scene.dm"

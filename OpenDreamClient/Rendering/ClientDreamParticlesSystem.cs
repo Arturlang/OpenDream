@@ -62,7 +62,9 @@ public sealed partial class ClientDreamParticlesSystem : SharedDreamParticlesSys
             Lifespan = () => data.Lifespan?.Generate(_random) ?? 1f,
             Fadein = () => data.FadeIn?.Generate(_random) ?? 0f,
             Fadeout = () => data.FadeOut?.Generate(_random) ?? 0f,
-            Color = data.Gradient.Length > 0
+            Color = data.Color is { } particleColor
+                ? _ => particleColor
+                : data.Gradient.Length > 0
                 ? lifetime => {
                     var colorIndex = (int)(lifetime * data.Gradient.Length);
                     colorIndex = Math.Clamp(colorIndex, 0, data.Gradient.Length - 1);

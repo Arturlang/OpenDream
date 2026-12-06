@@ -150,6 +150,12 @@ public sealed class DreamObjectParticles : DreamObject {
                 }
 
                 break;
+            case "color": //color or a gradient index
+                _particlesData.Color = value.TryGetValueAsString(out var particleColor) &&
+                                       ColorHelpers.TryParseColor(particleColor, out var parsedColor, defaultAlpha: string.Empty)
+                    ? parsedColor
+                    : null;
+                break;
             case "transform": //matrix
                 if (value.TryGetValueAsDreamObject<DreamObjectMatrix>(out var matrix)) {
                     float[] m = DreamObjectMatrix.MatrixToTransformFloatArray(matrix);
