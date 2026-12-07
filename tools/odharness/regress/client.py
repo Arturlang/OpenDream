@@ -3048,6 +3048,46 @@ def run_agentswap(case, golden):
     return fails
 
 
+def run_clientlog(case, golden):
+    """MISC-28: the client writes its log to a file a player can send (logs/client.log in the user data; here a
+    folder of the slot's own). The log of the run before is kept as client.prev.log. The file holds no line the
+    console does not show. OD wrote the log to the console only."""
+    import shutil
+    folder = OUT / slot_name("clientlog")
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    (folder / "client.log").write_text("old run\n", "utf-8")
+    console = OUT / "scene_od_client.log"
+    # A client of its own: the file is opened at the client's start
+    SCENE_CVARS.extend(["--cvar", "log.client_file=true", "--cvar", f"log.client_file_dir={folder}"])
+    try:
+        odh("scene", "loginmob", 400, 300, "--od-only", "--wait", 0)
+    finally:
+        del SCENE_CVARS[-4:]
+    log = folder / "client.log"
+    text = ""
+    end = time.time() + 5
+    while time.time() < end:  # Info lines reach the file within a second (written at the next line after that)
+        text = log.read_text("utf-8", "replace") if log.exists() else ""
+        if "Runlevel changed to: InGame" in text:
+            break
+        time.sleep(0.1)
+    fails = []
+    if not log.exists():
+        return [f"{case}: no {log}"]
+    prev = folder / "client.prev.log"
+    if not prev.exists() or prev.read_text("utf-8") != "old run\n":
+        fails.append(f"{case}: the log of the run before is not kept as client.prev.log")
+    if "Client log file:" not in text or "Runlevel changed to: InGame" not in text:
+        fails.append(f"{case}: client.log lacks the start lines: {text[:300]!r}")
+    shown = set(console.read_text("utf-8", "replace").splitlines())
+    # "2026-12-08 10:11:12.345 [INFO] sawmill: text" in the file, "[INFO] sawmill: text" on the console
+    extra = [ln for ln in text.splitlines() if ln[:4].isdigit() and ln[24:] not in shown]
+    if extra:
+        fails.append(f"{case}: {len(extra)} file lines the console does not show, first: {extra[0][:150]!r}")
+    return fails
+
+
 def run_madeicon(case, golden):
     """T30: TGMC makes each new body's icons with DM code (Blend): a new resource id each time, often the same bytes.
     The client wrote only the server's listed files to its disk cache, so the same made icon came over the network
@@ -4917,7 +4957,8 @@ CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": 
          "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar,
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
-         "coldglide": run_coldglide, "agentswap": run_agentswap, "madeicon": run_madeicon, "screendel": run_screendel, "bugreport": run_bugreport}
+         "coldglide": run_coldglide, "agentswap": run_agentswap, "madeicon": run_madeicon, "screendel": run_screendel, "bugreport": run_bugreport,
+         "clientlog": run_clientlog}
 
 
 # Cases that get a new client, not one that was on another scene's server. slowball: in a client that comes from

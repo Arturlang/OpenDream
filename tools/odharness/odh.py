@@ -60,6 +60,9 @@ OD_PORT, OD_TOPIC, BY_PORT, METRICS = (p + 40 * SLOT for p in (26400, 26401, 259
 # An OD server listens on loopback only: Windows Firewall asks about each new exe path that listens on the
 # network, and its prompt covers the windows the tests click. ODH_PUBLIC=1 lets other machines connect.
 LOCAL_ONLY = [] if os.environ.get("ODH_PUBLIC") else ["--cvar", "net.bindto=127.0.0.1", "--cvar", "status.enabled=false"]
+# Test clients write no client log file: it would push the player's own log (logs/client.log in the user data) out.
+# A --cvar after this one can turn it on (the client log case).
+NO_FILE_LOG = ["--cvar", "log.client_file=false"]
 WIN32 = HERE / "win32.ps1"
 
 
@@ -237,7 +240,7 @@ def cmd_od_client(a):
     # --plain: as play.bat starts a player's client: no cvar at all (no probe, no renderperf); shot/film still work
     plain = "--plain" in a
     if not plain:
-        args += ["--cvar", "opendream.debug_renderperf=true"]
+        args += ["--cvar", "opendream.debug_renderperf=true", *NO_FILE_LOG]
     if "--username" in a:
         args += ["--username", a[a.index("--username") + 1]]
     if "--uncapped" in a:
@@ -681,7 +684,8 @@ def cmd_scene(a):
         reconnect_client(reuse, w, h, s)
     else:
         s["scene_od_client"] = spawn([str(OD / "bin/Content.Client/OpenDreamClient.exe"), "--connect", "--connect-address",
-                                      f"udp://127.0.0.1:{port}", "--cvar", "opendream.debug_renderperf=true", *cvars(a)],
+                                      f"udp://127.0.0.1:{port}", "--cvar", "opendream.debug_renderperf=true",
+                                      *NO_FILE_LOG, *cvars(a)],
                                      client_log, d)
         s["scene_od_client_cvars"] = cvars(a)
         if not od_only:
