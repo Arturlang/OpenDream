@@ -2707,6 +2707,65 @@ def run_agentswap(case, golden):
     return fails
 
 
+def run_madeicon(case, golden):
+    """T30: TGMC makes each new body's icons with DM code (Blend): a new resource id each time, often the same bytes.
+    The client wrote only the server's listed files to its disk cache, so the same made icon came over the network
+    again for each body (and each session); the body was not drawn until then. Verb make-icon N makes a 400 KB icon
+    from o01.dmi (fixed colour) on a new obj "made1" (scenes/mobswap, 50 ms lag, own empty cache folder). The first
+    server: the client downloads it. A new server (the client stays, as at a round restart; new ids): the same icon
+    must come from the disk cache.
+    Also (first server) verb make-burst N: a new obj with a new look in a tick with 200 animate() calls; TGMC's new
+    body (95). Each animate() was its own reliable message; Lidgren lets 64 wait for their ack, so the look (sent
+    after them) came a round trip late, after the state that used it."""
+    import shutil
+    scene = HERE.parent / "scenes" / "mobswap"
+    if not (scene / "o16.dmi").exists():
+        subprocess.run([sys.executable, "-I", str(scene / "mkicons.py")], check=True, capture_output=True)
+    folder = "RscCacheMadeicon"
+    shutil.rmtree(Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / "OpenDream" / folder, ignore_errors=True)
+    p = Probe("odprobe", timeout=20)
+
+    def drawn_after(command, name):
+        t0 = time.time()
+        p.command(command)
+        while time.time() - t0 < 5:
+            if any(s.get("name") == name for s in p.screen()["sprites"]):
+                return round((time.time() - t0) * 1000)
+            time.sleep(0.01)
+        return None
+
+    shown, burst = [], []
+    # A client of its own with the cache folder from its start (the cache is cleaned at each connect); the second
+    # scene reuses it
+    SCENE_CVARS.extend(["--cvar", f"opendream.rsc_cache={folder}"])
+    try:
+        for server in (1, 2):
+            odh("scene", "mobswap", 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar,
+                "--server-cvar", "net.fakelagmin=0.05", "--server-cvar", "opendream.preload_rate=0")
+            p.wait_ready()
+            if server == 1:
+                burst = [drawn_after(f"make-burst {n}", f"burst{n}") for n in (1, 2, 3)]
+            shown.append(drawn_after("make-icon 1", "made1"))
+    finally:
+        del SCENE_CVARS[-2:]
+    print(f"  {case}: new look in a tick with 200 animate() calls drawn after (ms from the verb): {burst}")
+    print(f"  {case}: made icon drawn after (ms from the verb): first server {shown[0]}, second server {shown[1:]}")
+    if len(shown) < 2 or None in shown + burst:
+        return [f"{case}: not drawn in 5 s: made {shown}, burst {burst}"]
+    fails = []
+    # The download is about 800 ms here; from the disk 330-410 ms (verb, state, the 400 KB file read and decoded)
+    if shown[1] > 600:
+        fails.append(f"{case}: the same made icon on a new server took {shown[1]} ms (first {shown[0]}): it came over "
+                     f"the network again")
+    if sorted(burst)[1] > BURST_MS:
+        fails.append(f"{case}: a new look in a tick with 200 animate() calls was drawn after {burst} ms (want "
+                     f"{BURST_MS}): it waited behind them")
+    return fails
+
+
+BURST_MS = 350  # median of 3: before 470-514 ms, after 241-263 ms (50 ms lag)
+
+
 def run_coldglide(case, golden):
     """A change of body while its icon files are still on the way (scenes/mobswap, its own empty disk cache, 50 ms
     lag, no preload; TGMC: an admin's ctrl-shift click spawn soon after join). The body is not drawn until its files
@@ -4514,7 +4573,7 @@ CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": 
          "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar,
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
-         "coldglide": run_coldglide, "agentswap": run_agentswap, "screendel": run_screendel, "bugreport": run_bugreport}
+         "coldglide": run_coldglide, "agentswap": run_agentswap, "madeicon": run_madeicon, "screendel": run_screendel, "bugreport": run_bugreport}
 
 
 # Cases that get a new client, not one that was on another scene's server. slowball: in a client that comes from

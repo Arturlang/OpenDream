@@ -445,7 +445,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 apply();
         }
 
-        foreach (var id in missing) {
+        // Downloads first: a file on disk loads at once (a big DMI in 10-60 ms), and the requests waited for those
+        // loads (TGMC new body: 80 ms before the request of its made icon, T30)
+        foreach (var id in missing.Where(resources.NeedsDownload).Concat(missing.Where(id => !resources.NeedsDownload(id))).ToList()) {
             pending++;
             resources.LoadResourceAsync<DMIResource>(id, _ => Done());
         }
