@@ -155,10 +155,34 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
         _appearanceSendQueue.Add(immutableAppearance);
     }
 
+    /// <summary>Counts for __od_gc_stats(): mutable appearances found as known, and ones made into a new object</summary>
+    public static long KnownAppearanceHits, NewAppearanceObjects;
+
     public ImmutableAppearance AddAppearance(MutableAppearance appearance, bool registerAppearance = true) {
+        // Most changes give an appearance that is known: find it first, and make no new one
+        if (TryGetKnownAppearance(appearance, out var known))
+            return known;
+
         ImmutableAppearance immutableAppearance = new(appearance, this);
 
         return AddAppearance(immutableAppearance, registerAppearance);
+    }
+
+    /// <summary>The registered appearance equal to this one, if there is one. Counts a miss as a new object.</summary>
+    public bool TryGetKnownAppearance(MutableAppearance appearance, [NotNullWhen(true)] out ImmutableAppearance? known) {
+        lock (_lock) {
+            _lookupProbe.SetProbe(appearance);
+            var found = _appearanceLookup.TryGetValue(_lookupProbe, out var weakReference);
+            _lookupProbe.ClearProbe();
+            if (found && weakReference!.TryGetTarget(out known)) {
+                KnownAppearanceHits++;
+                return true;
+            }
+        }
+
+        NewAppearanceObjects++;
+        known = null;
+        return false;
     }
 
     public ImmutableAppearance AddAppearance(ImmutableAppearance appearance, bool registerAppearance = true) {
@@ -292,8 +316,18 @@ internal sealed class ProxyWeakRef: IEquatable<ProxyWeakRef> {
         _hashCode = appearance.GetHashCode();
     }
 
+    /// <summary>A lookup key of a mutable appearance: its hash is the same as that of the equal immutable one</summary>
+    public void SetProbe(MutableAppearance appearance) {
+        _registeredId = null;
+        _mutableProbe = appearance;
+        _hashCode = appearance.GetHashCode();
+    }
+
+    private MutableAppearance? _mutableProbe;
+
     public void ClearProbe() {
         _probe = null;
+        _mutableProbe = null;
         _registeredId = null;
     }
 
@@ -308,6 +342,10 @@ internal sealed class ProxyWeakRef: IEquatable<ProxyWeakRef> {
             return false;
         if(_registeredId is not null && _registeredId == proxy._registeredId)
             return true;
+        if (_mutableProbe != null)
+            return proxy.TryGetTarget(out var target) && target.EqualsMutable(_mutableProbe);
+        if (proxy._mutableProbe != null)
+            return TryGetTarget(out var target) && target.EqualsMutable(proxy._mutableProbe);
         if(TryGetTarget(out ImmutableAppearance? thisRef) && proxy.TryGetTarget(out ImmutableAppearance? thatRef))
             return thisRef.Equals(thatRef);
         return false;

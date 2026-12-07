@@ -265,6 +265,77 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         return true;
     }
 
+    /// <summary>
+    /// The same test as <see cref="Equals(ImmutableAppearance?)"/>, against a mutable appearance: the server can find
+    /// an appearance it has before it makes a new one (most appearance changes give one it has).
+    /// </summary>
+    public bool EqualsMutable(MutableAppearance appearance) {
+        if (appearance.Name != Name) return false;
+        if (appearance.Desc != Desc) return false;
+        if (appearance.Icon != Icon) return false;
+        if (appearance.IconState != IconState) return false;
+        if (appearance.Direction != Direction) return false;
+        if (appearance.InheritsDirection != InheritsDirection) return false;
+        if (appearance.DirAssigned != DirAssigned) return false;
+        if (appearance.PixelOffset != PixelOffset) return false;
+        if (appearance.PixelOffset2 != PixelOffset2) return false;
+        if (appearance.IconOffset != IconOffset) return false;
+        if (appearance.Color != Color) return false;
+        if (appearance.Alpha != Alpha) return false;
+        if (!appearance.GlideSize.Equals(GlideSize)) return false;
+        if (!appearance.ColorMatrix.Equals(ColorMatrix)) return false;
+        if (!appearance.Layer.Equals(Layer)) return false;
+        if (appearance.Plane != Plane) return false;
+        if (appearance.RenderSource != RenderSource) return false;
+        if (appearance.RenderTarget != RenderTarget) return false;
+        if (appearance.BlendMode != BlendMode) return false;
+        if (appearance.AppearanceFlags != AppearanceFlags) return false;
+        if (appearance.Invisibility != Invisibility) return false;
+        if (appearance.Opacity != Opacity) return false;
+        if (appearance.MouseOpacity != MouseOpacity) return false;
+        if (appearance.Overlays.Count != Overlays.Length) return false;
+        if (appearance.Underlays.Count != Underlays.Length) return false;
+        if (appearance.VisContents.Count != VisContents.Length) return false;
+        if (appearance.Filters.Count != Filters.Length) return false;
+        if (appearance.Verbs.Count != Verbs.Length) return false;
+        if (appearance.Override != Override) return false;
+        if (appearance.Maptext != Maptext) return false;
+        if (appearance.MaptextSize != MaptextSize) return false;
+        if (appearance.MaptextOffset != MaptextOffset) return false;
+        if (appearance.MouseDragPointer != MouseDragPointer) return false;
+        if (appearance.MouseDropZone != MouseDropZone) return false;
+        if (appearance.MouseOverPointer != MouseOverPointer) return false;
+        if (appearance.MouseDropPointer != MouseDropPointer) return false;
+        if (appearance.VisFlags != VisFlags) return false;
+        if (appearance.AnimateMovement != AnimateMovement) return false;
+
+        for (int i = 0; i < Filters.Length; i++) {
+            if (appearance.Filters[i] != Filters[i]) return false;
+        }
+
+        for (int i = 0; i < Overlays.Length; i++) {
+            if (!appearance.Overlays[i].Equals(Overlays[i])) return false;
+        }
+
+        for (int i = 0; i < Underlays.Length; i++) {
+            if (!appearance.Underlays[i].Equals(Underlays[i])) return false;
+        }
+
+        for (int i = 0; i < VisContents.Length; i++) {
+            if (appearance.VisContents[i] != VisContents[i]) return false;
+        }
+
+        for (int i = 0; i < Verbs.Length; i++) {
+            if (appearance.Verbs[i] != Verbs[i]) return false;
+        }
+
+        for (int i = 0; i < 6; i++) {
+            if (!appearance.Transform[i].Equals(Transform[i])) return false;
+        }
+
+        return true;
+    }
+
     public uint MustGetId() {
         if(_registeredId is null)
             throw new InvalidDataException("GetID() was called on an appearance without an ID");

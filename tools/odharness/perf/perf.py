@@ -200,7 +200,8 @@ def micro_run(engine, d):
             if f[1] in res["time"] and res["time"][f[1]]["us"] <= us:
                 continue
             res["time"][f[1]] = {"iters": int(float(f[2])), "ms": float(f[3]), "ds": float(f[4]), "us": us,
-                                 "peak_mb": max(mb, default=0.0), "grow_mb": (mb[-1] - mb[0]) if mb else 0.0}
+                                 "peak_mb": max(mb, default=0.0), "grow_mb": (mb[-1] - mb[0]) if mb else 0.0,
+                                 "alloc_b": float(f[5]) if len(f) > 5 else None}
         elif f[0] == "G":
             gc_kib[(f[1], f[2])] = float(f[3])
         elif f[0] == "H":
@@ -233,13 +234,14 @@ def micro_report(res, base=None):
         lines.append(f"{e:5}: world start {r.get('start_s', 0):5.1f}s at {r.get('start_mb', 0):6.0f} MB, "
                      f"whole run {r['wall_s']:5.1f}s wall, {r['cpu_s']:5.1f}s CPU, peak {r['peak_mb']:6.0f} MB")
     bcol = "  OD vs base" if base else ""
-    lines += ["", f"{'case':28} {'BYOND us':>10} {'OD us':>10} {'OD/BYOND':>9} {'BYOND MB':>9} {'OD MB':>8} {'OD grow':>8}{bcol}"]
+    lines += ["", f"{'case':28} {'BYOND us':>10} {'OD us':>10} {'OD/BYOND':>9} {'BYOND MB':>9} {'OD MB':>8} {'OD grow':>8}{'OD B/run':>9}{bcol}"]
     names = list(dict.fromkeys(list(by.get("time", {})) + list(od.get("time", {}))))
     for n in names:
         b, o = by.get("time", {}).get(n), od.get("time", {}).get(n)
         r = ratio(o["us"], b["us"]) if b and o else float("nan")
         row = (f"{n:28} {b['us'] if b else float('nan'):10.3f} {o['us'] if o else float('nan'):10.3f} {r:9.2f} "
-               f"{b['peak_mb'] if b else 0:9.0f} {o['peak_mb'] if o else 0:8.0f} {o['grow_mb'] if o else 0:+8.0f}")
+               f"{b['peak_mb'] if b else 0:9.0f} {o['peak_mb'] if o else 0:8.0f} {o['grow_mb'] if o else 0:+8.0f}"
+               f"{o['alloc_b'] if o and o.get('alloc_b') is not None else float('nan'):9.0f}")
         if base and o and n in base.get("od", {}).get("time", {}):
             br = ratio(o["us"], base["od"]["time"][n]["us"])
             row += f"  {br:9.2f}" + ("  <-- slower" if br > 1.5 else "  faster" if br < 0.67 else "")

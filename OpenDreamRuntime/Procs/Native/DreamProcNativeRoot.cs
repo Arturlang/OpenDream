@@ -2822,7 +2822,8 @@ internal static class DreamProcNativeRoot {
     }
 
     /// <summary>
-    /// GC counters of the server process, no collection: list(allocated MiB, gen0, gen1, gen2, pause ms).
+    /// GC counters of the server process, no collection: list(allocated MiB, gen0, gen1, gen2, pause ms, appearances
+    /// found as known, appearance objects made).
     /// For tools/odharness/perf load: the director takes the change over a phase.
     /// </summary>
     [DreamProc("__od_gc_stats")]
@@ -2833,6 +2834,8 @@ internal static class DreamProcNativeRoot {
         list.AddValue(new DreamValue(GC.CollectionCount(1)));
         list.AddValue(new DreamValue(GC.CollectionCount(2)));
         list.AddValue(new DreamValue((float)GC.GetTotalPauseDuration().TotalMilliseconds));
+        list.AddValue(new DreamValue((float)Rendering.ServerAppearanceSystem.KnownAppearanceHits));
+        list.AddValue(new DreamValue((float)Rendering.ServerAppearanceSystem.NewAppearanceObjects));
         return new DreamValue(list);
     }
 

@@ -54,10 +54,21 @@ var/list/perf_held = list()
 		return FALSE
 	perf_log("B\t[name]")
 	sleep(world.tick_lag)
+#ifdef OPENDREAM
+	perf_alloc0 = __od_gc_stats()[1]
+#endif
 	return TRUE
 
+var/perf_alloc0 = 0
+
 /proc/perf_end(name, iters, tick_usage, ds)
+#ifdef OPENDREAM
+	// Bytes the server allocated for each run of the case (GC.GetTotalAllocatedBytes)
+	var/alloc = (__od_gc_stats()[1] - perf_alloc0) * 1048576 / max(iters, 1)
+	perf_log("T\t[name]\t[iters]\t[num2text(tick_usage * world.tick_lag, 12)]\t[ds]\t[num2text(alloc, 12)]")
+#else
 	perf_log("T\t[name]\t[iters]\t[num2text(tick_usage * world.tick_lag, 12)]\t[ds]")
+#endif
 
 /proc/perf_mem_begin(name)
 	if(!perf_wanted(name))

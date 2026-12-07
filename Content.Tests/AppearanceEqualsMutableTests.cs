@@ -1,0 +1,55 @@
+using System;
+using System.Collections.Generic;
+using NUnit.Framework;
+using OpenDreamShared.Dream;
+using Robust.Shared.Maths;
+
+namespace Content.Tests;
+
+/// <summary>
+/// The server finds a known appearance from a mutable one (ImmutableAppearance.EqualsMutable and the mutable hash).
+/// It must give the same answer as a new immutable appearance and Equals would.
+/// </summary>
+[TestFixture]
+public sealed class AppearanceEqualsMutableTests {
+    private static readonly List<(string Name, Action<MutableAppearance> Change)> Changes = new() {
+        ("name", a => a.Name = "x"), ("desc", a => a.Desc = "d"), ("icon", a => a.Icon = 7),
+        ("icon_state", a => a.IconState = "s"), ("dir", a => a.Direction = AtomDirection.North),
+        ("inherits dir", a => a.InheritsDirection = false), ("dir assigned", a => a.DirAssigned = true),
+        ("pixel", a => a.PixelOffset = new Vector2i(1, 2)), ("pixel w/z", a => a.PixelOffset2 = new Vector2i(3, 4)),
+        ("icon w/z", a => a.IconOffset = new Vector2i(5, 6)), ("color", a => a.Color = Color.Red),
+        ("alpha", a => a.Alpha = 10), ("glide", a => a.GlideSize = 2), ("layer", a => a.Layer = 4),
+        ("plane", a => a.Plane = 3), ("render source", a => a.RenderSource = "r"), ("render target", a => a.RenderTarget = "t"),
+        ("blend", a => a.BlendMode = BlendMode.Add), ("flags", a => a.AppearanceFlags = AppearanceFlags.KeepTogether),
+        ("invisibility", a => a.Invisibility = 5), ("opacity", a => a.Opacity = true), ("override", a => a.Override = true),
+        ("mouse opacity", a => a.MouseOpacity = MouseOpacity.Opaque), ("maptext", a => a.Maptext = "m"),
+        ("maptext size", a => a.MaptextSize = new Vector2i(64, 8)), ("maptext offset", a => a.MaptextOffset = new Vector2i(1, 1)),
+        ("drag pointer", a => a.MouseDragPointer = 2), ("drop zone", a => a.MouseDropZone = true),
+        ("over pointer", a => a.MouseOverPointer = 3), ("drop pointer", a => a.MouseDropPointer = 4),
+        ("vis flags", a => a.VisFlags = VisFlags.InheritIcon), ("animate movement", a => a.AnimateMovement = 0),
+        ("verb", a => a.Verbs.Add(3)), ("transform", a => a.Transform = new float[] { 2, 0, 0, 0, 1, 0 }),
+        ("overlay", a => a.Overlays.Add(new ImmutableAppearance(MutableAppearance.Default, null))),
+        ("underlay", a => a.Underlays.Add(new ImmutableAppearance(MutableAppearance.Default, null))),
+    };
+
+    [Test]
+    public void SameAsImmutableEquals() {
+        foreach (var (name, change) in Changes) {
+            var plain = MutableAppearance.Get();
+            var changed = MutableAppearance.Get();
+            try {
+                change(changed);
+                var plainImmutable = new ImmutableAppearance(plain, null);
+                var changedImmutable = new ImmutableAppearance(changed, null);
+
+                Assert.That(changedImmutable.EqualsMutable(changed), Is.True, name);
+                Assert.That(changed.GetHashCode(), Is.EqualTo(changedImmutable.GetHashCode()), name);
+                Assert.That(plainImmutable.EqualsMutable(changed), Is.EqualTo(plainImmutable.Equals(changedImmutable)), name);
+                Assert.That(plainImmutable.EqualsMutable(changed), Is.False, name);
+            } finally {
+                plain.Dispose();
+                changed.Dispose();
+            }
+        }
+    }
+}
