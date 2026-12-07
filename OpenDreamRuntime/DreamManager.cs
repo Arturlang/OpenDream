@@ -275,8 +275,11 @@ public sealed partial class DreamManager {
     }
 
     public void Update() {
-        if (!Initialized || WorldInstance.Deleted)
+        if (!Initialized || WorldInstance.Deleted) {
+            foreach (var connection in _connections.Values)
+                connection.FlushBatch();
             return;
+        }
 
         MaybeCompactHeap();
         LogEntityCensus();
@@ -288,8 +291,11 @@ public sealed partial class DreamManager {
             using (Profiler.BeginZone("DM Execution", color: (uint)Color.LightPink.ToArgb()))
                 _procScheduler.Process();
 
-            if (!Initialized || WorldInstance.Deleted)
+            if (!Initialized || WorldInstance.Deleted) {
+                foreach (var connection in _connections.Values)
+                    connection.FlushBatch();
                 return;
+            }
 
             using (Profiler.BeginZone("Map Update", color: (uint)Color.LightPink.ToArgb())) {
                 UpdateStat();
@@ -309,6 +315,8 @@ public sealed partial class DreamManager {
                 visTurfView.PlaceViewPoints(); // not in the unit test world
             if (_entityManager.EntitySysManager.TryGetEntitySystem<Rendering.ServerClientImagesSystem>(out var clientImages))
                 clientImages.Flush();
+            foreach (var connection in _connections.Values)
+                connection.FlushBatch();
 
             WorldInstance.RecordTickUsage(WorldInstance.TickUsage);
         }

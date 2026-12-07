@@ -197,6 +197,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         _netManager.RegisterNetMessage<MsgUpdateStatPanels>(RxUpdateStatPanels);
         _netManager.RegisterNetMessage<MsgSelectStatPanel>(RxSelectStatPanel);
         _netManager.RegisterNetMessage<MsgOutput>(RxOutput);
+        _netManager.RegisterNetMessage<MsgBatch>(RxBatch);
         _netManager.RegisterNetMessage<MsgAlert>(RxAlert);
         _netManager.RegisterNetMessage<MsgPrompt>(RxPrompt);
         _netManager.RegisterNetMessage<MsgPromptList>(RxPromptList);
@@ -248,6 +249,12 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     private void RxSelectStatPanel(MsgSelectStatPanel message) {
         var statPanel = message.StatPanel;
         RunOnMainThread(() => DefaultInfo?.SelectStatPanel(statPanel));
+    }
+
+    /// <summary>A tick's output() text and sounds, each to its own handler in order</summary>
+    private void RxBatch(MsgBatch batch) {
+        foreach (var message in batch.Messages)
+            _netManager.DispatchLocalNetMessage(message);
     }
 
     private void RxOutput(MsgOutput pOutput) {

@@ -1,0 +1,3 @@
+// An explosion storm as TGMC's grenades make (case "netstorm", MISC-21)
+#include "skin.dmf"
+#include "scene.dm"

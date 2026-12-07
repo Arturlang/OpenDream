@@ -53,4 +53,10 @@ public abstract class SharedAppearanceSystem : EntitySystem {
         public int IconId = iconId;
         public string? IconState = iconState;
     }
+
+    /// <summary>A tick's flick() calls for one client, in call order</summary>
+    [Serializable, NetSerializable]
+    public sealed class FlickEventsBatch(FlickEvent[] events) : EntityEventArgs {
+        public FlickEvent[] Events = events;
+    }
 }
