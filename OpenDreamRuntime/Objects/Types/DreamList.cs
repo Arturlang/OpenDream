@@ -261,8 +261,9 @@ public class DreamList : DreamObject, IDreamList {
             return;
 
         target.EnsureCapacity(_associativeValues.Count);
+        // Deleted keys are all equal to null. Keep the first one; do not throw.
         foreach (var (key, value) in _associativeValues)
-            target.Add(key, value);
+            target.TryAdd(key, value);
     }
 
     public Dictionary<DreamValue, DreamValue> GetAssociativeValues() {
