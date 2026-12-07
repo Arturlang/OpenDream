@@ -3344,8 +3344,9 @@ def run_twoclients(case, golden):
             time.sleep(0.1)
         dirs = []
         for log in (HERE.parent / "out" / "scene_od_client.log", HERE.parent / "out" / "od_client2.log"):
-            m = re.search(r"Cache directory is (\S+)", log.read_text("utf-8", "replace"))
-            dirs.append(m.group(1) if m else None)
+            # The last one: the reused client's log holds the scenes before (on other ports)
+            m = re.findall(r"Cache directory is (\S+)", log.read_text("utf-8", "replace"))
+            dirs.append(m[-1] if m else None)
         if None in dirs or dirs[0] == dirs[1]:
             fails.append(f"{case}: browse() file folders of the two clients {dirs}, want two different folders")
 
