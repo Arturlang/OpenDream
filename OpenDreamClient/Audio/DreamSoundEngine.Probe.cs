@@ -90,7 +90,10 @@ public sealed partial class DreamSoundEngine {
                 ["x"] = listener.Position.X, ["y"] = listener.Position.Y, ["z"] = listener.Position.Z,
                 ["hrtf"] = listener.Hrtf, ["distance_model"] = listener.DistanceModel,
                 ["doppler"] = listener.DopplerFactor, ["efx"] = listener.Efx,
-                ["environment"] = _environmentName
+                ["environment"] = _environmentName,
+                // Test clients (ODH_BACKGROUND=1) must have 0 here: they make no sound
+                ["master_volume"] = IoCManager.Resolve<Robust.Shared.Configuration.IConfigurationManager>()
+                    .GetCVar(Robust.Shared.CVars.AudioMasterVolume)
             },
             ["sounds"] = sounds
         };
