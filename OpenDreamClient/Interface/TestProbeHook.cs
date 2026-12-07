@@ -724,7 +724,11 @@ internal static class TestProbeHook {
                                     // Shows after a wait, and those that ended with no page frame at the window's size
                                     ["shows"] = popup.Shows, ["show_timeouts"] = popup.ShowTimeouts,
                                     // Size changes with no page frame at the new size for 250 ms, and the longest wait
-                                    ["paint_stalls"] = popup.Browser.PaintStalls, ["paint_lag_max"] = popup.Browser.PaintLagMaxMs
+                                    ["paint_stalls"] = popup.Browser.PaintStalls, ["paint_lag_max"] = popup.Browser.PaintLagMaxMs,
+                                    // Place in pixels in the game window, its size, and if it is over all other windows
+                                    ["x"] = popup.PixelRect.Left, ["y"] = popup.PixelRect.Top,
+                                    ["w"] = popup.PixelRect.Width, ["h"] = popup.PixelRect.Height,
+                                    ["room_w"] = popup.RoomPixels.X, ["room_h"] = popup.RoomPixels.Y, ["front"] = popup.IsAtFront
                                 });
                             }
                         }
