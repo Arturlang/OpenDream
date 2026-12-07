@@ -205,6 +205,12 @@
 	PERF("replacetext", x = replacetext("the quick brown fox", "o", "0"))
 	PERF("splittext", x = splittext("a,b,c,d,e,f,g,h", ","))
 	PERF("jointext (100)", x = jointext(nums, ","))
+	var/list/words = list()
+	for(var/i in 1 to 100)
+		words += "word[i]"
+	PERF("jointext text (100)", x = jointext(words, ", "))
+	var/word = "some text"
+	PERF("string interpolate text", x = "a [word] b")
 	PERF("num2text", x = num2text(123.456))
 	PERF("text2num", x = text2num("123.456"))
 	PERF("html_encode", x = html_encode("<b>a & b</b>"))

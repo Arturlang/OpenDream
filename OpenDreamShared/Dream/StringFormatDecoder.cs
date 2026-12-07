@@ -10,8 +10,15 @@ public static class StringFormatDecoder {
 
     private static readonly StringBuilder UnformattedStringBuilder = new();
 
-    /// <returns>A new version of the string, with all formatting characters removed.</returns>
+    /// <returns>The string with all formatting characters removed (the same string when it has none).</returns>
     public static string RemoveFormatting(string input) {
+        // Most text has no format characters: give it back as it is, with no new string
+        int first = 0;
+        while (first < input.Length && (input[first] & FormatPrefix) != FormatPrefix)
+            first++;
+        if (first == input.Length)
+            return input;
+
         UnformattedStringBuilder.Clear();
         UnformattedStringBuilder.EnsureCapacity(input.Length); // Trying to keep it to one malloc here
         foreach(char c in input) {
