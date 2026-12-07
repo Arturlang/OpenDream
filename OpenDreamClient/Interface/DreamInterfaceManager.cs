@@ -214,6 +214,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         _netManager.RegisterNetMessage<MsgAckLoadInterface>();
         _netManager.RegisterNetMessage<MsgUpdateClientInfo>(RxUpdateClientInfo);
         _clyde.OnWindowFocused += OnWindowFocused;
+        BugReporter = new BugReporter(this);
     }
 
     private void RunOnMainThread(Action callback) {
@@ -435,8 +436,32 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     private void RxWinSet(MsgWinSet message) {
         var controlId = message.ControlId;
         var winsetParams = message.Params;
-        RunOnMainThread(() => WinSet(controlId, winsetParams));
+        RunOnMainThread(() => WinSetFromServer(controlId, winsetParams));
     }
+
+    // Above 0 while a winset or command of the server or a page runs: see WinSetFromServer
+    private int _serverCommandDepth;
+
+    public void WinSetFromServer(string? controlId, string winsetParams) {
+        _serverCommandDepth++;
+        try {
+            WinSet(controlId, winsetParams);
+        } finally {
+            _serverCommandDepth--;
+        }
+    }
+
+    public void RunServerCommand(string command, NetEntity? atomContext = null, string? atomRefContext = null) {
+        _serverCommandDepth++;
+        try {
+            RunCommand(command, atomContext: atomContext, atomRefContext: atomRefContext);
+        } finally {
+            _serverCommandDepth--;
+        }
+    }
+
+    /// <summary>The bug report tool (.bugreport, Ctrl+Shift+F12, the title bar menu)</summary>
+    public BugReporter BugReporter { get; private set; } = default!;
 
     private void RxWinClone(MsgWinClone message) {
         var controlId = message.ControlId;
@@ -606,8 +631,12 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         var clientColor = msg.ClientColor;
         var mob = msg.Mob;
         var pixelEntity = msg.PixelEntity;
+        var (mobType, worldName, serverCommit) = (msg.MobType, msg.WorldName, msg.ServerCommit);
 
         RunOnMainThread(() => {
+            MobType = mobType;
+            WorldName = worldName;
+            ServerCommit = serverCommit;
             ClientColor = clientColor;
             Mob = mob;
             _pixelEntity = pixelEntity;
@@ -620,6 +649,14 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
     /// <summary>client.fps as the server sent it; 0 until then (no cap)</summary>
     private int? _clientFps;
+
+    /// <summary>client.fps as the server sent it (null before the first client info)</summary>
+    public int? ClientFps => _clientFps;
+    /// <summary>For bug reports: the mob's type, world.name and the server's OpenDream commit</summary>
+    public string MobType { get; private set; } = string.Empty;
+    public string WorldName { get; private set; } = string.Empty;
+    public string ServerCommit { get; private set; } = string.Empty;
+    public EntityUid PixelEntity => _entityManager.GetEntity(_pixelEntity);
 
     /// <summary>The frame cap: client.fps, or with client.fps 0 the world's fps (BYOND), not the display's rate</summary>
     private void ApplyFrameCap() {
@@ -978,6 +1015,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             case not null when fullCommand.StartsWith(".screenshot"):
                 string[] split = fullCommand.Split(" ");
                 SaveScreenshot(split.Length == 1 || split[1] != "auto");
+                break;
+
+            case not null when fullCommand.StartsWith(".bugreport"):
+                // Text after it is the issue title. Only the user starts a report, not the server or a page.
+                BugReporter.Run(fullCommand.Substring(".bugreport".Length).Trim(), _serverCommandDepth > 0);
                 break;
 
             case not null when fullCommand.StartsWith(".configure"):
@@ -2050,5 +2092,13 @@ public interface IDreamInterfaceManager {
     public bool RunTypedCommand(string text);
     public void StopRepeatingCommand(string command);
     public void WinSet(string? controlId, string winsetParams);
+
+    /// <summary>
+    /// A winset or command that the server or a page started, not the user (winset() from DM, Byond.winset in a
+    /// page, a byond://winset link, animate() commands). Local-only commands such as .bugreport refuse these.
+    /// </summary>
+    public void WinSetFromServer(string? controlId, string winsetParams);
+    public void RunServerCommand(string command, NetEntity? atomContext = null, string? atomRefContext = null);
+
     public string WinGet(string controlId, string queryValue, bool forceJson = false, bool forceSnowflake = false);
 }

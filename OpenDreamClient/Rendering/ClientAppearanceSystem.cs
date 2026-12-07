@@ -437,7 +437,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         }
 
         sprite.Icon.StartAppearanceAnimation(targetAppearance, e.Duration, e.Easing, e.Loop, e.Flags, e.Delay, e.ChainAnim, e.Tag, e.Command,
-            command => _interfaceManager.RunCommand(command, atomContext: e.Entity, atomRefContext: e.AtomRef), startAppearance);
+            command => _interfaceManager.RunServerCommand(command, e.Entity, e.AtomRef), startAppearance);
         return true;
     }
 

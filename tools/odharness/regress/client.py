@@ -4351,24 +4351,131 @@ def run_blurplane(case, golden):
     return fails
 
 
-CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": run_sharedparticles, "hiddenbrowser": run_hiddenbrowser, "outlinelag": run_outlinelag, "holoscan": run_holoscan, "particlecolor": run_particlecolor,
-         "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim, "zoomnormal": run_zoomnormal,
-         "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck,
-         "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim,
-         "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick, "decalflicker": run_decalflicker,
-         "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout,
-         "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial,
-         "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit, "projectile": run_projectile,
-         "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip,
-         "sidebounds": run_sidebounds, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
-         "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus, "relayswap": run_relayswap,
-         "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight,
-         "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "goonlight": run_goonlight,
-         "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "ktshadow": run_ktshadow, "mugshot": run_mugshot, "clientpixel": run_clientpixel,
-         "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
-         "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont, "preload": run_preload,
-         "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait, "coldglide": run_coldglide,
-         "agentswap": run_agentswap, "screendel": run_screendel}
+def run_bugreport(case, golden):
+    """In-game bug report (MISC-17). .bugreport writes screenshot.png (the window's size), state.txt (commit, mob
+    place, planes, screen objects) and, with the test switch, url.txt in place of the browser (no browser, folder
+    window or clipboard in tests). The URL is short, for the right repo, with a body that decodes; nothing in it
+    or the files has the user name, the machine name, a drive path or an IP address. In 10 s after it: a .bugreport
+    the server sends is refused, Ctrl+Shift+F12 and the title bar menu entry run the report (and are held back by
+    the 10 s limit). A game macro on Ctrl+Shift+F12 wins over the client's key."""
+    import shutil
+    from urllib.parse import urlparse, parse_qs
+    from PIL import Image
+    from probe import USER_DATA
+    p = Probe("odprobe")
+    events = SCENES / case / "events_od.txt"
+    reports = USER_DATA / slot_name("odbugreport")
+    shutil.rmtree(reports, ignore_errors=True)
+    odh("scene", case, 640, 480, "--od-only", "--wait", 0)
+    fails = []
+
+    def wait_for(get, what, timeout=5):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            got = get()
+            if got:
+                return got
+            time.sleep(0.05)
+        fails.append(f"{case}: {what}")
+        return None
+
+    def events_has(text):
+        return lambda: events.exists() and text in events.read_text("utf-8", "replace")
+
+    try:
+        p.wait_ready()
+        if not wait_for(events_has("login"), "no login"):
+            return fails
+        p.set_cvar("opendream.bug_report_test", "true")
+        p.set_cvar("opendream.bug_report_dir", slot_name("odbugreport"))
+        title = "Test title & #1 café"
+        p.command(f".bugreport {title}")
+        folder = wait_for(lambda: next((d for d in reports.glob("*") if (d / "url.txt").exists()), None),
+                          "no report folder with url.txt")
+        if not folder:
+            return fails
+        state_text = (folder / "state.txt").read_text("utf-8")
+        url = (folder / "url.txt").read_text("utf-8")
+        state = json.loads(state_text)
+        with Image.open(folder / "screenshot.png") as im:
+            size, colours = f"{im.width}x{im.height}", len(im.convert("RGB").getcolors(1 << 16) or [])
+        if size != state["window"]["size"] or colours < 2:
+            fails.append(f"{case}: screenshot {size} with {colours} colours, window {state['window']['size']}")
+        place = state["mob"]["place"] or {}
+        if (place.get("x"), place.get("y"), place.get("z")) != (5, 8, 1) or state["mob"]["type"] != "/mob/walker":
+            fails.append(f"{case}: mob {state['mob']}, want /mob/walker at 5,8,1")
+        if not state["od_commit"] or state["od_commit"] != state["server_od_commit"] or state["title"] != title:
+            fails.append(f"{case}: commit {state['od_commit']} server {state['server_od_commit']} title {state['title']}")
+        if state["game"] != "Bug Report Scene: café & #1":
+            fails.append(f"{case}: game {state['game']!r}")
+        if [pm["plane"] for pm in state["plane_masters"]] != [0] or \
+                not any(s["name"] == "hud button" for s in state["screen_objects"]):
+            fails.append(f"{case}: planes {state['plane_masters']} screen {state['screen_objects']}")
+        if "output_lines" in state:
+            fails.append(f"{case}: output lines in the state with the cvar off")
+        q = parse_qs(urlparse(url).query)
+        body = q.get("body", [""])[0]
+        if not url.startswith("https://github.com/Arturlang/OpenDream/issues/new?") or len(url) >= 6000 or \
+                q.get("title") != [title] or "Mob: `/mob/walker` at 5,8,1" not in body or \
+                "Game: Bug Report Scene: café & #1" not in body or "Press Ctrl+V here" not in body:
+            fails.append(f"{case}: url ({len(url)} chars) {url[:300]}")
+        # The repo name is the user's choice; the query is what the report adds
+        private = [x for x in (os.environ.get("USERNAME"), os.environ.get("COMPUTERNAME")) if x]
+        for name, text in (("state.txt", state_text), ("url", urlparse(url).query + body)):
+            hits = [x for x in private if x.lower() in text.lower()]
+            hits += re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b|(?<![A-Za-z])[A-Za-z]:[\\/]|/home/|Users[\\/]", text)
+            if hits:
+                fails.append(f"{case}: {name} has private text: {hits[:5]}")
+
+        def counts(made, refused, held, what):
+            want = {"made": made, "refused": refused, "held": held}
+            wait_for(lambda: p.send("bugreports") == want, f"{what}: {p.send('bugreports')}")
+
+        # In the 10 s after: the server's .bugreport is refused; the key and the menu reach the report and wait
+        p.command("server-bugreport")
+        counts(1, 1, 0, "a server-sent .bugreport was not refused")
+        r = p.send("keycombo", "F12", "ctrl", "shift")
+        counts(1, 1, 1, f"Ctrl+Shift+F12 did not reach the report ({r})")
+        items = p.send("sysmenu")["items"]
+        if "Report a bug..." not in items:
+            fails.append(f"{case}: title bar menu entries {items}")
+        elif not p.send("sysmenu_select", "Report a bug...")["sent"]:
+            fails.append(f"{case}: WM_SYSCOMMAND not sent")
+        else:
+            counts(1, 1, 2, "the title bar menu entry did not reach the report")
+        if len([d for d in reports.glob("*") if d.is_dir()]) != 1:
+            fails.append(f"{case}: more than one report in 10 s: {[d.name for d in reports.glob('*')]}")
+
+        # The game's own macro on the key wins
+        p.command("bind-bugkey")
+        wait_for(events_has("bound Ctrl+Shift+F12"), "the game macro was not made")
+        r = p.send("keycombo", "F12", "ctrl", "shift")
+        wait_for(events_has("game macro Ctrl+Shift+F12"), f"the game macro did not run ({r})")
+        if r.get("handled") or p.send("bugreports")["held"] != 2:
+            fails.append(f"{case}: the client took the key from the game macro ({r}, {p.send('bugreports')})")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": run_sharedparticles, "hiddenbrowser": run_hiddenbrowser, "outlinelag": run_outlinelag, "holoscan": run_holoscan,
+         "particlecolor": run_particlecolor, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim,
+         "zoomnormal": run_zoomnormal, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
+         "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
+         "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick,
+         "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall,
+         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
+         "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
+         "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
+         "turfflip": run_turfflip, "sidebounds": run_sidebounds, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
+         "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus,
+         "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
+         "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
+         "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "ktshadow": run_ktshadow, "mugshot": run_mugshot,
+         "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar,
+         "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
+         "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
+         "coldglide": run_coldglide, "agentswap": run_agentswap, "screendel": run_screendel, "bugreport": run_bugreport}
 
 
 # Cases that get a new client, not one that was on another scene's server. slowball: in a client that comes from

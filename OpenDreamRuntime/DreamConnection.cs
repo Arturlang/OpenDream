@@ -263,7 +263,11 @@ public sealed partial class DreamConnection {
             Fps = Client!.Fps,
             ClientColor = Client!.Color,
             Mob = _mob != null && _entityManager.EntityExists(_mob.Entity) ? _entityManager.GetNetEntity(_mob.Entity) : NetEntity.Invalid,
-            PixelEntity = Client!.PixelEntity != EntityUid.Invalid ? _entityManager.GetNetEntity(Client.PixelEntity) : NetEntity.Invalid
+            PixelEntity = Client!.PixelEntity != EntityUid.Invalid ? _entityManager.GetNetEntity(Client.PixelEntity) : NetEntity.Invalid,
+            // For the client's bug reports
+            MobType = _mob?.ObjectDefinition.Type ?? string.Empty,
+            WorldName = _dreamManager.WorldInstance.GetVariable("name").TryGetValueAsString(out var worldName) ? worldName : string.Empty,
+            ServerCommit = OpenDreamShared.BuildInfo.Commit
         };
 
         Session?.Channel.SendMessage(msg);
