@@ -58,6 +58,9 @@ def odh(*args):
         drop = {i for i, x in enumerate(args) if x == "--cvar"} | {i + 1 for i, x in enumerate(args) if x == "--cvar"}
         args = [x for i, x in enumerate(args) if i not in drop and x != "--shot"] + SCENE_CVARS + ["--reuse"] + \
             ([] if "--shot" in args else ["--no-shot"])
+    if RUN["prestart"] and args[0] in ("scene", "stop"):
+        RUN["prestart"].wait(60)  # a scene-prestart still at work: let it write its state first
+        RUN["prestart"] = None
     t0 = time.time()
     r = subprocess.run([sys.executable, "-I", str(ODH), *args], capture_output=True, text=True,
                        encoding="utf-8", errors="replace")
@@ -74,7 +77,46 @@ def odh(*args):
         TIMES[f"odh {args[0]}"] = TIMES.get(f"odh {args[0]}", 0) + wall
     if r.returncode:
         raise RuntimeError(f"odh {' '.join(map(str, args))} failed:\n{r.stdout[-1500:]}{r.stderr[-1500:]}")
+    if args[0] == "scene":
+        scene_started(args)
     return r.stdout
+
+
+STATE = HERE.parent / "state.json"
+
+
+def scene_state():
+    return json.loads(STATE.read_text("utf-8"))
+
+
+def server_log():
+    """The log of the running (or last) scene server: it has two places (odh.py scene-prestart)"""
+    return Path(scene_state().get("scene_od_server_log") or OUT / "scene_od_server.log")
+
+
+# Next server ahead: the first scene each case starts is kept in out/scene_plan.json. When a case's first scene runs,
+# the next case's server starts beside it (odh.py scene-prestart): it loads its json and runs no DM code until that
+# case asks for it, so the scene starts as before, less the 0.8 s of a server start. Not while a SOLO case runs:
+# those measure frames or times, and a server start takes CPU.
+SOLO = {"fpscap", "movelag", "slowball", "animstart", "parallax", "planeswap", "relayswap", "parallelstart",
+        "browsersc", "soundcheck", "statusbubble", "newlookanim", "inputkeys", "animloop", "preloadslow",
+        "floatlayers"}
+PLAN_FILE = OUT / "scene_plan.json"
+RUN = {"case": None, "next": None, "first": True, "prestart": None, "plan": {}, "new_plan": {}}
+
+
+def scene_started(args):
+    case = RUN["case"]
+    if not case or not RUN["first"]:
+        return
+    RUN["first"] = False
+    if "--od-only" in args:
+        RUN["new_plan"][case] = args[1:]
+    nxt = RUN["next"]
+    want = RUN["plan"].get(nxt)
+    if want and case not in SOLO and nxt not in FRESH_CLIENT:
+        RUN["prestart"] = subprocess.Popen([sys.executable, "-I", str(ODH), "scene-prestart", *want],
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def boxes(png, palette):
@@ -144,7 +186,7 @@ def run_maptext_hover(case, golden):
     their letters), and a map sent no hover before its first click."""
     p = Probe("odprobe")
     odh("scene", "maptext_hover", 900, 700, "--od-only", "--wait", 1, "--cvar", p.cvar)
-    log = OUT / "scene_od_server.log"
+    log = server_log()
     fails = []
     try:
         s = p.wait_ready()
@@ -1233,7 +1275,7 @@ def run_fpscap(case, golden):
         return (p.send("status")["frames"] - a) / (time.time() - t)
 
     def last_vars():
-        lines = [ln for ln in (OUT / "scene_od_server.log").read_text("utf-8", "replace").splitlines() if "FPSVARS" in ln]
+        lines = [ln for ln in server_log().read_text("utf-8", "replace").splitlines() if "FPSVARS" in ln]
         return lines[-1].split("FPSVARS", 1)[1].strip() if lines else ""
 
     try:
@@ -2333,8 +2375,6 @@ def run_preloadresume(case, golden):
     must stop that preload ("stopped" in its log), and the client must ask again only for the files it did not get."""
     scene = HERE.parent / "scenes" / "mobswap"
     paths = mobswap_cold()
-    log = HERE.parent / "out" / "scene_od_server.log"
-    port = 26410 + 40 * int(os.environ.get("ODH_SLOT", "0"))
     got = {}
 
     def resume(p):
@@ -2349,7 +2389,7 @@ def run_preloadresume(case, golden):
         deadline = time.time() + 15
         while True:
             try:
-                p.send("connect", port)
+                p.send("connect", scene_state().get("scene_od_port"))
                 break
             except ProbeError:
                 if time.time() > deadline:
@@ -2371,7 +2411,7 @@ def run_preloadresume(case, golden):
         odh("stop", "scene")
     print(f"  {case}: {got}")
     fails = []
-    if "stopped" not in log.read_text("utf-8", "replace"):
+    if "stopped" not in server_log().read_text("utf-8", "replace"):
         fails.append(f"{case}: no 'stopped' in the server log: the left client's preload was kept")
     after = got.get("after") or {}
     if after.get("files_left") != 0 or after.get("files_done") != 16 - got.get("on_disk", 0):
@@ -2778,7 +2818,7 @@ def run_bigdoor(case, golden):
         s = p.wait_ready(timeout=20)
     except ProbeError as e:
         return [f"{case}: probe: {e} (no frame: is the mob on the map?)"]
-    log = (OUT / "scene_od_server.log").read_text("utf-8", "replace")
+    log = server_log().read_text("utf-8", "replace")
     want_log = 'contents 3,5: ["hdoor"] 6,3: ["vdoor"]'
     if want_log not in log:
         fails.append(f"{case}: server log has no '{want_log}'")
@@ -4231,8 +4271,18 @@ def main(a):
     timing = "--timing" in a
     total, subtotal = {}, {}
     t_all = time.time()
+    # --no-prestart: each server starts when its case asks (as before; to compare)
+    if not golden and "--no-prestart" not in a:
+        try:
+            RUN["plan"] = json.loads(PLAN_FILE.read_text("utf-8"))
+        except (OSError, ValueError):
+            pass
     try:
-        for name in names:
+        for i, name in enumerate(names):
+            if RUN["prestart"]:
+                RUN["prestart"].wait(60)  # its state is written before the next scene starts
+                RUN["prestart"] = None
+            RUN.update(case=name, next=names[i + 1] if i + 1 < len(names) else None, first=True)
             t0 = time.time()
             TIMES.clear()
             SUBTIMES.clear()
@@ -4255,10 +4305,19 @@ def main(a):
                 total["all"] = total.get("all", 0) + dt
             failed += bool(fails)
     finally:
+        RUN["case"] = None
+        if RUN["prestart"]:
+            RUN["prestart"].wait(60)
         try:
             odh("stop", "scene")
         except RuntimeError:
             pass
+        if not golden:
+            try:
+                plan = json.loads(PLAN_FILE.read_text("utf-8"))
+            except (OSError, ValueError):
+                plan = {}
+            PLAN_FILE.write_text(json.dumps({**plan, **RUN["new_plan"]}, indent=0), "utf-8")
     if timing:
         rest = total.get("all", 0) - sum(v for k, v in total.items() if k != "all")
         print("TIMING TOTAL " + ", ".join(f"{k} {v:.0f}" for k, v in sorted(total.items(), key=lambda kv: -kv[1]))

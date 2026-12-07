@@ -129,6 +129,14 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.test_probe_dir", string.Empty, CVar.CLIENTONLY);
 
     /// <summary>
+    /// Server, tests only: a file path. The server loads the json at start but runs no DM code (world/New, map
+    /// atoms' New) until this file exists. The test harness starts the next scene's server while a test runs.
+    /// Empty: the world starts at once.
+    /// </summary>
+    public static readonly CVarDef<string> TestStartFile =
+        CVarDef.Create("opendream.test_start_file", string.Empty, CVar.SERVERONLY);
+
+    /// <summary>
     /// Renders one plane's render target straight to the viewport instead of the
     /// composited world, so a screenshot shows exactly what that plane contains.
     /// Set to the plane number (SS13's lighting plate is 22, turf lighting 10).
