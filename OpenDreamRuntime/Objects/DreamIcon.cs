@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -25,6 +26,21 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
 
     // Atlas arrays are large: new ones go on the large object heap, and its collections were most of the time
     private static readonly ArrayPool<Rgba32> PixelArrayPool = ArrayPool<Rgba32>.Shared;
+
+    // Under the large object heap limit (85,000 bytes)
+    private const int ManagedImageMaxPixels = 20000;
+
+    /// <summary>
+    /// A new clear image. A small one uses a plain array: ImageSharp gives each of its own buffers an object with
+    /// a finalizer, and the icons made at runtime are not disposed (Ratwood: 800 MB of these in 25 s of init).
+    /// A large one keeps ImageSharp's buffers, which are not on the managed heap.
+    /// </summary>
+    internal static Image<Rgba32> NewImage(int width, int height) {
+        if (width * height > ManagedImageMaxPixels)
+            return new Image<Rgba32>(width, height);
+
+        return Image.WrapMemory<Rgba32>(new Rgba32[width * height].AsMemory(), width, height);
+    }
 
     public int Width, Height;
     public readonly Dictionary<string, IconState> States = new();
@@ -135,26 +151,30 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
                 return;
 
             _source = null;
-            var resource = source.BuildPixels(state);
-            var generatedState = resource.DMI.States[state];
-            var texture = resource.Texture;
-            int textureSpan = texture.Width;
-            int textureSize = texture.Width * texture.Height;
-            Rgba32[]? textureCopy = null;
-            if (!texture.DangerousTryGetSinglePixelMemory(out var textureMemory)) {
-                textureCopy = PixelArrayPool.Rent(textureSize);
-                texture.CopyPixelDataTo(textureCopy.AsSpan(0, textureSize));
-                textureMemory = textureCopy.AsMemory(0, textureSize);
-            }
+            // The old state's pixels go in a pooled array: no image and no resource for them
+            var layout = source.GetAtlasLayout(state);
+            int textureSpan = layout.Span;
+            int textureSize = layout.Span * layout.ImageHeight;
+            Rgba32[] texture = PixelArrayPool.Rent(textureSize);
+            Array.Clear(texture, 0, textureSize);
+            var generatedState = source.DrawStates(texture.AsSpan(0, textureSize), state, layout).States[state];
 
             int count = Frames.Count;
             int columns = Math.Max((int)Math.Ceiling(Math.Sqrt(count)), 1);
             int rows = Math.Max((int)Math.Ceiling(count / (double)columns), 1);
             int atlasSpan = columns * width;
             int atlasSize = atlasSpan * rows * height;
-            var atlasImage = new Image<Rgba32>(atlasSpan, rows * height);
-            Rgba32[] atlas = PixelArrayPool.Rent(atlasSize);
-            Array.Clear(atlas, 0, atlasSize);
+            var atlasImage = NewImage(atlasSpan, rows * height);
+            Rgba32[]? rentedAtlas = null;
+            Span<Rgba32> atlas;
+            if (atlasImage.DangerousTryGetSinglePixelMemory(out var atlasMemory)) {
+                atlas = atlasMemory.Span;
+            } else {
+                rentedAtlas = PixelArrayPool.Rent(atlasSize);
+                atlas = rentedAtlas.AsSpan(0, atlasSize);
+                atlas.Clear();
+            }
+
             int sourceWidth = source.Width, sourceHeight = source.Height;
             Rgba32[] sourcePixels = PixelArrayPool.Rent(sourceWidth * sourceHeight);
             Rgba32[] target = PixelArrayPool.Rent(width * height);
@@ -162,9 +182,8 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
             for (int slot = 0; slot < count; slot++) {
                 var (dir, index, frame) = Frames[slot];
                 var generatedFrame = generatedState.GetFrames(dir)[index];
-                var texturePixels = textureMemory.Span;
                 for (int row = 0; row < sourceHeight; row++) {
-                    texturePixels.Slice((generatedFrame.Y + row) * textureSpan + generatedFrame.X, sourceWidth)
+                    texture.AsSpan((generatedFrame.Y + row) * textureSpan + generatedFrame.X, sourceWidth)
                         .CopyTo(sourcePixels.AsSpan(row * sourceWidth, sourceWidth));
                 }
 
@@ -174,18 +193,20 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
                 int x = slot % columns * width;
                 int y = slot / columns * height;
                 for (int row = 0; row < height; row++) {
-                    target.AsSpan(row * width, width).CopyTo(atlas.AsSpan((y + row) * atlasSpan + x, width));
+                    target.AsSpan(row * width, width).CopyTo(atlas.Slice((y + row) * atlasSpan + x, width));
                 }
 
                 frame.SetMade(atlasImage, x, y);
             }
 
-            CopyIntoImage(atlasImage, atlas);
-            PixelArrayPool.Return(atlas);
+            if (rentedAtlas != null) {
+                CopyIntoImage(atlasImage, rentedAtlas);
+                PixelArrayPool.Return(rentedAtlas);
+            }
+
+            PixelArrayPool.Return(texture);
             PixelArrayPool.Return(sourcePixels);
             PixelArrayPool.Return(target);
-            if (textureCopy != null)
-                PixelArrayPool.Return(textureCopy);
         }
     }
 
@@ -264,14 +285,102 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
             return _cachedPixels;
         if (_cachedDMI != null)
             return _cachedDMI;
-        if (States.Count <= 1)
+        if (_cachedBlendSource != null)
+            return _cachedBlendSource;
+
+        string? state = States.Count <= 1 ? null : States.ContainsKey(string.Empty) ? string.Empty : States.Keys.First();
+        if (TryGetFrameView(state ?? States.Keys.FirstOrDefault(), out var view))
+            return _cachedBlendSource = view;
+        if (state == null)
             return GeneratePixels();
 
-        return _cachedBlendSource ??= BuildPixels(States.ContainsKey(string.Empty) ? string.Empty : States.Keys.First());
+        return _cachedBlendSource = BuildPixels(state);
+    }
+
+    /// <summary>
+    /// The frames of one state as they are, with no copy: when there are no operations and all its frames are
+    /// whole frames of one image (a state of a file, or a transform's atlas). Ratwood blends a mask
+    /// icon(file, dir) for each in-hand icon, about 140,000 times at init: each made a new atlas.
+    /// It has the same directions and frames as <see cref="BuildPixels"/> would give.
+    /// </summary>
+    private bool TryGetFrameView(string? stateName, [NotNullWhen(true)] out IconResource? view) {
+        view = null;
+        if (stateName == null || _operations.Count != 0 || !States.TryGetValue(stateName, out var iconState) ||
+            iconState.Frames == 0)
+            return false;
+
+        int exportedDirectionCount = DMIParser.GetExportedDirectionCount(iconState.Directions);
+        if (iconState.Directions.Count != exportedDirectionCount)
+            return false; // BuildPixels gives blank frames for the missing dirs
+
+        Image<Rgba32>? image = null;
+        ParsedDMIState viewState = new(stateName) { Rewind = false };
+        for (int directionIndex = 0; directionIndex < exportedDirectionCount; directionIndex++) {
+            if (!iconState.Directions.TryGetValue(DMIParser.DMIFrameDirections[directionIndex], out var frames))
+                return false;
+
+            var viewFrames = new ParsedDMIFrame[frames.Count];
+            for (int i = 0; i < frames.Count; i++) {
+                var frame = frames[i];
+                var frameImage = frame.Image;
+                if (frameImage == null || frame.Width != Width || frame.Height != Height || (image != null && frameImage != image))
+                    return false;
+
+                image = frameImage;
+                var dmiFrame = frame.DMIFrame;
+                if (dmiFrame.X < 0 || dmiFrame.Y < 0 || dmiFrame.X + Width > image.Width || dmiFrame.Y + Height > image.Height)
+                    return false;
+
+                viewFrames[i] = dmiFrame;
+            }
+
+            viewState.Directions.Add(DMIParser.DMIFrameDirections[directionIndex], viewFrames);
+        }
+
+        if (image == null)
+            return false;
+
+        ParsedDMIDescription description = new() { Width = Width, Height = Height };
+        description.States.Add(stateName, viewState);
+        view = new IconResource(image, description);
+        return true;
     }
 
     /// <param name="onlyState">Draw only this state. Its frames keep their place in the whole icon for operations.</param>
     private IconResource BuildPixels(string? onlyState) {
+        var layout = GetAtlasLayout(onlyState);
+        int span = layout.Span, imageHeight = layout.ImageHeight;
+        // Draw in the image's own clear memory when it is one block: no array to clear two times and copy
+        Image<Rgba32> dmiImage = NewImage(span, imageHeight);
+        Rgba32[]? rented = null;
+        Span<Rgba32> pixels;
+        if (dmiImage.DangerousTryGetSinglePixelMemory(out var imageMemory)) {
+            pixels = imageMemory.Span;
+        } else {
+            rented = PixelArrayPool.Rent(span * imageHeight);
+            pixels = rented.AsSpan(0, span * imageHeight);
+            pixels.Clear();
+        }
+
+        var newDescription = DrawStates(pixels, onlyState, layout);
+
+        // Transparent pixels must stay (0,0,0,0). This used to write (192,192,192,0), and
+        // blend operations that read RGB regardless of alpha (ICON_OR, ICON_ADD, ...) then
+        // OR'd 0xC0 into every channel whenever a generated icon was used as a blend
+        // source - washing composited icons out into pastel smears. Bubberstation's antag
+        // preference previews were the visible casualty.
+        if (rented != null) {
+            CopyIntoImage(dmiImage, rented);
+            PixelArrayPool.Return(rented);
+        }
+
+        return new IconResource(dmiImage, newDescription);
+    }
+
+    internal readonly record struct AtlasLayout(int FrameWidth, int FrameHeight, int Columns, int Span, int ImageHeight);
+
+    /// <summary>The size of the atlas of the whole icon, or of one state</summary>
+    private AtlasLayout GetAtlasLayout(string? onlyState) {
         if(Width == 0 && Height == 0)
            Width = Height = dreamManager.WorldInstance.IconSize;
 
@@ -285,24 +394,16 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
             frameHeight = dreamManager.WorldInstance.IconSize;
         }
 
-        ParsedDMIDescription newDescription = new() {Width = frameWidth, Height = frameHeight};
-        newDescription.States.EnsureCapacity(States.Count);
-
         int frameColumns = Math.Max((int)Math.Ceiling(Math.Sqrt(frameCount)), 1);
         int frameRows = Math.Max((int)Math.Ceiling(frameCount / (double)frameColumns), 1);
-        int span = frameWidth * frameColumns;
-        int imageHeight = frameHeight * frameRows;
-        // Draw in the image's own clear memory when it is one block: no array to clear two times and copy
-        Image<Rgba32> dmiImage = new(span, imageHeight);
-        Rgba32[]? rented = null;
-        Span<Rgba32> pixels;
-        if (dmiImage.DangerousTryGetSinglePixelMemory(out var imageMemory)) {
-            pixels = imageMemory.Span;
-        } else {
-            rented = PixelArrayPool.Rent(span * imageHeight);
-            pixels = rented.AsSpan(0, span * imageHeight);
-            pixels.Clear();
-        }
+        return new AtlasLayout(frameWidth, frameHeight, frameColumns, frameWidth * frameColumns, frameHeight * frameRows);
+    }
+
+    /// <summary>Draws the frames of the icon (or of one state) in clear atlas pixels and gives their description</summary>
+    private ParsedDMIDescription DrawStates(Span<Rgba32> pixels, string? onlyState, AtlasLayout layout) {
+        ParsedDMIDescription newDescription = new() {Width = layout.FrameWidth, Height = layout.FrameHeight};
+        newDescription.States.EnsureCapacity(onlyState == null ? States.Count : 1);
+        int frameColumns = layout.Columns, span = layout.Span;
 
         int currentFrame = 0; // Index in the whole icon, for operations
         int currentSlot = 0; // Index in this atlas
@@ -346,17 +447,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
             }
         }
 
-        // Transparent pixels must stay (0,0,0,0). This used to write (192,192,192,0), and
-        // blend operations that read RGB regardless of alpha (ICON_OR, ICON_ADD, ...) then
-        // OR'd 0xC0 into every channel whenever a generated icon was used as a blend
-        // source - washing composited icons out into pastel smears. Bubberstation's antag
-        // preference previews were the visible casualty.
-        if (rented != null) {
-            CopyIntoImage(dmiImage, rented);
-            PixelArrayPool.Return(rented);
-        }
-
-        return new IconResource(dmiImage, newDescription);
+        return newDescription;
     }
 
     public void ApplyOperation(IDreamIconOperation operation) {
@@ -441,7 +532,21 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         }, width, height);
     }
 
+    // The taps depend only on the two sizes, and games use few sizes. They are only read.
+    [ThreadStatic] private static Dictionary<(int, int), (int Index, double Weight)[][]>? _scaleTaps;
+
     private static (int Index, double Weight)[][] GetScaleTaps(int sourceSize, int targetSize) {
+        _scaleTaps ??= new();
+        if (_scaleTaps.TryGetValue((sourceSize, targetSize), out var known))
+            return known;
+
+        var taps = MakeScaleTaps(sourceSize, targetSize);
+        if (_scaleTaps.Count < 4096)
+            _scaleTaps[(sourceSize, targetSize)] = taps;
+        return taps;
+    }
+
+    private static (int Index, double Weight)[][] MakeScaleTaps(int sourceSize, int targetSize) {
         var taps = new (int, double)[targetSize][];
 
         if (targetSize >= sourceSize) {
@@ -778,8 +883,10 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
 
         // Operations work on one frame at a time, in frame coordinates (0,0 is the top left of the frame).
         // The scratch frame is kept: a new one for each state and direction was 120 arrays for one mob sheet.
-        if (_frameScratch == null || _frameScratch.Length != Width * Height)
-            _frameScratch = new Rgba32[Width * Height];
+        // It is only made larger: icons of 32 and 64 pixels one after the other made a new one each time.
+        int frameSize = Width * Height;
+        if (_frameScratch == null || _frameScratch.Length < frameSize)
+            _frameScratch = new Rgba32[frameSize];
         Rgba32[] framePixels = _frameScratch;
         var frameBounds = UIBox2i.FromDimensions(0, 0, Width, Height);
 
@@ -792,9 +899,29 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
             newFrames[frameIndex] = new ParsedDMIFrame {X = x, Y = y, Delay = frame.Delay};
             // First: a lazy frame is made here, and that draws frames of another icon in the scratch
             Image<Rgba32>? image = frame.Image;
-            Array.Clear(framePixels);
 
-            if (image != null) {
+            // No operation on this frame: copy it straight into the atlas, which is clear
+            if (_operations.Count == 0 || _operations[0].AppliedFrames <= firstFrameIndex + frameIndex) {
+                if (image == null)
+                    continue;
+                if (image.DangerousTryGetSinglePixelMemory(out var direct)) {
+                    int width = Math.Min(frame.Width, Width);
+                    int height = Math.Min(frame.Height, Height);
+                    int top = frame.DMIFrame.Y + frame.Height - height;
+                    int left = frame.DMIFrame.X;
+                    var source = direct.Span;
+                    for (int row = 0; row < height; row++) {
+                        source.Slice((top + row) * image.Width + left, width)
+                            .CopyTo(pixels.Slice((y + Height - height + row) * imageSpan + x, width));
+                    }
+
+                    continue;
+                }
+            }
+
+            if (image == null) {
+                Array.Clear(framePixels, 0, frameSize);
+            } else {
                 // BYOND does not resize a frame of a different size.
                 // It keeps the bottom left corner and clips what is outside.
                 int srcX = frame.DMIFrame.X;
@@ -802,6 +929,9 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
                 int copyHeight = Math.Min(frame.Height, Height);
                 int srcTop = frame.DMIFrame.Y + frame.Height - copyHeight;
                 int dstTop = Height - copyHeight;
+                // A frame that covers all of the scratch needs no clear
+                if (copyWidth != Width || copyHeight != Height)
+                    Array.Clear(framePixels, 0, frameSize);
 
                 if (image.DangerousTryGetSinglePixelMemory(out var memory)) {
                     var source = memory.Span;

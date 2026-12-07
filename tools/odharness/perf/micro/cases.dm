@@ -21,6 +21,17 @@
 	a = value
 	return b
 
+// Ratwood generateonmob() for two dirs: a mask icon(file, state, dir) for each, scale, overlay, then a file
+/proc/perf_inhand_two_dirs()
+	var/icon/R = icon('test.dmi', "empty")
+	var/icon/B = icon('test.dmi', "grad")
+	for(var/d in list(NORTH, SOUTH))
+		var/icon/H = icon(B)
+		H.Blend(icon('test.dmi', "dirs4", d), ICON_MULTIPLY)
+		H.Scale(16, 16)
+		R.Blend(H, ICON_OVERLAY, 5, 5)
+	return fcopy_rsc(R)
+
 /proc/perf_first(list/L)
 	for(var/n in L)
 		return n
@@ -260,6 +271,18 @@
 	PERF("inhand icon all states", var/icon/R2 = icon('test.dmi', "empty"); var/icon/H2 = icon(icon('test.dmi', "none")); H2.Blend(icon('test.dmi', "half"), ICON_MULTIPLY); H2.Scale(6, 6); H2.Flip(EAST); R2.Blend(H2, ICON_OVERLAY, 3, 5); x = fcopy_rsc(R2))
 	PERF("icon scale all states", var/icon/T1 = icon(icon('test.dmi', "none")); T1.Scale(6, 6))
 	PERF("icon fcopy_rsc", var/icon/T4 = icon('test.dmi', "empty"); T4.Blend(rgb(y++ % 256, 0, 0), ICON_ADD); x = fcopy_rsc(T4))
+	// Ratwood generateonmob() for two dirs: a mask icon(file, state, dir) for each, scale, overlay, file
+	PERF("inhand icon two dir masks", x = perf_inhand_two_dirs())
+	// One operation, then a read that makes the pixels (OD does the work at the read)
+	PERF("icon from file state", x = icon('test.dmi', "grad"))
+	PERF("icon copy", x = icon(I))
+	PERF("icon Flip + read", var/icon/F1 = icon(I); F1.Flip(EAST); x = F1.GetPixel(5, 5))
+	PERF("icon Turn + read", var/icon/F2 = icon(I); F2.Turn(90); x = F2.GetPixel(5, 5))
+	PERF("icon Crop + read", var/icon/F3 = icon(I); F3.Crop(2, 2, 20, 20); x = F3.GetPixel(5, 5))
+	PERF("icon Shift + read", var/icon/F4 = icon(I); F4.Shift(EAST, 3); x = F4.GetPixel(5, 5))
+	PERF("icon Scale up + read", var/icon/F5 = icon(I); F5.Scale(64, 64); x = F5.GetPixel(5, 5))
+	PERF("icon SwapColor + read", var/icon/F6 = icon(I); F6.SwapColor(rgb(0, 0, 0), rgb(255, 0, 0)); x = F6.GetPixel(5, 5))
+	PERF("icon Insert + read", var/icon/F7 = icon(I); F7.Insert(icon('test.dmi', "half"), "x"); x = F7.GetPixel(5, 5, "x"))
 	// TGMC stand_icon: a 30 state, 4 dir sheet, 4 blends (one a new colour each time), then on an image
 	var/icon/Sheet = icon('test.dmi', "dirs4")
 	for(var/i in 1 to 30)
