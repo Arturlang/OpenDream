@@ -251,15 +251,25 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
             return known;
         }
 
+        // Found by its pixels: the PNG is made when a client or a file first needs it (most are only shown)
+        if (pixelKey != 0) {
+            _cachedDMI = resourceManager.CreateLazyIconResource(dmiImage, pixels.DMI, pixelKey, description,
+                () => EncodePng(dmiImage, description));
+            return _cachedDMI;
+        }
+
+        _cachedDMI = resourceManager.CreateIconResource(EncodePng(dmiImage, description), dmiImage, pixels.DMI, pixelKey, description);
+        return _cachedDMI;
+    }
+
+    private static byte[] EncodePng(Image<Rgba32> dmiImage, string description) {
         using var dmiImageStream = new MemoryStream();
         var pngMetadata = dmiImage.Metadata.GetPngMetadata();
         pngMetadata.TextData.Clear();
         pngMetadata.TextData.Add(new PngTextData("Description", description, string.Empty, string.Empty));
 
         dmiImage.SaveAsPng(dmiImageStream, PngEncoder);
-
-        _cachedDMI = resourceManager.CreateIconResource(dmiImageStream.ToArray(), dmiImage, pixels.DMI, pixelKey, description);
-        return _cachedDMI;
+        return dmiImageStream.ToArray();
     }
 
     /// <summary>

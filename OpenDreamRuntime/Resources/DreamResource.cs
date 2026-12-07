@@ -24,7 +24,7 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
                 #endif
             }
 
-            return _resourceDataBacking;
+            return _resourceDataBacking ?? MakeData();
         }
         private set {
             #if TOOLS
@@ -40,8 +40,14 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
 
     /// <summary>The data, read from the file if not held, and not kept: a preload does not keep all files in memory</summary>
     public byte[]? ReadDataUnheld() {
-        return _resourceDataBacking ?? (File.Exists(filePath) ? File.ReadAllBytes(filePath) : null);
+        return _resourceDataBacking ?? (File.Exists(filePath) ? File.ReadAllBytes(filePath) : MakeData());
     }
+
+    /// <summary>Data that is made when it is first needed (a made icon's PNG). Null for other resources.</summary>
+    protected virtual byte[]? MakeData() => null;
+
+    /// <summary>True when the resource has data or can make it, without reading or making it</summary>
+    public virtual bool HasData => ResourceData != null;
 
     #if TOOLS
     private ProfilerMemory? _tracyMemoryId;

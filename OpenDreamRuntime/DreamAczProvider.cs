@@ -17,14 +17,21 @@ public sealed class DreamAczProvider(IDependencyCollection dependencies, string 
     /// <summary>
     /// Resources created at runtime rather than coming from disk
     /// </summary>
-    private readonly Dictionary<int, byte[]> _extraResources = new();
+    /// A made icon's bytes are made when the package is built (see IconResource), not when the icon is made.
+    private readonly Dictionary<int, Func<byte[]>> _extraResources = new();
 
     private int _nextInvalidate = AczInvalidateThreshold;
 
     public void AddResource(int resourceId, byte[] data) {
-        _extraResources.Add(resourceId, data);
+        AddLazyResource(resourceId, () => data, data.Length);
+    }
 
-        _nextInvalidate -= data.Length;
+    /// <param name="sizeGuess">Bytes counted toward the next repackage, as the data is not made yet</param>
+    public void AddLazyResource(int resourceId, Func<byte[]> data, int sizeGuess) {
+        lock (_extraResources)
+            _extraResources.Add(resourceId, data);
+
+        _nextInvalidate -= sizeGuess;
         if (_nextInvalidate <= 0) {
             _nextInvalidate = AczInvalidateThreshold;
             dependencies.Resolve<IStatusHost>().InvalidateAcz();
@@ -47,7 +54,12 @@ public sealed class DreamAczProvider(IDependencyCollection dependencies, string 
             clientAssetGraph.AllPasses.Concat(new[] { hybridPackageInput, output }).ToArray(),
             logger);
 
-        DreamPackaging.WriteRscResources(rootPath, resources, _extraResources, resourceInput);
+        Dictionary<int, Func<byte[]>> extra;
+        lock (_extraResources)
+            extra = new(_extraResources);
+
+        DreamPackaging.WriteRscResources(rootPath, resources, extra.ToDictionary(pair => pair.Key, pair => pair.Value()),
+            resourceInput);
         resourceInput.InjectFinished();
 
         return Task.CompletedTask;
