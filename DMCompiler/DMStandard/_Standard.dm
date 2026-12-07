@@ -186,17 +186,21 @@ proc/winset(player, control_id, params)
 	return Ref.Move(NewLoc, get_dir(Ref, NewLoc)) ? 1 : 0
 
 /proc/step_to(atom/movable/Ref, atom/Trg, Min = 0, Speed = 0) as num
-	//TODO: Consider obstacles
-
-	// A Min that is not a number is 0. The result is 1 or 0.
-	if (!isnum(Min))
-		Min = 0
-	var/dist = get_dist(Ref, Trg)
-	if (dist <= Min)
+	// The first step of get_step_to(): round obstacles, or towards the closest tile it can reach. 1 or 0.
+	// Unlike get_step_to(), Min is get_dist() and a Trg inside another atom counts where that atom is (BYOND 516).
+	if (isnum(Min) && Min > 0 && get_dist(Ref, Trg) <= Min)
 		return 0
-
-	var/step_dir = get_dir(Ref, Trg)
-	return step(Ref, step_dir, Speed)
+	while (ismovable(Trg) && Trg.loc && !isturf(Trg.loc))
+		Trg = Trg.loc
+	var/NewLoc = get_step_to(Ref, Trg, 0)
+	if (!NewLoc)
+		// No step: it still turns to face Trg
+		if (ismovable(Ref) && isloc(Trg))
+			var/face = get_dir(Ref, Trg)
+			if (face)
+				Ref.dir = face
+		return 0
+	return Ref.Move(NewLoc, get_dir(Ref, NewLoc)) ? 1 : 0
 
 /proc/walk_away(Ref,Trg,Max=5,Lag=0,Speed=0)
 

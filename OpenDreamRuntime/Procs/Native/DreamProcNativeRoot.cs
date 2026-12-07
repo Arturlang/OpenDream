@@ -1100,22 +1100,43 @@ internal static class DreamProcNativeRoot {
         throw new DMException("invalid filename");
     }
 
+    /// <summary>
+    /// The arguments of get_step_to() and get_steps_to(), as BYOND 516 takes them (PARITY-8): Ref must be a movable
+    /// on the map (a turf gives null). Min under 0, NaN or infinite is 0. A Trg that is not on a turf (null, text, a
+    /// datum, an area, something inside another atom) is the point (0, 0) on Ref's level.
+    /// </summary>
+    private static bool TryGetStepToArgs(NativeProc.Bundle bundle, out DreamObjectMovable refAtom,
+        out (int X, int Y, int Z) loc, out (int X, int Y, int Z) dest, out int min) {
+        dest = default;
+        min = 0;
+        loc = default;
+        if (!bundle.GetArgument(0, "Ref").TryGetValueAsDreamObject<DreamObjectMovable>(out refAtom!) || refAtom.Deleted)
+            return false;
+
+        loc = bundle.AtomManager.GetAtomPosition(refAtom);
+        if (loc.Z == 0)
+            return false;
+
+        if (bundle.GetArgument(2, "Min").TryGetValueAsFloat(out var minFloat) && float.IsFinite(minFloat) && minFloat > 0)
+            min = (int)minFloat;
+
+        var trg = bundle.GetArgument(1, "Trg");
+        if (trg.TryGetValueAsDreamObject<DreamObjectAtom>(out var trgAtom) && trgAtom is not DreamObjectArea &&
+            (trgAtom is DreamObjectTurf || trgAtom is DreamObjectMovable { Loc: DreamObjectTurf }))
+            dest = bundle.AtomManager.GetAtomPosition(trgAtom);
+        else
+            dest = (0, 0, loc.Z);
+        return true;
+    }
+
     [DreamProc("get_step_to")]
     [DreamProcParameter("Ref", Type = DreamValueTypeFlag.DreamObject)]
     [DreamProcParameter("Trg", Type = DreamValueTypeFlag.DreamObject)]
     [DreamProcParameter("Min", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
     public static DreamValue NativeProc_get_step_to(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
-        var refArg = bundle.GetArgument(0, "Ref");
-        var trgArg = bundle.GetArgument(1, "Trg");
-        var minArg = (int)bundle.GetArgument(2, "Min").UnsafeGetValueAsFloat();
-
-        if (!refArg.TryGetValueAsDreamObject<DreamObjectAtom>(out var refAtom))
-            return DreamValue.Null;
-        if (!trgArg.TryGetValueAsDreamObject<DreamObjectAtom>(out var trgAtom))
+        if (!TryGetStepToArgs(bundle, out var refAtom, out var loc, out var dest, out var minArg))
             return DreamValue.Null;
 
-        var loc = bundle.AtomManager.GetAtomPosition(refAtom);
-        var dest = bundle.AtomManager.GetAtomPosition(trgAtom);
         var worldView = bundle.DreamManager.WorldInstance.DefaultView;
         var maxSteps = Math.Max(worldView.Width, worldView.Height) - 1;
         var steps = bundle.MapManager.CalculateSteps(loc, dest, minArg, maxSteps, refAtom);
@@ -1236,17 +1257,9 @@ internal static class DreamProcNativeRoot {
     [DreamProcParameter("Trg", Type = DreamValueTypeFlag.DreamObject)]
     [DreamProcParameter("Min", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
     public static DreamValue NativeProc_get_steps_to(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
-        var refArg = bundle.GetArgument(0, "Ref");
-        var trgArg = bundle.GetArgument(1, "Trg");
-        var minArg = (int)bundle.GetArgument(2, "Min").UnsafeGetValueAsFloat();
-
-        if (!refArg.TryGetValueAsDreamObject<DreamObjectAtom>(out var refAtom))
-            return DreamValue.Null;
-        if (!trgArg.TryGetValueAsDreamObject<DreamObjectAtom>(out var trgAtom))
+        if (!TryGetStepToArgs(bundle, out var refAtom, out var loc, out var dest, out var minArg))
             return DreamValue.Null;
 
-        var loc = bundle.AtomManager.GetAtomPosition(refAtom);
-        var dest = bundle.AtomManager.GetAtomPosition(trgAtom);
         var worldView = bundle.DreamManager.WorldInstance.DefaultView;
         var maxSteps = Math.Max(worldView.Width, worldView.Height) - 1;
 

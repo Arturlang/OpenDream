@@ -97,24 +97,22 @@ public partial class DreamMapManager {
             next.Parent = current;
         }
 
+        // When the destination cannot be reached (walls, a dense target, farther than maxSteps), BYOND gives the path
+        // to the closest tile it found; the first found of equal distance wins (PARITY-8)
+        PathFindNode? found = null, closest = null;
+        long closestDist = long.MaxValue;
         while (toExplore.TryDequeue(out var node)) {
             var distX = node.X - dest.X;
             var distY = node.Y - dest.Y;
             if ((int)Math.Sqrt(distX * distX + distY * distY) <= targetDistance) { // Path to the destination was found
-                Stack<AtomDirection> path = new(node.NeededSteps);
-
-                while (node.Parent != null) {
-                    var stepDir = DreamProcNativeHelpers.GetDir((node.Parent.X, node.Parent.Y, z), (node.X, node.Y, z));
-
-                    node = node.Parent;
-                    path.Push(stepDir);
-                }
-
-                while (path.TryPop(out var step)) {
-                    yield return step;
-                }
-
+                found = node;
                 break;
+            }
+
+            long dist = (long)distX * distX + (long)distY * distY;
+            if (dist < closestDist) {
+                closestDist = dist;
+                closest = node;
             }
 
             explored.Add(node);
@@ -123,6 +121,16 @@ public partial class DreamMapManager {
             double toDest = Math.Atan2(Math.Sign(dest.Y - node.Y), Math.Sign(dest.X - node.X)); // As get_dir() gives it
             foreach (var (offsetX, offsetY) in NeighborOffsets.OrderBy(offset => AngleBetween(Math.Atan2(offset.Y, offset.X), toDest)))
                 Explore(node, offsetX, offsetY);
+        }
+
+        var end = found ?? closest;
+        if (end?.Parent != null) {
+            Stack<AtomDirection> path = new(end.NeededSteps);
+            for (var node = end; node.Parent != null; node = node.Parent)
+                path.Push(DreamProcNativeHelpers.GetDir((node.Parent.X, node.Parent.Y, z), (node.X, node.Y, z)));
+
+            while (path.TryPop(out var step))
+                yield return step;
         }
 
         foreach (var node in explored)
