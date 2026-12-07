@@ -480,6 +480,19 @@ def run_contextmenu(case, golden):
             if got != want:
                 fails.append(f"{case}: own tile: verbs of the player {got}, BYOND {want}")
         p.context_close()
+
+        # T68: an atom is listed only where it takes clicks. The lamp's 5-tile light underlay is on a plane the mouse
+        # does not see; the coin is moved 4 pixels by its transform. OD listed the lamp 2 tiles around it and the coin
+        # 4 tiles to its right (transform pixels taken as tiles), not on its own tile.
+        def at(x, y):
+            return (x - 1) * 32 + 16, (7 - y) * 32 + 16
+
+        for name, x, y, listed in (("lamp", 2, 6, True), ("lamp", 3, 5, False), ("lamp", 4, 6, False),
+                                   ("coin", 2, 2, True), ("coin", 6, 2, False), ("coin", 5, 2, False)):
+            items = p.context(*at(x, y)).get("items") or []
+            if (name in items) != listed:
+                fails.append(f"{case}: T68: menu at ({x},{y}) {items}, {name} {'expected' if listed else 'not expected'}")
+            p.context_close()
         return fails
     except ProbeError as e:
         return [f"{case}: probe: {e}"]

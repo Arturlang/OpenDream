@@ -47,6 +47,34 @@
 	verbs += /mob/proc/not_on_me
 	client.verbs += /client/proc/give_thing
 	client.verbs += /client/proc/imaginary_thing
+	// T68: TGMC's flashlight puts a light image of up to 11 tiles under its holder, on a plane the mouse does not
+	// see. The holder is listed only on its own tile. The same for an obj moved 4 pixels by its transform (TGMC cash).
+	client.screen += new /obj/nomouse_master
+	var/obj/lamp/L = new(locate(2, 6, 1))
+	var/icon/big = icon('arrow.dmi', "dot")
+	big.Scale(160, 160)
+	var/image/light = image(big)
+	light.plane = 5
+	L.underlays += light
+	var/obj/coin/C = new(locate(2, 2, 1))
+	C.transform = matrix().Translate(4, 0)
+
+/obj/nomouse_master
+	name = ""
+	appearance_flags = PLANE_MASTER
+	plane = 5
+	mouse_opacity = 0
+	screen_loc = "1,1"
+
+/obj/lamp
+	name = "lamp"
+	icon = 'arrow.dmi'
+	icon_state = "dot"
+
+/obj/coin
+	name = "coin"
+	icon = 'arrow.dmi'
+	icon_state = "dot"
 
 /client/proc/give_thing(mob/M in world)
 	set category = "Admin"
