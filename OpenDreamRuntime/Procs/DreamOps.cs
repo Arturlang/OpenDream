@@ -1384,7 +1384,11 @@ public static class DreamOps {
     /// <summary>a[b] = value. The list takes its own ref to value.</summary>
     public static void SetIndex(DreamValue indexing, DreamValue index, DreamValue value, DMProcState state) {
         if (indexing.TryGetValueAsIDreamList(out var dreamList)) {
+            // L[key] = value from a proc: the size its lists reach, for a new key table. Only a size: a hint left
+            // after an error does not change what a list holds.
+            DreamList.CurrentSizeHint = state.Proc.ListSizeHint;
             dreamList.SetValue(index, value);
+            DreamList.CurrentSizeHint = null;
         } else if (indexing.TryGetValueAsDreamObject<DreamObject>(out var dreamObject)) {
             dreamObject.OperatorIndexAssign(index, state, value);
         } else {
