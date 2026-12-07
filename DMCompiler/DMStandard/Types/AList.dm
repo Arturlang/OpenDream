@@ -1,7 +1,7 @@
 ﻿// Keep this in line with List.dm
 
 /alist
-	var/len
+	var/tmp/len
 	var/const/type = /alist
 
 	// The only difference from /list's definition as far as I can tell

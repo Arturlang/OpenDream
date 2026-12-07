@@ -3,7 +3,7 @@
 
 	//note these values also need to be set in MutableAppearance.cs
 	var/alpha = 255
-	var/appearance
+	var/tmp/appearance
 	var/appearance_flags = 0
 	var/blend_mode = 0
 	var/color = null
@@ -22,16 +22,16 @@
 	var/maptext_height = 32
 	var/maptext_x = 0
 	var/maptext_y = 0
-	var/mouse_over_pointer = 0 
-	var/mouse_drag_pointer = 0 
-	var/mouse_drop_pointer = 1 
+	var/tmp/mouse_over_pointer = 0 
+	var/tmp/mouse_drag_pointer = 0 
+	var/tmp/mouse_drop_pointer = 1 
 	var/mouse_drop_zone = 0 
-	var/mouse_opacity = 1
+	var/tmp/mouse_opacity = 1
 	var/name = null
 	var/opacity = 0
 	var/list/overlays = null
-	var/override = 0
-	var/pixel_step_size = 0
+	var/tmp/override = 0
+	var/tmp/pixel_step_size = 0
 	var/pixel_x = 0
 	var/pixel_y = 0
 	var/pixel_w = 0
@@ -43,18 +43,18 @@
 	var/text = "i"
 	var/matrix/transform
 	var/list/underlays = null
-	var/list/verbs
+	var/tmp/list/verbs
 
-	var/x
-	var/y
-	var/z
+	var/tmp/x
+	var/tmp/y
+	var/tmp/z
 	var/list/vis_contents
 
 	var/dir
 	var/icon
 	var/icon_state
 
-	var/atom/loc
+	var/tmp/atom/loc
 
 	// The ref does not mention the pixel_x and pixel_y args...
 	New(icon, loc, icon_state, layer, dir, pixel_x, pixel_y)

@@ -15,6 +15,9 @@ namespace OpenDreamRuntime.Objects.Types;
 public sealed partial class DreamObjectWorld : DreamObject {
     public override bool ShouldCallNew => false; // Gets called manually later
 
+    // BYOND 516: issaved() of world vars is 0 but for name and contents
+    public override bool IsSaved(string name) => name is "name" or "contents";
+
     public readonly ViewRange DefaultView;
     public DreamResource? Log;
 
