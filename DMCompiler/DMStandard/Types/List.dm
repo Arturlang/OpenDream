@@ -1,7 +1,7 @@
 ﻿// Keep this in line with AList.dm
 
 /list
-	var/len
+	var/tmp/len
 	var/const/type = /list
 
 	proc/New(Size)
