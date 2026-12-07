@@ -1328,7 +1328,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         var modifiedQuery = string.Join(';', winsets);
 
         // We can finally call winset
-        InterfaceManager.WinSet(element, modifiedQuery);
+        InterfaceManager.WinSetFromServer(element, modifiedQuery);
     }
 
     /// <summary>

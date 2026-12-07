@@ -359,26 +359,57 @@ internal static class TestProbeHook {
                     }
                     case "oswindows": {
                         // Each OS window: title, OS size (px), shown, the size of its UI root and of the root's children
-                        var uiMgr = IoCManager.Resolve<Robust.Client.UserInterface.IUserInterfaceManager>();
-                        var list = new List<object?>();
-                        foreach (var w in IoCManager.Resolve<IClyde>().AllWindows) {
-                            var wroot = uiMgr.GetWindowRoot(w);
-                            var kids = new List<object?>();
-                            if (wroot != null) {
-                                foreach (var child in wroot.Children)
-                                    kids.Add($"{child.GetType().Name} {child.Position} {child.Size}");
-                            }
-
-                            list.Add(new Dictionary<string, object?> {
-                                ["id"] = w.Id.Value, ["title"] = w.Title, ["size"] = $"{w.Size.X}x{w.Size.Y}",
-                                ["visible"] = w.IsVisible, ["root"] = wroot == null ? null : $"{wroot.Size}",
-                                ["children"] = kids
-                            });
-                        }
-
-                        Write(resources, root, id, new() { ["windows"] = list });
+                        Write(resources, root, id, new() { ["windows"] = ClientStateDump.OsWindows() });
                         break;
                     }
+                    case "state":
+                        // The bug report's state dump
+                        Write(resources, root, id, ClientStateDump.Collect((DreamInterfaceManager)interfaceManager, null, false));
+                        break;
+                    case "keycombo": {
+                        // keycombo KEY [ctrl] [shift] [alt]: modifiers down, the key down and up, modifiers up, through
+                        // the input manager as OS key events (KEY: a Keyboard.Key name, "F12")
+                        var comboInput = IoCManager.Resolve<Robust.Client.Input.IInputManager>();
+                        var comboKey = Enum.Parse<Robust.Client.Input.Keyboard.Key>(parts[2]);
+                        var mods = new HashSet<string>(parts[3..]);
+                        bool ctrl = mods.Contains("ctrl"), shift = mods.Contains("shift"), alt = mods.Contains("alt");
+                        var held = new List<Robust.Client.Input.Keyboard.Key>();
+                        if (ctrl)
+                            held.Add(Robust.Client.Input.Keyboard.Key.Control);
+                        if (shift)
+                            held.Add(Robust.Client.Input.Keyboard.Key.Shift);
+                        if (alt)
+                            held.Add(Robust.Client.Input.Keyboard.Key.Alt);
+                        foreach (var mod in held)
+                            comboInput.KeyDown(new Robust.Client.Input.KeyEventArgs(mod, false, alt, ctrl, shift, false, 0));
+                        var downArgs = new Robust.Client.Input.KeyEventArgs(comboKey, false, alt, ctrl, shift, false, 0);
+                        comboInput.KeyDown(downArgs);
+                        comboInput.KeyUp(new Robust.Client.Input.KeyEventArgs(comboKey, false, alt, ctrl, shift, false, 0));
+                        for (var m = held.Count - 1; m >= 0; m--)
+                            comboInput.KeyUp(new Robust.Client.Input.KeyEventArgs(held[m], false, alt, ctrl, shift, false, 0));
+                        Write(resources, root, id, new() { ["done"] = "keycombo", ["handled"] = downArgs.Handled });
+                        break;
+                    }
+                    case "bugreports": {
+                        // Bug reports written, refused (sent by the server or a page) and held back (10 s limit)
+                        var reporter = ((DreamInterfaceManager)interfaceManager).BugReporter;
+                        Write(resources, root, id, new() {
+                            ["made"] = reporter.Made, ["refused"] = reporter.Refused, ["held"] = reporter.Held
+                        });
+                        break;
+                    }
+                    case "sysmenu":
+                        // The main window's system menu entries, as the OS has them (Windows; empty elsewhere)
+                        Write(resources, root, id, new() {
+                            ["items"] = new List<object?>(IoCManager.Resolve<IClyde>().MainWindow.TestSystemMenuItems())
+                        });
+                        break;
+                    case "sysmenu_select":
+                        // sysmenu_select TEXT: the OS message of a pick of that entry (WM_SYSCOMMAND), no mouse
+                        Write(resources, root, id, new() {
+                            ["sent"] = IoCManager.Resolve<IClyde>().MainWindow.TestSystemMenuSelect(parts[2])
+                        });
+                        break;
                     case "skinrects": {
                         // Each skin window and control: in the UI tree, shown, place in its OS window and size (px)
                         var rects = new List<object?>();
@@ -466,8 +497,8 @@ internal static class TestProbeHook {
                         Write(resources, root, id, new() { ["done"] = "connect" });
                         break;
                     }
-                    case "status":
-                        Write(resources, root, id, new() {
+                    case "status": {
+                        var status = new Dictionary<string, object?> {
                             ["runlevel"] = IoCManager.Resolve<IBaseClient>().RunLevel.ToString(), ["frames"] = FramesDrawn,
                             // Map frames drawn in full and frames that showed the last image again (since start)
                             ["frames_rendered"] = DreamViewOverlay.FramesRendered, ["frames_held"] = DreamViewOverlay.FramesHeld,
@@ -476,35 +507,16 @@ internal static class TestProbeHook {
                             ["frames_no_screen"] = FramesNoScreen, ["last_no_screen"] = LastNoScreen,
                             ["early_source_reads"] = EarlySourceReads, ["foreign_source_reads"] = ForeignSourceReads,
                             ["frames_foreign_source"] = FramesForeignSource, ["last_foreign_source"] = LastForeignSource,
-                            ["waiting_animations"] = systems.TryGetEntitySystem<ClientAppearanceSystem>(out var appearances) ? appearances.WaitingAnimationsInfo : null,
-                            ["waiting_animation_count"] = appearances?.WaitingAnimationCount ?? 0,
-                            ["held_animations_total"] = appearances?.HeldAnimationsTotal ?? 0,
-                            ["preload"] = PreloadInfo()
-                        });
+                        };
+                        foreach (var (key, value) in ClientStateDump.HeldAnimations(systems))
+                            status[key] = value;
+                        status["preload"] = PreloadInfo();
+                        Write(resources, root, id, status);
                         break;
+                    }
                     case "particles": {
                         // Each particle system: live particles, mean and highest y (pixels, y up, from the atom centre)
-                        var list = new List<object?>();
-                        foreach (var kv in IoCManager.Resolve<OpenDreamClient.Rendering.Particles.ParticlesManager>().AllSystems()) {
-                            float sumY = 0, maxY = float.MinValue, sumX = 0;
-                            var n = 0;
-                            foreach (var (position, _, _) in kv.Value.ActiveParticleStates()) {
-                                sumY += position.Y;
-                                sumX += position.X;
-                                maxY = Math.Max(maxY, position.Y);
-                                n++;
-                            }
-
-                            list.Add(new Dictionary<string, object?> {
-                                ["entity"] = kv.Key.Id, ["count"] = n, ["mean_x"] = n > 0 ? sumX / n : 0,
-                                ["mean_y"] = n > 0 ? sumY / n : 0, ["max_y"] = n > 0 ? maxY : 0
-                            });
-                        }
-
-                        var simulations = new HashSet<OpenDreamClient.Rendering.Particles.ParticleSystem>();
-                        foreach (var kv in IoCManager.Resolve<OpenDreamClient.Rendering.Particles.ParticlesManager>().AllSystems())
-                            simulations.Add(kv.Value);
-                        Write(resources, root, id, new() { ["systems"] = list, ["simulations"] = simulations.Count });
+                        Write(resources, root, id, ClientStateDump.Particles());
                         break;
                     }
                     case "ui": {
@@ -1047,7 +1059,7 @@ internal static class TestProbeHook {
     }
 
     private static void Write(IResourceManager resources, ResPath root, string id, Dictionary<string, object?> result) {
-        Json(PendingOut, new Dictionary<string, object?> { ["id"] = id, ["result"] = result });
+        ClientStateDump.Json(PendingOut, new Dictionary<string, object?> { ["id"] = id, ["result"] = result });
         PendingOut.Append('\n');
         FlushOut(resources, root);
     }
@@ -1074,67 +1086,4 @@ internal static class TestProbeHook {
         }
     }
 
-    // System.Text.Json is not allowed in the client sandbox
-    private static void Json(StringBuilder sb, object? value) {
-        switch (value) {
-            case null:
-                sb.Append("null");
-                break;
-            case string s:
-                sb.Append('"');
-                foreach (var c in s) {
-                    if (c == '"' || c == '\\')
-                        sb.Append('\\').Append(c);
-                    else if (c < ' ')
-                        sb.Append($"\\u{(int)c:x4}");
-                    else
-                        sb.Append(c);
-                }
-
-                sb.Append('"');
-                break;
-            case bool b:
-                sb.Append(b ? "true" : "false");
-                break;
-            case float f:
-                sb.Append(float.IsFinite(f) ? f.ToString("R", CultureInfo.InvariantCulture) : "null");
-                break;
-            case int i:
-                sb.Append(i.ToString(CultureInfo.InvariantCulture));
-                break;
-            case uint u:
-                sb.Append(u.ToString(CultureInfo.InvariantCulture));
-                break;
-            case long l:
-                sb.Append(l.ToString(CultureInfo.InvariantCulture));
-                break;
-            case Dictionary<string, object?> dict:
-                sb.Append('{');
-                var first = true;
-                foreach (var (k, v) in dict) {
-                    if (!first)
-                        sb.Append(',');
-                    first = false;
-                    Json(sb, k);
-                    sb.Append(':');
-                    Json(sb, v);
-                }
-
-                sb.Append('}');
-                break;
-            case IList list:
-                sb.Append('[');
-                for (var i = 0; i < list.Count; i++) {
-                    if (i > 0)
-                        sb.Append(',');
-                    Json(sb, list[i]);
-                }
-
-                sb.Append(']');
-                break;
-            default:
-                Json(sb, value.ToString());
-                break;
-        }
-    }
 }

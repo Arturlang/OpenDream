@@ -53,6 +53,12 @@ public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager 
     public void WinSet(string? controlId, string winsetParams) {
     }
 
+    public void WinSetFromServer(string? controlId, string winsetParams) {
+    }
+
+    public void RunServerCommand(string command, NetEntity? atomContext = null, string? atomRefContext = null) {
+    }
+
     public string WinGet(string controlId, string queryValue, bool forceJson = false, bool forceSnowflake = false) {
         return string.Empty;
     }

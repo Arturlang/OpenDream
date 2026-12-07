@@ -76,6 +76,7 @@ times, real keys). FRESH_CLIENT cases get a new client. --no-prestart starts eac
 | `badscreenloc` | `scenes/badscreenloc`: screen objects at "2,2", "MAP_PREVIEW_0;1,1" (Goonstation's character preview), "foo;bar" and "nomap:4,4"; the probe's screen dump must hold only the "2,2" one (BYOND shot: `scenes/badscreenloc/byond.png`). | OD drew a screen_loc it could not read at 1,1 (a doll in the corner of the Goonstation map) and logged "Invalid offset" for each. |
 | `outlinelag` | `scenes/outlinelag`, server lag 150 ms: 28 images in client.images follow a mob that steps each tick (image.loc), as TGMC's TAD landing outline follows the eye. The probe's `track ghost MS img` gives each frame the eye's x and the images' mean x; the gap must stay within 2 tiles of the gap at rest. | T48: each image change was its own reliable message (1100 a second), 64 may wait for an ack: over a 150 ms link the outline fell 25 tiles behind. Now one message for each client each tick. |
 | `hiddenbrowser` | `scenes/hiddenbrowser`: a chat page loaded into a browser on a pane not shown (TGMC's output_browser), which then shows it; the page reports its size and whether its scroll box has a scrollbar at load and 1 s later (`jsreplies`). | T19: the hidden browser was 1x1 px, so tgchat's first render could find no scrollbar and took window as its scroll box: no autoscroll (a TGMC client: scrollTop 0 after 1000 lines). Now a browser that was never laid out gets its skin size when a page comes. |
+| `bugreport` | `scenes/bugreport` (Any macros, a plane master, a screen object, an output control, world.name with "é & #"): `.bugreport TITLE` through the probe with `opendream.bug_report_test` (url.txt in place of the browser, no folder window, no clipboard) writes screenshot.png of the window's size, state.txt (commit, mob at 5,8,1, planes, screen objects) and a URL under 6000 chars for the right repo with a body that decodes; no user or machine name, drive path or IP in them. Then in 10 s: the server's `winset(command=.bugreport)` is refused, Ctrl+Shift+F12 (`keycombo`) and the title bar entry (`sysmenu_select`) reach the report and are held back; a game macro on Ctrl+Shift+F12 wins. | MISC-17: in-game bug report tool (new). |
 
 The test probe (`../probe.py`, `OpenDreamClient/Interface/TestProbeHook.cs`) is on when the client has
 `--cvar opendream.test_probe_dir=<name>`. `screen` dumps every sprite of a frame with its rect, `pick x y`
@@ -83,6 +84,10 @@ gives the atom under a point, `hover x y` does the same mouse move a real cursor
 sends a button press and release through the input manager at a set place (engine `IInputManager.TestMousePosition`),
 so open menus and other modals see it first; `press`, `release` and `context` go to the map directly.
 `window_focus true|false` sends the main window a focus change as the OS does (engine `IClyde.TestWindowFocus`).
+`keycombo F12 ctrl shift` sends the modifiers down, the key down and up, the modifiers up through the input manager
+(`handled`: a first-chance handler took the key). `sysmenu` lists the main window's title bar menu entries (Windows),
+`sysmenu_select TEXT` posts that entry's WM_SYSCOMMAND. `state` is the bug report's state dump; `bugreports` counts
+reports made, refused (sent by the server or a page) and held back by the 10 s limit.
 `mouse x y left shift` holds shift (or ctrl, alt) for the click. `mouseat TARGET x y left|right [n]` sends n presses
 (2 is a double click) the same way at a point of another control: `prompt:<id>` (an input() or alert() window,
 ids from the prompt hook's prompts.json), a browse() popup id, `completion` (the command bar's open completion

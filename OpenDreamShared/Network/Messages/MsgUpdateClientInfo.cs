@@ -26,8 +26,13 @@ public sealed class MsgUpdateClientInfo : NetMessage {
     public NetEntity Mob = NetEntity.Invalid;
     /// <summary>The entity whose appearance holds client.pixel_x/y/w/z and their animation. Invalid until one is set.</summary>
     public NetEntity PixelEntity = NetEntity.Invalid;
+    /// <summary>For bug reports: the mob's type, world.name and the server's OpenDream commit</summary>
+    public string MobType = string.Empty, WorldName = string.Empty, ServerCommit = string.Empty;
 
     public override void ReadFromBuffer(NetIncomingMessage buffer, IRobustSerializer serializer) {
+        MobType = buffer.ReadString();
+        WorldName = buffer.ReadString();
+        ServerCommit = buffer.ReadString();
         Mob = buffer.ReadNetEntity();
         PixelEntity = buffer.ReadNetEntity();
         IconSize = buffer.ReadInt32();
@@ -45,6 +50,9 @@ public sealed class MsgUpdateClientInfo : NetMessage {
     }
 
     public override void WriteToBuffer(NetOutgoingMessage buffer, IRobustSerializer serializer) {
+        buffer.Write(MobType);
+        buffer.Write(WorldName);
+        buffer.Write(ServerCommit);
         buffer.Write(Mob);
         buffer.Write(PixelEntity);
         buffer.Write(IconSize);

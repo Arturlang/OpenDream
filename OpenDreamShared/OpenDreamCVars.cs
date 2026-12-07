@@ -129,6 +129,35 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.test_probe_dir", string.Empty, CVar.CLIENTONLY);
 
     /// <summary>
+    /// Bug report (.bugreport, Ctrl+Shift+F12, title bar menu): the GitHub repository "owner/name" whose new-issue
+    /// page opens with the report filled in. Empty: no browser, the files only.
+    /// </summary>
+    public static readonly CVarDef<string> BugReportRepo =
+        CVarDef.Create("opendream.bug_report_repo", "Arturlang/OpenDream", CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>Bug report: the folder in the client's user data for the reports</summary>
+    public static readonly CVarDef<string> BugReportDir =
+        CVarDef.Create("opendream.bug_report_dir", "bugreports", CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// Bug report: the last 20 lines of the output control go in the state file. Off by default: they can hold
+    /// other players' chat, and the issue tracker is public.
+    /// </summary>
+    public static readonly CVarDef<bool> BugReportOutputLines =
+        CVarDef.Create("opendream.bug_report_output_lines", false, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>Bug report: put the screenshot and state file on the clipboard, for one paste in the issue page</summary>
+    public static readonly CVarDef<bool> BugReportClipboard =
+        CVarDef.Create("opendream.bug_report_clipboard", true, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// Tests: the bug report writes the issue URL to url.txt in its folder, and opens no browser and no folder
+    /// window and does not touch the clipboard.
+    /// </summary>
+    public static readonly CVarDef<bool> BugReportTest =
+        CVarDef.Create("opendream.bug_report_test", false, CVar.CLIENTONLY);
+
+    /// <summary>
     /// Server, tests only: a file path. The server loads the json at start but runs no DM code (world/New, map
     /// atoms' New) until this file exists. The test harness starts the next scene's server while a test runs.
     /// Empty: the world starts at once.

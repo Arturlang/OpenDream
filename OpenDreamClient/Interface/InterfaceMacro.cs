@@ -48,6 +48,20 @@ public sealed class InterfaceMacroSet : InterfaceElement {
         _inputManager.Contexts.SetActiveContext($"{InputContextPrefix}{ElementDescriptor.Id}");
     }
 
+    /// <summary>The macro set the keys go to now</summary>
+    public bool IsActive => _inputManager.Contexts.ActiveContext == _inputContext;
+
+    /// <summary>A macro of this set on exactly this key and modifiers (not an Any macro)</summary>
+    public bool HasMacroOn(Key key, bool ctrl, bool shift, bool alt) {
+        foreach (var macro in Macros.Values) {
+            if (macro.Keybind is { IsAny: false } bind && bind.Key == key && bind.Ctrl == ctrl && bind.Shift == shift &&
+                bind.Alt == alt && !string.IsNullOrEmpty(macro.Command))
+                return true;
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// The skin goes (a new server). An Any macro left on the key event ran again beside the next skin's: each key
     /// was sent two times after a reconnect.
@@ -254,6 +268,8 @@ internal struct ParsedKeybind {
 
 public sealed class InterfaceMacro : InterfaceElement {
     public string Command => MacroDescriptor.Command;
+    /// <summary>The parsed key name; null when it did not parse</summary>
+    internal ParsedKeybind? Keybind { get; private set; }
 
     private MacroDescriptor MacroDescriptor => (MacroDescriptor)ElementDescriptor;
     private readonly IEntitySystemManager _entitySystemManager;
@@ -284,6 +300,7 @@ public sealed class InterfaceMacro : InterfaceElement {
             return;
         }
 
+        Keybind = parsedKeybind;
         _isRepeating = parsedKeybind.Rep;
         _isRelease = parsedKeybind.Up;
         _isAny = parsedKeybind.IsAny;
