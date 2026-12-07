@@ -198,7 +198,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     internal static bool GpuTags;
     internal static IClyde? GpuClyde;
     /// <summary>Counts for RENDERPERF, summed over its frames</summary>
-    internal static long PerfFilterPasses, PerfParticleSystems, PerfParticles, PerfKeepTogether, PerfPlanesDrawn, PerfMouseMapSprites, PerfMaptext, PerfFullRenders, PerfEmptyPlanes, PerfEmptyPlanesFx, PerfParticleDrawTicks;
+    internal static long PerfFilterPasses, PerfParticleSystems, PerfParticles, PerfKeepTogether, PerfPlanesDrawn, PerfMouseMapSprites, PerfMaptext, PerfFullRenders, PerfEmptyPlanes, PerfEmptyPlanesFx, PerfParticleDrawTicks, PerfDirectPlanes;
 
     internal static int PerfExpFlags = 1; // TEMP
 
@@ -474,7 +474,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 $"particles={PerfParticles / (double)_perfFrames:F0} mousemapSprites={PerfMouseMapSprites / (double)_perfFrames:F0} " +
                 $"maptext={PerfMaptext / (double)_perfFrames:F1} fullRenders={PerfFullRenders / (double)_perfFrames:F1} " +
                 $"psysAll={Particles.ParticlesManager.PerfSystems} emitters={Particles.ParticlesManager.PerfEmitters} pupdate={Particles.ParticlesManager.PerfUpdateTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / _perfFrames:F2}ms pdraw={PerfParticleDrawTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / _perfFrames:F2}ms " +
-                $"held={FramesHeld} rendered={FramesRendered} why={string.Join(",", HoldWhy.OrderByDescending(kv => kv.Value).Take(8).Select(kv => kv.Key + "=" + kv.Value))}");
+                $"directPlanes={PerfDirectPlanes / (double)_perfFrames:F1} held={FramesHeld} rendered={FramesRendered} why={string.Join(",", HoldWhy.OrderByDescending(kv => kv.Value).Take(8).Select(kv => kv.Key + "=" + kv.Value))}");
             HoldWhy.Clear();
         }
 
@@ -482,7 +482,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             _perfFrames = 0;
             _perfTotalMs = 0;
             _perfWorstMs = 0;
-            PerfFilterPasses = PerfParticleSystems = PerfParticles = PerfKeepTogether = PerfPlanesDrawn = PerfMouseMapSprites = PerfMaptext = PerfFullRenders = PerfEmptyPlanes = PerfEmptyPlanesFx = 0;
+            PerfFilterPasses = PerfParticleSystems = PerfParticles = PerfKeepTogether = PerfPlanesDrawn = PerfMouseMapSprites = PerfMaptext = PerfFullRenders = PerfEmptyPlanes = PerfEmptyPlanesFx = PerfDirectPlanes = 0;
             Particles.ParticlesManager.PerfUpdateTicks = 0;
             PerfParticleDrawTicks = 0;
         }
