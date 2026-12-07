@@ -872,7 +872,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         current.RenderSource = icon.Appearance.RenderSource;
         current.RenderTarget = icon.Appearance.RenderTarget;
         current.AppearanceFlags = icon.Appearance.AppearanceFlags;
-        current.BlendMode = icon.Appearance.BlendMode;
+        // blend_mode can hold any byte, as in BYOND; one with no meaning draws as the default
+        current.BlendMode = icon.Appearance.BlendMode <= BlendMode.InsertOverlay ? icon.Appearance.BlendMode : BlendMode.Default;
         current.Flick = flick;
 
         // Transform is [a, d, b, e, c, f]. The draw space is y-up, the same as BYOND.
@@ -1311,6 +1312,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // BLEND_INSET_OVERLAY works in a keep-together group; elsewhere it is BLEND_OVERLAY
         if (blendMode == BlendMode.InsertOverlay && _keepTogetherDepth == 0)
             blendMode = BlendMode.Overlay;
+        // blend_mode keeps any value 0 to 255, as in BYOND; one with no meaning draws as the default
+        if (blendMode > BlendMode.InsertOverlay)
+            blendMode = BlendMode.Default;
 
         ColorMatrix colorMatrix;
         if (ignoreColor)
