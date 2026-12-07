@@ -4371,6 +4371,9 @@ def run_soundcheck(case, golden):
         if not upd or not upd["alive"] or abs(al(upd).get("gain", 0) - 0.2) > 0.01:
             fails.append(f"{case}: ch 131 after SOUND_UPDATE volume 20: alive {upd and upd['alive']}, gain "
                          f"{upd and al(upd).get('gain')}, want playing at 0.2")
+        if not any(s["channel"] == 0 and s["file"].endswith("tone_stereo.wav") for s in plays):
+            fails.append(f"{case}: src << 'tone_stereo.wav' (a bare file, T77) did not play, want it played as "
+                         "sound(file)")
         auto = (by_ch.get(0) or [None])[0]
         if not auto or not auto["alive"]:
             fails.append(f"{case}: the auto-channel sound stopped when channel 1 played (used "

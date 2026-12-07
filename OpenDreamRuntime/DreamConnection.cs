@@ -349,6 +349,17 @@ public sealed partial class DreamConnection {
     }
 
     public void OutputDreamValue(DreamValue value) {
+        // A sound file plays as sound(file) does, as in BYOND (TGMC's fake bwoink: SEND_SOUND(target, 'x.ogg'))
+        if (value.TryGetValueAsDreamResource(out var outputResource) &&
+            outputResource.ResourcePath is { } outputPath &&
+            (outputPath.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase) || outputPath.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))) {
+            var fileSound = _objectTree.CreateObject(_objectTree.Sound);
+            fileSound.SetVariableValue("file", value);
+            OutputDreamValue(new DreamValue(fileSound));
+            fileSound.DecRef();
+            return;
+        }
+
         if (value.TryGetValueAsDreamObject<DreamObjectSound>(out var sound)) {
             var msg = new MsgSound {
                 SoundData = new SoundData {
