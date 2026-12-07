@@ -846,6 +846,8 @@ public sealed partial class AtomManager {
 
         // Pass the EntityUid so ServerAppearanceSystem can PVS-filter the event.
         AppearanceSystem?.Animate(targetEntity, appearance, duration, easing, loop, flags, delay, chainAnim, turfId, tag, command, atomRef, startAppearanceId);
+        // Nothing keeps the copy (each use above makes an immutable one): back to the pool
+        appearance.Dispose();
     }
 
     public void StopAppearanceAnimation(DreamObject atom, string? tag) {
