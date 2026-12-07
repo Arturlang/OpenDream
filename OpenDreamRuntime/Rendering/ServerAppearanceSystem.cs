@@ -290,8 +290,14 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     /// looks and screen changes after them too (TGMC's new body: 95 in its tick; T30, MISC-14).
     /// </summary>
     public void SendAnimations() {
+        SendPending(_pendingAnimations, events => new AnimationEventsBatch(events.ToArray()));
+        // Also one message for each client: an explosion storm made one flick() for each explosion (MISC-21)
+        SendPending(_pendingFlicks, events => new FlickEventsBatch(events.ToArray()));
+    }
+
+    private void SendPending<T>(Dictionary<ICommonSession, List<T>> pending, Func<List<T>, EntityEventArgs> batch) {
         List<ICommonSession>? gone = null;
-        foreach (var (session, events) in _pendingAnimations) {
+        foreach (var (session, events) in pending) {
             if (session.Status == SessionStatus.Disconnected) {
                 (gone ??= new()).Add(session);
                 continue;
@@ -300,17 +306,18 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
             if (events.Count == 0)
                 continue;
 
-            RaiseNetworkEvent(new AnimationEventsBatch(events.ToArray()), session.Channel);
+            RaiseNetworkEvent(batch(events), session.Channel);
             events.Clear();
         }
 
         if (gone != null) {
             foreach (var session in gone)
-                _pendingAnimations.Remove(session);
+                pending.Remove(session);
         }
     }
 
     private readonly Dictionary<ICommonSession, List<AnimationEvent>> _pendingAnimations = new();
+    private readonly Dictionary<ICommonSession, List<FlickEvent>> _pendingFlicks = new();
 
     public void Flick(DreamObjectAtom atom, int iconId, string? iconState) {
         var position = _atomManager.GetAtomPosition(atom);
@@ -318,7 +325,11 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
         var clientRef = _dreamManager.GetClientReference(atom);
         var flickEvent = new FlickEvent(clientRef, iconId, iconState);
 
-        RaiseNetworkEvent(flickEvent, Filter.Pvs(mapCoords));
+        foreach (var session in Filter.Pvs(mapCoords).Recipients) {
+            if (!_pendingFlicks.TryGetValue(session, out var list))
+                _pendingFlicks[session] = list = new();
+            list.Add(flickEvent);
+        }
     }
 }
 

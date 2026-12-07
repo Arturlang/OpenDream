@@ -137,6 +137,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         SubscribeNetworkEvent<AnimationEvent>(OnAnimation);
         SubscribeNetworkEvent<AnimationEventsBatch>(OnAnimationBatch);
         SubscribeNetworkEvent<FlickEvent>(OnFlick);
+        SubscribeNetworkEvent<FlickEventsBatch>(OnFlickBatch);
         SubscribeLocalEvent<DMISpriteComponent, WorldAABBEvent>(OnWorldAABB);
     }
 
@@ -571,6 +572,11 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         }
 
         StopWaiting(net);
+    }
+
+    private void OnFlickBatch(FlickEventsBatch batch) {
+        foreach (var e in batch.Events)
+            OnFlick(e);
     }
 
     private void OnFlick(FlickEvent e) {
