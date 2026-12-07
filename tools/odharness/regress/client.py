@@ -1264,6 +1264,40 @@ def run_particlecolor(case, golden):
     return fails
 
 
+def tile_grid(px, w, h, path, tiles_x=25, tiles_y=15):
+    """The tile size and centre(tx, ty) -> pixel of a shot of a whole map whose floor tiles have a lighter left and
+    bottom pixel row (scenes/xenofx, scenes/screech body.dmi "floor"); OD frames and BYOND window shots"""
+    # An edge is lighter than the pixel left of it (columns) or under it (rows), in most of the floor
+    cols = [x for x in range(1, w) if sum(px[x, y][0] - px[x - 1, y][0] >= 6 for y in range(0, h, 2)) > h / 8]
+    rows = [y for y in range(h - 1) if sum(px[x, y][0] - px[x, y + 1][0] >= 6 for x in range(0, w, 2)) > w / 8]
+
+    def chain(lines):
+        """The longest run of lines a tile apart (a scaled map blurs an edge over 2 px; window frames add lines)"""
+        merged = [x for i, x in enumerate(lines) if i == 0 or x - lines[i - 1] > 2]
+        best = []
+        for i in range(len(merged)):
+            run = [merged[i]]
+            for x in merged[i + 1:]:
+                if 28 <= x - run[-1] <= 40:
+                    run.append(x)
+            if len(run) > len(best):
+                best = run
+        return best
+
+    cols, rows = chain(cols), chain(rows)
+    if len(cols) < 10 or len(rows) < 10:
+        raise ValueError(f"{path}: no tile grid")
+    size = (cols[-1] - cols[0]) / (len(cols) - 1)
+    # Tile 1's left edge from the last column, the bottom edge of row 1 from the top row: an edge at the image border
+    # is not found, and a window frame can add a line at the bottom
+    left, bottom = cols[-1] - (tiles_x - 1) * size, rows[0] + (tiles_y - 1) * size
+
+    def centre(tx, ty):
+        return left + (tx - 1) * size + size / 2, bottom - (ty - 1) * size - size / 2
+
+    return size, centre
+
+
 def xenofx_metrics(paths, tiles_y=15):
     """Pixel counts of each effect of scenes/xenofx in shots of it (OD frames or the BYOND shot). The tile grid is
     found by the floor tiles' edge colour (70, 70, 80): their left and bottom pixel rows."""
@@ -1275,32 +1309,7 @@ def xenofx_metrics(paths, tiles_y=15):
         im = Image.open(path).convert("RGB")
         w, h = im.size
         px = im.load()
-        # An edge is lighter than the pixel left of it (columns) or under it (rows), in most of the floor
-        cols = [x for x in range(1, w) if sum(px[x, y][0] - px[x - 1, y][0] >= 6 for y in range(0, h, 2)) > h / 8]
-        rows = [y for y in range(h - 1) if sum(px[x, y][0] - px[x, y + 1][0] >= 6 for x in range(0, w, 2)) > w / 8]
-        def chain(lines):
-            """The longest run of lines a tile apart (a scaled map blurs an edge over 2 px; window frames add lines)"""
-            merged = [x for i, x in enumerate(lines) if i == 0 or x - lines[i - 1] > 2]
-            best = []
-            for i in range(len(merged)):
-                run = [merged[i]]
-                for x in merged[i + 1:]:
-                    if 28 <= x - run[-1] <= 40:
-                        run.append(x)
-                if len(run) > len(best):
-                    best = run
-            return best
-
-        cols, rows = chain(cols), chain(rows)
-        if len(cols) < 10 or len(rows) < 10:
-            raise ValueError(f"{path}: no tile grid")
-        size = (cols[-1] - cols[0]) / (len(cols) - 1)
-        # Tile 1's left edge from the last column (tile 25), the bottom edge of row 1 from the top row (15): an edge
-        # at the image border is not found, and a window frame can add a line at the bottom
-        left, bottom = cols[-1] - 24 * size, rows[0] + (tiles_y - 1) * size
-
-        def centre(tx, ty):
-            return left + (tx - 1) * size + size / 2, bottom - (ty - 1) * size - size / 2
+        size, centre = tile_grid(px, w, h, path, tiles_y=tiles_y)
 
         def box(cx, cy, dx0, dy0, dx1, dy1):
             """Pixels from (cx+dx0, cy-dy1) to (cx+dx1, cy-dy0); dy up"""
@@ -1343,6 +1352,95 @@ def xenofx_metrics(paths, tiles_y=15):
                 m["fire_purple"] += 1
     m["purple_q"] = min(quads)
     return m
+
+
+def screech_metrics(path):
+    """scenes/screech: the move of the grid lines under each flat colour square (px, + right / up), and the largest
+    move of a grid line in the middle of the still shockwave (BYOND: none)"""
+    from PIL import Image
+    im = Image.open(path).convert("RGB")
+    w, h = im.size
+    px = im.load()
+    size, centre = tile_grid(px, w, h, path)
+
+    def peaks(values):
+        """Mean place of each run of light pixels (a line drawn over 1-2 px)"""
+        base = sorted(v for _, v in values)[len(values) // 2]
+        out, run = [], []
+        for at, v in values:
+            if v >= base + 12:
+                run.append(at)
+            elif run:
+                out.append(sum(run) / len(run))
+                run = []
+        return out
+
+    def row_lines(y, x0, x1):
+        return peaks([(x, px[x, int(y)][0]) for x in range(int(x0), int(x1))])
+
+    def col_lines(x, y0, y1):
+        return peaks([(y, px[int(x), y][0]) for y in range(int(y0), int(y1))])
+
+    def move(found, expected):
+        """Mean of found - nearest expected line"""
+        d = [min((f - e for e in expected), key=abs) for f in found]
+        return sum(d) / len(d) if d else None
+
+    m = {}
+    for name, (tx, ty) in (("xplus", (17, 11)), ("xhalf", (20, 11)), ("xminus", (20, 5))):
+        cx, cy = centre(tx, ty)
+        # Left edges of the square's two tiles and the one after it; read inside the square, 4 px from its sides
+        expected = [cx - size / 2 + k * size for k in range(3)]
+        found = row_lines(cy, cx - size / 2 + 4 * size / 32, cx + size * 1.5 - 4 * size / 32)
+        d = move(found, expected)
+        m[name] = None if d is None else -d  # a line drawn left of its place: the image moved by +red (BYOND)
+    cx, cy = centre(17, 5)
+    expected = [cy + size / 2 - k * size for k in range(3)]  # bottom rows of the two tiles and of the one above
+    found = col_lines(cx, cy - size * 1.5 + 4 * size / 32, cy + size / 2 - 4 * size / 32)
+    d = move(found, expected)
+    m["yplus"] = None if d is None else -d  # drawn higher (less y) than its place: moved up
+    cx, cy = centre(5, 8)  # still shockwave: its middle (radius 2.5 tiles) moves nothing
+    worst = 0
+    for k in (-2, -1, 0, 1, 2):
+        y = cy + k * size + size / 4
+        expected = [cx - size / 2 + j * size for j in range(-3, 4)]
+        for f in row_lines(y, cx - 2.5 * size, cx + 2.5 * size):
+            worst = max(worst, abs(min((f - e for e in expected), key=abs)))
+    m["middle"] = worst
+    return m
+
+
+def run_screech(case, golden):
+    """T71 (TGMC Queen screech, scenes/screech; BYOND byond.png): the screech's shockwaves are drawn on a plane whose
+    render target is the map of a displacement filter (size 10) on the game plane. BYOND moves the image by
+    (value - 0.5) * 2 * size px: red 255 -> 10 px, red 192 -> 5 px, red 0 -> -10 px, green 255 -> 10 px up; the
+    middle of the shockwave (its colour about 128) moves nothing. OD clamped the value so that any value off 128 moved
+    it nearly the full size: red 192 moved 10 px, and the faint noise in the shockwave moved lines inside it."""
+    p = Probe("odprobe")
+    odh("scene", case, 820, 540, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        dump_dir = p.dir / "framedump"
+        for f in dump_dir.glob("*.png"):
+            f.unlink()
+        p.framedump(1, 1)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    frames = sorted(dump_dir.glob("*.png"))
+    if not frames:
+        return [f"{case}: no frame filmed"]
+    try:
+        m = screech_metrics(frames[-1])
+    except ValueError as e:
+        return [f"{case}: {e}"]
+    print(f"  {case}: {m}")
+    fails = []
+    for name, want in (("xplus", 10), ("xhalf", 5), ("xminus", -10), ("yplus", 10)):
+        if m[name] is None or abs(m[name] - want) > 1.5:
+            fails.append(f"{case}: {name} square moved the image {m[name]} px, BYOND {want}")
+    if m["middle"] > 1.5:
+        fails.append(f"{case}: lines in the middle of the shockwave moved up to {m['middle']:.1f} px, BYOND 0")
+    return fails
 
 
 def run_xenofx(case, golden):
@@ -4692,7 +4790,7 @@ def run_bugreport(case, golden):
 
 
 CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": run_sharedparticles, "hiddenbrowser": run_hiddenbrowser, "outlinelag": run_outlinelag, "holoscan": run_holoscan,
-         "particlecolor": run_particlecolor, "xenofx": run_xenofx, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim,
+         "particlecolor": run_particlecolor, "xenofx": run_xenofx, "screech": run_screech, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim,
          "zoomnormal": run_zoomnormal, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick,
