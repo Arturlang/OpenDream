@@ -304,6 +304,11 @@ public sealed class DreamObjectImage : DreamObject {
                         AtomManager.SetAppearanceVar(MutableAppearance!, varName, value);
                         if (varName == "dir")
                             MutableAppearance!.DirAssigned = true; // Even a set that is ignored: BYOND marks it too
+                        // A mutable appearance keeps 0 here; an atom or image takes 0 as 32 (BYOND 516)
+                        else if (varName == "maptext_width")
+                            MutableAppearance!.MaptextSize.X = AtomManager.ClampedWhole(value, 0, 65535);
+                        else if (varName == "maptext_height")
+                            MutableAppearance!.MaptextSize.Y = AtomManager.ClampedWhole(value, 0, 65535);
                         break;
                     }
 

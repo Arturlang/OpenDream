@@ -214,6 +214,23 @@ public sealed partial class AtomManager {
         return AppearanceVars.Contains(name);
     }
 
+    // How BYOND 516 stores numbers set to appearance vars (parity vars suite, PARITY-11): the value is cut to a
+    // whole number, then kept in its field's range. Text, null, lists and NaN are 0.
+    private static double WholeOrZero(DreamValue value) =>
+        value.TryGetValueAsFloat(out var f) && !float.IsNaN(f) ? Math.Truncate((double)f) : 0;
+
+    /// <summary>pixel_x/y/w/z, icon_w/z, maptext_x/y: -32767 to 32767</summary>
+    private static int Offset16(DreamValue value) => (int)Math.Clamp(WholeOrZero(value), -32767, 32767);
+
+    /// <summary>maptext_width/height: 1 to 65535; 0, under 0 or not a number is 32</summary>
+    private static int MaptextSize(DreamValue value) {
+        var whole = WholeOrZero(value);
+        return whole < 1 ? 32 : (int)Math.Min(whole, 65535);
+    }
+
+    /// <summary>Clamped to [min, max]</summary>
+    public static int ClampedWhole(DreamValue value, int min, int max) => (int)Math.Clamp(WholeOrZero(value), min, max);
+
     public void SetAppearanceVar(MutableAppearance appearance, string varName, DreamValue value) {
         switch (varName) {
             case "name":
@@ -247,22 +264,22 @@ public sealed partial class AtomManager {
                 appearance.Direction = (AtomDirection)dir;
                 break;
             case "pixel_x":
-                value.TryGetValueAsInteger(out appearance.PixelOffset.X);
+                appearance.PixelOffset.X = Offset16(value);
                 break;
             case "pixel_y":
-                value.TryGetValueAsInteger(out appearance.PixelOffset.Y);
+                appearance.PixelOffset.Y = Offset16(value);
                 break;
             case "pixel_w":
-                value.TryGetValueAsInteger(out appearance.PixelOffset2.X);
+                appearance.PixelOffset2.X = Offset16(value);
                 break;
             case "pixel_z":
-                value.TryGetValueAsInteger(out appearance.PixelOffset2.Y);
+                appearance.PixelOffset2.Y = Offset16(value);
                 break;
             case "icon_w":
-                value.TryGetValueAsInteger(out appearance.IconOffset.X);
+                appearance.IconOffset.X = Offset16(value);
                 break;
             case "icon_z":
-                value.TryGetValueAsInteger(out appearance.IconOffset.Y);
+                appearance.IconOffset.Y = Offset16(value);
                 break;
             case "color":
                 if(value.TryGetValueAsDreamList(out var list)) {
@@ -290,21 +307,26 @@ public sealed partial class AtomManager {
                 // Any true value is opaque
                 appearance.Opacity = value.IsTruthy();
                 break;
-            case "mouse_opacity":
-                //TODO figure out the weird inconsistencies with this being internally clamped
-                value.TryGetValueAsInteger(out var mouseOpacity);
-                appearance.MouseOpacity = (MouseOpacity)mouseOpacity;
+            case "mouse_opacity": {
+                // A byte (under 0 wraps, over 255 is 255), then the low 2 bits: 4 is 0, -1 is 3
+                var whole = WholeOrZero(value);
+                int mouseOpacity = whole < 0 ? (byte)(sbyte)Math.Max(whole, -128) : (int)Math.Min(whole, 255);
+                appearance.MouseOpacity = (MouseOpacity)(mouseOpacity & 3);
                 break;
+            }
             case "plane":
-                value.TryGetValueAsInteger(out appearance.Plane);
+                // A 16-bit number that wraps: 32768 is -32768, 65536 is 0; +inf is -1, -inf is 1
+                if (value.TryGetValueAsFloat(out var planeFloat) && float.IsInfinity(planeFloat))
+                    appearance.Plane = planeFloat > 0 ? -1 : 1;
+                else
+                    appearance.Plane = (short)(long)WholeOrZero(value);
                 break;
             case "blend_mode":
-                value.TryGetValueAsInteger(out int blendMode);
-                appearance.BlendMode = Enum.IsDefined((BlendMode)blendMode) ? (BlendMode)blendMode : BlendMode.Default;
+                appearance.BlendMode = (BlendMode)ClampedWhole(value, 0, 255);
                 break;
             case "appearance_flags":
-                value.TryGetValueAsInteger(out int flagsVar);
-                appearance.AppearanceFlags = (AppearanceFlags) flagsVar;
+                // 0 to 65535, then only the 12 flag bits
+                appearance.AppearanceFlags = (AppearanceFlags)(ClampedWhole(value, 0, 65535) & 4095);
                 break;
             case "alpha":
                 value.TryGetValueAsFloat(out float floatAlpha);
@@ -358,16 +380,16 @@ public sealed partial class AtomManager {
                     value.TryGetValueAsString(out appearance.Maptext);
                 break;
             case "maptext_height":
-                value.TryGetValueAsInteger(out appearance.MaptextSize.Y);
+                appearance.MaptextSize.Y = MaptextSize(value);
                 break;
             case "maptext_width":
-                value.TryGetValueAsInteger(out appearance.MaptextSize.X);
+                appearance.MaptextSize.X = MaptextSize(value);
                 break;
             case "maptext_x":
-                value.TryGetValueAsInteger(out appearance.MaptextOffset.X);
+                appearance.MaptextOffset.X = Offset16(value);
                 break;
             case "maptext_y":
-                value.TryGetValueAsInteger(out appearance.MaptextOffset.Y);
+                appearance.MaptextOffset.Y = Offset16(value);
                 break;
             case "mouse_drag_pointer":
                 value.TryGetValueAsInteger(out appearance.MouseDragPointer);
@@ -376,12 +398,14 @@ public sealed partial class AtomManager {
                 value.TryGetValueAsInteger(out appearance.MouseDropPointer);
                 break;
             case "vis_flags":
-                value.TryGetValueAsInteger(out var visFlags);
-                appearance.VisFlags = (VisFlags)visFlags;
+                appearance.VisFlags = (VisFlags)ClampedWhole(value, 0, 65535);
                 break;
-            case "animate_movement":
-                value.TryGetValueAsInteger(out appearance.AnimateMovement);
+            case "animate_movement": {
+                // 0 to 3 (NO_STEPS .. SYNC_STEPS); anything else is 0
+                var animate = WholeOrZero(value);
+                appearance.AnimateMovement = animate is >= 0 and <= 3 ? (int)animate : 0;
                 break;
+            }
             case "mouse_drop_zone":
                 appearance.MouseDropZone = value.IsTruthy();
                 break;
