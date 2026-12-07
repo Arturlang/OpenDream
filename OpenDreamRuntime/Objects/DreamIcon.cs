@@ -8,6 +8,7 @@ using OpenDreamRuntime.Resources;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Resources;
 using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Advanced;
 using SixLabors.ImageSharp.Formats.Png;
 using SixLabors.ImageSharp.Formats.Png.Chunks;
 using SixLabors.ImageSharp.PixelFormats;
@@ -1089,6 +1090,7 @@ public abstract class DreamIconOperationBlend : IDreamIconOperation {
 public sealed class DreamIconOperationBlendImage : DreamIconOperationBlend {
     private readonly Image<Rgba32> _blending;
     private readonly Memory<Rgba32> _blendingPixels;
+    private readonly bool _singleBlock;
     private readonly ParsedDMIState? _blendingState;
     private readonly int _blendingWidth, _blendingHeight;
 
@@ -1104,12 +1106,9 @@ public sealed class DreamIconOperationBlendImage : DreamIconOperationBlend {
         }
 
         _blending = blendingIcon.Texture;
-        // One block of pixels for row reads. An image that is not one block (only very large ones) is copied.
-        if (!_blending.DangerousTryGetSinglePixelMemory(out _blendingPixels)) {
-            var copy = new Rgba32[_blending.Width * _blending.Height];
-            _blending.CopyPixelDataTo(copy);
-            _blendingPixels = copy;
-        }
+        // One block of pixels for row reads. An image in more blocks (a large file) is read a row at a time: a copy
+        // of all of it for each blend was 5-11 MB and 1.5-11 ms for one 1100x1100 state (TGMC mob sheets)
+        _singleBlock = _blending.DangerousTryGetSinglePixelMemory(out _blendingPixels);
 
         // The default ("") state when there is one, as BYOND
         _blendingState = blendingIcon.DMI.GetStateOrDefault(null) ?? blendingIcon.DMI.States.Values.FirstOrDefault();
@@ -1172,7 +1171,9 @@ public sealed class DreamIconOperationBlendImage : DreamIconOperationBlend {
         var source = _blendingPixels.Span;
         int sourceSpan = _blending.Width;
         for (int y = y0; y < y1; y++) {
-            var srcRow = source.Slice((blendingFrame.Y + y) * sourceSpan + blendingFrame.X + x0, width);
+            var srcRow = _singleBlock
+                ? source.Slice((blendingFrame.Y + y) * sourceSpan + blendingFrame.X + x0, width)
+                : _blending.DangerousGetPixelRowMemory(blendingFrame.Y + y).Span.Slice(blendingFrame.X + x0, width);
             var dstRow = pixels.AsSpan((top + y) * imageSpan + left + x0, width);
             for (int x = 0; x < width; x++)
                 BlendPixel(ref dstRow[x], srcRow[x]);

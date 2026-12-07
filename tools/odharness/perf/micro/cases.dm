@@ -273,6 +273,8 @@
 	PERF("icon fcopy_rsc", var/icon/T4 = icon('test.dmi', "empty"); T4.Blend(rgb(y++ % 256, 0, 0), ICON_ADD); x = fcopy_rsc(T4))
 	// Ratwood generateonmob() for two dirs: a mask icon(file, state, dir) for each, scale, overlay, file
 	PERF("inhand icon two dir masks", x = perf_inhand_two_dirs())
+	// A blend source from a large file (1100x1100): TGMC blends states of big sheets onto its mobs
+	PERF("blend of a large file state", var/icon/BL = icon('test.dmi', "solid"); BL.Blend(icon('big.dmi', "big"), ICON_OVERLAY); x = BL.GetPixel(1, 1))
 	// One operation, then a read that makes the pixels (OD does the work at the read)
 	PERF("icon from file state", x = icon('test.dmi', "grad"))
 	PERF("icon copy", x = icon(I))
