@@ -2249,25 +2249,40 @@ def run_zoomnormal(case, golden):
     """T33 (TGMC: thin warning stripes flicker while walking): zoom-mode "normal", the default of a map control, at a
     zoom that is not a whole number. scenes/zoomnormal: white vertical lines, 1 px wide, on black; a 224 px map in a
     window of 400 (zoom about 1.61). Each line must have the same weight on the screen (the sum of its pixels across
-    one row, in whole pixels: the zoom). With nearest sampling a line was 1 or 2 pixels wide by its place."""
+    one row, in whole pixels: the zoom). With nearest sampling a line was 1 or 2 pixels wide by its place.
+    The eye glides east and west all the time; each of 40 frames is checked (T33 came back: during a glide the view
+    is at a part of a pixel)."""
     from PIL import Image
-    odh("scene", case, 400, 400, "--od-only", "--wait", 2, "--shot")
-    im = Image.open(OUT / f"scene_{case}_od.png").convert("RGB")
-    w, h = im.size
-    runs, cur = [], None
-    for x in range(w):
-        v = im.getpixel((x, h // 2))[0]
-        if v > 8:
-            cur = (cur or 0) + v
-        elif cur:
-            runs.append(cur / 255)
-            cur = None
-    if len(runs) < 20:
-        return [f"{case}: {len(runs)} lines found in the middle row, want 20 or more"]
-    mid = sorted(runs)[len(runs) // 2]
-    if not 1.3 < mid < 1.9 or max(runs) - min(runs) > 0.15:
-        return [f"{case}: line weights from {min(runs):.2f} to {max(runs):.2f} px (middle {mid:.2f}); want all the same, "
-                f"about 1.61"]
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        dump = p.framedump(40, 40)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    frames = sorted((p.dir / "framedump").glob("*.png"))
+    bad = []
+    for f in frames:
+        im = Image.open(f).convert("RGB")
+        w, h = im.size
+        runs, cur = [], None
+        for x in range(w):
+            v = im.getpixel((x, h // 2))[0]
+            if v > 8:
+                cur = (cur or 0) + v
+            elif cur:
+                runs.append(cur / 255)
+                cur = None
+        if len(runs) < 20:
+            bad.append(f"{f.name}: {len(runs)} lines in the middle row, want 20 or more")
+            continue
+        mid = sorted(runs)[len(runs) // 2]
+        if not 1.3 < mid < 1.9 or max(runs) - min(runs) > 0.15:
+            bad.append(f"{f.name}: line weights {min(runs):.2f} to {max(runs):.2f} px (middle {mid:.2f})")
+    if len(frames) < 10:
+        return [f"{case}: {len(frames)} frames kept, want 10 or more ({dump})"]
+    if bad:
+        return [f"{case}: {len(bad)} of {len(frames)} frames have lines not all the same, about 1.61 px: {bad[:4]}"]
     return []
 
 
