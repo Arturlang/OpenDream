@@ -70,11 +70,43 @@ def save(s):
     STATE.write_text(json.dumps(s, indent=2))
 
 
+def _kernel32():
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.OpenProcess.restype = wintypes.HANDLE
+    k.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    k.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    k.TerminateProcess.argtypes = (wintypes.HANDLE, wintypes.UINT)
+    k.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    k.CloseHandle.argtypes = (wintypes.HANDLE,)
+    return k, ctypes, wintypes
+
+
 def alive(pid):
+    # OpenProcess, not tasklist: tasklist costs 0.3 s a call, and the harness asks often
     if not pid:
         return False
-    r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True)
-    return str(pid) in r.stdout
+    k, ctypes, wintypes = _kernel32()
+    h = k.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return False
+    code = wintypes.DWORD()
+    ok = k.GetExitCodeProcess(h, ctypes.byref(code))
+    k.CloseHandle(h)
+    return bool(ok) and code.value == 259  # STILL_ACTIVE
+
+
+def kill(pid):
+    """Stop one process (not its children, as taskkill /F without /T) and wait until it is gone"""
+    k, _, _ = _kernel32()
+    h = k.OpenProcess(0x0001 | 0x00100000 | 0x1000, False, int(pid))  # TERMINATE, SYNCHRONIZE, QUERY_LIMITED
+    if not h:
+        subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
+        return
+    k.TerminateProcess(h, 1)
+    k.WaitForSingleObject(h, 10000)
+    k.CloseHandle(h)
 
 
 def spawn(args, log, cwd, env=None):
@@ -582,12 +614,14 @@ def cmd_scene(a):
     OUT.mkdir(exist_ok=True)
     lap("stop")
 
-    if not by_only:
+    fresh, mark = scene_compiled(dme, defs)
+    if not by_only and not fresh:
         r = subprocess.run([str(OD / "bin/DMCompiler/DMCompiler.exe"), "--suppress-unimplemented",
                             *sum((["--define", x] for x in defs), []), dme_name],
                            cwd=d, capture_output=True, text=True)
         if r.returncode:
             raise SystemExit("OD compile failed:\n" + r.stdout[-3000:] + r.stderr[-2000:])
+        mark()
     if not od_only:
         r = subprocess.run([str(BYOND / "dm.exe"), *[f"-D{x}" for x in defs], dme_name], cwd=d, capture_output=True, text=True)
         if r.returncode or not re.search(r"\b0 errors", r.stdout):
@@ -668,6 +702,20 @@ def cmd_scene(a):
     tm.pop("t")
     tm.update({"sub_" + k: v for k, v in SUB.items()})
     print("ODH-TIMING " + json.dumps({k: round(v, 3) for k, v in tm.items()}), flush=True)
+
+
+def scene_compiled(dme, defs):
+    """(True when dme's json is newer than the scene's DM files and the compiler and was made with these defines,
+    a function that records the defines after a compile). A compile of a scene costs 0.3-0.7 s."""
+    js = dme.with_suffix(".json")
+    same, mark = compiled_with(js, defs)
+    if not same:
+        return False, mark
+    comp = OD / "bin/DMCompiler"
+    sources = [comp / "DMCompiler.dll", *comp.glob("DMStandard/**/*.dm*"),
+               *(f for f in dme.parent.rglob("*") if f.suffix in (".dm", ".dme", ".dmm", ".dmf"))]
+    newest = max(f.stat().st_mtime for f in sources)
+    return js.stat().st_mtime > newest, mark
 
 
 def reuse_client(a):
@@ -892,7 +940,7 @@ def cmd_stop(a):
         t0 = time.time()
         if alive(s.get(k)):
             SUB[f"stop_alive_{k}"] = time.time() - t0
-            subprocess.run(["taskkill", "/PID", str(s[k]), "/F"], capture_output=True)
+            kill(s[k])
             SUB[f"stop_kill_{k}"] = time.time() - t0
             print(f"killed {k} {s[k]}")
         s.pop(k, None)
