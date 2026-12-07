@@ -99,6 +99,12 @@ Scenes live in `scenes/<name>/scene.dme`, are compiled by both compilers, run on
 Add `--scene` to shot/click/perf/windows to act on the scene engines. `mkdmi.py` makes solid-colour
 DMIs so scenes need no game assets.
 
+`python -I acz_check.py` (ODH_SLOT): made icons in the resource package (ACZ). A made icon's PNG is made when
+first needed; this starts scenes/lazyacz with the status host on, reads /manifest.txt and checks the hash of each
+made icon's file (about 1.5 s). Only a server with a Content.Client.zip beside it (a release: "hybrid ACZ") puts
+runtime files in the package; on a development build it prints SKIP. Run it with OD_ROOT=<copy of the build with
+any Content.Client.zip in bin/Content.Server>.
+
 ## Things that bite
 
 - **Clicks are real mouse input** (SDL ignores posted button messages). `click` hit-tests the target
