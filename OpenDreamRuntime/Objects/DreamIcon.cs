@@ -19,10 +19,12 @@ using ParsedDMIFrame = OpenDreamShared.Resources.DMIParser.ParsedDMIFrame;
 namespace OpenDreamRuntime.Objects;
 
 public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager resourceManager) {
-    private static readonly ArrayPool<Rgba32> PixelArrayPool = ArrayPool<Rgba32>.Shared;
     // Always encode the description in a zTXt chunk. Fastest level: the default one took most of the time of an icon
     // made at runtime (TGMC makes many for each equipped mob), for files a little smaller.
     private static readonly PngEncoder PngEncoder = new() { TextCompressionThreshold = 0, CompressionLevel = PngCompressionLevel.BestSpeed };
+
+    // Atlas arrays are large: new ones go on the large object heap, and its collections were most of the time
+    private static readonly ArrayPool<Rgba32> PixelArrayPool = ArrayPool<Rgba32>.Shared;
 
     public int Width, Height;
     public readonly Dictionary<string, IconState> States = new();
@@ -62,22 +64,129 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
     /// Represents one of the icon frames an icon is made of.<br/>
     /// Contains everything needed to create a new DMI in <see cref="DreamIcon.GenerateDMI()"/>
     /// </summary>
-    public sealed class IconFrame(Image<Rgba32>? image, ParsedDMIFrame dmiFrame, int width, int height) {
+    public sealed class IconFrame {
+        private Image<Rgba32>? _image;
+        private ParsedDMIFrame _dmiFrame;
+        private LazyTransform? _lazy;
+
+        public IconFrame(Image<Rgba32>? image, ParsedDMIFrame dmiFrame, int width, int height) {
+            _image = image;
+            _dmiFrame = dmiFrame;
+            Width = width;
+            Height = height;
+        }
+
+        /// <summary>A frame of a transformed state that is made the first time its pixels are read</summary>
+        internal IconFrame(LazyTransform lazy, TimeSpan delay, int width, int height) {
+            _lazy = lazy;
+            _dmiFrame = new ParsedDMIFrame { Delay = delay };
+            Width = width;
+            Height = height;
+        }
+
         /// <summary>
         /// The image this icon frame originally comes from<br/>
         /// Null if empty
         /// </summary>
-        public readonly Image<Rgba32>? Image = image;
+        public Image<Rgba32>? Image {
+            get {
+                _lazy?.Run();
+                return _image;
+            }
+        }
 
         /// <summary>
         /// The DMI information about this icon frame
         /// </summary>
-        public readonly ParsedDMIFrame DMIFrame = dmiFrame;
+        public ParsedDMIFrame DMIFrame {
+            get {
+                _lazy?.Run();
+                return _dmiFrame;
+            }
+        }
+
+        /// <summary>The frame's delay. It does not make a lazy frame.</summary>
+        public TimeSpan Delay => _dmiFrame.Delay;
 
         /// <summary>
         /// The size of the original icon frame
         /// </summary>
-        public readonly int Width = width, Height = height;
+        public readonly int Width, Height;
+
+        internal void SetMade(Image<Rgba32> image, int x, int y) {
+            _image = image;
+            _dmiFrame = new ParsedDMIFrame { X = x, Y = y, Delay = _dmiFrame.Delay };
+            _lazy = null;
+        }
+    }
+
+    /// <summary>
+    /// One state of an icon after Scale(), Crop() or another transform, made when its pixels are first read.
+    /// BYOND also does the work only for what is read: Ratwood scales item sheets of up to 300 states at init
+    /// (an in-hand icon each), and reads one state of each.
+    /// </summary>
+    internal sealed class LazyTransform(DreamIcon source, string state, FrameTransform transform, int width, int height) {
+        private DreamIcon? _source = source;
+        public readonly List<(AtomDirection Dir, int Index, IconFrame Frame)> Frames = new();
+
+        public void Run() {
+            var source = _source;
+            if (source == null)
+                return;
+
+            _source = null;
+            var resource = source.BuildPixels(state);
+            var generatedState = resource.DMI.States[state];
+            var texture = resource.Texture;
+            int textureSpan = texture.Width;
+            int textureSize = texture.Width * texture.Height;
+            Rgba32[]? textureCopy = null;
+            if (!texture.DangerousTryGetSinglePixelMemory(out var textureMemory)) {
+                textureCopy = PixelArrayPool.Rent(textureSize);
+                texture.CopyPixelDataTo(textureCopy.AsSpan(0, textureSize));
+                textureMemory = textureCopy.AsMemory(0, textureSize);
+            }
+
+            int count = Frames.Count;
+            int columns = Math.Max((int)Math.Ceiling(Math.Sqrt(count)), 1);
+            int rows = Math.Max((int)Math.Ceiling(count / (double)columns), 1);
+            int atlasSpan = columns * width;
+            int atlasSize = atlasSpan * rows * height;
+            var atlasImage = new Image<Rgba32>(atlasSpan, rows * height);
+            Rgba32[] atlas = PixelArrayPool.Rent(atlasSize);
+            Array.Clear(atlas, 0, atlasSize);
+            int sourceWidth = source.Width, sourceHeight = source.Height;
+            Rgba32[] sourcePixels = PixelArrayPool.Rent(sourceWidth * sourceHeight);
+            Rgba32[] target = PixelArrayPool.Rent(width * height);
+
+            for (int slot = 0; slot < count; slot++) {
+                var (dir, index, frame) = Frames[slot];
+                var generatedFrame = generatedState.GetFrames(dir)[index];
+                var texturePixels = textureMemory.Span;
+                for (int row = 0; row < sourceHeight; row++) {
+                    texturePixels.Slice((generatedFrame.Y + row) * textureSpan + generatedFrame.X, sourceWidth)
+                        .CopyTo(sourcePixels.AsSpan(row * sourceWidth, sourceWidth));
+                }
+
+                Array.Clear(target, 0, width * height);
+                transform(sourcePixels, target);
+
+                int x = slot % columns * width;
+                int y = slot / columns * height;
+                for (int row = 0; row < height; row++) {
+                    target.AsSpan(row * width, width).CopyTo(atlas.AsSpan((y + row) * atlasSpan + x, width));
+                }
+
+                frame.SetMade(atlasImage, x, y);
+            }
+
+            CopyIntoImage(atlasImage, atlas);
+            PixelArrayPool.Return(atlas);
+            PixelArrayPool.Return(sourcePixels);
+            PixelArrayPool.Return(target);
+            if (textureCopy != null)
+                PixelArrayPool.Return(textureCopy);
+        }
     }
 
     public void CopyFrom(DreamIcon other) {
@@ -183,8 +292,17 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         int frameRows = Math.Max((int)Math.Ceiling(frameCount / (double)frameColumns), 1);
         int span = frameWidth * frameColumns;
         int imageHeight = frameHeight * frameRows;
-        Rgba32[] pixels = PixelArrayPool.Rent(span * imageHeight);
-        Array.Clear(pixels, 0, span * imageHeight);
+        // Draw in the image's own clear memory when it is one block: no array to clear two times and copy
+        Image<Rgba32> dmiImage = new(span, imageHeight);
+        Rgba32[]? rented = null;
+        Span<Rgba32> pixels;
+        if (dmiImage.DangerousTryGetSinglePixelMemory(out var imageMemory)) {
+            pixels = imageMemory.Span;
+        } else {
+            rented = PixelArrayPool.Rent(span * imageHeight);
+            pixels = rented.AsSpan(0, span * imageHeight);
+            pixels.Clear();
+        }
 
         int currentFrame = 0; // Index in the whole icon, for operations
         int currentSlot = 0; // Index in this atlas
@@ -215,7 +333,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
                         int atlasFrame = firstSlot + i;
                         blank[i] = new ParsedDMIFrame {
                             X = atlasFrame % frameColumns * Width, Y = atlasFrame / frameColumns * Height,
-                            Delay = other != null && i < other.Count ? other[i].DMIFrame.Delay : TimeSpan.FromMilliseconds(100)
+                            Delay = other != null && i < other.Count ? other[i].Delay : TimeSpan.FromMilliseconds(100)
                         };
                     }
 
@@ -233,9 +351,10 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         // OR'd 0xC0 into every channel whenever a generated icon was used as a blend
         // source - washing composited icons out into pastel smears. Bubberstation's antag
         // preference previews were the visible casualty.
-        Image<Rgba32> dmiImage = Image.LoadPixelData<Rgba32>(pixels, span, imageHeight);
-
-        PixelArrayPool.Return(pixels, clearArray: true);
+        if (rented != null) {
+            CopyIntoImage(dmiImage, rented);
+            PixelArrayPool.Return(rented);
+        }
 
         return new IconResource(dmiImage, newDescription);
     }
@@ -251,9 +370,11 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
     }
 
     public void MutateFrames(Action<Image<Rgba32>> mutate) {
-        TransformFrames(frameImage => {
+        int width = Width, height = Height;
+        TransformFrames((source, target) => {
+            source.AsSpan(0, width * height).CopyTo(target);
+            using var frameImage = Image.WrapMemory<Rgba32>(target.AsMemory(0, width * height), width, height);
             mutate(frameImage);
-            return frameImage;
         });
     }
 
@@ -262,24 +383,20 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         int cropHeight = Math.Max(1, Math.Abs(y2 - y1) + 1);
         int left = Math.Min(x1, x2) - 1;
         int bottom = Math.Min(y1, y2) - 1;
+        int width = Width, height = Height;
 
-        TransformFrames(frameImage => {
-            Image<Rgba32> cropped = new(cropWidth, cropHeight);
-
+        TransformFrames((source, target) => {
             for (int y = 0; y < cropHeight; y++) {
-                int sourceY = frameImage.Height - 1 - (bottom + y);
-                if (sourceY < 0 || sourceY >= frameImage.Height)
+                int sourceY = height - 1 - (bottom + y);
+                if (sourceY < 0 || sourceY >= height)
                     continue;
 
                 for (int x = 0; x < cropWidth; x++) {
                     int sourceX = left + x;
-                    if (sourceX >= 0 && sourceX < frameImage.Width)
-                        cropped[x, cropHeight - 1 - y] = frameImage[sourceX, sourceY];
+                    if (sourceX >= 0 && sourceX < width)
+                        target[(cropHeight - 1 - y) * cropWidth + x] = source[sourceY * width + sourceX];
                 }
             }
-
-            frameImage.Dispose();
-            return cropped;
         }, cropWidth, cropHeight);
     }
 
@@ -294,14 +411,8 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         var xTaps = GetScaleTaps(Width, width);
         var yTaps = GetScaleTaps(Height, height);
 
-        TransformFrames(frameImage => {
-            Rgba32[] source = new Rgba32[frameImage.Width * frameImage.Height];
-            Rgba32[] scaled = new Rgba32[width * height];
-            int sourceSpan = frameImage.Width;
-
-            frameImage.CopyPixelDataTo(source);
-            frameImage.Dispose();
-
+        int sourceSpan = Width;
+        TransformFrames((source, scaled) => {
             for (int y = 0; y < height; y++) {
                 for (int x = 0; x < width; x++) {
                     double r = 0, g = 0, b = 0, a = 0, total = 0;
@@ -327,8 +438,6 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
                         TruncateChannel(b / a), TruncateChannel(a / total));
                 }
             }
-
-            return Image.LoadPixelData<Rgba32>(scaled, width, height);
         }, width, height);
     }
 
@@ -367,8 +476,8 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         if (offset == 0)
             return;
 
-        TransformFrames(frameImage => {
-            Image<Rgba32> shifted = new(frameImage.Width, frameImage.Height);
+        int width = Width, height = Height;
+        TransformFrames((source, shifted) => {
             int dx = 0, dy = 0;
 
             if ((dir & AtomDirection.East) != 0)
@@ -380,24 +489,21 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
             if ((dir & AtomDirection.South) != 0)
                 dy += offset;
 
-            for (int y = 0; y < frameImage.Height; y++) {
-                for (int x = 0; x < frameImage.Width; x++) {
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
                     int targetX = x + dx;
                     int targetY = y + dy;
 
                     if (wrap) {
-                        targetX = Mod(targetX, frameImage.Width);
-                        targetY = Mod(targetY, frameImage.Height);
-                    } else if (targetX < 0 || targetX >= frameImage.Width || targetY < 0 || targetY >= frameImage.Height) {
+                        targetX = Mod(targetX, width);
+                        targetY = Mod(targetY, height);
+                    } else if (targetX < 0 || targetX >= width || targetY < 0 || targetY >= height) {
                         continue;
                     }
 
-                    shifted[targetX, targetY] = frameImage[x, y];
+                    shifted[targetY * width + targetX] = source[y * width + x];
                 }
             }
-
-            frameImage.Dispose();
-            return shifted;
         });
     }
 
@@ -511,33 +617,35 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
             : $"#{pixel.R:x2}{pixel.G:x2}{pixel.B:x2}{pixel.A:x2}");
     }
 
-    private void TransformFrames(Func<Image<Rgba32>, Image<Rgba32>> transform, int? newWidth = null, int? newHeight = null) {
-        var resource = GeneratePixels();
+    /// <summary>Makes one frame: source is the old frame (Width x Height), target the new one, clear. Rows go top down.</summary>
+    internal delegate void FrameTransform(Rgba32[] source, Rgba32[] target);
+
+    /// <summary>
+    /// Transforms every frame. The work is done for each state when its pixels are first read (see
+    /// <see cref="LazyTransform"/>): the old states and operations are kept in a copy of the icon for that.
+    /// </summary>
+    private void TransformFrames(FrameTransform transform, int? newWidth = null, int? newHeight = null) {
         int transformedWidth = newWidth ?? Width;
         int transformedHeight = newHeight ?? Height;
+        if (Width == 0 && Height == 0)
+            Width = Height = dreamManager.WorldInstance.IconSize;
+
+        var source = new DreamIcon(dreamManager, resourceManager) { Width = Width, Height = Height };
+        source._operations.AddRange(_operations);
         Dictionary<string, IconState> transformedStates = new(States.Count);
 
         foreach (var statePair in States) {
+            source.States.Add(statePair.Key, statePair.Value);
             IconState transformedState = new() { Frames = statePair.Value.Frames };
             transformedStates.Add(statePair.Key, transformedState);
-
-            var generatedState = resource.DMI.GetStateOrDefault(statePair.Key);
+            var lazy = new LazyTransform(source, statePair.Key, transform, transformedWidth, transformedHeight);
 
             foreach (var directionPair in statePair.Value.Directions) {
                 List<IconFrame> transformedFrames = new(directionPair.Value.Count);
-                var generatedFrames = generatedState?.GetFrames(directionPair.Key) ?? Array.Empty<ParsedDMIFrame>();
-
                 for (int i = 0; i < directionPair.Value.Count; i++) {
-                    if (generatedFrames.Length <= i)
-                        continue;
-
-                    var generatedFrame = generatedFrames[i];
-                    Image<Rgba32> frameImage = resource.Texture.Clone(context => {
-                        context.Crop(new Rectangle(generatedFrame.X, generatedFrame.Y, Width, Height));
-                    });
-
-                    Image<Rgba32> transformedImage = transform(frameImage);
-                    transformedFrames.Add(new(transformedImage, new ParsedDMIFrame { Delay = generatedFrame.Delay }, transformedWidth, transformedHeight));
+                    var frame = new IconFrame(lazy, directionPair.Value[i].Delay, transformedWidth, transformedHeight);
+                    lazy.Frames.Add((directionPair.Key, i, frame));
+                    transformedFrames.Add(frame);
                 }
 
                 transformedState.Directions.Add(directionPair.Key, transformedFrames);
@@ -554,6 +662,19 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         _cachedDMI = null;
         _cachedPixels = null;
         _cachedBlendSource = null;
+    }
+
+    /// <summary>Copies rows of pixels (the image's size, rows top down) into the image</summary>
+    private static void CopyIntoImage(Image<Rgba32> image, Rgba32[] pixels) {
+        if (image.DangerousTryGetSinglePixelMemory(out var memory)) {
+            pixels.AsSpan(0, image.Width * image.Height).CopyTo(memory.Span);
+            return;
+        }
+
+        image.ProcessPixelRows(accessor => {
+            for (int row = 0; row < accessor.Height; row++)
+                pixels.AsSpan(row * accessor.Width, accessor.Width).CopyTo(accessor.GetRowSpan(row));
+        });
     }
 
     private static int Mod(int value, int divisor) {
@@ -668,10 +789,11 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
             int x = atlasFrame % frameColumns * Width;
             int y = atlasFrame / frameColumns * Height;
 
-            newFrames[frameIndex] = new ParsedDMIFrame {X = x, Y = y, Delay = frame.DMIFrame.Delay};
+            newFrames[frameIndex] = new ParsedDMIFrame {X = x, Y = y, Delay = frame.Delay};
+            // First: a lazy frame is made here, and that draws frames of another icon in the scratch
+            Image<Rgba32>? image = frame.Image;
             Array.Clear(framePixels);
 
-            Image<Rgba32>? image = frame.Image;
             if (image != null) {
                 // BYOND does not resize a frame of a different size.
                 // It keeps the bottom left corner and clips what is outside.
