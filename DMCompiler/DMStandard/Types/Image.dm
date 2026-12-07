@@ -13,7 +13,7 @@
 	var/gender = "neuter"
 	var/glide_size = 0
 	var/infra_luminosity = 0
-	var/invisibility
+	var/invisibility = 0
 	var/list/filters = list()
 	var/layer = FLOAT_LAYER
 	var/luminosity = 0
@@ -45,12 +45,12 @@
 	var/list/underlays = null
 	var/tmp/list/verbs
 
-	var/tmp/x
-	var/tmp/y
-	var/tmp/z
+	var/tmp/x = 0
+	var/tmp/y = 0
+	var/tmp/z = 0
 	var/list/vis_contents
 
-	var/dir
+	var/dir = SOUTH
 	var/icon
 	var/icon_state
 
