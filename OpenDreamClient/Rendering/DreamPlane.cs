@@ -76,7 +76,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     /// icons straight into the render target gives the same pixels, with no main image, margin and copy pass.
     /// </summary>
     private bool DrawsDirect() {
-        if (_temporaryRenderTarget == null || Master == null || !Enabled || (DreamViewOverlay.PerfExpFlags & 64) != 0)
+        if (_temporaryRenderTarget == null || Master == null || !Enabled)
             return false;
         if (Master.MainIcon?.Appearance?.Filters.Length is > 0 && !Master.NoFilters)
             return false;

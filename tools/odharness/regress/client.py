@@ -1271,17 +1271,16 @@ def run_holdframes(case, golden):
     (the mouse map of the last drawn frame stays). (b) Each kind of change shows: verb go makes one change of each
     kind, each on its own tiles, 0.1 s apart, while the client films the window (framedump); the different pictures
     in each change's place are counted: a screen object, maptext, a plane master, animate(), a glide, an icon_state
-    animation, particles, and a mouse-over (MouseEntered sets a colour). With every frame held (TEMP cvar
-    opendream.perf_exp 2) all fail. (c) PERF-7: one white frame under three colour matrices and an alpha shows red,
-    green, blue and 50% grey, left to right: the coloured image of a frame is shared only by the same matrix."""
+    animation, particles, and a mouse-over (MouseEntered sets a colour). With every frame held (a test build) all 8
+    failed. (c) PERF-7: one white frame under three colour matrices and an alpha shows red, green, blue and 50% grey,
+    left to right: the coloured image of a frame is shared only by the same matrix (with the matrix left out of the
+    key, all showed red)."""
     from PIL import Image
     p = Probe("odprobe", timeout=20)
     odh("scene", case, 320, 320, "--od-only", "--wait", 0, "--cvar", p.cvar)
     errors = []
     try:
         s = p.wait_ready()
-        if os.environ.get("ODH_PERF_EXP"):  # TEMP
-            p.set_cvar("opendream.perf_exp", os.environ["ODH_PERF_EXP"])
         rects = {}
         for name in ("box", "text", "planed", "anim", "walker", "blink", "sparks", "hover", "tint red"):
             got = [x for x in p.find(s, name=name) if x["w"] and not x["maptext"]]
