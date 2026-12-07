@@ -430,6 +430,8 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
 
     private void ResourceReceived(int resourceId, byte[] resourceData) {
         var message = (ResourceId: resourceId, ResourceData: resourceData);
+        // A file can change the picture with no change of look (an icon file updated in place)
+        OpenDreamClient.Rendering.DreamViewOverlay.RequestRedraw();
         if (_loadingResources.ContainsKey(message.ResourceId)) {
             LoadingResourceEntry entry = _loadingResources[message.ResourceId];
             DreamResource resource;

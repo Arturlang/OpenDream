@@ -28,6 +28,7 @@ internal sealed partial class ContextMenuItem : Control {
         // A KEEP_TOGETHER atom (a TGMC human) gets its whole look from the next frame
         _icon = icon;
         icon.MenuSnapshotRequested = true;
+        DreamViewOverlay.RequestRedraw();
     }
 
     private readonly DreamIcon _icon;

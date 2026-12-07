@@ -1,0 +1,211 @@
+using OpenDreamClient.Interface;
+using OpenDreamClient.Rendering.Particles;
+using OpenDreamShared.Dream;
+using Robust.Client.Graphics;
+using Matrix3x2 = System.Numerics.Matrix3x2;
+
+namespace OpenDreamClient.Rendering;
+
+/// <summary>
+/// Hold of unchanged map frames. When the sprites of a frame are the same as those of the last drawn frame (same icons,
+/// looks, icon animation frames, places, colours, transforms, order) and nothing else that feeds the picture changed,
+/// the map is not drawn again: the last image goes to the screen. The mouse map and its sprites stay from that frame.
+/// </summary>
+internal sealed partial class DreamViewOverlay {
+    /// <summary>Changes the picture can have that the sprites do not show (a file updated in place, fonts)</summary>
+    private static int _redrawEpoch;
+
+    /// <summary>The next frame of the map is drawn in full</summary>
+    public static void RequestRedraw() => _redrawEpoch++;
+
+    /// <summary>A frame is drawn at least this often, also if nothing changed</summary>
+    private static readonly TimeSpan MaxHold = TimeSpan.FromSeconds(1);
+
+    private readonly record struct ViewKey(Box2 WorldAABB, Vector2i ViewportSize, string? MapControlId, int Epoch,
+        bool MouseMap, bool ScreenOverlay, int DebugPlane, bool DebugPlaneAlpha, int IconSize);
+
+    /// <summary>What a sprite draws. Icons and looks are compared by reference: a new look is a new frame.</summary>
+    private struct SpriteKey {
+        public DreamIcon? Icon;
+        public ImmutableAppearance? Appearance;
+        public object? Dmi;
+        public Texture? TextureOverride;
+        public int Frame;
+        public string? IconState;
+        public AtomDirection Dir;
+        public Vector2 Position;
+        public int Plane;
+        public float Layer;
+        public bool IsScreen, NoFilters, Background, GroupMember;
+        public Color Color;
+        public ColorMatrix Matrix;
+        public float Alpha;
+        public Matrix3x2 Transform;
+        public string? RenderSource, RenderTarget, Maptext;
+        public Vector2i? MaptextSize;
+        public AppearanceFlags Flags;
+        public BlendMode Blend;
+        public MouseOpacity MouseOpacity;
+        public EntityUid ClickUid;
+        public int RepeatX, RepeatY;
+
+        public readonly bool Same(in SpriteKey o) =>
+            ReferenceEquals(Icon, o.Icon) && ReferenceEquals(Appearance, o.Appearance) && ReferenceEquals(Dmi, o.Dmi) &&
+            ReferenceEquals(TextureOverride, o.TextureOverride) && Frame == o.Frame && IconState == o.IconState &&
+            Dir == o.Dir && Position == o.Position && Plane == o.Plane && Layer.Equals(o.Layer) &&
+            IsScreen == o.IsScreen && NoFilters == o.NoFilters && Background == o.Background &&
+            GroupMember == o.GroupMember && Color == o.Color && Matrix.Equals(in o.Matrix) && Alpha.Equals(o.Alpha) &&
+            Transform == o.Transform && RenderSource == o.RenderSource && RenderTarget == o.RenderTarget &&
+            Maptext == o.Maptext && MaptextSize == o.MaptextSize && Flags == o.Flags && Blend == o.Blend &&
+            MouseOpacity == o.MouseOpacity && ClickUid == o.ClickUid && RepeatX == o.RepeatX && RepeatY == o.RepeatY;
+    }
+
+    private List<SpriteKey> _drawnKeys = new();
+    private List<SpriteKey> _frameKeys = new();
+    private ViewKey? _drawnView;
+    private TimeSpan _lastFullDraw;
+
+    /// <summary>The sprites of the last drawn frame: the mouse map points at them, so they are not given out again</summary>
+    private readonly List<RendererMetaData> _drawnMetaData = new();
+
+    /// <summary>This frame showed the last image again</summary>
+    private bool _heldThisFrame;
+
+    /// <summary>Frames held and drawn in full, since the client started (test probe)</summary>
+    public static int FramesHeld, FramesRendered;
+
+    /// <summary>
+    /// True when the frame can show the last image: the same sprites and view, nothing that moves by itself (particles,
+    /// a flick), no probe request that needs a drawn frame. Call after the sprites are collected and sorted.
+    /// </summary>
+    private bool CanHoldFrame(Vector2i viewportSize, Box2 worldAABB, string? mapControlId) {
+        var exp = _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.PerfExp);
+        var view = new ViewKey(worldAABB, viewportSize, mapControlId, _redrawEpoch, MouseMapRenderEnabled,
+            ScreenOverlayEnabled, _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugPlane),
+            _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugPlaneAlpha), IconSize);
+
+        _frameKeys.Clear();
+        // The probe's framewatch and screen read the sprites as drawn: those frames are drawn
+        var holdable = (exp & 1) != 0 && !ProbeSnapshotRequested && ProbeWatchFramesLeft == 0 && _baseRenderTarget != null &&
+                       _baseRenderTarget.Size == viewportSize && _gameTiming.RealTime - _lastFullDraw < MaxHold;
+        foreach (var sprite in _spriteContainer) {
+            if (!AddKey(sprite, false))
+                holdable = false;
+            if (sprite.KeepTogetherGroup == null)
+                continue;
+
+            foreach (var member in sprite.KeepTogetherGroup) {
+                if (!AddKey(member, true))
+                    holdable = false;
+            }
+        }
+
+        foreach (var plane in Planes.Values) {
+            if (!plane.Enabled)
+                holdable = false;
+        }
+
+        if ((exp & 2) != 0) // Test of the tests: a frame that should change is held
+            holdable = _drawnView != null && _baseRenderTarget?.Size == viewportSize;
+        else if (holdable) {
+            if (_drawnView != view)
+                NoteWhy(_drawnView?.WorldAABB != view.WorldAABB ? "view:aabb" : _drawnView?.Epoch != view.Epoch ? "view:epoch" : "view:other");
+            holdable = _drawnView == view && SameKeys();
+        } else
+            NoteWhy("volatile");
+
+        if (holdable)
+            return true;
+
+        _drawnView = view;
+        (_drawnKeys, _frameKeys) = (_frameKeys, _drawnKeys);
+        _lastFullDraw = _gameTiming.RealTime;
+        return false;
+    }
+
+    private bool SameKeys() {
+        if (_frameKeys.Count != _drawnKeys.Count) {
+            NoteWhy("count");
+            return false;
+        }
+
+        for (var i = 0; i < _frameKeys.Count; i++) {
+            if (!_frameKeys[i].Same(_drawnKeys[i])) {
+                if (_configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugRenderPerf)) {
+                    var a = _frameKeys[i];
+                    var b = _drawnKeys[i];
+                    var field = !ReferenceEquals(a.Icon, b.Icon) ? "icon" : !ReferenceEquals(a.Appearance, b.Appearance) ? "look"
+                        : a.Frame != b.Frame ? "frame" : a.Position != b.Position ? "pos" : a.Transform != b.Transform ? "transform"
+                        : a.Color != b.Color || a.Alpha != b.Alpha ? "color" : "other";
+                    NoteWhy(field + ":" + a.Appearance?.Name + "/" + a.IconState);
+                }
+
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // TEMP diagnostics
+    public static readonly Dictionary<string, int> HoldWhy = new();
+
+    private static void NoteWhy(string why) {
+        HoldWhy[why] = HoldWhy.GetValueOrDefault(why) + 1;
+    }
+
+    /// <summary>Adds the sprite's key; false when the sprite changes by itself from frame to frame</summary>
+    private bool AddKey(RendererMetaData sprite, bool groupMember) {
+        var icon = sprite.MainIcon;
+        _frameKeys.Add(new SpriteKey {
+            Icon = icon,
+            Appearance = icon?.Appearance,
+            Dmi = icon?.DMI,
+            TextureOverride = sprite.TextureOverride,
+            Frame = icon?.AnimationFrame ?? 0,
+            IconState = icon?.IconState,
+            Dir = icon?.Direction ?? default,
+            Position = sprite.Position,
+            Plane = sprite.Plane,
+            Layer = sprite.Layer,
+            IsScreen = sprite.IsScreen,
+            NoFilters = sprite.NoFilters,
+            Background = sprite.IsBackgroundLayer,
+            GroupMember = groupMember,
+            Color = sprite.ColorToApply,
+            Matrix = sprite.ColorMatrixToApply,
+            Alpha = sprite.AlphaToApply,
+            Transform = sprite.TransformToApply,
+            RenderSource = sprite.RenderSource,
+            RenderTarget = sprite.RenderTarget,
+            Maptext = sprite.Maptext,
+            MaptextSize = sprite.MaptextSize,
+            Flags = sprite.AppearanceFlags,
+            Blend = sprite.BlendMode,
+            MouseOpacity = sprite.MouseOpacity,
+            ClickUid = sprite.ClickUid,
+            RepeatX = sprite.RepeatX,
+            RepeatY = sprite.RepeatY
+        });
+
+        return sprite.Particles == null && sprite.Flick == null;
+    }
+
+    /// <summary>
+    /// End of frame: the sprites of a drawn frame are kept until the next drawn frame (the mouse map holds them); those
+    /// of a held frame go back to the pool.
+    /// </summary>
+    private void ReturnMetaData() {
+        if (!_heldThisFrame) {
+            foreach (var kept in _drawnMetaData)
+                _rendererMetaDataRental.Push(kept);
+            _drawnMetaData.Clear();
+            while (_rendererMetaDataToReturn.Count > 0)
+                _drawnMetaData.Add(_rendererMetaDataToReturn.Pop());
+            return;
+        }
+
+        while (_rendererMetaDataToReturn.Count > 0)
+            _rendererMetaDataRental.Push(_rendererMetaDataToReturn.Pop());
+    }
+}

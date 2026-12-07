@@ -108,6 +108,9 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<int> ParticlePool =
         CVarDef.Create("opendream.particle_pool", 8, CVar.CLIENTONLY | CVar.ARCHIVE);
 
+    /// <summary>TEMP (agent gpu2 A/B): bit 1 holds unchanged map frames; bit 2 forces a hold always (test of the tests)</summary>
+    public static readonly CVarDef<int> PerfExp =
+        CVarDef.Create("opendream.perf_exp", 1, CVar.CLIENTONLY);
 
     /// <summary>
     /// Logs what the mouse map actually registers each second: which planes were

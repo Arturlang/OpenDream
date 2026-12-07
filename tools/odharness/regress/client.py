@@ -100,7 +100,7 @@ def server_log():
 # the next case's server starts beside it (odh.py scene-prestart): it loads its json and runs no DM code until that
 # case asks for it, so the scene starts as before, less the 0.8 s of a server start. Not while a SOLO case runs:
 # those measure frames or times, and a server start takes CPU.
-SOLO = {"fpscap", "movelag", "slowball", "animstart", "parallax", "planeswap", "relayswap", "parallelstart",
+SOLO = {"fpscap", "holdframes", "movelag", "slowball", "animstart", "parallax", "planeswap", "relayswap", "parallelstart",
         "browsersc", "soundcheck", "statusbubble", "newlookanim", "inputkeys", "animloop", "preloadslow",
         "floatlayers", "easing", "tgmacros"}
 PLAN_FILE = OUT / "scene_plan.json"
@@ -1262,6 +1262,72 @@ def run_particlecolor(case, golden):
         if lit < 500 or red < lit * 0.8:
             fails.append(f"{case}: puff ({name}) has {red} red of {lit} lit pixels")
     return fails
+
+
+def run_holdframes(case, golden):
+    """PERF-6: a map frame that cannot differ from the last drawn one is not drawn again; the last image is shown.
+    (a) A still map (scenes/holdframes): map frames drawn in full over 2 s from the probe's status, at most 4 (one a
+    second at least), with 60 frames a second shown; before, every frame was drawn. A pick after the hold still finds
+    the atom (the mouse map of the last drawn frame stays). (b) Each kind of change shows in the window: the client
+    films the window (framedump) and counts the different pictures. animate(), an icon_state animation, a glide,
+    particles, a screen object, maptext, a plane master and a mouse-over (MouseEntered sets a colour). A frame held
+    when it should change (TEMP cvar opendream.perf_exp 2 holds every frame) fails each of them."""
+    import threading
+    p = Probe("odprobe", timeout=20)
+    odh("scene", case, 320, 320, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    errors = []
+    try:
+        s = p.wait_ready()
+        if os.environ.get("ODH_PERF_EXP"):  # TEMP
+            p.set_cvar("opendream.perf_exp", os.environ["ODH_PERF_EXP"])
+        things = [x for x in p.find(s, icon_state="thing") if x["w"]]
+        if not things:
+            return [f"{case}: the thing sprite is not in the probe screen dump"]
+        t = things[0]
+        centre = (t["x"] + t["w"] / 2, t["y"] + t["h"] / 2)
+        p.command("reset")
+        time.sleep(1)
+        a, t0 = p.send("status"), time.time()
+        time.sleep(2)
+        b = p.send("status")
+        secs = time.time() - t0
+        shown, drawn = b["frames"] - a["frames"], b["frames_rendered"] - a["frames_rendered"]
+        print(f"  {case}: still map: {shown} frames shown, {drawn} drawn in full in {secs:.1f} s")
+        if shown < 40 or drawn > 4:
+            errors.append(f"{case}: still map: {drawn} of {shown} frames drawn in full in {secs:.1f} s, want 4 or less")
+        got = p.pick(*centre).get("name")
+        if got != "thing":
+            errors.append(f"{case}: pick after the hold gave {got}, want thing")
+
+        def film(command, want, hover=False):
+            p.command("reset")
+            time.sleep(0.6)
+            if hover:
+                dump = {}
+                th = threading.Thread(target=lambda: dump.update(p.framedump(100, 100)))
+                th.start()
+                time.sleep(0.4)
+                p.hover(*centre)
+                th.join()
+            else:
+                p.command(command)
+                if command == "step-iconanim":
+                    time.sleep(0.5)
+                dump = p.framedump(100, 100)
+            kept = int(dump.get("kept", 0))
+            print(f"  {case}: {command}: {kept} different pictures in {dump.get('frames')} frames, "
+                  f"{float(dump.get('ms', 0)):.0f} ms")
+            if kept < want:
+                errors.append(f"{case}: {command}: {kept} different pictures in {dump.get('frames')} frames, want "
+                              f"{want} or more")
+
+        for command, want in (("step-animate", 4), ("step-iconanim", 4), ("step-glide", 3), ("step-particles", 4),
+                              ("step-screen", 2), ("step-maptext", 2), ("step-plane", 2)):
+            film(command, want)
+        film("hover", 2, hover=True)
+    except ProbeError as e:
+        errors.append(f"{case}: probe: {e}")
+    return errors
 
 
 def run_fpscap(case, golden):
@@ -4244,7 +4310,7 @@ def run_blurplane(case, golden):
     return fails
 
 
-CASES = {"fpscap": run_fpscap, "sharedparticles": run_sharedparticles, "hiddenbrowser": run_hiddenbrowser, "outlinelag": run_outlinelag, "holoscan": run_holoscan, "particlecolor": run_particlecolor,
+CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": run_sharedparticles, "hiddenbrowser": run_hiddenbrowser, "outlinelag": run_outlinelag, "holoscan": run_holoscan, "particlecolor": run_particlecolor,
          "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim, "zoomnormal": run_zoomnormal,
          "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim, "soundcheck": run_soundcheck,
          "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart, "filteranim": run_filteranim,

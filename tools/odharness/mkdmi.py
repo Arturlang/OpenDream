@@ -1,8 +1,9 @@
 """Write a DMI (a PNG plus the BYOND zTXt "Description" chunk) of solid-colour states.
 
-  python -I mkdmi.py out.dmi WxH state=#RRGGBB[AA] [state2=#...]
+  python -I mkdmi.py out.dmi WxH state=#RRGGBB[AA] [state2=#...] [anim=#RRGGBB/#RRGGBB/...]
 
-Each state is one frame, one direction; states are laid out left to right.
+Each state has one direction. A state with colours split by "/" is animated: one frame a colour, 1 tick (0.1 s)
+each, looped. Frames are laid out left to right.
 """
 import struct, sys, zlib
 
@@ -13,16 +14,21 @@ def chunk(kind, data):
 
 
 def write_dmi(path, w, h, states):
-    width = w * len(states)
+    """states: [(name, colour or [colours])]"""
+    states = [(n, c if isinstance(c, list) else [c]) for n, c in states]
+    frames = [c for _, cs in states for c in cs]
+    width = w * len(frames)
     rows = []
     for y in range(h):
         row = bytearray([0])
-        for _, (r, g, b, a) in states:
+        for r, g, b, a in frames:
             row += bytes([r, g, b, a]) * w
         rows.append(bytes(row))
     desc = "# BEGIN DMI\nversion = 4.0\n" + f"\twidth = {w}\n\theight = {h}\n"
-    for name, _ in states:
-        desc += f'state = "{name}"\n\tdirs = 1\n\tframes = 1\n'
+    for name, cs in states:
+        desc += f'state = "{name}"\n\tdirs = 1\n\tframes = {len(cs)}\n'
+        if len(cs) > 1:
+            desc += "\tdelay = " + ",".join("1" for _ in cs) + "\n"
     desc += "# END DMI\n"
     png = b"\x89PNG\r\n\x1a\n"
     png += chunk(b"IHDR", struct.pack(">IIBBBBB", width, h, 8, 6, 0, 0, 0))
@@ -42,5 +48,10 @@ def parse_color(c):
 if __name__ == "__main__":
     out, size, *specs = sys.argv[1:]
     w, h = map(int, size.lower().split("x"))
-    write_dmi(out, w, h, [(s.split("=")[0], parse_color(s.split("=")[1])) for s in specs])
+    states = []
+    for s in specs:
+        name, colours = s.split("=")
+        cs = [parse_color(c) for c in colours.split("/")]
+        states.append((name, cs if len(cs) > 1 else cs[0]))
+    write_dmi(out, w, h, states)
     print(f"wrote {out}: {len(specs)} states at {w}x{h}")
