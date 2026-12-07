@@ -43,7 +43,24 @@ public sealed class DMFLexer(string source, bool urlDecode = false) {
 
     private bool AtEndOfSource => _currentSourceIndex >= source.Length;
 
+    /// <summary>A "?" came and its ":" did not yet</summary>
+    private bool _ternaryOpen;
+
+    /// <summary>The last token was a value</summary>
+    private bool _afterValue;
+
     public Token NextToken() {
+        bool afterValue = _afterValue;
+        var token = ReadToken(afterValue);
+        _afterValue = token.Type == TokenType.Value;
+        if (token.Type == TokenType.Ternary)
+            _ternaryOpen = true;
+        else if (token.Type == TokenType.Colon)
+            _ternaryOpen = false;
+        return token;
+    }
+
+    private Token ReadToken(bool afterValue) {
         char c = GetCurrent();
         bool afterEquals = _afterEquals;
         _afterEquals = false;
@@ -105,8 +122,10 @@ public sealed class DMFLexer(string source, bool urlDecode = false) {
                 Advance();
                 return new(TokenType.Ternary, c);
             }
-            // If _parsingAttributeName is true, we're parsing ":[type].whatever"
-            case ':' when _parsingAttributeName == false: {
+            // If _parsingAttributeName is true, we're parsing ":[type].whatever". But a ":" just after the value of a
+            // ternary's statement is its else: "input.focus=true?map.focus=true:input.focus=true" (TGMC's Tab macro).
+            case ':' when _parsingAttributeName == false || (_ternaryOpen && afterValue): {
+                _parsingAttributeName = true;
                 Advance();
                 return new(TokenType.Colon, c);
             }

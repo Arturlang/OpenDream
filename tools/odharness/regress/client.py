@@ -237,6 +237,20 @@ def run_tgmacros(case, golden):
         f.seek(log_from)
         client_log = f.read().decode("utf-8", "replace")
     fails += [f"{case}: {ln.strip()[:150]}" for ln in client_log.splitlines() if "Invalid keybind" in ln]
+
+    # T69: TGMC's Tab macro ".winset "input.focus=true?map.focus=true:input.focus=true"" moves the keyboard from the
+    # map to the input bar and back. OD read the ":" of the ternary as a ":type" control id (so no else), and the
+    # bar took Tab for completion, so the macro did not run while it had the keyboard.
+    p = Probe("odprobe")
+    try:
+        got = []
+        for _ in range(3):
+            p.send("keycombo", "Tab")
+            got.append(p.focus().get("focus"))
+        if got != ["mainwindow.input", None, "mainwindow.input"]:
+            fails.append(f"{case}: T69: focus after Tab, Tab, Tab: {got}, want the input bar, the map, the input bar")
+    except ProbeError as e:
+        fails.append(f"{case}: T69: probe: {e}")
     return fails
 
 

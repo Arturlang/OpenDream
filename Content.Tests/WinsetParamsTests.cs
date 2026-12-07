@@ -38,6 +38,23 @@ public sealed class WinsetParamsTests : ContentUnitTest {
         });
     }
 
+    /// <summary>TGMC's Tab macro: "input.focus=true?map.focus=true:input.focus=true" (T69)</summary>
+    [Test]
+    public void TernaryWinset() {
+        var parser = new DMFParser(new DMFLexer("input.focus=true?map.focus=true:input.focus=true"), IoCManager.Resolve<ISerializationManager>());
+        var winSets = parser.GlobalWinSet();
+        Assert.That(parser.Errors, Is.Empty);
+        Assert.That(winSets, Has.Count.EqualTo(1));
+        var w = winSets[0];
+        Assert.Multiple(() => {
+            Assert.That((w.Element, w.Attribute, w.Value), Is.EqualTo(("input", "focus", "true")));
+            Assert.That(w.TrueStatements, Has.Count.EqualTo(1));
+            Assert.That((w.TrueStatements![0].Element, w.TrueStatements[0].Attribute, w.TrueStatements[0].Value), Is.EqualTo(("map", "focus", "true")));
+            Assert.That(w.FalseStatements, Has.Count.EqualTo(1));
+            Assert.That((w.FalseStatements![0].Element, w.FalseStatements[0].Attribute, w.FalseStatements[0].Value), Is.EqualTo(("input", "focus", "true")));
+        });
+    }
+
     /// <summary>An encoded "&" (%26) and an "&" in quotes stay in the value.</summary>
     [Test]
     public void AmpersandInValueStays() {
