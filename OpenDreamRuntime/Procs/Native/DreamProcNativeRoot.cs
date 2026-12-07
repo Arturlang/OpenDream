@@ -1133,6 +1133,104 @@ internal static class DreamProcNativeRoot {
         return new(stepLoc);
     }
 
+    private static readonly AtomDirection[] ClockwiseDirs = [
+        AtomDirection.North, AtomDirection.Northeast, AtomDirection.East, AtomDirection.Southeast,
+        AtomDirection.South, AtomDirection.Southwest, AtomDirection.West, AtomDirection.Northwest
+    ];
+
+    /// <summary>
+    /// get_step_away() as BYOND 516 does it (headless checks, PARITY-2): the step straight away from Trg. When a dense
+    /// Ref cannot go there (a dense turf or dense movable), the steps 45, 90, 135 and 180 degrees off are tried in
+    /// that order, a random one of each free pair. Only density counts; no Enter() or Cross() is called.
+    /// Max: 1 to 32767 is the most distance at which a step is still given; under 1 or not a number is
+    /// world.view + 1; 32768 and more give null. A Trg that is not an atom on the map counts as straight south.
+    /// </summary>
+    [DreamProc("get_step_away")]
+    [DreamProcParameter("Ref", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("Trg", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("Max", Type = DreamValueTypeFlag.Float)]
+    public static DreamValue NativeProc_get_step_away(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "Ref").TryGetValueAsDreamObject<DreamObjectAtom>(out var refAtom) ||
+            refAtom is DreamObjectArea || refAtom.Deleted)
+            return DreamValue.Null;
+
+        var loc = bundle.AtomManager.GetAtomPosition(refAtom);
+        if (loc.Z == 0)
+            return DreamValue.Null;
+
+        int limit;
+        if (bundle.GetArgument(2, "Max").TryGetValueAsFloat(out var max) && max >= 1) {
+            if (max >= 32768)
+                return DreamValue.Null;
+            limit = (int)max;
+        } else {
+            var view = bundle.DreamManager.WorldInstance.DefaultView;
+            limit = (Math.Max(view.Width, view.Height) - 1) / 2 + 1; // Not checked on BYOND for a "WxH" view
+
+        }
+
+        AtomDirection away;
+        int dist;
+        if (bundle.GetArgument(1, "Trg").TryGetValueAsDreamObject<DreamObjectAtom>(out var trgAtom) &&
+            trgAtom is not DreamObjectArea && bundle.AtomManager.GetAtomPosition(trgAtom) is var dest && dest.Z != 0) {
+            away = DreamProcNativeHelpers.GetDir(dest, loc); // The z-level does not count
+            dist = Math.Max(Math.Abs(dest.X - loc.X), Math.Abs(dest.Y - loc.Y));
+        } else {
+            away = AtomDirection.North;
+            dist = loc.Y;
+        }
+
+        if (dist > limit)
+            return DreamValue.Null;
+
+        bool moverDense = refAtom.TryGetVariable("density", out var density) && density.IsTruthy();
+        density.Dispose();
+
+        // The turf one step in dir, or null when it is off the map or blocked for Ref
+        var atomManager = bundle.AtomManager;
+        var mapManager = bundle.MapManager;
+        DreamObjectTurf? Free(AtomDirection dir) {
+            var turf = DreamProcNativeHelpers.GetStep(atomManager, mapManager, refAtom, dir);
+            if (turf == null || !moverDense)
+                return turf;
+            if (turf.IsDense)
+                return null;
+            if (!mapManager.TryGetCellAt((turf.X, turf.Y), turf.Z, out var cell))
+                return turf;
+            foreach (var movable in cell.Movables) {
+                if (movable == refAtom || !movable.TryGetVariable("density", out var d))
+                    continue;
+                using (d)
+                    if (d.IsTruthy())
+                        return null;
+            }
+
+            return turf;
+        }
+
+        int start = Array.IndexOf(ClockwiseDirs, away);
+        if (start < 0) { // Same tile: any of the 8, at random
+            var free = new List<DreamObjectTurf>(8);
+            foreach (var dir in ClockwiseDirs)
+                if (Free(dir) is { } t)
+                    free.Add(t);
+            return free.Count == 0 ? DreamValue.Null : new(free[bundle.DreamManager.Random.Next(free.Count)]);
+        }
+
+        if (Free(away) is { } straight)
+            return new(straight);
+        for (int off = 1; off <= 4; off++) {
+            var a = Free(ClockwiseDirs[(start + off) % 8]);
+            var b = off < 4 ? Free(ClockwiseDirs[(start - off + 8) % 8]) : null;
+            if (a != null && b != null)
+                return new(bundle.DreamManager.Random.Next(2) == 0 ? a : b);
+            if (a != null || b != null)
+                return new(a ?? b);
+        }
+
+        return DreamValue.Null;
+    }
+
     [DreamProc("get_steps_to")]
     [DreamProcParameter("Ref", Type = DreamValueTypeFlag.DreamObject)]
     [DreamProcParameter("Trg", Type = DreamValueTypeFlag.DreamObject)]
