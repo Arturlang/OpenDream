@@ -429,9 +429,10 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         if (e.StartAppearanceId is { } startId)
             _appearances.TryGetValue(startId, out startAppearance);
 
-        // A new atom animated in the tick it was made (alpha = 0, then animate(alpha = 255)): the end can be a look
-        // the client has while the atom's own look is still on its way. Wait for the start
-        if (startAppearance == null && sprite.Icon.Appearance == null && e.StartAppearanceId is { } waitId) {
+        // Wait for the start look. A new atom animated in the tick it was made: its own look can still be on its way.
+        // The server sends new looks in their own message, so under lag the event can come first (MISC-19): with no
+        // start, the step started from the end look, animated nothing, and the atom jumped to its end (a tile)
+        if (startAppearance == null && e.StartAppearanceId is { } waitId) {
             missing = waitId;
             return false;
         }
