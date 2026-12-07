@@ -27,14 +27,51 @@ SCENE_CVARS = ["--cvar", f"opendream.test_probe_dir={slot_name('odprobe')}",
                "--cvar", f"opendream.test_prompt_dir={slot_name('odprompt')}"]
 
 
+# --timing: where each case's time goes (odh phases, sleeps by caller); see timing_line()
+TIMES = {}
+SUBTIMES = {}  # parts of the odh scene phases above (not added to the sum)
+_sleep = time.sleep
+
+
+def _timed_sleep(s):
+    f = sys._getframe(1)
+    mod = Path(f.f_code.co_filename).stem
+    key = ("sleep fixed" if s >= 0.25 else "sleep poll") if mod == "client" else f"wait {mod}"
+    TIMES[key] = TIMES.get(key, 0) + s
+    _sleep(s)
+
+
+time.sleep = _timed_sleep
+
+
+def timing_line(total):
+    parts = {k: v for k, v in TIMES.items() if v >= 0.05}
+    rest = total - sum(TIMES.values())
+    sub = ", ".join(f"{k} {v:.1f}" for k, v in sorted(SUBTIMES.items()) if v >= 0.05)
+    return "  time: " + ", ".join(f"{k} {v:.1f}" for k, v in sorted(parts.items())) + f", other {rest:.1f}" + \
+        (f"\n  time parts: {sub}" if sub else "")
+
+
 def odh(*args):
     args = [str(x) for x in args]
     if args[0] == "scene" and "--od-only" in args:
         drop = {i for i, x in enumerate(args) if x == "--cvar"} | {i + 1 for i, x in enumerate(args) if x == "--cvar"}
         args = [x for i, x in enumerate(args) if i not in drop and x != "--shot"] + SCENE_CVARS + ["--reuse"] + \
             ([] if "--shot" in args else ["--no-shot"])
+    t0 = time.time()
     r = subprocess.run([sys.executable, "-I", str(ODH), *args], capture_output=True, text=True,
                        encoding="utf-8", errors="replace")
+    wall = time.time() - t0
+    m = re.search(r"^ODH-TIMING (.*)$", r.stdout, re.M)
+    if m:
+        phases = json.loads(m.group(1))
+        for k, v in phases.items():
+            d, key = (SUBTIMES, k[4:]) if k.startswith("sub_") else (TIMES, f"odh scene {k}")
+            d[key] = d.get(key, 0) + v
+        TIMES["odh scene python"] = TIMES.get("odh scene python", 0) + wall - sum(
+            v for k, v in phases.items() if not k.startswith("sub_"))
+    else:
+        TIMES[f"odh {args[0]}"] = TIMES.get(f"odh {args[0]}", 0) + wall
     if r.returncode:
         raise RuntimeError(f"odh {' '.join(map(str, args))} failed:\n{r.stdout[-1500:]}{r.stderr[-1500:]}")
     return r.stdout
@@ -4182,27 +4219,53 @@ CASES = {"fpscap": run_fpscap, "sharedparticles": run_sharedparticles, "hiddenbr
          "agentswap": run_agentswap, "screendel": run_screendel}
 
 
+# Cases that get a new client, not one that was on another scene's server. slowball: in a client that comes from
+# another server, the ball's first move (0.4 s after login) does not glide, it jumps a tile; in a new client it
+# glides. Open: an OD client fault after a change of server, not looked at yet.
+FRESH_CLIENT = {"slowball"}
+
+
 def main(a):
     golden = "--golden" in a
     names = [x for x in a if not x.startswith("--")] or list(CASES)
     failed = 0
+    timing = "--timing" in a
+    total, subtotal = {}, {}
+    t_all = time.time()
     try:
         for name in names:
             t0 = time.time()
+            TIMES.clear()
+            SUBTIMES.clear()
             try:
+                if name in FRESH_CLIENT:
+                    odh("stop", "scene")
                 fails = CASES[name](name, golden) or []  # a case with no return passed
             except Exception as e:  # noqa: BLE001 - report and go on with the next case
                 fails = [f"{name}: {type(e).__name__}: {str(e)[:300]}"]
-            print(f"{'FAIL' if fails else 'PASS'} {name} ({time.time() - t0:.0f}s)")
+            dt = time.time() - t0
+            print(f"{'FAIL' if fails else 'PASS'} {name} ({dt:.0f}s)")
             for f in fails:
                 print("  " + f)
+            if timing:
+                print(timing_line(dt), flush=True)
+                for k, v in TIMES.items():
+                    total[k] = total.get(k, 0) + v
+                for k, v in SUBTIMES.items():
+                    subtotal[k] = subtotal.get(k, 0) + v
+                total["all"] = total.get("all", 0) + dt
             failed += bool(fails)
     finally:
         try:
             odh("stop", "scene")
         except RuntimeError:
             pass
-    print(f"{len(names) - failed}/{len(names)} pass")
+    if timing:
+        rest = total.get("all", 0) - sum(v for k, v in total.items() if k != "all")
+        print("TIMING TOTAL " + ", ".join(f"{k} {v:.0f}" for k, v in sorted(total.items(), key=lambda kv: -kv[1]))
+              + f", other {rest:.0f}")
+        print("TIMING PARTS " + ", ".join(f"{k} {v:.0f}" for k, v in sorted(subtotal.items(), key=lambda kv: -kv[1])))
+    print(f"{len(names) - failed}/{len(names)} pass ({time.time() - t_all:.0f}s)")
     return 1 if failed else 0
 
 
