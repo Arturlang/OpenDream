@@ -19,6 +19,7 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
     [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private IAudioManager _audioManager = default!;
+    [Dependency] private Robust.Shared.Timing.IGameTiming _timing = default!;
     private AudioSystem? _audioSystem;
 
     // The one environment reverb (BYOND has one for all 3D sounds): its slot, its effect, and what it is now
@@ -69,6 +70,14 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
         logEntry.ChannelUsed = channel;
         logEntry.Replaced = ChannelPlaying(channel);
         StopChannel(channel);
+
+        // OpenAL has a fixed number of sources (OpenAL Soft: 256). In an explosion storm every sound past that
+        // failed and logged an error with a stack trace: the client drew 5 frames a second (MISC-29). As FMOD
+        // (BYOND) gives a voice to new sounds, the oldest auto channel sound stops.
+        if (!MakeRoomForSound()) {
+            logEntry.Mode = "no_voice";
+            return;
+        }
 
         var stream = sound.GetStream(format, _audioManager);
         if (stream == null) {
@@ -139,6 +148,12 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
             _audioSystem.SetState(source.Value.Entity, AudioState.Paused, component: source.Value.Component);
 
         _channels[channel - 1] = newChannel;
+        if (channel > SoundChannelLimit) {
+            if (_autoStarted.Count >= SoundChannelLimit)
+                _autoStarted.Dequeue(); // Long ended, in all likelihood
+            _autoStarted.Enqueue((channel, source.Value.Entity));
+        }
+
         SetEnvironment(soundData);
         SetReverbSend(newChannel);
         logEntry.Source = source;
@@ -198,6 +213,58 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
             on ? ch.RoomSend.Gain : 0f, ch.RoomSend.GainHF);
     }
 
+    /// <summary>From this many sources, each new sound stops the oldest auto channel sound</summary>
+    private const int SoftLiveSounds = 160;
+
+    /// <summary>Sources at most, below OpenAL Soft's 256 (the engine's own sounds use some): no new sound past it</summary>
+    private const int MaxLiveSounds = 224;
+
+    // Auto channels in the order their sounds started, with the source each had
+    private readonly Queue<(int Channel, EntityUid Source)> _autoStarted = new();
+    private int _droppedSounds;
+    private uint _stopsFrame;
+    private int _stopsNow, _stopsBefore;
+
+    /// <summary>False if there is no free source for a new sound</summary>
+    private bool MakeRoomForSound() {
+        // A stopped sound keeps its OpenAL source until its entity is deleted and the engine frees the source, a
+        // frame or two later: count the stops of this frame and the one before too
+        UpdateStopFrame();
+        var live = _stopsNow + _stopsBefore;
+        foreach (var ch in _channels) {
+            if (ch != null && !_entityManager.Deleted(ch.Source.Entity))
+                live++;
+        }
+
+        if (live >= SoftLiveSounds) {
+            while (_autoStarted.TryDequeue(out var oldest)) {
+                var ch = _channels[oldest.Channel - 1];
+                if (ch == null || ch.Source.Entity != oldest.Source || _entityManager.Deleted(ch.Source.Entity))
+                    continue; // Ended or replaced already
+
+                StopChannel(oldest.Channel); // Its source is free a frame or two later
+                break;
+            }
+        }
+
+        if (live < MaxLiveSounds)
+            return true;
+
+        if (_droppedSounds++ % 100 == 0)
+            _sawmill.Warning($"{live} sound sources in use: no source for a new sound ({_droppedSounds} dropped so far)");
+        return false;
+    }
+
+    private void UpdateStopFrame() {
+        var frame = _timing.CurFrame;
+        if (frame == _stopsFrame)
+            return;
+
+        _stopsBefore = frame == _stopsFrame + 1 ? _stopsNow : 0;
+        _stopsNow = 0;
+        _stopsFrame = frame;
+    }
+
     /// <summary>A source on the channel is still playing</summary>
     private bool ChannelPlaying(int channel) {
         var ch = _channels[channel - 1];
@@ -214,6 +281,11 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
 
     public void StopChannel(int channel) {
         ref DreamSoundChannel? ch = ref _channels[channel - 1];
+
+        if (ch != null && !_entityManager.Deleted(ch.Source.Entity)) {
+            UpdateStopFrame();
+            _stopsNow++;
+        }
 
         ch?.Stop();
         // This will null the corresponding index in the array.
@@ -285,15 +357,35 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
         }
 
         AddLog(msg.ResourceId.HasValue ? "message" : data.Channel == 0 ? "stop_all" : "stop", data);
+        int channel = data.Channel;
+        var numbered = channel is > 0 and <= SoundChannelLimit;
         if (msg.ResourceId.HasValue) {
-            _resourceManager.LoadResourceAsync<ResourceSound>(msg.ResourceId.Value,
-                sound => PlaySound(msg.SoundData, msg.Format!.Value, sound));
-        } else if (msg.SoundData.Channel == 0) { // No file on channel 0 stops all channels
+            // A sound whose file is still on the way plays when it comes. A later stop or sound on its channel, a
+            // stop of all channels or a disconnect makes it void: it played after them, over the newer sound
+            // (MISC-29; seen with lag, the file on the way)
+            var gen = numbered ? ++_channelGen[channel - 1] : 0;
+            var all = _allGen;
+            _resourceManager.LoadResourceAsync<ResourceSound>(msg.ResourceId.Value, sound => {
+                if (all != _allGen || numbered && gen != _channelGen[channel - 1]) {
+                    AddLog("void", data);
+                    return;
+                }
+
+                PlaySound(msg.SoundData, msg.Format!.Value, sound);
+            });
+        } else if (channel == 0) { // No file on channel 0 stops all channels
+            _allGen++;
             StopAllChannels();
         } else {
-            StopChannel(msg.SoundData.Channel);
+            if (numbered)
+                _channelGen[channel - 1]++;
+            StopChannel(channel);
         }
     }
+
+    // Counts of the stops and sounds sent to each numbered channel, and of the stops of all: see RxSound
+    private readonly int[] _channelGen = new int[SoundChannelLimit];
+    private int _allGen;
 
     private void RxSoundQuery(MsgSoundQuery soundQuery) {
         var response = new MsgSoundQueryResponse {
@@ -314,6 +406,7 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
     }
 
     private void DisconnectedFromServer(object? sender, NetDisconnectedArgs e) {
+        _allGen++; // A sound of the old server whose file comes later must not play
         StopAllChannels();
     }
 }
