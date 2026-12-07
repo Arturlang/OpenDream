@@ -63,7 +63,7 @@ class Live:
             d = self.dir(e)
             if e == "od":
                 args = [str(odh.OD / "bin/Content.Client/OpenDreamClient.exe"), "--connect", "--connect-address",
-                        f"udp://127.0.0.1:{procs.OD_PORT}"]
+                        f"udp://127.0.0.1:{procs.OD_PORT}", *odh.NO_FILE_LOG]
                 for cv in self.od_client_cvars:
                     args += ["--cvar", cv]
                 procs.remember("od_client", odh.spawn(args, odh.OUT / f"live_{self.suite}_od_client.log", d))

@@ -558,7 +558,7 @@ def load_client(engine, game, count=1):
     for i in range(count if engine == "od" else 1):
         if engine == "od":
             args = [str(odh.OD / "bin/Content.Client/OpenDreamClient.exe"), "--connect", "--connect-address",
-                    f"udp://127.0.0.1:{procs.OD_PORT}", "--username", f"load{i + 1}"]
+                    f"udp://127.0.0.1:{procs.OD_PORT}", "--username", f"load{i + 1}", *odh.NO_FILE_LOG]
         else:
             args = [str(odh.BYOND / "dreamseeker.exe"), f"byond://127.0.0.1:{procs.BY_PORT}"]
         pid = odh.spawn(args, OUT / f"load_{engine}_client{i + 1}.log", game)
