@@ -660,7 +660,7 @@ def cmd_scene(a):
     else:
         port, topic, slog = next(x for x in SCENE_PORTS if x[0] != busy)
         s["scene_od_server"] = spawn([str(OD / "bin/Content.Server/OpenDreamServer.exe"),
-                                      *LOCAL_ONLY, "--cvar", f"net.port={port}", "--cvar", f"opendream.topic_port={topic}",
+                                      *LOCAL_ONLY, *scene_net(port, topic),
                                       # the json of the dme compiled (--dme), not always scene.json
                                       "--cvar", f"opendream.json_path={dme.with_suffix('.json')}", *server_cvars],
                                      slog, d)
@@ -718,6 +718,13 @@ def cmd_scene(a):
     tm.pop("t")
     tm.update({"sub_" + k: v for k, v in SUB.items()})
     print("ODH-TIMING " + json.dumps({k: round(v, 3) for k, v in tm.items()}), flush=True)
+
+
+def scene_net(port, topic):
+    """Server cvars of a scene server on this port. Its own engine log file name: two servers that start in the
+    same second (scene-prestart) took the same bin/Content.Server/logs name, and the second died at start."""
+    return ["--cvar", f"net.port={port}", "--cvar", f"opendream.topic_port={topic}",
+            "--cvar", f"log.format=log_%(date)s-T%(time)s_{port}.txt"]
 
 
 def spare_key(name, dme_name, defs, server_cvars):
@@ -788,7 +795,7 @@ def cmd_scene_prestart(a):
     go = OUT / f"scene_go_{port}.txt"
     go.unlink(missing_ok=True)
     pid = spawn([str(OD / "bin/Content.Server/OpenDreamServer.exe"),
-                 *LOCAL_ONLY, "--cvar", f"net.port={port}", "--cvar", f"opendream.topic_port={topic}",
+                 *LOCAL_ONLY, *scene_net(port, topic),
                  "--cvar", f"opendream.json_path={copy}", "--cvar", f"opendream.test_start_file={go}", *server_cvars],
                 log, d)
     SPARE.write_text(json.dumps({"key": spare_key(name, dme_name, defs, server_cvars), "pid": pid, "port": port,
