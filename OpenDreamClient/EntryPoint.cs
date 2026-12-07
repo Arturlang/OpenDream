@@ -64,6 +64,9 @@ public sealed partial class EntryPoint : GameClient {
         // the mob ~270 ms later at 20 fps, 130 ms with this. OD glides atoms itself, so interp gave nothing.
         _configurationManager.OverrideDefault(CVars.NetInterp, false);
         _configurationManager.OverrideDefault(CVars.NetBufferSize, 0);
+        // A tick with no state moved the clock on and the late state set it back: a slow glide was drawn 1 px back
+        // now and then (MISC-18, client case slowball). The time of frames now does not go back.
+        _configurationManager.OverrideDefault(CVars.NetMonotonicFrameTime, true);
         _configurationManager.OverrideDefault(CVars.ResAutoScaleEnabled, false); // Fixes weird scaling when sizing windows too small
 
         // DM worlds assume the client knows about everything BYOND would send it. Large

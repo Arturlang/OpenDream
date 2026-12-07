@@ -3929,32 +3929,62 @@ def run_slowball(case, golden):
     tile, sets pixel_x back by the tile and animates it 4.5 ds (ANIMATION_END_NOW) while the last glide still runs.
     The client put the old glide's end over the new start look: after the first tile the ball stood still and jumped
     32 px at each move. Probe "track bullet MS xy" gives the drawn place each frame; at a move the ball may jump
-    the last 10% of a glide (3.6 px)."""
+    the last 10% of a glide (3.6 px).
+    MISC-18: the ball also stepped back 1 px now and then. A client tick with no game state moved the game clock
+    (CurTime) on, and the late state then set it back. The server sends with up to 20 ms of random lag
+    (net.fakelagrand), as over a real network: with the old clock most 1.5 s films had a back step. The probe gives
+    CurTime each frame: it must not go back, at client.fps 60 (scene), 0 (world.fps 20), 40 and 300 (no cap).
+    Old clock: 20 of 20 runs failed. A step back after a stall of states (over 100 ms) is taken on purpose."""
     p = Probe("odprobe")
-    odh("scene", case, 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    odh("scene", case, 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar, "--server-cvar", "net.fakelagrand=0.02")
     fails = []
-    try:
-        p.wait_ready()
-        old = p.timeout
-        p.timeout = 15
-        rows = p.send("track", "bullet", 3500, "xy")["rows"]
-        p.timeout = old
-    except ProbeError as e:
-        return [f"{case}: probe: {e}"]
-    paths = {}
-    for row in rows:
-        for nid, wx, wy, px, py in row[1:]:
-            paths.setdefault(nid, []).append(wx * 32 + px)
-    steps = [b - a for path in paths.values() for a, b in zip(path, path[1:])]
-    if len(steps) < 60:
-        return [f"{case}: the ball drawn in {len(steps)} frames"]
-    jumps = [round(d) for d in steps if d > 6 or d < -0.5]
-    moving = sum(1 for d in steps if d > 0)
-    print(f"  {case}: {len(steps)} frames, {moving} moved, jumps {jumps[:10]}")
-    if jumps:
-        fails.append(f"{case}: {len(jumps)} jumps of more than 6 px or back: {jumps[:10]}")
-    if moving < len(steps) * 0.25:
-        fails.append(f"{case}: the ball moved in {moving} of {len(steps)} frames")
+    # (client.fps, ms filmed, map frames a second: least, most)
+    for fps, ms, (lo, hi) in ((60, 3500, (50, 70)), (0, 1500, (16, 24)), (40, 1500, (33, 47)), (300, 1500, (100, 1e9))):
+        try:
+            if fps == 60:
+                p.wait_ready()
+            else:
+                p.command(f"set-fps {fps}")
+            old = p.timeout
+            p.timeout = 15
+            reply = p.send("track", "bullet", ms, "xy")
+            p.timeout = old
+        except ProbeError as e:
+            return fails + [f"{case}: probe: {e}"]
+        rows, times = reply["rows"], reply["times"]
+        # A step back of more than two ticks (100 ms) comes after a stall of states (the lag can drop one): the
+        # client takes it on purpose, and the ball's step back with it is not counted
+        stall = {i + 1 for i, (a, b) in enumerate(zip(times, times[1:])) if a[0] - b[0] > 100}
+        back = [round(b[0] - a[0], 1) for a, b in zip(times, times[1:]) if 0 < a[0] - b[0] <= 100]
+        paths = {}
+        for i, row in enumerate(rows):
+            for nid, wx, wy, px, py in row[1:]:
+                paths.setdefault(nid, []).append((i, wx * 32 + px))
+        steps = [(b[1] - a[1], b[0]) for path in paths.values() for a, b in zip(path, path[1:])]
+        if len(steps) < ms / 1000 * 20:
+            fails.append(f"{case}: fps {fps}: the ball drawn in {len(steps)} frames")
+            continue
+        backs = [round(d) for d, i in steps if d < -0.5 and i not in stall]
+        # A jump of a tile now and then is MISC-19 (an animate() not shown; under this lag up to 2 in a film); T43
+        # jumped at each move (4 or more a film)
+        ahead = [round(d) for d, i in steps if d > 6]
+        jumps = backs + (ahead if len(ahead) > 2 else [])
+        moving = sum(1 for d, i in steps if d > 0)
+        # Drawn rate over the last second: the new cap is on by then
+        last = [(r[0], t[1]) for r, t in zip(rows, times) if r[0] >= rows[-1][0] - 1000]
+        rate = (last[-1][1] - last[0][1]) / max(0.001, (last[-1][0] - last[0][0]) / 1000)
+        print(f"  {case}: fps {fps}: {len(steps)} frames, {moving} moved, jumps {jumps[:10]}, "
+              f"time back {back[:5]}, {rate:.0f} map frames/s" + (f", stalls {len(stall)}" if stall else "") +
+              (f", tile jumps {ahead} (MISC-19)" if 0 < len(ahead) <= 2 else ""))
+        if jumps:
+            fails.append(f"{case}: fps {fps}: {len(jumps)} jumps of more than 6 px or back: {jumps[:10]}")
+        if back:
+            fails.append(f"{case}: fps {fps}: game time went back {len(back)} times (ms): {back[:5]}")
+        # A short film can hold the new ball's 0.4 s wait before its first move: only the long one counts
+        if fps == 60 and moving < len(steps) * 0.25:
+            fails.append(f"{case}: fps {fps}: the ball moved in {moving} of {len(steps)} frames")
+        if not lo <= rate <= hi:
+            fails.append(f"{case}: fps {fps}: {rate:.0f} map frames a second, want {lo}-{hi}")
     return fails
 
 
