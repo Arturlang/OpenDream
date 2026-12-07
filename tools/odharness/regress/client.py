@@ -2191,11 +2191,18 @@ def run_drive_case(case, golden, size, keys_of, od_cvar, same=lambda key, got, w
     drive = HERE.parent / "scenes" / case / "drive.py"
     golden_file = HERE / "golden" / f"client_{case}.json"
 
+    def clean():
+        # A go.txt left by a stopped run is read at login and notes its "N ready" first: the driver then typed that
+        # step's keys before the scene changed its step (cmdbar step 40, HARNESS-9). An old events file has "login".
+        for name in ("go.txt", "go.tmp", "events_od.txt", "events_byond.txt"):
+            (drive.parent / name).unlink(missing_ok=True)
+
     def parse(out):
         return {f"{m.group(1)} {m.group(2)}": json.loads(m.group(3))
                 for m in re.finditer(r"^(\d+) (\w+)=(.*?)\s*$", out, re.M) if m.group(2) in keys_of}
 
     if golden:
+        clean()
         odh("scene", case, *size, "--by-only", "--wait", 1)
         r = subprocess.run([sys.executable, "-I", str(drive), "by"], capture_output=True, text=True, encoding="utf-8")
         odh("stop", "scene")
@@ -2212,6 +2219,7 @@ def run_drive_case(case, golden, size, keys_of, od_cvar, same=lambda key, got, w
     user = json.loads(user_file.read_text("utf-8")) if user_file.exists() else {}
     want = {k: v for k, v in want.items() if k not in user}
     assumed = {**assumed, **user}
+    clean()
     odh("scene", case, *size, "--od-only", "--wait", 1, "--cvar", od_cvar)
     r = subprocess.run([sys.executable, "-I", str(drive), "od"], capture_output=True, text=True, encoding="utf-8")
     got = parse(r.stdout)

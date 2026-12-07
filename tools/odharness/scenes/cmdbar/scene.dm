@@ -36,6 +36,8 @@ var/global/step = 0
 	..()
 	loc = locate(4, 4, 1)
 	fdel("events_[ENGINE].txt")
+	// A go.txt of a stopped run would start a step nobody asked for
+	fdel("go.txt")
 	var/mob/npc/B = new(locate(5, 4, 1))
 	B.name = "bob"
 	B = new(locate(3, 4, 1))

@@ -225,9 +225,11 @@ if not wait_for(lambda: re.search(r"^login$", events(), re.M), 20):
 POINT = map_point() if ENGINE != "od" else None
 for n in sorted(ONLY) if ONLY else list(STEPS):
     keys, what = STEPS[n]
+    # Only a "N ready" written after go.txt counts (one left in the file must not start the keys early)
+    start = len(events())
     (HERE / "go.tmp").write_text(str(n), "utf-8")
     (HERE / "go.tmp").replace(HERE / "go.txt")
-    if not wait_for(lambda: f"{n} ready" in events(), 5):
+    if not wait_for(lambda: re.search(rf"^{n} ready$", events()[start:], re.M), 5):
         sys.exit(f"step {n}: the scene did not take go.txt")
     if not open_menu():
         fail(f"step {n}: the menu did not open") if ENGINE != "od" else sys.exit(f"step {n}: the menu did not open")

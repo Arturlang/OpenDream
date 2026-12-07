@@ -38,6 +38,8 @@ var/global/step = 0
 	..()
 	loc = locate(4, 4, 1)
 	fdel("events_[ENGINE].txt")
+	// A go.txt of a stopped run would start a step nobody asked for
+	fdel("go.txt")
 	var/obj/thing/T = new(locate(5, 4, 1))
 	T.name = "pear"
 	T.layer = 5
