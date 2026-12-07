@@ -352,13 +352,23 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         // TODO: the BYOND compiler enforces valid colors *unless* it's a map edit, in which case an empty string is allowed
         ColorMatrix = ColorMatrix.Identity; // reset our color matrix if we had one
 
-        if (!ColorHelpers.TryParseColor(color, out Color)) {
+        bool parsed = ColorHelpers.TryParseColor(color, out Color);
+        if (!parsed) {
             Color = Color.White;
         }
 
         // The color's alpha is the alpha var, as in BYOND. Keeping it in Color too would apply it twice.
-        Alpha = (byte)Math.Round(Color.A * 255);
+        // Only a color that has an alpha part ("#rgba", "#rrggbbaa", "transparent") sets alpha; "#ff0000" or an
+        // invalid color keeps the alpha there is (BYOND 516, PARITY-13).
+        if (parsed && HasAlphaPart(color))
+            Alpha = (byte)Math.Round(Color.A * 255);
         Color = Color.WithAlpha(1f);
+    }
+
+    private static bool HasAlphaPart(string color) {
+        if (color.Length > 0 && color[0] == '#')
+            return color.Length is 5 or 9;
+        return color.Equals("transparent", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
