@@ -690,10 +690,8 @@ public class DreamObject {
             }
         }
 
-        if (char.IsWhiteSpace(
-                str[0])) // NOTE: This might result in slightly different behaviour (since C# may be more unicode-friendly about what "whitespace" means)
-            return true;
-        return char.IsUpper(str[0]);
+        // BYOND 516: only a lowercase letter first is improper ("x", "éx"); "<b>x</b>", "1x", " x", "_x" are proper
+        return !char.IsLower(str[0]);
     }
 
     public static bool StringStartsWithVowel(string str) {
