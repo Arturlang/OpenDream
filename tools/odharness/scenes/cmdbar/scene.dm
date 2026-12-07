@@ -93,3 +93,8 @@ var/global/step = 0
 
 /mob/verb/echo(t as text)
 	note("[step] call=echo [json_encode(t)]")
+
+// Draw at 60, not at world.fps (10): the OD probe takes one command a frame and each step sends several. The case
+// was made when OD clients drew at the display's rate; key and menu handling do not depend on the frame rate.
+/client
+	fps = 60
