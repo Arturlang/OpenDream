@@ -37,6 +37,8 @@ def _timed_sleep(s):
     f = sys._getframe(1)
     mod = Path(f.f_code.co_filename).stem
     key = ("sleep fixed" if s >= 0.25 else "sleep poll") if mod == "client" else f"wait {mod}"
+    if mod == "probe":
+        SUBTIMES[f"probe {f.f_code.co_name}"] = SUBTIMES.get(f"probe {f.f_code.co_name}", 0) + s
     TIMES[key] = TIMES.get(key, 0) + s
     _sleep(s)
 
@@ -100,7 +102,7 @@ def server_log():
 # those measure frames or times, and a server start takes CPU.
 SOLO = {"fpscap", "movelag", "slowball", "animstart", "parallax", "planeswap", "relayswap", "parallelstart",
         "browsersc", "soundcheck", "statusbubble", "newlookanim", "inputkeys", "animloop", "preloadslow",
-        "floatlayers"}
+        "floatlayers", "easing", "tgmacros"}
 PLAN_FILE = OUT / "scene_plan.json"
 RUN = {"case": None, "next": None, "first": True, "prestart": None, "plan": {}, "new_plan": {}}
 
@@ -838,12 +840,14 @@ def run_turfflip(case, golden):
 def run_planeswap(case, golden):
     """Entering a new body swaps the HUD plane masters for new objects in one tick (TGMC). The new plane master's
     appearance came a frame or more after the old one went, and the plane drew without a master: a flash (TGMC's
-    lighting plate, plane 20). 900 frames (about 4 s at 240 Hz) over several body swaps; every frame must have the plane master."""
+    lighting plate, plane 20). 300 frames (5 s at the scene's client.fps 60; a swap each second) over several body
+    swaps; every frame must have the plane master. It was 900 frames, chosen for 4 s at 240 Hz before clients drew
+    at client.fps: 15 s at 60."""
     p = Probe("odprobe")
     odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
     try:
         p.wait_ready()
-        r = p.framewatch(900)
+        r = p.framewatch(300)
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
     if r["not_drawn"] or r["no_plane_master"]:
@@ -855,12 +859,13 @@ def run_planeswap(case, golden):
 def run_relayswap(case, golden):
     """Entering a new body swaps the HUD's render relays for new objects in one tick (TGMC). The plane masters were
     held until the new ones came (planeswap), the relays not: with no relay drawing the plane's render target, the
-    view went black, HUD and all. 900 frames over several swaps; every frame must have the relay."""
+    view went black, HUD and all. 300 frames (5 s at 60, a swap each second; was 900, see planeswap) over several
+    swaps; every frame must have the relay."""
     p = Probe("odprobe")
     odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
     try:
         p.wait_ready()
-        r = p.framewatch(900)
+        r = p.framewatch(300)
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
     lost = [x for x in r["lost"] if "r*game|10" in x]
