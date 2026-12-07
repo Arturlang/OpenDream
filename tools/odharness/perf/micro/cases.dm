@@ -271,6 +271,7 @@
 	PERF("color change", O.color = (O.color == "#ff0000" ? "#00ff00" : "#ff0000"))
 	PERF("overlay add/remove", O.overlays += "grad"; O.overlays.Cut())
 	PERF("transform set", O.transform = turn(M, y++ % 360))
+	PERF("animate pixel_x", animate(O, pixel_x = (y++ % 2) * 4, time = 2))
 	PERF("matrix multiply", x = M * M)
 	PERF("rgb", x = rgb(10, 20, 30))
 	PERF("icon GetPixel", x = I.GetPixel(5, 5))
