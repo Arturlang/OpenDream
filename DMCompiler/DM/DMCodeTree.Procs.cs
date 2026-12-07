@@ -36,9 +36,8 @@ internal partial class DMCodeTree {
             if (procDef.IsOverride) {
                 var procs = dmObject.GetProcs(procDef.Name);
                 if (procs != null) {
+                      // waitfor is taken from the overridden proc after all procs are defined: see InheritWaitFor()
                       var parent = compiler.DMObjectTree.AllProcs[procs[0]];
-                      if (parent.Attributes.HasFlag(ProcAttributes.DisableWaitfor))
-                          proc.Attributes |= ProcAttributes.DisableWaitfor;
                       if (parent.IsVerb) {
                           proc.IsVerb = true;
                           proc.VerbName = parent.VerbName;
