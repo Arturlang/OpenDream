@@ -1465,10 +1465,10 @@ public sealed class DreamVisContentsList : DreamList {
             var ownerZ = OwnerZ;
             (_turfLinks ??= new())[turf] = ownerZ;
             EntityManager.System<VisTurfViewSystem>().AddLink(ownerZ, turf.Z);
-        } else if (value == DreamValue.Null) {
-            return; // vis_contents cannot contain nulls
         } else {
-            throw new DMException($"Cannot add {value} to a vis_contents list");
+            // BYOND 516 adds nothing and gives no error for null, an area, text, a number, a type, a file, an
+            // icon or a datum. (It does keep an /image or /mutable_appearance; OD does not yet.) PARITY-7
+            return;
         }
 
         // TODO: Only override the entity's visibility if its parent atom is visible

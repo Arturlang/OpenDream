@@ -132,9 +132,9 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
                     foreach (DreamValue visContentsValue in valueList.EnumerateValues()) {
                         VisContents.AddValue(visContentsValue);
                     }
-                } else if (!value.IsNull) {
-                    VisContents.AddValue(value);
                 }
+
+                // A value that is not a list (even an atom) only clears it, as in BYOND 516 (PARITY-7)
 
                 break;
             }
