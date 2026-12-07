@@ -51,6 +51,28 @@
 	icon = 'tiles.dmi'
 	icon_state = "spark"
 
+// One white icon frame under three colour matrices (not plain colours: each mixes two channels) and an alpha. The
+// coloured image of a frame is shared by the icons with the same frame and matrix, never by another matrix.
+/obj/tint
+	icon = 'tiles.dmi'
+	icon_state = "white"
+
+/obj/tint/red
+	name = "tint red"
+	color = list(0.5,0,0, 0.5,0,0, 0,0,0)
+
+/obj/tint/green
+	name = "tint green"
+	color = list(0,0,0, 0,0.5,0, 0,0.5,0)
+
+/obj/tint/blue
+	name = "tint blue"
+	color = list(0,0,0.5, 0,0,0, 0,0,0.5)
+
+/obj/tint/half
+	name = "tint half"
+	alpha = 128
+
 var/obj/thing/thing
 var/obj/box/box
 var/obj/game_master/master
@@ -60,6 +82,10 @@ var/obj/game_master/master
 	fps = 60
 	mob.loc = locate(5, 5, 1)
 	thing = new(locate(6, 5, 1))
+	new /obj/tint/red(locate(3, 7, 1))
+	new /obj/tint/green(locate(4, 7, 1))
+	new /obj/tint/blue(locate(5, 7, 1))
+	new /obj/tint/half(locate(6, 7, 1))
 	box = new
 	master = new
 	screen += box

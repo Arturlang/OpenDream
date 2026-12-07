@@ -1299,6 +1299,27 @@ def run_holdframes(case, golden):
         if got != "thing":
             errors.append(f"{case}: pick after the hold gave {got}, want thing")
 
+        # PERF-7: one white frame under three colour matrices and an alpha; the coloured image of a frame is shared
+        # by the icons with the same frame and matrix only. In one filmed frame each colour covers its tile (32x32 at
+        # the map's scale or more), left to right in the order placed.
+        from PIL import Image
+        for f in (p.dir / "framedump").glob("*.png"):
+            f.unlink()
+        p.framedump(1, 1)
+        shot = Image.open(sorted((p.dir / "framedump").glob("*.png"))[-1]).convert("RGB")
+        found = {}
+        for (x, y), c in zip(((x, y) for y in range(shot.height) for x in range(shot.width)), shot.getdata()):
+            for name, want in (("red", (255, 0, 0)), ("green", (0, 255, 0)), ("blue", (0, 0, 255)),
+                               ("half", (160, 160, 160))):
+                if max(abs(a - b) for a, b in zip(c, want)) <= 3:
+                    n, x0 = found.get(name, (0, x))
+                    found[name] = (n + 1, min(x0, x))
+        print(f"  {case}: tints (pixels, left x): {found}")
+        lefts = [found.get(n, (0, -1))[1] for n in ("red", "green", "blue", "half")]
+        if any(found.get(n, (0, 0))[0] < 1000 for n in ("red", "green", "blue", "half")) or lefts != sorted(lefts):
+            errors.append(f"{case}: tinted icons (pixels, left x) {found}, want red, green, blue and 50% white, "
+                          f"each 1000 px or more, left to right")
+
         def film(command, want, hover=False):
             p.command("reset")
             time.sleep(0.6)

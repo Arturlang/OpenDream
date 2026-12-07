@@ -273,11 +273,88 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 return texture.Texture;
             }
 
+            // Colour and no filter: the image depends on the frame and the colour only, so all icons share one
+            // (192 TGMC fire tiles of one colour drew their frame 28 times a frame).
+            if ((Appearance?.Filters.Length is 0 or null || iconMetaData.NoFilters) && (DreamViewOverlay.PerfExpFlags & 16) == 0) {
+                CachedTexture = null;
+                return SharedColorFrames.Get(this, viewOverlay, handle, iconMetaData, frame);
+            }
+
             CachedTexture = FullRenderTexture(viewOverlay, handle, iconMetaData, frame);
         }
 
         return CachedTexture?.Texture;
     }
+
+    /// <summary>
+    /// Icon frames drawn with a colour matrix and no filter, shared by all icons: the same frame, colour matrix and
+    /// premultiplied flag give the same image. A frame not used for 120 drawn frames goes back to the pool.
+    /// </summary>
+    internal static class SharedColorFrames {
+        private readonly record struct Key(Texture Frame, ColorMatrix Matrix, bool Premultiplied);
+
+        private sealed class KeyComparer : IEqualityComparer<Key> {
+            public bool Equals(Key a, Key b) {
+                var m = b.Matrix;
+                return ReferenceEquals(a.Frame, b.Frame) && a.Premultiplied == b.Premultiplied &&
+                       ((DreamViewOverlay.PerfExpFlags & 32) != 0 || a.Matrix.Equals(in m)); // TEMP bit 32: test of the test
+            }
+
+            public int GetHashCode(Key k) =>
+                HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(k.Frame), (DreamViewOverlay.PerfExpFlags & 32) != 0 ? 0 : k.Matrix.GetHashCode(), k.Premultiplied);
+        }
+
+        private sealed class Entry(IRenderTexture target, Vector2 offset, RenderTargetPool pool) {
+            public readonly IRenderTexture Target = target;
+            public readonly Vector2 Offset = offset;
+            public readonly RenderTargetPool Pool = pool;
+            public uint LastUsed;
+        }
+
+        private static readonly Dictionary<Key, Entry> Entries = new(new KeyComparer());
+        private static readonly List<Key> Old = new();
+        private static uint _frame;
+
+        public static Texture Get(DreamIcon icon, DreamViewOverlay overlay, DrawingHandleWorld handle, RendererMetaData meta, Texture frame) {
+            var key = new Key(frame, meta.ColorMatrixToApply, meta.IsPlaneMaster || meta.HasRenderSource);
+            if (!Entries.TryGetValue(key, out var entry)) {
+                var target = icon.FullRenderTexture(overlay, handle, meta, frame);
+                entry = new Entry(target, icon.TextureRenderOffset, icon.Pool);
+                Entries.Add(key, entry);
+            }
+
+            entry.LastUsed = _frame;
+            icon.TextureRenderOffset = entry.Offset;
+            return entry.Target.Texture;
+        }
+
+        /// <summary>All go: an icon file changed in place</summary>
+        public static void Clear() {
+            foreach (var entry in Entries.Values)
+                entry.Pool.Return(entry.Target);
+            Entries.Clear();
+        }
+
+        /// <summary>End of a drawn map frame: frames unused for a while go back to the pool</summary>
+        public static void EndFrame() {
+            if (++_frame % 60 != 0)
+                return;
+
+            foreach (var (key, entry) in Entries) {
+                if (_frame - entry.LastUsed > 120)
+                    Old.Add(key);
+            }
+
+            foreach (var key in Old) {
+                Entries.Remove(key, out var entry);
+                entry!.Pool.Return(entry.Target);
+            }
+
+            Old.Clear();
+        }
+    }
+
+    private RenderTargetPool Pool => renderTargetPool;
 
     private uint? _wantedAppearance;
 
@@ -1124,8 +1201,10 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             // its colour whole where its alpha was small: TGMC's jump shadow drew a light ring (scenes/ktshadow).
             ShaderInstance s = appearanceSystem.GetFilterShader(filterId, viewOverlay.RenderSourceLookup,
                 iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource || iconMetaData.TextureOverridePremultiplied);
-            if (!appearanceSystem.IsFilterReady(filterId))
+            if (!appearanceSystem.IsFilterReady(filterId)) {
                 _textureDirty = true; // Draw again once the filter's mask has loaded
+                DreamViewOverlay.RequestRedraw(); // And the map: the next frame is not held
+            }
 
             // The outline shader draws one pixel: size N is N passes, each over the result of the last (BYOND)
             var passes = filterId is DreamFilterOutline outline ? (int)MathF.Ceiling(outline.Size - 0.01f) : 1;
