@@ -200,6 +200,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// <summary>Counts for RENDERPERF, summed over its frames</summary>
     internal static long PerfFilterPasses, PerfParticleSystems, PerfParticles, PerfKeepTogether, PerfPlanesDrawn, PerfMouseMapSprites, PerfMaptext, PerfFullRenders, PerfEmptyPlanes, PerfEmptyPlanesFx, PerfParticleDrawTicks;
 
+    internal static int PerfExpFlags = 1; // TEMP
+
     internal static void GpuTag(string? tag) {
         if (GpuTags)
             GpuClyde?.GpuSection(tag);
@@ -294,6 +296,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
 
         _perfWatch.Restart();
+        PerfExpFlags = _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.PerfExp); // TEMP
+        Particles.ParticleSystem.MeasureFill = (PerfExpFlags & 8) != 0; // TEMP
         GpuClyde = _clyde;
         GpuTags = _configManager.GetCVar(Robust.Shared.CVars.DisplayGpuStats) > 0;
 
@@ -437,6 +441,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (!_heldThisFrame) {
             _appearanceSystem.CleanUpUnusedFilters();
             _appearanceSystem.ResetFilterUsageFlags();
+            DreamIcon.SharedColorFrames.EndFrame();
         }
 
         CleanUpVisVariants();
@@ -1745,6 +1750,27 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     handle.DrawTextureRect(dbg.RenderTarget.Texture, PlaneBox(dbg, baseRenderTarget.Size));
                 }
             }, new Color());
+        }
+
+        // TEMP (agent gpu2): one table of the planes when perf_exp has bit 4
+        if (drawMouseMap && (_configManager.GetCVar(OpenDreamShared.OpenDreamCVars.PerfExp) & 4) != 0) {
+            _configManager.SetCVar(OpenDreamShared.OpenDreamCVars.PerfExp, _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.PerfExp) & ~4);
+            var sb = new System.Text.StringBuilder("PLANETABLE\n");
+            foreach (int planeIndex in planes.Keys.Order()) {
+                var plane = planes[planeIndex];
+                var m = plane.Master;
+                var blends = string.Join("", plane.Sprites.Select(s => s.BlendMode.ToString()[0]).Distinct());
+                sb.Append($"p{planeIndex} sprites={plane.Sprites.Count} relays={plane.Sprites.Count(s => s.HasRenderSource)} skipped={plane.SkippedEmpty} " +
+                          $"blends={blends} master={(m == null ? "none" : $"{m.MainIcon?.Appearance?.Name} rt={m.RenderTarget} blend={m.BlendMode} " +
+                          $"color={(m.ColorMatrixToApply.Equals(ColorMatrix.Identity) ? "id" : "M")}/{m.ColorToApply.ToHex()} alpha={m.AlphaToApply} " +
+                          $"tf={(TransformsPlane(m) ? "T" : "id")} filters={string.Join(";", m.MainIcon?.Appearance?.Filters.Select(f => f.GetType().Name) ?? Array.Empty<string>())} " +
+                          $"mouse={m.MouseOpacity}")}");
+                foreach (var s in plane.Sprites.Where(s => s.HasRenderSource))
+                    sb.Append($" [src {s.RenderSource} blend={s.BlendMode} color={(s.ColorMatrixToApply.Equals(ColorMatrix.Identity) ? "id" : "M")} alpha={s.AlphaToApply} tf={(TransformsPlane(s) ? "T" : "id")} filters={s.MainIcon?.Appearance?.Filters.Length}]");
+                sb.Append('\n');
+            }
+
+            _sawmill.Info(sb.ToString());
         }
 
         if (drawMouseMap && mouseMapRenderTarget != null) {
