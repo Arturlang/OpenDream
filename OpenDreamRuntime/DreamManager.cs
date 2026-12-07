@@ -348,6 +348,11 @@ public sealed partial class DreamManager {
         _dreamMapManager.Initialize();
         WorldInstance = new DreamObjectWorld(_objectTree.World.ObjectDefinition);
 
+        // world.name not set by the game is the name of the .dme, as in BYOND 516 (PARITY-12). The compiler names
+        // the json after the .dme.
+        if (WorldInstance.GetVariable("name").TryGetValueAsString(out var worldName) && worldName == "OpenDream World")
+            WorldInstance.SetVariable("name", new DreamValue(Path.GetFileNameWithoutExtension(jsonPath)));
+
         // Call /world/<init>. This is an IMPLEMENTATION DETAIL and non-DMStandard should NOT be run here.
         WorldInstance.InitSpawn(new());
 
