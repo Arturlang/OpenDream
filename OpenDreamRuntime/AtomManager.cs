@@ -438,10 +438,84 @@ public sealed partial class AtomManager {
         return true;
     }
 
-    //TODO THIS IS A SUPER NASTY HACK
+    /// <summary>
+    /// A var of a mutable appearance. The plain vars are read here: an immutable copy for each read was most of the
+    /// garbage of image var reads. The others (color, transform, lists) still go through a copy.
+    /// </summary>
     [MustDisposeResource]
     public DreamValue GetAppearanceVar(MutableAppearance appearance, string varName) {
-        return GetAppearanceVar(new ImmutableAppearance(appearance, null), varName);
+        switch (varName) {
+            case "name":
+                return appearance.Name != null ? new(appearance.Name) : DreamValue.Null;
+            case "desc":
+                return appearance.Desc != null ? new(appearance.Desc) : DreamValue.Null;
+            case "icon":
+                if (appearance.Icon == null || !_resourceManager.TryLoadResource(appearance.Icon.Value, out var iconResource))
+                    return DreamValue.Null;
+                return new(iconResource);
+            case "icon_state":
+                return appearance.IconState != null ? new(appearance.IconState) : DreamValue.Null;
+            case "dir":
+                return new((int) appearance.Direction);
+            case "pixel_x":
+                return new(appearance.PixelOffset.X);
+            case "pixel_y":
+                return new(appearance.PixelOffset.Y);
+            case "pixel_w":
+                return new(appearance.PixelOffset2.X);
+            case "pixel_z":
+                return new(appearance.PixelOffset2.Y);
+            case "icon_w":
+                return new(appearance.IconOffset.X);
+            case "icon_z":
+                return new(appearance.IconOffset.Y);
+            case "layer":
+                return new(appearance.Layer);
+            case "invisibility":
+                return new(appearance.Invisibility);
+            case "opacity":
+                return appearance.Opacity ? DreamValue.True : DreamValue.False;
+            case "mouse_opacity":
+                return new((int)appearance.MouseOpacity);
+            case "plane":
+                return new(appearance.Plane);
+            case "blend_mode":
+                return new((int) appearance.BlendMode);
+            case "appearance_flags":
+                return new((int) appearance.AppearanceFlags);
+            case "alpha":
+                return new(appearance.Alpha);
+            case "glide_size":
+                return new(appearance.GlideSize);
+            case "render_source":
+                return appearance.RenderSource != null ? new DreamValue(appearance.RenderSource) : DreamValue.Null;
+            case "render_target":
+                return appearance.RenderTarget != null ? new DreamValue(appearance.RenderTarget) : DreamValue.Null;
+            case "maptext":
+                return appearance.Maptext != null ? new DreamValue(appearance.Maptext) : DreamValue.Null;
+            case "maptext_height":
+                return new(appearance.MaptextSize.Y);
+            case "maptext_width":
+                return new(appearance.MaptextSize.X);
+            case "maptext_x":
+                return new(appearance.MaptextOffset.X);
+            case "maptext_y":
+                return new(appearance.MaptextOffset.Y);
+            case "mouse_drag_pointer":
+                return new(appearance.MouseDragPointer);
+            case "mouse_drop_pointer":
+                return new(appearance.MouseDropPointer);
+            case "vis_flags":
+                return new((int)appearance.VisFlags);
+            case "animate_movement":
+                return new(appearance.AnimateMovement);
+            case "mouse_drop_zone":
+                return appearance.MouseDropZone ? DreamValue.True : DreamValue.False;
+            case "mouse_over_pointer":
+                return new(appearance.MouseOverPointer);
+            default:
+                return GetAppearanceVar(new ImmutableAppearance(appearance, null), varName);
+        }
     }
 
     [MustDisposeResource]

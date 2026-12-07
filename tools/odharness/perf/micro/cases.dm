@@ -32,6 +32,12 @@
 		R.Blend(H, ICON_OVERLAY, 5, 5)
 	return fcopy_rsc(R)
 
+// Puts THING in the var "plain" of the first COUNT holders (each holder is one more reference)
+/proc/perf_refs(list/holders, thing, count)
+	for(var/i in 1 to count)
+		var/obj/perf_obj/H = holders[i]
+		H.plain = thing
+
 /proc/perf_first(list/L)
 	for(var/n in L)
 		return n
@@ -258,6 +264,9 @@
 	PERF("step there and back", step(Mover, EAST); step(Mover, WEST))
 	PERF("icon_state change", O.icon_state = (O.icon_state == "solid" ? "grad" : "solid"))
 	PERF("image var change", Img.pixel_x = (Img.pixel_x ? 0 : 4))
+	var/mutable_appearance/MA = new
+	MA.icon_state = "solid"
+	PERF("mutable_appearance var read", x = MA.icon_state; x = MA.layer)
 	PERF("new image", x = image('test.dmi', "solid"))
 	PERF("color change", O.color = (O.color == "#ff0000" ? "#00ff00" : "#ff0000"))
 	PERF("overlay add/remove", O.overlays += "grad"; O.overlays.Cut())
@@ -297,3 +306,23 @@
 		Sheet.Insert(icon('test.dmi', "dirs4"), "s[i]")
 	var/icon/Eyes = icon('test.dmi', "half")
 	PERF("mob sheet blends to image", var/icon/S = icon(Sheet); S.Blend(I, ICON_OVERLAY); S.Blend(Eyes, ICON_OVERLAY); S.Blend(Base, ICON_UNDERLAY); var/icon/C = icon(Eyes); C.Blend(rgb(y++ % 256, 0, 0), ICON_ADD); S.Blend(C, ICON_OVERLAY); x = image(S))
+
+	// Hard del in a large world: BYOND looks for references to the deleted thing. Last: the world keeps 100k objs.
+	if(perf_wanted("del "))
+		var/list/big = list()
+		for(var/i in 1 to 100000)
+			var/obj/perf_obj/W = new
+			big += W
+		var/list/holders = list()
+		for(var/i in 1 to 1000)
+			holders += big[i * 50]
+		PERF("del datum, 0 refs, 100k objs", var/datum/perf_thing/Dl0 = new; del(Dl0))
+		PERF("del datum, 10 refs, 100k objs", var/datum/perf_thing/Dl1 = new; perf_refs(holders, Dl1, 10); del(Dl1))
+		PERF("del datum, 1000 refs, 100k objs", var/datum/perf_thing/Dl2 = new; perf_refs(holders, Dl2, 1000); del(Dl2))
+		PERF("set and clear 1000 refs (no del)", var/datum/perf_thing/Dl3 = new; perf_refs(holders, Dl3, 1000); perf_refs(holders, null, 1000))
+		PERF("del obj, 0 refs, 100k objs", var/obj/perf_obj/Ol0 = new; del(Ol0))
+		PERF("del obj, 10 refs, 100k objs", var/obj/perf_obj/Ol1 = new; perf_refs(holders, Ol1, 10); del(Ol1))
+		PERF("del obj, 1000 refs, 100k objs", var/obj/perf_obj/Ol2 = new; perf_refs(holders, Ol2, 1000); del(Ol2))
+		// Two datums that hold each other, dropped with no del: BYOND keeps them (reference counts), .NET collects them
+		PERF("drop a datum cycle (no del)", var/datum/perf_thing/C1 = new; var/datum/perf_thing/C2 = new; C1.a = C2; C2.a = C1)
+		x = length(big)
