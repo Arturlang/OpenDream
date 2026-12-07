@@ -12,6 +12,7 @@ scenes/**/*.dmb
 scenes/**/*.rsc
 scenes/**/*.lk
 scenes/**/*.json
+scenes/**/*.json.defines
 scenes/fog/static_candidates/
 parity/build/
 parity/results/
