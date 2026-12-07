@@ -2823,21 +2823,28 @@ internal static class DreamProcNativeRoot {
 
     /// <summary>
     /// GC counters of the server process, no collection: list(allocated MiB, gen0, gen1, gen2, pause ms, appearances
-    /// found as known, appearance objects made).
-    /// For tools/odharness/perf load: the director takes the change over a phase.
+    /// found as known, appearance objects made, bytes allocated since the last call).
+    /// For tools/odharness/perf load: the director takes the change over a phase. The last item is exact for small
+    /// counts (perf micro: bytes a run), where the MiB total in a float is not.
     /// </summary>
     [DreamProc("__od_gc_stats")]
     public static DreamValue NativeProc___od_gc_stats(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         var list = bundle.ObjectTree.CreateList();
-        list.AddValue(new DreamValue(GC.GetTotalAllocatedBytes() / 1048576.0f));
+        long allocated = GC.GetTotalAllocatedBytes(precise: true);
+        long sinceLast = allocated - _gcStatsLastAllocated;
+        _gcStatsLastAllocated = allocated;
+        list.AddValue(new DreamValue(allocated / 1048576.0f));
         list.AddValue(new DreamValue(GC.CollectionCount(0)));
         list.AddValue(new DreamValue(GC.CollectionCount(1)));
         list.AddValue(new DreamValue(GC.CollectionCount(2)));
         list.AddValue(new DreamValue((float)GC.GetTotalPauseDuration().TotalMilliseconds));
         list.AddValue(new DreamValue((float)Rendering.ServerAppearanceSystem.KnownAppearanceHits));
         list.AddValue(new DreamValue((float)Rendering.ServerAppearanceSystem.NewAppearanceObjects));
+        list.AddValue(new DreamValue((float)sinceLast));
         return new DreamValue(list);
     }
+
+    private static long _gcStatsLastAllocated;
 
     /// <summary>
     /// DM proc self time, for tools/odharness/perf load. No file: clear and start. A file: write
