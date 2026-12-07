@@ -11,6 +11,7 @@ using Robust.Client.Graphics;
 using Robust.Shared.Configuration;
 using Robust.Shared.ContentPack;
 using Robust.Shared.Map;
+using Robust.Shared.Timing;
 using Robust.Shared.Utility;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
@@ -61,6 +62,7 @@ internal static class TestProbeHook {
     private static bool _trackXY, _trackImg;
     private static List<EntityUid>? _trackUids;
     private static readonly List<object?> _trackRows = new();
+    private static readonly List<object?> _trackTimes = new();
     private static readonly System.Diagnostics.Stopwatch _trackClock = new();
     // framedump: the window's pixels of each frame; a frame the same as the last kept one is only counted
     private static string? _pendingDumpId;
@@ -670,7 +672,8 @@ internal static class TestProbeHook {
                         // track ICON_STATE MS: each frame for MS ms, [ms, pixel_y of each map entity with that
                         // icon_state, left to right], as drawn (animations included); one reply at the end
                         // track ICON_STATE MS xy: each frame all such entities, found again each frame (new ones
-                        // too): [ms, [net id, world x, world y, pixel_x, pixel_y] ...], position in tiles, as drawn
+                        // too): [ms, [net id, world x, world y, pixel_x, pixel_y] ...], position in tiles, as drawn;
+                        // also "times": for each row [game time (CurTime) ms, map frames drawn]
                         _trackState = parts[2];
                         _trackMs = double.Parse(parts[3], CultureInfo.InvariantCulture);
                         _trackXY = parts.Length > 4 && parts[4] == "xy";
@@ -679,6 +682,7 @@ internal static class TestProbeHook {
                         _trackImg = parts.Length > 4 && parts[4] == "img";
                         _trackUids = null;
                         _trackRows.Clear();
+                        _trackTimes.Clear();
                         _trackClock.Restart();
                         _pendingTrackId = id;
                         break;
@@ -868,11 +872,16 @@ internal static class TestProbeHook {
             }
 
             _trackRows.Add(xyRow);
+            // The time animations and glides use in this frame (MISC-18: it went back now and then)
+            _trackTimes.Add(new List<object?> { Math.Round(IoCManager.Resolve<IGameTiming>().CurTime.TotalMilliseconds, 3),
+                FramesDrawn });
             if (_trackClock.Elapsed.TotalMilliseconds < _trackMs)
                 return;
 
-            Write(resources, root, _pendingTrackId!, new() { ["rows"] = new List<object?>(_trackRows) });
+            Write(resources, root, _pendingTrackId!, new() { ["rows"] = new List<object?>(_trackRows),
+                ["times"] = new List<object?>(_trackTimes) });
             _trackRows.Clear();
+            _trackTimes.Clear();
             _pendingTrackId = null;
             return;
         }

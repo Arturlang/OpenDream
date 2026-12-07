@@ -64,3 +64,7 @@
 // The case counts frames: draw at 60, not at world.fps (client.fps 0 means world.fps, as on BYOND)
 /client
 	fps = 60
+
+// MISC-18: the case also films at other frame caps
+/mob/verb/set_fps(n as num)
+	client.fps = n
