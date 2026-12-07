@@ -778,7 +778,8 @@ internal static class DreamProcNativeRoot {
             return DreamValue.Null;
         }
 
-        string? text = resource.ReadAsByondText();
+        // file(path) stays in the cache: read the file again too
+        string? text = resource.ReadAsByondTextFromDisk();
         return (text != null) ? new DreamValue(text) : DreamValue.Null;
     }
 
