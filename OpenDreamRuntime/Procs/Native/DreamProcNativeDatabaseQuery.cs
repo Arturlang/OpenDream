@@ -70,6 +70,8 @@ internal static class DreamProcNativeDatabaseQuery {
         var databaseValue = bundle.GetArgument(0, "database");
 
         if (databaseValue.TryGetValueAsDreamObject(out DreamObjectDatabase? database)) {
+            if (!database.WasOpened) // new /database with no file (PARITY-1, test Database/new_empty)
+                throw new DMCrashRuntime("Bad database");
             if (!database.TryGetConnection(out var connection)) {
                 query.SetClosedDatabaseError();
                 return new DreamValue(0);
