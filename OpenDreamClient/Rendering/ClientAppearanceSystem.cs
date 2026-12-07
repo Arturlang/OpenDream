@@ -135,6 +135,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         SubscribeNetworkEvent<NewAppearancesEvent>(OnNewAppearances);
         SubscribeNetworkEvent<RemoveAppearancesEvent>(OnRemoveAppearances);
         SubscribeNetworkEvent<AnimationEvent>(OnAnimation);
+        SubscribeNetworkEvent<AnimationEventsBatch>(OnAnimationBatch);
         SubscribeNetworkEvent<FlickEvent>(OnFlick);
         SubscribeLocalEvent<DMISpriteComponent, WorldAABBEvent>(OnWorldAABB);
     }
@@ -327,6 +328,11 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
             _pendingAppearances.Remove(appearanceId);
             _appearanceLoadCallbacks.Remove(appearanceId);
         }
+    }
+
+    private void OnAnimationBatch(AnimationEventsBatch batch) {
+        foreach (var e in batch.Events)
+            OnAnimation(e);
     }
 
     private void OnAnimation(AnimationEvent e) {

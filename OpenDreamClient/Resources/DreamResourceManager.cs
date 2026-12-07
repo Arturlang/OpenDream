@@ -38,6 +38,9 @@ public interface IDreamResourceManager {
     /// <summary>If the resource is loaded: a load would give it at once</summary>
     bool IsLoaded(int resourceId);
 
+    /// <summary>If a load would need the network (not loaded, not on disk, not sent ahead)</summary>
+    bool NeedsDownload(int resourceId);
+
     int PreloadFilesLeft { get; }
     long PreloadBytesLeft { get; }
     int PreloadFilesDone { get; }
@@ -108,6 +111,7 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             _cacheLock?.Dispose();
             _cacheLock = null;
             _liveHashes = null;
+            _madeListPath = null;
             _preloadLeft.Clear();
             _preloadClock.Reset();
             PreloadBytesLeft = PreloadBytesDone = 0;
@@ -209,8 +213,60 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     /// <summary>A server not joined for this many days no longer keeps files in the cache</summary>
     private const int RscServerKeepDays = 90;
 
-    /// <summary>Hashes (hex) of the connected server's resource files. Only these are written to the cache.</summary>
+    /// <summary>Hashes (hex) of the connected server's resource files</summary>
     private HashSet<string>? _liveHashes;
+
+    /// <summary>
+    /// Files the server made while the game ran (icons made by DM code), in the cache too, oldest first. They are
+    /// in no server's list: a list of their own keeps them. TGMC makes each new body's icons again with new ids;
+    /// the same bytes came over the network again for each body (T30).
+    /// </summary>
+    private readonly List<string> _madeHashes = new();
+    private readonly HashSet<string> _madeSet = new();
+    private ResPath? _madeListPath;
+    private const int MaxMadeFiles = 2000;
+
+    private void WriteMadeList() {
+        if (_madeListPath is not { } path)
+            return;
+
+        var text = new StringBuilder();
+        text.Append(Today()).Append('\n');
+        foreach (var hash in _madeHashes)
+            text.Append(hash).Append('\n');
+        _resourceManager.UserData.WriteAllText(path, text.ToString());
+    }
+
+    /// <summary>A file the server made while the game ran: keep it in the cache under its hash</summary>
+    private void CacheMadeFile(byte[] data) {
+        try {
+            var hash = RscHash(data);
+            var hex = RscHex(hash);
+            if (_liveHashes == null || _liveHashes.Contains(hex))
+                return;
+
+            var path = RscCachePath(hash);
+            if (!_resourceManager.UserData.Exists(path)) {
+                _resourceManager.UserData.CreateDir(RscCacheDirectory);
+                WriteCacheFile(path, data);
+            }
+
+            if (_madeSet.Contains(hex))
+                return;
+
+            _madeHashes.Add(hex);
+            _madeSet.Add(hex);
+            if (_madeHashes.Count > MaxMadeFiles) {
+                // The next connect's clean-up deletes it when no list has it
+                _madeSet.Remove(_madeHashes[0]);
+                _madeHashes.RemoveAt(0);
+            }
+
+            WriteMadeList();
+        } catch (IOException e) {
+            _sawmill.Warning($"Resource cache write failed for a made file: {e.Message}");
+        }
+    }
 
     private static string RscHex(ReadOnlySpan<byte> hash) {
         return BitConverter.ToString(hash.ToArray()).Replace("-", "");
@@ -271,6 +327,20 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             // Colons are not legal in a Windows file name
             var server = channel.RemoteEndPoint.ToString().Replace(':', '.').Replace('[', '_').Replace(']', '_');
             userData.WriteAllText(RscServersDirectory / (server + ".txt"), text.ToString());
+
+            // The files this server made in earlier sessions: kept, their list dated today
+            _madeListPath = RscServersDirectory / (server + ".made.txt");
+            _madeHashes.Clear();
+            _madeSet.Clear();
+            if (userData.Exists(_madeListPath.Value)) {
+                var madeLines = userData.ReadAllText(_madeListPath.Value).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+                for (var i = 1; i < madeLines.Length; i++) {
+                    if (_madeSet.Add(madeLines[i]))
+                        _madeHashes.Add(madeLines[i]);
+                }
+            }
+
+            WriteMadeList();
 
             var used = new HashSet<string>();
             var today = Today();
@@ -411,12 +481,13 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             return;
         }
 
-        // A file made while the game runs is not in the server's list: it would be deleted at the next connect
         if (message.ResourceData.Length >= MsgResourceHash.MinCachedSize && _liveHashes != null) {
             try {
                 var hash = RscHash(message.ResourceData);
                 var path = RscCachePath(hash);
-                if (_liveHashes.Contains(RscHex(hash)) && !_resourceManager.UserData.Exists(path)) {
+                if (!_liveHashes.Contains(RscHex(hash))) {
+                    CacheMadeFile(message.ResourceData);
+                } else if (!_resourceManager.UserData.Exists(path)) {
                     _resourceManager.UserData.CreateDir(RscCacheDirectory);
                     WriteCacheFile(path, message.ResourceData);
                 }
@@ -643,6 +714,17 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
 
     public bool IsLoaded(int resourceId) {
         return _resourceCache.ContainsKey(resourceId);
+    }
+
+    public bool NeedsDownload(int resourceId) {
+        if (_resourceCache.ContainsKey(resourceId) || _sentData.ContainsKey(resourceId))
+            return false;
+        if (_loadingResources.ContainsKey(resourceId))
+            return true;
+        if (_sentHashes.TryGetValue(resourceId, out var hash))
+            return !_resourceManager.UserData.Exists(RscCachePath(hash));
+
+        return !_resourceManager.ContentFileExists($"/Rsc/{resourceId}");
     }
 
     private DreamResource? GetCachedResource(int resourceId) {

@@ -39,6 +39,12 @@ public abstract class SharedAppearanceSystem : EntitySystem {
         public bool Stop = stop;
     }
 
+    /// <summary>A tick's animate() calls for one client, in call order</summary>
+    [Serializable, NetSerializable]
+    public sealed class AnimationEventsBatch(AnimationEvent[] events) : EntityEventArgs {
+        public AnimationEvent[] Events = events;
+    }
+
     [Serializable, NetSerializable]
     public sealed class FlickEvent(ClientObjectReference clientRef, int iconId, string? iconState) : EntityEventArgs {
         public ClientObjectReference ClientRef = clientRef;

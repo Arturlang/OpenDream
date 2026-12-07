@@ -82,6 +82,9 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
                 _appearanceSendQueue.Clear();
             }
 
+            // After the looks they use, before the removal of looks
+            SendAnimations();
+
             if (_appearanceRemovalQueue.Count > 0) {
                 var removalEvent = new RemoveAppearancesEvent(_appearanceRemovalQueue.ToArray());
                 RaiseNetworkEvent(removalEvent);
@@ -267,11 +270,43 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     private void RaiseAnimationEvent(EntityUid entity, AnimationEvent animationEvent) {
         // An entity in nullspace (screen object, image, vis_contents member: TGMC's parallax layers) is in no PVS
         // range, and Filter.Pvs sent its animations to no one
-        if (entity.IsValid() && Transform(entity).MapID != MapId.Nullspace)
-            RaiseNetworkEvent(animationEvent, Filter.Pvs(entity));
-        else
-            RaiseNetworkEvent(animationEvent); // TODO: Filter for non-entities
+        var filter = entity.IsValid() && Transform(entity).MapID != MapId.Nullspace
+            ? Filter.Pvs(entity)
+            : Filter.Broadcast(); // TODO: Filter for non-entities
+        foreach (var session in filter.Recipients) {
+            if (!_pendingAnimations.TryGetValue(session, out var list))
+                _pendingAnimations[session] = list = new();
+            list.Add(animationEvent);
+        }
     }
+
+    /// <summary>
+    /// The animate() calls of this tick for each client, in one message, after the looks they use. One message for
+    /// each call: Lidgren lets 64 reliable messages wait for their ack, so the rest waited a round trip, and the
+    /// looks and screen changes after them too (TGMC's new body: 95 in its tick; T30, MISC-14).
+    /// </summary>
+    public void SendAnimations() {
+        List<ICommonSession>? gone = null;
+        foreach (var (session, events) in _pendingAnimations) {
+            if (session.Status == SessionStatus.Disconnected) {
+                (gone ??= new()).Add(session);
+                continue;
+            }
+
+            if (events.Count == 0)
+                continue;
+
+            RaiseNetworkEvent(new AnimationEventsBatch(events.ToArray()), session.Channel);
+            events.Clear();
+        }
+
+        if (gone != null) {
+            foreach (var session in gone)
+                _pendingAnimations.Remove(session);
+        }
+    }
+
+    private readonly Dictionary<ICommonSession, List<AnimationEvent>> _pendingAnimations = new();
 
     public void Flick(DreamObjectAtom atom, int iconId, string? iconState) {
         var position = _atomManager.GetAtomPosition(atom);
