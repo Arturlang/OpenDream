@@ -685,10 +685,11 @@ internal static class DreamProcNativeRoot {
 
         // A file is already in the cache, so it is itself
         if (arg1.TryGetValueAsDreamResource(out var arg1Rsc))
-            return arg1Rsc.ResourceData == null ? DreamValue.Null : arg1;
+            return arg1Rsc.HasData ? arg1 : DreamValue.Null;
 
         if (bundle.ResourceManager.TryLoadIcon(arg1, out var icon)) {
-            if (icon.ResourceData == null)
+            // HasData: a made icon's PNG is not made here
+            if (!icon.HasData)
                 return DreamValue.Null;
 
             // An /icon's made file is in the cache already, and a copy of the same bytes gave this same resource

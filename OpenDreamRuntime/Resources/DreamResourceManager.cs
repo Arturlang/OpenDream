@@ -319,6 +319,19 @@ public sealed partial class DreamResourceManager {
         return hash;
     }
 
+    /// <summary>
+    /// A made icon with a new id now and its PNG made when first needed. Only for an icon found by its pixels
+    /// (<paramref name="pixelKey"/> not 0): equal icons then share the resource with no PNG compare.
+    /// </summary>
+    public IconResource CreateLazyIconResource(Image<Rgba32> texture, DMIParser.ParsedDMIDescription dmi, ulong pixelKey,
+        string description, Func<byte[]> encode) {
+        var resource = new IconResource(_resourceCache.Count, texture, dmi, encode);
+        _resourceCache.Add(resource);
+        _pixelsToGeneratedIcon[pixelKey] = (resource, texture, description);
+        _aczProvider.AddLazyResource(resource.Id, () => resource.ResourceData!, texture.Width * texture.Height);
+        return resource;
+    }
+
     /// <summary>A generated icon: as the other overload, and kept for <see cref="TryGetGeneratedIcon"/></summary>
     public IconResource CreateIconResource(byte[] data, Image<Rgba32> texture, DMIParser.ParsedDMIDescription dmi,
         ulong pixelKey, string description) {
