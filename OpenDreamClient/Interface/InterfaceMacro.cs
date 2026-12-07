@@ -4,6 +4,7 @@ using Robust.Client.UserInterface;
 using Robust.Shared.Input;
 using Robust.Shared.Input.Binding;
 using Robust.Shared.Player;
+using Robust.Shared.Timing;
 using Key = Robust.Client.Input.Keyboard.Key;
 
 namespace OpenDreamClient.Interface;
@@ -57,6 +58,21 @@ public sealed class InterfaceMacroSet : InterfaceElement {
             if (macro.Keybind is { IsAny: false } bind && bind.Key == key && bind.Ctrl == ctrl && bind.Shift == shift &&
                 bind.Alt == alt && !string.IsNullOrEmpty(macro.Command))
                 return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Runs the macro of this set on exactly this key and modifiers (not an Any macro). False if none.</summary>
+    public bool TryRunMacroOn(Key key, bool ctrl, bool shift, bool alt) {
+        foreach (var macro in Macros.Values) {
+            if (macro.Keybind is { IsAny: false, Up: false } bind && bind.Key == key && bind.Ctrl == ctrl &&
+                bind.Shift == shift && bind.Alt == alt && !string.IsNullOrEmpty(macro.Command)) {
+                // The same press ran it already, before a control took the keyboard
+                if (!macro.RanThisFrame)
+                    InterfaceManager.RunCommand(macro.Command);
+                return true;
+            }
         }
 
         return false;
@@ -373,8 +389,14 @@ public sealed class InterfaceMacro : InterfaceElement {
         // Typing in a text field: the key is the field's (SS13 binds a macro to every key)
         if (_uiManager.KeyboardFocused != null)
             return;
+        _ranFrame = IoCManager.Resolve<IGameTiming>().CurFrame;
         InterfaceManager.RunCommand(Command, _isRepeating);
     }
+
+    private uint _ranFrame = uint.MaxValue;
+
+    /// <summary>The key bind ran this macro in this frame</summary>
+    public bool RanThisFrame => _ranFrame == IoCManager.Resolve<IGameTiming>().CurFrame;
 
     private void OnMacroRelease(ICommonSession? session) {
         if (string.IsNullOrEmpty(Command))

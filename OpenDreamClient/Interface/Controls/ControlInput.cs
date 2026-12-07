@@ -4,6 +4,7 @@ using System.Numerics;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
+using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.GameObjects;
@@ -82,6 +83,11 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
 
     /// <summary>Up, Down and Enter while the list is open. True when the key was used.</summary>
     private bool InterceptKey(GUIBoundKeyEventArgs args) {
+        // A macro on Tab runs also while the bar has the keyboard, in place of completion: TGMC's Tab macro gives the
+        // keyboard back to the map ("input.focus=true?map.focus=true:input.focus=true").
+        if (args.Function == EngineKeyFunctions.TextTabComplete && RunTabMacro())
+            return true;
+
         if (!ListOpen || _listShown.Count == 0) {
             if (args.Function == EngineKeyFunctions.TextHistoryPrev)
                 return WalkHistory(-1);
@@ -109,6 +115,21 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
         if (args.Function == EngineKeyFunctions.TextSubmit && _listHilite >= 0) {
             PickFromList(_listHilite);
             return true;
+        }
+
+        return false;
+    }
+
+    private bool RunTabMacro() {
+        if (InterfaceManager is not DreamInterfaceManager manager)
+            return false;
+
+        var input = IoCManager.Resolve<IInputManager>();
+        bool ctrl = input.IsKeyDown(Keyboard.Key.Control), shift = input.IsKeyDown(Keyboard.Key.Shift),
+            alt = input.IsKeyDown(Keyboard.Key.Alt);
+        foreach (var macroSet in manager.MacroSets.Values) {
+            if (macroSet.IsActive && macroSet.TryRunMacroOn(Keyboard.Key.Tab, ctrl, shift, alt))
+                return true;
         }
 
         return false;
