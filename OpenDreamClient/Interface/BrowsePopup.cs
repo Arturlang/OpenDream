@@ -6,6 +6,7 @@ using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Client.UserInterface.CustomControls;
+using Robust.Shared.Input;
 using Robust.Shared.IoC;
 using Robust.Shared.Maths;
 using Robust.Shared.Log;
@@ -114,8 +115,12 @@ internal sealed class BrowsePopup {
     /// </summary>
     public void ProcessNativeDrag() {
         UpdatePendingShow();
-        if (!_closed)
+        if (!_closed) {
             Browser.WatchPaintLag();
+            RaiseOnFocus();
+            KeepReachable();
+        }
+
         if (!_nativeDragging || _inputManager == null)
             return;
 
@@ -126,6 +131,72 @@ internal sealed class BrowsePopup {
 
         var mouse = (Vector2i)_inputManager.MouseScreenPosition.Position;
         SetPosition(mouse - _nativeDragOffset);
+    }
+
+    private IUserInterfaceManager? _uiManager;
+    private Control? _lastKeyFocus, _lastControlFocus;
+
+    /// <summary>
+    /// A click in the popup brings it to the front, as a click on a Windows window. The page takes the press as raw
+    /// input, so the window's own click handling (which does this) did not see it.
+    /// </summary>
+    private void RaiseOnFocus() {
+        _uiManager ??= IoCManager.Resolve<IUserInterfaceManager>();
+        var key = _uiManager.KeyboardFocused;
+        var control = _uiManager.ControlFocused;
+        if (key == _lastKeyFocus && control == _lastControlFocus)
+            return;
+
+        var entered = (key != _lastKeyFocus && InWindow(key)) || (control != _lastControlFocus && InWindow(control));
+        _lastKeyFocus = key;
+        _lastControlFocus = control;
+        if (entered && _window.IsOpen && _window.Visible && !_window.IsAtFront())
+            _window.MoveToFront();
+    }
+
+    private bool InWindow(Control? control) {
+        for (; control != null; control = control.Parent) {
+            if (control == _window)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Test probe: the popup is drawn over all other windows</summary>
+    public bool IsAtFront => _window.IsOpen && _window.IsAtFront();
+
+    /// <summary>Test probe: the window's place and size in pixels, title bar included</summary>
+    public UIBox2i PixelRect => UIBox2i.FromDimensions(_window.GlobalPixelPosition, _window.PixelSize);
+
+    /// <summary>Test probe: the size of the game window area the popup is in, in pixels</summary>
+    public Vector2i RoomPixels => _window.Parent?.PixelSize ?? Vector2i.Zero;
+
+    // Width and title bar height (UI units) that stay in the game window, so the player can drag the popup back
+    private const float KeepWidth = 64, KeepHeight = 32;
+
+    /// <summary>
+    /// A place where a part of the window can still be dragged: its top (title bar, or TGUI's) in the game window
+    /// and at least KeepWidth of it across. A window put off the game window (dragged, a winset pos kept from a
+    /// larger screen, a smaller game window) could not be reached again.
+    /// </summary>
+    private static Vector2 Reachable(Vector2 pos, Vector2 size, Vector2 room) {
+        var x = Math.Clamp(pos.X, Math.Min(0, KeepWidth - size.X), Math.Max(0, room.X - KeepWidth));
+        var y = Math.Clamp(pos.Y, 0, Math.Max(0, room.Y - KeepHeight));
+        return new Vector2(x, y);
+    }
+
+    private void KeepReachable() {
+        if (_window.Parent is not { } parent || !_window.Visible || _window.Dragging)
+            return;
+
+        var pos = _window.Position;
+        var reachable = Reachable(pos, _window.Size, parent.Size);
+        if (reachable == pos)
+            return;
+
+        LayoutContainer.SetPosition(_window, reachable);
+        UpdateBrowserGeometry();
     }
 
     public void Open() {
@@ -307,7 +378,13 @@ internal sealed class BrowsePopup {
 
     private void SetPosition(Vector2i position) {
         _settleClock.Restart();
-        LayoutContainer.SetPosition(_window, PixelToParentUiPosition(position));
+        var pos = PixelToParentUiPosition(position);
+        if (_window.Parent is { } parent) {
+            var size = _window.Size.X > 0 ? _window.Size : _window.SetSize;
+            pos = Reachable(pos, size, parent.Size);
+        }
+
+        LayoutContainer.SetPosition(_window, pos);
         UpdateBrowserGeometry();
     }
 
@@ -497,6 +574,21 @@ internal sealed class BrowsePopup {
 
             RecenterWindow(new Vector2(0.5f, 0.5f));
             Visible = false;
+        }
+
+        /// <summary>The window's own move or resize by the mouse is going on</summary>
+        public bool Dragging { get; private set; }
+
+        protected override void KeyBindDown(GUIBoundKeyEventArgs args) {
+            base.KeyBindDown(args);
+            if (args.Function == EngineKeyFunctions.UIClick)
+                Dragging = GetDragModeFor(args.RelativePosition) != DragMode.None;
+        }
+
+        protected override void KeyBindUp(GUIBoundKeyEventArgs args) {
+            base.KeyBindUp(args);
+            if (args.Function == EngineKeyFunctions.UIClick)
+                Dragging = false;
         }
 
         protected override DragMode GetDragModeFor(Vector2 relativeMousePos) {

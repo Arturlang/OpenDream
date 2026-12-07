@@ -1836,6 +1836,7 @@ def run_browsepopup(case, golden):
         fails.append(f"{case}: popthree long title drawn as {shown!r}, want the start of {full!r} ending with '...'")
     if one.get("title_shown") != "Popup title":
         fails.append(f"{case}: popone short title drawn as {one.get('title_shown')!r}, want 'Popup title'")
+    fails += browsepopup_places(case, p)
     # A popup goes with its server: on the next server the client must have none (they stayed, on top of the map)
     try:
         odh("scene", "loginmob", 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
@@ -1845,6 +1846,53 @@ def run_browsepopup(case, golden):
             fails.append(f"{case}: popups {left} are still open on the next server")
     except ProbeError as e:
         fails.append(f"{case}: probe on the next server: {e}")
+    return fails
+
+
+def browsepopup_places(case, p):
+    """MISC-23: a click in a popup under another brings it to the front, as a click on a Windows window (the page
+    took the press, so the window never saw it). MISC-20: a popup put off the game window by a winset pos keeps its
+    top and 64 px across in the game window, so it can be dragged back."""
+    fails = []
+
+    def pops():
+        return {x["name"]: x for x in p.popups()}
+
+    def place(name, x, y):
+        """winset pos, then the popup when its place changed (3 s at most)"""
+        before = pops().get(name, {})
+        p.command(f".winset {name}.pos={x},{y}")
+        end = time.time() + 3
+        while time.time() < end:
+            got = pops().get(name, {})
+            if (got.get("x"), got.get("y")) != (before.get("x"), before.get("y")):
+                return got
+            time.sleep(0.05)
+        return pops().get(name, {})
+
+    try:
+        place("poptwo", 400, 10)
+        place("popone", 40, 40)
+        place("popthree", 140, 100)
+        # Points not under another popup: popone's top left, popthree's lower right part (browser pixels)
+        for name, x, y in (("popone", 20, 20), ("popthree", 250, 150), ("popone", 20, 20)):
+            p.send("mouseat", name, x, y, "left")
+            end = time.time() + 2
+            while time.time() < end and not pops().get(name, {}).get("front"):
+                time.sleep(0.05)
+            front = [n for n, v in pops().items() if v.get("front")]
+            if front != [name]:
+                fails.append(f"{case}: MISC-23: after a click in {name}, in front: {front}")
+
+        for name, x, y in (("popthree", 5000, 4000), ("popone", -3000, -2000)):
+            got = place(name, x, y)
+            room_w, room_h = got.get("room_w", 0), got.get("room_h", 0)
+            if not (got.get("y", -1) >= 0 and got["y"] + 30 <= room_h and got["x"] + 60 <= room_w
+                    and got["x"] + got["w"] >= 60):
+                fails.append(f"{case}: MISC-20: pos={x},{y} put {name} at {got.get('x')},{got.get('y')} "
+                             f"({got.get('w')}x{got.get('h')}) in a {room_w}x{room_h} game window: not reachable")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
     return fails
 
 
