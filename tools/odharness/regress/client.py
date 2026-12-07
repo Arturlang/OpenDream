@@ -1264,6 +1264,138 @@ def run_particlecolor(case, golden):
     return fails
 
 
+def xenofx_metrics(paths, tiles_y=15):
+    """Pixel counts of each effect of scenes/xenofx in shots of it (OD frames or the BYOND shot). The tile grid is
+    found by the floor tiles' edge colour (70, 70, 80): their left and bottom pixel rows."""
+    from PIL import Image
+    m = {k: 0 for k in ("yellow", "red", "lilac", "lilac_high", "white", "near", "far", "purple_q", "purple",
+                        "fire_purple")}
+    quads = [0, 0, 0, 0]
+    for path in paths:
+        im = Image.open(path).convert("RGB")
+        w, h = im.size
+        px = im.load()
+        # An edge is lighter than the pixel left of it (columns) or under it (rows), in most of the floor
+        cols = [x for x in range(1, w) if sum(px[x, y][0] - px[x - 1, y][0] >= 6 for y in range(0, h, 2)) > h / 8]
+        rows = [y for y in range(h - 1) if sum(px[x, y][0] - px[x, y + 1][0] >= 6 for x in range(0, w, 2)) > w / 8]
+        def chain(lines):
+            """The longest run of lines a tile apart (a scaled map blurs an edge over 2 px; window frames add lines)"""
+            merged = [x for i, x in enumerate(lines) if i == 0 or x - lines[i - 1] > 2]
+            best = []
+            for i in range(len(merged)):
+                run = [merged[i]]
+                for x in merged[i + 1:]:
+                    if 28 <= x - run[-1] <= 40:
+                        run.append(x)
+                if len(run) > len(best):
+                    best = run
+            return best
+
+        cols, rows = chain(cols), chain(rows)
+        if len(cols) < 10 or len(rows) < 10:
+            raise ValueError(f"{path}: no tile grid")
+        size = (cols[-1] - cols[0]) / (len(cols) - 1)
+        # Tile 1's left edge from the last column (tile 25), the bottom edge of row 1 from the top row (15): an edge
+        # at the image border is not found, and a window frame can add a line at the bottom
+        left, bottom = cols[-1] - 24 * size, rows[0] + (tiles_y - 1) * size
+
+        def centre(tx, ty):
+            return left + (tx - 1) * size + size / 2, bottom - (ty - 1) * size - size / 2
+
+        def box(cx, cy, dx0, dy0, dx1, dy1):
+            """Pixels from (cx+dx0, cy-dy1) to (cx+dx1, cy-dy0); dy up"""
+            for y in range(max(0, int(cy - dy1)), min(h, int(cy - dy0) + 1)):
+                for x in range(max(0, int(cx + dx0)), min(w, int(cx + dx1) + 1)):
+                    yield x, y, px[x, y]
+
+        t = size / 32
+        for tx in (3, 6):  # Off-Guard (gun_skill debuff): red to orange on BYOND
+            cx, cy = centre(tx, 12)
+            for _, _, (r, g, b) in box(cx, cy, -24 * t, -24 * t, 24 * t, 24 * t):
+                if (r, g, b) == (200, 40, 40):
+                    continue
+                if r > 180 and g > 160 and b < 100:
+                    m["yellow"] += 1
+                elif r > 150 and g < 140 and b < 100:
+                    m["red"] += 1
+        cx, cy = centre(9, 12)  # zero_form: pale lilac (index 0.3 is before the first stop), rising
+        for _, y, (r, g, b) in box(cx, cy, -40 * t, 16 * t, 40 * t, 128 * t):
+            if r > 80 and b >= g > 0.55 * r:
+                m["lilac"] += 1
+                m["lilac_high"] += (cy - y) > 64 * t
+        cx, cy = centre(12, 12)  # sentinel coloured #7FFF00: its drips are green, not white
+        for _, _, (r, g, b) in box(cx, cy, -40 * t, -40 * t, 48 * t, 48 * t):
+            if r > 110 and abs(r - g) < 25 and abs(g - b) < 25:
+                m["white"] += 1
+        for tx in (18, 21):  # lying intoxicated humans: the particles stay on the body
+            cx, cy = centre(tx, 12)
+            for x, y, (r, g, b) in box(cx, cy, -80 * t, -40 * t, 80 * t, 100 * t):
+                if g >= r + 8 and g >= b + 15:
+                    m["near" if abs(x - cx) <= 40 * t and abs(y - cy) <= 40 * t else "far"] += 1
+        cx, cy = centre(6, 5)  # Royal Bulwark: over the 7x7 tiles around
+        for x, y, (r, g, b) in box(cx, cy, -112 * t, -112 * t, 112 * t, 112 * t):
+            if r > 70 and b > 120 and g < 0.6 * b and b > r:
+                m["purple"] += 1
+                quads[(x > cx) + 2 * (y > cy)] += 1
+        cx, cy = centre(15, 4)  # red flamer fire: no purple
+        for _, _, (r, g, b) in box(cx, cy, -40 * t, -48 * t, 40 * t, 80 * t):
+            if r > 50 and b > 50 and b > g + 30 and r > g + 30:
+                m["fire_purple"] += 1
+    m["purple_q"] = min(quads)
+    return m
+
+
+def run_xenofx(case, golden):
+    """TGMC xeno ability particles (scenes/xenofx, the game's definitions; BYOND shot reference). T70: King
+    Off-Guard's gradient list(1, "#f00", 2, "#ff0", "loop") with color 1 and color_change: OD took the numbers for
+    missing colours and ran the gradient by age, so the particles went yellow, then clear; BYOND red to orange.
+    zero_form (color 0.3): pale lilac, rising 3 tiles. T75: a particle holder in a #7FFF00 sentinel's vis_contents
+    takes its colour (OD: white drips). T74: a lying (turned) human's particles stay on it (OD turned them about the
+    middle of the 100x100 particle area: 2 to 3 tiles away). T72: Royal Bulwark's generator(GEN_SQUARE, 0, 112,
+    LINEAR_RAND) fills 7x7 tiles (OD: numbers made a 0 size square, one dot). T39: fire particles had purple and black
+    lines from the DMI state beside "bonfire"."""
+    p = Probe("odprobe")
+    odh("scene", case, 820, 540, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        t_end = time.time() + 10
+        while time.time() < t_end:  # all 14 emitters have particles
+            live = [s for s in p.send("particles")["systems"] if s["count"] > 0]
+            if len(live) >= 14:
+                break
+            time.sleep(0.2)
+        time.sleep(1.5)  # The bulwark and zero_form particles reach their spread: a lifespan (1.3-2 s)
+        dump_dir = p.dir / "framedump"
+        for f in dump_dir.glob("*.png"):
+            f.unlink()
+        p.framedump(8, 8)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    frames = sorted(dump_dir.glob("*.png"))
+    if not frames:
+        return [f"{case}: no frames filmed"]
+    try:
+        m = xenofx_metrics(frames)
+    except ValueError as e:
+        return [f"{case}: {e}"]
+    print(f"  {case}: {len(frames)} frames: {m}")
+    n = len(frames)
+    fails = []
+    if m["red"] < 10 * n or m["yellow"] > 0.1 * (m["red"] + m["yellow"]):
+        fails.append(f"{case}: T70 Off-Guard: {m['yellow']} yellow, {m['red']} red/orange px, want red/orange only")
+    if m["lilac"] < 20 * n or m["lilac_high"] < 5 * n:
+        fails.append(f"{case}: zero_form: {m['lilac']} pale lilac px, {m['lilac_high']} 2 tiles up, want many")
+    if m["white"] > n:
+        fails.append(f"{case}: T75 sentinel: {m['white']} white px near it, want its green")
+    if m["near"] < 10 * n or m["far"] > 0.2 * (m["near"] + m["far"]):
+        fails.append(f"{case}: T74 lying: {m['near']} green px on the bodies, {m['far']} away, want on them")
+    if m["purple"] < 100 * n or m["purple_q"] < 0.1 * m["purple"]:
+        fails.append(f"{case}: T72 bulwark: {m['purple']} purple px, {m['purple_q']} in the emptiest quarter")
+    if m["fire_purple"] > n:
+        fails.append(f"{case}: T39 fire: {m['fire_purple']} purple px in the red fire")
+    return fails
+
+
 def run_holdframes(case, golden):
     """PERF-6: a map frame that cannot differ from the last drawn one is not drawn again; the last image is shown.
     (a) A still map (scenes/holdframes): map frames drawn in full in 1 s from the probe's status, at most 2 (one a
@@ -4560,7 +4692,7 @@ def run_bugreport(case, golden):
 
 
 CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": run_sharedparticles, "hiddenbrowser": run_hiddenbrowser, "outlinelag": run_outlinelag, "holoscan": run_holoscan,
-         "particlecolor": run_particlecolor, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim,
+         "particlecolor": run_particlecolor, "xenofx": run_xenofx, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim,
          "zoomnormal": run_zoomnormal, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick,

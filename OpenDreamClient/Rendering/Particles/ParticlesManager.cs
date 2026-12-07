@@ -138,6 +138,7 @@ public sealed class ParticleSystem {
                     p.Position += p.Velocity;
                     p.Scale += p.Grow;
                     p.Rotation += p.Spin;
+                    p.ColorIndex += p.ColorChange;
                 }
 
                 ApplyColor(ref p);
@@ -175,6 +176,8 @@ public sealed class ParticleSystem {
         p.Lifespan = (_args.Lifespan?.Invoke() ?? float.PositiveInfinity) * TickSeconds;
         p.Fadein = (_args.Fadein?.Invoke() ?? 0f) * TickSeconds;
         p.Fadeout = (_args.Fadeout?.Invoke() ?? 0f) * TickSeconds;
+        p.ColorIndex = _args.ColorIndex?.Invoke() ?? 0f;
+        p.ColorChange = _args.ColorChange?.Invoke() ?? 0f;
         ApplyColor(ref p);
         p.Active = true;
     }
@@ -184,7 +187,8 @@ public sealed class ParticleSystem {
     /// frame at full alpha (TGMC's shuttle dust, lifespan 8 and fade 50, flashed bright squares).
     /// </summary>
     private void ApplyColor(ref Particle p) {
-        p.Color = _args.Color?.Invoke(p.Lifespan > 0 ? p.Lifetime / p.Lifespan : 0) ?? Color.White;
+        // color as a colour wins; else the gradient at the particle's index (color + color_change each tick)
+        p.Color = _args.Color ?? _args.Gradient?.Invoke(p.ColorIndex) ?? Color.White;
         if (p.Fadein > p.Lifetime)
             p.Color.A *= Math.Clamp(p.Lifetime / p.Fadein, 0, 1);
         if (p.Fadeout > p.Lifespan - p.Lifetime)
@@ -208,8 +212,9 @@ public sealed class ParticleSystem {
     }
 
     /// <param name="transform">Maps particle space (pixels, y up, origin at the centre of the atom) to the target</param>
+    /// <param name="tint">The owner's colour and alpha (a particle holder in vis_contents gets its holder's)</param>
     /// <returns>The count of particles drawn</returns>
-    public int Draw(DrawingHandleWorld handle, Matrix3x2 transform) {
+    public int Draw(DrawingHandleWorld handle, Matrix3x2 transform, Color tint) {
         // Live particles by z, lower first; equal z in slot order. Most systems (flat ones) are in order already.
         if (_order.Length < _particles.Length)
             _order = new int[_particles.Length];
@@ -242,8 +247,11 @@ public sealed class ParticleSystem {
                       * Matrix3x2.CreateRotation(-p.Rotation * MathF.PI / 180f)
                       * Matrix3x2.CreateTranslation(at);
             handle.SetTransform(own * _baseTransform * transform);
-            // The engine makes a draw colour linear; the map works on sRGB bytes
-            handle.DrawTextureRect(p.Texture, new Box2(-size / 2f, size / 2f), Color.ToSrgb(p.Color));
+            // The engine makes a draw colour linear; the map works on sRGB bytes.
+            // The region is in by half a pixel: a turned or scaled frame took colour from the next frame of the DMI
+            // (TGMC fire.dmi: purple and black lines from the state beside "bonfire", T39).
+            handle.DrawTextureRectRegion(p.Texture, new Box2(-size / 2f, size / 2f), Color.ToSrgb(p.Color * tint),
+                new UIBox2(0.5f, 0.5f, size.X - 0.5f, size.Y - 0.5f));
         }
 
         return count;
@@ -275,6 +283,9 @@ internal struct Particle {
     public float Rotation;
     public float Spin;
     public Color Color;
+    /// <summary>Gradient index, and its change each tick</summary>
+    public float ColorIndex;
+    public float ColorChange;
     /// <summary>Seconds alive</summary>
     public float Lifetime;
     /// <summary>Seconds since the last tick step</summary>
