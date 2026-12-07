@@ -21,6 +21,9 @@
 /mob/New()
 	..()
 	var/mutable_appearance/M = new
+	// As TGMC's /mutable_appearance/New(): a bare one is on plane 0 (BYOND 516), and an overlay on another plane
+	// than a KEEP_TOGETHER parent is drawn apart from its group
+	M.plane = FLOAT_PLANE
 	M.icon = 'arrow.dmi'
 	M.icon_state = "dot"
 	M.pixel_x = 8
