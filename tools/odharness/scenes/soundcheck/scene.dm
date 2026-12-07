@@ -81,6 +81,8 @@
 	src << sound('tone44k.wav', channel = 0, volume = 50)
 	sleep(1)
 	src << sound('tone44k.wav', channel = 1, volume = 50)
+	// T77: a bare sound file plays as sound(file), as TGMC's SEND_SOUND(target, 'x.ogg')
+	src << 'tone_stereo.wav'
 	// 7: frequency as a multiple and as a rate, on a 22050 Hz file
 	var/sound/fast = sound('tone22k.wav', channel = 140, volume = 50)
 	fast.frequency = 2
