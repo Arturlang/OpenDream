@@ -14,7 +14,8 @@ USER_DATA = Path(os.environ["APPDATA"]) / "Space Station 14" / "data"
 def slot_name(name):
     """The client data folder name for this harness slot (ODH_SLOT, see odh.py): each slot has its own"""
     slot = os.environ.get("ODH_SLOT", "0")
-    return name if slot == "0" else f"{name}_{slot}"
+    # A name that has the suffix already (odh.py reads it back from a client's cvars) stays as it is
+    return name if slot == "0" or name.endswith(f"_{slot}") else f"{name}_{slot}"
 
 
 class ProbeError(Exception):
