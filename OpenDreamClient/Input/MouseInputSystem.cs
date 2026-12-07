@@ -184,7 +184,8 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     private bool OnPress(ScalingViewport viewport, GUIBoundKeyEventArgs args, ControlDescriptor descriptor) {
         //either turf or atom was clicked, and it was a right-click, and the popup menu is enabled, and the right-click parameter is disabled
         if (args.Function == EngineKeyFunctions.UIRightClick && _dreamInterfaceManager.ShowPopupMenus && !descriptor.RightClick.Value) {
-            _contextMenu.RepopulateEntities(viewport, args.RelativePosition, args.PointerLocation);
+            // Pixels, as the draw box: with a UI scale other than 1 the UI units missed the screen object
+            _contextMenu.RepopulateEntities(viewport, args.RelativePixelPosition, args.PointerLocation);
             if (_contextMenu.EntityCount != 0) { //don't open a 1x1 empty context menu
                 var contextMenuLocation = args.PointerLocation.Position / _userInterfaceManager.ModalRoot.UIScale; // Take scaling into account
 

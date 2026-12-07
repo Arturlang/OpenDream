@@ -293,7 +293,10 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             for (int tileX = 0; tileX < sprite.RepeatX; tileX++) {
                 for (int tileY = 0; tileY < sprite.RepeatY; tileY++) {
                     var tilePos = pos + new Vector2(textureSize.X * tileX, textureSize.Y * tileY);
-                    handle.SetTransform(DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, tilePos, textureSize, renderTargetSize, pivot));
+                    var drawMatrix = DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, tilePos, textureSize, renderTargetSize, pivot);
+                    handle.SetTransform(drawMatrix);
+                    if (Matrix3x2.Invert(drawMatrix, out var fromMouseMap))
+                        overlay.MouseMapBoxes.Add(new(sprite.ClickUid, sprite.IsScreen, fromMouseMap, textureSize));
                     // Pre-encode: the readback compares raw bytes against MouseMapLookup keys
                     handle.DrawTextureRect(texture, new Box2(Vector2.Zero, textureSize), Color.ToSrgb(targetColor));
                 }

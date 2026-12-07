@@ -54,6 +54,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
     public readonly Dictionary<int, DreamPlane> Planes = new();
     public readonly ShaderInstance BlockColorInstance;
     public readonly Dictionary<Color, RendererMetaData> MouseMapLookup = new();
+
+    /// <summary>A box drawn into the last mouse map: the atom, and the matrix from mouse map pixels to the box</summary>
+    public readonly record struct MouseMapBox(EntityUid ClickUid, bool IsScreen, Matrix3x2 FromMouseMap, Vector2 Size);
+
+    /// <summary>Each box drawn into the last mouse map, also those under others (the right-click menu lists them all)</summary>
+    public readonly List<MouseMapBox> MouseMapBoxes = new();
+
     public readonly Dictionary<string, IRenderTexture> RenderSourceLookup = new();
     public readonly HashSet<EntityUid> EntitiesInView = new();
 
@@ -1763,6 +1770,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     ? new MouseMapStats()
                     : null;
 
+                MouseMapBoxes.Clear();
                 handle.RenderInRenderTarget(mouseMapRenderTarget, () => {
                     foreach (int planeIndex in planes.Keys.Order())
                         planes[planeIndex].DrawMouseMap(handle, this, mouseMapRenderTarget.Size, worldAABB, mouseStats, planeIndex);
