@@ -2837,7 +2837,8 @@ internal static class DreamProcNativeRoot {
 
     /// <summary>
     /// GC counters of the server process, no collection: list(allocated MiB, gen0, gen1, gen2, pause ms, appearances
-    /// found as known, appearance objects made, bytes allocated since the last call).
+    /// found as known, appearance objects made, bytes allocated since the last call, atom appearance var sets and
+    /// those seen before from an equal appearance (the last two only with env OPENDREAM_TRANSITION_STATS=1)).
     /// For tools/odharness/perf load: the director takes the change over a phase. The last item is exact for small
     /// counts (perf micro: bytes a run), where the MiB total in a float is not.
     /// </summary>
@@ -2855,6 +2856,8 @@ internal static class DreamProcNativeRoot {
         list.AddValue(new DreamValue((float)Rendering.ServerAppearanceSystem.KnownAppearanceHits));
         list.AddValue(new DreamValue((float)Rendering.ServerAppearanceSystem.NewAppearanceObjects));
         list.AddValue(new DreamValue((float)sinceLast));
+        list.AddValue(new DreamValue((float)AppearanceTransitionStats.Sets));
+        list.AddValue(new DreamValue((float)AppearanceTransitionStats.SeenBefore));
         return new DreamValue(list);
     }
 
