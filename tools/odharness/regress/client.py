@@ -1266,13 +1266,15 @@ def run_particlecolor(case, golden):
 
 def run_holdframes(case, golden):
     """PERF-6: a map frame that cannot differ from the last drawn one is not drawn again; the last image is shown.
-    (a) A still map (scenes/holdframes): map frames drawn in full over 2 s from the probe's status, at most 4 (one a
-    second at least), with 60 frames a second shown; before, every frame was drawn. A pick after the hold still finds
-    the atom (the mouse map of the last drawn frame stays). (b) Each kind of change shows in the window: the client
-    films the window (framedump) and counts the different pictures. animate(), an icon_state animation, a glide,
-    particles, a screen object, maptext, a plane master and a mouse-over (MouseEntered sets a colour). A frame held
-    when it should change (TEMP cvar opendream.perf_exp 2 holds every frame) fails each of them."""
-    import threading
+    (a) A still map (scenes/holdframes): map frames drawn in full in 1 s from the probe's status, at most 2 (one a
+    second at least) of 30 or more shown; before, every frame was drawn. A pick after the hold still finds the atom
+    (the mouse map of the last drawn frame stays). (b) Each kind of change shows: verb go makes one change of each
+    kind, each on its own tiles, 0.1 s apart, while the client films the window (framedump); the different pictures
+    in each change's place are counted: a screen object, maptext, a plane master, animate(), a glide, an icon_state
+    animation, particles, and a mouse-over (MouseEntered sets a colour). With every frame held (TEMP cvar
+    opendream.perf_exp 2) all fail. (c) PERF-7: one white frame under three colour matrices and an alpha shows red,
+    green, blue and 50% grey, left to right: the coloured image of a frame is shared only by the same matrix."""
+    from PIL import Image
     p = Probe("odprobe", timeout=20)
     odh("scene", case, 320, 320, "--od-only", "--wait", 0, "--cvar", p.cvar)
     errors = []
@@ -1280,72 +1282,91 @@ def run_holdframes(case, golden):
         s = p.wait_ready()
         if os.environ.get("ODH_PERF_EXP"):  # TEMP
             p.set_cvar("opendream.perf_exp", os.environ["ODH_PERF_EXP"])
-        things = [x for x in p.find(s, icon_state="thing") if x["w"]]
-        if not things:
-            return [f"{case}: the thing sprite is not in the probe screen dump"]
-        t = things[0]
-        centre = (t["x"] + t["w"] / 2, t["y"] + t["h"] / 2)
-        p.command("reset")
-        time.sleep(1)
-        a, t0 = p.send("status"), time.time()
-        time.sleep(2)
-        b = p.send("status")
-        secs = time.time() - t0
-        shown, drawn = b["frames"] - a["frames"], b["frames_rendered"] - a["frames_rendered"]
-        print(f"  {case}: still map: {shown} frames shown, {drawn} drawn in full in {secs:.1f} s")
-        if shown < 40 or drawn > 4:
-            errors.append(f"{case}: still map: {drawn} of {shown} frames drawn in full in {secs:.1f} s, want 4 or less")
-        got = p.pick(*centre).get("name")
-        if got != "thing":
-            errors.append(f"{case}: pick after the hold gave {got}, want thing")
+        rects = {}
+        for name in ("box", "text", "planed", "anim", "walker", "blink", "sparks", "hover", "tint red"):
+            got = [x for x in p.find(s, name=name) if x["w"] and not x["maptext"]]
+            if not got:
+                return [f"{case}: {name} is not in the probe screen dump"]
+            rects[name] = got[0]
 
-        # PERF-7: one white frame under three colour matrices and an alpha; the coloured image of a frame is shared
-        # by the icons with the same frame and matrix only. In one filmed frame each colour covers its tile (32x32 at
-        # the map's scale or more), left to right in the order placed.
-        from PIL import Image
-        for f in (p.dir / "framedump").glob("*.png"):
+        # (a) Wait for the first held frame (the screen dump drew one in full), then count for 1 s
+        a = p.send("status")
+        deadline = time.time() + 3
+        while time.time() < deadline and p.send("status")["frames_held"] == a["frames_held"]:
+            time.sleep(0.05)
+        a, t0 = p.send("status"), time.time()
+        while time.time() - t0 < 1:  # a fixed span: the count of frames in it is the measure
+            time.sleep(0.1)
+        b = p.send("status")
+        shown, drawn = b["frames"] - a["frames"], b["frames_rendered"] - a["frames_rendered"]
+        print(f"  {case}: still map: {shown} frames shown, {drawn} drawn in full in {time.time() - t0:.1f} s")
+        if shown < 30 or drawn > 2:
+            errors.append(f"{case}: still map: {drawn} of {shown} frames drawn in full in 1 s, want 2 or less")
+        r = rects["anim"]
+        got = p.pick(r["x"] + r["w"] / 2, r["y"] + r["h"] / 2).get("name")
+        if got != "anim":
+            errors.append(f"{case}: pick after the hold gave {got}, want anim")
+
+        # (b) Film while the changes come. The mouse-over goes first: its MouseEntered() sets the colour 1 s later.
+        dump_dir = p.dir / "framedump"
+        for f in dump_dir.glob("*.png"):
             f.unlink()
-        p.framedump(1, 1)
-        shot = Image.open(sorted((p.dir / "framedump").glob("*.png"))[-1]).convert("RGB")
+        r = rects["hover"]
+        p.hover(r["x"] + r["w"] / 2, r["y"] + r["h"] / 2)
+        p.command("go")
+        dump = p.framedump(180, 180)
+        frames = sorted(dump_dir.glob("*.png"), key=lambda f: int(f.stem.split("_")[0]))
+        if not frames:
+            return errors + [f"{case}: no frames filmed"]
+        shots = [Image.open(f).convert("RGB") for f in frames]
+
+        # (c) Tints in the first frame; they also give the place and scale of probe rects in the film
         found = {}
-        for (x, y), c in zip(((x, y) for y in range(shot.height) for x in range(shot.width)), shot.getdata()):
+        for (x, y), c in zip(((x, y) for y in range(shots[0].height) for x in range(shots[0].width)),
+                             shots[0].getdata()):
             for name, want in (("red", (255, 0, 0)), ("green", (0, 255, 0)), ("blue", (0, 0, 255)),
                                ("half", (160, 160, 160))):
-                if max(abs(a - b) for a, b in zip(c, want)) <= 3:
-                    n, x0 = found.get(name, (0, x))
-                    found[name] = (n + 1, min(x0, x))
-        print(f"  {case}: tints (pixels, left x): {found}")
-        lefts = [found.get(n, (0, -1))[1] for n in ("red", "green", "blue", "half")]
-        if any(found.get(n, (0, 0))[0] < 1000 for n in ("red", "green", "blue", "half")) or lefts != sorted(lefts):
-            errors.append(f"{case}: tinted icons (pixels, left x) {found}, want red, green, blue and 50% white, "
-                          f"each 1000 px or more, left to right")
+                if max(abs(u - v) for u, v in zip(c, want)) <= 3:
+                    n, x0, y0 = found.get(name, (0, x, y))
+                    found[name] = (n + 1, min(x0, x), min(y0, y))
+        print(f"  {case}: tints (pixels, left x, top y): {found}")
+        lefts = [found.get(n, (0, -1, 0))[1] for n in ("red", "green", "blue", "half")]
+        if any(found.get(n, (0,))[0] < 1000 for n in ("red", "green", "blue", "half")) or lefts != sorted(lefts):
+            return errors + [f"{case}: tinted icons (pixels, left x, top y) {found}, want red, green, blue and 50% "
+                             f"white, each 1000 px or more, left to right"]
+        red = rects["tint red"]
+        scale = found["red"][0] ** 0.5 / red["w"]
+        dx, dy = found["red"][1] - red["x"] * scale, found["red"][2] - red["y"] * scale
 
-        def film(command, want, hover=False):
-            p.command("reset")
-            time.sleep(0.6)
-            if hover:
-                dump = {}
-                th = threading.Thread(target=lambda: dump.update(p.framedump(100, 100)))
-                th.start()
-                time.sleep(0.4)
-                p.hover(*centre)
-                th.join()
-            else:
-                p.command(command)
-                if command == "step-iconanim":
-                    time.sleep(0.5)
-                dump = p.framedump(100, 100)
-            kept = int(dump.get("kept", 0))
-            print(f"  {case}: {command}: {kept} different pictures in {dump.get('frames')} frames, "
-                  f"{float(dump.get('ms', 0)):.0f} ms")
-            if kept < want:
-                errors.append(f"{case}: {command}: {kept} different pictures in {dump.get('frames')} frames, want "
-                              f"{want} or more")
+        def region(name, left=0, right=0, down=0, up=0):
+            """The sprite's place in the film, 6 px in from each side (the probe rect and the film differ by a few px)"""
+            q = rects[name]
+            return (int(dx + (q["x"] - left) * scale) + 6, int(dy + (q["y"] - up) * scale) + 6,
+                    int(dx + (q["x"] + q["w"] + right) * scale) - 6, int(dy + (q["y"] + q["h"] + down) * scale) - 6)
 
-        for command, want in (("step-animate", 4), ("step-iconanim", 4), ("step-glide", 3), ("step-particles", 4),
-                              ("step-screen", 2), ("step-maptext", 2), ("step-plane", 2)):
-            film(command, want)
-        film("hover", 2, hover=True)
+        steps = (("screen object", region("box"), 2), ("maptext", region("text"), 2),
+                 ("plane master", region("planed"), 2), ("animate", region("anim", right=16), 4),
+                 ("glide", region("walker", right=32), 3), ("icon_state animation", region("blink"), 4),
+                 ("particles", region("sparks", left=32, right=32, down=16, up=48), 4),
+                 ("mouse-over", region("hover"), 2))
+        for what, box, want in steps:
+            looks, last = 0, None
+            for im in shots:
+                crop = im.crop(box).tobytes()
+                if crop != last:
+                    looks += 1
+                    last = crop
+            print(f"  {case}: {what}: {looks} pictures in {len(shots)} filmed frames (place {box})")
+            if looks < want:
+                errors.append(f"{case}: {what}: {looks} different pictures in its place, want {want} or more "
+                              f"({len(shots)} frames filmed in {float(dump.get('ms', 0)):.0f} ms)")
+        if errors:  # The last frame with the places looked at
+            from PIL import ImageDraw
+            last = shots[-1].copy()
+            for _, box, _ in steps:
+                ImageDraw.Draw(last).rectangle(box, outline=(255, 255, 0))
+            last.save(OUT / f"{case}_places.png")
+            errors.append(f"{case}: places looked at: {OUT / f'{case}_places.png'}")
     except ProbeError as e:
         errors.append(f"{case}: probe: {e}")
     return errors

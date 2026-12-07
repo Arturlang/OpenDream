@@ -67,6 +67,31 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                Master.BlendMode is BlendMode.Default or BlendMode.Overlay or BlendMode.Add;
     }
 
+    /// <summary>
+    /// The master's copy of the plane into its render target changes nothing: no filter, no colour, alpha or transform.
+    /// The copy un- and re-premultiplies (blendoverlay_premult), so it is exact for every texel with alpha; a texel
+    /// with colour and no alpha it makes clear. Default and overlay blends never make such a texel: the straight
+    /// blend scales colour by the source alpha and adds the source alpha, and premultiplied sources (relays,
+    /// KEEP_TOGETHER groups, maptext) pass the same shader. So with only those blends on the plane, drawing the
+    /// icons straight into the render target gives the same pixels, with no main image, margin and copy pass.
+    /// </summary>
+    private bool DrawsDirect() {
+        if (_temporaryRenderTarget == null || Master == null || !Enabled || (DreamViewOverlay.PerfExpFlags & 64) != 0)
+            return false;
+        if (Master.MainIcon?.Appearance?.Filters.Length is > 0 && !Master.NoFilters)
+            return false;
+        if (!Master.ColorMatrixToApply.Equals(ColorMatrix.Identity) || Master.AlphaToApply != 1f ||
+            Master.ColorToApply != Color.White || DreamViewOverlay.TransformsPlane(Master))
+            return false;
+
+        foreach (var sprite in Sprites) {
+            if (sprite.BlendMode is not (BlendMode.Default or BlendMode.Overlay))
+                return false;
+        }
+
+        return true;
+    }
+
     public void Dispose() {
         mainRenderTarget.Dispose();
         Clear();
@@ -124,14 +149,20 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         if (Enabled)
             overlay.DrawRenderSourcesOf(this, handle, worldAABB);
 
+        // A master that copies the plane unchanged: the icons go straight into its render target, with no margin
+        var direct = DrawsDirect();
+        if (direct)
+            DreamViewOverlay.PerfDirectPlanes++;
+        var target = direct ? _temporaryRenderTarget! : mainRenderTarget;
+
         // Draw all icons
-        handle.RenderInRenderTarget(mainRenderTarget, () => {
+        handle.RenderInRenderTarget(target, () => {
             if (!Enabled) // Inside the RenderInRenderTarget() to ensure it gets cleared
                 return;
 
             foreach (var sprite in Sprites) {
                 // The image starts one tile left of and below the view (the margin)
-                var positionOffset = -worldAABB.BottomLeft + Vector2.One;
+                var positionOffset = -worldAABB.BottomLeft + (direct ? Vector2.Zero : Vector2.One);
 
                 if (sprite.HasRenderSource) {
                     // A render_source with no render_target to match draws nothing
@@ -142,11 +173,14 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                     sprite.TextureOverride = renderSourceTexture.Texture;
                 }
 
-                overlay.DrawIcon(handle, mainRenderTarget.Size, sprite, positionOffset);
+                overlay.DrawIcon(handle, target.Size, sprite, positionOffset);
             }
         }, new Color());
 
-        if (_temporaryRenderTarget != null) {
+        if (direct) {
+            if (Master?.RenderTarget != null)
+                overlay.NoteRenderTargetFilled(Master.RenderTarget, _temporaryRenderTarget!);
+        } else if (_temporaryRenderTarget != null) {
             // Draw again, but with the color applied
             Texture? texture = null;
             var transformed = false;
