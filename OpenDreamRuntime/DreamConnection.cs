@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
 using System.Web;
@@ -662,6 +663,14 @@ public sealed partial class DreamConnection {
     }
 
     private void Browse(string? body, byte[]? bodyData, string? options) {
+        var msg = ParseBrowseOptions(options);
+        msg.HtmlSource = body;
+        msg.BodyData = bodyData;
+        Session?.Channel.SendMessage(msg);
+    }
+
+    /// <summary>The browse() options text as a message, with no body</summary>
+    public static MsgBrowse ParseBrowseOptions(string? options) {
         string? window = null;
         string? file = null;
         bool display = true;
@@ -675,7 +684,7 @@ public sealed partial class DreamConnection {
                 if (optionTrimmed != string.Empty) {
                     string[] optionSeparated = optionTrimmed.Split("=", 2);
                     string key = optionSeparated[0];
-                    string value = optionSeparated[1];
+                    string value = optionSeparated.Length > 1 ? optionSeparated[1] : string.Empty;
 
                     if (key == "window") {
                         window = value;
@@ -692,15 +701,18 @@ public sealed partial class DreamConnection {
                     } else if (key is "can_minimize" or "can-minimize") {
                         canMinimize = value != "0" && !value.Equals("false", StringComparison.OrdinalIgnoreCase);
                     } else if (key == "size") {
+                        // Games scale sizes by the client's window_scaling: take fractions, cut them as winset does
                         string[] sizeSeparated = value.Split("x", 2);
-
-                        size = (int.Parse(sizeSeparated[0]), int.Parse(sizeSeparated[1]));
+                        if (sizeSeparated.Length == 2 &&
+                            float.TryParse(sizeSeparated[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var width) &&
+                            float.TryParse(sizeSeparated[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var height))
+                            size = ((int)width, (int)height);
                     }
                 }
             }
         }
 
-        var msg = new MsgBrowse() {
+        return new MsgBrowse() {
             Size = size,
             Window = window,
             File = file,
@@ -708,12 +720,8 @@ public sealed partial class DreamConnection {
             Titlebar = titlebar,
             CanClose = canClose,
             CanResize = canResize,
-            CanMinimize = canMinimize,
-            HtmlSource = body,
-            BodyData = bodyData
+            CanMinimize = canMinimize
         };
-
-        Session?.Channel.SendMessage(msg);
     }
 
     public void WinSet(string? controlId, string @params) {
