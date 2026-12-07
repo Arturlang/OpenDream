@@ -70,6 +70,8 @@ public sealed class DreamObjectImage : DreamObject {
             if (!icon.IsNull)
                 Logger.GetSawmill("opendream.image")
                     .Warning($"Attempted to create an /image from {icon}. This is invalid and a default image was created instead.");
+            else if (IsMutableAppearance)
+                mutableAppearance.Plane = 0; // BYOND 516: new /mutable_appearance() is on plane 0, not FLOAT_PLANE
         }
 
         int argIndex = 1;
