@@ -110,8 +110,9 @@ def wait_for(fn, timeout, step=0.05):
     return None
 
 
-def notes(n):
-    return [m.group(1) for m in re.finditer(rf"^{n} (.*)$", events(), re.M)]
+def notes(n, since=0):
+    """The scene's notes of step n, from character `since` of the events file on (the part this step wrote)"""
+    return [m.group(1) for m in re.finditer(rf"^{n} (.*)$", events()[since:], re.M)]
 
 
 def other_windows():
@@ -165,11 +166,11 @@ def send(keys):
             fail(f"key {part!r} refused: {out.strip()[-300:]}")
 
 
-def settle(n, quiet=0.6, limit=4):
+def settle(n, start, quiet=0.6, limit=4):
     """Wait until the scene notes nothing new for a while"""
     t0, last, since = time.time(), None, time.time()
     while time.time() - t0 < limit:
-        cur = len(notes(n))
+        cur = len(notes(n, start))
         if cur != last:
             last, since = cur, time.time()
         elif time.time() - since >= quiet:
@@ -186,18 +187,21 @@ if ENGINE != "od":
     shots.mkdir()
 for n in sorted(ONLY) if ONLY else list(STEPS):
     keys, what = STEPS[n]
+    # Only notes written after go.txt count: an "N ready" already in the file (a go.txt left by a stopped run, read
+    # at login) let the keys go before the scene changed its step, and the verb was noted under the step before
+    start = len(events())
     # Written whole and then renamed: the scene must not read a half-written file
     (HERE / "go.tmp").write_text(str(n), "utf-8")
     (HERE / "go.tmp").replace(HERE / "go.txt")
-    if not wait_for(lambda: f"{n} ready" in events(), 5):
+    if not wait_for(lambda: "ready" in notes(n, start), 5):
         sys.exit(f"step {n}: the scene did not take go.txt")
     time.sleep(0.2)
     if ENGINE != "od":
         byond_in_front()
     send(keys)
-    settle(n)
-    texts = [json.loads(x[5:]) for x in notes(n) if x.startswith("text=")]
-    calls = [x[5:] for x in notes(n) if x.startswith("call=")]
+    settle(n, start)
+    texts = [json.loads(x[5:]) for x in notes(n, start) if x.startswith("text=")]
+    calls = [x[5:] for x in notes(n, start) if x.startswith("call=")]
     print(f"{n} text={json.dumps(texts[-1] if texts else '')}", flush=True)
     print(f"{n} calls={json.dumps(calls)}", flush=True)
     if ENGINE == "od":
