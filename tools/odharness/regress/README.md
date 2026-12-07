@@ -40,8 +40,16 @@ Output and server logs are in `out/regress/<case>/`.
 
 `client.py` checks what the OD client draws and what the mouse does, with no real mouse and no window focus:
 
-    python -I client.py                    # all cases on OD, about 35 s
+    python -I client.py                    # all cases on OD
     python -I client.py screen_layout --golden   # measure the BYOND layout again
+    python -I client.py a b --timing       # per case: odh scene phases, sleeps, probe waits; totals at the end
+
+Speed (HARNESS-8): one client for all cases (odh.py scene --reuse: it leaves the old scene server through the probe
+and joins the new one). Scene compiles are skipped when the json is newer than the scene's DM files and the
+compiler and has the same defines (scene.json.defines). While a case runs, the next case's server starts beside it
+(odh.py scene-prestart, from out/scene_plan.json written by each run); it loads its json but runs no DM code
+until odh.py scene takes it (server cvar opendream.test_start_file). Not while a SOLO case runs (frame counts,
+times, real keys). FRESH_CLIENT cases get a new client. --no-prestart starts each server when its case asks.
 
 | Case | How | Bug |
 |---|---|---|

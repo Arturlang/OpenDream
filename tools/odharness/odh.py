@@ -32,6 +32,7 @@ next to this file, so commands can be issued one at a time from any shell.
   threads    <od-server|od-client|...> [seconds]       exact per-thread CPU with names
   trace      <od-client|od-server> [seconds]           dotnet-trace sample + main-thread hot path summary
   scene      <name> [W H] [-D DEF ...] [--wait S] [--od-only] [--server-cvar k=v]  run scenes/<name>/scene.dme on both engines, side-by-side shot
+  scene-prestart <scene args>                          start that scene's server now, world held until scene takes it
   bench      [scene]                                   headless per-operation timings, BYOND vs OD (one engine at a time)
   (any command) --scene                                act on the scene engines (shot/click/key/windows/tree)
   parity     <suite> [--od-only] [--build-only]         builtin proc parity vs BYOND golden (parity/README.md)
@@ -829,7 +830,17 @@ def reuse_client(a):
             or not alive(s.get("scene_od_client")):
         return None
     sys.path.insert(0, str(HERE))
-    from probe import Probe, ProbeError
+    from probe import Probe, ProbeError, USER_DATA
+    # input()/alert() windows of the last scene stay open when the client joins another server (MISC-14): a
+    # client with one open is not reused, so the next case does not find it
+    prompts = next((v.split("=", 1)[1] for v in cvars(a)[1::2] if v.startswith("opendream.test_prompt_dir=")), None)
+    if prompts:
+        try:
+            if json.loads((USER_DATA / prompts / "prompts.json").read_text("utf-8")).get("prompts"):
+                SUB["reuse_refused_prompts"] = 1
+                return None
+        except (OSError, ValueError):
+            pass
     p = Probe(name)
     try:
         p.send("disconnect")
