@@ -41,6 +41,7 @@ namespace OpenDreamRuntime {
         /// </summary>
         private static void LogBuildConfiguration() {
             var sawmill = Logger.GetSawmill("opendream");
+            sawmill.Info($"OpenDream server, commit {OpenDreamShared.BuildInfo.Commit}");
             var unoptimised = new List<string>();
 
             foreach (var assembly in new[] {typeof(EntryPoint).Assembly, typeof(IEntityManager).Assembly}) {

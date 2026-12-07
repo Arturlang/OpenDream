@@ -264,7 +264,10 @@ public sealed partial class ControlWindow : InterfaceControl {
         }
 
         if (osWindow != null) osWindow.Title = Title;
-        else if (clydeWindow != null) clydeWindow.Title = Title;
+        // The main window's title ends with the build's commit: a bug report then says which code it is against
+        else if (clydeWindow != null) clydeWindow.Title = string.IsNullOrWhiteSpace(Title)
+            ? $"OpenDream {OpenDreamShared.BuildInfo.Commit}"
+            : $"{Title} - OpenDream {OpenDreamShared.BuildInfo.Commit}";
 
         WindowRoot? root = null;
         if (osWindow?.Window != null)
