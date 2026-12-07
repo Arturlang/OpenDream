@@ -263,7 +263,11 @@ internal sealed class DMProc {
         };
     }
 
+    /// <summary>The proc has its own "set waitfor": it does not take the setting of the proc it overrides</summary>
+    public bool WaitForSet { get; private set; }
+
     public void WaitFor(bool waitFor) {
+        WaitForSet = true;
         if (waitFor) {
             // "waitfor" is true by default
             Attributes &= ~ProcAttributes.DisableWaitfor;
