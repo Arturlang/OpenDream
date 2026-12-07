@@ -33,6 +33,8 @@ public abstract class SharedAppearanceSystem : EntitySystem {
         public int Delay = delay;
         public bool ChainAnim = chainAnim;
         public uint? TurfId = turfId;
+        /// <summary>The animated turf's place (DM x, y, z); TurfZ 0: not a turf</summary>
+        public int TurfX, TurfY, TurfZ;
         public string? Tag = tag;
         public string? Command = command;
         public string? AtomRef = atomRef;

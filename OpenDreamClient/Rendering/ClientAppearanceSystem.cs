@@ -146,6 +146,8 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         _pendingAppearances.Clear();
         _appearanceLoadCallbacks.Clear();
         _turfIcons.Clear();
+        _animatedTurfs.Clear();
+        _waitingTurfAnimations.Clear();
         _filterShaders.Clear();
         _iconFrames.Clear();
         _turfFlicks.Clear();
@@ -335,7 +337,89 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
             OnAnimation(e);
     }
 
+    /// <summary>
+    /// Each animated turf has its own icon while it animates; the icons of turfs are shared by appearance. Before, a
+    /// turf's animate() went to the icon of its end appearance, which no turf drew for chained steps (each made a new
+    /// look): TGMC's Shake() on the floor around a raging Ravager did nothing (T76).
+    /// </summary>
+    private readonly Dictionary<(int X, int Y, int Z), DreamIcon> _animatedTurfs = new();
+    private readonly Dictionary<(int X, int Y, int Z), List<AnimationEvent>> _waitingTurfAnimations = new();
+
+    /// <summary>The icon of a turf that animates now, or null</summary>
+    public DreamIcon? GetAnimatedTurf(int x, int y, int z) {
+        if (_animatedTurfs.Count == 0 || !_animatedTurfs.TryGetValue((x, y, z), out var icon))
+            return null;
+        if (icon.Animating)
+            return icon;
+
+        _animatedTurfs.Remove((x, y, z));
+        icon.Dispose();
+        return null;
+    }
+
+    private void OnTurfAnimation(AnimationEvent e) {
+        var key = (e.TurfX, e.TurfY, e.TurfZ);
+        if (_waitingTurfAnimations.TryGetValue(key, out var waiting)) {
+            waiting.Add(e);
+            return;
+        }
+
+        if (!TryRunTurfAnimation(key, e, out var missing)) {
+            _waitingTurfAnimations[key] = new List<AnimationEvent> { e };
+            LoadAppearance(missing, _ => RunWaitingTurfAnimations(key));
+        }
+    }
+
+    private void RunWaitingTurfAnimations((int X, int Y, int Z) key) {
+        if (!_waitingTurfAnimations.TryGetValue(key, out var waiting))
+            return;
+
+        while (waiting.Count > 0) {
+            if (!TryRunTurfAnimation(key, waiting[0], out var missing)) {
+                LoadAppearance(missing, _ => RunWaitingTurfAnimations(key));
+                return;
+            }
+
+            waiting.RemoveAt(0);
+        }
+
+        _waitingTurfAnimations.Remove(key);
+    }
+
+    private bool TryRunTurfAnimation((int X, int Y, int Z) key, AnimationEvent e, out uint missing) {
+        missing = e.TargetAppearanceId;
+        _animatedTurfs.TryGetValue(key, out var icon);
+        if (e.Stop) {
+            icon?.StopAppearanceAnimation(e.Tag);
+            return true;
+        }
+
+        if (!_receivedAllAppearancesMsg || !_appearances.TryGetValue(e.TargetAppearanceId, out var targetAppearance))
+            return false;
+
+        ImmutableAppearance? startAppearance = null;
+        if (e.StartAppearanceId is { } startId && !_appearances.TryGetValue(startId, out startAppearance)) {
+            missing = startId;
+            return false;
+        }
+
+        if (icon == null) {
+            icon = new DreamIcon(_spriteSystem.RenderTargetPool, _interfaceManager, _gameTiming, _clyde, this,
+                e.StartAppearanceId ?? e.TargetAppearanceId);
+            _animatedTurfs[key] = icon;
+        }
+
+        icon.StartAppearanceAnimation(targetAppearance, e.Duration, e.Easing, e.Loop, e.Flags, e.Delay, e.ChainAnim, e.Tag,
+            e.Command, null, startAppearance);
+        return true;
+    }
+
     private void OnAnimation(AnimationEvent e) {
+        if (e.Entity == NetEntity.Invalid && e.TurfZ != 0) {
+            OnTurfAnimation(e);
+            return;
+        }
+
         if(e.Entity == NetEntity.Invalid && e.TurfId is not null) { //it's a turf or area
             if(_turfIcons.TryGetValue(e.TurfId.Value-1, out var turfIcon)) {
                 if (e.Stop) {

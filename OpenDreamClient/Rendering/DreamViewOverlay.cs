@@ -1806,6 +1806,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     private DreamIcon TurfIconToDraw(Vector2i tile, MapId map, uint appearanceId) {
+        // A turf in an animate() has its own icon until the animation ends
+        if (_appearanceSystem.GetAnimatedTurf(tile.X, tile.Y, (int)map) is { Appearance: not null } animated)
+            return animated;
+
         var icon = _appearanceSystem.GetTurfIcon(appearanceId);
         var key = (tile, map);
         _turfIconsOnTile.TryGetValue(key, out var known);

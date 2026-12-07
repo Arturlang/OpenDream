@@ -845,6 +845,8 @@ public sealed partial class AtomManager {
         // A sprite's new appearance is registered at the end of the tick; register this one now to send its id
         if (newSequence && targetComponent is not null && AppearanceSystem?.AddAppearance(MustGetAppearance(atom)).TryGetId(out var startId) is true)
             startAppearanceId = startId;
+        else if (newSequence && atom is DreamObjectTurf startTurf && startTurf.Appearance.TryGetId(out var turfStartId))
+            startAppearanceId = turfStartId;
 
         animate(appearance);
 
@@ -855,12 +857,12 @@ public sealed partial class AtomManager {
             else // No sprite system (DM unit tests): the end state still holds on the server
                 SetSpriteAppearance(new(targetEntity, targetComponent), appearance);
         } else if (atom is DreamObjectTurf turf) {
-            //TODO: turf appearances are just set to the end appearance, they do not get properly animated
+            // The turf holds the end look; the client animates that turf only, found by its place (T76)
             _dreamMapManager.SetTurfAppearance(turf, appearance);
             turfId = turf.Appearance.MustGetId();
-        } else if (atom is DreamObjectArea area) {
-            //fuck knows, this will trigger a bunch of turf updates to? idek
         }
+
+        (int X, int Y, int Z)? turfPos = atom is DreamObjectTurf placed ? (placed.X, placed.Y, placed.Z) : null;
 
         string? atomRef = null;
         if (command is not null) {
@@ -869,7 +871,7 @@ public sealed partial class AtomManager {
         }
 
         // Pass the EntityUid so ServerAppearanceSystem can PVS-filter the event.
-        AppearanceSystem?.Animate(targetEntity, appearance, duration, easing, loop, flags, delay, chainAnim, turfId, tag, command, atomRef, startAppearanceId);
+        AppearanceSystem?.Animate(targetEntity, appearance, duration, easing, loop, flags, delay, chainAnim, turfId, tag, command, atomRef, startAppearanceId, turfPos);
         // Nothing keeps the copy (each use above makes an immutable one): back to the pool
         appearance.Dispose();
     }
@@ -877,6 +879,7 @@ public sealed partial class AtomManager {
     public void StopAppearanceAnimation(DreamObject atom, string? tag) {
         EntityUid entity = EntityUid.Invalid;
         uint? turfId = null;
+        (int X, int Y, int Z)? turfPos = null;
 
         if (atom is DreamObjectMovable movable) {
             entity = movable.Entity;
@@ -886,6 +889,7 @@ public sealed partial class AtomManager {
             entity = image.Entity;
         } else if (atom is DreamObjectTurf turf) {
             turfId = turf.Appearance.MustGetId();
+            turfPos = (turf.X, turf.Y, turf.Z);
         } else if (atom is DreamObjectClient { PixelEntity: var pixelEntity }) {
             if (pixelEntity == EntityUid.Invalid)
                 return;
@@ -896,7 +900,7 @@ public sealed partial class AtomManager {
             throw new ArgumentException($"Cannot stop appearance animation of {atom}");
         }
 
-        AppearanceSystem?.StopAnimation(entity, turfId, tag);
+        AppearanceSystem?.StopAnimation(entity, turfId, tag, turfPos);
     }
 
     public bool TryCreateAppearanceFrom(DreamValue value, [NotNullWhen(true)] out MutableAppearance? appearance) {

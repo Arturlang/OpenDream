@@ -401,6 +401,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     /// <summary>False for animate_movement = NO_STEPS: the atom jumps to its new tile (newest look)</summary>
     public bool Glides => (_waitingAppearance ?? _appearance)?.AnimateMovement != 0;
 
+    /// <summary>An animate() step is still to run</summary>
+    public bool Animating => _appearanceAnimations is { Count: > 0 };
+
     /// <summary>The latest <see cref="SetAppearance"/> call: only its look is put on</summary>
     private int _appearanceRequest;
 
