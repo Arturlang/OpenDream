@@ -304,11 +304,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
 
         //Main drawing of sprites happens here
+        _heldThisFrame = false;
         try {
             var viewportSize = (Vector2i)(args.Viewport.Size / args.Viewport.RenderScale);
 
             DrawAll(args, eye.Value, viewportSize);
         } catch (Exception e) {
+            _heldThisFrame = false;
+            _drawnView = null;
             _sawmill.Error($"Error occurred while rendering frame. Error details:\n{e.Message}\n{e.StackTrace}");
         }
 
@@ -430,8 +433,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 ProbeWatchInfo.Add($"long frame {frameMs:F0} ms");
         }
 
-        _appearanceSystem.CleanUpUnusedFilters();
-        _appearanceSystem.ResetFilterUsageFlags();
+        // A held frame uses no filter: it must not drop them
+        if (!_heldThisFrame) {
+            _appearanceSystem.CleanUpUnusedFilters();
+            _appearanceSystem.ResetFilterUsageFlags();
+        }
+
         CleanUpVisVariants();
 
         RenderSourceLookup.Clear();
@@ -442,8 +449,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _renderTargetPool.HandleEndOfFrame();
 
         //RendererMetaData objects get reused instead of garbage collected
-        while (_rendererMetaDataToReturn.Count > 0)
-            _rendererMetaDataRental.Push(_rendererMetaDataToReturn.Pop());
+        ReturnMetaData();
 
         _perfWatch.Stop();
         var ms = _perfWatch.Elapsed.TotalMilliseconds;
@@ -462,7 +468,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 $"kt={PerfKeepTogether / (double)_perfFrames:F1} psys={PerfParticleSystems / (double)_perfFrames:F1} " +
                 $"particles={PerfParticles / (double)_perfFrames:F0} mousemapSprites={PerfMouseMapSprites / (double)_perfFrames:F0} " +
                 $"maptext={PerfMaptext / (double)_perfFrames:F1} fullRenders={PerfFullRenders / (double)_perfFrames:F1} " +
-                $"psysAll={Particles.ParticlesManager.PerfSystems} emitters={Particles.ParticlesManager.PerfEmitters} pupdate={Particles.ParticlesManager.PerfUpdateTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / _perfFrames:F2}ms pdraw={PerfParticleDrawTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / _perfFrames:F2}ms");
+                $"psysAll={Particles.ParticlesManager.PerfSystems} emitters={Particles.ParticlesManager.PerfEmitters} pupdate={Particles.ParticlesManager.PerfUpdateTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / _perfFrames:F2}ms pdraw={PerfParticleDrawTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / _perfFrames:F2}ms " +
+                $"held={FramesHeld} rendered={FramesRendered} why={string.Join(",", HoldWhy.OrderByDescending(kv => kv.Value).Take(8).Select(kv => kv.Key + "=" + kv.Value))}");
+            HoldWhy.Clear();
         }
 
         if (_perfFrames >= 120) {
@@ -502,6 +510,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         var eyeCoords = GetLogicalMapCoordinates(eye, eyeTransform);
         if (!_mapSystem.TryFindGridAt(eyeCoords, out var gridUid, out var grid)) {
+            _drawnView = null; // Not held: the next frame on a grid is drawn in full
+            FramesRendered++;
             RefreshRenderTargets(args.WorldHandle, viewportSize);
 
             _spriteContainer.Clear();
@@ -540,14 +550,17 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var eyeTile = _mapSystem.GetTileRef(gridUid, grid, eyeCoords);
         var tiles = CalculateTileVisibility(gridUid, grid, eyeTile, seeVis);
 
-        RefreshRenderTargets(args.WorldHandle, viewportSize);
-
         CollectVisibleSprites(tiles, gridUid, grid, eyeTile, seeVis, sight, worldAABB, mapControlId);
-        ClearPlanes();
-        ProcessSprites(worldHandle, viewportSize, worldAABB);
-
-        //Final draw
-        DrawPlanes(worldHandle, worldAABB);
+        _heldThisFrame = CanHoldFrame(viewportSize, worldAABB, mapControlId);
+        if (_heldThisFrame) {
+            FramesHeld++;
+        } else {
+            FramesRendered++;
+            RefreshRenderTargets(args.WorldHandle, viewportSize);
+            ClearPlanes();
+            ProcessSprites(worldHandle, viewportSize, worldAABB);
+            DrawPlanes(worldHandle, worldAABB);
+        }
 
         //At this point all the sprites have been rendered to the base target, now we just draw it to the viewport!
         //The base target holds raw sRGB bytes; decode so the viewport's sRGB encode

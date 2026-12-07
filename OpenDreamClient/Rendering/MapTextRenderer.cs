@@ -81,6 +81,7 @@ public sealed class MapTextRenderer {
         if (!string.Equals(styleSheet, _styleSheetSource, StringComparison.Ordinal)) {
             _styleSheetSource = styleSheet;
             ParseStyleSheet(styleSheet);
+            DreamViewOverlay.RequestRedraw();
         }
 
         var family = string.IsNullOrWhiteSpace(fontFamily) ? null : fontFamily.Trim().Trim('\'', '"').Trim();
@@ -88,6 +89,7 @@ public sealed class MapTextRenderer {
         if (family == _mapFontFamily && size == _mapFontSize)
             return;
 
+        DreamViewOverlay.RequestRedraw();
         _mapFontFamily = family;
         _mapFontSize = size;
         _fontCache.Clear();
@@ -716,8 +718,10 @@ public sealed class MapTextRenderer {
                     // A family resolving mid-session invalidates every fallback font
                     // handed out while the lookup was in flight.
                     _fontCache.Clear();
+                    DreamViewOverlay.RequestRedraw();
                 } catch (Exception e) {
                     _fontFamilies[family] = null;
+                    DreamViewOverlay.RequestRedraw();
                     Sawmill.Warning($"Failed to load maptext font \"{family}\" from {path}: {e.Message}");
                 }
             }),

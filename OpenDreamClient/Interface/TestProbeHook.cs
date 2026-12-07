@@ -469,6 +469,8 @@ internal static class TestProbeHook {
                     case "status":
                         Write(resources, root, id, new() {
                             ["runlevel"] = IoCManager.Resolve<IBaseClient>().RunLevel.ToString(), ["frames"] = FramesDrawn,
+                            // Map frames drawn in full and frames that showed the last image again (since start)
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered, ["frames_held"] = DreamViewOverlay.FramesHeld,
                             ["view_overlays"] = CountViewOverlays(),
                             ["frames_waiting_appearance"] = FramesWaitingAppearance,
                             ["frames_no_screen"] = FramesNoScreen, ["last_no_screen"] = LastNoScreen,
