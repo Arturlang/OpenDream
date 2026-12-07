@@ -57,8 +57,11 @@ public sealed class DreamObjectGenerator(DreamObjectDefinition objectDefinition)
             }
             case "square":
             case "cube": {
-                var low = DreamObjectVector.CreateFromValue(a, ObjectTree);
-                var high = DreamObjectVector.CreateFromValue(b, ObjectTree);
+                // A number is the same size on each axis (TGMC: generator(GEN_SQUARE, 0, 112, LINEAR_RAND)); it was 0
+                var low = a.TryGetValueAsFloat(out var lowNum) ? DreamObjectVector.Create(ObjectTree, lowNum, lowNum, lowNum, typeStr == "cube")
+                    : DreamObjectVector.CreateFromValue(a, ObjectTree);
+                var high = b.TryGetValueAsFloat(out var highNum) ? DreamObjectVector.Create(ObjectTree, highNum, highNum, highNum, typeStr == "cube")
+                    : DreamObjectVector.CreateFromValue(b, ObjectTree);
 
                 try {
                     Generator = typeStr switch {

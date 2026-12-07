@@ -214,16 +214,19 @@ public sealed class GeneratorSphere(float low, float high, GeneratorDistribution
 public sealed class GeneratorSquare(Vector2 low, Vector2 high, GeneratorDistribution distribution) : IGeneratorVector {
     public bool PrefersVector3 { get; set; } = false;
 
+    /// <summary>
+    /// A point on the edge of a square centred on 0, its half size between low and high by the distribution. So
+    /// LINEAR_RAND fills the ring evenly. Each axis took the distribution on its own from -high to high: LINEAR_RAND
+    /// put all TGMC Royal Bulwark particles at the top right corner (T72).
+    /// </summary>
     public Vector2 GenerateVector2(IRobustRandom random) {
-        var x = IGenerator.GenerateNum(random, -high.X, high.X, distribution);
-        var y = IGenerator.GenerateNum(random, -high.Y, high.Y, distribution);
-
-        if (MathF.Abs(x) < low.X)
-            y = random.NextByte() > 128
-                ? IGenerator.GenerateNum(random, -high.Y, -low.Y, distribution)
-                : IGenerator.GenerateNum(random, low.Y, high.Y, distribution);
-
-        return new(x, y);
+        var t = IGenerator.GenerateNum(random, 0f, 1f, distribution);
+        var hx = low.X + (high.X - low.X) * t;
+        var hy = low.Y + (high.Y - low.Y) * t;
+        var u = random.NextFloat() * 2f - 1f;
+        var sign = random.NextFloat() < 0.5f ? -1f : 1f;
+        // A side by its length
+        return random.NextFloat() * (hx + hy) < hx ? new Vector2(u * hx, sign * hy) : new Vector2(sign * hx, u * hy);
     }
 
     public Vector3 GenerateVector3(IRobustRandom random) {
@@ -247,21 +250,22 @@ public sealed class GeneratorCube(Vector3 low, Vector3 high, GeneratorDistributi
         return new Vector2(vector.X, vector.Y);
     }
 
+    /// <summary>A point on the surface of a cube centred on 0, its half size between low and high (as the square)</summary>
     public Vector3 GenerateVector3(IRobustRandom random) {
-        var x = IGenerator.GenerateNum(random, -high.X, high.X, distribution);
-        var y = IGenerator.GenerateNum(random, -high.Y, high.Y, distribution);
-        var z = IGenerator.GenerateNum(random, -high.Z, high.Z, distribution);
-
-        if (MathF.Abs(x) < low.X)
-            y = random.NextByte() > 128
-                ? IGenerator.GenerateNum(random, -high.Y, -low.Y, distribution)
-                : IGenerator.GenerateNum(random, low.Y, high.Y, distribution);
-        if (MathF.Abs(y) < low.Y)
-            z = random.NextByte() > 128
-                ? IGenerator.GenerateNum(random, -high.Z, -low.Z, distribution)
-                : IGenerator.GenerateNum(random, low.Z, high.Z, distribution);
-
-        return new(x, y, z);
+        var t = IGenerator.GenerateNum(random, 0f, 1f, distribution);
+        var h = low + (high - low) * t;
+        var p = new Vector3(random.NextFloat() * 2f - 1f, random.NextFloat() * 2f - 1f, random.NextFloat() * 2f - 1f) * h;
+        var sign = random.NextFloat() < 0.5f ? -1f : 1f;
+        // A face pair by its area
+        float yz = h.Y * h.Z, xz = h.X * h.Z, xy = h.X * h.Y;
+        var pick = random.NextFloat() * (yz + xz + xy);
+        if (pick < yz)
+            p.X = sign * h.X;
+        else if (pick < yz + xz)
+            p.Y = sign * h.Y;
+        else
+            p.Z = sign * h.Z;
+        return p;
     }
 
     public override string ToString() {
