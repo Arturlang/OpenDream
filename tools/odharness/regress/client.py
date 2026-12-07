@@ -1285,7 +1285,7 @@ def tile_grid(px, w, h, path, tiles_x=25, tiles_y=15):
         return best
 
     cols, rows = chain(cols), chain(rows)
-    if len(cols) < 10 or len(rows) < 10:
+    if len(cols) < min(10, tiles_x - 2) or len(rows) < min(10, tiles_y - 2):
         raise ValueError(f"{path}: no tile grid")
     size = (cols[-1] - cols[0]) / (len(cols) - 1)
     # Tile 1's left edge from the last column, the bottom edge of row 1 from the top row: an edge at the image border
@@ -1441,6 +1441,42 @@ def run_screech(case, golden):
     if m["middle"] > 1.5:
         fails.append(f"{case}: lines in the middle of the shockwave moved up to {m['middle']:.1f} px, BYOND 0")
     return fails
+
+
+def run_turfshake(case, golden):
+    """T76 (TGMC Ravager rage: the floor around it does not shake; scenes/turfshake -D ONCE). TGMC's Shake() is one
+    animate(pixel_x, pixel_y, ANIMATION_PARALLEL) and 49 chained steps of 0.2 ticks. On a turf OD sent each step to
+    the icon of the step's end look, which no turf drew: the turfs stood still (BYOND film: 10 different pictures of
+    the 3x3 turfs in 16 shots over 1 s). After verb shake, the 3x3 shaking turfs and the shaking obj beside them must
+    each show 4 or more different pictures in 30 frames."""
+    from PIL import Image
+    p = Probe("odprobe")
+    odh("scene", case, 320, 360, "--od-only", "--wait", 0, "-D", "ONCE", "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        dump_dir = p.dir / "framedump"
+        for f in dump_dir.glob("*.png"):
+            f.unlink()
+        p.command("shake")
+        p.framedump(30, 30)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    frames = sorted(dump_dir.glob("*.png"), key=lambda f: int(f.stem.split("_")[0]))
+    if not frames:
+        return [f"{case}: no frames filmed"]
+    shots = [Image.open(f).convert("RGB") for f in frames]
+    try:
+        size, centre = tile_grid(shots[0].load(), *shots[0].size, frames[0], tiles_x=9, tiles_y=9)
+    except ValueError as e:
+        return [f"{case}: {e}"]
+    looks = {}
+    for name, (tx, ty), half in (("turfs", (5, 5), 1.3), ("obj", (8, 5), 0.6)):
+        cx, cy = centre(tx, ty)
+        box = (int(cx - half * size), int(cy - half * size), int(cx + half * size), int(cy + half * size))
+        looks[name] = len({im.crop(box).tobytes() for im in shots})
+    print(f"  {case}: different pictures in {len(shots)} kept frames: {looks}")
+    return [f"{case}: {name}: {n} different pictures while shaking, want 4 or more"
+            for name, n in looks.items() if n < 4]
 
 
 def run_xenofx(case, golden):
@@ -4790,7 +4826,7 @@ def run_bugreport(case, golden):
 
 
 CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": run_sharedparticles, "hiddenbrowser": run_hiddenbrowser, "outlinelag": run_outlinelag, "holoscan": run_holoscan,
-         "particlecolor": run_particlecolor, "xenofx": run_xenofx, "screech": run_screech, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim,
+         "particlecolor": run_particlecolor, "xenofx": run_xenofx, "screech": run_screech, "turfshake": run_turfshake, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim,
          "zoomnormal": run_zoomnormal, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick,

@@ -248,17 +248,21 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
         }
     }
 
-    public void Animate(EntityUid entity, MutableAppearance targetAppearance, TimeSpan duration, AnimationEasing easing, int loop, AnimationFlags flags, int delay, bool chainAnim, uint? turfId, string? tag, string? command, string? atomRef, uint? startAppearanceId = null) {
+    public void Animate(EntityUid entity, MutableAppearance targetAppearance, TimeSpan duration, AnimationEasing easing, int loop, AnimationFlags flags, int delay, bool chainAnim, uint? turfId, string? tag, string? command, string? atomRef, uint? startAppearanceId = null, (int X, int Y, int Z)? turfPos = null) {
         var appearanceId = AddAppearance(targetAppearance).MustGetId();
         var netEntity = GetNetEntity(entity);
         var animateEvent = new AnimationEvent(netEntity, appearanceId, duration, easing, loop, flags, delay, chainAnim, turfId, tag, command, atomRef, stop: false, startAppearanceId);
+        if (turfPos is { } pos)
+            (animateEvent.TurfX, animateEvent.TurfY, animateEvent.TurfZ) = pos;
 
         RaiseAnimationEvent(entity, animateEvent);
     }
 
-    public void StopAnimation(EntityUid entity, uint? turfId, string? tag) {
+    public void StopAnimation(EntityUid entity, uint? turfId, string? tag, (int X, int Y, int Z)? turfPos = null) {
         var netEntity = GetNetEntity(entity);
         var stopEvent = new AnimationEvent(netEntity, 0, TimeSpan.Zero, default, 0, default, 0, false, turfId, tag, null, null, stop: true);
+        if (turfPos is { } pos)
+            (stopEvent.TurfX, stopEvent.TurfY, stopEvent.TurfZ) = pos;
 
         RaiseAnimationEvent(entity, stopEvent);
     }
