@@ -25,9 +25,14 @@ public sealed class SharedFileReadTests {
                 var resource = new DreamResource(1, path, null);
                 Assert.That(resource.ReadAsString(), Is.EqualTo("line one\n"));
 
+                // The logger writes more: file2text(file(path)) gives the new text, not the cached first read
+                writer.Write(Encoding.UTF8.GetBytes("line two\n"));
+                writer.Flush();
+                Assert.That(resource.ReadAsByondTextFromDisk(), Is.EqualTo("line one\nline two\n"));
+
                 var copy = Path.Combine(dir, "copy.log");
                 DreamResource.CopyFileShared(path, copy);
-                Assert.That(File.ReadAllText(copy), Is.EqualTo("line one\n"));
+                Assert.That(File.ReadAllText(copy), Is.EqualTo("line one\nline two\n"));
             }
         } finally {
             Directory.Delete(dir, true);

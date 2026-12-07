@@ -99,6 +99,17 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
     }
 
     /// <summary>
+    /// file2text(): a plain file is read from disk each time, as in BYOND. Another program (TGMC's rust_g logger)
+    /// can have written it since the last read.
+    /// </summary>
+    public string? ReadAsByondTextFromDisk() {
+        if (GetType() == typeof(DreamResource) && FilePath != null)
+            ReloadFromDisk();
+
+        return ReadAsByondText();
+    }
+
+    /// <summary>
     /// The text file2text() gives: up to the first NUL byte, without a UTF-8 byte order mark, with bytes that are not
     /// valid UTF-8 read as Windows-1252. "\r\n" is "\n", and other "\r" characters are left out.
     /// </summary>
