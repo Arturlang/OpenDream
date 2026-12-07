@@ -691,6 +691,11 @@ internal static class DreamProcNativeRoot {
             if (icon.ResourceData == null)
                 return DreamValue.Null;
 
+            // An /icon's made file is in the cache already, and a copy of the same bytes gave this same resource
+            // back, after a clone and an MD5 of it
+            if (arg1.TryGetValueAsDreamObject<DreamObjectIcon>(out _))
+                return new(icon);
+
             return new(bundle.ResourceManager.CreateIconResource(icon.ResourceData.ToArray(), icon.Texture.Clone(), icon.DMI));
         }
         if (!arg1.TryGetValueAsString(out var filePath))
