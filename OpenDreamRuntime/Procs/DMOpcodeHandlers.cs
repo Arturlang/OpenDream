@@ -459,6 +459,19 @@ namespace OpenDreamRuntime.Procs {
             if (result.IsNull && treeEntry.ObjectDefinition.RuntimeInitVariables?.Contains(property) == true)
                 result = new DreamValue(new DreamObjectInitialPlaceholder(state.Proc.ObjectTree.Root.ObjectDefinition));
 
+            // BYOND 516 (PARITY-10): initial(D.vars) is the vars list; initial(A.transform) with no compile-time
+            // value is the identity matrix
+            if (result.IsNull) {
+                var objectTree = state.Proc.ObjectTree;
+                if (property == "vars" && owner.TryGetValueAsDreamObject(out var varsOwner) && varsOwner != null &&
+                    varsOwner is not DreamListVars && varsOwner.TryGetVariable("vars", out var vars)) {
+                    result = vars;
+                } else if (property == "transform" && (treeEntry.ObjectDefinition.IsSubtypeOf(objectTree.Atom) ||
+                                                       treeEntry.ObjectDefinition.IsSubtypeOf(objectTree.Image))) {
+                    result = new DreamValue(DreamObjectMatrix.MakeMatrix(objectTree, 1, 0, 0, 0, 1, 0));
+                }
+            }
+
             state.Push(result);
             return ProcStatus.Continue;
         }
