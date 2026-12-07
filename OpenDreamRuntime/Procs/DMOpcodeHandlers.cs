@@ -2137,9 +2137,9 @@ namespace OpenDreamRuntime.Procs {
                 dreamObject.OperatorOutput(b);
             } else if (a.TryGetValueAsFloatCoerceNull(out _)) { // no-op
                 // TODO: When we have runtime pragmas we should probably emit a no-op runtime. They probably meant to do <<= not <<
-            } else {
-                throw new NotImplementedException($"Unimplemented output operation between {a} and {b}");
             }
+
+            // BYOND 516: a text or other left side does nothing too (no file is written)
         }
 
         public static ProcStatus OutputReference(DMProcState state) {
@@ -2225,7 +2225,7 @@ namespace OpenDreamRuntime.Procs {
             } else if (receiver == state.DreamManager.WorldInstance) {
                 clients = state.DreamManager.Connections;
             } else {
-                throw new DMException($"Invalid browse() recipient: expected mob, client, or world, got {receiver}");
+                return ProcStatus.Continue; // BYOND 516: a datum, obj or list gets nothing, no error
             }
 
             DreamResource? browseResource = null;
@@ -2328,10 +2328,9 @@ namespace OpenDreamRuntime.Procs {
                         }
                     }
                 }
-            } else {
-                // TODO: BYOND's behavior is to ignore rather than throw here
-                throw new DMException($"Invalid output() recipient: {receiver}");
             }
+
+            // BYOND 516: other receivers (a datum, an obj) get nothing, no error
 
             return ProcStatus.Continue;
         }
@@ -2392,7 +2391,7 @@ namespace OpenDreamRuntime.Procs {
             DreamConnection? connection = receiver switch {
                 DreamObjectMob receiverMob => receiverMob.Connection,
                 DreamObjectClient receiverClient => receiverClient.Connection,
-                _ => throw new DMException("Invalid link() recipient")
+                _ => null // BYOND 516: other receivers get nothing, no error
             };
 
             if (!url.TryGetValueAsString(out var urlStr)) {
@@ -2418,7 +2417,7 @@ namespace OpenDreamRuntime.Procs {
             } else if (receiver is DreamObjectClient receiverClient) {
                 connection = receiverClient.Connection;
             } else {
-                throw new DMException("Invalid ftp() recipient");
+                return ProcStatus.Continue; // BYOND 516: other receivers get nothing, no error
             }
 
             if (!file.TryGetValueAsDreamResource(out var resource)) {

@@ -883,7 +883,7 @@ public class DreamObject {
 
     // << statement
     public virtual void OperatorOutput(DreamValue b) {
-        throw new InvalidOperationException($"Cannot output {b} to {this}");
+        // BYOND 516: output to a datum, obj or turf does nothing and gives no error (MISC-27)
     }
 
     // []
