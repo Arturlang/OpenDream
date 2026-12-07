@@ -54,8 +54,12 @@ public sealed class DreamObjectDatabase(DreamObjectDefinition objectDefinition) 
     public bool Open(string filename) {
         Close();
         _connection = OpenConnection(filename);
+        WasOpened |= _connection != null;
         return _connection != null;
     }
+
+    /// <summary>False until a file was opened: BYOND 516 gives "Bad database" for Execute() on such a /database</summary>
+    public bool WasOpened { get; private set; }
 
     /// <summary>
     /// Attempts to get the current connection to the SQLite database, if it is open
