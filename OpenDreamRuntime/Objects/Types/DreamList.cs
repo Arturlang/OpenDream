@@ -15,6 +15,18 @@ namespace OpenDreamRuntime.Objects.Types;
 public class DreamList : DreamObject, IDreamList {
     private static readonly Stack<List<DreamValue>> ListPool = new();
 
+    /// <summary>The usual key count of the lists one proc fills (kept on each DM proc)</summary>
+    public sealed class AssocSizeHint {
+        public int Capacity;
+        /// <summary>-1 for each new key table, +2 for each that gets a 4th key: above 0 when most of them grow</summary>
+        public int Score;
+    }
+
+    private const int MaxSizeHint = 64;
+
+    /// <summary>Set by L[key] = value in a proc while it runs SetValue(); null for other callers</summary>
+    [ThreadStatic] public static AssocSizeHint? CurrentSizeHint;
+
     public override bool ShouldCallNew => false;
 
     public virtual bool IsAssociative => _associativeValues is { Count: > 0 };
@@ -310,14 +322,34 @@ public class DreamList : DreamObject, IDreamList {
                 return;
             }
 
+            var hint = CurrentSizeHint;
             if (_associativeValues == null) {
                 // An empty list with room was made with a size, as an assoc list literal is.
                 // Make room for all its keys now. The cap keeps a large pooled list from asking too much.
                 var capacity = _values is { Count: 0 } values ? Math.Clamp(values.Capacity, 1, 256) : 1;
+                // A list() filled by a proc whose lists mostly get more than 3 keys: room for the size they reach,
+                // not growth by steps. A proc whose lists stay small never gets the room (its score stays down).
+                // The size goes down a quarter for each new table, so a proc that stops making big lists stops
+                // paying for room it does not use.
+                if (hint != null) {
+                    if (_values == null && hint.Score > 0 && hint.Capacity > 3) {
+                        capacity = hint.Capacity;
+                        _values = new List<DreamValue>(capacity);
+                        hint.Capacity -= hint.Capacity >> 2;
+                    }
+
+                    if (hint.Score > -8)
+                        hint.Score--;
+                }
+
                 _associativeValues = new Dictionary<DreamValue, DreamValue>(capacity);
             }
 
-            if (!ContainsValue(key)) {
+            // When each item has an association, a key that is not in the table is not in the list: no search
+            bool inList = _associativeValues.Count == (_values?.Count ?? 0) && Countable(key)
+                ? false
+                : ContainsValue(key);
+            if (!inList) {
                 Values.Add(key);
                 CountAdd(key);
                 key.IncRef();
@@ -325,6 +357,13 @@ public class DreamList : DreamObject, IDreamList {
 
             value.IncRef();
             _associativeValues[key] = value;
+            if (hint != null) {
+                var keys = _associativeValues.Count;
+                if (keys == 4 && hint.Score < 8)
+                    hint.Score += 2;
+                if (keys > hint.Capacity && keys <= MaxSizeHint)
+                    hint.Capacity = keys;
+            }
         }
 
         UpdateTracyContentsMemory();

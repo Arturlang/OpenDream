@@ -28,6 +28,9 @@ public sealed class DMProc : DreamProc {
 
     public readonly byte[] Bytecode;
 
+    /// <summary>How many keys the lists this proc fills with L[key] = value reach, to make the next ones that size</summary>
+    public readonly DreamList.AssocSizeHint ListSizeHint = new();
+
     public readonly bool IsNullProc;
     public IReadOnlyList<LocalVariableJson> LocalNames { get; }
     public readonly List<SourceInfoJson> SourceInfo;

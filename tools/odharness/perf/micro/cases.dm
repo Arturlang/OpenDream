@@ -38,6 +38,13 @@
 		var/obj/perf_obj/H = holders[i]
 		H.plain = thing
 
+// A new list with the first COUNT keys set to their index
+/proc/perf_assoc_fill(list/keys, count)
+	var/list/L = list()
+	for(var/i in 1 to count)
+		L[keys[i]] = i
+	return L
+
 /proc/perf_first(list/L)
 	for(var/n in L)
 		return n
@@ -232,6 +239,15 @@
 	PERF("list in (1000)", x = ("item999" in L))
 	PERF("assoc lookup", x = assoc["key500"])
 	PERF("assoc write", assoc["key500"] = y)
+	// A new list(), then L[key] = value for N keys (TGMC builds many such lists a tick)
+	var/list/keys = list()
+	for(var/i in 1 to 100)
+		keys += "k[i]"
+	PERF("assoc fill 0 keys", x = list())
+	PERF("assoc fill 2 keys", x = perf_assoc_fill(keys, 2))
+	PERF("assoc fill 5 keys", x = perf_assoc_fill(keys, 5))
+	PERF("assoc fill 20 keys", x = perf_assoc_fill(keys, 20))
+	PERF("assoc fill 100 keys", x = perf_assoc_fill(keys, 100))
 	PERF("list add/remove", L += "z"; L -= "z")
 	PERF("list copy (100)", x = nums.Copy())
 	PERF("list Find (100)", x = nums.Find(-1))
