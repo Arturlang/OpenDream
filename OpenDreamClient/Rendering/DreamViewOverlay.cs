@@ -1489,11 +1489,16 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (iconMetaData.Particles is null)
             return;
 
-        handle.UseShader(GetBlendAndColorShader(iconMetaData, ignoreColor: true));
+        // The atom's colour, colour matrix and alpha apply to its particles: a TGMC particle holder in a sentinel's
+        // vis_contents takes the sentinel's green (T75)
+        handle.UseShader(GetBlendAndColorShader(iconMetaData));
+        var tint = iconMetaData.ColorToApply;
+        tint.A *= iconMetaData.AlphaToApply;
         var start = System.Diagnostics.Stopwatch.GetTimestamp();
-        // Particle positions count from the centre of the atom (BYOND)
+        // Particle positions count from the centre of the atom (BYOND), and a transform turns them about it: about
+        // the middle of the particle area the particles of a lying TGMC human went tiles away (T74)
         PerfParticles += iconMetaData.Particles.Draw(handle, CalculateDrawingMatrix(iconMetaData.TransformToApply,
-            pixelPosition + new Vector2(IconSize / 2f), iconMetaData.Particles.RenderSize, renderTargetSize));
+            pixelPosition + new Vector2(IconSize / 2f), iconMetaData.Particles.RenderSize, renderTargetSize, Vector2.Zero), tint);
         PerfParticleDrawTicks += System.Diagnostics.Stopwatch.GetTimestamp() - start;
         PerfParticleSystems++;
     }

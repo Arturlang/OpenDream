@@ -1,3 +1,4 @@
+using System.Linq;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Rendering;
 
@@ -102,6 +103,70 @@ public sealed class DreamObjectParticles : DreamObject {
         return false;
     }
 
+    /// <summary>
+    /// A gradient list as gradient() reads it: a number before a colour is its place; places not given are spread
+    /// evenly (the first 0, the last 1 or the highest place); "loop" repeats it. TGMC's King Off-Guard has
+    /// list(1, "#f00", 2, "#ff0", "loop"): the numbers were taken as missing colours (transparent).
+    /// </summary>
+    private void ParseGradient(DreamList list) {
+        var positions = new List<float?>();
+        var colors = new List<Color>();
+        var loop = false;
+        float? pending = null;
+        foreach (var item in list.EnumerateValues()) {
+            if (item.TryGetValueAsFloat(out var position)) {
+                if (pending != null) {
+                    positions.Add(pending);
+                    colors.Add(new Color(0, 0, 0, 0));
+                }
+
+                pending = position;
+                continue;
+            }
+
+            if (!item.TryGetValueAsString(out var text))
+                continue;
+            if (text == "loop") {
+                loop = true;
+                continue;
+            }
+
+            if (text == "space" && list.ContainsKey(item))
+                continue;
+
+            positions.Add(pending);
+            colors.Add(ColorHelpers.TryParseColor(text, out var c, defaultAlpha: string.Empty) ? c : new Color(0, 0, 0, 0));
+            pending = null;
+        }
+
+        if (pending != null) {
+            positions.Add(pending);
+            colors.Add(new Color(0, 0, 0, 0));
+        }
+
+        if (positions.Count > 0) {
+            positions[0] ??= 0;
+            positions[^1] ??= Math.Max(1, positions.Max() ?? 1);
+            for (int i = 1; i < positions.Count; i++) {
+                if (positions[i] != null)
+                    continue;
+
+                int known = i + 1;
+                while (positions[known] == null)
+                    known++;
+
+                float start = positions[i - 1]!.Value, end = positions[known]!.Value;
+                for (int j = i; j < known; j++)
+                    positions[j] = start + (end - start) * (j - i + 1) / (known - i + 1);
+            }
+        }
+
+        var order = Enumerable.Range(0, positions.Count).OrderBy(i => positions[i]!.Value).ToArray();
+        _particlesData.GradientPositions = order.Select(i => positions[i]!.Value).ToArray();
+        _particlesData.Gradient = order.Select(i => colors[i]).ToArray();
+        _particlesData.GradientLoop = loop;
+    }
+
     protected override void SetVar(string varName, DreamValue value) {
         //good news, these only update on assignment, so we don't need to track the generator, list, or matrix objects
         switch (varName) {
@@ -136,26 +201,27 @@ public sealed class DreamObjectParticles : DreamObject {
 
                 break;
             case "gradient": //color gradient list
-                if (value.TryGetValueAsDreamList(out var colorList)) {
-                    Color[] grad = new Color[colorList.GetLength()];
-                    int i = 0;
-                    foreach (DreamValue colorValue in colorList.EnumerateValues()) {
-                        if (!colorValue.TryGetValueAsString(out var colorStr))
-                            continue;
-                        if (!ColorHelpers.TryParseColor(colorStr, out var c, defaultAlpha: string.Empty))
-                            continue;
-
-                        grad[i++] = c;
-                    }
-
-                    _particlesData.Gradient = grad;
+                if (value.TryGetValueAsDreamList(out var colorList))
+                    ParseGradient(colorList);
+                else {
+                    _particlesData.Gradient = [];
+                    _particlesData.GradientPositions = [];
+                    _particlesData.GradientLoop = false;
                 }
 
                 break;
-            case "color": //color or a gradient index
+            case "color": //color, or a gradient index (num or generator)
                 _particlesData.Color = value.TryGetValueAsString(out var particleColor) &&
                                        ColorHelpers.TryParseColor(particleColor, out var parsedColor, defaultAlpha: string.Empty)
                     ? parsedColor
+                    : null;
+                _particlesData.ColorIndex = value.TryGetValueAsFloat(out var colorIndex) ? new GeneratorNum(colorIndex)
+                    : value.TryGetValueAsDreamObject<DreamObjectGenerator>(out var colorGenerator) && colorGenerator.Generator is IGeneratorNum colorNum ? colorNum
+                    : null;
+                break;
+            case "color_change": //num or generator
+                _particlesData.ColorChange = value.TryGetValueAsFloat(out var colorChange) ? new GeneratorNum(colorChange)
+                    : value.TryGetValueAsDreamObject<DreamObjectGenerator>(out var changeGenerator) && changeGenerator.Generator is IGeneratorNum changeNum ? changeNum
                     : null;
                 break;
             case "transform": //matrix
