@@ -125,7 +125,14 @@ internal sealed class PeepholeOptimizer {
             int offset;
 
             if (currentOpt.Optimization?.CheckPreconditions(input, i - optSize) is true) {
-                currentOpt.Optimization.Apply(_compiler, input, i - optSize);
+                var first = i - optSize;
+                var firstLocation = (input[first] as AnnotatedBytecodeInstruction)?.Location;
+                currentOpt.Optimization.Apply(_compiler, input, first);
+                // A new instruction has no line. Give it the line of the first one it replaced; without a line, a
+                // runtime error in it was reported on the line before.
+                if (firstLocation?.Line != null && first < input.Count &&
+                    input[first] is AnnotatedBytecodeInstruction { Location.Line: null } replacement)
+                    replacement.Location = firstLocation.Value;
                 offset = (optSize + 2); // Run over the new opcodes for potential further optimization
             } else {
                 // This chain of opcodes did not lead to a valid optimization.

@@ -681,6 +681,8 @@ public sealed class DMProcState : ProcState {
         if (!IsCatching())
             base.CatchException(exception);
 
+        // The line of the error, not of the catch
+        var errorSource = GetCurrentSource();
         Jump(_catchPosition.Pop());
         var varIdx = _catchVarIndex.Pop();
         if (varIdx != NoTryCatchVar) {
@@ -696,7 +698,7 @@ public sealed class DMProcState : ProcState {
                     Logger.GetSawmill("opendream.caught").Error(exception.ToString());
 
                 // A runtime error is caught as an /exception, as in BYOND
-                var (file, line) = GetCurrentSource();
+                var (file, line) = errorSource;
                 var exceptionObject = Proc.ObjectTree.CreateObject<DreamObjectException>(Proc.ObjectTree.Exception);
                 exceptionObject.Name = new DreamValue(exception.Message);
                 exceptionObject.File = new DreamValue(file);
