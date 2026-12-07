@@ -30,6 +30,8 @@ seconds per case.
 | `static_init_files` | /tg/ say, whisper, me, point, examine got no arguments: their VERB_ARG statics (with `__TYPE__`/`__PROC__`) ran before the genesis static that makes GLOB. BYOND runs static initializers with `__TYPE__` or `__PROC__` after all others. Has its own `scene.dme` (genesis file first, as tgstation.dme). |
 | `hearers_ears` | /tg/ speech hearers: ears put on turfs by `loc =`, then `hearers()`, in one tick and the next. Passes; kept as a guard. |
 | `overlays_list` | Goonstation's UpdateOverlays bookkeeping (index, ref of the entry, Cut by index, length). `mutable_appearance.overlays = null` did not clear, and `= list` made a list that the appearance did not use, so `atom.appearance = ma` put old overlays on the atom; an /image's dir set after new() did not go to dir 0 as an overlay. |
+| `walk_to_paths` | Mob AI paths (PARITY-2, PARITY-8): walk_to planned without the walker, so a dense mob walked into obj walls; no step towards an unreachable target; get_step_away into walls and past Max. Positions per tick. |
+| `viewers_sight` | viewers()/hearers() with mob.sight (PARITY-6): BLIND, SEE_MOBS/OBJS/TURFS through a wall, SEE_THRU alone, a blind center. |
 | `hitbox_bounds` | TGMC tank hitbox (bound_x/y -32, 96x96, forceMove). Its locs and the turfs that list it ignored bound_x/bound_y: it took the 3x3 north-east of its loc, so it blocked the wrong tiles; bounds() listed it twice. |
 
 A case folder may hold its own `scene.dme` (when the include order matters) and more `.dm` files.

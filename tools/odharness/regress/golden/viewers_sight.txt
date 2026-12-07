@@ -1,0 +1,7 @@
+sight 0	vw mob 0 obj 0 turf 0 near 1 | hr mob 0 near 1 | center: near 1 self 1
+sight 4	vw mob 1 obj 0 turf 0 near 1 | hr mob 0 near 1 | center: near 1 self 1
+sight 8	vw mob 0 obj 1 turf 0 near 1 | hr mob 0 near 1 | center: near 1 self 1
+sight 16	vw mob 0 obj 0 turf 1 near 1 | hr mob 0 near 1 | center: near 1 self 1
+sight 1	vw mob 0 obj 0 turf 0 near 0 | hr mob 0 near 1 | center: near 1 self 0
+sight 5	vw mob 0 obj 0 turf 0 near 0 | hr mob 0 near 1 | center: near 1 self 0
+sight 512	vw mob 0 obj 0 turf 0 near 1 | hr mob 0 near 1 | center: near 1 self 1
