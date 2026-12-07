@@ -26,6 +26,7 @@ namespace OpenDreamRuntime {
         [Dependency] private ServerInfoManager _serverInfoManager = default!;
 
         private ServerVerbSystem? _serverVerbSystem;
+        private string? _testStartFile; // see OpenDreamCVars.TestStartFile
 
         /// <summary>
         /// Says out loud whether this server was built with optimisations. A server built
@@ -110,7 +111,12 @@ namespace OpenDreamRuntime {
             int debugAdapterPort = _configManager.GetCVar(OpenDreamCVars.DebugAdapterLaunched);
             if (debugAdapterPort == 0) {
                 _dreamManager.PreInitialize(_configManager.GetCVar(OpenDreamCVars.JsonPath));
-                _dreamManager.StartWorld();
+                _testStartFile = _configManager.GetCVar(OpenDreamCVars.TestStartFile);
+                if (string.IsNullOrEmpty(_testStartFile)) {
+                    _testStartFile = null;
+                    _dreamManager.StartWorld();
+                } else
+                    Logger.GetSawmill("opendream").Info("test start: waiting for the start file");
             } else {
                 // The debug manager is responsible for running _dreamManager.PreInitialize() and .StartWorld()
                 _debugManager.Initialize(debugAdapterPort);
@@ -134,6 +140,12 @@ namespace OpenDreamRuntime {
 
         public override void Update(ModUpdateLevel level, FrameEventArgs frameEventArgs) {
             if (level == ModUpdateLevel.PostEngine) {
+                if (_testStartFile != null && !_dreamManager.Initialized && File.Exists(_testStartFile)) {
+                    _testStartFile = null;
+                    _dreamManager.StartWorld();
+                    Logger.GetSawmill("opendream").Info("test start: world started");
+                }
+
                 _serverVerbSystem?.RunRepeatingVerbs();
                 _dreamManager.Update();
                 _debugManager.Update();

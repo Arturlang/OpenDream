@@ -170,6 +170,10 @@ SUB = {}  # finer timings inside scene phases (ODH-TIMING sub_*); not part of th
 TITLE = None  # --title X on any command targets a popup window by title substring
 PREFIX = ""   # --scene on any command acts on the scene engines instead of the game ones
 SCENE_OD_PORT, SCENE_OD_TOPIC, SCENE_BY_PORT = (p + 40 * SLOT for p in (26410, 26411, 26010))
+# Two places for a scene server, so the next scene's server (scene-prestart) can start beside the running one
+SCENE_PORTS = [(SCENE_OD_PORT, SCENE_OD_TOPIC, OUT / "scene_od_server.log"),
+               (SCENE_OD_PORT + 20, SCENE_OD_TOPIC + 20, OUT / "scene_od_server2.log")]
+SPARE = OUT / "scene_spare.json"  # the prestarted server; its own file, as scene-prestart runs beside other commands
 SCENES = HERE / "scenes"
 
 
@@ -225,7 +229,8 @@ def cmd_od_client(a):
     key = "od_client2" if second else "od_client"
     log = OUT / f"{key}.log"
     address = a[a.index("--address") + 1] if "--address" in a else "127.0.0.1"
-    port = SCENE_OD_PORT if "--scene" in sys.argv else OD_PORT  # --scene: join the running scene's server
+    # --scene: join the running scene's server
+    port = load().get("scene_od_port", SCENE_OD_PORT) if "--scene" in sys.argv else OD_PORT
     args = [str(OD / "bin/Content.Client/OpenDreamClient.exe"), "--connect", "--connect-address",
             f"udp://{address}:{port}"]
     # --plain: as play.bat starts a player's client: no cvar at all (no probe, no renderperf); shot/film still work
@@ -610,7 +615,7 @@ def cmd_scene(a):
         if reuse:
             cmd_stop(["scene-servers"])
         else:
-            cmd_stop(["scene"])
+            cmd_stop(["scene"], keep_spare=True)
     OUT.mkdir(exist_ok=True)
     lap("stop")
 
@@ -646,16 +651,27 @@ def cmd_scene(a):
         time.sleep(settle)
         cmd_shot([name + "".join("_" + x for x in defs), "by"])
         return
-    s["scene_od_server"] = spawn([str(OD / "bin/Content.Server/OpenDreamServer.exe"),
-                                  *LOCAL_ONLY, "--cvar", f"net.port={SCENE_OD_PORT}", "--cvar", f"opendream.topic_port={SCENE_OD_TOPIC}",
-                                  # the json of the dme compiled (--dme), not always scene.json
-                                  "--cvar", f"opendream.json_path={dme.with_suffix('.json')}", *server_cvars],
-                                 OUT / "scene_od_server.log", d)
+    # A server that scene-prestart started for this scene, its world held: start the world. Else a new server.
+    spare, busy = take_spare(spare_key(name, dme_name, defs, server_cvars), dme) if od_only else (drop_spare(), None)
+    if spare:
+        s["scene_od_server"], port, slog = spare["pid"], spare["port"], Path(spare["log"])
+        Path(spare["go"]).write_text("go", "utf-8")
+        ready = "test start: world started"
+    else:
+        port, topic, slog = next(x for x in SCENE_PORTS if x[0] != busy)
+        s["scene_od_server"] = spawn([str(OD / "bin/Content.Server/OpenDreamServer.exe"),
+                                      *LOCAL_ONLY, "--cvar", f"net.port={port}", "--cvar", f"opendream.topic_port={topic}",
+                                      # the json of the dme compiled (--dme), not always scene.json
+                                      "--cvar", f"opendream.json_path={dme.with_suffix('.json')}", *server_cvars],
+                                     slog, d)
+        ready = r"-> Ready"
+    s.update(scene_od_port=port, scene_od_server_log=str(slog))
     if not od_only:
         s[PREFIX + "by_server"] = spawn([str(BYOND / "dreamdaemon.exe"), dmb, str(by_port), "-trusted", "-invisible"],
                                      OUT / f"{PREFIX}by_server.log", d)
     save(s)
-    wait_log(OUT / "scene_od_server.log", r"-> Ready", 120, s["scene_od_server"])
+    wait_log(slog, ready, 120, s["scene_od_server"])
+    SUB["spare_used"] = 1 if spare else 0
     lap("server")
 
     client_log = OUT / "scene_od_client.log"
@@ -664,7 +680,7 @@ def cmd_scene(a):
         reconnect_client(reuse, w, h, s)
     else:
         s["scene_od_client"] = spawn([str(OD / "bin/Content.Client/OpenDreamClient.exe"), "--connect", "--connect-address",
-                                      f"udp://127.0.0.1:{SCENE_OD_PORT}", "--cvar", "opendream.debug_renderperf=true", *cvars(a)],
+                                      f"udp://127.0.0.1:{port}", "--cvar", "opendream.debug_renderperf=true", *cvars(a)],
                                      client_log, d)
         s["scene_od_client_cvars"] = cvars(a)
         if not od_only:
@@ -695,13 +711,89 @@ def cmd_scene(a):
         f.seek(log_from)
         client_text = f.read().decode("utf-8", "replace")
     errs = [l for l in client_text.splitlines() if "[ERRO]" in l]
-    errs += [l for l in (OUT / "scene_od_server.log").read_text(encoding="utf-8", errors="replace").splitlines() if "[ERRO]" in l or "Exception" in l]
+    errs += [l for l in slog.read_text(encoding="utf-8", errors="replace").splitlines() if "[ERRO]" in l or "Exception" in l]
     if errs:
         print("OD errors:\n  " + "\n  ".join(errs[:15]))
     lap("errs")
     tm.pop("t")
     tm.update({"sub_" + k: v for k, v in SUB.items()})
     print("ODH-TIMING " + json.dumps({k: round(v, 3) for k, v in tm.items()}), flush=True)
+
+
+def spare_key(name, dme_name, defs, server_cvars):
+    return json.dumps([name, dme_name, defs, server_cvars])
+
+
+def drop_spare():
+    try:
+        sp = json.loads(SPARE.read_text("utf-8"))
+    except (OSError, ValueError):
+        return
+    SPARE.unlink(missing_ok=True)
+    if alive(sp.get("pid")):
+        kill(sp["pid"])
+
+
+def take_spare(key, dme):
+    """(the held server scene-prestart started for this scene: same name, dme, defines, server cvars, and the json
+    not compiled again since; or None, the port of a spare kept for another scene; or None)"""
+    try:
+        sp = json.loads(SPARE.read_text("utf-8"))
+    except (OSError, ValueError):
+        return None, None
+    if not alive(sp["pid"]):
+        SPARE.unlink(missing_ok=True)
+        return None, None
+    if sp["key"] != key:  # for a later scene start (a case with two scenes): keep it, and keep off its port
+        return None, sp["port"]
+    js = dme.with_suffix(".json")
+    if js.exists() and js.stat().st_mtime == sp["json_mtime"]:
+        SPARE.unlink(missing_ok=True)
+        return sp, None
+    drop_spare()
+    return None, None
+
+
+def cmd_scene_prestart(a):
+    """scene-prestart <the args of a scene --od-only command>: start that scene's server now, on the scene port the
+    running scene does not use. It loads the json and waits (opendream.test_start_file): no DM code runs until
+    odh.py scene with the same scene takes it. Only for a scene compiled already with these defines."""
+    if "--od-only" not in a:
+        return
+    name = a[0]
+    defs = [x for i, x in enumerate(a) if i > 0 and a[i - 1] == "-D"]
+    server_cvars = sum((["--cvar", a[i + 1]] for i, x in enumerate(a) if x == "--server-cvar"), [])
+    dme_name = a[a.index("--dme") + 1] if "--dme" in a else "scene.dme"
+    d = SCENES / name
+    dme = d / dme_name
+    if not dme.exists() or not scene_compiled(dme, defs)[0]:
+        print("scene-prestart: not compiled, no prestart")
+        return
+    drop_spare()
+    import shutil
+    for _ in range(20):  # state.json can be half written by a command that runs now
+        try:
+            cur = load().get("scene_od_port", SCENE_OD_PORT)
+            break
+        except ValueError:
+            time.sleep(0.05)
+    else:
+        return
+    port, topic, log = next(x for x in SCENE_PORTS if x[0] != cur)
+    js = dme.with_suffix(".json")
+    # A copy: a compile of this scene with other defines while the server starts must not change what it loads
+    copy = dme.with_name(dme.stem + f".prestart{port}.json")
+    mtime = js.stat().st_mtime
+    shutil.copyfile(js, copy)
+    go = OUT / f"scene_go_{port}.txt"
+    go.unlink(missing_ok=True)
+    pid = spawn([str(OD / "bin/Content.Server/OpenDreamServer.exe"),
+                 *LOCAL_ONLY, "--cvar", f"net.port={port}", "--cvar", f"opendream.topic_port={topic}",
+                 "--cvar", f"opendream.json_path={copy}", "--cvar", f"opendream.test_start_file={go}", *server_cvars],
+                log, d)
+    SPARE.write_text(json.dumps({"key": spare_key(name, dme_name, defs, server_cvars), "pid": pid, "port": port,
+                                 "log": str(log), "go": str(go), "json_mtime": mtime}), "utf-8")
+    print(f"scene-prestart: {name} server pid={pid} port={port}")
 
 
 def scene_compiled(dme, defs):
@@ -746,7 +838,7 @@ def reconnect_client(p, w, h, s):
     deadline = time.time() + 30
     while True:
         try:
-            p.send("connect", SCENE_OD_PORT)
+            p.send("connect", s.get("scene_od_port", SCENE_OD_PORT))
             break
         except ProbeError as e:  # still leaving the old server
             if time.time() > deadline:
@@ -928,8 +1020,10 @@ def opt_arg(a, name, default=None):
     return a[a.index(name) + 1] if name in a else default
 
 
-def cmd_stop(a):
+def cmd_stop(a, keep_spare=False):
     which = a[0] if a else "all"
+    if which == "scene" and not keep_spare:
+        drop_spare()
     s = load()
     keys = {"od": ["od_client", "od_client2", "od_server"], "by": ["by_client", "by_server"],
             "scene": ["scene_od_client", "scene_od_server", "scene_by_client", "scene_by_server"],
