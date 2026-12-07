@@ -1,5 +1,6 @@
 using OpenDreamRuntime.Objects;
 using OpenDreamShared.Dream;
+using OpenDreamShared.Rendering;
 using System.Linq;
 using System.Text.RegularExpressions;
 using OpenDreamRuntime.Objects.Types;
@@ -316,8 +317,10 @@ internal static partial class DreamProcNativeHelpers {
         if (depthValue is null || !depthValue.Value.TryGetValueAsInteger(out var depth))
             depth = bundle.DreamManager.WorldInstance.DefaultView.Range;
 
-        foreach (var mob in bundle.MapManager.GetMobsInRange(centerPos, depth)) {
-            if (MobSeesPosition(bundle, mob, centerPos, ignoreLight))
+        var mobs = bundle.MapManager.GetMobsInRange(centerPos, depth);
+        WarmCenterView(bundle, center, centerPos, mobs, ignoreLight);
+        foreach (var mob in mobs) {
+            if (MobSeesPosition(bundle, mob, center, centerPos, ignoreLight))
                 view.AddValue(new DreamValue(mob));
         }
 
@@ -325,19 +328,54 @@ internal static partial class DreamProcNativeHelpers {
     }
 
     /// <summary>
-    /// True when the center position is on a visible tile of the mob's view. viewers() and hearers() call this for
-    /// every mob in range, so the views are kept in <see cref="ViewCache"/>.
+    /// Makes the center's view in <see cref="ViewCache"/> as far out as the farthest mob, in one go. Asked tile by
+    /// tile from the nearest mob out, the view would be made again for each larger ring.
     /// </summary>
-    private static bool MobSeesPosition(NativeProc.Bundle bundle, DreamObjectMob mob, (int X, int Y, int Z) centerPos, bool ignoreLight) {
-        var (_, range) = ResolveViewArguments(bundle.DreamManager, mob, bundle.Arguments);
-        var eyePos = bundle.AtomManager.GetAtomPosition(mob);
-        int viewX = centerPos.X - eyePos.X + range.Width / 2;
-        int viewY = centerPos.Y - eyePos.Y + range.Height / 2;
-        if (viewX < 0 || viewY < 0 || viewX >= range.Width || viewY >= range.Height)
-            return false; // Outside the view rect: no tile can hold it
+    private static void WarmCenterView(NativeProc.Bundle bundle, DreamObjectAtom center, (int X, int Y, int Z) centerPos,
+        IEnumerable<DreamObjectMob> mobs, bool ignoreLight) {
+        var (_, range) = ResolveViewArguments(bundle.DreamManager, center, bundle.Arguments);
+        int maxRing = -1;
+        foreach (var mob in mobs) {
+            var pos = bundle.AtomManager.GetAtomPosition(mob);
+            maxRing = Math.Max(maxRing, Math.Max(Math.Abs(pos.X - centerPos.X), Math.Abs(pos.Y - centerPos.Y)));
+        }
 
-        return ViewCache.IsVisible(bundle.AtomManager, bundle.MapManager, eyePos, range.Width, range.Height,
-            centerPos.X - eyePos.X, centerPos.Y - eyePos.Y, ignoreLight);
+        maxRing = Math.Min(maxRing, Math.Min(range.Width / 2, range.Height / 2));
+        if (maxRing > 0)
+            ViewCache.IsVisible(bundle.AtomManager, bundle.MapManager, centerPos, range.Width, range.Height,
+                -maxRing, 0, ignoreLight);
+    }
+
+    /// <summary>
+    /// viewers() and hearers(), as BYOND 516 does them (headless checks, PARITY-6): a mob counts when its tile is in
+    /// view(Depth, Center), seen from the center (not from the mob: a view is not the same both ways). For
+    /// viewers(), a BLIND mob never counts, and a mob with SEE_MOBS, SEE_OBJS or SEE_TURFS counts for a center of
+    /// that kind anywhere in the rect. The center's own sight does not matter. All mobs share one view of the
+    /// center, kept in <see cref="ViewCache"/>.
+    /// </summary>
+    private static bool MobSeesPosition(NativeProc.Bundle bundle, DreamObjectMob mob, DreamObjectAtom center, (int X, int Y, int Z) centerPos, bool ignoreLight) {
+        var sight = ignoreLight ? default : mob.Sight;
+        if ((sight & SightFlags.Blind) != 0)
+            return false;
+
+        var (_, range) = ResolveViewArguments(bundle.DreamManager, center, bundle.Arguments);
+        var mobPos = bundle.AtomManager.GetAtomPosition(mob);
+        int dx = mobPos.X - centerPos.X, dy = mobPos.Y - centerPos.Y;
+        int viewX = dx + range.Width / 2;
+        int viewY = dy + range.Height / 2;
+        if (viewX < 0 || viewY < 0 || viewX >= range.Width || viewY >= range.Height)
+            return false; // Outside the center's view rect
+
+        if (sight != 0 && center switch {
+                DreamObjectMob => (sight & SightFlags.SeeMobs) != 0,
+                DreamObjectTurf => (sight & SightFlags.SeeTurfs) != 0,
+                DreamObjectMovable => (sight & SightFlags.SeeObjs) != 0,
+                _ => false
+            })
+            return true;
+
+        return ViewCache.IsVisible(bundle.AtomManager, bundle.MapManager, centerPos, range.Width, range.Height,
+            dx, dy, ignoreLight);
     }
 
     public static DreamValue HandleOviewersOhearers(NativeProc.Bundle bundle, DreamObject? usr, bool ignoreLight) {
@@ -372,11 +410,13 @@ internal static partial class DreamProcNativeHelpers {
             depth = bundle.DreamManager.WorldInstance.DefaultView.Range;
 
         // As hearers(), without the center and its contents (BYOND keeps a mob on the same turf as an obj center)
-        foreach (var mob in bundle.MapManager.GetMobsInRange(centerPos, depth)) {
+        var mobs = bundle.MapManager.GetMobsInRange(centerPos, depth);
+        WarmCenterView(bundle, center, centerPos, mobs, ignoreLight);
+        foreach (var mob in mobs) {
             if (mob == center || mob.Loc == center)
                 continue;
 
-            if (MobSeesPosition(bundle, mob, centerPos, ignoreLight))
+            if (MobSeesPosition(bundle, mob, center, centerPos, ignoreLight))
                 view.AddValue(new DreamValue(mob));
         }
 
