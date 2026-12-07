@@ -123,7 +123,7 @@ def run_layout(case, golden):
         by = tiles(boxes(OUT / f"scene_{case}_by.png", palette))
         golden_file.write_text(json.dumps(by, indent=1, sort_keys=True), "utf-8")
     else:
-        odh("scene", case, 900, 700, "--od-only", "--shot")
+        odh("scene", case, 900, 700, "--od-only", "--wait", 2, "--shot")
     want = json.loads(golden_file.read_text("utf-8"))
     got = tiles(boxes(OUT / f"scene_{case}_od.png", palette))
     fails = []
@@ -143,7 +143,7 @@ def run_maptext_hover(case, golden):
     calls MouseEntered(). Broke on OD: the mouse map used the maptext texture (TGMC lobby buttons hovered only on
     their letters), and a map sent no hover before its first click."""
     p = Probe("odprobe")
-    odh("scene", "maptext_hover", 900, 700, "--od-only", "--cvar", p.cvar)
+    odh("scene", "maptext_hover", 900, 700, "--od-only", "--wait", 1, "--cvar", p.cvar)
     log = OUT / "scene_od_server.log"
     fails = []
     try:
@@ -1088,7 +1088,7 @@ def run_seethrough(case, golden):
     images for vis_contents items: the mob stayed solid red."""
     from PIL import Image
     p = Probe("odprobe")
-    odh("scene", case, 400, 400, "--od-only", "--cvar", p.cvar)
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
     fails = []
     try:
         p.wait_ready()
@@ -1870,7 +1870,7 @@ def run_clientpixel(case, golden):
     with client.pixel_x/y: green 3 right and 3 above, no yellow. Also the far objs of -D FAR (see below)."""
     clicks = HERE.parent / "scenes" / case / "clicks_od.txt"
     p = Probe("odprobe")
-    odh("scene", case, 400, 400, "--od-only", "--cvar", p.cvar)
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
     fails = []
     try:
         p.wait_ready()
@@ -1911,8 +1911,7 @@ def run_clientpixel(case, golden):
                                  f"want click 14,10 px 64,32")
         # -D FAR, as the binoculars: view 15, pixel_x 352. The server sends the objs 12 to 26 tiles east (8). The
         # engine's PVS square (25 tiles) sent those up to 20 tiles only (5).
-        odh("stop", "scene")
-        odh("scene", case, 800, 800, "--od-only", "-D", "FAR", "--cvar", p.cvar)
+        odh("scene", case, 800, 800, "--od-only", "--wait", 1, "-D", "FAR", "--cvar", p.cvar)
         p.wait_ready()
         deadline, n = time.time() + 5, 0
         while time.time() < deadline and n < 8:
@@ -3394,7 +3393,7 @@ def run_keynames(case, golden):
     "SPACE": TGMC binds "Ctrl", "Space", "North", so keybinds on these keys (block movement) did nothing."""
     events = HERE.parent / "scenes" / "tgkeys" / "events_od.txt"
     p = Probe("odprobe")
-    odh("scene", "tgkeys", 400, 300, "--od-only", "--cvar", p.cvar)
+    odh("scene", "tgkeys", 400, 300, "--od-only", "--wait", 1, "--cvar", p.cvar)
     fails = []
     try:
         p.wait_ready()
@@ -3888,7 +3887,7 @@ def run_screenrange(case, golden):
     an item could go into a belt only by a click on the first slot (T6)."""
     clicks = HERE.parent / "scenes" / case / "clicks_od.txt"
     p = Probe("odprobe")
-    odh("scene", case, 640, 480, "--od-only", "--cvar", p.cvar)
+    odh("scene", case, 640, 480, "--od-only", "--wait", 1, "--cvar", p.cvar)
     fails = []
     try:
         s = p.wait_ready()
@@ -3917,7 +3916,7 @@ def run_badscreenloc(case, golden):
     """Screen objects with a screen_loc BYOND can't read ("MAP_PREVIEW_0;1,1" as Goonstation's character preview,
     "foo;bar") are not drawn; "2,2" is (BYOND shot: only green). OD drew the bad ones at 1,1."""
     p = Probe("odprobe")
-    odh("scene", case, 400, 400, "--od-only", "--cvar", p.cvar)
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
     fails = []
     try:
         s = p.wait_ready()
