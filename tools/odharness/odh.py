@@ -117,7 +117,7 @@ def spawn(args, log, cwd, env=None):
     # bring the window to the front themselves.
     if os.environ.get("ODH_BACKGROUND") == "1":
         # ... and they make no sound: master volume 0 (a cvar from the environment), browser audio muted
-        env = {**(env or {}), "ROBUST_WINDOW_BACKGROUND": "1", "ROBUST_CVAR_audio__master_volume": "0"}
+        env = {**(env or {}), "ROBUST_WINDOW_BACKGROUND": "1", "ROBUST_CVAR_audio__mastervolume": "0"}
     if env:
         env = {**os.environ, **env}
     f = open(log, "w", encoding="utf-8", errors="replace")
