@@ -3147,6 +3147,88 @@ def run_madeicon(case, golden):
 BURST_MS = 350  # median of 3: before 470-514 ms, after 241-263 ms (50 ms lag)
 
 
+def run_netstorm(case, golden):
+    """MISC-21, MISC-29: an explosion storm (scenes/netstorm, 30 a tick: each a new obj, a flick, an animate, for each
+    client a sound and a camera shake) for a client 150 ms away (server net.fakelagmin). Each sound and each flick
+    was a reliable message of its own: 1140 a second, and Lidgren lets 64 wait for their ack, so the server queued
+    about 940 more each second (9170 after 10 s) and a new look came seconds late (7 s after 10 s, more than 40 s
+    after the storm). Now a tick's flicks go in one FlickEventsBatch and its sounds and output() text in one MsgBatch.
+    Also the client asked OpenAL for a source for each sound: past 256 each failed with an error and a stack trace
+    in the log (8130 in that run); now the oldest auto channel sound gives up its source.
+    Checks: messages waiting for the window (net.send_stats @queued) after 3 s of storm; a new look (verb mark) drawn
+    after the storm; no OpenAL source errors in the client log."""
+    stats = OUT / "scene_send_stats.txt"
+    stats.unlink(missing_ok=True)
+    client_log = OUT / "scene_od_client.log"
+    p = Probe("odprobe", timeout=20)
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar,
+        "--server-cvar", "net.fakelagmin=0.15", "--server-cvar", f"net.send_stats={stats}",
+        "--server-cvar", "opendream.preload_rate=0")
+    p.wait_ready()
+    if p.send("sounds", "clear")["listener"].get("master_volume") != 0:
+        return [f"{case}: the client is not silent (audio.mastervolume): not run"]
+    log_from = client_log.stat().st_size
+
+    def queued():
+        try:
+            for line in stats.read_text("utf-8").splitlines():
+                if line.startswith("@queued\t"):
+                    return int(line.split("\t")[1])
+        except (OSError, ValueError):
+            pass
+        return 0
+
+    p.command("storm 30")
+    t0, most = time.time(), 0
+    while time.time() - t0 < 3:
+        most = max(most, queued())
+        time.sleep(0.1)
+    p.command("storm 0")
+    t1 = time.time()
+    p.command("mark")
+    drawn = None
+    while time.time() - t1 < 10:
+        if any(s.get("name") == "mark1" for s in p.screen()["sprites"]):
+            drawn = round((time.time() - t1) * 1000)
+            break
+        time.sleep(0.05)
+    with open(client_log, "rb") as f:
+        f.seek(log_from)
+        al_errors = f.read().count(b"Too many simultaneous audio streams")
+    print(f"  {case}: messages waiting for the window (most) {most}; new look after the storm drawn after {drawn} ms; "
+          f"OpenAL source errors {al_errors}")
+
+    # A sound whose file is still on the way, then a stop of its channel (verb voidtest; own empty disk cache, no
+    # preload): it played when its file came, after the stop
+    import shutil
+    folder = "RscCacheNetstorm"
+    shutil.rmtree(Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / "OpenDream" / folder, ignore_errors=True)
+    p.set_cvar("opendream.rsc_cache", folder)
+    late = []
+    try:
+        p.send("sounds", "clear")
+        p.command("voidtest")
+        t2 = time.time()
+        while time.time() - t2 < 5 and not any(s["kind"] in ("play", "void") for s in late):
+            late += [s for s in p.send("sounds", "clear")["sounds"] if "late" in str(s.get("file"))]
+            time.sleep(0.05)
+    finally:
+        p.set_cvar("opendream.rsc_cache", "RscCache")
+    kinds = [s["kind"] for s in late]
+    print(f"  {case}: a sound on channel 5 with its file on the way, then a stop of channel 5: {kinds}")
+
+    fails = []
+    if most > 100:
+        fails.append(f"{case}: {most} messages waited for the reliable window: the link could not take the storm")
+    if drawn is None or drawn > 2000:
+        fails.append(f"{case}: a new look after the storm was drawn after {drawn} ms (want 2000 or less)")
+    if al_errors:
+        fails.append(f"{case}: {al_errors} sounds found no OpenAL source")
+    if "play" in kinds or "void" not in kinds:
+        fails.append(f"{case}: a sound stopped before its file came played after the stop ({kinds})")
+    return fails
+
+
 def run_coldglide(case, golden):
     """A change of body while its icon files are still on the way (scenes/mobswap, its own empty disk cache, 50 ms
     lag, no preload; TGMC: an admin's ctrl-shift click spawn soon after join). The body is not drawn until its files
@@ -4957,7 +5039,7 @@ CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": 
          "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar,
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
-         "coldglide": run_coldglide, "agentswap": run_agentswap, "madeicon": run_madeicon, "screendel": run_screendel, "bugreport": run_bugreport,
+         "coldglide": run_coldglide, "agentswap": run_agentswap, "madeicon": run_madeicon, "netstorm": run_netstorm, "screendel": run_screendel, "bugreport": run_bugreport,
          "clientlog": run_clientlog}
 
 

@@ -134,3 +134,9 @@ var/marks = 0
 			for(var/i in 1 to chat)
 				world << "<span class='warning'>The grenade explodes! [booms] [i]</span>"
 			sleep(world.tick_lag)
+
+// MISC-29: a sound whose file the client does not have yet, then a stop of its channel in the same tick. The play
+// waits for the file; it must not play after the stop.
+/mob/verb/voidtest()
+	usr << sound('late.wav', channel = 5)
+	usr << sound(null, channel = 5)

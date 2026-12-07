@@ -35,7 +35,7 @@ public sealed partial class DreamSoundEngine {
         }
     }
 
-    private const int LogLimit = 256;
+    private const int LogLimit = 4096; // Case netstorm counts hundreds of sounds a second
     private readonly List<LogEntry> _log = new();
     private readonly System.Diagnostics.Stopwatch _logClock = System.Diagnostics.Stopwatch.StartNew();
 
