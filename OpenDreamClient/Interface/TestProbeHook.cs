@@ -73,6 +73,8 @@ internal static class TestProbeHook {
     /// <summary>"probe:" texts from browser pages (byond://odlog), "control text"; any thread adds</summary>
     public static readonly System.Collections.Concurrent.ConcurrentQueue<string> JsReplies = new();
 
+    private static OpenDreamClient.Audio.DreamSoundEngine? _soundEngine;
+
     public static void FrameUpdate(float deltaSeconds, IConfigurationManager cfg, IResourceManager resources,
         IDreamInterfaceManager interfaceManager, IOverlayManager overlayManager, IEntitySystemManager systems) {
         var dir = cfg.GetCVar(OpenDreamCVars.TestProbeDir);
@@ -81,6 +83,8 @@ internal static class TestProbeHook {
 
         var root = new ResPath(dir).ToRootedPath();
         FlushOut(resources, root);
+        _soundEngine ??= IoCManager.Resolve<OpenDreamClient.Audio.IDreamSoundEngine>() as OpenDreamClient.Audio.DreamSoundEngine;
+        _soundEngine?.ProbeFrame();
         if (_pendingScreenId != null && overlayManager.TryGetOverlay<DreamViewOverlay>(out var view) && view.ProbeSnapshot != null) {
             Write(resources, root, _pendingScreenId, DescribeScreen(view.ProbeSnapshot, view.ProbeViewportSize));
             view.ProbeSnapshot = null;

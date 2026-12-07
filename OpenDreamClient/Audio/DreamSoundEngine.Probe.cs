@@ -18,6 +18,21 @@ public sealed partial class DreamSoundEngine {
         public (EntityUid Entity, AudioComponent Component)? Source;
         public AudioSourceState? AtStart;
         public AudioSourceState? Last;
+        // When the engine first started the source (it waits for its next audio update), -1 before
+        public double StartMs = -1;
+    }
+
+    /// <summary>Probe only, each frame update: note when each logged source starts</summary>
+    public void ProbeFrame() {
+        for (var i = _log.Count - 1; i >= 0; i--) {
+            var entry = _log[i];
+            if (entry.StartMs >= 0 || entry.Source is not { } source)
+                continue;
+            if (_logClock.Elapsed.TotalMilliseconds - entry.Ms > 10000)
+                break;
+            if (!_entityManager.Deleted(source.Entity) && source.Component.Started)
+                entry.StartMs = _logClock.Elapsed.TotalMilliseconds;
+        }
     }
 
     private const int LogLimit = 256;
@@ -60,7 +75,7 @@ public sealed partial class DreamSoundEngine {
                 ["environment_list"] = FloatList(d.EnvironmentList), ["echo"] = FloatList(d.Echo),
                 ["status"] = (int)d.Status, ["wait"] = d.Wait, ["repeat"] = (int)d.Repeat, ["offset"] = d.Offset,
                 ["atom"] = d.Atom.IsValid(), ["mode"] = entry.Mode, ["replaced"] = entry.Replaced,
-                ["alive"] = now != null,
+                ["alive"] = now != null, ["start_ms"] = entry.StartMs >= 0 ? (float)entry.StartMs : null,
                 ["al_start"] = Describe(entry.AtStart, listener), ["al"] = Describe(entry.Last, listener)
             };
             sounds.Add(row);
@@ -70,6 +85,7 @@ public sealed partial class DreamSoundEngine {
             _log.Clear();
 
         return new Dictionary<string, object?> {
+            ["ms"] = (float)_logClock.Elapsed.TotalMilliseconds,
             ["listener"] = new Dictionary<string, object?> {
                 ["x"] = listener.Position.X, ["y"] = listener.Position.Y, ["z"] = listener.Position.Z,
                 ["hrtf"] = listener.Hrtf, ["distance_model"] = listener.DistanceModel,

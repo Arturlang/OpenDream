@@ -27,8 +27,11 @@
 	..()
 	name = "viewer"
 	loc = locate(5, 5, 1)
-	spawn(10)
-		Sounds()
+
+// The test plays the sounds when the probe is ready: a sound is 2.5 s long and gone 1 s after
+/mob/viewer/verb/playsounds()
+	set hidden = TRUE
+	Sounds()
 
 // TGMC playsound_local() for a source turf dx, dy from the listener
 /mob/viewer/proc/PlayAt(dx, dy, vol, freq, channel, is_global = FALSE, file = 'tone44k.wav')

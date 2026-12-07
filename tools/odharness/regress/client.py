@@ -3998,6 +3998,8 @@ def run_soundcheck(case, golden):
     fails = []
     try:
         p.wait_ready()
+        # Now, not at login: a fresh client at world.fps 20 is ready after 120 frames (6 s), and the sounds end
+        p.command("playsounds")
         deadline = time.time() + 15
         log = None
         while time.time() < deadline:
@@ -4016,6 +4018,24 @@ def run_soundcheck(case, golden):
         msgs = [s for s in sounds if s["kind"] == "message"]
         if len(plays) != len(msgs):
             fails.append(f"{case}: {len(msgs)} sound messages gave {len(plays)} plays, want one each")
+        # Message to sound start: BYOND starts it at once. OD loads the file, then the engine starts the source on
+        # its next audio update (30 a second).
+        msg_ms = {}
+        for s in msgs:
+            msg_ms.setdefault(s["channel"], []).append(s["ms"])
+        late, times = [], []
+        for s in plays:
+            sent = msg_ms.get(s["channel"]) or []
+            t = sent.pop(0) if sent else None
+            if t is None or s.get("start_ms") is None:
+                late.append(f"{s['channel']}:never")
+                continue
+            times.append(f"{s['channel']}:{s['ms'] - t:.0f}+{s['start_ms'] - s['ms']:.0f}")
+            if s["start_ms"] - t > 100:
+                late.append(f"{s['channel']}:{s['start_ms'] - t:.0f}")
+        print(f"  {case}: message to play + play to start, ms: {' '.join(times)}", flush=True)
+        if late:
+            fails.append(f"{case}: sounds started late (channel:ms from message, want < 100): {', '.join(late)}")
         if log["listener"]["hrtf"]:
             fails.append(f"{case}: HRTF on, BYOND (FMOD Ex) pans without it")
 
