@@ -275,7 +275,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
             // Colour and no filter: the image depends on the frame and the colour only, so all icons share one
             // (192 TGMC fire tiles of one colour drew their frame 28 times a frame).
-            if ((Appearance?.Filters.Length is 0 or null || iconMetaData.NoFilters) && (DreamViewOverlay.PerfExpFlags & 16) == 0) {
+            if (Appearance?.Filters.Length is 0 or null || iconMetaData.NoFilters) {
                 CachedTexture = null;
                 return SharedColorFrames.Get(this, viewOverlay, handle, iconMetaData, frame);
             }
@@ -297,11 +297,11 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             public bool Equals(Key a, Key b) {
                 var m = b.Matrix;
                 return ReferenceEquals(a.Frame, b.Frame) && a.Premultiplied == b.Premultiplied &&
-                       ((DreamViewOverlay.PerfExpFlags & 32) != 0 || a.Matrix.Equals(in m)); // TEMP bit 32: test of the test
+                       a.Matrix.Equals(in m);
             }
 
             public int GetHashCode(Key k) =>
-                HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(k.Frame), (DreamViewOverlay.PerfExpFlags & 32) != 0 ? 0 : k.Matrix.GetHashCode(), k.Premultiplied);
+                HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(k.Frame), k.Matrix.GetHashCode(), k.Premultiplied);
         }
 
         private sealed class Entry(IRenderTexture target, Vector2 offset, RenderTargetPool pool) {

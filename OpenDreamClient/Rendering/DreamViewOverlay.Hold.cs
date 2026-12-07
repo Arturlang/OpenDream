@@ -79,14 +79,13 @@ internal sealed partial class DreamViewOverlay {
     /// a flick), no probe request that needs a drawn frame. Call after the sprites are collected and sorted.
     /// </summary>
     private bool CanHoldFrame(Vector2i viewportSize, Box2 worldAABB, string? mapControlId) {
-        var exp = _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.PerfExp);
         var view = new ViewKey(worldAABB, viewportSize, mapControlId, _redrawEpoch, MouseMapRenderEnabled,
             ScreenOverlayEnabled, _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugPlane),
             _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugPlaneAlpha), IconSize);
 
         _frameKeys.Clear();
         // The probe's framewatch and screen read the sprites as drawn: those frames are drawn
-        var holdable = (exp & 1) != 0 && !ProbeSnapshotRequested && ProbeWatchFramesLeft == 0 && _baseRenderTarget != null &&
+        var holdable = !ProbeSnapshotRequested && ProbeWatchFramesLeft == 0 && _baseRenderTarget != null &&
                        _baseRenderTarget.Size == viewportSize && _gameTiming.RealTime - _lastFullDraw < MaxHold;
         foreach (var sprite in _spriteContainer) {
             if (!AddKey(sprite, false))
@@ -105,16 +104,7 @@ internal sealed partial class DreamViewOverlay {
                 holdable = false;
         }
 
-        if ((exp & 2) != 0) // Test of the tests: a frame that should change is held
-            holdable = _drawnView != null && _baseRenderTarget?.Size == viewportSize;
-        else if (holdable) {
-            if (_drawnView != view)
-                NoteWhy(_drawnView?.WorldAABB != view.WorldAABB ? "view:aabb" : _drawnView?.Epoch != view.Epoch ? "view:epoch" : "view:other");
-            holdable = _drawnView == view && SameKeys();
-        } else
-            NoteWhy("volatile");
-
-        if (holdable)
+        if (holdable && _drawnView == view && SameKeys())
             return true;
 
         _drawnView = view;
@@ -124,34 +114,15 @@ internal sealed partial class DreamViewOverlay {
     }
 
     private bool SameKeys() {
-        if (_frameKeys.Count != _drawnKeys.Count) {
-            NoteWhy("count");
+        if (_frameKeys.Count != _drawnKeys.Count)
             return false;
-        }
 
         for (var i = 0; i < _frameKeys.Count; i++) {
-            if (!_frameKeys[i].Same(_drawnKeys[i])) {
-                if (_configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugRenderPerf)) {
-                    var a = _frameKeys[i];
-                    var b = _drawnKeys[i];
-                    var field = !ReferenceEquals(a.Icon, b.Icon) ? "icon" : !ReferenceEquals(a.Appearance, b.Appearance) ? "look"
-                        : a.Frame != b.Frame ? "frame" : a.Position != b.Position ? "pos" : a.Transform != b.Transform ? "transform"
-                        : a.Color != b.Color || a.Alpha != b.Alpha ? "color" : "other";
-                    NoteWhy(field + ":" + a.Appearance?.Name + "/" + a.IconState);
-                }
-
+            if (!_frameKeys[i].Same(_drawnKeys[i]))
                 return false;
-            }
         }
 
         return true;
-    }
-
-    // TEMP diagnostics
-    public static readonly Dictionary<string, int> HoldWhy = new();
-
-    private static void NoteWhy(string why) {
-        HoldWhy[why] = HoldWhy.GetValueOrDefault(why) + 1;
     }
 
     /// <summary>Adds the sprite's key; false when the sprite changes by itself from frame to frame</summary>

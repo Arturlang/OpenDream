@@ -81,7 +81,6 @@ public sealed class ParticlesManager {
 }
 
 public sealed class ParticleSystem {
-    public static bool MeasureFill; // TEMP (agent gpu2)
     /// <summary>A BYOND tick: particle vars count in these</summary>
     private const float TickSeconds = 0.1f;
 
@@ -244,8 +243,7 @@ public sealed class ParticleSystem {
                       * Matrix3x2.CreateTranslation(at);
             handle.SetTransform(own * _baseTransform * transform);
             // The engine makes a draw colour linear; the map works on sRGB bytes
-            var half = MeasureFill ? size / 16f : size / 2f; // TEMP (agent gpu2): fill share of particles
-            handle.DrawTextureRect(p.Texture, new Box2(-half, half), Color.ToSrgb(p.Color));
+            handle.DrawTextureRect(p.Texture, new Box2(-size / 2f, size / 2f), Color.ToSrgb(p.Color));
         }
 
         return count;
