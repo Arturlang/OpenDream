@@ -1111,7 +1111,7 @@ public static class DreamOps {
                 }
                 //Suffix macros
                 case FormatSuffix.UpperSubjectPronoun:
-                    HandleSuffixPronoun(ref formattedString, interps, prevInterpIndex, new[] { "He", "She", "They", "Tt" });
+                    HandleSuffixPronoun(ref formattedString, interps, prevInterpIndex, new[] { "He", "She", "They", "It" });
                     break;
                 case FormatSuffix.LowerSubjectPronoun:
                     HandleSuffixPronoun(ref formattedString, interps, prevInterpIndex, new[] { "he", "she", "they", "it" });
@@ -1126,7 +1126,7 @@ public static class DreamOps {
                     HandleSuffixPronoun(ref formattedString, interps, prevInterpIndex, new[] { "him", "her", "them", "it" });
                     break;
                 case FormatSuffix.ReflexivePronoun:
-                    HandleSuffixPronoun(ref formattedString, interps, prevInterpIndex, new[] { "himself", "herself", "themself", "itself" });
+                    HandleSuffixPronoun(ref formattedString, interps, prevInterpIndex, new[] { "himself", "herself", "themselves", "itself" });
                     break;
                 case FormatSuffix.UpperPossessivePronoun:
                     HandleSuffixPronoun(ref formattedString, interps, prevInterpIndex, new[] { "His", "Hers", "Theirs", "Its" });

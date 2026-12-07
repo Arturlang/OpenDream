@@ -27,3 +27,7 @@
 	ASSERT("[O] \He \he \His \his \him \himself \hers" == "The thing He he His his him himself his")
 	O.gender = FEMALE
 	ASSERT("[O] \He \he \His \his \him \himself \hers" == "The thing She she Her her her herself hers")
+	O.gender = NEUTER
+	ASSERT("[O] \He \he \His \his \him \himself \hers" == "The thing It it Its its it itself its")
+	O.gender = PLURAL
+	ASSERT("[O] \He \he \His \his \him \himself \hers" == "The thing They they Their their them themselves theirs")
