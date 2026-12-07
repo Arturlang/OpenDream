@@ -390,7 +390,7 @@ public sealed partial class DreamResourceManager {
                 if (!info.Exists || info.Length < MsgResourceHash.MinCachedSize)
                     continue;
 
-                var data = File.ReadAllBytes(file);
+                var data = DreamResource.ReadFileShared(file);
                 hashes.Write(CryptoGenericHashBlake2B.Hash(MsgResourceHash.HashLength, data, ReadOnlySpan<byte>.Empty));
                 ids.Add(id);
                 sizes.Add(data.Length);
@@ -644,7 +644,7 @@ public sealed partial class DreamResourceManager {
             foreach (var file in Directory.EnumerateFiles(sourcePath, "*", SearchOption.AllDirectories)) {
                 var target = Path.Combine(destinationPath, Path.GetRelativePath(sourcePath, file));
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                File.Copy(file, target, true);
+                DreamResource.CopyFileShared(file, target);
                 FileChanged(target);
             }
 

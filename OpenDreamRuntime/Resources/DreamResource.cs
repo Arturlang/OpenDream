@@ -16,7 +16,7 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
     public byte[]? ResourceData {
         get {
             if (_resourceDataBacking == null && File.Exists(filePath)) {
-                _resourceDataBacking = File.ReadAllBytes(filePath);
+                _resourceDataBacking = ReadFileShared(filePath);
 
                 #if TOOLS
                 _tracyMemoryId?.ReleaseMemory();
@@ -40,7 +40,26 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
 
     /// <summary>The data, read from the file if not held, and not kept: a preload does not keep all files in memory</summary>
     public byte[]? ReadDataUnheld() {
-        return _resourceDataBacking ?? (File.Exists(filePath) ? File.ReadAllBytes(filePath) : MakeData());
+        return _resourceDataBacking ?? (File.Exists(filePath) ? ReadFileShared(filePath) : MakeData());
+    }
+
+    /// <summary>
+    /// Reads all of a file while other processes can still write it. A game's logger keeps its log files open
+    /// for write; File.ReadAllBytes then fails (MISC-9), BYOND reads them.
+    /// </summary>
+    public static byte[] ReadFileShared(string path) {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        // The length can change while we read: read to the end, not to the length seen at open
+        using var data = new MemoryStream(stream.CanSeek ? (int)Math.Min(stream.Length, int.MaxValue) : 0);
+        stream.CopyTo(data);
+        return data.ToArray();
+    }
+
+    /// <summary>Copies a file while other processes can still write it (see <see cref="ReadFileShared"/>)</summary>
+    public static void CopyFileShared(string source, string destination) {
+        using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None);
+        input.CopyTo(output);
     }
 
     /// <summary>Data that is made when it is first needed (a made icon's PNG). Null for other resources.</summary>
