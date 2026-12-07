@@ -831,7 +831,7 @@ def reuse_client(a):
         return None
     sys.path.insert(0, str(HERE))
     from probe import Probe, ProbeError, USER_DATA
-    # input()/alert() windows of the last scene stay open when the client joins another server (MISC-14): a
+    # input()/alert() windows of the last scene stay open when the client joins another server (MISC-16): a
     # client with one open is not reused, so the next case does not find it
     prompts = next((v.split("=", 1)[1] for v in cvars(a)[1::2] if v.startswith("opendream.test_prompt_dir=")), None)
     if prompts:
