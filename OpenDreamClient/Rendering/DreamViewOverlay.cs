@@ -1070,6 +1070,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             renderTargetPlaceholder.FootprintRows = current.FootprintRows;
             renderTargetPlaceholder.MapFormat = current.MapFormat;
             renderTargetPlaceholder.RenderSource = current.RenderTarget;
+            // The target holds the atom with its filters: not again (T78: TGMC xenos' outlines were doubled)
+            renderTargetPlaceholder.NoFilters = true;
             renderTargetPlaceholder.MouseOpacity = current.MouseOpacity;
             renderTargetPlaceholder.AppearanceFlags = current.AppearanceFlags;
             ShareDrawnTarget(current, renderTargetPlaceholder);
@@ -1540,7 +1542,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
             iconMetaData.TextureOverridePremultiplied = true;
         }
 
+        // A drawn render target's copy shares the atom's icon: keep the icon's offset for the atom's own draw
+        var sharedOffset = iconMetaData.MainIcon?.TextureRenderOffset;
         var frame = iconMetaData.GetTexture(this, handle);
+        if (iconMetaData.HasRenderSource && sharedOffset != null && _drawnTargetOrigins.ContainsKey(iconMetaData.RenderSource!))
+            iconMetaData.MainIcon!.TextureRenderOffset = sharedOffset.Value;
         var pixelPosition = (iconMetaData.Position + positionOffset) * IconSize;
 
         //if frame is null, this doesn't require a draw, so return NOP
@@ -1550,10 +1556,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
             return;
         }
 
-        if (iconMetaData.MainIcon != null)
-            pixelPosition += iconMetaData.MainIcon.TextureRenderOffset;
+        // A drawn render target holds the icon at its place already, filters' margin included
         if (iconMetaData.HasRenderSource && _drawnTargetOrigins.TryGetValue(iconMetaData.RenderSource!, out var sourceOrigin))
             pixelPosition += sourceOrigin;
+        else if (iconMetaData.MainIcon != null)
+            pixelPosition += iconMetaData.MainIcon.TextureRenderOffset;
 
         // BYOND draws atoms that have a scaling/rotating transform with bilinear
         // filtering, which keeps scaled gradients (e.g. lighting overlays) smooth.
@@ -1817,10 +1824,17 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     // A drawn KEEP_TOGETHER group: the whole group (T78: TGMC's xenos have a render_target for their
                     // emissive blocker; the map shows them from it, and the Obliteration warning in the Conqueror's
                     // vis_contents was cut to its 64x64 icon)
-                    if (!sprite.IsPlaneMaster && sprite.RenderTarget[0] != '*' && sprite.KeepTogetherGroup?.Count > 0) {
-                        var (ktMin, ktSize) = GetKeepTogetherBounds(sprite, viewportSize, -sprite.Position, out _, out _, clampToTarget: false);
-                        size = ktSize;
-                        _drawnTargetOrigins[sprite.RenderTarget] = ktMin;
+                    if (!sprite.IsPlaneMaster && sprite.RenderTarget[0] != '*') {
+                        if (sprite.KeepTogetherGroup?.Count > 0) {
+                            var (ktMin, ktSize) = GetKeepTogetherBounds(sprite, viewportSize, -sprite.Position, out _, out _, clampToTarget: false);
+                            size = ktSize;
+                            _drawnTargetOrigins[sprite.RenderTarget] = ktMin;
+                        } else if (!sprite.NoFilters && sprite.MainIcon?.Appearance?.Filters.Length > 0) {
+                            // Room for the filters (an outline, a drop shadow) around the icon
+                            const int filterMargin = 128;
+                            size += new Vector2i(2 * filterMargin, 2 * filterMargin);
+                            _drawnTargetOrigins[sprite.RenderTarget] = new Vector2(-filterMargin, -filterMargin);
+                        }
                     }
 
                     tmpRenderTarget = _renderTargetPool.Rent(size);
