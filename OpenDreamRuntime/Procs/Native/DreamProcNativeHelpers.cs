@@ -528,8 +528,9 @@ internal static partial class DreamProcNativeHelpers {
     public static bool IsObjectVisible(AtomManager atomManager, DreamObjectTree objectTree, DreamObjectAtom obj, DreamObject observer) {
         if(obj == observer) // Not proven to be true, but makes intuitive sense.
             return true;
+        // No appearance (a turf made at run time with no appearance system: DM unit tests) is invisibility 0
         if (!atomManager.TryGetAppearance(obj, out var appearance))
-            return false;
+            return true;
 
         // https://www.byond.com/docs/ref/#/atom/var/invisibility
         // Ref says: "A value of 101 is absolutely invisible, no matter what"
