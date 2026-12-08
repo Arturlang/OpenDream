@@ -14,6 +14,10 @@ public sealed partial class AtomGlideSystem : EntitySystem {
         public readonly TransformComponent Transform = transform;
         public readonly DMISpriteComponent Sprite = sprite;
         public Vector2 EndPos;
+        // Glide speed against glide_size (see OnTransformMove)
+        public float SpeedScale = 1f;
+        // Real time the glide reached its end; null while it runs
+        public TimeSpan? EndedAt;
     }
 
     [Dependency] private TransformSystem _transformSystem = default!;
@@ -71,9 +75,16 @@ public sealed partial class AtomGlideSystem : EntitySystem {
                 continue;
             }
 
+            // An ended glide stays a tick: a step that comes then glides on (see OnTransformMove)
+            if (glide.EndedAt is { } endedAt) {
+                if (_gameTiming.RealTime - endedAt > _gameTiming.TickPeriod)
+                    _currentGlides.RemoveSwap(i--);
+                continue;
+            }
+
             var currentPos = glide.Transform.LocalPosition;
             var newPos = currentPos;
-            var movementSpeed = CalculateMovementSpeed(_interfaceManager.IconSize, glideSize);
+            var movementSpeed = CalculateMovementSpeed(_interfaceManager.IconSize, glideSize) * glide.SpeedScale;
             var movement = movementSpeed * frameTime;
 
             // Move X towards the end position at a constant speed
@@ -94,8 +105,7 @@ public sealed partial class AtomGlideSystem : EntitySystem {
 
             if (newPos.EqualsApprox(glide.EndPos)) { // Glide is finished
                 newPos = glide.EndPos;
-
-                _currentGlides.RemoveSwap(i--);
+                glide.EndedAt = _gameTiming.RealTime;
             }
 
             _ignoreMoveEvent = true;
@@ -142,18 +152,33 @@ public sealed partial class AtomGlideSystem : EntitySystem {
             break;
         }
 
-        var startingFrom = glide?.EndPos ?? e.OldPosition.Position;
+        var lastEnd = glide?.EndPos ?? e.OldPosition.Position;
         var glidingTo = e.NewPosition.Position;
 
         // Moving a greater distance than 2 tiles. Don't glide.
         // TODO: Support step_size values (I think that's what decides whether or not to glide?)
-        if ((glidingTo - startingFrom).Length() > 2f) {
+        if ((glidingTo - lastEnd).Length() > 2f) {
             // Stop the current glide if there is one
             if (glide != null)
                 _currentGlides.Remove(glide);
 
             _ignoreMoveEvent = false;
             return;
+        }
+
+        // TG-3: a step during a glide (or a tick after its end) glides on from the drawn place, not from the old
+        // end, and ends half a tick after its own glide time. Steps reach the client unevenly (a busy server tick
+        // sends late): a jump at an early step and a stop before a late one are gone. BYOND jumps and stops.
+        var startingFrom = lastEnd;
+        var speedScale = 1f;
+        if (glide != null) {
+            startingFrom = e.OldPosition.Position;
+            var step = ChebyshevLength(glidingTo - lastEnd);
+            if (step > 0.001f && sprite.Icon.GlideSize is { } glideSize) {
+                var stepTime = step / CalculateMovementSpeed(_interfaceManager.IconSize, glideSize);
+                var margin = (float)_gameTiming.TickPeriod.TotalSeconds / 2;
+                speedScale = Math.Max(0.5f, ChebyshevLength(glidingTo - startingFrom) / step * stepTime / (stepTime + margin));
+            }
         }
 
         if (glide == null) {
@@ -165,8 +190,13 @@ public sealed partial class AtomGlideSystem : EntitySystem {
         _transformSystem.SetLocalPositionNoLerp(e.Sender, startingFrom, e.Component);
 
         glide.EndPos = glidingTo;
+        glide.SpeedScale = speedScale;
+        glide.EndedAt = null;
         _ignoreMoveEvent = false;
     }
+
+    // The glide moves each axis at the same speed: its time is that of the longer axis
+    private static float ChebyshevLength(Vector2 v) => Math.Max(Math.Abs(v.X), Math.Abs(v.Y));
 
     private float CalculateMovementSpeed(int iconSize, float glideSize) {
         if (glideSize == 0)
