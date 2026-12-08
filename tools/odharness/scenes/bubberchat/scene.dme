@@ -1,0 +1,6 @@
+// BUBBER-2: /tg/ (Bubberstation) runechat (code/datums/chatmessage.dm). Maptext images in the skin's .maptext style
+// on RUNECHAT_PLANE; its plane master has the "AO" outline (size 2, #04080F20, OUTLINE_SQUARE) and relays to the
+// non-game plate, then the master plate (render_plane_relay objects, as tg).
+// -D NO_AO: no outline filter (the pref off). -D ZOOM1: map at 1x (default 2x, zoom-mode normal).
+#include "skin.dmf"
+#include "scene.dm"
