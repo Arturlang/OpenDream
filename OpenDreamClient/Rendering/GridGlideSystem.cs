@@ -24,6 +24,9 @@ public sealed partial class GridGlideSystem : EntitySystem {
         public Vector2 Step;
         public double TurnStep;
         public bool HasStep, Extrapolate;
+        /// <summary>Part of a tick it may be drawn ahead (the server's free way to the next contact)</summary>
+        public float FreeAhead = 1;
+        public int ImpactSeq;
     }
 
     [Dependency] private TransformSystem _transformSystem = default!;
@@ -88,6 +91,8 @@ public sealed partial class GridGlideSystem : EntitySystem {
         if (glide == null) {
             glide = new Glide(e.Sender, e.Component);
             glide.Pivot = Pivot(e.Sender);
+            if (_levelSystem.TryGetLevel(e.Sender, out var level))
+                glide.ImpactSeq = level.ImpactSeq;
             _glides.Add(glide);
         }
 
@@ -125,6 +130,8 @@ public sealed partial class GridGlideSystem : EntitySystem {
         var t = Math.Clamp(age, 0, 1);
         // Ahead of the state by up to a step; when no next state comes (the grid stopped), back to it
         var ahead = !glide.Extrapolate ? 0 : age <= 1.5f ? t : Math.Max(0, 2.5f - age);
+        // Not into what it will hit: the bounce comes in the next state
+        ahead = Math.Min(ahead, glide.FreeAhead);
         var rot = glide.ToRot + new Angle(glide.TurnStep * ahead);
         var pivot = PivotAt(glide, glide.ToPos, glide.ToRot) + glide.Step * ahead;
         var pos = pivot - rot.RotateVec(glide.Pivot);
@@ -145,6 +152,15 @@ public sealed partial class GridGlideSystem : EntitySystem {
             if (glide.Transform.Deleted) {
                 _glides.RemoveAt(i);
                 continue;
+            }
+
+            // A collision changed the velocity: the old step is not carried on (it would go into the wall and back)
+            if (_levelSystem.TryGetLevel(glide.Uid, out var level)) {
+                glide.FreeAhead = level.FreeAhead / 255f;
+                if (level.ImpactSeq != glide.ImpactSeq) {
+                    glide.ImpactSeq = level.ImpactSeq;
+                    glide.Extrapolate = false;
+                }
             }
 
             var (pos, rot) = Current(glide);

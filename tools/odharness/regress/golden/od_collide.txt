@@ -1,0 +1,15 @@
+mass	7200
+flat calls	3 3
+flat turfs	30,9 30,10 30,11
+flat impact	turf 1 1 2 1 ok ok -1 0 7200 0 
+flat after	ok ok
+flat bounce	ok 1
+break	1 ok 3 /turf
+anchored obj	1 obj 1 15,30
+loose obj	1 0
+collide_objs off	1 0
+docked ship	1 turf 1 1
+ships	ok ok ship 1 7200 3
+collide off	1 0
+set mass	7200
+set mass	error

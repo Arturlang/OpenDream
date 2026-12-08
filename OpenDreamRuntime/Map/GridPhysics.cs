@@ -365,7 +365,7 @@ public sealed class GridPhysics {
             if (k.Dead)
                 continue;
             var after = k.After;
-            if (k.NormalImpulse > 0 && k.Vn0 < -RestitutionThreshold) {
+            if (k.NormalImpulse > 0 && k.Vn0 < -k.A.ImpactMinSpeed) {
                 k.A.HadImpact = true;
                 if (k.B != null)
                     k.B.HadImpact = true;

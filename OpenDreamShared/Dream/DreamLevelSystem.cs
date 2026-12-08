@@ -38,6 +38,18 @@ public sealed partial class DreamLevelSystem : EntitySystem {
         Dirty(grid, comp);
     }
 
+    /// <summary>Sets the motion hints of a flying grid (server); see <see cref="DreamLevelComponent.FreeAhead"/></summary>
+    public void SetMotion(EntityUid grid, float freeAhead, int impactSeq) {
+        if (!_levelQuery.TryGetComponent(grid, out var comp))
+            return;
+        var free = (byte)System.Math.Clamp((int)System.MathF.Round(freeAhead * 255), 0, 255);
+        if (comp.FreeAhead == free && comp.ImpactSeq == impactSeq)
+            return;
+        comp.FreeAhead = free;
+        comp.ImpactSeq = impactSeq;
+        Dirty(grid, comp);
+    }
+
     public bool TryGetGrid(int z, out EntityUid grid) {
         return _gridOfZ.TryGetValue(z, out grid) && !TerminatingOrDeleted(grid);
     }
@@ -67,7 +79,7 @@ public sealed partial class DreamLevelSystem : EntitySystem {
     }
 
     private void OnGetState(EntityUid uid, DreamLevelComponent comp, ref ComponentGetState args) {
-        args.State = new DreamLevelComponentState(comp.Z, comp.HostZ);
+        args.State = new DreamLevelComponentState(comp.Z, comp.HostZ, comp.FreeAhead, comp.ImpactSeq);
     }
 
     private void OnHandleState(EntityUid uid, DreamLevelComponent comp, ref ComponentHandleState args) {
@@ -78,6 +90,8 @@ public sealed partial class DreamLevelSystem : EntitySystem {
             _gridOfZ.Remove(comp.Z);
         comp.Z = state.Z;
         comp.HostZ = state.HostZ;
+        comp.FreeAhead = state.FreeAhead;
+        comp.ImpactSeq = state.ImpactSeq;
         if (comp.Z > 0)
             _gridOfZ[comp.Z] = uid;
     }

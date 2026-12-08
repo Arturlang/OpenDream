@@ -163,23 +163,11 @@ public sealed partial class DreamMapManager {
     public void UpdateGrids(float dt) {
         for (var i = 0; i < _grids.Count; i++) {
             var grid = _grids[i];
-            if (grid.Mode == DreamObjectGrid.GridMode.Approach) {
+            if (grid.Mode == DreamObjectGrid.GridMode.Approach)
                 StepApproach(grid, dt);
-                continue;
-            }
-
-            if (grid.Mode != DreamObjectGrid.GridMode.Flying || (grid.Input.IsZero && grid.State.AtRest))
-                continue;
-
-            GridFlight.Step(ref grid.State, grid.Input, grid.Tuning, dt);
-            if (KeepInHost(grid) && !grid.AtEdge) {
-                grid.AtEdge = true;
-                grid.SpawnProc("on_out_of_bounds").Dispose();
-            }
-
-            if (grid.Mode == DreamObjectGrid.GridMode.Flying) // The hook can end or dock it
-                PlaceGrid(grid);
         }
+
+        StepFlight(dt);
     }
 
     /// <summary>

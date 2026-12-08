@@ -78,10 +78,10 @@
 	G.set_velocity(1, 0, 0)
 	sleep(10)
 	regress_log("drift 1s", "[near(G.x, 5, 0.15)] [G.y] [G.vel_x]")
-	G.place(4, 4, 90)
+	G.place(7, 5, 90) // Room to the west: the 3x3 ship goes about 2.2 tiles
 	G.set_input(1)
 	sleep(10)
-	regress_log("forward at 90", "[near(G.vel_x, -G.thrust, 0.5)] [near(G.vel_y, 0, 0.001)] [G.x < 4]")
+	regress_log("forward at 90", "[near(G.vel_x, -G.thrust, 0.5)] [near(G.vel_y, 0, 0.001)] [G.x < 7]")
 	G.set_input(brake = 1)
 	sleep(20)
 	regress_log("braked", "[G.speed] [G.angular_velocity]")
@@ -93,11 +93,13 @@
 	G.set_input()
 	regress_log("turn braked", G.angular_velocity)
 
-	// Host edge: the pivot stays on the host's turfs and the hook runs once
-	G.place(9, 5, 0)
+	// Host edge (stage 6): the ship's east face stops at the host's edge (10.5), it bounces back at a tenth of its
+	// speed, the hook runs once
+	G.edge_calls = 0
+	G.place(6, 5, 0)
 	G.set_velocity(10, 0, 0)
 	sleep(5)
-	regress_log("edge", "[G.x] [G.vel_x] [G.edge_calls]")
+	regress_log("edge", "[near(G.x, 8.8, 0.15)] [near(G.vel_x, -1, 0.05)] [G.edge_calls]")
 	G.set_velocity(0, 0, 0)
 
 	// Read-only vars
