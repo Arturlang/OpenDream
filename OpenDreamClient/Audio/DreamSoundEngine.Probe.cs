@@ -20,18 +20,25 @@ public sealed partial class DreamSoundEngine {
         public AudioSourceState? Last;
         // When the engine first started the source (it waits for its next audio update), -1 before
         public double StartMs = -1;
+        // Probe frames at the message and at the start: a count that other work on the machine does not change
+        public long Frame, StartFrame = -1;
     }
+
+    private long _probeFrames;
 
     /// <summary>Probe only, each frame update: note when each logged source starts</summary>
     public void ProbeFrame() {
+        _probeFrames++;
         for (var i = _log.Count - 1; i >= 0; i--) {
             var entry = _log[i];
             if (entry.StartMs >= 0 || entry.Source is not { } source)
                 continue;
             if (_logClock.Elapsed.TotalMilliseconds - entry.Ms > 10000)
                 break;
-            if (!_entityManager.Deleted(source.Entity) && source.Component.Started)
+            if (!_entityManager.Deleted(source.Entity) && source.Component.Started) {
                 entry.StartMs = _logClock.Elapsed.TotalMilliseconds;
+                entry.StartFrame = _probeFrames;
+            }
         }
     }
 
@@ -40,7 +47,7 @@ public sealed partial class DreamSoundEngine {
     private readonly System.Diagnostics.Stopwatch _logClock = System.Diagnostics.Stopwatch.StartNew();
 
     private LogEntry AddLog(string kind, SoundData data) {
-        var entry = new LogEntry { Ms = _logClock.Elapsed.TotalMilliseconds, Kind = kind, Data = data };
+        var entry = new LogEntry { Ms = _logClock.Elapsed.TotalMilliseconds, Kind = kind, Data = data, Frame = _probeFrames };
         _log.Add(entry);
         if (_log.Count > LogLimit)
             _log.RemoveAt(0);
@@ -76,6 +83,7 @@ public sealed partial class DreamSoundEngine {
                 ["status"] = (int)d.Status, ["wait"] = d.Wait, ["repeat"] = (int)d.Repeat, ["offset"] = d.Offset,
                 ["atom"] = d.Atom.IsValid(), ["mode"] = entry.Mode, ["replaced"] = entry.Replaced,
                 ["alive"] = now != null, ["start_ms"] = entry.StartMs >= 0 ? (float)entry.StartMs : null,
+                ["frame"] = entry.Frame, ["start_frame"] = entry.StartFrame >= 0 ? entry.StartFrame : null,
                 ["al_start"] = Describe(entry.AtStart, listener), ["al"] = Describe(entry.Last, listener)
             };
             sounds.Add(row);

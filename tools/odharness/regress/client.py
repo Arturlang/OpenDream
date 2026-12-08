@@ -744,7 +744,8 @@ def run_statusbubble(case, golden):
             p.hover(*at)
             got = None
             t0 = time.time()
-            while time.time() - t0 < 2:
+            # A condition wait: 5 s, not 2, for a client slowed by other work on the machine (HARNESS-5)
+            while time.time() - t0 < 5:
                 got = p.send("winget", "status_bar", "text").get("value")
                 if got == want:
                     break
@@ -1008,10 +1009,19 @@ def run_newlookanim(case, golden):
     p = Probe("odprobe")
     odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
     scales, alphas = set(), set()
+
+    def grew():
+        return len([v for v in scales if 1.01 < v < 1.09]) >= 2
+
+    def faded():
+        return len([v for v in alphas if 0.1 < v < 0.9]) >= 2
+
     try:
         p.wait_ready()
-        t_end = time.time() + 3.2  # two cycles
-        while time.time() < t_end:
+        # Until both are seen; two cycles (3.2 s) on a quiet machine. Up to 8 s: a loaded machine gives fewer
+        # samples a cycle and slower ticks (HARNESS-5). The fault shows the end look all cycle: never both.
+        t_end = time.time() + 8
+        while time.time() < t_end and not (grew() and faded()):
             for s in p.screen()["sprites"]:
                 if s.get("name") == "arrow":
                     scales.add(round((s.get("transform") or [1])[0], 2))
@@ -1020,9 +1030,9 @@ def run_newlookanim(case, golden):
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
     fails = []
-    if len([v for v in scales if 1.01 < v < 1.09]) < 2:
+    if not grew():
         fails.append(f"{case}: the arrow did not grow (scales {sorted(scales)})")
-    if len([v for v in alphas if 0.1 < v < 0.9]) < 2:
+    if not faded():
         fails.append(f"{case}: the arrow did not fade (alphas {sorted(alphas)})")
     return fails
 
@@ -1140,6 +1150,11 @@ def run_movelag(case, golden):
         p.wait_ready()
         time.sleep(0.5)
         ms = movelag_ms(p)
+        if ms is not None and ms >= 65:
+            # Wall-clock time: other work on the machine adds to it (HARNESS-5: 75 once in a batch). The faults
+            # (85 and 250) stay over the limit each time, so a second median decides.
+            print(f"  {case}: {ms:.0f} ms key to move, over 65: measured again once (machine load?)")
+            ms = movelag_ms(p)
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
     if ms is None:
@@ -2869,11 +2884,14 @@ def run_preload(case, golden):
     paths = mobswap_cold()
     info = {}
 
+    # Done when no file is left to come. files_done counts only files this client wrote to the cache: a write that
+    # fails because another test client writes the same file to the shared cache is not counted (HARNESS-5: "did not
+    # finish" with files_left 0). The files on disk are checked below.
     def wait_preload(p):
         t0 = time.time()
         while time.time() - t0 < 15:
             info.update(p.send("status").get("preload") or {})
-            if info.get("files_done", 0) >= 16 and info.get("files_left") == 0:
+            if info.get("files_left") == 0 and info.get("bytes_left") == 0:
                 return
             time.sleep(0.1)
 
@@ -2883,12 +2901,16 @@ def run_preload(case, golden):
         return [f"{case}: probe: {e}"]
     print(f"  {case}: preload {info}; overlays seen (s, count): {seen}")
     fails = []
-    if info.get("files_left") != 0 or info.get("files_done", 0) < 16:
+    if info.get("files_left") != 0:
         fails.append(f"{case}: the preload did not finish in 15 s: {info}")
+    elif info.get("files_done", 0) < 16:
+        print(f"  {case}: {16 - info.get('files_done', 0)} preload files not written by this client (cache shared?)")
     missing = [p.name for p in paths if not p.exists()]
     if missing:
         fails.append(f"{case}: {len(missing)} of the 16 files are not in the cache after the preload")
-    if not seen or seen[0][1] != 16 or seen[0][0] > 0.5:
+    # Whole in the first look, soon. With no preload (the fault) the body is whole at 2.4-2.55 s; with it 0.3 s on
+    # a quiet machine, 0.62-1.12 s with 24 busy processes (HARNESS-5). So 1.5, not 0.5.
+    if not seen or seen[0][1] != 16 or seen[0][0] > 1.5:
         fails.append(f"{case}: the body was not whole at once after the preload: {seen}")
     return fails
 
@@ -2963,6 +2985,7 @@ def run_preloadslow(case, golden):
     got = {"queued": 0}
 
     def measure(p):
+        stats = got["stats"]
         t0 = time.time()
         while time.time() - t0 < 30:
             info = p.send("status").get("preload") or {}
@@ -2977,14 +3000,27 @@ def run_preloadslow(case, golden):
                 return
             time.sleep(0.05)
 
-    try:
-        mobswap_overlays(scene, 0, "opendream.preload_rate=8192", "opendream.preload_rate_total=0",
-                         "net.fakelagmin=0.3", f"net.send_stats={stats}", before_go=measure)
-    except ProbeError as e:
-        return [f"{case}: probe: {e}"]
-    finally:
-        odh("stop", "scene")
-    print(f"  {case}: {got}")
+    for attempt in range(2):
+        # Its own file each time: the stopped server can still write the last one
+        got["stats"] = stats.with_name(f"scene_send_stats_{attempt}.txt")
+        got["stats"].unlink(missing_ok=True)
+        try:
+            mobswap_overlays(scene, 0, "opendream.preload_rate=8192", "opendream.preload_rate_total=0",
+                             "net.fakelagmin=0.3", f"net.send_stats={got['stats']}", before_go=measure)
+        except ProbeError as e:
+            return [f"{case}: probe: {e}"]
+        finally:
+            odh("stop", "scene")
+        print(f"  {case}: { {k: v for k, v in got.items() if k != 'stats'} }")
+        # "At the client" is when the client has written the file: a client slowed by other work on the machine
+        # counts files late (HARNESS-5: 11 once). The fault (all sent at once) gives 13 or more each time.
+        if attempt == 0 and 10 < got["queued"] < 13:
+            print(f"  {case}: {got['queued']} queued, near the limit: measured again once (machine load?)")
+            mobswap_cold()
+            got.clear()
+            got["queued"] = 0
+            continue
+        break
     if "last" not in got or got["last"][1] < 16 and got["last"][2].get("files_left") != 0:
         return [f"{case}: the preload was not done in 30 s"]
     if got["queued"] > 10:
@@ -3649,6 +3685,19 @@ def run_jitter(case, golden):
     return [f"{case}: no move seen for {', '.join(still)}"] if still else []
 
 
+def animloop_start(rows):
+    """A start: the first frame where a dot of 1-5 leaves 0 after all of them were at 0 for 0.8 s"""
+    since = None
+    for j, (t, ys) in enumerate(rows):
+        if all(y == 0 for y in ys[:5]):
+            since = t if since is None else since
+        else:
+            if since is not None and t - since >= 800 and j > 0 and rows[0][0] < since:
+                return j
+            since = None
+    return None
+
+
 def run_animloop(case, golden):
     """animate(loop) (scenes/animloop; BYOND counts filmed by the main session): a two-step move plays N passes for
     loop = N, one for no loop and loop = 0; a one-step move shows one pass. OD played one pass more for N >= 1.
@@ -3660,23 +3709,19 @@ def run_animloop(case, golden):
         # A cycle is 5 s: a 1 s rest, the passes (up to 1.8 s), then nothing. From any start, 10 s hold a whole rest
         # and the 2.6 s after it (the worst case starts just inside a rest: 1 + 5 + 1 + 2.6).
         rows = track(p, "dot", 10000)
+        names = ["no loop", "loop=0", "loop=1", "loop=2", "loop=3", "loop=-1", "1 step loop=3"]
+        if not rows or len(rows[0][1]) != len(names):
+            return [f"{case}: probe saw {len(rows[0][1]) if rows else 0} dots, want {len(names)}"]
+        j0 = animloop_start(rows)
+        if j0 is None or rows[-1][0] - rows[j0][0] < 2600:
+            # The cycle runs on the server's sleep(): a loaded machine stretches it past 10 s (HARNESS-5)
+            print(f"  {case}: no rest and whole cycle in 10 s: tracked 10 s more once (machine load?)")
+            rows = track(p, "dot", 10000)
+            j0 = animloop_start(rows) if rows and len(rows[0][1]) == len(names) else None
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
-    names = ["no loop", "loop=0", "loop=1", "loop=2", "loop=3", "loop=-1", "1 step loop=3"]
-    if not rows or len(rows[0][1]) != len(names):
-        return [f"{case}: probe saw {len(rows[0][1]) if rows else 0} dots, want {len(names)}"]
-    # A start: the first frame where a dot of 1-5 leaves 0 after all of them were at 0 for 0.8 s
-    j0, since = None, None
-    for j, (t, ys) in enumerate(rows):
-        if all(y == 0 for y in ys[:5]):
-            since = t if since is None else since
-        else:
-            if since is not None and t - since >= 800 and j > 0 and rows[0][0] < since:
-                j0 = j
-                break
-            since = None
     if j0 is None or rows[-1][0] - rows[j0][0] < 2600:
-        return [f"{case}: no rest and whole cycle in 10 s"]
+        return [f"{case}: no rest and whole cycle in 10 s (twice)"]
     fails = []
     t_start = rows[j0][0]
     # animate(D) and pixel_y = 0 1 s before the start: the loop=-1 dot (still moving) and the one-step dot (at the
@@ -3693,9 +3738,10 @@ def run_animloop(case, golden):
             continue
         passes, up = 0, False
         for t, ys in cycle:
-            if ys[k] >= 90 and not up:
+            # 70 and 30, not 90 and 10: with few frames a second (a loaded machine) a peak can fall between frames
+            if ys[k] >= 70 and not up:
                 passes, up = passes + 1, True
-            elif ys[k] <= 10:
+            elif ys[k] <= 30:
                 up = False
         if passes != want[k]:
             fails.append(f"{case}: {name}: {passes} passes, BYOND {want[k]}")
@@ -5666,6 +5712,9 @@ def run_filteranim(case, golden):
     return fails
 
 
+SOUND_START_FRAMES = 6  # message to sound start, 3-4 on a quiet machine; 100 ms at 60 fps
+
+
 def run_soundcheck(case, golden):
     """TGMC sound (T23, scenes/soundcheck): what the client gives OpenAL for each DM sound, read with the probe
     "sounds" (test clients are silent). Wanted (BYOND reference, FMOD Ex): one source per sound; no reverb for a sound
@@ -5703,19 +5752,28 @@ def run_soundcheck(case, golden):
         msg_ms = {}
         for s in msgs:
             msg_ms.setdefault(s["channel"], []).append(s["ms"])
+        msg_frame = {}
+        for s in msgs:
+            msg_frame.setdefault(s["channel"], []).append(s.get("frame"))
         late, times = [], []
         for s in plays:
             sent = msg_ms.get(s["channel"]) or []
             t = sent.pop(0) if sent else None
+            sent_frames = msg_frame.get(s["channel"]) or []
+            f0 = sent_frames.pop(0) if sent_frames else None
             if t is None or s.get("start_ms") is None:
                 late.append(f"{s['channel']}:never")
                 continue
-            times.append(f"{s['channel']}:{s['ms'] - t:.0f}+{s['start_ms'] - s['ms']:.0f}")
-            if s["start_ms"] - t > 100:
-                late.append(f"{s['channel']}:{s['start_ms'] - t:.0f}")
+            frames = s["start_frame"] - f0 if s.get("start_frame") is not None and f0 is not None else None
+            times.append(f"{s['channel']}:{s['ms'] - t:.0f}+{s['start_ms'] - s['ms']:.0f}({frames}f)")
+            # Late in ms and in client frames: other work on the machine makes frames long, so ms alone failed
+            # under load (HARNESS-5: 101 ms in 2 frames). A sound that waits for something starts frames later.
+            if s["start_ms"] - t > 100 and (frames is None or frames > SOUND_START_FRAMES):
+                late.append(f"{s['channel']}:{s['start_ms'] - t:.0f}ms/{frames}f")
         print(f"  {case}: message to play + play to start, ms: {' '.join(times)}", flush=True)
         if late:
-            fails.append(f"{case}: sounds started late (channel:ms from message, want < 100): {', '.join(late)}")
+            fails.append(f"{case}: sounds started late (channel:ms/frames from message, want < 100 ms or at most "
+                         f"{SOUND_START_FRAMES} frames): {', '.join(late)}")
         if log["listener"]["hrtf"]:
             fails.append(f"{case}: HRTF on, BYOND (FMOD Ex) pans without it")
 
