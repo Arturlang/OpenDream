@@ -205,7 +205,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     internal static bool GpuTags;
     internal static int PerfExp; // TEMP PERF-10
     /// <summary>Since start, for the test probe: sprites of drawn map frames, bilinear copies made, full renders</summary>
-    public static long SpritesDrawn, SmoothPasses, FullRenders;
+    public static long SpritesDrawn, SmoothPasses, FullRenders, FloatOrderLists;
     internal static IClyde? GpuClyde;
     /// <summary>Counts for RENDERPERF, summed over its frames</summary>
     internal static long PerfFilterPasses, PerfParticleSystems, PerfParticles, PerfKeepTogether, PerfPlanesDrawn, PerfMouseMapSprites, PerfMaptext, PerfFullRenders, PerfEmptyPlanes, PerfEmptyPlanesFx, PerfParticleDrawTicks, PerfDirectPlanes;
@@ -1209,6 +1209,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// </summary>
     private static List<DreamIcon>? FloatLayerOrder(List<DreamIcon> icons, bool reverse) {
         // Null: list order (reversed). Most icons have no two float layers: no list is made for them.
+        if ((PerfExp & 16) != 0) // TEMP PERF-10
+            return InFloatLayerOrder(icons, reverse);
         var floats = 0;
         foreach (var icon in icons) {
             if (icon.Appearance is { Layer: < 0 } && ++floats == 2)
@@ -1219,6 +1221,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     private static List<DreamIcon> InFloatLayerOrder(List<DreamIcon> icons, bool reverse) {
+        FloatOrderLists++;
         var ordered = new List<DreamIcon>(icons.Count);
         for (var i = 0; i < icons.Count; i++)
             ordered.Add(icons[reverse ? icons.Count - 1 - i : i]);
