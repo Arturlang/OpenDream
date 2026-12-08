@@ -77,6 +77,7 @@
 	var/dock_max_speed = 2 // Tiles a second (SS14 has no limit)
 	var/dock_max_turn = 20 // Degrees a second
 	var/dock_time = 0.5 // Seconds of the final approach
+	var/turn_atoms = 1 // 0: a quarter-turn dock does not turn dir and offsets itself; on_rotate() is still called
 
 	// Collision (stage 6)
 	var/mass // Read-only: 800 for each tile (turf not of world.turf's type), SS14 units
@@ -95,8 +96,14 @@
 
 /datum/od_grid/proc/set_velocity(vel_x = 0, vel_y = 0, angular_velocity = 0)
 
-// The host turf under the centre of ship turf T now (null if off the host). Docked: T itself.
+// The host turf under the centre of ship turf T now (null if off the host). Docked: T itself. In flight T may be any
+// turf of ship_z, also one off the ship (where a thing that leaves the ship is on the host).
 /datum/od_grid/proc/get_host_turf(turf/T)
+
+// A ship made docked that has not flown yet flies on level z (the game's own empty level; the default is a new level
+// made at the first undock). Turfs of z that are not the ship's are not drawn. FALSE, with no change, if the ship has
+// a level already, or z is the host, a level of another ship, or a host of ships.
+/datum/od_grid/proc/use_level(z)
 
 // The ship turf over the centre of host turf T now (null if no ship turf there). Docked: T itself if it is the ship's.
 /datum/od_grid/proc/get_ship_turf(turf/T)

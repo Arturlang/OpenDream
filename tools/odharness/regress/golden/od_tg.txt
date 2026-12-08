@@ -1,0 +1,21 @@
+turn_atoms default	1
+use_level host	0
+use_level none	0
+use_level 2	1
+use_level again	0
+undock	1
+ship_z	2 3 3,3,2
+host of 3,3	3,3,1
+host of 6,3 (off ship)	6,3,1
+90 host of 3,3	5,5,1
+90 host of 6,3 (off ship)	5,8,1
+90 host of host turf	null
+turn_atoms set	0
+dock	1
+rotations	1
+arrow	8,6,1 1 4 0
+port	8,7,1 4
+dock 2	1
+rotations 2	1
+arrow 2	6,8,1 8 0 4
+ship_z 2	1 1

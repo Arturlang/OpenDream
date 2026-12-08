@@ -113,6 +113,14 @@ internal static class DreamProcNativeGrid {
         return Maps(bundle).UndockGrid((DreamObjectGrid)src!) ? DreamValue.True : DreamValue.False;
     }
 
+    [DreamProc("use_level")]
+    [DreamProcParameter("z", Type = DreamValueTypeFlag.Float)]
+    public static DreamValue NativeProc_use_level(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "z").TryGetValueAsInteger(out var z))
+            return DreamValue.False;
+        return Maps(bundle).UseShipLevel((DreamObjectGrid)src!, z) ? DreamValue.True : DreamValue.False;
+    }
+
     [DreamProc("dock_blocked")]
     [DreamProcParameter("T", Type = DreamValueTypeFlag.DreamObject)]
     public static DreamValue NativeProc_dock_blocked(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {

@@ -49,6 +49,9 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
     public float ApproachDuration;
     public DreamObjectTurf? ApproachPort;
 
+    /// <summary>turn_atoms: a quarter-turn dock turns the ship's atoms (else only on_rotate() is called)</summary>
+    public bool TurnAtomsOnDock = true;
+
     /// <summary>Last can_dock() result, for a console</summary>
     public string DockReason = "";
     public DreamList? DockBlockers;
@@ -75,6 +78,7 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
         Body.ImpactMinSpeed = DefinitionFloat("impact_min_speed", Body.ImpactMinSpeed);
         Body.CollideObjs = DefinitionFloat("collide_objs", 1) != 0;
         Collide = DefinitionFloat("collide", 1) != 0;
+        TurnAtomsOnDock = DefinitionFloat("turn_atoms", 1) != 0;
 
         var first = args.GetArgument(0);
         var second = args.GetArgument(1);
@@ -153,6 +157,7 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
             case "impact_min_speed": value = new(Body.ImpactMinSpeed); return true;
             case "collide": value = Collide ? DreamValue.True : DreamValue.False; return true;
             case "collide_objs": value = Body.CollideObjs ? DreamValue.True : DreamValue.False; return true;
+            case "turn_atoms": value = TurnAtomsOnDock ? DreamValue.True : DreamValue.False; return true;
             default:
                 return base.TryGetVar(varName, out value);
         }
@@ -193,6 +198,7 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
             case "impact_min_speed": Body.ImpactMinSpeed = Math.Max(0, Float(value)); break;
             case "collide": Collide = value.IsTruthy(); break;
             case "collide_objs": Body.CollideObjs = value.IsTruthy(); break;
+            case "turn_atoms": TurnAtomsOnDock = value.IsTruthy(); break;
             default:
                 base.SetVar(varName, value);
                 break;
