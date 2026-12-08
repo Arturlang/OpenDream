@@ -1783,7 +1783,17 @@ def conqueror_aura(path, grid=None):
         for x in range(int(ox - 80 * t), int(ox + 112 * t), 2):
             r, g, b = px[x, y]
             violet += b > g + 25 and r > g + 10
-    return n, phase(1), phase(3), violet
+
+    def count(tx, ty, test):
+        cx, cy = centre(tx, ty)
+        ox, oy = cx - 16 * t, cy + 16 * t
+        return sum(test(*px[x, y]) for y in range(int(oy - 72 * t), int(oy + 8 * t))
+                   for x in range(int(ox - 28 * t), int(ox + 60 * t)))
+
+    # Outline filters: magenta 1 px at (5,10), translucent green 4 px at (9,10)
+    magenta = count(5, 10, lambda r, g, b: r > 120 and b > 120 and g < 80)
+    green = count(9, 10, lambda r, g, b: g > r + 40 and g > b + 30)
+    return n, phase(1), phase(3), violet, magenta, green
 
 
 def phase_starts(frames):
@@ -1794,7 +1804,7 @@ def phase_starts(frames):
 def run_conqueror(case, golden):
     """T78 (TGMC Conqueror's Will aura, scenes/conqueror): the aura is /particles with the mob's sprite as icon_state;
     each turn of the mob sets a new icon_state. BYOND keeps the live particles with their old image (they fade over
-    their 0.3 s life), so the aura never goes out (BYOND film: 619 or more violet px, mean 802, a frame at the test aura, which
+    their 0.3 s life), so the aura never goes out (BYOND films: 697 or more violet px, mean 1000-1064, a frame at the test aura, which
     turns west / north each 0.5 s). OD made a new simulation for the new values: all particles went at once, then
     nothing for 0.1 s (0 px) at each turn.
     T78 Domination: BYOND runs a looping icon state of a new obj on one clock for all atoms (an obj made each 0.7 s
@@ -1803,7 +1813,10 @@ def run_conqueror(case, golden):
     and its reappearance (looping states) did not match BYOND's frames.
     T78 Obliteration: the warning (160x160) is in the vis_contents of the KEEP_TOGETHER mob, whose render_target is
     its ref (TGMC's emissive blocker). OD drew a drawn render target at the main icon's size, so the map showed the
-    mob's group cut to 64x64 (BYOND film: 34011 violet px at the peak; OD 4381)."""
+    mob's group cut to 64x64 (BYOND film: 34011 violet px at the peak; OD 4381).
+    T78 outlines (transfer plasma: outline 1 #B800B8; overheal: outline 4 #60ce6f60) on such a mob: OD drew the
+    filters again on the map copy of the render target (doubled), and a filtered icon in an icon-sized target was
+    cut. BYOND film: magenta 295 px, green 1290 px; OD before 745 and 2836."""
     p = Probe("odprobe")
     odh("scene", case, 816, 540, "--od-only", "--wait", 0, "--cvar", p.cvar)
     try:
@@ -1831,12 +1844,19 @@ def run_conqueror(case, golden):
           f"first frames of new objs: looping {loops}, play-once {onces}")
     fails = []
     if min(counts) < 400:
-        fails.append(f"{case}: the aura went down to {min(counts)} violet px at a turn, BYOND 619 or more")
+        fails.append(f"{case}: the aura went down to {min(counts)} violet px at a turn, BYOND 697 or more")
     if len(loops) < 2 or not any(loops):
         fails.append(f"{case}: new objs with a looping state start at frames {loops}, BYOND at the shared clock's "
                      f"(one less each 0.7 s)")
     if not onces or any(onces):
         fails.append(f"{case}: new objs with a play-once state start at frames {onces}, BYOND at 0")
+    magenta = sorted(r[4] for r in rows)[len(rows) // 2]
+    green = sorted(r[5] for r in rows)[len(rows) // 2]
+    print(f"  {case}: outlines: magenta {magenta} px, green {green} px")
+    if not 220 <= magenta <= 370:
+        fails.append(f"{case}: outline 1 on a xeno with a render_target: {magenta} magenta px, BYOND 295")
+    if not 1000 <= green <= 1600:
+        fails.append(f"{case}: outline 4 #60ce6f60 on a xeno with a render_target: {green} green px, BYOND 1290")
     peak = max(r[3] for r in rows)
     print(f"  {case}: Obliteration warning: up to {peak} violet px (of each 4)")
     if peak < 4000:

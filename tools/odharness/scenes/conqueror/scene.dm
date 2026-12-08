@@ -221,6 +221,18 @@
 	animate(w, time = 0, alpha = 255, color = initial(w.color), transform = new_matrix, flags = ANIMATION_END_NOW)
 	animate(time = 1 SECONDS, alpha = 0, color = COLOR_BLACK)
 
+// atoms/atom_movable.dm update_emissive_block(), EMISSIVE_BLOCK_UNIQUE (TGMC's xenos): the mob's render_target is its
+// ref, and an emissive blocker (render_steps.dm) with that render_source is its overlay on EMISSIVE_PLANE (13)
+/proc/emissive_unique(obj/conq/m)
+	m.render_target = ref(m)
+	var/mutable_appearance/blocker = new()
+	blocker.render_source = m.render_target
+	blocker.appearance_flags = KEEP_APART|KEEP_TOGETHER|RESET_COLOR|RESET_TRANSFORM
+	blocker.color = list(0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,1, 0,0,0,0)
+	blocker.plane = 13
+	blocker.layer = FLOAT_LAYER
+	m.overlays += blocker.appearance
+
 /proc/conq(x, y, d = SOUTH)
 	var/obj/conq/m = new(locate(x, y, 1))
 	m.dir = d
@@ -298,17 +310,19 @@
 		ob.vis_contents += wound
 	var/obj/effect/obliteration_warning/w = new
 	ob.vis_contents += w
-	// atoms/atom_movable.dm update_emissive_block(), EMISSIVE_BLOCK_UNIQUE (TGMC's xenos): the mob's render_target is
-	// its ref, and an emissive blocker (render_steps.dm) with that render_source is its overlay on EMISSIVE_PLANE (13)
-	ob.render_target = ref(ob)
-	var/mutable_appearance/blocker = new()
-	blocker.render_source = ob.render_target
-	blocker.appearance_flags = KEEP_APART|KEEP_TOGETHER|RESET_COLOR|RESET_TRANSFORM
-	blocker.color = list(0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,1, 0,0,0,0)
-	blocker.plane = 13
-	blocker.layer = FLOAT_LAYER
-	ob.overlays += blocker.appearance
+	emissive_unique(ob)
 	var/obj/human/lift = new(locate(18, 3, 1))
+
+	// Outline filters on a Conqueror as the game's (render_target as above): transfer plasma
+	// (xenomorph/abilities.dm, outline 1 #B800B8) at (5,10); overheal (damage_procs.dm, outline 4 #60ce6f60) at (9,10)
+	var/obj/conq/tp = conq(5, 10)
+	will(tp)
+	emissive_unique(tp)
+	tp.filters += filter(type = "outline", size = 1, color = "#B800B8")
+	var/obj/conq/oh = conq(9, 10, EAST)
+	will(oh)
+	emissive_unique(oh)
+	oh.filters += filter(type = "outline", size = 4, color = "#60ce6f60")
 
 	spawn(0)
 		for(var/i = 0, , i++)
