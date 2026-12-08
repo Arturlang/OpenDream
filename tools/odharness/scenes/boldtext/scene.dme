@@ -1,0 +1,3 @@
+// Bold, italic and strike in maptext (MISC-37; case "boldtext"). See scene.dm.
+#include "skin.dmf"
+#include "scene.dm"

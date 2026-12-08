@@ -5066,6 +5066,128 @@ def run_fontface(case, golden):
     return fails
 
 
+BOLDTEXT_ROWS = ["plain", "b", "i", "bi", "wstyle", "wclass", "istyle", "iclass", "s"]
+BOLDTEXT_FACES = ["default", "arial", "grand9k", "pixellari"]
+
+
+def boldtext_measure(path):
+    """Per cell of scenes/boldtext (4 columns of 120 px, 9 rows of 32 px, a 64 px wrap row): box and line runs of the
+    bright pixels, ink (sum of the light over the floor), slant (leftmost bright pixel of the first glyph per row,
+    least squares, + is top to the right), rows of a strike (bright across most of the text). Map pixels."""
+    from PIL import Image
+    im = Image.open(path).convert("RGB")
+    px = im.load()
+    w, h = im.size
+    floor = (0x30, 0x38, 0x40)
+    near = lambda c: max(abs(a - b) for a, b in zip(c, floor)) < 6  # noqa: E731
+    xs = [x for x in range(w) if near(px[x, h // 2])]
+    if not xs:
+        return None
+    ys = [y for y in range(h) if near(px[xs[0], y])]
+    x0, y0 = xs[0], ys[0]
+    if xs[-1] + 1 - x0 < 480 or ys[-1] + 1 - y0 < 348:
+        return None
+    fs = sum(floor)
+    out = {}
+    for c, face in enumerate(BOLDTEXT_FACES):
+        cells = [(r, i * 32, i * 32 + 32) for i, r in enumerate(BOLDTEXT_ROWS)] + [("wrap", 288, 352)]
+        for name, ya, yb in cells:
+            lit, ink = [], 0.0
+            for my in range(ya, yb):
+                row = []
+                for mx in range(c * 120, c * 120 + 120):
+                    p = px[x0 + mx, y0 + my]
+                    v = (sum(p) - fs) / (765 - fs)
+                    if v > 0.05:
+                        ink += min(v, 1)
+                    if sum(p) > 480:
+                        row.append(mx - c * 120)
+                lit.append(row)
+            rows = [i for i, r in enumerate(lit) if r]
+            if not rows:
+                out[(face, name)] = None
+                continue
+            runs = []
+            for i in rows:
+                if runs and i == runs[-1][1]:
+                    runs[-1][1] = i + 1
+                else:
+                    runs.append([i, i + 1])
+            allx = [x for r in lit for x in r]
+            left = [(y, min(lit[y])) for y in range(*runs[0]) if lit[y]]
+            lo = min(x for _, x in left)
+            pts = [(y, x) for y, x in left if x <= lo + 6]
+            my_, mx_ = sum(y for y, _ in pts) / len(pts), sum(x for _, x in pts) / len(pts)
+            den = sum((y - my_) ** 2 for y, _ in pts)
+            span = max(allx) - min(allx)
+            out[(face, name)] = {
+                "box": (min(allx), rows[0] + ya, max(allx) + 1, rows[-1] + 1 + ya),
+                "lines": [(a + ya, b + ya) for a, b in runs], "ink": ink,
+                "slant": -sum((y - my_) * (x - mx_) for y, x in pts) / den if den else 0.0,
+                "rule": [i + ya for i, r in enumerate(lit) if len(r) > 0.8 * span]}
+    return out
+
+
+def boldtext_diff(got, want):
+    """What differs from BYOND: box or lines by more than 2 px, slant by more than 0.12, ink against the plain cell of
+    the same face by more than 15 %, strike rows by more than 1 px. The wrap row: only the box's x (BYOND puts
+    Pixellari lines 14 px apart, OD 16: a gap of normal line spacing, not of bold). The face with no font: BYOND
+    draws Arial 10pt with no antialias, with other advances (T61; plain 3 px narrower, bold italic 9 px wider than
+    Liberation Sans), so only the line count, italic slanted and bold heavier (ink 1.25)."""
+    if got is None:
+        return ["no map in the frame"]
+    bad = []
+    for (face, name), w_ in want.items():
+        g = got.get((face, name))
+        if g is None or w_ is None:
+            if (g is None) != (w_ is None):
+                bad.append(f"{face} {name}: {g and g['box']} BYOND {w_ and w_['box']}")
+            continue
+        where = f"{face} {name}"
+        aliased = face == "default"
+        tol = 99 if aliased else 2
+        if name == "wrap":
+            if abs(g["box"][0] - w_["box"][0]) > tol or abs(g["box"][2] - w_["box"][2]) > tol:
+                bad.append(f"{where}: box x {g['box'][0]}-{g['box'][2]}, BYOND {w_['box'][0]}-{w_['box'][2]}")
+            continue
+        lines_ok = len(g["lines"]) == len(w_["lines"]) and all(
+            abs(a - c) <= tol and abs(b - d) <= tol for (a, b), (c, d) in zip(g["lines"], w_["lines"]))
+        if any(abs(a - b) > tol for a, b in zip(g["box"], w_["box"])) or not lines_ok:
+            bad.append(f"{where}: box {g['box']} lines {g['lines']}; BYOND {w_['box']} {w_['lines']}")
+        slanted = w_["slant"] > 0.1
+        if (aliased and slanted != (g["slant"] > 0.1)) or (not aliased and abs(g["slant"] - w_["slant"]) > 0.12):
+            bad.append(f"{where}: slant {g['slant']:.2f}, BYOND {w_['slant']:.2f}")
+        gp, wp = got.get((face, "plain")), want.get((face, "plain"))
+        if gp and wp and name != "plain":
+            gr, wr = g["ink"] / gp["ink"], w_["ink"] / wp["ink"]
+            if (aliased and (gr > 1.25) != (wr > 1.25)) or (not aliased and abs(gr / wr - 1) > 0.15):
+                bad.append(f"{where}: ink {gr:.2f} of plain, BYOND {wr:.2f}")
+        if len(g["rule"]) != len(w_["rule"]) or any(abs(a - b) > 1 for a, b in zip(g["rule"], w_["rule"])):
+            bad.append(f"{where}: strike rows {g['rule']}, BYOND {w_['rule']}")
+    return bad
+
+
+def run_boldtext(case, golden):
+    """MISC-37 (maptext had no bold, italic or strike: <b>, <i>, <s>, font-weight, font-style by style and by class
+    were dropped). scenes/boldtext, BYOND shot by1.png: four faces (no font: Arial 10pt; a missing face 12pt: Arial,
+    which has real Bold and Italic faces; Grand9K Pixel 6pt and Pixellari 12pt, game fonts with no bold or italic
+    file: GDI makes them, bold 1 px wider a glyph, italic sheared 1/3). Each cell: text box and lines, slant, ink
+    against plain, strike rows; and a bold line that wraps in the 120 px box."""
+    p = Probe("odprobe")
+    want = boldtext_measure(HERE.parent / "scenes" / case / "by1.png")
+    odh("scene", case, 496, 391, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        t0, bad = time.time(), ["no frame"]
+        while bad and time.time() - t0 < 6:
+            p.framedump(1, 1)
+            frames = sorted((p.dir / "framedump").glob("*.png"))
+            bad = boldtext_diff(boldtext_measure(frames[-1]) if frames else None, want)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    return [f"{case}: {b}" for b in bad]
+
+
 def run_slowball(case, golden):
     """T43 (TGMC: the TE tesla shock rifle's ball is very stuttery; scenes/slowball). Each 0.4 s the ball moves a
     tile, sets pixel_x back by the tile and animates it 4.5 ds (ANIMATION_END_NOW) while the last glide still runs.
@@ -5819,7 +5941,7 @@ CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": 
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
          "coldglide": run_coldglide, "agentswap": run_agentswap, "madeicon": run_madeicon, "netstorm": run_netstorm, "rejoin": run_rejoin, "screendel": run_screendel, "bugreport": run_bugreport,
-         "clientlog": run_clientlog, "mobdraw": run_mobdraw, "fontface": run_fontface, "mapzoom": run_mapzoom, "playonce": run_playonce, "mirage": run_mirage, "kingbeam": run_kingbeam}
+         "clientlog": run_clientlog, "mobdraw": run_mobdraw, "fontface": run_fontface, "boldtext": run_boldtext, "mapzoom": run_mapzoom, "playonce": run_playonce, "mirage": run_mirage, "kingbeam": run_kingbeam}
 
 
 # Cases that get a new client, not one that was on another scene's server. slowball was here until MISC-13 was

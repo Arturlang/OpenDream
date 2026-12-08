@@ -34,7 +34,11 @@ public sealed class MapTextRenderer {
 
     /// The face of maptext in a family the client does not have, or with no family: BYOND draws Arial there.
     /// Liberation Sans has the metrics of Arial. NotoSans gives the letters it does not have.
-    private static readonly ResPath DefaultFontPath = new("/Fonts/LiberationSans-Regular.ttf");
+    /// Regular, bold, italic, bold italic: BYOND draws Arial's own bold and italic faces.
+    private static readonly ResPath[] DefaultFontPaths = {
+        new("/Fonts/LiberationSans-Regular.ttf"), new("/Fonts/LiberationSans-Bold.ttf"),
+        new("/Fonts/LiberationSans-Italic.ttf"), new("/Fonts/LiberationSans-BoldItalic.ttf")
+    };
     private static readonly ResPath GlyphFallbackFontPath = new("/Fonts/NotoSans-Regular.ttf");
 
     /// <summary>
@@ -53,7 +57,7 @@ public sealed class MapTextRenderer {
     /// per maptext per frame. Only fully-resolved families are cached; a family whose
     /// lookup is still outstanding must not have its fallback stick.
     /// </summary>
-    private readonly Dictionary<(string? Family, int Size), Font> _fontCache = new();
+    private readonly Dictionary<(string? Family, int Size, bool Bold, bool Italic), Font> _fontCache = new();
 
     /// <summary>
     /// Class name to its declaration block, from the map control's `style` param. SS13
@@ -196,6 +200,10 @@ public sealed class MapTextRenderer {
         public readonly Stack<float> LineHeight = new();
         /// Whether the run is underlined, from <u> or text-decoration.
         public readonly Stack<bool> Underline = new();
+        /// Whether the run is struck through, from <s> or text-decoration.
+        public readonly Stack<bool> Strike = new();
+        public readonly Stack<bool> Bold = new();
+        public readonly Stack<bool> Italic = new();
     }
 
     private enum TextAlignment {
@@ -269,6 +277,7 @@ public sealed class MapTextRenderer {
                     font = DefaultFont;
                 context.Outline.TryPeek(out var outline);
                 context.Underline.TryPeek(out var underline);
+                context.Strike.TryPeek(out var strike);
 
                 foreach (var rune in text.EnumerateRunes()) {
                     if (!placedFirstLine) {
@@ -305,6 +314,8 @@ public sealed class MapTextRenderer {
                                     // BYOND outlines the underline too
                                     if (underline)
                                         handle.DrawRect(UnderlineBox(font, baseLine, outlineAdvance).Translated(offset), corner ? cornerColor : outlineColor);
+                                    if (strike)
+                                        handle.DrawRect(StrikeBox(font, baseLine, outlineAdvance).Translated(offset), corner ? cornerColor : outlineColor);
                                 }
                             }
                         }
@@ -319,6 +330,8 @@ public sealed class MapTextRenderer {
                     // Drawn per glyph so the rule runs unbroken through spaces
                     if (underline)
                         handle.DrawRect(UnderlineBox(font, baseLine, advance), color);
+                    if (strike)
+                        handle.DrawRect(StrikeBox(font, baseLine, advance), color);
 
                     baseLine.X += advance;
 
@@ -338,6 +351,15 @@ public sealed class MapTextRenderer {
         var thickness = MathF.Max(1f, MathF.Round(font.GetHeight(Scale) / 16f));
         var top = baseLine.Y - MathF.Max(1f, MathF.Round(font.GetDescent(Scale) / 2f));
         return new Box2(baseLine.X, top - thickness, baseLine.X + advance, top);
+    }
+
+    /// The line through one glyph: as thick as the underline, its centre 0.4 of the line height above the bottom of
+    /// the line (BYOND: Arial 10pt and 12pt, Pixellari 12pt; Grand9K Pixel 6pt 1 px higher).
+    private static Box2 StrikeBox(Font font, Vector2 baseLine, float advance) {
+        var thickness = MathF.Max(1f, MathF.Round(font.GetHeight(Scale) / 16f));
+        var centre = 0.4f * font.GetHeight(Scale) - font.GetDescent(Scale);
+        var bottom = baseLine.Y + MathF.Round(centre - thickness / 2f);
+        return new Box2(baseLine.X, bottom, baseLine.X + advance, bottom + thickness);
     }
 
     private static float GetAlignedX(float width, IReadOnlyList<float> lineWidths, int line, TextAlignment alignment) {
@@ -525,6 +547,9 @@ public sealed class MapTextRenderer {
         context.Outline.Push(null);
         context.LineHeight.Push(0f); // normal
         context.Underline.Push(false);
+        context.Strike.Push(false);
+        context.Bold.Push(false);
+        context.Italic.Push(false);
         return context;
     }
 
@@ -537,11 +562,15 @@ public sealed class MapTextRenderer {
         // so it has to nest and inherit like any other styled element rather than being
         // dropped as an unknown tag.
         // <font> takes the face of the text around it, as on BYOND (TGMC's cooldown numbers)
-        if (node.Name is "span" or "div" or "u" or "font") {
+        if (node.Name is "span" or "div" or "u" or "font" or "b" or "strong" or "i" or "em" or "s" or "strike") {
             if (!node.Closing) {
-                PushStyledContext(node, context, forceUnderline: node.Name == "u");
+                PushStyledContext(node, context);
                 return "";
             }
+
+            // A closing tag with no opening one must not empty the stacks
+            if (context.Drawing.Font.Count <= 1)
+                return "";
 
             context.Drawing.Font.Pop();
             context.Family.Pop();
@@ -549,6 +578,9 @@ public sealed class MapTextRenderer {
             context.Outline.Pop();
             context.LineHeight.Pop();
             context.Underline.Pop();
+            context.Strike.Pop();
+            context.Bold.Pop();
+            context.Italic.Pop();
             return "";
         }
 
@@ -567,7 +599,7 @@ public sealed class MapTextRenderer {
 
     private static readonly int[] HtmlFontPoints = { 8, 10, 12, 14, 18, 24, 36 };
 
-    private void PushStyledContext(MarkupNode node, MapTextContext context, bool forceUnderline = false) {
+    private void PushStyledContext(MarkupNode node, MapTextContext context) {
         var color = context.Drawing.Color.Peek();
         var font = context.Drawing.Font.Peek();
         var outline = context.Outline.Peek();
@@ -577,8 +609,11 @@ public sealed class MapTextRenderer {
         var family = context.Family.Peek();
         var size = SizeOf(font);
         var lineHeight = context.LineHeight.Peek();
-        var underline = context.Underline.Peek() || forceUnderline;
-        var styled = false;
+        var underline = context.Underline.Peek() || node.Name == "u";
+        var strike = context.Strike.Peek() || node.Name is "s" or "strike";
+        var bold = context.Bold.Peek() || node.Name is "b" or "strong";
+        var italic = context.Italic.Peek() || node.Name is "i" or "em";
+        var styled = bold != context.Bold.Peek() || italic != context.Italic.Peek();
 
         if (node.Name == "font") {
             // HTML size 1-7 in points, as browsers have them. BYOND draws size 2 at 10pt (TGMC's cooldown numbers).
@@ -620,6 +655,19 @@ public sealed class MapTextRenderer {
                     case "text-decoration":
                     case "text-decoration-line":
                         underline = parts[1].Contains("underline", StringComparison.OrdinalIgnoreCase);
+                        strike = parts[1].Contains("line-through", StringComparison.OrdinalIgnoreCase);
+                        break;
+                    case "font-weight":
+                        bold = ParseFontWeight(parts[1]) ?? bold;
+                        styled = true;
+                        break;
+                    case "font-style":
+                        italic = parts[1].Trim().ToLowerInvariant() switch {
+                            "italic" or "oblique" => true,
+                            "normal" => false,
+                            _ => italic
+                        };
+                        styled = true;
                         break;
                     case "-dm-text-outline":
                         outline = ParseTextOutline(parts[1]) ?? outline;
@@ -629,7 +677,7 @@ public sealed class MapTextRenderer {
         }
 
         if (styled)
-            font = GetFont(family, size);
+            font = GetFont(family, size, bold, italic);
 
         context.Family.Push(family);
         context.Drawing.Font.Push(font);
@@ -637,6 +685,18 @@ public sealed class MapTextRenderer {
         context.Outline.Push(outline);
         context.LineHeight.Push(lineHeight);
         context.Underline.Push(underline);
+        context.Strike.Push(strike);
+        context.Bold.Push(bold);
+        context.Italic.Push(italic);
+    }
+
+    private static bool? ParseFontWeight(string value) {
+        value = value.Trim().ToLowerInvariant();
+        return value switch {
+            "bold" or "bolder" => true,
+            "normal" or "lighter" => false,
+            _ => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var weight) ? weight >= 600 : null
+        };
     }
 
     /// The height of a line drawn by a span. Normal: the font's ascent plus descent, with no line gap (Grand9K Pixel
@@ -652,13 +712,13 @@ public sealed class MapTextRenderer {
     /// Builds a font for a family/size pair, falling back to the default face while a
     /// family is still being fetched (or if it has no matching resource).
     /// </summary>
-    private Font GetFont(string? family, int size) {
+    private Font GetFont(string? family, int size, bool bold = false, bool italic = false) {
         size = Math.Max(1, size);
         // An unstyled span inherits the map control's own font-family, the way BYOND
         // resolves it, rather than dropping to the engine's built-in face.
         family ??= _mapFontFamily;
 
-        if (_fontCache.TryGetValue((family, size), out var cached))
+        if (_fontCache.TryGetValue((family, size, bold, italic), out var cached))
             return cached;
 
         FontResource? resource = null;
@@ -670,20 +730,29 @@ public sealed class MapTextRenderer {
                 RequestFontFamily(family);
         }
 
-        var font = resource != null ? new VectorFont(resource, size) : MakeDefaultFont(size);
+        // A game font has no bold or italic file: made from the regular face, as GDI does for BYOND
+        var font = resource != null
+            ? new VectorFont(resource, size, false, Synthesis(bold, italic))
+            : MakeDefaultFont(size, bold, italic);
 
         // Only cache a settled answer. Caching the fallback while a lookup is still in
         // flight would pin every maptext to the wrong face for the rest of the session.
         if (resolved)
-            _fontCache[(family, size)] = font;
+            _fontCache[(family, size, bold, italic)] = font;
 
         return font;
     }
 
-    private Font MakeDefaultFont(int size) {
-        var fallback = new VectorFont(_resourceCache.GetResource<FontResource>(GlyphFallbackFontPath), size);
+    private static FontSynthesis Synthesis(bool bold, bool italic) {
+        return (bold ? FontSynthesis.Bold : FontSynthesis.None) | (italic ? FontSynthesis.Oblique : FontSynthesis.None);
+    }
+
+    private Font MakeDefaultFont(int size, bool bold, bool italic) {
+        var fallback = new VectorFont(_resourceCache.GetResource<FontResource>(GlyphFallbackFontPath), size, false,
+            Synthesis(bold, italic));
         // A client with no Liberation Sans file draws in NotoSans
-        if (!_resourceCache.TryGetResource<FontResource>(DefaultFontPath, out var main))
+        var path = DefaultFontPaths[(bold ? 1 : 0) + (italic ? 2 : 0)];
+        if (!_resourceCache.TryGetResource<FontResource>(path, out var main))
             return fallback;
 
         // Full hinting, as BYOND's GDI: the advances of Arial (FreeType's default made lines 3% wider) and sharper stems
