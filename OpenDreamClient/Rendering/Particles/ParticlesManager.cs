@@ -47,6 +47,29 @@ public sealed class ParticlesManager {
         return shared.System;
     }
 
+    /// <summary>
+    /// The emitter's simulation goes on under a new key, its own (a shared one is copied first), so its live
+    /// particles stay. Null if the emitter has none.
+    /// </summary>
+    public ParticleSystem? MoveParticleSystem(EntityUid entity, string key) {
+        if (!_particleSystems.TryGetValue(entity, out var old))
+            return null;
+
+        var shared = _simulations[old.Key];
+        ParticleSystem system;
+        if (shared.Users <= 1) {
+            _simulations.Remove(old.Key);
+            system = shared.System;
+        } else {
+            _simulations[old.Key] = (shared.System, shared.Users - 1);
+            system = shared.System.Copy();
+        }
+
+        _simulations[key] = (system, 1);
+        _particleSystems[entity] = (key, system);
+        return system;
+    }
+
     public void DestroyParticleSystem(EntityUid entity) {
         if (!_particleSystems.Remove(entity, out var old))
             return;
@@ -102,6 +125,14 @@ public sealed class ParticleSystem {
     public ParticleSystem(ParticleSystemArgs args) {
         _particles = [];
         UpdateSystem(args);
+    }
+
+    /// <summary>A copy with the same live particles</summary>
+    public ParticleSystem Copy() {
+        var copy = new ParticleSystem(_args);
+        copy._particles = _particles.ToArray();
+        copy._spawnOwed = _spawnOwed;
+        return copy;
     }
 
     public void UpdateSystem(ParticleSystemArgs args) {

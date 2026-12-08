@@ -41,7 +41,12 @@ public sealed partial class ClientDreamParticlesSystem : SharedDreamParticlesSys
 
         if (system != null && oldKey == key)
             system.UpdateSystem(GetParticleSystemArgs(component));
-        else
+        else if (system != null) {
+            // BYOND keeps the live particles, each with its own icon; new values are for new ones (TGMC's Conqueror
+            // turns: its aura's icon_state is the mob's dir, the old one fades; T78)
+            system = _particlesManager.MoveParticleSystem(uid, "e|" + uid.Id);
+            system!.UpdateSystem(GetParticleSystemArgs(component));
+        } else
             _particlesManager.CreateParticleSystem(uid, key, () => GetParticleSystemArgs(component));
     }
 

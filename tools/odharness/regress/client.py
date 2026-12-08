@@ -1746,6 +1746,57 @@ def run_xenofx(case, golden):
     return fails
 
 
+def conqueror_aura(path):
+    """scenes/conqueror: violet px of the test aura at (24,10) (no mob; px -24..64 right, -8..60 up of the tile's
+    bottom-left corner)"""
+    from PIL import Image
+    im = Image.open(path).convert("RGB")
+    w, h = im.size
+    px = im.load()
+    size, centre = tile_grid(px, w, h, path)
+    t = size / 32
+    cx, cy = centre(24, 10)
+    ox, oy = cx - 16 * t, cy + 16 * t
+    n = 0
+    for y in range(int(oy - 60 * t), int(oy + 8 * t)):
+        for x in range(int(ox - 24 * t), min(w, int(ox + 64 * t))):
+            r, g, b = px[x, y]
+            n += b > g + 20 and r > g + 5
+    return n
+
+
+def run_conqueror(case, golden):
+    """T78 (TGMC Conqueror's Will aura, scenes/conqueror): the aura is /particles with the mob's sprite as icon_state;
+    each turn of the mob sets a new icon_state. BYOND keeps the live particles with their old image (they fade over
+    their 0.3 s life), so the aura never goes out (BYOND film: 619 or more violet px, mean 802, a frame at the test aura, which
+    turns west / north each 0.5 s). OD made a new simulation for the new values: all particles went at once, then
+    nothing for 0.1 s (0 px) at each turn."""
+    p = Probe("odprobe")
+    odh("scene", case, 816, 540, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        t_end = time.time() + 10
+        while time.time() < t_end and not any(s["count"] > 0 for s in p.send("particles")["systems"]):
+            time.sleep(0.2)
+        dump_dir = p.dir / "framedump"
+        for f in dump_dir.glob("*.png"):
+            f.unlink()
+        p.framedump(80, 80)  # 1.3 s: two or three turns
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    frames = sorted(dump_dir.glob("*.png"))
+    if len(frames) < 20:
+        return [f"{case}: {len(frames)} frames filmed"]
+    try:
+        counts = [conqueror_aura(f) for f in frames]
+    except ValueError as e:
+        return [f"{case}: {e}"]
+    print(f"  {case}: {len(frames)} frames, aura violet px min {min(counts)} mean {sum(counts) / len(counts):.0f}")
+    if min(counts) < 400:
+        return [f"{case}: the aura went down to {min(counts)} violet px at a turn, BYOND 619 or more"]
+    return []
+
+
 def run_holdframes(case, golden):
     """PERF-6: a map frame that cannot differ from the last drawn one is not drawn again; the last image is shown.
     (a) A still map (scenes/holdframes): map frames drawn in full in 1 s from the probe's status, at most 2 (one a
@@ -6274,7 +6325,7 @@ def run_bugreport(case, golden):
 
 
 CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": run_sharedparticles, "hiddenbrowser": run_hiddenbrowser, "outlinelag": run_outlinelag, "holoscan": run_holoscan,
-         "particlecolor": run_particlecolor, "xenofx": run_xenofx, "screech": run_screech, "radialblur": run_radialblur, "turfshake": run_turfshake, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim,
+         "particlecolor": run_particlecolor, "xenofx": run_xenofx, "conqueror": run_conqueror, "screech": run_screech, "radialblur": run_radialblur, "turfshake": run_turfshake, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim,
          "zoomnormal": run_zoomnormal, "popupplanes": run_popupplanes, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick,
