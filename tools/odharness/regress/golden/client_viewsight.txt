@@ -1,0 +1,87 @@
+eye=mob s=0 view(3,C)=len=43 turfs=42 x8=0 T5:5
+eye=mob s=0 oview(3,C)=len=43 turfs=42 x8=0 T5:5
+eye=mob s=0 view(C,3)=len=43 turfs=42 x8=0 T5:5
+eye=mob s=0 view(3)=len=44 turfs=42 x8=0 T5:5,MOB
+eye=mob s=0 view()=len=44 turfs=42 x8=0 T5:5,MOB
+eye=mob s=0 oview(3)=len=43 turfs=42 x8=0 T5:5
+eye=mob s=0 view(3,src)=len=44 turfs=42 x8=0 T5:5,MOB
+eye=mob s=0 viewers(3,C)=len=1 turfs=0 x8=0 MOB hearers(3,C)=len=1 turfs=0 x8=0 MOB
+eye=mob s=0 range(3,C)=len=50 turfs=49 x8=7 T5:5
+eye=mob s=1 view(3,C)=len=0 turfs=0 x8=0 
+eye=mob s=1 oview(3,C)=len=0 turfs=0 x8=0 
+eye=mob s=1 view(C,3)=len=0 turfs=0 x8=0 
+eye=mob s=1 view(3)=len=0 turfs=0 x8=0 
+eye=mob s=1 view()=len=0 turfs=0 x8=0 
+eye=mob s=1 oview(3)=len=0 turfs=0 x8=0 
+eye=mob s=1 view(3,src)=len=0 turfs=0 x8=0 
+eye=mob s=1 viewers(3,C)=len=0 turfs=0 x8=0  hearers(3,C)=len=1 turfs=0 x8=0 MOB
+eye=mob s=1 range(3,C)=len=50 turfs=49 x8=7 T5:5
+eye=mob s=512 view(3,C)=len=50 turfs=49 x8=7 T5:5
+eye=mob s=512 oview(3,C)=len=50 turfs=49 x8=7 T5:5
+eye=mob s=512 view(C,3)=len=50 turfs=49 x8=7 T5:5
+eye=mob s=512 view(3)=len=51 turfs=49 x8=7 T5:5,MOB
+eye=mob s=512 view()=len=51 turfs=49 x8=7 T5:5,MOB
+eye=mob s=512 oview(3)=len=50 turfs=49 x8=7 T5:5
+eye=mob s=512 view(3,src)=len=51 turfs=49 x8=7 T5:5,MOB
+eye=mob s=512 viewers(3,C)=len=1 turfs=0 x8=0 MOB hearers(3,C)=len=1 turfs=0 x8=0 MOB
+eye=mob s=512 range(3,C)=len=50 turfs=49 x8=7 T5:5
+eye=obj persp=0 s=0 view(3,C)=len=0 turfs=0 x8=0 
+eye=obj persp=0 s=0 oview(3,C)=len=0 turfs=0 x8=0 
+eye=obj persp=0 s=0 view(C,3)=len=0 turfs=0 x8=0 
+eye=obj persp=0 s=0 view(3)=len=44 turfs=42 x8=0 T5:5,MOB
+eye=obj persp=0 s=0 view()=len=44 turfs=42 x8=0 T5:5,MOB
+eye=obj persp=0 s=0 oview(3)=len=43 turfs=42 x8=0 T5:5
+eye=obj persp=0 s=0 view(3,src)=len=44 turfs=42 x8=0 T5:5,MOB
+eye=obj persp=0 s=0 viewers(3,C)=len=1 turfs=0 x8=0 MOB hearers(3,C)=len=1 turfs=0 x8=0 MOB
+eye=obj persp=0 s=0 range(3,C)=len=51 turfs=49 x8=7 T11:11,eyeobj
+eye=obj persp=0 s=1 view(3,C)=len=0 turfs=0 x8=0 
+eye=obj persp=0 s=1 oview(3,C)=len=0 turfs=0 x8=0 
+eye=obj persp=0 s=1 view(C,3)=len=0 turfs=0 x8=0 
+eye=obj persp=0 s=1 view(3)=len=0 turfs=0 x8=0 
+eye=obj persp=0 s=1 view()=len=0 turfs=0 x8=0 
+eye=obj persp=0 s=1 oview(3)=len=0 turfs=0 x8=0 
+eye=obj persp=0 s=1 view(3,src)=len=0 turfs=0 x8=0 
+eye=obj persp=0 s=1 viewers(3,C)=len=0 turfs=0 x8=0  hearers(3,C)=len=1 turfs=0 x8=0 MOB
+eye=obj persp=0 s=1 range(3,C)=len=51 turfs=49 x8=7 T11:11,eyeobj
+eye=obj persp=0 s=512 view(3,C)=len=0 turfs=0 x8=0 
+eye=obj persp=0 s=512 oview(3,C)=len=0 turfs=0 x8=0 
+eye=obj persp=0 s=512 view(C,3)=len=0 turfs=0 x8=0 
+eye=obj persp=0 s=512 view(3)=len=51 turfs=49 x8=7 T5:5,MOB
+eye=obj persp=0 s=512 view()=len=51 turfs=49 x8=7 T5:5,MOB
+eye=obj persp=0 s=512 oview(3)=len=50 turfs=49 x8=7 T5:5
+eye=obj persp=0 s=512 view(3,src)=len=51 turfs=49 x8=7 T5:5,MOB
+eye=obj persp=0 s=512 viewers(3,C)=len=1 turfs=0 x8=0 MOB hearers(3,C)=len=1 turfs=0 x8=0 MOB
+eye=obj persp=0 s=512 range(3,C)=len=51 turfs=49 x8=7 T11:11,eyeobj
+eye=obj persp=1 s=0 view(3,C)=len=51 turfs=49 x8=7 T11:11,eyeobj
+eye=obj persp=1 s=0 oview(3,C)=len=51 turfs=49 x8=7 T11:11,eyeobj
+eye=obj persp=1 s=0 view(C,3)=len=51 turfs=49 x8=7 T11:11,eyeobj
+eye=obj persp=1 s=0 view(3)=len=44 turfs=42 x8=0 T5:5,MOB
+eye=obj persp=1 s=0 view()=len=44 turfs=42 x8=0 T5:5,MOB
+eye=obj persp=1 s=0 oview(3)=len=43 turfs=42 x8=0 T5:5
+eye=obj persp=1 s=0 view(3,src)=len=44 turfs=42 x8=0 T5:5,MOB
+eye=obj persp=1 s=0 viewers(3,C)=len=1 turfs=0 x8=0 MOB hearers(3,C)=len=1 turfs=0 x8=0 MOB
+eye=obj persp=1 s=0 range(3,C)=len=51 turfs=49 x8=7 T11:11,eyeobj
+eye=obj persp=1 s=1 view(3,C)=len=0 turfs=0 x8=0 
+eye=obj persp=1 s=1 oview(3,C)=len=0 turfs=0 x8=0 
+eye=obj persp=1 s=1 view(C,3)=len=0 turfs=0 x8=0 
+eye=obj persp=1 s=1 view(3)=len=0 turfs=0 x8=0 
+eye=obj persp=1 s=1 view()=len=0 turfs=0 x8=0 
+eye=obj persp=1 s=1 oview(3)=len=0 turfs=0 x8=0 
+eye=obj persp=1 s=1 view(3,src)=len=0 turfs=0 x8=0 
+eye=obj persp=1 s=1 viewers(3,C)=len=0 turfs=0 x8=0  hearers(3,C)=len=1 turfs=0 x8=0 MOB
+eye=obj persp=1 s=1 range(3,C)=len=51 turfs=49 x8=7 T11:11,eyeobj
+eye=obj persp=1 s=512 view(3,C)=len=51 turfs=49 x8=7 T11:11,eyeobj
+eye=obj persp=1 s=512 oview(3,C)=len=51 turfs=49 x8=7 T11:11,eyeobj
+eye=obj persp=1 s=512 view(C,3)=len=51 turfs=49 x8=7 T11:11,eyeobj
+eye=obj persp=1 s=512 view(3)=len=51 turfs=49 x8=7 T5:5,MOB
+eye=obj persp=1 s=512 view()=len=51 turfs=49 x8=7 T5:5,MOB
+eye=obj persp=1 s=512 oview(3)=len=50 turfs=49 x8=7 T5:5
+eye=obj persp=1 s=512 view(3,src)=len=51 turfs=49 x8=7 T5:5,MOB
+eye=obj persp=1 s=512 viewers(3,C)=len=1 turfs=0 x8=0 MOB hearers(3,C)=len=1 turfs=0 x8=0 MOB
+eye=obj persp=1 s=512 range(3,C)=len=51 turfs=49 x8=7 T11:11,eyeobj
+near persp=0 view(3,C)=len=37 turfs=35 x8=0 T5:5,eyeobj tiles=x 3-7 y 3-9
+near persp=0 oview(3,C)=len=37 turfs=35 x8=0 T5:5,eyeobj
+near persp=1 view(3,C)=len=37 turfs=35 x8=0 eyeobj,T5:5 tiles=x 3-7 y 3-9
+near persp=1 oview(3,C)=len=37 turfs=35 x8=0 eyeobj,T5:5
+near eye=mob view(3,C)=len=44 turfs=42 x8=0 T5:5,eyeobj oview(3,C)=len=44 turfs=42 x8=0 T5:5,eyeobj
+done

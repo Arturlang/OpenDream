@@ -300,6 +300,34 @@ def run_loginmob(case, golden):
     return fails
 
 
+def run_viewsight(case, golden):
+    """view()/oview()/range() with a client center, usr as the default center, client.eye on an obj (both
+    perspectives) and mob.sight (PARITY-6). Lines must equal golden/client_viewsight.txt (BYOND 516, from
+    `odh.py scene viewsight --by-only --by-port N`; the player's name made MOB). OD threw "Invalid argument" for
+    a client center and ignored sight."""
+    if golden:
+        return [f"{case}: golden is made by hand (see the docstring)"]
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    events.unlink(missing_ok=True)
+    odh("scene", case, 400, 300, "--od-only", "--wait", 0)
+    deadline = time.time() + 10
+    text = ""
+    while time.time() < deadline and "done" not in text:
+        text = events.read_text("utf-8", "replace") if events.exists() else ""
+        time.sleep(0.1)
+    lines = text.splitlines()
+    first = next((x for x in lines if "view(3)=" in x), "")
+    name = first.split("T5:5,", 1)[1] if "T5:5," in first else None
+    got = [x.replace(name, "MOB") if name else x for x in lines]
+    want = (HERE / "golden" / "client_viewsight.txt").read_text("utf-8").splitlines()
+    if got == want:
+        return []
+    bad = [f"  BYOND: {w}\n  OD:    {g}" for w, g in zip(want, got) if w != g]
+    if len(got) != len(want):
+        bad.append(f"  {len(got)} lines, want {len(want)}")
+    return [f"{case}: {len(bad)} lines differ\n" + "\n".join(bad[:6])]
+
+
 def run_inputkeys(case, golden):
     """Keys in input() and alert() popups: Enter, Esc, arrows, typed letters (scenes/inputkeys/drive.py), compared
     with what BYOND returned (golden/client_inputkeys.json). OD had no Esc, no arrows and no typing in lists, no
@@ -6084,7 +6112,7 @@ CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": 
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick,
          "decalflicker": run_decalflicker, "hudflash": run_hudflash, "charpreview": run_charpreview, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall,
-         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
+         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,

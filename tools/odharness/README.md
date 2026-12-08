@@ -93,6 +93,8 @@ and `film` still capture it. Use it to check that a bug is not hidden by the tes
 
 `ODH_SLOT=N` (1, 2, ...) in the environment runs a second harness beside this one (another worktree of the
 repository): its own ports (+40 a slot) and client data folders. Each worktree has its own `state.json`.
+Slots 3-5 put the BYOND port of regress.py and parity runs in a Windows excluded TCP range: set `ODH_BY_PORT`
+(for example 26300) for a run that starts BYOND.
 
 Scenes live in `scenes/<name>/scene.dme`, are compiled by both compilers, run on their own ports
 (OD 26410, BYOND 26010) so a game can stay up, and land in `out/scene_<name>[_DEFINES].png`.
