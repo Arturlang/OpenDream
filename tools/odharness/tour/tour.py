@@ -23,7 +23,7 @@ H = HERE.parent
 sys.path.insert(0, str(H))
 sys.path.insert(0, str(H / "smoke"))
 import smoke  # noqa: E402
-from probe import Probe, ProbeError, slot_name  # noqa: E402
+from probe import Probe, ProbeError, slot_name, state_file  # noqa: E402
 
 OUT = H / "out"
 TOUR = OUT / "tour"
@@ -109,7 +109,7 @@ def close_prompts(engine, handles):
             time.sleep(0.5)
     else:
         # An alert has no close box: press its default button. WM_CLOSE for the rest.
-        pid = json.loads((H / "state.json").read_text())["by_client"]
+        pid = json.loads(state_file(H / "state.json").read_text())["by_client"]
         subprocess.run(["pwsh", "-NoProfile", "-File", str(H / "win32.ps1"), "dlgdo", "-ProcessId", str(pid),
                         "-Seq", "submit"], capture_output=True)
         for hwnd in handles:
