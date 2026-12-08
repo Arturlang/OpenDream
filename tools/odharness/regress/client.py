@@ -2613,6 +2613,41 @@ def run_outlines(case, golden):
     return fails
 
 
+def chat_rings(png, floor=(0x3c, 0x46, 0x50)):
+    """Median colours of the 4 px left of each text row's first outline pixel (map zoom 2: two 1 px rings), over the
+    floor only."""
+    from PIL import Image
+    im = Image.open(png).convert("RGB")
+    px = im.load()
+    rings = [[], [], [], []]
+    for y in range(im.size[1]):
+        start = next((x for x in range(im.size[0]) if px[x, y] == floor), None)
+        x = start and next((x for x in range(start, im.size[0]) if max(px[x, y]) < 24), None)
+        if not x or px[x - 6, y] != floor or px[x - 7, y] != floor or x + 6 >= im.size[0] or \
+                all(max(px[x + i, y]) < 24 for i in range(6)):  # the window's black edge, not text
+            continue
+        for i in range(4):
+            rings[i].append(px[x - 4 + i, y])
+    if not rings[0]:
+        return None
+    return ["%02x%02x%02x" % tuple(sorted(c[k] for c in r)[len(r) // 2] for k in range(3)) for r in rings]
+
+
+def run_bubberchat(case, golden):
+    """BUBBER-2 (tg runechat, scenes/bubberchat; BYOND 516 shot byond.png, map zoom 2): the runechat plane master's
+    "AO" outline (size 2, #04080F20, OUTLINE_SQUARE) is a faint dark band around the text. OD made the outline on the
+    plane's premultiplied image as straight colour: the band was lighter and bluer than the floor (a halo)."""
+    want = chat_rings(SCENES / case / "byond.png")
+    odh("scene", case, 640, 480, "--od-only", "--wait", 1, "--shot")
+    got = chat_rings(OUT / f"scene_{case}_od.png")
+    print(f"  {case}: rings OD {got}, BYOND {want}")
+    if got is None:
+        return [f"{case}: no text outline found"]
+    bad = [i for i, (g, w) in enumerate(zip(got, want))
+           if max(abs(int(g[k:k + 2], 16) - int(w[k:k + 2], 16)) for k in (0, 2, 4)) > 4]
+    return [f"{case}: AO rings {got}, BYOND {want}"] if bad else []
+
+
 def run_clientpixel(case, golden):
     """T46 (TGMC binoculars and scopes: animate(client, pixel_x = 352)): client.pixel_x/y move the view, not the HUD
     (scenes/clientpixel; BYOND recorded, by.png). animate(client, pixel_x = 64, pixel_y = 32, time = 10): the eye
@@ -6208,7 +6243,7 @@ CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": 
          "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus,
          "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
          "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
-         "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "ktshadow": run_ktshadow, "mugshot": run_mugshot,
+         "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "bubberchat": run_bubberchat, "ktshadow": run_ktshadow, "mugshot": run_mugshot,
          "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar,
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
