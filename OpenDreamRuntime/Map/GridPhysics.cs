@@ -75,7 +75,7 @@ public sealed class GridBody {
     public bool AtEdge;
     /// <summary>Part of the next tick it can move at its velocity before it touches something (for clients)</summary>
     public float FreeAhead = 1;
-    /// <summary>A bounce or a break-through changed its velocity in the last step</summary>
+    /// <summary>In the last step a contact that closed faster than ImpactMinSpeed took an impulse, or it broke through</summary>
     public bool HadImpact;
 
     internal readonly HashSet<GridContactKey> Touching = new(), TouchingNow = new(), Reported = new();
