@@ -1230,16 +1230,22 @@ def run_seethrough(case, golden):
     """T53 (TGMC: the xeno "Toggle Seethrough" does nothing): scenes/seethrough, the steps of seethrough_mob. The
     owner's override image of a vis_contents item (that draws the mob's render target) is at alpha 170 on plane -2.
     BYOND recorded: the mob pink (2/3 red on white), and gone with plane -2 hidden (-D HIDE_PLANE). OD took no client
-    images for vis_contents items: the mob stayed solid red."""
+    images for vis_contents items: the mob stayed solid red.
+    T81: tgmc.dme, TGMC's plane chain and a KEEP_TOGETHER xeno with overlays and a vis_contents item, over a
+    striped floor: a = 1 - (pixel over white - pixel over black) / 255 per part. BYOND 516 (-D NO_AO): own body
+    0.667, own overlays and vis_contents item solid (1.0; the yellow overlay its own 0.502), another player's xeno
+    solid. OD drew the overlays and the item into the render target, so at 0.667 (yellow 0.333), the item clipped."""
     from PIL import Image
     p = Probe("odprobe")
-    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    odh("scene", case, 240, 260, "--od-only", "--wait", 0, "--dme", "tgmc.dme", "-D", "NO_AO", "-D", "WOUND",
+        "--cvar", p.cvar)
     fails = []
     try:
         p.wait_ready()
         deadline, item = time.time() + 5, None
         while time.time() < deadline:
-            item = next(iter(p.find(p.screen(), name="seethrough")), None)
+            items = p.find(p.screen(), name="seethrough")  # the other xeno's item has the name too
+            item = next((i for i in items if i.get("plane") == -2), items[0] if items else None)
             if item and abs(item.get("alpha", 1) - 170 / 255) < 0.02:
                 break
             time.sleep(0.2)
@@ -1247,13 +1253,54 @@ def run_seethrough(case, golden):
             fails.append(f"{case}: the seethrough item is drawn with alpha {item and item.get('alpha')} on plane "
                          f"{item and item.get('plane')}, want 0.667 on -2 (the override image)")
         odh("shot", case, "od", "--scene")
-        im = Image.open(OUT / f"scene_{case}_od.png").convert("RGB")
-        found = [px for px in im.get_flattened_data() if px[0] > 200 and px[1] < 30]
-        if found:
-            fails.append(f"{case}: {len(found)} solid red pixels, want the mob at 2/3 alpha (pink)")
     except ProbeError as e:
-        fails.append(f"{case}: probe: {e}")
+        return [f"{case}: probe: {e}"]
+    im = Image.open(OUT / f"scene_{case}_od.png").convert("RGB")
+    got = seethrough_alpha(im)
+    if got is None:
+        return fails + [f"{case}: no striped map found"]
+    want = {("own", "body"): 0.667, ("own", "ova"): 1.0, ("own", "ova+ovb"): 1.0, ("own", "ovh"): 0.502,
+            ("own", "body+ovh"): 0.835, ("other", "body"): 1.0, ("other", "ova"): 1.0, ("other", "ovh"): 0.502,
+            ("wound", "body"): 1.0}
+    bad = {k: round(got.get(k, -1), 3) for k, v in want.items() if abs(got.get(k, -1) - v) > 0.02}
+    print(f"  {case}: " + ", ".join(f"{m} {c} {got.get((m, c), -1):.3f}" for m, c in want))
+    if bad:
+        fails.append(f"{case}: T81 alpha per part {bad}, want (BYOND) " + str({k: want[k] for k in bad}))
     return fails
+
+
+def seethrough_alpha(im):
+    """{(mob, parts): a} in a shot of scenes/seethrough tgmc.dme; the floor has 4 px black / white columns"""
+    parts = {"body": (8, 8, 23, 23), "ova": (2, 2, 13, 13), "ovb": (8, 2, 19, 13), "ovh": (16, 16, 27, 27)}
+    tiles = {"own": (2, 2), "other": (1, 3), "wound": (3, 2), "owound": (2, 3)}
+    px = im.load()
+
+    def cls(x, y):
+        return "+".join(n for n, (x0, y0, x1, y1) in parts.items() if x0 <= x <= x1 and y0 <= y <= y1)
+
+    origin = None
+    for y in range(im.height):
+        for x in range(4, im.width - 12):
+            if all(px[x + i, y] == (255, 255, 255) and px[x + 4 + i, y] == (0, 0, 0) for i in range(4)) and \
+               px[x - 1, y] != (255, 255, 255):
+                origin = (x - 4, y)
+                break
+        if origin:
+            break
+    if not origin:
+        return None
+    acc = {}
+    for mob, (tc, tr) in tiles.items():
+        for y in range(32):
+            for x in range(28):
+                c = cls(x, y)
+                if not c or cls(x + 4, y) != c:
+                    continue
+                mx = tc * 32 + x
+                p1, p2 = px[origin[0] + mx, origin[1] + tr * 32 + y], px[origin[0] + mx + 4, origin[1] + tr * 32 + y]
+                black, white = (p1, p2) if (mx // 4) % 2 == 0 else (p2, p1)
+                acc.setdefault((mob, c), []).append(1 - sum(w - b for w, b in zip(white, black)) / 765)
+    return {k: sum(v) / len(v) for k, v in acc.items()}
 
 
 def run_planetinv(case, golden):
