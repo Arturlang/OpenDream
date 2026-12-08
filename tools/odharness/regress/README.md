@@ -40,6 +40,7 @@ seconds per case.
 | `view_sight` | view()/oview() with the center mob's sight (PARITY-6): BLIND empty (container: the container; no map: the mob), SEE_THRU or all three see through walls, SEE_OBJS/SEE_MOBS show invisible objs/mobs, see_invisible 101, usr center; range() ignores see_invisible. Golden needs `ODH_BY_PORT` on slots 3-5. |
 | `appearance_verbs` | T80: `atom.appearance = mutable_appearance` takes the verbs and the dir of the mutable appearance (BYOND 516; a mob loses its type verbs too); from an atom or an appearance value they are kept. OD always kept both (TGMC after-images all faced south). |
 | `hitbox_bounds` | TGMC tank hitbox (bound_x/y -32, 96x96, forceMove). Its locs and the turfs that list it ignored bound_x/bound_y: it took the 3x3 north-east of its loc, so it blocked the wrong tiles; bounds() listed it twice. |
+| `filters_list_reuse` | TG-4: tg's add_filter() sets `filters = filter_cache` (kept filter objects) after each change. OD let go of a ref to each object it read from the list, so they were deleted and the next set lost them (tg lighting plate kept one filter of three: space black). |
 
 A case folder may hold its own `scene.dme` (when the include order matters) and more `.dm` files.
 
