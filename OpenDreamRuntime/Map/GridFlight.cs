@@ -49,6 +49,24 @@ public static class GridFlight {
         if (dt <= 0)
             return;
 
+        ApplyForces(ref state, input, tuning, dt);
+        Move(ref state, dt);
+    }
+
+    /// <summary>Pose moves by the velocity (no collision)</summary>
+    public static void Move(ref GridFlightState state, float dt) {
+        state.Position += state.Velocity * dt;
+        state.Angle = NormalizeAngle(state.Angle + state.AngularVelocity * dt);
+    }
+
+    /// <summary>
+    /// Velocity change of one tick from thrust, brake and damping. The tuning's thrust is the force per mass, so a
+    /// collision impulse (<see cref="GridPhysics"/>) and the thrust change the same velocity.
+    /// </summary>
+    public static void ApplyForces(ref GridFlightState state, in GridFlightInput input, in GridFlightTuning tuning, float dt) {
+        if (dt <= 0)
+            return;
+
         var rad = state.Angle * DegToRad;
         var (sin, cos) = MathF.SinCos(rad);
 
@@ -101,9 +119,6 @@ public static class GridFlight {
         var keep = Math.Clamp(1f - dt * tuning.Damping, 0f, 1f);
         state.Velocity *= keep;
         state.AngularVelocity *= keep;
-
-        state.Position += state.Velocity * dt;
-        state.Angle = NormalizeAngle(state.Angle + state.AngularVelocity * dt);
     }
 
     /// <summary>Degrees in [0, 360)</summary>
