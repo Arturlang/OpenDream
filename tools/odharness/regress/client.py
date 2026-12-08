@@ -5491,10 +5491,9 @@ CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": 
          "clientlog": run_clientlog, "mobdraw": run_mobdraw, "fontface": run_fontface}
 
 
-# Cases that get a new client, not one that was on another scene's server. slowball: in a client that comes from
-# another server, the ball's first move (0.4 s after login) does not glide, it jumps a tile; in a new client it
-# glides. Open: an OD client fault after a change of server, not looked at yet.
-FRESH_CLIENT = {"slowball"}
+# Cases that get a new client, not one that was on another scene's server. slowball was here until MISC-13 was
+# gone (its first glide after a change of server jumped a tile; the animate() came before its start look, as MISC-19).
+FRESH_CLIENT = set()
 
 
 def main(a):
