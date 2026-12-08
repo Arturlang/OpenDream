@@ -161,6 +161,7 @@ public sealed partial class DreamMapManager {
 
     /// <summary>One flight step of each ship. After DM ran this tick (its input counts now), before tiles and PVS.</summary>
     public void UpdateGrids(float dt) {
+        var start = GridTiming ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         for (var i = 0; i < _grids.Count; i++) {
             var grid = _grids[i];
             if (grid.Mode == DreamObjectGrid.GridMode.Approach)
@@ -168,6 +169,28 @@ public sealed partial class DreamMapManager {
         }
 
         StepFlight(dt);
+        if (GridTiming)
+            NoteGridTime(start);
+    }
+
+    /// <summary>Env OPENDREAM_GRID_TIMING=1: the time of UpdateGrids goes to the log every 100 ticks</summary>
+    private static readonly bool GridTiming = Environment.GetEnvironmentVariable("OPENDREAM_GRID_TIMING") == "1";
+    private double _gridTimeSum, _gridTimeMax;
+    private int _gridTimeTicks;
+
+    private void NoteGridTime(long start) {
+        var ms = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        _gridTimeSum += ms;
+        _gridTimeMax = Math.Max(_gridTimeMax, ms);
+        if (++_gridTimeTicks < 100)
+            return;
+
+        var flying = 0;
+        foreach (var grid in _grids)
+            flying += grid.Mode == DreamObjectGrid.GridMode.Flying && !grid.State.AtRest ? 1 : 0;
+        Logger.GetSawmill("grids").Info($"GRIDTIME {_gridTimeTicks} ticks, {flying} moving: mean {_gridTimeSum / _gridTimeTicks:0.0000} ms, most {_gridTimeMax:0.0000} ms");
+        _gridTimeSum = _gridTimeMax = 0;
+        _gridTimeTicks = 0;
     }
 
     /// <summary>
