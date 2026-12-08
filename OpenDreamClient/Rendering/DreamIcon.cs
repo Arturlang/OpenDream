@@ -233,6 +233,15 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     private TimeSpan AnimationClockStart => _clockParent?.AnimationClockStart ?? _animationStartTime;
 
     /// <summary>
+    /// The clock started with the icon's first look. BYOND runs a looping state of a new atom on one clock for all
+    /// atoms: a new obj shows any frame of it (scenes/conqueror, phase.dmi; TGMC's Domination and its reappearance).
+    /// A play-once state, and a new icon or icon_state, start at the first frame.
+    /// </summary>
+    private bool _animationGlobal;
+
+    private bool AnimationClockGlobal => _clockParent?.AnimationClockGlobal ?? _animationGlobal;
+
+    /// <summary>
     /// The start time of an icon animation that starts now. A game state is applied in a tick at that tick's
     /// CurTime, a tick before the time of the next frame: started there, the first frame was a tick short
     /// (scenes/playonce; BYOND shows all of it).
@@ -942,7 +951,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         if (sequenceDuration.Ticks <= 0)
             return;
 
-        var elapsed = gameTiming.CurTime - AnimationClockStart;
+        var elapsed = gameTiming.CurTime - (dmiState.Loop && AnimationClockGlobal ? TimeSpan.Zero : AnimationClockStart);
         if (elapsed < TimeSpan.Zero)
             elapsed = TimeSpan.Zero;
 
@@ -1345,10 +1354,13 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         _effectiveIcon = icon;
         // The icon animation starts again only for a new icon or icon_state. Other changes (opacity, name, overlays)
         // keep it going, as BYOND (scenes/animrestart: a /tg/ airlock sets opacity while "opening" plays).
-        var restart = !_animationKeySet || _animationIcon != icon || _animationIconState != _iconState;
+        var first = !_animationKeySet;
+        var restart = first || _animationIcon != icon || _animationIconState != _iconState;
         _animationKeySet = true;
         _animationIcon = icon;
         _animationIconState = _iconState;
+        if (restart)
+            _animationGlobal = first;
         if (icon == null) {
             DMI = null;
             if (restart)

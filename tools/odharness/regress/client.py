@@ -1746,14 +1746,22 @@ def run_xenofx(case, golden):
     return fails
 
 
-def conqueror_aura(path):
+def conqueror_grid(path):
+    """tile_grid of one frame (the same for all frames of a film)"""
+    from PIL import Image
+    im = Image.open(path).convert("RGB")
+    return tile_grid(im.load(), *im.size, path)
+
+
+def conqueror_aura(path, grid=None):
     """scenes/conqueror: violet px of the test aura at (24,10) (no mob; px -24..64 right, -8..60 up of the tile's
-    bottom-left corner)"""
+    bottom-left corner), and the frame (0-7, None if absent) of the phase.dmi objs: looping at (25,1), play-once
+    at (25,3)"""
     from PIL import Image
     im = Image.open(path).convert("RGB")
     w, h = im.size
     px = im.load()
-    size, centre = tile_grid(px, w, h, path)
+    size, centre = grid or tile_grid(px, w, h, path)
     t = size / 32
     cx, cy = centre(24, 10)
     ox, oy = cx - 16 * t, cy + 16 * t
@@ -1762,7 +1770,17 @@ def conqueror_aura(path):
         for x in range(int(ox - 24 * t), min(w, int(ox + 64 * t))):
             r, g, b = px[x, y]
             n += b > g + 20 and r > g + 5
-    return n
+
+    def phase(ty):
+        r, g, b = px[centre(25, ty)]
+        return round(r / 30) - 1 if g > 150 and b < 100 else None
+
+    return n, phase(1), phase(3)
+
+
+def phase_starts(frames):
+    """The first frame of each run of a phase obj that was absent before it"""
+    return [k for prev, k in zip(frames, frames[1:]) if prev is None and k is not None]
 
 
 def run_conqueror(case, golden):
@@ -1770,7 +1788,11 @@ def run_conqueror(case, golden):
     each turn of the mob sets a new icon_state. BYOND keeps the live particles with their old image (they fade over
     their 0.3 s life), so the aura never goes out (BYOND film: 619 or more violet px, mean 802, a frame at the test aura, which
     turns west / north each 0.5 s). OD made a new simulation for the new values: all particles went at once, then
-    nothing for 0.1 s (0 px) at each turn."""
+    nothing for 0.1 s (0 px) at each turn.
+    T78 Domination: BYOND runs a looping icon state of a new obj on one clock for all atoms (an obj made each 0.7 s
+    with an 8-frame state of 0.1 s frames showed first frames 6 5 5 3 2 and 2 1 0, film; also with a new colour
+    each time); a play-once state starts at frame 0 (0 0 0). OD started each new obj at frame 0: TGMC's Domination
+    and its reappearance (looping states) did not match BYOND's frames."""
     p = Probe("odprobe")
     odh("scene", case, 816, 540, "--od-only", "--wait", 0, "--cvar", p.cvar)
     try:
@@ -1781,20 +1803,30 @@ def run_conqueror(case, golden):
         dump_dir = p.dir / "framedump"
         for f in dump_dir.glob("*.png"):
             f.unlink()
-        p.framedump(80, 80)  # 1.3 s: two or three turns
+        p.framedump(200, 200)  # 1.7 s at about 120 frames a second: three turns, two or three phase objs
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
     frames = sorted(dump_dir.glob("*.png"))
     if len(frames) < 20:
         return [f"{case}: {len(frames)} frames filmed"]
     try:
-        counts = [conqueror_aura(f) for f in frames]
+        grid = conqueror_grid(frames[0])
+        rows = [conqueror_aura(f, grid) for f in frames]
     except ValueError as e:
         return [f"{case}: {e}"]
-    print(f"  {case}: {len(frames)} frames, aura violet px min {min(counts)} mean {sum(counts) / len(counts):.0f}")
+    counts = [r[0] for r in rows]
+    loops, onces = phase_starts([r[1] for r in rows]), phase_starts([r[2] for r in rows])
+    print(f"  {case}: {len(frames)} frames, aura violet px min {min(counts)} mean {sum(counts) / len(counts):.0f}; "
+          f"first frames of new objs: looping {loops}, play-once {onces}")
+    fails = []
     if min(counts) < 400:
-        return [f"{case}: the aura went down to {min(counts)} violet px at a turn, BYOND 619 or more"]
-    return []
+        fails.append(f"{case}: the aura went down to {min(counts)} violet px at a turn, BYOND 619 or more")
+    if len(loops) < 2 or not any(loops):
+        fails.append(f"{case}: new objs with a looping state start at frames {loops}, BYOND at the shared clock's "
+                     f"(one less each 0.7 s)")
+    if not onces or any(onces):
+        fails.append(f"{case}: new objs with a play-once state start at frames {onces}, BYOND at 0")
+    return fails
 
 
 def run_holdframes(case, golden):
