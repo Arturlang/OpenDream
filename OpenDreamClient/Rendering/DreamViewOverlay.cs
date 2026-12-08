@@ -1067,9 +1067,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         //underlays - colour, alpha, and transform are inherited, but filters aren't
         //underlays are sorted in reverse order to overlays
-        var underlays = InFloatLayerOrder(icon.Underlays, reverse: true);
-        foreach (DreamIcon underlay in underlays) {
-            if (underlay.Appearance == null)
+        var underlayOrder = FloatLayerOrder(icon.Underlays, reverse: true);
+        var underlayCount = underlayOrder?.Count ?? icon.Underlays.Count;
+        for (var n = 0; n < underlayCount; n++) {
+            var underlay = underlayOrder != null ? underlayOrder[n] : icon.Underlays.ElementAtOrDefault(underlayCount - 1 - n);
+            if (underlay?.Appearance == null)
                 continue;
 
             tieBreaker++;
@@ -1098,8 +1100,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
         current.TieBreaker = tieBreaker;
 
         //overlays - colour, alpha, and transform are inherited, but filters aren't
-        foreach (DreamIcon overlay in InFloatLayerOrder(icon.Overlays, reverse: false)) {
-            if (overlay.Appearance == null)
+        var overlayOrder = FloatLayerOrder(icon.Overlays, reverse: false);
+        var overlayCount = overlayOrder?.Count ?? icon.Overlays.Count;
+        for (var n = 0; n < overlayCount; n++) {
+            var overlay = overlayOrder != null ? overlayOrder[n] : icon.Overlays.ElementAtOrDefault(n);
+            if (overlay?.Appearance == null)
                 continue;
 
             tieBreaker++;
@@ -1202,6 +1207,17 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// the places they hold, -28 before -21 before -1, as BYOND; the others keep their places. Their tie-breakers come
     /// in this order. TGMC dresses a mob before it adds the body at -28: in list order the body hid gloves and boots.
     /// </summary>
+    private static List<DreamIcon>? FloatLayerOrder(List<DreamIcon> icons, bool reverse) {
+        // Null: list order (reversed). Most icons have no two float layers: no list is made for them.
+        var floats = 0;
+        foreach (var icon in icons) {
+            if (icon.Appearance is { Layer: < 0 } && ++floats == 2)
+                return InFloatLayerOrder(icons, reverse);
+        }
+
+        return null;
+    }
+
     private static List<DreamIcon> InFloatLayerOrder(List<DreamIcon> icons, bool reverse) {
         var ordered = new List<DreamIcon>(icons.Count);
         for (var i = 0; i < icons.Count; i++)
@@ -1456,21 +1472,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
             // A menu asked for this atom's picture: copy the main icon's tile out of the group texture, which goes
             // back to the pool at the end of the frame
-            if (iconMetaData.MainIcon is { MenuSnapshotRequested: true } menuIcon) {
-                menuIcon.MenuSnapshotRequested = false;
-                var tile = menuIcon.DMI?.IconSize ?? new Vector2i(IconSize, IconSize);
-                if (menuIcon.MenuSnapshot == null || menuIcon.MenuSnapshot.Size != tile) {
-                    menuIcon.MenuSnapshot?.Dispose();
-                    menuIcon.MenuSnapshot = _clyde.CreateRenderTarget(tile, new(RenderTargetColorFormat.Rgba8), name: "Menu icon");
-                }
-
-                var groupTexture = iconMetaData.TextureOverride;
-                handle.RenderInRenderTarget(menuIcon.MenuSnapshot, () => {
-                    handle.UseShader(null);
-                    handle.SetTransform(CreateRenderTargetFlipMatrix(tile, -iconMetaData.KeepTogetherPixelOffset));
-                    handle.DrawTextureRect(groupTexture, Box2.FromDimensions(Vector2.Zero, groupTexture.Size));
-                }, Color.Transparent);
-            }
+            if (iconMetaData.MainIcon is { MenuSnapshotRequested: true } menuIcon)
+                TakeMenuSnapshot(handle, iconMetaData, menuIcon);
         }
 
         //Maptext
@@ -1565,10 +1568,32 @@ internal sealed partial class DreamViewOverlay : Overlay {
         DrawParticles(handle, iconMetaData, pixelPosition, renderTargetSize);
     }
 
+    // Apart from DrawIcon: a closure there was made for each sprite drawn
+    private void TakeMenuSnapshot(DrawingHandleWorld handle, RendererMetaData iconMetaData, DreamIcon menuIcon) {
+        menuIcon.MenuSnapshotRequested = false;
+        var tile = menuIcon.DMI?.IconSize ?? new Vector2i(IconSize, IconSize);
+        if (menuIcon.MenuSnapshot == null || menuIcon.MenuSnapshot.Size != tile) {
+            menuIcon.MenuSnapshot?.Dispose();
+            menuIcon.MenuSnapshot = _clyde.CreateRenderTarget(tile, new(RenderTargetColorFormat.Rgba8), name: "Menu icon");
+        }
+
+        var groupTexture = iconMetaData.TextureOverride!;
+        handle.RenderInRenderTarget(menuIcon.MenuSnapshot, () => {
+            handle.UseShader(null);
+            handle.SetTransform(CreateRenderTargetFlipMatrix(tile, -iconMetaData.KeepTogetherPixelOffset));
+            handle.DrawTextureRect(groupTexture, Box2.FromDimensions(Vector2.Zero, groupTexture.Size));
+        }, Color.Transparent);
+    }
+
     private void DrawParticles(DrawingHandleWorld handle, RendererMetaData iconMetaData, Vector2 pixelPosition, Vector2i renderTargetSize) {
         if (iconMetaData.Particles is null)
             return;
 
+        DrawParticleSystem(handle, iconMetaData, pixelPosition, renderTargetSize);
+    }
+
+    // Apart from DrawParticles: its closure is made at the start of the method, also for a sprite with no particles
+    private void DrawParticleSystem(DrawingHandleWorld handle, RendererMetaData iconMetaData, Vector2 pixelPosition, Vector2i renderTargetSize) {
         // The atom's colour, colour matrix and alpha apply to its particles: a TGMC particle holder in a sentinel's
         // vis_contents takes the sentinel's green (T75)
         var particleShader = GetBlendAndColorShader(iconMetaData);
@@ -1585,7 +1610,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         // Particle positions count from the centre of the atom (BYOND), and a transform turns them about it: about
         // the middle of the particle area the particles of a lying TGMC human went tiles away (T74)
-        PerfParticles += iconMetaData.Particles.Draw(handle, CalculateDrawingMatrix(iconMetaData.TransformToApply,
+        PerfParticles += iconMetaData.Particles!.Draw(handle, CalculateDrawingMatrix(iconMetaData.TransformToApply,
             pixelPosition + new Vector2(IconSize / 2f), iconMetaData.Particles.RenderSize, renderTargetSize, Vector2.Zero), tint, Smooth);
         PerfParticleDrawTicks += System.Diagnostics.Stopwatch.GetTimestamp() - start;
         PerfParticleSystems++;
