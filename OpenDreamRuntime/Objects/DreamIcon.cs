@@ -1130,20 +1130,27 @@ public sealed class DreamIconOperationBlendImage : DreamIconOperationBlend {
         if (_blendingState == null)
             return;
 
-        // If any states in the icon have less directions than the one we're blending onto it,
-        // We give them the new directions.
+        // A state with fewer directions than the blend icon gets the missing directions.
+        // As BYOND, a new direction is a copy of the state's south frames (T65: TGMC's 1-dir hair gradient
+        // blended with 4-dir hair was empty on north, east and west).
         foreach (var state in icon.States.Values) {
             foreach (var dir in _blendingState.Directions.Keys) {
-                if (!state.Directions.ContainsKey(dir)) { // Direction doesn't exist, add it
-                    var newFrames = new List<DreamIcon.IconFrame>(state.Frames);
+                if (state.Directions.ContainsKey(dir))
+                    continue;
 
-                    // Create the empty frames
-                    for (int i = 0; i < state.Frames; i++) {
+                if (!state.Directions.TryGetValue(AtomDirection.South, out var southFrames))
+                    southFrames = state.Directions.Values.FirstOrDefault();
+
+                List<DreamIcon.IconFrame> newFrames;
+                if (southFrames != null) {
+                    newFrames = new List<DreamIcon.IconFrame>(southFrames);
+                } else {
+                    newFrames = new List<DreamIcon.IconFrame>(state.Frames);
+                    for (int i = 0; i < state.Frames; i++)
                         newFrames.Add(new(null, new ParsedDMIFrame(), icon.Width, icon.Height));
-                    }
-
-                    state.Directions.Add(dir, newFrames);
                 }
+
+                state.Directions.Add(dir, newFrames);
             }
         }
 

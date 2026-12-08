@@ -1,8 +1,7 @@
 // A blend source that is used again after a change must give its new pixels; a blend made before keeps the old.
 // OD blends an icon with no operations straight from its frames (no copy): the change must end that.
-// Digests 1, 2, 5, 6 and 7 are from BYOND 516.1686. Digests 3 and 4 are OD's, the same before and after the
-// change (2026-12-07): BYOND gives 04a555d3fa4106a23647253debd96dab for both (a 4 dir icon blended onto a 1 dir
-// icon). That gap is older and open.
+// All digests are from BYOND 516.1686. Digests 3 and 4 (a 4 dir icon blended onto a 1 dir icon) match since T65:
+// the new dirs start as the south frame (see BlendAddsDirs.dm).
 
 /proc/blend_source_digest(icon/I)
 	var/list/out = list("[I.Width()]x[I.Height()]")
@@ -49,6 +48,6 @@
 	results += blend_source_digest(H)
 	results += blend_source_digest(J)
 	var/got = jointext(results, " ")
-	var/expected = "ff1f7fadf860cf3a6b9e5b2f2d096c1b ffa479f0a2e8ddb4b644ef3dd2099157 fdfbce274943708f986d7fb552e22671 fdfbce274943708f986d7fb552e22671 8906c8cde00673b8765ae4c15afbf72a 1278ad7871fd024f852bb7741335429c f89d6e9c8393614a34c0f5d7e8f76571"
+	var/expected = "ff1f7fadf860cf3a6b9e5b2f2d096c1b ffa479f0a2e8ddb4b644ef3dd2099157 04a555d3fa4106a23647253debd96dab 04a555d3fa4106a23647253debd96dab 8906c8cde00673b8765ae4c15afbf72a 1278ad7871fd024f852bb7741335429c f89d6e9c8393614a34c0f5d7e8f76571"
 	if(got != expected)
 		CRASH("got [got]")
