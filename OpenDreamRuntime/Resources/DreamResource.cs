@@ -76,6 +76,8 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
         ResourceData = data;
     }
 
+    protected void SetData(byte[] data) => ResourceData = data;
+
     /// <summary>A cache entry with the name of a file: it keeps this data when the file changes or goes</summary>
     public static DreamResource CacheCopy(int id, byte[] data, string? resourcePath) {
         return new DreamResource(id, null, resourcePath) { ResourceData = data };

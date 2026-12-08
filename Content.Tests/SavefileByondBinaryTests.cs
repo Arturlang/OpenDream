@@ -24,6 +24,34 @@ public sealed class SavefileByondBinaryTests {
         Assert.That(SavefileByondBinary.IsByond(ReadOnlySpan<byte>.Empty), Is.False);
     }
 
+    /// <summary>
+    /// The writer gives BYOND's own bytes for the fixtures BYOND wrote in tree order (dirs has free and moved
+    /// blocks; in objects BYOND wrote refs/b/.1 before .0)
+    /// </summary>
+    [TestCase("values"), TestCase("lists"), TestCase("files"), TestCase("tgmc_prefs")]
+    public void WriteGivesByondBytes(string name) {
+        byte[] data = File.ReadAllBytes(Fixture(name));
+        var root = new SaveNode();
+        Assert.That(SavefileByondBinary.Read(data, root).Error, Is.Null);
+        byte[] written = SavefileByondBinary.Write(root);
+        Assert.That(Convert.ToHexString(written), Is.EqualTo(Convert.ToHexString(data)));
+    }
+
+    /// <summary>Write, then read: the same ExportText for every fixture that reads in full</summary>
+    [TestCase("values"), TestCase("lists"), TestCase("dirs"), TestCase("objects"), TestCase("files"), TestCase("tgmc_prefs")]
+    public void WriteReadRoundTrip(string name) {
+        var root = new SaveNode();
+        SavefileByondBinary.Read(File.ReadAllBytes(Fixture(name)), root);
+        var again = new SaveNode();
+        var result = SavefileByondBinary.Read(SavefileByondBinary.Write(root), again);
+        Assert.That(result.Error, Is.Null);
+        Assert.That(result.Unsupported, Is.Empty);
+        Assert.That(SavefileText.Write(again, true), Is.EqualTo(File.ReadAllText(Path.ChangeExtension(Fixture(name), ".txt")).Replace("\r\n", "\n")));
+    }
+
+    private static string Fixture(string name) =>
+        Path.Combine(AppContext.BaseDirectory, "DMProject", "Tests", "Savefile", "byond", name + ".sav");
+
     [Test]
     public void DamagedFilesDoNotThrow() {
         var random = new Random(1);

@@ -25,14 +25,9 @@
 	fdel("bsav_[name]_bad_000.sav")
 	fdel("bsav_[name]_bad_000.txt")
 
-// BYOND writes long lists over more lines. In object("",N) (a list of the same value) BYOND's N is a byte
-// offset in its binary data, OpenDream's the list's number: not compared.
+// Compared as they are: long lists over more lines, and object("",N) with N the byte offset of the list in the binary data
 /proc/bsav_norm(t)
-	t = replacetext(t, ascii2text(13), "")
-	var/regex/R = regex(@"([,(])\n\t+", "g")
-	t = R.Replace(t, "$1")
-	R = regex("object\\(\"\",\\d+\\)", "g")
-	return R.Replace(t, "object(\"\",#)")
+	return replacetext(t, ascii2text(13), "")
 
 /proc/bsav_export(name)
 	var/savefile/S = bsav_open(name)
@@ -100,6 +95,17 @@
 	ASSERT(length(L) == 40 && L["k40"] == 40)
 	del(S)
 
+	// ImportText() of BYOND's text: object("",N) by byte offset, lists over more lines
+	S = new
+	S.ImportText("/", file2text(BSAV_DIR + "lists.txt"))
+	L = S["sameref"]
+	ASSERT(L[1] == L[2] && L[1][1] == 1)
+	L = S["selfref"]
+	ASSERT(L[1] == L && L[2] == 5)
+	L = S["bigassoc"]
+	ASSERT(length(L) == 40 && L["k40"] == 40)
+	del(S)
+
 	S = bsav_open("dirs")
 	ASSERT(S["x/y/z/v"] == 5 && S["x/w"] == 6 && S["p"] == 1 && S["p/c"] == 2)
 	ASSERT(S["with space"] == 2 - 1 && S["\xe9t\xe9"] == 2 && S[".dot"] == 3)
@@ -127,9 +133,9 @@
 
 	S = bsav_open("files")
 	var/f = S["dmi"]
-	ASSERT(isfile(f) && length(f) == 202)
+	ASSERT(isfile(f) && length(f) == 202 && "[f]" == "x.dmi")
 	f = S["txt"]
-	ASSERT(isfile(f) && file2text(f) == "hello file\n")
+	ASSERT(isfile(f) && file2text(f) == "hello file\n" && "[f]" == "a.txt")
 	L = S["list"]
 	ASSERT(isfile(L[1]) && length(L[2]) == 11)
 	del(S)
