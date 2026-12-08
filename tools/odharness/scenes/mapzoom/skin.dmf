@@ -11,3 +11,4 @@ window "mainwindow"
 		anchor1 = 0,0
 		anchor2 = 100,100
 		is-default = true
+		icon-size = 32

@@ -1,7 +1,7 @@
 // MISC-5: the map control's zoom, icon-size, letterbox and zoom-mode. The view is 7x7 tiles (224 px) in a
 // 400x300 map. Grey floor with four 1 px white lines a tile; the eye's tile is red. The client case sets the
 // values by winset. BYOND shots by_*.png (400x300 window, map only): -D ZOOM1, ZOOM2, ICON16, NOLB, BLUR (zoom 1.5),
-// NONE.
+// NONE (these before skin.dmf had icon-size = 32); by_dmf.png with icon-size = 32 in skin.dmf, no winset (as zoom=1).
 
 /world
 	view = 3

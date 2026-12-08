@@ -33,10 +33,6 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         Viewport.ControlName = $"{Window?.Id.Value}.{Id.Value}";
         Viewport.MapControlClipOffset = MapDescriptor.OpenDreamClipOffset.Vector;
         Viewport.MapControlFullSize = MapDescriptor.OpenDreamFullSize.Vector;
-        // icon-size is the old form of zoom: icon pixels on the screen per icon
-        Viewport.MapZoom = MapDescriptor.Zoom.Value > 0 ? MapDescriptor.Zoom.Value
-            : MapDescriptor.IconSize.Value > 0 ? MapDescriptor.IconSize.Value / (float)InterfaceManager.IconSize
-            : 0;
         Viewport.Letterbox = MapDescriptor.Letterbox.Value;
         Viewport.Visible = MapDescriptor.IsVisible.Value;
 
@@ -69,6 +65,13 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         Viewport.ViewportSize = new Vector2i(
             (int)MathF.Round(viewWidth * InterfaceManager.IconSize),
             (int)MathF.Round(viewHeight * InterfaceManager.IconSize));
+
+        // icon-size is the old form of zoom: icon pixels on the screen per icon. Here, not at skin load: the
+        // world's icon size comes later (0 before; a .dmf icon-size gave zoom infinity and a black map).
+        var worldIconSize = InterfaceManager.IconSize;
+        Viewport.MapZoom = MapDescriptor.Zoom.Value > 0 ? MapDescriptor.Zoom.Value
+            : MapDescriptor.IconSize.Value > 0 && worldIconSize > 0 ? MapDescriptor.IconSize.Value / (float)worldIconSize
+            : 0;
     }
 
     protected override Control CreateUIElement() {
