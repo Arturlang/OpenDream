@@ -269,49 +269,5 @@
   }
  ],
  "41 calls": [],
- "41 keys": [],
- "42 menus": [
-  {
-   "items": [
-    "pear",
-    "plum",
-    "banana",
-    "floor"
-   ],
-   "hilite": 2
-  },
-  {
-   "items": [
-    "Alpha",
-    "Another",
-    "Beta",
-    "Gamma"
-   ],
-   "hilite": 0
-  }
- ],
- "42 calls": [],
- "42 keys": [],
- "43 menus": [
-  {
-   "items": [
-    "pear",
-    "plum",
-    "banana",
-    "floor"
-   ],
-   "hilite": 3
-  },
-  {
-   "items": [
-    "Alpha",
-    "Another",
-    "Beta",
-    "Gamma"
-   ],
-   "hilite": 0
-  }
- ],
- "43 calls": [],
- "43 keys": []
+ "41 keys": []
 }

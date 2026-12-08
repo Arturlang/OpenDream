@@ -69,8 +69,13 @@ STEPS = {
     # mouse takes the keys (T31 again, 2026-12-06)
     40: ("{HOVER0:1}{HOVER1:3}g", "mouse on plum's Gamma: g runs Gamma"),
     41: ("{HOVER0:1}{HOVER1:3}a", "mouse on plum's Gamma: a highlights Alpha"),
-    42: ("{HOVER0:1}b", "mouse on plum (its verbs open): b goes to banana"),
-    43: ("{HOVER0:1}{HOVER1:0}{HOVER0:3}f", "mouse back from the verbs to floor: f opens floor's verbs"),
+    # The mouse on an entry whose verbs are open: letters go to the verbs (T31, the user's word of 2026-12-08)
+    42: ("{HOVER0:1}b", "mouse on plum (its verbs open): b runs Beta"),
+    43: ("{HOVER0:1}{HOVER1:0}{HOVER0:3}g", "mouse back from the verbs to floor: g runs floor's Gamma"),
+    44: ("{HOVER0:1}aa", "mouse on plum: a twice highlights Another"),
+    45: ("{HOVER0:1}aa{ENTER}", "mouse on plum: a, a, Enter runs Another"),
+    46: ("{HOVER0:1}t", "mouse on plum: t, no verb; the game's T macro does not run"),
+    47: ("{HOVER0:1}{DOWN}b", "mouse on plum, Down: the verbs close; b opens banana"),
 }
 
 HELD = {"{UP}": 38, "{DOWN}": 40, "{LEFT}": 37, "{RIGHT}": 39}
