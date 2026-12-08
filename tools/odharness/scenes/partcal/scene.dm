@@ -164,6 +164,35 @@
 	color_change = 0.05
 	gradient = list(1, "#f00", 2, "#ff0", "loop")
 
+// TGMC gun_skill.dm /particles/gun_skill/scatter/debuff (King Off-Guard)
+/particles/og
+	count = 30
+	spawning = 3
+	gravity = list(0, -0.03)
+	icon = 'generic_particles.dmi'
+	icon_state = "down_arrow"
+	lifespan = 10
+	fade = 8
+	color = 1
+	color_change = 0.05
+	gradient = list(1, "#f00", 2, "#ff0", "loop")
+	position = generator("sphere", 0, 14, NORMAL_RAND)
+/particles/og/flat
+	position = generator("circle", 0, 14, NORMAL_RAND)
+/particles/og/even
+	position = generator("sphere", 0, 14, UNIFORM_RAND)
+
+/obj/ogmob
+	appearance_flags = KEEP_TOGETHER|TILE_BOUND|PIXEL_SCALE|LONG_GLIDE
+
+/obj/oghold
+	vis_flags = VIS_INHERIT_PLANE
+	appearance_flags = KEEP_APART|TILE_BOUND
+
+/obj/oghold/New(loc, ptype)
+	..()
+	particles = new ptype
+
 /obj/sq
 	icon = 'sq.dmi'
 	icon_state = "sq"
@@ -197,6 +226,31 @@
 	var/obj/p = new(locate(23, 18, 1))
 	hh = new(null, /particles/cal/n2)
 	p.vis_contents += hh
+#elif defined(ZTEST)
+	// Row y=18: the "x" particle (g1) at a fixed z: -5, -0.5, 0, 0.5, 5
+#ifdef ZTEST2
+	var/list/zs = list(-0.9, -1, -1.1, -2, -4)
+#else
+	var/list/zs = list(-5, -0.5, 0, 0.5, 5)
+#endif
+	for(var/j in 1 to 5)
+		var/obj/holder/zh = new(locate(j * 5 - 2, 18, 1), /particles/cal/g1)
+		zh.particles.position = generator("box", list(-44, -44, zs[j]), list(44, 44, zs[j]), UNIFORM_RAND)
+#elif defined(OFFGUARD)
+	// Row y=18: TGMC Off-Guard (gun_skill scatter debuff) as it is, then one thing changed each
+	new /obj/holder(locate(3, 18, 1), /particles/og)
+	new /obj/holder(locate(8, 18, 1), /particles/og/flat)
+	var/obj/ogmob/m = new(locate(13, 18, 1))
+	var/obj/oghold/oh = new(null, /particles/og)
+	m.vis_contents += oh
+	m = new(locate(18, 18, 1))
+	oh = new(null, /particles/og)
+	oh.appearance_flags = KEEP_APART
+	m.vis_contents += oh
+	// The last one over turfs with no icon: are particles with z below 0 behind the turf, or not drawn?
+	for(var/turf/t in block(locate(21, 16, 1), locate(25, 20, 1)))
+		t.icon = null
+	new /obj/holder(locate(23, 18, 1), /particles/og)
 #else
 	// Row y=18: the "x" icon with one var each
 	var/list/row18 = list(/particles/cal/g1/h1, /particles/cal/g1/h2, /particles/cal/g1/h3, /particles/cal/g1/h4, /particles/cal/g1/h5)

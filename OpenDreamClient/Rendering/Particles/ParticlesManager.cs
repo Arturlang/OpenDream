@@ -217,13 +217,15 @@ public sealed class ParticleSystem {
     /// <returns>The count of particles drawn</returns>
     public int Draw(DrawingHandleWorld handle, Matrix3x2 transform, Color tint, Func<Texture, Texture>? smooth = null) {
         // Live particles by z, lower first; equal z in slot order. Most systems (flat ones) are in order already.
+        // BYOND does not draw a particle with z below -1 (scenes/partcal -D ZTEST -D ZTEST2: z -1 drawn, -1.1 not; TGMC's
+        // Off-Guard, position generator("sphere", 0, 14, NORMAL_RAND), loses about 40% of its particles; MISC-31).
         if (_order.Length < _particles.Length)
             _order = new int[_particles.Length];
         var count = 0;
         var inOrder = true;
         for (var i = 0; i < _particles.Length; i++) {
             ref var p = ref _particles[i];
-            if (p is not { Active: true, Texture: not null })
+            if (p is not { Active: true, Texture: not null } || p.Position.Z < -1f)
                 continue;
 
             if (count > 0 && p.Position.Z < _particles[_order[count - 1]].Position.Z)
@@ -243,10 +245,11 @@ public sealed class ParticleSystem {
             var step = p.TickTime / TickSeconds;
             var at = new Vector2(p.Position.X + p.Velocity.X * step, p.Position.Y + p.Velocity.Y * step);
             var size = p.Texture!.Size;
-            // BYOND draws a particle with no scale and no turn on whole pixels, sharp; a scaled or turned one
-            // bilinear and fainter (scenes/partcal, MISC-31)
+            // BYOND draws a still particle with no scale, no turn and z 0 on whole pixels, sharp; a scaled, turned,
+            // moving or z-placed one bilinear and fainter (scenes/partcal, MISC-31)
             var plain = MathF.Abs(p.Scale.X - 1f) < 0.001f && MathF.Abs(p.Scale.Y - 1f) < 0.001f &&
-                        MathF.Abs(p.Rotation % 360f) < 0.001f;
+                        MathF.Abs(p.Rotation % 360f) < 0.001f && p.Position.Z == 0f &&
+                        p.Velocity.X == 0f && p.Velocity.Y == 0f;
             var texture = p.Texture;
             if (plain)
                 at = new Vector2(MathF.Round(at.X), MathF.Round(at.Y));

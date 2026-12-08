@@ -1329,7 +1329,7 @@ def xenofx_metrics(paths, tiles_y=15):
     """Pixel counts of each effect of scenes/xenofx in shots of it (OD frames or the BYOND shot). The tile grid is
     found by the floor tiles' edge colour (70, 70, 80): their left and bottom pixel rows."""
     from PIL import Image
-    m = {k: 0 for k in ("yellow", "red", "lilac", "lilac_high", "white", "near", "far", "purple_q", "purple",
+    m = {k: 0 for k in ("yellow", "red", "lilac", "lilac_high", "white", "near", "far", "purple_q", "purple", "below",
                         "fire_purple")}
     quads = [0, 0, 0, 0]
     for path in paths:
@@ -1373,6 +1373,10 @@ def xenofx_metrics(paths, tiles_y=15):
             if r > 70 and b > 120 and g < 0.6 * b and b > r:
                 m["purple"] += 1
                 quads[(x > cx) + 2 * (y > cy)] += 1
+        cx, cy = centre(3, 8)  # MISC-31: white squares at z -5: BYOND draws none
+        for _, _, (r, g, b) in box(cx, cy, -40 * t, -40 * t, 40 * t, 40 * t):
+            if min(r, g, b) > 120:
+                m["below"] += 1
         cx, cy = centre(15, 4)  # red flamer fire: no purple
         for _, _, (r, g, b) in box(cx, cy, -40 * t, -48 * t, 40 * t, 80 * t):
             if r > 50 and b > 50 and b > g + 30 and r > g + 30:
@@ -1614,6 +1618,8 @@ def run_xenofx(case, golden):
         fails.append(f"{case}: MISC-31 bulwark: {m['purple'] / n:.0f} purple px a frame, BYOND 484")
     if m["near"] > 375 * n:
         fails.append(f"{case}: MISC-31 toxin: {m['near'] / n:.0f} green px a frame on the lying bodies, BYOND 250")
+    if m["below"] > n:
+        fails.append(f"{case}: MISC-31 particles at z -5 drawn ({m['below']} white px), BYOND draws none")
     return fails
 
 

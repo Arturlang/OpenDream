@@ -172,6 +172,15 @@
 	if(set_color != "red")
 		color = set_color
 
+// MISC-31: BYOND draws no particle with z below -1 (scenes/partcal -D ZTEST). White squares at z -5 at (3,8): none.
+/particles/below
+	icon = 'generic_particles.dmi'
+	icon_state = "square"
+	count = 20
+	spawning = 2
+	lifespan = 10
+	position = generator(GEN_BOX, list(-20, -20, -5), list(20, 20, -5))
+
 /proc/dummy(x, y, type = /obj/dummy)
 	return new type(locate(x, y, 1))
 
@@ -180,6 +189,8 @@
 	new /obj/holder(null, /particles/gun_skill/scatter/debuff, dummy(3, 12))
 	new /obj/holder(null, /particles/gun_skill/accuracy/debuff, dummy(6, 12))
 	new /obj/holder(null, /particles/zero_form, dummy(9, 12))
+	var/obj/below = new(locate(3, 8, 1))
+	below.particles = new /particles/below
 
 	// Sentinel after a drain sting with Toxic Slash on: X.color = "#7FFF00"
 	var/obj/dummy/xeno/sentinel = dummy(12, 12, /obj/dummy/xeno)
