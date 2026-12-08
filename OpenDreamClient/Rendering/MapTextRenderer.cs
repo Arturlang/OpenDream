@@ -189,7 +189,20 @@ public sealed class MapTextRenderer {
 
     private readonly record struct TextOutline(Color Color, int Size);
 
+    /// An icon in the text (BYOND's "\icon[x]": &lt;IMG CLASS=icon SRC=[ref] ICONSTATE='state'&gt;), drawn at its own size
+    private readonly record struct MapIcon(AtlasTexture Texture, int Width, int Height);
+
+    /// The text of an img node: one rune that the layout reads as the node's icon
+    private const char IconChar = (char)0xFFFC;
+    private static readonly string IconText = IconChar.ToString();
+
+    /// Icon files by resource id; null while one loads
+    private readonly Dictionary<int, DMIResource?> _iconFiles = new();
+    private readonly Dictionary<int, List<Action>> _iconWaiters = new();
+
     private sealed class MapTextContext {
+        /// The icon of the last img node, for its IconChar
+        public MapIcon? Icon;
         public readonly MarkupDrawingContext Drawing = new();
         public readonly Stack<TextOutline?> Outline = new();
         /// Inherited font-family, so a nested span that only sets font-size keeps the face.
@@ -231,6 +244,153 @@ public sealed class MapTextRenderer {
         return new Vector2i((int)MathF.Ceiling(width), height);
     }
 
+    /// <summary>
+    /// As <see cref="Measure"/>, after the fonts and icon files of the text are loaded (at most 3 s), so the size is
+    /// the one it is drawn at, as on BYOND. Runechat measures each message before it shows it; the first one was
+    /// measured in the default face (Grand9K Pixel not loaded yet) and with no icons.
+    /// </summary>
+    public void MeasureWhenReady(string maptext, int maxWidth, Action<Vector2i> done) {
+        // This first measure also asks for the fonts and icon files
+        var size = Measure(maptext, maxWidth);
+        var missing = new List<int>();
+        if (maptext.Contains("<img", StringComparison.OrdinalIgnoreCase)) {
+            var message = new FormattedMessage();
+            HtmlParser.Parse(StringFormatDecoder.RemoveFormatting(maptext), message);
+            foreach (var node in message) {
+                if (node.Name == "img" && TryGetIconFileId(node, out var id) &&
+                    _iconFiles.TryGetValue(id, out var file) && file == null && !missing.Contains(id))
+                    missing.Add(id);
+            }
+        }
+
+        var fontsPending = FontsPending;
+        if (missing.Count == 0 && !fontsPending) {
+            done(size);
+            return;
+        }
+
+        var left = missing.Count + (fontsPending ? 1 : 0);
+        var answered = false;
+        void Answer() {
+            if (answered)
+                return;
+            answered = true;
+            done(Measure(maptext, maxWidth));
+        }
+
+        void Loaded() {
+            if (--left == 0)
+                Answer();
+        }
+
+        foreach (var id in missing) {
+            if (!_iconWaiters.TryGetValue(id, out var waiters))
+                _iconWaiters[id] = waiters = new List<Action>();
+            waiters.Add(Loaded);
+        }
+
+        if (fontsPending)
+            _fontWaiters.Add(Loaded);
+        Robust.Shared.Timing.Timer.Spawn(3000, Answer);
+    }
+
+    /// A font family asked for and not found or loaded yet
+    private bool FontsPending => _fontFamiliesRequested.Count > _fontFamilies.Count;
+
+    private readonly List<Action> _fontWaiters = new();
+
+    private void FontFamilyDone() {
+        if (FontsPending || _fontWaiters.Count == 0)
+            return;
+
+        var waiters = _fontWaiters.ToArray();
+        _fontWaiters.Clear();
+        foreach (var waiter in waiters)
+            waiter();
+    }
+
+    private static bool TryGetIconFileId(MarkupNode node, out int id) {
+        id = 0;
+        if (!node.Attributes.TryGetValue("src", out var src) || src.StringValue is not { } text)
+            return false;
+
+        var span = text.AsSpan().Trim();
+        if (span.Length > 2 && span[0] == '[' && span[^1] == ']')
+            span = span[1..^1];
+        if (!span.StartsWith("0x".AsSpan()) ||
+            !uint.TryParse(span[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var iconRef))
+            return false;
+
+        // The low 24 bits of a resource ref are its id
+        id = (int)(iconRef & 0xFFFFFF);
+        return iconRef != 0;
+    }
+
+    private void RequestIconFile(int id) {
+        if (_iconFiles.ContainsKey(id))
+            return;
+
+        _iconFiles[id] = null;
+        _dreamResourceManager.LoadResourceAsync<DMIResource>(id, dmi => {
+            _iconFiles[id] = dmi;
+            DreamViewOverlay.RequestRedraw();
+            if (_iconWaiters.Remove(id, out var waiters)) {
+                foreach (var waiter in waiters)
+                    waiter();
+            }
+        });
+    }
+
+    /// The icon an img node draws: its file's state (ICONSTATE, else ""), dir (ICONDIR, else south) and frame
+    /// (ICONFRAME from 1, else the first). Null when there is none or the file is not loaded yet.
+    private MapIcon? GetIcon(MarkupNode node) {
+        if (!TryGetIconFileId(node, out var id))
+            return null;
+        if (!_iconFiles.TryGetValue(id, out var dmi)) {
+            RequestIconFile(id);
+            return null;
+        }
+
+        if (dmi?.GetState(GetAttribute(node, "iconstate") ?? string.Empty) is not { } state)
+            return null;
+
+        var dir = AtomDirection.South;
+        if (GetAttribute(node, "icondir") is { } dirText)
+            dir = ParseDir(dirText);
+
+        var frames = state.GetFrames(dir);
+        if (frames.Length == 0)
+            return null;
+
+        var frame = 0;
+        if (GetAttribute(node, "iconframe") is { } frameText && int.TryParse(frameText, out var f))
+            frame = Math.Clamp(f - 1, 0, frames.Length - 1);
+
+        var texture = frames[frame];
+        return new MapIcon(texture, (int)texture.Width, (int)texture.Height);
+    }
+
+    private static string? GetAttribute(MarkupNode node, string name) {
+        return node.Attributes.TryGetValue(name, out var value) ? value.StringValue : null;
+    }
+
+    private static AtomDirection ParseDir(string text) {
+        text = text.Trim();
+        if (int.TryParse(text, out var number))
+            return (AtomDirection)number;
+
+        return text.ToUpperInvariant() switch {
+            "NORTH" => AtomDirection.North,
+            "EAST" => AtomDirection.East,
+            "WEST" => AtomDirection.West,
+            "NORTHEAST" => AtomDirection.Northeast,
+            "NORTHWEST" => AtomDirection.Northwest,
+            "SOUTHEAST" => AtomDirection.Southeast,
+            "SOUTHWEST" => AtomDirection.Southwest,
+            _ => AtomDirection.South
+        };
+    }
+
     // TODO: This is probably unoptimal and could cache a lot of things between frames
     public void RenderToTarget(DrawingHandleWorld handle, IRenderTexture texture, string maptext) {
         handle.RenderInRenderTarget(texture, () => {
@@ -242,7 +402,7 @@ public sealed class MapTextRenderer {
             var (_, lineBreaks) = ProcessWordWrap(message, texture.Size.X);
             var alignment = GetTextAlignment(message);
             var lineWidths = GetLineWidths(message, lineBreaks);
-            var (height, baseLines) = GetLineBaselines(message, lineBreaks);
+            var (height, baseLines) = GetLineBaselines(message, lineBreaks, drawing: true);
             // The text block is at the bottom of the box; valign moves it up. Whole pixels, so letters stay sharp.
             var lift = MathF.Floor((texture.Size.Y - height) * GetVerticalAlignment(message));
 
@@ -290,6 +450,31 @@ public sealed class MapTextRenderer {
                         var y = currentLine < baseLines.Count ? baseLines[currentLine] : baseLines[^1];
                         baseLine = new(GetAlignedX(texture.Size.X, lineWidths, currentLine, alignment), y + lift);
                         lineBreakIndex += 1;
+                    }
+
+                    // An icon stands on the baseline and takes the text's outline, as on BYOND
+                    if (rune.Value == IconChar && context.Icon is { } icon) {
+                        var box = new Box2(baseLine.X, baseLine.Y, baseLine.X + icon.Width, baseLine.Y + icon.Height);
+                        if (pass == 1) {
+                            handle.DrawTextureRect(icon.Texture, box, Color.White);
+                        } else if (outline is { } iconOutline) {
+                            var outlineColor = Color.ToSrgb(iconOutline.Color);
+                            var cornerColor = Color.ToSrgb(iconOutline.Color.WithAlpha(iconOutline.Color.A * 0.5f));
+                            for (var y = -iconOutline.Size; y <= iconOutline.Size; y++) {
+                                for (var x = -iconOutline.Size; x <= iconOutline.Size; x++) {
+                                    if (x == 0 && y == 0)
+                                        continue;
+
+                                    var corner = Math.Abs(x) == iconOutline.Size && Math.Abs(y) == iconOutline.Size;
+                                    handle.DrawTextureRect(icon.Texture, box.Translated(new Vector2(x, y)),
+                                        corner ? cornerColor : outlineColor);
+                                }
+                            }
+                        }
+
+                        baseLine.X += icon.Width;
+                        globalBreakCounter += 1;
+                        continue;
                     }
 
                     var metric = font.GetCharMetrics(rune, Scale);
@@ -462,7 +647,10 @@ public sealed class MapTextRenderer {
                     lineBreakIndex += 1;
                 }
 
-                if (font.TryGetCharMetrics(rune, Scale, out var metric)) {
+                if (rune.Value == IconChar && context.Icon is { } icon) {
+                    result[^1] += icon.Width;
+                    trailing = 0;
+                } else if (font.TryGetCharMetrics(rune, Scale, out var metric)) {
                     result[^1] += metric.Advance;
                     trailing = Rune.IsWhiteSpace(rune) ? trailing + metric.Advance : 0;
                 }
@@ -482,13 +670,17 @@ public sealed class MapTextRenderer {
     /// As BYOND: the first baseline is an ascent below the top, the next baseline is half of the two line heights
     /// below it, and the block ends a descent below the last baseline, so g, p and y are not cut.
     /// </summary>
-    private (int Height, List<float> BaseLines) GetLineBaselines(FormattedMessage message, IReadOnlyList<int> lineBreaks) {
+    private (int Height, List<float> BaseLines) GetLineBaselines(FormattedMessage message, IReadOnlyList<int> lineBreaks,
+        bool drawing = false) {
         var context = CreateContext();
         var lines = new List<(float Height, float Ascent, float Descent)>();
         (float Height, float Ascent, float Descent)? current = null;
         (float Height, float Ascent, float Descent)? breakFont = null; // for a line with no text
         var lineBreakIndex = 0;
         var globalBreakCounter = 0;
+        // The tallest icon of each line (0: none)
+        List<float>? icons = null;
+        var lineIcon = 0f;
 
         foreach (var node in message) {
             var text = ProcessNode(node, context);
@@ -499,7 +691,16 @@ public sealed class MapTextRenderer {
 
             foreach (var rune in text.EnumerateRunes()) {
                 if (lineBreakIndex < lineBreaks.Count && lineBreaks[lineBreakIndex] == globalBreakCounter) {
-                    lines.Add(current ?? breakFont ?? metrics);
+                    // A line of icons only has no ascent or descent of a font (BYOND: an icon alone is as tall as it)
+                    lines.Add(current ?? breakFont ?? (lineIcon > 0 ? (0, 0, 0) : metrics));
+                    if (icons != null || lineIcon > 0) {
+                        icons ??= new List<float>();
+                        while (icons.Count < lines.Count - 1)
+                            icons.Add(0);
+                        icons.Add(lineIcon);
+                    }
+
+                    lineIcon = 0;
                     current = null;
                     breakFont = null;
                     lineBreakIndex += 1;
@@ -511,27 +712,61 @@ public sealed class MapTextRenderer {
                     continue;
                 }
 
+                if (rune.Value == IconChar && context.Icon is { } icon) {
+                    lineIcon = MathF.Max(lineIcon, icon.Height);
+                    continue;
+                }
+
                 if (current is not { } line || metrics.Height > line.Height)
                     current = metrics;
             }
         }
 
-        lines.Add(current ?? breakFont ??
-                  (LineHeightOf(DefaultFont, context), DefaultFont.GetAscent(Scale), DefaultFont.GetDescent(Scale)));
+        lines.Add(current ?? breakFont ?? (lineIcon > 0 ? (0, 0, 0) :
+                  (LineHeightOf(DefaultFont, context), DefaultFont.GetAscent(Scale), DefaultFont.GetDescent(Scale))));
+        if (icons != null || lineIcon > 0) {
+            icons ??= new List<float>();
+            while (icons.Count < lines.Count - 1)
+                icons.Add(0);
+            icons.Add(lineIcon);
+        }
+
         // Breaks after the last rune (a trailing <br> that wraps nothing) still make lines
-        while (lines.Count < lineBreaks.Count + 1)
+        while (lines.Count < lineBreaks.Count + 1) {
             lines.Add(lines[^1]);
+            icons?.Add(0);
+        }
 
         // Baselines down from the top, on whole pixels so the letters stay sharp
         var fromTop = new List<float>(lines.Count);
         var baseLine = lines[0].Ascent;
-        fromTop.Add(baseLine);
-        for (var i = 1; i < lines.Count; i++) {
-            baseLine += (lines[i - 1].Height + lines[i].Height) / 2;
-            fromTop.Add(MathF.Floor(baseLine + 0.5f));
+        if (icons != null) {
+            // An icon taller than the text's ascent pushes its line down by the difference; the gap below its
+            // line grows by that times the line-height (BYOND 516: Grand9K Pixel and Spess Font, line-height
+            // normal, 1.0 and 1.4). Baselines go down to whole pixels.
+            baseLine += IconExtra(0);
+            fromTop.Add(baseLine);
+            for (var i = 1; i < lines.Count; i++) {
+                var above = lines[i - 1].Ascent > 0 ? lines[i - 1].Height / lines[i - 1].Ascent : 1f;
+                baseLine = MathF.Floor(baseLine + (lines[i - 1].Height + lines[i].Height) / 2 + IconExtra(i) +
+                                       (above - 1) * IconExtra(i - 1) + 0.01f);
+                fromTop.Add(baseLine);
+            }
+        } else {
+            fromTop.Add(baseLine);
+            for (var i = 1; i < lines.Count; i++) {
+                baseLine += (lines[i - 1].Height + lines[i].Height) / 2;
+                fromTop.Add(MathF.Floor(baseLine + 0.5f));
+            }
         }
 
+        float IconExtra(int i) => MathF.Max(0, icons![i] - lines[i].Ascent);
+
         var height = (int)MathF.Ceiling(fromTop[^1] + lines[^1].Descent);
+        // BYOND draws the gap below a last line with a tall icon too, but MeasureText leaves it out (Spess Font,
+        // line-height 1.4: a 9 px icon 1 px higher, a 16 px icon 4 px)
+        if (drawing && icons != null && lines[^1].Ascent > 0)
+            height += (int)MathF.Floor((lines[^1].Height / lines[^1].Ascent - 1) * IconExtra(lines.Count - 1) + 0.01f);
         var baseLines = new List<float>(lines.Count);
         foreach (var y in fromTop)
             baseLines.Add(height - y);
@@ -555,8 +790,15 @@ public sealed class MapTextRenderer {
 
     private string ProcessNode(MarkupNode node, MapTextContext context) {
         // If a nodes name is null it's a text node.
-        if (node.Name == null)
+        if (node.Name == null) {
+            context.Icon = null;
             return node.Value.StringValue ?? "";
+        }
+
+        if (node.Name == "img") {
+            context.Icon = node.Closing ? null : GetIcon(node);
+            return context.Icon == null ? "" : IconText;
+        }
 
         // <u> is the tag SS13 reaches for when a clickable maptext button is hovered,
         // so it has to nest and inherit like any other styled element rather than being
@@ -802,6 +1044,7 @@ public sealed class MapTextRenderer {
     private void TryCandidate(string family, List<string> candidates, int index) {
         if (index >= candidates.Count) {
             _fontFamilies[family] = null; // Nothing matched; stay on the default face
+            FontFamilyDone();
             Sawmill.Debug($"No font resource found for maptext font-family \"{family}\"");
             return;
         }
@@ -825,6 +1068,8 @@ public sealed class MapTextRenderer {
                     DreamViewOverlay.RequestRedraw();
                     Sawmill.Warning($"Failed to load maptext font \"{family}\" from {path}: {e.Message}");
                 }
+
+                FontFamilyDone();
             }),
             () => TryCandidate(family, candidates, index + 1));
     }
@@ -943,6 +1188,13 @@ public sealed class MapTextRenderer {
 
                 if (ProcessRune(rune, out breakLine))
                     continue;
+
+                // An icon is a letter of its word: no break next to it but at a space
+                if (rune.Value == IconChar && context.Icon is { } icon) {
+                    if (ProcessMetric(new CharMetrics(0, icon.Height, icon.Width, icon.Width, icon.Height), out breakLine))
+                        return (TotalHeight(), lineBreaks);
+                    continue;
+                }
 
                 // Uh just skip unknown characters I guess.
                 if (!font.TryGetCharMetrics(rune, Scale, out var metrics))

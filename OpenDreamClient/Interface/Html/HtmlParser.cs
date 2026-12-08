@@ -323,6 +323,11 @@ public static class HtmlParser {
                 // so dropping this attribute threw away the font, colour and alignment of
                 // every runechat message.
                 case "class":
+                // An icon in maptext: <IMG CLASS=icon SRC=[ref] ICONSTATE='state'>
+                case "src":
+                case "iconstate":
+                case "icondir":
+                case "iconframe":
                     parameter = new(attributeTextValue);
                     break;
                 default:

@@ -2828,6 +2828,85 @@ def map_grid(png, zoom, floor):
              for x in range(w)] for y in range(h)]
 
 
+MTI_MSGS = {"emote": (2, 9), "radio_lang": (6, 9), "tgmc": (2, 7), "between": (6, 7), "big": (2, 5), "wrap": (6, 5),
+            "null": (2, 3), "badstate": (6, 3), "only": (2, 1), "small": (6, 1), "emotewrap": (10, 9),
+            "bigwrap": (10, 5), "after": (10, 1), "br": (2, 11), "brtext": (6, 11), "bigfirst": (10, 11),
+            "emotewrapplain": (10, 7), "bigline2": (10, 3), "smallplain": (2, 13), "emoteplain": (6, 13),
+            "smallbig": (10, 13)}
+MTI_COLOURS = {"radio": (0xfc, 0xb5, 0x01), "lang": (0x30, 0xc0, 0x30), "text": (0xc9, 0xa0, 0xf0),
+               "emotetext": (0xa0, 0xc0, 0xf0), "white": (0xff, 0xff, 0xff)}
+
+
+def maptexticon_boxes(png):
+    """scenes/maptexticon (map zoom 1, floor 303840): per message (MTI_MSGS: its tile), the box of each colour of
+    MTI_COLOURS in map px, x from the maptext box's left edge (tile left - 40), y up from the tile bottom."""
+    from PIL import Image
+    floor = (0x30, 0x38, 0x40)
+    im = Image.open(png).convert("RGB")
+    px = im.load()
+    w, h = im.size
+    ys = [y for y in range(h) if px[w // 2, y] == floor]
+    if not ys:
+        return None
+    left = min((x for x in range(w) if px[x, ys[0] + 2] == floor), default=None)
+    if left is None:
+        return None
+    bottom = max(ys) + 1
+    res = {}
+    for tag, (tx, ty) in MTI_MSGS.items():
+        bx0, by0 = left + (tx - 1) * 32 - 40, bottom - (ty - 1) * 32
+        found = {}
+        for yy in range(max(0, by0 - 40), by0):
+            for xx in range(max(0, bx0), min(w, bx0 + 112)):
+                c = px[xx, yy]
+                for name, ref in MTI_COLOURS.items():
+                    if all(abs(a - b) <= 10 for a, b in zip(c, ref)):
+                        mx, my = xx - bx0, by0 - 1 - yy
+                        b = found.get(name)
+                        found[name] = (mx, my, mx, my) if b is None else (
+                            min(b[0], mx), min(b[1], my), max(b[2], mx), max(b[3], my))
+        res[tag] = found
+    return res
+
+
+def run_maptexticon(case, golden):
+    """BUBBER-5 (/tg/ and TGMC runechat put "\\icon[...]" in maptext: emote, radio and language icons; scenes/
+    maptexticon, BYOND 516 shot byond.png, map zoom 1; MeasureText results in golden/client_maptexticon.json). Each
+    message's icon and text boxes (maptexticon_boxes) must be BYOND's, and each MeasureText height (and the width of
+    the ones with no width limit). OD wrote nothing for \\icon of an image or /icon and drew no img in maptext: no
+    icons, and MeasureText without them. "br" (an icon, then <br>: BYOND keeps one line) is not checked."""
+    want = maptexticon_boxes(SCENES / case / "byond.png")
+    want_measure = json.loads((HERE / "golden" / f"client_{case}.json").read_text("utf-8"))["measure"]
+    log = SCENES / case / "measure.txt"
+    log.unlink(missing_ok=True)
+    odh("scene", case, 640, 480, "--od-only", "--wait", 1)
+    deadline = time.time() + 15
+    text = ""
+    while time.time() < deadline and f"MEASURE {list(want_measure)[-1]} " not in text:
+        text = log.read_text("utf-8", "replace") if log.exists() else ""
+        time.sleep(0.1)
+    got_measure = dict(re.findall(r"^MEASURE (\S+) (\S+)$", text, re.M))
+    fails = []
+    for tag, size in want_measure.items():
+        g = got_measure.get(tag)
+        wide = tag.startswith("twin_")  # no width limit: BYOND gives the width (with one it gives the limit)
+        if g is None or (g if wide else g.split("x")[1]) != (size if wide else size.split("x")[1]):
+            fails.append(f"{case}: MeasureText {tag} {g}, BYOND {size}")
+    # The icon files come after the text: shoot until the boxes are BYOND's (4 s at most)
+    deadline = time.time() + 4
+    while True:
+        odh("shot", case, "od", "--scene")
+        got = maptexticon_boxes(OUT / f"scene_{case}_od.png") or {}
+        bad = [t for t in MTI_MSGS if t != "br" and got.get(t) != want[t]]
+        if not bad or time.time() > deadline:
+            break
+        time.sleep(0.3)
+    print(f"  {case}: {len(MTI_MSGS) - 1 - len(bad)} of {len(MTI_MSGS) - 1} messages as BYOND, "
+          f"{len(want_measure) - len(fails)} of {len(want_measure)} MeasureText results")
+    fails += [f"{case}: {t} boxes {got.get(t)}, BYOND {want[t]}" for t in bad]
+    return fails
+
+
 def run_heightfx(case, golden):
     """BUBBER-3 (tg human height, scenes/heightfx; BYOND 516 shot byond.png, map zoom 3): body parts and jumpsuit
     are overlays with displace filters whose map is an /icon from cut.dmi (one 32x32 frame). Per human (medium,
@@ -6462,7 +6541,7 @@ CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": 
          "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus,
          "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
          "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
-         "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "bubberchat": run_bubberchat, "heightfx": run_heightfx, "ktshadow": run_ktshadow, "mugshot": run_mugshot,
+         "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "bubberchat": run_bubberchat, "maptexticon": run_maptexticon, "heightfx": run_heightfx, "ktshadow": run_ktshadow, "mugshot": run_mugshot,
          "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar,
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,

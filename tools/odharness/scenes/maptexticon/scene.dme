@@ -1,0 +1,5 @@
+// BUBBER-5: icons in maptext. /tg/ (Bubberstation) and TGMC runechat put "\icon[...]" (emote, radio, language) in
+// the maptext (code/datums/chatmessage.dm); the skin style has img.icon { width: auto; height: auto }.
+// Rows of runechat-style maptext on turfs, map zoom 1 (-D ZOOM2: 2x). world.log gets MEASURE <tag> WxH.
+#include "skin.dmf"
+#include "scene.dm"
