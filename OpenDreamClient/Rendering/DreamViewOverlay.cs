@@ -1830,7 +1830,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     // vis_contents was cut to its 64x64 icon)
                     if (!sprite.IsPlaneMaster && sprite.RenderTarget[0] != '*') {
                         if (sprite.KeepTogetherGroup?.Count > 0) {
-                            var (ktMin, ktSize) = GetKeepTogetherBounds(sprite, viewportSize, -sprite.Position, out _, out _, clampToTarget: false);
+                            var (ktMin, ktSize) = GetKeepTogetherBounds(sprite, viewportSize, -sprite.Position, out Vector2 _, out Vector2 _, clampToTarget: false);
                             size = ktSize;
                             _drawnTargetOrigins[sprite.RenderTarget] = ktMin;
                         } else if (!sprite.NoFilters && sprite.MainIcon?.Appearance?.Filters.Length > 0) {
