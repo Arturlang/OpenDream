@@ -5,8 +5,9 @@ using System.Text;
 namespace OpenDreamRuntime.Objects.Types;
 
 /// <summary>
-/// Reads BYOND's binary savefile format into a <see cref="SaveNode"/> tree. OpenDream does not write this format:
-/// the first save after a read writes OpenDream's own format (keep a backup with <see cref="Backup"/>).
+/// Reads BYOND's binary savefile format into a <see cref="SaveNode"/> tree, and writes it (<see cref="Write"/>).
+/// OpenDream writes this format only with the cvar opendream.savefile_byond_format; else the first save after a
+/// read writes OpenDream's own form (keep a backup with <see cref="Backup"/>).
 /// </summary>
 /// <remarks>
 /// Format notes from 20kdc/byond-data-docs (CC0: formats/RAD.md, formats/SAV.md, algorithms/XORJUMP9.md) and from
