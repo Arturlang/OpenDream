@@ -921,6 +921,42 @@ def run_shuttlebounce(case, golden, odh, Probe, ProbeError):
         print(f"  {case}: red wall broke at {broke}, crew thrown {thrown}")
         p.command("stop")
         p.command("leave")
+        fails += check_hull_edge(case, p)
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
+
+
+def check_hull_edge(case, p):
+    """A ship turned 17 degrees over the station's grey floor, seen from the station: no black pixel on the floor.
+    The erase under the ship reached the hull's outer edge pixels, where the turned tiles (nearest sampling) can take
+    a clear texel: a broken black line along the hull and black corner pixels."""
+    mark = len(fly_log(0))
+    p.command("crash 9 21 17 0 0")
+    wait_log("crash", mark, 5)
+    end = time.time() + 4
+    black, shot = None, None
+    while time.time() < end:
+        files = (p.framedump(3, 3) or True) and sorted((p.dir / "framedump").glob("*.png"))
+        im = Image.open(files[-1]).convert("RGB")
+        centre = mob_centre(im)
+        if centre is None:
+            time.sleep(0.1)
+            continue
+        # The floor, x 4-14 and y 16-28, from the player's tile 12,22 (32 px tiles)
+        x0, x1 = int(centre[0] + (3.5 - 12) * 32), int(centre[0] + (14.5 - 12) * 32)
+        y0, y1 = int(centre[1] - (28.5 - 22) * 32), int(centre[1] - (15.5 - 22) * 32)
+        px = im.load()
+        ship = sum(1 for y in range(y0, y1, 4) for x in range(x0, x1, 4) if px[x, y] == CRASH_SHIPDOOR)
+        black = sum(1 for y in range(y0, y1) for x in range(x0, x1) if px[x, y] == (0, 0, 0))
+        shot = files[-1]
+        if ship > 0:  # The placed ship is drawn there
+            break
+        time.sleep(0.1)
+    if shot is not None:
+        CRASH_OUT.mkdir(parents=True, exist_ok=True)
+        (CRASH_OUT / "hull_edge_17.png").write_bytes(shot.read_bytes())
+    print(f"  {case}: ship at 17 degrees over the floor: {black} black pixels on it")
+    if black:
+        return [f"{case}: {black} black pixels on the floor along the turned hull ({CRASH_OUT})"]
+    return []

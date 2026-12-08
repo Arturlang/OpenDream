@@ -169,7 +169,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 if (erase) {
                     if (sprite.IsScreen || sprite.GridRank > 0) {
                         if (hostDrawn)
-                            overlay.EraseUnderGrids(handle, target.Size, positionOffset);
+                            overlay.EraseUnderGrids(handle, target.Size, positionOffset, shipFollows: sprite.GridRank > 0);
                         erase = false;
                     } else {
                         hostDrawn = true;

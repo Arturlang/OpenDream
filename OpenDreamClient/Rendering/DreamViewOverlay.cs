@@ -2624,11 +2624,27 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// Makes the render target transparent under the tiles of the shuttle grids in view, so the host drawn so far does
     /// not show over a ship on a higher plane. A drawn tile (x, y) of a grid is centred on its point (x, y).
     /// </summary>
-    public void EraseUnderGrids(DrawingHandleWorld handle, Vector2i renderTargetSize, Vector2 positionOffset) {
+    /// <param name="shipFollows">The ship's tiles are drawn next on this target: the outer edge of the erase stays 1 px
+    /// inside the hull. A turned tile drawn with nearest sampling can take a clear texel at its outer edge pixels; the
+    /// host there then showed as a black line along the hull.</param>
+    public void EraseUnderGrids(DrawingHandleWorld handle, Vector2i renderTargetSize, Vector2 positionOffset, bool shipFollows = false) {
         handle.UseShader(_gridEraseInstance);
         for (var i = 0; i < _footprintCount; i++) {
             var footprint = _footprints[i];
             handle.SetTransform(GridPixelMatrix(footprint.ToView, positionOffset, IconSize) * CreateRenderTargetFlipMatrix(renderTargetSize, Vector2.Zero));
+            if (shipFollows && !IsUpright(footprint.ToView)) {
+                foreach (var tile in footprint.Tiles) {
+                    var left = footprint.Tiles.Contains(tile + new Vector2i(-1, 0)) ? 0 : 1;
+                    var right = footprint.Tiles.Contains(tile + new Vector2i(1, 0)) ? 0 : 1;
+                    var bottom = footprint.Tiles.Contains(tile + new Vector2i(0, -1)) ? 0 : 1;
+                    var top = footprint.Tiles.Contains(tile + new Vector2i(0, 1)) ? 0 : 1;
+                    handle.DrawRect(new Box2((tile.X - 0.5f + positionOffset.X) * IconSize + left, (tile.Y - 0.5f + positionOffset.Y) * IconSize + bottom,
+                        (tile.X + 0.5f + positionOffset.X) * IconSize - right, (tile.Y + 0.5f + positionOffset.Y) * IconSize - top), Color.White);
+                }
+
+                continue;
+            }
+
             foreach (var (y, x0, x1) in footprint.Rows) {
                 handle.DrawRect(new Box2((x0 - 0.5f + positionOffset.X) * IconSize, (y - 0.5f + positionOffset.Y) * IconSize,
                     (x1 + 0.5f + positionOffset.X) * IconSize, (y + 0.5f + positionOffset.Y) * IconSize), Color.White);
@@ -2637,6 +2653,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         handle.UseShader(null);
     }
+
+    /// <summary>No turn other than whole quarter turns (tiles then fall on whole pixels)</summary>
+    private static bool IsUpright(Matrix3x2 m) => (MathF.Abs(m.M12) < 1e-4f && MathF.Abs(m.M21) < 1e-4f) || (MathF.Abs(m.M11) < 1e-4f && MathF.Abs(m.M22) < 1e-4f);
 
     /// <summary>If a host sprite is under a shuttle tile (its centre; for the mouse map, which cannot erase)</summary>
     public bool UnderGridFootprint(RendererMetaData sprite) {
