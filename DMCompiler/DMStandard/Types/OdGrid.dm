@@ -17,9 +17,23 @@
 // its turfs laid out turned from then on (see dock()), and its angle is 0. Where a ship made docked sat, the host gets
 // world.turf and world.area.
 //
-// In flight the ship moves each tick from its input (set_input) and stops only by brake or damping. Its pivot is the
-// centre of its turfs; x and y are where the pivot is on the host. The pivot is kept on the host's turfs: at an edge
-// the velocity out of it is dropped and on_out_of_bounds() is called once.
+// In flight the ship moves each tick from its input (set_input) and stops only by brake, damping or a collision. Its
+// pivot is the centre of its turfs; x and y are where the pivot is on the host.
+//
+// Collision (as SS14 grids): the ship's tiles are its turfs that are not of world.turf's type, each a solid square
+// turned with the ship. It hits dense host turfs, dense anchored movables on host turfs (collide_objs), every
+// non-space turf of a ship docked on the host, the edge of the host, and other flying ships. It never goes into them
+// (also not at max_speed: the tick is cut into small steps). It bounces with restitution (SS14 0.1; under 0.5 tiles/s
+// it just stops) and Coulomb friction; the velocity and turn change by impulse, mass 800 a tile (SS14). Ships push each
+// other by their masses. A ship in its final dock approach is not moved by hits. place() is a jump: a ship placed into
+// something is not thrown out, it can fly out. With collide = FALSE the ship flies through everything and only its
+// pivot is kept on the host (before stage 6).
+// Each new contact faster than impact_min_speed calls on_collide(impact) before it is solved (one call for each host
+// tile, other ship tile pair, or side of the host). Return TRUE (or set impact.passable) when the thing broke: it then
+// does not block this tick and the next, and the ship loses impact.slowdown of its velocity (SS14: half, a lerp to the
+// inelastic velocity) and goes on. After the tick, after_collide(impact) gets the velocity change (dv_x, dv_y, dw),
+// for what is thrown about on board. on_out_of_bounds() is called once when the ship touches an edge of the host.
+// The defaults do nothing.
 //
 // dock(ship_port, ship_dir, host_port, host_dir, force): ports are a ship turf and a host turf, each with the dir it
 // faces out (cardinal). Docked, the ship's port turf is next to the host port turf on its host_dir side, facing it.
@@ -64,6 +78,14 @@
 	var/dock_max_turn = 20 // Degrees a second
 	var/dock_time = 0.5 // Seconds of the final approach
 
+	// Collision (stage 6)
+	var/mass // Read-only: 800 for each tile (turf not of world.turf's type), SS14 units
+	var/restitution = 0.1 // Bounce, 0 to 1 (SS14 grid fixtures)
+	var/friction = 0.4 // Coulomb friction (Robust default contact friction)
+	var/collide = TRUE // FALSE: flies through everything
+	var/collide_objs = TRUE // Dense anchored host movables block it
+	var/impact_min_speed = 0.1 // Tiles a second: slower new contacts call no on_collide()
+
 // Pilot input, held until set again. Each -1 to 1. forward: along the ship's own +y (its north); strafe: along its
 // +x; turn > 0 turns counterclockwise; brake 0 to 1 thrusts against all motion and turning.
 /datum/od_grid/proc/set_input(forward = 0, strafe = 0, turn = 0, brake = 0)
@@ -98,8 +120,14 @@
 // world.turf's type, and each dense movable on T. Override for a game's own rule.
 /datum/od_grid/proc/dock_blocked(turf/T)
 
-// Called when the pivot reaches an edge of the host
+// Called when the ship touches an edge of the host (collide = FALSE: when the pivot reaches it)
 /datum/od_grid/proc/on_out_of_bounds()
+
+// A new contact, before it is solved. TRUE (or impact.passable = TRUE): the thing broke, do not block. Do not sleep.
+/datum/od_grid/proc/on_collide(datum/od_impact/impact)
+
+// After the tick of the contact: impact.dv_x, dv_y, dw are set
+/datum/od_grid/proc/after_collide(datum/od_impact/impact)
 
 // Called after a dock (not after a release)
 /datum/od_grid/proc/on_dock()
@@ -110,3 +138,27 @@
 // Called when a dock or landing turned the ship's layout, after its atoms were turned (quarter_turns: 1 to 3,
 // counterclockwise), so the game can turn what it knows of (smoothing, wall mounts; /tg/ shuttleRotate)
 /datum/od_grid/proc/on_rotate(quarter_turns)
+
+// OpenDream only: one contact of a flying /datum/od_grid (see on_collide()). Units: tiles, seconds, degrees, SS14 kg.
+/datum/od_impact
+	var/datum/od_grid/grid // The ship this is for
+	var/kind // "turf", "obj" (a dense anchored movable), "ship" (another flying ship), "edge" (of the host)
+	var/other // The turf, the movable, the other ship's /datum/od_grid, or null for the edge
+	var/datum/od_grid/other_grid // The other ship (flying, or docked when a docked ship's turf was hit), else null
+	var/turf/our_turf // The ship's turf that hit
+	var/turf/other_turf // The host turf hit (for the edge: the host turf at the contact), or the other ship's turf
+	var/x // Contact point on the host
+	var/y
+	var/normal_x // Unit normal, from the other thing to this ship
+	var/normal_y
+	var/speed // Closing speed along the normal, tiles a second
+	var/energy // 0.5 x reduced mass x speed^2 (other_mass 0: the ship's mass)
+	var/mass // The ship's mass
+	var/other_mass // The other ship's, 0 for what does not move
+	var/vel_x // The ship's velocity before
+	var/vel_y
+	var/passable = FALSE // Set in on_collide(): the thing broke, the ship goes on
+	var/slowdown = 0.5 // Part of the velocity lost when passable
+	var/dv_x // Set before after_collide(): the ship's velocity change over the tick
+	var/dv_y
+	var/dw // And of its turn, degrees a second

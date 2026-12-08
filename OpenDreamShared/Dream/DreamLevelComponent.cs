@@ -15,15 +15,26 @@ public sealed partial class DreamLevelComponent : Component {
 
     /// <summary>The level whose map this grid is on, or 0 when it is on its own map at the origin</summary>
     public int HostZ;
+
+    /// <summary>A flying grid: part of the next tick (0 to 255) it can move on at its velocity before it touches
+    /// something. The client draws it ahead of the state by no more than that.</summary>
+    public byte FreeAhead = 255;
+
+    /// <summary>Counts the ticks in which a collision changed its velocity: the client does not carry the old motion on</summary>
+    public int ImpactSeq;
 }
 
 [Serializable, NetSerializable]
 public sealed class DreamLevelComponentState : ComponentState {
     public readonly int Z;
     public readonly int HostZ;
+    public readonly byte FreeAhead;
+    public readonly int ImpactSeq;
 
-    public DreamLevelComponentState(int z, int hostZ) {
+    public DreamLevelComponentState(int z, int hostZ, byte freeAhead, int impactSeq) {
         Z = z;
         HostZ = hostZ;
+        FreeAhead = freeAhead;
+        ImpactSeq = impactSeq;
     }
 }

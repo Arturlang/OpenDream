@@ -27,7 +27,7 @@ forward at 90	ok ok 1
 braked	0 0
 turn	1 1
 turn braked	0
-edge	10.5 0 1
+edge	ok ok 1
 set x	error
 release	1
 after release	0 0

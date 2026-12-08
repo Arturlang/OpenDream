@@ -25,8 +25,14 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
     public GridFlightInput Input;
     public GridFlightTuning Tuning = new();
     public GridDockTuning DockTuning = new();
-    /// <summary>True while the pivot is held at the host's edge</summary>
+    /// <summary>True while the ship touches the host's edge (the pivot is held there when collide is off)</summary>
     public bool AtEdge;
+    /// <summary>Its collision body (GridPhysics); its state is copied from and to <see cref="State"/> each step</summary>
+    public readonly GridBody Body = new();
+    /// <summary>collide: FALSE flies through everything as before stage 6</summary>
+    public bool Collide = true;
+    /// <summary>Counts the ticks with a bounce, for clients (they stop drawing it ahead of the state)</summary>
+    public int ImpactSeq;
 
     /// <summary>Docked: for each host place the ship covers, the ship level slot that holds the host's cell from
     /// there. Null when the ship was made docked (nothing was there before it).</summary>
@@ -63,6 +69,12 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
         DockTuning.MaxSpeed = DefinitionFloat("dock_max_speed", DockTuning.MaxSpeed);
         DockTuning.MaxTurn = DefinitionFloat("dock_max_turn", DockTuning.MaxTurn);
         DockTuning.Time = DefinitionFloat("dock_time", DockTuning.Time);
+        Body.Owner = this;
+        Body.Restitution = DefinitionFloat("restitution", Body.Restitution);
+        Body.Friction = DefinitionFloat("friction", Body.Friction);
+        Body.ImpactMinSpeed = DefinitionFloat("impact_min_speed", Body.ImpactMinSpeed);
+        Body.CollideObjs = DefinitionFloat("collide_objs", 1) != 0;
+        Collide = DefinitionFloat("collide", 1) != 0;
 
         var first = args.GetArgument(0);
         var second = args.GetArgument(1);
@@ -135,6 +147,12 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
             case "dock_max_speed": value = new(DockTuning.MaxSpeed); return true;
             case "dock_max_turn": value = new(DockTuning.MaxTurn); return true;
             case "dock_time": value = new(DockTuning.Time); return true;
+            case "mass": value = new(Maps.ShipMass(this)); return true;
+            case "restitution": value = new(Body.Restitution); return true;
+            case "friction": value = new(Body.Friction); return true;
+            case "impact_min_speed": value = new(Body.ImpactMinSpeed); return true;
+            case "collide": value = Collide ? DreamValue.True : DreamValue.False; return true;
+            case "collide_objs": value = Body.CollideObjs ? DreamValue.True : DreamValue.False; return true;
             default:
                 return base.TryGetVar(varName, out value);
         }
@@ -157,6 +175,7 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
             case "docked_to":
             case "dock_reason":
             case "dock_blockers":
+            case "mass":
                 throw new DMException($"/datum/od_grid: {varName} is read-only (use place(), set_velocity(), dock() or undock())");
             case "thrust": Tuning.Thrust = Math.Max(0, Float(value)); break;
             case "turn_thrust": Tuning.TurnThrust = Math.Max(0, Float(value)); break;
@@ -169,6 +188,11 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
             case "dock_max_speed": DockTuning.MaxSpeed = Math.Max(0, Float(value)); break;
             case "dock_max_turn": DockTuning.MaxTurn = Math.Max(0, Float(value)); break;
             case "dock_time": DockTuning.Time = Math.Max(0, Float(value)); break;
+            case "restitution": Body.Restitution = Math.Clamp(Float(value), 0, 1); break;
+            case "friction": Body.Friction = Math.Max(0, Float(value)); break;
+            case "impact_min_speed": Body.ImpactMinSpeed = Math.Max(0, Float(value)); break;
+            case "collide": Collide = value.IsTruthy(); break;
+            case "collide_objs": Body.CollideObjs = value.IsTruthy(); break;
             default:
                 base.SetVar(varName, value);
                 break;
