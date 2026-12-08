@@ -29,10 +29,13 @@ public sealed class MapTextRenderer {
 
     private const float Scale = 1f;
 
-    /// Fallback size in points, used until the map control reports its own font-size.
-    private const int FallbackFontSize = 8;
+    /// Size in points of maptext with no font-size when the map control has none: BYOND draws it at 10pt.
+    private const int FallbackFontSize = 10;
 
-    private static readonly ResPath DefaultFontPath = new("/Fonts/NotoSans-Regular.ttf");
+    /// The face of maptext in a family the client does not have, or with no family: BYOND draws Arial there.
+    /// Liberation Sans has the metrics of Arial. NotoSans gives the letters it does not have.
+    private static readonly ResPath DefaultFontPath = new("/Fonts/LiberationSans-Regular.ttf");
+    private static readonly ResPath GlyphFallbackFontPath = new("/Fonts/NotoSans-Regular.ttf");
 
     /// <summary>
     /// font-family name to the loaded font, or null while a lookup is outstanding or
@@ -297,7 +300,11 @@ public sealed class MapTextRenderer {
                                         continue;
 
                                     var corner = Math.Abs(x) == textOutline.Size && Math.Abs(y) == textOutline.Size;
-                                    outlineAdvance = font.DrawChar(handle, rune, baseLine + mod + new Vector2(x, y), Scale, corner ? cornerColor : outlineColor);
+                                    var offset = new Vector2(x, y);
+                                    outlineAdvance = font.DrawChar(handle, rune, baseLine + mod + offset, Scale, corner ? cornerColor : outlineColor);
+                                    // BYOND outlines the underline too
+                                    if (underline)
+                                        handle.DrawRect(UnderlineBox(font, baseLine, outlineAdvance).Translated(offset), corner ? cornerColor : outlineColor);
                                 }
                             }
                         }
@@ -309,13 +316,9 @@ public sealed class MapTextRenderer {
 
                     var advance = font.DrawChar(handle, rune, baseLine + mod, Scale, color);
 
-                    if (underline) {
-                        // Drawn per glyph so the rule runs unbroken through spaces, and
-                        // sized off the face so it stays proportional at any font-size.
-                        var thickness = MathF.Max(1f, MathF.Round(font.GetLineHeight(Scale) / 12f));
-                        var top = baseLine.Y - MathF.Max(1f, MathF.Round(font.GetDescent(Scale) / 2f));
-                        handle.DrawRect(new Box2(baseLine.X, top - thickness, baseLine.X + advance, top), color);
-                    }
+                    // Drawn per glyph so the rule runs unbroken through spaces
+                    if (underline)
+                        handle.DrawRect(UnderlineBox(font, baseLine, advance), color);
 
                     baseLine.X += advance;
 
@@ -327,6 +330,14 @@ public sealed class MapTextRenderer {
         // with zero alpha, and this target is composited as a premultiplied source,
         // where a texel contributes its colour regardless of alpha.
         }, Color.Black.WithAlpha(0));
+    }
+
+    /// The underline under one glyph: a 16th of the line thick (BYOND: 1 px at Arial 12pt), half the descent below
+    /// the baseline.
+    private static Box2 UnderlineBox(Font font, Vector2 baseLine, float advance) {
+        var thickness = MathF.Max(1f, MathF.Round(font.GetHeight(Scale) / 16f));
+        var top = baseLine.Y - MathF.Max(1f, MathF.Round(font.GetDescent(Scale) / 2f));
+        return new Box2(baseLine.X, top - thickness, baseLine.X + advance, top);
     }
 
     private static float GetAlignedX(float width, IReadOnlyList<float> lineWidths, int line, TextAlignment alignment) {
@@ -446,13 +457,14 @@ public sealed class MapTextRenderer {
     /// The block's height and each line's baseline (up from the block's bottom). A line is as tall as the
     /// tallest text on it. The break of a &lt;br&gt; does not count: it is in the outer span, and TGMC's
     /// screen texts put the &lt;br&gt; in a 20pt span between a 12pt and a 10pt line (a 20pt gap on OD before).
-    /// The baseline sits a descent above the bottom of its line box, so g, p and y are not cut.
+    /// As BYOND: the first baseline is an ascent below the top, the next baseline is half of the two line heights
+    /// below it, and the block ends a descent below the last baseline, so g, p and y are not cut.
     /// </summary>
     private (int Height, List<float> BaseLines) GetLineBaselines(FormattedMessage message, IReadOnlyList<int> lineBreaks) {
         var context = CreateContext();
-        var lines = new List<(float Height, float Descent)>();
-        (float Height, float Descent)? current = null;
-        (float Height, float Descent)? breakFont = null; // for a line with no text
+        var lines = new List<(float Height, float Ascent, float Descent)>();
+        (float Height, float Ascent, float Descent)? current = null;
+        (float Height, float Ascent, float Descent)? breakFont = null; // for a line with no text
         var lineBreakIndex = 0;
         var globalBreakCounter = 0;
 
@@ -460,7 +472,8 @@ public sealed class MapTextRenderer {
             var text = ProcessNode(node, context);
             if (!context.Drawing.Font.TryPeek(out var font))
                 font = DefaultFont;
-            var metrics = (Height: LineHeightOf(font, context), Descent: (float)font.GetDescent(Scale));
+            var metrics = (Height: LineHeightOf(font, context), Ascent: (float)font.GetAscent(Scale),
+                Descent: (float)font.GetDescent(Scale));
 
             foreach (var rune in text.EnumerateRunes()) {
                 if (lineBreakIndex < lineBreaks.Count && lineBreaks[lineBreakIndex] == globalBreakCounter) {
@@ -481,26 +494,25 @@ public sealed class MapTextRenderer {
             }
         }
 
-        lines.Add(current ?? breakFont ?? (LineHeightOf(DefaultFont, context), DefaultFont.GetDescent(Scale)));
+        lines.Add(current ?? breakFont ??
+                  (LineHeightOf(DefaultFont, context), DefaultFont.GetAscent(Scale), DefaultFont.GetDescent(Scale)));
         // Breaks after the last rune (a trailing <br> that wraps nothing) still make lines
         while (lines.Count < lineBreaks.Count + 1)
             lines.Add(lines[^1]);
 
-        var total = 0f;
-        foreach (var line in lines)
-            total += line.Height;
-
-        var baseLines = new List<float>(lines.Count);
-        var top = 0f;
-        foreach (var line in lines) {
-            top += line.Height;
-            baseLines.Add(total - top + line.Descent);
+        // Baselines down from the top, on whole pixels so the letters stay sharp
+        var fromTop = new List<float>(lines.Count);
+        var baseLine = lines[0].Ascent;
+        fromTop.Add(baseLine);
+        for (var i = 1; i < lines.Count; i++) {
+            baseLine += (lines[i - 1].Height + lines[i].Height) / 2;
+            fromTop.Add(MathF.Floor(baseLine + 0.5f));
         }
 
-        var height = (int)MathF.Ceiling(total);
-        // Measured from the rounded-up height, as the block's bottom
-        for (var i = 0; i < baseLines.Count; i++)
-            baseLines[i] += height - total;
+        var height = (int)MathF.Ceiling(fromTop[^1] + lines[^1].Descent);
+        var baseLines = new List<float>(lines.Count);
+        foreach (var y in fromTop)
+            baseLines.Add(height - y);
 
         return (height, baseLines);
     }
@@ -511,7 +523,7 @@ public sealed class MapTextRenderer {
         context.Family.Push(null);
         context.Drawing.Font.Push(DefaultFont);
         context.Outline.Push(null);
-        context.LineHeight.Push(1f);
+        context.LineHeight.Push(0f); // normal
         context.Underline.Push(false);
         return context;
     }
@@ -563,7 +575,7 @@ public sealed class MapTextRenderer {
         // Size and family are resolved together: either one alone still has to produce
         // a whole font, and both inherit from the enclosing span when unset.
         var family = context.Family.Peek();
-        var size = font is VectorFont inherited ? inherited.Size : _mapFontSize;
+        var size = SizeOf(font);
         var lineHeight = context.LineHeight.Peek();
         var underline = context.Underline.Peek() || forceUnderline;
         var styled = false;
@@ -627,11 +639,13 @@ public sealed class MapTextRenderer {
         context.Underline.Push(underline);
     }
 
-    /// The height of a line drawn by a span: its font's ascent plus descent, scaled by its CSS multiplier.
-    /// BYOND puts no line gap between lines: with the gap, Grand9K Pixel lines were 13 pixels apart, 12 on BYOND.
+    /// The height of a line drawn by a span. Normal: the font's ascent plus descent, with no line gap (Grand9K Pixel
+    /// 6pt 12 px on BYOND). A line-height multiplier takes the ascent, as BYOND: line-height 1 is 10 px for
+    /// Grand9K Pixel 6pt (TGMC runechat) and 13 px for Arial 10pt (TGMC's mission message).
     private static float LineHeightOf(Font font, MapTextContext context) {
-        var multiplier = context.LineHeight.TryPeek(out var m) && m > 0 ? m : 1f;
-        return font.GetHeight(Scale) * multiplier;
+        return context.LineHeight.TryPeek(out var m) && m > 0
+            ? font.GetAscent(Scale) * m
+            : font.GetHeight(Scale);
     }
 
     /// <summary>
@@ -656,7 +670,7 @@ public sealed class MapTextRenderer {
                 RequestFontFamily(family);
         }
 
-        var font = new VectorFont(resource ?? _resourceCache.GetResource<FontResource>(DefaultFontPath), size);
+        var font = resource != null ? new VectorFont(resource, size) : MakeDefaultFont(size);
 
         // Only cache a settled answer. Caching the fallback while a lookup is still in
         // flight would pin every maptext to the wrong face for the rest of the session.
@@ -664,6 +678,24 @@ public sealed class MapTextRenderer {
             _fontCache[(family, size)] = font;
 
         return font;
+    }
+
+    private Font MakeDefaultFont(int size) {
+        var fallback = new VectorFont(_resourceCache.GetResource<FontResource>(GlyphFallbackFontPath), size);
+        // A client with no Liberation Sans file draws in NotoSans
+        if (!_resourceCache.TryGetResource<FontResource>(DefaultFontPath, out var main))
+            return fallback;
+
+        // Full hinting, as BYOND's GDI: the advances of Arial (FreeType's default made lines 3% wider) and sharper stems
+        return new StackedFont(new VectorFont(main, size, fullHinting: true), fallback);
+    }
+
+    private int SizeOf(Font font) {
+        return font switch {
+            VectorFont vector => vector.Size,
+            StackedFont { _main: VectorFont vector } => vector.Size,
+            _ => _mapFontSize
+        };
     }
 
     /// <summary>
@@ -778,7 +810,7 @@ public sealed class MapTextRenderer {
     private static float? ParseLineHeight(string value) {
         value = value.Trim().ToLowerInvariant();
         if (value is "normal" or "")
-            return 1f;
+            return 0f;
 
         if (value.EndsWith("%"))
             return float.TryParse(value[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out var percent)
