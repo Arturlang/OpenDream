@@ -83,6 +83,12 @@
   kind: source
   path: "/Shaders/edgebleed.swsl"
 
+# Not a filter; a copy with clear texels made clear black (blend none), for bilinear particle frames
+- type: shader
+  id: clear_black
+  kind: source
+  path: "/Shaders/clearblack.swsl"
+
 # Not a filter; diagnostic plane inspector (opendream.debug_plane)
 - type: shader
   id: debug_blit

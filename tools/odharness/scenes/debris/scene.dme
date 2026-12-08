@@ -1,0 +1,3 @@
+// TGMC bullet impact particles (T79)
+#include "skin.dmf"
+#include "scene.dm"

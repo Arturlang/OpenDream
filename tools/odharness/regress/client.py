@@ -1801,6 +1801,63 @@ def phase_starts(frames):
     return [k for prev, k in zip(frames, frames[1:]) if prev is None and k is not None]
 
 
+def smoke_ink(path, grid=None):
+    """scenes/debris -D SMOKETEST: the light ink (sum of rgb above the floor tile pattern) of the still smoke
+    particle drawn bilinear (scale 1.01, at (20,14)) and of the plain one (scale 1, at (23,14))"""
+    from PIL import Image
+    im = Image.open(path).convert("RGB")
+    w, h = im.size
+    px = im.load()
+    size, centre = grid or tile_grid(px, w, h, path)
+    t = size / 32
+    fx, fy = centre(5, 1)
+    fx, fy = fx - 16 * t, fy - 16 * t  # floor tile (5,1), top-left corner
+
+    def ink(tx, ty):
+        cx, cy = centre(tx, ty)
+        total = 0
+        for y in range(int(cy - 48 * t), int(cy + 48 * t)):
+            for x in range(int(cx - 48 * t), int(cx + 48 * t)):
+                f = px[int(fx + (x - fx) % size), int(fy + (y - fy) % size)]
+                total += max(0, sum(px[x, y]) - sum(f))
+        return total
+
+    return ink(20, 14), ink(23, 14)
+
+
+def run_debris(case, golden):
+    """T79 (TGMC bullet impact smoke, /particles/impact_smoke: 96x96 light grey smoke, alpha about 0.33, scale 0.1
+    growing): a scaled particle is drawn bilinear from a copy of its frame. OD made the copy premultiplied and drew
+    it with the straight blend: alpha squared, the smoke 2 to 3.6 times too faint (scenes/debris -D SMOKETEST films:
+    ink as the game 3.1k a frame, BYOND 11.3k; scale 1 drifting 80k, BYOND 150k). BYOND draws a soft texel with its
+    own alpha. Still particles: ink of the bilinear one (scale 1.01) to the plain one (scale 1): BYOND shot 0.90, OD before 0.35."""
+    p = Probe("odprobe")
+    odh("scene", "debris", 816, 540, "--od-only", "--wait", 0, "-D", "SMOKETEST", "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        t_end = time.time() + 10
+        while time.time() < t_end and sum(s["count"] > 0 for s in p.send("particles")["systems"]) < 8:
+            time.sleep(0.2)
+        dump_dir = p.dir / "framedump"
+        for f in dump_dir.glob("*.png"):
+            f.unlink()
+        p.framedump(1, 1)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    frames = sorted(dump_dir.glob("*.png"))
+    if not frames:
+        return [f"{case}: no frame filmed"]
+    try:
+        scaled, plain = smoke_ink(frames[-1])
+    except ValueError as e:
+        return [f"{case}: {e}"]
+    ratio = scaled / max(1, plain)
+    print(f"  {case}: still smoke ink bilinear {scaled}, plain {plain}, ratio {ratio:.2f}")
+    if not 0.7 <= ratio <= 1.1:
+        return [f"{case}: a scaled smoke particle has {ratio:.2f} of the ink of a plain one, BYOND 0.90"]
+    return []
+
+
 def run_conqueror(case, golden):
     """T78 (TGMC Conqueror's Will aura, scenes/conqueror): the aura is /particles with the mob's sprite as icon_state;
     each turn of the mob sets a new icon_state. BYOND keeps the live particles with their old image (they fade over
@@ -6393,7 +6450,7 @@ def run_bugreport(case, golden):
 
 
 CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": run_sharedparticles, "hiddenbrowser": run_hiddenbrowser, "outlinelag": run_outlinelag, "holoscan": run_holoscan,
-         "particlecolor": run_particlecolor, "xenofx": run_xenofx, "conqueror": run_conqueror, "screech": run_screech, "radialblur": run_radialblur, "turfshake": run_turfshake, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim,
+         "particlecolor": run_particlecolor, "xenofx": run_xenofx, "conqueror": run_conqueror, "debris": run_debris, "screech": run_screech, "radialblur": run_radialblur, "turfshake": run_turfshake, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim,
          "zoomnormal": run_zoomnormal, "popupplanes": run_popupplanes, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick,

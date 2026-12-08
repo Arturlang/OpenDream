@@ -26,6 +26,7 @@ namespace OpenDreamClient.Rendering;
 internal sealed partial class DreamViewOverlay : Overlay {
     public static ShaderInstance ColorInstance = default!;
     private ShaderInstance _edgeBleedInstance = default!;
+    private ShaderInstance _clearBlackInstance = default!;
     private ShaderInstance _srgbDecodeInstance = default!;
     /// <summary>Draws a world texture (raw sRGB bytes) into the sRGB screen unchanged</summary>
     public ShaderInstance SrgbDecodeShader => _srgbDecodeInstance;
@@ -136,6 +137,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             BlockColor = "blockcolor",
             Color = "color",
             EdgeBleed = "edge_bleed",
+            ClearBlack = "clear_black",
             SrgbDecode = "srgb_decode",
             BlendOverlay = "blend_overlay",
             BlendOverlayPremult = "blend_overlay_premult",
@@ -166,6 +168,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _srgbDecodeInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.SrgbDecode).InstanceUnique();
         ColorInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.Color).InstanceUnique();
         _edgeBleedInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.EdgeBleed).InstanceUnique();
+        _clearBlackInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.ClearBlack).InstanceUnique();
         _blendModeInstances = new(6) {
             {BlendMode.Default, _protoManager.Index<ShaderPrototype>(OdShaderId.BlendOverlay).InstanceUnique()}, //BLEND_DEFAULT (Same as BLEND_OVERLAY when there's no parent)
             {BlendMode.Overlay, _protoManager.Index<ShaderPrototype>(OdShaderId.BlendOverlay).InstanceUnique()}, //BLEND_OVERLAY
@@ -1645,7 +1648,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var start = System.Diagnostics.Stopwatch.GetTimestamp();
         // A scaled or turned particle is drawn from a bilinear copy of its frame (MISC-31)
         Texture Smooth(Texture frame) {
-            var smoothed = SmoothPremultiplied(handle, frame);
+            var smoothed = SmoothParticleFrame(handle, frame);
             handle.UseShader(particleShader);
             return smoothed;
         }
@@ -1687,15 +1690,16 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     /// <summary>
-    /// A bilinear copy of a frame, premultiplied, for particles. Drawn with the straight blend, a texel between a
-    /// shape and its clear border gets alpha squared: BYOND's scaled and turned particles are as faint as that.
-    /// scenes/partcal, TGMC's 3x3 "x" shape: ink at scale 0.6 BYOND 2551, this 3780, nearest sampling 14539;
-    /// spinning at scale 1 BYOND 11500, this 10866, nearest 23425 (MISC-31).
+    /// A bilinear copy of a frame for particles, its clear texels clear black. Drawn with the straight blend, a texel
+    /// between a shape and its clear border fades to black as it fades out: BYOND's scaled and turned particles are
+    /// as faint as that (scenes/partcal, TGMC's 3x3 "x" shape: ink at scale 0.6 BYOND 2551, this 3780, nearest
+    /// sampling 14539; MISC-31). Soft texels keep their colour and alpha: TGMC's impact smoke (alpha about 0.33) is
+    /// as bright as on BYOND (scenes/debris -D SMOKETEST; a premultiplied copy squared its alpha, T79).
     /// </summary>
-    public Texture SmoothPremultiplied(DrawingHandleWorld handle, Texture frame) {
+    public Texture SmoothParticleFrame(DrawingHandleWorld handle, Texture frame) {
         var smoothed = _renderTargetPool.RentFiltered(frame.Size);
         handle.RenderInRenderTarget(smoothed, () => {
-            handle.UseShader(null);
+            handle.UseShader(_clearBlackInstance);
             handle.SetTransform(CreateRenderTargetFlipMatrix(smoothed.Size, Vector2.Zero));
             handle.DrawTextureRect(frame, new Box2(Vector2.Zero, frame.Size));
         }, Color.Black.WithAlpha(0));
