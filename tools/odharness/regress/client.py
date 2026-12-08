@@ -3650,6 +3650,30 @@ def run_paintstall(case, golden):
     return fails
 
 
+def uifocus_return(case, p):
+    """MISC-33: Return gives the page a keypress with key code 13 (Windows' WM_CHAR) and a new line in a textarea.
+    OD sent CEF a Char event with code 8 (backspace): no keypress for Enter, no new line."""
+    fails = []
+    codes = p.js_eval("vv", "window.kp.join()")
+    if "13" not in codes.split(","):
+        fails.append(f"{case}: vv: keypress codes for 'abc' and Enter {codes}, want 13 for Enter")
+    p.send("js", "vv", "document.getElementById('ta').focus()")
+    for _ in range(40):
+        if p.js_eval("vv", "document.activeElement.id") == "ta":
+            break
+        time.sleep(0.05)
+    p.keys("a{ENTER}b")
+    got = ""
+    for _ in range(40):
+        got = p.js_eval("vv", "JSON.stringify(document.getElementById('ta').value)")
+        if got == '"a\\nb"':
+            break
+        time.sleep(0.05)
+    if got != '"a\\nb"':
+        fails.append(f"{case}: vv: a, Enter, b in a textarea gave {got}, want \"a\\nb\"")
+    return fails
+
+
 def uifocus_select(case, p, wait_event):
     """VV's "Select option" menu: a click opens the list, which must be drawn, and a click on an item picks it. CEF
     paints an open <select> list as a popup widget in a buffer of its own; OD drew only the view, so the list never
@@ -3725,6 +3749,7 @@ def run_uifocus(case, golden):
             if (got := wait_event(want)) is not None:
                 fails.append(f"{case}: {verb}: typed '{typed}' and Enter, events {got!r}, want '{want}'")
             if verb == "vv":
+                fails += uifocus_return(case, p)
                 fails += uifocus_select(case, p, wait_event)
         # The TGUI input closed and gave focus to the map: the arrow keys move the mob
         if (got := wait_focus(None)) is not None:
