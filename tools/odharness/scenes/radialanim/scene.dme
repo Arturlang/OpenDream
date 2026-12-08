@@ -1,0 +1,3 @@
+// TGMC radial menu slices: new, animated, then given their choice overlay in one tick (T20)
+#include "skin.dmf"
+#include "scene.dm"

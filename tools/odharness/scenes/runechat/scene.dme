@@ -1,0 +1,5 @@
+// TGMC runechat (code/datums/chatmessage.dm): maptext images over mobs in the skin's .maptext style
+// (Grand9K Pixel 6pt, 1px black outline), on the runechat plane with its ambient occlusion drop shadow.
+// -D ZOOM1 draws the map at 1x; the default is 2x (zoom-mode normal), as a TGMC player sees it.
+#include "skin.dmf"
+#include "scene.dm"

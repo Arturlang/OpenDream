@@ -10,6 +10,8 @@ namespace OpenDreamClient.Interface;
 /// Used in unit testing to run a headless client.
 /// </summary>
 public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager {
+    public void Reconnect(string? address, bool relaunch) { }
+
     public Dictionary<string, ControlWindow> Windows { get; } = new();
     public Dictionary<string, InterfaceMenu> Menus { get; } = new();
     public Dictionary<string, InterfaceMacroSet> MacroSets { get; } = new();
@@ -19,9 +21,11 @@ public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager 
     public ControlMap? DefaultMap => null;
     public ViewRange View => new(5);
     public Vector2 CameraPan => Vector2.Zero;
+    public Vector2 ClientPixelOffset => Vector2.Zero;
     public ScreenLocationBounds DefaultMapBounds => new(0, 0, 5, 5);
     public void UpdateDefaultMapScreenBounds(ScreenLocationBounds bounds) { }
     public bool ShowPopupMenus => true;
+    public NetEntity Mob => NetEntity.Invalid;
     public OpenDreamShared.Dream.ColorMatrix ClientColor => OpenDreamShared.Dream.ColorMatrix.Identity;
     public int IconSize => 32;
     public MapFormat MapFormat => MapFormat.TopDown;
@@ -47,6 +51,12 @@ public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager 
     }
 
     public void WinSet(string? controlId, string winsetParams) {
+    }
+
+    public void WinSetFromServer(string? controlId, string winsetParams) {
+    }
+
+    public void RunServerCommand(string command, NetEntity? atomContext = null, string? atomRefContext = null) {
     }
 
     public string WinGet(string controlId, string queryValue, bool forceJson = false, bool forceSnowflake = false) {

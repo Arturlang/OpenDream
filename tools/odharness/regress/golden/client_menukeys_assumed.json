@@ -91,13 +91,11 @@
     "Beta",
     "Gamma"
    ],
-   "hilite": 0
+   "hilite": 1
   }
  ],
  "14 calls": [],
- "14 keys": [
-  "A"
- ],
+ "14 keys": [],
  "15 menus": [
   {
    "items": [
@@ -119,17 +117,12 @@
   }
  ],
  "15 calls": [],
- "15 keys": [
-  "A",
-  "A"
- ],
+ "15 keys": [],
  "16 menus": [],
  "16 calls": [
-  "Alpha banana"
+  "Another banana"
  ],
- "16 keys": [
-  "A"
- ],
+ "16 keys": [],
  "17 menus": [
   {
    "items": [
@@ -209,9 +202,7 @@
   }
  ],
  "36 calls": [],
- "36 keys": [
-  "W"
- ],
+ "36 keys": [],
  "37 menus": [
   {
    "items": [
@@ -233,7 +224,94 @@
   }
  ],
  "37 calls": [],
- "37 keys": [
+ "37 keys": [],
+ "38 menus": [
+  {
+   "items": [
+    "pear",
+    "plum",
+    "banana",
+    "floor"
+   ],
+   "hilite": -1
+  }
+ ],
+ "38 calls": [],
+ "38 keys": [],
+ "39 menus": [],
+ "39 calls": [],
+ "39 keys": [
   "W"
- ]
+ ],
+ "40 menus": [],
+ "40 calls": [
+  "Gamma plum"
+ ],
+ "40 keys": [],
+ "41 menus": [
+  {
+   "items": [
+    "pear",
+    "plum",
+    "banana",
+    "floor"
+   ],
+   "hilite": 1
+  },
+  {
+   "items": [
+    "Alpha",
+    "Another",
+    "Beta",
+    "Gamma"
+   ],
+   "hilite": 0
+  }
+ ],
+ "41 calls": [],
+ "41 keys": [],
+ "42 menus": [
+  {
+   "items": [
+    "pear",
+    "plum",
+    "banana",
+    "floor"
+   ],
+   "hilite": 2
+  },
+  {
+   "items": [
+    "Alpha",
+    "Another",
+    "Beta",
+    "Gamma"
+   ],
+   "hilite": 0
+  }
+ ],
+ "42 calls": [],
+ "42 keys": [],
+ "43 menus": [
+  {
+   "items": [
+    "pear",
+    "plum",
+    "banana",
+    "floor"
+   ],
+   "hilite": 3
+  },
+  {
+   "items": [
+    "Alpha",
+    "Another",
+    "Beta",
+    "Gamma"
+   ],
+   "hilite": 0
+  }
+ ],
+ "43 calls": [],
+ "43 keys": []
 }

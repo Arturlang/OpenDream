@@ -32,3 +32,7 @@ var/global/animstart_started = FALSE
 			D.pixel_y = 0
 			animate(D, pixel_y = 32, time = 10)
 			sleep(15)
+
+// The case counts frames: draw at 60, not at world.fps (client.fps 0 means world.fps, as on BYOND)
+/client
+	fps = 60

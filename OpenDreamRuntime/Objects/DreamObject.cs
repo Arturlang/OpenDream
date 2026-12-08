@@ -120,6 +120,9 @@ public class DreamObject {
         _rare?.Holders?.Remove(holder);
     }
 
+    /// <summary>Lists that hold this object (client.screen, client.images), or null</summary>
+    public List<IDropsDeleted>? Holders => _rare?.Holders;
+
     public bool HasHolder(IDropsDeleted holder) {
         return _rare?.Holders is { } holders && holders.Contains(holder);
     }
@@ -259,6 +262,10 @@ public class DreamObject {
         }
 
         if (IsManagedByQdel()) {
+            // A turf stays on the map: no refs is not an end for it, also after qdel
+            if (!ShouldDelete())
+                return;
+
             Deleting = true;
             HandleDeletion();
         } else if (ShouldGarbageCollect) {
@@ -690,10 +697,8 @@ public class DreamObject {
             }
         }
 
-        if (char.IsWhiteSpace(
-                str[0])) // NOTE: This might result in slightly different behaviour (since C# may be more unicode-friendly about what "whitespace" means)
-            return true;
-        return char.IsUpper(str[0]);
+        // BYOND 516: only a lowercase letter first is improper ("x", "éx"); "<b>x</b>", "1x", " x", "_x" are proper
+        return !char.IsLower(str[0]);
     }
 
     public static bool StringStartsWithVowel(string str) {
@@ -885,7 +890,7 @@ public class DreamObject {
 
     // << statement
     public virtual void OperatorOutput(DreamValue b) {
-        throw new InvalidOperationException($"Cannot output {b} to {this}");
+        // BYOND 516: output to a datum, obj or turf does nothing and gives no error (MISC-27)
     }
 
     // []

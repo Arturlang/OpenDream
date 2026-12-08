@@ -21,6 +21,7 @@ using JetBrains.Annotations;
 using OpenDreamRuntime.Map;
 using OpenDreamRuntime.Objects.Types;
 using OpenDreamRuntime.Rendering;
+using OpenDreamShared.Rendering;
 using DreamValueType = OpenDreamRuntime.DreamValue.DreamValueType;
 using DreamValueTypeFlag = OpenDreamRuntime.DreamValue.DreamValueTypeFlag;
 using Robust.Server;
@@ -503,6 +504,20 @@ internal static class DreamProcNativeRoot {
         return DreamValue.True;
     }
 
+    [DreamProc("__od_savefile_convert")]
+    [DreamProcParameter("path", Type = DreamValueTypeFlag.String)]
+    [DreamProcParameter("format", Type = DreamValueTypeFlag.String)]
+    public static DreamValue NativeProc___od_savefile_convert(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "path").TryGetValueAsString(out var path) ||
+            !bundle.GetArgument(1, "format").TryGetValueAsString(out var format) || format is not ("byond" or "opendream"))
+            throw new DMException("__od_savefile_convert(path, format): format must be \"byond\" or \"opendream\"");
+
+        var (converted, skipped) = Objects.Types.SavefileConvert.Convert(path, format == "byond");
+        foreach (var line in skipped)
+            Logger.GetSawmill("opendream.res").Warning($"Savefile not converted: {line}");
+        return new DreamValue(converted);
+    }
+
     [DreamProc("_dm_db_is_connected")]
     [DreamProcParameter("database", Type = DreamValueTypeFlag.DreamObject)]
     public static DreamValue NativeProc__dm_db_is_connected(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
@@ -577,14 +592,14 @@ internal static class DreamProcNativeRoot {
     [DreamProcParameter("database_or_query", Type = DreamValueTypeFlag.DreamObject)]
     public static DreamValue NativeProc__dm_db_error_msg(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         var databaseOrQuery = bundle.GetArgument(0, "database_or_query");
-
+        string? message = null;
         if (databaseOrQuery.TryGetValueAsDreamObject<DreamObjectDatabase>(out var database))
-            return new DreamValue(database.GetErrorMessage());
+            message = database.GetErrorMessage();
+        else if (databaseOrQuery.TryGetValueAsDreamObject<DreamObjectDatabaseQuery>(out var query))
+            message = query.GetErrorMessage();
 
-        if (databaseOrQuery.TryGetValueAsDreamObject<DreamObjectDatabaseQuery>(out var query))
-            return new DreamValue(query.GetErrorMessage());
-
-        return DreamValue.Null;
+        // No error is null here (ErrorMsg() gives "" as BYOND's /database does)
+        return string.IsNullOrEmpty(message) ? DreamValue.Null : new DreamValue(message);
     }
 
     [DreamProc("_dm_db_columns")]
@@ -685,11 +700,17 @@ internal static class DreamProcNativeRoot {
 
         // A file is already in the cache, so it is itself
         if (arg1.TryGetValueAsDreamResource(out var arg1Rsc))
-            return arg1Rsc.ResourceData == null ? DreamValue.Null : arg1;
+            return arg1Rsc.HasData ? arg1 : DreamValue.Null;
 
         if (bundle.ResourceManager.TryLoadIcon(arg1, out var icon)) {
-            if (icon.ResourceData == null)
+            // HasData: a made icon's PNG is not made here
+            if (!icon.HasData)
                 return DreamValue.Null;
+
+            // An /icon's made file is in the cache already, and a copy of the same bytes gave this same resource
+            // back, after a clone and an MD5 of it
+            if (arg1.TryGetValueAsDreamObject<DreamObjectIcon>(out _))
+                return new(icon);
 
             return new(bundle.ResourceManager.CreateIconResource(icon.ResourceData.ToArray(), icon.Texture.Clone(), icon.DMI));
         }
@@ -772,7 +793,8 @@ internal static class DreamProcNativeRoot {
             return DreamValue.Null;
         }
 
-        string? text = resource.ReadAsByondText();
+        // file(path) stays in the cache: read the file again too
+        string? text = resource.ReadAsByondTextFromDisk();
         return (text != null) ? new DreamValue(text) : DreamValue.Null;
     }
 
@@ -1095,22 +1117,43 @@ internal static class DreamProcNativeRoot {
         throw new DMException("invalid filename");
     }
 
+    /// <summary>
+    /// The arguments of get_step_to() and get_steps_to(), as BYOND 516 takes them (PARITY-8): Ref must be a movable
+    /// on the map (a turf gives null). Min under 0, NaN or infinite is 0. A Trg that is not on a turf (null, text, a
+    /// datum, an area, something inside another atom) is the point (0, 0) on Ref's level.
+    /// </summary>
+    private static bool TryGetStepToArgs(NativeProc.Bundle bundle, out DreamObjectMovable refAtom,
+        out (int X, int Y, int Z) loc, out (int X, int Y, int Z) dest, out int min) {
+        dest = default;
+        min = 0;
+        loc = default;
+        if (!bundle.GetArgument(0, "Ref").TryGetValueAsDreamObject<DreamObjectMovable>(out refAtom!) || refAtom.Deleted)
+            return false;
+
+        loc = bundle.AtomManager.GetAtomPosition(refAtom);
+        if (loc.Z == 0)
+            return false;
+
+        if (bundle.GetArgument(2, "Min").TryGetValueAsFloat(out var minFloat) && float.IsFinite(minFloat) && minFloat > 0)
+            min = (int)minFloat;
+
+        var trg = bundle.GetArgument(1, "Trg");
+        if (trg.TryGetValueAsDreamObject<DreamObjectAtom>(out var trgAtom) && trgAtom is not DreamObjectArea &&
+            (trgAtom is DreamObjectTurf || trgAtom is DreamObjectMovable { Loc: DreamObjectTurf }))
+            dest = bundle.AtomManager.GetAtomPosition(trgAtom);
+        else
+            dest = (0, 0, loc.Z);
+        return true;
+    }
+
     [DreamProc("get_step_to")]
     [DreamProcParameter("Ref", Type = DreamValueTypeFlag.DreamObject)]
     [DreamProcParameter("Trg", Type = DreamValueTypeFlag.DreamObject)]
     [DreamProcParameter("Min", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
     public static DreamValue NativeProc_get_step_to(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
-        var refArg = bundle.GetArgument(0, "Ref");
-        var trgArg = bundle.GetArgument(1, "Trg");
-        var minArg = (int)bundle.GetArgument(2, "Min").UnsafeGetValueAsFloat();
-
-        if (!refArg.TryGetValueAsDreamObject<DreamObjectAtom>(out var refAtom))
-            return DreamValue.Null;
-        if (!trgArg.TryGetValueAsDreamObject<DreamObjectAtom>(out var trgAtom))
+        if (!TryGetStepToArgs(bundle, out var refAtom, out var loc, out var dest, out var minArg))
             return DreamValue.Null;
 
-        var loc = bundle.AtomManager.GetAtomPosition(refAtom);
-        var dest = bundle.AtomManager.GetAtomPosition(trgAtom);
         var worldView = bundle.DreamManager.WorldInstance.DefaultView;
         var maxSteps = Math.Max(worldView.Width, worldView.Height) - 1;
         var steps = bundle.MapManager.CalculateSteps(loc, dest, minArg, maxSteps, refAtom);
@@ -1128,22 +1171,112 @@ internal static class DreamProcNativeRoot {
         return new(stepLoc);
     }
 
+    private static readonly AtomDirection[] ClockwiseDirs = [
+        AtomDirection.North, AtomDirection.Northeast, AtomDirection.East, AtomDirection.Southeast,
+        AtomDirection.South, AtomDirection.Southwest, AtomDirection.West, AtomDirection.Northwest
+    ];
+
+    /// <summary>
+    /// get_step_away() as BYOND 516 does it (headless checks, PARITY-2): the step straight away from Trg. When a dense
+    /// Ref cannot go there (a dense turf or dense movable), the steps 45, 90, 135 and 180 degrees off are tried in
+    /// that order, a random one of each free pair. Only density counts; no Enter() or Cross() is called.
+    /// Max: 1 to 32767 is the most distance at which a step is still given; under 1 or not a number is
+    /// world.view + 1; 32768 and more give null. A Trg that is not an atom on the map counts as straight south.
+    /// </summary>
+    [DreamProc("get_step_away")]
+    [DreamProcParameter("Ref", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("Trg", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("Max", Type = DreamValueTypeFlag.Float)]
+    public static DreamValue NativeProc_get_step_away(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "Ref").TryGetValueAsDreamObject<DreamObjectAtom>(out var refAtom) ||
+            refAtom is DreamObjectArea || refAtom.Deleted)
+            return DreamValue.Null;
+
+        var loc = bundle.AtomManager.GetAtomPosition(refAtom);
+        if (loc.Z == 0)
+            return DreamValue.Null;
+
+        int limit;
+        if (bundle.GetArgument(2, "Max").TryGetValueAsFloat(out var max) && max >= 1) {
+            if (max >= 32768)
+                return DreamValue.Null;
+            limit = (int)max;
+        } else {
+            var view = bundle.DreamManager.WorldInstance.DefaultView;
+            limit = (Math.Max(view.Width, view.Height) - 1) / 2 + 1; // Not checked on BYOND for a "WxH" view
+
+        }
+
+        AtomDirection away;
+        int dist;
+        if (bundle.GetArgument(1, "Trg").TryGetValueAsDreamObject<DreamObjectAtom>(out var trgAtom) &&
+            trgAtom is not DreamObjectArea && bundle.AtomManager.GetAtomPosition(trgAtom) is var dest && dest.Z != 0) {
+            away = DreamProcNativeHelpers.GetDir(dest, loc); // The z-level does not count
+            dist = Math.Max(Math.Abs(dest.X - loc.X), Math.Abs(dest.Y - loc.Y));
+        } else {
+            away = AtomDirection.North;
+            dist = loc.Y;
+        }
+
+        if (dist > limit)
+            return DreamValue.Null;
+
+        bool moverDense = refAtom.TryGetVariable("density", out var density) && density.IsTruthy();
+        density.Dispose();
+
+        // The turf one step in dir, or null when it is off the map or blocked for Ref
+        var atomManager = bundle.AtomManager;
+        var mapManager = bundle.MapManager;
+        DreamObjectTurf? Free(AtomDirection dir) {
+            var turf = DreamProcNativeHelpers.GetStep(atomManager, mapManager, refAtom, dir);
+            if (turf == null || !moverDense)
+                return turf;
+            if (turf.IsDense)
+                return null;
+            if (!mapManager.TryGetCellAt((turf.X, turf.Y), turf.Z, out var cell))
+                return turf;
+            foreach (var movable in cell.Movables) {
+                if (movable == refAtom || !movable.TryGetVariable("density", out var d))
+                    continue;
+                using (d)
+                    if (d.IsTruthy())
+                        return null;
+            }
+
+            return turf;
+        }
+
+        int start = Array.IndexOf(ClockwiseDirs, away);
+        if (start < 0) { // Same tile: any of the 8, at random
+            var free = new List<DreamObjectTurf>(8);
+            foreach (var dir in ClockwiseDirs)
+                if (Free(dir) is { } t)
+                    free.Add(t);
+            return free.Count == 0 ? DreamValue.Null : new(free[bundle.DreamManager.Random.Next(free.Count)]);
+        }
+
+        if (Free(away) is { } straight)
+            return new(straight);
+        for (int off = 1; off <= 4; off++) {
+            var a = Free(ClockwiseDirs[(start + off) % 8]);
+            var b = off < 4 ? Free(ClockwiseDirs[(start - off + 8) % 8]) : null;
+            if (a != null && b != null)
+                return new(bundle.DreamManager.Random.Next(2) == 0 ? a : b);
+            if (a != null || b != null)
+                return new(a ?? b);
+        }
+
+        return DreamValue.Null;
+    }
+
     [DreamProc("get_steps_to")]
     [DreamProcParameter("Ref", Type = DreamValueTypeFlag.DreamObject)]
     [DreamProcParameter("Trg", Type = DreamValueTypeFlag.DreamObject)]
     [DreamProcParameter("Min", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
     public static DreamValue NativeProc_get_steps_to(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
-        var refArg = bundle.GetArgument(0, "Ref");
-        var trgArg = bundle.GetArgument(1, "Trg");
-        var minArg = (int)bundle.GetArgument(2, "Min").UnsafeGetValueAsFloat();
-
-        if (!refArg.TryGetValueAsDreamObject<DreamObjectAtom>(out var refAtom))
-            return DreamValue.Null;
-        if (!trgArg.TryGetValueAsDreamObject<DreamObjectAtom>(out var trgAtom))
+        if (!TryGetStepToArgs(bundle, out var refAtom, out var loc, out var dest, out var minArg))
             return DreamValue.Null;
 
-        var loc = bundle.AtomManager.GetAtomPosition(refAtom);
-        var dest = bundle.AtomManager.GetAtomPosition(trgAtom);
         var worldView = bundle.DreamManager.WorldInstance.DefaultView;
         var maxSteps = Math.Max(worldView.Width, worldView.Height) - 1;
 
@@ -2034,22 +2167,40 @@ internal static class DreamProcNativeRoot {
     /// view(), range(), oview() and orange(). The list has the contents of the center, then each turf in range (only the
     /// visible ones for view()) with its area and contents. oview() and orange() leave out the center and its contents.
     /// A range of "WxH" is a rectangle; an even size has its extra row and column below and to the left.
+    /// view() and oview() of a mob use its sight and see_invisible (BYOND 516, PARITY-6): BLIND sees nothing,
+    /// SEE_THRU or SEE_MOBS|SEE_OBJS|SEE_TURFS see the whole rect, SEE_OBJS and SEE_MOBS see invisible objs and mobs
+    /// (up to 100). range() hides invisibility 101 only. A client center is its eye, with its mob's sight; its mob
+    /// and the mob's contents are not listed; with MOB_PERSPECTIVE the tiles are the ones its mob sees.
     /// </summary>
     private static DreamValue ViewOrRange(NativeProc.Bundle bundle, DreamObject? usr, bool isView, bool excludeCenter) {
-        (DreamObjectAtom? center, ViewRange range) = DreamProcNativeHelpers.ResolveViewArguments(bundle.DreamManager, usr as DreamObjectAtom, bundle.Arguments);
+        (DreamObjectAtom? center, ViewRange range) = DreamProcNativeHelpers.ResolveViewArguments(bundle.DreamManager,
+            usr as DreamObjectAtom, bundle.Arguments, out var client);
         if (center is null)
             return new DreamValue(bundle.ObjectTree.CreateList());
 
+        // The mob whose sight counts
+        DreamObjectMob? viewer = client != null ? client.Connection.Mob : center as DreamObjectMob;
+        SightFlags sight = isView && viewer != null ? viewer.Sight : 0;
+        const SightFlags seeAll = SightFlags.SeeMobs | SightFlags.SeeObjs | SightFlags.SeeTurfs;
+        if ((sight & SightFlags.Blind) != 0)
+            return BlindView(bundle, center, client != null, excludeCenter);
+
+        bool xray = (sight & SightFlags.SeeThroughOpaque) != 0 || (sight & seeAll) == seeAll;
+        int seeInvisible = isView && viewer != null ? viewer.SeeInvisible : 100;
+        bool seeObjs = (sight & SightFlags.SeeObjs) != 0, seeMobs = (sight & SightFlags.SeeMobs) != 0;
+
         // Room for each turf and its area, so the list does not grow many times
-        bool walksMap = range.Width > 0 && range.Height > 0 && center is not DreamObjectMovable { Loc: { } and not DreamObjectTurf };
+        bool walksMap = range.Width > 0 && range.Height > 0 && (client != null || center is not DreamObjectMovable { Loc: { } and not DreamObjectTurf });
         DreamList list = bundle.ObjectTree.CreateList(walksMap ? Math.Min(range.Width * range.Height + 1, 1024) : 0);
 
         // Contents of the center, areas, and atoms in a container. Turfs and movables of cells go in only when hasPreAdded.
         HashSet<DreamObject> added = new();
         HashSet<DreamObject>? excluded = null;
-        if (excludeCenter) {
-            excluded = new() { center };
-            if (center.TryGetVariable("contents", out var excludedContents) && excludedContents.TryGetValueAsDreamList(out var excludedList)) {
+        // A client's mob is left out, also by view()
+        DreamObjectAtom? excludedAtom = client != null ? client.Connection.Mob : excludeCenter ? center : null;
+        if (excludedAtom != null) {
+            excluded = new() { excludedAtom };
+            if (excludedAtom.TryGetVariable("contents", out var excludedContents) && excludedContents.TryGetValueAsDreamList(out var excludedList)) {
                 foreach (var item in excludedList.EnumerateValues()) {
                     if (item.TryGetValueAsDreamObject(out var itemObject) && itemObject != null)
                         excluded.Add(itemObject);
@@ -2060,7 +2211,6 @@ internal static class DreamProcNativeRoot {
         }
 
         var atomManager = bundle.AtomManager;
-        var objectTree = bundle.ObjectTree;
 
         // Set before the map walk. False when no atom went in before it.
         bool hasPreAdded = true;
@@ -2080,8 +2230,13 @@ internal static class DreamProcNativeRoot {
         }
 
         bool AddVisible(DreamObjectAtom atom) {
-            if (!isView && atom != center && !DreamProcNativeHelpers.IsObjectVisible(atomManager, objectTree, atom, center))
-                return false;
+            // No appearance (a turf made at run time in DM unit tests) is invisibility 0
+            if (atom != center && atomManager.TryGetAppearance(atom, out var appearance)) {
+                int invisibility = appearance.Invisibility;
+                if (invisibility > seeInvisible &&
+                    (invisibility > 100 || !(atom is DreamObjectMob ? seeMobs : seeObjs && atom is DreamObjectMovable)))
+                    return false;
+            }
 
             list.AddValue(new DreamValue(atom));
             return true;
@@ -2127,17 +2282,25 @@ internal static class DreamProcNativeRoot {
             contents.Dispose();
         }
 
-        // A center inside an object sees only that object and what is in it
-        if (center is DreamObjectMovable { Loc: { } container and not DreamObjectTurf }) {
-            AddContents(center);
-            Add(container);
-            AddContents(container);
-            return new DreamValue(list);
-        }
+        if (client == null) {
+            // A center inside an object sees only that object and what is in it
+            if (center is DreamObjectMovable { Loc: { } container and not DreamObjectTurf }) {
+                AddContents(center);
+                Add(container);
+                AddContents(container);
+                return new DreamValue(list);
+            }
 
-        // The contents of a center that is not a turf come first, also when the range is empty
-        if (center is not DreamObjectTurf)
-            AddContents(center);
+            // The contents of a center that is not a turf come first, also when the range is empty
+            if (center is not DreamObjectTurf)
+                AddContents(center);
+
+            // A movable on no map (BYOND 516): its contents, then itself
+            if (center is DreamObjectMovable { Loc: null }) {
+                Add(center);
+                return new DreamValue(list);
+            }
+        }
 
         if (range.Width <= 0 || range.Height <= 0)
             return new DreamValue(list);
@@ -2145,18 +2308,40 @@ internal static class DreamProcNativeRoot {
         hasPreAdded = added.Count > 0;
 
         var eyePos = atomManager.GetAtomPosition(center);
+        // The tiles are seen from here, and listed in rings out from here. The rect stays round eyePos.
+        var originPos = eyePos;
+        if (isView && client != null && viewer != null && viewer != center && !EyePerspective(client)) {
+            originPos = atomManager.GetAtomPosition(viewer);
+            if (originPos.Z != eyePos.Z)
+                return new DreamValue(list);
+        }
+
+        int ox = eyePos.X - originPos.X, oy = eyePos.Y - originPos.Y;
+        int minX = ox - range.Width / 2, maxX = ox + range.Width - range.Width / 2 - 1;
+        int minY = oy - range.Height / 2, maxY = oy + range.Height - range.Height / 2 - 1;
+        int rings = Math.Max(Math.Max(-minX, maxX), Math.Max(-minY, maxY));
+        // A mob outside the eye's rect sees none of it, also with SEE_THRU (BYOND 516)
+        if (minX > 0 || maxX < 0 || minY > 0 || maxY < 0)
+            return new DreamValue(list);
+
         var mapManager = bundle.MapManager;
         DreamProcNativeHelpers.ViewBuffer? viewBuffer = null;
-        if (isView) {
-            viewBuffer = DreamProcNativeHelpers.RentViewBuffer(range.Width, range.Height);
-            DreamProcNativeHelpers.CollectViewData(atomManager, mapManager, eyePos, viewBuffer);
+        int bufferHalfW = 0, bufferHalfH = 0;
+        if (isView && !xray) {
+            int bufferW = range.Width, bufferH = range.Height;
+            if (ox != 0 || oy != 0) {
+                bufferW = 2 * Math.Max(-minX, maxX) + 1;
+                bufferH = 2 * Math.Max(-minY, maxY) + 1;
+            }
+
+            bufferHalfW = bufferW / 2;
+            bufferHalfH = bufferH / 2;
+            viewBuffer = DreamProcNativeHelpers.RentViewBuffer(bufferW, bufferH);
+            DreamProcNativeHelpers.CollectViewData(atomManager, mapManager, originPos, viewBuffer);
             ViewAlgorithm.CalculateVisibility(viewBuffer.Tiles);
         }
 
-        // Rings out from the center; in a ring, by x and then by y
-        int minX = -(range.Width / 2), maxX = range.Width - range.Width / 2 - 1;
-        int minY = -(range.Height / 2), maxY = range.Height - range.Height / 2 - 1;
-        int rings = Math.Max(Math.Max(-minX, maxX), Math.Max(-minY, maxY));
+        // Rings out from the origin; in a ring, by x and then by y
         for (int ring = 0; ring <= rings; ring++) {
             for (int dx = -ring; dx <= ring; dx++) {
                 if (dx < minX || dx > maxX)
@@ -2169,12 +2354,12 @@ internal static class DreamProcNativeRoot {
                         continue;
 
                     if (viewBuffer != null) {
-                        if (viewBuffer.Tiles[dx - minX, dy - minY] is not { IsVisible: true })
+                        if (viewBuffer.Tiles[dx + bufferHalfW, dy + bufferHalfH] is not { IsVisible: true })
                             continue;
 
                         // A tile has a cell
-                        AddCell(viewBuffer.Cells[dx - minX, dy - minY]!);
-                    } else if (mapManager.TryGetCellAt((eyePos.X + dx, eyePos.Y + dy), eyePos.Z, out var cell)) {
+                        AddCell(viewBuffer.Cells[dx + bufferHalfW, dy + bufferHalfH]!);
+                    } else if (mapManager.TryGetCellAt((originPos.X + dx, originPos.Y + dy), originPos.Z, out var cell)) {
                         AddCell(cell);
                     }
                 }
@@ -2184,6 +2369,27 @@ internal static class DreamProcNativeRoot {
         if (viewBuffer != null)
             DreamProcNativeHelpers.ReturnViewBuffer(viewBuffer);
 
+        return new DreamValue(list);
+    }
+
+    /// <summary>client.perspective has EYE_PERSPECTIVE</summary>
+    private static bool EyePerspective(DreamObjectClient client) {
+        using var perspective = client.GetVariable("perspective");
+        return perspective.TryGetValueAsInteger(out var value) && (value & (int)ClientPerspective.Eye) != 0;
+    }
+
+    /// <summary>
+    /// view() and oview() of a BLIND mob (BYOND 516): nothing on a map; in a container, the container only; on no
+    /// map, the mob only (oview: nothing). Its contents are not listed. A client center: nothing.
+    /// </summary>
+    private static DreamValue BlindView(NativeProc.Bundle bundle, DreamObjectAtom center, bool isClient, bool excludeCenter) {
+        var list = bundle.ObjectTree.CreateList();
+        if (isClient)
+            return new DreamValue(list);
+        if (center is DreamObjectMovable { Loc: { } container and not DreamObjectTurf })
+            list.AddValue(new DreamValue(container));
+        else if (center is DreamObjectMovable { Loc: null } && !excludeCenter)
+            list.AddValue(new DreamValue(center));
         return new DreamValue(list);
     }
 
@@ -2719,19 +2925,32 @@ internal static class DreamProcNativeRoot {
     }
 
     /// <summary>
-    /// GC counters of the server process, no collection: list(allocated MiB, gen0, gen1, gen2, pause ms).
-    /// For tools/odharness/perf load: the director takes the change over a phase.
+    /// GC counters of the server process, no collection: list(allocated MiB, gen0, gen1, gen2, pause ms, appearances
+    /// found as known, appearance objects made, bytes allocated since the last call, atom appearance var sets and
+    /// those seen before from an equal appearance (the last two only with env OPENDREAM_TRANSITION_STATS=1)).
+    /// For tools/odharness/perf load: the director takes the change over a phase. The last item is exact for small
+    /// counts (perf micro: bytes a run), where the MiB total in a float is not.
     /// </summary>
     [DreamProc("__od_gc_stats")]
     public static DreamValue NativeProc___od_gc_stats(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         var list = bundle.ObjectTree.CreateList();
-        list.AddValue(new DreamValue(GC.GetTotalAllocatedBytes() / 1048576.0f));
+        long allocated = GC.GetTotalAllocatedBytes(precise: true);
+        long sinceLast = allocated - _gcStatsLastAllocated;
+        _gcStatsLastAllocated = allocated;
+        list.AddValue(new DreamValue(allocated / 1048576.0f));
         list.AddValue(new DreamValue(GC.CollectionCount(0)));
         list.AddValue(new DreamValue(GC.CollectionCount(1)));
         list.AddValue(new DreamValue(GC.CollectionCount(2)));
         list.AddValue(new DreamValue((float)GC.GetTotalPauseDuration().TotalMilliseconds));
+        list.AddValue(new DreamValue((float)Rendering.ServerAppearanceSystem.KnownAppearanceHits));
+        list.AddValue(new DreamValue((float)Rendering.ServerAppearanceSystem.NewAppearanceObjects));
+        list.AddValue(new DreamValue((float)sinceLast));
+        list.AddValue(new DreamValue((float)AppearanceTransitionStats.Sets));
+        list.AddValue(new DreamValue((float)AppearanceTransitionStats.SeenBefore));
         return new DreamValue(list);
     }
+
+    private static long _gcStatsLastAllocated;
 
     /// <summary>
     /// DM proc self time, for tools/odharness/perf load. No file: clear and start. A file: write
@@ -3749,9 +3968,11 @@ internal static class DreamProcNativeRoot {
             return DreamProcNativeMatrix._NativeProc_TurnInternal(bundle.ObjectTree, clonedMatrix, angle);
         }
 
-        // If Dir is not an integer, throw
+        // BYOND: turn(null, x) gives null. Other values that are not numbers give "bad turn".
+        if (dirArg.IsNull)
+            return DreamValue.Null;
         if (!dirArg.TryGetValueAsInteger(out int possibleDir)) {
-            throw new DMException("expected icon, matrix or integer");
+            throw new DMException("bad turn");
         }
 
         AtomDirection dir = (AtomDirection)possibleDir;

@@ -36,6 +36,12 @@ public static class SoundSettings {
     /// </summary>
     public static Vector2 MapOffset(Vector3 soundOffset) => new(soundOffset.X, soundOffset.Z);
 
+    /// <summary>
+    /// sound.x/y/z on OpenAL's listener axes (x right, y up, z back). BYOND: x right, y up, z ahead.
+    /// TGMC: x = dx, y = 1, z = dy, so a sound one tile east is 45 degrees right, and at its own tile 1 away.
+    /// </summary>
+    public static Vector3 ListenerOffset(Vector3 soundOffset) => new(soundOffset.X, soundOffset.Y, -soundOffset.Z);
+
     /// <summary>BYOND's sound.environment presets 0 to 25, in order (the EAX list)</summary>
     public static readonly ReverbProperties[] EnvironmentPresets = [
         ReverbPresets.Generic, ReverbPresets.PaddedCell, ReverbPresets.Room, ReverbPresets.Bathroom,
@@ -46,6 +52,68 @@ public static class SoundSettings {
         ReverbPresets.ParkingLot, ReverbPresets.Sewerpipe, ReverbPresets.Underwater, ReverbPresets.Drugged,
         ReverbPresets.Dizzy, ReverbPresets.Psychotic
     ];
+
+    /// <summary>
+    /// The amplitude gain of a sound: volume (0 to 100) as a fraction, linear as FMOD's channel volume, times the
+    /// sound's echo Direct level (value 1, millibels, default 0).
+    /// </summary>
+    public static float Gain(float volume, float[]? echo) =>
+        Math.Clamp(volume, 0f, 100f) / 100f * MillibelToGain(ListValue(echo, 0, 0f));
+
+    /// <summary>EAX levels are in millibels; -10000 is silence</summary>
+    public static float MillibelToGain(float mb) => mb <= -10000f ? 0f : MathF.Pow(10f, mb / 2000f);
+
+    /// <summary>Value <paramref name="index"/> (0-based) of a reverb list, or the default if missing or not a number</summary>
+    public static float ListValue(float[]? list, int index, float defaultValue) =>
+        list != null && index < list.Length && float.IsFinite(list[index]) ? list[index] : defaultValue;
+
+    /// <summary>
+    /// The gain of a sound's send to the environment reverb, from sound.echo Room and RoomHF (values 3 and 4,
+    /// millibels, default 0). TGMC's /sound sets both to -10000: its sounds get no reverb.
+    /// </summary>
+    public static (float Gain, float GainHF) RoomSend(float[]? echo) =>
+        (Math.Min(1f, MillibelToGain(ListValue(echo, 2, 0f))), Math.Min(1f, MillibelToGain(ListValue(echo, 3, 0f))));
+
+    /// <summary>
+    /// A sound is 3D if it has a position, an atom, or an environment (BYOND); only 3D sounds get the reverb.
+    /// </summary>
+    public static bool Is3D(Vector3 position, bool hasAtom, int environment, bool environmentList) =>
+        position != Vector3.Zero || hasAtom || environment != -1 || environmentList;
+
+    /// <summary>
+    /// A 23-value sound.environment list (BYOND's EAX 2 order) as EFX reverb properties. A missing value takes
+    /// BYOND's default. Values are clamped to the EFX ranges.
+    /// </summary>
+    public static ReverbProperties CustomEnvironment(float[] list) {
+        float V(int i, float def) => ListValue(list, i, def);
+        float Gain(int i, float def, float max) => Math.Clamp(MillibelToGain(V(i, def)), 0f, max);
+
+        var flags = (int)V(22, 63);
+        return new ReverbProperties(
+            density: Math.Clamp(V(21, 100f) / 100f, 0f, 1f),
+            diffusion: Math.Clamp(V(1, 1f), 0f, 1f),
+            gain: Gain(2, -1000f, 1f),
+            gainHF: Gain(3, -100f, 1f),
+            gainLF: Gain(4, 0f, 1f),
+            decayTime: Math.Clamp(V(5, 1.49f), 0.1f, 20f),
+            decayHFRatio: Math.Clamp(V(6, 0.83f), 0.1f, 2f),
+            decayLFRatio: Math.Clamp(V(7, 1f), 0.1f, 2f),
+            reflectionsGain: Gain(8, -2602f, 3.16f),
+            reflectionsDelay: Math.Clamp(V(9, 0.007f), 0f, 0.3f),
+            reflectionsPan: Vector3.Zero,
+            lateReverbGain: Gain(10, 200f, 10f),
+            lateReverbDelay: Math.Clamp(V(11, 0.011f), 0f, 0.1f),
+            lateReverbPan: Vector3.Zero,
+            echoTime: Math.Clamp(V(12, 0.25f), 0.075f, 0.25f),
+            echoDepth: Math.Clamp(V(13, 0f), 0f, 1f),
+            modulationTime: Math.Clamp(V(14, 0.25f), 0.04f, 4f),
+            modulationDepth: Math.Clamp(V(15, 0f), 0f, 1f),
+            airAbsorptionGainHF: Math.Clamp(MillibelToGain(V(16, -5f)), 0.892f, 1f),
+            hfReference: Math.Clamp(V(17, 5000f), 1000f, 20000f),
+            lfReference: Math.Clamp(V(18, 250f), 20f, 1000f),
+            roomRolloffFactor: Math.Clamp(V(19, 0f), 0f, 10f),
+            decayHFLimit: (flags & 32) != 0 ? 1 : 0);
+    }
 
     // Plain arrays: the client sandbox's IL check refuses u8 string literals
     private static readonly byte[] Riff = [(byte)'R', (byte)'I', (byte)'F', (byte)'F'];

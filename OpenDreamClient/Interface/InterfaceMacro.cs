@@ -1,10 +1,10 @@
-﻿using OpenDreamClient.Input.ContextMenu;
-using OpenDreamShared.Interface.Descriptors;
+﻿using OpenDreamShared.Interface.Descriptors;
 using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Shared.Input;
 using Robust.Shared.Input.Binding;
 using Robust.Shared.Player;
+using Robust.Shared.Timing;
 using Key = Robust.Client.Input.Keyboard.Key;
 
 namespace OpenDreamClient.Interface;
@@ -47,6 +47,35 @@ public sealed class InterfaceMacroSet : InterfaceElement {
 
     public void SetActive() {
         _inputManager.Contexts.SetActiveContext($"{InputContextPrefix}{ElementDescriptor.Id}");
+    }
+
+    /// <summary>The macro set the keys go to now</summary>
+    public bool IsActive => _inputManager.Contexts.ActiveContext == _inputContext;
+
+    /// <summary>A macro of this set on exactly this key and modifiers (not an Any macro)</summary>
+    public bool HasMacroOn(Key key, bool ctrl, bool shift, bool alt) {
+        foreach (var macro in Macros.Values) {
+            if (macro.Keybind is { IsAny: false } bind && bind.Key == key && bind.Ctrl == ctrl && bind.Shift == shift &&
+                bind.Alt == alt && !string.IsNullOrEmpty(macro.Command))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Runs the macro of this set on exactly this key and modifiers (not an Any macro). False if none.</summary>
+    public bool TryRunMacroOn(Key key, bool ctrl, bool shift, bool alt) {
+        foreach (var macro in Macros.Values) {
+            if (macro.Keybind is { IsAny: false, Up: false } bind && bind.Key == key && bind.Ctrl == ctrl &&
+                bind.Shift == shift && bind.Alt == alt && !string.IsNullOrEmpty(macro.Command)) {
+                // The same press ran it already, before a control took the keyboard
+                if (!macro.RanThisFrame)
+                    InterfaceManager.RunCommand(macro.Command);
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -171,11 +200,20 @@ internal struct ParsedKeybind {
         return keyNameToKey.GetValueOrDefault(key, Keyboard.Key.Unknown);
     }
 
+    /// <summary>
+    /// The key name that [[*]] gives, as BYOND writes it: "Shift", "Ctrl", "North", "Space", "Numpad1", "LWin".
+    /// The game compares these names (TGMC binds "Ctrl", "Space", "North").
+    /// </summary>
     public static string? KeyToKeyName(Key key) {
         if (keyToKeyName == null) {
             keyToKeyName = new Dictionary<Key, string>();
             foreach (KeyValuePair<string, Key> entry in keyNameToKey) {
-                keyToKeyName[entry.Value] = entry.Key;
+                var name = entry.Key;
+                if (name is "LWIN" or "RWIN")
+                    name = string.Concat(name.Substring(0, 1), "Win");
+                else if (name.Length > 1)
+                    name = string.Concat(name.Substring(0, 1), name.Substring(1).ToLowerInvariant());
+                keyToKeyName[entry.Value] = name;
             }
         }
 
@@ -246,6 +284,8 @@ internal struct ParsedKeybind {
 
 public sealed class InterfaceMacro : InterfaceElement {
     public string Command => MacroDescriptor.Command;
+    /// <summary>The parsed key name; null when it did not parse</summary>
+    internal ParsedKeybind? Keybind { get; private set; }
 
     private MacroDescriptor MacroDescriptor => (MacroDescriptor)ElementDescriptor;
     private readonly IEntitySystemManager _entitySystemManager;
@@ -256,7 +296,6 @@ public sealed class InterfaceMacro : InterfaceElement {
     private readonly bool _isRepeating;
     private readonly bool _isRelease;
     private readonly bool _isAny;
-    private readonly Key? _key;
 
     /// <summary>Keys whose ANY press was sent to the game and whose release has not been yet</summary>
     private static readonly HashSet<Keyboard.Key> AnyPressesDelivered = new();
@@ -277,10 +316,10 @@ public sealed class InterfaceMacro : InterfaceElement {
             return;
         }
 
+        Keybind = parsedKeybind;
         _isRepeating = parsedKeybind.Rep;
         _isRelease = parsedKeybind.Up;
         _isAny = parsedKeybind.IsAny;
-        _key = parsedKeybind.Key;
 
         if (_isAny && (parsedKeybind.Shift || parsedKeybind.Ctrl || parsedKeybind.Alt || parsedKeybind.Rep))
             throw new Exception("ANY can only be combined with the +UP modifier");
@@ -321,7 +360,7 @@ public sealed class InterfaceMacro : InterfaceElement {
         // A release always follows a press the game was told about, even if a control took the keyboard in between
         // (clicking the stat panel mid-move). Otherwise the game never hears the key go up and keeps moving forever.
         var releasingDeliveredPress = _isRelease && AnyPressesDelivered.Contains(args.Key);
-        if (_uiManager.KeyboardFocused != null && !releasingDeliveredPress && !MenuLetsThrough(args.Key)) {
+        if (_uiManager.KeyboardFocused != null && !releasingDeliveredPress) {
             // don't trigger  macros if we're typing somewhere
             // Ideally this would be way more robust and would instead go through the RT keybind pipeline, most importantly passing through control.KeyBindDown.
             // However, currently it all seems to be internal, protected or protected internal so no luck.
@@ -342,21 +381,33 @@ public sealed class InterfaceMacro : InterfaceElement {
         // args.Handle() omitted on purpose, in BYOND both the "specific" keybind and the ANY keybind are triggered
     }
 
+    /// <summary>
+    /// The main window lost the OS focus: the game gets a release for each key it saw go down, as on BYOND.
+    /// Robust releases only its key binds there, not the ANY macros.
+    /// </summary>
+    public static void ReleaseAnyPresses(IInputManager inputManager) {
+        var held = new List<Keyboard.Key>(AnyPressesDelivered);
+        foreach (var key in held)
+            inputManager.KeyUp(new KeyEventArgs(key, false, false, false, false, false, 0));
+        AnyPressesDelivered.Clear();
+    }
+
     private void OnMacroPress(ICommonSession? session) {
         if (string.IsNullOrEmpty(Command))
             return;
         if (_isRelease)
             return;
         // Typing in a text field: the key is the field's (SS13 binds a macro to every key)
-        if (_uiManager.KeyboardFocused != null && !(_key is { } key && MenuLetsThrough(key)))
+        if (_uiManager.KeyboardFocused != null)
             return;
+        _ranFrame = IoCManager.Resolve<IGameTiming>().CurFrame;
         InterfaceManager.RunCommand(Command, _isRepeating);
     }
 
-    /// <summary>An open right-click menu has the keyboard, and the key is one it leaves to the game</summary>
-    private bool MenuLetsThrough(Key key) {
-        return ContextMenuPopup.IsGameKey(key) && ContextMenuPopup.HasKeyboard(_uiManager.KeyboardFocused);
-    }
+    private uint _ranFrame = uint.MaxValue;
+
+    /// <summary>The key bind ran this macro in this frame</summary>
+    public bool RanThisFrame => _ranFrame == IoCManager.Resolve<IGameTiming>().CurFrame;
 
     private void OnMacroRelease(ICommonSession? session) {
         if (string.IsNullOrEmpty(Command))

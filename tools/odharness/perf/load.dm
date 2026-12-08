@@ -94,6 +94,9 @@ var/global/list/load_gc_start
 	// GC change over the phase (OD only): MiB allocated, collections by generation, ms the runtime was stopped
 	var/list/gc = __od_gc_stats()
 	var/gc_text = "alloc_mb=[round(gc[1] - load_gc_start[1], 0.1)] gc0=[gc[2] - load_gc_start[2]] gc1=[gc[3] - load_gc_start[3]] gc2=[gc[4] - load_gc_start[4]] gc_pause_ms=[round(gc[5] - load_gc_start[5], 0.1)]"
+	// Atom appearance var sets and those seen before (env OPENDREAM_TRANSITION_STATS=1 on the server; PERF-9 lead A)
+	if(length(gc) >= 10 && gc[9] > load_gc_start[9])
+		gc_text += " app_sets=[num2text(gc[9] - load_gc_start[9], 12)] app_seen=[num2text(gc[10] - load_gc_start[10], 12)]"
 	extra = extra ? "[extra] [gc_text]" : gc_text
 #endif
 	load_log("PHASE [name] end real_s=[real] game_s=[game] ticks=[load_cpu_samples] cpu_avg=[load_cpu_samples ? round(load_cpu_sum / load_cpu_samples, 0.1) : 0] cpu_max=[round(load_cpu_max, 0.1)] ticks_over=[load_cpu_over][extra ? " [extra]" : ""]")

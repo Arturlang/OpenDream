@@ -25,6 +25,9 @@ internal class DMExpressionBuilder(ExpressionContext ctx, DMExpressionBuilder.Sc
 
     private UnknownReference? _encounteredUnknownReference;
 
+    /// <summary>The expression has __TYPE__ or __PROC__ (BYOND runs such static initializers after the others)</summary>
+    public bool UsesTypeOrProc { get; private set; }
+
     private DMCompiler Compiler => ctx.Compiler;
     private DMObjectTree ObjectTree => ctx.ObjectTree;
 
@@ -685,6 +688,7 @@ internal class DMExpressionBuilder(ExpressionContext ctx, DMExpressionBuilder.Sc
 
                 return new World(identifier.Location);
             case "__TYPE__":
+                UsesTypeOrProc = true;
                 return new ProcOwnerType(identifier.Location, ctx.Type);
             case "__IMPLIED_TYPE__":
                 if (inferredPath == null)
@@ -697,6 +701,7 @@ internal class DMExpressionBuilder(ExpressionContext ctx, DMExpressionBuilder.Sc
                     return BadExpression(WarningCode.BadExpression, identifier.Location,
                         "__PROC__ cannot be used here, there is no current proc");
 
+                UsesTypeOrProc = true;
                 var path = ctx.Type.Path.AddToPath("proc/" + ctx.Proc.Name);
 
                 return new ConstantProcReference(identifier.Location, path, ctx.Proc);
@@ -1420,7 +1425,8 @@ internal class DMExpressionBuilder(ExpressionContext ctx, DMExpressionBuilder.Sc
     /// Always use this to return an UnknownReference!
     /// </summary>
     private UnknownReference UnknownReference(Location location, string errorMessage) {
-        _encounteredUnknownReference = new UnknownReference(location, errorMessage);
+        // Keep the first: after it, each later dereference in the expression fails too and names the wrong word
+        _encounteredUnknownReference ??= new UnknownReference(location, errorMessage);
         return _encounteredUnknownReference;
     }
 

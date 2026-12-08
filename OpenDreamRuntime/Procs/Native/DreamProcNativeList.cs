@@ -168,15 +168,48 @@ namespace OpenDreamRuntime.Procs.Native {
             if (start == 0 || start >= end)
                 return string.Empty;
 
-            StringBuilder result = new();
+            // All text (the usual case): the length is known, so the result is made once with no builder
+            long length = (long)glue.Length * (end - start - 1);
+            bool allText = true;
+            for (int i = start; i < end && allText; i++) {
+                if (values[i - 1].TryGetValueAsString(out var text))
+                    length += text.Length;
+                else
+                    allText = false;
+            }
+
+            if (allText && length <= int.MaxValue) {
+                return string.Create((int)length, (values, glue, start, end), static (span, state) => {
+                    int at = 0;
+                    for (int i = state.start; i < state.end; i++) {
+                        if (i != state.start) {
+                            state.glue.CopyTo(span.Slice(at));
+                            at += state.glue.Length;
+                        }
+
+                        var text = state.values[i - 1].MustGetValueAsString();
+                        text.CopyTo(span.Slice(at));
+                        at += text.Length;
+                    }
+                });
+            }
+
+            // One builder is kept: a new one grew by chunks (Ratwood init: 180 MB of char arrays in 12 s)
+            StringBuilder result = _joinBuilder ??= new();
+            result.Clear();
             for (int i = start; i < end; i++) {
                 if (i != start)
                     result.Append(glue);
                 result.Append(values[i - 1].Stringify());
             }
 
-            return result.ToString();
+            var joined = result.ToString();
+            if (result.Capacity > 1 << 16)
+                _joinBuilder = null;
+            return joined;
         }
+
+        [ThreadStatic] private static StringBuilder? _joinBuilder;
 
         [DreamProc("Remove")]
         [DreamProcParameter("Item1")]

@@ -14,7 +14,8 @@ USER_DATA = Path(os.environ["APPDATA"]) / "Space Station 14" / "data"
 def slot_name(name):
     """The client data folder name for this harness slot (ODH_SLOT, see odh.py): each slot has its own"""
     slot = os.environ.get("ODH_SLOT", "0")
-    return name if slot == "0" else f"{name}_{slot}"
+    # A name that has the suffix already (odh.py reads it back from a client's cvars) stays as it is
+    return name if slot == "0" or name.endswith(f"_{slot}") else f"{name}_{slot}"
 
 
 class ProbeError(Exception):
@@ -122,6 +123,15 @@ class Probe:
     def context_close(self):
         return self.send("context_close")
 
+    def mouse(self, x, y, button="left"):
+        """A button press and release at the point, through the input manager as an OS mouse button: an open
+        right-click menu sees it first (the "context" and "press" commands go to the map directly)"""
+        return self.send("mouse", x, y, button)
+
+    def menus(self):
+        """The open right-click menus, top menu first: [{items, hilite}]"""
+        return self.send("menus").get("menus", [])
+
     def mousemap(self):
         """Toggle: the window shows the mouse map (one flat colour per clickable sprite) in place of the map"""
         return self.send("mousemap")
@@ -162,6 +172,22 @@ class Probe:
     def keys(self, text):
         """Keys to the focused control, SendKeys syntax ({ESC}, ^{ENTER}, letters)"""
         return self.send("keys", text)
+
+    def js_eval(self, control, expr, timeout=5.0):
+        """The value of a JS expression (as text) in a browser control or browse() popup page"""
+        tag = f"{os.getpid()}-{next(self._ids)}"
+        script = ("(function(){var v;try{v=String(" + expr + ")}catch(e){v='ERROR '+e}"
+                  "(new Image()).src='byond://odlog?text='+encodeURIComponent('probe:" + tag + " '+v)})()")
+        self.send("js", control, script)
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            for r in self.send("jsreplies")["replies"]:
+                ctl, _, rest = r.partition(" ")
+                rtag, _, value = rest.partition(" ")
+                if rtag == tag:
+                    return value
+            time.sleep(0.05)
+        raise ProbeError(f"no answer from the page of {control} in {timeout}s")
 
     def winget(self, control, prop):
         """The client's winget value, as text"""

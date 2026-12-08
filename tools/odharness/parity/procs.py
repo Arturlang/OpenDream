@@ -1,7 +1,7 @@
 """Ports and processes of the parity harness. They are separate from odh.py's scene ports and state, so a
 parity run and other odh.py work (or another agent) can run at the same time. stop() kills only the
 processes this harness started, by PID."""
-import json, subprocess, sys
+import json, os, subprocess, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -9,6 +9,8 @@ sys.path.insert(0, str(HERE.parent))
 import odh  # noqa: E402
 
 OD_PORT, OD_TOPIC, BY_PORT = (p + 40 * odh.SLOT for p in (26420, 26421, 26020))
+# Slots 3-5 put BY_PORT in a Windows excluded TCP range (26126-26225): ODH_BY_PORT gives another one
+BY_PORT = int(os.environ.get("ODH_BY_PORT", BY_PORT))
 STATE = HERE / "state.json"
 KEYS = ("od_server", "by_server", "od_client", "by_client")
 

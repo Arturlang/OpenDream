@@ -17,8 +17,12 @@ public sealed class RenderTargetPool(IClyde clyde) {
     private readonly Dictionary<Vector2i, int> _lastRentedFiltered = new();
     private int _frame;
 
+    /// <summary>Targets rented since start (test probe)</summary>
+    public static long Rents;
+
     public IRenderTexture Rent(Vector2i size) {
         IRenderTexture result;
+        Rents++;
         _lastRented[size] = _frame;
 
         if (!_renderTargets.TryGetValue(size, out var listResult)) {
@@ -39,6 +43,7 @@ public sealed class RenderTargetPool(IClyde clyde) {
     /// </summary>
     public IRenderTexture RentFiltered(Vector2i size) {
         IRenderTexture result;
+        Rents++;
         _lastRentedFiltered[size] = _frame;
 
         if (_filteredRenderTargets.TryGetValue(size, out var listResult) && listResult.Count > 0) {

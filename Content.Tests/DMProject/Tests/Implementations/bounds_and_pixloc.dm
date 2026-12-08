@@ -1,9 +1,22 @@
-// NOBYOND - implementation smoke test is not a BYOND parity test
+// Values from BYOND 516.1686 (passes there). bounds() of an object on no map is a runtime error.
 /proc/RunTest()
+	world.maxx = 3
+	world.maxy = 3
+	world.maxz = 1
 	var/obj/object = new()
 
+	var/error = 0
+	try
+		bounds(object, 0)
+	catch
+		error = 1
+	ASSERT(error)
+	ASSERT(isnull(bound_pixloc(object, EAST)))
+
+	object.loc = locate(2, 2, 1)
 	var/list/inside = bounds(object, 0)
 	ASSERT(object in inside)
+	ASSERT(inside[1] == object.loc)
 
 	var/list/outside = obounds(object, 0)
 	ASSERT(!(object in outside))
@@ -15,7 +28,9 @@
 	object.bound_width = 32
 	object.bound_height = 32
 
-	ASSERT(isnull(bound_pixloc(object, EAST)))
+	var/pixloc/edge = bound_pixloc(object, EAST)
+	ASSERT(edge.x == 68)
+	ASSERT(edge.y == 54)
 
 	var/pixloc/location = pixloc(1, 1, 1)
 	ASSERT(location.x == 1)

@@ -6,7 +6,8 @@ namespace OpenDreamClient.Resources.ResourceTypes;
 [Virtual]
 public class DreamResource {
     public readonly int Id;
-    public List<Action> OnUpdateCallbacks = new();
+    // A set: an icon removes its own callback when it goes, and thousands of icons can share one file
+    public HashSet<Action> OnUpdateCallbacks = new(ReferenceEqualityComparer.Instance);
 
     protected byte[] Data;
 

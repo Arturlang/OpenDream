@@ -16,7 +16,7 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
     public byte[]? ResourceData {
         get {
             if (_resourceDataBacking == null && File.Exists(filePath)) {
-                _resourceDataBacking = File.ReadAllBytes(filePath);
+                _resourceDataBacking = ReadFileShared(filePath);
 
                 #if TOOLS
                 _tracyMemoryId?.ReleaseMemory();
@@ -24,7 +24,7 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
                 #endif
             }
 
-            return _resourceDataBacking;
+            return _resourceDataBacking ?? MakeData();
         }
         private set {
             #if TOOLS
@@ -40,8 +40,33 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
 
     /// <summary>The data, read from the file if not held, and not kept: a preload does not keep all files in memory</summary>
     public byte[]? ReadDataUnheld() {
-        return _resourceDataBacking ?? (File.Exists(filePath) ? File.ReadAllBytes(filePath) : null);
+        return _resourceDataBacking ?? (File.Exists(filePath) ? ReadFileShared(filePath) : MakeData());
     }
+
+    /// <summary>
+    /// Reads all of a file while other processes can still write it. A game's logger keeps its log files open
+    /// for write; File.ReadAllBytes then fails (MISC-9), BYOND reads them.
+    /// </summary>
+    public static byte[] ReadFileShared(string path) {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        // The length can change while we read: read to the end, not to the length seen at open
+        using var data = new MemoryStream(stream.CanSeek ? (int)Math.Min(stream.Length, int.MaxValue) : 0);
+        stream.CopyTo(data);
+        return data.ToArray();
+    }
+
+    /// <summary>Copies a file while other processes can still write it (see <see cref="ReadFileShared"/>)</summary>
+    public static void CopyFileShared(string source, string destination) {
+        using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None);
+        input.CopyTo(output);
+    }
+
+    /// <summary>Data that is made when it is first needed (a made icon's PNG). Null for other resources.</summary>
+    protected virtual byte[]? MakeData() => null;
+
+    /// <summary>True when the resource has data or can make it, without reading or making it</summary>
+    public virtual bool HasData => ResourceData != null;
 
     #if TOOLS
     private ProfilerMemory? _tracyMemoryId;
@@ -50,6 +75,8 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
     public DreamResource(int id, byte[] data) : this(id, null, null) {
         ResourceData = data;
     }
+
+    protected void SetData(byte[] data) => ResourceData = data;
 
     /// <summary>A cache entry with the name of a file: it keeps this data when the file changes or goes</summary>
     public static DreamResource CacheCopy(int id, byte[] data, string? resourcePath) {
@@ -71,6 +98,17 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
 
         resourceString = resourceString.Replace("\r\n", "\n");
         return resourceString;
+    }
+
+    /// <summary>
+    /// file2text(): a plain file is read from disk each time, as in BYOND. Another program (TGMC's rust_g logger)
+    /// can have written it since the last read.
+    /// </summary>
+    public string? ReadAsByondTextFromDisk() {
+        if (GetType() == typeof(DreamResource) && FilePath != null)
+            ReloadFromDisk();
+
+        return ReadAsByondText();
     }
 
     /// <summary>

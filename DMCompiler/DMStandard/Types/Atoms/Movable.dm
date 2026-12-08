@@ -1,8 +1,8 @@
 ﻿/atom/movable
 	var/screen_loc
 
-	var/animate_movement = FORWARD_STEPS
-	var/list/locs = null
+	var/tmp/animate_movement = FORWARD_STEPS
+	var/tmp/list/locs = null
 	var/glide_size = 0
 	var/step_size = 32
 	var/tmp/bound_x
@@ -13,7 +13,7 @@
 	//Undocumented var. "[x],[y]" or "[x],[y] to [x2],[y2]" based on bound_* vars
 	var/bounds
 
-	var/particles/particles 
+	var/tmp/particles/particles 
 
 	proc/Bump(atom/Obstacle)
 

@@ -5,6 +5,10 @@ namespace DMCompiler.DM.Expressions;
 
 internal abstract class UnaryOp(Location location, DMExpression expr) : DMExpression(location) {
     protected DMExpression Expr { get; } = expr;
+
+    public override bool HasSideEffects => Expr.HasSideEffects;
+    public override bool ReadsOnlyLocals => Expr.ReadsOnlyLocals;
+    public override bool WritesLocals => Expr.WritesLocals;
 }
 
 // -x
@@ -13,7 +17,9 @@ internal sealed class Negate(Location location, DMExpression expr) : UnaryOp(loc
         if (!Expr.TryAsConstant(compiler, out constant) || constant is not Number number)
             return false;
 
-        constant = new Number(Location, number.Value == 0 ? 0 : -number.Value); // BYOND gives 0, not -0
+        // BYOND folds -x as 0 - x: 0, not -0, and a NaN keeps its sign (-1.#IND is "NaN")
+        var value = number.Value;
+        constant = new Number(Location, value == 0 ? 0 : float.IsNaN(value) ? value : -value);
         return true;
     }
 
@@ -70,6 +76,10 @@ internal sealed class BinaryNot(Location location, DMExpression expr) : UnaryOp(
 }
 
 internal abstract class AssignmentUnaryOp(Location location, DMExpression expr) : UnaryOp(location, expr) {
+    public override bool HasSideEffects => true;
+    public override bool ReadsOnlyLocals => false;
+    public override bool WritesLocals => Expr is not (Field or GlobalField or Dereference) || Expr.WritesLocals;
+
     protected abstract void EmitOp(DMProc proc, DMReference reference);
 
     public override void EmitPushValue(ExpressionContext ctx) {

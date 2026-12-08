@@ -34,6 +34,8 @@ internal static class PromptTestHook {
         OpenPrompts.Remove(prompt);
     }
 
+    public static PromptWindow? Find(int testId) => OpenPrompts.Find(p => p.TestId == testId);
+
     public static void FrameUpdate(float deltaSeconds, IConfigurationManager cfg, IResourceManager resources) {
         var dir = cfg.GetCVar(OpenDreamCVars.TestPromptDir);
         if (string.IsNullOrWhiteSpace(dir))
@@ -96,7 +98,10 @@ internal static class PromptTestHook {
         ["ENTER"] = Keyboard.Key.Return, ["ESC"] = Keyboard.Key.Escape, ["UP"] = Keyboard.Key.Up,
         ["DOWN"] = Keyboard.Key.Down, ["LEFT"] = Keyboard.Key.Left, ["RIGHT"] = Keyboard.Key.Right,
         ["TAB"] = Keyboard.Key.Tab, ["HOME"] = Keyboard.Key.Home, ["END"] = Keyboard.Key.End,
-        ["PGUP"] = Keyboard.Key.PageUp, ["PGDN"] = Keyboard.Key.PageDown
+        ["PGUP"] = Keyboard.Key.PageUp, ["PGDN"] = Keyboard.Key.PageDown, ["SHIFT"] = Keyboard.Key.Shift,
+        ["CTRL"] = Keyboard.Key.Control, ["ALT"] = Keyboard.Key.Alt, ["SPACE"] = Keyboard.Key.Space,
+        ["F1"] = Keyboard.Key.F1, ["NUMPAD1"] = Keyboard.Key.NumpadNum1, ["INSERT"] = Keyboard.Key.Insert,
+        ["BACK"] = Keyboard.Key.BackSpace
     };
 
     /// <summary>
@@ -148,10 +153,15 @@ internal static class PromptTestHook {
             // A key the prompt used (Space on a button) types nothing, as a real key would not reach a text box
             var down = new KeyEventArgs(key, false, false, ctrl, shift, false, 0);
             input.KeyDown(down);
-            if (text != null && !down.Handled && ui.KeyboardFocused is ITestTextTarget target)
-                target.TestText(text);
-            else if (text != null && !down.Handled && ui.KeyboardFocused is TextEdit edit)
+            // The OS sends typed text only while the window's text input is on
+            var textInput = ui.KeyboardFocused?.Root?.Window?.TextInputActive == true;
+            if (text != null && !down.Handled && ui.KeyboardFocused is ITestTextTarget target) {
+                if (textInput)
+                    target.TestText(text);
+            } else if (text != null && !down.Handled && ui.KeyboardFocused is TextEdit edit)
                 edit.InsertAtCursor(text);
+            else if (text != null && ui.KeyboardFocused is not (ITestTextTarget or TextEdit or null) && textInput)
+                ui.TestTextEntered(text); // A browser: its raw key input takes the key; the OS sends text only while text input is on
             input.KeyUp(new KeyEventArgs(key, false, false, ctrl, shift, false, 0));
             sent++;
         }

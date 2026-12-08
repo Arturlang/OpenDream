@@ -1,0 +1,3 @@
+// Hold of unchanged map frames (see scene.dm)
+#include "skin.dmf"
+#include "scene.dm"

@@ -1,0 +1,3 @@
+// T43: TGMC slow projectile (tesla ball)
+#include "skin.dmf"
+#include "scene.dm"

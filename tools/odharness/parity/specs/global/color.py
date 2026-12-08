@@ -312,7 +312,27 @@ def build_gradient(s):
               'gradient("red", "blue", idx = 0.25)', 'gradient("red", "blue", 0.5, Space = 1)',
               'gradient(arglist(list("red", "blue", 0.25)))', 'gradient(arglist(list("red", "blue", "index" = 0.25)))',
               'gradient(arglist(list("red", "blue", 0.25, "space" = 1)))', 'gradient(arglist(list(list("red", "blue"), 0.25)))',
-              'gradient(color_id("red"), color_id("blue"), color_id(0.25))']:
+              'gradient(color_id("red"), color_id("blue"), color_id(0.25))',
+              # /tg/ BlendHSV: a named space, then the index by position
+              'gradient(0, "red", 1, "blue", "loop", space = COLORSPACE_HSV, 0.25)',
+              'gradient(0, "#000000", 1, "#ff8000", "loop", space = COLORSPACE_HSV, 0.5)',
+              'gradient("red", "blue", space = COLORSPACE_RGB, 0.25)', 'gradient("red", "blue", space = 0, 0.25, 0.5)',
+              'gradient("red", space = 0, "blue", 0.25)', 'gradient("red", "blue", index = 0.5, 0.25)',
+              'gradient("red", "blue", 0.75, space = 0, "lime")', 'gradient("red", "blue", space = 0, "lime")',
+              'gradient(space = 0, "red", "blue", 0.25)', 'gradient(list("red", "blue"), space = 0, 0.25)',
+              # HSV/HSL from or to a colour with no hue (black, grey, white)
+              'gradient("#000000", "#ff8000", space = COLORSPACE_HSV, index = 0.5)',
+              'gradient("#ff8000", "#000000", space = COLORSPACE_HSV, index = 0.25)',
+              'gradient("#808080", "#0000ff", space = COLORSPACE_HSV, index = 0.5)',
+              'gradient("#ffffff", "#0000ff", space = COLORSPACE_HSV, index = 0.5)',
+              'gradient("#000000", "#808080", space = COLORSPACE_HSV, index = 0.5)',
+              'gradient("#000000", "#ff8000", space = COLORSPACE_HSL, index = 0.5)',
+              'gradient("#808080", "#0000ff", space = COLORSPACE_HSL, index = 0.5)',
+              'gradient("#ffffff", "#0000ff", space = COLORSPACE_HSL, index = 0.5)',
+              'gradient("#000000", "#ff8000", space = COLORSPACE_HCY, index = 0.5)',
+              'gradient("#808080", "#0000ff", space = COLORSPACE_HCY, index = 0.5)',
+              'gradient("#204060", "#ff0000", space = COLORSPACE_HSV, index = 0.5)',
+              'gradient("#0000ff", "#000000", space = COLORSPACE_HSV, index = 0.5)']:
         s.case(P, e)
     # Documented loop example: HSL colour wheel 0..6, index 10 -> 4 (blue)
     s.case(P, 'gradient(0, "#f00", 3, "#0ff", 6, "#f00", "loop", space=COLORSPACE_HSL, index=10)')

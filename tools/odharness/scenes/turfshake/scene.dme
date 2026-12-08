@@ -1,0 +1,3 @@
+// T76: TGMC Shake() on turfs
+#include "skin.dmf"
+#include "scene.dm"

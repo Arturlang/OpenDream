@@ -46,6 +46,8 @@ public sealed class ScreenLocation {
     public int PixelOffsetX, PixelOffsetY;
     public ScreenLocation? Range;
     public bool AnchorToScreenBounds;
+    /// <summary>A part of the text is not a number or keyword. BYOND does not draw it.</summary>
+    public bool Invalid;
 
     /// <summary>
     /// Tile span of a "a to b" screen_loc when both ends are plain numeric
@@ -371,7 +373,9 @@ public sealed class ScreenLocation {
                     string numberStr = isPercent ? offsetStr[..^1] : offsetStr;
 
                     if (!float.TryParse(numberStr, out var offset)) {
-                        Sawmill.Error($"Invalid offset {offsetStr} in {coordinate}");
+                        // BYOND does not draw such an object (Goonstation "map_preview_0;1,1")
+                        Sawmill.Debug($"Invalid offset {offsetStr} in {coordinate}");
+                        Invalid = true;
                         break;
                     }
 

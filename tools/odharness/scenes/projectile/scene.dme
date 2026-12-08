@@ -1,0 +1,3 @@
+// /tg/ projectile flight (G12)
+#include "skin.dmf"
+#include "scene.dm"

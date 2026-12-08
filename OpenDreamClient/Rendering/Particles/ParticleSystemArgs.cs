@@ -80,6 +80,15 @@ public sealed class ParticleSystemArgs(Func<Texture?> icon, Vector2i particleSys
     /// <summary>Added to the velocity each tick; a generator gives a new value each tick</summary>
     public Func<Vector3>? Drift;
 
-    /// <summary>The colour for the part of the life that has passed (0 to 1)</summary>
-    public Func<float,Color>? Color;
+    /// <summary>The colour of every particle (color as a colour). Wins over the gradient.</summary>
+    public Color? Color;
+
+    /// <summary>The colour at a gradient index; null when there is no gradient</summary>
+    public Func<float, Color>? Gradient;
+
+    /// <summary>Gradient index at spawning (color as a number or generator)</summary>
+    public Func<float>? ColorIndex;
+
+    /// <summary>Added to the gradient index each tick (color_change)</summary>
+    public Func<float>? ColorChange;
 }

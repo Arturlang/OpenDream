@@ -5,6 +5,7 @@ using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.CustomControls;
 using Robust.Shared.Graphics;
 using Robust.Shared.Map;
+using Robust.Shared.Prototypes;
 using Robust.Shared.Utility;
 using SixLabors.ImageSharp.PixelFormats;
 
@@ -36,6 +37,9 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
 
     private readonly List<CopyPixelsDelegate<Rgba32>> _queuedScreenshots = new();
 
+    private const string SharpScaleShader = "sharp_scale";
+    private ShaderInstance? _sharpScale;
+
     public int CurrentRenderScale => _curRenderScale;
     /// <summary>The control as BYOND names it in mouse procs: "window.control"</summary>
     public string ControlName { get; set; } = string.Empty;
@@ -53,8 +57,31 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
 
     public Vector2i MapControlClipOffset { get; set; }
     /// <summary>The map control's zoom; 0 fits the content to the control</summary>
-    public float MapZoom { get; set; }
-    public bool Letterbox { get; set; } = true;
+    public float MapZoom {
+        get => _mapZoom;
+        set {
+            if (_mapZoom == value)
+                return;
+
+            _mapZoom = value;
+            InvalidateViewport();
+        }
+    }
+
+    /// <summary>With zoom 0: true fits all of the view in the control, false fills the control and cuts the view</summary>
+    public bool Letterbox {
+        get => _letterbox;
+        set {
+            if (_letterbox == value)
+                return;
+
+            _letterbox = value;
+            InvalidateViewport();
+        }
+    }
+
+    private float _mapZoom;
+    private bool _letterbox = true;
 
     public Vector2i MapControlFullSize {
         get => _mapControlFullSize;
@@ -89,6 +116,10 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
     public Vector2i ViewportSize {
         get => _viewportSize;
         set {
+            // The same size again (each client info message sets it) keeps the viewport and its render targets
+            if (_viewportSize == value)
+                return;
+
             _viewportSize = value;
             InvalidateViewport();
         }
@@ -153,6 +184,16 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
             return;
 
         _viewport!.Render();
+        // The render can change the map's size (screen objects outside the view): then the viewport is made again.
+        // Render the new one at once, so this frame is not lost.
+        if (_viewport == null) {
+            if (!EnsureViewportCreated())
+                return;
+
+            _viewport!.Render();
+            if (_viewport == null)
+                return;
+        }
 
         if (_queuedScreenshots.Count != 0) {
             var callbacks = _queuedScreenshots.ToArray();
@@ -185,6 +226,15 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
                 DrawMapControlContent(handle.DrawingHandleScreen, content, drawBox, fullSize);
                 handle.DrawingHandleScreen.UseShader(null);
             }
+        } else if (StretchMode == ScalingViewportStretchMode.Sharp && drawBox.Size != texture.Size) {
+            // The texture holds each source pixel as a block of render scale x render scale texels
+            var source = (Vector2)texture.Size / Math.Max(_curRenderScale, 1);
+            _sharpScale ??= IoCManager.Resolve<IPrototypeManager>().Index<ShaderPrototype>(SharpScaleShader).InstanceUnique();
+            _sharpScale.SetParameter("source", source);
+            _sharpScale.SetParameter("scale", (Vector2)drawBox.Size / source);
+            handle.DrawingHandleScreen.UseShader(_sharpScale);
+            handle.DrawingHandleScreen.DrawTextureRect(texture, drawBox);
+            handle.DrawingHandleScreen.UseShader(null);
         } else {
             handle.DrawingHandleScreen.DrawTextureRect(texture, drawBox);
         }
@@ -221,14 +271,12 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
 
     // Draw box in pixel coords to draw the viewport at.
     public UIBox2i GetDrawBox() {
-        var vpSize = _viewport?.Size ?? new Vector2i(Math.Max(ViewportSize.X, 1), Math.Max(ViewportSize.Y, 1));
+        var vpSize = new Vector2(Math.Max(ViewportSize.X, 1), Math.Max(ViewportSize.Y, 1));
         var ourSize = (Vector2)PixelSize;
 
         if (FixedStretchSize == null) {
-            var (ratioX, ratioY) = ourSize / vpSize;
-            var ratio = Math.Min(ratioX, ratioY);
-
-            var size = vpSize * ratio;
+            // Centred; a zoomed view larger than the control is cut at the control's edges
+            var size = vpSize * MapScale(ourSize);
             // Size
             var pos = (ourSize - size) / 2;
 
@@ -240,15 +288,23 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         }
     }
 
+    /// <summary>Screen pixels per map pixel: the zoom, or (zoom 0) the scale that fits or fills the control</summary>
+    private float MapScale(Vector2 ourSize) {
+        if (MapControlId == null && MapZoom > 0)
+            return MapZoom;
+
+        var ratio = ourSize / new Vector2(Math.Max(ViewportSize.X, 1), Math.Max(ViewportSize.Y, 1));
+        return MapControlId != null || Letterbox ? Math.Min(ratio.X, ratio.Y) : Math.Max(ratio.X, ratio.Y);
+    }
+
     private void RegenerateViewport() {
         DebugTools.AssertNull(_viewport);
 
-        var vpSizeBase = ViewportSize;
         var ourSize = MapControlId != null && MapControlFullSize.X > 0 && MapControlFullSize.Y > 0
             ? MapControlFullSize
             : PixelSize;
-        var (ratioX, ratioY) = ourSize / (Vector2) vpSizeBase;
-        var ratio = Math.Min(ratioX, ratioY);
+        // zoom-mode blur scales the map from its own size with bilinear sampling
+        var ratio = MapControlId == null && StretchMode == ScalingViewportStretchMode.Bilinear ? 1f : MapScale(ourSize);
         var renderScale = 1;
         switch (_renderScaleMode) {
             case ScalingViewportRenderScaleMode.CeilInt:
@@ -270,7 +326,7 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         _viewport = _clyde.CreateViewport(
             ViewportSize * renderScale,
             new TextureSampleParameters {
-                Filter = StretchMode == ScalingViewportStretchMode.Bilinear,
+                Filter = StretchMode != ScalingViewportStretchMode.Nearest,
             });
 
         _viewport.RenderScale = new Vector2(renderScale, renderScale);
@@ -411,7 +467,13 @@ public enum ScalingViewportStretchMode {
     /// <summary>
     ///     Nearest neighbor sampling is used.
     /// </summary>
-    Nearest
+    Nearest,
+
+    /// <summary>
+    ///     Each source pixel stays a sharp block; at a scale that is not a whole number the screen pixels on a
+    ///     block edge blend the two neighbours (BYOND's zoom-mode "normal").
+    /// </summary>
+    Sharp
 }
 
 /// <summary>

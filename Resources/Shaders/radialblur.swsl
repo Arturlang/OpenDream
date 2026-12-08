@@ -7,19 +7,26 @@ uniform highp float size; // Blur per pixel of distance from the centre
 uniform highp float offset;
 
 // Averages along the line to the centre, (x, y) from the middle of the image. UV is y-up.
+// BYOND (scenes/radialblur, MISC-31): 16 samples from -2 to +2 times size of the distance, weighted as a triangle
+// (a dot 256 px out with size 0.07 makes a streak from 225 to 300 px, its peaks 5 px apart, highest in the middle).
+// The old -0.5 to +0.5 times size, even weights, made streaks a quarter as long.
 void fragment() {
     highp vec2 texSize = 1.0 / TEXTURE_PIXEL_SIZE;
     highp vec2 pixel = UV * texSize;
     highp vec2 fromCentre = pixel - (texSize / 2.0 + vec2(x, y));
-    const highp float SAMPLES = 24.0;
+    const highp float SAMPLES = 16.0;
     highp vec3 rgb = vec3(0.0);
     highp float alpha = 0.0;
-    for (highp float i = 0.0; i <= SAMPLES; i++) {
-        highp float t = (i / SAMPLES - 0.5) * size + offset * size;
+    highp float weights = 0.0;
+    for (highp float i = 0.0; i < SAMPLES; i++) {
+        highp float u = i / (SAMPLES - 1.0) * 2.0 - 1.0;
+        highp float w = 1.0 - abs(u) + 1.0 / SAMPLES;
+        highp float t = u * 2.0 * size + offset * size;
         highp vec4 c = zTexture((pixel + fromCentre * t) / texSize);
-        rgb += c.rgb * c.a;
-        alpha += c.a;
+        rgb += c.rgb * c.a * w;
+        alpha += c.a * w;
+        weights += w;
     }
 
-    COLOR = alpha > 0.0 ? vec4(rgb / alpha, alpha / (SAMPLES + 1.0)) : vec4(0.0);
+    COLOR = alpha > 0.0 ? vec4(rgb / alpha, alpha / weights) : vec4(0.0);
 }

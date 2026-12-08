@@ -2612,7 +2612,7 @@ glide_size#47af8151a5	n:1.5~1.5
 glide_size#8503668cf4	n:0.25~0.25
 glide_size#fb8176c055	n:1~1
 glide_size#58c4f4c364	n:10000000~10000000
-glide_size#04c3f1320f	n:1.9408e-42~1.94079837309e-42
+glide_size#04c3f1320f	n:1.95061e-42~1.95060746234e-42
 glide_size#061a363c28	n:0~0
 glide_size#b2ca2ae214	n:nan
 glide_size#f531d55e21	n:6.86636e-44~6.86636247519e-44
@@ -2621,7 +2621,7 @@ glide_size.ma#f51694cce6	n:1.5~1.5
 glide_size.ma#680d4a6914	n:0.25~0.25
 glide_size.ma#c6903dbcd2	n:1~1
 glide_size.ma#3b0c1b817e	n:10000000~10000000
-glide_size.ma#56af488294	n:1.9408e-42~1.94079837309e-42
+glide_size.ma#56af488294	n:1.95061e-42~1.95060746234e-42
 glide_size.ma#55a76840db	n:0~0
 glide_size.ma#71fde1413f	n:nan
 glide_size.ma#2d3e3d1a5c	n:6.86636e-44~6.86636247519e-44
@@ -6199,6 +6199,138 @@ list.more#420f1ee5fe	n:0~0
 list.more#6dcd5e743e	L(5)[t:"len", t:"tag", t:"type", t:"parent_type", t:"vars"]
 list.more#0b7b41a895	n:3~3
 list.more#ac86ed87f9	L(5)[t:"len", t:"tag", t:"type", t:"parent_type", t:"vars"]
+filterargs.make#78b20245cf	ERR filter argument alpha not found\n
+filterargs.make#31c9c8fd3b	ERR filter argument bogus not found\n
+filterargs.read#131c76d2f4	ERR filter argument alpha not found\n
+filterargs.read#6c61bfe433	ERR filter argument bogus not found\n
+filterargs.read#bbca6f924a	t:"alpha=ERR filter argument alpha not found\n"
+filterargs.set#157339641a	t:"set ERR filter argument alpha not found\n"
+filterargs.make#e1cf656a1f	ERR filter argument alpha not found\n
+filterargs.make#1346c37921	ERR filter argument bogus not found\n
+filterargs.read#f99470b4f1	ERR filter argument alpha not found\n
+filterargs.read#a4507fdf0f	ERR filter argument bogus not found\n
+filterargs.read#7134d27672	t:"alpha=ERR filter argument alpha not found\n"
+filterargs.set#61585d246c	t:"set ERR filter argument alpha not found\n"
+filterargs.make#f5102617f3	t:""
+filterargs.make#8482d4d302	ERR filter argument bogus not found\n
+filterargs.read#2850231aa0	t:"alpha=0"
+filterargs.read#c5f0232cd6	ERR filter argument bogus not found\n
+filterargs.read#baa7039b06	t:"alpha=0"
+filterargs.set#27605bf25a	t:"alpha=7"
+filterargs.make#5467a7e17b	ERR filter argument alpha not found\n
+filterargs.make#3184f9f7fe	ERR filter argument bogus not found\n
+filterargs.read#f28e08e5a9	ERR filter argument alpha not found\n
+filterargs.read#dc32a3d74b	ERR filter argument bogus not found\n
+filterargs.read#2ae7809491	t:"alpha=ERR filter argument alpha not found\n"
+filterargs.set#1dc3385e90	t:"set ERR filter argument alpha not found\n"
+filterargs.make#5998860361	t:""
+filterargs.make#ce50eb53ff	ERR filter argument bogus not found\n
+filterargs.read#d412d08387	t:"alpha=0"
+filterargs.read#d5007a0b6c	ERR filter argument bogus not found\n
+filterargs.read#bcba55f0d7	t:"alpha=1"
+filterargs.set#b8f1dd319f	t:"alpha=7"
+filterargs.make#10d81272b3	ERR filter argument alpha not found\n
+filterargs.make#b7599a2b7b	ERR filter argument bogus not found\n
+filterargs.read#afcdb65675	ERR filter argument alpha not found\n
+filterargs.read#bd6610ea91	ERR filter argument bogus not found\n
+filterargs.read#0497863a51	t:"alpha=ERR filter argument alpha not found\n"
+filterargs.set#46aae5a371	t:"set ERR filter argument alpha not found\n"
+filterargs.make#a3fcfda14c	t:""
+filterargs.make#d5e3e7297a	ERR filter argument bogus not found\n
+filterargs.read#c6d2ca97e3	t:"alpha=0"
+filterargs.read#ccc3506da6	ERR filter argument bogus not found\n
+filterargs.read#dc1e244252	t:"alpha=128"
+filterargs.set#702477da25	t:"alpha=7"
+filterargs.make#94602d46d2	t:""
+filterargs.make#d97af35221	ERR filter argument bogus not found\n
+filterargs.read#4745c58a55	t:"alpha=0"
+filterargs.read#87e682f296	ERR filter argument bogus not found\n
+filterargs.read#fde82bfef3	t:"alpha=1"
+filterargs.set#374eb98503	t:"alpha=7"
+filterargs.make#9f5a22250a	ERR filter argument alpha not found\n
+filterargs.make#ee52f5a1be	ERR filter argument bogus not found\n
+filterargs.read#847d00ff6c	ERR filter argument alpha not found\n
+filterargs.read#55d6d835b0	ERR filter argument bogus not found\n
+filterargs.read#41940209a8	t:"alpha=ERR filter argument alpha not found\n"
+filterargs.set#dacb656c02	t:"set ERR filter argument alpha not found\n"
+filterargs.make#3741271eb9	t:""
+filterargs.make#c46f69aaae	ERR filter argument bogus not found\n
+filterargs.read#b9d89b3e5d	t:"alpha=0"
+filterargs.read#39bb271f84	ERR filter argument bogus not found\n
+filterargs.read#eaeddbcf9b	t:"alpha=255"
+filterargs.set#500be52408	t:"alpha=7"
+filterargs.make#9dbc00ca3c	ERR filter argument alpha not found\n
+filterargs.make#adb61d211a	ERR filter argument bogus not found\n
+filterargs.read#895e77d187	ERR filter argument alpha not found\n
+filterargs.read#a47c501799	ERR filter argument bogus not found\n
+filterargs.read#b47de9aad9	t:"alpha=ERR filter argument alpha not found\n"
+filterargs.set#16fb2198c7	t:"set ERR filter argument alpha not found\n"
+filterargs.make#7cab20af63	t:""
+filterargs.make#7bab7928b5	ERR filter argument bogus not found\n
+filterargs.read#24c0c3a7fb	t:"alpha=0"
+filterargs.read#be3832896c	ERR filter argument bogus not found\n
+filterargs.read#fb92367394	t:"alpha=1"
+filterargs.set#a11af9f862	t:"alpha=7"
+filterargs.make#17b0b1c4f2	ERR filter argument alpha not found\n
+filterargs.make#b791e8bbe2	ERR filter argument bogus not found\n
+filterargs.read#534cb71b1a	ERR filter argument alpha not found\n
+filterargs.read#7245106640	ERR filter argument bogus not found\n
+filterargs.read#a451fa3b51	t:"alpha=ERR filter argument alpha not found\n"
+filterargs.set#d80496e4aa	t:"set ERR filter argument alpha not found\n"
+filterargs.make#03f96ed288	ERR filter argument alpha not found\n
+filterargs.make#8ab16ccbe6	ERR filter argument bogus not found\n
+filterargs.read#90b23809da	ERR filter argument alpha not found\n
+filterargs.read#9dde19a654	ERR filter argument bogus not found\n
+filterargs.read#d98dceecfa	t:"alpha=ERR filter argument alpha not found\n"
+filterargs.set#a3024a55aa	t:"set ERR filter argument alpha not found\n"
+filterargs.color#aadbe4b802	t:"#000000 255"
+filterargs.color#7fbac86c62	t:"#00000000 0"
+filterargs.color#a03018df2e	t:"#00000040 64"
+filterargs.color#30ea7f920e	t:"#00ff0040 64"
+filterargs.color#d8eeaa5d03	t:"#00000080 128"
+filterargs.color#bb50fbab8d	t:"#00000000 0"
+filterargs.color#8ffee11b27	t:"#00000040 64"
+filterargs.color#5f9ac793b1	t:"#00ff0040 64"
+filterargs.color#f0acfee6c6	t:"/list 1"
+filterargs.color#1c2f748523	t:"/list 0"
+filterargs.color#33aa964ddf	t:"/list 64"
+filterargs.color#e9745cf0b0	t:"/list 0.25098"
+filterargs.color#2af8bccedb	t:"#ff000080 128"
+filterargs.color#b2548ba964	t:"#ff000000 0"
+filterargs.color#45e36a000b	t:"#ff000040 64"
+filterargs.color#1856fabaf3	t:"#00ff0040 64"
+filterargs.color#fbf9f5b940	t:"#ff000080 128"
+filterargs.color#c3d856174b	t:"#ff000000 0"
+filterargs.color#07001c7b8a	t:"#ff000040 64"
+filterargs.color#632d3d7761	t:"#00ff0040 64"
+filterargs.color#a6cc0af2a9	t:"/list 0.501961"
+filterargs.color#a5f05053e9	t:"/list 0"
+filterargs.color#3f014d0c2f	t:"/list 64"
+filterargs.color#190a5b9740	t:"/list 0.25098"
+filterargs.color#f356f00264	t:"0.5"
+filterargs.color#e20f27e360	t:"300"
+filterargs.color#1bd2da771b	t:"0.5"
+filterargs.color#8d9e2b4b4f	t:"300"
+filterargs.color#2920ec703d	t:"/list 300"
+filterargs.color#8f02740ff8	t:"#000000 255"
+filterargs.color#1bc894be26	t:"#00000000 0"
+filterargs.atom#ac9b487605	n:1~1
+filterargs.atom#01f93939e6	t:"type=outline color=#ff003300 size=1.2 alpha=0 flags=0"
+filterargs.atom#7fd5736213	t:"alpha=0"
+filterargs.atom#06fc1859b6	t:"alpha=200"
+filterargs.atom#6563a4db69	t:"size=3"
+filterargs.anim#d68c78215e	t:"type=outline color=#00000032 size=1 alpha=50 flags=0"
+filterargs.anim#d2b922644f	t:"6 1"
+filterargs.anim#1cb5d81c57	t:"type=outline color=#00ff0080 size=1 alpha=128 flags=0"
+filterargs.anim#82e991f435	ERR bad arg name 'bogus'
+filterargs.anim#28ee31911c	t:"size=4"
+filterargs.anim#e4c304a533	t:"size=4"
+filterargs.anim#b24ae50475	t:"3 5"
+filterargs.anim#a25bd2d3ab	ERR Cannot animate abstract filter
+filterargs.anim#ae022a2cf5	n:1~1
+filterargs.make#3b6a926784	t:""
+filterargs.atom#7e0820f107	n:2~2
+filterargs.atom#928f24696c	t:"size=2"
 overlays.obj.add#5fa27ba536	L(2)[t:"ok", t:"len=1: {icon=null icon_state=t:"solid" layer=n:-1~-1 plane=n:-32767~-32767 dir=n:2~2 name=null pixel_x=n:0~0 pixel_y=n:0~0 alpha=n:255~255 color=null invisibility=n:0~0 ov=(len=0: ) un=(len=0: )}"]
 overlays.obj.under#2b532e7ebc	L(3)[t:"ok", t:"len=0: ", t:"len=1: {icon=null icon_state=t:"solid" layer=n:-1~-1 plane=n:-32767~-32767 dir=n:2~2 name=null pixel_x=n:0~0 pixel_y=n:0~0 alpha=n:255~255 color=null invisibility=n:0~0 ov=(len=0: ) un=(len=0: )}"]
 overlays.obj.Add#b88a2fc8a3	L(2)[t:"ok", t:"len=1: {icon=null icon_state=t:"solid" layer=n:-1~-1 plane=n:-32767~-32767 dir=n:2~2 name=null pixel_x=n:0~0 pixel_y=n:0~0 alpha=n:255~255 color=null invisibility=n:0~0 ov=(len=0: ) un=(len=0: )}"]

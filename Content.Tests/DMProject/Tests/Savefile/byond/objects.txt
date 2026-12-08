@@ -1,0 +1,46 @@
+
+datum = object(".0")
+	.0
+		type = /datum/thing
+		a = 5
+		l = list(1,2)
+twice = list(object(".0"),object(".0"))
+	.0
+		type = /datum/thing
+		a = 5
+		l = list(1,2)
+cycle = object(".0")
+	.0
+		type = /datum/thing
+		other = object(".0")
+			.0
+				type = /datum/thing
+				other = object("../../..")
+refs
+	b = list(object(".0"),object(".1"))
+		.0
+			type = /datum/thing
+			other = object("../../.1")
+		.1
+			type = /datum/thing
+			other = object("../../.0")
+atom = object(".0")
+	.0
+		type = /obj/item
+		n = 3
+		name = "thing"
+icon = object(".0")
+	.0
+		type = /icon
+		icon = filedata("name=;ext=.dmi;length=193;crc32=0x59307cf5;encoding=base64",{"
+iVBORw0KGgoAAAANSUhEUgAAAAQAAAAEAQMAAACTPww9AAAAA1BMVEUAAP+KeNJXAAAAYnpUWHRE
+ZXNjcmlwdGlvbgAAeJxTVnBydff0U3Dx9eQqSy0qzszPU7BVMNEz4OIsz0wpyQBxuDgzUjPTM0rA
+7OKSxJJUIEtJiYszJbOoGMg05OJMK0rMTYWwlRVc/VzA5gEAcHkXqZvZ9vQAAAALSURBVAiZY2CA
+AAAACAABr1PqIgAAAABJRU5ErkJggg==
+"})
+sound = object(".0")
+	.0
+		type = /sound
+		file = filedata("name=s.ogg;length=21;crc32=0x1b6a325f;encoding=base64",{"
+T2dnUy1mYWtlLXNvdW5kLWJ5dGVz
+"})

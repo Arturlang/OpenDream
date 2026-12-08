@@ -1,0 +1,15 @@
+window "mainwindow"
+	elem "mainwindow"
+		type = MAIN
+		pos = 0,0
+		size = 960x620
+		is-default = true
+	elem "map"
+		type = MAP
+		pos = 0,0
+		size = 960x620
+		anchor1 = 0,0
+		anchor2 = 100,100
+		zoom = 1
+		is-default = true
+		style = ".center { text-align: center; } .maptext { font-family: 'Grand9K Pixel'; font-size: 6pt; -dm-text-outline: 1px black; color: white; line-height: 1.0; }"

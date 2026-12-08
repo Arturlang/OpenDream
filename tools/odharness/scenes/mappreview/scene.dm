@@ -21,6 +21,9 @@
 /mob/New()
 	..()
 	var/mutable_appearance/M = new
+	// As TGMC's /mutable_appearance/New(): a bare one is on plane 0 (BYOND 516), and an overlay on another plane
+	// than a KEEP_TOGETHER parent is drawn apart from its group
+	M.plane = FLOAT_PLANE
 	M.icon = 'arrow.dmi'
 	M.icon_state = "dot"
 	M.pixel_x = 8
@@ -59,3 +62,9 @@ call("?prefready=1");
 		O.underlays += image('arrow.dmi', icon_state = "floor")
 		O.screen_loc = "prefmap:[pos],1"
 		screen += O
+
+// T62: TGMC closes a TGUI window with browse(null) and later puts another page in the same window. On BYOND the
+// closed window takes the map control the page made with it; OD kept it, and it drew over the next page.
+/client/verb/reopen()
+	src << browse(null, "window=prefwin")
+	src << browse("<html><body style='background:#204020'>next page</body></html>", "window=prefwin;size=500x300")

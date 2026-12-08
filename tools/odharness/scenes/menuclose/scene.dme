@@ -1,0 +1,3 @@
+// Clicks while the right-click menu is open: a left click outside closes it, a right click elsewhere opens a new one
+#include "skin.dmf"
+#include "scene.dm"

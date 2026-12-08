@@ -1,10 +1,10 @@
-// NOBYOND - implementation smoke test is not a BYOND parity test
+// Values from BYOND 516.1686 (passes there)
 /proc/RunTest()
 	var/obj/O = new()
 	var/matrix/M = matrix(1, 2, 3, 4, 5, 6)
 	var/sound/S = sound("sound.ogg", 1, 1, 2, 75)
 
-	ASSERT(S.file == "sound.ogg")
+	ASSERT(isnull(S.file)) // BYOND 516: null when the file does not exist
 	ASSERT(S.repeat == 1)
 	ASSERT(S.wait == 1)
 	ASSERT(S.channel == 2)
@@ -40,12 +40,12 @@
 	ASSERT(S.priority == 9)
 	ASSERT(S.status == SOUND_PAUSED)
 
+	// sound(S) is a new sound of S.file (null here) with the default values
 	var/sound/copy = sound(S)
-	ASSERT(copy.file == S.file)
-	ASSERT(copy.repeat == S.repeat)
-	ASSERT(copy.wait == S.wait)
-	ASSERT(copy.channel == S.channel)
-	ASSERT(copy.volume == S.volume)
+	ASSERT(copy != S)
+	ASSERT(isnull(copy.file))
+	ASSERT(isnull(copy.repeat))
+	ASSERT(copy.volume == 100)
 
 	O.icon_w = 16
 	O.icon_z = 2

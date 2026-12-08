@@ -1,7 +1,7 @@
 ﻿/mob
 	parent_type = /atom/movable
 
-	var/client/client
+	var/tmp/client/client
 	var/key as text|null
 	var/tmp/ckey as text|null
 

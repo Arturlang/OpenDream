@@ -275,8 +275,11 @@ public sealed partial class DreamManager {
     }
 
     public void Update() {
-        if (!Initialized || WorldInstance.Deleted)
+        if (!Initialized || WorldInstance.Deleted) {
+            foreach (var connection in _connections.Values)
+                connection.FlushBatch();
             return;
+        }
 
         MaybeCompactHeap();
         LogEntityCensus();
@@ -288,8 +291,11 @@ public sealed partial class DreamManager {
             using (Profiler.BeginZone("DM Execution", color: (uint)Color.LightPink.ToArgb()))
                 _procScheduler.Process();
 
-            if (!Initialized || WorldInstance.Deleted)
+            if (!Initialized || WorldInstance.Deleted) {
+                foreach (var connection in _connections.Values)
+                    connection.FlushBatch();
                 return;
+            }
 
             using (Profiler.BeginZone("Map Update", color: (uint)Color.LightPink.ToArgb())) {
                 UpdateStat();
@@ -309,6 +315,10 @@ public sealed partial class DreamManager {
             // Eyes that changed level in this tick see the levels below them in this tick's states
             if (_entityManager.EntitySysManager.TryGetEntitySystem<Rendering.VisTurfViewSystem>(out var visTurfView))
                 visTurfView.PlaceViewPoints(); // not in the unit test world
+            if (_entityManager.EntitySysManager.TryGetEntitySystem<Rendering.ServerClientImagesSystem>(out var clientImages))
+                clientImages.Flush();
+            foreach (var connection in _connections.Values)
+                connection.FlushBatch();
 
             WorldInstance.RecordTickUsage(WorldInstance.TickUsage);
         }
@@ -347,6 +357,11 @@ public sealed partial class DreamManager {
 
         _dreamMapManager.Initialize();
         WorldInstance = new DreamObjectWorld(_objectTree.World.ObjectDefinition);
+
+        // world.name not set by the game is the name of the .dme, as in BYOND 516 (PARITY-12). The compiler names
+        // the json after the .dme.
+        if (WorldInstance.GetVariable("name").TryGetValueAsString(out var worldName) && worldName == "OpenDream World")
+            WorldInstance.SetVariable("name", new DreamValue(Path.GetFileNameWithoutExtension(jsonPath)));
 
         // Call /world/<init>. This is an IMPLEMENTATION DETAIL and non-DMStandard should NOT be run here.
         WorldInstance.InitSpawn(new());

@@ -14,6 +14,9 @@ public sealed class DreamObjectFilter(DreamObjectDefinition objectDefinition) : 
     /// <summary>A filter of a static appearance. BYOND ignores changes to it.</summary>
     public bool ReadOnly;
 
+    // "[F]" is "", also with a name (BYOND 516, parity vars filterargs.make)
+    public override string GetDisplayName(DMCompiler.Bytecode.StringFormatEncoder.FormatSuffix? suffix = null) => string.Empty;
+
     protected override bool TryGetVar(string varName, out DreamValue value) {
         value = DreamFilterHelpers.GetVar(Filter, varName, ObjectTree);
         return true;

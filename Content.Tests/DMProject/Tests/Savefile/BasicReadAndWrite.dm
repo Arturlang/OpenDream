@@ -93,15 +93,28 @@
 
 	fdel("savefile.sav")
 
-#ifdef OPENDREAM
-//we're only testing this in OD for now, BYOND reports an error but not a runtime when reading from a malformed save
-	file("badsavefile.sav") << "hey wait, this isn't json! oh well, better fail miserably and die"
-	
-	var/savefile/fail
-	try
-		fail = new("badsavefile.sav")
-	catch(var/exception/e)
-		ASSERT(isnull(fail))
-	ASSERT(fail == null)
+	// A file that is not a savefile opens as an empty, read-only savefile (as BYOND 516)
 	fdel("badsavefile.sav")
-#endif
+	file("badsavefile.sav") << "hey wait, this isn't json! oh well, better fail miserably and die"
+	var/bad_size = length(file("badsavefile.sav"))
+	var/savefile/bad = new("badsavefile.sav")
+	ASSERT(bad != null)
+	ASSERT(length(bad.dir) == 0)
+	var/error = null
+	try
+		bad["x"] << 1
+	catch(var/exception/e)
+		error = "[e]"
+	ASSERT(error == "savefile is read-only")
+	error = null
+	try
+		bad.dir += "y"
+	catch(var/exception/e2)
+		error = "[e2]"
+	ASSERT(error == "savefile is read-only")
+	var/v
+	bad["z"] >> v
+	ASSERT(v == null)
+	del bad
+	ASSERT(length(file("badsavefile.sav")) == bad_size)
+	fdel("badsavefile.sav")

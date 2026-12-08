@@ -53,8 +53,10 @@ internal partial class DreamViewOverlay {
 
         var viewRange = _interfaceManager.View;
         var pan = _interfaceManager.CameraPan;
-        var padX = (int)MathF.Ceiling(MathF.Abs(pan.X));
-        var padY = (int)MathF.Ceiling(MathF.Abs(pan.Y));
+        // client.pixel_x/y move the view: the tiles it moves onto are drawn too (BYOND, scenes/clientpixel)
+        var pixelPan = _interfaceManager.ClientPixelOffset;
+        var padX = (int)MathF.Ceiling(MathF.Abs(pan.X) + MathF.Abs(pixelPan.X));
+        var padY = (int)MathF.Ceiling(MathF.Abs(pan.Y) + MathF.Abs(pixelPan.Y));
         var width = viewRange.Width + 2 + padX * 2;
         var height = viewRange.Height + 2 + padY * 2;
 

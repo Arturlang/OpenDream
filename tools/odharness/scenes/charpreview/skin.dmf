@@ -1,0 +1,24 @@
+window "mainwindow"
+	elem "mainwindow"
+		type = MAIN
+		pos = 0,0
+		size = 500x450
+		is-default = true
+		background-color = #200040
+	elem "map"
+		type = MAP
+		pos = 0,0
+		size = 300x220
+		anchor1 = 0,0
+		anchor2 = 60,50
+		is-default = true
+	elem "character_preview_map"
+		type = MAP
+		pos = 310,230
+		size = 172x192
+		anchor1 = 75,30
+		anchor2 = 100,20
+		background-color = #000000
+		right-click = true
+		icon-size = 64
+		zoom-mode = "distort"

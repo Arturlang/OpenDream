@@ -87,7 +87,10 @@ public sealed record SaveObject(string Path) : SaveValue;
 /// <summary>A list that the same value holds before, by the order the lists start in it (0 is the value itself). Text: object("",N).</summary>
 public sealed record SaveListRef(int Index) : SaveValue;
 
-public sealed record SaveFile(string Name, string? Ext, byte[] Data) : SaveValue;
+public sealed record SaveFile(string Name, string? Ext, byte[] Data) : SaveValue {
+    /// <summary>BYOND's file kind byte, when known (see <see cref="SavefileByondBinary.FileKind"/>)</summary>
+    public byte? Kind { get; init; }
+}
 
 public sealed record SaveMatrix(float[] Values) : SaveValue;
 
@@ -100,30 +103,86 @@ public sealed record SaveVector(float[] Values) : SaveValue;
 public static class SavefileText {
     #region Writing
 
-    /// <summary>The text of a directory: its own values on the first line (as ". = ..."), then its subdirectories.</summary>
-    public static string Write(SaveNode node) {
+    /// <summary>
+    /// The text of a directory: its own values on the first line (as ". = ..."), then its subdirectories.
+    /// With byondForm (ExportText()), as BYOND writes it: object("",N) gives the byte offset of the list in BYOND's
+    /// binary data, and each key of a long list run is on its own line. OpenDream's files keep N as the list's number.
+    /// </summary>
+    public static string Write(SaveNode node, bool byondForm = false) {
         var builder = new StringBuilder();
         if (node.Values.Count > 0)
-            builder.Append(". = ").Append(WriteValues(node.Values));
+            builder.Append(". = ").Append(WriteValues(node.Values, byondForm, -1));
         builder.Append('\n');
-        WriteChildren(builder, node, 0);
+        WriteChildren(builder, node, 0, byondForm);
         return builder.ToString();
     }
 
-    private static void WriteChildren(StringBuilder builder, SaveNode node, int indent) {
+    private static void WriteChildren(StringBuilder builder, SaveNode node, int indent, bool byondForm) {
         foreach (string name in node.ChildNames) {
             node.TryGetChild(name, out var child);
             builder.Append('\t', indent).Append(EscapeName(name));
             if (child!.Values.Count > 0)
-                builder.Append(" = ").Append(WriteValues(child.Values));
+                builder.Append(" = ").Append(WriteValues(child.Values, byondForm, indent));
             builder.Append('\n');
-            WriteChildren(builder, child, indent + 1);
+            WriteChildren(builder, child, indent + 1, byondForm);
         }
     }
 
-    private static string WriteValues(List<SaveValue> values) => string.Join(",", values.Select(WriteValue));
+    private static string WriteValues(List<SaveValue> values, bool byondForm, int indent) {
+        if (!byondForm)
+            return string.Join(",", values.Select(WriteValue));
+
+        var listStarts = new List<List<int>>();
+        SavefileByondBinary.EncodeValues(values, listStarts);
+        var builder = new StringBuilder();
+        for (int i = 0; i < values.Count; i++) {
+            if (i > 0)
+                builder.Append(',');
+            WriteValue(builder, values[i], new TextForm(listStarts[i], indent + 2));
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>BYOND's text form of one value: the byte offsets of its lists, and the tabs before a broken line</summary>
+    private sealed record TextForm(List<int> ListStarts, int Indent);
 
     public static string WriteValue(SaveValue value) {
+        var builder = new StringBuilder();
+        WriteValue(builder, value, null);
+        return builder.ToString();
+    }
+
+    private static void WriteValue(StringBuilder builder, SaveValue value, TextForm? form) {
+        switch (value) {
+            case SaveList list: {
+                builder.Append("list(");
+                int[]? runCounts = form == null ? null : SavefileByondBinary.KeyRunCounts(list.Items);
+                for (int i = 0; i < list.Items.Count; i++) {
+                    if (i > 0)
+                        builder.Append(',');
+                    if (runCounts?[i] > 10)
+                        builder.Append('\n').Append('\t', form!.Indent);
+                    WriteValue(builder, list.Items[i].Key, form);
+                    if (list.Items[i].Value is { } assoc) {
+                        builder.Append(" = ");
+                        WriteValue(builder, assoc, form);
+                    }
+                }
+
+                builder.Append(')');
+                return;
+            }
+            case SaveListRef listRef when form != null:
+                builder.Append("object(\"\",").Append(listRef.Index >= 0 && listRef.Index < form.ListStarts.Count ? form.ListStarts[listRef.Index] : 0).Append(')');
+                return;
+            default:
+                builder.Append(WriteSimpleValue(value));
+                return;
+        }
+    }
+
+    private static string WriteSimpleValue(SaveValue value) {
         switch (value) {
             case SaveNull:
                 return "null";
@@ -133,9 +192,6 @@ public static class SavefileText {
                 return "\"" + EscapeText(text.Value) + "\"";
             case SaveType type:
                 return type.Path;
-            case SaveList list:
-                return "list(" + string.Join(",", list.Items.Select(item =>
-                    item.Value == null ? WriteValue(item.Key) : WriteValue(item.Key) + " = " + WriteValue(item.Value))) + ")";
             case SaveObject obj:
                 return "object(\"" + EscapeText(obj.Path) + "\")";
             case SaveListRef listRef:
@@ -211,7 +267,7 @@ public static class SavefileText {
     }
 
     /// <summary>The CRC that BYOND puts in filedata(): polynomial 0xAF, most significant bit first, no final XOR.</summary>
-    private static uint Crc32(byte[] data) {
+    public static uint Crc32(byte[] data) {
         uint crc = 0xFFFFFFFF;
         foreach (byte b in data) {
             crc ^= (uint)b << 24;
@@ -299,6 +355,8 @@ public static class SavefileText {
         }
 
         if (values.Count > 0 && reader.AtEnd) {
+            if (import)
+                SavefileByondBinary.ResolveListOffsets(values);
             target.Values.Clear();
             target.Values.AddRange(values);
         } else {

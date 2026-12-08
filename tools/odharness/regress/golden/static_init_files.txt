@@ -1,0 +1,11 @@
+1	type static (early file)
+2	register /client plain (late file): failed
+3	world.Genesis()
+4	GLOB made
+5	type static with __TYPE__ (early file) /datum/early
+6	register /mob say_verb (early file) /mob /mob/proc/__gvb_say_verb: ok
+7	register /mob/living whisper_verb (late file) /mob/living: ok
+8	register /client ooc (late file) /client/proc/__gvb_ooc: ok
+registered	/mob say_verb (early file) /mob /mob/proc/__gvb_say_verb
+registered	/mob/living whisper_verb (late file) /mob/living
+registered	/client ooc (late file) /client/proc/__gvb_ooc

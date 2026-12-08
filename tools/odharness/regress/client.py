@@ -14,6 +14,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 HERE = Path(__file__).resolve().parent
 ODH = HERE.parent / "odh.py"
 OUT = HERE.parent / "out"
+SCENES = HERE.parent / "scenes"
 sys.path.insert(0, str(HERE.parent))
 from probe import Probe, ProbeError, slot_name  # noqa: E402
 
@@ -26,17 +27,98 @@ SCENE_CVARS = ["--cvar", f"opendream.test_probe_dir={slot_name('odprobe')}",
                "--cvar", f"opendream.test_prompt_dir={slot_name('odprompt')}"]
 
 
+# --timing: where each case's time goes (odh phases, sleeps by caller); see timing_line()
+TIMES = {}
+SUBTIMES = {}  # parts of the odh scene phases above (not added to the sum)
+_sleep = time.sleep
+
+
+def _timed_sleep(s):
+    f = sys._getframe(1)
+    mod = Path(f.f_code.co_filename).stem
+    key = ("sleep fixed" if s >= 0.25 else "sleep poll") if mod == "client" else f"wait {mod}"
+    if mod == "probe":
+        SUBTIMES[f"probe {f.f_code.co_name}"] = SUBTIMES.get(f"probe {f.f_code.co_name}", 0) + s
+    TIMES[key] = TIMES.get(key, 0) + s
+    _sleep(s)
+
+
+time.sleep = _timed_sleep
+
+
+def timing_line(total):
+    parts = {k: v for k, v in TIMES.items() if v >= 0.05}
+    rest = total - sum(TIMES.values())
+    sub = ", ".join(f"{k} {v:.1f}" for k, v in sorted(SUBTIMES.items()) if v >= 0.05)
+    return "  time: " + ", ".join(f"{k} {v:.1f}" for k, v in sorted(parts.items())) + f", other {rest:.1f}" + \
+        (f"\n  time parts: {sub}" if sub else "")
+
+
 def odh(*args):
     args = [str(x) for x in args]
     if args[0] == "scene" and "--od-only" in args:
         drop = {i for i, x in enumerate(args) if x == "--cvar"} | {i + 1 for i, x in enumerate(args) if x == "--cvar"}
         args = [x for i, x in enumerate(args) if i not in drop and x != "--shot"] + SCENE_CVARS + ["--reuse"] + \
             ([] if "--shot" in args else ["--no-shot"])
+    if RUN["prestart"] and args[0] in ("scene", "stop"):
+        RUN["prestart"].wait(60)  # a scene-prestart still at work: let it write its state first
+        RUN["prestart"] = None
+    t0 = time.time()
     r = subprocess.run([sys.executable, "-I", str(ODH), *args], capture_output=True, text=True,
                        encoding="utf-8", errors="replace")
+    wall = time.time() - t0
+    m = re.search(r"^ODH-TIMING (.*)$", r.stdout, re.M)
+    if m:
+        phases = json.loads(m.group(1))
+        for k, v in phases.items():
+            d, key = (SUBTIMES, k[4:]) if k.startswith("sub_") else (TIMES, f"odh scene {k}")
+            d[key] = d.get(key, 0) + v
+        TIMES["odh scene python"] = TIMES.get("odh scene python", 0) + wall - sum(
+            v for k, v in phases.items() if not k.startswith("sub_"))
+    else:
+        TIMES[f"odh {args[0]}"] = TIMES.get(f"odh {args[0]}", 0) + wall
     if r.returncode:
         raise RuntimeError(f"odh {' '.join(map(str, args))} failed:\n{r.stdout[-1500:]}{r.stderr[-1500:]}")
+    if args[0] == "scene":
+        scene_started(args)
     return r.stdout
+
+
+STATE = HERE.parent / "state.json"
+
+
+def scene_state():
+    return json.loads(STATE.read_text("utf-8"))
+
+
+def server_log():
+    """The log of the running (or last) scene server: it has two places (odh.py scene-prestart)"""
+    return Path(scene_state().get("scene_od_server_log") or OUT / "scene_od_server.log")
+
+
+# Next server ahead: the first scene each case starts is kept in out/scene_plan.json. When a case's first scene runs,
+# the next case's server starts beside it (odh.py scene-prestart): it loads its json and runs no DM code until that
+# case asks for it, so the scene starts as before, less the 0.8 s of a server start. Not while a SOLO case runs:
+# those measure frames or times, and a server start takes CPU.
+SOLO = {"fpscap", "mobdraw", "holdframes", "movelag", "slowball", "animstart", "parallax", "planeswap", "relayswap", "parallelstart",
+        "browsersc", "soundcheck", "statusbubble", "newlookanim", "inputkeys", "animloop", "preloadslow",
+        "floatlayers", "easing", "tgmacros", "playonce"}
+PLAN_FILE = OUT / "scene_plan.json"
+RUN = {"case": None, "next": None, "first": True, "prestart": None, "plan": {}, "new_plan": {}}
+
+
+def scene_started(args):
+    case = RUN["case"]
+    if not case or not RUN["first"]:
+        return
+    RUN["first"] = False
+    if "--od-only" in args:
+        RUN["new_plan"][case] = args[1:]
+    nxt = RUN["next"]
+    want = RUN["plan"].get(nxt)
+    if want and case not in SOLO and nxt not in FRESH_CLIENT:
+        RUN["prestart"] = subprocess.Popen([sys.executable, "-I", str(ODH), "scene-prestart", *want],
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def boxes(png, palette):
@@ -85,7 +167,7 @@ def run_layout(case, golden):
         by = tiles(boxes(OUT / f"scene_{case}_by.png", palette))
         golden_file.write_text(json.dumps(by, indent=1, sort_keys=True), "utf-8")
     else:
-        odh("scene", case, 900, 700, "--od-only", "--shot")
+        odh("scene", case, 900, 700, "--od-only", "--wait", 2, "--shot")
     want = json.loads(golden_file.read_text("utf-8"))
     got = tiles(boxes(OUT / f"scene_{case}_od.png", palette))
     fails = []
@@ -105,8 +187,8 @@ def run_maptext_hover(case, golden):
     calls MouseEntered(). Broke on OD: the mouse map used the maptext texture (TGMC lobby buttons hovered only on
     their letters), and a map sent no hover before its first click."""
     p = Probe("odprobe")
-    odh("scene", "maptext_hover", 900, 700, "--od-only", "--cvar", p.cvar)
-    log = OUT / "scene_od_server.log"
+    odh("scene", "maptext_hover", 900, 700, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    log = server_log()
     fails = []
     try:
         s = p.wait_ready()
@@ -133,19 +215,32 @@ def run_maptext_hover(case, golden):
 
 def run_tgmacros(case, golden):
     """TGMC makes its Any and Any+UP macros with winset at runtime. OD read the winset name "Any+UP" as "Any UP",
-    did not register it, and sent no key release: TGMC kept every key held and the mob stopped moving."""
+    did not register it, and sent no key release: TGMC kept every key held and the mob stopped moving. Keys go in
+    through the probe (the input manager), not as real keys: the case runs with the window in the background."""
     events = HERE.parent / "scenes" / case / "events_od.txt"
     log = OUT / "scene_od_client.log"
     log_from = log.stat().st_size if log.exists() else 0  # the reused client's log holds the scenes before
-    odh("scene", case, 640, 480, "--od-only", "--wait", 3)
-    odh("hold", "od", "D", 300, "--scene")
-    deadline = time.time() + 3
-    text = ""
-    while time.time() < deadline:
-        text = events.read_text("utf-8", "replace") if events.exists() else ""
-        if "up D" in text:
-            break
-        time.sleep(0.1)
+    events.unlink(missing_ok=True)
+    odh("scene", case, 640, 480, "--od-only", "--wait", 0)
+
+    def wait_text(line, timeout):
+        end = time.time() + timeout
+        while True:
+            got = events.read_text("utf-8", "replace") if events.exists() else ""
+            if line in got or time.time() >= end:
+                return got
+            time.sleep(0.05)
+
+    if "macros now" not in wait_text("macros now", 10):
+        return [f"{case}: the scene did not set its macros"]
+    # D down and up through the input manager, as OS key events (the probe; no real key, so the window stays in
+    # the background: a real key press brought it to the front, and the user's next click took the keys from it)
+    p = Probe("odprobe")
+    try:
+        p.send("keycombo", "D")
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    text = wait_text("up D", 3)
     fails = []
     if "down D" not in text:
         fails.append(f"{case}: no KeyDown for D")
@@ -155,6 +250,35 @@ def run_tgmacros(case, golden):
         f.seek(log_from)
         client_log = f.read().decode("utf-8", "replace")
     fails += [f"{case}: {ln.strip()[:150]}" for ln in client_log.splitlines() if "Invalid keybind" in ln]
+
+    # MISC-35: W held, then the main window loses the OS focus (alt-tab). BYOND sends the key-up macros; OD sent
+    # none, so TGMC walked on. The focus event is the probe's (the real OS focus does not change).
+    try:
+        p.send("keydown", "W")
+        if "down W" not in wait_text("down W", 3):
+            fails.append(f"{case}: MISC-35: no KeyDown for W held")
+        else:
+            p.send("window_focus", "false")
+            if "up W held=[]" not in wait_text("up W", 3):
+                fails.append(f"{case}: MISC-35: window lost focus with W held: no KeyUp for W")
+        p.send("window_focus", "true")
+        p.send("keyup", "W")
+    except ProbeError as e:
+        fails.append(f"{case}: MISC-35: probe: {e}")
+
+    # T69: TGMC's Tab macro ".winset "input.focus=true?map.focus=true:input.focus=true"" moves the keyboard from the
+    # map to the input bar and back. OD read the ":" of the ternary as a ":type" control id (so no else), and the
+    # bar took Tab for completion, so the macro did not run while it had the keyboard. The focus read is the client's
+    # own keyboard focus; the window is never brought to the front, so no OS focus change moves it.
+    try:
+        got = []
+        for _ in range(3):
+            p.send("keycombo", "Tab")
+            got.append(p.focus().get("focus"))
+        if got != ["mainwindow.input", None, "mainwindow.input"]:
+            fails.append(f"{case}: T69: focus after Tab, Tab, Tab: {got}, want the input bar, the map, the input bar")
+    except ProbeError as e:
+        fails.append(f"{case}: T69: probe: {e}")
     return fails
 
 
@@ -174,6 +298,34 @@ def run_loginmob(case, golden):
     if "game-made mob: name=Bob" not in text:
         fails.append(f"{case}: a mob made by the game was renamed")
     return fails
+
+
+def run_viewsight(case, golden):
+    """view()/oview()/range() with a client center, usr as the default center, client.eye on an obj (both
+    perspectives) and mob.sight (PARITY-6). Lines must equal golden/client_viewsight.txt (BYOND 516, from
+    `odh.py scene viewsight --by-only --by-port N`; the player's name made MOB). OD threw "Invalid argument" for
+    a client center and ignored sight."""
+    if golden:
+        return [f"{case}: golden is made by hand (see the docstring)"]
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    events.unlink(missing_ok=True)
+    odh("scene", case, 400, 300, "--od-only", "--wait", 0)
+    deadline = time.time() + 10
+    text = ""
+    while time.time() < deadline and "done" not in text:
+        text = events.read_text("utf-8", "replace") if events.exists() else ""
+        time.sleep(0.1)
+    lines = text.splitlines()
+    first = next((x for x in lines if "view(3)=" in x), "")
+    name = first.split("T5:5,", 1)[1] if "T5:5," in first else None
+    got = [x.replace(name, "MOB") if name else x for x in lines]
+    want = (HERE / "golden" / "client_viewsight.txt").read_text("utf-8").splitlines()
+    if got == want:
+        return []
+    bad = [f"  BYOND: {w}\n  OD:    {g}" for w, g in zip(want, got) if w != g]
+    if len(got) != len(want):
+        bad.append(f"  {len(got)} lines, want {len(want)}")
+    return [f"{case}: {len(bad)} lines differ\n" + "\n".join(bad[:6])]
 
 
 def run_inputkeys(case, golden):
@@ -398,9 +550,239 @@ def run_contextmenu(case, golden):
             if got != want:
                 fails.append(f"{case}: own tile: verbs of the player {got}, BYOND {want}")
         p.context_close()
+
+        # T68: an atom is listed only where it takes clicks. The lamp's 5-tile light underlay is on a plane the mouse
+        # does not see; the coin is moved 4 pixels by its transform. OD listed the lamp 2 tiles around it and the coin
+        # 4 tiles to its right (transform pixels taken as tiles), not on its own tile.
+        def at(x, y):
+            return (x - 1) * 32 + 16, (7 - y) * 32 + 16
+
+        for name, x, y, listed in (("lamp", 2, 6, True), ("lamp", 3, 5, False), ("lamp", 4, 6, False),
+                                   ("coin", 2, 2, True), ("coin", 6, 2, False), ("coin", 5, 2, False)):
+            items = p.context(*at(x, y)).get("items") or []
+            if (name in items) != listed:
+                fails.append(f"{case}: T68: menu at ({x},{y}) {items}, {name} {'expected' if listed else 'not expected'}")
+            p.context_close()
         return fails
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
+
+
+def run_dragptr(case, golden):
+    """The pointer while an atom is dragged (scenes/dragptr; playtest T15). Recorded on BYOND 516 with a real drag
+    (E:/ToolData/AI-tools/opendream/dragcursor.py): MOUSE_ACTIVE_POINTER and MOUSE_DRAG_POINTER show an arrow over a
+    dotted box, over a drop zone the box gets a plus; MOUSE_INACTIVE_POINTER and the default show the normal
+    pointer, also over a drop zone. OD showed a crosshair, and a hand over every drop zone."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    fails = []
+
+    def at(x, y):
+        return (x - 0.5) * 32, (5 - y + 0.5) * 32
+
+    # obj tile x on row 3: over the floor below it, over the drop zone at (3,1)
+    want = {"inactive": (1, "default", "default"), "active": (2, "drag", "drop"), "drag": (3, "drag", None),
+            "default": (5, "default", "default")}
+    try:
+        p.wait_ready()
+        for name, (x, floor, zone) in want.items():
+            p.press(*at(x, 3))
+            got_floor = p.hover(*at(x, 2)).get("cursor")
+            got_zone = p.hover(*at(3, 1)).get("cursor")
+            p.release(*at(x, 2))
+            if got_floor != floor:
+                fails.append(f"{case}: {name} dragged over the floor: pointer {got_floor}, BYOND {floor}")
+            if zone and got_zone != zone:
+                fails.append(f"{case}: {name} dragged over the drop zone: pointer {got_zone}, BYOND {zone}")
+        return fails
+    except ProbeError as e:
+        return fails + [f"{case}: probe: {e}"]
+
+
+def run_eyepod(case, golden):
+    """client.eye on the obj that holds the mob (scenes/eyepod; TGMC's cryo pod, playtest T10). OD took the eye as the
+    client's mob: in the pod the right-click menu listed objects with no verbs (no sight data), and an "in usr" verb
+    of a held item and the mob's own verbs could not be used. BYOND offers them all."""
+    p = Probe("odprobe")
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    events.unlink(missing_ok=True)
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    fails = []
+
+    def log():
+        return events.read_text("utf-8", "replace").splitlines() if events.exists() else []
+
+    def wait_line(line, timeout=3.0):
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            if line in log():
+                return True
+            time.sleep(0.05)
+        return False
+
+    def crate_verbs(at, label):
+        m = p.context(*at)
+        items = m.get("items") or []
+        if "crate" not in items:
+            fails.append(f"{case}: {label}: menu entries {items}, no crate")
+        else:
+            got = p.context_item(items.index("crate")).get("verbs")
+            if got != ["Kick"]:
+                fails.append(f"{case}: {label}: verbs of the crate {got}, BYOND ['Kick']")
+        p.context_close()
+
+    try:
+        s = p.wait_ready()
+        cx, cy = s["width"] / 2, s["height"] / 2
+        if not wait_line("ready", 5):
+            return [f"{case}: no Login"]
+        crate_verbs((cx, cy - 32), "on the floor")
+        p.command("enter-pod")
+        if not wait_line("in pod"):
+            return fails + [f"{case}: Enter Pod did not run: {log()}"]
+        time.sleep(0.3)
+        # The eye is the pod at (7,6): the crate at (6,7) is one tile left and one up
+        crate_verbs((cx - 32, cy - 32), "in the pod")
+        for verb, line in (("use-tool", "tool"), ("ping-me", "ping")):
+            p.command(verb)
+            if not wait_line(line, 1.5):
+                fails.append(f"{case}: in the pod, the command {verb} did not run (BYOND runs it)")
+        return fails
+    except ProbeError as e:
+        return fails + [f"{case}: probe: {e}"]
+
+
+def run_menuclose(case, golden):
+    """Clicks while the right-click menu is open (scenes/menuclose), sent through the input manager as OS mouse
+    buttons. OD's menu took every click outside it and did nothing: a left click left it open, a right click on
+    another tile did not open that tile's menu. Now a left click outside closes it and goes no further (Windows
+    menu rule, not recorded on BYOND); a right click elsewhere closes it and opens the menu of that place at once.
+    Esc, a verb picked, and a lost window focus close it too."""
+    p = Probe("odprobe")
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    fails = []
+
+    def log():
+        return events.read_text("utf-8", "replace") if events.exists() else ""
+
+    def wait_line(start, line, timeout=3.0):
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            got = log()[start:]
+            if line in got.splitlines():
+                return got
+            time.sleep(0.05)
+        return None
+
+    try:
+        s = p.wait_ready()
+        cx, cy = s["width"] / 2, s["height"] / 2
+        # Tiles 5,4 and 3,4, and 7,1: no turf there, and not under the crate's menu
+        crate, barrel, nothing = (cx + 32, cy), (cx - 32, cy), (cx + 96, cy + 96)
+        outside, other = (cx - 32, cy - 64), (cx, cy + 64)  # tiles 3,6 and 4,2
+
+        def names():
+            return [m["items"] for m in p.menus()]
+
+        def opened(label, at, want):
+            p.context_close()
+            p.mouse(*at, "right")
+            if names() != [want]:
+                fails.append(f"{case}: {label}: menus {names()}, want [{want}]")
+                return False
+            return True
+
+        # 1. A left click outside closes the menu. It does not reach Click(): the next click, with no menu, does.
+        if opened("right click on the crate", crate, ["crate", "floor"]):
+            start = len(log())
+            p.mouse(*outside, "left")
+            if names():
+                fails.append(f"{case}: left click outside: menus {names()} still open, want none")
+            p.mouse(*other, "left")
+            got = wait_line(start, "Click object=4,2")
+            if got is None:
+                fails.append(f"{case}: left click with no menu gave no Click(): {log()[start:].splitlines()}")
+            elif "Click object=3,6" in got.splitlines():
+                fails.append(f"{case}: the left click that closed the menu also reached Click() (Windows menu: not)")
+
+        # 2. A right click on another tile: one menu, of that tile
+        if opened("right click on the crate", crate, ["crate", "floor"]):
+            p.mouse(*barrel, "right")
+            if names() != [["barrel", "floor"]]:
+                fails.append(f"{case}: right click on the barrel with the crate's menu open: menus {names()}, "
+                             f"want [['barrel', 'floor']]")
+
+        # 3. A right click on a place with nothing to list only closes it
+        if opened("right click on the crate", crate, ["crate", "floor"]):
+            p.mouse(*nothing, "right")
+            if names():
+                fails.append(f"{case}: right click where nothing is listed: menus {names()}, want none")
+
+        # 4. Esc closes it
+        if opened("right click on the crate", crate, ["crate", "floor"]):
+            p.keys("{ESC}")
+            if names():
+                fails.append(f"{case}: Esc: menus {names()}, want none")
+
+        # 5. A verb picked runs and closes both menus
+        if opened("right click on the crate", crate, ["crate", "floor"]):
+            start = len(log())
+            p.keys("{DOWN}{RIGHT}{ENTER}")
+            if wait_line(start, "call=Poke crate") is None:
+                fails.append(f"{case}: Poke picked on the crate did not run: {log()[start:].splitlines()}")
+            if names():
+                fails.append(f"{case}: verb picked: menus {names()}, want none")
+
+        # 6. With the verb submenu open, a left click outside closes both
+        if opened("right click on the crate", crate, ["crate", "floor"]):
+            p.context_item(0)
+            if len(names()) != 2:
+                fails.append(f"{case}: crate's verbs: menus {names()}, want the menu and its submenu")
+            p.mouse(*outside, "left")
+            if names():
+                fails.append(f"{case}: left click outside the submenu: menus {names()}, want none")
+
+        # 7. The window loses focus: closed
+        if opened("right click on the crate", crate, ["crate", "floor"]):
+            p.send("window_focus", "false")  # handled with the next frame's window events
+            t0 = time.time()
+            while names() and time.time() - t0 < 2:
+                time.sleep(0.05)
+            if names():
+                fails.append(f"{case}: window lost focus: menus {names()}, want none")
+            p.send("window_focus", "true")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def run_statusbubble(case, golden):
+    """G5: the name of the atom under the mouse goes to the status bar. /tg/'s map is in pane map_screen, which has
+    no on-status; mapwindow, the pane that shows it, has on-status '.winset "status_bar.text=[[*]]"'. OD ran only the
+    map's own window's on-status, so /tg/'s status bar stayed empty. Now a window with no on-status passes the text up
+    to the window whose child or tab shows it."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    fails = []
+    try:
+        s = p.wait_ready()
+        cx, cy = s["width"] / 2, s["height"] / 2
+        for at, want in [((cx + 32, cy), "crate"), ((cx, cy + 32), "floor"), ((cx + 32, cy), "crate")]:
+            p.hover(*at)
+            got = None
+            t0 = time.time()
+            # A condition wait: 5 s, not 2, for a client slowed by other work on the machine (HARNESS-5)
+            while time.time() - t0 < 5:
+                got = p.send("winget", "status_bar", "text").get("value")
+                if got == want:
+                    break
+                time.sleep(0.05)
+            if got != want:
+                fails.append(f"{case}: mouse on the {want}: status_bar.text {got!r}, want {want!r}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
 
 
 def run_sayfocus(case, golden):
@@ -436,6 +818,57 @@ def run_sayfocus(case, golden):
         p.command("sayagain")
         if (got := focus_on("saywin.browser")) is not None:
             return [f"{case}: winset saywin.browser focus=true left focus on {got}"]
+        # T14: a long text makes tgui-say set a bigger size on the window and the browser (Byond.winset(null, ...)).
+        # The contents must fill the window: OD grew the OS window only, so the box sat 20 px down and was cut off.
+        p.send("js", "saywin.browser", "location.href='byond://winset?id=&saywin.size=231x70&saywin.browser.size=231x70'")
+        for _ in range(30):
+            if p.winget("saywin", "size") == "231x70":
+                break
+            time.sleep(0.1)
+        grown = (p.winget("saywin", "size"), p.winget("saywin.browser", "pos"), p.winget("saywin.browser", "size"))
+        if grown != ("231x70", "0,0", "231x70"):
+            return [f"{case}: after the page set 231x70: window size, browser pos and size {grown}, want "
+                    f"('231x70', '0,0', '231x70')"]
+        # Enter sends the text: tgui-say hides the window and sets 231x30 in one winset, then shows it at the next
+        # T. A resize of a hidden window sent no event: shown again, the OS window was 231x30 but its UI root kept
+        # 231x70, so the 30 px bar was drawn squeezed in the middle with white above and below.
+        p.send("js", "saywin.browser", "location.href='byond://winset?id=&saywin.is-visible=false"
+               "&saywin.size=231x30&saywin.browser.size=231x30'")
+        for _ in range(30):
+            if p.winget("saywin", "is-visible") == "false":
+                break
+            time.sleep(0.1)
+        time.sleep(0.3)
+        p.send("js", "saywin.browser", "location.href='byond://winset?id=&saywin.is-visible=true'")
+        shown = []
+        for _ in range(30):
+            shown = [w for w in p.send("oswindows")["windows"] if w["id"] != 1 and w["visible"]]
+            if len(shown) == 1 and shown[0]["root"] == "<231  30>":
+                break
+            time.sleep(0.1)
+        else:
+            return [f"{case}: hidden, set to 231x30 and shown again: shown OS windows (size, UI root) "
+                    f"{[(w['size'], w['root']) for w in shown]}, want one 231x30 with root 231x30"]
+        # tgui-say multiplies its sizes by devicePixelRatio (display pixels, as BYOND takes them). At UI scale 1.25
+        # the page must still be 231x30 CSS px: OD took 288.75x37.5 as UI units, so the page was 288x38 CSS px, cut
+        # off at the bottom and right of its window, and blurred
+        p.set_cvar("display.uiScale", "1.25")
+        try:
+            time.sleep(0.3)
+            p.send("js", "saywin.browser", "location.href='byond://winset?id=&saywin.size='+(231*devicePixelRatio)+'x'"
+                   "+(30*devicePixelRatio)+'&saywin.browser.size='+(231*devicePixelRatio)+'x'+(30*devicePixelRatio)")
+            page = None
+            for _ in range(30):
+                page = p.js_eval("saywin.browser", "devicePixelRatio+' '+innerWidth+'x'+innerHeight")
+                if page == "1.25 231x30":
+                    break
+                time.sleep(0.1)
+            if page != "1.25 231x30":
+                return [f"{case}: at UI scale 1.25 the page set its size times devicePixelRatio: page "
+                        f"(dpr, CSS size) {page!r}, want '1.25 231x30'"]
+        finally:
+            p.set_cvar("display.uiScale", "1")
+        p.send("js", "saywin.browser", "location.href='byond://winset?id=&saywin.size=231x30&saywin.browser.size=231x30'")
         # Esc, with no click on the window, reaches the page: it hides the window
         # (TGMC binds Escape: the bound key took the keyboard from the box when the mouse was not over it)
         p.keys("{ESC}")
@@ -491,12 +924,14 @@ def run_turfflip(case, golden):
 def run_planeswap(case, golden):
     """Entering a new body swaps the HUD plane masters for new objects in one tick (TGMC). The new plane master's
     appearance came a frame or more after the old one went, and the plane drew without a master: a flash (TGMC's
-    lighting plate, plane 20). 900 frames (about 4 s at 240 Hz) over several body swaps; every frame must have the plane master."""
+    lighting plate, plane 20). 300 frames (5 s at the scene's client.fps 60; a swap each second) over several body
+    swaps; every frame must have the plane master. It was 900 frames, chosen for 4 s at 240 Hz before clients drew
+    at client.fps: 15 s at 60."""
     p = Probe("odprobe")
     odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
     try:
         p.wait_ready()
-        r = p.framewatch(900)
+        r = p.framewatch(300)
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
     if r["not_drawn"] or r["no_plane_master"]:
@@ -508,12 +943,13 @@ def run_planeswap(case, golden):
 def run_relayswap(case, golden):
     """Entering a new body swaps the HUD's render relays for new objects in one tick (TGMC). The plane masters were
     held until the new ones came (planeswap), the relays not: with no relay drawing the plane's render target, the
-    view went black, HUD and all. 900 frames over several swaps; every frame must have the relay."""
+    view went black, HUD and all. 300 frames (5 s at 60, a swap each second; was 900, see planeswap) over several
+    swaps; every frame must have the relay."""
     p = Probe("odprobe")
     odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
     try:
         p.wait_ready()
-        r = p.framewatch(900)
+        r = p.framewatch(300)
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
     lost = [x for x in r["lost"] if "r*game|10" in x]
@@ -523,6 +959,43 @@ def run_relayswap(case, golden):
     # The first body's extra relay went with that body; a screen object with no screen_loc must not keep it
     if "r*game|11" in r.get("last_planes", ""):
         fails.append(f"{case}: the removed relay is still drawn: {r['last_planes']}")
+    return fails
+
+
+def run_relayorder(case, golden):
+    """G14 (/tg/: one darker frame while walking, new tiles unlit). /tg/ relays its overlay lighting plane (21,
+    render_target) down to the turf lighting plane (12). OD drew planes from low to high: the relay read the render
+    target before it was drawn in that frame, from a pool texture that, when a render target came or went, last held
+    another plane (scenes/relayorder: the white "*mask" every 5 ticks, the view 40 % darker for a frame). Counters:
+    no render_source read before its render target is drawn; film: no frame darker than the rest."""
+    import numpy as np
+    from PIL import Image
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        before = p.send("status")
+        r = p.framedump(120, 120)
+        after = p.send("status")
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    means = []
+    for f in sorted((p.dir / "framedump").glob("*.png")):
+        im = np.asarray(Image.open(f).convert("L"), dtype=np.float32)
+        means.append(im[im.shape[0] // 4:3 * im.shape[0] // 4, im.shape[1] // 4:3 * im.shape[1] // 4].mean())
+    fails = []
+    early = after["early_source_reads"] - before["early_source_reads"]
+    foreign = after["frames_foreign_source"] - before["frames_foreign_source"]
+    frames = after["frames"] - before["frames"]
+    if early or foreign:
+        fails.append(f"{case}: {early} render_source reads before their render target was drawn, {foreign} of "
+                     f"{frames} frames read the image of another one; last {after.get('last_foreign_source')}")
+    if not means:
+        return fails + [f"{case}: no frames dumped ({r})"]
+    top = max(means)
+    dark = [round(m, 1) for m in means if m < top * 0.9]
+    if dark:
+        fails.append(f"{case}: {len(dark)} of {len(means)} kept frames darker than the brightest ({top:.1f}): {dark[:8]}")
     return fails
 
 
@@ -564,10 +1037,19 @@ def run_newlookanim(case, golden):
     p = Probe("odprobe")
     odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
     scales, alphas = set(), set()
+
+    def grew():
+        return len([v for v in scales if 1.01 < v < 1.09]) >= 2
+
+    def faded():
+        return len([v for v in alphas if 0.1 < v < 0.9]) >= 2
+
     try:
         p.wait_ready()
-        t_end = time.time() + 3.2  # two cycles
-        while time.time() < t_end:
+        # Until both are seen; two cycles (3.2 s) on a quiet machine. Up to 8 s: a loaded machine gives fewer
+        # samples a cycle and slower ticks (HARNESS-5). The fault shows the end look all cycle: never both.
+        t_end = time.time() + 8
+        while time.time() < t_end and not (grew() and faded()):
             for s in p.screen()["sprites"]:
                 if s.get("name") == "arrow":
                     scales.add(round((s.get("transform") or [1])[0], 2))
@@ -576,9 +1058,9 @@ def run_newlookanim(case, golden):
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
     fails = []
-    if len([v for v in scales if 1.01 < v < 1.09]) < 2:
+    if not grew():
         fails.append(f"{case}: the arrow did not grow (scales {sorted(scales)})")
-    if len([v for v in alphas if 0.1 < v < 0.9]) < 2:
+    if not faded():
         fails.append(f"{case}: the arrow did not fade (alphas {sorted(alphas)})")
     return fails
 
@@ -586,7 +1068,8 @@ def run_newlookanim(case, golden):
 def run_lostanim(case, golden):
     """Animations of atoms that never reach the client (scenes/lostanim: five atoms made, animated and deleted in
     one tick, 1 s after login). The client holds an animation until its atom comes; it held these for ever. They
-    must be held (the case would test nothing else) and dropped within 2 s."""
+    must be held (the case would test nothing else) and dropped within 2 s. Held is read from a count the client
+    keeps: with a slow start the probe was ready after the holds were dropped, and the case failed for no fault."""
     p = Probe("odprobe")
     odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
 
@@ -596,7 +1079,7 @@ def run_lostanim(case, golden):
     try:
         p.wait_ready()
         deadline = time.time() + 6
-        while held() == 0:
+        while held() == 0 and not p.send("status").get("held_animations_total"):
             if time.time() > deadline:
                 return [f"{case}: no animation was held; the scene did not do what it is for"]
             time.sleep(0.05)
@@ -695,6 +1178,11 @@ def run_movelag(case, golden):
         p.wait_ready()
         time.sleep(0.5)
         ms = movelag_ms(p)
+        if ms is not None and ms >= 65:
+            # Wall-clock time: other work on the machine adds to it (HARNESS-5: 75 once in a batch). The faults
+            # (85 and 250) stay over the limit each time, so a second median decides.
+            print(f"  {case}: {ms:.0f} ms key to move, over 65: measured again once (machine load?)")
+            ms = movelag_ms(p)
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
     if ms is None:
@@ -738,6 +1226,722 @@ def run_parallax(case, golden):
     return []
 
 
+def run_seethrough(case, golden):
+    """T53 (TGMC: the xeno "Toggle Seethrough" does nothing): scenes/seethrough, the steps of seethrough_mob. The
+    owner's override image of a vis_contents item (that draws the mob's render target) is at alpha 170 on plane -2.
+    BYOND recorded: the mob pink (2/3 red on white), and gone with plane -2 hidden (-D HIDE_PLANE). OD took no client
+    images for vis_contents items: the mob stayed solid red."""
+    from PIL import Image
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        deadline, item = time.time() + 5, None
+        while time.time() < deadline:
+            item = next(iter(p.find(p.screen(), name="seethrough")), None)
+            if item and abs(item.get("alpha", 1) - 170 / 255) < 0.02:
+                break
+            time.sleep(0.2)
+        if not item or abs(item.get("alpha", 1) - 170 / 255) > 0.02 or item.get("plane") != -2:
+            fails.append(f"{case}: the seethrough item is drawn with alpha {item and item.get('alpha')} on plane "
+                         f"{item and item.get('plane')}, want 0.667 on -2 (the override image)")
+        odh("shot", case, "od", "--scene")
+        im = Image.open(OUT / f"scene_{case}_od.png").convert("RGB")
+        found = [px for px in im.get_flattened_data() if px[0] > 200 and px[1] < 30]
+        if found:
+            fails.append(f"{case}: {len(found)} solid red pixels, want the mob at 2/3 alpha (pink)")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def run_planetinv(case, golden):
+    """T47 (TGMC: the parallax flies far too fast in the TAD): the planet layer (speed 3, the fastest) is hidden
+    (invisibility 101) off the main ship, in the tick its scroll starts, after the animate() calls (scenes/parallax,
+    transit_planet.dme -D PLANET_LATE; BYOND recorded: no planet). OD drew it: the chained steps came after the new
+    look and put the old invisibility back. No red planet pixels may be in the map."""
+    from PIL import Image
+    odh("scene", "parallax", 600, 600, "--od-only", "--wait", 5, "--dme", "transit_planet.dme", "-D", "PLANET_LATE",
+        "--shot")
+    im = Image.open(OUT / "scene_parallax_PLANET_LATE_od.png").convert("RGB")
+    red = sum(1 for r, g, b in im.get_flattened_data() if r > 120 and r > 2 * g and r > 2 * b)
+    return [] if red < 50 else [f"{case}: {red} red planet pixels drawn, the planet has invisibility 101"]
+
+
+def run_transit(case, golden):
+    """TGMC shuttle transit (T9): the parallax layers (KEEP_TOGETHER, tiled by far overlays) are moved 480 px north by
+    their transform (scenes/parallax, transit_static.dme). OD built the group texture only for the part on the screen
+    before the move, so most of the space showed white (no layer). The space part of the map must have no white."""
+    from PIL import Image
+    odh("scene", "parallax", 500, 500, "--od-only", "--wait", 3, "--dme", "transit_static.dme", "--shot")
+    im = Image.open(OUT / "scene_parallax_od.png").convert("RGB")
+    px = im.load()
+    floor = [(x, y) for y in range(im.height) for x in range(im.width) if px[x, y] == (80, 88, 96)]
+    if not floor:
+        return [f"{case}: no floor found in the shot"]
+    x0, y0 = min(p[0] for p in floor), min(p[1] for p in floor)
+    x1, y1 = max(p[0] for p in floor), max(p[1] for p in floor)
+    # The floor is the south-east quarter of the view: the space is the other three quarters
+    w, h = x1 - x0 + 1, y1 - y0 + 1
+    space = [(x, y) for y in range(y0 - h, y1 + 1) for x in range(x0 - w, x1 + 1) if not (x >= x0 and y >= y0)]
+    white = sum(1 for x, y in space if px[x, y] == (255, 255, 255))
+    share = white / max(len(space), 1)
+    print(f"  {case}: white share of the space {share:.3f}")
+    return [] if share < 0.01 else [f"{case}: {share:.0%} of the space is white: the parallax layer is not drawn there"]
+
+
+def run_firesmoke(case, golden):
+    """/tg/ fire smoke (G3, scenes/firesmoke): /particles/smoke/burning has gravity = list(0, 0.95), a list of 2. OD
+    took only lists of 3, so the smoke had no gravity and stayed in a heap on the burning object; BYOND's rises about
+    a tile. The live particles of each system must be 10 px or more above the atom centre on average."""
+    p = Probe("odprobe")
+    odh("scene", case, 320, 340, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        time.sleep(2)  # two lifespans
+        systems = p.send("particles")["systems"]
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    live = [s for s in systems if s["count"] > 0]
+    if len(live) < 2:
+        return [f"{case}: {len(live)} particle systems with particles, the scene has 2"]
+    print(f"  {case}: mean height " + ", ".join(f"{s['mean_y']:.1f}" for s in live) + " px")
+    return [f"{case}: smoke at {s['mean_y']:.1f} px on average, it does not rise" for s in live if s["mean_y"] < 10]
+
+
+def run_holoscan(case, golden):
+    """T57 (TGMC: construction holograms cut off at the bottom, in places at the top; scenes/holoscan, BYOND
+    byond.png). makeHologram masks the atom with a scanline overlay's render target, the scanline scaled to the
+    atom's icon height (TGMC barricades 32x42). OD made the target the scanline's icon size (32x32): a 32x48 icon
+    kept only its middle 32 rows. Each orange icon must be its whole height: 32, 48, 48 icon px."""
+    from PIL import Image
+    odh("scene", case, 480, 480, "--od-only", "--wait", 2, "--shot")
+    found = boxes(OUT / f"scene_{case}_od.png", {"o": "#FF8000"})
+    if "o" not in found:
+        return [f"{case}: nothing orange drawn"]
+    im = Image.open(OUT / f"scene_{case}_od.png").convert("RGB")
+    px = im.load()
+    left, top, right, bottom = found["o"]
+    heights = []
+    for x in range(left, right + 1):
+        col = [y for y in range(top, bottom + 1) if px[x, y] == (255, 128, 0)]
+        heights.append(len(col))
+    # Three columns of icons: the tallest column of each third
+    third = (right - left + 1) / 3
+    tall = [max(heights[int(i * third):int((i + 1) * third)] or [0]) for i in range(3)]
+    print(f"  {case}: heights {tall} px")
+    fails = []
+    if not (tall[1] > tall[0] * 1.4 and tall[2] > tall[0] * 1.4):
+        fails.append(f"{case}: heights {tall} px, the 32x48 ones must be 1.5 times the 32x32 one")
+    return fails
+
+
+def run_particlecolor(case, golden):
+    """T41 (TGMC: melee hits show grey smoke as from a gun; scenes/particlecolor, BYOND red). A blood splatter's
+    particles get particles.color = the blood colour. OD did not use particles.color: the puffs had the icon's grey.
+    Both puffs (colour set after creation, and in the type) must be red: of their pixels brighter than the floor,
+    most must have red well over green."""
+    from PIL import Image
+    odh("scene", case, 480, 480, "--od-only", "--wait", 2, "--shot")
+    im = Image.open(OUT / f"scene_{case}_od.png").convert("RGB")
+    fails = []
+    for name, box in (("after creation", (80, 230, 200, 360)), ("in the type", (225, 230, 345, 360))):
+        region = im.crop(box)
+        px = region.load()
+        lit = red = 0
+        for x in range(region.width):
+            for y in range(region.height):
+                r, g, b = px[x, y]
+                if max(r, g, b) > 90:
+                    lit += 1
+                    red += r > g + 60
+        print(f"  {case}: {name}: {lit} lit pixels, {red} red")
+        if lit < 500 or red < lit * 0.8:
+            fails.append(f"{case}: puff ({name}) has {red} red of {lit} lit pixels")
+    return fails
+
+
+def tile_grid(px, w, h, path, tiles_x=25, tiles_y=15):
+    """The tile size and centre(tx, ty) -> pixel of a shot of a whole map whose floor tiles have a lighter left and
+    bottom pixel row (scenes/xenofx, scenes/screech body.dmi "floor"); OD frames and BYOND window shots"""
+    # An edge is lighter than the pixel left of it (columns) or under it (rows), in most of the floor
+    cols = [x for x in range(1, w) if sum(px[x, y][0] - px[x - 1, y][0] >= 6 for y in range(0, h, 2)) > h / 8]
+    rows = [y for y in range(h - 1) if sum(px[x, y][0] - px[x, y + 1][0] >= 6 for x in range(0, w, 2)) > w / 8]
+
+    def chain(lines):
+        """The longest run of lines a tile apart (a scaled map blurs an edge over 2 px; window frames add lines)"""
+        merged = [x for i, x in enumerate(lines) if i == 0 or x - lines[i - 1] > 2]
+        best = []
+        for i in range(len(merged)):
+            run = [merged[i]]
+            for x in merged[i + 1:]:
+                if 28 <= x - run[-1] <= 40:
+                    run.append(x)
+            if len(run) > len(best):
+                best = run
+        return best
+
+    cols, rows = chain(cols), chain(rows)
+    if len(cols) < min(10, tiles_x - 2) or len(rows) < min(10, tiles_y - 2):
+        raise ValueError(f"{path}: no tile grid")
+    size = (cols[-1] - cols[0]) / (len(cols) - 1)
+    # Tile 1's left edge from the last column, the bottom edge of row 1 from the top row: an edge at the image border
+    # is not found, and a window frame can add a line at the bottom
+    left, bottom = cols[-1] - (tiles_x - 1) * size, rows[0] + (tiles_y - 1) * size
+
+    def centre(tx, ty):
+        return left + (tx - 1) * size + size / 2, bottom - (ty - 1) * size - size / 2
+
+    return size, centre
+
+
+def xenofx_metrics(paths, tiles_y=15):
+    """Pixel counts of each effect of scenes/xenofx in shots of it (OD frames or the BYOND shot). The tile grid is
+    found by the floor tiles' edge colour (70, 70, 80): their left and bottom pixel rows."""
+    from PIL import Image
+    m = {k: 0 for k in ("yellow", "red", "lilac", "lilac_high", "white", "near", "far", "purple_q", "purple", "below",
+                        "fire_purple")}
+    quads = [0, 0, 0, 0]
+    for path in paths:
+        im = Image.open(path).convert("RGB")
+        w, h = im.size
+        px = im.load()
+        size, centre = tile_grid(px, w, h, path, tiles_y=tiles_y)
+
+        def box(cx, cy, dx0, dy0, dx1, dy1):
+            """Pixels from (cx+dx0, cy-dy1) to (cx+dx1, cy-dy0); dy up"""
+            for y in range(max(0, int(cy - dy1)), min(h, int(cy - dy0) + 1)):
+                for x in range(max(0, int(cx + dx0)), min(w, int(cx + dx1) + 1)):
+                    yield x, y, px[x, y]
+
+        t = size / 32
+        for tx in (3, 6):  # Off-Guard (gun_skill debuff): red to orange on BYOND
+            cx, cy = centre(tx, 12)
+            for _, _, (r, g, b) in box(cx, cy, -24 * t, -24 * t, 24 * t, 24 * t):
+                if (r, g, b) == (200, 40, 40):
+                    continue
+                if r > 180 and g > 160 and b < 100:
+                    m["yellow"] += 1
+                elif r > 150 and g < 140 and b < 100:
+                    m["red"] += 1
+        cx, cy = centre(9, 12)  # zero_form: pale lilac (index 0.3 is before the first stop), rising
+        for _, y, (r, g, b) in box(cx, cy, -40 * t, 16 * t, 40 * t, 128 * t):
+            if r > 80 and b >= g > 0.55 * r:
+                m["lilac"] += 1
+                m["lilac_high"] += (cy - y) > 64 * t
+        cx, cy = centre(12, 12)  # sentinel coloured #7FFF00: its drips are green, not white
+        for _, _, (r, g, b) in box(cx, cy, -40 * t, -40 * t, 48 * t, 48 * t):
+            if r > 110 and abs(r - g) < 25 and abs(g - b) < 25:
+                m["white"] += 1
+        for tx in (18, 21):  # lying intoxicated humans: the particles stay on the body
+            cx, cy = centre(tx, 12)
+            for x, y, (r, g, b) in box(cx, cy, -80 * t, -40 * t, 80 * t, 100 * t):
+                if g >= r + 8 and g >= b + 15:
+                    m["near" if abs(x - cx) <= 40 * t and abs(y - cy) <= 40 * t else "far"] += 1
+        cx, cy = centre(6, 5)  # Royal Bulwark: over the 7x7 tiles around
+        for x, y, (r, g, b) in box(cx, cy, -112 * t, -112 * t, 112 * t, 112 * t):
+            if r > 70 and b > 120 and g < 0.6 * b and b > r:
+                m["purple"] += 1
+                quads[(x > cx) + 2 * (y > cy)] += 1
+        cx, cy = centre(3, 8)  # MISC-31: white squares at z -5: BYOND draws none
+        for _, _, (r, g, b) in box(cx, cy, -40 * t, -40 * t, 40 * t, 40 * t):
+            if min(r, g, b) > 120:
+                m["below"] += 1
+        cx, cy = centre(15, 4)  # red flamer fire: no purple
+        for _, _, (r, g, b) in box(cx, cy, -40 * t, -48 * t, 40 * t, 80 * t):
+            if r > 50 and b > 50 and b > g + 30 and r > g + 30:
+                m["fire_purple"] += 1
+    m["purple_q"] = min(quads)
+    return m
+
+
+def screech_metrics(path):
+    """scenes/screech: the move of the grid lines under each flat colour square (px, + right / up), and the largest
+    move of a grid line in the middle of the still shockwave (BYOND: none)"""
+    from PIL import Image
+    im = Image.open(path).convert("RGB")
+    w, h = im.size
+    px = im.load()
+    size, centre = tile_grid(px, w, h, path)
+
+    def peaks(values):
+        """Mean place of each run of light pixels (a line drawn over 1-2 px)"""
+        base = sorted(v for _, v in values)[len(values) // 2]
+        out, run = [], []
+        for at, v in values:
+            if v >= base + 12:
+                run.append(at)
+            elif run:
+                out.append(sum(run) / len(run))
+                run = []
+        return out
+
+    def row_lines(y, x0, x1):
+        return peaks([(x, px[x, int(y)][0]) for x in range(int(x0), int(x1))])
+
+    def col_lines(x, y0, y1):
+        return peaks([(y, px[int(x), y][0]) for y in range(int(y0), int(y1))])
+
+    def move(found, expected):
+        """Mean of found - nearest expected line"""
+        d = [min((f - e for e in expected), key=abs) for f in found]
+        return sum(d) / len(d) if d else None
+
+    m = {}
+    for name, (tx, ty) in (("xplus", (17, 11)), ("xhalf", (20, 11)), ("xminus", (20, 5))):
+        cx, cy = centre(tx, ty)
+        # Left edges of the square's two tiles and the one after it; read inside the square, 4 px from its sides
+        expected = [cx - size / 2 + k * size for k in range(3)]
+        found = row_lines(cy, cx - size / 2 + 4 * size / 32, cx + size * 1.5 - 4 * size / 32)
+        d = move(found, expected)
+        m[name] = None if d is None else -d  # a line drawn left of its place: the image moved by +red (BYOND)
+    cx, cy = centre(17, 5)
+    expected = [cy + size / 2 - k * size for k in range(3)]  # bottom rows of the two tiles and of the one above
+    found = col_lines(cx, cy - size * 1.5 + 4 * size / 32, cy + size / 2 - 4 * size / 32)
+    d = move(found, expected)
+    m["yplus"] = None if d is None else -d  # drawn higher (less y) than its place: moved up
+    cx, cy = centre(5, 8)  # still shockwave: its middle (radius 2.5 tiles) moves nothing
+    worst = 0
+    for k in (-2, -1, 0, 1, 2):
+        y = cy + k * size + size / 4
+        expected = [cx - size / 2 + j * size for j in range(-3, 4)]
+        for f in row_lines(y, cx - 2.5 * size, cx + 2.5 * size):
+            worst = max(worst, abs(min((f - e for e in expected), key=abs)))
+    m["middle"] = worst
+    # MISC-31: the 0.5 px square (14,3): the tile edge line in it is split over two pixels (BYOND 54/52 over a floor
+    # of 40); a nearest read put it on one. Taken where the line of the square's second tile is.
+    cx, cy = centre(15, 3)
+    left = int(cx - size / 2)
+    excess = sorted((px[x, int(cy)][0] - 40 for x in range(left - 3, left + 5)), reverse=True)
+    m["half_split"] = round(excess[1] / max(1, excess[0]), 2)
+    return m
+
+
+def run_screech(case, golden):
+    """T71 (TGMC Queen screech, scenes/screech; BYOND byond.png): the screech's shockwaves are drawn on a plane whose
+    render target is the map of a displacement filter (size 10) on the game plane. BYOND moves the image by
+    (value - 0.5) * 2 * size px: red 255 -> 10 px, red 192 -> 5 px, red 0 -> -10 px, green 255 -> 10 px up; the
+    middle of the shockwave (its colour about 128) moves nothing. OD clamped the value so that any value off 128 moved
+    it nearly the full size: red 192 moved 10 px, and the faint noise in the shockwave moved lines inside it."""
+    p = Probe("odprobe")
+    # 816 wide: the map is drawn 1:1 (820 scaled it by 804/800 and blurred every line a little)
+    odh("scene", case, 816, 540, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        dump_dir = p.dir / "framedump"
+        for f in dump_dir.glob("*.png"):
+            f.unlink()
+        p.framedump(1, 1)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    frames = sorted(dump_dir.glob("*.png"))
+    if not frames:
+        return [f"{case}: no frame filmed"]
+    try:
+        m = screech_metrics(frames[-1])
+    except ValueError as e:
+        return [f"{case}: {e}"]
+    print(f"  {case}: {m}")
+    fails = []
+    for name, want in (("xplus", 10), ("xhalf", 5), ("xminus", -10), ("yplus", 10)):
+        if m[name] is None or abs(m[name] - want) > 1.5:
+            fails.append(f"{case}: {name} square moved the image {m[name]} px, BYOND {want}")
+    if m["middle"] > 1.5:
+        fails.append(f"{case}: lines in the middle of the shockwave moved up to {m['middle']:.1f} px, BYOND 0")
+    if m["half_split"] < 0.6:
+        fails.append(f"{case}: MISC-31 a 0.5 px move put the line on one pixel (second/first {m['half_split']}), "
+                     f"BYOND splits it (0.86)")
+    return fails
+
+
+def run_radialblur(case, golden):
+    """MISC-31 (TGMC Ravager rage: radial_blur_filter(0.07) on the game plane masters; scenes/radialblur, BYOND shot
+    measured): BYOND blurs over -2 to +2 times size of the distance to the centre, 16 samples weighted as a triangle.
+    White 4x4 dots 64 and 128 px right of the view centre: BYOND streak of the 128 dot 36 px long, peak of the 64 dot
+    74 over the floor; OD with -0.5 to +0.5 times size: 13 px and 174."""
+    p = Probe("odprobe")
+    odh("scene", case, 816, 540, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        dump_dir = p.dir / "framedump"
+        for f in dump_dir.glob("*.png"):
+            f.unlink()
+        p.framedump(1, 1)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    frames = sorted(dump_dir.glob("*.png"))
+    if not frames:
+        return [f"{case}: no frame filmed"]
+    from PIL import Image
+    im = Image.open(frames[-1]).convert("RGB")
+    px = im.load()
+    w, h = im.size
+    # The 64 px dot is the brightest thing in the shot; the centre is 64 px left of its middle
+    _, x64, y = max((max(px[x, y]), x, y) for y in range(h) for x in range(w // 2, w))
+    row = [max(px[x, y]) for x in range(w)]
+    floor = sorted(row)[len(row) // 3]
+    while row[x64 + 1] >= row[x64]:
+        x64 += 1
+    cx = x64 - 64
+    lo = hi = cx + 128
+    while lo > cx + 70 and max(row[lo - 3:lo]) > floor + 6:
+        lo -= 1
+    while hi < w - 3 and max(row[hi:hi + 3]) > floor + 6:
+        hi += 1
+    m = {"streak128": hi - lo, "peak64": max(row[cx + 60:cx + 70]) - floor}
+    print(f"  {case}: {m}")
+    fails = []
+    if not 25 <= m["streak128"] <= 48:
+        fails.append(f"{case}: streak of the dot 128 px out is {m['streak128']} px long, BYOND 36")
+    if m["peak64"] > 110:
+        fails.append(f"{case}: the dot 64 px out keeps {m['peak64']} over the floor, BYOND 74 (spread wider)")
+    return fails
+
+
+def run_turfshake(case, golden):
+    """T76 (TGMC Ravager rage: the floor around it does not shake; scenes/turfshake -D ONCE). TGMC's Shake() is one
+    animate(pixel_x, pixel_y, ANIMATION_PARALLEL) and 49 chained steps of 0.2 ticks. On a turf OD sent each step to
+    the icon of the step's end look, which no turf drew: the turfs stood still (BYOND film: 10 different pictures of
+    the 3x3 turfs in 16 shots over 1 s). After verb shake, the 3x3 shaking turfs and the shaking obj beside them must
+    each show 4 or more different pictures in 30 frames."""
+    from PIL import Image
+    p = Probe("odprobe")
+    odh("scene", case, 320, 360, "--od-only", "--wait", 0, "-D", "ONCE", "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        dump_dir = p.dir / "framedump"
+        for f in dump_dir.glob("*.png"):
+            f.unlink()
+        p.command("shake")
+        p.framedump(30, 30)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    frames = sorted(dump_dir.glob("*.png"), key=lambda f: int(f.stem.split("_")[0]))
+    if not frames:
+        return [f"{case}: no frames filmed"]
+    shots = [Image.open(f).convert("RGB") for f in frames]
+    try:
+        size, centre = tile_grid(shots[0].load(), *shots[0].size, frames[0], tiles_x=9, tiles_y=9)
+    except ValueError as e:
+        return [f"{case}: {e}"]
+    looks = {}
+    for name, (tx, ty), half in (("turfs", (5, 5), 1.3), ("obj", (8, 5), 0.6)):
+        cx, cy = centre(tx, ty)
+        box = (int(cx - half * size), int(cy - half * size), int(cx + half * size), int(cy + half * size))
+        looks[name] = len({im.crop(box).tobytes() for im in shots})
+    print(f"  {case}: different pictures in {len(shots)} kept frames: {looks}")
+    return [f"{case}: {name}: {n} different pictures while shaking, want 4 or more"
+            for name, n in looks.items() if n < 4]
+
+
+def run_xenofx(case, golden):
+    """TGMC xeno ability particles (scenes/xenofx, the game's definitions; BYOND shot reference). T70: King
+    Off-Guard's gradient list(1, "#f00", 2, "#ff0", "loop") with color 1 and color_change: OD took the numbers for
+    missing colours and ran the gradient by age, so the particles went yellow, then clear; BYOND red to orange.
+    zero_form (color 0.3): pale lilac, rising 3 tiles. T75: a particle holder in a #7FFF00 sentinel's vis_contents
+    takes its colour (OD: white drips). T74: a lying (turned) human's particles stay on it (OD turned them about the
+    middle of the 100x100 particle area: 2 to 3 tiles away). T72: Royal Bulwark's generator(GEN_SQUARE, 0, 112,
+    LINEAR_RAND) fills 7x7 tiles (OD: numbers made a 0 size square, one dot). T39: fire particles had purple and black
+    lines from the DMI state beside "bonfire"."""
+    p = Probe("odprobe")
+    odh("scene", case, 820, 540, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        t_end = time.time() + 10
+        while time.time() < t_end:  # all 14 emitters have particles
+            live = [s for s in p.send("particles")["systems"] if s["count"] > 0]
+            if len(live) >= 14:
+                break
+            time.sleep(0.2)
+        time.sleep(1.5)  # The bulwark and zero_form particles reach their spread: a lifespan (1.3-2 s)
+        dump_dir = p.dir / "framedump"
+        for f in dump_dir.glob("*.png"):
+            f.unlink()
+        p.framedump(8, 8)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    frames = sorted(dump_dir.glob("*.png"))
+    if not frames:
+        return [f"{case}: no frames filmed"]
+    try:
+        m = xenofx_metrics(frames)
+    except ValueError as e:
+        return [f"{case}: {e}"]
+    print(f"  {case}: {len(frames)} frames: {m}")
+    n = len(frames)
+    fails = []
+    if m["red"] < 10 * n or m["yellow"] > 0.1 * (m["red"] + m["yellow"]):
+        fails.append(f"{case}: T70 Off-Guard: {m['yellow']} yellow, {m['red']} red/orange px, want red/orange only")
+    if m["lilac"] < 20 * n or m["lilac_high"] < 5 * n:
+        fails.append(f"{case}: zero_form: {m['lilac']} pale lilac px, {m['lilac_high']} 2 tiles up, want many")
+    if m["white"] > n:
+        fails.append(f"{case}: T75 sentinel: {m['white']} white px near it, want its green")
+    if m["near"] < 10 * n or m["far"] > 0.2 * (m["near"] + m["far"]):
+        fails.append(f"{case}: T74 lying: {m['near']} green px on the bodies, {m['far']} away, want on them")
+    if m["purple"] < 100 * n or m["purple_q"] < 0.1 * m["purple"]:
+        fails.append(f"{case}: T72 bulwark: {m['purple']} purple px, {m['purple_q']} in the emptiest quarter")
+    if m["fire_purple"] > n:
+        fails.append(f"{case}: T39 fire: {m['fire_purple']} purple px in the red fire")
+    # MISC-31: scaled and turned particles are bilinear and fainter on BYOND (BYOND film, 16 frames: bulwark purple
+    # 484, lying toxin green 250 px a frame; OD with nearest sampling 1272 and 486)
+    if m["purple"] > 726 * n:
+        fails.append(f"{case}: MISC-31 bulwark: {m['purple'] / n:.0f} purple px a frame, BYOND 484")
+    if m["near"] > 375 * n:
+        fails.append(f"{case}: MISC-31 toxin: {m['near'] / n:.0f} green px a frame on the lying bodies, BYOND 250")
+    if m["below"] > n:
+        fails.append(f"{case}: MISC-31 particles at z -5 drawn ({m['below']} white px), BYOND draws none")
+    return fails
+
+
+def run_holdframes(case, golden):
+    """PERF-6: a map frame that cannot differ from the last drawn one is not drawn again; the last image is shown.
+    (a) A still map (scenes/holdframes): map frames drawn in full in 1 s from the probe's status, at most 2 (one a
+    second at least) of 30 or more shown; before, every frame was drawn. A pick after the hold still finds the atom
+    (the mouse map of the last drawn frame stays). (b) Each kind of change shows: verb go makes one change of each
+    kind, each on its own tiles, 0.1 s apart, while the client films the window (framedump); the different pictures
+    in each change's place are counted: a screen object, maptext, a plane master, animate(), a glide, an icon_state
+    animation, particles, and a mouse-over (MouseEntered sets a colour). With every frame held (a test build) all 8
+    failed. (c) PERF-7: one white frame under three colour matrices and an alpha shows red, green, blue and 50% grey,
+    left to right: the coloured image of a frame is shared only by the same matrix (with the matrix left out of the
+    key, all showed red)."""
+    from PIL import Image
+    p = Probe("odprobe", timeout=20)
+    odh("scene", case, 320, 320, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    errors = []
+    try:
+        s = p.wait_ready()
+        rects = {}
+        for name in ("box", "text", "planed", "anim", "walker", "blink", "sparks", "hover", "tint red"):
+            got = [x for x in p.find(s, name=name) if x["w"] and not x["maptext"]]
+            if not got:
+                return [f"{case}: {name} is not in the probe screen dump"]
+            rects[name] = got[0]
+
+        # (a) Wait for the first held frame (the screen dump drew one in full), then count for 1 s
+        a = p.send("status")
+        deadline = time.time() + 3
+        while time.time() < deadline and p.send("status")["frames_held"] == a["frames_held"]:
+            time.sleep(0.05)
+        a, t0 = p.send("status"), time.time()
+        while time.time() - t0 < 1:  # a fixed span: the count of frames in it is the measure
+            time.sleep(0.1)
+        b = p.send("status")
+        shown, drawn = b["frames"] - a["frames"], b["frames_rendered"] - a["frames_rendered"]
+        print(f"  {case}: still map: {shown} frames shown, {drawn} drawn in full in {time.time() - t0:.1f} s")
+        if shown < 30 or drawn > 2:
+            errors.append(f"{case}: still map: {drawn} of {shown} frames drawn in full in 1 s, want 2 or less")
+        r = rects["anim"]
+        got = p.pick(r["x"] + r["w"] / 2, r["y"] + r["h"] / 2).get("name")
+        if got != "anim":
+            errors.append(f"{case}: pick after the hold gave {got}, want anim")
+
+        # (b) Film while the changes come. The mouse-over goes first: its MouseEntered() sets the colour 1 s later.
+        dump_dir = p.dir / "framedump"
+        for f in dump_dir.glob("*.png"):
+            f.unlink()
+        r = rects["hover"]
+        p.hover(r["x"] + r["w"] / 2, r["y"] + r["h"] / 2)
+        p.command("go")
+        dump = p.framedump(180, 180)
+        frames = sorted(dump_dir.glob("*.png"), key=lambda f: int(f.stem.split("_")[0]))
+        if not frames:
+            return errors + [f"{case}: no frames filmed"]
+        shots = [Image.open(f).convert("RGB") for f in frames]
+
+        # (c) Tints in the first frame; they also give the place and scale of probe rects in the film
+        found = {}
+        for (x, y), c in zip(((x, y) for y in range(shots[0].height) for x in range(shots[0].width)),
+                             shots[0].getdata()):
+            for name, want in (("red", (255, 0, 0)), ("green", (0, 255, 0)), ("blue", (0, 0, 255)),
+                               ("half", (160, 160, 160))):
+                if max(abs(u - v) for u, v in zip(c, want)) <= 3:
+                    n, x0, y0 = found.get(name, (0, x, y))
+                    found[name] = (n + 1, min(x0, x), min(y0, y))
+        print(f"  {case}: tints (pixels, left x, top y): {found}")
+        lefts = [found.get(n, (0, -1, 0))[1] for n in ("red", "green", "blue", "half")]
+        if any(found.get(n, (0,))[0] < 1000 for n in ("red", "green", "blue", "half")) or lefts != sorted(lefts):
+            return errors + [f"{case}: tinted icons (pixels, left x, top y) {found}, want red, green, blue and 50% "
+                             f"white, each 1000 px or more, left to right"]
+        red = rects["tint red"]
+        scale = found["red"][0] ** 0.5 / red["w"]
+        dx, dy = found["red"][1] - red["x"] * scale, found["red"][2] - red["y"] * scale
+
+        def region(name, left=0, right=0, down=0, up=0):
+            """The sprite's place in the film, 6 px in from each side (the probe rect and the film differ by a few px)"""
+            q = rects[name]
+            return (int(dx + (q["x"] - left) * scale) + 6, int(dy + (q["y"] - up) * scale) + 6,
+                    int(dx + (q["x"] + q["w"] + right) * scale) - 6, int(dy + (q["y"] + q["h"] + down) * scale) - 6)
+
+        steps = (("screen object", region("box"), 2), ("maptext", region("text"), 2),
+                 ("plane master", region("planed"), 2), ("animate", region("anim", right=16), 4),
+                 ("glide", region("walker", right=32), 3), ("icon_state animation", region("blink"), 4),
+                 ("particles", region("sparks", left=32, right=32, down=16, up=48), 4),
+                 ("mouse-over", region("hover"), 2))
+        for what, box, want in steps:
+            looks, last = 0, None
+            for im in shots:
+                crop = im.crop(box).tobytes()
+                if crop != last:
+                    looks += 1
+                    last = crop
+            print(f"  {case}: {what}: {looks} pictures in {len(shots)} filmed frames (place {box})")
+            if looks < want:
+                errors.append(f"{case}: {what}: {looks} different pictures in its place, want {want} or more "
+                              f"({len(shots)} frames filmed in {float(dump.get('ms', 0)):.0f} ms)")
+        if errors:  # The last frame with the places looked at
+            from PIL import ImageDraw
+            last = shots[-1].copy()
+            for _, box, _ in steps:
+                ImageDraw.Draw(last).rectangle(box, outline=(255, 255, 0))
+            last.save(OUT / f"{case}_places.png")
+            errors.append(f"{case}: places looked at: {OUT / f'{case}_places.png'}")
+    except ProbeError as e:
+        errors.append(f"{case}: probe: {e}")
+    return errors
+
+
+def run_fpscap(case, golden):
+    """The client draws at BYOND's rate (scenes/fpscap, world.fps 20). client.fps 0 is the world's fps: OD drew
+    uncapped (the display's rate, 145-240). client.tick_lag is 10 / client.fps; OD did not know it, so Goonstation,
+    which sets only tick_lag (0.25 = 40 fps), drew at the display's rate. Map frames a second from the probe's frame
+    count over 2 s, within 15%, and the DM values as read back (world.log FPSVARS)."""
+    p = Probe("odprobe")
+    odh("scene", case, 320, 320, "--od-only", "--wait", 0, "--cvar", p.cvar, "--cvar", "display.vsync=false")
+    errors = []
+
+    def rate():
+        a = p.send("status")["frames"]
+        t = time.time()
+        time.sleep(2)
+        return (p.send("status")["frames"] - a) / (time.time() - t)
+
+    def last_vars():
+        lines = [ln for ln in server_log().read_text("utf-8", "replace").splitlines() if "FPSVARS" in ln]
+        return lines[-1].split("FPSVARS", 1)[1].strip() if lines else ""
+
+    try:
+        p.wait_ready()
+        time.sleep(1)
+        steps = ((None, 20, "login fps=0 tick_lag=0"), ("set-fps 40", 40, "fps=40 tick_lag=0.25"),
+                 ("set-tick-lag 0.5", 20, "fps=20 tick_lag=0.5"), ("set-tick-lag 0.25", 40, "fps=40 tick_lag=0.25"),
+                 ("set-fps 0", 20, "fps=0 tick_lag=0"))
+        for command, want, vars_want in steps:
+            if command:
+                p.command(command)
+                time.sleep(0.5)
+            got = rate()
+            dm = last_vars()
+            print(f"  {case}: {command or 'login'}: {got:.1f} frames/s, DM {dm}")
+            if abs(got - want) > want * 0.15:
+                errors.append(f"{case}: after {command or 'login'}: {got:.1f} frames/s, want {want}")
+            if dm != vars_want:
+                errors.append(f"{case}: after {command or 'login'}: DM reads '{dm}', want '{vars_want}'")
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    return errors
+
+
+def run_sharedparticles(case, golden):
+    """T59: atoms that share one /particles datum (scenes/sharedparticles). BYOND (byond.png) runs a simulation for
+    each atom, also on a shared datum. OD ran one for each atom too: 300 flamer fire tiles were 300 simulations. Now
+    a datum on many atoms gets a pool of opendream.particle_pool (8) simulations, and emitters with no randomness, the
+    same values and the same start share one. -D MANY: 23 atoms on the shared datum and 2 with their own: at most
+    8 + 2 simulations. -D MANY -D NORAND: all 25 the same by construction: 1 simulation."""
+    p = Probe("odprobe")
+    errors = []
+    for defines, most in ((["-D", "MANY"], 10), (["-D", "MANY", "-D", "NORAND"], 1)):
+        odh("scene", case, 480, 480, "--od-only", "--wait", 0, *defines, "--cvar", p.cvar)
+        try:
+            p.wait_ready()
+            got = {}
+            t_end = time.time() + 10
+            while time.time() < t_end:
+                got = p.send("particles")
+                if len(got["systems"]) >= 25:
+                    break
+                time.sleep(0.2)
+        except ProbeError as e:
+            return [f"{case}: probe: {e}"]
+        emitters, sims = len(got.get("systems", [])), got.get("simulations", -1)
+        print(f"  {case} {' '.join(defines[1::2])}: {emitters} emitters, {sims} simulations")
+        if emitters != 25:
+            errors.append(f"{case} {defines}: {emitters} emitters, the scene has 25")
+        elif sims > most or sims < 1:
+            errors.append(f"{case} {defines}: {sims} simulations for 25 emitters, want 1 to {most}")
+    return errors
+
+
+def run_pixelparallel(case, golden):
+    """Two animate() calls in one tick with ANIMATION_PARALLEL | ANIMATION_CONTINUE, one of pixel_x and one of
+    pixel_y (scenes/projectile -D CHAIN, every 3 s). BYOND (film) runs both at once: the dot goes up and right. OD
+    kept pixel_x and pixel_y as one animated var, so the pixel_y step took pixel_x to its end at once and the dot went
+    only up. The dot must be seen between both ends of x and y at the same time."""
+    p = Probe("odprobe")
+    odh("scene", "projectile", 480, 480, "--od-only", "--wait", 0, "-D", "CHAIN", "--cvar", p.cvar)
+    pts = []
+    try:
+        p.wait_ready()
+        t_end = time.time() + 3.5
+        while time.time() < t_end:
+            for s in p.screen()["sprites"]:
+                if s.get("icon_state") == "bullet":
+                    pts.append((s["x"], s["y"]))
+            time.sleep(0.01)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    if not pts:
+        return [f"{case}: no dot seen"]
+    xs, ys = [x for x, _ in pts], [y for _, y in pts]
+    if max(xs) - min(xs) < 48 or max(ys) - min(ys) < 48:
+        return [f"{case}: the dot did not move 64 px both ways (x {min(xs)}..{max(xs)}, y {min(ys)}..{max(ys)})"]
+    both = [1 for x, y in pts if min(xs) + 8 < x < max(xs) - 8 and min(ys) + 8 < y < max(ys) - 8]
+    print(f"  {case}: {len(both)} of {len(pts)} samples on the way in x and y at once")
+    return [] if len(both) >= 3 else [f"{case}: the dot moved one way at a time ({len(both)} samples between both ends)"]
+
+
+def run_projectile(case, golden):
+    """/tg/ projectiles (G12, scenes/projectile): animate_movement = NO_STEPS; each tick the bullet steps a tile, sets
+    pixel_x/y back by a tile and animates to its place. OD glided the step (it had no animate_movement), so the
+    bullet was drawn up to a tile behind on one axis: it zigzagged 30-40 px off its line. BYOND (film, measure.py)
+    keeps it within 1 px of the line. Each bullet seen in 2 s must stay within 4 px.
+    MISC-34: in a tick that crosses two tiles the scene calls animate() three times; all run at once. The client drew
+    the step that ended last at its end: the first call's end, which has the offsets of the tile before, so the bullet
+    stood 28-30 px off its line for the rest of the tick. It shows only in some frames: probe screen samples caught
+    it in about half the runs. Probe "track ... xy" gives each drawn frame: before the fix every 2 s film had it."""
+    sys.path.insert(0, str(HERE.parent / "scenes" / "projectile"))
+    from probe_paths import stats
+    p = Probe("odprobe")
+    odh("scene", case, 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        old = p.timeout
+        p.timeout = 12
+        rows = p.send("track", "bullet", 2000, "xy")["rows"]
+        p.timeout = old
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    paths = {}
+    for row in rows:
+        for nid, wx, wy, px, py in row[1:]:
+            pts = paths.setdefault(nid, [])
+            c = (wx * 32 + px, wy * 32 + py)
+            if not pts or pts[-1][1:] != c:
+                pts.append((row[0], *c))
+    res = [stats(pts) for pts in paths.values() if len(pts) >= 4]
+    if len(res) < 3:
+        return [f"{case}: saw {len(res)} bullet flights, the scene fires 2 a second"]
+    worst = max(r["max_off_line"] for r in res)
+    back = sum(r["steps_back"] for r in res)
+    print(f"  {case}: {len(res)} flights, largest distance from the line {worst} px, steps back {back}")
+    fails = []
+    if worst > 4:
+        fails.append(f"{case}: a bullet went {worst} px off its line (BYOND 1)")
+    if back:
+        fails.append(f"{case}: bullets went back {back} times")
+    return fails
+
+
 def run_turfeye(case, golden):
     """client.eye can be a turf (scenes/turfeye; TGMC reset_perspective(turf)). OD threw and kept the view on the
     mob, so the walking mob stayed in the middle of the screen."""
@@ -769,7 +1973,8 @@ def run_browsepopup(case, golden):
         end = time.time() + 6
         while time.time() < end:
             pops = {x["name"]: x for x in p.popups()}
-            if pops.get("popone", {}).get("title") == "Popup title" and "poptwo" in pops:
+            if (pops.get("popone", {}).get("title") == "Popup title" and "poptwo" in pops
+                    and pops.get("popthree", {}).get("title", "").startswith("Captain")):
                 break
             time.sleep(0.1)
     except ProbeError as e:
@@ -788,6 +1993,15 @@ def run_browsepopup(case, golden):
         fails.append(f"{case}: close button {one['close_w']}x{one['close_h']} with a {one['mark_w']}x{one['mark_h']} mark: no room around it")
     if float(two["close_w"]) != 0:
         fails.append(f"{case}: poptwo has a close button (can_close=0)")
+    # A title wider than the bar is cut and ends with "...", as Windows does (TGMC View Variables). OD cut it in the
+    # middle of a letter at the close button.
+    three = pops.get("popthree") or {}
+    full, shown = three.get("title") or "", three.get("title_shown") or ""
+    if not (shown.endswith("...") and full.startswith(shown[:-3]) and 10 < len(shown) < len(full)):
+        fails.append(f"{case}: popthree long title drawn as {shown!r}, want the start of {full!r} ending with '...'")
+    if one.get("title_shown") != "Popup title":
+        fails.append(f"{case}: popone short title drawn as {one.get('title_shown')!r}, want 'Popup title'")
+    fails += browsepopup_places(case, p)
     # A popup goes with its server: on the next server the client must have none (they stayed, on top of the map)
     try:
         odh("scene", "loginmob", 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
@@ -797,6 +2011,53 @@ def run_browsepopup(case, golden):
             fails.append(f"{case}: popups {left} are still open on the next server")
     except ProbeError as e:
         fails.append(f"{case}: probe on the next server: {e}")
+    return fails
+
+
+def browsepopup_places(case, p):
+    """MISC-23: a click in a popup under another brings it to the front, as a click on a Windows window (the page
+    took the press, so the window never saw it). MISC-20: a popup put off the game window by a winset pos keeps its
+    top and 64 px across in the game window, so it can be dragged back."""
+    fails = []
+
+    def pops():
+        return {x["name"]: x for x in p.popups()}
+
+    def place(name, x, y):
+        """winset pos, then the popup when its place changed (3 s at most)"""
+        before = pops().get(name, {})
+        p.command(f".winset {name}.pos={x},{y}")
+        end = time.time() + 3
+        while time.time() < end:
+            got = pops().get(name, {})
+            if (got.get("x"), got.get("y")) != (before.get("x"), before.get("y")):
+                return got
+            time.sleep(0.05)
+        return pops().get(name, {})
+
+    try:
+        place("poptwo", 400, 10)
+        place("popone", 40, 40)
+        place("popthree", 140, 100)
+        # Points not under another popup: popone's top left, popthree's lower right part (browser pixels)
+        for name, x, y in (("popone", 20, 20), ("popthree", 250, 150), ("popone", 20, 20)):
+            p.send("mouseat", name, x, y, "left")
+            end = time.time() + 2
+            while time.time() < end and not pops().get(name, {}).get("front"):
+                time.sleep(0.05)
+            front = [n for n, v in pops().items() if v.get("front")]
+            if front != [name]:
+                fails.append(f"{case}: MISC-23: after a click in {name}, in front: {front}")
+
+        for name, x, y in (("popthree", 5000, 4000), ("popone", -3000, -2000)):
+            got = place(name, x, y)
+            room_w, room_h = got.get("room_w", 0), got.get("room_h", 0)
+            if not (got.get("y", -1) >= 0 and got["y"] + 30 <= room_h and got["x"] + 60 <= room_w
+                    and got["x"] + got["w"] >= 60):
+                fails.append(f"{case}: MISC-20: pos={x},{y} put {name} at {got.get('x')},{got.get('y')} "
+                             f"({got.get('w')}x{got.get('h')}) in a {room_w}x{room_h} game window: not reachable")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
     return fails
 
 
@@ -1053,7 +2314,19 @@ def run_mappreview(case, golden):
         common = Counter(px[x, y] for x, y in area).most_common(3)
         return [f"{case}: want the 40,40,40 floor under the previews (at least {len(area) // 2} px), got {near}; "
                 f"most common colours there {common}"]
-    return []
+    # T62: browse(null) closes the window and the map control in it; the next page in the same window has none.
+    # OD kept the control: TGMC's camera tablet map drew a black box over the next TGUI window.
+    try:
+        p.command("reopen")
+        left = None
+        for _ in range(30):
+            left = p.winget("prefmap", "type")
+            if not left:
+                return []
+            time.sleep(0.1)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    return [f"{case}: after browse(null) and a new page in prefwin, the map control prefmap is still there ({left!r})"]
 
 
 def run_planescale(case, golden):
@@ -1110,6 +2383,306 @@ def run_premultmask(case, golden):
     return []
 
 
+def run_goonlight(case, golden):
+    """Goonstation's lighting (scenes/goonlight): plane 5 is a BLEND_MULTIPLY plane master of BLEND_ADD corner tiles
+    (RGBA = weights of four corners, through a colour matrix), plus ambient light that a KEEP_TOGETHER BLEND_ADD
+    screen object adds from its vis_contents item, which has PLANE_MASTER in its flags. OD took that item as the
+    plane master of plane 5: the light was drawn over the world, and the floor was hidden (a grey screen in the
+    scene; white blobs and black walls in the game). BYOND (recorded): every pixel is the floor colour times
+    (0.5, 0.75, 0.5)."""
+    from PIL import Image
+    odh("scene", case, 400, 400, "--od-only", "--wait", 2, "--shot")
+    im = Image.open(OUT / f"scene_{case}_od.png").convert("RGB")
+    # View 7x7 tiles in the 361x361 map at 19,31
+    tile = 361 / 7
+    bad = []
+    for tx in range(7):
+        for ty in range(7):
+            want = (32, 96, 96) if (tx + ty) % 2 else (96, 96, 32)
+            for fx, fy in ((0.5, 0.5), (0.15, 0.2), (0.85, 0.8)):
+                got = im.getpixel((round(19 + (tx + fx) * tile), round(31 + 361 - (ty + fy) * tile)))
+                if max(abs(a - b) for a, b in zip(got, want)) > 3:
+                    bad.append(f"{tx + 1},{ty + 1}@{fx},{fy} {got} (want {want})")
+    if bad:
+        return [f"{case}: {len(bad)} of 147 points not floor x (0.5, 0.75, 0.5): {bad[:4]}"]
+    return []
+
+
+def run_zoomnormal(case, golden):
+    """T33 (TGMC: thin warning stripes flicker while walking): zoom-mode "normal", the default of a map control, at a
+    zoom that is not a whole number. scenes/zoomnormal: white vertical lines, 1 px wide, on black; a 224 px map in a
+    window of 400 (zoom about 1.61). Each line must have the same weight on the screen (the sum of its pixels across
+    one row, in whole pixels: the zoom). With nearest sampling a line was 1 or 2 pixels wide by its place.
+    The eye glides east and west all the time; each of 40 frames is checked (T33 came back: during a glide the view
+    is at a part of a pixel)."""
+    from PIL import Image
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        # The eye glides 0.55 s and stands 0.55 s: 120 frames (over 1.1 s at 100 fps) hold a glide
+        dump = p.framedump(120, 40)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    frames = sorted((p.dir / "framedump").glob("*.png"))
+    bad = []
+    for f in frames:
+        im = Image.open(f).convert("RGB")
+        w, h = im.size
+        runs, cur = [], None
+        for x in range(w):
+            v = im.getpixel((x, h // 2))[0]
+            if v > 8:
+                cur = (cur or 0) + v
+            elif cur:
+                runs.append(cur / 255)
+                cur = None
+        if len(runs) < 20:
+            bad.append(f"{f.name}: {len(runs)} lines in the middle row, want 20 or more")
+            continue
+        mid = sorted(runs)[len(runs) // 2]
+        if not 1.3 < mid < 1.9 or max(runs) - min(runs) > 0.15:
+            bad.append(f"{f.name}: line weights {min(runs):.2f} to {max(runs):.2f} px (middle {mid:.2f})")
+    if len(frames) < 10:
+        return [f"{case}: {len(frames)} frames kept, want 10 or more ({dump})"]
+    if bad:
+        return [f"{case}: {len(bad)} of {len(frames)} frames have lines not all the same, about 1.61 px: {bad[:4]}"]
+    return []
+
+
+def run_popupplanes(case, golden):
+    """T62 (TGMC: a camera tablet makes the whole screen black, its view wrong). scenes/popupplanes (BYOND recorded,
+    by.png): a second map control of the skin with its own plane master and relay, with the same render_target
+    "*game" as the main map's (TGMC's plane_master_group/popup). OD drew nothing on a skin map control (its viewport
+    was 0x0: made before the icon size came), and with one table of render targets for all maps the main map drew
+    its planes into map2's small target: the main map went black. A screen object at map2:2,2 has the turfs 1,1 to
+    2,2 in its vis_contents (TGMC's camera view): BYOND keeps their places to each other (blue turf 2,2 at map2 tile
+    3,3); OD drew all at 2,2."""
+    from PIL import Image
+    want = {"main": ((100, 100), (48, 160, 48)), "map2 1,1": ((501, 218), (192, 48, 48)),
+            "map2 2,2": ((576, 143), (48, 160, 48)), "map2 3,3": ((650, 68), (48, 48, 192))}
+    odh("scene", case, 700, 500, "--od-only", "--wait", 0)
+    png = OUT / f"scene_{case}_od.png"
+    bad = []
+    end = time.time() + 10
+    while time.time() < end:
+        odh("shot", case, "od", "--scene")
+        im = Image.open(png).convert("RGB")
+        bad = [f"{n} {im.getpixel(xy)} (want {c})" for n, (xy, c) in want.items()
+               if max(abs(a - b) for a, b in zip(im.getpixel(xy), c)) > 4]
+        if not bad:
+            return []
+    return [f"{case}: {'; '.join(bad)}"]
+
+
+def run_ktvis(case, golden):
+    """A vis_contents item is part of its KEEP_TOGETHER holder's group (scenes/ktvis; BYOND recorded): the group gets
+    the holder's colour (red), alpha (half white) and blend (BLEND_ADD: floor + #404040), also when the item has
+    RESET_COLOR and RESET_ALPHA. OD drew the items apart: white, white, and grey over the floor. Goonstation adds its
+    ambient light so."""
+    from PIL import Image
+    odh("scene", case, 400, 400, "--od-only", "--wait", 2, "--shot")
+    im = Image.open(OUT / f"scene_{case}_od.png").convert("RGB")
+    tile = 361 / 7
+    fails = []
+    for name, (tx, ty), want in (("red", (1, 1), (255, 0, 0)), ("half", (4, 4), (160, 192, 224)),
+                                 ("add", (1, 4), (128, 192, 255))):
+        got = im.getpixel((round(19 + (tx + 0.5) * tile), round(31 + 361 - (ty + 0.5) * tile)))
+        if max(abs(a - b) for a, b in zip(got, want)) > 3:
+            fails.append(f"{case}: {name} holder at {tx + 1},{ty + 1} is {got}, want {want}")
+    # The added group is one tile, as the others. The group image is copied with colour bled into its clear edge
+    # texels; BLEND_ADD added that colour too, so the square was 2 px larger on each side.
+    found = boxes(OUT / f"scene_{case}_od.png", {"red": "#FF0000", "add": "#80C0FF"})
+    if len(found) == 2:
+        sizes = {n: (b[2] - b[0] + 1, b[3] - b[1] + 1) for n, b in found.items()}
+        if any(abs(a - b) > 1 for a, b in zip(sizes["add"], sizes["red"])):
+            fails.append(f"{case}: the added square is {sizes['add']} px, the red one {sizes['red']} px")
+    return fails
+
+
+def run_rtshadow(case, golden):
+    """T34 (scenes/rtshadow; BYOND recorded): an overlay with a render_target (no "*") of a KEEP_TOGETHER atom is drawn
+    as if it had no parent, on plane 0, not on the parent's plane. TGMC's light shadows are such overlays (black,
+    they only feed the light's mask filter) on a BLEND_ADD light on the lighting plane: OD drew them on the lighting
+    plane, so black slanted shapes covered lit walls and floors. In the scene the lighting plane is relayed (shifted by
+    the relay, as in BYOND): the middle of the screen light's ring must be the grey backdrop, and the black squares
+    are at the lights' own tiles, 2,4 and 4,2."""
+    from PIL import Image
+    odh("scene", case, 400, 400, "--od-only", "--wait", 2, "--shot")
+    png = OUT / f"scene_{case}_od.png"
+    im = Image.open(png).convert("RGB")
+    fails = []
+    ring = boxes(png, {"ring": "#C0C0C0"}).get("ring")
+    if not ring:
+        fails.append(f"{case}: no light ring (#C0C0C0) drawn")
+    else:
+        got = im.getpixel(((ring[0] + ring[2]) // 2, (ring[1] + ring[3]) // 2))
+        if max(abs(a - 128) for a in got) > 3:
+            fails.append(f"{case}: middle of the light ring is {got}, want the grey backdrop (128, 128, 128)")
+    tile = 361 / 7
+    for tx, ty in ((1, 3), (3, 1)):
+        got = im.getpixel((round(19 + (tx + 0.5) * tile), round(31 + 361 - (ty + 0.5) * tile)))
+        if max(got) > 3:
+            fails.append(f"{case}: no black square at {tx + 1},{ty + 1} ({got})")
+    return fails
+
+
+def run_outlines(case, golden):
+    """T36/T51/T52 (scenes/outlines; BYOND 516 recorded, map zoom 1): outline filters, ring by ring to the right of a
+    12 px square. OD gave a full outline next to any pixel with alpha (a drop shadow's tail got a 6 px hard ring:
+    TGMC's jump shadow and xeno sprites' soft shadows looked outlined, "extra big") and drew size N in one ring of
+    samples at N px (a half alpha size 2 was 0.5, 0.5; BYOND 0.75, 0.5). Each want is the colours of the first pixels
+    past the square's right edge (OD window sized for a 1:1 map)."""
+    from PIL import Image
+    want = {0: ["ff0000", "ffffff"], 1: ["ff0000", "ff0000", "ffffff"], 3: ["ff3f3f", "ff7f7f", "ffffff"],
+            7: ["ff0000", "00ff00", "ffffff"], 9: ["ff0000", "00ff00", "0000ff", "ffffff"],
+            11: ["cc0000", "e20000", "f27171", "fac4c4", "feeeee", "fffdfd", "ffffff"],
+            12: ["ff0000", "cccccc", "e2e2e2", "f2f2f2", "fafafa", "fefefe"], 13: ["ff0000", "ffffff"],
+            20: ["ff3f3f", "ff7f7f", "ffffff"]}
+    odh("scene", case, 368, 391, "--od-only", "--wait", 2, "--shot")
+    im = Image.open(OUT / f"scene_{case}_od.png").convert("RGB")
+    px = im.load()
+    white = [(x, y) for y in range(0, im.size[1]) for x in range(0, im.size[0]) if px[x, y] == (255, 255, 255)]
+    left, top = min(p[0] for p in white), min(p[1] for p in white)
+    right = max(p[0] for p in white) + 1
+    if abs(right - left - 352) > 2:
+        return [f"{case}: map is {right - left} px wide, want 352 (1:1)"]
+    fails = []
+    for n, cols in want.items():
+        cx, cy = left + (1 + 2 * (n % 5)) * 32 + 16, top + (1 + 2 * (n // 5)) * 32 + 16
+        edge = cx
+        while px[edge, cy] in ((32, 96, 192), (143, 48, 96)) and edge < cx + 12:
+            edge += 1
+        got = ["%02x%02x%02x" % px[edge + i, cy] for i in range(len(cols))]
+        bad = [i for i, (g, w) in enumerate(zip(got, cols))
+               if max(abs(int(g[k:k + 2], 16) - int(w[k:k + 2], 16)) for k in (0, 2, 4)) > 12]
+        if bad:
+            fails.append(f"{case}: case {n} rings {got}, BYOND {cols}")
+    return fails
+
+
+def run_clientpixel(case, golden):
+    """T46 (TGMC binoculars and scopes: animate(client, pixel_x = 352)): client.pixel_x/y move the view, not the HUD
+    (scenes/clientpixel; BYOND recorded, by.png). animate(client, pixel_x = 64, pixel_y = 32, time = 10): the eye
+    tile (green) ends 1 tile right of and 2 above the HUD square at 1,1 (magenta), the tile one past the view's east
+    edge (yellow) is drawn 4 tiles right of the eye, and a click on it is a click on that turf (14,10). OD did nothing
+    with client.pixel_x/y: green 3 right and 3 above, no yellow. Also the far objs of -D FAR (see below)."""
+    clicks = HERE.parent / "scenes" / case / "clicks_od.txt"
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        time.sleep(2)  # the animation: 0.5 s wait, 1 s steps
+        odh("shot", case, "od", "--scene")
+        png = OUT / f"scene_{case}_od.png"
+        found = boxes(png, {"eye": "#00C000", "far": "#FFFF00", "hud": "#FF00FF"})
+        if "eye" not in found or "hud" not in found:
+            return [f"{case}: eye or HUD square not found in the shot"]
+        hud = found["hud"]
+        size = hud[2] - hud[0] + 1
+        def at(b):
+            return round((b[0] - hud[0]) / size, 1), round((hud[1] - b[1]) / size, 1)
+        if at(found["eye"]) != (1.0, 2.0):
+            fails.append(f"{case}: eye tile at {at(found['eye'])} tiles from the HUD square, want (1.0, 2.0)")
+        if "far" not in found:
+            fails.append(f"{case}: the tile past the view edge (yellow) is not drawn")
+        elif at(found["far"]) != (5.0, 2.0):
+            fails.append(f"{case}: yellow tile at {at(found['far'])}, want (5.0, 2.0)")
+        else:
+            # The HUD square's probe place gives the screen scale: probe pixels are map pixels
+            s = p.screen()
+            h = p.find(s, name="hud")
+            if not h:
+                fails.append(f"{case}: no hud sprite in the probe screen dump")
+            else:
+                far = found["far"]
+                x = h[0]["x"] + ((far[0] + far[2]) / 2 - hud[0]) * 32 / size
+                y = h[0]["y"] + ((far[1] + far[3]) / 2 - hud[1]) * 32 / size
+                p.mouse(round(x), round(y), "left")
+                deadline = time.time() + 3
+                text = ""
+                while time.time() < deadline and "click" not in text:
+                    text = clicks.read_text("utf-8", "replace") if clicks.exists() else ""
+                    time.sleep(0.1)
+                if not text.startswith("click 14,10 px 64,32"):
+                    fails.append(f"{case}: a click on the yellow tile gave {text.strip() or 'no Click()'}, "
+                                 f"want click 14,10 px 64,32")
+        # -D FAR, as the binoculars: view 15, pixel_x 352. The server sends the objs 12 to 26 tiles east (8). The
+        # engine's PVS square (25 tiles) sent those up to 20 tiles only (5).
+        odh("scene", case, 800, 800, "--od-only", "--wait", 1, "-D", "FAR", "--cvar", p.cvar)
+        p.wait_ready()
+        deadline, n = time.time() + 5, 0
+        while time.time() < deadline and n < 8:
+            n = len(p.find(p.screen(), name="obj"))
+            time.sleep(0.2)
+        if n != 8:
+            fails.append(f"{case}: -D FAR: {n} far objs drawn, want 8")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def run_ktshadow(case, golden):
+    """T36 (scenes/ktshadow; BYOND recorded): TGMC's jump puts a drop shadow ("#03020781", size up to 4) on the
+    human, which is KEEP_TOGETHER. The group image is premultiplied, but the shadow was made as if it were not:
+    where the shadow's alpha is small its colour was added whole, a light ring around the jumping mob. BYOND draws
+    the shadows as scenes/ktshadow/byond.png (map zoom 1): below each square, every pixel must be within 4 of
+    BYOND's (or of a BYOND pixel next to it). Before: +7 (the shadow colour #030207 added) in a ring."""
+    from PIL import Image
+
+    def load(png, bottom_margin):
+        im = Image.open(png).convert("RGB")
+        px = im.load()
+        floor = [(x, y) for y in range(0, im.size[1] - bottom_margin, 2) for x in range(0, im.size[0], 2)
+                 if px[x, y] == (64, 72, 72)]
+        return px, min(p[0] for p in floor), min(p[1] for p in floor)
+
+    odh("scene", case, 368, 391, "--od-only", "--wait", 2, "--shot")
+    od, ol, ot = load(OUT / f"scene_{case}_od.png", 0)
+    by, bl, bt = load(SCENES / case / "byond.png", 60)
+    fails = []
+    for tx, ty in ((2, 4), (6, 4), (2, 7), (6, 7)):  # below the squares at 3,6 7,6 3,3 7,3
+        worst, at = 0, None
+        for dy in range(10, 44):
+            for dx in range(-24, 24):
+                x, y = tx * 32 + 16 + dx, ty * 32 + 16 + dy
+                a = od[ol + x, ot + y]
+                d = min(max(abs(i - j) for i, j in zip(a, by[bl + x + ex, bt + y + ey]))
+                        for ex in (-1, 0, 1) for ey in (-1, 0, 1))
+                if d > worst:
+                    worst, at = d, (dx, dy, a)
+        if worst > 4:
+            fails.append(f"{case}: shadow of the square near the square at {tx + 1},{10 - ty} is {worst} off BYOND at {at}")
+    return fails
+
+
+def run_mugshot(case, golden):
+    """T2 (TGMC Send Order: the leader's mugshot in the screen text is not drawn; scenes/mugshot, BYOND byond.png).
+    The mugshot is a KEEP_TOGETHER copy of the mob, scaled 3, with an alpha mask from its own overlay's render
+    target. OD rounded the group texture up on one side only, so the main icon was off its centre by up to 64 px;
+    the mask goes on the centre and missed it: C was not drawn. The masked rect (63x54 icon px, about 117x100 here)
+    is where BYOND has it. Not the same: BYOND masks only the copy's own icon and draws its overlay (the head)
+    unmasked, under it; OD masks the whole group (TGMC: the bust with its clothes)."""
+    from PIL import Image
+    odh("scene", case, 576, 576, "--od-only", "--wait", 2, "--shot")
+    im = Image.open(OUT / f"scene_{case}_od.png").convert("RGB")
+    fails = []
+    box = (90, 340, 185, 425)
+    region = im.crop(box)
+    px = region.load()
+    drawn = sum(1 for x in range(region.width) for y in range(region.height) if px[x, y] in ((0, 255, 0), (255, 128, 0)))
+    share = drawn / (region.width * region.height)
+    if share < 0.9:
+        fails.append(f"{case}: mugshot C covers {share:.0%} of {box}, want 90% or more")
+    for name, xy, want in (("A", (107, 166), (255, 128, 0)), ("B", (344, 140), (255, 128, 0)),
+                           ("floor", (300, 250), (64, 96, 128))):
+        got = im.getpixel(xy)
+        if max(abs(a - b) for a, b in zip(got, want)) > 3:
+            fails.append(f"{case}: {name} at {xy} is {got}, want {want}")
+    return fails
+
+
 def track(p, icon_state, ms):
     """Probe "track": [(ms, [pixel_y of each entity with the icon_state, left to right])] of each frame for ms"""
     old = p.timeout
@@ -1163,11 +2736,18 @@ def run_drive_case(case, golden, size, keys_of, od_cvar, same=lambda key, got, w
     drive = HERE.parent / "scenes" / case / "drive.py"
     golden_file = HERE / "golden" / f"client_{case}.json"
 
+    def clean():
+        # A go.txt left by a stopped run is read at login and notes its "N ready" first: the driver then typed that
+        # step's keys before the scene changed its step (cmdbar step 40, HARNESS-9). An old events file has "login".
+        for name in ("go.txt", "go.tmp", "events_od.txt", "events_byond.txt"):
+            (drive.parent / name).unlink(missing_ok=True)
+
     def parse(out):
         return {f"{m.group(1)} {m.group(2)}": json.loads(m.group(3))
                 for m in re.finditer(r"^(\d+) (\w+)=(.*?)\s*$", out, re.M) if m.group(2) in keys_of}
 
     if golden:
+        clean()
         odh("scene", case, *size, "--by-only", "--wait", 1)
         r = subprocess.run([sys.executable, "-I", str(drive), "by"], capture_output=True, text=True, encoding="utf-8")
         odh("stop", "scene")
@@ -1179,6 +2759,12 @@ def run_drive_case(case, golden, size, keys_of, od_cvar, same=lambda key, got, w
     # Not recorded on BYOND yet: what OD does by an inference (golden/client_<case>_assumed.json). The recording wins.
     assumed_file = HERE / "golden" / f"client_{case}_assumed.json"
     assumed = json.loads(assumed_file.read_text("utf-8")) if assumed_file.exists() else {}
+    # The user's word where a recording missed something (golden/client_<case>_user.json): it wins over both
+    user_file = HERE / "golden" / f"client_{case}_user.json"
+    user = json.loads(user_file.read_text("utf-8")) if user_file.exists() else {}
+    want = {k: v for k, v in want.items() if k not in user}
+    assumed = {**assumed, **user}
+    clean()
     odh("scene", case, *size, "--od-only", "--wait", 1, "--cvar", od_cvar)
     r = subprocess.run([sys.executable, "-I", str(drive), "od"], capture_output=True, text=True, encoding="utf-8")
     got = parse(r.stdout)
@@ -1187,7 +2773,7 @@ def run_drive_case(case, golden, size, keys_of, od_cvar, same=lambda key, got, w
     fails = []
     for k, w in {**assumed, **want}.items():
         if not same(k, got.get(k), w):
-            source = "BYOND" if k in want else "assumed, not recorded on BYOND"
+            source = "BYOND" if k in want else "the user's word" if k in user else "assumed, not recorded on BYOND"
             fails.append(f"{case}: step {k}: {json.dumps(got.get(k))} ({source} {json.dumps(w)})")
     lacking = sorted((k for k in got if k not in want and k not in assumed), key=lambda k: (int(k.split()[0]), k))
     if lacking:
@@ -1198,8 +2784,11 @@ def run_drive_case(case, golden, size, keys_of, od_cvar, same=lambda key, got, w
 def run_cmdbar(case, golden):
     """The command bar (scenes/cmdbar/drive.py): what Space, Tab and Enter do to a typed verb prefix, its case and
     hyphens, arguments, and which verbs run. Checked against BYOND's recording (golden/client_cmdbar.json) where
-    it exists, else against golden/client_cmdbar_assumed.json (not recorded on BYOND)."""
-    return run_drive_case(case, golden, (640, 480), ("text", "calls"), Probe("odprobe").cvar)
+    it exists, else against golden/client_cmdbar_assumed.json (not recorded on BYOND). The completion list ("list":
+    entries and highlighted index) is the user's word (golden/client_cmdbar_user.json): Space or Tab with more
+    than one match opens it; the 2026-12-02 recording saw no list (it is a popup window on BYOND) and its step 30
+    (Down, Enter) is replaced there."""
+    return run_drive_case(case, golden, (640, 480), ("text", "calls", "list"), Probe("odprobe").cvar)
 
 
 def run_menukeys(case, golden):
@@ -1208,8 +2797,9 @@ def run_menukeys(case, golden):
     else against Windows menu rules (golden/client_menukeys_assumed.json, not recorded on BYOND). BYOND draws the
     entries of the first menu itself, so the recording has no names for them: only their count is compared.
     The letter steps of the 2026-12-02 recording are not in the golden: they showed no effect of letters in the first
-    menu, but the user sees letters select there on BYOND. W, A, S and D go to the game ("keys"), not to the menu:
-    the user's choice, not BYOND's rule (a key goes through only when no entry starts with it)."""
+    menu, but the user sees letters select there on BYOND. Every letter, W, A, S and D too, goes to the menu and
+    the game gets no key ("keys") while it is open, also for a letter no entry starts with (T31, the user's
+    choice); after Esc the game gets keys again. Letters reach the menu only while the OS text input is on."""
     def same(key, got, want):
         if key.endswith(" menus") and got and want and all(i == "" for i in want[0]["items"]):
             got = [{**got[0], "items": [""] * len(got[0]["items"])}] + got[1:]
@@ -1322,11 +2912,14 @@ def run_preload(case, golden):
     paths = mobswap_cold()
     info = {}
 
+    # Done when no file is left to come. files_done counts only files this client wrote to the cache: a write that
+    # fails because another test client writes the same file to the shared cache is not counted (HARNESS-5: "did not
+    # finish" with files_left 0). The files on disk are checked below.
     def wait_preload(p):
         t0 = time.time()
         while time.time() - t0 < 15:
             info.update(p.send("status").get("preload") or {})
-            if info.get("files_done", 0) >= 16 and info.get("files_left") == 0:
+            if info.get("files_left") == 0 and info.get("bytes_left") == 0:
                 return
             time.sleep(0.1)
 
@@ -1336,12 +2929,16 @@ def run_preload(case, golden):
         return [f"{case}: probe: {e}"]
     print(f"  {case}: preload {info}; overlays seen (s, count): {seen}")
     fails = []
-    if info.get("files_left") != 0 or info.get("files_done", 0) < 16:
+    if info.get("files_left") != 0:
         fails.append(f"{case}: the preload did not finish in 15 s: {info}")
+    elif info.get("files_done", 0) < 16:
+        print(f"  {case}: {16 - info.get('files_done', 0)} preload files not written by this client (cache shared?)")
     missing = [p.name for p in paths if not p.exists()]
     if missing:
         fails.append(f"{case}: {len(missing)} of the 16 files are not in the cache after the preload")
-    if not seen or seen[0][1] != 16 or seen[0][0] > 0.5:
+    # Whole in the first look, soon. With no preload (the fault) the body is whole at 2.4-2.55 s; with it 0.3 s on
+    # a quiet machine, 0.62-1.12 s with 24 busy processes (HARNESS-5). So 1.5, not 0.5.
+    if not seen or seen[0][1] != 16 or seen[0][0] > 1.5:
         fails.append(f"{case}: the body was not whole at once after the preload: {seen}")
     return fails
 
@@ -1416,6 +3013,7 @@ def run_preloadslow(case, golden):
     got = {"queued": 0}
 
     def measure(p):
+        stats = got["stats"]
         t0 = time.time()
         while time.time() - t0 < 30:
             info = p.send("status").get("preload") or {}
@@ -1430,14 +3028,27 @@ def run_preloadslow(case, golden):
                 return
             time.sleep(0.05)
 
-    try:
-        mobswap_overlays(scene, 0, "opendream.preload_rate=8192", "opendream.preload_rate_total=0",
-                         "net.fakelagmin=0.3", f"net.send_stats={stats}", before_go=measure)
-    except ProbeError as e:
-        return [f"{case}: probe: {e}"]
-    finally:
-        odh("stop", "scene")
-    print(f"  {case}: {got}")
+    for attempt in range(2):
+        # Its own file each time: the stopped server can still write the last one
+        got["stats"] = stats.with_name(f"scene_send_stats_{attempt}.txt")
+        got["stats"].unlink(missing_ok=True)
+        try:
+            mobswap_overlays(scene, 0, "opendream.preload_rate=8192", "opendream.preload_rate_total=0",
+                             "net.fakelagmin=0.3", f"net.send_stats={got['stats']}", before_go=measure)
+        except ProbeError as e:
+            return [f"{case}: probe: {e}"]
+        finally:
+            odh("stop", "scene")
+        print(f"  {case}: { {k: v for k, v in got.items() if k != 'stats'} }")
+        # "At the client" is when the client has written the file: a client slowed by other work on the machine
+        # counts files late (HARNESS-5: 11 once). The fault (all sent at once) gives 13 or more each time.
+        if attempt == 0 and 10 < got["queued"] < 13:
+            print(f"  {case}: {got['queued']} queued, near the limit: measured again once (machine load?)")
+            mobswap_cold()
+            got.clear()
+            got["queued"] = 0
+            continue
+        break
     if "last" not in got or got["last"][1] < 16 and got["last"][2].get("files_left") != 0:
         return [f"{case}: the preload was not done in 30 s"]
     if got["queued"] > 10:
@@ -1450,8 +3061,6 @@ def run_preloadresume(case, golden):
     must stop that preload ("stopped" in its log), and the client must ask again only for the files it did not get."""
     scene = HERE.parent / "scenes" / "mobswap"
     paths = mobswap_cold()
-    log = HERE.parent / "out" / "scene_od_server.log"
-    port = 26410 + 40 * int(os.environ.get("ODH_SLOT", "0"))
     got = {}
 
     def resume(p):
@@ -1466,7 +3075,7 @@ def run_preloadresume(case, golden):
         deadline = time.time() + 15
         while True:
             try:
-                p.send("connect", port)
+                p.send("connect", scene_state().get("scene_od_port"))
                 break
             except ProbeError:
                 if time.time() > deadline:
@@ -1488,7 +3097,7 @@ def run_preloadresume(case, golden):
         odh("stop", "scene")
     print(f"  {case}: {got}")
     fails = []
-    if "stopped" not in log.read_text("utf-8", "replace"):
+    if "stopped" not in server_log().read_text("utf-8", "replace"):
         fails.append(f"{case}: no 'stopped' in the server log: the left client's preload was kept")
     after = got.get("after") or {}
     if after.get("files_left") != 0 or after.get("files_done") != 16 - got.get("on_disk", 0):
@@ -1601,6 +3210,408 @@ def run_bodyswap(case, golden):
     moves = re.search(r"moves (\S*)", events)
     if not moves or moves[1] != "32,32,32,32":
         fails.append(f"{case}: client.Move() gave {moves[1] if moves else 'nothing'}, want 32,32,32,32")
+    return fails
+
+
+def run_agentswap(case, golden):
+    """T30, TGMC's spatial agent (an admin's ctrl-shift click on the own ghost): a new body on the same tile gets the
+    key, and the old mob is deleted in the same tick (scenes/mobswap, agent.txt; the body's icon is made at runtime,
+    as TGMC's human body icons; 50 ms server lag). BYOND (TGMC tour step spatial_agent, film): the finished body shows
+    in the next frame. OD drew no mob for some frames: the old one was gone, the new one's look not there yet (TGMC
+    tour at 50 ms lag: 5 frames, 140 ms, the new body's looks came 3 ticks after its state). Here the new look waits
+    for an icon file that is not on disk (o16.dmi, no preload). Now the old mob stays drawn until the new one can be
+    drawn."""
+    scene = HERE.parent / "scenes" / "mobswap"
+    if not (scene / "o16.dmi").exists():
+        subprocess.run([sys.executable, "-I", str(scene / "mkicons.py")], check=True, capture_output=True)
+    cache = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / "OpenDream" / "RscCache"
+    cache.mkdir(parents=True, exist_ok=True)
+    for n in range(1, 17):
+        data = (scene / f"o{n:02}.dmi").read_bytes()
+        cached = cache / hashlib.blake2b(data, digest_size=32).hexdigest().upper()
+        if n == 16:
+            cached.unlink(missing_ok=True)
+        elif not cached.exists():
+            cached.write_bytes(data)
+    (scene / "agent.txt").unlink(missing_ok=True)
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "mobswap", 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar, "--server-cvar", "net.fakelagmin=0.05",
+        "--server-cvar", "opendream.preload_rate=0")
+    p.wait_ready()
+    import threading
+    watch = {}
+    t = threading.Thread(target=lambda: watch.update(p.framewatch(800)))
+    t.start()
+    time.sleep(0.2)
+    (scene / "agent.txt").write_text("1", "utf-8")
+    t.join()
+    rows = []
+    for line in watch.get("detail") or []:
+        m = re.match(r"(\d+) eye (\d+) at \S+ self (\d+)/\d+", line)
+        held = re.search(r" held (\d+)", line)
+        if m:
+            rows.append((int(m[1]), int(m[2]), int(m[3]), int(held[1]) if held else 0))
+    if not rows:
+        return [f"{case}: no frames watched"]
+    swap = next((i for i, r in enumerate(rows) if r[1] != rows[0][1]), None)
+    if swap is None:
+        return [f"{case}: the view did not go to the new body in {rows[-1][0]} ms"]
+    after = rows[swap:]
+    # Also frames before the eye change: the old mob can leave the map a frame before the client takes the new body
+    empty = [r[0] - after[0][0] for r in rows if r[2] == 0 and r[3] == 0]
+    shown = next((r[0] - after[0][0] for r in after if r[2] > 0), None)
+    if os.environ.get("AGENTSWAP_DEBUG"):
+        for r in rows[max(swap - 5, 0):swap + 40]:
+            print("   ", r)
+    print(f"  {case}: before the swap self {rows[swap - 1][2] if swap else '?'}; new body drawn after {shown} ms; "
+          f"frames with no mob: {len(empty)} {empty[:10]}")
+    fails = []
+    if shown is None:
+        fails.append(f"{case}: the new body was never drawn")
+    if empty:
+        fails.append(f"{case}: {len(empty)} frames with no mob after the swap (ms from the swap: {empty[:10]})")
+    return fails
+
+
+def run_clientlog(case, golden):
+    """MISC-28: the client writes its log to a file a player can send (logs/client.log in the user data; here a
+    folder of the slot's own). The log of the run before is kept as client.prev.log. The file holds no line the
+    console does not show. OD wrote the log to the console only."""
+    import shutil
+    folder = OUT / slot_name("clientlog")
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    (folder / "client.log").write_text("old run\n", "utf-8")
+    console = OUT / "scene_od_client.log"
+    # A client of its own: the file is opened at the client's start
+    SCENE_CVARS.extend(["--cvar", "log.client_file=true", "--cvar", f"log.client_file_dir={folder}"])
+    try:
+        odh("scene", "loginmob", 400, 300, "--od-only", "--wait", 0)
+    finally:
+        del SCENE_CVARS[-4:]
+    log = folder / "client.log"
+    text = ""
+    end = time.time() + 5
+    while time.time() < end:  # Info lines reach the file within a second (written at the next line after that)
+        text = log.read_text("utf-8", "replace") if log.exists() else ""
+        if "Runlevel changed to: InGame" in text:
+            break
+        time.sleep(0.1)
+    fails = []
+    if not log.exists():
+        return [f"{case}: no {log}"]
+    prev = folder / "client.prev.log"
+    if not prev.exists() or prev.read_text("utf-8") != "old run\n":
+        fails.append(f"{case}: the log of the run before is not kept as client.prev.log")
+    if "Client log file:" not in text or "Runlevel changed to: InGame" not in text:
+        fails.append(f"{case}: client.log lacks the start lines: {text[:300]!r}")
+    shown = set(console.read_text("utf-8", "replace").splitlines())
+    # "2026-12-08 10:11:12.345 [INFO] sawmill: text" in the file, "[INFO] sawmill: text" on the console
+    extra = [ln for ln in text.splitlines() if ln[:4].isdigit() and ln[24:] not in shown]
+    if extra:
+        fails.append(f"{case}: {len(extra)} file lines the console does not show, first: {extra[0][:150]!r}")
+    return fails
+
+
+def run_madeicon(case, golden):
+    """T30: TGMC makes each new body's icons with DM code (Blend): a new resource id each time, often the same bytes.
+    The client wrote only the server's listed files to its disk cache, so the same made icon came over the network
+    again for each body (and each session); the body was not drawn until then. Verb make-icon N makes a 400 KB icon
+    from o01.dmi (fixed colour) on a new obj "made1" (scenes/mobswap, 50 ms lag, own empty cache folder). The first
+    server: the client downloads it. A new server (the client stays, as at a round restart; new ids): the same icon
+    must come from the disk cache.
+    Also (first server) verb make-burst N: a new obj with a new look in a tick with 200 animate() calls; TGMC's new
+    body (95). Each animate() was its own reliable message; Lidgren lets 64 wait for their ack, so the look (sent
+    after them) came a round trip late, after the state that used it."""
+    import shutil
+    scene = HERE.parent / "scenes" / "mobswap"
+    if not (scene / "o16.dmi").exists():
+        subprocess.run([sys.executable, "-I", str(scene / "mkicons.py")], check=True, capture_output=True)
+    folder = "RscCacheMadeicon"
+    shutil.rmtree(Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / "OpenDream" / folder, ignore_errors=True)
+    p = Probe("odprobe", timeout=20)
+
+    def drawn_after(command, name):
+        t0 = time.time()
+        p.command(command)
+        while time.time() - t0 < 5:
+            if any(s.get("name") == name for s in p.screen()["sprites"]):
+                return round((time.time() - t0) * 1000)
+            time.sleep(0.01)
+        return None
+
+    shown, burst = [], []
+    # A client of its own with the cache folder from its start (the cache is cleaned at each connect); the second
+    # scene reuses it
+    SCENE_CVARS.extend(["--cvar", f"opendream.rsc_cache={folder}"])
+    try:
+        for server in (1, 2):
+            odh("scene", "mobswap", 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar,
+                "--server-cvar", "net.fakelagmin=0.05", "--server-cvar", "opendream.preload_rate=0")
+            p.wait_ready()
+            if server == 1:
+                burst = [drawn_after(f"make-burst {n}", f"burst{n}") for n in (1, 2, 3)]
+            shown.append(drawn_after("make-icon 1", "made1"))
+    finally:
+        del SCENE_CVARS[-2:]
+    print(f"  {case}: new look in a tick with 200 animate() calls drawn after (ms from the verb): {burst}")
+    print(f"  {case}: made icon drawn after (ms from the verb): first server {shown[0]}, second server {shown[1:]}")
+    if len(shown) < 2 or None in shown + burst:
+        return [f"{case}: not drawn in 5 s: made {shown}, burst {burst}"]
+    fails = []
+    # The download is about 800 ms here; from the disk 330-410 ms (verb, state, the 400 KB file read and decoded)
+    if shown[1] > 600:
+        fails.append(f"{case}: the same made icon on a new server took {shown[1]} ms (first {shown[0]}): it came over "
+                     f"the network again")
+    if sorted(burst)[1] > BURST_MS:
+        fails.append(f"{case}: a new look in a tick with 200 animate() calls was drawn after {burst} ms (want "
+                     f"{BURST_MS}): it waited behind them")
+    return fails
+
+
+BURST_MS = 350  # median of 3: before 470-514 ms, after 241-263 ms (50 ms lag)
+
+
+def run_netstorm(case, golden):
+    """MISC-21, MISC-29: an explosion storm (scenes/netstorm, 30 a tick: each a new obj, a flick, an animate, for each
+    client a sound and a camera shake) for a client 150 ms away (server net.fakelagmin). Each sound and each flick
+    was a reliable message of its own: 1140 a second, and Lidgren lets 64 wait for their ack, so the server queued
+    about 940 more each second (9170 after 10 s) and a new look came seconds late (7 s after 10 s, more than 40 s
+    after the storm). Now a tick's flicks go in one FlickEventsBatch and its sounds and output() text in one MsgBatch.
+    Also the client asked OpenAL for a source for each sound: past 256 each failed with an error and a stack trace
+    in the log (8130 in that run); now the oldest auto channel sound gives up its source.
+    Checks: messages waiting for the window (net.send_stats @queued) after 3 s of storm; a new look (verb mark) drawn
+    after the storm; no OpenAL source errors in the client log."""
+    stats = OUT / "scene_send_stats.txt"
+    stats.unlink(missing_ok=True)
+    client_log = OUT / "scene_od_client.log"
+    p = Probe("odprobe", timeout=20)
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar,
+        "--server-cvar", "net.fakelagmin=0.15", "--server-cvar", f"net.send_stats={stats}",
+        "--server-cvar", "opendream.preload_rate=0")
+    p.wait_ready()
+    if p.send("sounds", "clear")["listener"].get("master_volume") != 0:
+        return [f"{case}: the client is not silent (audio.mastervolume): not run"]
+    log_from = client_log.stat().st_size
+
+    def queued():
+        try:
+            for line in stats.read_text("utf-8").splitlines():
+                if line.startswith("@queued\t"):
+                    return int(line.split("\t")[1])
+        except (OSError, ValueError):
+            pass
+        return 0
+
+    p.command("storm 30")
+    t0, most = time.time(), 0
+    while time.time() - t0 < 3:
+        most = max(most, queued())
+        time.sleep(0.1)
+    p.command("storm 0")
+    t1 = time.time()
+    p.command("mark")
+    drawn = None
+    while time.time() - t1 < 10:
+        if any(s.get("name") == "mark1" for s in p.screen()["sprites"]):
+            drawn = round((time.time() - t1) * 1000)
+            break
+        time.sleep(0.05)
+    with open(client_log, "rb") as f:
+        f.seek(log_from)
+        al_errors = f.read().count(b"Too many simultaneous audio streams")
+    print(f"  {case}: messages waiting for the window (most) {most}; new look after the storm drawn after {drawn} ms; "
+          f"OpenAL source errors {al_errors}")
+
+    # A sound whose file is still on the way, then a stop of its channel (verb voidtest; own empty disk cache, no
+    # preload): it played when its file came, after the stop
+    import shutil
+    folder = "RscCacheNetstorm"
+    shutil.rmtree(Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / "OpenDream" / folder, ignore_errors=True)
+    p.set_cvar("opendream.rsc_cache", folder)
+    late = []
+    try:
+        p.send("sounds", "clear")
+        p.command("voidtest")
+        t2 = time.time()
+        while time.time() - t2 < 5 and not any(s["kind"] in ("play", "void") for s in late):
+            late += [s for s in p.send("sounds", "clear")["sounds"] if "late" in str(s.get("file"))]
+            time.sleep(0.05)
+    finally:
+        p.set_cvar("opendream.rsc_cache", "RscCache")
+    kinds = [s["kind"] for s in late]
+    print(f"  {case}: a sound on channel 5 with its file on the way, then a stop of channel 5: {kinds}")
+
+    fails = []
+    if most > 100:
+        fails.append(f"{case}: {most} messages waited for the reliable window: the link could not take the storm")
+    if drawn is None or drawn > 2000:
+        fails.append(f"{case}: a new look after the storm was drawn after {drawn} ms (want 2000 or less)")
+    if al_errors:
+        fails.append(f"{case}: {al_errors} sounds found no OpenAL source")
+    if "play" in kinds or "void" not in kinds:
+        fails.append(f"{case}: a sound stopped before its file came played after the stop ({kinds})")
+    return fails
+
+
+def run_stormdraw(case, golden):
+    """PERF-10: draw work per map frame under many sprites (scenes/netstorm, verb still 300: 300 explosions in fixed
+    places, each with a turned overlay, a third at alpha 150). Counts from the probe status over drawn frames
+    (framewatch makes each frame drawn in full), not frame times. Each turned sprite made its own bilinear copy of its
+    frame in a render target each frame: 300 copies and 300 render target rents a frame; now one shared copy per
+    frame texture."""
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "netstorm", 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    p.wait_ready()
+    p.command("storm 0")
+
+    def wait_turned(want):
+        deadline, n = time.time() + 5, -1
+        while time.time() < deadline:
+            n = sum(1 for s in p.screen()["sprites"]
+                    if abs(s["transform"][0] - 1) > 1e-3 or abs(s["transform"][1]) > 1e-3)
+            if n == want:
+                break
+            time.sleep(0.05)
+        return n
+
+    p.command("still 300")
+    p.command("pulse 100")
+    turned = wait_turned(300)
+    a = p.send("status")
+    p.framewatch(10)
+    b = p.send("status")
+    frames = max(1, b["frames_rendered"] - a["frames_rendered"])
+    per = {k: (b[k] - a[k]) / frames for k in ("sprites_drawn", "smooth_passes", "rt_rents", "full_renders", "animated_looks", "animated_copies", "float_order_lists")}
+    print(f"  {case}: turned sprites {turned}; per drawn frame ({frames}): " +
+          ", ".join(f"{k} {v:.1f}" for k, v in per.items()))
+    fails = []
+    if turned < 300:
+        fails.append(f"{case}: {turned} turned explosion sprites drawn, want 300")
+    if per["sprites_drawn"] < 600:
+        fails.append(f"{case}: {per['sprites_drawn']:.0f} sprites a frame, want 600 or more")
+    # Margins: the shared copies are made once; a few may come back after a cache drop
+    if per["smooth_passes"] > 5:
+        fails.append(f"{case}: {per['smooth_passes']:.0f} bilinear copies a frame, want 5 or less (one per frame texture)")
+    if per["rt_rents"] > 20:
+        fails.append(f"{case}: {per['rt_rents']:.0f} render target rents a frame, want 20 or less")
+    if per["animated_looks"] > 150:
+        fails.append(f"{case}: {per['animated_looks']:.0f} animated looks made a frame for 100 animated atoms, want one each")
+    # A new full copy of the base look only when the base changes, not each frame. All 100 pulses end a step in the
+    # same frame once a second: up to 100 copies in the 10-12 frames counted.
+    if per["animated_copies"] > 40:
+        fails.append(f"{case}: {per['animated_copies']:.0f} full copies of a look a frame for 100 animated atoms, want 40 or less")
+    # No overlay here is on a float layer: their order needs no new list
+    if per["float_order_lists"] > 10:
+        fails.append(f"{case}: {per['float_order_lists']:.0f} overlay order lists made a frame, want 10 or less")
+
+    # The same 300 again after all went: the resource update callbacks must not grow. The overlay icons of an atom
+    # stayed in their file's callback list when the atom went or its look changed; each remove scanned that list, and
+    # in a long storm the client spent all its time there.
+    p.command("still 0")
+    wait_turned(0)
+    p.command("still 300")
+    p.command("pulse 100")
+    wait_turned(300)
+    c = p.send("status")
+    grown = c["resource_callbacks"] - b["resource_callbacks"]
+    print(f"  {case}: resource callbacks {b['resource_callbacks']} -> {c['resource_callbacks']} after the 300 were made again")
+    if grown > 30:
+        fails.append(f"{case}: resource update callbacks grew by {grown} when 300 atoms were made again (icons kept after they went)")
+    p.command("still 0")
+    return fails
+
+
+def run_rejoin(case, golden):
+    """MISC-24: a client that leaves and joins the same server again (a lost connection, .reconnect) gets its old
+    mob back by key (client/New sets only mob). client.eye stayed null: the client was attached to no entity and drew
+    nothing. scenes/netstorm (no storm): the client leaves and joins again; it must draw what it drew before.
+    MISC-32: "Reconnect" in the title bar menu (as DreamSeeker's) while connected, and .reconnect after the
+    connection is gone (OD did nothing then: no server to go back to). MISC-16: an alert() of the old session
+    must close."""
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "netstorm", 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar,
+        "--cvar", f"opendream.test_prompt_dir={slot_name('odprompt')}")
+    p.wait_ready()
+
+    def drawn():
+        return sorted(str(s.get("name")) for s in p.screen()["sprites"])
+
+    def connects():
+        return p.send("status").get("connects", 0)
+
+    def back_in(label, since, secs=10):
+        after, t0 = [], time.time()
+        while time.time() - t0 < secs:
+            try:
+                st = p.send("status")
+                if st.get("runlevel") == "InGame" and st.get("connects", 0) > since:
+                    after = drawn()
+                    if after == before:
+                        break
+            except ProbeError:
+                pass
+            time.sleep(0.1)
+        took = round(time.time() - t0, 1)
+        print(f"  {case}: {label}: before {len(before)} sprites, after {len(after)} ({took} s)")
+        if after != before:
+            fails.append(f"{case}: {label}: the client drew {len(after)} sprites, before {len(before)}")
+
+    fails = []
+    before = drawn()
+    p.send("disconnect")
+    deadline = time.time() + 15
+    while True:
+        try:
+            p.send("connect", scene_state().get("scene_od_port"))
+            break
+        except ProbeError:
+            if time.time() > deadline:
+                raise
+            time.sleep(0.1)
+    back_in("probe connect", -1)
+
+    # Title bar "Reconnect" while connected, with an alert() of this session open
+    p.command("ask")
+    end = time.time() + 5
+    while time.time() < end and not any(q.get("title") == "R1" for q in prompts_now()):
+        time.sleep(0.1)
+    if not any(q.get("title") == "R1" for q in prompts_now()):
+        fails.append(f"{case}: the scene's alert did not open")
+    items = p.send("sysmenu")["items"]
+    if "Reconnect" not in items:
+        fails.append(f"{case}: no Reconnect in the title bar menu: {items}")
+    else:
+        n = connects()
+        p.send("sysmenu_select", "Reconnect")
+        back_in("title bar Reconnect", n)
+        if any(q.get("title") == "R1" for q in prompts_now()):
+            fails.append(f"{case}: the old session's alert stays open after the reconnect")
+
+    # Connection gone (the client sits on the connect screen): .reconnect joins the last server
+    n = connects()
+    p.send("disconnect")
+    end = time.time() + 5
+    while time.time() < end and p.send("status").get("runlevel") != "Initialize":
+        time.sleep(0.05)
+    p.command(".reconnect")
+    back_in(".reconnect with no connection", n)
+
+    # MISC-6: a lost connection the server has not seen yet (a killed client, a dropped link): the client's leave
+    # goes nowhere (net.fakeloss 1), then it joins again from the same address. The engine named it name_2, a new
+    # user: a second mob, and the old one came back only after the 25 s timeout. Now the new join takes the name
+    # and the old connection is dropped (BYOND gives the key to the new connection).
+    n = connects()
+    p.set_cvar("net.fakeloss", 1)
+    try:
+        p.send("disconnect")
+        end = time.time() + 5
+        while time.time() < end and p.send("status").get("runlevel") != "Initialize":
+            time.sleep(0.05)
+    finally:
+        p.set_cvar("net.fakeloss", 0)
+    p.send("connect", scene_state().get("scene_od_port"))
+    back_in("join again before the server saw the leave", n)
     return fails
 
 
@@ -1770,6 +3781,19 @@ def run_jitter(case, golden):
     return [f"{case}: no move seen for {', '.join(still)}"] if still else []
 
 
+def animloop_start(rows):
+    """A start: the first frame where a dot of 1-5 leaves 0 after all of them were at 0 for 0.8 s"""
+    since = None
+    for j, (t, ys) in enumerate(rows):
+        if all(y == 0 for y in ys[:5]):
+            since = t if since is None else since
+        else:
+            if since is not None and t - since >= 800 and j > 0 and rows[0][0] < since:
+                return j
+            since = None
+    return None
+
+
 def run_animloop(case, golden):
     """animate(loop) (scenes/animloop; BYOND counts filmed by the main session): a two-step move plays N passes for
     loop = N, one for no loop and loop = 0; a one-step move shows one pass. OD played one pass more for N >= 1.
@@ -1781,23 +3805,19 @@ def run_animloop(case, golden):
         # A cycle is 5 s: a 1 s rest, the passes (up to 1.8 s), then nothing. From any start, 10 s hold a whole rest
         # and the 2.6 s after it (the worst case starts just inside a rest: 1 + 5 + 1 + 2.6).
         rows = track(p, "dot", 10000)
+        names = ["no loop", "loop=0", "loop=1", "loop=2", "loop=3", "loop=-1", "1 step loop=3"]
+        if not rows or len(rows[0][1]) != len(names):
+            return [f"{case}: probe saw {len(rows[0][1]) if rows else 0} dots, want {len(names)}"]
+        j0 = animloop_start(rows)
+        if j0 is None or rows[-1][0] - rows[j0][0] < 2600:
+            # The cycle runs on the server's sleep(): a loaded machine stretches it past 10 s (HARNESS-5)
+            print(f"  {case}: no rest and whole cycle in 10 s: tracked 10 s more once (machine load?)")
+            rows = track(p, "dot", 10000)
+            j0 = animloop_start(rows) if rows and len(rows[0][1]) == len(names) else None
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
-    names = ["no loop", "loop=0", "loop=1", "loop=2", "loop=3", "loop=-1", "1 step loop=3"]
-    if not rows or len(rows[0][1]) != len(names):
-        return [f"{case}: probe saw {len(rows[0][1]) if rows else 0} dots, want {len(names)}"]
-    # A start: the first frame where a dot of 1-5 leaves 0 after all of them were at 0 for 0.8 s
-    j0, since = None, None
-    for j, (t, ys) in enumerate(rows):
-        if all(y == 0 for y in ys[:5]):
-            since = t if since is None else since
-        else:
-            if since is not None and t - since >= 800 and j > 0 and rows[0][0] < since:
-                j0 = j
-                break
-            since = None
     if j0 is None or rows[-1][0] - rows[j0][0] < 2600:
-        return [f"{case}: no rest and whole cycle in 10 s"]
+        return [f"{case}: no rest and whole cycle in 10 s (twice)"]
     fails = []
     t_start = rows[j0][0]
     # animate(D) and pixel_y = 0 1 s before the start: the loop=-1 dot (still moving) and the one-step dot (at the
@@ -1814,9 +3834,10 @@ def run_animloop(case, golden):
             continue
         passes, up = 0, False
         for t, ys in cycle:
-            if ys[k] >= 90 and not up:
+            # 70 and 30, not 90 and 10: with few frames a second (a loaded machine) a peak can fall between frames
+            if ys[k] >= 70 and not up:
                 passes, up = passes + 1, True
-            elif ys[k] <= 10:
+            elif ys[k] <= 30:
                 up = False
         if passes != want[k]:
             fails.append(f"{case}: {name}: {passes} passes, BYOND {want[k]}")
@@ -1835,7 +3856,7 @@ def run_bigdoor(case, golden):
         s = p.wait_ready(timeout=20)
     except ProbeError as e:
         return [f"{case}: probe: {e} (no frame: is the mob on the map?)"]
-    log = (OUT / "scene_od_server.log").read_text("utf-8", "replace")
+    log = server_log().read_text("utf-8", "replace")
     want_log = 'contents 3,5: ["hdoor"] 6,3: ["vdoor"]'
     if want_log not in log:
         fails.append(f"{case}: server log has no '{want_log}'")
@@ -1896,6 +3917,125 @@ def run_paintstall(case, golden):
     return fails
 
 
+def uifocus_return(case, p):
+    """MISC-33: Return gives the page a keypress with key code 13 (Windows' WM_CHAR) and a new line in a textarea.
+    OD sent CEF a Char event with code 8 (backspace): no keypress for Enter, no new line."""
+    fails = []
+    codes = p.js_eval("vv", "window.kp.join()")
+    if "13" not in codes.split(","):
+        fails.append(f"{case}: vv: keypress codes for 'abc' and Enter {codes}, want 13 for Enter")
+    p.send("js", "vv", "document.getElementById('ta').focus()")
+    for _ in range(40):
+        if p.js_eval("vv", "document.activeElement.id") == "ta":
+            break
+        time.sleep(0.05)
+    p.keys("a{ENTER}b")
+    got = ""
+    for _ in range(40):
+        got = p.js_eval("vv", "JSON.stringify(document.getElementById('ta').value)")
+        if got == '"a\\nb"':
+            break
+        time.sleep(0.05)
+    if got != '"a\\nb"':
+        fails.append(f"{case}: vv: a, Enter, b in a textarea gave {got}, want \"a\\nb\"")
+    return fails
+
+
+def uifocus_select(case, p, wait_event):
+    """VV's "Select option" menu: a click opens the list, which must be drawn, and a click on an item picks it. CEF
+    paints an open <select> list as a popup widget in a buffer of its own; OD drew only the view, so the list never
+    showed (a blind click still picked)."""
+    from PIL import Image
+    dump = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / slot_name("odprobe") / "framedump"
+
+    def light_px():
+        p.framedump(3, 3)
+        newest = max(dump.glob("*.png"), key=lambda f: f.stat().st_mtime)
+        return Image.open(newest).convert("L").point(lambda v: 255 if v > 235 else 0).histogram()[255]
+
+    closed = light_px()
+    p.send("mouseat", "vv", 30, 10, "left")  # the <select> at 8,8 100x19
+    opened = 0
+    for _ in range(20):
+        if (opened := light_px()) > closed + 5000:
+            break
+        time.sleep(0.05)
+    fails = []
+    if opened <= closed + 5000:
+        fails.append(f"{case}: vv: the open <select> list is not drawn ({closed} light px closed, {opened} open)")
+    p.send("mouseat", "vv", 30, 87, "left")  # "Two", the third row of the list under the menu
+    if (got := wait_event("pick two")) is not None:
+        fails.append(f"{case}: vv: a click on 'Two' in the open list: events {got!r}, want 'pick two'")
+    # MISC-3: Esc does not close a browse() popup (BYOND: no skin or page code closes VV on Esc; only TGUI pages
+    # close themselves). In the page, and as an OS key with the map focused.
+    p.keys("{ESC}")
+    p.command(".winset map.focus=true")
+    p.send("keycombo", "Escape")
+    if "vv" not in [x["name"] for x in p.popups()]:
+        fails.append(f"{case}: vv: Esc closed the popup (MISC-3: BYOND keeps it)")
+    return fails
+
+
+def run_uifocus(case, golden):
+    """T24 (TGMC: windows that open do not take the keys, e.g. View Variables and tgui_input_text). scenes/uifocus.
+    A page that focuses its text box itself (VV on load, TGUI from a timer) must get the typed text at once, and after
+    the TGUI input closes (winset map focus) the keys move the mob. OD gave the web view the keyboard, but the OS
+    text input was started only when CEF asked for a virtual keyboard, which it does for a click in a text box, not
+    for focus() from script: so arrows and Enter worked, typed letters went nowhere until the user clicked the box."""
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    events.unlink(missing_ok=True)
+    p = Probe("odprobe")
+    odh("scene", case, 500, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+
+    def wait_event(want, secs=4):
+        end = time.time() + secs
+        text = ""
+        while time.time() < end:
+            text = events.read_text("utf-8", "replace") if events.exists() else ""
+            if want in text:
+                return None
+            time.sleep(0.05)
+        return text.strip().replace("\n", " | ")
+
+    def wait_focus(want, secs=4):
+        end, got = time.time() + secs, {}
+        while time.time() < end:
+            got = p.focus()
+            if got.get("focus") == want and (want is None or got.get("text_input")):
+                return None
+            time.sleep(0.05)
+        return got
+
+    fails = []
+    try:
+        p.wait_ready()
+        for verb, ctl, typed, want in (("vv", "vv.browser", "abc", "vvtext abc"), ("tgin", "tgin.browser", "xyz", "tgtext xyz")):
+            p.command(verb)
+            if (got := wait_focus(ctl)) is not None:
+                fails.append(f"{case}: {verb}: focus {got}, want {ctl} with OS text input on")
+                continue
+            # The page's own focus() must have reached the box before the keys (TGUI's is from a timer)
+            for _ in range(40):
+                if p.js_eval(ctl.split(".")[0], "document.activeElement.tagName") in ("INPUT", "TEXTAREA"):
+                    break
+                time.sleep(0.05)
+            p.keys(typed + "{ENTER}")
+            if (got := wait_event(want)) is not None:
+                fails.append(f"{case}: {verb}: typed '{typed}' and Enter, events {got!r}, want '{want}'")
+            if verb == "vv":
+                fails += uifocus_return(case, p)
+                fails += uifocus_select(case, p, wait_event)
+        # The TGUI input closed and gave focus to the map: the arrow keys move the mob
+        if (got := wait_focus(None)) is not None:
+            fails.append(f"{case}: after the TGUI input closed: focus {got}, want none (the map)")
+        p.keys("{UP}")
+        if (got := wait_event("moved north")) is not None:
+            fails.append(f"{case}: Up after the TGUI input closed did not move the mob (events {got!r})")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def run_tguifirst(case, golden):
     """A popup that shows itself as TGUI does (scenes/tguifirst): hidden, is-visible, then size and pos after a winget.
     Each drawn frame must show a page frame of the popup's size, and the popup must show at its final size. The first
@@ -1915,18 +4055,57 @@ def run_tguifirst(case, golden):
     try:
         p.wait_ready()
         first = wait_pop("325x330")
+        # G7 (/tg/: TGUI inputs had no focus when opened): a shown popup's page takes the keys, as BYOND
+        focus = None
+        for _ in range(20):
+            if (focus := p.focus().get("focus")) == "tgtest.browser":
+                break
+            time.sleep(0.1)
         p.command("reopen")
         time.sleep(0.3)
         second = wait_pop("400x120")
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
     fails = []
+    if focus != "tgtest.browser":
+        fails.append(f"{case}: keyboard focus {focus!r} after the popup was shown, want 'tgtest.browser' (its page)")
     if first.get("first_frame") != "325x330/325x330":
         fails.append(f"{case}: first drawn frame (popup/page) {first.get('first_frame')!r}, want '325x330/325x330'")
     if second.get("sizes") != "|325x330|400x120":
         fails.append(f"{case}: drawn popup sizes {second.get('sizes')!r}, want '|325x330|400x120' (shown at its size)")
     if second.get("stale"):
         fails.append(f"{case}: {second['stale']} of {second['drawn']} frames drew a page frame of another size")
+    return fails
+
+
+def run_earlynav(case, golden):
+    """T32: a page that calls the game with location.href = "byond://..." while it loads, as TGUI's Byond.call does
+    (scenes/earlynav: is-visible from its head). OD cancelled the navigation, but Chromium had stopped loading the
+    page: no body, no load event, no paint; the popup showed white after its 1 s show wait and stayed white. The page
+    must load (its title, set at its load event) and the popup must be drawn only with a page frame."""
+    p = Probe("odprobe")
+    odh("scene", case, 640, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    pop = {}
+    try:
+        p.wait_ready()
+        end = time.time() + 6
+        while time.time() < end:
+            pop = next((x for x in p.popups() if x["name"] == "tgslow"), {})
+            if pop.get("drawn", 0) > 20 and pop.get("title") == "earlynav loaded":
+                break
+            time.sleep(0.05)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    print(f"  {case}: title {pop.get('title')!r}, first frame {pop.get('first_frame')!r}, {pop.get('stale')} of "
+          f"{pop.get('drawn')} frames with no page frame at the popup's size, show timeouts {pop.get('show_timeouts')}")
+    fails = []
+    if pop.get("title") != "earlynav loaded":
+        fails.append(f"{case}: the page did not load (title {pop.get('title')!r}, want 'earlynav loaded')")
+    if not pop.get("drawn"):
+        fails.append(f"{case}: the popup was not drawn in 6 s")
+    elif pop.get("first_frame", "").endswith("/0x0") or pop.get("stale"):
+        fails.append(f"{case}: {pop.get('stale')} of {pop.get('drawn')} frames drawn with no page frame (white), "
+                     f"first {pop.get('first_frame')!r}")
     return fails
 
 
@@ -2009,15 +4188,1950 @@ def run_tguiscale(case, golden):
     return fails
 
 
-CASES = {"tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros,
-         "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "turfeye": run_turfeye,
-         "floatlayers": run_floatlayers, "reconnect": run_reconnect, "turfflip": run_turfflip, "sidebounds": run_sidebounds,
-         "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn, "contextmenu": run_contextmenu,
-         "sayfocus": run_sayfocus, "relayswap": run_relayswap, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf, "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
-         "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar, "menukeys": run_menukeys,
-         "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
+def decal_boil(frames):
+    """Per pair of frames: (scroll in px, pixels that differ after that scroll, not the mob or the edge). The scroll is
+    found from the magenta marks (no transform), which a whole-pixel scroll moves as one."""
+    import numpy as np
+    from PIL import Image
+    margin = 40
+    rows, prev = [], None
+    for f in frames:
+        a = np.asarray(Image.open(f).convert("RGB")).astype(np.int16)
+        mark = ((a[:, :, 0] == 255) & (a[:, :, 1] == 0) & (a[:, :, 2] == 255)).sum(axis=0)
+        if prev is not None:
+            pa, pmark = prev
+            w = a.shape[1]
+            dx = min(range(-margin + 1, margin), key=lambda s: int(np.abs(pmark[margin + s:w - margin + s] - mark[margin:w - margin]).sum()))
+            aa = pa[margin:-margin, margin + dx:w - margin + dx]
+            bb = a[margin:-margin, margin:w - margin]
+            white = (aa.min(axis=2) == 255) | (bb.min(axis=2) == 255)
+            near = white.copy()
+            for s in (-2, -1, 1, 2):
+                near |= np.roll(white, s, axis=0) | np.roll(white, s, axis=1)
+            rows.append((dx, int(((np.abs(aa - bb).sum(axis=2) > 0) & ~near).sum())))
+        prev = (a, mark)
+    return rows
+
+
+def run_decalflicker(case, golden):
+    """Turned decals stay the same while the view scrolls (scenes/decalflicker: TGMC turns each blood and oil decal at
+    random; a turned or scaled sprite is drawn with bilinear filtering). OD drew the map at the eye's place to a
+    fraction of a pixel during a glide, so each frame sampled such a sprite at another sub-pixel place: the decals
+    flickered while the player walked. BYOND scrolls in whole pixels. The window is 704x704, the map at 2x: a frame
+    must be the one before moved by whole pixels."""
+    p = Probe("odprobe")
+    odh("scene", case, 720, 743, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        dump = p.framedump(60, 60)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    frames = sorted((p.dir / "framedump").glob("*.png"))
+    from PIL import Image
+    if not frames or Image.open(frames[0]).size != (704, 704):
+        return [f"{case}: want 704x704 frames, got {Image.open(frames[0]).size if frames else 'none'}"]
+    rows = decal_boil(frames)
+    moved = [n for dx, n in rows if dx]
+    if len(moved) < 5:
+        return [f"{case}: the view scrolled in {len(moved)} of {len(rows)} frame pairs, want 5 or more ({dump})"]
+    bad = [n for n in moved if n]
+    if bad:
+        return [f"{case}: {len(bad)} of {len(moved)} scrolled frames changed more than the scroll "
+                f"({sum(bad)} px; {[r for r in rows if r[0]][:8]}); see {p.dir / 'framedump'}"]
+    return []
+
+
+def run_hudflash(case, golden):
+    """RATWOOD-5 (Ratwood: the HUD frame flashes on each mob move). scenes/hudflash: a 640x480 frame at
+    "WEST-5:0,SOUTH:0" (magenta, alpha 128) over a 15x15 view; the mob walks, and each step sets
+    client.mouse_pointer_icon (the same icon) 4 times: OD sends the client info each time. The client reset the map
+    to the bare 15x15 view on each one, so a frame showed no frame (and its UI draw threw). Each filmed frame must
+    show the frame on the left panel (off the view) and over the map, and the film must scroll."""
+    p = Probe("odprobe")
+    odh("scene", case, 656, 519, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    log = OUT / "scene_od_client.log"
+    slog = server_log()
+
+    def steps_logged():
+        return re.findall(r"HUDFLASH (step|stop) (\d+) popups (\d)", slog.read_text("utf-8", "replace")) \
+            if slog.exists() else []
+
+    try:
+        p.wait_ready()
+        start = log.stat().st_size
+        info0, steps0 = p.send("clientinfo"), steps_logged()
+        dump = p.framedump(60, 60)
+        # MISC-43: each step sets client.mouse_pointer_icon 4 times to the same icon and changes
+        # client.show_popup_menus once by 3 sets in one tick. The client must get one message a step, with the
+        # last value. OD sent one for each set: 7 a step.
+        p.command("stopwalk")
+        stop, end = None, time.time() + 3
+        while stop is None and time.time() < end:
+            stop = next((s for s in steps_logged() if s[0] == "stop"), None)
+            time.sleep(0.05)
+        info1 = p.send("clientinfo")
+        while stop and info1.get("popups") != (stop[2] == "1") and time.time() < end:
+            time.sleep(0.05)
+            info1 = p.send("clientinfo")
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    fails = []
+    if stop is None:
+        fails.append(f"{case}: no HUDFLASH stop line in {slog}")
+    else:
+        steps = int(stop[1]) - (int(steps0[-1][1]) if steps0 else 0)
+        got = info1["received"] - info0["received"]
+        if abs(got - steps) > 1:
+            fails.append(f"{case}: {got} client info messages for {steps} steps, want one a step (MISC-43)")
+        if info1.get("popups") != (stop[2] == "1"):
+            fails.append(f"{case}: client show_popup_menus {info1.get('popups')}, server {stop[2]} (last change lost)")
+    with open(log, "rb") as f:
+        f.seek(start)
+        thrown = f.read().decode("utf-8", "replace").count("Caught exception while trying to draw")
+    from PIL import Image
+    frames = sorted((p.dir / "framedump").glob("*.png"))
+    if len(frames) < 10:
+        return fails + [f"{case}: {len(frames)} different frames, want 10 or more (the mob must walk; {dump})"]
+    if thrown:
+        return fails + [f"{case}: the UI draw threw {thrown} times while the mob walked (frames lost; see {log})"]
+    bad = []
+    for f in frames:
+        im = Image.open(f).convert("RGB")
+        for x, y in ((40, 240), (200, 100)):
+            r, g, b = im.getpixel((x, y))
+            if not (r > 60 and b > 60 and g < r - 40):
+                bad.append((f.name, x, y, (r, g, b)))
+    if bad:
+        return fails + [f"{case}: frame missing in {len({b[0] for b in bad})} of {len(frames)} kept frames: {bad[:4]} "
+                f"({p.dir / 'framedump'})"]
+    return fails
+
+
+def run_charpreview(case, golden):
+    """RATWOOD-8 (Ratwood's character sheet preview: sprites about 4x too large and outside the preview box).
+    scenes/charpreview copies the skin's character_preview_map (pos 310,230, size 172x192, icon-size 64) and the
+    game's screen objects (a grey background "0,0 to 3,3", previews at 1,2 2,2 1,1 2,1 in red, green, blue, yellow).
+    BYOND (scene shot): the 4x4 tile content at 64 px a tile, centred in the control and cut at its edges. OD before
+    MISC-5 (1e3d99f8, 13878d39) made the control icon-size x view tiles large (960x960, past the window) and fitted
+    the content to it: 7.5x, each preview 240 px."""
+    p = Probe("odprobe")
+    odh("scene", case, 516, 489, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    want = {(364, 294): (255, 0, 0), (428, 294): (0, 255, 0), (364, 358): (0, 0, 255), (428, 358): (255, 255, 0),
+            (314, 234): (128, 128, 128), (478, 418): (128, 128, 128),
+            (300, 300): (32, 0, 64), (490, 300): (32, 0, 64), (400, 225): (32, 0, 64), (400, 426): (32, 0, 64)}
+
+    def off(a, b):
+        return a is None or max(abs(x - y) for x, y in zip(a, b)) > 8
+
+    got = {}
+    end = time.time() + 10
+    try:
+        p.wait_ready()
+        from PIL import Image
+        while time.time() < end:
+            p.framedump(1, 1)
+            frames = sorted((p.dir / "framedump").glob("*.png"))
+            im = Image.open(frames[-1]).convert("RGB")
+            got = {xy: im.getpixel(xy) for xy in want}
+            if not any(off(got[xy], c) for xy, c in want.items()):
+                return []
+            time.sleep(0.2)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    bad = {xy: (got.get(xy), c) for xy, c in want.items() if off(got.get(xy), c)}
+    return [f"{case}: pixels (point: got, want) {bad}"]
+
+
+def prompts_now():
+    """The open prompts of the scene client (prompt hook's prompts.json)"""
+    f = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / slot_name("odprompt") / "prompts.json"
+    try:
+        return json.loads(f.read_text("utf-8")).get("prompts", [])
+    except (OSError, ValueError):
+        return []
+
+
+def run_obcannon(case, golden):
+    """T22 (TGMC: the orbital cannon is drawn in the wrong place). scenes/obcannon -D SIDE: TGMC's cannon, a 128x96
+    icon with bound_y 64, in SIDE_MAP. BYOND 516 (scene shot, also TOPDOWN) draws the icon at its loc, as with no
+    bounds; OD moved it up by bound_y, two tiles. Cannon at 2,2 (mapped) and 6,7 (new()), view 5 around 6,6."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar, "-D", "SIDE")
+    got = {}
+    try:
+        s = p.wait_ready(timeout=20)
+        for _ in range(40):
+            got = {x["name"]: x for x in s["sprites"] if x["name"] in ("cannon", "cannon2", "tray2")}
+            if len(got) == 3:
+                break
+            time.sleep(0.1)
+            s = p.screen()
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    fails = []
+    tile = s["width"] / 11
+    # name: (x, y) of its loc and its pixel offset; the view is x 1..11, y 11..1 from the top left
+    for name, (x, y), (px, py) in (("cannon", (2, 2), (0, 0)), ("cannon2", (6, 7), (0, 0)), ("tray2", (7, 8), (-6, -9))):
+        sp = got.get(name)
+        if not sp:
+            fails.append(f"{case}: {name} not drawn")
+            continue
+        want = ((x - 1) * tile + px * tile / 32, (11 - y + 1) * tile - sp["h"] - py * tile / 32)
+        if abs(sp["x"] - want[0]) > 1 or abs(sp["y"] - want[1]) > 1:
+            fails.append(f"{case}: {name} drawn at {sp['x']},{sp['y']}, want {want[0]:.0f},{want[1]:.0f} (its loc)")
+    return fails
+
+
+def run_alerttext(case, golden):
+    """alert() and input() windows fit their message (scenes/alerttext, BYOND sizes in golden/client_alerttext.json).
+    TGMC's VV edit alert: OD's window was narrower than the one line of text, so both ends were cut off ("diting this
+    v... continue"); a long message did not wrap. BYOND wraps an alert's text at 387 px and an input()'s at its
+    width (302 inside). This font is wider than BYOND's, so sizes differ a little: the checks are that the text fits,
+    that long texts wrap, and the places where the widths are the same."""
+    want = json.loads((HERE / "golden" / f"client_{case}.json").read_text("utf-8"))
+    odh("scene", case, 400, 300, "--od-only", "--wait", 0)
+    got = {}
+    end = time.time() + 15
+    while time.time() < end and len(got) < len(want):
+        got = {q["title"]: q for q in prompts_now() if q.get("title") in want and q.get("client")}
+        time.sleep(0.1)
+    fails = []
+    for title, by in want.items():
+        q = got.get(title)
+        if not q:
+            fails.append(f"{case}: {title}: no prompt")
+            continue
+        cw, ch = q["client"]
+        static = next((c for c in q["controls"] if c[0] == "Static"), None)
+        if not static or len(static) < 8:
+            fails.append(f"{case}: {title}: no message size from the prompt hook")
+            continue
+        _, _, sx, sy, sw, sh, need_w, need_h = static
+        if need_w > sw + 1 or need_h > sh + 1 or sx < 0 or sx + sw > cw + 1:
+            fails.append(f"{case}: {title}: message needs {need_w}x{need_h}, has {sw}x{sh} at x {sx} in a {cw} px "
+                         f"wide window (cut off)")
+        for c in q["controls"]:
+            if c[0] == "Button" and (c[2] < 0 or c[2] + c[4] > cw or c[3] + c[5] > ch):
+                fails.append(f"{case}: {title}: button {c[1]} at {c[2]},{c[3]} outside the {cw}x{ch} window")
+        if title in ("A3", "A6", "A7") and sh < 30:
+            fails.append(f"{case}: {title}: message {sh} px high, want more than one line (BYOND wraps it)")
+        if title in ("A3", "A6") and cw > by["client"][0] * 1.2:
+            fails.append(f"{case}: {title}: window {cw} px wide, BYOND {by['client'][0]} (it wraps at 387 px)")
+        if title == "A7" and cw != by["client"][0]:
+            fails.append(f"{case}: {title}: input() window {cw} px wide, BYOND keeps {by['client'][0]}")
+        if title == "A1":
+            mine = [(c[1], c[2], c[3]) for c in q["controls"] if c[0] == "Button"]
+            theirs = [(c[1], c[2], c[3]) for c in by["controls"] if c[0] == "Button"]
+            if cw != by["client"][0] or any(a[0] != b[0] or abs(a[1] - b[1]) > 1 or a[2] != b[2] for a, b in zip(mine, theirs)):
+                fails.append(f"{case}: {title}: window {cw} wide, buttons {mine}; BYOND {by['client'][0]}, {theirs}")
+    return fails
+
+
+def run_dblclick(case, golden):
+    """Double clicks (scenes/dblclick), sent as OS mouse buttons through the input manager (probe mouseat).
+    T21: a double click on an item of an input() list chooses it, as BYOND's list box; two clicks 0.7 s apart only
+    select. OD needed OK. G1: a page in a browser gets dblclick, and click events with detail 1 then 2 (TGUI lists
+    choose on dblclick); OD sent every press to CEF with a click count of 1."""
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    events.unlink(missing_ok=True)
+    p = Probe("odprobe")
+    odh("scene", case, 500, 400, "--od-only", "--wait", 0, *SCENE_CVARS)
+    fails = []
+    try:
+        p.wait_ready()
+
+        def open_list():
+            p.command("pick")
+            end = time.time() + 5
+            while time.time() < end:
+                for pr in prompts_now():
+                    if pr.get("type") == "ListPrompt":
+                        box = next(c for c in pr["controls"] if c[0] == "ListBox")
+                        return pr["id"], box
+                time.sleep(0.05)
+            raise ProbeError("no list prompt in 5 s")
+
+        def picked(timeout):
+            end = time.time() + timeout
+            while time.time() < end:
+                text = events.read_text("utf-8", "replace") if events.exists() else ""
+                if text.strip():
+                    return text.strip()
+                time.sleep(0.05)
+            return ""
+
+        # Two clicks 0.7 s apart on "gamma": selected, not chosen
+        pid, box = open_list()
+        x, row = box[2] + 40, lambda i: box[3] + 15 * i + 8
+        p.send("mouseat", f"prompt:{pid}", x, row(2), "left")
+        time.sleep(0.7)
+        p.send("mouseat", f"prompt:{pid}", x, row(2), "left")
+        if picked(1):
+            fails.append(f"{case}: two clicks 0.7 s apart chose: {events.read_text()!r}")
+        sel = next((pr.get("selected") for pr in prompts_now() if pr["id"] == pid), None)
+        if sel != 2:
+            fails.append(f"{case}: after two slow clicks on gamma the selected item is {sel}, want 2 (a second click "
+                         f"must not take the selection away)")
+        p.send("mouseat", f"prompt:{pid}", x, row(1), "left", 2)
+        got = picked(3)
+        if got != "pick=beta;":
+            fails.append(f"{case}: a double click on beta gave {got!r}, want 'pick=beta;' (the list takes it, as OK)")
+
+        # The browse() popup's page
+        end = time.time() + 10
+        while time.time() < end and not any(x["name"] == "dbltest" and x["drawn"] for x in p.popups()):
+            time.sleep(0.1)
+        p.send("mouseat", "dbltest", 100, 80, "left", 2)
+        time.sleep(0.5)
+        page = p.js_eval("dbltest", "clicks + '/' + dbl + '/' + details.join(',')")
+        if page != "2/1/1,2":
+            fails.append(f"{case}: page events after a double click (clicks/dblclick/details) {page!r}, want '2/1/1,2'")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def run_twoclients(case, golden):
+    """Two clients on this machine in one game (scenes/emailui; the second through odh.py od-client --second). Each
+    must get its own folder for browse() files: both used Cache/<server>, wrote the same files at once, and one lost
+    its chat page ("already exists"; seen with two TGMC clients). Then the Personal Computer's links, clicked by
+    each player in turn, must update the page of both (T17 path; passes)."""
+    p1, p2 = Probe("odprobe"), Probe("odprobeB")
+    odh("scene", "emailui", 500, 400, "--od-only", "--wait", 0, "--cvar", p1.cvar)
+    odh("od-client", ".", "--scene", "--second", "--username", "Player2", "--no-wait", "--cvar", p2.cvar)
+    fails = []
+    try:
+        p1.wait_ready()
+        p2.wait_ready()
+        for p in (p1, p2):
+            p.command("use")
+        end = time.time() + 10
+        while time.time() < end and not all(any(x["name"] == "email" and x["drawn"] for x in p.popups()) for p in (p1, p2)):
+            time.sleep(0.1)
+        dirs = []
+        for log in (HERE.parent / "out" / "scene_od_client.log", HERE.parent / "out" / "od_client2.log"):
+            # The last one: the reused client's log holds the scenes before (on other ports)
+            m = re.findall(r"Cache directory is (\S+)", log.read_text("utf-8", "replace"))
+            dirs.append(m[-1] if m else None)
+        if None in dirs or dirs[0] == dirs[1]:
+            fails.append(f"{case}: browse() file folders of the two clients {dirs}, want two different folders")
+
+        def page(p):
+            return p.js_eval("email", "document.getElementById('screen').innerText")
+
+        def click(p, name):
+            pos = p.js_eval("email", "(function(){var a=Array.from(document.querySelectorAll('a')).find(function(a)"
+                            "{return a.innerText=='%s'});if(!a)return 'none';var r=a.getBoundingClientRect();"
+                            "return Math.round(r.x+r.width/2)+','+Math.round(r.y+r.height/2)})()" % name)
+            if pos == "none":
+                return False
+            p.send("mouseat", "email", *pos.split(","), "left")
+            return True
+
+        for who, p, link, want in (("second", p2, "Inbox", "1"), ("second", p2, "Close", "0"),
+                                   ("first", p1, "Inbox", "1"), ("first", p1, "Close", "0")):
+            got = None
+            end = time.time() + 6
+            while time.time() < end and not click(p, link):
+                time.sleep(0.2)
+            while time.time() < end:
+                got = (page(p1), page(p2))
+                if got == (want, want):
+                    break
+                time.sleep(0.2)
+            if got != (want, want):
+                fails.append(f"{case}: after the {who} player clicked {link}: screens {got}, want both {want}")
+                break
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            odh("stop", "od-client2")
+        except RuntimeError:
+            pass
+    return fails
+
+
+def run_relaunch(case, golden):
+    """tgchat's relaunch button (scenes/relaunch, G16): the page goes to byond://<server> and then sends .quit.
+    BYOND starts a new client on that server and the old one quits; OD only quit, so the button closed the game.
+    The client must stay and join again (a second login), and .reconnect must join again too."""
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    events.unlink(missing_ok=True)
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+
+    def logins(want, secs=15):
+        end = time.time() + secs
+        n = 0
+        while time.time() < end:
+            n = (events.read_text("utf-8", "replace") if events.exists() else "").count("login;")
+            if n >= want:
+                break
+            time.sleep(0.2)
+        return n
+
+    try:
+        p.wait_ready()
+        end = time.time() + 10
+        url = "null"
+        while time.time() < end and url in ("null", ""):
+            try:
+                url = p.js_eval("relaunch", "url")
+            except ProbeError:
+                pass
+            time.sleep(0.2)
+        if url in ("null", ""):
+            return [f"{case}: the page got no url from winget"]
+        p.send("js", "relaunch", "relaunch()")
+        if (n := logins(2)) < 2:
+            alive = "alive" if subprocess.run(["tasklist", "/FI", f"PID eq {json.loads((HERE.parent / 'state.json').read_text()).get('scene_od_client')}"],
+                                              capture_output=True, text=True).stdout.count("OpenDreamClient") else "exited"
+            return [f"{case}: after the relaunch button: {n} login(s), want 2 (the client {alive})"]
+        end = time.time() + 20
+        while time.time() < end and p.send("status")["runlevel"] != "InGame":
+            time.sleep(0.2)
+        time.sleep(1)
+        p.command(".reconnect")
+        if (n := logins(3)) < 3:
+            return [f"{case}: after .reconnect: {n} logins, want 3"]
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    return []
+
+def run_keynames(case, golden):
+    """The key names the Any macro gives in [[*]] (scenes/tgkeys), as BYOND writes them. BYOND (recorded in
+    tgkeys): "Shift", "Ctrl", "`"; the other names from BYOND's key list. OD gave "SHIFT", "CTRL", "NORTH",
+    "SPACE": TGMC binds "Ctrl", "Space", "North", so keybinds on these keys (block movement) did nothing."""
+    events = HERE.parent / "scenes" / "tgkeys" / "events_od.txt"
+    p = Probe("odprobe")
+    odh("scene", "tgkeys", 400, 300, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        p.keys("{SHIFT}{CTRL}{ALT}{UP}{PGUP} {F1}{NUMPAD1}{BACK}{INSERT}A")
+        want = ["Shift", "Ctrl", "Alt", "North", "Northeast", "Space", "F1", "Numpad1", "Back", "Insert", "A"]
+        deadline = time.time() + 5
+        got = []
+        while time.time() < deadline:
+            text = events.read_text("utf-8", "replace") if events.exists() else ""
+            got = re.findall(r"\tdown ([^\t]*)\t", text)
+            if len(got) >= len(want):
+                break
+            time.sleep(0.1)
+        if got != want:
+            fails.append(f"{case}: KeyDown names {got}, want {want}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def run_imageloc(case, golden):
+    """TGMC shuttle docker landing outline (T26, scenes/imageloc): images in client.images moved by image.loc. OD told
+    the client an image's loc only when it went into client.images, so a move was never seen ("walker" stayed on
+    one tile, "late" on the turf it was made on) and a removal after a move left the image drawn ("gone")."""
+    p = Probe("odprobe")
+    odh("scene", case, 320, 320, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        cols, late, gone_last = set(), set(), 0.0
+        t0 = time.time()
+        while time.time() - t0 < 3.5:
+            s = p.screen()
+            me = p.find(s, name="viewer")
+            if me:
+                mx, my = me[0]["x"], me[0]["y"]
+                for sp in s["sprites"]:
+                    tile = (round((sp["x"] - mx) / 32), round((my - sp["y"]) / 32))
+                    if sp.get("name") == "walker":
+                        cols.add(tile)
+                    elif sp.get("name") == "late":
+                        late.add(tile)
+                    elif sp.get("name") == "gone":
+                        gone_last = time.time() - t0
+            time.sleep(0.05)
+        if len(cols) < 4 or any(t[1] != 2 for t in cols):
+            fails.append(f"{case}: walker drawn on tiles {sorted(cols)}, want many along the row y +2")
+        if late != {(3, -2)}:
+            fails.append(f"{case}: late drawn on tiles {sorted(late)}, want only (3, -2)")
+        if gone_last > 2.0:
+            fails.append(f"{case}: gone still drawn {gone_last:.1f} s after start, it left client.images at 0.6 s")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def run_outlinelag(case, golden):
+    """TGMC TAD landing outline on a remote client (T48, scenes/outlinelag): 28 images in client.images follow the
+    eye, each moved by image.loc each tick; the server sends with 150 ms latency. Each image change was its own
+    reliable message (1100 a second), and only 64 can wait for an ack: the outline fell further behind the eye
+    with each step. Each frame the probe gives the eye's x and the images' mean x; the gap must stay within 2
+    tiles of the gap at rest."""
+    p = Probe("odprobe", timeout=15)
+    odh("scene", case, 352, 352, "--od-only", "--wait", 0, "--cvar", p.cvar,
+        "--server-cvar", "net.fakelagmin=0.15")
+    try:
+        p.wait_ready()
+        rows = p.send("track", "ghost", 8000, "img")["rows"]
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    rows = [r for r in rows if r[3] is not None and r[5] >= 20]
+    if len(rows) < 100:
+        return [f"{case}: {len(rows)} frames with the outline"]
+    eyes = [r[1] for r in rows]
+    if max(eyes) - min(eyes) < 10:
+        return [f"{case}: the eye did not run in the 8 s (x {min(eyes)} to {max(eyes)})"]
+    base = rows[0][3] - rows[0][1]
+    worst = max(abs(r[3] - r[1] - base) for r in rows)
+    print(f"  {case}: {len(rows)} frames, eye x {min(eyes)} to {max(eyes)}, outline off by at most {worst:.1f} tiles")
+    if worst > 2:
+        return [f"{case}: the outline was {worst:.1f} tiles away from its place by the eye (want 2 or less)"]
+    return []
+
+
+def run_hiddenbrowser(case, golden):
+    """TGMC chat autoscroll (T19, scenes/hiddenbrowser): the chat page loads into a browser on a pane that is not
+    shown yet, then shows it. tgchat takes as its scroll box the nearest parent with a scrollbar at its first render,
+    else window (which never scrolls: no autoscroll). OD's hidden browser was 1x1 px until shown, so a render before
+    the show found no scrollbar (a TGMC client: scroll box window, scrollTop 0 after 1000 lines). BYOND lays the
+    page out at the control's skin size. At load the page must be wider than 100 px and have its scrollbar."""
+    p = Probe("odprobe")
+    odh("scene", case, 640, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    got = {}
+    try:
+        p.wait_ready()
+        end = time.time() + 8
+        while time.time() < end and len(got) < 2:
+            for r in p.send("jsreplies")["replies"]:
+                text = str(r)
+                for when in ("load", "later"):
+                    if when + " " in text:
+                        got[when] = text[text.index(when):]
+            time.sleep(0.1)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    print(f"  {case}: {got}")
+    fails = []
+    for when in ("load", "later"):
+        m = re.search(r"(\d+)x(\d+) scrollbar=(\w+) min=(\d+)x(\d+)", got.get(when, ""))
+        if not m:
+            fails.append(f"{case}: no '{when}' report from the page ({got})")
+        elif int(m.group(1)) < 100 or m.group(3) != "true":
+            fails.append(f"{case}: at {when} the page was {m.group(1)}x{m.group(2)} px, scrollbar {m.group(3)} "
+                         "(want its skin width and a scrollbar)")
+        elif when == "later" and int(m.group(4)) < 100:
+            fails.append(f"{case}: the page was {m.group(4)}x{m.group(5)} px for a time when its pane was shown "
+                         "(want no size under 100 px)")
+    return fails
+
+
+def run_imageanim(case, golden):
+    """TGMC interact designator (T2, scenes/imageanim): an image animated (a green flash) before it goes into
+    client.images. OD gave an image with no entity yet only the end of the animation, so the flash never showed;
+    "shown" (animated after it was shown) is the control."""
+    p = Probe("odprobe")
+    odh("scene", case, 320, 320, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        names = ("flash", "shown", "floorcopy")
+        green = dict.fromkeys(names, 0)
+        seen = dict.fromkeys(names, 0)
+        looks = 0
+        t0 = time.time()
+        while time.time() - t0 < 4.5:
+            looks += 1
+            for sp in p.screen()["sprites"]:
+                name = sp.get("name")
+                if name in seen:
+                    seen[name] += 1
+                    c = sp.get("color") or [1, 1, 1, 1]
+                    if c[0] < 0.6 and c[1] > 0.9:
+                        green[name] += 1
+            time.sleep(0.03)
+        for name in names:
+            if not seen[name]:
+                fails.append(f"{case}: {name} never drawn")
+            elif not green[name]:
+                fails.append(f"{case}: {name} drawn in {seen[name]} looks, never green (no flash)")
+            elif seen[name] < seen["shown"] * 0.6:
+                # All three are in client.images for the same 1 s of each 2 s
+                fails.append(f"{case}: {name} drawn in {seen[name]} of {looks} looks, shown in {seen['shown']}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def run_goonskin(case, golden):
+    """GOON-1 (Goonstation: "chat window seems to be going past the game window into the bottom so some text is
+    missing"). scenes/goonskin is Goonstation's main window cut down: the right pane is a splitter (rpanewindow,
+    DMF 640x499 in a 640x480 pane) with the info over the chat; the info's on-show does winset rpanewindow
+    pos=0,30 size=0x0. BYOND (tree of the scene, 516.1): a size of 0 fills to the pane's edge, so the splitter and
+    the chat end at the pane's bottom (rpanewindow 30..525 in a 525 pane, chat 147..525). OD ignored a size winset
+    on a fully anchored control, so the splitter kept its DMF overflow and its new place: 49 px past the bottom
+    (Goonstation at 1600x860: chat to 892, pane to 844). Checked at two window sizes."""
+    p = Probe("odprobe")
+    odh("scene", case, 900, 600, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        for size in (None, (1200, 800)):
+            if size:
+                p.send("size", *size)
+            rects, end = {}, time.time() + 5
+            while time.time() < end:
+                rects = {}
+                for line in p.send("skinrects")["rects"]:
+                    m = re.match(r"(\S+) tree=True vis=True at=(-?\d+),(-?\d+) size=(\d+)x(\d+)", line)
+                    if m:
+                        rects[m.group(1)] = tuple(int(x) for x in m.groups()[1:])
+                # wait for the info's on-show winset (the splitter moves to y 30) and the layout after it
+                if "rpane" in rects and "rpane.rpanewindow" in rects and rects["rpane.rpanewindow"][1] - rects["rpane"][1] == 30:
+                    break
+                time.sleep(0.2)
+            what = f"window {size or 'first'}"
+            pane, split, chat = rects.get("rpane"), rects.get("rpane.rpanewindow"), rects.get("outputwindow.browseroutput")
+            if not (pane and split and chat):
+                fails.append(f"{case}: {what}: rpane, rpanewindow or the chat not shown ({sorted(rects)})")
+                continue
+            bottom = pane[1] + pane[3]
+            if split[1] - pane[1] != 30 or abs(split[1] + split[3] - bottom) > 1:
+                fails.append(f"{case}: {what}: rpanewindow at y {split[1] - pane[1]} to {split[1] + split[3] - pane[1]} "
+                             f"in a pane {pane[3]} high (BYOND: 30 to the pane's bottom)")
+            if abs(chat[1] + chat[3] - bottom) > 1:
+                fails.append(f"{case}: {what}: the chat ends {chat[1] + chat[3] - bottom} px past the pane's bottom (BYOND 0)")
+        # GOON-2: Goonstation's admin verb categories start with a regional indicator (U+1F1E6). BYOND (scene
+        # shot byond.png) draws its glyph (Windows takes it from Segoe UI Emoji); OD's tab font had none and drew a
+        # missing-glyph box ("?Atom ?Debug"). BYOND puts the tabs in code point order (Status, Commands, then the two
+        # admin tabs: Goonstation's prefix is there to put them last); OD sorted by culture, which skips the prefix.
+        tabs, end = [], time.time() + 5
+        while time.time() < end and sum("Atom" in t or "Debug" in t for t in tabs) < 2:
+            tabs = p.send("infotabs")["tabs"]
+            time.sleep(0.2)
+        for t in tabs:
+            title, _, missing = t.partition("\tmissing=")
+            if missing:
+                fails.append(f"{case}: info tab {title!r}: no glyph for {missing}")
+        if sum("Atom" in t or "Debug" in t for t in tabs) < 2:
+            fails.append(f"{case}: info tabs {tabs}, want the Atom and Debug verb tabs")
+        order = [t.partition("\t")[0] for t in tabs]
+        if order != ["Status", "Commands", "\U0001F1E6Atom", "\U0001F1E6Debug"]:
+            fails.append(f"{case}: info tab order {order} (BYOND: Status, Commands, then the two admin tabs)")
+        # GOON-3: Goonstation's menu item "Use /TG/ style controls" runs "toggle-client-setting tg_controls", a verb
+        # with "as anything in" a list. OD's client dropped a command whose argument was not exactly text, num or an
+        # atom ("Parsing verb args of type Anything is unimplemented"), also "text|null" and "num|null".
+        log = server_log()
+        for cmd in ("toggle-client-setting tg_controls", "shot-arg auto", "num-arg 41"):
+            p.command(cmd)
+        want = ["toggle tg_controls", "text auto", "num 42"]
+        got, end = [], time.time() + 3
+        while time.time() < end:
+            got = re.findall(r"GOON3 (.*)", log.read_text("utf-8", "replace")) if log.exists() else []
+            if len(got) >= len(want):
+                break
+            time.sleep(0.05)
+        got = [g.strip() for g in got]
+        if got != want:
+            fails.append(f"{case}: verb commands with arguments ran as {got}, want {want}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def run_promptclose(case, golden):
+    """T58 (TGMC: the Spawn verb's popup does not close with its X) and T49 (a double click on a type in the list
+    does not pick it). scenes/promptclose opens TGMC's pick_closest_path popups. The X of a popup with Cancel is
+    Cancel (a Windows dialog: input() gives null); with no Cancel it does nothing. A double click on a list item is
+    OK on that item. OD kept the window on X (its Closing handler refused to close an unanswered prompt), and a
+    double click gave the answer but did not close the window. Not recorded on BYOND (its popups take the focus)."""
+    prompt_dir = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / slot_name("odprompt")
+    results = HERE.parent / "scenes" / case / "events_od.txt"
+    results.unlink(missing_ok=True)
+    p = Probe("odprobe")
+    odh("scene", case, 300, 300, "--od-only", "--wait", 0, "--cvar", p.cvar,
+        "--cvar", f"opendream.test_prompt_dir={slot_name('odprompt')}")
+
+    def wait(fn, timeout):
+        end = time.time() + timeout
+        while time.time() < end:
+            v = fn()
+            if v:
+                return v
+            time.sleep(0.05)
+        return None
+
+    def prompt(title):
+        return next((q for q in prompts_now() if q.get("title") == title), None)
+
+    def answer(q, action, arg=""):
+        (prompt_dir / "answer.txt").write_text(f"{q['id']}\t{action}\t{arg}\n", "utf-8")
+        wait(lambda: not (prompt_dir / "answer.txt").exists(), 3)
+
+    def result(n, timeout=2.0):
+        def get():
+            text = results.read_text("utf-8", "replace") if results.exists() else ""
+            m = re.search(rf"^{n} result=(.*)$", text, re.M)
+            return m.group(1).strip() if m else None
+        return wait(get, timeout)
+
+    fails = []
+    steps = [(1, "close", "", "null", "X of a list with Cancel"), (2, "dblclick", "2", "c", "double click on c"),
+             (3, "close", "", "null", "X of a text with Cancel"), (4, "close", "", None, "X of a list with no Cancel")]
+    for n, action, arg, want, what in steps:
+        q = wait(lambda: prompt(f"P{n}"), 15 if n == 1 else 5)
+        if not q:
+            fails.append(f"{case}: step {n}: popup P{n} did not open")
+            break
+        answer(q, action, arg)
+        got = result(n, 1.0 if want is None else 2.0)
+        still = wait(lambda: prompt(f"P{n}"), 0.3) and not wait(lambda: not prompt(f"P{n}"), 0.7)
+        if want is None:
+            if got is not None or not still:
+                fails.append(f"{case}: step {n} ({what}): result {got}, popup open {bool(still)} (want: no result, open)")
+            answer(prompt(f"P{n}") or q, "submit")
+            if result(n) != "b":
+                fails.append(f"{case}: step {n}: OK after the X gave {result(n, 0.1)} (want b)")
+            continue
+        if got != want or still:
+            fails.append(f"{case}: step {n} ({what}): result {got}, popup still open {bool(still)} (want {want}, closed)")
+        if still:  # go on with the next step
+            answer(prompt(f"P{n}") or q, "press", "Cancel")
+            result(n)
+
+    # 5: the verb's prompt for its argument (run with no argument), X then a typed answer
+    try:
+        p.command("Spawn")
+        q = wait(lambda: prompt("Spawn"), 5)
+        if not q:
+            fails.append(f"{case}: step 5: the verb's prompt did not open")
+            return fails
+        if "Cancel" not in q.get("buttons", []):
+            fails.append(f"{case}: step 5: the verb's prompt has buttons {q.get('buttons')} (want OK, Cancel)")
+        answer(q, "close")
+        still = wait(lambda: prompt("Spawn"), 0.3) and not wait(lambda: not prompt("Spawn"), 0.7)
+        got = result(5, 0.5)
+        if still or got is not None:
+            fails.append(f"{case}: step 5 (X of the verb's prompt): popup still open {bool(still)}, verb ran with {got} "
+                         "(want closed, verb not run)")
+            if still:
+                answer(prompt("Spawn"), "submit")
+                result(5)
+        results.unlink(missing_ok=True)
+        p.command("Spawn")
+        q = wait(lambda: prompt("Spawn"), 5)
+        if q:
+            answer(q, "text", "foo")
+            answer(q, "submit")
+        if result(5) != "foo":
+            fails.append(f"{case}: step 5: the verb's prompt answered foo gave {result(5, 0.1)}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+# scenes/screentext: map pixel boxes (x0, y0, x1, y1, from the top) of the text in each region, from the BYOND
+# shot scenes/screentext/byond.png (516.1, 2026-12-06), and the tolerance in pixels for each.
+SCREENTEXT_REGIONS = {
+    "squad": ((64, 56, 300, 104), (65, 66, 274, 96)), "nuke": ((300, 56, 480, 104), (310, 75, 468, 91)),
+    "hive": ((0, 112, 480, 176), (127, 130, 352, 163)), "order": ((0, 208, 480, 280), (88, 233, 389, 259)),
+    "A": ((0, 356, 92, 413), (0, 406, 28, 413)), "B": ((100, 356, 188, 413), (100, 356, 119, 364)),
+    "C": ((196, 356, 284, 413), (196, 380, 224, 389)), "D": ((292, 356, 380, 413), (292, 406, 327, 413)),
+    "E": ((388, 356, 476, 413), (388, 356, 410, 364)), "Q": ((32, 448, 64, 480), (32, 470, 39, 480)),
+    "READY": ((96, 448, 128, 480), (99, 472, 124, 479)), "cd": ((160, 448, 192, 480), (165, 457, 191, 469)),
+    "EF": ((224, 400, 256, 480), (224, 448, 229, 479)),
+}
+
+
+def screentext_boxes(path):
+    """Text boxes per region of a screentext shot, in map pixels (the map found by its floor colour)."""
+    from PIL import Image
+    im = Image.open(path).convert("RGB")
+    px = im.load()
+    w, h = im.size
+    floor = (0x30, 0x38, 0x40)
+    near = lambda c, k, d: max(abs(a - b) for a, b in zip(c[:3], k)) < d  # noqa: E731
+    xs = [x for x in range(w) if near(px[x, h // 2], floor, 6)]
+    if not xs:
+        return None
+    ys = [y for y in range(h) if near(px[min(w - 1, xs[0] + 2), y], floor, 6)]
+    x0, y0, sx, sy = xs[0], ys[0], (xs[-1] + 1 - xs[0]) / 480, (ys[-1] + 1 - ys[0]) / 480
+
+    def at(mx, my):
+        return px[min(w - 1, int(x0 + (mx + 0.5) * sx)), min(h - 1, int(y0 + (my + 0.5) * sy))]
+    bg = [floor, at(4, 360), at(40, 70)]  # floor, a green box, the squad picture
+    out = {}
+    for name, ((rx0, ry0, rx1, ry1), _) in SCREENTEXT_REGIONS.items():
+        hit = [(mx, my) for my in range(ry0, ry1) for mx in range(rx0, rx1) if not any(near(at(mx, my), k, 41) for k in bg)]
+        out[name] = (min(p[0] for p in hit), min(p[1] for p in hit), max(p[0] for p in hit) + 1,
+                     max(p[1] for p in hit) + 1) if hit else None
+    return out
+
+
+def run_screentext(case, golden):
+    """T55/T56 (TGMC screen texts and action button maptext; scenes/screentext, BYOND shot byond.png). Where the
+    text of each maptext box is. OD read no style= or color= value without quotes (TGMC: style=font-size:20pt;
+    text-align:center valign='top'), had no valign (BYOND: none is bottom; valign and align='top' move the text),
+    gave a <br> the height of its outer span, and drew <font size = 2> in NotoSans, not the face around it.
+    The hive and squad titles are in "F25 Bank", which is not the family name in f25_bank.ttf ("F25 Bank Printer"):
+    BYOND draws Arial. OD drew NotoSans (squad and hive boxes up to 40 px off); since T61 Liberation Sans, 2 px."""
+    p = Probe("odprobe")
+    # client area 480x480: the map at scale 1
+    odh("scene", case, 496, 519, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    loose = {}
+    wrong = {"?": ("no frame", None)}
+    try:
+        p.wait_ready()
+        t0 = time.time()
+        while wrong and time.time() - t0 < 8:
+            p.framedump(1, 1)
+            frames = sorted((p.dir / "framedump").glob("*.png"))
+            boxes = screentext_boxes(frames[-1]) if frames else None
+            if boxes is None:
+                continue
+            wrong = {}
+            for name, (_, want) in SCREENTEXT_REGIONS.items():
+                got = boxes[name]
+                tol = loose.get(name, (1, 1, 1, 1) if name == "cd" else (2, 2, 2, 2))
+                if got is None or any(abs(g - w_) > t for g, w_, t in zip(got, want, tol)):
+                    wrong[name] = (got, want)
+            time.sleep(0.2)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    return [f"{case}: {name} text at {got}, BYOND {want}" for name, (got, want) in wrong.items()]
+# name: (left, right, top, bottom) in map pixels
+FONTFACE_ROWS = {"mission": (0, 480, 0, 64), "plain": (0, 480, 64, 96), "missing": (0, 480, 96, 128),
+                 "arial": (0, 480, 128, 160), "small": (0, 480, 160, 192)}
+FONTFACE_ROWS.update({f"col{i}": (i * 80, i * 80 + 80, 192, 288) for i in range(6)})
+
+
+def fontface_measure(path, zoom):
+    """Per row of scenes/fontface: the box of the bright (text) pixels and the runs of rows with bright pixels (the
+    lines), in map pixels; and the count of edge pixels (not floor, not bright). The map is found by its floor."""
+    from PIL import Image
+    im = Image.open(path).convert("RGB")
+    px = im.load()
+    w, h = im.size
+    floor = (0x30, 0x38, 0x40)
+    near = lambda c: max(abs(a - b) for a, b in zip(c, floor)) < 6  # noqa: E731
+    xs = [x for x in range(w) if near(px[x, h // 2])]
+    if not xs:
+        return None
+    ys = [y for y in range(h) if near(px[xs[0], y])]
+    x0, y0 = xs[0], ys[0]
+    if xs[-1] + 1 - x0 < 480 * zoom or ys[-1] + 1 - y0 < 288 * zoom - 4:
+        return None
+    out = {}
+    for name, (left, right, ra, rb) in FONTFACE_ROWS.items():
+        lit, edge = [], 0
+        for my in range(ra * zoom, rb * zoom):
+            row = []
+            for mx in range(left * zoom, right * zoom):
+                c = px[x0 + mx, y0 + my]
+                if sum(c) > 480:
+                    row.append(mx)
+                elif not near(c) and sum(c) > 240:
+                    edge += 1
+            lit.append(row)
+        rows = [i for i, r in enumerate(lit) if r]
+        if not rows:
+            out[name] = None
+            continue
+        runs = []
+        for i in rows:
+            if runs and i == runs[-1][1]:
+                runs[-1][1] = i + 1
+            else:
+                runs.append([i, i + 1])
+        allx = [x for r in lit for x in r]
+        out[name] = {"box": tuple(v / zoom for v in (min(allx), rows[0] + ra * zoom, max(allx) + 1, rows[-1] + 1 + ra * zoom)),
+                     "lines": [((a + ra * zoom) / zoom, (b + ra * zoom) / zoom) for a, b in runs], "edge": edge / zoom / zoom,
+                     # rows of an underline: lit across most of a long text
+                     "rule": sum(1 for r in lit if len(r) > max(0.8 * (max(allx) - min(allx)), 60 * zoom)) / zoom}
+    return out
+
+
+def fontface_diff(got, want, tol):
+    """What differs by more than tol map pixels between two fontface_measure results."""
+    if got is None:
+        return ["no map in the frame"]
+    bad = []
+    for name, w_ in want.items():
+        g = got.get(name)
+        if g is None or w_ is None:
+            if g != w_:
+                bad.append(f"{name}: {g and g['box']} BYOND {w_ and w_['box']}")
+            continue
+        lines_ok = len(g["lines"]) == len(w_["lines"]) and all(
+            abs(a - c) <= tol and abs(b - d) <= tol for (a, b), (c, d) in zip(g["lines"], w_["lines"]))
+        if any(abs(a - b) > tol for a, b in zip(g["box"], w_["box"])) or not lines_ok:
+            bad.append(f"{name}: box {g['box']} lines {g['lines']}; BYOND box {w_['box']} lines {w_['lines']}")
+        if g["rule"] != w_["rule"]:
+            bad.append(f"{name}: underline {g['rule']} px thick, BYOND {w_['rule']}")
+    return bad
+
+
+def mapzoom_metrics(path):
+    """Red tile box (eye tile, 32 px icon) and the grey map's run on the row above it, in frame pixels; lines: the
+    median width of the white floor lines on that row (pixels over 135)."""
+    from PIL import Image
+    im = Image.open(path).convert("RGB")
+    px = im.load()
+    w, h = im.size
+    red = [(x, y) for y in range(h) for x in range(w) if px[x, y][0] > 200 and px[x, y][1] < 60]
+    if not red:
+        raise ValueError(f"{path.name}: no red tile")
+    x0, x1 = min(p[0] for p in red), max(p[0] for p in red)
+    y0, y1 = min(p[1] for p in red), max(p[1] for p in red)
+    row = [px[x, max(y0 - 3, 0)][0] for x in range(w)]
+    on = [x for x in range(w) if row[x] > 40]
+    runs, cur = [], 0
+    for v in row:
+        if v > 135:
+            cur += 1
+        elif cur:
+            runs.append(cur)
+            cur = 0
+    return {"red": x1 - x0 + 1, "red_cx": (x0 + x1) / 2, "red_cy": (y0 + y1) / 2,
+            "map": (min(on), max(on)) if on else None, "lines": sorted(runs)[len(runs) // 2] if runs else 0}
+
+
+def run_mapzoom(case, golden):
+    """MISC-5 (map zoom set by winset or the .dmf took no effect on the main map: TGMC's pixel size and scaling
+    preferences, winset(mapwindow.map, "zoom=..."), did nothing). scenes/mapzoom: a 7x7 tile view (224 px) with a
+    red eye tile. BYOND shots (map only, 384 px map control): zoom=1 a 224 px map centred, red 32 px; zoom=2 red 64
+    px, the map fills the control and is cut; icon-size=16 red 16 px, map 112; letterbox=false at zoom 0 fills the
+    width (red 54 px) and cuts the height; zoom=1.5 with zoom-mode=blur red 48 px, map 336, each 1 px line spread
+    over 3 px (bilinear from the map's own size). OD drew the fitted map each time.
+    "dmf": the skin's icon-size = 32 before any winset (BYOND by_dmf.png: as zoom=1). e399737b read it when the skin
+    loaded, before the world's icon size came (0): zoom infinity, a black map (scene mobdraw)."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 300, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    dump_dir = p.dir / "framedump"
+    shots = {}
+    try:
+        p.wait_ready()
+        cw, ch = (int(v) for v in p.winget("map", "size").split("x"))
+        for name, params in (("dmf", None), ("fit", "icon-size=0"), ("zoom1", "zoom=1"), ("zoom2", "zoom=2"),
+                             ("icon16", "zoom=0;icon-size=16"), ("nolb", "icon-size=0;letterbox=false"),
+                             ("blur", "letterbox=true;zoom=1.5;zoom-mode=blur")):
+            if params:
+                p.command('.winset "' + ";".join("map." + x for x in params.split(";")) + '"')
+            for f in dump_dir.glob("*.png"):
+                f.unlink()
+            p.framedump(2, 2)
+            frames = sorted(dump_dir.glob("*.png"))
+            if not frames:
+                return [f"{case}: {name}: no frame filmed"]
+            shots[name] = mapzoom_metrics(frames[-1])
+    except (ProbeError, ValueError) as e:
+        return [f"{case}: {e}"]
+    print(f"  {case}: control {cw}x{ch} {shots}")
+    fit = shots["fit"]
+    cx, cy = fit["red_cx"], fit["red_cy"]
+    fails = []
+    want = {"dmf": (32, 224), "zoom1": (32, 224), "zoom2": (64, None), "icon16": (16, 112),
+            "nolb": (32 * max(cw, ch) / 224, None), "blur": (48, 336)}
+    for name, (red, width) in want.items():
+        m = shots[name]
+        got_w = m["map"][1] - m["map"][0] + 1 if m["map"] else 0
+        if abs(m["red"] - red) > 1.5:
+            fails.append(f"{case}: {name}: red tile {m['red']} px wide, BYOND {red:.0f}")
+        if width is None:
+            if got_w < cw - 2:
+                fails.append(f"{case}: {name}: map {got_w} px wide, BYOND fills the control ({cw})")
+        elif abs(got_w - width) > 2:
+            fails.append(f"{case}: {name}: map {got_w} px wide, BYOND {width}")
+        if abs(m["red_cx"] - cx) > 1.5 or abs(m["red_cy"] - cy) > 1.5:
+            fails.append(f"{case}: {name}: red tile centre {m['red_cx']},{m['red_cy']}, not centred as at zoom 0 "
+                         f"({cx},{cy})")
+    if shots["blur"]["lines"] < 3:
+        fails.append(f"{case}: blur: lines {shots['blur']['lines']} px wide, BYOND 3 (bilinear)")
+    return fails
+
+
+def run_playonce(case, golden):
+    """MISC-10 (the first frame of a play-once icon animation showed one tick, 0.1 s, less than on BYOND).
+    scenes/playonce, world.fps 10: each 1.5 s "a" gets icon_state once1 (6 frames of 0.1 s, loop 1), "b" once2 (0.2 s
+    frames), "d" a flick of once2. BYOND films (map only, 9 starts, window shots 15-20 ms apart): first frame (black)
+    of once1 67-108 ms, once2 158-198 ms, flick 158-220 ms. OD: once1 0 ms (not drawn), once2 77-101 ms; flick
+    197-203 ms (right)."""
+    from PIL import Image
+    p = Probe("odprobe")
+    odh("scene", case, 300, 300, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    names = {"K": (0, 0, 0), "R": (255, 0, 0), "G": (0, 255, 0), "B": (0, 0, 255), "Y": (255, 255, 0),
+             "W": (255, 255, 255), "-": (128, 128, 128)}
+    try:
+        p.wait_ready()
+        # One cycle is 1.5 s: 2.1 s of frames hold a whole start with the floor before it
+        old, p.timeout = p.timeout, 15
+        p.send("framedump", 300, 60)
+        p.timeout = old
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    frames = sorted((p.dir / "framedump").glob("*.png"))
+    if not frames:
+        return [f"{case}: no frame filmed"]
+    w, h = Image.open(frames[0]).size
+    s = min(w, h) / 3
+    pts = {"a": (w / 2 - s, h / 2), "b": (w / 2 + s, h / 2), "d": (w / 2, h / 2 - s)}
+    seq = {k: [] for k in pts}
+    for f in frames:
+        ms = int(f.stem.split("_")[1])
+        im = Image.open(f).convert("RGB")
+        for k, (x, y) in pts.items():
+            c = im.getpixel((int(x), int(y)))
+            n = min(names, key=lambda m: sum((a - b) ** 2 for a, b in zip(names[m], c)))
+            if not seq[k] or seq[k][-1][1] != n:
+                seq[k].append((ms, n))
+    first = {}
+    for k, runs in seq.items():
+        # From the floor ("-") to the first colour of the start, then to red
+        for i in range(1, len(runs) - 1):
+            if runs[i - 1][1] == "-" and runs[i][1] in "KR":
+                red = next((ms for ms, n in runs[i:] if n == "R"), None)
+                if red is not None:
+                    first[k] = red - runs[i][0]
+                    break
+    print(f"  {case}: first frame ms {first}  runs " + "; ".join(
+        f"{k} " + " ".join(n for _, n in v) for k, v in seq.items()))
+    fails = []
+    for k, (lo, hi) in {"a": (60, 140), "b": (160, 240), "d": (160, 240)}.items():
+        if first.get(k) is None or not lo <= first[k] <= hi:
+            fails.append(f"{case}: {k}: first frame {first.get(k)} ms, BYOND {lo}-{hi}")
+    return fails
+
+
+def run_fontface(case, golden):
+    """T61 (TGMC mission start message: other face, wider, second line lower than BYOND; scenes/fontface, BYOND shots
+    by1.png at zoom 1 and by2.png at zoom 2). TGMC asks for font-family "F25 Bank"; f25_bank.ttf names itself
+    "F25 Bank Printer", so BYOND finds no face of that name and draws Arial. Maptext with no font at all is Arial 10pt
+    on BYOND too. OD drew both in NotoSans (no font: 8pt). Each row: the box of the text and the top and bottom of
+    each line, in map pixels, at zoom 1 and zoom 2 (BYOND doubles the zoom 1 text there); the underline's thickness.
+    Line spacing (columns): BYOND puts the first baseline an ascent below the top, and line-height m makes lines
+    m * ascent apart (Grand9K Pixel 6pt with 1.0: 10 px, TGMC runechat; OD had 12, the normal spacing)."""
+    p = Probe("odprobe")
+    scene = HERE.parent / "scenes" / case
+    want = {1: fontface_measure(scene / "by1.png", 1), 2: fontface_measure(scene / "by2.png", 2)}
+    # Client area 480x288 holds the map at zoom 1 (the skin's), 960x576 at zoom 2
+    odh("scene", case, 496, 327, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        for zoom in (1, 2):
+            if zoom == 2:
+                p.send("size", 960, 576)
+                p.command('.winset "map.zoom=2"')
+            t0, bad = time.time(), ["no frame"]
+            while bad and time.time() - t0 < 6:
+                p.framedump(1, 1)
+                frames = sorted((p.dir / "framedump").glob("*.png"))
+                got = fontface_measure(frames[-1], zoom) if frames else None
+                bad = fontface_diff(got, want[zoom], 2 if zoom == 1 else 1.5)
+            if got:
+                print(f"  {case}: zoom {zoom}: edge pixels OD/BYOND " +
+                      ", ".join(f"{k} {got[k]['edge']:.0f}/{v['edge']:.0f}" for k, v in want[zoom].items() if v and got.get(k)))
+            fails += [f"{case}: zoom {zoom}: {b}" for b in bad]
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+BOLDTEXT_ROWS = ["plain", "b", "i", "bi", "wstyle", "wclass", "istyle", "iclass", "s"]
+BOLDTEXT_FACES = ["default", "arial", "grand9k", "pixellari"]
+
+
+def boldtext_measure(path):
+    """Per cell of scenes/boldtext (4 columns of 120 px, 9 rows of 32 px, a 64 px wrap row): box and line runs of the
+    bright pixels, ink (sum of the light over the floor), slant (leftmost bright pixel of the first glyph per row,
+    least squares, + is top to the right), rows of a strike (bright across most of the text). Map pixels."""
+    from PIL import Image
+    im = Image.open(path).convert("RGB")
+    px = im.load()
+    w, h = im.size
+    floor = (0x30, 0x38, 0x40)
+    near = lambda c: max(abs(a - b) for a, b in zip(c, floor)) < 6  # noqa: E731
+    xs = [x for x in range(w) if near(px[x, h // 2])]
+    if not xs:
+        return None
+    ys = [y for y in range(h) if near(px[xs[0], y])]
+    x0, y0 = xs[0], ys[0]
+    if xs[-1] + 1 - x0 < 480 or ys[-1] + 1 - y0 < 348:
+        return None
+    fs = sum(floor)
+    out = {}
+    for c, face in enumerate(BOLDTEXT_FACES):
+        cells = [(r, i * 32, i * 32 + 32) for i, r in enumerate(BOLDTEXT_ROWS)] + [("wrap", 288, 352)]
+        for name, ya, yb in cells:
+            lit, ink = [], 0.0
+            for my in range(ya, yb):
+                row = []
+                for mx in range(c * 120, c * 120 + 120):
+                    p = px[x0 + mx, y0 + my]
+                    v = (sum(p) - fs) / (765 - fs)
+                    if v > 0.05:
+                        ink += min(v, 1)
+                    if sum(p) > 480:
+                        row.append(mx - c * 120)
+                lit.append(row)
+            rows = [i for i, r in enumerate(lit) if r]
+            if not rows:
+                out[(face, name)] = None
+                continue
+            runs = []
+            for i in rows:
+                if runs and i == runs[-1][1]:
+                    runs[-1][1] = i + 1
+                else:
+                    runs.append([i, i + 1])
+            allx = [x for r in lit for x in r]
+            left = [(y, min(lit[y])) for y in range(*runs[0]) if lit[y]]
+            lo = min(x for _, x in left)
+            pts = [(y, x) for y, x in left if x <= lo + 6]
+            my_, mx_ = sum(y for y, _ in pts) / len(pts), sum(x for _, x in pts) / len(pts)
+            den = sum((y - my_) ** 2 for y, _ in pts)
+            span = max(allx) - min(allx)
+            out[(face, name)] = {
+                "box": (min(allx), rows[0] + ya, max(allx) + 1, rows[-1] + 1 + ya),
+                "lines": [(a + ya, b + ya) for a, b in runs], "ink": ink,
+                "slant": -sum((y - my_) * (x - mx_) for y, x in pts) / den if den else 0.0,
+                "rule": [i + ya for i, r in enumerate(lit) if len(r) > 0.8 * span]}
+    return out
+
+
+def boldtext_diff(got, want):
+    """What differs from BYOND: box or lines by more than 2 px, slant by more than 0.12, ink against the plain cell of
+    the same face by more than 15 %, strike rows by more than 1 px. The wrap row: only the box's x (BYOND puts
+    Pixellari lines 14 px apart, OD 16: a gap of normal line spacing, not of bold). The face with no font: BYOND
+    draws Arial 10pt with no antialias, with other advances (T61; plain 3 px narrower, bold italic 9 px wider than
+    Liberation Sans), so only the line count, italic slanted and bold heavier (ink 1.25)."""
+    if got is None:
+        return ["no map in the frame"]
+    bad = []
+    for (face, name), w_ in want.items():
+        g = got.get((face, name))
+        if g is None or w_ is None:
+            if (g is None) != (w_ is None):
+                bad.append(f"{face} {name}: {g and g['box']} BYOND {w_ and w_['box']}")
+            continue
+        where = f"{face} {name}"
+        aliased = face == "default"
+        tol = 99 if aliased else 2
+        if name == "wrap":
+            if abs(g["box"][0] - w_["box"][0]) > tol or abs(g["box"][2] - w_["box"][2]) > tol:
+                bad.append(f"{where}: box x {g['box'][0]}-{g['box'][2]}, BYOND {w_['box'][0]}-{w_['box'][2]}")
+            continue
+        lines_ok = len(g["lines"]) == len(w_["lines"]) and all(
+            abs(a - c) <= tol and abs(b - d) <= tol for (a, b), (c, d) in zip(g["lines"], w_["lines"]))
+        if any(abs(a - b) > tol for a, b in zip(g["box"], w_["box"])) or not lines_ok:
+            bad.append(f"{where}: box {g['box']} lines {g['lines']}; BYOND {w_['box']} {w_['lines']}")
+        slanted = w_["slant"] > 0.1
+        if (aliased and slanted != (g["slant"] > 0.1)) or (not aliased and abs(g["slant"] - w_["slant"]) > 0.12):
+            bad.append(f"{where}: slant {g['slant']:.2f}, BYOND {w_['slant']:.2f}")
+        gp, wp = got.get((face, "plain")), want.get((face, "plain"))
+        if gp and wp and name != "plain":
+            gr, wr = g["ink"] / gp["ink"], w_["ink"] / wp["ink"]
+            if (aliased and (gr > 1.25) != (wr > 1.25)) or (not aliased and abs(gr / wr - 1) > 0.15):
+                bad.append(f"{where}: ink {gr:.2f} of plain, BYOND {wr:.2f}")
+        if len(g["rule"]) != len(w_["rule"]) or any(abs(a - b) > 1 for a, b in zip(g["rule"], w_["rule"])):
+            bad.append(f"{where}: strike rows {g['rule']}, BYOND {w_['rule']}")
+    return bad
+
+
+def run_boldtext(case, golden):
+    """MISC-37 (maptext had no bold, italic or strike: <b>, <i>, <s>, font-weight, font-style by style and by class
+    were dropped). scenes/boldtext, BYOND shot by1.png: four faces (no font: Arial 10pt; a missing face 12pt: Arial,
+    which has real Bold and Italic faces; Grand9K Pixel 6pt and Pixellari 12pt, game fonts with no bold or italic
+    file: GDI makes them, bold 1 px wider a glyph, italic sheared 1/3). Each cell: text box and lines, slant, ink
+    against plain, strike rows; and a bold line that wraps in the 120 px box."""
+    p = Probe("odprobe")
+    want = boldtext_measure(HERE.parent / "scenes" / case / "by1.png")
+    odh("scene", case, 496, 391, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        t0, bad = time.time(), ["no frame"]
+        while bad and time.time() - t0 < 6:
+            p.framedump(1, 1)
+            frames = sorted((p.dir / "framedump").glob("*.png"))
+            bad = boldtext_diff(boldtext_measure(frames[-1]) if frames else None, want)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    return [f"{case}: {b}" for b in bad]
+
+
+def run_slowball(case, golden):
+    """T43 (TGMC: the TE tesla shock rifle's ball is very stuttery; scenes/slowball). Each 0.4 s the ball moves a
+    tile, sets pixel_x back by the tile and animates it 4.5 ds (ANIMATION_END_NOW) while the last glide still runs.
+    The client put the old glide's end over the new start look: after the first tile the ball stood still and jumped
+    32 px at each move. Probe "track bullet MS xy" gives the drawn place each frame; at a move the ball may jump
+    the last 10% of a glide (3.6 px).
+    MISC-18: the ball also stepped back 1 px now and then. A client tick with no game state moved the game clock
+    (CurTime) on, and the late state then set it back. The server sends with up to 20 ms of random lag
+    (net.fakelagrand), as over a real network: with the old clock most 1.5 s films had a back step. The probe gives
+    CurTime each frame: it must not go back, at client.fps 60 (scene), 0 (world.fps 20), 40 and 300 (no cap).
+    Old clock: 20 of 20 runs failed. A step back after a stall of states (over 100 ms) is taken on purpose.
+    MISC-19: under the lag the ball jumped a tile now and then: the animate() event came before the message with its
+    start look, and the client started the step from the end look (nothing to animate)."""
+    p = Probe("odprobe")
+    odh("scene", case, 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar, "--server-cvar", "net.fakelagrand=0.02")
+    fails = []
+    # (client.fps, ms filmed, map frames a second: least, most)
+    for fps, ms, (lo, hi) in ((60, 3500, (50, 70)), (0, 1500, (16, 24)), (40, 1500, (33, 47)), (300, 1500, (100, 1e9))):
+        try:
+            if fps == 60:
+                p.wait_ready()
+            else:
+                p.command(f"set-fps {fps}")
+            old = p.timeout
+            p.timeout = 15
+            reply = p.send("track", "bullet", ms, "xy")
+            p.timeout = old
+        except ProbeError as e:
+            return fails + [f"{case}: probe: {e}"]
+        rows, times = reply["rows"], reply["times"]
+        # A step back of more than two ticks (100 ms) comes after a stall of states (the lag can drop one): the
+        # client takes it on purpose, and the ball's step with it is not counted
+        stall = {i + 1 for i, (a, b) in enumerate(zip(times, times[1:])) if a[0] - b[0] > 100}
+        back = [round(b[0] - a[0], 1) for a, b in zip(times, times[1:]) if 0 < a[0] - b[0] <= 100]
+        paths = {}
+        for i, row in enumerate(rows):
+            for nid, wx, wy, px, py in row[1:]:
+                paths.setdefault(nid, []).append((i, wx * 32 + px))
+        # (pixels moved, row, game time passed): the glide is 0.07 px a ms; a slow frame (the cap change) moves more
+        steps = [(b[1] - a[1], b[0], times[b[0]][0] - times[a[0]][0]) for path in paths.values()
+                 for a, b in zip(path, path[1:])]
+        if len(steps) < ms / 1000 * 20:
+            fails.append(f"{case}: fps {fps}: the ball drawn in {len(steps)} frames")
+            continue
+        # MISC-19: under lag the animate() event came before its start look, the step animated nothing and the ball
+        # jumped a tile (8 of 19 runs). One such jump fails.
+        jumps = [round(d) for d, i, dt in steps if (d < -0.5 or d > 6 + 0.1 * dt) and i not in stall]
+        moving = sum(1 for d, i, dt in steps if d > 0)
+        # Drawn rate over the last second: the new cap is on by then
+        last = [(r[0], t[1]) for r, t in zip(rows, times) if r[0] >= rows[-1][0] - 1000]
+        rate = (last[-1][1] - last[0][1]) / max(0.001, (last[-1][0] - last[0][0]) / 1000)
+        print(f"  {case}: fps {fps}: {len(steps)} frames, {moving} moved, jumps {jumps[:10]}, "
+              f"time back {back[:5]}, {rate:.0f} map frames/s" + (f", stalls {len(stall)}" if stall else ""))
+        if jumps:
+            fails.append(f"{case}: fps {fps}: {len(jumps)} jumps of more than 6 px or back: {jumps[:10]}")
+        if back:
+            fails.append(f"{case}: fps {fps}: game time went back {len(back)} times (ms): {back[:5]}")
+        # A short film can hold the new ball's 0.4 s wait before its first move: only the long one counts
+        if fps == 60 and moving < len(steps) * 0.25:
+            fails.append(f"{case}: fps {fps}: the ball moved in {moving} of {len(steps)} frames")
+        if not lo <= rate <= hi:
+            fails.append(f"{case}: fps {fps}: {rate:.0f} map frames a second, want {lo}-{hi}")
+    return fails
+
+
+def mobdraw_pillar(path):
+    """scenes/mobdraw frame: the pixels of the Behemoth's blue tail and of the pillar's yellow in a box at the middle
+    of the window (the eye follows the Behemoth; the lying human at (11,2) stays out of the box)"""
+    from PIL import Image
+    im = Image.open(path).convert("RGB")
+    w, h = im.size
+    box = im.crop((w // 2 - 60, h // 2 - 50, w // 2 + 40, h // 2 + 30))
+    tail, pillar = set(), set()
+    for i, (r, g, b) in enumerate(box.get_flattened_data()):
+        at = (i % box.width, i // box.width)
+        if b > r + 40 and b > 90:
+            tail.add(at)
+        elif r > 200 and g > 150 and b < 90 and r - g < 90:
+            pillar.add(at)
+    if not tail or not pillar:
+        return None
+    return frozenset(tail), frozenset(pillar)
+
+
+def run_mobdraw(case, golden):
+    """T73 (TGMC: the Behemoth's carried pillar stutters while it moves; scenes/mobdraw). The pillar follows its
+    holder with loc = in the holder's Moved(), with the same glide_size; the eye is the Behemoth. Both glide the
+    same (probe track), but the client drew each sprite at a part of a pixel (the map corner is on whole pixels):
+    the pillar (turned, sampled bilinear) and the Behemoth (keep-together) were rounded each in their own way, and
+    the pillar moved against the Behemoth by up to 1.3 px from frame to frame. BYOND glides on whole pixels. Verb
+    stroll walks 4 tiles east; in the frames of one dir the pillar must keep its place on the Behemoth.
+    The scene also holds T64 (fireman carry, the game's steps from grab to carry): BYOND 516 shot and OD the same
+    to the pixel (not a check here; see the issue file)."""
+    p = Probe("odprobe")
+    odh("scene", case, 700, 470, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        dump_dir = p.dir / "framedump"
+        for f in dump_dir.glob("*.png"):
+            f.unlink()
+        p.command("stroll")
+        p.framedump(150, 150)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    frames = sorted(dump_dir.glob("*.png"), key=lambda f: int(f.stem.split("_")[0]))
+    rows = [m for m in map(mobdraw_pillar, frames) if m]
+    if len(rows) < 10:
+        return [f"{case}: Behemoth and pillar found in {len(rows)} of {len(frames)} frames"]
+    # The frames of one look of the Behemoth (its tail pixels by the pixel count: one dir); the eye follows it, so
+    # its pixels and the pillar's must stay the same in each frame of that look
+    counts = {}
+    for tail, _ in rows:
+        counts[len(tail)] = counts.get(len(tail), 0) + 1
+    n_main = max(counts, key=counts.get)
+    main = [(tail, pillar) for tail, pillar in rows if len(tail) == n_main]
+    tails = {tail for tail, _ in main}
+    pillars = {pillar for _, pillar in main}
+    print(f"  {case}: {len(frames)} frames, {len(main)} of one look: {len(tails)} different Behemoth pictures, "
+          f"{len(pillars)} different pillar pictures")
+    fails = []
+    if len(main) < 20:
+        fails.append(f"{case}: only {len(main)} frames of one look")
+    if len(pillars) > 1:
+        fails.append(f"{case}: T73 the pillar moved on the Behemoth: {len(pillars)} pictures in {len(main)} frames (BYOND: 1)")
+    if len(tails) > 1:
+        fails.append(f"{case}: T73 the Behemoth (the eye) moved on the screen: {len(tails)} pictures (BYOND: 1)")
+    return fails
+
+
+def run_kingbeam(case, golden):
+    """T54 guard (TGMC King's Zero-Form beam charge fade-in; scenes/kingbeam, measure.py). The beam type animates
+    alpha 0 to 255 over 2 s in New(), then the game sets alpha = 255 at once; its look is a nullspace object that
+    fades the same way, in each segment's vis_contents. BYOND film: the set alpha does not stop the fade, the
+    vis_contents object fades too, and row 1 (both) is the product of both. Verb fire draws the three rows. The
+    client films about 0.3 s, then one frame after the fade. Levels of the last early frame (at most 0.4 s after
+    the first beam frame) as a part of the end level: BYOND at 0.3 s row 1 about 0.02, rows 2 and 3 about 0.15.
+    Passed on main when written (no OD fault found for T54)."""
+    sys.path.insert(0, str(SCENES / "kingbeam"))
+    import measure as kb_measure
+    from PIL import Image
+    p = Probe("odprobe")
+    odh("scene", case, 496, 340, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    dump_dir = p.dir / "framedump"
+    early_dir = p.dir / "framedump_early"
+    early_dir.mkdir(exist_ok=True)
+    try:
+        p.wait_ready()
+        for d in (dump_dir, early_dir):
+            for f in d.glob("*.png"):
+                f.unlink()
+        p.command("fire")
+        p.framedump(50, 50)
+        for f in dump_dir.glob("*.png"):
+            f.rename(early_dir / f.name)
+        time.sleep(2.2)  # the 2 s fade ends: no state to wait on, the client runs it by its own clock
+        p.framedump(1, 1)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    end_frames = list(dump_dir.glob("*.png"))
+    if not end_frames:
+        return [f"{case}: no end frame"]
+    end_im = Image.open(end_frames[0]).convert("RGB")
+    rows = kb_measure.rows_of(end_im)
+    if len(rows) < 3:
+        return [f"{case}: beam rows not found at the end ({rows})"]
+    end = kb_measure.levels(end_im, rows)
+    early = [(kb_measure.frame_ms(f), kb_measure.levels(Image.open(f).convert("RGB"), rows))
+             for f in sorted(early_dir.glob("*.png"), key=kb_measure.frame_ms)]
+    lit = [(ms, lv) for ms, lv in early if max(lv) > 1]
+    if not lit or min(end) < 150:
+        return [f"{case}: no beam in the first {len(early)} frames, or end levels low {end}"]
+    at = [lv for ms, lv in lit if ms <= lit[0][0] + 400][-1]
+    part = [round(a / e, 2) for a, e in zip(at, end)]
+    print(f"  {case}: {len(early)} early frames, rows {rows}, levels at most 0.4 s in / end: {part}, end {[round(e) for e in end]}")
+    fails = []
+    for name, v, hi in (("game path", part[0], 0.25), ("segments alone", part[1], 0.5), ("visuals alone", part[2], 0.5)):
+        if v > hi:
+            fails.append(f"{case}: T54 {name}: {v} of the end level early, want at most {hi} (a 2 s fade-in)")
+    return fails
+
+
+def run_mirage(case, golden):
+    """T50 (TGMC Hunter's Mirage: each illusion and the Hunter drawn as a jumble of all of them; scenes/mirage,
+    BYOND shot scenes/mirage/byond.png). A carbon mob has render_target = ref(src) (drawn, no "*"); the illusions
+    copy its appearance each second, so all have that name. OD drew all into one texture and each showed all four
+    dirs' halves. BYOND: each atom as itself; a render_source of the name shows the Hunter (the oldest). Checks the
+    colour halves in each tile after the illusions' first copy."""
+    p = Probe("odprobe")
+    odh("scene", case, 304, 220, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    log = server_log()
+    try:
+        p.wait_ready()
+        t0 = time.time()
+        while time.time() - t0 < 8 and log.read_text("utf-8", "replace").count("COPIED") < 3:
+            time.sleep(0.05)
+        if log.read_text("utf-8", "replace").count("COPIED 1") < 3:
+            return [f"{case}: the illusions did not copy the Hunter's render_target (log)"]
+        dump_dir = p.dir / "framedump"
+        for f in dump_dir.glob("*.png"):
+            f.unlink()
+        p.framedump(3, 3)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    frames = sorted(dump_dir.glob("*.png"), key=lambda f: int(f.stem.split("_")[0]))
+    if not frames:
+        return [f"{case}: no frames"]
+    from PIL import Image
+    im = Image.open(frames[-1]).convert("RGB")
+    px = im.load()
+    floor = [(x, y) for y in range(im.height) for x in range(im.width) if px[x, y] == (40, 40, 40)]
+    if not floor:
+        return [f"{case}: no map found"]
+    left, top = min(x for x, _ in floor), min(y for _, y in floor)
+    colours = {"red": (255, 0, 0), "green": (0, 255, 0), "blue": (0, 0, 255), "yellow": (255, 255, 0)}
+    want = {(2, 4): "red", (4, 4): "yellow", (6, 4): "blue", (8, 4): "green", (5, 2): "red"}
+    fails, seen = [], {}
+    for (tx, ty), own in want.items():
+        x0, y0 = left + (tx - 1) * 32, top + (5 - ty) * 32
+        counts = {n: 0 for n in colours}
+        for y in range(y0, y0 + 32):
+            for x in range(x0, x0 + 32):
+                for n, c in colours.items():
+                    if px[x, y] == c:
+                        counts[n] += 1
+        seen[(tx, ty)] = {n: v for n, v in counts.items() if v}
+        others = sum(v for n, v in counts.items() if n != own)
+        if counts[own] < 400 or others > 32:
+            fails.append(f"{case}: T50 tile {tx},{ty}: {seen[(tx, ty)]}, want {own} half only (512 px)")
+    print(f"  {case}: {seen}")
+    return fails
+
+
+def run_radialanim(case, golden):
+    """T20 (TGMC: radial choices blank until the mouse goes over one; scenes/radialanim). A new slice is animated
+    (scale 0.1 to 1), then gets its choice icon as an overlay, in one tick. The client put the animation's start
+    look (the look at the animate() call, no overlay) over the newer look of the state, so the choice was lost
+    until the next change of look (the hover's icon_state). Each look: slices drawn (white) and choices (blue).
+    Also a TGMC projectile (T42): made invisible, animated, then invisibility 0 in one tick; it was not drawn."""
+    p = Probe("odprobe")
+    odh("scene", case, 320, 320, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        looks = short = bullets = 0
+        worst = None
+        t0 = time.time()
+        while time.time() - t0 < 4.5:
+            sp = p.screen()["sprites"]
+            bullets += any(x.get("name") == "bullet" for x in sp)
+            slices = [x for x in sp if x.get("layer") == 10 and (x.get("alpha") or 0) > 0]
+            choices = [x for x in sp if x.get("layer") == 11]
+            if slices:
+                looks += 1
+                if len(choices) < len(slices) or len(slices) < 3:
+                    short += 1
+                    worst = (len(slices), len(choices))
+            time.sleep(0.05)
+        if not looks:
+            fails.append(f"{case}: no slice drawn")
+        elif short > looks * 0.2:
+            fails.append(f"{case}: {short} of {looks} looks drew fewer choices than slices (last {worst[1]} of {worst[0]})")
+        if bullets < looks * 0.6:
+            fails.append(f"{case}: the bullet drawn in {bullets} of {looks} looks (it is there 1.8 s of each 2 s)")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def run_turfoutline(case, golden):
+    """TGMC order on a floor (T3, scenes/turfoutline -D SIDE): an override copy of a turf with a 1 px outline. In
+    SIDE_MAP BYOND 516 shows the ring's north and west edges (scene shot): rows from the north, and in a row the
+    west turf first. OD drew a row from the east (the TOPDOWN order), so the ring showed its north and east edges.
+    -D TDL: the turfs at TOPDOWN_LAYER + 2, as TGMC's floors: BYOND shows the west and south edges (from the
+    south-west, no rows; also the TGMC tour's looks_order_floor). Checked by draw order (probe screen): a
+    neighbour drawn before the copy leaves that edge seen."""
+    p = Probe("odprobe")
+    fails = []
+    # defines: the edges BYOND shows
+    for defs, seen in ((("SIDE",), {"north", "west"}), (("SIDE", "TDL"), {"south", "west"})):
+        odh("scene", case, 300, 300, "--od-only", "--wait", 0, "--cvar", p.cvar, *sum((["-D", d] for d in defs), []))
+        try:
+            s = p.wait_ready(timeout=20)
+            for _ in range(40):
+                if any(x["name"] == "copy" for x in s["sprites"]):
+                    break
+                time.sleep(0.1)
+                s = p.screen()
+        except ProbeError as e:
+            return [f"{case}: probe: {e}"]
+        order = [(x["name"], round(x["x"]), round(x["y"])) for x in s["sprites"]]
+        copy = next((o for o in order if o[0] == "copy"), None)
+        if not copy:
+            fails.append(f"{case} {defs}: copy not drawn")
+            continue
+        at = order.index(copy)
+        cx, cy = copy[1] + 1, copy[2] + 1  # the ring makes the copy 1 px bigger on each side
+        shown = set()
+        for side, (dx, dy) in {"west": (-32, 0), "east": (32, 0), "north": (0, -32), "south": (0, 32)}.items():
+            i = next((i for i, o in enumerate(order) if o == ("turf", cx + dx, cy + dy)), None)
+            if i is None:
+                fails.append(f"{case} {defs}: {side} turf not found")
+            elif i < at:
+                shown.add(side)
+        if shown != seen:
+            fails.append(f"{case} {'+'.join(defs)}: ring edges seen {sorted(shown)}, BYOND {sorted(seen)}")
+    return fails
+
+
+def run_screenrange(case, golden):
+    """A screen object stretched over six tiles ("4:16,2:16 to 9:16,2:16", scenes/screenrange) takes clicks on each
+    tile, as it is drawn on each. TGMC's storage slots are such an object: OD's mouse map had only its first tile, so
+    an item could go into a belt only by a click on the first slot (T6)."""
+    clicks = HERE.parent / "scenes" / case / "clicks_od.txt"
+    p = Probe("odprobe")
+    odh("scene", case, 640, 480, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    fails = []
+    try:
+        s = p.wait_ready()
+        box = p.find(s, name="boxes")
+        if not box:
+            return [f"{case}: no boxes sprite in the probe screen dump"]
+        b = box[0]
+        for i in range(6):
+            r = p.pick(b["x"] + 16 + 32 * i, b["y"] + 16)
+            if r.get("name") != "boxes":
+                fails.append(f"{case}: pick on tile {i + 1} gave {r.get('name') or r.get('atom')}")
+        p.mouse(b["x"] + 8 + 32 * 5, b["y"] + 16, "left")  # the left half of tile 6: x 9:24
+        deadline = time.time() + 3
+        text = ""
+        while time.time() < deadline and "click" not in text:
+            text = clicks.read_text("utf-8", "replace") if clicks.exists() else ""
+            time.sleep(0.1)
+        if not text.startswith("click 9:"):
+            fails.append(f"{case}: a click on tile 6 gave {text.strip() or 'no Click()'}, want screen-loc 9:..")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def run_badscreenloc(case, golden):
+    """Screen objects with a screen_loc BYOND can't read ("MAP_PREVIEW_0;1,1" as Goonstation's character preview,
+    "foo;bar") are not drawn; "2,2" is (BYOND shot: only green). OD drew the bad ones at 1,1."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    fails = []
+    try:
+        s = p.wait_ready()
+        if not p.find(s, name="green"):
+            fails.append(f"{case}: the 2,2 object (green) is not drawn")
+        for bad in ("red", "blue", "yellow"):
+            if p.find(s, name=bad):
+                fails.append(f"{case}: {bad} is drawn, BYOND does not draw it")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def _dump_colours(p, ms, points, names):
+    """framedump of about `ms` ms; per kept frame (ms, {point name: colour letter}). `points` are render-target
+    pixels (probe screen coordinates); the window shows the map scaled to fit and centred."""
+    from PIL import Image
+    shot = p.screen()
+    rw, rh = shot["width"], shot["height"]
+    rate = float(p.framedump(60, 1)["ms"]) / 60  # ms per frame here
+    p.framedump(int(ms / max(rate, 1)), 400)
+    files = sorted((p.dir / "framedump").glob("*.png"), key=lambda f: int(f.stem.split("_")[0]))
+    rows = []
+    for f in files:
+        im = Image.open(f).convert("RGB")
+        scale = min(im.size[0] / rw, im.size[1] / rh)
+        ox, oy = (im.size[0] - rw * scale) / 2, (im.size[1] - rh * scale) / 2
+        rows.append((int(f.stem.split("_")[1]), {k: names.get(im.getpixel((int(ox + x * scale), int(oy + y * scale))), "?")
+                                                for k, (x, y) in points.items()}))
+    return rows
+
+
+def run_animrestart(case, golden):
+    """Icon animations and appearance changes (scenes/animrestart, G10: /tg/ airlocks stuttered while opening).
+    BYOND (filmed 2026-12-05): a change of opacity or name does not start an icon animation again, and an overlay
+    runs on its parent's clock: its play-once state plays when the parent's icon_state changes, and shows its last
+    frame when the overlay alone is added. OD started the animation again on any appearance change ("main" stayed
+    red; "door" went back to black at the opacity change) and started each overlay when it was made."""
+    p = Probe("odprobe", timeout=30)
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    p.wait_ready()
+    time.sleep(1)
+    # Places from "ctrl" at (2,6): an object with no icon of its own has no texture, so no place in the probe
+    ctrl = [s for s in p.screen()["sprites"] if s.get("name") == "ctrl"]
+    if not ctrl:
+        return [f"{case}: ctrl not seen"]
+    tiles = {"ctrl": (2, 6), "main": (4, 6), "ovl": (6, 6), "door": (4, 3), "doorovl": (6, 3), "doornew": (8, 3)}
+    cx, cy = ctrl[0]["x"] + 16, ctrl[0]["y"] + 16
+    pos = {k: (cx + (tx - 2) * 32, cy - (ty - 6) * 32) for k, (tx, ty) in tiles.items()}
+    names = {(255, 0, 0): "R", (0, 255, 0): "G", (0, 0, 255): "B", (255, 255, 0): "Y", (0, 0, 0): "K",
+             (255, 255, 255): "W", (96, 96, 96): "."}
+    rows = _dump_colours(p, 7000, pos, names)
+    if not rows or rows[-1][0] < 4000:
+        return [f"{case}: {len(rows)} frames, {rows[-1][0] if rows else 0} ms: too few to judge"]
+    fails = []
+    runs = {k: [] for k in pos}
+    for ms, c in rows:
+        for k in pos:
+            if not runs[k] or runs[k][-1][1] != c[k]:
+                runs[k].append((ms, c[k]))
+    text = {k: " ".join(f"{c}@{ms}" for ms, c in v) for k, v in runs.items()}
+    print(f"  {case}: {len(rows)} frames to {rows[-1][0]} ms")
+    for k, v in text.items():
+        print(f"    {k:8s} {v[:300]}")
+    for k in ("main", "ovl"):
+        if [c for _, c in runs[k]] != [c for _, c in runs["ctrl"]]:
+            fails.append(f"{case}: {k} does not cycle with ctrl (opacity changes started it again): {text[k][:160]}")
+    order = "KRGBYW"
+    for k in ("door", "doornew"):
+        seq = "".join(c for _, c in runs[k])
+        for part in seq.split("."):
+            if any(order.index(a) > order.index(b) for a, b in zip(part, part[1:]) if a in order and b in order):
+                fails.append(f"{case}: {k} went back in its play-once animation: {part} ({text[k][:160]})")
+                break
+        if not any(sum(c in part for c in order) >= 5 for part in seq.split(".")):
+            fails.append(f"{case}: {k} did not play its animation: {seq}")
+    if set(c for _, c in runs["doorovl"]) - {"W", "."}:
+        fails.append(f"{case}: doorovl must show only its last frame (BYOND): {text['doorovl'][:160]}")
+    return fails
+
+
+def run_filteranim(case, golden):
+    """animate() of a filter (scenes/filteranim; /tg/ healthdoll wound outline). The filter's vars as drawn (probe
+    screen "filters") must change over time: "pulse" outline alpha up and down, "grow" blur size beside the arrow's own
+    pixel_y animation, "resync" after animate(F) and a new start. OD ignored animate() of a filter: no change."""
+    p = Probe("odprobe", timeout=30)
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    p.wait_ready()
+    seen = {"pulse": set(), "grow": set(), "resync": set()}
+    ys = set()
+    t0 = time.time()
+    while time.time() - t0 < 4:
+        for s in p.screen()["sprites"]:
+            n = s.get("name")
+            if n in seen and s.get("filters"):
+                seen[n].add(s["filters"])
+            if n == "grow":
+                ys.add(round(s["y"]))
+        time.sleep(0.05)
+    fails = [f"{case}: {n}: {len(v)} filter looks in 4 s, want many" for n, v in seen.items() if len(v) < 5]
+    if len(ys) < 3:
+        fails.append(f"{case}: grow's own pixel_y animation stopped: y {sorted(ys)}")
+    return fails
+
+
+SOUND_START_FRAMES = 6  # message to sound start, 3-4 on a quiet machine; 100 ms at 60 fps
+
+
+def run_soundcheck(case, golden):
+    """TGMC sound (T23, scenes/soundcheck): what the client gives OpenAL for each DM sound, read with the probe
+    "sounds" (test clients are silent). Wanted (BYOND reference, FMOD Ex): one source per sound; no reverb for a sound
+    whose echo Room is -10000 (TGMC's /sound default) or for a non-3D sound; the room reverb for a 3D sound with no
+    echo; no HRTF; x right, y up, z ahead from the listener, full volume within falloff, then falloff / distance;
+    pitch from frequency; SOUND_UPDATE changes the volume of the playing sound; an auto channel is not taken by a
+    numbered one."""
+    p = Probe("odprobe")
+    odh("scene", case, 320, 320, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        # Now, not at login: a fresh client at world.fps 20 is ready after 120 frames (6 s), and the sounds end
+        p.command("playsounds")
+        deadline = time.time() + 15
+        log = None
+        while time.time() < deadline:
+            log = p.send("sounds")
+            if any(s["kind"] == "play" and s["channel"] == 141 for s in log["sounds"]):
+                break
+            time.sleep(0.1)
+        time.sleep(0.3)  # an audio tick or more: sources placed by the engine have their position
+        log = p.send("sounds")
+        (OUT / "soundcheck_od.json").write_text(json.dumps(log, indent=1), "utf-8")
+        sounds = log["sounds"]
+        plays = [s for s in sounds if s["kind"] == "play"]
+        by_ch = {}
+        for s in plays:
+            by_ch.setdefault(s["channel"], []).append(s)
+        msgs = [s for s in sounds if s["kind"] == "message"]
+        if len(plays) != len(msgs):
+            fails.append(f"{case}: {len(msgs)} sound messages gave {len(plays)} plays, want one each")
+        # Message to sound start: BYOND starts it at once. OD loads the file, then the engine starts the source on
+        # its next audio update (30 a second).
+        msg_ms = {}
+        for s in msgs:
+            msg_ms.setdefault(s["channel"], []).append(s["ms"])
+        msg_frame = {}
+        for s in msgs:
+            msg_frame.setdefault(s["channel"], []).append(s.get("frame"))
+        late, times = [], []
+        for s in plays:
+            sent = msg_ms.get(s["channel"]) or []
+            t = sent.pop(0) if sent else None
+            sent_frames = msg_frame.get(s["channel"]) or []
+            f0 = sent_frames.pop(0) if sent_frames else None
+            if t is None or s.get("start_ms") is None:
+                late.append(f"{s['channel']}:never")
+                continue
+            frames = s["start_frame"] - f0 if s.get("start_frame") is not None and f0 is not None else None
+            times.append(f"{s['channel']}:{s['ms'] - t:.0f}+{s['start_ms'] - s['ms']:.0f}({frames}f)")
+            # Late in ms and in client frames: other work on the machine makes frames long, so ms alone failed
+            # under load (HARNESS-5: 101 ms in 2 frames). A sound that waits for something starts frames later.
+            if s["start_ms"] - t > 100 and (frames is None or frames > SOUND_START_FRAMES):
+                late.append(f"{s['channel']}:{s['start_ms'] - t:.0f}ms/{frames}f")
+        print(f"  {case}: message to play + play to start, ms: {' '.join(times)}", flush=True)
+        if late:
+            fails.append(f"{case}: sounds started late (channel:ms/frames from message, want < 100 ms or at most "
+                         f"{SOUND_START_FRAMES} frames): {', '.join(late)}")
+        if log["listener"]["hrtf"]:
+            fails.append(f"{case}: HRTF on, BYOND (FMOD Ex) pans without it")
+
+        def al(s):
+            return s["al"] or s["al_start"] or {}
+
+        for ch in range(101, 109):
+            s = (by_ch.get(ch) or [None])[0]
+            if not s:
+                fails.append(f"{case}: no play on channel {ch}")
+                continue
+            a = al(s)
+            if a.get("channels") == 2 and a.get("spatialize") != 1:
+                fails.append(f"{case}: ch {ch} stereo file not spatialized (AL_SOURCE_SPATIALIZE_SOFT "
+                             f"{a.get('spatialize')}): OpenAL plays it with no position or distance gain")
+            if a.get("aux") or a.get("send_gain"):
+                fails.append(f"{case}: ch {ch} reverb send {a.get('send_gain')} (aux {a.get('aux')}), want none: "
+                             "echo Room -10000")
+            x, y, z, falloff = s["x"], s["y"], s["z"], s["falloff"] or 1
+            d = (x * x + y * y + z * z) ** 0.5
+            want_gain = falloff / max(d, falloff)
+            want_pan = x / d if d else 0
+            got_gain = a.get("distance_gain", -1)
+            got_pan = a.get("pan", -9)
+            if abs(got_gain - want_gain) > 0.03 * want_gain or abs(got_pan - want_pan) > 0.03:
+                fails.append(f"{case}: ch {ch} at x {x} y {y} z {z} falloff {falloff}: distance gain {got_gain:.3f}"
+                             f" pan {got_pan:+.3f}, want {want_gain:.3f} {want_pan:+.3f} (distance {a.get('distance', 0):.2f},"
+                             f" want {d:.2f})")
+            if abs(a.get("gain", 0) - 0.5) > 0.01:
+                fails.append(f"{case}: ch {ch} gain {a.get('gain')}, want 0.5 (volume 50)")
+        for ch, want in ((101, 32000 / 44100), (102, 55000 / 44100), (140, 2.0), (141, 2.0)):
+            s = (by_ch.get(ch) or [None])[0]
+            if s and abs(al(s).get("pitch", 0) - want) > 0.01:
+                fails.append(f"{case}: ch {ch} pitch {al(s).get('pitch')}, want {want:.3f}")
+        g = (by_ch.get(120) or [None])[0]
+        if g and (al(g).get("aux") or al(g).get("send_gain")):
+            fails.append(f"{case}: non-3D sound (ch 120) has a reverb send, want none")
+        r = (by_ch.get(121) or [None])[0]
+        if r and not (al(r).get("aux") and al(r).get("send_gain", 0) > 0.99):
+            fails.append(f"{case}: 3D sound with no echo (ch 121): send {al(r).get('send_gain')}, want the room reverb at 1")
+        twice = by_ch.get(130, [])
+        if len(twice) != 2 or not twice[1]["replaced"] or twice[0]["alive"]:
+            fails.append(f"{case}: ch 130 sent twice: {[(t['replaced'], t['alive']) for t in twice]}, want the second"
+                         " to replace the first")
+        upd = (by_ch.get(131) or [None])[0]
+        if not upd or not upd["alive"] or abs(al(upd).get("gain", 0) - 0.2) > 0.01:
+            fails.append(f"{case}: ch 131 after SOUND_UPDATE volume 20: alive {upd and upd['alive']}, gain "
+                         f"{upd and al(upd).get('gain')}, want playing at 0.2")
+        if not any(s["channel"] == 0 and s["file"].endswith("tone_stereo.wav") for s in plays):
+            fails.append(f"{case}: src << 'tone_stereo.wav' (a bare file, T77) did not play, want it played as "
+                         "sound(file)")
+        auto = (by_ch.get(0) or [None])[0]
+        if not auto or not auto["alive"]:
+            fails.append(f"{case}: the auto-channel sound stopped when channel 1 played (used "
+                         f"{auto and auto['channel_used']})")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+BLUR_SIZES = [0.6, 1.8, 2, 3, 5]
+
+
+def blur_edges(png):
+    """scenes/blurplane: {size: (10%-90% width of the white/black edges in map px, white level, black level)}"""
+    from PIL import Image
+    im = Image.open(png).convert("RGB")
+    w, h = im.size
+    px = im.load()
+    blue = [(x, y) for y in range(h) for x in range(w) if px[x, y] == (0, 0, 255)]
+    if not blue:
+        return {}
+    x0, y1 = min(p[0] for p in blue), max(p[1] for p in blue)
+    tile = max(p[0] for p in blue) - x0 + 1
+    out = {}
+    for k, size in enumerate(BLUR_SIZES):
+        cy = round(y1 + 1 - (2 * k + 0.5) * tile)
+        if cy < 0:
+            continue
+        lum = [sum(px[x, cy]) / 3 for x in range(w)]
+        widths = []
+        for b in range(2, 8):
+            edge = x0 + b * tile
+            seg = lum[edge - tile // 2:edge + tile // 2]
+            mn, mx = min(seg), max(seg)
+            if mx - mn < 1:
+                continue
+            norm = [(v - mn) / (mx - mn) for v in seg]
+            if seg[-1] < seg[0]:
+                norm = [1 - v for v in norm]
+            cross = []
+            for t in (0.1, 0.9):
+                cross.append(next((i - 1 + (t - norm[i - 1]) / (norm[i] - norm[i - 1])
+                                   for i in range(1, len(norm)) if norm[i - 1] < t <= norm[i]), None))
+            if None not in cross:
+                widths.append((cross[1] - cross[0]) * 32 / tile)
+        out[size] = (round(sum(widths) / len(widths), 2) if widths else None,
+                     round(max(lum[x0 + i * tile + tile // 2] for i in (2, 4, 6))),
+                     round(min(lum[x0 + i * tile + tile // 2] for i in (1, 3, 5))))
+    return out
+
+
+def run_blurplane(case, golden):
+    """T11 (TGMC pain: eye blur, a blur filter of size 0.6 to 3 on the game render plate). BYOND's blur is a Gaussian
+    with standard deviation `size` (scenes/blurplane, BYOND 516: the 10%-90% width of an edge is 2.5 to 2.6 times
+    the size from size 1 up, in map px, at zoom 1 and 3). OD used a box of 2 * size + 1 px: narrower edges (size 5:
+    8.7 px, BYOND 12.7), and for a size that is not a whole number fewer samples than the divisor, so the plane lost
+    alpha (0.6: white 233 over grey, 1.8: 224). TGMC's plate then let the black under it through: the view 25 %
+    darker at eye_blurry 2 (tour looks_eyeblur_2)."""
+    golden_file = HERE / "golden" / f"client_{case}.json"
+    if golden:
+        odh("scene", case, 420, 420, "--wait", 3)
+        golden_file.write_text(json.dumps(blur_edges(OUT / f"scene_{case}_by.png"), indent=1), "utf-8")
+    else:
+        odh("scene", case, 420, 420, "--od-only", "--wait", 2, "--shot")
+    want = {float(k): v for k, v in json.loads(golden_file.read_text("utf-8")).items()}
+    got = blur_edges(OUT / f"scene_{case}_od.png")
+    print(f"  {case}: size: (width map px, white, black) OD {got}")
+    fails = []
+    for size, (width, white, black) in want.items():
+        g = got.get(size)
+        if not g or g[0] is None:
+            fails.append(f"{case}: size {size}: no edge found ({g})")
+        elif abs(g[0] - width) > max(0.5, 0.15 * width) or abs(g[1] - white) > 3 or abs(g[2] - black) > 3:
+            fails.append(f"{case}: size {size}: edge {g[0]} map px, white {g[1]}, black {g[2]}; BYOND {width}, "
+                         f"{white}, {black}")
+    return fails
+
+
+def run_bugreport(case, golden):
+    """In-game bug report (MISC-17). .bugreport writes screenshot.png (the window's size), state.txt (commit, mob
+    place, planes, screen objects) and, with the test switch, url.txt in place of the browser (no browser, folder
+    window or clipboard in tests). The URL is short, for the right repo, with a body that decodes; nothing in it
+    or the files has the user name, the machine name, a drive path or an IP address. In 10 s after it: a .bugreport
+    the server sends is refused, Ctrl+Shift+F12 and the title bar menu entry run the report (and are held back by
+    the 10 s limit). A game macro on Ctrl+Shift+F12 wins over the client's key."""
+    import shutil
+    from urllib.parse import urlparse, parse_qs
+    from PIL import Image
+    from probe import USER_DATA
+    p = Probe("odprobe")
+    events = SCENES / case / "events_od.txt"
+    reports = USER_DATA / slot_name("odbugreport")
+    shutil.rmtree(reports, ignore_errors=True)
+    odh("scene", case, 640, 480, "--od-only", "--wait", 0)
+    fails = []
+
+    def wait_for(get, what, timeout=5):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            got = get()
+            if got:
+                return got
+            time.sleep(0.05)
+        fails.append(f"{case}: {what}")
+        return None
+
+    def events_has(text):
+        return lambda: events.exists() and text in events.read_text("utf-8", "replace")
+
+    try:
+        p.wait_ready()
+        if not wait_for(events_has("login"), "no login"):
+            return fails
+        p.set_cvar("opendream.bug_report_test", "true")
+        p.set_cvar("opendream.bug_report_dir", slot_name("odbugreport"))
+        title = "Test title & #1 café"
+        p.command(f".bugreport {title}")
+        folder = wait_for(lambda: next((d for d in reports.glob("*") if (d / "url.txt").exists()), None),
+                          "no report folder with url.txt")
+        if not folder:
+            return fails
+        state_text = (folder / "state.txt").read_text("utf-8")
+        url = (folder / "url.txt").read_text("utf-8")
+        state = json.loads(state_text)
+        with Image.open(folder / "screenshot.png") as im:
+            size, colours = f"{im.width}x{im.height}", len(im.convert("RGB").getcolors(1 << 16) or [])
+        if size != state["window"]["size"] or colours < 2:
+            fails.append(f"{case}: screenshot {size} with {colours} colours, window {state['window']['size']}")
+        place = state["mob"]["place"] or {}
+        if (place.get("x"), place.get("y"), place.get("z")) != (5, 8, 1) or state["mob"]["type"] != "/mob/walker":
+            fails.append(f"{case}: mob {state['mob']}, want /mob/walker at 5,8,1")
+        if not state["od_commit"] or state["od_commit"] != state["server_od_commit"] or state["title"] != title:
+            fails.append(f"{case}: commit {state['od_commit']} server {state['server_od_commit']} title {state['title']}")
+        if state["game"] != "Bug Report Scene: café & #1":
+            fails.append(f"{case}: game {state['game']!r}")
+        if [pm["plane"] for pm in state["plane_masters"]] != [0] or \
+                not any(s["name"] == "hud button" for s in state["screen_objects"]):
+            fails.append(f"{case}: planes {state['plane_masters']} screen {state['screen_objects']}")
+        if "output_lines" in state:
+            fails.append(f"{case}: output lines in the state with the cvar off")
+        q = parse_qs(urlparse(url).query)
+        body = q.get("body", [""])[0]
+        if not url.startswith("https://github.com/Arturlang/OpenDream/issues/new?") or len(url) >= 6000 or \
+                q.get("title") != [title] or "Mob: `/mob/walker` at 5,8,1" not in body or \
+                "Game: Bug Report Scene: café & #1" not in body or "Press Ctrl+V here" not in body:
+            fails.append(f"{case}: url ({len(url)} chars) {url[:300]}")
+        # The repo name is the user's choice; the query is what the report adds
+        private = [x for x in (os.environ.get("USERNAME"), os.environ.get("COMPUTERNAME")) if x]
+        for name, text in (("state.txt", state_text), ("url", urlparse(url).query + body)):
+            hits = [x for x in private if x.lower() in text.lower()]
+            hits += re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b|(?<![A-Za-z])[A-Za-z]:[\\/]|/home/|Users[\\/]", text)
+            if hits:
+                fails.append(f"{case}: {name} has private text: {hits[:5]}")
+
+        def counts(made, refused, held, what):
+            want = {"made": made, "refused": refused, "held": held}
+            wait_for(lambda: p.send("bugreports") == want, f"{what}: {p.send('bugreports')}")
+
+        # In the 10 s after: the server's .bugreport is refused; the key and the menu reach the report and wait
+        p.command("server-bugreport")
+        counts(1, 1, 0, "a server-sent .bugreport was not refused")
+        r = p.send("keycombo", "F12", "ctrl", "shift")
+        counts(1, 1, 1, f"Ctrl+Shift+F12 did not reach the report ({r})")
+        items = p.send("sysmenu")["items"]
+        if "Report a bug..." not in items:
+            fails.append(f"{case}: title bar menu entries {items}")
+        elif not p.send("sysmenu_select", "Report a bug...")["sent"]:
+            fails.append(f"{case}: WM_SYSCOMMAND not sent")
+        else:
+            counts(1, 1, 2, "the title bar menu entry did not reach the report")
+        if len([d for d in reports.glob("*") if d.is_dir()]) != 1:
+            fails.append(f"{case}: more than one report in 10 s: {[d.name for d in reports.glob('*')]}")
+
+        # The game's own macro on the key wins
+        p.command("bind-bugkey")
+        wait_for(events_has("bound Ctrl+Shift+F12"), "the game macro was not made")
+        r = p.send("keycombo", "F12", "ctrl", "shift")
+        wait_for(events_has("game macro Ctrl+Shift+F12"), f"the game macro did not run ({r})")
+        if r.get("handled") or p.send("bugreports")["held"] != 2:
+            fails.append(f"{case}: the client took the key from the game macro ({r}, {p.send('bugreports')})")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": run_sharedparticles, "hiddenbrowser": run_hiddenbrowser, "outlinelag": run_outlinelag, "holoscan": run_holoscan,
+         "particlecolor": run_particlecolor, "xenofx": run_xenofx, "screech": run_screech, "radialblur": run_radialblur, "turfshake": run_turfshake, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim,
+         "zoomnormal": run_zoomnormal, "popupplanes": run_popupplanes, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
+         "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
+         "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick,
+         "decalflicker": run_decalflicker, "hudflash": run_hudflash, "charpreview": run_charpreview, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall,
+         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
+         "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
+         "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
+         "turfflip": run_turfflip, "sidebounds": run_sidebounds, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
+         "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus,
+         "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
+         "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
+         "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "ktshadow": run_ktshadow, "mugshot": run_mugshot,
+         "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar,
+         "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
-         "coldglide": run_coldglide, "screendel": run_screendel}
+         "coldglide": run_coldglide, "agentswap": run_agentswap, "madeicon": run_madeicon, "netstorm": run_netstorm, "stormdraw": run_stormdraw, "rejoin": run_rejoin, "screendel": run_screendel, "bugreport": run_bugreport,
+         "clientlog": run_clientlog, "mobdraw": run_mobdraw, "fontface": run_fontface, "boldtext": run_boldtext, "mapzoom": run_mapzoom, "playonce": run_playonce, "mirage": run_mirage, "kingbeam": run_kingbeam}
+
+
+# Cases that get a new client, not one that was on another scene's server. slowball was here until MISC-13 was
+# gone (its first glide after a change of server jumped a tile; the animate() came before its start look, as MISC-19).
+# mapzoom: a client from another scene keeps the world icon size, so the skin icon-size read before it comes (a
+# black map) does not show.
+FRESH_CLIENT = {"mapzoom"}
 
 sys.path.insert(0, str(HERE))
 import shuttle_cases  # noqa: E402
@@ -2031,23 +6145,62 @@ def main(a):
     golden = "--golden" in a
     names = [x for x in a if not x.startswith("--")] or list(CASES)
     failed = 0
+    timing = "--timing" in a
+    total, subtotal = {}, {}
+    t_all = time.time()
+    # --no-prestart: each server starts when its case asks (as before; to compare)
+    if not golden and "--no-prestart" not in a:
+        try:
+            RUN["plan"] = json.loads(PLAN_FILE.read_text("utf-8"))
+        except (OSError, ValueError):
+            pass
     try:
-        for name in names:
+        for i, name in enumerate(names):
+            if RUN["prestart"]:
+                RUN["prestart"].wait(60)  # its state is written before the next scene starts
+                RUN["prestart"] = None
+            RUN.update(case=name, next=names[i + 1] if i + 1 < len(names) else None, first=True)
             t0 = time.time()
+            TIMES.clear()
+            SUBTIMES.clear()
             try:
-                fails = CASES[name](name, golden)
+                if name in FRESH_CLIENT:
+                    odh("stop", "scene")
+                fails = CASES[name](name, golden) or []  # a case with no return passed
             except Exception as e:  # noqa: BLE001 - report and go on with the next case
                 fails = [f"{name}: {type(e).__name__}: {str(e)[:300]}"]
-            print(f"{'FAIL' if fails else 'PASS'} {name} ({time.time() - t0:.0f}s)")
+            dt = time.time() - t0
+            print(f"{'FAIL' if fails else 'PASS'} {name} ({dt:.0f}s)")
             for f in fails:
                 print("  " + f)
+            if timing:
+                print(timing_line(dt), flush=True)
+                for k, v in TIMES.items():
+                    total[k] = total.get(k, 0) + v
+                for k, v in SUBTIMES.items():
+                    subtotal[k] = subtotal.get(k, 0) + v
+                total["all"] = total.get("all", 0) + dt
             failed += bool(fails)
     finally:
+        RUN["case"] = None
+        if RUN["prestart"]:
+            RUN["prestart"].wait(60)
         try:
             odh("stop", "scene")
         except RuntimeError:
             pass
-    print(f"{len(names) - failed}/{len(names)} pass")
+        if not golden:
+            try:
+                plan = json.loads(PLAN_FILE.read_text("utf-8"))
+            except (OSError, ValueError):
+                plan = {}
+            PLAN_FILE.write_text(json.dumps({**plan, **RUN["new_plan"]}, indent=0), "utf-8")
+    if timing:
+        rest = total.get("all", 0) - sum(v for k, v in total.items() if k != "all")
+        print("TIMING TOTAL " + ", ".join(f"{k} {v:.0f}" for k, v in sorted(total.items(), key=lambda kv: -kv[1]))
+              + f", other {rest:.0f}")
+        print("TIMING PARTS " + ", ".join(f"{k} {v:.0f}" for k, v in sorted(subtotal.items(), key=lambda kv: -kv[1])))
+    print(f"{len(names) - failed}/{len(names)} pass ({time.time() - t_all:.0f}s)")
     return 1 if failed else 0
 
 

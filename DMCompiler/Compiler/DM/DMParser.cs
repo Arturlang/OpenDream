@@ -252,7 +252,7 @@ namespace DMCompiler.Compiler.DM {
                 Whitespace();
 
                 // Proc return type
-                var types = AsComplexTypes();
+                var types = AsComplexTypes(procReturn: true);
 
                 DMASTProcBlockInner? procBlock = ProcBlock();
                 if (procBlock is null) {
@@ -1490,6 +1490,8 @@ namespace DMCompiler.Compiler.DM {
                     switchCases.Add(switchCase);
                 Newline();
                 Whitespace();
+                while (Newline()) // After "}" and spaces, as in Delimiter()
+                    Whitespace();
                 switchCase = SwitchCase(out empty);
             }
 
@@ -2198,7 +2200,7 @@ namespace DMCompiler.Compiler.DM {
 
             if (Check(PlusMinusTypes)) {
                 Whitespace();
-                DMASTExpression? expression = ExpressionSign();
+                DMASTExpression? expression = ExpressionUnary(isTernaryB); // -*p, -!x
                 RequireExpression(ref expression);
 
                 if (token.Type == TokenType.DM_Minus) {
@@ -2206,7 +2208,8 @@ namespace DMCompiler.Compiler.DM {
                         case DMASTConstantInteger integer:
                             return new DMASTConstantInteger(token.Location, -integer.Value);
                         case DMASTConstantFloat constantFloat:
-                            return new DMASTConstantFloat(token.Location, -constantFloat.Value);
+                            // A NaN keeps its sign, as BYOND (-1.#IND is "NaN")
+                            return new DMASTConstantFloat(token.Location, float.IsNaN(constantFloat.Value) ? constantFloat.Value : -constantFloat.Value);
                         default:
                             return new DMASTNegate(token.Location, expression);
                     }
@@ -2812,7 +2815,7 @@ namespace DMCompiler.Compiler.DM {
         /// <summary>
         /// AsTypes(), but can handle more complex types such as type paths
         /// </summary>
-        private DMComplexValueType? AsComplexTypes() {
+        private DMComplexValueType? AsComplexTypes(bool procReturn = false) {
             if (!AsTypesStart(out var parenthetical))
                 return null;
             if (parenthetical && Check(TokenType.DM_RightParenthesis)) // as ()
@@ -2823,7 +2826,7 @@ namespace DMCompiler.Compiler.DM {
 
             do {
                 Whitespace();
-                type |= SingleAsType(out var pathType, allowPath: true);
+                type |= SingleAsType(out var pathType, allowPath: true, procReturn);
                 Whitespace();
 
                 if (pathType != null) {
@@ -2854,7 +2857,7 @@ namespace DMCompiler.Compiler.DM {
             return false;
         }
 
-        private DMValueType SingleAsType(out DreamPath? path, bool allowPath = false) {
+        private DMValueType SingleAsType(out DreamPath? path, bool allowPath = false, bool procReturn = false) {
             Token typeToken = Current();
 
             if (!Check(new[] { TokenType.DM_Identifier, TokenType.DM_Null })) {
@@ -2893,6 +2896,11 @@ namespace DMCompiler.Compiler.DM {
                 case "opendream_unsupported": return DMValueType.Unsupported;
                 case "opendream_compiletimereadonly": return DMValueType.CompiletimeReadonly;
                 case "opendream_noconstfold": return DMValueType.NoConstFold;
+                // BYOND 516 also takes these after a proc's arguments ("proc/f() as list"). They do nothing at run time.
+                case "list" when procReturn: path = DreamPath.List; return DMValueType.Path;
+                case "atom" when procReturn: path = DreamPath.Atom; return DMValueType.Path;
+                case "movable" when procReturn: path = DreamPath.Movable; return DMValueType.Path;
+                case "key" or "password" when procReturn: return DMValueType.Text;
                 default:
                     Emit(WarningCode.BadToken, typeToken.Location, $"Invalid value type '{typeToken.Text}'");
                     return 0;
@@ -2901,7 +2909,8 @@ namespace DMCompiler.Compiler.DM {
 
         private bool Delimiter() {
             bool hasDelimiter = false;
-            while (Check(TokenType.DM_Semicolon) || Newline()) {
+            // The lexer puts a newline after "}": "{ ... }  // comment" gives newline, whitespace, newline
+            while (Check(TokenType.DM_Semicolon) || Newline() || (hasDelimiter && Check(TokenType.DM_Whitespace))) {
                 hasDelimiter = true;
             }
 

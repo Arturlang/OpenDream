@@ -54,6 +54,7 @@ public sealed partial class AtomManager {
         "mouse_drop_zone",
         "mouse_over_pointer",
         "vis_flags",
+        "animate_movement",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>Atom vars that are kept on the appearance</summary>
@@ -129,16 +130,18 @@ public sealed partial class AtomManager {
         if (filterType == _objectTree.Atom) // Filtering by /atom is the same as no filter
             filterType = null;
 
-        // Movables are newest first, as in BYOND. A /atom/movable filter also takes mobs.
+        // Movables go by their ref id, lowest first, as in BYOND: oldest first, and a new atom can take the id of a
+        // deleted one (scenes measured: m1..m6 made, m2 and m4 deleted, m7 and m8 made: m1 m8 m3 m7 m5 m6).
+        // A /atom/movable filter also takes mobs.
         if (filterType == null || filterType.IsSubtypeOf(_objectTree.Mob) || _objectTree.Mob.IsSubtypeOf(filterType)) {
-            foreach (var mob in System.Linq.Enumerable.Reverse(_refManager.EnumerateType(RefType.DreamObjectMob))) {
+            foreach (var mob in _refManager.EnumerateType(RefType.DreamObjectMob)) {
                 if (filterType == null || mob.IsSubtypeOf(filterType))
                     yield return (DreamObjectMob)mob;
             }
         }
 
         if (filterType?.IsSubtypeOf(_objectTree.Movable) != false) {
-            foreach (var movable in System.Linq.Enumerable.Reverse(_refManager.EnumerateType(RefType.DreamObjectMovable))) {
+            foreach (var movable in _refManager.EnumerateType(RefType.DreamObjectMovable)) {
                 if (filterType == null || movable.IsSubtypeOf(filterType))
                     yield return (DreamObjectMovable)movable;
             }
@@ -211,6 +214,37 @@ public sealed partial class AtomManager {
         return AppearanceVars.Contains(name);
     }
 
+    // How BYOND 516 stores numbers set to appearance vars (parity vars suite, PARITY-11): the value is cut to a
+    // whole number, then kept in its field's range. Text, null, lists and NaN are 0.
+    private static double WholeOrZero(DreamValue value) =>
+        value.TryGetValueAsFloat(out var f) && !float.IsNaN(f) ? Math.Truncate((double)f) : 0;
+
+    /// <summary>pixel_x/y/w/z, icon_w/z, maptext_x/y: -32767 to 32767</summary>
+    private static int Offset16(DreamValue value) => (int)Math.Clamp(WholeOrZero(value), -32767, 32767);
+
+    /// <summary>color = list(color text): that color, alpha included (BYOND 516)</summary>
+    private static bool TryListAsColorText(DreamList list, [NotNullWhen(true)] out string? color) {
+        color = null;
+        if (list.GetLength() != 1)
+            return false;
+
+        using var item = list.GetValue(new DreamValue(1));
+        if (!item.TryGetValueAsString(out var text) || !ColorHelpers.TryParseColor(text, out _))
+            return false;
+
+        color = text;
+        return true;
+    }
+
+    /// <summary>maptext_width/height: 1 to 65535; 0, under 0 or not a number is 32</summary>
+    private static int MaptextSize(DreamValue value) {
+        var whole = WholeOrZero(value);
+        return whole < 1 ? 32 : (int)Math.Min(whole, 65535);
+    }
+
+    /// <summary>Clamped to [min, max]</summary>
+    public static int ClampedWhole(DreamValue value, int min, int max) => (int)Math.Clamp(WholeOrZero(value), min, max);
+
     public void SetAppearanceVar(MutableAppearance appearance, string varName, DreamValue value) {
         switch (varName) {
             case "name":
@@ -244,31 +278,38 @@ public sealed partial class AtomManager {
                 appearance.Direction = (AtomDirection)dir;
                 break;
             case "pixel_x":
-                value.TryGetValueAsInteger(out appearance.PixelOffset.X);
+                appearance.PixelOffset.X = Offset16(value);
                 break;
             case "pixel_y":
-                value.TryGetValueAsInteger(out appearance.PixelOffset.Y);
+                appearance.PixelOffset.Y = Offset16(value);
                 break;
             case "pixel_w":
-                value.TryGetValueAsInteger(out appearance.PixelOffset2.X);
+                appearance.PixelOffset2.X = Offset16(value);
                 break;
             case "pixel_z":
-                value.TryGetValueAsInteger(out appearance.PixelOffset2.Y);
+                appearance.PixelOffset2.Y = Offset16(value);
                 break;
             case "icon_w":
-                value.TryGetValueAsInteger(out appearance.IconOffset.X);
+                appearance.IconOffset.X = Offset16(value);
                 break;
             case "icon_z":
-                value.TryGetValueAsInteger(out appearance.IconOffset.Y);
+                appearance.IconOffset.Y = Offset16(value);
                 break;
             case "color":
                 if(value.TryGetValueAsDreamList(out var list)) {
+                    if (TryListAsColorText(list, out var listColor)) {
+                        appearance.SetColor(listColor);
+                        break;
+                    }
+
                     if(DreamProcNativeHelpers.TryParseColorMatrix(list, out var matrix)) {
                         appearance.SetColor(in matrix);
                         break;
                     }
 
-                    throw new ArgumentException($"Cannot set appearance's color to {value}");
+                    // A list of another length is no color, not an error (BYOND 516)
+                    appearance.SetColor(ColorMatrix.Identity);
+                    break;
                 }
 
                 value.TryGetValueAsString(out var colorString);
@@ -287,21 +328,26 @@ public sealed partial class AtomManager {
                 // Any true value is opaque
                 appearance.Opacity = value.IsTruthy();
                 break;
-            case "mouse_opacity":
-                //TODO figure out the weird inconsistencies with this being internally clamped
-                value.TryGetValueAsInteger(out var mouseOpacity);
-                appearance.MouseOpacity = (MouseOpacity)mouseOpacity;
+            case "mouse_opacity": {
+                // A byte (under 0 wraps, over 255 is 255), then the low 2 bits: 4 is 0, -1 is 3
+                var whole = WholeOrZero(value);
+                int mouseOpacity = whole < 0 ? (byte)(sbyte)Math.Max(whole, -128) : (int)Math.Min(whole, 255);
+                appearance.MouseOpacity = (MouseOpacity)(mouseOpacity & 3);
                 break;
+            }
             case "plane":
-                value.TryGetValueAsInteger(out appearance.Plane);
+                // A 16-bit number that wraps: 32768 is -32768, 65536 is 0; +inf is -1, -inf is 1
+                if (value.TryGetValueAsFloat(out var planeFloat) && float.IsInfinity(planeFloat))
+                    appearance.Plane = planeFloat > 0 ? -1 : 1;
+                else
+                    appearance.Plane = (short)(long)WholeOrZero(value);
                 break;
             case "blend_mode":
-                value.TryGetValueAsInteger(out int blendMode);
-                appearance.BlendMode = Enum.IsDefined((BlendMode)blendMode) ? (BlendMode)blendMode : BlendMode.Default;
+                appearance.BlendMode = (BlendMode)ClampedWhole(value, 0, 255);
                 break;
             case "appearance_flags":
-                value.TryGetValueAsInteger(out int flagsVar);
-                appearance.AppearanceFlags = (AppearanceFlags) flagsVar;
+                // 0 to 65535, then only the 12 flag bits
+                appearance.AppearanceFlags = (AppearanceFlags)(ClampedWhole(value, 0, 65535) & 4095);
                 break;
             case "alpha":
                 value.TryGetValueAsFloat(out float floatAlpha);
@@ -355,16 +401,16 @@ public sealed partial class AtomManager {
                     value.TryGetValueAsString(out appearance.Maptext);
                 break;
             case "maptext_height":
-                value.TryGetValueAsInteger(out appearance.MaptextSize.Y);
+                appearance.MaptextSize.Y = MaptextSize(value);
                 break;
             case "maptext_width":
-                value.TryGetValueAsInteger(out appearance.MaptextSize.X);
+                appearance.MaptextSize.X = MaptextSize(value);
                 break;
             case "maptext_x":
-                value.TryGetValueAsInteger(out appearance.MaptextOffset.X);
+                appearance.MaptextOffset.X = Offset16(value);
                 break;
             case "maptext_y":
-                value.TryGetValueAsInteger(out appearance.MaptextOffset.Y);
+                appearance.MaptextOffset.Y = Offset16(value);
                 break;
             case "mouse_drag_pointer":
                 value.TryGetValueAsInteger(out appearance.MouseDragPointer);
@@ -373,9 +419,14 @@ public sealed partial class AtomManager {
                 value.TryGetValueAsInteger(out appearance.MouseDropPointer);
                 break;
             case "vis_flags":
-                value.TryGetValueAsInteger(out var visFlags);
-                appearance.VisFlags = (VisFlags)visFlags;
+                appearance.VisFlags = (VisFlags)ClampedWhole(value, 0, 65535);
                 break;
+            case "animate_movement": {
+                // 0 to 3 (NO_STEPS .. SYNC_STEPS); anything else is 0
+                var animate = WholeOrZero(value);
+                appearance.AnimateMovement = animate is >= 0 and <= 3 ? (int)animate : 0;
+                break;
+            }
             case "mouse_drop_zone":
                 appearance.MouseDropZone = value.IsTruthy();
                 break;
@@ -432,10 +483,84 @@ public sealed partial class AtomManager {
         return true;
     }
 
-    //TODO THIS IS A SUPER NASTY HACK
+    /// <summary>
+    /// A var of a mutable appearance. The plain vars are read here: an immutable copy for each read was most of the
+    /// garbage of image var reads. The others (color, transform, lists) still go through a copy.
+    /// </summary>
     [MustDisposeResource]
     public DreamValue GetAppearanceVar(MutableAppearance appearance, string varName) {
-        return GetAppearanceVar(new ImmutableAppearance(appearance, null), varName);
+        switch (varName) {
+            case "name":
+                return appearance.Name != null ? new(appearance.Name) : DreamValue.Null;
+            case "desc":
+                return appearance.Desc != null ? new(appearance.Desc) : DreamValue.Null;
+            case "icon":
+                if (appearance.Icon == null || !_resourceManager.TryLoadResource(appearance.Icon.Value, out var iconResource))
+                    return DreamValue.Null;
+                return new(iconResource);
+            case "icon_state":
+                return appearance.IconState != null ? new(appearance.IconState) : DreamValue.Null;
+            case "dir":
+                return new((int) appearance.Direction);
+            case "pixel_x":
+                return new(appearance.PixelOffset.X);
+            case "pixel_y":
+                return new(appearance.PixelOffset.Y);
+            case "pixel_w":
+                return new(appearance.PixelOffset2.X);
+            case "pixel_z":
+                return new(appearance.PixelOffset2.Y);
+            case "icon_w":
+                return new(appearance.IconOffset.X);
+            case "icon_z":
+                return new(appearance.IconOffset.Y);
+            case "layer":
+                return new(appearance.Layer);
+            case "invisibility":
+                return new(appearance.Invisibility);
+            case "opacity":
+                return appearance.Opacity ? DreamValue.True : DreamValue.False;
+            case "mouse_opacity":
+                return new((int)appearance.MouseOpacity);
+            case "plane":
+                return new(appearance.Plane);
+            case "blend_mode":
+                return new((int) appearance.BlendMode);
+            case "appearance_flags":
+                return new((int) appearance.AppearanceFlags);
+            case "alpha":
+                return new(appearance.Alpha);
+            case "glide_size":
+                return new(appearance.GlideSize);
+            case "render_source":
+                return appearance.RenderSource != null ? new DreamValue(appearance.RenderSource) : DreamValue.Null;
+            case "render_target":
+                return appearance.RenderTarget != null ? new DreamValue(appearance.RenderTarget) : DreamValue.Null;
+            case "maptext":
+                return appearance.Maptext != null ? new DreamValue(appearance.Maptext) : DreamValue.Null;
+            case "maptext_height":
+                return new(appearance.MaptextSize.Y);
+            case "maptext_width":
+                return new(appearance.MaptextSize.X);
+            case "maptext_x":
+                return new(appearance.MaptextOffset.X);
+            case "maptext_y":
+                return new(appearance.MaptextOffset.Y);
+            case "mouse_drag_pointer":
+                return new(appearance.MouseDragPointer);
+            case "mouse_drop_pointer":
+                return new(appearance.MouseDropPointer);
+            case "vis_flags":
+                return new((int)appearance.VisFlags);
+            case "animate_movement":
+                return new(appearance.AnimateMovement);
+            case "mouse_drop_zone":
+                return appearance.MouseDropZone ? DreamValue.True : DreamValue.False;
+            case "mouse_over_pointer":
+                return new(appearance.MouseOverPointer);
+            default:
+                return GetAppearanceVar(new ImmutableAppearance(appearance, null), varName);
+        }
     }
 
     [MustDisposeResource]
@@ -485,7 +610,10 @@ public sealed partial class AtomManager {
                     return DreamValue.Null;
                 }
 
-                return new DreamValue(appearance.Color.ToHexNoAlpha().ToLower()); // BYOND quirk, does not return the alpha channel for some reason.
+                // No alpha part (BYOND). Each part rounds to the nearest byte: 0.5 is 0x80 (BYOND 516)
+                var c = appearance.Color;
+                static int Byte(float f) => Math.Clamp((int)MathF.Round(f * 255f, MidpointRounding.AwayFromZero), 0, 255);
+                return new DreamValue($"#{Byte(c.R):x2}{Byte(c.G):x2}{Byte(c.B):x2}");
             case "layer":
                 return new(appearance.Layer);
             case "invisibility":
@@ -537,6 +665,8 @@ public sealed partial class AtomManager {
                 return new(appearance.MouseDropPointer);
             case "vis_flags":
                 return new((int)appearance.VisFlags);
+            case "animate_movement":
+                return new(appearance.AnimateMovement);
             case "mouse_drop_zone":
                 return appearance.MouseDropZone ? DreamValue.True : DreamValue.False;
             case "mouse_over_pointer":
@@ -589,6 +719,7 @@ public sealed partial class AtomManager {
             DreamObjectImage image => image.IsMutableAppearance
                 ? AppearanceSystem?.AddAppearance(image.MutableAppearance!, registerAppearance: false) ?? new ImmutableAppearance(image.MutableAppearance!, null)
                 : image.Appearance!,
+            DreamObjectClient client when client.GetOrCreatePixelSprite()?.Appearance is { } pixelAppearance => pixelAppearance,
             _ => throw new Exception($"Cannot get appearance of {atom}")
         };
     }
@@ -691,8 +822,13 @@ public sealed partial class AtomManager {
             targetComponent = movable.SpriteComponent;
             appearance = MustGetAppearance(atom).ToMutable();
         } else if (atom is DreamObjectImage { IsMutableAppearance: false } image) {
+            // An image animated before a client shows it (TGMC's order copies flash, then go into client.images):
+            // the client runs the animation from now, as BYOND. So it needs its entity now.
+            if (image.SpriteComponent == null && DMISpriteSystem != null)
+                image.GetOrCreateEntity();
+
             if (image.SpriteComponent == null) {
-                // No entity means no client can see this image; just apply the end state.
+                // No sprite system (DM unit tests): the end state
                 using var endAppearance = MustGetAppearance(atom).ToMutable();
                 animate(endAppearance);
                 SetAtomAppearance(atom, endAppearance);
@@ -710,8 +846,16 @@ public sealed partial class AtomManager {
             //TODO: animate area appearance
             //area appearance should be an overlay on turfs, so could maybe get away with animating that?
         } else if (atom is DreamObjectClient client) {
-            return;
-            //TODO: animate client appearance
+            // client.pixel_x/y/w/z live in the appearance of the client's pixel entity (TGMC's scopes and binoculars)
+            if (client.GetOrCreatePixelSprite() is not { Appearance: { } pixelAppearance } pixelSprite) {
+                using var endAppearance = MutableAppearance.Get();
+                animate(endAppearance);
+                return;
+            }
+
+            targetEntity = client.PixelEntity;
+            targetComponent = pixelSprite;
+            appearance = pixelAppearance.ToMutable();
         } else if (atom is DreamObjectFilter filter) {
             return;
             //TODO: animate filters
@@ -725,19 +869,24 @@ public sealed partial class AtomManager {
         // A sprite's new appearance is registered at the end of the tick; register this one now to send its id
         if (newSequence && targetComponent is not null && AppearanceSystem?.AddAppearance(MustGetAppearance(atom)).TryGetId(out var startId) is true)
             startAppearanceId = startId;
+        else if (newSequence && atom is DreamObjectTurf startTurf && startTurf.Appearance.TryGetId(out var turfStartId))
+            startAppearanceId = turfStartId;
 
         animate(appearance);
 
         if(targetComponent is not null) {
             // Don't send the updated appearance to clients, they will animate it
-            DMISpriteSystem?.SetSpriteAppearance(new(targetEntity, targetComponent), appearance, dirty: false);
+            if (DMISpriteSystem != null)
+                DMISpriteSystem.SetSpriteAppearance(new(targetEntity, targetComponent), appearance, dirty: false);
+            else // No sprite system (DM unit tests): the end state still holds on the server
+                SetSpriteAppearance(new(targetEntity, targetComponent), appearance);
         } else if (atom is DreamObjectTurf turf) {
-            //TODO: turf appearances are just set to the end appearance, they do not get properly animated
+            // The turf holds the end look; the client animates that turf only, found by its place (T76)
             _dreamMapManager.SetTurfAppearance(turf, appearance);
             turfId = turf.Appearance.MustGetId();
-        } else if (atom is DreamObjectArea area) {
-            //fuck knows, this will trigger a bunch of turf updates to? idek
         }
+
+        (int X, int Y, int Z)? turfPos = atom is DreamObjectTurf placed ? (placed.X, placed.Y, placed.Z) : null;
 
         string? atomRef = null;
         if (command is not null) {
@@ -746,12 +895,15 @@ public sealed partial class AtomManager {
         }
 
         // Pass the EntityUid so ServerAppearanceSystem can PVS-filter the event.
-        AppearanceSystem?.Animate(targetEntity, appearance, duration, easing, loop, flags, delay, chainAnim, turfId, tag, command, atomRef, startAppearanceId);
+        AppearanceSystem?.Animate(targetEntity, appearance, duration, easing, loop, flags, delay, chainAnim, turfId, tag, command, atomRef, startAppearanceId, turfPos);
+        // Nothing keeps the copy (each use above makes an immutable one): back to the pool
+        appearance.Dispose();
     }
 
     public void StopAppearanceAnimation(DreamObject atom, string? tag) {
         EntityUid entity = EntityUid.Invalid;
         uint? turfId = null;
+        (int X, int Y, int Z)? turfPos = null;
 
         if (atom is DreamObjectMovable movable) {
             entity = movable.Entity;
@@ -761,13 +913,18 @@ public sealed partial class AtomManager {
             entity = image.Entity;
         } else if (atom is DreamObjectTurf turf) {
             turfId = turf.Appearance.MustGetId();
-        } else if (atom is DreamObjectArea or DreamObjectClient or DreamObjectFilter) {
+            turfPos = (turf.X, turf.Y, turf.Z);
+        } else if (atom is DreamObjectClient { PixelEntity: var pixelEntity }) {
+            if (pixelEntity == EntityUid.Invalid)
+                return;
+            entity = pixelEntity;
+        } else if (atom is DreamObjectArea or DreamObjectFilter) {
             return;
         } else {
             throw new ArgumentException($"Cannot stop appearance animation of {atom}");
         }
 
-        AppearanceSystem?.StopAnimation(entity, turfId, tag);
+        AppearanceSystem?.StopAnimation(entity, turfId, tag, turfPos);
     }
 
     public bool TryCreateAppearanceFrom(DreamValue value, [NotNullWhen(true)] out MutableAppearance? appearance) {
@@ -875,6 +1032,8 @@ public sealed partial class AtomManager {
 	    SetAppearanceVar(appearance, "mouse_drop_pointer", mouseDropPointer);
 	    SetAppearanceVar(appearance, "mouse_drop_zone", mouseDropZone);
         SetAppearanceVar(appearance, "vis_flags", visFlagsVar);
+        if (def.TryGetVariable("animate_movement", out var animateMovementVar)) // movables only
+            SetAppearanceVar(appearance, "animate_movement", animateMovementVar);
 
         if (def.TryGetVariable("transform", out var transformVar) && transformVar.TryGetValueAsDreamObject<DreamObjectMatrix>(out var transformMatrix)) {
             appearance.Transform = DreamObjectMatrix.MatrixToTransformFloatArray(transformMatrix);

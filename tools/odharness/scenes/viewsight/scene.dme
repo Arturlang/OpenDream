@@ -1,0 +1,3 @@
+// view() with a client center, usr, client.eye and mob.sight
+#include "skin.dmf"
+#include "scene.dm"

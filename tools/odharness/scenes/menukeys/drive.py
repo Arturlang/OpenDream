@@ -38,7 +38,7 @@ STEPS = {
     11: ("{DOWN}{RIGHT}{LEFT}", "Down, Right, Left"),
     12: ("{RIGHT}", "Right with nothing highlighted"),
     13: ("bg", "b, then g in the submenu (one verb)"),
-    14: ("ba", "b, then a in the submenu (a movement key: to the game)"),
+    14: ("ba", "b, then a in the submenu (two verbs)"),
     15: ("baa", "b, then a twice"),
     16: ("ba{ENTER}", "b, a, Enter"),
     17: ("b{ESC}", "b, Esc"),
@@ -61,8 +61,16 @@ STEPS = {
     33: ("{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}", "Down past the last entry"),
     34: ("{DOWN}{RIGHT}{DOWN}{DOWN}{DOWN}{DOWN}", "submenu: Down past the last verb"),
     35: ("{DOWN}{RIGHT}B", "submenu: upper case B"),
-    36: ("w", "a movement key goes to the game"),
+    36: ("w", "a movement key: the menu keeps it"),
     37: ("wb", "a movement key, then b"),
+    38: ("t", "t: no entry; the game's T macro does not run"),
+    39: ("{ESC}w", "Esc, then w: the game gets it again"),
+    # The mouse on an entry (OD only: {HOVERm:i} keeps the cursor on entry i of menu m). Windows: the menu under the
+    # mouse takes the keys (T31 again, 2026-12-06)
+    40: ("{HOVER0:1}{HOVER1:3}g", "mouse on plum's Gamma: g runs Gamma"),
+    41: ("{HOVER0:1}{HOVER1:3}a", "mouse on plum's Gamma: a highlights Alpha"),
+    42: ("{HOVER0:1}b", "mouse on plum (its verbs open): b goes to banana"),
+    43: ("{HOVER0:1}{HOVER1:0}{HOVER0:3}f", "mouse back from the verbs to floor: f opens floor's verbs"),
 }
 
 HELD = {"{UP}": 38, "{DOWN}": 40, "{LEFT}": 37, "{RIGHT}": 39}
@@ -159,8 +167,30 @@ def open_menu():
 
 
 def send(keys):
-    for part in re.split(r"(\{(?:UP|DOWN|LEFT|RIGHT)\})", keys):
+    for part in re.split(r"(\{(?:UP|DOWN|LEFT|RIGHT|HOVER\d:\d)\})", keys):
         if not part:
+            continue
+        if part.startswith("{HOVER"):
+            if ENGINE != "od":
+                fail("no hover steps on BYOND")
+            level, index = map(int, part[6:-1].split(":"))
+            # The menu lays out in the next frames (it moves from 0,0): ask until the mouse is on that entry twice in
+            # a row, some frames apart
+            t0, got, seen = time.time(), None, 0
+            time.sleep(0.15)
+            while time.time() - t0 < 3:
+                want = (menus()[level:level + 1] or [{"items": []}])[0]["items"]
+                try:
+                    got = probe.send("menuhover", level, index).get("hovered")
+                except ProbeError as e:
+                    got = str(e)
+                seen = seen + 1 if index < len(want) and got == want[index] else 0
+                if seen == 2:
+                    break
+                time.sleep(0.1)
+            else:
+                sys.exit(f"menuhover {level} {index}: the mouse is on {got!r}")
+            print(f"  hover {level}:{index} -> {json.dumps(menus())}", flush=True)
             continue
         if ENGINE == "od":
             try:
@@ -195,9 +225,11 @@ if not wait_for(lambda: re.search(r"^login$", events(), re.M), 20):
 POINT = map_point() if ENGINE != "od" else None
 for n in sorted(ONLY) if ONLY else list(STEPS):
     keys, what = STEPS[n]
+    # Only a "N ready" written after go.txt counts (one left in the file must not start the keys early)
+    start = len(events())
     (HERE / "go.tmp").write_text(str(n), "utf-8")
     (HERE / "go.tmp").replace(HERE / "go.txt")
-    if not wait_for(lambda: f"{n} ready" in events(), 5):
+    if not wait_for(lambda: re.search(rf"^{n} ready$", events()[start:], re.M), 5):
         sys.exit(f"step {n}: the scene did not take go.txt")
     if not open_menu():
         fail(f"step {n}: the menu did not open") if ENGINE != "od" else sys.exit(f"step {n}: the menu did not open")
@@ -210,6 +242,8 @@ for n in sorted(ONLY) if ONLY else list(STEPS):
     print(f"{n} menus={json.dumps(open_now)}", flush=True)
     print(f"{n} calls={json.dumps(calls(n))}", flush=True)
     print(f"{n} keys={json.dumps(game_keys(n))}", flush=True)
+    if ENGINE == "od":
+        probe.send("menuhover", "off")
     close_all()
     print(f"{n:2} {what:40} {keys!r:20} -> {json.dumps(open_now)} {calls(n)}", flush=True)
 print(f"done in {time.time() - t_all:.0f}s")

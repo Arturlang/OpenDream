@@ -63,6 +63,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
     [ViewVariables] public int MouseOverPointer;
     [ViewVariables] public int MouseDropPointer;
     [ViewVariables] public VisFlags VisFlags;
+    [ViewVariables] public int AnimateMovement = 1; // FORWARD_STEPS; NO_STEPS (0) does not glide
 
     /// <summary>
     /// Used by atoms to mark what mouse events are enabled. Doesn't mean anything outside the context of atoms.
@@ -154,6 +155,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         MouseOverPointer = appearance.MouseOverPointer;
         MouseDropPointer = appearance.MouseDropPointer;
         VisFlags = appearance.VisFlags;
+        AnimateMovement = appearance.AnimateMovement;
 
         Overlays.Clear();
         Underlays.Clear();
@@ -216,6 +218,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         if (MouseOverPointer != appearance.MouseOverPointer) return false;
         if (MouseDropPointer != appearance.MouseDropPointer) return false;
         if (VisFlags != appearance.VisFlags) return false;
+        if (AnimateMovement != appearance.AnimateMovement) return false;
 
         for (int i = 0; i < Filters.Count; i++) {
             if (appearance.Filters[i] != Filters[i]) return false;
@@ -312,6 +315,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         hashCode.Add(MouseOverPointer);
         hashCode.Add(MouseDropPointer);
         hashCode.Add(VisFlags);
+        hashCode.Add(AnimateMovement);
 
         foreach (var overlay in Overlays) {
             hashCode.Add(overlay.GetHashCode());
@@ -348,13 +352,23 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         // TODO: the BYOND compiler enforces valid colors *unless* it's a map edit, in which case an empty string is allowed
         ColorMatrix = ColorMatrix.Identity; // reset our color matrix if we had one
 
-        if (!ColorHelpers.TryParseColor(color, out Color)) {
+        bool parsed = ColorHelpers.TryParseColor(color, out Color);
+        if (!parsed) {
             Color = Color.White;
         }
 
         // The color's alpha is the alpha var, as in BYOND. Keeping it in Color too would apply it twice.
-        Alpha = (byte)Math.Round(Color.A * 255);
+        // Only a color that has an alpha part ("#rgba", "#rrggbbaa", "transparent") sets alpha; "#ff0000" or an
+        // invalid color keeps the alpha there is (BYOND 516, PARITY-13).
+        if (parsed && HasAlphaPart(color))
+            Alpha = (byte)Math.Round(Color.A * 255);
         Color = Color.WithAlpha(1f);
+    }
+
+    private static bool HasAlphaPart(string color) {
+        if (color.Length > 0 && color[0] == '#')
+            return color.Length is 5 or 9;
+        return color.Equals("transparent", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -493,6 +507,7 @@ public enum IconAppearanceProperty : byte {
         MouseOverPointer,
         MouseDropPointer,
         VisFlags,
+        AnimateMovement,
         Id,
         End
     }

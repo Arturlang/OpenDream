@@ -15,4 +15,13 @@
 	ASSERT(L.Join(";", 1, 0) == "1;2;3;4;5")
 	ASSERT(L.Join(";", -4, -2) == "2;3")
 
+	// All text: OD makes the result in one piece
+	var/list/T = list("a", "bc", "", "d")
+	ASSERT(T.Join("--") == "a--bc----d")
+	ASSERT(T.Join("--", 2, -1) == "bc--")
+	ASSERT(T.Join(null) == "abcd")
+	ASSERT(T.Join("") == "abcd")
+	ASSERT(T.Join(", ", 4) == "d")
+	ASSERT(jointext(list("x", "y", 3), "+") == "x+y+3")
+
 

@@ -1,0 +1,21 @@
+
+dmi = filedata("name=x.dmi;length=202;crc32=0x58bf80eb;encoding=base64",{"
+iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAYAAACzzX7wAAAAb3pUWHREZXNjcmlwdGlvbgAAeJxT
+VnBydff0U3Dx9eQqSy0qzszPU7BVMNEz4OIsz0wpyQBxuDgzUjPTM0rA7OKSxJJUBVsFpaLUFCUu
+zpTMomIFWwVDLs60osTcVAgbriYppzQVlyJlBVc/F7C9AE+uIyqtwpXrAAAAFklEQVR4nGP4z8Dw
+Hxmjcf9jiFBfAQBRFD/BaDC6RQAAAABJRU5ErkJggg==
+"})
+txt = filedata("name=a.txt;length=11;crc32=0x438ad992;encoding=base64",{"
+aGVsbG8gZmlsZQo=
+"})
+ogg = filedata("name=s.ogg;length=21;crc32=0x1b6a325f;encoding=base64",{"
+T2dnUy1mYWtlLXNvdW5kLWJ5dGVz
+"})
+list = list(filedata("name=x.dmi;length=202;crc32=0x58bf80eb;encoding=base64",{"
+iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAYAAACzzX7wAAAAb3pUWHREZXNjcmlwdGlvbgAAeJxT
+VnBydff0U3Dx9eQqSy0qzszPU7BVMNEz4OIsz0wpyQBxuDgzUjPTM0rA7OKSxJJUBVsFpaLUFCUu
+zpTMomIFWwVDLs60osTcVAgbriYppzQVlyJlBVc/F7C9AE+uIyqtwpXrAAAAFklEQVR4nGP4z8Dw
+Hxmjcf9jiFBfAQBRFD/BaDC6RQAAAABJRU5ErkJggg==
+"}),filedata("name=a.txt;length=11;crc32=0x438ad992;encoding=base64",{"
+aGVsbG8gZmlsZQo=
+"}))

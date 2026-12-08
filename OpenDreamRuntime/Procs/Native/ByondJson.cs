@@ -26,10 +26,32 @@ internal static class ByondJson {
         if (flags < 0)
             flags = 0;
 
-        var builder = new StringBuilder();
-        new Encoder(builder, (flags & PrettyPrint) != 0, (flags & EncodeStrict) != 0, state, new HashSet<IDreamList>()).Write(value, 0);
-        return builder.ToString();
+        // One builder and set are kept. An operator"" can call json_encode() again while one runs: that one makes new.
+        if (_encoding) {
+            var builder = new StringBuilder();
+            new Encoder(builder, (flags & PrettyPrint) != 0, (flags & EncodeStrict) != 0, state, new HashSet<IDreamList>()).Write(value, 0);
+            return builder.ToString();
+        }
+
+        _encoding = true;
+        var kept = _keptBuilder ??= new StringBuilder();
+        var open = _keptOpen ??= new HashSet<IDreamList>();
+        try {
+            kept.Clear();
+            open.Clear();
+            new Encoder(kept, (flags & PrettyPrint) != 0, (flags & EncodeStrict) != 0, state, open).Write(value, 0);
+            return kept.ToString();
+        } finally {
+            _encoding = false;
+            if (kept.Capacity > 1 << 16)
+                _keptBuilder = null;
+            open.Clear();
+        }
     }
+
+    [ThreadStatic] private static bool _encoding;
+    [ThreadStatic] private static StringBuilder? _keptBuilder;
+    [ThreadStatic] private static HashSet<IDreamList>? _keptOpen;
 
     /// <summary>With no flags, comments are allowed. Negative flags are 0.</summary>
     public static DreamValue Decode(string? json, int? flags, DreamObjectTree objectTree) {

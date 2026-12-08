@@ -1,4 +1,5 @@
-// NOBYOND - legacy _dm_db shim smoke test is OpenDream-specific
+// NOBYOND - legacy _dm_db shim smoke test is OpenDream-specific (BYOND 516's _dm_db procs are not connected)
+// GetColumn() counts from 1, as BYOND's /database/query
 /proc/RunTest()
 	fdel("legacy_parity.db")
 
@@ -20,8 +21,8 @@
 	ASSERT(select.GetColumn("name") == "one")
 
 	ASSERT(_dm_db_next_row(select, null, null))
-	ASSERT(select.GetColumn(0) == 2)
-	ASSERT(select.GetColumn(1) == "two")
+	ASSERT(select.GetColumn(1) == 2)
+	ASSERT(select.GetColumn(2) == "two")
 	ASSERT(!_dm_db_next_row(select, null, null))
 
 	var/list/columns = _dm_db_columns(select, null)

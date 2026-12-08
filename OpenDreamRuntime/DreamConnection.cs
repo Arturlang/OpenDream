@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
 using System.Web;
@@ -9,8 +10,10 @@ using OpenDreamRuntime.Rendering;
 using OpenDreamRuntime.Resources;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Network.Messages;
+using Robust.Server.GameStates;
 using Robust.Shared.Enums;
 using Robust.Shared.Map;
+using Robust.Shared.Network;
 using Robust.Shared.Player;
 using Robust.Shared.Utility;
 using SpaceWizards.Sodium;
@@ -117,7 +120,7 @@ public sealed partial class DreamConnection {
             _selectedStatPanel = value;
 
             var msg = new MsgSelectStatPanel() { StatPanel = value ?? string.Empty };
-            Session?.Channel.SendMessage(msg);
+            Send(msg);
         }
     }
 
@@ -130,13 +133,46 @@ public sealed partial class DreamConnection {
         _entitySystemManager.TryGetEntitySystem(out _verbSystem);
     }
 
+    // output() text and sounds wait here and go as one message (MsgBatch) when the tick ends (MISC-21): each was a
+    // reliable message of its own, and Lidgren lets 64 wait for their ack. Other messages send the waiting ones
+    // first, so the order of this connection's messages stays the same.
+    private readonly List<NetMessage> _batch = new();
+
+    private void Send(NetMessage msg) {
+        FlushBatch();
+        Session?.Channel.SendMessage(msg);
+    }
+
+    private void SendBatched(NetMessage msg) {
+        lock (_batch) {
+            _batch.Add(msg);
+        }
+    }
+
+    /// <summary>Sends the waiting output() text and sounds. DreamManager calls it at the end of each tick.</summary>
+    public void FlushBatch() {
+        FlushClientInfo();
+        lock (_batch) {
+            if (_batch.Count == 0)
+                return;
+
+            Session?.Channel.SendMessage(_batch.Count == 1 ? _batch[0] : new MsgBatch { Messages = _batch.ToArray() });
+            _batch.Clear();
+        }
+    }
+
     public void HandleConnection(ICommonSession session) {
+        lock (_batch) {
+            _batch.Clear(); // For the old session
+        }
+
         Session = session;
 
         Client = new DreamObjectClient(_objectTree.Client.ObjectDefinition, this, _screenOverlaySystem, _clientImagesSystem);
         Client.InitSpawn(new());
 
         _verbSystem?.UpdateClientVerbs(Client);
+        Client.UpdatePvsView();
         SendClientInfoUpdate();
     }
 
@@ -178,7 +214,10 @@ public sealed partial class DreamConnection {
         }
 
         StatObj = new(newMob);
-        if (Eye is not null && Eye == oldMob) {
+        // The eye follows the mob (BYOND: client.eye is the mob by default). Also when it is null: a client that
+        // joins again finds its old mob by key (client/New) and set only mob; the eye stayed null, and the client
+        // was in no entity and drew nothing (MISC-24)
+        if (Eye == oldMob) {
             Eye = newMob;
         }
 
@@ -190,6 +229,24 @@ public sealed partial class DreamConnection {
             if(!preserveKey)
                 newMob.Key = Key;
         }
+
+        SendMob(oldMob);
+    }
+
+    /// <summary>
+    /// The client must know its mob also when client.eye is another atom (a pod that holds the mob, a camera): the
+    /// mob's verbs and see_invisible apply. The mob is always sent to this client, as BYOND always knows it.
+    /// </summary>
+    private void SendMob(DreamObjectMob? oldMob) {
+        if (Session == null || Client == null)
+            return;
+
+        var pvs = _entityManager.System<PvsOverrideSystem>();
+        if (oldMob != null && _entityManager.EntityExists(oldMob.Entity))
+            pvs.RemoveSessionOverride(oldMob.Entity, Session);
+        if (_mob != null && _entityManager.EntityExists(_mob.Entity))
+            pvs.AddSessionOverride(_mob.Entity, Session);
+        QueueClientInfoUpdate();
     }
 
     public void UpdateStat() {
@@ -206,7 +263,7 @@ public sealed partial class DreamConnection {
                 await state.Call(statProc, Client, Mob);
                 if (Session.Status == SessionStatus.InGame) {
                     var msg = new MsgUpdateStatPanels(_statPanels);
-                    Session?.Channel.SendMessage(msg);
+                    Send(msg);
                 }
 
                 return DreamValue.Null;
@@ -216,18 +273,83 @@ public sealed partial class DreamConnection {
         }).Dispose();
     }
 
+    /// <summary>
+    /// The server sends the atoms in client.view, moved by client.pixel_x/y (TGMC binoculars: view 31x27 moved 11
+    /// tiles). The engine's fixed PVS square was too small: far objects were missing.
+    /// </summary>
+    public void UpdatePvsView(Vector2 pixelOffset) {
+        if (Session == null || Client == null)
+            return;
+
+        var cfg = IoCManager.Resolve<Robust.Shared.Configuration.IConfigurationManager>();
+        var pvsSize = cfg.GetCVar(Robust.Shared.CVars.NetMaxUpdateRange);
+        var iconSize = Math.Max(_dreamManager.WorldInstance.IconSize, 1);
+        var viewSize = Math.Max(Client.View.Width, Client.View.Height) + 2;
+        var scale = pvsSize > 0 ? Math.Max(1f, viewSize / pvsSize) : 1f;
+        if (_entitySystemManager.TryGetEntitySystem<PvsOverrideSystem>(out var pvs))
+            pvs.SetSessionView(Session, pixelOffset / iconSize, scale);
+    }
+
+    // MISC-43: client var sets only mark the client info. It goes before this connection's next message or when
+    // the tick ends, once, and only when a value is not the same as in the last one sent.
+    private bool _clientInfoQueued;
+    private MsgUpdateClientInfo? _lastClientInfo;
+
+    /// <summary>Count of client info messages sent to this connection (for tests)</summary>
+    public int ClientInfoSent { get; private set; }
+
+    public void QueueClientInfoUpdate() {
+        _clientInfoQueued = true;
+    }
+
+    private void FlushClientInfo() {
+        if (!_clientInfoQueued)
+            return;
+
+        _clientInfoQueued = false;
+        if (Client == null)
+            return;
+
+        var msg = MakeClientInfo();
+        if (_lastClientInfo != null && SameClientInfo(_lastClientInfo, msg))
+            return;
+
+        _lastClientInfo = msg;
+        ClientInfoSent++;
+        Session?.Channel.SendMessage(msg);
+    }
+
+    private static bool SameClientInfo(MsgUpdateClientInfo a, MsgUpdateClientInfo b) =>
+        a.IconSize == b.IconSize && a.View.Width == b.View.Width && a.View.Height == b.View.Height &&
+        a.MapFormat == b.MapFormat && a.ShowPopupMenus == b.ShowPopupMenus && a.CursorResource == b.CursorResource &&
+        a.Fps == b.Fps && a.ClientColor.Equals(b.ClientColor) && a.Mob == b.Mob && a.PixelEntity == b.PixelEntity &&
+        a.MobType == b.MobType && a.WorldName == b.WorldName && a.ServerCommit == b.ServerCommit;
+
+    /// <summary>Sends the client info now, also when it did not change (a new session)</summary>
     public void SendClientInfoUpdate() {
-        MsgUpdateClientInfo msg = new() {
+        _clientInfoQueued = false;
+        var msg = MakeClientInfo();
+        _lastClientInfo = msg;
+        ClientInfoSent++;
+        Send(msg);
+    }
+
+    private MsgUpdateClientInfo MakeClientInfo() {
+        return new MsgUpdateClientInfo {
             IconSize = _dreamManager.WorldInstance.IconSize,
             View = Client!.View,
             MapFormat = _dreamManager.WorldInstance.MapFormat,
             ShowPopupMenus = Client!.ShowPopupMenus,
             CursorResource = Client!.CursorIcon?.Id ?? 0,
             Fps = Client!.Fps,
-            ClientColor = Client!.Color
+            ClientColor = Client!.Color,
+            Mob = _mob != null && _entityManager.EntityExists(_mob.Entity) ? _entityManager.GetNetEntity(_mob.Entity) : NetEntity.Invalid,
+            PixelEntity = Client!.PixelEntity != EntityUid.Invalid ? _entityManager.GetNetEntity(Client.PixelEntity) : NetEntity.Invalid,
+            // For the client's bug reports
+            MobType = _mob?.ObjectDefinition.Type ?? string.Empty,
+            WorldName = _dreamManager.WorldInstance.GetVariable("name").TryGetValueAsString(out var worldName) ? worldName : string.Empty,
+            ServerCommit = OpenDreamShared.BuildInfo.Commit
         };
-
-        Session?.Channel.SendMessage(msg);
     }
 
     public void SetOutputStatPanel(string name) {
@@ -305,6 +427,17 @@ public sealed partial class DreamConnection {
     }
 
     public void OutputDreamValue(DreamValue value) {
+        // A sound file plays as sound(file) does, as in BYOND (TGMC's fake bwoink: SEND_SOUND(target, 'x.ogg'))
+        if (value.TryGetValueAsDreamResource(out var outputResource) &&
+            outputResource.ResourcePath is { } outputPath &&
+            (outputPath.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase) || outputPath.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))) {
+            var fileSound = _objectTree.CreateObject(_objectTree.Sound);
+            fileSound.SetVariableValue("file", value);
+            OutputDreamValue(new DreamValue(fileSound));
+            fileSound.DecRef();
+            return;
+        }
+
         if (value.TryGetValueAsDreamObject<DreamObjectSound>(out var sound)) {
             var msg = new MsgSound {
                 SoundData = new SoundData {
@@ -316,8 +449,11 @@ public sealed partial class DreamConnection {
                     OffsetPosition = GetSoundOffset(sound),
                     Falloff = GetSoundFloatVar(sound, "falloff"),
                     Frequency = GetSoundFloatVar(sound, "frequency"),
-                    // A number picks a preset; a list of reverb settings is not supported yet and plays dry
-                    Environment = GetSoundEnvironment(sound)
+                    Environment = GetSoundEnvironment(sound),
+                    EnvironmentList = GetSoundFloatList(sound, "environment"),
+                    Echo = GetSoundFloatList(sound, "echo"),
+                    Status = (byte)Math.Clamp(GetSoundFloatVar(sound, "status"), 0f, 255f),
+                    Wait = GetSoundFloatVar(sound, "wait") != 0
                 }
             };
 
@@ -343,7 +479,7 @@ public sealed partial class DreamConnection {
 
             msg.SoundData.File = resourcePath ?? string.Empty;
 
-            Session?.Channel.SendMessage(msg);
+            SendBatched(msg);
             return;
         }
 
@@ -381,6 +517,19 @@ public sealed partial class DreamConnection {
         return value.TryGetValueAsInteger(out var preset) ? preset : -1;
     }
 
+    /// <summary>A /sound list var as numbers (NaN for a value that is not a number), or null if not a list</summary>
+    private static float[]? GetSoundFloatList(DreamObjectSound sound, string varName) {
+        using DreamValue value = sound.GetVariable(varName);
+        if (!value.TryGetValueAsDreamList(out var list))
+            return null;
+
+        var values = list.GetValues();
+        var result = new float[values.Count];
+        for (var i = 0; i < values.Count; i++)
+            result[i] = values[i].TryGetValueAsFloat(out var f) ? f : float.NaN;
+        return result;
+    }
+
     private static float GetSoundFloatVar(DreamObjectSound sound, string varName) {
         using DreamValue value = sound.GetVariable(varName);
         return value.TryGetValueAsFloat(out var result) ? result : 0f;
@@ -392,7 +541,7 @@ public sealed partial class DreamConnection {
             Control = control
         };
 
-        Session?.Channel.SendMessage(msg);
+        SendBatched(msg);
     }
 
     public Task<DreamValue> Prompt(DreamValueType types, string title, string message, string defaultValue) {
@@ -405,7 +554,7 @@ public sealed partial class DreamConnection {
             DefaultValue = defaultValue
         };
 
-        Session?.Channel.SendMessage(msg);
+        Send(msg);
         return task;
     }
 
@@ -415,7 +564,7 @@ public sealed partial class DreamConnection {
             PromptId = promptId,
         };
 
-        Session?.Channel.SendMessage(msg);
+        Send(msg);
         return task;
     }
 
@@ -451,7 +600,7 @@ public sealed partial class DreamConnection {
             Values = promptValues.ToArray()
         };
 
-        Session?.Channel.SendMessage(msg);
+        Send(msg);
 
         // The client returns the index of the selected item, this needs turned back into the DreamValue.
         var selectedIndex = await task;
@@ -485,7 +634,7 @@ public sealed partial class DreamConnection {
             ControlId = controlId
         };
 
-        Session?.Channel.SendMessage(msg);
+        Send(msg);
 
         return task;
     }
@@ -498,7 +647,7 @@ public sealed partial class DreamConnection {
             QueryValue = queryValue
         };
 
-        Session?.Channel.SendMessage(msg);
+        Send(msg);
 
         return task;
     }
@@ -516,7 +665,7 @@ public sealed partial class DreamConnection {
             Width = width
         };
 
-        Session?.Channel.SendMessage(msg);
+        Send(msg);
 
         return task;
     }
@@ -532,7 +681,7 @@ public sealed partial class DreamConnection {
             Button3 = button3
         };
 
-        Session?.Channel.SendMessage(msg);
+        Send(msg);
         return task;
     }
 
@@ -567,7 +716,7 @@ public sealed partial class DreamConnection {
             SendBrowseResourceResponse(filename, resource);
         }
 
-        Session?.Channel.SendMessage(msg);
+        Send(msg);
     }
 
     private void SendBrowseResourceResponse(string filename, DreamResource resource) {
@@ -575,7 +724,7 @@ public sealed partial class DreamConnection {
             Filename = filename,
             Data = resource.ResourceData!, //honestly if this is null, something mega fucked up has happened and we should error hard
         };
-        Session?.Channel.SendMessage(msg);
+        Send(msg);
     }
 
     public void HandleBrowseResourceRequest(string filename) {
@@ -603,6 +752,14 @@ public sealed partial class DreamConnection {
     }
 
     private void Browse(string? body, byte[]? bodyData, string? options) {
+        var msg = ParseBrowseOptions(options);
+        msg.HtmlSource = body;
+        msg.BodyData = bodyData;
+        Send(msg);
+    }
+
+    /// <summary>The browse() options text as a message, with no body</summary>
+    public static MsgBrowse ParseBrowseOptions(string? options) {
         string? window = null;
         string? file = null;
         bool display = true;
@@ -616,7 +773,7 @@ public sealed partial class DreamConnection {
                 if (optionTrimmed != string.Empty) {
                     string[] optionSeparated = optionTrimmed.Split("=", 2);
                     string key = optionSeparated[0];
-                    string value = optionSeparated[1];
+                    string value = optionSeparated.Length > 1 ? optionSeparated[1] : string.Empty;
 
                     if (key == "window") {
                         window = value;
@@ -633,15 +790,18 @@ public sealed partial class DreamConnection {
                     } else if (key is "can_minimize" or "can-minimize") {
                         canMinimize = value != "0" && !value.Equals("false", StringComparison.OrdinalIgnoreCase);
                     } else if (key == "size") {
+                        // Games scale sizes by the client's window_scaling: take fractions, cut them as winset does
                         string[] sizeSeparated = value.Split("x", 2);
-
-                        size = (int.Parse(sizeSeparated[0]), int.Parse(sizeSeparated[1]));
+                        if (sizeSeparated.Length == 2 &&
+                            float.TryParse(sizeSeparated[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var width) &&
+                            float.TryParse(sizeSeparated[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var height))
+                            size = ((int)width, (int)height);
                     }
                 }
             }
         }
 
-        var msg = new MsgBrowse() {
+        return new MsgBrowse() {
             Size = size,
             Window = window,
             File = file,
@@ -649,12 +809,8 @@ public sealed partial class DreamConnection {
             Titlebar = titlebar,
             CanClose = canClose,
             CanResize = canResize,
-            CanMinimize = canMinimize,
-            HtmlSource = body,
-            BodyData = bodyData
+            CanMinimize = canMinimize
         };
-
-        Session?.Channel.SendMessage(msg);
     }
 
     public void WinSet(string? controlId, string @params) {
@@ -663,13 +819,13 @@ public sealed partial class DreamConnection {
             Params = @params
         };
 
-        Session?.Channel.SendMessage(msg);
+        Send(msg);
     }
 
     public void WinClone(string controlId, string cloneId) {
         var msg = new MsgWinClone() { ControlId = controlId, CloneId = cloneId };
 
-        Session?.Channel.SendMessage(msg);
+        Send(msg);
     }
 
     /// <summary>
@@ -682,7 +838,7 @@ public sealed partial class DreamConnection {
             Url = url
         };
 
-        Session?.Channel.SendMessage(msg);
+        Send(msg);
     }
 
     /// <summary>
@@ -696,7 +852,7 @@ public sealed partial class DreamConnection {
             SuggestedName = suggestedName
         };
 
-        Session?.Channel.SendMessage(msg);
+        Send(msg);
     }
 
     public bool TryConvertPromptResponse(DreamValueType type, object? value, out DreamValue converted) {

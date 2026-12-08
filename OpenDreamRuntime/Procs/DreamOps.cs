@@ -51,7 +51,7 @@ public static class DreamOps {
         if (first.IsNull) {
             output = second;
             output.IncRef();
-        } else if (first.TryGetValueAsDreamResource(out _) || first.TryGetValueAsDreamObject<DreamObjectIcon>(out _)) {
+        } else if (first.TryGetValueAsDreamResource(out _)) {
             output = IconOperation(state, BlendType.Add, first, second);
             // The old Add handler never released this ref. Kept, so ref counts do not change.
             output.IncRef();
@@ -146,7 +146,7 @@ public static class DreamOps {
             return new DreamValue(firstFloat * secondFloat);
         }
 
-        if (first.TryGetValueAsDreamResource(out _) || first.TryGetValueAsDreamObject<DreamObjectIcon>(out _))
+        if (first.TryGetValueAsDreamResource(out _))
             return IconOperation(state, BlendType.Multiply, first, second);
         if (first.TryGetValueAsDreamObject<DreamObject>(out var firstDreamObject))
             return firstDreamObject.OperatorMultiplyRef(second, state);
@@ -453,8 +453,8 @@ public static class DreamOps {
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool TryGetAppendTarget(DreamValue first, [NotNullWhen(true)] out DreamObject? target) {
-        // An atom's pixloc += moves the atom, and an icon += makes a new icon, so both are written back
-        if (first.TryGetValueAsDreamObject(out target) && target != null && target is not (DreamObjectPixloc or DreamObjectIcon))
+        // An atom's pixloc += moves the atom, so it is written back. An icon += changes the icon, as in BYOND
+        if (first.TryGetValueAsDreamObject(out target) && target != null && target is not DreamObjectPixloc)
             return true;
 
         target = null;
@@ -471,7 +471,7 @@ public static class DreamOps {
     /// <summary>The value part of a += b. The caller writes the result back.</summary>
     [MustDisposeResource]
     public static DreamValue Append(DreamValue first, DreamValue second, DMProcState state) {
-        if (first.TryGetValueAsDreamResource(out _) || first.TryGetValueAsDreamObject<DreamObjectIcon>(out _))
+        if (first.TryGetValueAsDreamResource(out _))
             return IconOperation(state, BlendType.Add, first, second);
 
         if (first.TryGetValueAsDreamObject(out var firstObj)) {
@@ -1111,7 +1111,7 @@ public static class DreamOps {
                 }
                 //Suffix macros
                 case FormatSuffix.UpperSubjectPronoun:
-                    HandleSuffixPronoun(ref formattedString, interps, prevInterpIndex, new[] { "He", "She", "They", "Tt" });
+                    HandleSuffixPronoun(ref formattedString, interps, prevInterpIndex, new[] { "He", "She", "They", "It" });
                     break;
                 case FormatSuffix.LowerSubjectPronoun:
                     HandleSuffixPronoun(ref formattedString, interps, prevInterpIndex, new[] { "he", "she", "they", "it" });
@@ -1126,7 +1126,7 @@ public static class DreamOps {
                     HandleSuffixPronoun(ref formattedString, interps, prevInterpIndex, new[] { "him", "her", "them", "it" });
                     break;
                 case FormatSuffix.ReflexivePronoun:
-                    HandleSuffixPronoun(ref formattedString, interps, prevInterpIndex, new[] { "himself", "herself", "themself", "itself" });
+                    HandleSuffixPronoun(ref formattedString, interps, prevInterpIndex, new[] { "himself", "herself", "themselves", "itself" });
                     break;
                 case FormatSuffix.UpperPossessivePronoun:
                     HandleSuffixPronoun(ref formattedString, interps, prevInterpIndex, new[] { "His", "Hers", "Theirs", "Its" });
@@ -1297,8 +1297,10 @@ public static class DreamOps {
                 case "name":
                     return new DreamValue(resource.ResourcePath ?? string.Empty);
             }
-        } else if (owner.TryGetValueAsType(out var ownerType) && ownerType.TryGetTypeVar(field, out var val)) {
-            return val; // equivalent to initial()
+        } else if (owner.TryGetValueAsType(out var ownerType)) {
+            // The type's initial value. A var the type does not have is null, no runtime (BYOND 516;
+            // Goonstation's IS_ABSTRACT reads type:_always_abstract from every type)
+            return ownerType.TryGetTypeVar(field, out var val) ? val : DreamValue.Null;
         }
 
         ThrowCannotGetFieldFromOwner(owner, field);
@@ -1382,7 +1384,11 @@ public static class DreamOps {
     /// <summary>a[b] = value. The list takes its own ref to value.</summary>
     public static void SetIndex(DreamValue indexing, DreamValue index, DreamValue value, DMProcState state) {
         if (indexing.TryGetValueAsIDreamList(out var dreamList)) {
+            // L[key] = value from a proc: the size its lists reach, for a new key table. Only a size: a hint left
+            // after an error does not change what a list holds.
+            DreamList.CurrentSizeHint = state.Proc.ListSizeHint;
             dreamList.SetValue(index, value);
+            DreamList.CurrentSizeHint = null;
         } else if (indexing.TryGetValueAsDreamObject<DreamObject>(out var dreamObject)) {
             dreamObject.OperatorIndexAssign(index, state, value);
         } else {

@@ -36,6 +36,8 @@ var/global/step = 0
 	..()
 	loc = locate(4, 4, 1)
 	fdel("events_[ENGINE].txt")
+	// A go.txt of a stopped run would start a step nobody asked for
+	fdel("go.txt")
 	var/mob/npc/B = new(locate(5, 4, 1))
 	B.name = "bob"
 	B = new(locate(3, 4, 1))
@@ -93,3 +95,8 @@ var/global/step = 0
 
 /mob/verb/echo(t as text)
 	note("[step] call=echo [json_encode(t)]")
+
+// Draw at 60, not at world.fps (10): the OD probe takes one command a frame and each step sends several. The case
+// was made when OD clients drew at the display's rate; key and menu handling do not depend on the frame rate.
+/client
+	fps = 60

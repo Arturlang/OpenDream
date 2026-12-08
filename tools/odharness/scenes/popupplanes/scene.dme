@@ -1,0 +1,3 @@
+// T62: plane masters with the same render_target in two map controls (case "popupplanes")
+#include "skin.dmf"
+#include "scene.dm"

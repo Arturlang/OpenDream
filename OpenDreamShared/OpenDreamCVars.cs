@@ -102,6 +102,14 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.debug_renderperf", false, CVar.CLIENTONLY);
 
     /// <summary>
+    /// Simulations for one /particles datum on many atoms: each atom draws one of these (by its entity). 0: one for
+    /// each atom, as BYOND runs them.
+    /// </summary>
+    public static readonly CVarDef<int> ParticlePool =
+        CVarDef.Create("opendream.particle_pool", 8, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+
+    /// <summary>
     /// Logs what the mouse map actually registers each second: which planes were
     /// skipped and why, and how many sprites made it in. Clicks resolve against that
     /// map, so "the atom is drawn but not clickable" is only answerable from here.
@@ -119,6 +127,43 @@ public abstract class OpenDreamCVars {
     /// </summary>
     public static readonly CVarDef<string> TestProbeDir =
         CVarDef.Create("opendream.test_probe_dir", string.Empty, CVar.CLIENTONLY);
+
+    /// <summary>
+    /// Bug report (.bugreport, Ctrl+Shift+F12, title bar menu): the GitHub repository "owner/name" whose new-issue
+    /// page opens with the report filled in. Empty: no browser, the files only.
+    /// </summary>
+    public static readonly CVarDef<string> BugReportRepo =
+        CVarDef.Create("opendream.bug_report_repo", "Arturlang/OpenDream", CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>Bug report: the folder in the client's user data for the reports</summary>
+    public static readonly CVarDef<string> BugReportDir =
+        CVarDef.Create("opendream.bug_report_dir", "bugreports", CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// Bug report: the last 20 lines of the output control go in the state file. Off by default: they can hold
+    /// other players' chat, and the issue tracker is public.
+    /// </summary>
+    public static readonly CVarDef<bool> BugReportOutputLines =
+        CVarDef.Create("opendream.bug_report_output_lines", false, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>Bug report: put the screenshot and state file on the clipboard, for one paste in the issue page</summary>
+    public static readonly CVarDef<bool> BugReportClipboard =
+        CVarDef.Create("opendream.bug_report_clipboard", true, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// Tests: the bug report writes the issue URL to url.txt in its folder, and opens no browser and no folder
+    /// window and does not touch the clipboard.
+    /// </summary>
+    public static readonly CVarDef<bool> BugReportTest =
+        CVarDef.Create("opendream.bug_report_test", false, CVar.CLIENTONLY);
+
+    /// <summary>
+    /// Server, tests only: a file path. The server loads the json at start but runs no DM code (world/New, map
+    /// atoms' New) until this file exists. The test harness starts the next scene's server while a test runs.
+    /// Empty: the world starts at once.
+    /// </summary>
+    public static readonly CVarDef<string> TestStartFile =
+        CVarDef.Create("opendream.test_start_file", string.Empty, CVar.SERVERONLY);
 
     /// <summary>
     /// Renders one plane's render target straight to the viewport instead of the
@@ -162,6 +207,13 @@ public abstract class OpenDreamCVars {
 
     public static readonly CVarDef<string> WorldParams =
         CVarDef.Create("opendream.world_params", string.Empty, CVar.SERVERONLY);
+
+    /// <summary>
+    /// Write savefiles in BYOND's binary format, so a BYOND server can read them. Off: OpenDream's own text form.
+    /// OpenDream reads both forms either way.
+    /// </summary>
+    public static readonly CVarDef<bool> SavefileByondFormat =
+        CVarDef.Create("opendream.savefile_byond_format", false, CVar.SERVERONLY);
 
     public static readonly CVarDef<ushort> TopicPort =
         CVarDef.Create<ushort>("opendream.topic_port", 25567, CVar.SERVERONLY);

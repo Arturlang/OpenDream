@@ -1,10 +1,10 @@
 ﻿/pixloc
 	var/const/type = /pixloc
-	var/turf/loc
-	var/step_x
-	var/step_y
-	var/x
-	var/y
-	var/z
+	var/tmp/turf/loc
+	var/tmp/step_x
+	var/tmp/step_y
+	var/tmp/x
+	var/tmp/y
+	var/tmp/z
 
 	proc/New(x, y, z)

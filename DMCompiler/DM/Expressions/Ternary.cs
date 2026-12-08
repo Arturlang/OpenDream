@@ -7,6 +7,9 @@ internal sealed class Ternary(Location location, DMExpression a, DMExpression b,
     : DMExpression(location) {
     public override bool PathIsFuzzy => true;
     public override DMComplexValueType ValType { get; } = new(b.ValType.Type | c.ValType.Type, b.ValType.TypePath ?? c.ValType.TypePath);
+    public override bool HasSideEffects => a.HasSideEffects || b.HasSideEffects || c.HasSideEffects;
+    public override bool ReadsOnlyLocals => a.ReadsOnlyLocals && b.ReadsOnlyLocals && c.ReadsOnlyLocals;
+    public override bool WritesLocals => a.WritesLocals || b.WritesLocals || c.WritesLocals;
 
     public override bool TryAsConstant(DMCompiler compiler, [NotNullWhen(true)] out Constant? constant) {
         if (!a.TryAsConstant(compiler, out var constant1)) {

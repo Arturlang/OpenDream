@@ -47,7 +47,11 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     public async void ExecuteVerb(ClientObjectReference src, int verbId) {
         var verbInfo = _verbs[verbId];
 
-        RaiseNetworkEvent(new ExecuteVerbEvent(src, verbId, await PromptVerbArguments(verbInfo)));
+        var arguments = await PromptVerbArguments(verbInfo);
+        if (arguments == null)
+            return; // Cancelled
+
+        RaiseNetworkEvent(new ExecuteVerbEvent(src, verbId, arguments));
     }
 
     /// <summary>
@@ -79,9 +83,10 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     /// <param name="ignoreHiddenAttr">Whether to ignore "set hidden = TRUE"</param>
     /// <returns>The ID, src, and information of every executable verb</returns>
     public IEnumerable<(int Id, ClientObjectReference Src, VerbInfo VerbInfo)> GetExecutableVerbs(bool ignoreHiddenAttr = false) {
+        var mob = GetMob();
         sbyte? seeInvisibility = null;
-        if (_playerManager.LocalEntity != null) {
-            _sightQuery.TryGetComponent(_playerManager.LocalEntity.Value, out var mobSight);
+        if (mob != null) {
+            _sightQuery.TryGetComponent(mob.Value, out var mobSight);
 
             seeInvisibility = mobSight?.SeeInvisibility;
         }
@@ -100,7 +105,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
 
         // Then, the verbs on objects around us
         var viewOverlay = _overlayManager.GetOverlay<DreamViewOverlay>();
-        foreach (var entity in viewOverlay.EntitiesInView) {
+        foreach (var entity in VerbSources(viewOverlay.EntitiesInView, mob)) {
             if (!_spriteQuery.TryGetComponent(entity, out var sprite))
                 continue;
             if (sprite.Icon.Appearance is not { } appearance)
@@ -109,7 +114,9 @@ public sealed partial class ClientVerbSystem : VerbSystem {
             foreach (var verbId in appearance.Verbs) {
                 if (!_verbs.TryGetValue(verbId, out var verb))
                     continue;
-                if (verb.IsHidden(ignoreHiddenAttr, seeInvisibility!.Value))
+                // No sight data (no mob, or a mob that has none yet): as for the client's own verbs, 0.
+                // A null here threw and no object verb was listed at all.
+                if (verb.IsHidden(ignoreHiddenAttr, seeInvisibility ?? 0))
                     continue;
 
                 var src = new ClientObjectReference(_entityManager.GetNetEntity(entity));
@@ -117,12 +124,12 @@ public sealed partial class ClientVerbSystem : VerbSystem {
                 // Check the verb's "set src" allows us to execute this
                 switch (verb.Accessibility) {
                     case VerbAccessibility.Usr:
-                        if (entity != _playerManager.LocalEntity)
+                        if (entity != mob)
                             continue;
 
                         break;
                     case VerbAccessibility.InUsr:
-                        if (_transformSystem.GetParentUid(entity) != _playerManager.LocalEntity)
+                        if (_transformSystem.GetParentUid(entity) != mob)
                             continue;
 
                         break;
@@ -134,6 +141,33 @@ public sealed partial class ClientVerbSystem : VerbSystem {
         }
 
         // TODO: Turfs, Areas
+    }
+
+    /// <summary>
+    /// The client's mob. The view is attached to client.eye, which is not the mob when the mob is in a pod or the
+    /// eye is on a camera; the server sends the mob apart. Before that comes, the eye.
+    /// </summary>
+    public EntityUid? GetMob() {
+        if (_interfaceManager.Mob.IsValid() && _entityManager.TryGetEntity(_interfaceManager.Mob, out var mob))
+            return mob;
+
+        return _playerManager.LocalEntity;
+    }
+
+    /// <summary>The atoms in view, then the mob and what it holds if they are not in view: BYOND always offers those.</summary>
+    private IEnumerable<EntityUid> VerbSources(HashSet<EntityUid> inView, EntityUid? mob) {
+        foreach (var entity in inView)
+            yield return entity;
+
+        if (mob == null || inView.Contains(mob.Value) || !_entityManager.TryGetComponent<TransformComponent>(mob.Value, out var xform))
+            yield break;
+
+        yield return mob.Value;
+        var children = xform.ChildEnumerator;
+        while (children.MoveNext(out var child)) {
+            if (!inView.Contains(child))
+                yield return child;
+        }
     }
 
     /// <summary>
@@ -157,7 +191,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
 
             // "in oview()" or "in orange()": not on usr (TGMC's Pull was offered on yourself)
             if (verb.VerbInfo.Arguments[0].ExcludesUsr && target.Type == ClientObjectReference.RefType.Entity &&
-                _entityManager.GetEntity(target.Entity) == _playerManager.LocalEntity)
+                _entityManager.GetEntity(target.Entity) == GetMob())
                 continue;
 
             if (targetType == DreamValueType.Anything) {
@@ -242,22 +276,27 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     /// Open prompt windows for the user to enter the arguments to a verb
     /// </summary>
     /// <param name="verbInfo">The verb to get arguments for</param>
-    /// <returns>The values the user gives</returns>
-    private async Task<object?[]> PromptVerbArguments(VerbInfo verbInfo) {
+    /// <returns>The values the user gives, or null when the user cancelled</returns>
+    private async Task<object?[]?> PromptVerbArguments(VerbInfo verbInfo) {
         var argumentCount = verbInfo.Arguments.Length;
         var arguments = (argumentCount > 0) ? new object?[argumentCount] : Array.Empty<object?>();
 
         for (int i = 0; i < argumentCount; i++) {
             var arg = verbInfo.Arguments[i];
-            var tcs = new TaskCompletionSource<object?>();
+            var tcs = new TaskCompletionSource<(DreamValueType, object?)>();
 
+            // BYOND's prompt for a verb argument has Cancel (and its X): it stops the verb.
+            // An argument that takes null gets null, as before.
             _taskManager.RunOnMainThread(() => {
-                _interfaceManager.Prompt(arg.Types, verbInfo.Name, arg.Name, string.Empty, (_, value) => {
-                    tcs.SetResult(value);
+                _interfaceManager.Prompt(arg.Types | DreamValueType.Null, verbInfo.Name, arg.Name, string.Empty, (type, value) => {
+                    tcs.SetResult((type, value));
                 });
             });
 
-            arguments[i] = await tcs.Task; // Wait for this prompt to finish before moving on to the next
+            var (responseType, response) = await tcs.Task; // Wait for this prompt to finish before moving on to the next
+            if (responseType == DreamValueType.Null && (arg.Types & DreamValueType.Null) == 0)
+                return null;
+            arguments[i] = response;
         }
 
         return arguments;
@@ -269,14 +308,14 @@ public sealed partial class ClientVerbSystem : VerbSystem {
         for (int i = 0; i < e.Verbs.Count; i++) {
             var verb = e.Verbs[i];
 
-            _verbs.Add(i, verb);
+            _verbs[i] = verb; // A RegisterVerbEvent can come first
         }
 
         _interfaceManager.DefaultInfo?.RefreshVerbs(this);
     }
 
     private void OnRegisterVerbEvent(RegisterVerbEvent e) {
-        _verbs.Add(e.VerbId, e.VerbInfo);
+        _verbs[e.VerbId] = e.VerbInfo;
     }
 
     private void OnUpdateClientVerbsEvent(UpdateClientVerbsEvent e) {

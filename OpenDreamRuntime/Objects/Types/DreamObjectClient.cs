@@ -4,6 +4,7 @@ using OpenDreamRuntime.Procs.Native;
 using OpenDreamRuntime.Rendering;
 using OpenDreamRuntime.Resources;
 using OpenDreamShared.Dream;
+using Robust.Shared.Map;
 
 namespace OpenDreamRuntime.Objects.Types;
 
@@ -14,7 +15,9 @@ public sealed class DreamObjectClient : DreamObject {
     public readonly ClientVerbsList ClientVerbs;
     public ViewRange View { get; private set; }
     public bool ShowPopupMenus { get; private set; } = true;
-    public int Fps { get; private set; }
+    /// <summary>The frame rate the client draws at; 0 = the world's (BYOND). client.tick_lag is 10 / fps.</summary>
+    public int Fps => (int)MathF.Round(_fps);
+    private float _fps;
     public IconResource? CursorIcon;
 
     /// <summary>client.color as a color matrix, applied to the whole view</summary>
@@ -29,11 +32,59 @@ public sealed class DreamObjectClient : DreamObject {
         DreamManager.Clients.Add(this);
 
         View = DreamManager.WorldInstance.DefaultView;
-        if (objectDefinition.Variables["fps"].TryGetValueAsInteger(out var fps))
-            Fps = Math.Max(fps, 0);
+        if (objectDefinition.Variables["fps"].TryGetValueAsFloat(out var fps) && fps > 0)
+            _fps = fps;
+        else if (objectDefinition.Variables["tick_lag"].TryGetValueAsFloat(out var tickLag) && tickLag > 0)
+            _fps = 10f / tickLag;
+    }
+
+    /// <summary>
+    /// Holds client.pixel_x/y/w/z in its appearance, so animate(client, pixel_x = ...) runs on the client as for an
+    /// atom. Not on the map and not drawn: the client moves its view by these offsets. Made on first use.
+    /// </summary>
+    public EntityUid PixelEntity { get; private set; } = EntityUid.Invalid;
+    public DMISpriteComponent? PixelSprite { get; private set; }
+
+    private static readonly string[] PixelVars = ["pixel_x", "pixel_y", "pixel_w", "pixel_z"];
+
+    public static bool IsPixelVar(string varName) => Array.IndexOf(PixelVars, varName) >= 0;
+
+    /// <summary>The pixel entity, made if needed. Null with no sprite system (DM unit tests).</summary>
+    public DMISpriteComponent? GetOrCreatePixelSprite() {
+        if (PixelSprite != null || AppearanceSystem == null)
+            return PixelSprite;
+
+        PixelEntity = EntityManager.SpawnEntity(null, new MapCoordinates(0, 0, MapId.Nullspace));
+        PixelSprite = EntityManager.AddComponent<DMISpriteComponent>(PixelEntity);
+        using (var appearance = MutableAppearance.Get()) {
+            foreach (var name in PixelVars)
+                AtomManager.SetAppearanceVar(appearance, name, base.TryGetVar(name, out var v) ? v : new DreamValue(0));
+            AtomManager.SetSpriteAppearance(new(PixelEntity, PixelSprite), appearance);
+        }
+
+        if (Connection.Session != null)
+            PvsOverrideSystem?.AddSessionOverride(PixelEntity, Connection.Session);
+        Connection.QueueClientInfoUpdate();
+        return PixelSprite;
+    }
+
+    private float PixelVar(string name) =>
+        base.TryGetVar(name, out var v) && v.TryGetValueAsFloat(out var f) ? f : 0;
+
+    public void UpdatePvsView() {
+        if (AppearanceSystem == null)
+            return;
+
+        Connection.UpdatePvsView(new(PixelVar("pixel_x") + PixelVar("pixel_w"), PixelVar("pixel_y") + PixelVar("pixel_z")));
     }
 
     protected override void HandleDeletion() {
+        if (PixelEntity != EntityUid.Invalid) {
+            EntityManager.DeleteEntity(PixelEntity);
+            PixelEntity = EntityUid.Invalid;
+            PixelSprite = null;
+        }
+
         Connection.Session?.Channel.Disconnect("Your client object was deleted");
         DreamManager.Clients.Remove(this);
 
@@ -65,7 +116,10 @@ public sealed class DreamObjectClient : DreamObject {
                 value = new(Connection.Eye);
                 return true;
             case "fps":
-                value = new DreamValue(Fps);
+                value = new DreamValue(_fps);
+                return true;
+            case "tick_lag":
+                value = new DreamValue(_fps > 0 ? 10f / _fps : 0f);
                 return true;
             case "view":
                 // Number if square & centerable, string representation otherwise
@@ -121,6 +175,9 @@ public sealed class DreamObjectClient : DreamObject {
             case "mouse_pointer_icon":
                 value = CursorIcon is null ? DreamValue.Null : new(CursorIcon);
                 return true;
+            case "pixel_x" or "pixel_y" or "pixel_w" or "pixel_z" when PixelSprite?.Appearance is { } pixelAppearance:
+                value = AtomManager.GetAppearanceVar(pixelAppearance, varName);
+                return true;
             default:
                 return base.TryGetVar(varName, out value);
         }
@@ -159,13 +216,20 @@ public sealed class DreamObjectClient : DreamObject {
                     View = DreamManager.WorldInstance.DefaultView;
                 }
 
-                Connection.SendClientInfoUpdate();
+                UpdatePvsView();
+                Connection.QueueClientInfoUpdate();
                 break;
             }
             case "fps": {
-                value.TryGetValueAsInteger(out var fps);
-                Fps = Math.Max(fps, 0);
-                Connection.SendClientInfoUpdate();
+                value.TryGetValueAsFloat(out var fps);
+                _fps = Math.Max(fps, 0);
+                Connection.QueueClientInfoUpdate();
+                break;
+            }
+            case "tick_lag": { // The same value as fps, in deciseconds a frame (Goonstation sets only this)
+                value.TryGetValueAsFloat(out var tickLag);
+                _fps = tickLag > 0 ? 10f / tickLag : 0;
+                Connection.QueueClientInfoUpdate();
                 break;
             }
             case "show_popup_menus": {
@@ -176,7 +240,7 @@ public sealed class DreamObjectClient : DreamObject {
                     ShowPopupMenus = true;
                 }
 
-                Connection.SendClientInfoUpdate();
+                Connection.QueueClientInfoUpdate();
                 break;
             }
             case "screen": {
@@ -231,7 +295,7 @@ public sealed class DreamObjectClient : DreamObject {
                 else
                     CursorIcon = null;
 
-                Connection.SendClientInfoUpdate();
+                Connection.QueueClientInfoUpdate();
                 break;
             case "color": {
                 // A color or a color matrix list. Anything else is no color.
@@ -243,7 +307,18 @@ public sealed class DreamObjectClient : DreamObject {
                     Color = ColorMatrix.Identity;
 
                 base.SetVar(varName, value);
-                Connection.SendClientInfoUpdate();
+                Connection.QueueClientInfoUpdate();
+                break;
+            }
+            case "pixel_x" or "pixel_y" or "pixel_w" or "pixel_z": {
+                base.SetVar(varName, value.TryGetValueAsFloat(out var px) ? new DreamValue(px) : new DreamValue(0));
+                if (GetOrCreatePixelSprite() is { Appearance: { } old } sprite) {
+                    using var appearance = old.ToMutable();
+                    AtomManager.SetAppearanceVar(appearance, varName, value);
+                    AtomManager.SetSpriteAppearance(new(PixelEntity, sprite), appearance);
+                }
+
+                UpdatePvsView();
                 break;
             }
             default:

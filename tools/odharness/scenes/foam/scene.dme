@@ -1,0 +1,4 @@
+// TGMC foam grenade (effect_system/foam.dm): foam spreads a tile a process tick (0.2 s) from the centre, each tile
+// animated (greyscalefoam, 4 frames) and coloured by the reagents; at the end of its life each tile flicks
+// greyscalefoam-disolve and is deleted 0.5 s later. The scene starts the foam 2 s after login and again every 6 s.
+#include "scene.dm"

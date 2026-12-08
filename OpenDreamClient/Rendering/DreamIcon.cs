@@ -20,13 +20,18 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     public DMIResource? DMI {
         get => _dmi;
         private set {
-            _dmi?.OnUpdateCallbacks.Remove(DirtyTexture);
+            _dmi?.OnUpdateCallbacks.Remove(DirtyTextureAction);
             _dmi = value;
             CheckSizeChange();
         }
     }
 
     private DMIResource? _dmi;
+
+    // One delegate, so the file's callback set finds it
+    private Action? _dirtyTextureAction;
+    private Action DirtyTextureAction => _dirtyTextureAction ??= DirtyTexture;
+    private bool _disposed;
 
     public int AnimationFrame {
         get {
@@ -43,6 +48,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 return;
 
             _appearance = value;
+            _lookVersion++;
             UpdateIcon();
         }
     }
@@ -51,6 +57,42 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
     //acts as a cache for the mutable appearance, so we don't have to ToMutable() every frame
     private MutableAppearance? _animatedAppearance;
+
+    // The animated look of one time. A sprite reads Appearance many times a frame; each read made a new look.
+    // _lookVersion goes up on each change of the base look or of the animations.
+    private ImmutableAppearance? _animatedLook;
+    private TimeSpan _animatedLookTime;
+    private int _animatedLookVersion, _lookVersion;
+    /// <summary>Animated looks made since start (test probe)</summary>
+    public static long AnimatedLooksMade, AnimatedLookCopies;
+    // The base look _animatedAppearance was copied from, and whether its filters were changed since
+    private ImmutableAppearance? _animatedBase;
+    private bool _animatedFilters;
+
+    /// <summary>Puts each var an animation can change back to the base's value</summary>
+    private static void ResetAnimatedVars(ImmutableAppearance source, MutableAppearance into, bool filters) {
+        into.Direction = source.Direction;
+        into.Icon = source.Icon;
+        into.IconState = source.IconState;
+        into.Invisibility = source.Invisibility;
+        into.Maptext = source.Maptext;
+        into.Alpha = source.Alpha;
+        into.Color = source.Color;
+        into.ColorMatrix = source.ColorMatrix;
+        into.GlideSize = source.GlideSize;
+        into.Layer = source.Layer;
+        into.MaptextSize = source.MaptextSize;
+        into.MaptextOffset = source.MaptextOffset;
+        into.PixelOffset = source.PixelOffset;
+        into.PixelOffset2 = source.PixelOffset2;
+        if (ReferenceEquals(into.Transform, MutableAppearance.Default.Transform) || ReferenceEquals(into.Transform, source.Transform))
+            into.Transform = new float[6];
+        Array.Copy(source.Transform, into.Transform, 6);
+        if (filters) {
+            into.Filters.Clear();
+            into.Filters.AddRange(source.Filters);
+        }
+    }
     private AtomDirection _direction;
     private string? _iconState;
 
@@ -138,16 +180,36 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         public TimeSpan Start = start, End = start;
         /// <summary>Passes still to play after this one; -1 forever</summary>
         public int Loops = loops;
+        /// <summary>The look at the animate() call, when the base took only the animated vars from it</summary>
+        public ImmutableAppearance? StartLook;
+        /// <summary>The vars its steps change</summary>
+        public AnimatedVars Vars;
+        /// <summary>The end of its last step as the server sent it (a rebase changes the steps' ends)</summary>
+        public ImmutableAppearance? LastSentEnd;
     }
 
     /// <summary>The vars an animation step changes</summary>
     [Flags]
-    private enum AnimatedVars : ushort {
+    private enum AnimatedVars : uint {
         None = 0,
         Direction = 1 << 0, Icon = 1 << 1, IconState = 1 << 2, Invisibility = 1 << 3, Maptext = 1 << 4,
         Alpha = 1 << 5, Color = 1 << 6, ColorMatrix = 1 << 7, GlideSize = 1 << 8, Layer = 1 << 9,
-        MaptextSize = 1 << 10, MaptextOffset = 1 << 11, PixelOffset = 1 << 12, PixelOffset2 = 1 << 13,
-        Transform = 1 << 14
+        MaptextSize = 1 << 10, MaptextOffset = 1 << 11,
+        // Each pixel offset alone: a parallel animate() of pixel_y took pixel_x too, and stopped a pixel_x slide
+        PixelX = 1 << 12, PixelY = 1 << 13, PixelW = 1 << 14, PixelZ = 1 << 15,
+        Transform = 1 << 16, Filters = 1 << 17
+    }
+
+    private static bool SameFilters(DreamFilter[] a, DreamFilter[] b) {
+        if (a.Length != b.Length)
+            return false;
+
+        for (var i = 0; i < a.Length; i++) {
+            if (!DreamFilter.SameValues(a[i], b[i]))
+                return false;
+        }
+
+        return true;
     }
     private Box2? _cachedAABB;
     private bool _textureDirty = true;
@@ -156,6 +218,26 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     private bool _animationComplete;
     private IRenderTexture? _cachedTexture;
     private TimeSpan _animationStartTime;
+
+    /// <summary>The icon and icon_state the animation clock started with</summary>
+    private bool _animationKeySet;
+    private int? _animationIcon;
+    private string? _animationIconState;
+
+    /// <summary>
+    /// An overlay or underlay runs on its parent's animation clock (BYOND, scenes/animrestart): its icon animation
+    /// starts when the parent's icon_state changes, not when the overlay is added.
+    /// </summary>
+    private DreamIcon? _clockParent;
+
+    private TimeSpan AnimationClockStart => _clockParent?.AnimationClockStart ?? _animationStartTime;
+
+    /// <summary>
+    /// The start time of an icon animation that starts now. A game state is applied in a tick at that tick's
+    /// CurTime, a tick before the time of the next frame: started there, the first frame was a tick short
+    /// (scenes/playonce; BYOND shows all of it).
+    /// </summary>
+    private TimeSpan AnimationNow => gameTiming.InSimulation ? gameTiming.CurTime + gameTiming.TickPeriod : gameTiming.CurTime;
 
     public DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfaceManager interfaceManager, IGameTiming gameTiming, IClyde clyde, ClientAppearanceSystem appearanceSystem, uint appearanceId,
         AtomDirection? parentDir = null, string? parentIconState = null, int? parentIcon = null) : this(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem) {
@@ -180,9 +262,15 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     }
 
     public void Dispose() {
+        _disposed = true;
         CachedTexture = null;
         LastRenderedTexture = null;
         DMI = null; //triggers the removal of the onUpdateCallback
+        // The overlays too: else each stayed in its file's callbacks for the rest of the session
+        foreach (var overlay in Overlays)
+            overlay.Dispose();
+        foreach (var underlay in Underlays)
+            underlay.Dispose();
     }
 
     public Texture? GetTexture(DreamViewOverlay viewOverlay, DrawingHandleWorld handle, RendererMetaData iconMetaData, Texture? textureOverride, ClientAppearanceSystem.Flick? flick) {
@@ -223,7 +311,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             frame = textureOverride;
         }
 
-        var canSkipFullRender = Appearance?.Filters.Length is 0 or null &&
+        var canSkipFullRender = (Appearance?.Filters.Length is 0 or null || iconMetaData.NoFilters) &&
                                     iconMetaData.ColorMatrixToApply.Equals(ColorMatrix.Identity) &&
                                     iconMetaData.AlphaToApply.Equals(1.0f);
 
@@ -231,6 +319,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             CachedTexture = null;
         } else if (canSkipFullRender) {
             TextureRenderOffset = Vector2.Zero;
+            iconMetaData.FrameIsShared = textureOverride == null;
             return frame;
         } else {
             if (textureOverride is not null) { //no caching in the presence of overrides
@@ -240,11 +329,147 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 return texture.Texture;
             }
 
+            // Colour and no filter: the image depends on the frame and the colour only, so all icons share one
+            // (192 TGMC fire tiles of one colour drew their frame 28 times a frame).
+            if (Appearance?.Filters.Length is 0 or null || iconMetaData.NoFilters) {
+                CachedTexture = null;
+                iconMetaData.FrameIsShared = true;
+                return SharedColorFrames.Get(this, viewOverlay, handle, iconMetaData, frame);
+            }
+
             CachedTexture = FullRenderTexture(viewOverlay, handle, iconMetaData, frame);
         }
 
         return CachedTexture?.Texture;
     }
+
+    /// <summary>
+    /// Icon frames drawn with a colour matrix and no filter, shared by all icons: the same frame, colour matrix and
+    /// premultiplied flag give the same image. A frame not used for 120 drawn frames goes back to the pool.
+    /// </summary>
+    internal static class SharedColorFrames {
+        private readonly record struct Key(Texture Frame, ColorMatrix Matrix, bool Premultiplied);
+
+        private sealed class KeyComparer : IEqualityComparer<Key> {
+            public bool Equals(Key a, Key b) {
+                var m = b.Matrix;
+                return ReferenceEquals(a.Frame, b.Frame) && a.Premultiplied == b.Premultiplied &&
+                       a.Matrix.Equals(in m);
+            }
+
+            public int GetHashCode(Key k) =>
+                HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(k.Frame), k.Matrix.GetHashCode(), k.Premultiplied);
+        }
+
+        private sealed class Entry(IRenderTexture target, Vector2 offset, RenderTargetPool pool) {
+            public readonly IRenderTexture Target = target;
+            public readonly Vector2 Offset = offset;
+            public readonly RenderTargetPool Pool = pool;
+            public uint LastUsed;
+        }
+
+        private static readonly Dictionary<Key, Entry> Entries = new(new KeyComparer());
+        private static readonly List<Key> Old = new();
+        private static uint _frame;
+
+        public static Texture Get(DreamIcon icon, DreamViewOverlay overlay, DrawingHandleWorld handle, RendererMetaData meta, Texture frame) {
+            var key = new Key(frame, meta.ColorMatrixToApply, meta.IsPlaneMaster || meta.HasRenderSource);
+            if (!Entries.TryGetValue(key, out var entry)) {
+                var target = icon.FullRenderTexture(overlay, handle, meta, frame);
+                entry = new Entry(target, icon.TextureRenderOffset, icon.Pool);
+                Entries.Add(key, entry);
+            }
+
+            entry.LastUsed = _frame;
+            icon.TextureRenderOffset = entry.Offset;
+            return entry.Target.Texture;
+        }
+
+        /// <summary>All go: an icon file changed in place</summary>
+        public static void Clear() {
+            foreach (var entry in Entries.Values)
+                entry.Pool.Return(entry.Target);
+            Entries.Clear();
+            SharedSmoothFrames.Clear();
+        }
+
+        /// <summary>End of a drawn map frame: frames unused for a while go back to the pool</summary>
+        public static void EndFrame() {
+            if (++_frame % 60 != 0)
+                return;
+
+            foreach (var (key, entry) in Entries) {
+                if (_frame - entry.LastUsed > 120)
+                    Old.Add(key);
+            }
+
+            foreach (var key in Old) {
+                Entries.Remove(key, out var entry);
+                SharedSmoothFrames.Drop(entry!.Target.Texture);
+                entry.Pool.Return(entry.Target);
+            }
+
+            Old.Clear();
+        }
+    }
+
+    /// <summary>
+    /// Bilinear copies (<see cref="DreamViewOverlay.SmoothForTransform"/>) of frames that do not change: icon frames
+    /// and shared colour frames. All sprites with a transform share one copy per frame. Before, each drew its own copy
+    /// each frame: 1500 turned explosions were 1500 render target passes a frame.
+    /// </summary>
+    internal static class SharedSmoothFrames {
+        private sealed class Entry(IRenderTexture target, RenderTargetPool pool) {
+            public readonly IRenderTexture Target = target;
+            public readonly RenderTargetPool Pool = pool;
+            public uint LastUsed;
+        }
+
+        private static readonly Dictionary<Texture, Entry> Entries = new(ReferenceEqualityComparer.Instance);
+        private static readonly List<Texture> Old = new();
+        private static uint _frame;
+
+        public static Texture Get(DreamViewOverlay overlay, RenderTargetPool pool, DrawingHandleWorld handle, Texture frame) {
+            if (!Entries.TryGetValue(frame, out var entry)) {
+                var target = pool.RentFiltered(frame.Size);
+                overlay.DrawSmoothed(handle, frame, target);
+                entry = new Entry(target, pool);
+                Entries.Add(frame, entry);
+            }
+
+            entry.LastUsed = _frame;
+            return entry.Target.Texture;
+        }
+
+        /// <summary>The source frame goes back to the pool: its copy goes too</summary>
+        public static void Drop(Texture frame) {
+            if (Entries.Remove(frame, out var entry))
+                entry.Pool.Return(entry.Target);
+        }
+
+        public static void Clear() {
+            foreach (var entry in Entries.Values)
+                entry.Pool.Return(entry.Target);
+            Entries.Clear();
+        }
+
+        /// <summary>End of a drawn map frame: copies unused for a while go back to the pool</summary>
+        public static void EndFrame() {
+            if (++_frame % 60 != 0)
+                return;
+
+            foreach (var (key, entry) in Entries) {
+                if (_frame - entry.LastUsed > 120)
+                    Old.Add(key);
+            }
+
+            foreach (var key in Old)
+                Drop(key);
+            Old.Clear();
+        }
+    }
+
+    private RenderTargetPool Pool => renderTargetPool;
 
     private uint? _wantedAppearance;
 
@@ -255,6 +480,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         // tick while a continue-flagged animate() glides them, so only those survive and nothing is rebased.
         if (_appearanceAnimations != null && _appearanceAnimations.Any(anim => (anim.Flags & AnimationFlags.AnimationContinue) != 0))
             _appearanceAnimations.RemoveAll(anim => (anim.Flags & AnimationFlags.AnimationContinue) == 0);
+        _lookVersion++;
 
         // An appearance still on its way is dropped once another one is set (a toggle back to a known look stays)
         _wantedAppearance = appearanceId;
@@ -268,11 +494,14 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         }
 
         appearanceSystem.LoadAppearance(appearanceId.Value, appearance => {
-            if (_wantedAppearance != appearance.MustGetId())
+            if (_wantedAppearance != appearance.MustGetId() || _disposed)
                 return;
 
             _waitingAppearance = appearance;
-            WhenIconsLoaded(appearance, request, () => ApplyAppearance(appearance, parentDir, parentIconState));
+            WhenIconsLoaded(appearance, request, () => {
+                ApplyAppearance(appearance, parentDir, parentIconState);
+                _appliedRequest = request;
+            });
         });
     }
 
@@ -285,8 +514,17 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     /// </summary>
     public float? GlideSize => _waitingAppearance?.GlideSize ?? Appearance?.GlideSize;
 
+    /// <summary>False for animate_movement = NO_STEPS: the atom jumps to its new tile (newest look)</summary>
+    public bool Glides => (_waitingAppearance ?? _appearance)?.AnimateMovement != 0;
+
+    /// <summary>An animate() step is still to run</summary>
+    public bool Animating => _appearanceAnimations is { Count: > 0 };
+
     /// <summary>The latest <see cref="SetAppearance"/> call: only its look is put on</summary>
     private int _appearanceRequest;
+
+    /// <summary>The <see cref="SetAppearance"/> call whose look was put on last</summary>
+    private int _appliedRequest;
 
     /// <summary>When the look began to wait for its icon files</summary>
     private TimeSpan? _iconWaitSince;
@@ -326,7 +564,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 apply();
         }
 
-        foreach (var id in missing) {
+        // Downloads first: a file on disk loads at once (a big DMI in 10-60 ms), and the requests waited for those
+        // loads (TGMC new body: 80 ms before the request of its made icon, T30)
+        foreach (var id in missing.Where(resources.NeedsDownload).Concat(missing.Where(id => !resources.NeedsDownload(id))).ToList()) {
             pending++;
             resources.LoadResourceAsync<DMIResource>(id, _ => Done());
         }
@@ -385,7 +625,11 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         if (_appearanceAnimations is { Count: > 0 } && _appearance != null &&
             !_appearanceAnimations.Any(anim => (anim.Flags & AnimationFlags.AnimationContinue) != 0))
             appearance = RebaseAnimations(appearance);
+        // A new state's offsets are the newest end of offsets that add up (its tile changed with them)
+        if (_additiveVars != AnimatedVars.None)
+            _restLook = appearance;
 
+        _lookVersion++;
         Appearance = appearance;
     }
 
@@ -417,6 +661,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             _appearanceAnimations[i] = animation.WithEnd(new ImmutableAppearance(target, null));
         }
 
+        _lookVersion++;
+
         return new ImmutableAppearance(newBase, null);
     }
 
@@ -441,9 +687,12 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         if (!a.Layer.Equals(b.Layer)) vars |= AnimatedVars.Layer;
         if (a.MaptextSize != b.MaptextSize) vars |= AnimatedVars.MaptextSize;
         if (a.MaptextOffset != b.MaptextOffset) vars |= AnimatedVars.MaptextOffset;
-        if (a.PixelOffset != b.PixelOffset) vars |= AnimatedVars.PixelOffset;
-        if (a.PixelOffset2 != b.PixelOffset2) vars |= AnimatedVars.PixelOffset2;
+        if (a.PixelOffset.X != b.PixelOffset.X) vars |= AnimatedVars.PixelX;
+        if (a.PixelOffset.Y != b.PixelOffset.Y) vars |= AnimatedVars.PixelY;
+        if (a.PixelOffset2.X != b.PixelOffset2.X) vars |= AnimatedVars.PixelW;
+        if (a.PixelOffset2.Y != b.PixelOffset2.Y) vars |= AnimatedVars.PixelZ;
         if (!a.Transform.SequenceEqual(b.Transform)) vars |= AnimatedVars.Transform;
+        if (!SameFilters(a.Filters, b.Filters)) vars |= AnimatedVars.Filters;
         return vars;
     }
 
@@ -461,9 +710,15 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         if ((vars & AnimatedVars.Layer) != 0) into.Layer = source.Layer;
         if ((vars & AnimatedVars.MaptextSize) != 0) into.MaptextSize = source.MaptextSize;
         if ((vars & AnimatedVars.MaptextOffset) != 0) into.MaptextOffset = source.MaptextOffset;
-        if ((vars & AnimatedVars.PixelOffset) != 0) into.PixelOffset = source.PixelOffset;
-        if ((vars & AnimatedVars.PixelOffset2) != 0) into.PixelOffset2 = source.PixelOffset2;
+        if ((vars & AnimatedVars.PixelX) != 0) into.PixelOffset.X = source.PixelOffset.X;
+        if ((vars & AnimatedVars.PixelY) != 0) into.PixelOffset.Y = source.PixelOffset.Y;
+        if ((vars & AnimatedVars.PixelW) != 0) into.PixelOffset2.X = source.PixelOffset2.X;
+        if ((vars & AnimatedVars.PixelZ) != 0) into.PixelOffset2.Y = source.PixelOffset2.Y;
         if ((vars & AnimatedVars.Transform) != 0) into.Transform = (float[])source.Transform.Clone();
+        if ((vars & AnimatedVars.Filters) != 0) {
+            into.Filters.Clear();
+            into.Filters.AddRange(source.Filters);
+        }
     }
 
     private static ImmutableAppearance WithVars(ImmutableAppearance appearance, AnimatedVars vars, ImmutableAppearance source) {
@@ -478,33 +733,57 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     //three things to do here, chained animations, loops and parallel animations
     public void StartAppearanceAnimation(ImmutableAppearance endingAppearance, TimeSpan duration, AnimationEasing easing, int loops, AnimationFlags flags, int delay, bool chainAnim, string? tag, string? command, Action<string>? commandRunner, ImmutableAppearance? startAppearance = null) {
         _appearance = CalculateAnimatedAppearance(); //Animation starts from the current animated appearance
+        _lookVersion++;
         if (tag != null) {
             RemoveAppearanceAnimationsByTag(tag);
             flags |= AnimationFlags.AnimationParallel;
             chainAnim = true;
         }
 
+        // No look to start from (the atom's appearance is not here yet and the event's start is not loaded): show
+        // the end. The step threw on the null start, and the exception stopped the tick's whole state update.
+        if (startAppearance == null && _appearance == null) {
+            Appearance = endingAppearance;
+            return;
+        }
+
         var parallel = (flags & AnimationFlags.AnimationParallel) != 0;
+
+        // A state at this animate()'s own end came with it: those vars were not set after the old animation
+        if (_setAfterAppearance != null)
+            _setAfterAnimate &= DiffVars(_setAfterAppearance, endingAppearance);
+        // A new animate() ends the running ones first, so its start look is put on after their ends. TGMC moves a
+        // slow projectile a tile, sets pixel_x back by the tile and animates it while the last glide still runs:
+        // the old end was put over the start, so the ball jumped a tile at a time (T43).
+        if (!chainAnim)
+            EndAppearanceAnimation(null);
+
         var running = _appearanceAnimations is { Count: > 0 };
         // A chained step joins the last sequence while it still has steps; else it starts one, as a new animate()
         var chained = chainAnim && !parallel && running && _lastSequence != null &&
                       _appearanceAnimations!.Exists(a => a.Sequence == _lastSequence);
 
         // A new sequence starts from the vars at the animate() call. Vars set just before it in the same tick reach
-        // the client only here (TGMC's teleports set transform and alpha, then animate)
-        if (startAppearance != null && !chained && !running)
-            Appearance = startAppearance;
+        // the client only here (TGMC's teleports set transform and alpha, then animate).
+        // The event runs after the state of its tick. When that state's look is on, it is newer than the start: only
+        // the vars the steps change come from the start (a chained step adds its own), the rest from that look.
+        // TGMC's radial slice gets its choice overlay after the animate(), and a projectile its invisibility 0: the
+        // whole start look removed them until the next change of look (T20: choices blank until the hover).
+        ImmutableAppearance? startLook = null;
+        if (startAppearance != null && !chained && !running) {
+            if (_appearance != null && _appliedRequest == _appearanceRequest) {
+                startLook = startAppearance;
+                Appearance = WithVars(_appearance, DiffVars(startAppearance, endingAppearance), startAppearance);
+            } else {
+                Appearance = startAppearance;
+            }
+        }
 
         // In a tick, CurTime is that tick's start; the next frame draws at the next tick's time. Started at CurTime,
         // the first frame was a tick in and the animation ended a tick early. BYOND's easing film fits half a tick:
         // its first frame comes on average half a frame after the update (client cases easing and animstart).
         var now = gameTiming.InSimulation ? gameTiming.CurTime + gameTiming.TickPeriod / 2 : gameTiming.CurTime;
         TimeSpan start = now + TimeSpan.FromMilliseconds(delay * 100);
-        // A state at this animate()'s own end came with it: those vars were not set after the old animation
-        if (_setAfterAppearance != null)
-            _setAfterAnimate &= DiffVars(_setAfterAppearance, endingAppearance);
-        if (!chainAnim)
-            EndAppearanceAnimation(null);
 
         _appearanceAnimations ??= new List<AppearanceAnimation>();
         AnimationSequence sequence;
@@ -513,7 +792,12 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             sequence = _lastSequence!;
             start = sequence.End;
             var previous = _appearanceAnimations.FindLast(a => a.Sequence == sequence);
-            from = previous.EndAppearance;
+            // The step goes on from the last step's end as sent. After a rebase that end has the vars set after the
+            // animate() calls: compared with it, such a var looked animated, and the step put back its old value
+            // (TGMC's planet parallax layer, hidden in the tick of its scroll, was drawn in transit: T47).
+            from = sequence.LastSentEnd ?? previous.EndAppearance;
+            // A step chained to a tagged sequence has its tag: a stop by tag (a filter's animate()) ends all of it
+            tag ??= previous.Tag;
 
             // Only one step of a sequence is its last
             var index = _appearanceAnimations.FindLastIndex(a => a.Sequence == sequence && a.LastInSequence);
@@ -523,6 +807,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             // loop = N plays N passes (BYOND, scenes/animloop); 0 and no loop play one
             sequence = new AnimationSequence(start, loops > 0 ? loops - 1 : loops);
             from = startAppearance ?? _appearance!;
+            sequence.StartLook = startLook;
             // A parallel sequence beside others starts its vars from the call; the base still held the old values
             if (parallel && running && startAppearance != null && _appearance != null)
                 _appearance = WithVars(_appearance, DiffVars(startAppearance, endingAppearance), startAppearance);
@@ -535,8 +820,25 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         // The step changes the vars its animate() gave, not every var that differs from the base: a turn started
         // at pixel_x 0 held pixel_x there while a parallel slide moved it
         var vars = DiffVars(from, endingAppearance);
+        // A chained step's new vars also start at the animate() call (a fade after a grow: alpha 255 there)
+        var added = vars & ~sequence.Vars;
+        if (chained && sequence.StartLook != null && added != AnimatedVars.None && _appearance != null)
+            _appearance = WithVars(_appearance, added, sequence.StartLook);
+        sequence.Vars |= vars;
+        sequence.LastSentEnd = endingAppearance;
+
+        // An offset that another sequence animates now: the two add up from here (see _additiveVars)
+        if ((vars & PixelVars) != AnimatedVars.None) {
+            foreach (var other in _appearanceAnimations) {
+                if (other.Sequence != sequence)
+                    _additiveVars |= vars & other.Vars & PixelVars;
+            }
+        }
+
+        _restLook = endingAppearance;
         _appearanceAnimations.Add(new AppearanceAnimation(start, duration, endingAppearance, easing, flags, delay, true, tag,
-            command, commandRunner, vars, sequence));
+            command, commandRunner, vars, sequence) { FromPixel = from.PixelOffset, FromPixel2 = from.PixelOffset2 });
+        _lookVersion++;
     }
 
     public void StopAppearanceAnimation(string? tag) {
@@ -547,6 +849,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         }
 
         _appearance = CalculateAnimatedAppearance();
+        _lookVersion++;
         RemoveAppearanceAnimationsByTag(tag);
     }
 
@@ -555,6 +858,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     /// </summary>
     /// <param name="appearanceAnimation">Animation to end</param>
     private void EndAppearanceAnimation(AppearanceAnimation? appearanceAnimation) {
+        _lookVersion++;
         if (appearanceAnimation == null) {
             if (_appearanceAnimations?.Count > 0 && _appearance != null) {
                 // Each animated var at the end of its sequence: the last step last (a loop's steps are in the list in
@@ -570,6 +874,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                         CopyVars(animation.Vars, animation.EndAppearance, end);
                 }
 
+                if (_additiveVars != AnimatedVars.None && _restLook != null)
+                    CopyVars(_additiveVars, _restLook, end);
                 if (_setAfterAppearance != null)
                     CopyVars(_setAfterAnimate, _setAfterAppearance, end);
 
@@ -578,6 +884,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             }
 
             _appearanceAnimations?.Clear();
+            _additiveVars = AnimatedVars.None;
             _setAfterAnimate = AnimatedVars.None;
             _setAfterAppearance = null;
             return;
@@ -596,6 +903,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             return;
 
         _appearanceAnimations.RemoveAll(animation => animation.Tag == tag);
+        _lookVersion++;
     }
 
     public void GetWorldAABB(Vector2 worldPos, ref Box2? aabb) {
@@ -634,7 +942,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         if (sequenceDuration.Ticks <= 0)
             return;
 
-        var elapsed = gameTiming.CurTime - _animationStartTime;
+        var elapsed = gameTiming.CurTime - AnimationClockStart;
         if (elapsed < TimeSpan.Zero)
             elapsed = TimeSpan.Zero;
 
@@ -711,14 +1019,118 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         return factor;
     }
 
+    /// <summary>The part of a step's time that has gone, 0 to 1</summary>
+    private float TimeFactor(AppearanceAnimation animation) {
+        var animationDurationTicks = Math.Max(animation.Duration.Ticks, 1);
+        return Math.Clamp((float)(gameTiming.CurTime - animation.Start).Ticks / animationDurationTicks, 0.0f, 1.0f);
+    }
+
+    private static float EasedFactor(AnimationEasing easing, float timeFactor) {
+        // The easing type and its EASE_IN/EASE_OUT flags share one value; switching on all of it matched no
+        // curve for e.g. CIRCULAR_EASING|EASE_OUT, so the animation snapped instead of moving (TGMC's jump)
+        var curve = easing & ~(AnimationEasing.EaseIn | AnimationEasing.EaseOut);
+        var easeIn = (easing & AnimationEasing.EaseIn) != 0;
+        var easeOut = (easing & AnimationEasing.EaseOut) != 0;
+        // With no flag, BYOND eases both ends, except for the curves made for the end
+        if (!easeIn && !easeOut) {
+            easeOut = true;
+            easeIn = curve is not (AnimationEasing.Bounce or AnimationEasing.Elastic or AnimationEasing.Jump);
+        }
+
+        if (easeIn && easeOut && curve == AnimationEasing.Back && timeFactor < 0.5f) { // BYOND: Penner's back-in-out first half, then the plain back-out
+            const float s = BackOvershoot * 1.525f;
+            var t2 = timeFactor * 2;
+            return t2 * t2 * ((s + 1) * t2 - s) / 2;
+        }
+
+        if (easeIn && easeOut) // in, then out
+            return timeFactor < 0.5f
+                ? (1 - EaseOutCurve(curve, 1 - timeFactor * 2)) / 2
+                : 0.5f + EaseOutCurve(curve, timeFactor * 2 - 1) / 2;
+        if (easeIn) // the curve mirrored: slow start, fast finish
+            return 1 - EaseOutCurve(curve, 1 - timeFactor);
+        return EaseOutCurve(curve, timeFactor);
+    }
+
+    private const AnimatedVars PixelVars = AnimatedVars.PixelX | AnimatedVars.PixelY | AnimatedVars.PixelW | AnimatedVars.PixelZ;
+
+    /// <summary>
+    /// Pixel offsets that two or more sequences animate at once, and the look with their values when all end (the
+    /// newest end or state). BYOND adds the change of each parallel sequence. /tg/ projectiles animate once for each
+    /// tile crossed in a tick (PARALLEL | CONTINUE) and move the offsets back a tile between the calls. OD drew the
+    /// step that ended last at its end, with the offsets of the tile before: 28-30 px off the line (MISC-34).
+    /// </summary>
+    private AnimatedVars _additiveVars;
+    private ImmutableAppearance? _restLook;
+
+    /// <summary>Each additive offset: its value at the end, less what each sequence has still to move</summary>
+    private void ApplyAdditiveOffsets(MutableAppearance into) {
+        var rest = _restLook!;
+        Vector2 sum = rest.PixelOffset, sum2 = rest.PixelOffset2;
+        HashSet<AnimationSequence> seen = new();
+        foreach (var animation in _appearanceAnimations!) {
+            if ((animation.Vars & _additiveVars) == 0 || !seen.Add(animation.Sequence))
+                continue;
+
+            // A step not started yet has all of its move still to go
+            var factor = gameTiming.CurTime < animation.Start ? 0f : EasedFactor(animation.Easing, TimeFactor(animation));
+            var last = animation.Sequence.LastSentEnd ?? animation.EndAppearance;
+            var now = Vector2.Lerp(animation.FromPixel, animation.EndAppearance.PixelOffset, factor);
+            var now2 = Vector2.Lerp(animation.FromPixel2, animation.EndAppearance.PixelOffset2, factor);
+            if ((animation.Vars & AnimatedVars.PixelX) != 0) sum.X += now.X - last.PixelOffset.X;
+            if ((animation.Vars & AnimatedVars.PixelY) != 0) sum.Y += now.Y - last.PixelOffset.Y;
+            if ((animation.Vars & AnimatedVars.PixelW) != 0) sum2.X += now2.X - last.PixelOffset2.X;
+            if ((animation.Vars & AnimatedVars.PixelZ) != 0) sum2.Y += now2.Y - last.PixelOffset2.Y;
+        }
+
+        var offset = RoundToInt(sum);
+        var offset2 = RoundToInt(sum2);
+        if ((_additiveVars & AnimatedVars.PixelX) != 0) into.PixelOffset.X = offset.X;
+        if ((_additiveVars & AnimatedVars.PixelY) != 0) into.PixelOffset.Y = offset.Y;
+        if ((_additiveVars & AnimatedVars.PixelW) != 0) into.PixelOffset2.X = offset2.X;
+        if ((_additiveVars & AnimatedVars.PixelZ) != 0) into.PixelOffset2.Y = offset2.Y;
+    }
+
+    /// <summary>Additive offsets that no step animates now go back to one sequence at a time, from their end value</summary>
+    private void EndAdditiveOffsets() {
+        _lookVersion++;
+        var still = AnimatedVars.None;
+        foreach (var animation in _appearanceAnimations!)
+            still |= animation.Vars;
+
+        var done = _additiveVars & ~still;
+        if (done == AnimatedVars.None)
+            return;
+
+        if (_appearance != null)
+            _appearance = WithVars(_appearance, done, _restLook!);
+        _additiveVars &= ~done;
+    }
+
     private ImmutableAppearance? CalculateAnimatedAppearance() {
         if (_appearanceAnimations == null || _appearanceAnimations.Count == 0 || _appearance == null) {
+            if (_additiveVars != AnimatedVars.None && _appearanceAnimations != null)
+                EndAdditiveOffsets();
             _animatedAppearance = null; //null it if _appearanceAnimations is empty
             return _appearance;
         }
 
         _textureDirty = true; //if we have animations, we need to recalculate the texture
-        _animatedAppearance = _appearance.ToMutable();
+        var now = gameTiming.CurTime;
+        if (_animatedLook != null && _animatedLookVersion == _lookVersion && _animatedLookTime == now)
+            return _animatedLook;
+
+        // The last frame's copy of the same base: only the vars an animation can change go back to the base
+        if (_animatedAppearance != null && ReferenceEquals(_animatedBase, _appearance)) {
+            ResetAnimatedVars(_appearance, _animatedAppearance, _animatedFilters);
+        } else {
+            _animatedAppearance = _appearance.ToMutable();
+            AnimatedLookCopies++;
+            _animatedBase = _appearance;
+        }
+
+        var filtersTouched = false;
+        var appearanceBase = _appearance;
         List<AppearanceAnimation>? toRemove = null;
         List<AppearanceAnimation>? toReAdd = null;
         HashSet<AnimationSequence>? busy = null;
@@ -726,38 +1138,16 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             AppearanceAnimation animation = _appearanceAnimations[i];
             // One step of each sequence at a time, the first in the list. A step of a parallel sequence after the
             // first was not parallel itself, so it stopped all steps after it (a jitter beside a turn).
-            busy ??= new();
-            if (!busy.Add(animation.Sequence))
-                continue;
+            if (_appearanceAnimations.Count > 1) {
+                busy ??= new();
+                if (!busy.Add(animation.Sequence))
+                    continue;
+            }
             if (gameTiming.CurTime < animation.Start) // Not started: at factor 0 it put back the base over a running step
                 continue;
 
-            var animationDurationTicks = Math.Max(animation.Duration.Ticks, 1);
-            float timeFactor = Math.Clamp((float)(gameTiming.CurTime - animation.Start).Ticks / animationDurationTicks, 0.0f, 1.0f);
-            // The easing type and its EASE_IN/EASE_OUT flags share one value; switching on all of it matched no
-            // curve for e.g. CIRCULAR_EASING|EASE_OUT, so the animation snapped instead of moving (TGMC's jump)
-            var curve = animation.Easing & ~(AnimationEasing.EaseIn | AnimationEasing.EaseOut);
-            var easeIn = (animation.Easing & AnimationEasing.EaseIn) != 0;
-            var easeOut = (animation.Easing & AnimationEasing.EaseOut) != 0;
-            // With no flag, BYOND eases both ends, except for the curves made for the end
-            if (!easeIn && !easeOut) {
-                easeOut = true;
-                easeIn = curve is not (AnimationEasing.Bounce or AnimationEasing.Elastic or AnimationEasing.Jump);
-            }
-
-            float factor;
-            if (easeIn && easeOut && curve == AnimationEasing.Back && timeFactor < 0.5f) { // BYOND: Penner's back-in-out first half, then the plain back-out
-                const float s = BackOvershoot * 1.525f;
-                var t2 = timeFactor * 2;
-                factor = t2 * t2 * ((s + 1) * t2 - s) / 2;
-            } else if (easeIn && easeOut) // in, then out
-                factor = timeFactor < 0.5f
-                    ? (1 - EaseOutCurve(curve, 1 - timeFactor * 2)) / 2
-                    : 0.5f + EaseOutCurve(curve, timeFactor * 2 - 1) / 2;
-            else if (easeIn) // the curve mirrored: slow start, fast finish
-                factor = 1 - EaseOutCurve(curve, 1 - timeFactor);
-            else
-                factor = EaseOutCurve(curve, timeFactor);
+            var timeFactor = TimeFactor(animation);
+            var factor = EasedFactor(animation.Easing, timeFactor);
 
             var endAppearance = animation.EndAppearance;
             var vars = animation.Vars;
@@ -854,23 +1244,35 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 _animatedAppearance.MaptextOffset = RoundToInt(newMaptextOffset);
             }
 
-            if ((vars & AnimatedVars.PixelOffset) != 0) {
-                Vector2 startingOffset = _appearance.PixelOffset;
-                Vector2 newPixelOffset = Vector2.Lerp(startingOffset, endAppearance.PixelOffset, factor);
-
-                _animatedAppearance.PixelOffset = RoundToInt(newPixelOffset);
+            if ((vars & (AnimatedVars.PixelX | AnimatedVars.PixelY)) != 0) {
+                var offset = RoundToInt(Vector2.Lerp(_appearance.PixelOffset, endAppearance.PixelOffset, factor));
+                if ((vars & AnimatedVars.PixelX) != 0)
+                    _animatedAppearance.PixelOffset.X = offset.X;
+                if ((vars & AnimatedVars.PixelY) != 0)
+                    _animatedAppearance.PixelOffset.Y = offset.Y;
             }
 
-            if ((vars & AnimatedVars.PixelOffset2) != 0) {
-                Vector2 startingOffset = _appearance.PixelOffset2;
-                Vector2 newPixelOffset = Vector2.Lerp(startingOffset, endAppearance.PixelOffset2, factor);
-
-                _animatedAppearance.PixelOffset2 = RoundToInt(newPixelOffset);
+            if ((vars & (AnimatedVars.PixelW | AnimatedVars.PixelZ)) != 0) {
+                var offset = RoundToInt(Vector2.Lerp(_appearance.PixelOffset2, endAppearance.PixelOffset2, factor));
+                if ((vars & AnimatedVars.PixelW) != 0)
+                    _animatedAppearance.PixelOffset2.X = offset.X;
+                if ((vars & AnimatedVars.PixelZ) != 0)
+                    _animatedAppearance.PixelOffset2.Y = offset.Y;
             }
 
             if ((vars & AnimatedVars.Transform) != 0) {
                 InterpolateTransform(_appearance.Transform, endAppearance.Transform, factor,
                     (animation.Flags & AnimationFlags.AnimationLinearTransform) != 0, _animatedAppearance.Transform);
+            }
+
+            // animate() of a filter: each filter goes from its start to its end vars
+            if ((vars & AnimatedVars.Filters) != 0) {
+                var from = _appearance.Filters;
+                var to = endAppearance.Filters;
+                filtersTouched = true;
+                _animatedAppearance.Filters.Clear();
+                for (var f = 0; f < to.Length; f++)
+                    _animatedAppearance.Filters.Add(from.Length == to.Length ? DreamFilter.Interpolate(from[f], to[f], factor) : to[f]);
             }
 
             if (timeFactor >= 1f) {
@@ -891,6 +1293,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             }
         }
 
+        if (_additiveVars != AnimatedVars.None && _restLook != null)
+            ApplyAdditiveOffsets(_animatedAppearance);
+
         if(toRemove != null)
             foreach (AppearanceAnimation animation in toRemove) {
                 EndAppearanceAnimation(animation);
@@ -901,18 +1306,28 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 _appearanceAnimations.Add(animation);
             }
 
+        if (_additiveVars != AnimatedVars.None)
+            EndAdditiveOffsets();
+
         if (_appearanceAnimations.Count == 0) {
             // All done: the vars set after the animate() hold, as on the server
             if (_setAfterAppearance != null) {
                 _appearance = WithVars(_appearance, _setAfterAnimate, _setAfterAppearance);
                 CopyVars(_setAfterAnimate, _setAfterAppearance, _animatedAppearance);
+                filtersTouched |= (_setAfterAnimate & AnimatedVars.Filters) != 0;
             }
 
             _setAfterAnimate = AnimatedVars.None;
             _setAfterAppearance = null;
         }
 
-        return new(_animatedAppearance, null); //one of the very few times it's okay to do this.
+        AnimatedLooksMade++;
+        _animatedFilters = filtersTouched;
+        // The lists are those of the base: shared, not copied. One of the very few times it's okay to do this.
+        _animatedLook = new(_animatedAppearance, null, appearanceBase, !filtersTouched);
+        _animatedLookTime = now;
+        _animatedLookVersion = _lookVersion;
+        return _animatedLook;
     }
 
     private void UpdateIcon() {
@@ -928,31 +1343,48 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             ? _visIcon
             : Appearance.Icon ?? (Appearance.IconState != null ? _parentIcon : null);
         _effectiveIcon = icon;
+        // The icon animation starts again only for a new icon or icon_state. Other changes (opacity, name, overlays)
+        // keep it going, as BYOND (scenes/animrestart: a /tg/ airlock sets opacity while "opening" plays).
+        var restart = !_animationKeySet || _animationIcon != icon || _animationIconState != _iconState;
+        _animationKeySet = true;
+        _animationIcon = icon;
+        _animationIconState = _iconState;
         if (icon == null) {
             DMI = null;
+            if (restart)
+                _animationStartTime = AnimationNow;
         } else {
             IoCManager.Resolve<IDreamResourceManager>().LoadResourceAsync<DMIResource>(icon.Value, dmi => {
-                if (dmi.Id != _effectiveIcon) return; //Icon changed while resource was loading
-                dmi.OnUpdateCallbacks.Add(DirtyTexture);
+                if (dmi.Id != _effectiveIcon || _disposed) return; //Icon changed while resource was loading
                 DMI = dmi;
+                dmi.OnUpdateCallbacks.Add(DirtyTextureAction);
+                if (!restart)
+                    return;
+
                 _animationFrame = 0;
                 _animationComplete = false;
-                _animationStartTime = gameTiming.CurTime;
+                _animationStartTime = AnimationNow;
             });
         }
 
+        foreach (var old in Overlays)
+            old.Dispose();
         Overlays.Clear();
         foreach (var overlayAppearance in Appearance.Overlays) {
             DreamIcon overlay = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem, overlayAppearance.MustGetId(), _direction, _iconState, _effectiveIcon);
             overlay.SizeChanged += CheckSizeChange;
+            overlay._clockParent = this;
 
             Overlays.Add(overlay);
         }
 
+        foreach (var old in Underlays)
+            old.Dispose();
         Underlays.Clear();
         foreach (var underlayAppearance in Appearance.Underlays) {
             DreamIcon underlay = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem, underlayAppearance.MustGetId(), _direction, _iconState, _effectiveIcon);
             underlay.SizeChanged += CheckSizeChange;
+            underlay._clockParent = this;
 
             Underlays.Add(underlay);
         }
@@ -966,7 +1398,18 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     [SuppressMessage("ReSharper", "AccessToModifiedClosure")] // RenderInRenderTarget executes immediately, shouldn't be an issue
     private IRenderTexture FullRenderTexture(DreamViewOverlay viewOverlay, DrawingHandleWorld handle, RendererMetaData iconMetaData, Texture frame) {
         Vector2 requiredRenderSpace = frame.Size;
-        foreach (var filter in iconMetaData.MainIcon!.Appearance!.Filters) {
+        var filters = iconMetaData.NoFilters ? Array.Empty<DreamFilter>() : iconMetaData.MainIcon!.Appearance!.Filters;
+        DreamViewOverlay.PerfFullRenders++;
+        DreamViewOverlay.FullRenders++;
+        if (DreamViewOverlay.GpuTags)
+            DreamViewOverlay.GpuTag(iconMetaData.IsPlaneMaster ? "pm color" : "color");
+        // A filter that does nothing in this frame is left out (only for render target images: they are drawn again
+        // each frame, never cached). TGMC's game rendering plate: no displace pass, and a canvas of 1x, not 2x.
+        var skipNoOps = iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource;
+        foreach (var filter in filters) {
+            if (skipNoOps && viewOverlay.IsNoOpFilter(filter))
+                continue;
+
             var requiredSpace = filter.CalculateRequiredRenderSpace(frame.Size,
                 renderSource => viewOverlay.RenderSourceLookup.GetValueOrDefault(renderSource)?.Size ?? new(0, 0));
 
@@ -993,19 +1436,60 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             handle.DrawTextureRect(frame, new Box2(Vector2.Zero, frame.Size));
         }, Color.Black.WithAlpha(0));
 
-        foreach (DreamFilter filterId in iconMetaData.MainIcon!.Appearance!.Filters) {
+        foreach (DreamFilter filterId in filters) {
+            var filterSource = DreamViewOverlay.FilterRenderSource(filterId);
+            if (filterSource != null)
+                viewOverlay.NoteRenderSourceRead(filterSource);
+            if (skipNoOps && viewOverlay.IsNoOpFilter(filterId))
+                continue;
+
+            // A KEEP_TOGETHER group's image is premultiplied too. A drop shadow made on it as straight alpha added
+            // its colour whole where its alpha was small: TGMC's jump shadow drew a light ring (scenes/ktshadow).
             ShaderInstance s = appearanceSystem.GetFilterShader(filterId, viewOverlay.RenderSourceLookup,
-                iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource);
-            if (!appearanceSystem.IsFilterReady(filterId))
+                iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource || iconMetaData.TextureOverridePremultiplied);
+            if (!appearanceSystem.IsFilterReady(filterId)) {
                 _textureDirty = true; // Draw again once the filter's mask has loaded
+                DreamViewOverlay.RequestRedraw(); // And the map: the next frame is not held
+            }
 
-            handle.RenderInRenderTarget(ping, () => {
-                handle.UseShader(s);
+            // The outline shader draws one pixel: size N is N passes, each over the result of the last (BYOND)
+            var passes = filterId is DreamFilterOutline outline ? (int)MathF.Ceiling(outline.Size - 0.01f) : 1;
+            if (passes <= 0) // No outline: the image stays in pong
+                continue;
 
-                // Technically this should be ping.Size, but they are the same size so avoid the extra closure alloc
-                handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, Vector2.Zero));
-                handle.DrawTextureRect(pong.Texture, new Box2(Vector2.Zero, pong.Size));
-            }, Color.Black.WithAlpha(0));
+            DreamViewOverlay.PerfFilterPasses += filterId.FilterType is "blur" or "drop_shadow" ? passes + 1 : passes;
+            if (DreamViewOverlay.GpuTags)
+                DreamViewOverlay.GpuTag((iconMetaData.IsPlaneMaster ? "pm " : "") + "filter " + filterId.FilterType);
+            IRenderTexture? shadowH = null;
+            if (filterId is DreamFilterDropShadow) {
+                // The Gaussian in two passes: along x into its own target, then along y with the image over it.
+                // At size 4 that is 2 x 25 reads a pixel, not 25 x 25.
+                var h = appearanceSystem.GetFilterShader(filterId with { FilterType = "drop_shadow_h" }, viewOverlay.RenderSourceLookup);
+                var target = renderTargetPool.Rent(pong.Size);
+                shadowH = target;
+                handle.RenderInRenderTarget(target, () => {
+                    handle.UseShader(h);
+                    handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, Vector2.Zero));
+                    handle.DrawTextureRect(pong.Texture, new Box2(Vector2.Zero, pong.Size));
+                }, Color.Black.WithAlpha(0));
+                s.SetParameter("shadow_h", target.Texture);
+            }
+
+            for (var pass = 0; pass < passes; pass++) {
+                if (pass > 0)
+                    (ping, pong) = (pong, ping);
+
+                handle.RenderInRenderTarget(ping, () => {
+                    handle.UseShader(s);
+
+                    // Technically this should be ping.Size, but they are the same size so avoid the extra closure alloc
+                    handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, Vector2.Zero));
+                    handle.DrawTextureRect(pong.Texture, new Box2(Vector2.Zero, pong.Size));
+                }, Color.Black.WithAlpha(0));
+            }
+
+            if (shadowH != null)
+                renderTargetPool.Return(shadowH);
 
             // The blur filter runs a more performant two passes
             if (filterId.FilterType == "blur") {
@@ -1024,6 +1508,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             (ping, pong) = (pong, ping);
         }
 
+        DreamViewOverlay.GpuTag(null);
         renderTargetPool.Return(ping);
         TextureRenderOffset = -(pong.Texture.Size / 2 - frame.Size / 2);
         return pong;
@@ -1101,15 +1586,17 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         /// <summary>The vars this step animates</summary>
         public readonly AnimatedVars Vars = vars;
         public readonly AnimationSequence Sequence = sequence;
+        /// <summary>The pixel offsets the step starts from (used when sequences add up, see _additiveVars)</summary>
+        public Vector2i FromPixel, FromPixel2;
 
         public AppearanceAnimation WithEnd(ImmutableAppearance end) =>
-            new(Start, Duration, end, Easing, Flags, Delay, LastInSequence, Tag, Command, CommandRunner, Vars, Sequence);
+            new(Start, Duration, end, Easing, Flags, Delay, LastInSequence, Tag, Command, CommandRunner, Vars, Sequence) { FromPixel = FromPixel, FromPixel2 = FromPixel2 };
 
         public AppearanceAnimation At(TimeSpan start) =>
-            new(start, Duration, EndAppearance, Easing, Flags, Delay, LastInSequence, Tag, Command, CommandRunner, Vars, Sequence);
+            new(start, Duration, EndAppearance, Easing, Flags, Delay, LastInSequence, Tag, Command, CommandRunner, Vars, Sequence) { FromPixel = FromPixel, FromPixel2 = FromPixel2 };
 
         public AppearanceAnimation NotLast() =>
-            new(Start, Duration, EndAppearance, Easing, Flags, Delay, false, Tag, Command, CommandRunner, Vars, Sequence);
+            new(Start, Duration, EndAppearance, Easing, Flags, Delay, false, Tag, Command, CommandRunner, Vars, Sequence) { FromPixel = FromPixel, FromPixel2 = FromPixel2 };
 
         public bool Equals(AppearanceAnimation other) {
             return ReferenceEquals(Sequence, other.Sequence) && Vars == other.Vars &&

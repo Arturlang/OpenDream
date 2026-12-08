@@ -50,7 +50,8 @@
 			if (T != excluded)
 				found += T
 			for (var/atom/movable/AM in T)
-				if (AM == excluded || (AM.loc != T && (AM in found)))
+				// A box left or below its loc (TGMC's tank hitbox: bound_x/y -32) is on turfs before its loc's
+				if (AM == excluded || ((AM.loc != T || AM.bound_x < 0 || AM.bound_y < 0) && (AM in found)))
 					continue
 				var/list/other = __od_pixel_box(AM)
 				if (other[1] < right && other[3] > left && other[2] < top && other[4] > bottom)
@@ -135,3 +136,7 @@ proc/missile(Type, Start, End)
 /proc/_dm_db_row_count(query)
 /proc/_dm_db_error_msg(database_or_query)
 /proc/_dm_db_columns(query, column)
+
+// OpenDream only: converts a savefile, or each *.sav in a folder tree, to format "byond" or "opendream".
+// Returns the number of files converted. See also the server console command savefile_convert.
+/proc/__od_savefile_convert(path, format)

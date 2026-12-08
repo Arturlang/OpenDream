@@ -21,6 +21,30 @@
 	a = value
 	return b
 
+// Ratwood generateonmob() for two dirs: a mask icon(file, state, dir) for each, scale, overlay, then a file
+/proc/perf_inhand_two_dirs()
+	var/icon/R = icon('test.dmi', "empty")
+	var/icon/B = icon('test.dmi', "grad")
+	for(var/d in list(NORTH, SOUTH))
+		var/icon/H = icon(B)
+		H.Blend(icon('test.dmi', "dirs4", d), ICON_MULTIPLY)
+		H.Scale(16, 16)
+		R.Blend(H, ICON_OVERLAY, 5, 5)
+	return fcopy_rsc(R)
+
+// Puts THING in the var "plain" of the first COUNT holders (each holder is one more reference)
+/proc/perf_refs(list/holders, thing, count)
+	for(var/i in 1 to count)
+		var/obj/perf_obj/H = holders[i]
+		H.plain = thing
+
+// A new list with the first COUNT keys set to their index
+/proc/perf_assoc_fill(list/keys, count)
+	var/list/L = list()
+	for(var/i in 1 to count)
+		L[keys[i]] = i
+	return L
+
 /proc/perf_first(list/L)
 	for(var/n in L)
 		return n
@@ -194,6 +218,12 @@
 	PERF("replacetext", x = replacetext("the quick brown fox", "o", "0"))
 	PERF("splittext", x = splittext("a,b,c,d,e,f,g,h", ","))
 	PERF("jointext (100)", x = jointext(nums, ","))
+	var/list/words = list()
+	for(var/i in 1 to 100)
+		words += "word[i]"
+	PERF("jointext text (100)", x = jointext(words, ", "))
+	var/word = "some text"
+	PERF("string interpolate text", x = "a [word] b")
 	PERF("num2text", x = num2text(123.456))
 	PERF("text2num", x = text2num("123.456"))
 	PERF("html_encode", x = html_encode("<b>a & b</b>"))
@@ -209,6 +239,15 @@
 	PERF("list in (1000)", x = ("item999" in L))
 	PERF("assoc lookup", x = assoc["key500"])
 	PERF("assoc write", assoc["key500"] = y)
+	// A new list(), then L[key] = value for N keys (TGMC builds many such lists a tick)
+	var/list/keys = list()
+	for(var/i in 1 to 100)
+		keys += "k[i]"
+	PERF("assoc fill 0 keys", x = list())
+	PERF("assoc fill 2 keys", x = perf_assoc_fill(keys, 2))
+	PERF("assoc fill 5 keys", x = perf_assoc_fill(keys, 5))
+	PERF("assoc fill 20 keys", x = perf_assoc_fill(keys, 20))
+	PERF("assoc fill 100 keys", x = perf_assoc_fill(keys, 100))
 	PERF("list add/remove", L += "z"; L -= "z")
 	PERF("list copy (100)", x = nums.Copy())
 	PERF("list Find (100)", x = nums.Find(-1))
@@ -241,10 +280,14 @@
 	PERF("step there and back", step(Mover, EAST); step(Mover, WEST))
 	PERF("icon_state change", O.icon_state = (O.icon_state == "solid" ? "grad" : "solid"))
 	PERF("image var change", Img.pixel_x = (Img.pixel_x ? 0 : 4))
+	var/mutable_appearance/MA = new
+	MA.icon_state = "solid"
+	PERF("mutable_appearance var read", x = MA.icon_state; x = MA.layer)
 	PERF("new image", x = image('test.dmi', "solid"))
 	PERF("color change", O.color = (O.color == "#ff0000" ? "#00ff00" : "#ff0000"))
 	PERF("overlay add/remove", O.overlays += "grad"; O.overlays.Cut())
 	PERF("transform set", O.transform = turn(M, y++ % 360))
+	PERF("animate pixel_x", animate(O, pixel_x = (y++ % 2) * 4, time = 2))
 	PERF("matrix multiply", x = M * M)
 	PERF("rgb", x = rgb(10, 20, 30))
 	PERF("icon GetPixel", x = I.GetPixel(5, 5))
@@ -254,9 +297,49 @@
 	PERF("icon blend to image", var/icon/B2 = icon(Base); B2.Blend(I, ICON_OVERLAY); x = image(B2))
 	// A missing state keeps all the file's states (TGMC blends such icons onto mobs)
 	PERF("blend of an all states icon", var/icon/B3 = icon(Base); B3.Blend(icon('test.dmi', "none"), ICON_OVERLAY))
+	// Ratwood generateonmob(): an in-hand icon made from an item icon at init, one direction of it
+	PERF("inhand icon one state", var/icon/R1 = icon('test.dmi', "empty"); var/icon/H1 = icon(icon('test.dmi', "grad")); H1.Blend(icon('test.dmi', "half"), ICON_MULTIPLY); H1.Scale(6, 6); H1.Flip(EAST); R1.Blend(H1, ICON_OVERLAY, 3, 5); x = fcopy_rsc(R1))
+	// The same when the item's state is not in its file: all the file's states
+	PERF("inhand icon all states", var/icon/R2 = icon('test.dmi', "empty"); var/icon/H2 = icon(icon('test.dmi', "none")); H2.Blend(icon('test.dmi', "half"), ICON_MULTIPLY); H2.Scale(6, 6); H2.Flip(EAST); R2.Blend(H2, ICON_OVERLAY, 3, 5); x = fcopy_rsc(R2))
+	PERF("icon scale all states", var/icon/T1 = icon(icon('test.dmi', "none")); T1.Scale(6, 6))
+	PERF("icon fcopy_rsc", var/icon/T4 = icon('test.dmi', "empty"); T4.Blend(rgb(y++ % 256, 0, 0), ICON_ADD); x = fcopy_rsc(T4))
+	// Ratwood generateonmob() for two dirs: a mask icon(file, state, dir) for each, scale, overlay, file
+	PERF("inhand icon two dir masks", x = perf_inhand_two_dirs())
+	// A blend source from a large file (1100x1100): TGMC blends states of big sheets onto its mobs
+	PERF("blend of a large file state", var/icon/BL = icon('test.dmi', "solid"); BL.Blend(icon('big.dmi', "big"), ICON_OVERLAY); x = BL.GetPixel(1, 1))
+	// One operation, then a read that makes the pixels (OD does the work at the read)
+	PERF("icon from file state", x = icon('test.dmi', "grad"))
+	PERF("icon copy", x = icon(I))
+	PERF("icon Flip + read", var/icon/F1 = icon(I); F1.Flip(EAST); x = F1.GetPixel(5, 5))
+	PERF("icon Turn + read", var/icon/F2 = icon(I); F2.Turn(90); x = F2.GetPixel(5, 5))
+	PERF("icon Crop + read", var/icon/F3 = icon(I); F3.Crop(2, 2, 20, 20); x = F3.GetPixel(5, 5))
+	PERF("icon Shift + read", var/icon/F4 = icon(I); F4.Shift(EAST, 3); x = F4.GetPixel(5, 5))
+	PERF("icon Scale up + read", var/icon/F5 = icon(I); F5.Scale(64, 64); x = F5.GetPixel(5, 5))
+	PERF("icon SwapColor + read", var/icon/F6 = icon(I); F6.SwapColor(rgb(0, 0, 0), rgb(255, 0, 0)); x = F6.GetPixel(5, 5))
+	PERF("icon Insert + read", var/icon/F7 = icon(I); F7.Insert(icon('test.dmi', "half"), "x"); x = F7.GetPixel(5, 5, "x"))
 	// TGMC stand_icon: a 30 state, 4 dir sheet, 4 blends (one a new colour each time), then on an image
 	var/icon/Sheet = icon('test.dmi', "dirs4")
 	for(var/i in 1 to 30)
 		Sheet.Insert(icon('test.dmi', "dirs4"), "s[i]")
 	var/icon/Eyes = icon('test.dmi', "half")
 	PERF("mob sheet blends to image", var/icon/S = icon(Sheet); S.Blend(I, ICON_OVERLAY); S.Blend(Eyes, ICON_OVERLAY); S.Blend(Base, ICON_UNDERLAY); var/icon/C = icon(Eyes); C.Blend(rgb(y++ % 256, 0, 0), ICON_ADD); S.Blend(C, ICON_OVERLAY); x = image(S))
+
+	// Hard del in a large world: BYOND looks for references to the deleted thing. Last: the world keeps 100k objs.
+	if(perf_wanted("del "))
+		var/list/big = list()
+		for(var/i in 1 to 100000)
+			var/obj/perf_obj/W = new
+			big += W
+		var/list/holders = list()
+		for(var/i in 1 to 1000)
+			holders += big[i * 50]
+		PERF("del datum, 0 refs, 100k objs", var/datum/perf_thing/Dl0 = new; del(Dl0))
+		PERF("del datum, 10 refs, 100k objs", var/datum/perf_thing/Dl1 = new; perf_refs(holders, Dl1, 10); del(Dl1))
+		PERF("del datum, 1000 refs, 100k objs", var/datum/perf_thing/Dl2 = new; perf_refs(holders, Dl2, 1000); del(Dl2))
+		PERF("set and clear 1000 refs (no del)", var/datum/perf_thing/Dl3 = new; perf_refs(holders, Dl3, 1000); perf_refs(holders, null, 1000))
+		PERF("del obj, 0 refs, 100k objs", var/obj/perf_obj/Ol0 = new; del(Ol0))
+		PERF("del obj, 10 refs, 100k objs", var/obj/perf_obj/Ol1 = new; perf_refs(holders, Ol1, 10); del(Ol1))
+		PERF("del obj, 1000 refs, 100k objs", var/obj/perf_obj/Ol2 = new; perf_refs(holders, Ol2, 1000); del(Ol2))
+		// Two datums that hold each other, dropped with no del: BYOND keeps them (reference counts), .NET collects them
+		PERF("drop a datum cycle (no del)", var/datum/perf_thing/C1 = new; var/datum/perf_thing/C2 = new; C1.a = C2; C2.a = C1)
+		x = length(big)

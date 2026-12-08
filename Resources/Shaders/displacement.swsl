@@ -6,23 +6,30 @@ uniform highp float x;
 uniform highp float y;
 uniform sampler2D displacement_map;
 
+// BYOND: red and green move the image by (value - 0.5) * 2 * size pixels (scenes/screech: red 255 moves it 10 px
+// with size 10, red 192 5 px). The old clamp made each value off 0.5 a move of nearly the full size: the smooth edge
+// of TGMC's screech shockwave became steps, and its faint noise showed everywhere (T71).
 void fragment() {
-    highp vec2 iResolution = vec2(textureSize(TEXTURE, 0))/2.0; //input texture is doubled in size, but we need the original size
+    highp vec2 texSize = vec2(textureSize(TEXTURE, 0));
+    highp vec2 iResolution = texSize / 2.0; //input texture is doubled in size, but we need the original size
     highp vec2 dResolution = vec2(textureSize(displacement_map, 0)); //this one is its original size
 
     highp vec2 offset = vec2(x,y)/iResolution.xy;
-    highp vec2 maxdistortion = size/iResolution.xy;
 
-    highp vec2 subcoord = ((UV * vec2(textureSize(TEXTURE, 0))/dResolution) + (0.5 - (vec2(textureSize(TEXTURE, 0))/dResolution)/2.0)) + offset;
-    //sample the displacement map
+    highp vec2 subcoord = ((UV * texSize/dResolution) + (0.5 - (texSize/dResolution)/2.0)) + offset;
+    // A render target holds premultiplied colour: 0.5 * alpha is no move, and alpha scales the move.
+    // (An icon map is not premultiplied; its clear pixels are 0 in all channels, which is no move too.)
     highp vec4 dis = texture(displacement_map, subcoord);
-    dis.r = (clamp(dis.r, 0.5-maxdistortion.x, 0.5+maxdistortion.x) - 0.5) * dis.a;//center them and apply alpha
-    dis.g = (clamp(dis.g, 0.5-maxdistortion.y, 0.5+maxdistortion.y) - 0.5) * dis.a; 
+    highp vec2 move = (dis.rg - 0.5 * dis.a) * 2.0 * size;
 
-    highp vec2 dis_coord = vec2(dis.r, -dis.g)/2.0;
-    // Sample the texture
-    highp vec4 col = texture(TEXTURE, UV+dis_coord);
-    
-    // Output to screen
-    COLOR = vec4(col);
+    // Bilinear read of the input (a nearest-sampled render target): a move of part of a pixel blends two pixels, as
+    // BYOND (a 0.5 px move splits a line evenly over two pixels). Nearest cut lines moved by about 1 px (MISC-31).
+    highp vec2 p = UV * texSize + vec2(move.x, -move.y) - 0.5;
+    highp vec2 f = fract(p);
+    highp vec2 base = (floor(p) + 0.5) / texSize;
+    highp vec2 px = vec2(1.0, 0.0) / texSize;
+    highp vec2 py = vec2(0.0, 1.0) / texSize;
+    highp vec4 top = mix(texture(TEXTURE, base), texture(TEXTURE, base + px), f.x);
+    highp vec4 bottom = mix(texture(TEXTURE, base + py), texture(TEXTURE, base + px + py), f.x);
+    COLOR = mix(top, bottom, f.y);
 }

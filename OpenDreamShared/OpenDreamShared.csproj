@@ -18,6 +18,25 @@
   <ItemGroup>
     <Using Include="System.Linq" />
   </ItemGroup>
+  <!-- BuildInfo.Commit: the git commit of this build ("+" when the tree had changes), for the window title and logs -->
+  <Target Name="OpenDreamBuildInfo" BeforeTargets="CoreCompile">
+    <Exec Command="git rev-parse --short=8 HEAD" WorkingDirectory="$(MSBuildProjectDirectory)" ConsoleToMSBuild="true" StandardOutputImportance="low" IgnoreExitCode="true" ContinueOnError="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="OdCommit" />
+      <Output TaskParameter="ExitCode" PropertyName="OdCommitExit" />
+    </Exec>
+    <Exec Command="git status --porcelain --untracked-files=no --ignore-submodules" WorkingDirectory="$(MSBuildProjectDirectory)" ConsoleToMSBuild="true" StandardOutputImportance="low" IgnoreExitCode="true" ContinueOnError="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="OdDirty" />
+    </Exec>
+    <PropertyGroup>
+      <OdCommit Condition="'$(OdCommitExit)' != '0'">unknown</OdCommit>
+      <OdCommit Condition="'$(OdCommitExit)' == '0' And '$(OdDirty)' != ''">$(OdCommit)+</OdCommit>
+      <OdBuildInfoFile>$(IntermediateOutputPath)BuildInfo.g.cs</OdBuildInfoFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(OdBuildInfoFile)" Overwrite="true" WriteOnlyWhenDifferent="true" Lines="namespace OpenDreamShared%3B;public static class BuildInfo { public const string Commit = &quot;$(OdCommit)&quot;%3B }" />
+    <ItemGroup>
+      <Compile Include="$(OdBuildInfoFile)" />
+    </ItemGroup>
+  </Target>
   <Import Project="..\RobustToolbox\Imports\Shared.props" />
 
   <Import Project="..\RobustToolbox\MSBuild\Robust.Properties.targets" />

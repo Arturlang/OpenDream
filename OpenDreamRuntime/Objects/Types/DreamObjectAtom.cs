@@ -135,9 +135,9 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
                     foreach (DreamValue visContentsValue in valueList.EnumerateValues()) {
                         VisContents.AddValue(visContentsValue);
                     }
-                } else if (!value.IsNull) {
-                    VisContents.AddValue(value);
                 }
+
+                // A value that is not a list (even an atom) only clears it, as in BYOND 516 (PARITY-7)
 
                 break;
             }
@@ -179,7 +179,11 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
             default:
                 if (AtomManager.IsValidAppearanceVar(varName)) {
                     // Basically AtomManager.UpdateAppearance() but without the performance impact of using actions
-                    using var appearance = AtomManager.MustGetAppearance(this).ToMutable();
+                    var source = AtomManager.MustGetAppearance(this);
+                    if (AppearanceTransitionStats.Enabled)
+                        AppearanceTransitionStats.Count(source, varName, value);
+
+                    using var appearance = source.ToMutable();
                     AtomManager.SetAppearanceVar(appearance, varName, value);
                     AtomManager.SetAtomAppearance(this, appearance);
                     break;

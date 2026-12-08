@@ -1,5 +1,9 @@
-// NOBYOND - implementation smoke test is not a BYOND parity test
+// Values from BYOND 516.1686. client inactivity, bounds and bound_* are read-only there ("cannot change
+// constant value"), so they are not set below.
 /proc/RunTest()
+	world.maxx = 2
+	world.maxy = 2
+	world.maxz = 1
 	var/sound/S = sound()
 	var/obj/O = new()
 	var/matrix/M = matrix()
@@ -15,8 +19,9 @@
 	ASSERT(O.icon_z == 3)
 	ASSERT(isnull(O.pixloc))
 
+	// Setting pixloc moves the object there
 	O.pixloc = pixloc(1, 1, 1)
-	ASSERT(isnull(O.pixloc))
+	ASSERT(O.loc == locate(1, 1, 1))
 
 /client/proc/TestImplementationVars()
 	lazy_eye = lazy_eye
@@ -25,7 +30,6 @@
 	pixel_y = pixel_y
 	pixel_z = pixel_z
 	pixel_w = pixel_w
-	inactivity = inactivity
 	tick_lag = tick_lag
 	script = script
 	color = color
@@ -34,8 +38,3 @@
 	dir = dir
 	glide_size = glide_size
 	virtual_eye = virtual_eye
-	bounds = bounds
-	bound_x = bound_x
-	bound_y = bound_y
-	bound_width = bound_width
-	bound_height = bound_height

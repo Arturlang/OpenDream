@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using DMCompiler.Compiler;
 using DMCompiler.DM.Builders;
 
@@ -135,6 +136,14 @@ internal partial class DMCodeTree {
             _compiler.Emit(WarningCode.ItemDoesntExist, varNode.LastError.Location,
                 varNode.LastError.Message);
         }
+
+        // In code tree order, not in the order of the pass that built them
+        var treeOrder = new Dictionary<object, int>();
+        foreach (var node in TraverseNodes(_root).Concat(TraverseNodes(_dmStandardRoot!)))
+            treeOrder.TryAdd(node, treeOrder.Count);
+        foreach (var late in _compiler.LateGlobalInits.OrderBy(late => treeOrder.GetValueOrDefault(late.Node, int.MaxValue)))
+            late.Emit();
+        _compiler.LateGlobalInits.Clear();
 
         _compiler.GlobalInitProc.ResolveLabels();
     }

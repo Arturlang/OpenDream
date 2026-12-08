@@ -99,8 +99,52 @@ namespace OpenDreamShared.Network.Messages {
         /// </summary>
         public int Environment = -1;
 
+        /// <summary>
+        /// sound.environment as a list: 23 reverb settings (NaN for a value not given), or null
+        /// </summary>
+        public float[]? EnvironmentList;
+
+        /// <summary>
+        /// sound.echo: 18 reverb settings of this sound (NaN for a value not given), or null
+        /// </summary>
+        public float[]? Echo;
+
+        /// <summary>
+        /// sound.status flags (SOUND_MUTE 1, SOUND_PAUSED 2, SOUND_STREAM 4, SOUND_UPDATE 16)
+        /// </summary>
+        public byte Status;
+
+        /// <summary>
+        /// sound.wait
+        /// </summary>
+        public bool Wait;
+
+        public const byte StatusMute = 1, StatusPaused = 2, StatusStream = 4, StatusUpdate = 16;
+
         public SoundData(NetIncomingMessage buffer) {
             ReadFromBuffer(buffer);
+        }
+
+        private static float[]? ReadFloats(NetIncomingMessage buffer) {
+            var count = buffer.ReadInt32();
+            if (count < 0)
+                return null;
+
+            var values = new float[count];
+            for (var i = 0; i < count; i++)
+                values[i] = buffer.ReadFloat();
+            return values;
+        }
+
+        private static void WriteFloats(NetOutgoingMessage buffer, float[]? values) {
+            if (values == null) {
+                buffer.Write(-1);
+                return;
+            }
+
+            buffer.Write(values.Length);
+            foreach (var value in values)
+                buffer.Write(value);
         }
 
         private void ReadFromBuffer(NetIncomingMessage buffer) {
@@ -115,6 +159,10 @@ namespace OpenDreamShared.Network.Messages {
             Falloff = buffer.ReadFloat();
             Frequency = buffer.ReadFloat();
             Environment = buffer.ReadInt32();
+            EnvironmentList = ReadFloats(buffer);
+            Echo = ReadFloats(buffer);
+            Status = buffer.ReadByte();
+            Wait = buffer.ReadBoolean();
         }
 
         public void WriteToBuffer(NetOutgoingMessage buffer) {
@@ -131,6 +179,10 @@ namespace OpenDreamShared.Network.Messages {
             buffer.Write(Falloff);
             buffer.Write(Frequency);
             buffer.Write(Environment);
+            WriteFloats(buffer, EnvironmentList);
+            WriteFloats(buffer, Echo);
+            buffer.Write(Status);
+            buffer.Write(Wait);
         }
     }
 }

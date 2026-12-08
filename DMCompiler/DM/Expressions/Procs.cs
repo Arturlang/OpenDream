@@ -6,6 +6,8 @@ namespace DMCompiler.DM.Expressions;
 
 // x() (only the identifier)
 internal sealed class Proc(Location location, string identifier) : DMExpression(location) {
+    public override bool WritesLocals => false;
+
     public override void EmitPushValue(ExpressionContext ctx) {
         ctx.Compiler.Emit(WarningCode.BadExpression, Location, "attempt to use proc as value");
         ctx.Proc.Error();
@@ -38,6 +40,7 @@ internal sealed class GlobalProc(Location location, DMProc globalProc) : DMExpre
     public override DMComplexValueType ValType => Proc.ReturnTypes;
 
     public DMProc Proc => globalProc;
+    public override bool WritesLocals => false;
 
     public override string ToString() {
         return $"{globalProc.Name}()";
@@ -59,6 +62,7 @@ internal sealed class GlobalProc(Location location, DMProc globalProc) : DMExpre
 /// </summary>
 internal sealed class ProcSelf(Location location, DMComplexValueType valType) : LValue(location, null) {
     public override DMComplexValueType ValType => valType;
+    public override bool ReadsOnlyLocals => true;
 
     public override DMReference EmitReference(ExpressionContext ctx, string endLabel,
         ShortCircuitMode shortCircuitMode = ShortCircuitMode.KeepNull) {
@@ -74,6 +78,7 @@ internal sealed class ProcSelf(Location location, DMComplexValueType valType) : 
 // ..
 internal sealed class ProcSuper(Location location, DMComplexValueType? valType) : DMExpression(location) {
     public override DMComplexValueType ValType => valType ?? DMValueType.Anything;
+    public override bool WritesLocals => false;
 
     public override void EmitPushValue(ExpressionContext ctx) {
         ctx.Compiler.Emit(WarningCode.InvalidReference, Location, $"Attempt to use proc \"..\" as value");
@@ -97,6 +102,9 @@ internal sealed class ProcCall(Location location, DMExpression target, ArgumentL
     : DMExpression(location) {
     public override bool PathIsFuzzy => Path == null;
     public override DMComplexValueType ValType => valType.IsAnything ? target.ValType : valType;
+
+    // A called proc cannot change this proc's locals
+    public override bool WritesLocals => target.WritesLocals || arguments.WritesLocals;
 
     public (DMObject? ProcOwner, DMProc? Proc) GetTargetProc(DMCompiler compiler, DMObject dmObject) {
         return target switch {

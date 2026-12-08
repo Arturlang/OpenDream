@@ -3,9 +3,13 @@
 Run with `python -I odh.py <command> ...`. State (PIDs, ports, log paths) lives in state.json
 next to this file, so commands can be issued one at a time from any shell.
 
-  play       <game_dir> [--dme X.dme] [--by] [--no-build] [--recompile] [--cvar k=v] [--server-cvar k=v]  build if stale, compile if stale, restart server+client
+  play       <game_dir> [--dme X.dme] [--by] [--no-build] [--recompile] [--cvar k=v] [--server-cvar k=v] [--plain]  build if stale, compile if stale, restart server+client
+             (--plain: the client gets no cvar, as a player's: no probe, no renderperf; --cvar is dropped)
   od-server  <game_dir> [--json X.json] [--wait REGEX] [--cvar k=v] [--env K=V]  boot OpenDreamServer (metrics on :44880) and wait
   od-client  <game_dir> [--uncapped] [--skin-dump] [--cvar k=v]...boot OpenDreamClient, wait for first frame
+             [--second] [--address IP] [--username NAME] [--no-wait] [--plain]   --second: another player beside the first
+             (state od_client2, out/od_client2.log); --address: connect there, not 127.0.0.1 (a LAN address needs
+             the server started with ODH_PUBLIC=1); --no-wait: do not wait for a map frame (a lobby with no map)
   by-server  <game_dir> <x.dmb>                        boot DreamDaemon on the BYOND port
   by-client                                            boot DreamSeeker against it
   compile-od <game_dir> <x.dme> [-D DEF ...]           DMCompiler, prints phase timings
@@ -28,12 +32,14 @@ next to this file, so commands can be issued one at a time from any shell.
   threads    <od-server|od-client|...> [seconds]       exact per-thread CPU with names
   trace      <od-client|od-server> [seconds]           dotnet-trace sample + main-thread hot path summary
   scene      <name> [W H] [-D DEF ...] [--wait S] [--od-only] [--server-cvar k=v]  run scenes/<name>/scene.dme on both engines, side-by-side shot
+  scene-prestart <scene args>                          start that scene's server now, world held until scene takes it
   bench      [scene]                                   headless per-operation timings, BYOND vs OD (one engine at a time)
   (any command) --scene                                act on the scene engines (shot/click/key/windows/tree)
   parity     <suite> [--od-only] [--build-only]         builtin proc parity vs BYOND golden (parity/README.md)
   stop       [scene|od|by|od-client|od-server|by-client|by-server|all]  kill harness-started processes by PID
   status                                               what is running
 """
+import io
 import json, os, re, subprocess, sys, time, urllib.request
 from pathlib import Path
 
@@ -45,10 +51,18 @@ BYOND = Path(os.environ.get("BYOND_BIN", r"C:\Program Files (x86)\BYOND\bin"))
 # ODH_SLOT=N (1, 2, ...): a second harness (another worktree) beside this one, on its own ports and client
 # data folders (probe.slot_name)
 SLOT = int(os.environ.get("ODH_SLOT", "0"))
+# Background mode (client windows take no focus, stay under other windows, make no sound) is the default when the
+# output is not a terminal: a test run by a script or an agent. A person at a terminal gets normal windows.
+# ODH_BACKGROUND=0 or 1 sets it by hand. In the environment, so win32.ps1 and child harness scripts see it too.
+if os.environ.get("ODH_BACKGROUND") is None and not (sys.stdout and sys.stdout.isatty()):
+    os.environ["ODH_BACKGROUND"] = "1"
 OD_PORT, OD_TOPIC, BY_PORT, METRICS = (p + 40 * SLOT for p in (26400, 26401, 25999, 44880))
 # An OD server listens on loopback only: Windows Firewall asks about each new exe path that listens on the
 # network, and its prompt covers the windows the tests click. ODH_PUBLIC=1 lets other machines connect.
 LOCAL_ONLY = [] if os.environ.get("ODH_PUBLIC") else ["--cvar", "net.bindto=127.0.0.1", "--cvar", "status.enabled=false"]
+# Test clients write no client log file: it would push the player's own log (logs/client.log in the user data) out.
+# A --cvar after this one can turn it on (the client log case).
+NO_FILE_LOG = ["--cvar", "log.client_file=false"]
 WIN32 = HERE / "win32.ps1"
 
 
@@ -60,28 +74,111 @@ def save(s):
     STATE.write_text(json.dumps(s, indent=2))
 
 
+def _kernel32():
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.OpenProcess.restype = wintypes.HANDLE
+    k.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    k.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    k.TerminateProcess.argtypes = (wintypes.HANDLE, wintypes.UINT)
+    k.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    k.CloseHandle.argtypes = (wintypes.HANDLE,)
+    return k, ctypes, wintypes
+
+
 def alive(pid):
+    # OpenProcess, not tasklist: tasklist costs 0.3 s a call, and the harness asks often
     if not pid:
         return False
-    r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True)
-    return str(pid) in r.stdout
+    k, ctypes, wintypes = _kernel32()
+    h = k.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return False
+    code = wintypes.DWORD()
+    ok = k.GetExitCodeProcess(h, ctypes.byref(code))
+    k.CloseHandle(h)
+    return bool(ok) and code.value == 259  # STILL_ACTIVE
+
+
+def kill(pid):
+    """Stop one process (not its children, as taskkill /F without /T) and wait until it is gone"""
+    k, _, _ = _kernel32()
+    h = k.OpenProcess(0x0001 | 0x00100000 | 0x1000, False, int(pid))  # TERMINATE, SYNCHRONIZE, QUERY_LIMITED
+    if not h:
+        subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
+        return
+    k.TerminateProcess(h, 1)
+    k.WaitForSingleObject(h, 10000)
+    k.CloseHandle(h)
 
 
 def spawn(args, log, cwd, env=None):
     OUT.mkdir(exist_ok=True)
+    # ODH_BACKGROUND=1: OD client windows do not take the focus or come to the front (engine env
+    # ROBUST_WINDOW_BACKGROUND). For tests that run while the user works; real key or click helpers still
+    # bring the window to the front themselves.
+    if os.environ.get("ODH_BACKGROUND") == "1":
+        # ... and they make no sound: master volume 0 (a cvar from the environment), browser audio muted
+        env = {**(env or {}), "ROBUST_WINDOW_BACKGROUND": "1", "ROBUST_CVAR_audio__mastervolume": "0"}
     if env:
         env = {**os.environ, **env}
     f = open(log, "w", encoding="utf-8", errors="replace")
     # Fully detached, so a calling shell never waits on the child's inherited handles
     p = subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, close_fds=True,
                          creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS)
+    if Path(args[0]).name == "OpenDreamServer.exe" and LOG_CAP_MB > 0:
+        subprocess.Popen([sys.executable, "-I", str(HERE / "odh.py"), "logguard", str(p.pid), str(log), str(LOG_CAP_MB)],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
+                         creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS)
     return p.pid
 
 
-def wait_log(log, pattern, timeout, pid=None):
+# A server that loops on an error can fill the disk (HARNESS-6: 6.3 GB in 3 min). A guard process stops the server
+# when its log passes ODH_LOG_CAP_MB (default 1024; 0: no guard).
+LOG_CAP_MB = float(os.environ.get("ODH_LOG_CAP_MB", "1024"))
+
+
+def cmd_logguard(a):
+    pid, log, cap = int(a[0]), Path(a[1]), float(a[2])
+    while alive(pid):
+        try:
+            size = log.stat().st_size
+        except OSError:
+            size = 0
+        if size > cap * 2 ** 20:
+            kill(pid)
+            with open(log, "a", encoding="utf-8") as f:
+                f.write(f"\nodh logguard: server {pid} stopped: its log passed {cap:g} MB (ODH_LOG_CAP_MB)\n")
+            return
+        time.sleep(0.5)
+
+
+ECHO_POS = 0  # how much of the server log play has printed
+
+
+def echo_log(log):
+    """Print the part of the log that was not printed yet (whole lines only)"""
+    global ECHO_POS
+    try:
+        with open(log, "rb") as f:
+            f.seek(ECHO_POS)
+            data = f.read()
+    except FileNotFoundError:
+        return
+    data = data[:data.rfind(b"\n") + 1]
+    if data:
+        ECHO_POS += len(data)
+        sys.stdout.write(data.decode("utf-8", errors="replace").replace("\r\n", "\n"))
+        sys.stdout.flush()
+
+
+def wait_log(log, pattern, timeout, pid=None, echo=False):
     rx = re.compile(pattern)
     t0 = last_alive = time.time()
     while time.time() - t0 < timeout:
+        if echo:
+            echo_log(log)
         try:
             for line in Path(log).read_text(encoding="utf-8", errors="replace").splitlines():
                 if rx.search(line):
@@ -97,9 +194,34 @@ def wait_log(log, pattern, timeout, pid=None):
     raise SystemExit(f"timed out after {timeout}s waiting for /{pattern}/ in {log}")
 
 
+def wait_by_port(port, pid, timeout=30):
+    """Wait until DreamDaemon accepts a connection on its port. Start DreamSeeker only after this: a DreamSeeker with
+    no server opens a "connection failed" window on the user's desktop. On failure, stop the server and exit."""
+    import socket
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+                return
+        except OSError:
+            pass
+        if not alive(pid):
+            break
+        time.sleep(0.2)
+    if alive(pid):
+        kill(pid)
+    raise SystemExit(f"DreamDaemon (pid {pid}) does not listen on port {port}; no DreamSeeker started. A port in a "
+                     "Windows excluded range (netsh int ipv4 show excludedportrange protocol=tcp) fails: use --by-port N")
+
+
+SUB = {}  # finer timings inside scene phases (ODH-TIMING sub_*); not part of the phase sum
 TITLE = None  # --title X on any command targets a popup window by title substring
 PREFIX = ""   # --scene on any command acts on the scene engines instead of the game ones
 SCENE_OD_PORT, SCENE_OD_TOPIC, SCENE_BY_PORT = (p + 40 * SLOT for p in (26410, 26411, 26010))
+# Two places for a scene server, so the next scene's server (scene-prestart) can start beside the running one
+SCENE_PORTS = [(SCENE_OD_PORT, SCENE_OD_TOPIC, OUT / "scene_od_server.log"),
+               (SCENE_OD_PORT + 20, SCENE_OD_TOPIC + 20, OUT / "scene_od_server2.log")]
+SPARE = OUT / "scene_spare.json"  # the prestarted server; its own file, as scene-prestart runs beside other commands
 SCENES = HERE / "scenes"
 
 
@@ -145,22 +267,37 @@ def cmd_od_server(a):
                  "--cvar", f"opendream.json_path={js}", "--cvar", "metrics.enabled=true",
                  "--cvar", f"metrics.port={METRICS}", *cvars(a)], log, game, envs(a))
     s = load(); s.update(od_server=pid, od_server_log=str(log), game=str(game)); save(s)
-    line, dt = wait_log(log, wait, 900, pid)
-    print(f"od-server pid={pid} ready in {dt:.1f}s: {line.strip()}")
+    line, dt = wait_log(log, wait, 900, pid, echo="--echo" in a)
+    print(f"od-server pid={pid} ready in {dt:.1f}s: {line.strip()}", flush=True)
 
 
 def cmd_od_client(a):
     game = Path(a[0]).resolve()
-    log = OUT / "od_client.log"
+    second = "--second" in a
+    key = "od_client2" if second else "od_client"
+    log = OUT / f"{key}.log"
+    address = a[a.index("--address") + 1] if "--address" in a else "127.0.0.1"
+    # --scene: join the running scene's server
+    port = load().get("scene_od_port", SCENE_OD_PORT) if "--scene" in sys.argv else OD_PORT
     args = [str(OD / "bin/Content.Client/OpenDreamClient.exe"), "--connect", "--connect-address",
-            f"udp://127.0.0.1:{OD_PORT}", "--cvar", "opendream.debug_renderperf=true"]
+            f"udp://{address}:{port}"]
+    # --plain: as play.bat starts a player's client: no cvar at all (no probe, no renderperf); shot/film still work
+    plain = "--plain" in a
+    if not plain:
+        args += ["--cvar", "opendream.debug_renderperf=true", *NO_FILE_LOG]
+    if "--username" in a:
+        args += ["--username", a[a.index("--username") + 1]]
     if "--uncapped" in a:
         args += ["--cvar", "display.vsync=false"]
-    args += cvars(a)
+    if not plain:
+        args += cvars(a)
     if "--skin-dump" in a:
         args += ["--cvar", "opendream.skin_dump_path=/odh_skin_dump.json", "--cvar", "opendream.skin_dump_delay=20"]
     pid = spawn(args, log, game)
-    s = load(); s.update(od_client=pid, od_client_log=str(log)); save(s)
+    s = load(); s.update({key: pid, f"{key}_log": str(log)}); save(s)
+    if "--no-wait" in a or plain:
+        print(f"od-client pid={pid} started")
+        return
     _, dt = wait_log(log, "RENDERPERF", 300, pid)
     print(f"od-client pid={pid} rendering after {dt:.1f}s")
 
@@ -173,6 +310,7 @@ def cmd_by_server(a):
 
 
 def cmd_by_client(a):
+    wait_by_port(BY_PORT, load().get("by_server"), 120)
     pid = spawn([str(BYOND / "dreamseeker.exe"), f"byond://127.0.0.1:{BY_PORT}"], OUT / "by_client.log", HERE)
     s = load(); s.update(by_client=pid); save(s)
     # DreamSeeker's window appears once the connection lands.
@@ -503,6 +641,12 @@ def cmd_scene(a):
     dmb = dme.with_suffix(".dmb").name
     if not dme.exists():
         raise SystemExit(f"no {dme}")
+    tm = {"t": time.time()}
+
+    def lap(k):
+        now = time.time()
+        tm[k] = tm.get(k, 0) + now - tm["t"]
+        tm["t"] = now
     reuse = None
     if "--by-port" in a:
         # side instance: own state keys, so the default scene keeps running
@@ -514,30 +658,36 @@ def cmd_scene(a):
             st.pop(PREFIX + k, None)
         save(st)
     else:
+        t0 = time.time()
         reuse = reuse_client(a)
+        SUB["stop_reuse_probe"] = time.time() - t0
         if reuse:
             cmd_stop(["scene-servers"])
         else:
-            cmd_stop(["scene"])
+            cmd_stop(["scene"], keep_spare=True)
     OUT.mkdir(exist_ok=True)
+    lap("stop")
 
-    if not by_only:
+    fresh, mark = scene_compiled(dme, defs)
+    if not by_only and not fresh:
         r = subprocess.run([str(OD / "bin/DMCompiler/DMCompiler.exe"), "--suppress-unimplemented",
                             *sum((["--define", x] for x in defs), []), dme_name],
                            cwd=d, capture_output=True, text=True)
         if r.returncode:
             raise SystemExit("OD compile failed:\n" + r.stdout[-3000:] + r.stderr[-2000:])
+        mark()
     if not od_only:
         r = subprocess.run([str(BYOND / "dm.exe"), *[f"-D{x}" for x in defs], dme_name], cwd=d, capture_output=True, text=True)
         if r.returncode or not re.search(r"\b0 errors", r.stdout):
             raise SystemExit("BYOND compile failed:\n" + r.stdout[-3000:])
+    lap("compile")
 
     s = load()
     if by_only:
         s[PREFIX + "by_server"] = spawn([str(BYOND / "dreamdaemon.exe"), dmb, str(by_port), "-trusted", "-invisible"],
                                      OUT / f"{PREFIX}by_server.log", d)
         save(s)
-        time.sleep(3)
+        wait_by_port(by_port, s[PREFIX + "by_server"])
         s[PREFIX + "by_client"] = spawn([str(BYOND / "dreamseeker.exe"), f"byond://127.0.0.1:{by_port}"], OUT / f"{PREFIX}by_client.log", d)
         save(s)
         for e, pid in engines("by"):
@@ -550,15 +700,28 @@ def cmd_scene(a):
         time.sleep(settle)
         cmd_shot([name + "".join("_" + x for x in defs), "by"])
         return
-    s["scene_od_server"] = spawn([str(OD / "bin/Content.Server/OpenDreamServer.exe"),
-                                  *LOCAL_ONLY, "--cvar", f"net.port={SCENE_OD_PORT}", "--cvar", f"opendream.topic_port={SCENE_OD_TOPIC}",
-                                  "--cvar", f"opendream.json_path={d / 'scene.json'}", *server_cvars],
-                                 OUT / "scene_od_server.log", d)
+    # A server that scene-prestart started for this scene, its world held: start the world. Else a new server.
+    spare, busy = take_spare(spare_key(name, dme_name, defs, server_cvars), dme) if od_only else (drop_spare(), None)
+    if spare:
+        s["scene_od_server"], port, slog = spare["pid"], spare["port"], Path(spare["log"])
+        Path(spare["go"]).write_text("go", "utf-8")
+        ready = "test start: world started"
+    else:
+        port, topic, slog = next(x for x in SCENE_PORTS if x[0] != busy)
+        s["scene_od_server"] = spawn([str(OD / "bin/Content.Server/OpenDreamServer.exe"),
+                                      *LOCAL_ONLY, *scene_net(port, topic),
+                                      # the json of the dme compiled (--dme), not always scene.json
+                                      "--cvar", f"opendream.json_path={dme.with_suffix('.json')}", *server_cvars],
+                                     slog, d)
+        ready = r"-> Ready"
+    s.update(scene_od_port=port, scene_od_server_log=str(slog))
     if not od_only:
         s[PREFIX + "by_server"] = spawn([str(BYOND / "dreamdaemon.exe"), dmb, str(by_port), "-trusted", "-invisible"],
                                      OUT / f"{PREFIX}by_server.log", d)
     save(s)
-    wait_log(OUT / "scene_od_server.log", r"-> Ready", 120, s["scene_od_server"])
+    wait_log(slog, ready, 120, s["scene_od_server"])
+    SUB["spare_used"] = 1 if spare else 0
+    lap("server")
 
     client_log = OUT / "scene_od_client.log"
     log_from = client_log.stat().st_size if reuse and client_log.exists() else 0
@@ -566,10 +729,12 @@ def cmd_scene(a):
         reconnect_client(reuse, w, h, s)
     else:
         s["scene_od_client"] = spawn([str(OD / "bin/Content.Client/OpenDreamClient.exe"), "--connect", "--connect-address",
-                                      f"udp://127.0.0.1:{SCENE_OD_PORT}", "--cvar", "opendream.debug_renderperf=true", *cvars(a)],
+                                      f"udp://127.0.0.1:{port}", "--cvar", "opendream.debug_renderperf=true",
+                                      *NO_FILE_LOG, *cvars(a)],
                                      client_log, d)
         s["scene_od_client_cvars"] = cvars(a)
         if not od_only:
+            wait_by_port(by_port, s[PREFIX + "by_server"])
             s[PREFIX + "by_client"] = spawn([str(BYOND / "dreamseeker.exe"), f"byond://127.0.0.1:{by_port}"], OUT / f"{PREFIX}by_client.log", d)
         save(s)
         wait_log(client_log, "RENDERPERF", 180, s["scene_od_client"])
@@ -587,16 +752,120 @@ def cmd_scene(a):
                     break
                 except SystemExit:
                     time.sleep(1)
+    lap("client")
     time.sleep(settle)
+    lap("settle")
     if "--no-shot" not in a:
         cmd_shot([name + "".join("_" + x for x in defs), "od" if od_only else "both"])
+    lap("shot")
     with open(client_log, "rb") as f:
         f.seek(log_from)
         client_text = f.read().decode("utf-8", "replace")
     errs = [l for l in client_text.splitlines() if "[ERRO]" in l]
-    errs += [l for l in (OUT / "scene_od_server.log").read_text(encoding="utf-8", errors="replace").splitlines() if "[ERRO]" in l or "Exception" in l]
+    errs += [l for l in slog.read_text(encoding="utf-8", errors="replace").splitlines() if "[ERRO]" in l or "Exception" in l]
     if errs:
         print("OD errors:\n  " + "\n  ".join(errs[:15]))
+    lap("errs")
+    tm.pop("t")
+    tm.update({"sub_" + k: v for k, v in SUB.items()})
+    print("ODH-TIMING " + json.dumps({k: round(v, 3) for k, v in tm.items()}), flush=True)
+
+
+def scene_net(port, topic):
+    """Server cvars of a scene server on this port. Its own engine log file name: two servers that start in the
+    same second (scene-prestart) took the same bin/Content.Server/logs name, and the second died at start."""
+    return ["--cvar", f"net.port={port}", "--cvar", f"opendream.topic_port={topic}",
+            "--cvar", f"log.format=log_%(date)s-T%(time)s_{port}.txt"]
+
+
+def spare_key(name, dme_name, defs, server_cvars):
+    return json.dumps([name, dme_name, defs, server_cvars])
+
+
+def drop_spare():
+    try:
+        sp = json.loads(SPARE.read_text("utf-8"))
+    except (OSError, ValueError):
+        return
+    SPARE.unlink(missing_ok=True)
+    if alive(sp.get("pid")):
+        kill(sp["pid"])
+
+
+def take_spare(key, dme):
+    """(the held server scene-prestart started for this scene: same name, dme, defines, server cvars, and the json
+    not compiled again since; or None, the port of a spare kept for another scene; or None)"""
+    try:
+        sp = json.loads(SPARE.read_text("utf-8"))
+    except (OSError, ValueError):
+        return None, None
+    if not alive(sp["pid"]):
+        SPARE.unlink(missing_ok=True)
+        return None, None
+    if sp["key"] != key:  # for a later scene start (a case with two scenes): keep it, and keep off its port
+        return None, sp["port"]
+    js = dme.with_suffix(".json")
+    if js.exists() and js.stat().st_mtime == sp["json_mtime"]:
+        SPARE.unlink(missing_ok=True)
+        return sp, None
+    drop_spare()
+    return None, None
+
+
+def cmd_scene_prestart(a):
+    """scene-prestart <the args of a scene --od-only command>: start that scene's server now, on the scene port the
+    running scene does not use. It loads the json and waits (opendream.test_start_file): no DM code runs until
+    odh.py scene with the same scene takes it. Only for a scene compiled already with these defines."""
+    if "--od-only" not in a:
+        return
+    name = a[0]
+    defs = [x for i, x in enumerate(a) if i > 0 and a[i - 1] == "-D"]
+    server_cvars = sum((["--cvar", a[i + 1]] for i, x in enumerate(a) if x == "--server-cvar"), [])
+    dme_name = a[a.index("--dme") + 1] if "--dme" in a else "scene.dme"
+    d = SCENES / name
+    dme = d / dme_name
+    if not dme.exists() or not scene_compiled(dme, defs)[0]:
+        print("scene-prestart: not compiled, no prestart")
+        return
+    drop_spare()
+    import shutil
+    for _ in range(20):  # state.json can be half written by a command that runs now
+        try:
+            cur = load().get("scene_od_port", SCENE_OD_PORT)
+            break
+        except ValueError:
+            time.sleep(0.05)
+    else:
+        return
+    port, topic, log = next(x for x in SCENE_PORTS if x[0] != cur)
+    js = dme.with_suffix(".json")
+    # A copy: a compile of this scene with other defines while the server starts must not change what it loads
+    copy = dme.with_name(dme.stem + f".prestart{port}.json")
+    mtime = js.stat().st_mtime
+    shutil.copyfile(js, copy)
+    go = OUT / f"scene_go_{port}.txt"
+    go.unlink(missing_ok=True)
+    pid = spawn([str(OD / "bin/Content.Server/OpenDreamServer.exe"),
+                 *LOCAL_ONLY, *scene_net(port, topic),
+                 "--cvar", f"opendream.json_path={copy}", "--cvar", f"opendream.test_start_file={go}", *server_cvars],
+                log, d)
+    SPARE.write_text(json.dumps({"key": spare_key(name, dme_name, defs, server_cvars), "pid": pid, "port": port,
+                                 "log": str(log), "go": str(go), "json_mtime": mtime}), "utf-8")
+    print(f"scene-prestart: {name} server pid={pid} port={port}")
+
+
+def scene_compiled(dme, defs):
+    """(True when dme's json is newer than the scene's DM files and the compiler and was made with these defines,
+    a function that records the defines after a compile). A compile of a scene costs 0.3-0.7 s."""
+    js = dme.with_suffix(".json")
+    same, mark = compiled_with(js, defs)
+    if not same:
+        return False, mark
+    comp = OD / "bin/DMCompiler"
+    sources = [comp / "DMCompiler.dll", *comp.glob("DMStandard/**/*.dm*"),
+               *(f for f in dme.parent.rglob("*") if f.suffix in (".dm", ".dme", ".dmm", ".dmf"))]
+    newest = max(f.stat().st_mtime for f in sources)
+    return js.stat().st_mtime > newest, mark
 
 
 def reuse_client(a):
@@ -611,7 +880,17 @@ def reuse_client(a):
             or not alive(s.get("scene_od_client")):
         return None
     sys.path.insert(0, str(HERE))
-    from probe import Probe, ProbeError
+    from probe import Probe, ProbeError, USER_DATA
+    # input()/alert() windows of the last scene stay open when the client joins another server (MISC-16): a
+    # client with one open is not reused, so the next case does not find it
+    prompts = next((v.split("=", 1)[1] for v in cvars(a)[1::2] if v.startswith("opendream.test_prompt_dir=")), None)
+    if prompts:
+        try:
+            if json.loads((USER_DATA / prompts / "prompts.json").read_text("utf-8")).get("prompts"):
+                SUB["reuse_refused_prompts"] = 1
+                return None
+        except (OSError, ValueError):
+            pass
     p = Probe(name)
     try:
         p.send("disconnect")
@@ -623,18 +902,25 @@ def reuse_client(a):
 def reconnect_client(p, w, h, s):
     """The reused client joins the new scene server, draws a few frames, and takes the window size"""
     from probe import ProbeError
+    t0 = time.time()
     deadline = time.time() + 30
     while True:
         try:
-            p.send("connect", SCENE_OD_PORT)
+            p.send("connect", s.get("scene_od_port", SCENE_OD_PORT))
             break
         except ProbeError as e:  # still leaving the old server
             if time.time() > deadline:
                 raise SystemExit(f"reused client did not connect: {e}")
             time.sleep(0.1)
+    SUB["rc_connect"] = time.time() - t0
+    in_game = None
     while True:
         st = p.send("status")
+        if st["runlevel"] == "InGame" and in_game is None:
+            in_game = time.time()
+            SUB["rc_ingame"] = in_game - t0
         if st["runlevel"] == "InGame" and st["frames"] >= 5:
+            SUB["rc_frames"] = time.time() - in_game
             break
         if time.time() > deadline:
             raise SystemExit(f"reused client did not reach the scene: {st}")
@@ -718,7 +1004,7 @@ def newest_dm(game):
 
 
 def cmd_play(a):
-    """play <game_dir> [--dme X.dme] [--by] [--no-build] [--recompile]: one command to play a game on OD.
+    """play <game_dir> [--dme X.dme] [--by] [--no-build] [--recompile] [--detach] [--follow]: one command to play a game on OD.
     Builds OD and compiles the DM when stale, stops the last harness game, starts server and client.
     --by also runs it on BYOND, side by side."""
     game = Path(a[0]).resolve()
@@ -749,29 +1035,75 @@ def cmd_play(a):
             cmd_compile_by([str(game), dme.name, *d_args])
             mark_by()
         cmd_by_server([str(game), dmb.name])
-    cmd_od_server([str(game), "--json", js.name,
-                   *sum((["--cvar", a[i + 1]] for i, x in enumerate(a) if x == "--server-cvar"), [])])
-    cmd_od_client([str(game), *cvars(a)])
+    # The client starts when the server takes connections, as a player joins a BYOND server while the game
+    # starts. No wait for a line of the game: only some games print "Initializations complete".
+    follow = "--follow" in a or ("--detach" not in a and sys.stdout and sys.stdout.isatty())
+    if follow:
+        print("--- server log; Ctrl+C stops the server and the client ---", flush=True)
+    try:
+        cmd_od_server([str(game), "--json", js.name, "--wait", "-> Ready", *(["--echo"] if follow else []),
+                       *sum((["--cvar", a[i + 1]] for i, x in enumerate(a) if x == "--server-cvar"), [])])
+        cmd_od_client([str(game), *cvars(a), *(["--plain"] if "--plain" in a else [])])
+    except (SystemExit, KeyboardInterrupt):
+        cmd_stop(["all" if by else "od"])  # no server stays behind a start that failed
+        raise
     if by:
         cmd_by_client([])
         cmd_place(["both"])
+    # In a terminal, play stays with the server: its log is shown here, and Ctrl+C stops the game.
+    # --detach, or output that is not a terminal (a script, a test): return at once, as before. --follow: always.
+    if follow:
+        follow_server()
+
+
+def follow_server():
+    """Print each new line of the OD server's log, until the server ends or Ctrl+C;
+    then stop the game this harness slot started (server and clients)."""
+    s = load()
+    pid, log = s.get("od_server"), Path(s.get("od_server_log") or OUT / "od_server.log")
+    try:
+        with open(log, "rb") as f:
+            f.seek(ECHO_POS)
+            f = io.TextIOWrapper(f, encoding="utf-8", errors="replace")
+            checked = time.time()
+            while True:
+                line = f.readline()
+                if line:
+                    sys.stdout.write(line)
+                    continue
+                sys.stdout.flush()
+                time.sleep(0.2)
+                if time.time() - checked > 2:  # tasklist costs 0.2 s
+                    checked = time.time()
+                    if not alive(pid):
+                        sys.stdout.write(f.read())
+                        print("--- the server has ended ---")
+                        break
+    except KeyboardInterrupt:
+        print("\n--- stopping the game ---")
+    cmd_stop(["all"])
 
 
 def opt_arg(a, name, default=None):
     return a[a.index(name) + 1] if name in a else default
 
 
-def cmd_stop(a):
+def cmd_stop(a, keep_spare=False):
     which = a[0] if a else "all"
+    if which == "scene" and not keep_spare:
+        drop_spare()
     s = load()
-    keys = {"od": ["od_client", "od_server"], "by": ["by_client", "by_server"],
+    keys = {"od": ["od_client", "od_client2", "od_server"], "by": ["by_client", "by_server"],
             "scene": ["scene_od_client", "scene_od_server", "scene_by_client", "scene_by_server"],
             "scene-side": [k for k in s if k.startswith("scene2")],
             "scene-servers": ["scene_od_server", "scene_by_server", "scene_by_client"],
-            "od-client": ["od_client"], "od-server": ["od_server"], "by-client": ["by_client"], "by-server": ["by_server"]}
+            "od-client": ["od_client"], "od-client2": ["od_client2"], "od-server": ["od_server"], "by-client": ["by_client"], "by-server": ["by_server"]}
     for k in keys.get(which, keys["od"] + keys["by"]):
+        t0 = time.time()
         if alive(s.get(k)):
-            subprocess.run(["taskkill", "/PID", str(s[k]), "/F"], capture_output=True)
+            SUB[f"stop_alive_{k}"] = time.time() - t0
+            kill(s[k])
+            SUB[f"stop_kill_{k}"] = time.time() - t0
             print(f"killed {k} {s[k]}")
         s.pop(k, None)
     save(s)
@@ -790,6 +1122,11 @@ if __name__ == "__main__":
     if "--scene" in argv:
         argv.remove("--scene")
         PREFIX = "scene_"
+        # --scene --by-port N: the BYOND side copy started with that port
+        if "--by-port" in argv and sys.argv[1] != "scene":
+            i = argv.index("--by-port")
+            PREFIX = f"scene{argv[i + 1]}_"
+            del argv[i:i + 2]
     if "--title" in argv:
         i = argv.index("--title")
         TITLE = argv[i + 1]

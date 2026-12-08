@@ -178,21 +178,30 @@ proc/winset(player, control_id, params)
 
 	return Ref.Move(NewLoc, Dir) ? 1 : 0
 
-/proc/step_away(atom/movable/Ref as /atom/movable, /atom/Trg, Max=5, Speed=0) as num
-    return Ref.Move(get_step_away(Ref, Trg, Max), turn(get_dir(Ref, Trg), 180)) ? 1 : 0
+/proc/step_away(atom/movable/Ref as /atom/movable, /atom/Trg, Max, Speed=0) as num
+	// Max left out is world.view + 1. The move dir is the dir of the step taken.
+	// No step is 0; a step for a turf calls Move() on it, an error as in BYOND.
+	var/NewLoc = get_step_away(Ref, Trg, Max)
+	if (!NewLoc)
+		return 0
+	return Ref.Move(NewLoc, get_dir(Ref, NewLoc)) ? 1 : 0
 
 /proc/step_to(atom/movable/Ref, atom/Trg, Min = 0, Speed = 0) as num
-	//TODO: Consider obstacles
-
-	// A Min that is not a number is 0. The result is 1 or 0.
-	if (!isnum(Min))
-		Min = 0
-	var/dist = get_dist(Ref, Trg)
-	if (dist <= Min)
+	// The first step of get_step_to(): round obstacles, or towards the closest tile it can reach. 1 or 0.
+	// Unlike get_step_to(), Min is get_dist() and a Trg inside another atom counts where that atom is (BYOND 516).
+	if (isnum(Min) && Min > 0 && get_dist(Ref, Trg) <= Min)
 		return 0
-
-	var/step_dir = get_dir(Ref, Trg)
-	return step(Ref, step_dir, Speed)
+	while (ismovable(Trg) && Trg.loc && !isturf(Trg.loc))
+		Trg = Trg.loc
+	var/NewLoc = get_step_to(Ref, Trg, 0)
+	if (!NewLoc)
+		// No step: it still turns to face Trg
+		if (ismovable(Ref) && isloc(Trg))
+			var/face = get_dir(Ref, Trg)
+			if (face)
+				Ref.dir = face
+		return 0
+	return Ref.Move(NewLoc, get_dir(Ref, NewLoc)) ? 1 : 0
 
 /proc/walk_away(Ref,Trg,Max=5,Lag=0,Speed=0)
 
@@ -210,10 +219,8 @@ proc/get_step_towards(atom/movable/Ref, /atom/Trg)
 
 	return get_step(Ref, dir)
 
-proc/get_step_away(atom/movable/Ref, /atom/Trg, Max = 5)
-	var/dir = turn(get_dir(Ref, Trg), 180)
-
-	return get_step(Ref, dir)
+// Native: obstacles, Max (left out: world.view + 1)
+proc/get_step_away(atom/movable/Ref, /atom/Trg, Max)
 
 proc/get_step_rand(atom/movable/Ref)
 	// BYOND's implementation seems to be heavily weighted in favor of Ref's dir.

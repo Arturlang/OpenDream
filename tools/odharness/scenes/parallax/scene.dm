@@ -99,3 +99,68 @@
 #endif
 			sleep(2)
 #endif
+
+#ifdef TRANSIT
+// TGMC set_parallax_movedir(NORTH) at a shuttle launch, then update_parallax_motionblur() after the wind-up
+// (layer speed 1, PARALLAX_LOOP_TIME 25)
+/mob/viewer/Login()
+	..()
+	spawn(10)
+		var/obj/parallax_home/home = locate() in client.screen
+		var/obj/parallax_layer/L = home.vis_contents[1]
+#ifndef TRANSIT_T
+#define TRANSIT_T 480
+#endif
+		var/matrix/new_transform = matrix(1, 0, 0, 0, 1, TRANSIT_T)
+		var/scaled_time = 25
+		L.transform = new_transform
+#ifdef TRANSIT_STATIC
+		var/matrix/M = L.transform
+		world.log << "TRANSIT transform [M.a] [M.b] [M.c] [M.d] [M.e] [M.f]"
+		return
+#endif
+		animate(L, transform = matrix(), time = scaled_time, easing = QUAD_EASING | EASE_IN)
+		animate(transform = new_transform, time = 0)
+		animate(transform = matrix(), time = scaled_time / 2)
+		sleep(scaled_time)
+		animate(L, transform = new_transform, time = 0, loop = -1, flags = ANIMATION_END_NOW)
+		animate(transform = matrix(), time = scaled_time / 2)
+#endif
+
+#ifdef PLANET
+// T47: TGMC's planet layer (BLEND_OVERLAY, speed 3) loops as the others, and on_z_change() sets its
+// invisibility to 101 off the main ship (a TAD in transit). It must not be drawn then.
+/obj/parallax_layer/planet
+	icon_state = "planet"
+	blend_mode = BLEND_OVERLAY
+	layer = 30
+
+/mob/viewer/Login()
+	..()
+	spawn(10)
+		var/obj/parallax_home/home = locate() in client.screen
+		var/obj/parallax_layer/planet/P = new
+		home.vis_contents += P
+		sleep(10) // shown on the ship first
+		// As the TAD's launch: on_z_change() hides it, and set_parallax_movedir() starts the scroll, then the
+		// motion blur loop. -D PLANET_LATE: hidden after the animate() calls, in the same tick.
+#if !defined(PLANET_VISIBLE) && !defined(PLANET_LATE)
+		P.invisibility = 101
+#endif
+		var/matrix/new_transform = matrix(1, 0, 0, 0, 1, 480)
+		var/scaled_time = 25 / 3
+		P.transform = new_transform
+		animate(P, transform = matrix(), time = scaled_time, easing = QUAD_EASING | EASE_IN)
+		animate(transform = new_transform, time = 0)
+		animate(transform = matrix(), time = scaled_time / 2)
+#ifdef PLANET_LATE
+		P.invisibility = 101
+#endif
+		sleep(scaled_time)
+		animate(P, transform = new_transform, time = 0, loop = -1, flags = ANIMATION_END_NOW)
+		animate(transform = matrix(), time = scaled_time / 2)
+#endif
+
+// The case counts frames: draw at 60, not at world.fps (client.fps 0 means world.fps, as on BYOND)
+/client
+	fps = 60
