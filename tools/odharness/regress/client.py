@@ -1480,6 +1480,50 @@ def run_screech(case, golden):
     return fails
 
 
+def run_radialblur(case, golden):
+    """MISC-31 (TGMC Ravager rage: radial_blur_filter(0.07) on the game plane masters; scenes/radialblur, BYOND shot
+    measured): BYOND blurs over -2 to +2 times size of the distance to the centre, 16 samples weighted as a triangle.
+    White 4x4 dots 64 and 128 px right of the view centre: BYOND streak of the 128 dot 36 px long, peak of the 64 dot
+    74 over the floor; OD with -0.5 to +0.5 times size: 13 px and 174."""
+    p = Probe("odprobe")
+    odh("scene", case, 816, 540, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        dump_dir = p.dir / "framedump"
+        for f in dump_dir.glob("*.png"):
+            f.unlink()
+        p.framedump(1, 1)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    frames = sorted(dump_dir.glob("*.png"))
+    if not frames:
+        return [f"{case}: no frame filmed"]
+    from PIL import Image
+    im = Image.open(frames[-1]).convert("RGB")
+    px = im.load()
+    w, h = im.size
+    # The 64 px dot is the brightest thing in the shot; the centre is 64 px left of its middle
+    _, x64, y = max((max(px[x, y]), x, y) for y in range(h) for x in range(w // 2, w))
+    row = [max(px[x, y]) for x in range(w)]
+    floor = sorted(row)[len(row) // 3]
+    while row[x64 + 1] >= row[x64]:
+        x64 += 1
+    cx = x64 - 64
+    lo = hi = cx + 128
+    while lo > cx + 70 and max(row[lo - 3:lo]) > floor + 6:
+        lo -= 1
+    while hi < w - 3 and max(row[hi:hi + 3]) > floor + 6:
+        hi += 1
+    m = {"streak128": hi - lo, "peak64": max(row[cx + 60:cx + 70]) - floor}
+    print(f"  {case}: {m}")
+    fails = []
+    if not 25 <= m["streak128"] <= 48:
+        fails.append(f"{case}: streak of the dot 128 px out is {m['streak128']} px long, BYOND 36")
+    if m["peak64"] > 110:
+        fails.append(f"{case}: the dot 64 px out keeps {m['peak64']} over the floor, BYOND 74 (spread wider)")
+    return fails
+
+
 def run_turfshake(case, golden):
     """T76 (TGMC Ravager rage: the floor around it does not shake; scenes/turfshake -D ONCE). TGMC's Shake() is one
     animate(pixel_x, pixel_y, ANIMATION_PARALLEL) and 49 chained steps of 0.2 ticks. On a turf OD sent each step to
@@ -5271,7 +5315,7 @@ def run_bugreport(case, golden):
 
 
 CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": run_sharedparticles, "hiddenbrowser": run_hiddenbrowser, "outlinelag": run_outlinelag, "holoscan": run_holoscan,
-         "particlecolor": run_particlecolor, "xenofx": run_xenofx, "screech": run_screech, "turfshake": run_turfshake, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim,
+         "particlecolor": run_particlecolor, "xenofx": run_xenofx, "screech": run_screech, "radialblur": run_radialblur, "turfshake": run_turfshake, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim,
          "zoomnormal": run_zoomnormal, "popupplanes": run_popupplanes, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick,
