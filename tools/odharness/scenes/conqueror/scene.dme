@@ -1,0 +1,3 @@
+// TGMC Conqueror visuals (T78)
+#include "skin.dmf"
+#include "scene.dm"
