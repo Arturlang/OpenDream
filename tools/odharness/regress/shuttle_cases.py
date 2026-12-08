@@ -229,6 +229,13 @@ def run_shuttleout(case, golden, odh, Probe, ProbeError):
             got = pick_at(p, shot30, shot30.at("markb"))
             if got.get("atom") != "turf:6,2,2":
                 fails.append(f"{case}: pick on markb at 30 degrees gives {got}, want turf:6,2,2")
+            # The right-click menu lists the crate (from the mouse map boxes, which carry the grid's turn)
+            x, y = rt_point(p, shot30, *shot30.at("crate"))
+            items = p.context(round(x), round(y)).get("items") or []
+            p.context_close()
+            print(f"  {case}: right-click menu on the crate at 30 degrees: {items}")
+            if not items or items[0] != "crate":
+                fails.append(f"{case}: right-click menu on the crate at 30 degrees: {items}")
         # In flight: the ship moves between server ticks (10 a second), not only at each
         p.command("fly")
         time.sleep(0.5)
@@ -274,6 +281,11 @@ def run_shuttleboard(case, golden, odh, Probe, ProbeError):
                 got = pick_at(p, shot, shot.at("hostmark"))
                 if got.get("atom") != "turf:10,12,1":
                     fails.append(f"{case}: pick on hostmark gives {got}, want turf:10,12,1")
+                for name in ("crate", "hostmark"):
+                    x, y = rt_point(p, shot, *shot.at(name))
+                    items = p.context(round(x), round(y)).get("items") or []
+                    p.context_close()
+                    print(f"  {case}: right-click menu on {name} at 30 degrees: {items}")
         # In flight: the ship stays still on screen, level 1 moves
         p.command("fly")
         time.sleep(0.5)
