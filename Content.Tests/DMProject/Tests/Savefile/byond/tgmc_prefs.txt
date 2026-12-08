@@ -1,0 +1,32 @@
+
+savefile_write_test = "lebowskilebowski"
+version = 46
+default_slot = 2
+lastchangelog = "e87ff5553d9f6e75e80f350159624fde"
+ooccolor = "#b82e00"
+ui_style = "Midnight"
+ui_style_alpha = 230
+toggles_chat = 4194303
+pixel_size = 0.5
+scaling_method = "normal"
+ignoring = list("someckey")
+chem_macros = list()
+ghost_form = "ghost_red"
+slot_draw_order = list(1,2,3,4)
+stim_sequences = list("combo" = list("/datum/stim/a","/datum/stim/b"))
+key_bindings = list("W" = list("North","Move north"),"Ctrl+Shift+F1" = list("Toggle"),"F3" = list())
+custom_emotes = list()
+menuoptions = list(/datum/thing = 1,/obj/item = 0)
+character2
+	be_special = 6
+	real_name = "John Doe"
+	random_name = 0
+	gender = "male"
+	age = 30
+	species = "Human"
+	job_preferences = list("Squad Marine" = 3,"Squad Engineer" = 2)
+	flavor_text = "Line one\nLine \"two\" with é"
+loadouts
+	loadouts_list = list("Squad Marine","Default")
+	loadout_version = 13
+	DefaultSquad\ Marine = "{\"type\":\"/datum/loadout\",\"name\":\"Default\"}"

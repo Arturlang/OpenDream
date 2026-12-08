@@ -1,0 +1,16 @@
+
+x
+	y
+		z
+			v = 5
+	w = 6
+q = 7
+p = 1
+	c = 2
+with\ space = 1
+\Ã\©t\Ã\© = 2
+.dot = 3
+abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcde
+	fghijabcdefghijabcdefghijabcdefghijabcdefghij = 4
+grow = "a much longer text than before, to move the block"
+after = 8
