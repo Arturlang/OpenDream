@@ -1,0 +1,8 @@
+one	1:emissives
+two	2:emissives,cutdown
+three	3:emissives,cutdown,cutup
+again	3:emissives,cutdown,cutup
+cache	3 kept
+other	3:emissives,cutdown,cutup
+first_again	3:emissives,cutdown,cutup
+image	1

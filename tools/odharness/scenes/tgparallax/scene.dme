@@ -1,0 +1,3 @@
+// /tg/'s parallax and lighting plane chain (TG-4). -D GHOST: lighting_cutoff 15 as an observer.
+#include "skin.dmf"
+#include "scene.dm"
