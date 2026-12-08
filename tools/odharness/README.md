@@ -105,6 +105,11 @@ made icon's file (about 1.5 s). Only a server with a Content.Client.zip beside i
 runtime files in the package; on a development build it prints SKIP. Run it with OD_ROOT=<copy of the build with
 any Content.Client.zip in bin/Content.Server>.
 
+Each OD server the harness starts gets a guard process (`odh.py logguard`): when the server's log passes
+`ODH_LOG_CAP_MB` (default 1024; 0 turns the guard off) it stops the server and writes a last line in the log.
+`python -I harness_check.py [failed_play] [logcap]` (ODH_SLOT, about 3 s) checks the harness itself: a failed
+`play` start stops its server (HARNESS-2); the guard stops scenes/logflood at 4 MB (HARNESS-6).
+
 ## Things that bite
 
 - **Clicks are real mouse input** (SDL ignores posted button messages). `click` hit-tests the target
