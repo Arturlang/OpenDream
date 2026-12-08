@@ -215,19 +215,32 @@ def run_maptext_hover(case, golden):
 
 def run_tgmacros(case, golden):
     """TGMC makes its Any and Any+UP macros with winset at runtime. OD read the winset name "Any+UP" as "Any UP",
-    did not register it, and sent no key release: TGMC kept every key held and the mob stopped moving."""
+    did not register it, and sent no key release: TGMC kept every key held and the mob stopped moving. Keys go in
+    through the probe (the input manager), not as real keys: the case runs with the window in the background."""
     events = HERE.parent / "scenes" / case / "events_od.txt"
     log = OUT / "scene_od_client.log"
     log_from = log.stat().st_size if log.exists() else 0  # the reused client's log holds the scenes before
-    odh("scene", case, 640, 480, "--od-only", "--wait", 3)
-    odh("hold", "od", "D", 300, "--scene")
-    deadline = time.time() + 3
-    text = ""
-    while time.time() < deadline:
-        text = events.read_text("utf-8", "replace") if events.exists() else ""
-        if "up D" in text:
-            break
-        time.sleep(0.1)
+    events.unlink(missing_ok=True)
+    odh("scene", case, 640, 480, "--od-only", "--wait", 0)
+
+    def wait_text(line, timeout):
+        end = time.time() + timeout
+        while True:
+            got = events.read_text("utf-8", "replace") if events.exists() else ""
+            if line in got or time.time() >= end:
+                return got
+            time.sleep(0.05)
+
+    if "macros now" not in wait_text("macros now", 10):
+        return [f"{case}: the scene did not set its macros"]
+    # D down and up through the input manager, as OS key events (the probe; no real key, so the window stays in
+    # the background: a real key press brought it to the front, and the user's next click took the keys from it)
+    p = Probe("odprobe")
+    try:
+        p.send("keycombo", "D")
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    text = wait_text("up D", 3)
     fails = []
     if "down D" not in text:
         fails.append(f"{case}: no KeyDown for D")
@@ -240,8 +253,8 @@ def run_tgmacros(case, golden):
 
     # T69: TGMC's Tab macro ".winset "input.focus=true?map.focus=true:input.focus=true"" moves the keyboard from the
     # map to the input bar and back. OD read the ":" of the ternary as a ":type" control id (so no else), and the
-    # bar took Tab for completion, so the macro did not run while it had the keyboard.
-    p = Probe("odprobe")
+    # bar took Tab for completion, so the macro did not run while it had the keyboard. The focus read is the client's
+    # own keyboard focus; the window is never brought to the front, so no OS focus change moves it.
     try:
         got = []
         for _ in range(3):
