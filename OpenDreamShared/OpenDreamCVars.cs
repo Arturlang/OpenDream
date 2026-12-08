@@ -208,6 +208,13 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<string> WorldParams =
         CVarDef.Create("opendream.world_params", string.Empty, CVar.SERVERONLY);
 
+    /// <summary>
+    /// Write savefiles in BYOND's binary format, so a BYOND server can read them. Off: OpenDream's own text form.
+    /// OpenDream reads both forms either way.
+    /// </summary>
+    public static readonly CVarDef<bool> SavefileByondFormat =
+        CVarDef.Create("opendream.savefile_byond_format", false, CVar.SERVERONLY);
+
     public static readonly CVarDef<ushort> TopicPort =
         CVarDef.Create<ushort>("opendream.topic_port", 25567, CVar.SERVERONLY);
 

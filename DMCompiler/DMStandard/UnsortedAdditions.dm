@@ -136,3 +136,7 @@ proc/missile(Type, Start, End)
 /proc/_dm_db_row_count(query)
 /proc/_dm_db_error_msg(database_or_query)
 /proc/_dm_db_columns(query, column)
+
+// OpenDream only: converts a savefile, or each *.sav in a folder tree, to format "byond" or "opendream".
+// Returns the number of files converted. See also the server console command savefile_convert.
+/proc/__od_savefile_convert(path, format)

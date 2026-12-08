@@ -32,6 +32,9 @@ public sealed partial class DreamResourceManager {
     public string RootPath { get; private set; } = default!;
     public DMFResource? InterfaceFile { get; private set; }
 
+    /// <summary>Savefiles are written in BYOND's binary format (cvar opendream.savefile_byond_format)</summary>
+    public bool SavefileByondFormat => _cfg.GetCVar(OpenDreamCVars.SavefileByondFormat);
+
     private DreamAczProvider _aczProvider = default!;
     private readonly List<DreamResource> _resourceCache = new();
     private readonly Dictionary<string, int> _resourcePathToId = new();
@@ -252,6 +255,15 @@ public sealed partial class DreamResourceManager {
         int resourceId = _resourceCache.Count;
         DreamResource resource = new DreamResource(resourceId, data);
 
+        _resourceCache.Add(resource);
+        _aczProvider.AddResource(resourceId, data);
+        return resource;
+    }
+
+    /// <summary>Data with a name and no file on disk ("[f]" gives the name), as a file read from a savefile</summary>
+    public DreamResource CreateNamedResource(byte[] data, string name, bool icon) {
+        int resourceId = _resourceCache.Count;
+        DreamResource resource = icon ? IconResource.Named(resourceId, data, name) : DreamResource.CacheCopy(resourceId, data, name);
         _resourceCache.Add(resource);
         _aczProvider.AddResource(resourceId, data);
         return resource;

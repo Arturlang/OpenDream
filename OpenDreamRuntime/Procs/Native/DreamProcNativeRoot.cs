@@ -503,6 +503,20 @@ internal static class DreamProcNativeRoot {
         return DreamValue.True;
     }
 
+    [DreamProc("__od_savefile_convert")]
+    [DreamProcParameter("path", Type = DreamValueTypeFlag.String)]
+    [DreamProcParameter("format", Type = DreamValueTypeFlag.String)]
+    public static DreamValue NativeProc___od_savefile_convert(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "path").TryGetValueAsString(out var path) ||
+            !bundle.GetArgument(1, "format").TryGetValueAsString(out var format) || format is not ("byond" or "opendream"))
+            throw new DMException("__od_savefile_convert(path, format): format must be \"byond\" or \"opendream\"");
+
+        var (converted, skipped) = Objects.Types.SavefileConvert.Convert(path, format == "byond");
+        foreach (var line in skipped)
+            Logger.GetSawmill("opendream.res").Warning($"Savefile not converted: {line}");
+        return new DreamValue(converted);
+    }
+
     [DreamProc("_dm_db_is_connected")]
     [DreamProcParameter("database", Type = DreamValueTypeFlag.DreamObject)]
     public static DreamValue NativeProc__dm_db_is_connected(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {

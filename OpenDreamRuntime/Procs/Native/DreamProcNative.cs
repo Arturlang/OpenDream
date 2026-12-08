@@ -23,6 +23,7 @@ internal static class DreamProcNative {
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc__dm_db_error_msg);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc__dm_db_execute);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc__dm_db_is_connected);
+        objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc___od_savefile_convert);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc__dm_db_new_con);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc__dm_db_new_query);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc__dm_db_next_row);
