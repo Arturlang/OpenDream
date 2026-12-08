@@ -68,11 +68,13 @@
 	client.screen += new /atom/movable/screen/grav
 	var/obj/shockwave/still = new(locate(5, 8, 1))
 	still.transform = matrix().Scale((32 / 256) * 6 * 1.5, (32 / 256) * 6 * 1.5)
-	var/list/squares = list("xplus" = list(17, 11), "xhalf" = list(20, 11), "yplus" = list(17, 5), "xminus" = list(20, 5))
-	for(var/s in squares)
-		var/list/at = squares[s]
-		var/obj/disp/d = new(locate(at[1], at[2], 1))
-		d.icon_state = s
+	// MISC-31: moves of 1 and 0.5 px at (11,3) and (14,3); moves that read outside the map at its left (1,14),
+	// right (24,8) and top (13,14) edges
+	var/list/squares = list(list("xplus", 17, 11), list("xhalf", 20, 11), list("yplus", 17, 5), list("xminus", 20, 5),
+		list("xone", 11, 3), list("xhalfpx", 14, 3), list("xplus", 1, 14), list("xminus", 24, 8), list("yminus", 13, 14))
+	for(var/list/s in squares)
+		var/obj/disp/d = new(locate(s[2], s[3], 1))
+		d.icon_state = s[1]
 
 /mob/verb/screech()
 	set waitfor = FALSE

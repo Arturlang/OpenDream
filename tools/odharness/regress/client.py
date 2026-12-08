@@ -1434,6 +1434,12 @@ def screech_metrics(path):
         for f in row_lines(y, cx - 2.5 * size, cx + 2.5 * size):
             worst = max(worst, abs(min((f - e for e in expected), key=abs)))
     m["middle"] = worst
+    # MISC-31: the 0.5 px square (14,3): the tile edge line in it is split over two pixels (BYOND 54/52 over a floor
+    # of 40); a nearest read put it on one. Taken where the line of the square's second tile is.
+    cx, cy = centre(15, 3)
+    left = int(cx - size / 2)
+    excess = sorted((px[x, int(cy)][0] - 40 for x in range(left - 3, left + 5)), reverse=True)
+    m["half_split"] = round(excess[1] / max(1, excess[0]), 2)
     return m
 
 
@@ -1444,7 +1450,8 @@ def run_screech(case, golden):
     middle of the shockwave (its colour about 128) moves nothing. OD clamped the value so that any value off 128 moved
     it nearly the full size: red 192 moved 10 px, and the faint noise in the shockwave moved lines inside it."""
     p = Probe("odprobe")
-    odh("scene", case, 820, 540, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    # 816 wide: the map is drawn 1:1 (820 scaled it by 804/800 and blurred every line a little)
+    odh("scene", case, 816, 540, "--od-only", "--wait", 0, "--cvar", p.cvar)
     try:
         p.wait_ready()
         dump_dir = p.dir / "framedump"
@@ -1467,6 +1474,9 @@ def run_screech(case, golden):
             fails.append(f"{case}: {name} square moved the image {m[name]} px, BYOND {want}")
     if m["middle"] > 1.5:
         fails.append(f"{case}: lines in the middle of the shockwave moved up to {m['middle']:.1f} px, BYOND 0")
+    if m["half_split"] < 0.6:
+        fails.append(f"{case}: MISC-31 a 0.5 px move put the line on one pixel (second/first {m['half_split']}), "
+                     f"BYOND splits it (0.86)")
     return fails
 
 
