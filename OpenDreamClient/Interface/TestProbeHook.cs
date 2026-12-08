@@ -11,6 +11,7 @@ using Robust.Client.Graphics;
 using Robust.Shared.Configuration;
 using Robust.Shared.ContentPack;
 using Robust.Shared.Map;
+using Robust.Shared.Timing;
 using Robust.Shared.Utility;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
@@ -32,8 +33,21 @@ namespace OpenDreamClient.Interface;
 internal static class TestProbeHook {
     /// <summary>Map frames drawn since the last probe "connect" (or since start)</summary>
     public static int FramesDrawn;
+    /// <summary>Connections made to a server since start</summary>
+    public static int Connects;
     /// <summary>Map frames drawn while a state waited for an appearance (the old look was drawn)</summary>
     public static int FramesWaitingAppearance;
+    /// <summary>Main map frames drawn with no screen object while the frame before had some (the HUD flashed off)</summary>
+    public static int FramesNoScreen;
+    /// <summary>Why the last such frame drew no screen object</summary>
+    public static string? LastNoScreen;
+    /// <summary>render_source reads before their render target was drawn in that frame</summary>
+    public static int EarlySourceReads;
+    /// <summary>Of those, reads whose texture last held another render target or nothing</summary>
+    public static int ForeignSourceReads;
+    /// <summary>Frames with one or more such reads</summary>
+    public static int FramesForeignSource;
+    public static string? LastForeignSource;
     private static float _sinceCheck;
     private static string? _pendingScreenId;
     private static string? _pendingMapScreenId;
@@ -47,8 +61,22 @@ internal static class TestProbeHook {
     private static string? _pendingTrackId;
     private static string _trackState = string.Empty;
     private static double _trackMs;
+
+    /// <summary>track xy: the icon_state is one of the names between "|"; a name that ends with "*" is a prefix</summary>
+    private static bool TrackMatches(string? state) {
+        if (state == null)
+            return false;
+        foreach (var name in _trackState.Split('|')) {
+            if (name.EndsWith('*') ? state.StartsWith(name.Substring(0, name.Length - 1), StringComparison.Ordinal) : state == name)
+                return true;
+        }
+
+        return false;
+    }
+    private static bool _trackXY, _trackImg;
     private static List<EntityUid>? _trackUids;
     private static readonly List<object?> _trackRows = new();
+    private static readonly List<object?> _trackTimes = new();
     private static readonly System.Diagnostics.Stopwatch _trackClock = new();
     // framedump: the window's pixels of each frame; a frame the same as the last kept one is only counted
     private static string? _pendingDumpId;
@@ -58,6 +86,10 @@ internal static class TestProbeHook {
     private static readonly List<string> _dumpIndex = new();
     // Replies not written yet: the tool can hold probe_out.txt open while it reads it
     private static readonly StringBuilder PendingOut = new();
+    /// <summary>"probe:" texts from browser pages (byond://odlog), "control text"; any thread adds</summary>
+    public static readonly System.Collections.Concurrent.ConcurrentQueue<string> JsReplies = new();
+
+    private static OpenDreamClient.Audio.DreamSoundEngine? _soundEngine;
 
     public static void FrameUpdate(float deltaSeconds, IConfigurationManager cfg, IResourceManager resources,
         IDreamInterfaceManager interfaceManager, IOverlayManager overlayManager, IEntitySystemManager systems) {
@@ -67,6 +99,8 @@ internal static class TestProbeHook {
 
         var root = new ResPath(dir).ToRootedPath();
         FlushOut(resources, root);
+        _soundEngine ??= IoCManager.Resolve<OpenDreamClient.Audio.IDreamSoundEngine>() as OpenDreamClient.Audio.DreamSoundEngine;
+        _soundEngine?.ProbeFrame();
         if (_pendingScreenId != null && overlayManager.TryGetOverlay<DreamViewOverlay>(out var view) && view.ProbeSnapshot != null) {
             Write(resources, root, _pendingScreenId, DescribeScreen(view.ProbeSnapshot, view.ProbeViewportSize));
             view.ProbeSnapshot = null;
@@ -257,6 +291,197 @@ internal static class TestProbeHook {
                         });
                         break;
                     }
+                    case "mouse": {
+                        // mouse X Y left|right|middle: a button press and release at the map point, through the input
+                        // manager as an OS mouse button (open menus and other modals see it first)
+                        if (MapPoint(interfaceManager, float.Parse(parts[2], CultureInfo.InvariantCulture),
+                                float.Parse(parts[3], CultureInfo.InvariantCulture)) is not { } mousePoint) {
+                            Write(resources, root, id, Error("no default map"));
+                            break;
+                        }
+
+                        // (mouse X Y left|right shift|ctrl|alt ...: those keys held down during the click)
+                        var input = IoCManager.Resolve<Robust.Client.Input.IInputManager>();
+                        var key = parts[4] switch {
+                            "right" => Robust.Client.Input.Keyboard.Key.MouseRight,
+                            "middle" => Robust.Client.Input.Keyboard.Key.MouseMiddle,
+                            _ => Robust.Client.Input.Keyboard.Key.MouseLeft
+                        };
+                        var held = new List<Robust.Client.Input.Keyboard.Key>();
+                        foreach (var mod in parts[5..]) {
+                            held.Add(mod switch {
+                                "shift" => Robust.Client.Input.Keyboard.Key.Shift,
+                                "ctrl" => Robust.Client.Input.Keyboard.Key.Control,
+                                _ => Robust.Client.Input.Keyboard.Key.Alt
+                            });
+                        }
+
+                        input.TestMousePosition = mousePoint.Global;
+                        try {
+                            foreach (var mod in held)
+                                input.KeyDown(new Robust.Client.Input.KeyEventArgs(mod, false, false, false, false, false, 0));
+                            input.KeyDown(new Robust.Client.Input.KeyEventArgs(key, false, false, false, false, false, 0));
+                            input.KeyUp(new Robust.Client.Input.KeyEventArgs(key, false, false, false, false, false, 0));
+                            foreach (var mod in held)
+                                input.KeyUp(new Robust.Client.Input.KeyEventArgs(mod, false, false, false, false, false, 0));
+                        } finally {
+                            input.TestMousePosition = null;
+                        }
+
+                        Write(resources, root, id, new() { ["done"] = "mouse" });
+                        break;
+                    }
+                    case "mouseat": {
+                        // mouseat TARGET X Y left|right [N]: N presses and releases (a double click is 2) at a point
+                        // of a control, through the input manager as OS mouse buttons. TARGET: "prompt:<id>"
+                        // (an input()/alert() window, id from prompts.json), a browse() popup id, or a skin
+                        // element id. X Y in pixels from the control's top left.
+                        Robust.Client.UserInterface.Control? target = null;
+                        if (parts[2].StartsWith("prompt:", StringComparison.Ordinal))
+                            target = Prompts.PromptTestHook.Find(int.Parse(parts[2].Substring(7), CultureInfo.InvariantCulture));
+                        else if (interfaceManager is DreamInterfaceManager atManager && atManager.TryGetBrowsePopup(parts[2], out var atPopup))
+                            target = atPopup.Browser.UIElement;
+                        else if (parts[2] == "completion")
+                            target = Controls.ControlInput.OpenList?.TestListControl;
+                        else if (interfaceManager.FindElementWithId(parts[2]) is Controls.InterfaceControl atElement)
+                            target = atElement.UIElement;
+
+                        if (target?.Root?.Window is not { } atWindow) {
+                            Write(resources, root, id, Error($"no shown control '{parts[2]}'"));
+                            break;
+                        }
+
+                        var atPos = new ScreenCoordinates(target.GlobalPixelPosition + new Vector2(
+                            float.Parse(parts[3], CultureInfo.InvariantCulture), float.Parse(parts[4], CultureInfo.InvariantCulture)), atWindow.Id);
+                        var atInput = IoCManager.Resolve<Robust.Client.Input.IInputManager>();
+                        var atKey = parts[5] == "right" ? Robust.Client.Input.Keyboard.Key.MouseRight : Robust.Client.Input.Keyboard.Key.MouseLeft;
+                        var presses = parts.Length > 6 ? int.Parse(parts[6], CultureInfo.InvariantCulture) : 1;
+                        atInput.TestMousePosition = atPos;
+                        try {
+                            for (var n = 0; n < presses; n++) {
+                                atInput.KeyDown(new Robust.Client.Input.KeyEventArgs(atKey, false, false, false, false, false, 0));
+                                atInput.KeyUp(new Robust.Client.Input.KeyEventArgs(atKey, false, false, false, false, false, 0));
+                            }
+                        } finally {
+                            atInput.TestMousePosition = null;
+                        }
+
+                        Write(resources, root, id, new() { ["done"] = "mouseat" });
+                        break;
+                    }
+                    case "window_focus": {
+                        // window_focus true|false: the main window gains or loses focus, as the OS event (next frame)
+                        var clyde = IoCManager.Resolve<IClyde>();
+                        clyde.TestWindowFocus(clyde.MainWindow, bool.Parse(parts[2]));
+                        Write(resources, root, id, new() { ["done"] = "window_focus" });
+                        break;
+                    }
+                    case "oswindows": {
+                        // Each OS window: title, OS size (px), shown, the size of its UI root and of the root's children
+                        Write(resources, root, id, new() { ["windows"] = ClientStateDump.OsWindows() });
+                        break;
+                    }
+                    case "state":
+                        // The bug report's state dump
+                        Write(resources, root, id, ClientStateDump.Collect((DreamInterfaceManager)interfaceManager, null, false));
+                        break;
+                    case "keycombo": {
+                        // keycombo KEY [ctrl] [shift] [alt]: modifiers down, the key down and up, modifiers up, through
+                        // the input manager as OS key events (KEY: a Keyboard.Key name, "F12")
+                        var comboInput = IoCManager.Resolve<Robust.Client.Input.IInputManager>();
+                        var comboKey = Enum.Parse<Robust.Client.Input.Keyboard.Key>(parts[2]);
+                        var mods = new HashSet<string>(parts[3..]);
+                        bool ctrl = mods.Contains("ctrl"), shift = mods.Contains("shift"), alt = mods.Contains("alt");
+                        var held = new List<Robust.Client.Input.Keyboard.Key>();
+                        if (ctrl)
+                            held.Add(Robust.Client.Input.Keyboard.Key.Control);
+                        if (shift)
+                            held.Add(Robust.Client.Input.Keyboard.Key.Shift);
+                        if (alt)
+                            held.Add(Robust.Client.Input.Keyboard.Key.Alt);
+                        foreach (var mod in held)
+                            comboInput.KeyDown(new Robust.Client.Input.KeyEventArgs(mod, false, alt, ctrl, shift, false, 0));
+                        var downArgs = new Robust.Client.Input.KeyEventArgs(comboKey, false, alt, ctrl, shift, false, 0);
+                        comboInput.KeyDown(downArgs);
+                        comboInput.KeyUp(new Robust.Client.Input.KeyEventArgs(comboKey, false, alt, ctrl, shift, false, 0));
+                        for (var m = held.Count - 1; m >= 0; m--)
+                            comboInput.KeyUp(new Robust.Client.Input.KeyEventArgs(held[m], false, alt, ctrl, shift, false, 0));
+                        Write(resources, root, id, new() { ["done"] = "keycombo", ["handled"] = downArgs.Handled });
+                        break;
+                    }
+                    case "keydown":
+                    case "keyup": {
+                        // keydown|keyup KEY: only the press or only the release, as an OS key event (a held key)
+                        var holdInput = IoCManager.Resolve<Robust.Client.Input.IInputManager>();
+                        var holdArgs = new Robust.Client.Input.KeyEventArgs(Enum.Parse<Robust.Client.Input.Keyboard.Key>(parts[2]),
+                            false, false, false, false, false, 0);
+                        if (command == "keydown")
+                            holdInput.KeyDown(holdArgs);
+                        else
+                            holdInput.KeyUp(holdArgs);
+                        Write(resources, root, id, new() { ["done"] = command });
+                        break;
+                    }
+                    case "clientinfo": {
+                        // Client info messages received, and the values of the last one
+                        var info = (DreamInterfaceManager)interfaceManager;
+                        Write(resources, root, id, new() {
+                            ["received"] = info.ClientInfoReceived, ["cursor"] = info.CursorResource,
+                            ["popups"] = info.ShowPopupMenus, ["fps"] = info.ClientFps ?? -1,
+                            ["view"] = info.View.Width + "x" + info.View.Height
+                        });
+                        break;
+                    }
+                    case "bugreports": {
+                        // Bug reports written, refused (sent by the server or a page) and held back (10 s limit)
+                        var reporter = ((DreamInterfaceManager)interfaceManager).BugReporter;
+                        Write(resources, root, id, new() {
+                            ["made"] = reporter.Made, ["refused"] = reporter.Refused, ["held"] = reporter.Held
+                        });
+                        break;
+                    }
+                    case "sysmenu":
+                        // The main window's system menu entries, as the OS has them (Windows; empty elsewhere)
+                        Write(resources, root, id, new() {
+                            ["items"] = new List<object?>(IoCManager.Resolve<IClyde>().MainWindow.TestSystemMenuItems())
+                        });
+                        break;
+                    case "sysmenu_select":
+                        // sysmenu_select TEXT: the OS message of a pick of that entry (WM_SYSCOMMAND), no mouse
+                        Write(resources, root, id, new() {
+                            ["sent"] = IoCManager.Resolve<IClyde>().MainWindow.TestSystemMenuSelect(parts[2])
+                        });
+                        break;
+                    case "skinrects": {
+                        // Each skin window and control: in the UI tree, shown, place in its OS window and size (px)
+                        var rects = new List<object?>();
+                        void AddRect(string name, Robust.Client.UserInterface.Control c) {
+                            var pos = c.GlobalPixelPosition;
+                            rects.Add($"{name} tree={c.IsInsideTree} vis={c.VisibleInTree} at={pos.X},{pos.Y} size={c.PixelWidth}x{c.PixelHeight}");
+                        }
+
+                        foreach (var (windowId, window) in interfaceManager.Windows) {
+                            AddRect(windowId, window.UIElement);
+                            foreach (var control in window.ChildControls)
+                                AddRect($"{windowId}.{control.Id}", control.UIElement);
+                        }
+
+                        Write(resources, root, id, new() { ["rects"] = rects });
+                        break;
+                    }
+                    case "infotabs": {
+                        // Each info control's tabs: "title<TAB>missing=U+XXXX,..." (code points with no glyph)
+                        var tabs = new List<object?>();
+                        foreach (var window in interfaceManager.Windows.Values) {
+                            foreach (var control in window.ChildControls) {
+                                if (control is Controls.ControlInfo info)
+                                    tabs.AddRange(info.TestTabs());
+                            }
+                        }
+
+                        Write(resources, root, id, new() { ["tabs"] = tabs });
+                        break;
+                    }
                     case "context_item": {
                         // context_item N: point at entry N of the open menu; gives the verbs of its submenu
                         var verbs = systems.GetEntitySystem<MouseInputSystem>().ContextMenu
@@ -306,20 +531,42 @@ internal static class TestProbeHook {
                         }
 
                         FramesDrawn = 0;
+                        FramesNoScreen = 0;
+                        EarlySourceReads = 0;
+                        ForeignSourceReads = 0;
+                        FramesForeignSource = 0;
                         client.ConnectToServer("127.0.0.1", ushort.Parse(parts[2], CultureInfo.InvariantCulture));
                         Write(resources, root, id, new() { ["done"] = "connect" });
                         break;
                     }
-                    case "status":
-                        Write(resources, root, id, new() {
+                    case "status": {
+                        var status = new Dictionary<string, object?> {
                             ["runlevel"] = IoCManager.Resolve<IBaseClient>().RunLevel.ToString(), ["frames"] = FramesDrawn,
+                            ["connects"] = Connects,
+                            // Map frames drawn in full and frames that showed the last image again (since start)
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered, ["frames_held"] = DreamViewOverlay.FramesHeld,
+                            // Draw work of map frames (since start): sprites, render target rents, bilinear copies, full renders
+                            ["sprites_drawn"] = DreamViewOverlay.SpritesDrawn, ["rt_rents"] = RenderTargetPool.Rents,
+                            ["smooth_passes"] = DreamViewOverlay.SmoothPasses, ["full_renders"] = DreamViewOverlay.FullRenders, ["float_order_lists"] = DreamViewOverlay.FloatOrderLists,
+                            ["animated_looks"] = DreamIcon.AnimatedLooksMade, ["animated_copies"] = DreamIcon.AnimatedLookCopies,
+                            ["resource_callbacks"] = IoCManager.Resolve<OpenDreamClient.Resources.IDreamResourceManager>().CountUpdateCallbacks(),
                             ["view_overlays"] = CountViewOverlays(),
                             ["frames_waiting_appearance"] = FramesWaitingAppearance,
-                            ["waiting_animations"] = systems.TryGetEntitySystem<ClientAppearanceSystem>(out var appearances) ? appearances.WaitingAnimationsInfo : null,
-                            ["waiting_animation_count"] = appearances?.WaitingAnimationCount ?? 0,
-                            ["preload"] = PreloadInfo()
-                        });
+                            ["frames_no_screen"] = FramesNoScreen, ["last_no_screen"] = LastNoScreen,
+                            ["early_source_reads"] = EarlySourceReads, ["foreign_source_reads"] = ForeignSourceReads,
+                            ["frames_foreign_source"] = FramesForeignSource, ["last_foreign_source"] = LastForeignSource,
+                        };
+                        foreach (var (key, value) in ClientStateDump.HeldAnimations(systems))
+                            status[key] = value;
+                        status["preload"] = PreloadInfo();
+                        Write(resources, root, id, status);
                         break;
+                    }
+                    case "particles": {
+                        // Each particle system: live particles, mean and highest y (pixels, y up, from the atom centre)
+                        Write(resources, root, id, ClientStateDump.Particles());
+                        break;
+                    }
                     case "ui": {
                         // The UI tree of the main window, three levels: type name visible size
                         var lines = new List<object?>();
@@ -343,12 +590,62 @@ internal static class TestProbeHook {
                     }
                     case "focus":
                         // The skin control ("window.control") that has keyboard focus, or the UI type, or null
-                        Write(resources, root, id, new() { ["focus"] = FocusedControl(interfaceManager) });
+                        // text_input: the OS sends typed text to the focused control's window (SDL text input on)
+                        Write(resources, root, id, new() {
+                            ["focus"] = FocusedControl(interfaceManager),
+                            ["text_input"] = IoCManager.Resolve<Robust.Client.UserInterface.IUserInterfaceManager>().KeyboardFocused?.Root?.Window?.TextInputActive ?? false,
+                            // The OS focus of the main window (a test window in the background has none)
+                            ["window_focused"] = IoCManager.Resolve<IClyde>().MainWindow.IsFocused
+                        });
                         break;
                     case "context_close":
                         systems.GetEntitySystem<MouseInputSystem>().ContextMenu.CloseAll();
                         Write(resources, root, id, new() { ["done"] = "context_close" });
                         break;
+                    case "menuhover": {
+                        // menuhover LEVEL INDEX: the mouse stays on that entry of the right-click menu (0) or of its
+                        // open verbs (1), as a real cursor: the UI finds the control under it each frame.
+                        // menuhover off: the real cursor again.
+                        var hoverInput = IoCManager.Resolve<Robust.Client.Input.IInputManager>();
+                        var ui = IoCManager.Resolve<Robust.Client.UserInterface.IUserInterfaceManager>();
+                        if (parts[2] == "off") {
+                            hoverInput.TestMousePosition = null;
+                            ui.UpdateHovered();
+                            Write(resources, root, id, new() { ["done"] = "menuhover" });
+                            break;
+                        }
+
+                        var row = systems.GetEntitySystem<MouseInputSystem>().ContextMenu.TestRow(
+                            int.Parse(parts[2], CultureInfo.InvariantCulture), int.Parse(parts[3], CultureInfo.InvariantCulture));
+                        if (row?.Root?.Window is not { } rowWindow) {
+                            Write(resources, root, id, Error("no such menu entry"));
+                            break;
+                        }
+
+                        // A menu opened this frame has no layout yet: the caller asks again
+                        if (row.PixelSize.X == 0) {
+                            Write(resources, root, id, Error("entry not laid out yet"));
+                            break;
+                        }
+
+                        hoverInput.TestMousePosition = new ScreenCoordinates(new Vector2(
+                            row.GlobalPixelPosition.X + row.PixelSize.X / 2f, row.GlobalPixelPosition.Y + row.PixelSize.Y / 2f), rowWindow.Id);
+                        ui.UpdateHovered();
+                        Write(resources, root, id, new() {
+                            ["done"] = "menuhover",
+                            ["hovered"] = (ui.CurrentlyHovered as Input.ContextMenu.MenuRow)?.Text
+                        });
+                        break;
+                    }
+                    case "completion": {
+                        // The command bar's open completion list: entries and the highlighted one (-1: none)
+                        var list = Controls.ControlInput.OpenList?.TestList();
+                        Write(resources, root, id, new() {
+                            ["items"] = list?.Items.ConvertAll(s => (object?)s), ["hilite"] = list?.Hilite ?? -1,
+                            ["rows_y"] = list?.RowsY.ConvertAll(y => (object?)y)
+                        });
+                        break;
+                    }
                     case "menus": {
                         // The open right-click menus, top menu first: entries and the one the keys highlight
                         var top = systems.GetEntitySystem<MouseInputSystem>().ContextMenu;
@@ -422,23 +719,45 @@ internal static class TestProbeHook {
                     case "track":
                         // track ICON_STATE MS: each frame for MS ms, [ms, pixel_y of each map entity with that
                         // icon_state, left to right], as drawn (animations included); one reply at the end
+                        // track ICON_STATE MS xy: each frame all such entities, found again each frame (new ones
+                        // too): [ms, [net id, world x, world y, pixel_x, pixel_y] ...], position in tiles, as drawn;
+                        // also "times": for each row [game time (CurTime) ms, map frames drawn]
+                        // (xy: ICON_STATE may be "a|b|pre*": more states in one film)
                         _trackState = parts[2];
                         _trackMs = double.Parse(parts[3], CultureInfo.InvariantCulture);
+                        _trackXY = parts.Length > 4 && parts[4] == "xy";
+                        // track ICON_STATE MS img: each frame [ms, eye x, eye y, mean x, mean y, count] of the
+                        // client images on turfs with that icon_state (in tiles)
+                        _trackImg = parts.Length > 4 && parts[4] == "img";
                         _trackUids = null;
                         _trackRows.Clear();
+                        _trackTimes.Clear();
                         _trackClock.Restart();
                         _pendingTrackId = id;
                         break;
                     case "js":
                         // js CONTROL SCRIPT: run a script in a browser control's page (it can report with odlog)
+                        // (a browse() popup by its window id too). A script reports back with
+                        // byond://odlog?text=probe:<text>; "jsreplies" gives those texts.
                         if (interfaceManager.FindElementWithId(parts[2]) is Controls.ControlBrowser browser) {
                             browser.TestRunScript(parts[3]);
+                            Write(resources, root, id, new() { ["done"] = "js" });
+                        } else if (interfaceManager is DreamInterfaceManager jsManager &&
+                                   jsManager.TryGetBrowsePopup(parts[2], out var jsPopup)) {
+                            jsPopup.Browser.TestRunScript(parts[3]);
                             Write(resources, root, id, new() { ["done"] = "js" });
                         } else {
                             Write(resources, root, id, Error($"no browser '{parts[2]}'"));
                         }
 
                         break;
+                    case "jsreplies": {
+                        var replies = new List<object?>();
+                        while (JsReplies.TryDequeue(out var reply))
+                            replies.Add(reply);
+                        Write(resources, root, id, new() { ["replies"] = replies });
+                        break;
+                    }
                     case "popups": {
                         // browse() popups: title bar text, close button and mark sizes
                         var list = new List<object?>();
@@ -446,7 +765,7 @@ internal static class TestProbeHook {
                             foreach (var (name, popup) in manager.TestBrowsePopups) {
                                 var (button, mark) = popup.CloseSizes;
                                 list.Add(new Dictionary<string, object?> {
-                                    ["name"] = name, ["title"] = popup.TitleText,
+                                    ["name"] = name, ["title"] = popup.TitleText, ["title_shown"] = popup.TitleShown,
                                     ["close_w"] = button.X, ["close_h"] = button.Y, ["mark_w"] = mark.X, ["mark_h"] = mark.Y,
                                     // Frames drawn since the page was sent, and those with a page frame of another size
                                     ["drawn"] = popup.Browser.DrawnFrames, ["stale"] = popup.Browser.StaleFrames,
@@ -454,7 +773,11 @@ internal static class TestProbeHook {
                                     // Shows after a wait, and those that ended with no page frame at the window's size
                                     ["shows"] = popup.Shows, ["show_timeouts"] = popup.ShowTimeouts,
                                     // Size changes with no page frame at the new size for 250 ms, and the longest wait
-                                    ["paint_stalls"] = popup.Browser.PaintStalls, ["paint_lag_max"] = popup.Browser.PaintLagMaxMs
+                                    ["paint_stalls"] = popup.Browser.PaintStalls, ["paint_lag_max"] = popup.Browser.PaintLagMaxMs,
+                                    // Place in pixels in the game window, its size, and if it is over all other windows
+                                    ["x"] = popup.PixelRect.Left, ["y"] = popup.PixelRect.Top,
+                                    ["w"] = popup.PixelRect.Width, ["h"] = popup.PixelRect.Height,
+                                    ["room_w"] = popup.RoomPixels.X, ["room_h"] = popup.RoomPixels.Y, ["front"] = popup.IsAtFront
                                 });
                             }
                         }
@@ -462,6 +785,13 @@ internal static class TestProbeHook {
                         Write(resources, root, id, new() { ["popups"] = list });
                         break;
                     }
+                    case "sounds":
+                        // sounds [clear]: each sound message, how it was played and its OpenAL values; the listener
+                        if (IoCManager.Resolve<OpenDreamClient.Audio.IDreamSoundEngine>() is OpenDreamClient.Audio.DreamSoundEngine soundEngine)
+                            Write(resources, root, id, soundEngine.DescribeLog(parts.Length > 2 && parts[2] == "clear"));
+                        else
+                            Write(resources, root, id, Error("no sound engine"));
+                        break;
                     case "keys":
                         // keys TEXT: SendKeys syntax, to whatever has keyboard focus (as the OS window's key events)
                         Write(resources, root, id, new() { ["done"] = Prompts.PromptTestHook.SendKeys(parts[2]) });
@@ -550,6 +880,65 @@ internal static class TestProbeHook {
 
     private static void TrackFrame(IResourceManager resources, ResPath root) {
         var entities = IoCManager.Resolve<IEntityManager>();
+        if (_trackImg) {
+            var eye = IoCManager.Resolve<IEyeManager>().CurrentEye.Position.Position;
+            double sx = 0, sy = 0;
+            int n = 0;
+            foreach (var (holder, images) in entities.System<ClientImagesSystem>().TestDescribe()) {
+                if (!holder.StartsWith("turf:"))
+                    continue;
+                var xyz = holder.Substring(5).Split(',');
+                foreach (var net in images) {
+                    if (!entities.TryGetComponent<DMISpriteComponent>(entities.GetEntity(net), out var sprite) ||
+                        sprite.Icon.Appearance?.IconState != _trackState)
+                        continue;
+                    sx += double.Parse(xyz[0], CultureInfo.InvariantCulture);
+                    sy += double.Parse(xyz[1], CultureInfo.InvariantCulture);
+                    n++;
+                }
+            }
+
+            var imgRow = new List<object?> { (float)Math.Round(_trackClock.Elapsed.TotalMilliseconds, 1),
+                (float)Math.Round(eye.X, 3), (float)Math.Round(eye.Y, 3),
+                n > 0 ? (float)Math.Round(sx / n, 3) : null, n > 0 ? (float)Math.Round(sy / n, 3) : null, n };
+            _trackRows.Add(imgRow);
+            if (_trackClock.Elapsed.TotalMilliseconds < _trackMs)
+                return;
+
+            Write(resources, root, _pendingTrackId!, new() { ["rows"] = new List<object?>(_trackRows) });
+            _trackRows.Clear();
+            _pendingTrackId = null;
+            return;
+        }
+
+        if (_trackXY) {
+            var xformSystem = entities.System<SharedTransformSystem>();
+            var xyRow = new List<object?> { (float)Math.Round(_trackClock.Elapsed.TotalMilliseconds, 1) };
+            var all = entities.AllEntityQueryEnumerator<DMISpriteComponent, TransformComponent>();
+            while (all.MoveNext(out var uid, out var sprite, out var xform)) {
+                if (sprite.Icon.Appearance is not { } look || !TrackMatches(look.IconState) || xform.GridUid == null)
+                    continue;
+                var (px, py) = (look.PixelOffset.X, look.PixelOffset.Y);
+                var world = xformSystem.GetWorldPosition(xform);
+                xyRow.Add(new List<object?> { entities.GetNetEntity(uid).Id, (float)Math.Round(world.X, 3),
+                    (float)Math.Round(world.Y, 3), px, py });
+            }
+
+            _trackRows.Add(xyRow);
+            // The time animations and glides use in this frame (MISC-18: it went back now and then)
+            _trackTimes.Add(new List<object?> { Math.Round(IoCManager.Resolve<IGameTiming>().CurTime.TotalMilliseconds, 3),
+                FramesDrawn });
+            if (_trackClock.Elapsed.TotalMilliseconds < _trackMs)
+                return;
+
+            Write(resources, root, _pendingTrackId!, new() { ["rows"] = new List<object?>(_trackRows),
+                ["times"] = new List<object?>(_trackTimes) });
+            _trackRows.Clear();
+            _trackTimes.Clear();
+            _pendingTrackId = null;
+            return;
+        }
+
         if (_trackUids == null) {
             var found = new List<(float X, EntityUid Uid)>();
             var query = entities.AllEntityQueryEnumerator<DMISpriteComponent, TransformComponent>();
@@ -686,7 +1075,8 @@ internal static class TestProbeHook {
             ["name"] = systems.GetEntitySystem<ClientAppearanceSystem>().GetNameUnformatted(under.Value.Atom),
             ["icon_x"] = under.Value.IconPosition.X,
             ["icon_y"] = under.Value.IconPosition.Y,
-            ["screen"] = under.Value.IsScreen
+            ["screen"] = under.Value.IsScreen,
+            ["cursor"] = systems.GetEntitySystem<MouseInputSystem>().CursorName
         };
     }
 
@@ -709,6 +1099,8 @@ internal static class TestProbeHook {
                 ["icon_state"] = s.IconState,
                 ["screen"] = s.IsScreen,
                 ["maptext"] = s.IsMaptext,
+                ["maptext_text"] = s.MaptextText,
+                ["filters"] = s.FiltersText,
                 // Bottom-left origin in the render target; flip to top left like the mouse map
                 ["x"] = s.X,
                 ["y"] = height - s.Y - s.Height,
@@ -729,7 +1121,7 @@ internal static class TestProbeHook {
     }
 
     private static void Write(IResourceManager resources, ResPath root, string id, Dictionary<string, object?> result) {
-        Json(PendingOut, new Dictionary<string, object?> { ["id"] = id, ["result"] = result });
+        ClientStateDump.Json(PendingOut, new Dictionary<string, object?> { ["id"] = id, ["result"] = result });
         PendingOut.Append('\n');
         FlushOut(resources, root);
     }
@@ -756,67 +1148,4 @@ internal static class TestProbeHook {
         }
     }
 
-    // System.Text.Json is not allowed in the client sandbox
-    private static void Json(StringBuilder sb, object? value) {
-        switch (value) {
-            case null:
-                sb.Append("null");
-                break;
-            case string s:
-                sb.Append('"');
-                foreach (var c in s) {
-                    if (c == '"' || c == '\\')
-                        sb.Append('\\').Append(c);
-                    else if (c < ' ')
-                        sb.Append($"\\u{(int)c:x4}");
-                    else
-                        sb.Append(c);
-                }
-
-                sb.Append('"');
-                break;
-            case bool b:
-                sb.Append(b ? "true" : "false");
-                break;
-            case float f:
-                sb.Append(float.IsFinite(f) ? f.ToString("R", CultureInfo.InvariantCulture) : "null");
-                break;
-            case int i:
-                sb.Append(i.ToString(CultureInfo.InvariantCulture));
-                break;
-            case uint u:
-                sb.Append(u.ToString(CultureInfo.InvariantCulture));
-                break;
-            case long l:
-                sb.Append(l.ToString(CultureInfo.InvariantCulture));
-                break;
-            case Dictionary<string, object?> dict:
-                sb.Append('{');
-                var first = true;
-                foreach (var (k, v) in dict) {
-                    if (!first)
-                        sb.Append(',');
-                    first = false;
-                    Json(sb, k);
-                    sb.Append(':');
-                    Json(sb, v);
-                }
-
-                sb.Append('}');
-                break;
-            case IList list:
-                sb.Append('[');
-                for (var i = 0; i < list.Count; i++) {
-                    if (i > 0)
-                        sb.Append(',');
-                    Json(sb, list[i]);
-                }
-
-                sb.Append(']');
-                break;
-            default:
-                Json(sb, value.ToString());
-                break;
-        }
-    }
 }

@@ -263,7 +263,11 @@ internal sealed class DMProc {
         };
     }
 
+    /// <summary>The proc has its own "set waitfor": it does not take the setting of the proc it overrides</summary>
+    public bool WaitForSet { get; private set; }
+
     public void WaitFor(bool waitFor) {
+        WaitForSet = true;
         if (waitFor) {
             // "waitfor" is true by default
             Attributes &= ~ProcAttributes.DisableWaitfor;
@@ -642,6 +646,12 @@ internal sealed class DMProc {
     public void DestroyEnumerator() {
         WriteOpcode(DreamProcOpcode.DestroyEnumerator);
         WriteEnumeratorId(--_enumeratorIdCounter);
+    }
+
+    /// <summary>Moves the value under the top <paramref name="depth"/> values to the top</summary>
+    public void RaiseValue(int depth) {
+        WriteOpcode(DreamProcOpcode.RaiseValue);
+        WriteListSize(depth);
     }
 
     public void CreateList(int size) {

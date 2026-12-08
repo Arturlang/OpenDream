@@ -282,7 +282,9 @@ switch ($Command) {
         }
     }
     'place' {
-        [OdhWin]::ShowWindow($main, 9) | Out-Null
+        # ODH_BACKGROUND=1: show with no activation (4), so a test window does not take the user's focus
+        $show = 9; if ($env:ODH_BACKGROUND -eq '1') { $show = 4 }
+        [OdhWin]::ShowWindow($main, $show) | Out-Null
         [OdhWin]::MoveWindow($main, $X, $Y, $W, $H, $true) | Out-Null
         Start-Sleep -Milliseconds 1000
         $r = New-Object OdhWin+RECT; [OdhWin]::GetWindowRect($main, [ref]$r) | Out-Null

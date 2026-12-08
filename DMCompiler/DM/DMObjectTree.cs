@@ -33,6 +33,46 @@ internal class DMObjectTree(DMCompiler compiler) {
         return stringId;
     }
 
+    /// <summary>
+    /// An override with no "set waitfor" of its own takes the setting of the proc it overrides (the one before it on
+    /// its type, else the last one on the nearest parent type), as BYOND. This runs after all procs are defined:
+    /// an override can be defined first (Ratwood's LateInitialize() overrides came before
+    /// /atom/proc/LateInitialize(), which sets waitfor = FALSE, so they made the init loop wait).
+    /// </summary>
+    public void InheritWaitFor() {
+        var resolved = new HashSet<int>();
+        foreach (var dmObject in AllObjects) {
+            foreach (var (name, ids) in dmObject.Procs) {
+                for (int i = 0; i < ids.Count; i++)
+                    ResolveWaitFor(dmObject, name, i, resolved);
+            }
+        }
+    }
+
+    /// <returns>Whether the proc at this place has waitfor disabled</returns>
+    private bool ResolveWaitFor(DMObject dmObject, string name, int index, HashSet<int> resolved) {
+        var proc = AllProcs[dmObject.Procs[name][index]];
+        if (!resolved.Add(proc.Id) || proc.WaitForSet || (proc.Attributes & ProcAttributes.IsOverride) == 0)
+            return (proc.Attributes & ProcAttributes.DisableWaitfor) != 0;
+
+        bool disabled = false;
+        if (index > 0) {
+            disabled = ResolveWaitFor(dmObject, name, index - 1, resolved);
+        } else {
+            var parent = dmObject.Parent;
+            while (parent != null && !parent.OwnsProc(name))
+                parent = parent.Parent;
+            if (parent != null)
+                disabled = ResolveWaitFor(parent, name, parent.Procs[name].Count - 1, resolved);
+        }
+
+        if (disabled)
+            proc.Attributes |= ProcAttributes.DisableWaitfor;
+        else
+            proc.Attributes &= ~ProcAttributes.DisableWaitfor;
+        return disabled;
+    }
+
     public DMProc CreateDMProc(DMObject dmObject, DMASTProcDefinition? astDefinition) {
         DMProc dmProc = new DMProc(compiler, _dmProcIdCounter++, dmObject, astDefinition);
         AllProcs.Add(dmProc);
@@ -73,6 +113,7 @@ internal class DMObjectTree(DMCompiler compiler) {
                 case "dm_filter": // not a /datum in BYOND either
                 case "world":
                 case "callee":
+                case "opendream_procpath":
                     parent = GetOrCreateDMObject(DreamPath.Root);
                     break;
                 default:

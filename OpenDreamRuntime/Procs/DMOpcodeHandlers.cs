@@ -39,7 +39,7 @@ namespace OpenDreamRuntime.Procs {
         public static ProcStatus AssignInto(DMProcState state) {
             var reference = state.ReadReference();
             using var value = state.Pop();
-            using var first = state.GetReferenceValue(reference);
+            using var first = state.GetReferenceValue(reference, peek: true);
 
             //TODO call operator:= for DreamObjects
             state.AssignReference(reference, value);
@@ -459,6 +459,19 @@ namespace OpenDreamRuntime.Procs {
             if (result.IsNull && treeEntry.ObjectDefinition.RuntimeInitVariables?.Contains(property) == true)
                 result = new DreamValue(new DreamObjectInitialPlaceholder(state.Proc.ObjectTree.Root.ObjectDefinition));
 
+            // BYOND 516 (PARITY-10): initial(D.vars) is the vars list; initial(A.transform) with no compile-time
+            // value is the identity matrix
+            if (result.IsNull) {
+                var objectTree = state.Proc.ObjectTree;
+                if (property == "vars" && owner.TryGetValueAsDreamObject(out var varsOwner) && varsOwner != null &&
+                    varsOwner is not DreamListVars && varsOwner.TryGetVariable("vars", out var vars)) {
+                    result = vars;
+                } else if (property == "transform" && (treeEntry.ObjectDefinition.IsSubtypeOf(objectTree.Atom) ||
+                                                       treeEntry.ObjectDefinition.IsSubtypeOf(objectTree.Image))) {
+                    result = new DreamValue(DreamObjectMatrix.MakeMatrix(objectTree, 1, 0, 0, 0, 1, 0));
+                }
+            }
+
             state.Push(result);
             return ProcStatus.Continue;
         }
@@ -475,6 +488,11 @@ namespace OpenDreamRuntime.Procs {
             using var value = state.Pop();
 
             state.Push(DreamOps.IsInList(value, listValue, state.Proc.ObjectTree) ? DreamValue.True : DreamValue.False);
+            return ProcStatus.Continue;
+        }
+
+        public static ProcStatus RaiseValue(DMProcState state) {
+            state.RaiseValue(state.ReadInt());
             return ProcStatus.Continue;
         }
 
@@ -1476,7 +1494,7 @@ namespace OpenDreamRuntime.Procs {
             var argumentInfo = state.ReadProcArguments();
             DreamValue result;
 
-            // With named arguments the index must be named too
+            // With named arguments, the index is named or it is the last argument with no name (BYOND)
             if (argumentInfo.Type == DMCallArgumentsType.FromStackKeyed) {
                 var stack = state.PopCount(argumentInfo.StackSize);
                 try {
@@ -1492,11 +1510,16 @@ namespace OpenDreamRuntime.Procs {
                             items.Add(stack[i + 1]);
                     }
 
-                    // gradient(list, index) takes its index by position and its space from the list
+                    // gradient(list, index) takes its index from the second argument, if it has no name, and its
+                    // space from the list
                     if (items.Count > 0 && items[0].TryGetValueAsDreamList(out _)) {
-                        index = items.Count > 1 ? items[1] : null;
+                        index = stack.Length > 3 && stack[2].IsNull ? stack[3] : null;
                         space = null;
                         items.RemoveRange(1, items.Count - 1);
+                    } else if (index == null && stack.Length >= 2 && stack[^2].IsNull) {
+                        // /tg/ BlendHSV: gradient(0, a, 1, b, "loop", space = COLORSPACE_HSV, amount)
+                        index = stack[^1];
+                        items.RemoveAt(items.Count - 1);
                     }
 
                     if (index is not { } indexValue)
@@ -1653,7 +1676,9 @@ namespace OpenDreamRuntime.Procs {
                         return ProcStatus.Continue;
                     }
 
-                    if (state.Thread.LastAnimatedObject is not { Deleted: false, Deleting: false } lastObj) {
+                    // A filter object read from a list (O.filters[1]) is gone once no var holds it; its filter is not
+                    if (state.Thread.LastAnimatedObject is not ({ Deleted: false, Deleting: false } or DreamObjectFilter) ||
+                        state.Thread.LastAnimatedObject is not { } lastObj) {
                         state.Push(DreamValue.Null);
                         return ProcStatus.Continue;
                     }
@@ -1665,16 +1690,19 @@ namespace OpenDreamRuntime.Procs {
                 state.Thread.LastAnimatedObject = obj;
                 // animate(Object) alone stops its animations (DM reference). It was sent as an empty step that put
                 // back the vars at the call, over vars set after it in the same tick (animate(D); D.pixel_y = 0).
-                if (!chainAnim && callArguments.Count == 1 && !obj.IsSubtypeOf(state.Proc.ObjectTree.Filter)) {
-                    state.Proc.AtomManager.StopAppearanceAnimation(obj, null);
+                if (!chainAnim && callArguments.Count == 1) {
+                    if (obj is DreamObjectFilter stopFilter) {
+                        if (FilterOwner(stopFilter) is { } stopOwner)
+                            state.Proc.AtomManager.StopAppearanceAnimation(stopOwner.Owner, FilterAnimationTag(stopOwner, stopFilter));
+                    } else {
+                        state.Proc.AtomManager.StopAppearanceAnimation(obj, null);
+                    }
+
                     state.Push(DreamValue.Null);
                     return ProcStatus.Continue;
                 }
 
-                if (obj.IsSubtypeOf(state.Proc.ObjectTree.Filter)) { //TODO animate filters
-                    state.Push(DreamValue.Null);
-                    return ProcStatus.Continue;
-                }
+                var chainStep = chainAnim;
 
                 arguments.TryGetValue("time", out var timeArg);
                 arguments.TryGetValue("loop", out var loopArg);
@@ -1711,6 +1739,13 @@ namespace OpenDreamRuntime.Procs {
                     chainAnim = false;
 
                 var atomManager = state.Proc.AtomManager;
+                if (obj is DreamObjectFilter filterObject) {
+                    AnimateFilter(state, filterObject, arguments, TimeSpan.FromMilliseconds(time * 100), (AnimationEasing)easing,
+                        loop, flags, delay, chainStep && (flags & AnimationFlags.AnimationEndNow) == 0, command);
+                    state.Push(DreamValue.Null);
+                    return ProcStatus.Continue;
+                }
+
                 if (tag is not null && !arguments.Any(arg => atomManager.IsValidAppearanceVar(arg.Key))) {
                     atomManager.StopAppearanceAnimation(obj, tag);
                     state.Push(DreamValue.Null);
@@ -1791,6 +1826,78 @@ namespace OpenDreamRuntime.Procs {
                 foreach (var argument in arguments.Values)
                     argument.Dispose();
             }
+        }
+
+        /// <summary>The filter list of the atom that has this filter now, or null</summary>
+        private static DreamFilterList? FilterOwner(DreamObjectFilter filter) {
+            if (filter.ReadOnly || filter.AttachedTo is not { } list || list.Owner.Deleted)
+                return null;
+
+            return list.GetIndexOfFilter(filter.Filter) >= 0 ? list : null;
+        }
+
+        /// <summary>The client animation tag of one filter of an atom: its steps run beside the atom's own</summary>
+        private static string FilterAnimationTag(DreamFilterList list, DreamObjectFilter filter) {
+            return "\u0001filter " + (filter.Filter.FilterName ?? list.GetIndexOfFilter(filter.Filter).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        /// <summary>
+        /// animate() of a filter. The vars change at once on the server, as for an atom. The client animates the
+        /// filter as a parallel step of the owner atom's appearance, with a tag for the filter.
+        /// </summary>
+        private static void AnimateFilter(DMProcState state, DreamObjectFilter filterObject, Dictionary<string, DreamValue> arguments,
+            TimeSpan duration, AnimationEasing easing, int loop, AnimationFlags flags, int delay, bool chainStep, string? command) {
+            var relative = (flags & AnimationFlags.AnimationRelative) != 0;
+
+            DreamFilter Apply(DreamFilter filter) {
+                foreach (var (name, value) in arguments) {
+                    if (name == "Object" || Array.IndexOf(AnimatePositionalParams, name) >= 0)
+                        continue;
+
+                    var newValue = value;
+                    if (relative && value.TryGetValueAsFloat(out var add)) {
+                        try {
+                            using var old = DreamFilterHelpers.GetVar(filter, name, state.Proc.ObjectTree);
+                            if (old.TryGetValueAsFloat(out var oldFloat))
+                                newValue = new DreamValue(oldFloat + add);
+                        } catch (Exception) {
+                        }
+                    }
+
+                    try {
+                        filter = DreamFilterHelpers.SetVar(filter, name, newValue) ?? filter;
+                    } catch (Exception) {
+                        throw new DMException($"bad arg name '{name}'"); // BYOND's error for a var the filter has not
+                    }
+                }
+
+                return filter;
+            }
+
+            if (filterObject.ReadOnly)
+                return;
+
+            var list = FilterOwner(filterObject);
+            if (list == null)
+                throw new DMException("Cannot animate abstract filter");
+
+            var tag = FilterAnimationTag(list, filterObject);
+            // The first step has the tag (the client runs it in parallel); a chained step joins its sequence
+            state.Proc.AtomManager.AnimateAppearance(list.Owner, duration, easing, loop, flags & ~AnimationFlags.AnimationParallel,
+                delay, chainStep, chainStep ? null : tag, command, appearance => {
+                    var index = -1;
+                    for (var i = 0; i < appearance.Filters.Count; i++) {
+                        if (appearance.Filters[i] == filterObject.Filter) {
+                            index = i;
+                            break;
+                        }
+                    }
+
+                    var newFilter = Apply(filterObject.Filter);
+                    filterObject.Filter = newFilter;
+                    if (index >= 0)
+                        appearance.Filters[index] = newFilter;
+                });
         }
 
         public static ProcStatus LocateCoord(DMProcState state) {
@@ -2030,9 +2137,9 @@ namespace OpenDreamRuntime.Procs {
                 dreamObject.OperatorOutput(b);
             } else if (a.TryGetValueAsFloatCoerceNull(out _)) { // no-op
                 // TODO: When we have runtime pragmas we should probably emit a no-op runtime. They probably meant to do <<= not <<
-            } else {
-                throw new NotImplementedException($"Unimplemented output operation between {a} and {b}");
             }
+
+            // BYOND 516: a text or other left side does nothing too (no file is written)
         }
 
         public static ProcStatus OutputReference(DMProcState state) {
@@ -2118,7 +2225,7 @@ namespace OpenDreamRuntime.Procs {
             } else if (receiver == state.DreamManager.WorldInstance) {
                 clients = state.DreamManager.Connections;
             } else {
-                throw new DMException($"Invalid browse() recipient: expected mob, client, or world, got {receiver}");
+                return ProcStatus.Continue; // BYOND 516: a datum, obj or list gets nothing, no error
             }
 
             DreamResource? browseResource = null;
@@ -2147,27 +2254,32 @@ namespace OpenDreamRuntime.Procs {
             using var value = state.Pop();
             using var receiverStack = state.Pop();
 
+            // BYOND: a value that is not a file (null, a number, a datum) is "bad resource file"
             if (!value.TryGetValueAsDreamResource(out var file)) {
-                if (state.Proc.DreamResourceManager.TryLoadIcon(value, out var icon)) {
-                    file = icon;
-                } else {
-                    throw new NotImplementedException();
-                }
+                if (value.IsNull || value.TryGetValueAsString(out _) || !state.Proc.DreamResourceManager.TryLoadIcon(value, out var icon))
+                    throw new DMException("bad resource file");
+
+                file = icon;
             }
 
             if (!receiverStack.TryGetValueAsDreamObject<DreamObject>(out var receiver))
                 return ProcStatus.Continue;
 
-            DreamConnection? connection;
-            if (receiver is DreamObjectMob receiverMob) {
-                connection = receiverMob.Connection;
-            } else if (receiver is DreamObjectClient receiverClient) {
-                connection = receiverClient.Connection;
-            } else {
-                throw new DMException("Invalid browse_rsc() recipient");
+            var name = filename.TryGetValueAsString(out var resourceFileName) ? resourceFileName : Path.GetFileName(file.ResourcePath) ?? string.Empty;
+            switch (receiver) {
+                case DreamObjectMob receiverMob:
+                    receiverMob.Connection?.BrowseResource(file, name);
+                    break;
+                case DreamObjectClient receiverClient:
+                    receiverClient.Connection?.BrowseResource(file, name);
+                    break;
+                case DreamObjectWorld:
+                    foreach (var connection in state.DreamManager.Connections)
+                        connection.BrowseResource(file, name);
+                    break;
+                // Other receivers (a datum) are ignored, as in BYOND
             }
 
-            connection?.BrowseResource(file, filename.TryGetValueAsString(out var resourceFileName) ? resourceFileName : Path.GetFileName(file.ResourcePath) ?? string.Empty);
             return ProcStatus.Continue;
         }
 
@@ -2216,10 +2328,9 @@ namespace OpenDreamRuntime.Procs {
                         }
                     }
                 }
-            } else {
-                // TODO: BYOND's behavior is to ignore rather than throw here
-                throw new DMException($"Invalid output() recipient: {receiver}");
             }
+
+            // BYOND 516: other receivers (a datum, an obj) get nothing, no error
 
             return ProcStatus.Continue;
         }
@@ -2280,7 +2391,7 @@ namespace OpenDreamRuntime.Procs {
             DreamConnection? connection = receiver switch {
                 DreamObjectMob receiverMob => receiverMob.Connection,
                 DreamObjectClient receiverClient => receiverClient.Connection,
-                _ => throw new DMException("Invalid link() recipient")
+                _ => null // BYOND 516: other receivers get nothing, no error
             };
 
             if (!url.TryGetValueAsString(out var urlStr)) {
@@ -2306,7 +2417,7 @@ namespace OpenDreamRuntime.Procs {
             } else if (receiver is DreamObjectClient receiverClient) {
                 connection = receiverClient.Connection;
             } else {
-                throw new DMException("Invalid ftp() recipient");
+                return ProcStatus.Continue; // BYOND 516: other receivers get nothing, no error
             }
 
             if (!file.TryGetValueAsDreamResource(out var resource)) {
@@ -2511,6 +2622,15 @@ namespace OpenDreamRuntime.Procs {
 
             var (h1, s1, v1) = ToColorSpace(space, a);
             var (h2, s2, v2) = ToColorSpace(space, b);
+            // A colour with no hue (grey) takes the hue of the other. In HSV, black also takes its saturation
+            // (BYOND 516, parity global gradient: black to #ff8000 at 0.5 is #804000).
+            if (s1 == 0) h1 = h2;
+            if (s2 == 0) h2 = h1;
+            if (space == SharedOperations.ColorSpace.HSV) {
+                if (v1 == 0) s1 = s2;
+                if (v2 == 0) s2 = s1;
+            }
+
             // The hue takes the short way around. At 180 degrees it goes down.
             double delta = h2 - h1;
             if (delta >= 180)

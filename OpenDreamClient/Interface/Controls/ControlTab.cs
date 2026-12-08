@@ -34,6 +34,7 @@ internal sealed class ControlTab(ControlDescriptor controlDescriptor, ControlWin
                 continue;
 
             TabContainer.SetTabTitle(pane.UIElement, pane.Title);
+            pane.HostWindow = Window;
             _tab.AddChild(pane.UIElement);
             _tabs.Add(pane);
             if (TabDescriptor.CurrentTab.Value == pane.Title)

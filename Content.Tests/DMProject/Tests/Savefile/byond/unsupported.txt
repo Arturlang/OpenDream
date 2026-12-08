@@ -1,0 +1,11 @@
+
+obj = object(".0")
+	.0
+		type = /obj
+		overlays = list(mutable_appearance(icon = filedata("name=x.dmi;length=202;crc32=0x58bf80eb;encoding=base64",{"
+iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAYAAACzzX7wAAAAb3pUWHREZXNjcmlwdGlvbgAAeJxT
+VnBydff0U3Dx9eQqSy0qzszPU7BVMNEz4OIsz0wpyQBxuDgzUjPTM0rA7OKSxJJUBVsFpaLUFCUu
+zpTMomIFWwVDLs60osTcVAgbriYppzQVlyJlBVc/F7C9AE+uIyqtwpXrAAAAFklEQVR4nGP4z8Dw
+Hxmjcf9jiFBfAQBRFD/BaDC6RQAAAABJRU5ErkJggg==
+"}), visibility = 0, plane = -32767))
+after = 1

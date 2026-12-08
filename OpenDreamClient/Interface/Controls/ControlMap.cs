@@ -33,7 +33,6 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         Viewport.ControlName = $"{Window?.Id.Value}.{Id.Value}";
         Viewport.MapControlClipOffset = MapDescriptor.OpenDreamClipOffset.Vector;
         Viewport.MapControlFullSize = MapDescriptor.OpenDreamFullSize.Vector;
-        Viewport.MapZoom = MapDescriptor.Zoom.Value;
         Viewport.Letterbox = MapDescriptor.Letterbox.Value;
         Viewport.Visible = MapDescriptor.IsVisible.Value;
 
@@ -41,9 +40,9 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
             "blur" => ScalingViewportStretchMode.Bilinear,
             "distort" => ScalingViewportStretchMode.Nearest,
 
-            // TODO: "tries to keep the look of individual pixels,
-            //          but will adjust to non-integer zooms (like 1.1x) by blending neighboring pixels"
-            "normal" or _ => ScalingViewportStretchMode.Nearest
+            // "tries to keep the look of individual pixels, but will adjust to non-integer zooms (like 1.1x)
+            // by blending neighboring pixels"
+            "normal" or _ => ScalingViewportStretchMode.Sharp
         };
 
         UpdateViewRange(InterfaceManager.View);
@@ -66,17 +65,13 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         Viewport.ViewportSize = new Vector2i(
             (int)MathF.Round(viewWidth * InterfaceManager.IconSize),
             (int)MathF.Round(viewHeight * InterfaceManager.IconSize));
-        if (MapDescriptor.IconSize.Value != 0) {
-            // BYOND supports a negative number here (flips the view), but we're gonna enforce a positive number instead
-            var iconSize = Math.Max(MapDescriptor.IconSize.Value, 1);
 
-            Viewport.SetWidth = iconSize * viewWidth;
-            Viewport.SetHeight = iconSize * viewHeight;
-        } else {
-            // icon-size of 0 means stretch to fit the available space
-            Viewport.SetWidth = float.NaN;
-            Viewport.SetHeight = float.NaN;
-        }
+        // icon-size is the old form of zoom: icon pixels on the screen per icon. Here, not at skin load: the
+        // world's icon size comes later (0 before; a .dmf icon-size gave zoom infinity and a black map).
+        var worldIconSize = InterfaceManager.IconSize;
+        Viewport.MapZoom = MapDescriptor.Zoom.Value > 0 ? MapDescriptor.Zoom.Value
+            : MapDescriptor.IconSize.Value > 0 && worldIconSize > 0 ? MapDescriptor.IconSize.Value / (float)worldIconSize
+            : 0;
     }
 
     protected override Control CreateUIElement() {

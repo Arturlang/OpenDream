@@ -60,6 +60,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     [Dependency] private MapTextRenderer _mapTextRenderer = default!;
     [Dependency] private IPlayerManager _playerManager = default!;
     [Dependency] private IEntityManager _entityManager = default!;
+    [Dependency] private IGameTiming _timing = default!;
 
     // Resolved on first use: entity systems do not exist yet when this manager is built.
     private SharedTransformSystem? _transformSystem;
@@ -99,9 +100,19 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             if (value.Width > 45 || value.Height > 45)
                 value = new(Math.Min(value.Width, 45), Math.Min(value.Height, 45));
 
+            // The same view again (each client info message sends it) keeps the map grown for screen objects
+            // outside the view. Reset, the map showed one frame of the bare view (RATWOOD-5).
+            if (value.Width != _view.Width || value.Height != _view.Height || DefaultMapBounds == default)
+                DefaultMapBounds = new(0, 0, value.Width, value.Height);
             _view = value;
-            DefaultMapBounds = new(0, 0, _view.Width, _view.Height);
             DefaultMap?.UpdateViewRange(_view, DefaultMapBounds);
+            // A map control of the skin is made before the icon size comes: its viewport was 0x0 and it drew nothing
+            foreach (var window in Windows.Values) {
+                foreach (var control in window.ChildControls) {
+                    if (control is ControlMap map && map != DefaultMap)
+                        map.UpdateViewRange(_view);
+                }
+            }
         }
     }
 
@@ -124,6 +135,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     public bool ShowPopupMenus { get; private set; } = true;
+    public NetEntity Mob { get; private set; } = NetEntity.Invalid;
 
     /// <summary>client.color: a color matrix over the whole view, except for NO_CLIENT_COLOR</summary>
     public OpenDreamShared.Dream.ColorMatrix ClientColor { get; private set; } = OpenDreamShared.Dream.ColorMatrix.Identity;
@@ -186,13 +198,22 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         _client.RunLevelChanged += (_, args) => {
             if (args.NewLevel == ClientRunLevel.Initialize && args.OldLevel >= ClientRunLevel.Connected)
                 Reset();
+            if (args.NewLevel == ClientRunLevel.Connected) {
+                TestProbeHook.Connects++;
+                // Reconnect after a lost connection goes here
+                if (_netManager.ServerChannel?.RemoteEndPoint is { } endPoint)
+                    _lastServer = (endPoint.Address.ToString(), (ushort)endPoint.Port);
+            }
         };
 
         Cursors = new(_clyde);
+        // The world's fps comes as the tick rate; it also caps the frames of a client whose fps is 0
+        _cfg.OnValueChanged(Robust.Shared.CVars.NetTickrate, _ => ApplyFrameCap());
 
         _netManager.RegisterNetMessage<MsgUpdateStatPanels>(RxUpdateStatPanels);
         _netManager.RegisterNetMessage<MsgSelectStatPanel>(RxSelectStatPanel);
         _netManager.RegisterNetMessage<MsgOutput>(RxOutput);
+        _netManager.RegisterNetMessage<MsgBatch>(RxBatch);
         _netManager.RegisterNetMessage<MsgAlert>(RxAlert);
         _netManager.RegisterNetMessage<MsgPrompt>(RxPrompt);
         _netManager.RegisterNetMessage<MsgPromptList>(RxPromptList);
@@ -210,6 +231,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         _netManager.RegisterNetMessage<MsgAckLoadInterface>();
         _netManager.RegisterNetMessage<MsgUpdateClientInfo>(RxUpdateClientInfo);
         _clyde.OnWindowFocused += OnWindowFocused;
+        // DreamSeeker's title bar menu has "Reconnect" (Windows only, as "Report a bug...")
+        _clyde.MainWindow.AddSystemMenuItem(ReconnectMenuText, () => Reconnect(null, false));
+        BugReporter = new BugReporter(this);
     }
 
     private void RunOnMainThread(Action callback) {
@@ -243,6 +267,12 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     private void RxSelectStatPanel(MsgSelectStatPanel message) {
         var statPanel = message.StatPanel;
         RunOnMainThread(() => DefaultInfo?.SelectStatPanel(statPanel));
+    }
+
+    /// <summary>A tick's output() text and sounds, each to its own handler in order</summary>
+    private void RxBatch(MsgBatch batch) {
+        foreach (var message in batch.Messages)
+            _netManager.DispatchLocalNetMessage(message);
     }
 
     private void RxOutput(MsgOutput pOutput) {
@@ -342,7 +372,14 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             // Closing the referenced window or browser
             if (referencedElement is ControlWindow window) {
                 if (windowId != null && _browsePopups.TryGetValue(windowId, out var popup)) {
-                    // The popup stays, hidden, and a later browse() to this id shows it again
+                    // The popup stays, hidden, and a later browse() to this id shows it again. On BYOND the window
+                    // goes, with the controls that winset put in it: TGUI's map of a camera tablet stayed and drew a
+                    // black box over the next TGUI page in this window. The hidden page gets no unload to remove it.
+                    foreach (var child in window.ChildControls.ToArray()) {
+                        if (child != popup.Browser)
+                            window.RemoveChild(child);
+                    }
+
                     popup.Hide();
                     return;
                 } else {
@@ -431,8 +468,32 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     private void RxWinSet(MsgWinSet message) {
         var controlId = message.ControlId;
         var winsetParams = message.Params;
-        RunOnMainThread(() => WinSet(controlId, winsetParams));
+        RunOnMainThread(() => WinSetFromServer(controlId, winsetParams));
     }
+
+    // Above 0 while a winset or command of the server or a page runs: see WinSetFromServer
+    private int _serverCommandDepth;
+
+    public void WinSetFromServer(string? controlId, string winsetParams) {
+        _serverCommandDepth++;
+        try {
+            WinSet(controlId, winsetParams);
+        } finally {
+            _serverCommandDepth--;
+        }
+    }
+
+    public void RunServerCommand(string command, NetEntity? atomContext = null, string? atomRefContext = null) {
+        _serverCommandDepth++;
+        try {
+            RunCommand(command, atomContext: atomContext, atomRefContext: atomRefContext);
+        } finally {
+            _serverCommandDepth--;
+        }
+    }
+
+    /// <summary>The bug report tool (.bugreport, Ctrl+Shift+F12, the title bar menu)</summary>
+    public BugReporter BugReporter { get; private set; } = default!;
 
     private void RxWinClone(MsgWinClone message) {
         var controlId = message.ControlId;
@@ -600,13 +661,48 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         var cursorResource = msg.CursorResource;
         var fps = msg.Fps;
         var clientColor = msg.ClientColor;
+        var mob = msg.Mob;
+        var pixelEntity = msg.PixelEntity;
+        var (mobType, worldName, serverCommit) = (msg.MobType, msg.WorldName, msg.ServerCommit);
 
         RunOnMainThread(() => {
+            ClientInfoReceived++;
+            CursorResource = cursorResource;
+            MobType = mobType;
+            WorldName = worldName;
+            ServerCommit = serverCommit;
             ClientColor = clientColor;
+            Mob = mob;
+            _pixelEntity = pixelEntity;
             // BYOND draws at client.fps, so a game asking for 60 doesn't render 240 frames on a 240Hz monitor
-            _gameController.ContentMaxFps = fps;
+            _clientFps = fps;
+            ApplyFrameCap();
             UpdateClientInfo(iconSize, view, mapFormat, showPopupMenus, cursorResource);
         });
+    }
+
+    /// <summary>Count of client info messages received (for tests)</summary>
+    public int ClientInfoReceived { get; private set; }
+    /// <summary>client.mouse_pointer_icon's resource id as the server sent it, 0 for none</summary>
+    public int CursorResource { get; private set; }
+
+    /// <summary>client.fps as the server sent it; 0 until then (no cap)</summary>
+    private int? _clientFps;
+
+    /// <summary>client.fps as the server sent it (null before the first client info)</summary>
+    public int? ClientFps => _clientFps;
+    /// <summary>For bug reports: the mob's type, world.name and the server's OpenDream commit</summary>
+    public string MobType { get; private set; } = string.Empty;
+    public string WorldName { get; private set; } = string.Empty;
+    public string ServerCommit { get; private set; } = string.Empty;
+    public EntityUid PixelEntity => _entityManager.GetEntity(_pixelEntity);
+
+    /// <summary>The frame cap: client.fps, or with client.fps 0 the world's fps (BYOND), not the display's rate</summary>
+    private void ApplyFrameCap() {
+        if (_clientFps == null)
+            return;
+
+        _gameController.ContentMaxFps = _clientFps > 0 ? _clientFps.Value : _cfg.GetCVar(Robust.Shared.CVars.NetTickrate);
     }
 
     private void UpdateClientInfo(int iconSize, ViewRange view, MapFormat mapFormat, bool showPopupMenus, int cursorResource) {
@@ -633,6 +729,22 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
     /// <inheritdoc/>
     public Vector2 CameraPan { get; private set; }
+
+    /// <inheritdoc/>
+    public Vector2 ClientPixelOffset { get; private set; }
+
+    private NetEntity _pixelEntity = NetEntity.Invalid;
+
+    /// <summary>client.pixel_x/y (and w/z) in tiles, as animated now. They move the view, not the screen objects.</summary>
+    private Vector2 GetClientPixelOffset() {
+        if (!_pixelEntity.IsValid() || !_entityManager.TryGetEntity(_pixelEntity, out var uid) ||
+            !_entityManager.TryGetComponent<DMISpriteComponent>(uid, out var sprite) ||
+            sprite.Icon.Appearance is not { } appearance || IconSize <= 0)
+            return Vector2.Zero;
+
+        var offset = appearance.GetTotalPixelOffset(MapFormat);
+        return new Vector2(offset.X, offset.Y) / IconSize;
+    }
 
     /// <summary>
     /// How far the camera sits from the eye, in tiles.
@@ -674,11 +786,12 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         }
 
         CameraPan = pan;
+        ClientPixelOffset = GetClientPixelOffset();
 
         // Centre the camera on the whole displayed region, which is wider than the view when
         // screen objects sit outside it. CameraPan leaves this out: only the view shows the world.
         var displayed = DefaultMapBounds;
-        eye.Offset = pan + new Vector2(
+        eye.Offset = pan + ClientPixelOffset + new Vector2(
             (displayed.Left + displayed.Right - View.Width) / 2f,
             (displayed.Bottom + displayed.Top - View.Height) / 2f);
     }
@@ -696,7 +809,68 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         return (mapMin + mapMax) / 2f - (eyeTile + 0.5f);
     }
 
+    /// <summary>Where a reconnect goes once the client has left the server</summary>
+    private (string Host, ushort Port)? _reconnectTo;
+
+    /// <summary>The server of the last connection: .reconnect after the connection was lost goes there</summary>
+    private (string Host, ushort Port)? _lastServer;
+
+    public const string ReconnectMenuText = "Reconnect";
+
+    /// <summary>A .quit before this time is the second half of a relaunch: this client stays (see Reconnect)</summary>
+    private TimeSpan _relaunchQuitUntil;
+
+    /// <summary>When a .quit shuts the client down</summary>
+    private TimeSpan? _quitAt;
+
+    /// <summary>
+    /// Leaves the server and joins it (or the address given) again in this client: .reconnect, and a page that
+    /// goes to byond://address (tgchat's relaunch button: BYOND starts a new client there, then the page sends
+    /// .quit to the old one). A .quit just after a relaunch is ignored, so the client does not exit.
+    /// </summary>
+    public void Reconnect(string? address, bool relaunch) {
+        string host;
+        int port;
+        if (address != null) {
+            var colon = address.LastIndexOf(':');
+            if (colon <= 0 || !int.TryParse(address[(colon + 1)..], out port)) {
+                _sawmill.Warning($"Cannot connect to \"{address}\": no port");
+                return;
+            }
+
+            host = address[..colon];
+        } else if (_netManager.ServerChannel?.RemoteEndPoint is { } endPoint) {
+            host = endPoint.Address.ToString();
+            port = endPoint.Port;
+        } else if (_lastServer is var (lastHost, lastPort)) {
+            host = lastHost;
+            port = lastPort;
+        } else {
+            _sawmill.Warning("Cannot reconnect: no server joined yet");
+            return;
+        }
+
+        if (relaunch)
+            _relaunchQuitUntil = _timing.RealTime + TimeSpan.FromSeconds(5);
+        _reconnectTo = (host, (ushort)port);
+        if (_client.RunLevel >= ClientRunLevel.Connecting)
+            _client.DisconnectFromServer(relaunch ? "Relaunch" : "Reconnect");
+    }
+
     public void FrameUpdate(FrameEventArgs frameEventArgs) {
+        if (_quitAt is { } quitAt && _timing.RealTime >= quitAt) {
+            _quitAt = null;
+            if (_timing.RealTime < _relaunchQuitUntil)
+                _sawmill.Info(".quit with a relaunch: the client stays and joins again");
+            else
+                _gameController.Shutdown(".quit used");
+        }
+
+        if (_reconnectTo is var (reconnectHost, reconnectPort) && _client.RunLevel < ClientRunLevel.Connecting) {
+            _reconnectTo = null;
+            _client.ConnectToServer(reconnectHost, reconnectPort);
+        }
+
         if (_wingetsDue.Count > 0) {
             foreach (var winget in _wingetsDue)
                 winget();
@@ -884,12 +1058,23 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
         switch (fullCommand) {
             case not null when fullCommand.StartsWith(".quit"):
-                _gameController.Shutdown(".quit used");
+                // A page's relaunch sends the server address and .quit at once, and the two can come in either
+                // order: the quit waits a moment, and a relaunch in that time keeps the client
+                _quitAt ??= _timing.RealTime + TimeSpan.FromSeconds(0.3);
+                break;
+
+            case not null when fullCommand.StartsWith(".reconnect"):
+                Reconnect(null, false);
                 break;
 
             case not null when fullCommand.StartsWith(".screenshot"):
                 string[] split = fullCommand.Split(" ");
                 SaveScreenshot(split.Length == 1 || split[1] != "auto");
+                break;
+
+            case not null when fullCommand.StartsWith(".bugreport"):
+                // Text after it is the issue title. Only the user starts a report, not the server or a page.
+                BugReporter.Run(fullCommand.Substring(".bugreport".Length).Trim(), _serverCommandDepth > 0);
                 break;
 
             case not null when fullCommand.StartsWith(".configure"):
@@ -990,6 +1175,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             var arguments = new object?[verbInfo.Arguments.Length];
             for (int i = 0; i < verbInfo.Arguments.Length; i++) {
                 DreamValueType argumentType = verbInfo.Arguments[i].Types;
+                // "as anything" (Goonstation's "as anything in list") and "as text|null" take the text as it is
+                var takesText = argumentType == DreamValueType.Anything ||
+                                (argumentType & (DreamValueType.Text | DreamValueType.Message | DreamValueType.CommandText)) != 0;
 
                 if (argumentType is DreamValueType.Text or DreamValueType.Message or DreamValueType.CommandText) {
                     arguments[i] = args[i];
@@ -1002,12 +1190,18 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
                     arguments[i] = numArg;
                 } else if ((argumentType & (DreamValueType.Mob | DreamValueType.Obj)) != 0) {
-                    if (verbSystem.FindAtomArgument(args[i], argumentType, typed) is not { } atom) {
+                    if (verbSystem.FindAtomArgument(args[i], argumentType, typed) is { } atom) {
+                        arguments[i] = atom;
+                    } else if (takesText) {
+                        arguments[i] = args[i];
+                    } else {
                         _sawmill.Error($"No atom in view named \"{args[i]}\"; ignoring command ({fullCommand})");
                         return false;
                     }
-
-                    arguments[i] = atom;
+                } else if ((argumentType & DreamValueType.Num) != 0 && float.TryParse(args[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var num)) {
+                    arguments[i] = num;
+                } else if (takesText) {
+                    arguments[i] = args[i];
                 } else {
                     _sawmill.Error($"Parsing verb args of type {argumentType} is unimplemented; ignoring command ({fullCommand})");
                     return false;
@@ -1689,6 +1883,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         _browsePopups.Clear();
         _pendingBrowseWindows.Clear();
         _knownBrowseWindows.Clear();
+        // input() and alert() of the old server: no one waits for the answer (MISC-16)
+        PromptWindow.CloseAll();
 
         Windows.Clear();
         Menus.Clear();
@@ -1829,6 +2025,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     private void OnWindowFocused(WindowFocusedEventArgs args) {
+        if (!args.Focused && args.Window == _clyde.MainWindow)
+            InterfaceMacro.ReleaseAnyPresses(_inputManager);
+
         if (ClydeWindowIdToControl.TryGetValue(args.Window.Id, out var controlWindow)) {
             _sawmill.Verbose($"window id {controlWindow.Id} was {(args.Focused ? "focused" : "defocused")}");
             WindowDescriptor descriptor = (WindowDescriptor)controlWindow.ElementDescriptor;
@@ -1883,9 +2082,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
 public sealed class CursorHolder(IClyde clyde) {
     public readonly ICursor? BaseCursor;
-    public readonly ICursor? DragCursor = clyde.GetStandardCursor(StandardCursorShape.Crosshair);
+    public readonly ICursor? DragCursor = OpenDreamClient.Input.ByondCursors.Drag(clyde);
     public readonly ICursor? OverCursor;
-    public readonly ICursor? DropCursor = clyde.GetStandardCursor(StandardCursorShape.Hand);
+    public readonly ICursor? DropCursor = OpenDreamClient.Input.ByondCursors.Drop(clyde);
     public readonly bool AllStateSet;
 
     public CursorHolder(IClyde clyde, DMIResource resource) : this(clyde) {
@@ -1900,13 +2099,16 @@ public sealed class CursorHolder(IClyde clyde) {
         } else {
             BaseCursor = resource.GetStateAsImage(clyde, "");
             OverCursor = resource.GetStateAsImage(clyde, "over");
-            DragCursor = resource.GetStateAsImage(clyde, "drag");
-            DropCursor = resource.GetStateAsImage(clyde, "drop");
+            DragCursor = resource.GetStateAsImage(clyde, "drag") ?? DragCursor;
+            DropCursor = resource.GetStateAsImage(clyde, "drop") ?? DropCursor;
         }
     }
 }
 
 public interface IDreamInterfaceManager {
+    /// <summary>Leave the server and join it, or the address ("host:port"), again in this client</summary>
+    void Reconnect(string? address, bool relaunch);
+
     Dictionary<string, ControlWindow> Windows { get; }
     Dictionary<string, InterfaceMenu> Menus { get; }
     Dictionary<string, InterfaceMacroSet> MacroSets { get; }
@@ -1922,6 +2124,9 @@ public interface IDreamInterfaceManager {
     /// </summary>
     public Vector2 CameraPan { get; }
 
+    /// <summary>client.pixel_x/y in tiles: the view moves by them</summary>
+    public Vector2 ClientPixelOffset { get; }
+
     /// <summary>
     /// The default map's displayed region in tiles, relative to the view's bottom-left: the view,
     /// grown to include screen objects placed outside it as BYOND does.
@@ -1932,6 +2137,8 @@ public interface IDreamInterfaceManager {
     void UpdateDefaultMapScreenBounds(ScreenLocationBounds bounds);
 
     public bool ShowPopupMenus { get; }
+    /// <summary>client.mob. The view is attached to client.eye, which can be another atom.</summary>
+    public NetEntity Mob { get; }
     public OpenDreamShared.Dream.ColorMatrix ClientColor { get; }
     public int IconSize { get; }
     public MapFormat MapFormat { get; }
@@ -1954,5 +2161,13 @@ public interface IDreamInterfaceManager {
     public bool RunTypedCommand(string text);
     public void StopRepeatingCommand(string command);
     public void WinSet(string? controlId, string winsetParams);
+
+    /// <summary>
+    /// A winset or command that the server or a page started, not the user (winset() from DM, Byond.winset in a
+    /// page, a byond://winset link, animate() commands). Local-only commands such as .bugreport refuse these.
+    /// </summary>
+    public void WinSetFromServer(string? controlId, string winsetParams);
+    public void RunServerCommand(string command, NetEntity? atomContext = null, string? atomRefContext = null);
+
     public string WinGet(string controlId, string queryValue, bool forceJson = false, bool forceSnowflake = false);
 }

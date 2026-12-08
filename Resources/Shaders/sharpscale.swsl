@@ -1,0 +1,31 @@
+// The map picture scaled to its control as BYOND's zoom-mode "normal": each source pixel stays a sharp block, and
+// at a zoom that is not a whole number the screen pixels on a block edge blend the two neighbours. With plain
+// nearest sampling a 1 px line is 2 or 3 screen pixels wide by its place, and changes as the view scrolls.
+// The blend is done on the sRGB values, so a line has the same weight at each place.
+// source: the picture's size in source pixels (the texture can hold each as a block of texels).
+// scale: screen pixels for each source pixel.
+
+light_mode unshaded;
+
+uniform highp vec2 source;
+uniform highp vec2 scale;
+
+highp vec4 texelSrgb(highp vec2 index) {
+    return zToSrgb(zTexture((index + 0.5) / source));
+}
+
+void fragment() {
+    highp vec2 texel = UV * source;
+    highp vec2 base = floor(texel);
+    highp vec2 fromCenter = texel - base - 0.5;
+    // The part of a texel that is not on an edge: one screen pixel in all goes to the blend
+    highp vec2 s = max(scale, vec2(1.0));
+    highp vec2 inner = max(vec2(0.5) - vec2(0.5) / s, vec2(0.0));
+    // Place between texel centres: 0 at this texel's centre, -0.5 and 0.5 at its edges
+    highp vec2 q = (fromCenter - clamp(fromCenter, -inner, inner)) * s;
+    highp vec2 first = base + floor(q);
+    highp vec2 w = q - floor(q);
+    highp vec4 top = mix(texelSrgb(first), texelSrgb(first + vec2(1.0, 0.0)), w.x);
+    highp vec4 bottom = mix(texelSrgb(first + vec2(0.0, 1.0)), texelSrgb(first + vec2(1.0, 1.0)), w.x);
+    COLOR = zFromSrgb(mix(top, bottom, w.y));
+}

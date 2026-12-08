@@ -1,0 +1,2 @@
+// client.eye on the obj that holds the mob (TGMC cryo pod)
+#include "scene.dm"

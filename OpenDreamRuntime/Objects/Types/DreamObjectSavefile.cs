@@ -33,9 +33,6 @@ public sealed class DreamObjectSavefile : DreamObject {
     /// </summary>
     private static readonly HashSet<DreamObjectSavefile> SavefilesToFlush = new();
 
-    /// <summary>The first line of a savefile on disk</summary>
-    private const string FileHeader = "// OpenDream savefile";
-
     private static ISawmill? _sawmill;
 
     /// <summary>
@@ -44,7 +41,16 @@ public sealed class DreamObjectSavefile : DreamObject {
     private bool _isTemporary;
 
     private SaveNode _root = new();
+
+    /// <summary>The path of a BYOND-format file that was read and is not yet backed up</summary>
+    private string? _byondOriginal;
+
+    /// <summary>The BYOND file had values that read as null</summary>
+    private bool _byondLossy;
     private string _currentPath = "/";
+
+    /// <summary>The file is not a savefile: writes give "savefile is read-only", and it is not flushed</summary>
+    private bool _readOnly;
 
     /// <summary>The stream position in the current directory's values</summary>
     private int _position;
@@ -88,11 +94,14 @@ public sealed class DreamObjectSavefile : DreamObject {
         base.Initialize(args);
 
         var fileArgument = args.GetArgument(0);
-        string? fileData = null;
+        byte[]? fileData = null;
         if (!fileArgument.TryGetValueAsString(out var filename) && fileArgument.TryGetValueAsDreamResource(out var fileResource)) {
             filename = fileResource.ResourcePath;
-            if (filename == null) // A file made at runtime, such as a savefile read from another savefile
-                fileData = fileResource.ReadAsString();
+            // A file made at runtime, such as a savefile read from another savefile
+            if (filename == null || fileResource.FilePath == null && !DreamResourceManager.DoesFileExist(filename)) {
+                filename = null;
+                fileData = fileResource.ResourceData ?? Array.Empty<byte>();
+            }
         }
 
         DreamValue timeout = args.GetArgument(1); //TODO: timeout
@@ -108,9 +117,12 @@ public sealed class DreamObjectSavefile : DreamObject {
         Resource.ReloadFromDisk();
 
         // A file that is not an OpenDream savefile reads as empty
-        var data = fileData ?? Resource.ReadAsString();
-        if (data != null && data.StartsWith(FileHeader))
-            SavefileText.Read(data[FileHeader.Length..], _root);
+        var bytes = fileData ?? Resource.ResourceData;
+        var data = bytes == null ? null : Encoding.UTF8.GetString(bytes).Replace("\r\n", "\n");
+        if (bytes != null && SavefileByondBinary.IsByond(bytes)) {
+            ReadByondBinary(bytes, fileData == null && !_isTemporary ? Resource.ResourcePath : null);
+        } else if (data != null && data.StartsWith(SavefileConvert.TextHeader))
+            SavefileText.Read(data[SavefileConvert.TextHeader.Length..], _root);
         else if (data != null && SavefileLegacyJson.IsLegacy(data)) {
             // The JSON format of older OpenDream versions. The next save writes the new format; keep a copy.
             if (fileData == null && !_isTemporary && Resource.FilePath != null)
@@ -118,10 +130,34 @@ public sealed class DreamObjectSavefile : DreamObject {
             SavefileLegacyJson.Read(data, _root);
         } else if (!_isTemporary && string.IsNullOrEmpty(data)) {
             Flush(); // A named savefile exists from when it is opened
+        } else if (!string.IsNullOrEmpty(data)) {
+            _readOnly = true; // As BYOND: a file that is not a savefile is not written over
         }
 
         CurrentDir = _root;
         Savefiles.Add(this);
+    }
+
+    /// <summary>A savefile that BYOND wrote. The first Flush() keeps the original as name.byond.bak.</summary>
+    private void ReadByondBinary(byte[] bytes, string? path) {
+        _sawmill ??= Logger.GetSawmill("opendream.res");
+        var result = SavefileByondBinary.Read(bytes, _root);
+        _byondOriginal = path;
+        _byondLossy = result.Unsupported.Count > 0;
+        foreach (var unsupported in result.Unsupported)
+            _sawmill.Warning($"BYOND savefile {path}: value of {unsupported} is not supported, read as null");
+        if (result.Error == null)
+            return;
+
+        string? copy = null;
+        try {
+            if (path != null)
+                copy = SavefileByondBinary.KeepDamaged(path, _root);
+        } catch (IOException e) {
+            _sawmill.Error($"BYOND savefile {path}: could not copy the damaged file: {e.Message}");
+        }
+
+        _sawmill.Error($"BYOND savefile {path} is damaged ({result.Error}); what could be read is kept. Copy of the file: {copy}");
     }
 
     protected override void HandleDeletion() {
@@ -205,6 +241,7 @@ public sealed class DreamObjectSavefile : DreamObject {
 
     /// <summary>savefile &lt;&lt; value: writes at the stream position of the current directory, ending the stream there.</summary>
     public override void OperatorOutput(DreamValue value) {
+        CheckWritable();
         if (_position < CurrentDir.Values.Count)
             CurrentDir.Values.RemoveRange(_position, CurrentDir.Values.Count - _position);
 
@@ -238,6 +275,7 @@ public sealed class DreamObjectSavefile : DreamObject {
 
     /// <summary>savefile["path"] &lt;&lt; value: replaces the values at path, and the objects of the old value.</summary>
     public void WriteEntry(string entryPath, DreamValue value) {
+        CheckWritable();
         var (node, path) = Walk(entryPath, true)!.Value;
         node.Values.Clear();
         node.RemoveObjectChildren();
@@ -296,21 +334,24 @@ public sealed class DreamObjectSavefile : DreamObject {
 
     public string ExportText(string? path) {
         var target = path == null ? (CurrentDir, _currentPath) : Walk(path, false);
-        return target == null ? string.Empty : SavefileText.Write(target.Value.Node);
+        return target == null ? string.Empty : SavefileText.Write(target.Value.Node, byondForm: true);
     }
 
     public void ImportText(string? path, string text) {
         var (node, _) = path == null ? (CurrentDir, _currentPath) : Walk(path, true)!.Value;
         SavefileText.Read(text, node, import: true);
+        _readOnly = false; // BYOND writes a file that was not a savefile after ImportText()
         MarkChanged();
     }
 
     public void AddSavefileDir(string index) {
+        CheckWritable();
         Walk(index, true);
         MarkChanged();
     }
 
     public void RemoveSavefileDir(string index) {
+        CheckWritable();
         int slash = index.LastIndexOf('/');
         var parent = slash < 0 ? (CurrentDir, _currentPath) : Walk(index[..slash], false);
         if (parent?.Node.RemoveChild(index[(slash + 1)..]) == true)
@@ -318,6 +359,7 @@ public sealed class DreamObjectSavefile : DreamObject {
     }
 
     public void RenameSavefileDir(string name, string newName) {
+        CheckWritable();
         int index = CurrentDir.ChildNames.ToList().IndexOf(name);
         if (index < 0)
             return;
@@ -328,6 +370,7 @@ public sealed class DreamObjectSavefile : DreamObject {
     public bool HasDir(string path) => Walk(path, false) != null;
 
     public void ClearSavefileDirs() {
+        CheckWritable();
         CurrentDir.ClearChildren();
         MarkChanged();
     }
@@ -366,12 +409,20 @@ public sealed class DreamObjectSavefile : DreamObject {
         if (!string.IsNullOrEmpty(directory))
             Directory.CreateDirectory(directory);
 
-        File.WriteAllText(path, FileHeader + SavefileText.Write(_root));
+        bool byond = DreamResourceManager.SavefileByondFormat;
+        if (_byondOriginal != null) {
+            // In BYOND's format the file is the same, unless it had values OpenDream does not read
+            if (!byond || _byondLossy)
+                SavefileByondBinary.Backup(_byondOriginal);
+            _byondOriginal = null;
+        }
+
+        File.WriteAllBytes(path, SavefileConvert.Encode(_root, byond));
         Resource.ReloadFromDisk();
     }
 
     /// <summary>The savefile's whole contents, as stored on disk.</summary>
-    public byte[] GetData() => Encoding.UTF8.GetBytes(FileHeader + SavefileText.Write(_root));
+    public byte[] GetData() => SavefileConvert.Encode(_root, DreamResourceManager.SavefileByondFormat);
 
     public bool Lock() {
         return Resource?.ResourcePath != null;
@@ -380,7 +431,15 @@ public sealed class DreamObjectSavefile : DreamObject {
     public void Unlock() {
     }
 
-    private void MarkChanged() => SavefilesToFlush.Add(this);
+    private void MarkChanged() {
+        if (!_readOnly)
+            SavefilesToFlush.Add(this);
+    }
+
+    private void CheckWritable() {
+        if (_readOnly)
+            throw new DMException("savefile is read-only");
+    }
 
     private void SetCurrent(SaveNode node, string path) {
         CurrentDir = node;
@@ -535,7 +594,7 @@ public sealed class DreamObjectSavefile : DreamObject {
                 throw new DMException($"Failed to write variable {regexName.Stringify()} ({type})._binobj to savefile {Resource?.ResourcePath} The value being written was  ({type}).");
             }
             case DreamObjectSavefile savefile:
-                return new SaveFile(Path.GetFileName(savefile.Resource?.ResourcePath ?? string.Empty), ".sav", savefile.GetData());
+                return new SaveFile(Path.GetFileName(savefile.Resource?.ResourcePath ?? string.Empty), ".sav", savefile.GetData()) { Kind = 7 };
         }
 
         var pending = new List<(DreamObject, SaveNode, string)>();
@@ -671,9 +730,11 @@ public sealed class DreamObjectSavefile : DreamObject {
         }
 
         string ext = (file.Ext ?? Path.GetExtension(file.Name)).ToLowerInvariant();
-        if (ext is ".dmi" or ".png" or ".bmp")
-            return DreamResourceManager.CreateIconResource(file.Data);
-        return DreamResourceManager.CreateResource(file.Data);
+        bool icon = ext is ".dmi" or ".png" or ".bmp";
+        // "[f]" is the stored name, as BYOND
+        if (file.Name.Length > 0)
+            return DreamResourceManager.CreateNamedResource(file.Data, file.Name, icon);
+        return icon ? DreamResourceManager.CreateIconResource(file.Data) : DreamResourceManager.CreateResource(file.Data);
     }
 
     /// <summary>
@@ -770,6 +831,9 @@ public sealed class DreamObjectSavefile : DreamObject {
         var definition = dreamObject.ObjectDefinition;
         foreach (var name in CurrentDir.ChildNames.ToList()) {
             if (!definition.Variables.ContainsKey(name) || !IsSavedVar(definition, name))
+                continue;
+            // A directory with no value (made by a read of a missing entry) does not set the var
+            if (CurrentDir.TryGetChild(name, out var child) && child.Values.Count == 0)
                 continue;
 
             using var value = ReadEntry(name);

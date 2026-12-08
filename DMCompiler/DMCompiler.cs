@@ -29,6 +29,8 @@ public class DMCompiler {
     internal readonly DMCodeTree DMCodeTree;
     internal readonly DMObjectTree DMObjectTree;
     internal readonly DMProc GlobalInitProc;
+    /// <summary>Static initializers that go at the end of GlobalInitProc, in order</summary>
+    internal readonly List<(object Node, Action Emit)> LateGlobalInits = new();
     internal readonly BytecodeOptimizer BytecodeOptimizer;
 
     private readonly Dictionary<WarningCode, ErrorLevel> _errorConfig;

@@ -1,5 +1,7 @@
-// NOBYOND - legacy _dm_db shim smoke test is OpenDream-specific
+// NOBYOND - legacy _dm_db shim smoke test is OpenDream-specific (BYOND 516's _dm_db procs are not connected)
+// GetColumn() counts from 1, as BYOND's /database/query
 /proc/RunTest()
+	fdel("legacy.db") // a run that failed left the table
 	var/database/db = _dm_db_new_con("legacy.db")
 	ASSERT(istype(db, /database))
 	ASSERT(_dm_db_is_connected(db))
@@ -14,8 +16,8 @@
 	query = _dm_db_new_query("SELECT id, name FROM test ORDER BY id")
 	ASSERT(_dm_db_execute(query, db, null, null, null))
 	ASSERT(_dm_db_next_row(query, null, null))
-	ASSERT(query.GetColumn(0) == 1)
-	ASSERT(query.GetColumn(1) == "one")
+	ASSERT(query.GetColumn(1) == 1)
+	ASSERT(query.GetColumn(2) == "one")
 	ASSERT(!_dm_db_next_row(query, null, null))
 
 	var/list/columns = _dm_db_columns(query, null)

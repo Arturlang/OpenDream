@@ -121,6 +121,15 @@ public sealed partial class AtomGlideSystem : EntitySystem {
         if (!_spriteQuery.TryGetComponent(e.Sender, out var sprite) || sprite.Icon?.GlideSize is null)
             return;
 
+        // animate_movement = NO_STEPS: no glide. /tg/ projectiles step a tile and set pixel_x/y back by a tile in
+        // one tick; a glide drew them a tile behind on that axis, so they zigzagged.
+        if (!sprite.Icon.Glides) {
+            for (var i = _currentGlides.Count - 1; i >= 0; i--)
+                if (_currentGlides[i].Transform == e.Component)
+                    _currentGlides.RemoveSwap(i);
+            return;
+        }
+
         _ignoreMoveEvent = true;
 
         // Look for any in-progress glides on this transform

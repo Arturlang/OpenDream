@@ -13,8 +13,54 @@ public static class HtmlParser {
     private static readonly ISawmill Sawmill;
     private static readonly HashSet<string> WarnedAttributes = new();
 
-    private static Regex? _attributeMatchRegex;
-    private static Regex AttributeMatchRegex => _attributeMatchRegex ??= new Regex(@"[^ =]+(?:=(?:\w+|""[^""]*""|'[^']*'))?");
+    /// <summary>
+    /// The tag name, then each attribute as "name" or "name=value" (a quoted value keeps its quotes).
+    /// As in HTML, a value can have no quotes (it stops at a space) and "=" can have spaces around it.
+    /// TGMC writes style=font-size:16pt;text-align:center and &lt;font size = 2&gt;.
+    /// </summary>
+    private static string[] SplitTag(string tag) {
+        var result = new List<string>();
+        var i = 0;
+        while (i < tag.Length) {
+            while (i < tag.Length && char.IsWhiteSpace(tag[i]))
+                i++;
+            if (i >= tag.Length)
+                break;
+
+            var start = i;
+            while (i < tag.Length && !char.IsWhiteSpace(tag[i]) && tag[i] != '=')
+                i++;
+
+            var name = tag[start..i];
+            var j = i;
+            while (j < tag.Length && char.IsWhiteSpace(tag[j]))
+                j++;
+
+            // The tag name takes no value
+            if (result.Count == 0 || j >= tag.Length || tag[j] != '=') {
+                result.Add(name);
+                continue;
+            }
+
+            j++;
+            while (j < tag.Length && char.IsWhiteSpace(tag[j]))
+                j++;
+
+            var valueStart = j;
+            if (j < tag.Length && tag[j] is '"' or '\'') {
+                var close = tag.IndexOf(tag[j], j + 1);
+                j = close < 0 ? tag.Length : close + 1;
+            } else {
+                while (j < tag.Length && !char.IsWhiteSpace(tag[j]))
+                    j++;
+            }
+
+            result.Add(name + "=" + tag[valueStart..j]);
+            i = j;
+        }
+
+        return result.ToArray();
+    }
 
     static HtmlParser() {
         Sawmill = IoCManager.Resolve<ILogManager>().GetSawmill("opendream.html_parser");
@@ -77,10 +123,12 @@ public static class HtmlParser {
                     }
 
                     string insideTag = currentText.ToString();
-                    string[] attributes = AttributeMatchRegex.Matches(insideTag)
-                        .Where(x => x.Length > 0)
-                        .Select(x => x.Value)
-                        .ToArray();
+                    string[] attributes = SplitTag(insideTag);
+                    if (attributes.Length == 0) {
+                        currentText.Clear();
+                        break;
+                    }
+
                     string tagType = attributes[0].ToLowerInvariant();
 
                     currentText.Clear();
@@ -241,22 +289,19 @@ public static class HtmlParser {
             if (equalsIndex == -1)
                 continue;
 
-            string attributeName = attribute.Substring(0, equalsIndex);
+            string attributeName = attribute.Substring(0, equalsIndex).ToLowerInvariant();
             string attributeValue = attribute.Substring(equalsIndex + 1);
             if (attributeValue.Length == 0)
                 continue;
 
+            // A value with no quotes is used as it is
+            string attributeTextValue = attributeValue;
             if (attributeValue[0] is '"' or '\'') {
-                var quote = attributeValue[0];
-                while ((attributeValue.Length == 1 || attributeValue[^1] != quote) && i + 1 < attributes.Length) {
-                    attributeValue += " " + attributes[++i];
-                }
+                attributeTextValue = attributeValue.Length > 1 && attributeValue[^1] == attributeValue[0]
+                    ? attributeValue.Substring(1, attributeValue.Length - 2)
+                    : attributeValue.Substring(1);
             }
 
-            if (attributeValue[0] is not '"' and not '\'' || attributeValue[^1] is not '"' and not '\'')
-                continue;
-
-            string attributeTextValue = attributeValue.Substring(1, attributeValue.Length - 2);
             MarkupParameter parameter;
             switch (attributeName) {
                 case "size":
@@ -270,6 +315,8 @@ public static class HtmlParser {
                     parameter = new(color);
                     break;
                 case "align":
+                case "valign":
+                case "face":
                 case "style":
                 // Maptext leans on the map control's stylesheet far more than on inline
                 // styles: SS13's MAPTEXT() macro emits nothing but <span class='maptext'>,
@@ -284,7 +331,7 @@ public static class HtmlParser {
                     continue;
             }
 
-            parsedAttributes.Add(attributeName, parameter);
+            parsedAttributes.TryAdd(attributeName, parameter); // The first one counts, as in HTML
         }
 
         return parsedAttributes;

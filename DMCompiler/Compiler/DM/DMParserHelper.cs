@@ -161,7 +161,6 @@ public partial class DMParser {
                                 escapeSequence += tokenValue[i++];
                             i--;
 
-                            bool skipSpaces = false;
                             bool consumeSpaceCharacter = false;
                             switch (escapeSequence) {
                                 case "Proper": // Users can have a little case-insensitivity, as a treat
@@ -176,7 +175,8 @@ public partial class DMParser {
                                         break;
                                     }
 
-                                    skipSpaces = true;
+                                    // BYOND 516 takes one space after it: "\proper   Bob" keeps two (PARITY-5)
+                                    consumeSpaceCharacter = true;
                                     if(escapeSequence == "proper")
                                         stringBuilder.Append(StringFormatEncoder.Encode(FormatSuffix.Proper));
                                     else
@@ -300,12 +300,6 @@ public partial class DMParser {
                                     }
 
                                     break;
-                            }
-
-                            if (skipSpaces) {
-                                // Note that some macros in BYOND require a single/zero space between them and the []
-                                // This doesn't replicate that
-                                while (i < tokenValue.Length - 1 && tokenValue[i + 1] == ' ') i++;
                             }
 
                             if(consumeSpaceCharacter) {

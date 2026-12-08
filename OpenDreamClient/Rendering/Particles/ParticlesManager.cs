@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Diagnostics.CodeAnalysis;
 using JetBrains.Annotations;
 using Robust.Client.Graphics;
@@ -10,28 +11,73 @@ namespace OpenDreamClient.Rendering.Particles;
 /// </summary>
 [PublicAPI]
 public sealed class ParticlesManager {
-    private readonly Dictionary<EntityUid, ParticleSystem> _particleSystems = new();
+    /// <summary>The simulation each emitter draws, and its key (see ClientDreamParticlesSystem.SimulationKey)</summary>
+    private readonly Dictionary<EntityUid, (string Key, ParticleSystem System)> _particleSystems = new();
+    /// <summary>Each simulation once, with the count of emitters that draw it</summary>
+    private readonly Dictionary<string, (ParticleSystem System, int Users)> _simulations = new();
+
+    /// <summary>Stopwatch ticks spent in FrameUpdate, for RENDERPERF</summary>
+    public static long PerfUpdateTicks;
+    /// <summary>Simulations, and emitters</summary>
+    public static int PerfSystems, PerfEmitters;
 
     public void FrameUpdate(FrameEventArgs args) {
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
         // can't use parallel foreach here because IoC doesn't have context in parallel tasks
-        foreach (var particleSys in _particleSystems.Values) {
+        foreach (var (particleSys, _) in _simulations.Values) {
             particleSys.FrameUpdate(args);
         }
+
+        PerfUpdateTicks += System.Diagnostics.Stopwatch.GetTimestamp() - start;
+        PerfSystems = _simulations.Count;
+        PerfEmitters = _particleSystems.Count;
     }
 
-    public ParticleSystem CreateParticleSystem(EntityUid entity, ParticleSystemArgs args) {
-        var newSystem = new ParticleSystem(args);
-        _particleSystems.Add(entity, newSystem);
-        return newSystem;
+    /// <summary>The emitter draws the simulation with this key; made from the args when there is none yet</summary>
+    public ParticleSystem CreateParticleSystem(EntityUid entity, string key, Func<ParticleSystemArgs> args) {
+        DestroyParticleSystem(entity);
+        if (_simulations.TryGetValue(key, out var shared)) {
+            _simulations[key] = (shared.System, shared.Users + 1);
+        } else {
+            shared = (new ParticleSystem(args()), 1);
+            _simulations.Add(key, shared);
+        }
+
+        _particleSystems[entity] = (key, shared.System);
+        return shared.System;
     }
 
     public void DestroyParticleSystem(EntityUid entity) {
-        _particleSystems.Remove(entity);
+        if (!_particleSystems.Remove(entity, out var old))
+            return;
+
+        var shared = _simulations[old.Key];
+        if (shared.Users <= 1)
+            _simulations.Remove(old.Key);
+        else
+            _simulations[old.Key] = (shared.System, shared.Users - 1);
     }
 
     public bool TryGetParticleSystem(EntityUid entity, [NotNullWhen(true)] out ParticleSystem? system) {
-        return _particleSystems.TryGetValue(entity, out system);
+        system = _particleSystems.TryGetValue(entity, out var entry) ? entry.System : null;
+        return system != null;
     }
+
+    public bool TryGetParticleSystem(EntityUid entity, out ParticleSystem? system, out string key) {
+        if (_particleSystems.TryGetValue(entity, out var entry)) {
+            system = entry.System;
+            key = entry.Key;
+            return true;
+        }
+
+        system = null;
+        key = string.Empty;
+        return false;
+    }
+
+    /// <summary>Every emitter with the simulation it draws (for tests)</summary>
+    public IEnumerable<KeyValuePair<EntityUid, ParticleSystem>> AllSystems() =>
+        _particleSystems.Select(kv => new KeyValuePair<EntityUid, ParticleSystem>(kv.Key, kv.Value.System));
 }
 
 public sealed class ParticleSystem {
@@ -92,13 +138,10 @@ public sealed class ParticleSystem {
                     p.Position += p.Velocity;
                     p.Scale += p.Grow;
                     p.Rotation += p.Spin;
+                    p.ColorIndex += p.ColorChange;
                 }
 
-                p.Color = _args.Color?.Invoke(p.Lifespan > 0 ? p.Lifetime / p.Lifespan : 0) ?? Color.White;
-                if (p.Fadein > p.Lifetime)
-                    p.Color.A *= Math.Clamp(p.Lifetime / p.Fadein, 0, 1);
-                if (p.Fadeout > p.Lifespan - p.Lifetime)
-                    p.Color.A *= Math.Clamp((p.Lifespan - p.Lifetime) / p.Fadeout, 0, 1);
+                ApplyColor(ref p);
 
                 if (p.Lifetime > p.Lifespan || p.Position.X > _upperBound.X ||
                     p.Position.Y > _upperBound.Y || p.Position.Z > _upperBound.Z ||
@@ -133,8 +176,31 @@ public sealed class ParticleSystem {
         p.Lifespan = (_args.Lifespan?.Invoke() ?? float.PositiveInfinity) * TickSeconds;
         p.Fadein = (_args.Fadein?.Invoke() ?? 0f) * TickSeconds;
         p.Fadeout = (_args.Fadeout?.Invoke() ?? 0f) * TickSeconds;
-        p.Color = _args.Color?.Invoke(0) ?? Color.White;
+        p.ColorIndex = _args.ColorIndex?.Invoke() ?? 0f;
+        p.ColorChange = _args.ColorChange?.Invoke() ?? 0f;
+        ApplyColor(ref p);
         p.Active = true;
+    }
+
+    /// <summary>
+    /// Colour at the particle's age, with its fade in and fade out. Also at spawn: a new particle was drawn for a
+    /// frame at full alpha (TGMC's shuttle dust, lifespan 8 and fade 50, flashed bright squares).
+    /// </summary>
+    private void ApplyColor(ref Particle p) {
+        // color as a colour wins; else the gradient at the particle's index (color + color_change each tick)
+        p.Color = _args.Color ?? _args.Gradient?.Invoke(p.ColorIndex) ?? Color.White;
+        if (p.Fadein > p.Lifetime)
+            p.Color.A *= Math.Clamp(p.Lifetime / p.Fadein, 0, 1);
+        if (p.Fadeout > p.Lifespan - p.Lifetime)
+            p.Color.A *= Math.Clamp((p.Lifespan - p.Lifetime) / p.Fadeout, 0, 1);
+    }
+
+    /// <summary>Colour of each live particle (for tests)</summary>
+    public IEnumerable<Color> ActiveParticleColors() {
+        foreach (var p in _particles) {
+            if (p.Active)
+                yield return p.Color;
+        }
     }
 
     /// <summary>Position, scale and rotation of each live particle (for tests)</summary>
@@ -146,22 +212,87 @@ public sealed class ParticleSystem {
     }
 
     /// <param name="transform">Maps particle space (pixels, y up, origin at the centre of the atom) to the target</param>
-    public void Draw(DrawingHandleWorld handle, Matrix3x2 transform) {
-        Array.Sort(_particles, (p1, p2) => p1.Position.Z.CompareTo(p2.Position.Z));
-        foreach (var p in _particles) {
-            if (p is not { Active: true, Texture: not null })
+    /// <param name="tint">The owner's colour and alpha (a particle holder in vis_contents gets its holder's)</param>
+    /// <param name="smooth">Gives a bilinear copy of a frame, for scaled or turned particles</param>
+    /// <returns>The count of particles drawn</returns>
+    public int Draw(DrawingHandleWorld handle, Matrix3x2 transform, Color tint, Func<Texture, Texture>? smooth = null) {
+        // Live particles by z, lower first; equal z in slot order. Most systems (flat ones) are in order already.
+        // BYOND does not draw a particle with z below -1 (scenes/partcal -D ZTEST -D ZTEST2: z -1 drawn, -1.1 not; TGMC's
+        // Off-Guard, position generator("sphere", 0, 14, NORMAL_RAND), loses about 40% of its particles; MISC-31).
+        if (_order.Length < _particles.Length)
+            _order = new int[_particles.Length];
+        var count = 0;
+        var inOrder = true;
+        for (var i = 0; i < _particles.Length; i++) {
+            ref var p = ref _particles[i];
+            if (p is not { Active: true, Texture: not null } || p.Position.Z < -1f)
                 continue;
+
+            if (count > 0 && p.Position.Z < _particles[_order[count - 1]].Position.Z)
+                inOrder = false;
+            _order[count++] = i;
+        }
+
+        if (!inOrder) {
+            _zOrder.Particles = _particles;
+            Array.Sort(_order, 0, count, _zOrder);
+        }
+
+        for (var n = 0; n < count; n++) {
+            ref var p = ref _particles[_order[n]];
 
             // Between ticks the particle goes on at its velocity, so the motion is smooth
             var step = p.TickTime / TickSeconds;
             var at = new Vector2(p.Position.X + p.Velocity.X * step, p.Position.Y + p.Velocity.Y * step);
-            var size = p.Texture.Size;
+            var size = p.Texture!.Size;
+            // BYOND draws a still particle with no scale, no turn and z 0 on whole pixels, sharp; a scaled, turned,
+            // moving or z-placed one bilinear and fainter (scenes/partcal, MISC-31)
+            var plain = MathF.Abs(p.Scale.X - 1f) < 0.001f && MathF.Abs(p.Scale.Y - 1f) < 0.001f &&
+                        MathF.Abs(p.Rotation % 360f) < 0.001f && p.Position.Z == 0f &&
+                        p.Velocity.X == 0f && p.Velocity.Y == 0f;
+            var texture = p.Texture;
+            if (plain)
+                at = new Vector2(MathF.Round(at.X), MathF.Round(at.Y));
+            else if (smooth != null) {
+                if (!_smoothed.TryGetValue(p.Texture, out var s)) {
+                    s = smooth(p.Texture);
+                    _smoothed[p.Texture] = s;
+                }
+
+                texture = s;
+            }
+
             // Its own scale and rotation, about its own centre (rotation is clockwise; y is up here)
             var own = Matrix3x2.CreateScale(p.Scale.X, p.Scale.Y)
                       * Matrix3x2.CreateRotation(-p.Rotation * MathF.PI / 180f)
                       * Matrix3x2.CreateTranslation(at);
             handle.SetTransform(own * _baseTransform * transform);
-            handle.DrawTextureRect(p.Texture, new Box2(-size / 2f, size / 2f), p.Color);
+            // The engine makes a draw colour linear; the map works on sRGB bytes.
+            // The region is in by half a pixel: a turned or scaled frame took colour from the next frame of the DMI
+            // (TGMC fire.dmi: purple and black lines from the state beside "bonfire", T39).
+            if (texture != p.Texture)
+                handle.DrawTextureRect(texture, new Box2(-size / 2f, size / 2f), Color.ToSrgb(p.Color * tint));
+            else
+                handle.DrawTextureRectRegion(p.Texture, new Box2(-size / 2f, size / 2f), Color.ToSrgb(p.Color * tint),
+                    new UIBox2(0.5f, 0.5f, size.X - 0.5f, size.Y - 0.5f));
+        }
+
+        _smoothed.Clear();
+        return count;
+    }
+
+    /// <summary>The bilinear copy of each frame, for one draw</summary>
+    private readonly Dictionary<Texture, Texture> _smoothed = new();
+    private int[] _order = Array.Empty<int>();
+    private readonly ZOrder _zOrder = new();
+
+    /// <summary>Slot indices by the particle's z, then by slot: a stable order</summary>
+    private sealed class ZOrder : IComparer<int> {
+        public Particle[] Particles = Array.Empty<Particle>();
+
+        public int Compare(int a, int b) {
+            var c = Particles[a].Position.Z.CompareTo(Particles[b].Position.Z);
+            return c != 0 ? c : a.CompareTo(b);
         }
     }
 }
@@ -178,6 +309,9 @@ internal struct Particle {
     public float Rotation;
     public float Spin;
     public Color Color;
+    /// <summary>Gradient index, and its change each tick</summary>
+    public float ColorIndex;
+    public float ColorChange;
     /// <summary>Seconds alive</summary>
     public float Lifetime;
     /// <summary>Seconds since the last tick step</summary>

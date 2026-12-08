@@ -24,7 +24,7 @@
 	var/maxz = null as num|null
 	var/icon_size = 32 as num
 	var/view = 5 as text|num
-	var/movement_mode = LEGACY_MOVEMENT_MODE as opendream_compiletimereadonly
+	var/movement_mode = LEGACY_MOVEMENT_MODE
 
 	var/byond_version = DM_VERSION
 	var/byond_build = DM_BUILD
@@ -36,7 +36,7 @@
 	var/internet_address = "127.0.0.1"
 	var/url
 	var/visibility = 0 as num //used to control server appearing on the hub - this will have to use ServerStatusCode.Offline/Online
-	var/status = "" as text //used to display a message appearing under the server on the hub - this will have to use the server desc on the hub
+	var/status = null as text|null //used to display a message appearing under the server on the hub - this will have to use the server desc on the hub
 	var/process
 	var/list/params = null
 

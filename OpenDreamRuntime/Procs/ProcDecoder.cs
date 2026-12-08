@@ -177,6 +177,7 @@ public struct ProcDecoder(IReadOnlyList<string> strings, byte[] bytecode) {
             case DreamProcOpcode.DestroyEnumerator:
             case DreamProcOpcode.IsTypeDirect:
             case DreamProcOpcode.CreateMultidimensionalList:
+            case DreamProcOpcode.RaiseValue:
                 return (opcode, ReadInt());
 
             case DreamProcOpcode.JumpIfTrueReference:

@@ -31,7 +31,7 @@ public sealed class DreamObjectImage : DreamObject {
         ? new DreamMutableAppearanceList(ObjectTree.List.ObjectDefinition, this, true)
         : new DreamOverlaysList(ObjectTree.List.ObjectDefinition, this, AppearanceSystem, true);
     private DreamList VisContents => _visContents ??= IsMutableAppearance
-        ? ObjectTree.CreateList()
+        ? new DreamMutableAppearanceVisList(ObjectTree.List.ObjectDefinition)
         : new DreamVisContentsList(ObjectTree.List.ObjectDefinition, PvsOverrideSystem, this);
     // A mutable_appearance's filters are in its appearance too, so they go with it into overlays and appearance
     private DreamList Filters => _filters ??= new DreamFilterList(ObjectTree.List.ObjectDefinition, this);
@@ -70,11 +70,14 @@ public sealed class DreamObjectImage : DreamObject {
             if (!icon.IsNull)
                 Logger.GetSawmill("opendream.image")
                     .Warning($"Attempted to create an /image from {icon}. This is invalid and a default image was created instead.");
+            else if (IsMutableAppearance)
+                mutableAppearance.Plane = 0; // BYOND 516: new /mutable_appearance() is on plane 0, not FLOAT_PLANE
         }
 
         int argIndex = 1;
         DreamValue loc = args.GetArgument(1);
         if (loc.TryGetValueAsDreamObject(out _loc)) { // If it's not a DreamObject, it's actually icon_state and not loc
+            _loc?.IncRef();
             argIndex = 2;
         }
 
@@ -121,6 +124,10 @@ public sealed class DreamObjectImage : DreamObject {
                 Filters.IncRef();
                 value = new(Filters);
                 return true;
+            case "override": // Kept on the appearance, not a var of the object
+                var overrides = IsMutableAppearance ? MutableAppearance!.Override : AtomManager.MustGetAppearance(this).Override;
+                value = overrides ? DreamValue.True : DreamValue.False;
+                return true;
             default: {
                 // vis_flags is an appearance var of atoms and mutable_appearance, not /image
                 if (AtomManager.IsValidAppearanceVar(varName) && (varName != "vis_flags" || IsMutableAppearance)) {
@@ -150,30 +157,36 @@ public sealed class DreamObjectImage : DreamObject {
                 newAppearance.Dispose();
                 break;
             case "loc":
+                // The image holds one ref to its loc
+                value.TryGetValueAsDreamObject(out var newLoc);
+                if (newLoc == _loc)
+                    break;
+
+                // A client that shows the image is told its loc: it is drawn at the new one, as BYOND
+                // (TGMC's shuttle landing outline moves its images this way)
+                var holders = Holders;
+                if (holders != null) {
+                    foreach (var holder in holders)
+                        (holder as ClientImagesList)?.HideImage(this);
+                }
+
+                newLoc?.IncRef();
                 _loc?.DecRef();
-                value.TryGetValueAsDreamObject(out _loc);
+                _loc = newLoc;
+
+                if (holders != null) {
+                    foreach (var holder in holders)
+                        (holder as ClientImagesList)?.ShowImage(this);
+                }
+
                 break;
             case "overlays": {
                 value.TryGetValueAsDreamList(out var valueList);
 
-                // /mutable_appearance has some special behavior for its overlays and underlays vars
-                // They're normal lists, not the special DreamOverlaysList.
-                // Setting them to a list will create a copy of that list.
-                // Otherwise it attempts to create an appearance and creates a new (normal) list with that appearance
-                if (ObjectDefinition.IsSubtypeOf(ObjectTree.MutableAppearance)) {
-                    if (valueList != null) {
-                        _overlays?.DecRef();
-                        _overlays = (DreamList)valueList.CreateCopy();
-                    } else {
-                        var overlay = DreamOverlaysList.CreateOverlayAppearance(AtomManager, value, AtomManager.MustGetAppearance(this).Icon);
-                        if (overlay == null)
-                            return;
-
-                        Overlays.Cut();
-                        Overlays.AddValue(new(overlay));
-                        overlay.Dispose();
-                    }
-
+                // /mutable_appearance.overlays and underlays are normal lists. A list is copied into them; any
+                // other value clears them and adds it when it is an overlay (a text or an appearance), as in BYOND.
+                if (IsMutableAppearance) {
+                    ((DreamMutableAppearanceList)Overlays).ReplaceWith(value);
                     return;
                 }
 
@@ -195,21 +208,9 @@ public sealed class DreamObjectImage : DreamObject {
             case "underlays": {
                 value.TryGetValueAsDreamList(out var valueList);
 
-                // See the comment in the overlays setter for info on this
-                if (ObjectDefinition.IsSubtypeOf(ObjectTree.MutableAppearance)) {
-                    if (valueList != null) {
-                        _underlays?.DecRef();
-                        _underlays = (DreamList)valueList.CreateCopy();
-                    } else {
-                        var underlay = DreamOverlaysList.CreateOverlayAppearance(AtomManager, value, AtomManager.MustGetAppearance(this).Icon);
-                        if (underlay == null)
-                            return;
-
-                        Underlays.Cut();
-                        Underlays.AddValue(new(underlay));
-                        underlay.Dispose();
-                    }
-
+                // See the comment in the overlays setter
+                if (IsMutableAppearance) {
+                    ((DreamMutableAppearanceList)Underlays).ReplaceWith(value);
                     return;
                 }
 
@@ -238,9 +239,9 @@ public sealed class DreamObjectImage : DreamObject {
                     foreach (DreamValue visContentValue in valueList.EnumerateValues()) {
                         VisContents.AddValue(visContentValue);
                     }
-                } else if (!value.IsNull) {
-                    VisContents.AddValue(value);
                 }
+
+                // A value that is not a list (even an atom) only clears it, as in BYOND 516 (PARITY-7)
 
                 break;
             }
@@ -303,11 +304,18 @@ public sealed class DreamObjectImage : DreamObject {
                         AtomManager.SetAppearanceVar(MutableAppearance!, varName, value);
                         if (varName == "dir")
                             MutableAppearance!.DirAssigned = true; // Even a set that is ignored: BYOND marks it too
+                        // A mutable appearance keeps 0 here; an atom or image takes 0 as 32 (BYOND 516)
+                        else if (varName == "maptext_width")
+                            MutableAppearance!.MaptextSize.X = AtomManager.ClampedWhole(value, 0, 65535);
+                        else if (varName == "maptext_height")
+                            MutableAppearance!.MaptextSize.Y = AtomManager.ClampedWhole(value, 0, 65535);
                         break;
                     }
 
                     using var mutableAppearance = IsMutableAppearance ? MutableAppearance! : AtomManager.MustGetAppearance(this).ToMutable();
                     AtomManager.SetAppearanceVar(mutableAppearance, varName, value);
+                    if (varName == "dir")
+                        mutableAppearance.DirAssigned = true; // As a mutable_appearance: as an overlay it gets dir 0
                     AtomManager.SetAtomAppearance(this, mutableAppearance);
                     break;
                 }
@@ -385,11 +393,26 @@ public sealed class DreamObjectImage : DreamObject {
         }
 
         MutableAppearance?.Dispose();
+        var loc = _loc;
+        _loc = null;
+        loc?.DecRef();
         _overlays?.DecRef();
         _underlays?.DecRef();
         _visContents?.DecRef();
         _filters?.DecRef();
         base.HandleDeletion();
+    }
+}
+
+/// <summary>
+/// A mutable_appearance's vis_contents. As in BYOND 516 it takes atoms, images and mutable appearances, and
+/// quietly takes nothing else (PARITY-7).
+/// </summary>
+public sealed class DreamMutableAppearanceVisList(DreamObjectDefinition listDef) : DreamList(listDef, 0) {
+    public override void AddValue(DreamValue value) {
+        if (value.TryGetValueAsDreamObject<DreamObjectMovable>(out _) || value.TryGetValueAsDreamObject<DreamObjectTurf>(out _) ||
+            value.TryGetValueAsDreamObject<DreamObjectImage>(out _))
+            base.AddValue(value);
     }
 }
 
@@ -411,6 +434,24 @@ public sealed class DreamMutableAppearanceList(DreamObjectDefinition listDef, Dr
 
     public override void Cut(int start = 1, int end = 0) {
         base.Cut(start, end);
+        RebuildAppearanceList();
+    }
+
+    /// <summary>The list gets a copy of a list's values, or only the value when it is an overlay.</summary>
+    public void ReplaceWith(DreamValue value) {
+        if (value.TryGetValueAsDreamList(out var valueList)) {
+            var items = new List<DreamValue>(valueList.EnumerateValues()); // The list may be this one
+            base.Cut();
+            foreach (var item in items)
+                base.AddValue(item);
+        } else {
+            base.Cut();
+            if (DreamOverlaysList.CreateOverlayAppearance(AtomManager, value, owner.MutableAppearance?.Icon) is { } overlay) {
+                base.AddValue(new(overlay));
+                overlay.Dispose();
+            }
+        }
+
         RebuildAppearanceList();
     }
 

@@ -1,0 +1,3 @@
+// Icon animations across appearance changes (case "animrestart", G10)
+#include "skin.dmf"
+#include "scene.dm"

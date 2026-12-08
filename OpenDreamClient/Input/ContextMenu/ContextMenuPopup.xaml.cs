@@ -18,16 +18,14 @@ namespace OpenDreamClient.Input.ContextMenu;
 
 [GenerateTypedNameReferences]
 internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestTextTarget {
-    [Dependency] private IPlayerManager _playerManager = default!;
     [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
     [Dependency] private IUserInterfaceManager _uiManager = default!;
+    [Dependency] private IOverlayManager _overlayManager = default!;
     private readonly ClientAppearanceSystem _appearanceSystem;
     private readonly ClientVerbSystem _verbSystem;
     private readonly DMISpriteSystem _spriteSystem;
-    private readonly EntityLookupSystem _lookupSystem;
     private readonly MouseInputSystem _mouseInputSystem;
-    private readonly TransformSystem _transformSystem;
     private readonly EntityQuery<DMISpriteComponent> _spriteQuery;
     private readonly EntityQuery<TransformComponent> _xformQuery;
     private readonly EntityQuery<DreamMobSightComponent> _mobSightQuery;
@@ -43,9 +41,7 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
         _verbSystem = _entitySystemManager.GetEntitySystem<ClientVerbSystem>();
         _appearanceSystem = _entitySystemManager.GetEntitySystem<ClientAppearanceSystem>();
         _spriteSystem = _entitySystemManager.GetEntitySystem<DMISpriteSystem>();
-        _lookupSystem = _entitySystemManager.GetEntitySystem<EntityLookupSystem>();
         _mouseInputSystem = _entitySystemManager.GetEntitySystem<MouseInputSystem>();
-        _transformSystem = _entitySystemManager.GetEntitySystem<TransformSystem>();
         _spriteQuery = _entityManager.GetEntityQuery<DMISpriteComponent>();
         _xformQuery = _entityManager.GetEntityQuery<TransformComponent>();
         _mobSightQuery = _entityManager.GetEntityQuery<DreamMobSightComponent>();
@@ -62,6 +58,17 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
         Hilite = -1;
         _keysInSubmenu = false;
         GrabKeyboardFocus();
+    }
+
+    // Typed letters arrive only while the window takes text input, as for a LineEdit
+    protected override void KeyboardFocusEntered() {
+        base.KeyboardFocusEntered();
+        Root?.Window?.TextInputStart();
+    }
+
+    protected override void KeyboardFocusExited() {
+        base.KeyboardFocusExited();
+        Root?.Window?.TextInputStop();
     }
 
     /// <summary>The keys act on the open submenu (opened by a key), not on the entries</summary>
@@ -112,6 +119,16 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
         base.KeyBindDown(args);
         if (args.Handled)
             return;
+
+        // The menu holds the mouse (MouseFilter Stop), so it gets each mouse press made outside it. A press outside
+        // closes it. A right click goes on to the place under the mouse, so it opens that place's menu at once.
+        // Other buttons stop here: a click outside a Windows menu only closes it (not recorded on BYOND).
+        if (args.CanFocus && !HasPoint(args.RelativePosition)) {
+            CloseAll();
+            if (args.Function != EngineKeyFunctions.UIRightClick)
+                args.Handle();
+            return;
+        }
 
         var sub = _keysInSubmenu ? OpenVerbMenu : null;
         var f = args.Function;
@@ -165,32 +182,12 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
     }
 
     /// <summary>
-    /// W, A, S and D go to the game while a menu is open, so the player can move. The menu does not take their
-    /// letters. (BYOND lets a key through only when no entry starts with it; the user did not want that rule.)
-    /// </summary>
-    public static bool IsGameKey(Keyboard.Key key) {
-        return key is Keyboard.Key.W or Keyboard.Key.A or Keyboard.Key.S or Keyboard.Key.D;
-    }
-
-    /// <summary>True if the control with the keyboard is a right-click menu or a part of one</summary>
-    public static bool HasKeyboard(Control? focused) {
-        for (var control = focused; control != null; control = control.Parent) {
-            if (control is ContextMenuPopup or VerbMenuPopup)
-                return true;
-        }
-
-        return false;
-    }
-
-    /// <summary>
     /// A letter, as a Windows menu with no marked letters takes it: the one entry that starts with it is chosen (its
     /// verbs open, or the verb runs); with several, the next of them is highlighted. As the user sees it on BYOND;
     /// the recording of 2026-12-02 showed no effect of letters in the first menu and is not trusted for them.
+    /// All letters, W, A, S and D too: the game gets no key while the menu is open (the user's choice).
     /// </summary>
     public void TypeLetter(char letter) {
-        if (char.ToLowerInvariant(letter) is 'w' or 'a' or 's' or 'd')
-            return;
-
         var sub = _keysInSubmenu ? OpenVerbMenu : null;
         var names = new List<string>();
         if (sub != null) {
@@ -241,13 +238,27 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
         ContextMenu.RemoveAllChildren();
         _activeItem = null;
 
+        var overlay = _overlayManager.GetOverlay<DreamViewOverlay>();
         var mapCoords = viewport.ScreenToMap(pointerLocation.Position);
         // The drawn view turns with the eye's grid when that grid is moved: the world point under the mouse
-        if (IoCManager.Resolve<IOverlayManager>().TryGetOverlay<DreamViewOverlay>(out var view) && !view.MainViewIsWorld)
-            mapCoords = new MapCoordinates(view.ViewToWorld(view.EngineToView(mapCoords.Position)), mapCoords.MapId);
+        if (!overlay.MainViewIsWorld)
+            mapCoords = new MapCoordinates(overlay.ViewToWorld(overlay.EngineToView(mapCoords.Position)), mapCoords.MapId);
 
-        // TODO: Even quite distant entities could have transformed bounding boxes that intersect with mapCoords. 10 tile radius is good for now...
-        var entities = _lookupSystem.GetEntitiesInRange(mapCoords, 10f, LookupFlags.Uncontained | LookupFlags.Approximate);
+        // The atoms with a box under the mouse in the last mouse map, as drawn: the click areas. A part on a plane
+        // the mouse does not see is not one (TGMC's flashlight puts an image of up to 11 tiles under its holder).
+        // A box on a turned grid has the grid's matrix in it.
+        var entities = new HashSet<EntityUid>();
+        var drawBox = viewport.GetDrawBox();
+        var mousePos = (relativePos - drawBox.TopLeft) / drawBox.Size * viewport.ViewportSize;
+        foreach (var box in overlay.MouseMapBoxes) {
+            if (box.IsScreen || !box.ClickUid.IsValid() || entities.Contains(box.ClickUid))
+                continue;
+
+            var local = Vector2.Transform(mousePos, box.FromMouseMap);
+            if (local.X >= 0 && local.Y >= 0 && local.X < box.Size.X && local.Y < box.Size.Y)
+                entities.Add(box.ClickUid);
+        }
+
         var found = new List<(float Plane, float Layer, ContextMenuItem Item)>();
         foreach (var uid in entities) {
             if (!_xformQuery.TryGetComponent(uid, out var transform)) // Has a transform
@@ -259,8 +270,6 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
             if (sprite.Icon.Appearance?.MouseOpacity == MouseOpacity.Transparent) // Not transparent to mouse clicks
                 continue;
             if (!_spriteSystem.IsVisible(sprite, transform, GetSeeInvisible(), null)) // Not invisible
-                continue;
-            if (!IconTransformedBoundingBoxContainsPoint(transform, sprite, mapCoords)) // Check the transform's deformations
                 continue;
 
             var reference = new ClientObjectReference(_entityManager.GetNetEntity(uid));
@@ -306,37 +315,6 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
         //because BYOND sure loves redundancy
     }
 
-    // Determines if the given point falls inside the transformed bounding box of the given sprite's icon and its entity transform
-    private bool IconTransformedBoundingBoxContainsPoint(TransformComponent transform, DMISpriteComponent sprite, MapCoordinates mapCoords) {
-        // Find center of icon in case it's not the same size as a tile
-        var worldPos = _transformSystem.GetWorldPosition(transform);
-        // On a turned grid: both in the grid's own tiles, where the icon is upright
-        if (transform.GridUid is { } grid && transform.ParentUid == grid) {
-            var gridMatrix = _transformSystem.GetWorldMatrix(grid);
-            if (!gridMatrix.IsIdentity && Matrix3x2.Invert(gridMatrix, out var toGrid)) {
-                worldPos = transform.LocalPosition;
-                mapCoords = new MapCoordinates(Vector2.Transform(mapCoords.Position, toGrid), mapCoords.MapId);
-            }
-        }
-
-        Box2? worldAABB = null;
-        sprite.Icon.GetWorldAABB(worldPos, ref worldAABB);
-        if (!worldAABB.HasValue)
-            return false;
-
-        var centerWorldPos = worldAABB.Value.Center;
-
-        // Inverse transform on the point and check if it's in the icon's AABB
-        var iconTransform = sprite.Icon.Appearance!.Transform;
-        Matrix3x2 t = new(iconTransform[0], iconTransform[1], iconTransform[2], iconTransform[3], iconTransform[4], iconTransform[5]);
-        if (!Matrix3x2.Invert(t, out var invT))
-            return false;
-
-        // Origin of transform is centerWorldPos so remove it before transforming, then put it back before checking
-        var xformedPoint = Vector2.Transform(mapCoords.Position - centerWorldPos, invT) + centerWorldPos;
-        return worldAABB.Value.Contains(xformedPoint);
-    }
-
     /// <summary>For the test probe: the name of each entry, top to bottom</summary>
     public List<string> ItemNames() {
         var names = new List<string>();
@@ -374,6 +352,27 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
         return _currentVerbMenu?.VerbNames();
     }
 
+    /// <summary>
+    /// The mouse points at an entry: the keys act on this menu from that entry on, and its verbs open (Windows
+    /// menu rule: the menu under the mouse takes the keys)
+    /// </summary>
+    public void HoverItem(ContextMenuItem item) {
+        _keysInSubmenu = false;
+        SetHilite(Items().IndexOf(item));
+        SetActiveItem(item);
+    }
+
+    /// <summary>For the test probe: an entry of the menu (level 0) or of the open verbs (level 1)</summary>
+    public MenuRow? TestRow(int level, int index) {
+        if (level == 0) {
+            var items = Items();
+            return Visible && index >= 0 && index < items.Count ? items[index].Row : null;
+        }
+
+        var rows = OpenVerbMenu?.Rows();
+        return rows != null && index >= 0 && index < rows.Count ? rows[index] : null;
+    }
+
     public void CloseAll() {
         _currentVerbMenu?.Close();
         Close();
@@ -395,15 +394,20 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
 
         _currentVerbMenu = new VerbMenuPopup(_verbSystem, GetSeeInvisible(), item.Target);
         _currentVerbMenu.OnVerbSelected += Close;
+        // The mouse in the verbs: they take the keys
+        _currentVerbMenu.OnRowHovered += () => _keysInSubmenu = true;
         _uiManager.ModalRoot.AddChild(_currentVerbMenu);
-        _currentVerbMenu.Measure(_uiManager.ModalRoot.Size);
+        // A popup that is not open measures as zero: measure what it holds. With a zero size it never went to the
+        // left, and the UI pushed it back over this menu, under the mouse.
+        var content = _currentVerbMenu.GetChild(0);
+        content.Measure(_uiManager.ModalRoot.Size);
 
         // Beside the entry, its top at the entry's top. Moved left or up to stay on the screen, like Windows does.
-        var size = _currentVerbMenu.DesiredSize;
+        var size = content.DesiredSize;
         var root = _uiManager.ModalRoot.Size;
         var x = item.GlobalPosition.X + item.Size.X + 2;
         if (x + size.X > root.X)
-            x = GlobalPosition.X - size.X;
+            x = item.GlobalPosition.X - size.X - 2;
         var y = Math.Min(item.GlobalPosition.Y - 3, root.Y - size.Y);
         _currentVerbMenu.Open(UIBox2.FromDimensions(new Vector2(Math.Max(x, 0), Math.Max(y, 0)),
             new Vector2(size.X, Math.Min(size.Y, root.Y))));
@@ -413,9 +417,8 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
 
     /// <returns>The see_invisible of our current mob</returns>
     private sbyte GetSeeInvisible() {
-        if (_playerManager.LocalSession == null)
-            return 127;
-        if (!_mobSightQuery.TryGetComponent(_playerManager.LocalSession.AttachedEntity, out DreamMobSightComponent? sight))
+        // The mob, not the eye: in a pod the eye is the pod, which has no sight
+        if (!_mobSightQuery.TryGetComponent(_verbSystem.GetMob(), out DreamMobSightComponent? sight))
             return 127;
 
         return sight.SeeInvisibility;

@@ -9,6 +9,10 @@ uniform lowp float premultAlpha; // Group alpha for premultiplied sources (keep-
 void fragment() {
     // The world pipeline stores raw sRGB bytes: no conversion on sample or write.
     highp vec4 oldColor = zTexture(UV);
+    // A premultiplied texel has no colour above its alpha. The copy of a keep-together group bleeds colour into
+    // its clear edge texels; that colour is not part of the image.
+    if (isPlaneMaster)
+        oldColor.rgb = min(oldColor.rgb, vec3(oldColor.a));
     COLOR[0] =  oldColor[0] * colorMatrix[0][0] + 
                 oldColor[1] * colorMatrix[0][1] + 
                 oldColor[2] * colorMatrix[0][2] + 

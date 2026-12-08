@@ -184,12 +184,21 @@ public class DreamObjectMovable : DreamObjectAtom {
                 DreamList locs = ObjectTree.CreateList();
                 switch (Loc) {
                     case DreamObjectTurf turf: {
-                        locs.AddValue(new(turf));
+                        // Row by row from the bottom left, the loc in its place (BYOND)
+                        var added = false;
                         if (_coveredTurfs != null) {
-                            foreach (var covered in _coveredTurfs)
+                            foreach (var covered in _coveredTurfs) {
+                                if (!added && (turf.Y < covered.Y || (turf.Y == covered.Y && turf.X < covered.X))) {
+                                    locs.AddValue(new(turf));
+                                    added = true;
+                                }
+
                                 locs.AddValue(new(covered));
+                            }
                         }
 
+                        if (!added)
+                            locs.AddValue(new(turf));
                         break;
                     }
                     case not null:
@@ -298,7 +307,7 @@ public class DreamObjectMovable : DreamObjectAtom {
             oldHolder.Inside?.Leave(this);
         if (loc is DreamObjectMovable newHolder)
             (newHolder.Inside ??= new()).Enter(this);
-        if (_coveredTurfs is { Count: > 0 } || _boundWidth != null || _boundHeight != null)
+        if (_coveredTurfs is { Count: > 0 } || _boundWidth != null || _boundHeight != null || _boundX is not (null or 0d) || _boundY is not (null or 0d))
             UpdateCovering();
         if (TransformSystem == null)
             return;
@@ -406,7 +415,7 @@ public class DreamObjectMovable : DreamObjectAtom {
 
     /// <summary>
     /// Puts this in the Covering list of each turf other than loc that its bounds cover, so turf.contents lists it there
-    /// (BYOND does). Order is row by row from loc, as in locs.
+    /// (BYOND does). Row by row from the bottom left, as in locs.
     /// </summary>
     private void UpdateCovering() {
         if (_coveredTurfs != null) {
@@ -418,14 +427,20 @@ public class DreamObjectMovable : DreamObjectAtom {
         if (Loc is not DreamObjectTurf turf)
             return;
 
+        // The tiles under the bounding box, which starts at bound_x/bound_y from the loc's corner. TGMC's tank hitbox
+        // (bound_x/y -32, 96x96) covers the 3x3 tiles around its loc; it took the 3x3 north-east of it (T38).
         var iconSize = DreamManager.WorldInstance.IconSize;
-        var tileWidth = Math.Max(1, (int)Math.Ceiling((_boundWidth ?? iconSize) / iconSize));
-        var tileHeight = Math.Max(1, (int)Math.Ceiling((_boundHeight ?? iconSize) / iconSize));
-        if (tileWidth == 1 && tileHeight == 1)
+        var left = (_boundX ?? 0) + GetFloatVar("step_x");
+        var bottom = (_boundY ?? 0) + GetFloatVar("step_y");
+        var x1 = turf.X + (int)Math.Floor(left / iconSize);
+        var y1 = turf.Y + (int)Math.Floor(bottom / iconSize);
+        var x2 = turf.X + (int)Math.Floor((left + Math.Max(1, _boundWidth ?? iconSize) - 1) / iconSize);
+        var y2 = turf.Y + (int)Math.Floor((bottom + Math.Max(1, _boundHeight ?? iconSize) - 1) / iconSize);
+        if (x1 == turf.X && x2 == turf.X && y1 == turf.Y && y2 == turf.Y)
             return;
 
-        for (int y = turf.Y; y < turf.Y + tileHeight; y++) {
-            for (int x = turf.X; x < turf.X + tileWidth; x++) {
+        for (int y = y1; y <= y2; y++) {
+            for (int x = x1; x <= x2; x++) {
                 if ((x == turf.X && y == turf.Y) || !DreamMapManager.TryGetTurfAt((x, y), turf.Z, out var covered))
                     continue;
 
@@ -472,7 +487,18 @@ public class DreamObjectMovable : DreamObjectAtom {
 
     private void SetScreenLoc(string? screenLoc) {
         _screenLoc = screenLoc;
-        // BYOND doesn't display a screen object without a screen_loc
-        AtomManager.SetMovableScreenLoc(this, !string.IsNullOrEmpty(screenLoc) ? new ScreenLocation(screenLoc) : null);
+        // BYOND doesn't display a screen object without a screen_loc, or with one it can't read
+        ScreenLocation? location = null;
+        if (!string.IsNullOrEmpty(screenLoc)) {
+            try {
+                location = new ScreenLocation(screenLoc);
+                if (location.Invalid || location.Range?.Invalid == true)
+                    location = null;
+            } catch (Exception) {
+                location = null;
+            }
+        }
+
+        AtomManager.SetMovableScreenLoc(this, location);
     }
 }

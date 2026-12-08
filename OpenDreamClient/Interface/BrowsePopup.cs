@@ -6,6 +6,7 @@ using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Client.UserInterface.CustomControls;
+using Robust.Shared.Input;
 using Robust.Shared.IoC;
 using Robust.Shared.Maths;
 using Robust.Shared.Log;
@@ -72,6 +73,9 @@ internal sealed class BrowsePopup {
     /// <summary>The title bar's text (test probe)</summary>
     public string? TitleText => _window.TitleText;
 
+    /// <summary>The title bar's text as drawn, cut to fit (test probe)</summary>
+    public string? TitleShown => _window.TitleShown;
+
     /// <summary>Test probe: sizes of the close button and its mark</summary>
     public (Vector2 Button, Vector2 Mark) CloseSizes => _window.CloseSizes;
 
@@ -111,8 +115,12 @@ internal sealed class BrowsePopup {
     /// </summary>
     public void ProcessNativeDrag() {
         UpdatePendingShow();
-        if (!_closed)
+        if (!_closed) {
             Browser.WatchPaintLag();
+            RaiseOnFocus();
+            KeepReachable();
+        }
+
         if (!_nativeDragging || _inputManager == null)
             return;
 
@@ -123,6 +131,72 @@ internal sealed class BrowsePopup {
 
         var mouse = (Vector2i)_inputManager.MouseScreenPosition.Position;
         SetPosition(mouse - _nativeDragOffset);
+    }
+
+    private IUserInterfaceManager? _uiManager;
+    private Control? _lastKeyFocus, _lastControlFocus;
+
+    /// <summary>
+    /// A click in the popup brings it to the front, as a click on a Windows window. The page takes the press as raw
+    /// input, so the window's own click handling (which does this) did not see it.
+    /// </summary>
+    private void RaiseOnFocus() {
+        _uiManager ??= IoCManager.Resolve<IUserInterfaceManager>();
+        var key = _uiManager.KeyboardFocused;
+        var control = _uiManager.ControlFocused;
+        if (key == _lastKeyFocus && control == _lastControlFocus)
+            return;
+
+        var entered = (key != _lastKeyFocus && InWindow(key)) || (control != _lastControlFocus && InWindow(control));
+        _lastKeyFocus = key;
+        _lastControlFocus = control;
+        if (entered && _window.IsOpen && _window.Visible && !_window.IsAtFront())
+            _window.MoveToFront();
+    }
+
+    private bool InWindow(Control? control) {
+        for (; control != null; control = control.Parent) {
+            if (control == _window)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Test probe: the popup is drawn over all other windows</summary>
+    public bool IsAtFront => _window.IsOpen && _window.IsAtFront();
+
+    /// <summary>Test probe: the window's place and size in pixels, title bar included</summary>
+    public UIBox2i PixelRect => UIBox2i.FromDimensions(_window.GlobalPixelPosition, _window.PixelSize);
+
+    /// <summary>Test probe: the size of the game window area the popup is in, in pixels</summary>
+    public Vector2i RoomPixels => _window.Parent?.PixelSize ?? Vector2i.Zero;
+
+    // Width and title bar height (UI units) that stay in the game window, so the player can drag the popup back
+    private const float KeepWidth = 64, KeepHeight = 32;
+
+    /// <summary>
+    /// A place where a part of the window can still be dragged: its top (title bar, or TGUI's) in the game window
+    /// and at least KeepWidth of it across. A window put off the game window (dragged, a winset pos kept from a
+    /// larger screen, a smaller game window) could not be reached again.
+    /// </summary>
+    private static Vector2 Reachable(Vector2 pos, Vector2 size, Vector2 room) {
+        var x = Math.Clamp(pos.X, Math.Min(0, KeepWidth - size.X), Math.Max(0, room.X - KeepWidth));
+        var y = Math.Clamp(pos.Y, 0, Math.Max(0, room.Y - KeepHeight));
+        return new Vector2(x, y);
+    }
+
+    private void KeepReachable() {
+        if (_window.Parent is not { } parent || !_window.Visible || _window.Dragging)
+            return;
+
+        var pos = _window.Position;
+        var reachable = Reachable(pos, _window.Size, parent.Size);
+        if (reachable == pos)
+            return;
+
+        LayoutContainer.SetPosition(_window, reachable);
+        UpdateBrowserGeometry();
     }
 
     public void Open() {
@@ -304,7 +378,13 @@ internal sealed class BrowsePopup {
 
     private void SetPosition(Vector2i position) {
         _settleClock.Restart();
-        LayoutContainer.SetPosition(_window, PixelToParentUiPosition(position));
+        var pos = PixelToParentUiPosition(position);
+        if (_window.Parent is { } parent) {
+            var size = _window.Size.X > 0 ? _window.Size : _window.SetSize;
+            pos = Reachable(pos, size, parent.Size);
+        }
+
+        LayoutContainer.SetPosition(_window, pos);
         UpdateBrowserGeometry();
     }
 
@@ -353,8 +433,8 @@ internal sealed class BrowsePopup {
         if (_closed || !_window.IsOpen || !_window.Visible)
             return;
 
-        if (Browser.UIElement.CanKeyboardFocus)
-            Browser.UIElement.GrabKeyboardFocus();
+        // The web view inside the browser's panel takes the keys; the panel itself cannot (TGUI inputs had none)
+        Browser.Focus();
     }
 
     private void UpdateBrowserGeometry() {
@@ -393,7 +473,7 @@ internal sealed class BrowsePopup {
     /// </summary>
     private sealed class ChromelessBrowseWindow : BaseWindow {
         public float TitlebarHeight { get; }
-        private readonly Label? _title;
+        private readonly EllipsisLabel? _title;
         private readonly Control? _close;
 
         /// <summary>Size of the close button and of the mark in it (test probe); zero when there is none</summary>
@@ -403,10 +483,13 @@ internal sealed class BrowsePopup {
         /// <summary>The text in the title bar (no bar: nothing)</summary>
         public void SetTitle(string title) {
             if (_title != null)
-                _title.Text = title;
+                _title.FullText = title;
         }
 
-        public string? TitleText => _title?.Text;
+        public string? TitleText => _title?.FullText;
+
+        /// <summary>The title as drawn: cut with "..." when it is wider than the bar (test probe)</summary>
+        public string? TitleShown => _title?.Text;
 
         public ChromelessBrowseWindow(string name, Vector2i size, Control contents, bool titlebar, bool canClose) {
             Name = name;
@@ -451,8 +534,8 @@ internal sealed class BrowsePopup {
             _close = closeButton;
 
             // BYOND shows the page's title in the bar, and the window's name when the page has none
-            _title = new Label {
-                Text = name,
+            _title = new EllipsisLabel {
+                FullText = name,
                 FontColorOverride = Color.White,
                 Margin = new Thickness(8, 0, 8, 0),
                 VerticalAlignment = VAlignment.Center,
@@ -493,6 +576,21 @@ internal sealed class BrowsePopup {
             Visible = false;
         }
 
+        /// <summary>The window's own move or resize by the mouse is going on</summary>
+        public bool Dragging { get; private set; }
+
+        protected override void KeyBindDown(GUIBoundKeyEventArgs args) {
+            base.KeyBindDown(args);
+            if (args.Function == EngineKeyFunctions.UIClick)
+                Dragging = GetDragModeFor(args.RelativePosition) != DragMode.None;
+        }
+
+        protected override void KeyBindUp(GUIBoundKeyEventArgs args) {
+            base.KeyBindUp(args);
+            if (args.Function == EngineKeyFunctions.UIClick)
+                Dragging = false;
+        }
+
         protected override DragMode GetDragModeFor(Vector2 relativeMousePos) {
             const int dragMarginSize = 6;
 
@@ -514,6 +612,69 @@ internal sealed class BrowsePopup {
                 mode = DragMode.Move;
 
             return mode;
+        }
+    }
+
+    /// <summary>
+    /// One line of text. When it is wider than the label, it is cut and ends with "...", as Windows does in a title
+    /// bar. Before, the title was cut off in the middle of a letter at the close button.
+    /// </summary>
+    private sealed class EllipsisLabel : Label {
+        private string _fullText = string.Empty;
+        private float _fitWidth = -1;
+
+        public EllipsisLabel() {
+            ClipText = true;
+        }
+
+        public string FullText {
+            get => _fullText;
+            set {
+                _fullText = value;
+                _fitWidth = -1;
+                Text = value;
+                InvalidateArrange();
+            }
+        }
+
+        protected override Vector2 ArrangeOverride(Vector2 finalSize) {
+            if (finalSize.X != _fitWidth) {
+                _fitWidth = finalSize.X;
+                var fitted = Fit(finalSize.X * UIScale);
+                if (fitted != Text)
+                    Text = fitted;
+            }
+
+            return base.ArrangeOverride(finalSize);
+        }
+
+        private string Fit(float pixels) {
+            if (!TryGetStyleProperty<Font>(StylePropertyFont, out var font))
+                font = UserInterfaceManager.ThemeDefaults.LabelFont;
+
+            var scale = UIScale;
+            float Width(string text) {
+                var width = 0f;
+                foreach (var rune in text.EnumerateRunes())
+                    width += font.GetCharMetrics(rune, scale)?.Advance ?? 0;
+                return width;
+            }
+
+            if (Width(_fullText) <= pixels)
+                return _fullText;
+
+            const string dots = "...";
+            var room = pixels - Width(dots);
+            var width = 0f;
+            var end = 0;
+            foreach (var rune in _fullText.EnumerateRunes()) {
+                width += font.GetCharMetrics(rune, scale)?.Advance ?? 0;
+                if (width > room)
+                    break;
+                end += rune.Value > 0xFFFF ? 2 : 1;
+            }
+
+            return _fullText.Substring(0, end).TrimEnd() + dots;
         }
     }
 }

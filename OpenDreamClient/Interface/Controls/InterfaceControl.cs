@@ -128,10 +128,28 @@ public abstract class InterfaceControl : InterfaceElement {
                 // the chat browser while the window is still resizing during boot, and a
                 // stale value here permanently squished the chat panel into the left of
                 // its pane.
+                var size = new DMFPropertySize(value);
+                // BYOND: a 0 fills the window from the control's place to its edge, also for an anchored control
+                // (Goonstation's info on-show: rpanewindow pos=0,30 size=0x0). OD kept the DMF size, and the
+                // chat under the info went 49 px past the bottom of the window. The anchors are measured from the
+                // window's laid-out size, or from its DMF size before its first layout (UpdateAnchorPosition).
+                if (manualWinset && IsFullyAnchored && (size.X == 0 || size.Y == 0) && Window is { } window) {
+                    var canvas = window.CanvasPixelSize;
+                    var room = canvas is { X: > 0, Y: > 0 } ? canvas : new Vector2i(window.Size.X, window.Size.Y);
+                    if (size.X == 0)
+                        size.X = room.X - ControlDescriptor.Pos.X;
+                    if (size.Y == 0)
+                        size.Y = room.Y - ControlDescriptor.Pos.Y;
+                    ControlDescriptor.Size = size;
+                    UIElement.SetSize = size.Vector;
+                    window.UpdateAnchorPosition(this);
+                    base.SetProperty(property, size.AsRaw(), manualWinset);
+                    return;
+                }
+
                 if (manualWinset && IsFullyAnchored)
                     return;
 
-                var size = new DMFPropertySize(value);
                 ControlDescriptor.Size = size;
 
                 // A size of 0 takes up the remaining space of the window as defined by the DMF

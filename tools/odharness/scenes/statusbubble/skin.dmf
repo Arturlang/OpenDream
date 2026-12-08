@@ -1,0 +1,50 @@
+window "mainwindow"
+	elem "mainwindow"
+		type = MAIN
+		pos = 0,0
+		size = 640x480
+		is-default = true
+	elem "split"
+		type = CHILD
+		pos = 0,0
+		size = 640x480
+		anchor1 = 0,0
+		anchor2 = 100,100
+		left = "mapwindow"
+		is-vert = true
+
+window "mapwindow"
+	elem "mapwindow"
+		type = MAIN
+		pos = 0,0
+		size = 640x480
+		is-pane = true
+		on-status = ".winset \"status_bar.text=[[*]]\" "
+	elem "selector"
+		type = CHILD
+		pos = 0,0
+		size = 640x460
+		anchor1 = 0,0
+		anchor2 = 100,100
+		left = "map_screen"
+		show-splitter = false
+	elem "status_bar"
+		type = LABEL
+		pos = 0,460
+		size = 200x20
+		anchor1 = 0,100
+		text = ""
+
+window "map_screen"
+	elem "map_screen"
+		type = MAIN
+		pos = 0,0
+		size = 640x460
+		is-pane = true
+	elem "map"
+		type = MAP
+		pos = 0,0
+		size = 640x460
+		anchor1 = 0,0
+		anchor2 = 100,100
+		is-default = true

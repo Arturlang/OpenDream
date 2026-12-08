@@ -34,7 +34,7 @@
 	var/alpha = 255
 	var/color = null as /list|text|null
 	var/invisibility = 0
-	var/mouse_opacity = 1
+	var/tmp/mouse_opacity = 1
 	var/infra_luminosity = 0
 	var/luminosity = 0
 	var/opacity = 0
@@ -47,7 +47,7 @@
 	var/maptext = null
 
 	var/list/filters = null
-	var/appearance
+	var/tmp/appearance
 	var/appearance_flags = 0
 	var/maptext_width = 32
 	var/maptext_height = 32 
@@ -62,7 +62,7 @@
 	var/mouse_drop_zone = FALSE
 	var/render_target
 	var/vis_flags = 0
-	var/pixloc/pixloc
+	var/tmp/pixloc/pixloc
 
 	proc/Click(location, control, params)
 	proc/DblClick(location, control, params)

@@ -1,6 +1,8 @@
 using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
+using Robust.Shared.Input;
+using Robust.Shared.Map;
 using Robust.Shared.Timing;
 
 namespace OpenDreamClient.Interface.Prompts;
@@ -72,6 +74,59 @@ internal sealed class PromptItemList : ItemList, ITestTextTarget {
             case Keyboard.Key.PageDown: Select(at + PageStep); return true;
             default: return false;
         }
+    }
+
+    /// <summary>A double click on an item: the prompt takes it, as OK (BYOND)</summary>
+    public event Action? ItemActivated;
+
+    private int _lastClickIndex = -1;
+    private TimeSpan _lastClickTime;
+
+    // Windows' default double click time (GetDoubleClickTime)
+    private static readonly TimeSpan DoubleClickTime = TimeSpan.FromMilliseconds(500);
+
+    // Windows list box: a click selects the item (a second click does not take the selection away), and a
+    // second click on the same item within the double click time is a double click
+    protected override void KeyBindDown(GUIBoundKeyEventArgs args) {
+        if (args.Function != EngineKeyFunctions.UIClick) {
+            base.KeyBindDown(args);
+            return;
+        }
+
+        var index = -1;
+        for (var i = 0; i < Count; i++) {
+            if (this[i].Region is { } region && region.Contains(args.RelativePixelPosition)) {
+                index = i;
+                break;
+            }
+        }
+
+        base.KeyBindDown(args);
+        if (index < 0)
+            return;
+
+        ClearSelected();
+        this[index].Selected = true;
+        var now = IoCManager.Resolve<IGameTiming>().RealTime;
+        var isDouble = index == _lastClickIndex && now - _lastClickTime <= DoubleClickTime;
+        _lastClickIndex = isDouble ? -1 : index;
+        _lastClickTime = now;
+        if (isDouble)
+            ItemActivated?.Invoke();
+    }
+
+    /// <summary>Test hook: two clicks on an item, at the middle of its row, as the mouse sends them</summary>
+    public string TestDoubleClick(int index) {
+        if (this[index].Region is not { } region)
+            return "item not drawn";
+        var at = region.Center;
+        for (var i = 0; i < 2; i++) {
+            var args = new GUIBoundKeyEventArgs(EngineKeyFunctions.UIClick, BoundKeyState.Down,
+                new ScreenCoordinates(GlobalPixelPosition + at, default), true, at / UIScale, at);
+            KeyBindDown(args);
+        }
+
+        return "double clicked";
     }
 
     // Typed letters arrive only while the window takes text input, as for a LineEdit

@@ -7,6 +7,10 @@ namespace DMCompiler.DM.Expressions;
 internal abstract class LValue(Location location, DreamPath? path) : DMExpression(location) {
     public override DreamPath? Path { get; } = path;
 
+    // Reading a var changes nothing
+    public override bool HasSideEffects => false;
+    public override bool WritesLocals => false;
+
     public override void EmitPushValue(ExpressionContext ctx) {
         if (TryAsConstant(ctx.Compiler, out var constant)) { // BYOND also seems to push consts instead of references when possible
             constant.EmitPushValue(ctx);
@@ -63,6 +67,7 @@ internal class Global(Location location) : LValue(location, null) {
 // src
 internal sealed class Src(Location location, DreamPath? path) : LValue(location, path) {
     public override DMComplexValueType ValType => DMValueType.Anything;
+    public override bool ReadsOnlyLocals => true;
 
     public override DMReference EmitReference(ExpressionContext ctx, string endLabel,
         ShortCircuitMode shortCircuitMode = ShortCircuitMode.KeepNull) {
@@ -161,6 +166,7 @@ internal sealed class World(Location location) : LValue(location, DreamPath.Worl
 // Identifier of local variable
 internal sealed class Local(Location location, DMProc.LocalVariable localVar, bool staticContext) : LValue(location, localVar.Type) {
     public DMProc.LocalVariable LocalVar { get; } = localVar;
+    public override bool ReadsOnlyLocals => true;
 
     // TODO: non-const local var static typing
     public override DMComplexValueType ValType => LocalVar.ExplicitValueType ?? DMValueType.Anything;

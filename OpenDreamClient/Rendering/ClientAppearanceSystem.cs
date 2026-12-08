@@ -136,15 +136,20 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         SubscribeNetworkEvent<NewAppearancesEvent>(OnNewAppearances);
         SubscribeNetworkEvent<RemoveAppearancesEvent>(OnRemoveAppearances);
         SubscribeNetworkEvent<AnimationEvent>(OnAnimation);
+        SubscribeNetworkEvent<AnimationEventsBatch>(OnAnimationBatch);
         SubscribeNetworkEvent<FlickEvent>(OnFlick);
+        SubscribeNetworkEvent<FlickEventsBatch>(OnFlickBatch);
         SubscribeLocalEvent<DMISpriteComponent, WorldAABBEvent>(OnWorldAABB);
     }
 
     public override void Shutdown() {
         _receivedAllAppearancesMsg = false;
         _appearances.Clear();
+        _pendingAppearances.Clear();
         _appearanceLoadCallbacks.Clear();
         _turfIcons.Clear();
+        _animatedTurfs.Clear();
+        _waitingTurfAnimations.Clear();
         _filterShaders.Clear();
         _iconFrames.Clear();
         _turfFlicks.Clear();
@@ -178,23 +183,102 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     }
 
     public void SetAllAppearances(Dictionary<uint, ImmutableAppearance> appearances) {
-        _appearances = appearances;
-        _receivedAllAppearancesMsg = true;
-
-        //need to do this because all overlays can't be resolved until the whole appearance table is populated
-        foreach(KeyValuePair<uint, ImmutableAppearance> pair in _appearances) {
-            pair.Value.ResolveOverlays(this);
+        // An appearance that came before this table and is not in it is newer than the table: it stays
+        var early = 0;
+        foreach (var (id, appearance) in appearances) {
+            _pendingAppearances[id] = appearance;
         }
 
-        // Callbacks called in another pass to ensure all appearances are initialized first
-        foreach (var (id, callbacks) in new List<KeyValuePair<uint, List<Action<ImmutableAppearance>>>>(_appearanceLoadCallbacks)) {
-            if (!_appearances.TryGetValue(id, out var appearance))
+        foreach (var id in _pendingAppearances.Keys) {
+            if (!appearances.ContainsKey(id))
+                early++;
+        }
+
+        _appearances = new(appearances.Count);
+        _receivedAllAppearancesMsg = true;
+        if (early > 0)
+            AppearanceSawmill.Info($"{early} appearances came before the table of {appearances.Count} and are not in it: kept");
+
+        ResolvePending();
+    }
+
+    private static readonly ISawmill AppearanceSawmill = Logger.GetSawmill("opendream.appearance");
+
+    /// <summary>Appearances that are not in use yet: they came before the table of all appearances, or an overlay or
+    /// underlay of them (or of one of those) is not here.</summary>
+    private readonly Dictionary<uint, ImmutableAppearance> _pendingAppearances = new();
+
+    private readonly List<uint> _pendingReady = new();
+    private readonly HashSet<uint> _pendingBlocked = new();
+    private int _pendingWarnings;
+    private int _lastBlocked;
+
+    /// <summary>
+    /// Moves the pending appearances whose overlays and underlays are all here to the table, and runs their load
+    /// callbacks. One with an overlay that is not here waits: it must not break the others of its batch.
+    /// </summary>
+    private void ResolvePending() {
+        if (_pendingAppearances.Count == 0)
+            return;
+
+        // Blocked: an overlay is in neither table, or is blocked itself
+        _pendingBlocked.Clear();
+        bool changed;
+        do {
+            changed = false;
+            foreach (var (id, appearance) in _pendingAppearances) {
+                if (_pendingBlocked.Contains(id))
+                    continue;
+                if (!appearance.HasUnknownOverlay(_appearances, _pendingAppearances, out var missing) && !HasBlockedOverlay(appearance))
+                    continue;
+
+                _pendingBlocked.Add(id);
+                changed = true;
+                if (missing != 0 && _pendingWarnings++ < 20)
+                    AppearanceSawmill.Warning($"Appearance {id} waits for its overlay {missing}, which the client does not have");
+            }
+        } while (changed && _pendingBlocked.Count > 0);
+
+        if (_pendingBlocked.Count != _lastBlocked) {
+            if (_pendingBlocked.Count < _lastBlocked && _pendingWarnings <= 40)
+                AppearanceSawmill.Info($"{_lastBlocked - _pendingBlocked.Count} appearances that waited for an overlay are complete; {_pendingBlocked.Count} wait");
+            _lastBlocked = _pendingBlocked.Count;
+        }
+
+        _pendingReady.Clear();
+        foreach (var (id, appearance) in _pendingAppearances) {
+            if (_pendingBlocked.Contains(id))
                 continue;
 
-            _appearanceLoadCallbacks.Remove(id);
-            foreach (var callback in callbacks)
-                callback(appearance);
+            _appearances[id] = appearance;
+            _pendingReady.Add(id);
         }
+
+        foreach (var id in _pendingReady) {
+            _pendingAppearances.Remove(id);
+            _appearances[id].ResolveOverlays(this);
+        }
+
+        // Callbacks in another pass: all appearances are whole first (an animation that waits for its target
+        // also needs its start, later in the batch)
+        foreach (var id in _pendingReady) {
+            // Once: a callback kept would hold its icon and run again
+            if (_appearanceLoadCallbacks.Remove(id, out var callbacks)) {
+                foreach (var callback in callbacks) callback(_appearances[id]);
+            }
+        }
+    }
+
+    private bool HasBlockedOverlay(ImmutableAppearance appearance) {
+        if (_pendingBlocked.Count == 0)
+            return false;
+
+        foreach (var id in appearance.UnresolvedOverlayIds()) {
+            if (_pendingBlocked.Contains(id))
+                return true;
+        }
+
+        return false;
     }
 
     public void LoadAppearance(uint appearanceId, Action<ImmutableAppearance> loadCallback) {
@@ -228,11 +312,9 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         var decompressed = MsgAllAppearances.DecompressAppearances(new(e.Data));
         var count = decompressed.ReadInt32();
 
-        var ids = new uint[count];
         for (int i = 0; i < count; i++) {
             var appearance = new ImmutableAppearance(decompressed, _serializer);
-            ids[i] = appearance.MustGetId();
-            _appearances[ids[i]] = appearance;
+            _pendingAppearances[appearance.MustGetId()] = appearance;
         }
 
         LastNewAppearances = $"{_gameTiming.CurTick.Value}/{count}";
@@ -241,25 +323,105 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         if (!_receivedAllAppearancesMsg)
             return;
 
-        // The whole batch first: an animation waiting for its target also needs its start, later in the batch
-        foreach (var id in ids)
-            _appearances[id].ResolveOverlays(this);
-        foreach (var id in ids) {
-            // Once: a callback kept would hold its icon and run again
-            if (_appearanceLoadCallbacks.Remove(id, out var callbacks)) {
-                foreach (var callback in callbacks) callback(_appearances[id]);
-            }
-        }
+        ResolvePending();
     }
 
     private void OnRemoveAppearances(RemoveAppearancesEvent e) {
         foreach (var appearanceId in e.Appearances) {
             _appearances.Remove(appearanceId);
+            _pendingAppearances.Remove(appearanceId);
             _appearanceLoadCallbacks.Remove(appearanceId);
         }
     }
 
+    private void OnAnimationBatch(AnimationEventsBatch batch) {
+        foreach (var e in batch.Events)
+            OnAnimation(e);
+    }
+
+    /// <summary>
+    /// Each animated turf has its own icon while it animates; the icons of turfs are shared by appearance. Before, a
+    /// turf's animate() went to the icon of its end appearance, which no turf drew for chained steps (each made a new
+    /// look): TGMC's Shake() on the floor around a raging Ravager did nothing (T76).
+    /// </summary>
+    private readonly Dictionary<(int X, int Y, int Z), DreamIcon> _animatedTurfs = new();
+    private readonly Dictionary<(int X, int Y, int Z), List<AnimationEvent>> _waitingTurfAnimations = new();
+
+    /// <summary>The icon of a turf that animates now, or null</summary>
+    public DreamIcon? GetAnimatedTurf(int x, int y, int z) {
+        if (_animatedTurfs.Count == 0 || !_animatedTurfs.TryGetValue((x, y, z), out var icon))
+            return null;
+        if (icon.Animating)
+            return icon;
+
+        _animatedTurfs.Remove((x, y, z));
+        icon.Dispose();
+        return null;
+    }
+
+    private void OnTurfAnimation(AnimationEvent e) {
+        var key = (e.TurfX, e.TurfY, e.TurfZ);
+        if (_waitingTurfAnimations.TryGetValue(key, out var waiting)) {
+            waiting.Add(e);
+            return;
+        }
+
+        if (!TryRunTurfAnimation(key, e, out var missing)) {
+            _waitingTurfAnimations[key] = new List<AnimationEvent> { e };
+            LoadAppearance(missing, _ => RunWaitingTurfAnimations(key));
+        }
+    }
+
+    private void RunWaitingTurfAnimations((int X, int Y, int Z) key) {
+        if (!_waitingTurfAnimations.TryGetValue(key, out var waiting))
+            return;
+
+        while (waiting.Count > 0) {
+            if (!TryRunTurfAnimation(key, waiting[0], out var missing)) {
+                LoadAppearance(missing, _ => RunWaitingTurfAnimations(key));
+                return;
+            }
+
+            waiting.RemoveAt(0);
+        }
+
+        _waitingTurfAnimations.Remove(key);
+    }
+
+    private bool TryRunTurfAnimation((int X, int Y, int Z) key, AnimationEvent e, out uint missing) {
+        missing = e.TargetAppearanceId;
+        _animatedTurfs.TryGetValue(key, out var icon);
+        if (e.Stop) {
+            icon?.StopAppearanceAnimation(e.Tag);
+            return true;
+        }
+
+        if (!_receivedAllAppearancesMsg || !_appearances.TryGetValue(e.TargetAppearanceId, out var targetAppearance))
+            return false;
+
+        ImmutableAppearance? startAppearance = null;
+        if (e.StartAppearanceId is { } startId && !_appearances.TryGetValue(startId, out startAppearance)) {
+            missing = startId;
+            return false;
+        }
+
+        if (icon == null) {
+            icon = new DreamIcon(_spriteSystem.RenderTargetPool, _interfaceManager, _gameTiming, _clyde, this,
+                e.StartAppearanceId ?? e.TargetAppearanceId);
+            _animatedTurfs[key] = icon;
+        }
+
+        icon.StartAppearanceAnimation(targetAppearance, e.Duration, e.Easing, e.Loop, e.Flags, e.Delay, e.ChainAnim, e.Tag,
+            e.Command, null, startAppearance);
+        return true;
+    }
+
     private void OnAnimation(AnimationEvent e) {
+        if (e.Entity == NetEntity.Invalid && e.TurfZ != 0) {
+            OnTurfAnimation(e);
+            return;
+        }
+
         if(e.Entity == NetEntity.Invalid && e.TurfId is not null) { //it's a turf or area
             if(_turfIcons.TryGetValue(e.TurfId.Value-1, out var turfIcon)) {
                 if (e.Stop) {
@@ -289,14 +451,18 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                 return;
             }
 
-            if (!TryRunAnimation(ent, e)) {
+            if (!TryRunAnimation(ent, e, out var missing)) {
                 HoldAnimation(net, e);
-                LoadAppearance(e.TargetAppearanceId, _ => RunWaitingAnimations(net));
+                LoadAppearance(missing, _ => RunWaitingAnimations(net));
             }
         }
     }
 
+    /// <summary>For the test probe: how many times an animation began to wait for its atom</summary>
+    public int HeldAnimationsTotal;
+
     private void HoldAnimation(NetEntity net, AnimationEvent e) {
+        HeldAnimationsTotal++;
         _waitingAnimations[net] = new List<AnimationEvent> { e }; // not [e]: the sandbox forbids what that compiles to
         _waitingSince[net] = _gameTiming.RealTime;
     }
@@ -338,7 +504,8 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     /// Runs an entity's animation event, if its target appearance is here. The events must run in the order they came:
     /// a step back to a known appearance ran before earlier steps that waited for new ones (a spin went back and forth).
     /// </summary>
-    private bool TryRunAnimation(EntityUid ent, AnimationEvent e) {
+    private bool TryRunAnimation(EntityUid ent, AnimationEvent e, out uint missing) {
+        missing = e.TargetAppearanceId;
         if (!_entityManager.TryGetComponent<DMISpriteComponent>(ent, out var sprite))
             return true;
 
@@ -354,8 +521,16 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         if (e.StartAppearanceId is { } startId)
             _appearances.TryGetValue(startId, out startAppearance);
 
+        // Wait for the start look. A new atom animated in the tick it was made: its own look can still be on its way.
+        // The server sends new looks in their own message, so under lag the event can come first (MISC-19): with no
+        // start, the step started from the end look, animated nothing, and the atom jumped to its end (a tile)
+        if (startAppearance == null && e.StartAppearanceId is { } waitId) {
+            missing = waitId;
+            return false;
+        }
+
         sprite.Icon.StartAppearanceAnimation(targetAppearance, e.Duration, e.Easing, e.Loop, e.Flags, e.Delay, e.ChainAnim, e.Tag, e.Command,
-            command => _interfaceManager.RunCommand(command, atomContext: e.Entity, atomRefContext: e.AtomRef), startAppearance);
+            command => _interfaceManager.RunServerCommand(command, e.Entity, e.AtomRef), startAppearance);
         return true;
     }
 
@@ -389,8 +564,8 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         }
 
         while (waiting.Count > 0) {
-            if (!TryRunAnimation(ent, waiting[0])) {
-                LoadAppearance(waiting[0].TargetAppearanceId, _ => RunWaitingAnimations(net));
+            if (!TryRunAnimation(ent, waiting[0], out var missing)) {
+                LoadAppearance(missing, _ => RunWaitingAnimations(net));
                 return;
             }
 
@@ -398,6 +573,11 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         }
 
         StopWaiting(net);
+    }
+
+    private void OnFlickBatch(FlickEventsBatch batch) {
+        foreach (var e in batch.Events)
+            OnFlick(e);
     }
 
     private void OnFlick(FlickEvent e) {
@@ -472,11 +652,13 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         return false;
     }
 
+    private static Vector4 AsVector(Color color) => new(color.R, color.G, color.B, color.A);
+
     /// <param name="premultiplied">The image is premultiplied (a plane master's render target). An alpha mask must
     /// then scale its colour too: TGMC's lighting plate, masked by emissives, brightened lit machines 1.5x.</param>
     public ShaderInstance GetFilterShader(DreamFilter filter, Dictionary<string, IRenderTexture> renderSourceLookup, bool premultiplied) {
         var shader = GetFilterShader(filter, renderSourceLookup);
-        if (!premultiplied || filter is not DreamFilterAlpha)
+        if (!premultiplied || filter is not (DreamFilterAlpha or DreamFilterDropShadow))
             return shader;
 
         shader = shader.Duplicate();
@@ -522,7 +704,8 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                     instance.SetParameter("size", dropShadow.Size);
                     instance.SetParameter("x", dropShadow.X);
                     instance.SetParameter("y", dropShadow.Y);
-                    instance.SetParameter("shadow_color", dropShadow.Color);
+                    // A Color parameter is made linear by the engine. Filter colours are sRGB, as BYOND uses them.
+                    instance.SetParameter("shadow_color", AsVector(dropShadow.Color));
                     // TODO: offset
                     break;
                 case DreamFilterLayer layer: {
@@ -530,7 +713,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                     instance.SetParameter("y", layer.Y);
                     instance.SetParameter("flags", (int)layer.Flags);
                     instance.SetParameter("blend", (int)layer.BlendMode);
-                    instance.SetParameter("layer_color", new Vector4(layer.Color.R, layer.Color.G, layer.Color.B, layer.Color.A));
+                    instance.SetParameter("layer_color", AsVector(layer.Color));
 
                     // The shader maps the image back into the layer, so it needs the inverse transform.
                     // Transform holds BYOND's matrix(a, b, c, d, e, f) as M11 = a, M12 = d, M21 = b, M22 = e, M31 = c, M32 = f.
@@ -553,7 +736,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                     break;
                 case DreamFilterOutline outline:
                     instance.SetParameter("size", outline.Size);
-                    instance.SetParameter("color", outline.Color);
+                    instance.SetParameter("color", AsVector(outline.Color));
                     instance.SetParameter("flags", outline.Flags);
                     break;
                 case DreamFilterRadialBlur radialBlur:

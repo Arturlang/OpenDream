@@ -83,6 +83,9 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
                 _appearanceSendQueue.Clear();
             }
 
+            // After the looks they use, before the removal of looks
+            SendAnimations();
+
             if (_appearanceRemovalQueue.Count > 0) {
                 var removalEvent = new RemoveAppearancesEvent(_appearanceRemovalQueue.ToArray());
                 RaiseNetworkEvent(removalEvent);
@@ -156,10 +159,34 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
         _appearanceSendQueue.Add(immutableAppearance);
     }
 
+    /// <summary>Counts for __od_gc_stats(): mutable appearances found as known, and ones made into a new object</summary>
+    public static long KnownAppearanceHits, NewAppearanceObjects;
+
     public ImmutableAppearance AddAppearance(MutableAppearance appearance, bool registerAppearance = true) {
+        // Most changes give an appearance that is known: find it first, and make no new one
+        if (TryGetKnownAppearance(appearance, out var known))
+            return known;
+
         ImmutableAppearance immutableAppearance = new(appearance, this);
 
         return AddAppearance(immutableAppearance, registerAppearance);
+    }
+
+    /// <summary>The registered appearance equal to this one, if there is one. Counts a miss as a new object.</summary>
+    public bool TryGetKnownAppearance(MutableAppearance appearance, [NotNullWhen(true)] out ImmutableAppearance? known) {
+        lock (_lock) {
+            _lookupProbe.SetProbe(appearance);
+            var found = _appearanceLookup.TryGetValue(_lookupProbe, out var weakReference);
+            _lookupProbe.ClearProbe();
+            if (found && weakReference!.TryGetTarget(out known)) {
+                KnownAppearanceHits++;
+                return true;
+            }
+        }
+
+        NewAppearanceObjects++;
+        known = null;
+        return false;
     }
 
     public ImmutableAppearance AddAppearance(ImmutableAppearance appearance, bool registerAppearance = true) {
@@ -222,17 +249,21 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
         }
     }
 
-    public void Animate(EntityUid entity, MutableAppearance targetAppearance, TimeSpan duration, AnimationEasing easing, int loop, AnimationFlags flags, int delay, bool chainAnim, uint? turfId, string? tag, string? command, string? atomRef, uint? startAppearanceId = null) {
+    public void Animate(EntityUid entity, MutableAppearance targetAppearance, TimeSpan duration, AnimationEasing easing, int loop, AnimationFlags flags, int delay, bool chainAnim, uint? turfId, string? tag, string? command, string? atomRef, uint? startAppearanceId = null, (int X, int Y, int Z)? turfPos = null) {
         var appearanceId = AddAppearance(targetAppearance).MustGetId();
         var netEntity = GetNetEntity(entity);
         var animateEvent = new AnimationEvent(netEntity, appearanceId, duration, easing, loop, flags, delay, chainAnim, turfId, tag, command, atomRef, stop: false, startAppearanceId);
+        if (turfPos is { } pos)
+            (animateEvent.TurfX, animateEvent.TurfY, animateEvent.TurfZ) = pos;
 
         RaiseAnimationEvent(entity, animateEvent);
     }
 
-    public void StopAnimation(EntityUid entity, uint? turfId, string? tag) {
+    public void StopAnimation(EntityUid entity, uint? turfId, string? tag, (int X, int Y, int Z)? turfPos = null) {
         var netEntity = GetNetEntity(entity);
         var stopEvent = new AnimationEvent(netEntity, 0, TimeSpan.Zero, default, 0, default, 0, false, turfId, tag, null, null, stop: true);
+        if (turfPos is { } pos)
+            (stopEvent.TurfX, stopEvent.TurfY, stopEvent.TurfZ) = pos;
 
         RaiseAnimationEvent(entity, stopEvent);
     }
@@ -244,11 +275,50 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     private void RaiseAnimationEvent(EntityUid entity, AnimationEvent animationEvent) {
         // An entity in nullspace (screen object, image, vis_contents member: TGMC's parallax layers) is in no PVS
         // range, and Filter.Pvs sent its animations to no one
-        if (entity.IsValid() && Transform(entity).MapID != MapId.Nullspace)
-            RaiseNetworkEvent(animationEvent, Filter.Pvs(entity));
-        else
-            RaiseNetworkEvent(animationEvent); // TODO: Filter for non-entities
+        var filter = entity.IsValid() && Transform(entity).MapID != MapId.Nullspace
+            ? Filter.Pvs(entity)
+            : Filter.Broadcast(); // TODO: Filter for non-entities
+        foreach (var session in filter.Recipients) {
+            if (!_pendingAnimations.TryGetValue(session, out var list))
+                _pendingAnimations[session] = list = new();
+            list.Add(animationEvent);
+        }
     }
+
+    /// <summary>
+    /// The animate() calls of this tick for each client, in one message, after the looks they use. One message for
+    /// each call: Lidgren lets 64 reliable messages wait for their ack, so the rest waited a round trip, and the
+    /// looks and screen changes after them too (TGMC's new body: 95 in its tick; T30, MISC-14).
+    /// </summary>
+    public void SendAnimations() {
+        SendPending(_pendingAnimations, events => new AnimationEventsBatch(events.ToArray()));
+        // Also one message for each client: an explosion storm made one flick() for each explosion (MISC-21)
+        SendPending(_pendingFlicks, events => new FlickEventsBatch(events.ToArray()));
+    }
+
+    private void SendPending<T>(Dictionary<ICommonSession, List<T>> pending, Func<List<T>, EntityEventArgs> batch) {
+        List<ICommonSession>? gone = null;
+        foreach (var (session, events) in pending) {
+            if (session.Status == SessionStatus.Disconnected) {
+                (gone ??= new()).Add(session);
+                continue;
+            }
+
+            if (events.Count == 0)
+                continue;
+
+            RaiseNetworkEvent(batch(events), session.Channel);
+            events.Clear();
+        }
+
+        if (gone != null) {
+            foreach (var session in gone)
+                pending.Remove(session);
+        }
+    }
+
+    private readonly Dictionary<ICommonSession, List<AnimationEvent>> _pendingAnimations = new();
+    private readonly Dictionary<ICommonSession, List<FlickEvent>> _pendingFlicks = new();
 
     public void Flick(DreamObjectAtom atom, int iconId, string? iconState) {
         var position = _atomManager.GetAtomPosition(atom);
@@ -256,7 +326,11 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
         var clientRef = _dreamManager.GetClientReference(atom);
         var flickEvent = new FlickEvent(clientRef, iconId, iconState);
 
-        RaiseNetworkEvent(flickEvent, Filter.Pvs(mapCoords));
+        foreach (var session in Filter.Pvs(mapCoords).Recipients) {
+            if (!_pendingFlicks.TryGetValue(session, out var list))
+                _pendingFlicks[session] = list = new();
+            list.Add(flickEvent);
+        }
     }
 }
 
@@ -293,8 +367,18 @@ internal sealed class ProxyWeakRef: IEquatable<ProxyWeakRef> {
         _hashCode = appearance.GetHashCode();
     }
 
+    /// <summary>A lookup key of a mutable appearance: its hash is the same as that of the equal immutable one</summary>
+    public void SetProbe(MutableAppearance appearance) {
+        _registeredId = null;
+        _mutableProbe = appearance;
+        _hashCode = appearance.GetHashCode();
+    }
+
+    private MutableAppearance? _mutableProbe;
+
     public void ClearProbe() {
         _probe = null;
+        _mutableProbe = null;
         _registeredId = null;
     }
 
@@ -309,6 +393,10 @@ internal sealed class ProxyWeakRef: IEquatable<ProxyWeakRef> {
             return false;
         if(_registeredId is not null && _registeredId == proxy._registeredId)
             return true;
+        if (_mutableProbe != null)
+            return proxy.TryGetTarget(out var target) && target.EqualsMutable(_mutableProbe);
+        if (proxy._mutableProbe != null)
+            return TryGetTarget(out var target) && target.EqualsMutable(proxy._mutableProbe);
         if(TryGetTarget(out ImmutableAppearance? thisRef) && proxy.TryGetTarget(out ImmutableAppearance? thatRef))
             return thisRef.Equals(thatRef);
         return false;

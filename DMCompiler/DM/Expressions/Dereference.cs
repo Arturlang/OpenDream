@@ -155,6 +155,36 @@ internal class Dereference : LValue {
         return _operations.Any(operation => operation.Safe);
     }
 
+    public override bool HasSideEffects => _expression.HasSideEffects || _operations.Any(operation => operation switch {
+        IndexOperation index => index.Index.HasSideEffects,
+        CallOperation => true,
+        _ => false
+    });
+
+    public override bool ReadsOnlyLocals => false;
+
+    public override bool WritesLocals => _expression.WritesLocals || _operations.Any(operation => operation switch {
+        IndexOperation index => index.Index.WritesLocals,
+        CallOperation call => call.Parameters.WritesLocals,
+        _ => false
+    });
+
+    /// <summary>
+    /// True when this, as the left side of an assignment, must get its operands after the right side is evaluated.
+    /// BYOND evaluates the right side first. When neither order can show a difference, the cheaper old order is kept.
+    /// </summary>
+    public bool NeedsRhsFirst(DMExpression rhs, DMCompiler compiler) {
+        if (CanReferenceShortCircuit() || rhs.TryAsConstant(compiler, out _))
+            return false;
+        if (!HasSideEffects && !rhs.HasSideEffects)
+            return false;
+
+        // Operands that are only locals: a proc called by the right side cannot change them
+        var operandsAreLocals = _operations.Length == 1 && _expression.ReadsOnlyLocals &&
+                                _operations[0] is FieldOperation or IndexOperation { Index.ReadsOnlyLocals: true };
+        return !operandsAreLocals || rhs.WritesLocals;
+    }
+
     public override DMReference EmitReference(ExpressionContext ctx, string endLabel,
         ShortCircuitMode shortCircuitMode = ShortCircuitMode.KeepNull) {
         _expression.EmitPushValue(ctx);

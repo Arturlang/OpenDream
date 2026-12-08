@@ -1,0 +1,3 @@
+// TGMC xeno ability particles (T70 T72 T74 T75 T39)
+#include "skin.dmf"
+#include "scene.dm"

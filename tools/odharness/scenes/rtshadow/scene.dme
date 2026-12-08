@@ -1,0 +1,3 @@
+// render_target overlay in a KEEP_TOGETHER light (TGMC hybrid light shadows)
+#include "skin.dmf"
+#include "scene.dm"

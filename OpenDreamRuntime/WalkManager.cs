@@ -199,7 +199,7 @@ public sealed partial class WalkManager {
                 var targetLoc = _atomManager.GetAtomPosition(target);
                 var worldView = _dreamManager.WorldInstance.DefaultView;
                 var maxSteps = Math.Max(worldView.Width, worldView.Height) - 1;
-                var steps = _dreamMapManager.CalculateSteps(currentLoc, targetLoc, min, maxSteps);
+                var steps = _dreamMapManager.CalculateSteps(currentLoc, targetLoc, min, maxSteps, movable); // Dense things block a dense walker (PARITY-8)
                 using var enumerator = steps.GetEnumerator();
                 if (!enumerator.MoveNext()) // No more steps to take
                     break;

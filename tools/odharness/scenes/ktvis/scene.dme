@@ -1,0 +1,3 @@
+// vis_contents items are part of a KEEP_TOGETHER holder's group
+#include "skin.dmf"
+#include "scene.dm"

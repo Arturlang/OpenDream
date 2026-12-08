@@ -1,3 +1,4 @@
+using System.Linq;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Rendering;
 
@@ -8,10 +9,12 @@ public sealed class DreamObjectParticles : DreamObject {
     private List<MutableAppearance> _icons = new();
     private List<string> _iconStates = new();
     private Dictionary<DreamObjectMovable, DreamParticlesComponent> _owners;
+    private static int _nextSourceId;
 
     public DreamObjectParticles(DreamObjectDefinition objectDefinition) : base(objectDefinition) {
         _owners = [];
-        _particlesData = new();
+        // Atoms that share this datum get the same id: the client can pool their simulations
+        _particlesData = new() { SourceId = System.Threading.Interlocked.Increment(ref _nextSourceId) };
 
         //populate component with settings from type
         // The values are the vars' defaults already: writing them to the object too gave each new /particles its
@@ -73,7 +76,14 @@ public sealed class DreamObjectParticles : DreamObject {
         }
     }
 
-    private bool TryConvertVector(DreamValue value, out Vector3 newVec) {
+    /// <param name="noZ">z for a vector of 2</param>
+    private bool TryConvertVector(DreamValue value, out Vector3 newVec, float noZ = 0) {
+        // A list of 2 is x and y (/tg/ smoke: gravity = list(0, 0.95)). It was dropped: no gravity, the smoke did not rise
+        if (DreamObjectVector.TryGetComponents(value, out var x, out var y, out var z, out var is3D)) {
+            newVec = new Vector3(x, y, is3D ? z : noZ);
+            return true;
+        }
+
         if (value.TryGetValueAsIDreamList(out var vectorList) && vectorList.GetLength() >= 3) {
             using var boundXValue = vectorList.GetValue(new(1));
             using var boundYValue = vectorList.GetValue(new(2));
@@ -91,6 +101,70 @@ public sealed class DreamObjectParticles : DreamObject {
 
         newVec = default;
         return false;
+    }
+
+    /// <summary>
+    /// A gradient list as gradient() reads it: a number before a colour is its place; places not given are spread
+    /// evenly (the first 0, the last 1 or the highest place); "loop" repeats it. TGMC's King Off-Guard has
+    /// list(1, "#f00", 2, "#ff0", "loop"): the numbers were taken as missing colours (transparent).
+    /// </summary>
+    private void ParseGradient(DreamList list) {
+        var positions = new List<float?>();
+        var colors = new List<Color>();
+        var loop = false;
+        float? pending = null;
+        foreach (var item in list.EnumerateValues()) {
+            if (item.TryGetValueAsFloat(out var position)) {
+                if (pending != null) {
+                    positions.Add(pending);
+                    colors.Add(new Color(0, 0, 0, 0));
+                }
+
+                pending = position;
+                continue;
+            }
+
+            if (!item.TryGetValueAsString(out var text))
+                continue;
+            if (text == "loop") {
+                loop = true;
+                continue;
+            }
+
+            if (text == "space" && list.ContainsKey(item))
+                continue;
+
+            positions.Add(pending);
+            colors.Add(ColorHelpers.TryParseColor(text, out var c, defaultAlpha: string.Empty) ? c : new Color(0, 0, 0, 0));
+            pending = null;
+        }
+
+        if (pending != null) {
+            positions.Add(pending);
+            colors.Add(new Color(0, 0, 0, 0));
+        }
+
+        if (positions.Count > 0) {
+            positions[0] ??= 0;
+            positions[^1] ??= Math.Max(1, positions.Max() ?? 1);
+            for (int i = 1; i < positions.Count; i++) {
+                if (positions[i] != null)
+                    continue;
+
+                int known = i + 1;
+                while (positions[known] == null)
+                    known++;
+
+                float start = positions[i - 1]!.Value, end = positions[known]!.Value;
+                for (int j = i; j < known; j++)
+                    positions[j] = start + (end - start) * (j - i + 1) / (known - i + 1);
+            }
+        }
+
+        var order = Enumerable.Range(0, positions.Count).OrderBy(i => positions[i]!.Value).ToArray();
+        _particlesData.GradientPositions = order.Select(i => positions[i]!.Value).ToArray();
+        _particlesData.Gradient = order.Select(i => colors[i]).ToArray();
+        _particlesData.GradientLoop = loop;
     }
 
     protected override void SetVar(string varName, DreamValue value) {
@@ -112,12 +186,12 @@ public sealed class DreamObjectParticles : DreamObject {
                 _particlesData.Spawning = value.UnsafeGetValueAsFloat();
                 break;
             case "bound1": //list or vector
-                if(TryConvertVector(value, out var bound1Vec))
+                if(TryConvertVector(value, out var bound1Vec, float.MinValue))
                     _particlesData.Bound1 = bound1Vec;
 
                 break;
             case "bound2": //list or vector
-                if(TryConvertVector(value, out var bound2Vec))
+                if(TryConvertVector(value, out var bound2Vec, float.MaxValue))
                     _particlesData.Bound2 = bound2Vec;
 
                 break;
@@ -127,21 +201,28 @@ public sealed class DreamObjectParticles : DreamObject {
 
                 break;
             case "gradient": //color gradient list
-                if (value.TryGetValueAsDreamList(out var colorList)) {
-                    Color[] grad = new Color[colorList.GetLength()];
-                    int i = 0;
-                    foreach (DreamValue colorValue in colorList.EnumerateValues()) {
-                        if (!colorValue.TryGetValueAsString(out var colorStr))
-                            continue;
-                        if (!ColorHelpers.TryParseColor(colorStr, out var c, defaultAlpha: string.Empty))
-                            continue;
-
-                        grad[i++] = c;
-                    }
-
-                    _particlesData.Gradient = grad;
+                if (value.TryGetValueAsDreamList(out var colorList))
+                    ParseGradient(colorList);
+                else {
+                    _particlesData.Gradient = [];
+                    _particlesData.GradientPositions = [];
+                    _particlesData.GradientLoop = false;
                 }
 
+                break;
+            case "color": //color, or a gradient index (num or generator)
+                _particlesData.Color = value.TryGetValueAsString(out var particleColor) &&
+                                       ColorHelpers.TryParseColor(particleColor, out var parsedColor, defaultAlpha: string.Empty)
+                    ? parsedColor
+                    : null;
+                _particlesData.ColorIndex = value.TryGetValueAsFloat(out var colorIndex) ? new GeneratorNum(colorIndex)
+                    : value.TryGetValueAsDreamObject<DreamObjectGenerator>(out var colorGenerator) && colorGenerator.Generator is IGeneratorNum colorNum ? colorNum
+                    : null;
+                break;
+            case "color_change": //num or generator
+                _particlesData.ColorChange = value.TryGetValueAsFloat(out var colorChange) ? new GeneratorNum(colorChange)
+                    : value.TryGetValueAsDreamObject<DreamObjectGenerator>(out var changeGenerator) && changeGenerator.Generator is IGeneratorNum changeNum ? changeNum
+                    : null;
                 break;
             case "transform": //matrix
                 if (value.TryGetValueAsDreamObject<DreamObjectMatrix>(out var matrix)) {

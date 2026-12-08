@@ -15,19 +15,40 @@ internal sealed class AlertWindow : PromptWindow {
         if (!string.IsNullOrEmpty(button3)) CreateButton(button3, false);
         // The first button has the keyboard (PromptWindow); Esc does nothing (BYOND)
 
-        // BYOND, three buttons: a 287x105 window, the message centred on top, buttons 75x23 at x 12, 100, 187.
-        // One button and a 77 px message: 113 inside, the button at x 25. Two buttons: not measured.
-        var text = TextSize(MessageLabel);
-        var group = Buttons.Count * ButtonWidth + (Buttons.Count - 1) * 13;
-        var width = MathF.Max(group + 20, MathF.Ceiling(text.X * FontRatio) + 36);
+        // BYOND 516 (scenes/alerttext, golden client_alerttext.json): the text wraps at 387 px; its box is 34 px
+        // narrower than the inside, which is at least 192 for two buttons and 271 for three. The box is centred,
+        // 8 px right of the middle, with its lines at the left. Each line past the first makes the window taller.
+        // The buttons spread over the width (formulas fitted to 155 to 421 px wide windows). This font is wider
+        // than BYOND's, so the text wraps and sizes the window by its own width: it always fits. One line: the
+        // width BYOND gives the same text (FontRatio), if the text fits in it with 8 px each side.
+        var text = WrapMessage(MaxTextWidth);
+        var textWidth = MathF.Ceiling(text.X);
+        var oneLine = !(MessageLabel.Text ?? string.Empty).Contains('\n');
+        var minWidth = Buttons.Count switch { 1 => ButtonWidth + 20, 2 => 192, _ => 271 };
+        var width = oneLine
+            ? MathF.Max(minWidth, MathF.Max(MathF.Ceiling(textWidth * FontRatio) + 36, textWidth + 16))
+            : MathF.Max(minWidth, textWidth + 34);
         var extra = MathF.Max(0, MathF.Ceiling(text.Y) - 16);
-        MessageLabel.Align = Label.AlignMode.Center;
-        Place(MessageLabel, 0, 9, width, MathF.Ceiling(text.Y));
-        var left = MathF.Round((width - group) / 2) + (Buttons.Count == 1 ? 6 : 2);
-        for (var i = 0; i < Buttons.Count; i++)
-            Place(Buttons[i], MathF.Round(left + i * (ButtonWidth + 12.5f)), 33 + extra, ButtonWidth, ButtonHeight);
+        if (oneLine) {
+            MessageLabel.Align = Label.AlignMode.Center;
+            Place(MessageLabel, 0, 9, width, MathF.Ceiling(text.Y));
+        } else {
+            MessageLabel.Align = Label.AlignMode.Left;
+            Place(MessageLabel, MathF.Round((width - textWidth) / 2 + 8), 9, textWidth, MathF.Ceiling(text.Y));
+        }
+        for (var i = 0; i < Buttons.Count; i++) {
+            var x = Buttons.Count switch {
+                1 => MathF.Round((width - ButtonWidth) / 2) + 6,
+                2 => width / 3 - 48.5f + i * (width / 3 + 28.5f),
+                _ => width / 4 * (i + 1) - 55.75f + i * 19.75f
+            };
+            Place(Buttons[i], MathF.Round(x), 33 + extra, ButtonWidth, ButtonHeight);
+        }
+
         SetClientSize(width, 66 + extra);
     }
+
+    private const float MaxTextWidth = 387;
 
     protected override void ButtonClicked(string button) {
         FinishPrompt(DreamValueType.Text, button);

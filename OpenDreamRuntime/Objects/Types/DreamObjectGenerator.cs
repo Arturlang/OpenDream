@@ -57,21 +57,15 @@ public sealed class DreamObjectGenerator(DreamObjectDefinition objectDefinition)
             }
             case "square":
             case "cube": {
-                var low = DreamObjectVector.CreateFromValue(a, ObjectTree);
-                var high = DreamObjectVector.CreateFromValue(b, ObjectTree);
+                // The half size is a number (TGMC: generator(GEN_SQUARE, 0, 112, LINEAR_RAND)). Vector or list bounds
+                // give a square of size 0 on BYOND (MISC-31).
+                if (!a.TryGetValueAsFloat(out var lowNum) || !b.TryGetValueAsFloat(out var highNum))
+                    lowNum = highNum = 0;
 
-                try {
-                    Generator = typeStr switch {
-                        "square" => new GeneratorSquare(low.AsVector2, high.AsVector2, distribution),
-                        "cube" => new GeneratorCube(low.AsVector3, high.AsVector3, distribution),
-                        _ => throw new ArgumentOutOfRangeException()
-                    };
-
-                    break;
-                } finally {
-                    low.DecRef();
-                    high.DecRef();
-                }
+                Generator = typeStr == "square"
+                    ? new GeneratorSquare(new Vector2(lowNum), new Vector2(highNum), distribution)
+                    : new GeneratorCube(new Vector3(lowNum), new Vector3(highNum), distribution);
+                break;
             }
             case "color": {
                 a.TryGetValueAsString(out var lowText);

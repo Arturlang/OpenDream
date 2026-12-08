@@ -1,0 +1,19 @@
+"a" = (/turf,/area)
+"c" = (/obj/structure/orbital_cannon,/turf,/area)
+"w" = (/obj/structure/ob_ammo/warhead,/turf,/area)
+"f" = (/obj/structure/ob_ammo/ob_fuel,/turf,/area)
+
+(1,1,1) = {"
+aaaaaaaaaaaa
+aaaaaaaaaaaa
+aaaaaaaaaaaa
+aaaaaaaaaaaa
+aaaaaaaaaaaa
+aaaaaaaaaaaa
+aaaaaaaaaaaa
+aaaaaaaaaaaa
+aaaaaaaaaaaa
+aaaaaaaawfaa
+acaaaaaaaaaa
+aaaaaaaaaaaa
+"}

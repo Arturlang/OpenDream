@@ -73,3 +73,7 @@ var/swaps = 0
 		client.screen -= hud
 	hud = null
 	..()
+
+// The case counts frames: draw at 60, not at world.fps (client.fps 0 means world.fps, as on BYOND)
+/client
+	fps = 60

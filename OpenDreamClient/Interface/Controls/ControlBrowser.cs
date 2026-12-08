@@ -128,6 +128,24 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             if (window.__opendreamByondApi)
                 return;
             window.__opendreamByondApi = true;
+
+            // A byond:// navigation goes as an image load, as BYOND takes it: the page stays as it is. Two
+            // navigations in one script task cancel the first in Chromium: tgchat's relaunch does
+            // location.href = "byond://" + url, then .quit (a navigation too), and BYOND does both. A navigation
+            // while the page loads stops the load, also when it is cancelled: TGUI's Byond.call does
+            // location.href = "byond://..." and a page that did it before its first paint stayed white.
+            var navCount = 0;
+            if (window.navigation && window.navigation.addEventListener) {
+                window.navigation.addEventListener("navigate", function(e) {
+                    var url = e.destination && e.destination.url;
+                    if (!e.cancelable || !url || !/^byond:/i.test(url))
+                        return;
+                    e.preventDefault();
+                    // A new address each time: an image of an address loaded before comes from the cache, no request
+                    (new Image()).src = "byond://odnav?n=" + (++navCount) + "_" + Date.now() + "&url=" + encodeURIComponent(url);
+                });
+            }
+
             if (window.BYOND)
                 return;
 
@@ -803,6 +821,11 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         if (string.IsNullOrEmpty(text))
             return;
 
+        if (text.StartsWith("probe:", StringComparison.Ordinal)) { // A test probe script's answer
+            TestProbeHook.JsReplies.Enqueue(ControlDescriptor.Id.Value + " " + text.Substring(6));
+            return;
+        }
+
         _sawmill.Error($"[{ControlDescriptor.Id.Value}] {text}");
     }
 
@@ -985,11 +1008,29 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         ResetFrameWatch();
         if (filepath != null) {
             _webView.AlwaysActive = true; // A hidden popup's browser was shut down, see ShutdownBrowser()
+            LayOutAtSkinSize();
             // hostname must be the localhost IP for TGUI to work properly
             _webView.Url = "http://127.0.0.1/" + filepath;
         } else {
             _webView.Url = "about:blank";
         }
+    }
+
+    /// <summary>
+    /// A browser on a pane that is not shown was never laid out: its page got a 1x1 px view. BYOND lays the page out
+    /// at the control's size. TGMC's chat loads hidden and finds its scroll box at its first render; at 1x1 it
+    /// found none and did not scroll (T19). The web view keeps this size while the control has none.
+    /// </summary>
+    private void LayOutAtSkinSize() {
+        if (_panel.IsInsideTree || _panel.Size != Vector2.Zero)
+            return;
+
+        var size = _panel.SetSize;
+        if (size.X <= 0 || size.Y <= 0)
+            return;
+
+        _panel.Measure(size);
+        _panel.Arrange(UIBox2.FromDimensions(Vector2.Zero, size));
     }
 
     public void ShutdownBrowser() {
@@ -1038,34 +1079,44 @@ internal sealed partial class ControlBrowser : InterfaceControl {
 
             if (newUri.Scheme == "byond" || isLocalTopicNavigation) {
                 context.DoCancel();
-
-                switch (newUri.Host) {
-                    case "winset":
-                        HandleEmbeddedWinset(newUri.Query);
-                        return;
-                    case "winget":
-                        HandleEmbeddedWinget(newUri.Query);
-                        return;
-                    case "odlog":
-                        HandleBrowserLog(newUri.Query);
-                        return;
-                    case "oddrag":
-                        HandleNativeDragBeacon(newUri.Query);
-                        return;
-                    default: {
-                        var url = context.Url;
-                        if (url.Contains('#')) // BYOND sends no topic for a link with a fragment
-                            break;
-
-                        var queryStart = url.IndexOf('?');
-                        var msg = new MsgTopic { Query = queryStart >= 0 ? url[queryStart..] : newUri.Query };
-                        _netManager.ClientSendMessage(msg);
-                        break;
-                    }
-                }
+                HandleByondNavigation(newUri, context.Url);
             }
         } catch (Exception e) {
             _sawmill.Error($"Exception in BeforeBrowseHandler: {e}");
+        }
+    }
+
+    /// <summary>A page went to a byond:// address (or a topic link of the page's own server)</summary>
+    private void HandleByondNavigation(Uri newUri, string url) {
+        switch (newUri.Host) {
+            case "winset":
+                HandleEmbeddedWinset(newUri.Query);
+                return;
+            case "winget":
+                HandleEmbeddedWinget(newUri.Query);
+                return;
+            case "odlog":
+                HandleBrowserLog(newUri.Query);
+                return;
+            case "oddrag":
+                HandleNativeDragBeacon(newUri.Query);
+                return;
+            default: {
+                if (url.Contains('#')) // BYOND sends no topic for a link with a fragment
+                    return;
+
+                // byond://host:port is a server: BYOND joins it (tgchat's relaunch button)
+                if (newUri.Scheme == "byond" && newUri.Port > 0 && newUri.Query == string.Empty) {
+                    var address = $"{newUri.Host}:{newUri.Port}";
+                    _taskManager.RunOnMainThread(() => InterfaceManager.Reconnect(address, relaunch: true));
+                    return;
+                }
+
+                var queryStart = url.IndexOf('?');
+                var msg = new MsgTopic { Query = queryStart >= 0 ? url[queryStart..] : newUri.Query };
+                _netManager.ClientSendMessage(msg);
+                return;
+            }
         }
     }
 
@@ -1104,6 +1155,15 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                     case "odwinset": {
                         var query = newUri.Query;
                         _taskManager.RunOnMainThread(() => HandleEmbeddedWinset(query));
+                        context.DoCancel();
+                        return;
+                    }
+                    case "odnav": { // A byond:// navigation the page's shim stopped and sent here, see BrowserByondApiShim
+                        var navUrl = HttpUtility.ParseQueryString(newUri.Query).Get("url");
+                        if (navUrl != null) {
+                            var navUri = new Uri(navUrl); // The try of RequestHandler takes a bad address
+                            _taskManager.RunOnMainThread(() => HandleByondNavigation(navUri, navUrl));
+                        }
                         context.DoCancel();
                         return;
                     }
@@ -1261,13 +1321,39 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             if (paramKey == null || queryParams[paramKey] is not { } paramValue)
                 continue;
 
+            paramValue = PageSizeToUnits(element, paramKey, paramValue);
             winsets.Add($"{paramKey}=\"{paramValue.Replace("\\", "\\\\").Replace("\"", "\\\"")}\"");
         }
 
         var modifiedQuery = string.Join(';', winsets);
 
         // We can finally call winset
-        InterfaceManager.WinSet(element, modifiedQuery);
+        InterfaceManager.WinSetFromServer(element, modifiedQuery);
+    }
+
+    /// <summary>
+    /// A size a page sets on a skin control is in display pixels: the page multiplies CSS pixels by
+    /// devicePixelRatio, which is the UI scale here (TGMC's tgui-say at 1.25 set 288.75x37.5 for 231x30 CSS px,
+    /// and the window got 1.25 times too big for the page). Skin sizes are UI units, so divide by the scale.
+    /// A browse() popup does this itself (BrowsePopup.SetProperty).
+    /// </summary>
+    private string PageSizeToUnits(string? element, string key, string value) {
+        var scale = _webView.UIScale;
+        if (Math.Abs(scale - 1) < 0.001f || !(key == "size" || key.EndsWith(".size", StringComparison.Ordinal)))
+            return value;
+
+        var target = key == "size" ? element : key.Substring(0, key.Length - 5);
+        if (string.IsNullOrEmpty(target) ||
+            (InterfaceManager is DreamInterfaceManager manager && manager.TryGetBrowsePopup(target.Split('.')[0], out _)))
+            return value;
+
+        var parts = value.Split('x');
+        if (parts.Length != 2 || !float.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var w) ||
+            !float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var h))
+            return value;
+
+        return MathF.Round(w / scale).ToString(CultureInfo.InvariantCulture) + "x" +
+               MathF.Round(h / scale).ToString(CultureInfo.InvariantCulture);
     }
 
     /// <summary>

@@ -17,10 +17,14 @@ public static class DreamStylesheet {
         var textureCloseButton = res.GetResource<TextureResource>("/Textures/Interface/cross.svg.png").Texture;
         var notoSansFont = res.GetResource<FontResource>("/Fonts/NotoSans-Regular.ttf");
         var notoSansBoldFont = res.GetResource<FontResource>("/Fonts/NotoSans-Bold.ttf");
-        var notoSansFont8 = new VectorFont(notoSansFont, 8);
-        var notoSansFont10 = new VectorFont(notoSansFont, 10);
-        var notoSansFont12 = new VectorFont(notoSansFont, 12);
-        var notoSansBoldFont14 = new VectorFont(notoSansBoldFont, 14);
+        // Letters NotoSans has not come from NotoEmoji, as Windows takes them from Segoe UI Emoji: Goonstation's
+        // admin verb categories start with a regional indicator (🇦), drawn as a box with a question mark before
+        var emojiFont = res.GetResource<FontResource>("/Fonts/NotoEmoji.ttf");
+        Font WithEmoji(FontResource main, int size) => new StackedFont(new VectorFont(main, size), new VectorFont(emojiFont, size));
+        var notoSansFont8 = WithEmoji(notoSansFont, 8);
+        var notoSansFont10 = WithEmoji(notoSansFont, 10);
+        var notoSansFont12 = WithEmoji(notoSansFont, 12);
+        var notoSansBoldFont14 = WithEmoji(notoSansBoldFont, 14);
 
         var scrollBarNormal = new StyleBoxFlat {
             BackgroundColor = Color.Gray.WithAlpha(0.35f), ContentMarginLeftOverride = 10,

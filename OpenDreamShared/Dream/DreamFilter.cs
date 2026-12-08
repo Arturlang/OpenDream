@@ -50,6 +50,64 @@ public partial record DreamFilter {
 
     public static Type? GetType(string filterType) => FilterTypes.GetValueOrDefault(filterType);
 
+    /// <summary>Same type and vars. <see cref="Used"/> does not count.</summary>
+    public static bool SameValues(DreamFilter a, DreamFilter b) {
+        if (ReferenceEquals(a, b))
+            return true;
+
+        return a.GetType() == b.GetType() && (a with { Used = b.Used }).Equals(b);
+    }
+
+    /// <summary>
+    /// A filter between <paramref name="from"/> (factor 0) and <paramref name="to"/> (factor 1), as animate() of a
+    /// filter. Numbers, colours, colour matrices and transforms change smoothly; other vars take the end value.
+    /// Filters of two types: the end filter.
+    /// </summary>
+    public static DreamFilter Interpolate(DreamFilter from, DreamFilter to, float factor) {
+        if (from.GetType() != to.GetType())
+            return to;
+
+        float L(float a, float b) => a + (b - a) * factor;
+        Color C(Color a, Color b) => new(L(a.R, b.R), L(a.G, b.G), L(a.B, b.B), L(a.A, b.A));
+
+        switch (from, to) {
+            case (DreamFilterAlpha a, DreamFilterAlpha b):
+                return b with { X = L(a.X, b.X), Y = L(a.Y, b.Y) };
+            case (DreamFilterAngularBlur a, DreamFilterAngularBlur b):
+                return b with { X = L(a.X, b.X), Y = L(a.Y, b.Y), Size = L(a.Size, b.Size), Offset = L(a.Offset, b.Offset) };
+            case (DreamFilterBloom a, DreamFilterBloom b):
+                return b with { Threshold = C(a.Threshold, b.Threshold), Size = L(a.Size, b.Size), Offset = L(a.Offset, b.Offset), Alpha = L(a.Alpha, b.Alpha) };
+            case (DreamFilterBlur a, DreamFilterBlur b):
+                return b with { Size = L(a.Size, b.Size) };
+            case (DreamFilterColor a, DreamFilterColor b): {
+                ColorMatrix.Interpolate(in a.Color, in b.Color, factor, out var matrix);
+                return b with { Color = matrix };
+            }
+            case (DreamFilterDisplace a, DreamFilterDisplace b):
+                return b with { X = L(a.X, b.X), Y = L(a.Y, b.Y), Size = L(a.Size, b.Size) };
+            case (DreamFilterDropShadow a, DreamFilterDropShadow b):
+                return b with { X = L(a.X, b.X), Y = L(a.Y, b.Y), Size = L(a.Size, b.Size), Offset = L(a.Offset, b.Offset), Color = C(a.Color, b.Color) };
+            case (DreamFilterLayer a, DreamFilterLayer b):
+                return b with { X = L(a.X, b.X), Y = L(a.Y, b.Y), Color = C(a.Color, b.Color), Transform = Matrix3x2.Lerp(a.Transform, b.Transform, factor) };
+            case (DreamFilterMotionBlur a, DreamFilterMotionBlur b):
+                return b with { X = L(a.X, b.X), Y = L(a.Y, b.Y) };
+            case (DreamFilterOutline a, DreamFilterOutline b):
+                return b with { Size = L(a.Size, b.Size), Color = C(a.Color, b.Color) };
+            case (DreamFilterRadialBlur a, DreamFilterRadialBlur b):
+                return b with { X = L(a.X, b.X), Y = L(a.Y, b.Y), Size = L(a.Size, b.Size), Offset = L(a.Offset, b.Offset) };
+            case (DreamFilterRays a, DreamFilterRays b):
+                return b with { X = L(a.X, b.X), Y = L(a.Y, b.Y), Size = L(a.Size, b.Size), Color = C(a.Color, b.Color),
+                    Offset = L(a.Offset, b.Offset), Density = L(a.Density, b.Density), Threshold = L(a.Threshold, b.Threshold), Factor = L(a.Factor, b.Factor) };
+            case (DreamFilterRipple a, DreamFilterRipple b):
+                return b with { X = L(a.X, b.X), Y = L(a.Y, b.Y), Size = L(a.Size, b.Size), Repeat = L(a.Repeat, b.Repeat),
+                    Radius = L(a.Radius, b.Radius), Falloff = L(a.Falloff, b.Falloff) };
+            case (DreamFilterWave a, DreamFilterWave b):
+                return b with { X = L(a.X, b.X), Y = L(a.Y, b.Y), Size = L(a.Size, b.Size), Offset = L(a.Offset, b.Offset) };
+            default:
+                return to;
+        }
+    }
+
     /// <summary>
     /// Calculate the size of the texture necessary to render this filter
     /// </summary>
@@ -73,7 +131,8 @@ public partial record DreamFilter {
 
                 break;
             case DreamFilterBlur blur:
-                requiredSpace += new Vector2(blur.Size) * 2;
+                // A Gaussian with standard deviation `size`: it reaches about three deviations out
+                requiredSpace += new Vector2(MathF.Ceiling(blur.Size * 3f)) * 2;
                 break;
             case DreamFilterDropShadow dropShadow:
                 // The blur is a Gaussian with standard deviation `size`, so it is still

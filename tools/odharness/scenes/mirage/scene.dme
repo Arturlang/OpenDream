@@ -1,0 +1,3 @@
+// T50 Hunter Mirage illusions (shared render_target)
+#include "skin.dmf"
+#include "scene.dm"

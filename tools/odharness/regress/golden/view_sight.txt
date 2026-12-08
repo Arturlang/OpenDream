@@ -1,0 +1,77 @@
+sight 0 view	len 46 turfs 42 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_front
+sight 0 oview	len 44 turfs 42 behind 0 /obj/vw_front
+sight 0 view(V,3) 3x5 0	len 46 turfs 42 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_front | len 19 turfs 15 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_front | len 4 turfs 1 behind 0 /obj/vw_held,/mob/vw_viewer
+sight 0 range	len 56 turfs 49 behind 7 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30,/obj/vw_behind
+sight 0 turf center	len 47 turfs 42 behind 0 /mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30
+sight 0 for locate	/obj/vw_held,/obj/vw_front | 
+sight 0 usr	view(2) len 29 turfs 25 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_front oview(2) len 27 turfs 25 behind 0 /obj/vw_front view("3x3") len 13 turfs 9 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_front
+sight 1 view	len 0 turfs 0 behind 0 
+sight 1 oview	len 0 turfs 0 behind 0 
+sight 1 view(V,3) 3x5 0	len 0 turfs 0 behind 0  | len 0 turfs 0 behind 0  | len 0 turfs 0 behind 0 
+sight 1 range	len 56 turfs 49 behind 7 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30,/obj/vw_behind
+sight 1 turf center	len 47 turfs 42 behind 0 /mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30
+sight 1 for locate	 | 
+sight 1 usr	view(2) len 0 turfs 0 behind 0  oview(2) len 0 turfs 0 behind 0  view("3x3") len 0 turfs 0 behind 0 
+sight 512 view	len 54 turfs 49 behind 7 /obj/vw_held,/mob/vw_viewer,/obj/vw_front,/obj/vw_behind
+sight 512 oview	len 52 turfs 49 behind 7 /obj/vw_front,/obj/vw_behind
+sight 512 view(V,3) 3x5 0	len 54 turfs 49 behind 7 /obj/vw_held,/mob/vw_viewer,/obj/vw_front,/obj/vw_behind | len 19 turfs 15 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_front | len 4 turfs 1 behind 0 /obj/vw_held,/mob/vw_viewer
+sight 512 range	len 56 turfs 49 behind 7 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30,/obj/vw_behind
+sight 512 turf center	len 47 turfs 42 behind 0 /mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30
+sight 512 for locate	/obj/vw_held,/obj/vw_front,/obj/vw_behind | the vw behind
+sight 512 usr	view(2) len 29 turfs 25 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_front oview(2) len 27 turfs 25 behind 0 /obj/vw_front view("3x3") len 13 turfs 9 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_front
+sight 4 view	len 47 turfs 42 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_front,/mob/vw_inv30
+sight 4 oview	len 45 turfs 42 behind 0 /obj/vw_front,/mob/vw_inv30
+sight 4 view(V,3) 3x5 0	len 47 turfs 42 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_front,/mob/vw_inv30 | len 19 turfs 15 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_front | len 4 turfs 1 behind 0 /obj/vw_held,/mob/vw_viewer
+sight 4 range	len 56 turfs 49 behind 7 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30,/obj/vw_behind
+sight 4 turf center	len 47 turfs 42 behind 0 /mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30
+sight 4 for locate	/obj/vw_held,/obj/vw_front | 
+sight 4 usr	view(2) len 30 turfs 25 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_front,/mob/vw_inv30 oview(2) len 28 turfs 25 behind 0 /obj/vw_front,/mob/vw_inv30 view("3x3") len 13 turfs 9 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_front
+sight 8 view	len 47 turfs 42 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front
+sight 8 oview	len 45 turfs 42 behind 0 /obj/vw_inv30,/obj/vw_front
+sight 8 view(V,3) 3x5 0	len 47 turfs 42 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front | len 20 turfs 15 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front | len 4 turfs 1 behind 0 /obj/vw_held,/mob/vw_viewer
+sight 8 range	len 56 turfs 49 behind 7 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30,/obj/vw_behind
+sight 8 turf center	len 47 turfs 42 behind 0 /mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30
+sight 8 for locate	/obj/vw_held,/obj/vw_inv30,/obj/vw_front | 
+sight 8 usr	view(2) len 30 turfs 25 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front oview(2) len 28 turfs 25 behind 0 /obj/vw_inv30,/obj/vw_front view("3x3") len 14 turfs 9 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front
+sight 16 view	len 46 turfs 42 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_front
+sight 16 oview	len 44 turfs 42 behind 0 /obj/vw_front
+sight 16 view(V,3) 3x5 0	len 46 turfs 42 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_front | len 19 turfs 15 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_front | len 4 turfs 1 behind 0 /obj/vw_held,/mob/vw_viewer
+sight 16 range	len 56 turfs 49 behind 7 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30,/obj/vw_behind
+sight 16 turf center	len 47 turfs 42 behind 0 /mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30
+sight 16 for locate	/obj/vw_held,/obj/vw_front | 
+sight 16 usr	view(2) len 29 turfs 25 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_front oview(2) len 27 turfs 25 behind 0 /obj/vw_front view("3x3") len 13 turfs 9 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_front
+sight 12 view	len 48 turfs 42 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30
+sight 12 oview	len 46 turfs 42 behind 0 /obj/vw_inv30,/obj/vw_front,/mob/vw_inv30
+sight 12 view(V,3) 3x5 0	len 48 turfs 42 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30 | len 20 turfs 15 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front | len 4 turfs 1 behind 0 /obj/vw_held,/mob/vw_viewer
+sight 12 range	len 56 turfs 49 behind 7 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30,/obj/vw_behind
+sight 12 turf center	len 47 turfs 42 behind 0 /mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30
+sight 12 for locate	/obj/vw_held,/obj/vw_inv30,/obj/vw_front | 
+sight 12 usr	view(2) len 31 turfs 25 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30 oview(2) len 29 turfs 25 behind 0 /obj/vw_inv30,/obj/vw_front,/mob/vw_inv30 view("3x3") len 14 turfs 9 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front
+sight 28 view	len 56 turfs 49 behind 7 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30,/obj/vw_behind
+sight 28 oview	len 54 turfs 49 behind 7 /obj/vw_inv30,/obj/vw_front,/mob/vw_inv30,/obj/vw_behind
+sight 28 view(V,3) 3x5 0	len 56 turfs 49 behind 7 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30,/obj/vw_behind | len 20 turfs 15 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front | len 4 turfs 1 behind 0 /obj/vw_held,/mob/vw_viewer
+sight 28 range	len 56 turfs 49 behind 7 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30,/obj/vw_behind
+sight 28 turf center	len 47 turfs 42 behind 0 /mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30
+sight 28 for locate	/obj/vw_held,/obj/vw_inv30,/obj/vw_front,/obj/vw_behind | the vw behind
+sight 28 usr	view(2) len 31 turfs 25 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30 oview(2) len 29 turfs 25 behind 0 /obj/vw_inv30,/obj/vw_front,/mob/vw_inv30 view("3x3") len 14 turfs 9 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front
+sight 513 view	len 0 turfs 0 behind 0 
+sight 513 oview	len 0 turfs 0 behind 0 
+sight 513 view(V,3) 3x5 0	len 0 turfs 0 behind 0  | len 0 turfs 0 behind 0  | len 0 turfs 0 behind 0 
+sight 513 range	len 56 turfs 49 behind 7 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30,/obj/vw_behind
+sight 513 turf center	len 47 turfs 42 behind 0 /mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30
+sight 513 for locate	 | 
+sight 513 usr	view(2) len 0 turfs 0 behind 0  oview(2) len 0 turfs 0 behind 0  view("3x3") len 0 turfs 0 behind 0 
+sight 520 view	len 55 turfs 49 behind 7 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/obj/vw_behind
+sight 520 oview	len 53 turfs 49 behind 7 /obj/vw_inv30,/obj/vw_front,/obj/vw_behind
+sight 520 view(V,3) 3x5 0	len 55 turfs 49 behind 7 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/obj/vw_behind | len 20 turfs 15 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front | len 4 turfs 1 behind 0 /obj/vw_held,/mob/vw_viewer
+sight 520 range	len 56 turfs 49 behind 7 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30,/obj/vw_behind
+sight 520 turf center	len 47 turfs 42 behind 0 /mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30
+sight 520 for locate	/obj/vw_held,/obj/vw_inv30,/obj/vw_front,/obj/vw_behind | the vw behind
+sight 520 usr	view(2) len 30 turfs 25 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front oview(2) len 28 turfs 25 behind 0 /obj/vw_inv30,/obj/vw_front view("3x3") len 14 turfs 9 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front
+see_invisible 30	view len 48 turfs 42 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30 range len 56 turfs 49 behind 7 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30,/obj/vw_behind
+see_invisible 101	view len 49 turfs 42 behind 0 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30,/obj/vw_inv101 range len 56 turfs 49 behind 7 /obj/vw_held,/mob/vw_viewer,/obj/vw_inv30,/obj/vw_front,/mob/vw_inv30,/obj/vw_behind
+in box sight 0	view len 3 turfs 0 behind 0 /obj/vw_held,/obj/vw_box,/mob/vw_viewer oview len 1 turfs 0 behind 0 /obj/vw_box
+in box sight 1	view len 1 turfs 0 behind 0 /obj/vw_box oview len 1 turfs 0 behind 0 /obj/vw_box
+in box sight 512	view len 3 turfs 0 behind 0 /obj/vw_held,/obj/vw_box,/mob/vw_viewer oview len 1 turfs 0 behind 0 /obj/vw_box
+no map sight 0	view len 2 turfs 0 behind 0 /obj/vw_held,/mob/vw_viewer oview len 0 turfs 0 behind 0 
+no map sight 1	view len 1 turfs 0 behind 0 /mob/vw_viewer oview len 0 turfs 0 behind 0 

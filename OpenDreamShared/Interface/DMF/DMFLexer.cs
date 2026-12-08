@@ -43,7 +43,24 @@ public sealed class DMFLexer(string source, bool urlDecode = false) {
 
     private bool AtEndOfSource => _currentSourceIndex >= source.Length;
 
+    /// <summary>A "?" came and its ":" did not yet</summary>
+    private bool _ternaryOpen;
+
+    /// <summary>The last token was a value</summary>
+    private bool _afterValue;
+
     public Token NextToken() {
+        bool afterValue = _afterValue;
+        var token = ReadToken(afterValue);
+        _afterValue = token.Type == TokenType.Value;
+        if (token.Type == TokenType.Ternary)
+            _ternaryOpen = true;
+        else if (token.Type == TokenType.Colon)
+            _ternaryOpen = false;
+        return token;
+    }
+
+    private Token ReadToken(bool afterValue) {
         char c = GetCurrent();
         bool afterEquals = _afterEquals;
         _afterEquals = false;
@@ -63,6 +80,7 @@ public sealed class DMFLexer(string source, bool urlDecode = false) {
                 _parsingAttributeName = true; // Still parsing an attribute name, the last one was actually an element name!
                 return new(TokenType.Period, c);
             case ';':
+            case '&' when urlDecode: // list2params() text, as winset() with a list
                 Advance();
                 _parsingAttributeName = true;
                 return new(TokenType.Semicolon, c);
@@ -104,8 +122,10 @@ public sealed class DMFLexer(string source, bool urlDecode = false) {
                 Advance();
                 return new(TokenType.Ternary, c);
             }
-            // If _parsingAttributeName is true, we're parsing ":[type].whatever"
-            case ':' when _parsingAttributeName == false: {
+            // If _parsingAttributeName is true, we're parsing ":[type].whatever". But a ":" just after the value of a
+            // ternary's statement is its else: "input.focus=true?map.focus=true:input.focus=true" (TGMC's Tab macro).
+            case ':' when _parsingAttributeName == false || (_ternaryOpen && afterValue): {
+                _parsingAttributeName = true;
                 Advance();
                 return new(TokenType.Colon, c);
             }
@@ -134,7 +154,7 @@ public sealed class DMFLexer(string source, bool urlDecode = false) {
                 var textBuilder = new StringBuilder();
                 textBuilder.Append(c);
 
-                while (!char.IsWhiteSpace(Advance()) && GetCurrent() is not ';' and not '=' and not '?' and not ':' && !(_parsingAttributeName && GetCurrent() == '.') && !AtEndOfSource)
+                while (!char.IsWhiteSpace(Advance()) && GetCurrent() is not ';' and not '=' and not '?' and not ':' && !(urlDecode && GetCurrent() == '&') && !(_parsingAttributeName && GetCurrent() == '.') && !AtEndOfSource)
                     textBuilder.Append(GetCurrent());
 
                 var text = textBuilder.ToString();

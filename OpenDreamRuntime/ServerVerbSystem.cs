@@ -134,7 +134,7 @@ public sealed partial class ServerVerbSystem : VerbSystem {
             return;
 
         // Send the new player a list of every verb
-        RaiseNetworkEvent(new AllVerbsEvent(_verbs), e.Session);
+        RaiseNetworkEvent(new AllVerbsEvent(new List<VerbInfo>(_verbs)), e.Session); // A copy: the event is sent later
     }
 
     public void RunRepeatingVerbs() {

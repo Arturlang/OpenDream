@@ -1,0 +1,4 @@
+// As tgstation.dme: the genesis call is the very first include
+#include "genesis_call.dme"
+#include "lib.dm"
+#include "case.dm"

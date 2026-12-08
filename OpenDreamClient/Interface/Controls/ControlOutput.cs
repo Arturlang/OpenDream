@@ -34,5 +34,11 @@ public sealed class ControlOutput(ControlDescriptor controlDescriptor, ControlWi
         msg.Pop();
 
         _textBox.AddMessage(msg);
+        RecentLines.Enqueue(msg.ToString());
+        while (RecentLines.Count > 20)
+            RecentLines.Dequeue();
     }
+
+    /// <summary>The last 20 lines as plain text, for bug reports (only when the user turns that on)</summary>
+    public readonly Queue<string> RecentLines = new();
 }

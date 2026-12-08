@@ -1,9 +1,10 @@
-// NOBYOND - implementation smoke test is not a BYOND parity test
+// Values from BYOND 516.1686 (passes there). missile() has no value: BYOND gives "missing expression" for its use.
 /proc/RunTest()
-	ASSERT(isnull(missile(/obj, locate(1, 1, 1), locate(1, 1, 1))))
+	missile(/obj, locate(1, 1, 1), locate(1, 1, 1))
 
 	var/savefile/save = new()
-	ASSERT(isnull(save.ImportText("/", "value = 1\n")))
+	ASSERT(save.ImportText("/", "value = 1\n") == 1)
+	ASSERT(save["value"] == 1)
 
 	var/vector/a = vector(1, 0)
 	var/vector/b = vector(0, 1)

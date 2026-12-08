@@ -32,6 +32,9 @@ public sealed partial class DreamResourceManager {
     public string RootPath { get; private set; } = default!;
     public DMFResource? InterfaceFile { get; private set; }
 
+    /// <summary>Savefiles are written in BYOND's binary format (cvar opendream.savefile_byond_format)</summary>
+    public bool SavefileByondFormat => _cfg.GetCVar(OpenDreamCVars.SavefileByondFormat);
+
     private DreamAczProvider _aczProvider = default!;
     private readonly List<DreamResource> _resourceCache = new();
     private readonly Dictionary<string, int> _resourcePathToId = new();
@@ -257,6 +260,15 @@ public sealed partial class DreamResourceManager {
         return resource;
     }
 
+    /// <summary>Data with a name and no file on disk ("[f]" gives the name), as a file read from a savefile</summary>
+    public DreamResource CreateNamedResource(byte[] data, string name, bool icon) {
+        int resourceId = _resourceCache.Count;
+        DreamResource resource = icon ? IconResource.Named(resourceId, data, name) : DreamResource.CacheCopy(resourceId, data, name);
+        _resourceCache.Add(resource);
+        _aczProvider.AddResource(resourceId, data);
+        return resource;
+    }
+
     /// <summary>
     /// fcopy_rsc() of a file: a cache entry with the file's name and its data now.
     /// Later changes to the file (fdel, text2file) do not change it, as in BYOND.
@@ -319,6 +331,19 @@ public sealed partial class DreamResourceManager {
         return hash;
     }
 
+    /// <summary>
+    /// A made icon with a new id now and its PNG made when first needed. Only for an icon found by its pixels
+    /// (<paramref name="pixelKey"/> not 0): equal icons then share the resource with no PNG compare.
+    /// </summary>
+    public IconResource CreateLazyIconResource(Image<Rgba32> texture, DMIParser.ParsedDMIDescription dmi, ulong pixelKey,
+        string description, Func<byte[]> encode) {
+        var resource = new IconResource(_resourceCache.Count, texture, dmi, encode);
+        _resourceCache.Add(resource);
+        _pixelsToGeneratedIcon[pixelKey] = (resource, texture, description);
+        _aczProvider.AddLazyResource(resource.Id, () => resource.ResourceData!, texture.Width * texture.Height);
+        return resource;
+    }
+
     /// <summary>A generated icon: as the other overload, and kept for <see cref="TryGetGeneratedIcon"/></summary>
     public IconResource CreateIconResource(byte[] data, Image<Rgba32> texture, DMIParser.ParsedDMIDescription dmi,
         ulong pixelKey, string description) {
@@ -377,7 +402,7 @@ public sealed partial class DreamResourceManager {
                 if (!info.Exists || info.Length < MsgResourceHash.MinCachedSize)
                     continue;
 
-                var data = File.ReadAllBytes(file);
+                var data = DreamResource.ReadFileShared(file);
                 hashes.Write(CryptoGenericHashBlake2B.Hash(MsgResourceHash.HashLength, data, ReadOnlySpan<byte>.Empty));
                 ids.Add(id);
                 sizes.Add(data.Length);
@@ -579,15 +604,20 @@ public sealed partial class DreamResourceManager {
     }
 
     /// <summary>Replaces a file's contents, as rust_g's file_write does</summary>
-    public bool SaveTextToFile(string filePath, string text) {
+    public bool SaveTextToFile(string filePath, string text) => SaveTextToFile(filePath, text, out _);
+
+    /// <param name="error">Why the write failed; null when it worked</param>
+    public bool SaveTextToFile(string filePath, string text, out string? error) {
         try {
             Directory.GetParent(filePath)?.Create();
             File.WriteAllText(filePath, text);
             FileChanged(filePath);
-        } catch (Exception) {
+        } catch (Exception e) {
+            error = e.Message;
             return false;
         }
 
+        error = null;
         return true;
     }
 
@@ -626,7 +656,7 @@ public sealed partial class DreamResourceManager {
             foreach (var file in Directory.EnumerateFiles(sourcePath, "*", SearchOption.AllDirectories)) {
                 var target = Path.Combine(destinationPath, Path.GetRelativePath(sourcePath, file));
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                File.Copy(file, target, true);
+                DreamResource.CopyFileShared(file, target);
                 FileChanged(target);
             }
 

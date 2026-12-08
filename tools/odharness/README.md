@@ -77,18 +77,40 @@ BYOND only (no OpenDream build), and a short animated capture of a running scene
 `scenes/fog` is the TGMC camera-fog prototype (soft reveal disks masked by server LOS markers; see its scene.dme).
 
 `--by-port N --dme FILE` runs a BYOND-only side copy with its own state keys, so an open scene keeps running
-(`stop scene-side` ends side copies).
+(`stop scene-side` ends side copies). `shot`/`film ... --scene --by-port N` act on that side copy.
 
 OD servers started by the harness listen on 127.0.0.1 only (no Windows Firewall prompt per exe path);
 `ODH_PUBLIC=1` in the environment lets other machines connect.
 
+A second player: `odh.py od-client <game> --second --username Player2 [--no-wait] [--scene] [--address IP]
+--cvar opendream.test_probe_dir=odprobeB_<slot>` (state `od_client2`, `out/od_client2.log`; `--scene` joins the
+scene server; another address than 127.0.0.1 needs the server started with `ODH_PUBLIC=1`). It gets the next free
+CEF cache and browse() file folder.
+
+A player's client: `odh.py od-client <game> --plain` (or `play ... --plain`) starts the client as play.bat does,
+with no cvar at all (no probe, no `debug_renderperf`; `--cvar` is dropped) and does not wait for a frame. `shot`
+and `film` still capture it. Use it to check that a bug is not hidden by the test cvars.
+
 `ODH_SLOT=N` (1, 2, ...) in the environment runs a second harness beside this one (another worktree of the
 repository): its own ports (+40 a slot) and client data folders. Each worktree has its own `state.json`.
+Slots 3-5 put the BYOND port of regress.py and parity runs in a Windows excluded TCP range: set `ODH_BY_PORT`
+(for example 26300) for a run that starts BYOND.
 
 Scenes live in `scenes/<name>/scene.dme`, are compiled by both compilers, run on their own ports
 (OD 26410, BYOND 26010) so a game can stay up, and land in `out/scene_<name>[_DEFINES].png`.
 Add `--scene` to shot/click/perf/windows to act on the scene engines. `mkdmi.py` makes solid-colour
 DMIs so scenes need no game assets.
+
+`python -I acz_check.py` (ODH_SLOT): made icons in the resource package (ACZ). A made icon's PNG is made when
+first needed; this starts scenes/lazyacz with the status host on, reads /manifest.txt and checks the hash of each
+made icon's file (about 1.5 s). Only a server with a Content.Client.zip beside it (a release: "hybrid ACZ") puts
+runtime files in the package; on a development build it prints SKIP. Run it with OD_ROOT=<copy of the build with
+any Content.Client.zip in bin/Content.Server>.
+
+Each OD server the harness starts gets a guard process (`odh.py logguard`): when the server's log passes
+`ODH_LOG_CAP_MB` (default 1024; 0 turns the guard off) it stops the server and writes a last line in the log.
+`python -I harness_check.py [failed_play] [logcap]` (ODH_SLOT, about 3 s) checks the harness itself: a failed
+`play` start stops its server (HARNESS-2); the guard stops scenes/logflood at 4 MB (HARNESS-6).
 
 ## Things that bite
 

@@ -100,6 +100,12 @@
   kind: source
   path: "/Shaders/srgbdecode.swsl"
 
+# Not a filter; scales the map picture to its control (zoom-mode "normal")
+- type: shader
+  id: sharp_scale
+  kind: source
+  path: "/Shaders/sharpscale.swsl"
+
 #unimplemented shaders point to empty.swsl and do nothing
 
 - type: shader
@@ -149,6 +155,17 @@
     y: -1
     size: 1
     offset: 0
+    shadow_color: "#00000080"
+
+# First pass of drop_shadow (not a BYOND filter type)
+- type: shader
+  id: drop_shadow_h
+  kind: source
+  path: "/Shaders/drop_shadow_h.swsl"
+  params:
+    x: 1
+    y: -1
+    size: 1
     shadow_color: "#00000080"
 
 - type: shader
@@ -217,3 +234,7 @@
     size: 0
     offset: 0
     flags: 0 
+- type: shader
+  id: maptext_outline
+  kind: source
+  path: "/Shaders/maptext_outline.swsl"

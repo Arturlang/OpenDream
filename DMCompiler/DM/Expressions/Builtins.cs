@@ -1,3 +1,4 @@
+using System.Linq;
 using DMCompiler.Bytecode;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
@@ -37,6 +38,9 @@ internal sealed class UnknownReference(Location location, string message) : DMEx
 // "abc[d]"
 internal sealed class StringFormat(Location location, string value, DMExpression[] expressions) : DMExpression(location) {
     public override DMComplexValueType ValType => DMValueType.Text;
+    public override bool HasSideEffects => expressions.Any(e => e.HasSideEffects);
+    public override bool ReadsOnlyLocals => expressions.All(e => e.ReadsOnlyLocals);
+    public override bool WritesLocals => expressions.Any(e => e.WritesLocals);
 
     public override void EmitPushValue(ExpressionContext ctx) {
         foreach (DMExpression expression in expressions) {
@@ -64,6 +68,7 @@ internal sealed class New(DMCompiler compiler, Location location, DMExpression e
     public override DreamPath? Path => expr.Path;
     public override bool PathIsFuzzy => Path == null;
     public override DMComplexValueType ValType => !expr.ValType.IsAnything ? expr.ValType : (Path?.GetAtomType(compiler) ?? DMValueType.Anything);
+    public override bool WritesLocals => expr.WritesLocals || arguments.WritesLocals;
 
     public override void EmitPushValue(ExpressionContext ctx) {
         var argumentInfo = arguments.EmitArguments(ctx, null);
@@ -79,6 +84,7 @@ internal sealed class NewPath(DMCompiler compiler, Location location, IConstantP
     Dictionary<string, object?>? variableOverrides, ArgumentList arguments) : DMExpression(location) {
     public override DreamPath? Path => (create is ConstantTypeReference typeReference) ? typeReference.Path : null;
     public override DMComplexValueType ValType => Path?.GetAtomType(compiler) ?? DMValueType.Anything;
+    public override bool WritesLocals => arguments.WritesLocals;
 
     public override void EmitPushValue(ExpressionContext ctx) {
         DMCallArgumentsType argumentsType;
@@ -383,6 +389,8 @@ internal sealed class AsTypeInferred(Location location, DMExpression expr, Dream
 
 // istype(x, y)
 internal sealed class IsType(Location location, DMExpression expr, DMExpression path) : DMExpression(location) {
+    public override bool HasSideEffects => expr.HasSideEffects || path.HasSideEffects;
+    public override bool WritesLocals => expr.WritesLocals || path.WritesLocals;
     public override DMComplexValueType ValType => DMValueType.Num;
 
     public override void EmitPushValue(ExpressionContext ctx) {
@@ -394,6 +402,8 @@ internal sealed class IsType(Location location, DMExpression expr, DMExpression 
 
 // istype(x)
 internal sealed class IsTypeInferred(Location location, DMExpression expr, DreamPath path) : DMExpression(location) {
+    public override bool HasSideEffects => expr.HasSideEffects;
+    public override bool WritesLocals => expr.WritesLocals;
     public override DMComplexValueType ValType => DMValueType.Num;
 
     public override void EmitPushValue(ExpressionContext ctx) {
@@ -411,6 +421,8 @@ internal sealed class IsTypeInferred(Location location, DMExpression expr, Dream
 
 // isnull(x)
 internal sealed class IsNull(Location location, DMExpression value) : DMExpression(location) {
+    public override bool HasSideEffects => value.HasSideEffects;
+    public override bool WritesLocals => value.WritesLocals;
     public override bool PathIsFuzzy => true;
     public override DMComplexValueType ValType => DMValueType.Num;
 
@@ -422,6 +434,8 @@ internal sealed class IsNull(Location location, DMExpression value) : DMExpressi
 
 // length(x)
 internal sealed class Length(Location location, DMExpression value) : DMExpression(location) {
+    public override bool HasSideEffects => value.HasSideEffects;
+    public override bool WritesLocals => value.WritesLocals;
     public override bool PathIsFuzzy => true;
     public override DMComplexValueType ValType => DMValueType.Num;
 
@@ -457,12 +471,16 @@ internal sealed class GetDir(Location location, DMExpression loc1, DMExpression 
 internal sealed class List : DMExpression {
     private readonly (DMExpression? Key, DMExpression Value)[] _values;
     private readonly bool _isAssociative;
+    private readonly bool _writesLocals;
+
+    public override bool WritesLocals => _writesLocals;
 
     public override bool PathIsFuzzy => true;
     public override DMComplexValueType ValType => DreamPath.List;
 
     public List(Location location, (DMExpression? Key, DMExpression Value)[] values) : base(location) {
         _values = values;
+        _writesLocals = values.Any(v => (v.Key?.WritesLocals ?? false) || v.Value.WritesLocals);
 
         _isAssociative = false;
         foreach (var value in values) {

@@ -39,10 +39,57 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     /// <summary>True when <see cref="RenderTarget"/> is the plane's own image, one tile larger than the view on each side</summary>
     public bool HasMargin => _temporaryRenderTarget == null;
 
+    /// <summary>True when the plane was drawn in this frame</summary>
+    public bool Drawn { get; private set; }
+
+    /// <summary>The plane has nothing to show: it is not drawn, and the map under it stays as it is</summary>
+    public bool SkippedEmpty { get; private set; }
+
     public void Clear() {
         Master = null;
         Sprites.Clear();
         _temporaryRenderTarget = null;
+        Drawn = false;
+        SkippedEmpty = false;
+    }
+
+    /// <summary>
+    /// No sprite and no relay draws on the plane, and its master makes nothing from a clear image: no filter, no colour
+    /// matrix (an offset can fill it), and a blend that leaves the map as it is under a clear image.
+    /// </summary>
+    private bool EmptyWithNoEffect() {
+        if (Sprites.Count > 0)
+            return false;
+        if (Master == null)
+            return true;
+        return Master.MainIcon?.Appearance?.Filters.Length is null or 0 &&
+               Master.ColorMatrixToApply.Equals(ColorMatrix.Identity) &&
+               Master.BlendMode is BlendMode.Default or BlendMode.Overlay or BlendMode.Add;
+    }
+
+    /// <summary>
+    /// The master's copy of the plane into its render target changes nothing: no filter, no colour, alpha or transform.
+    /// The copy un- and re-premultiplies (blendoverlay_premult), so it is exact for every texel with alpha; a texel
+    /// with colour and no alpha it makes clear. Default and overlay blends never make such a texel: the straight
+    /// blend scales colour by the source alpha and adds the source alpha, and premultiplied sources (relays,
+    /// KEEP_TOGETHER groups, maptext) pass the same shader. So with only those blends on the plane, drawing the
+    /// icons straight into the render target gives the same pixels, with no main image, margin and copy pass.
+    /// </summary>
+    private bool DrawsDirect() {
+        if (_temporaryRenderTarget == null || Master == null || !Enabled)
+            return false;
+        if (Master.MainIcon?.Appearance?.Filters.Length is > 0 && !Master.NoFilters)
+            return false;
+        if (!Master.ColorMatrixToApply.Equals(ColorMatrix.Identity) || Master.AlphaToApply != 1f ||
+            Master.ColorToApply != Color.White || DreamViewOverlay.TransformsPlane(Master))
+            return false;
+
+        foreach (var sprite in Sprites) {
+            if (sprite.BlendMode is not (BlendMode.Default or BlendMode.Overlay))
+                return false;
+        }
+
+        return true;
     }
 
     public void Dispose() {
@@ -71,13 +118,50 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     /// Clears this plane's render target, then draws all the plane's icons onto it
     /// </summary>
     public void Draw(DreamViewOverlay overlay, DrawingHandleWorld handle, Box2 worldAABB) {
+        if (Drawn)
+            return;
+
+        Drawn = true;
+        DreamViewOverlay.PerfPlanesDrawn++;
+        if (Sprites.Count == 0) {
+            DreamViewOverlay.PerfEmptyPlanes++;
+            if (Master != null && (Master.MainIcon?.Appearance?.Filters.Length > 0 || !Master.ColorMatrixToApply.Equals(ColorMatrix.Identity)))
+                DreamViewOverlay.PerfEmptyPlanesFx++;
+        }
+
+        // TGMC: 32 of 66 planes are empty. Each cost a clear and a draw of the plane, the master's copy and the composite.
+        if (EmptyWithNoEffect()) {
+            SkippedEmpty = true;
+            // A reader of the master's render_target gets a clear image
+            if (_temporaryRenderTarget != null) {
+                handle.RenderInRenderTarget(_temporaryRenderTarget, () => { }, new Color());
+                if (Master?.RenderTarget != null) {
+                    overlay.NoteRenderTargetFilled(Master.RenderTarget, _temporaryRenderTarget);
+                    overlay.NoteRenderTargetClear(Master.RenderTarget);
+                }
+            }
+
+            return;
+        }
+
+        // The render targets this plane reads are drawn first, also those of higher planes (/tg/ relays its
+        // overlay lighting plane 21 to plane 12). Else the read gets the pool's texture with an old image.
+        if (Enabled)
+            overlay.DrawRenderSourcesOf(this, handle, worldAABB);
+
+        // A master that copies the plane unchanged: the icons go straight into its render target, with no margin
+        var direct = DrawsDirect();
+        if (direct)
+            DreamViewOverlay.PerfDirectPlanes++;
+        var target = direct ? _temporaryRenderTarget! : mainRenderTarget;
+
         // Draw all icons
-        handle.RenderInRenderTarget(mainRenderTarget, () => {
+        handle.RenderInRenderTarget(target, () => {
             if (!Enabled) // Inside the RenderInRenderTarget() to ensure it gets cleared
                 return;
 
             // The image starts one tile left of and below the view (the margin)
-            var positionOffset = -worldAABB.BottomLeft + Vector2.One;
+            var positionOffset = -worldAABB.BottomLeft + (direct ? Vector2.Zero : Vector2.One);
             // Shuttles hide the host under them on every plane: the host's world sprites sort first, then erase
             var erase = overlay.HasGridFootprints;
             var hostDrawn = false;
@@ -85,7 +169,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 if (erase) {
                     if (sprite.IsScreen || sprite.GridRank > 0) {
                         if (hostDrawn)
-                            overlay.EraseUnderGrids(handle, mainRenderTarget.Size, positionOffset);
+                            overlay.EraseUnderGrids(handle, target.Size, positionOffset);
                         erase = false;
                     } else {
                         hostDrawn = true;
@@ -97,17 +181,21 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                     if (!overlay.RenderSourceLookup.TryGetValue(sprite.RenderSource!, out var renderSourceTexture))
                         continue;
 
+                    overlay.NoteRenderSourceRead(sprite.RenderSource!);
                     sprite.TextureOverride = renderSourceTexture.Texture;
                 }
 
-                overlay.DrawIcon(handle, mainRenderTarget.Size, sprite, positionOffset);
+                overlay.DrawIcon(handle, target.Size, sprite, positionOffset);
             }
 
             if (erase && hostDrawn)
-                overlay.EraseUnderGrids(handle, mainRenderTarget.Size, positionOffset);
+                overlay.EraseUnderGrids(handle, target.Size, positionOffset);
         }, new Color());
 
-        if (_temporaryRenderTarget != null) {
+        if (direct) {
+            if (Master?.RenderTarget != null)
+                overlay.NoteRenderTargetFilled(Master.RenderTarget, _temporaryRenderTarget!);
+        } else if (_temporaryRenderTarget != null) {
             // Draw again, but with the color applied
             Texture? texture = null;
             var transformed = false;
@@ -133,6 +221,8 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                     : DreamViewOverlay.CreateRenderTargetFlipMatrix(_temporaryRenderTarget.Size, offset));
                 handle.DrawTextureRect(texture, new Box2(Vector2.Zero, texture.Size), Color.ToSrgb(Master.ColorToApply));
             }, new Color());
+            if (Master?.RenderTarget != null)
+                overlay.NoteRenderTargetFilled(Master.RenderTarget, _temporaryRenderTarget);
         }
     }
 
@@ -182,6 +272,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 continue;
             }
 
+            DreamViewOverlay.PerfMouseMapSprites++;
             if (stats != null) {
                 stats.Registered++;
                 stats.CountPlane(planeIndex);
@@ -220,9 +311,19 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             Matrix3x2? gridPixels = sprite.GridToView is { } toView
                 ? DreamViewOverlay.GridPixelMatrix(toView, -worldAABB.BottomLeft, overlay.IconSize)
                 : null;
-            handle.SetTransform(DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, pos, textureSize, renderTargetSize, pivot, gridPixels));
-            // Pre-encode: the readback compares raw bytes against MouseMapLookup keys
-            handle.DrawTextureRect(texture, new Box2(Vector2.Zero, textureSize), Color.ToSrgb(targetColor));
+            // A stretched "a to b" screen_loc is one sprite with a repeat count: each tile takes clicks, as each is
+            // drawn (TGMC's storage slots are one "4:16,2:16 to 9:16,2:16" object; only its first slot took clicks)
+            for (int tileX = 0; tileX < sprite.RepeatX; tileX++) {
+                for (int tileY = 0; tileY < sprite.RepeatY; tileY++) {
+                    var tilePos = pos + new Vector2(textureSize.X * tileX, textureSize.Y * tileY);
+                    var drawMatrix = DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, tilePos, textureSize, renderTargetSize, pivot, gridPixels);
+                    handle.SetTransform(drawMatrix);
+                    if (Matrix3x2.Invert(drawMatrix, out var fromMouseMap))
+                        overlay.MouseMapBoxes.Add(new(sprite.ClickUid, sprite.IsScreen, fromMouseMap, textureSize));
+                    // Pre-encode: the readback compares raw bytes against MouseMapLookup keys
+                    handle.DrawTextureRect(texture, new Box2(Vector2.Zero, textureSize), Color.ToSrgb(targetColor));
+                }
+            }
         }
     }
 }

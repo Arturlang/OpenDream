@@ -2,7 +2,7 @@
 // top first) on a floor, so the menu reads: pear, plum, banana, floor. Each takes the verbs Alpha, Another,
 // Beta and Gamma. drive.py writes go.txt with a step number before it opens the menu; a verb that runs notes
 // "N call=<verb> <target>" in events_<engine>.txt.
-// The Any macro notes "N key=<key>" for each key the game gets (W, A, S, D go to the game with a menu open).
+// The Any macro notes "N key=<key>" for each key the game gets, the T macro "N key=Tmacro".
 #ifdef OPENDREAM
 #define ENGINE "od"
 #else
@@ -38,6 +38,8 @@ var/global/step = 0
 	..()
 	loc = locate(4, 4, 1)
 	fdel("events_[ENGINE].txt")
+	// A go.txt of a stopped run would start a step nobody asked for
+	fdel("go.txt")
 	var/obj/thing/T = new(locate(5, 4, 1))
 	T.name = "pear"
 	T.layer = 5
@@ -81,3 +83,8 @@ var/global/step = 0
 	set instant = TRUE
 	set hidden = TRUE
 	note("[step] key=[_key]")
+
+// Draw at 60, not at world.fps (10): the OD probe takes one command a frame and each step sends several. The case
+// was made when OD clients drew at the display's rate; key and menu handling do not depend on the frame rate.
+/client
+	fps = 60

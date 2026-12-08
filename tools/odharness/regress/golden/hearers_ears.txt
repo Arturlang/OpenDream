@@ -1,0 +1,21 @@
+round 1 hearers ears	3
+round 1 viewers ears	3
+round 1 view ears	3
+round 1 hearers of mob	3
+round 1 ohearers ears	2
+round 1 after unassign	0
+round 2 hearers ears	3
+round 2 viewers ears	3
+round 2 view ears	3
+round 2 hearers of mob	3
+round 2 ohearers ears	2
+round 2 after unassign	0
+round 3 hearers ears	3
+round 3 viewers ears	3
+round 3 view ears	3
+round 3 hearers of mob	3
+round 3 ohearers ears	2
+round 3 after unassign	0
+next tick hearers ears	3
+moved speaker hearers ears	3
+near ear after move	1

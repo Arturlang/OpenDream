@@ -34,6 +34,9 @@ public sealed partial class ControlWindow : InterfaceControl {
     private PanelContainer _menuContainer = default!;
     private LayoutContainer _canvas = default!;
 
+    /// <summary>The window's inside, where its controls are placed (px)</summary>
+    public Vector2i CanvasPixelSize => _canvas.PixelSize;
+
     private (OSWindow? osWindow, IClydeWindow? clydeWindow) _myWindow;
 
     /// The skin size last pushed to the OS window, so a size the user dragged to is not
@@ -42,6 +45,9 @@ public sealed partial class ControlWindow : InterfaceControl {
     private bool _wasVisible;
 
     private string _currentStatus = string.Empty;
+
+    /// <summary>The window whose child or tab control shows this pane, if any. Status text goes up to it.</summary>
+    public ControlWindow? HostWindow { get; set; }
 
     public ControlWindow(WindowDescriptor windowDescriptor) : base(windowDescriptor, null) {
         IoCManager.InjectDependencies(this);
@@ -87,6 +93,9 @@ public sealed partial class ControlWindow : InterfaceControl {
         if(UIElement.Parent is not null)
             UIElement.Orphan();
         window.Children.Add(UIElement);
+        // The contents fill the OS window. A size set before the window was made fixed them: when the window
+        // grew (TGMC's say box going to 2 lines) the contents kept the old size in its middle.
+        LetParentControlSizeWindow();
 
         if (ControlDescriptor.Size.X == 0)
             window.SetWidth = window.MaxWidth;
@@ -255,7 +264,10 @@ public sealed partial class ControlWindow : InterfaceControl {
         }
 
         if (osWindow != null) osWindow.Title = Title;
-        else if (clydeWindow != null) clydeWindow.Title = Title;
+        // The main window's title ends with the build's commit: a bug report then says which code it is against
+        else if (clydeWindow != null) clydeWindow.Title = string.IsNullOrWhiteSpace(Title)
+            ? $"OpenDream {OpenDreamShared.BuildInfo.Commit}"
+            : $"{Title} - OpenDream {OpenDreamShared.BuildInfo.Commit}";
 
         WindowRoot? root = null;
         if (osWindow?.Window != null)
@@ -445,6 +457,10 @@ public sealed partial class ControlWindow : InterfaceControl {
                     UIElement.SetSize = size.Vector;
 
                 if (_myWindow.osWindow is {ClydeWindow: not null}) {
+                    // The window's contents take the new size too. Before, only the OS window grew: the contents
+                    // kept the old size in its middle (TGMC's say box going to 2 lines: text 20 px down, cut off).
+                    (_myWindow.osWindow.SetWidth, _myWindow.osWindow.SetHeight) = (size.X, size.Y);
+                    _appliedSize = (Vector2i)size.Vector;
                     var osSize = new DMFPropertySize(value);
                     var uiScale = _myWindow.osWindow.UIScale;
                     osSize.X = (int)(osSize.X * uiScale); // TODO: RT should probably do this itself
@@ -461,7 +477,10 @@ public sealed partial class ControlWindow : InterfaceControl {
         base.SetProperty(property, value, manualWinset);
     }
 
-    // TODO: This needs to bubble up through to parent windows
+    /// <summary>
+    /// The status text (the name of the atom under the mouse) changed. A window with no on-status command passes it
+    /// up to the window it is a pane of: /tg/'s map is in pane map_screen, and mapwindow's on-status fills its status bar.
+    /// </summary>
     public void SetStatus(string status) {
         if (_currentStatus == status)
             return;
@@ -469,8 +488,11 @@ public sealed partial class ControlWindow : InterfaceControl {
         _currentStatus = status;
 
         var onStatusCommand = WindowDescriptor.OnStatus.AsRaw();
-        if (string.IsNullOrWhiteSpace(onStatusCommand))
+        if (string.IsNullOrWhiteSpace(onStatusCommand)) {
+            if (HostWindow != null && HostWindow != this)
+                HostWindow.SetStatus(status);
             return;
+        }
 
         onStatusCommand = onStatusCommand.Replace("[[*]]", new DMFPropertyString(status).AsArg());
         InterfaceManager.RunCommand(onStatusCommand);

@@ -1,84 +1,34 @@
-// Taken from the godot-demo-projects repo.
-//                              GODOT ENGINE
-//                      http://www.godotengine.org
-//
-// ************************************************************************
-//
-// Copyright (c) 2007-2016 Juan Linietsky, Ariel Manzur.
-//
-// Permission is hereby granted, free of charge, to any person obtaining
-// a copy of this software and associated documentation files (the
-// "Software"), to deal in the Software without restriction, including
-// without limitation the rights to use, copy, modify, merge, publish,
-// distribute, sublicense, and/or sell copies of the Software, and to
-// permit persons to whom the Software is furnished to do so, subject to
-// the following conditions:
-//
-// The above copyright notice and this permission notice shall be
-// included in all copies or substantial portions of the Software.
-//
-// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
-// EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-// MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
-// IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-// CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
-// TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
-// SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-//
-//************************************************************************
-
 blend_mode none;
 light_mode unshaded;
 
-//shader_type canvas_item;
-uniform highp float size; // = 2.0;
-// TODO: implement that hint_color thingy.
-//uniform vec4 color: hint_color;
-uniform highp vec4 color; // =vec4(1.0,0.0,0.0,0.33);
+// One pixel of outline. An outline of size N is N passes (DreamIcon), as BYOND builds it: with a half alpha colour,
+// size 2 gives 0.75 next to the image and 0.5 one pixel out (scenes/outlines).
+uniform highp float size; // unused: one pass is one pixel
+uniform highp vec4 color;
+
+highp float alphaAt(highp vec2 ps, highp float x, highp float y) {
+	return texture2D(TEXTURE, UV + vec2(x, y) * ps).a;
+}
+
+// Alpha at one pixel along a diagonal, bilinear between the four texels (0.293 and 0.707 of a pixel)
+highp float diagonal(highp vec2 ps, highp float x, highp float y) {
+	return 0.0858 * alphaAt(ps, 0.0, 0.0) + 0.2071 * (alphaAt(ps, x, 0.0) + alphaAt(ps, 0.0, y)) + 0.5 * alphaAt(ps, x, y);
+}
 
 void fragment() {
 	highp vec4 col = zTexture(UV);
 	highp vec2 ps = TEXTURE_PIXEL_SIZE;
-	highp float a;
-	highp float maxa = col.a;
-	highp float mina = col.a;
 
-	// note: these bypass zTexture because only alpha is queried.
-	a = texture2D(TEXTURE, UV + vec2(0.0, -size)*ps).a;
-	maxa = max(a, maxa);
-	mina = min(a, mina);
+	// The outline's cover is the sum of the alpha here and one pixel away in eight directions, not more than 1.
+	// BYOND (scenes/outlines): a pixel next to an edge is full, one diagonal to a corner is half, and next to
+	// faint pixels (a drop shadow's tail) the outline is faint. A full outline at any visible pixel, as before,
+	// drew a wide hard ring around shadows and soft sprite edges.
+	highp float cover = col.a
+		+ alphaAt(ps, 1.0, 0.0) + alphaAt(ps, -1.0, 0.0) + alphaAt(ps, 0.0, 1.0) + alphaAt(ps, 0.0, -1.0)
+		+ diagonal(ps, 1.0, 1.0) + diagonal(ps, -1.0, 1.0) + diagonal(ps, 1.0, -1.0) + diagonal(ps, -1.0, -1.0);
+	highp float outline_alpha = min(cover, 1.0) * color.a;
 
-    a = texture2D(TEXTURE, UV + vec2(-size, -size)*ps).a;
-    maxa = max(a, maxa);
-    mina = min(a, mina);
-
-	a = texture2D(TEXTURE, UV + vec2(0.0, size)*ps).a;
-	maxa = max(a, maxa);
-	mina = min(a, mina);
-
-    a = texture2D(TEXTURE, UV + vec2(size, -size)*ps).a;
-    maxa = max(a, maxa);
-    mina = min(a, mina);
-
-	a = texture2D(TEXTURE, UV + vec2(-size,0.0)*ps).a;
-	maxa = max(a, maxa);
-	mina = min(a, mina);
-
-    a = texture2D(TEXTURE, UV + vec2(-size, size)*ps).a;
-    maxa = max(a, maxa);
-    mina = min(a, mina);
-
-	a = texture2D(TEXTURE, UV + vec2(size, 0.0)*ps).a;
-	maxa = max(a, maxa);
-	mina = min(a, mina);
-
-    a = texture2D(TEXTURE, UV + vec2(size, size)*ps).a;
-    maxa = max(a, maxa);
-    mina = min(a, mina);
-
-	// A pixel next to any visible pixel (alpha of at least one step of 255) gets the whole outline.
-	// The image goes over the outline, so a soft edge, such as from a blur, shows the outline through it.
-	highp float outline_alpha = maxa >= 0.5 / 255.0 ? color.a : 0.0;
+	// The image goes over the outline
 	highp float alpha = col.a + outline_alpha * (1.0 - col.a);
 	COLOR = alpha > 0.0
 		? vec4((col.rgb * col.a + color.rgb * outline_alpha * (1.0 - col.a)) / alpha, alpha)

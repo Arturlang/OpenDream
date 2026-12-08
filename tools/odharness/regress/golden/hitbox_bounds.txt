@@ -1,0 +1,45 @@
+turf_entered	5,5 hb
+at 5,5 loc	5,5 step 0,0
+at 5,5 locs	4,4 5,4 6,4 4,5 5,5 6,5 4,6 5,6 6,6
+at 5,5 bounds	4,4 5,4 6,4 4,5 5,5 6,5 4,6 5,6 6,6 hb@5,5
+at 5,5 obounds	4,4 5,4 6,4 4,5 5,5 6,5 4,6 5,6 6,6
+at 5,5 in contents of	4,4 5,4 6,4 4,5 5,5 6,5 4,6 5,6 6,6
+at 5,5 step from 5,8 dir 2	1 now 5,7
+at 5,5 step from 5,2 dir 1	1 now 5,3
+at 5,5 step from 8,5 dir 8	1 now 7,5
+at 5,5 step from 2,5 dir 4	1 now 3,5
+at 5,5 step from 7,8 dir 2	1 now 7,7
+at 5,5 step from 8,7 dir 8	1 now 7,7
+at 5,5 inside step east	1 now 6,5
+uncrossed	hb by walker at 7,5
+at 5,5 inside step east again	1 now 7,5
+turf_exited	5,5 hb
+turf_entered	6,5 hb
+forceMove 6,5 loc	6,5 step 0,0
+forceMove 6,5 locs	5,4 6,4 7,4 5,5 6,5 7,5 5,6 6,6 7,6
+forceMove 6,5 bounds	5,4 6,4 7,4 5,5 6,5 7,5 5,6 6,6 7,6 hb@6,5
+forceMove 6,5 obounds	5,4 6,4 7,4 5,5 6,5 7,5 5,6 6,6 7,6
+forceMove 6,5 in contents of	5,4 6,4 7,4 5,5 6,5 7,5 5,6 6,6 7,6
+loc 5,5 loc	5,5 step 0,0
+loc 5,5 locs	4,4 5,4 6,4 4,5 5,5 6,5 4,6 5,6 6,6
+loc 5,5 bounds	4,4 5,4 6,4 4,5 5,5 6,5 4,6 5,6 6,6 hb@5,5
+loc 5,5 obounds	4,4 5,4 6,4 4,5 5,5 6,5 4,6 5,6 6,6
+loc 5,5 in contents of	4,4 5,4 6,4 4,5 5,5 6,5 4,6 5,6 6,6
+bounds 64 wide loc	5,5 step 0,0
+bounds 64 wide locs	5,4 6,4 5,5 6,5 5,6 6,6
+bounds 64 wide bounds	5,4 6,4 5,5 6,5 5,6 6,6 hb@5,5
+bounds 64 wide obounds	5,4 6,4 5,5 6,5 5,6 6,6
+bounds 64 wide in contents of	5,4 6,4 5,5 6,5 5,6 6,6
+nullspace loc	 locs 0
+medium 5,5 loc	5,5 step 0,0
+medium 5,5 locs	5,4 6,4 5,5 6,5
+medium 5,5 bounds	5,4 6,4 5,5 6,5 hbm@5,5
+medium 5,5 obounds	5,4 6,4 5,5 6,5
+medium 5,5 in contents of	5,4 6,4 5,5 6,5
+turf_exited	5,5 hbm
+turf_entered	4,4 hbm
+medium 4,4 loc	4,4 step 0,0
+medium 4,4 locs	4,3 5,3 4,4 5,4
+medium 4,4 bounds	4,3 5,3 4,4 5,4 hbm@4,4
+medium 4,4 obounds	4,3 5,3 4,4 5,4
+medium 4,4 in contents of	4,3 5,3 4,4 5,4

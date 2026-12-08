@@ -59,6 +59,20 @@ STEPS = {
     30: ("te {DOWN}{ENTER}", "prefix of two verbs, Space, Down, Enter"),
     31: ("te  ", "prefix of two verbs, Space twice"),
     32: ("t{TAB}{TAB}", "one letter, Tab twice"),
+    # The completion list (the user's word, not recorded on BYOND: a popup window there)
+    33: ("te {DOWN}{DOWN}{ENTER}", "list: Down twice, Enter picks the second"),
+    34: ("te{TAB}{UP}{TAB}", "list after Tab: Up goes to the last, Tab picks"),
+    35: ("te o", "list: typing narrows it"),
+    36: ("te {ESC}", "list: Esc closes it, the text stays"),
+    37: ("poke b i{DOWN}{ENTER}", "argument list: narrowed, Down, Enter picks"),
+    38: ("te {CLICK1}", "list: a click on the second entry picks it"),
+    39: ("ec{TAB}", "a verb with one match: no list"),
+    # History (T45, the user's word, not recorded on BYOND)
+    40: ("look{ENTER}{UP}", "history: Up shows the line entered last"),
+    41: ("look{ENTER}sample{ENTER}{UP}{UP}", "history: Up twice"),
+    42: ("look{ENTER}xy{UP}{DOWN}", "history: Up, Down gives back the line being typed"),
+    43: ("look{ENTER}te {UP}", "history and list: with the list open Up moves in the list"),
+    44: ("te {DOWN}{CLICK1}", "list: the first highlighted, a click on the second picks the second"),
 }
 
 # Arrow keys go through hold (SendKeys sends them without the extended-key flag)
@@ -96,8 +110,9 @@ def wait_for(fn, timeout, step=0.05):
     return None
 
 
-def notes(n):
-    return [m.group(1) for m in re.finditer(rf"^{n} (.*)$", events(), re.M)]
+def notes(n, since=0):
+    """The scene's notes of step n, from character `since` of the events file on (the part this step wrote)"""
+    return [m.group(1) for m in re.finditer(rf"^{n} (.*)$", events()[since:], re.M)]
 
 
 def other_windows():
@@ -124,8 +139,18 @@ probe = Probe("odprobe") if ENGINE == "od" else None
 
 
 def send(keys):
-    for part in re.split(r"(\{(?:UP|DOWN|LEFT|RIGHT)\})", keys):
+    for part in re.split(r"(\{(?:UP|DOWN|LEFT|RIGHT|CLICK\d)\})", keys):
         if not part:
+            continue
+        if part.startswith("{CLICK"):
+            # A left click on an entry of the completion list (OD: through the input manager as an OS button)
+            if ENGINE != "od":
+                fail("no list clicks on BYOND")
+            row = int(part[6:-1])
+            rows = probe.send("completion").get("rows_y") or []
+            if row >= len(rows):
+                sys.exit(f"no list row {row}: {rows}")
+            probe.send("mouseat", "completion", 20, rows[row], "left")
             continue
         if ENGINE == "od":
             try:
@@ -141,11 +166,11 @@ def send(keys):
             fail(f"key {part!r} refused: {out.strip()[-300:]}")
 
 
-def settle(n, quiet=0.6, limit=4):
+def settle(n, start, quiet=0.6, limit=4):
     """Wait until the scene notes nothing new for a while"""
     t0, last, since = time.time(), None, time.time()
     while time.time() - t0 < limit:
-        cur = len(notes(n))
+        cur = len(notes(n, start))
         if cur != last:
             last, since = cur, time.time()
         elif time.time() - since >= quiet:
@@ -162,20 +187,29 @@ if ENGINE != "od":
     shots.mkdir()
 for n in sorted(ONLY) if ONLY else list(STEPS):
     keys, what = STEPS[n]
+    # Only notes written after go.txt count: an "N ready" already in the file (a go.txt left by a stopped run, read
+    # at login) let the keys go before the scene changed its step, and the verb was noted under the step before
+    start = len(events())
     # Written whole and then renamed: the scene must not read a half-written file
     (HERE / "go.tmp").write_text(str(n), "utf-8")
     (HERE / "go.tmp").replace(HERE / "go.txt")
-    if not wait_for(lambda: f"{n} ready" in events(), 5):
+    if not wait_for(lambda: "ready" in notes(n, start), 5):
         sys.exit(f"step {n}: the scene did not take go.txt")
     time.sleep(0.2)
     if ENGINE != "od":
         byond_in_front()
     send(keys)
-    settle(n)
-    texts = [json.loads(x[5:]) for x in notes(n) if x.startswith("text=")]
-    calls = [x[5:] for x in notes(n) if x.startswith("call=")]
+    settle(n, start)
+    texts = [json.loads(x[5:]) for x in notes(n, start) if x.startswith("text=")]
+    calls = [x[5:] for x in notes(n, start) if x.startswith("call=")]
     print(f"{n} text={json.dumps(texts[-1] if texts else '')}", flush=True)
     print(f"{n} calls={json.dumps(calls)}", flush=True)
+    if ENGINE == "od":
+        try:
+            shown = probe.send("completion")
+        except ProbeError as e:
+            shown = {"items": [f"probe: {e}"]}
+        print(f"{n} list={json.dumps([shown.get('items') or [], shown.get('hilite', -1)])}", flush=True)
     wins = other_windows()
     if wins is not None:
         print(f"{n} windows={json.dumps(wins)}", flush=True)

@@ -66,6 +66,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
     [ViewVariables] public int MouseOverPointer = MutableAppearance.Default.MouseOverPointer;
     [ViewVariables] public int MouseDropPointer = MutableAppearance.Default.MouseDropPointer;
     [ViewVariables] public VisFlags VisFlags = MutableAppearance.Default.VisFlags;
+    [ViewVariables] public int AnimateMovement = MutableAppearance.Default.AnimateMovement;
 
     /// <summary> The Transform property of this appearance, in [a,d,b,e,c,f] order</summary>
     [ViewVariables] public readonly float[] Transform = MutableAppearance.Default.Transform;
@@ -86,7 +87,11 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
     [NonSerialized] private List<uint>? _overlayIDs;
     [NonSerialized] private List<uint>? _underlayIDs;
 
-    public ImmutableAppearance(MutableAppearance appearance, SharedAppearanceSystem? serverAppearanceSystem) {
+    /// <param name="listsFrom">An appearance whose overlays, underlays, vis_contents and verbs are the same as these:
+    /// its arrays are shared, not copied (client animation frames)</param>
+    /// <param name="sameFilters">The filters too are the same as those of <paramref name="listsFrom"/></param>
+    public ImmutableAppearance(MutableAppearance appearance, SharedAppearanceSystem? serverAppearanceSystem,
+        ImmutableAppearance? listsFrom = null, bool sameFilters = false) {
         _appearanceSystem = serverAppearanceSystem;
 
         Name = appearance.Name;
@@ -121,13 +126,14 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         MouseOverPointer = appearance.MouseOverPointer;
         MouseDropPointer = appearance.MouseDropPointer;
         VisFlags = appearance.VisFlags;
+        AnimateMovement = appearance.AnimateMovement;
 
-        Overlays = appearance.Overlays.ToArray();
-        Underlays = appearance.Underlays.ToArray();
+        Overlays = listsFrom?.Overlays ?? appearance.Overlays.ToArray();
+        Underlays = listsFrom?.Underlays ?? appearance.Underlays.ToArray();
 
-        VisContents = appearance.VisContents.ToArray();
-        Filters = appearance.Filters.ToArray();
-        Verbs = appearance.Verbs.ToArray();
+        VisContents = listsFrom?.VisContents ?? appearance.VisContents.ToArray();
+        Filters = sameFilters && listsFrom != null ? listsFrom.Filters : appearance.Filters.ToArray();
+        Verbs = listsFrom?.Verbs ?? appearance.Verbs.ToArray();
         Override = appearance.Override;
 
         if (appearance.Transform != MutableAppearance.Default.Transform) {
@@ -153,6 +159,43 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
 
         _overlayIDs = null;
         _underlayIDs = null;
+    }
+
+    /// <summary>
+    /// Client, before <see cref="ResolveOverlays"/>: true if an overlay or underlay is in neither table (the
+    /// appearance must wait for it).
+    /// </summary>
+    public bool HasUnknownOverlay(Dictionary<uint, ImmutableAppearance> known, Dictionary<uint, ImmutableAppearance> alsoKnown, out uint missing) {
+        missing = 0;
+        if (_overlayIDs is not null) {
+            foreach (var id in _overlayIDs) {
+                if (known.ContainsKey(id) || alsoKnown.ContainsKey(id))
+                    continue;
+                missing = id;
+                return true;
+            }
+        }
+
+        if (_underlayIDs is not null) {
+            foreach (var id in _underlayIDs) {
+                if (known.ContainsKey(id) || alsoKnown.ContainsKey(id))
+                    continue;
+                missing = id;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Client, before <see cref="ResolveOverlays"/>: the ids of the overlays and underlays</summary>
+    public IEnumerable<uint> UnresolvedOverlayIds() {
+        if (_overlayIDs is not null)
+            foreach (var id in _overlayIDs)
+                yield return id;
+        if (_underlayIDs is not null)
+            foreach (var id in _underlayIDs)
+                yield return id;
     }
 
     public override bool Equals(object? obj) => obj is ImmutableAppearance immutable && Equals(immutable);
@@ -197,6 +240,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         if (immutableAppearance.MouseOverPointer != MouseOverPointer) return false;
         if (immutableAppearance.MouseDropPointer != MouseDropPointer) return false;
         if (immutableAppearance.VisFlags != VisFlags) return false;
+        if (immutableAppearance.AnimateMovement != AnimateMovement) return false;
 
         for (int i = 0; i < Filters.Length; i++) {
             if (immutableAppearance.Filters[i] != Filters[i]) return false;
@@ -220,6 +264,77 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
 
         for (int i = 0; i < 6; i++) {
             if (!immutableAppearance.Transform[i].Equals(Transform[i])) return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The same test as <see cref="Equals(ImmutableAppearance?)"/>, against a mutable appearance: the server can find
+    /// an appearance it has before it makes a new one (most appearance changes give one it has).
+    /// </summary>
+    public bool EqualsMutable(MutableAppearance appearance) {
+        if (appearance.Name != Name) return false;
+        if (appearance.Desc != Desc) return false;
+        if (appearance.Icon != Icon) return false;
+        if (appearance.IconState != IconState) return false;
+        if (appearance.Direction != Direction) return false;
+        if (appearance.InheritsDirection != InheritsDirection) return false;
+        if (appearance.DirAssigned != DirAssigned) return false;
+        if (appearance.PixelOffset != PixelOffset) return false;
+        if (appearance.PixelOffset2 != PixelOffset2) return false;
+        if (appearance.IconOffset != IconOffset) return false;
+        if (appearance.Color != Color) return false;
+        if (appearance.Alpha != Alpha) return false;
+        if (!appearance.GlideSize.Equals(GlideSize)) return false;
+        if (!appearance.ColorMatrix.Equals(ColorMatrix)) return false;
+        if (!appearance.Layer.Equals(Layer)) return false;
+        if (appearance.Plane != Plane) return false;
+        if (appearance.RenderSource != RenderSource) return false;
+        if (appearance.RenderTarget != RenderTarget) return false;
+        if (appearance.BlendMode != BlendMode) return false;
+        if (appearance.AppearanceFlags != AppearanceFlags) return false;
+        if (appearance.Invisibility != Invisibility) return false;
+        if (appearance.Opacity != Opacity) return false;
+        if (appearance.MouseOpacity != MouseOpacity) return false;
+        if (appearance.Overlays.Count != Overlays.Length) return false;
+        if (appearance.Underlays.Count != Underlays.Length) return false;
+        if (appearance.VisContents.Count != VisContents.Length) return false;
+        if (appearance.Filters.Count != Filters.Length) return false;
+        if (appearance.Verbs.Count != Verbs.Length) return false;
+        if (appearance.Override != Override) return false;
+        if (appearance.Maptext != Maptext) return false;
+        if (appearance.MaptextSize != MaptextSize) return false;
+        if (appearance.MaptextOffset != MaptextOffset) return false;
+        if (appearance.MouseDragPointer != MouseDragPointer) return false;
+        if (appearance.MouseDropZone != MouseDropZone) return false;
+        if (appearance.MouseOverPointer != MouseOverPointer) return false;
+        if (appearance.MouseDropPointer != MouseDropPointer) return false;
+        if (appearance.VisFlags != VisFlags) return false;
+        if (appearance.AnimateMovement != AnimateMovement) return false;
+
+        for (int i = 0; i < Filters.Length; i++) {
+            if (appearance.Filters[i] != Filters[i]) return false;
+        }
+
+        for (int i = 0; i < Overlays.Length; i++) {
+            if (!appearance.Overlays[i].Equals(Overlays[i])) return false;
+        }
+
+        for (int i = 0; i < Underlays.Length; i++) {
+            if (!appearance.Underlays[i].Equals(Underlays[i])) return false;
+        }
+
+        for (int i = 0; i < VisContents.Length; i++) {
+            if (appearance.VisContents[i] != VisContents[i]) return false;
+        }
+
+        for (int i = 0; i < Verbs.Length; i++) {
+            if (appearance.Verbs[i] != Verbs[i]) return false;
+        }
+
+        for (int i = 0; i < 6; i++) {
+            if (!appearance.Transform[i].Equals(Transform[i])) return false;
         }
 
         return true;
@@ -275,6 +390,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         hashCode.Add(MouseOverPointer);
         hashCode.Add(MouseDropPointer);
         hashCode.Add(VisFlags);
+        hashCode.Add(AnimateMovement);
 
         foreach (ImmutableAppearance overlay in Overlays) {
             hashCode.Add(overlay.GetHashCode());
@@ -495,6 +611,10 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
                     VisFlags = (VisFlags)buffer.ReadVariableInt32();
                     break;
                 }
+                case IconAppearanceProperty.AnimateMovement: {
+                    AnimateMovement = buffer.ReadVariableInt32();
+                    break;
+                }
                 default:
                     throw new Exception($"Invalid property {property}");
             }
@@ -544,6 +664,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         result.MouseOverPointer = MouseOverPointer;
         result.MouseDropPointer = MouseDropPointer;
         result.VisFlags = VisFlags;
+        result.AnimateMovement = AnimateMovement;
 
         result.Overlays.EnsureCapacity(Overlays.Length);
         result.Underlays.EnsureCapacity(Underlays.Length);
@@ -792,6 +913,11 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         if (VisFlags != MutableAppearance.Default.VisFlags) {
             buffer.Write((byte)IconAppearanceProperty.VisFlags);
             buffer.WriteVariableInt32((int)VisFlags);
+        }
+
+        if (AnimateMovement != MutableAppearance.Default.AnimateMovement) {
+            buffer.Write((byte)IconAppearanceProperty.AnimateMovement);
+            buffer.WriteVariableInt32(AnimateMovement);
         }
 
         buffer.Write((byte)IconAppearanceProperty.End);

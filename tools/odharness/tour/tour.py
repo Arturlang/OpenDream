@@ -7,6 +7,7 @@
     python -I tour.py --ship multiz_debug   # that ship map (multi-z steps); out/tour_<ship>, golden <GOLDEN>_<ship>
     python -I tour.py --quick         # spawn, body swaps and multi-z only, for a fast check; out/<tour>_quick
     python -I tour.py --tgui          # spawn, then the TGUI windows only; out/<tour>_tgui
+    python -I tour.py --looks         # spawn, then the looks of the playtest (runechat, orders, fullscreens, foam, dust, transit)
     python -I tour.py --tguifilm      # as --tgui, and every frame of each window's open (<step>_open/dump)
     python -I tour.py --until NAME   # stop after the step NAME (lobby_preferences_again: the lobby steps only)
 
@@ -31,7 +32,7 @@ GAME = Path(os.environ.get("OD_TOUR_GAME", r"E:\GithubRepos\TerraGov-Marine-Corp
 GOLDEN = Path(os.environ.get("OD_TOUR_GOLDEN", r"E:\ToolData\AI-tools\opendream\tour_golden"))
 PROMPT_DIR = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / slot_name("odprompt")
 SIZE = (1280, 800)
-STEP_TIMEOUT = 120
+STEP_TIMEOUT = int(os.environ.get("TOUR_STEP_TIMEOUT", "120"))  # BYOND's TGMC boot can take longer on a busy machine
 UNTIL = None  # --until NAME
 
 
@@ -308,6 +309,28 @@ def run(engine, work, build):
                     capture_windows(engine, folder, False)
                     probe.context_close()
                     (folder / "menu.json").write_text(json.dumps(menu, indent=1), "utf-8")
+                    # The player's way (T31): Shift and a right click through the input manager, a pause, then the
+                    # first letter of the last entry must highlight the first entry with it (and open its verbs when
+                    # it is the only one)
+                    keys = {}
+                    probe.send("mouse", s["width"] / 2 + 32 * dx, s["height"] / 2 - 32 * dy, "right", "shift")
+                    time.sleep(1.5)
+                    keys["focus"] = probe.focus()
+                    keys["menus"] = probe.menus()
+                    items = keys["menus"][0]["items"] if keys["menus"] else []
+                    if items:
+                        probe.keys(items[-1][0].lower())
+                        time.sleep(0.5)
+                        keys["after"] = probe.menus()
+                        keys["focus_after"] = probe.focus()
+                        same = [i for i, x in enumerate(items) if x[:1].lower() == items[-1][0].lower()]
+                        if not keys["after"] or keys["after"][0]["hilite"] != same[0] or \
+                                (len(same) == 1) != (len(keys["after"]) == 2):
+                            info["error"] = f"letter {items[-1][0].lower()!r} in the menu: {keys}"[:300]
+                    else:
+                        info["error"] = f"shift right click opened no menu: {keys}"[:300]
+                    probe.context_close()
+                    (folder / "menu_keys.json").write_text(json.dumps(keys, indent=1), "utf-8")
                 else:
                     (folder / "menu.json").write_text(json.dumps(byond_menu(folder, dx, dy), indent=1), "utf-8")
             else:
@@ -444,7 +467,7 @@ def set_ship(a):
         next_ship.unlink(missing_ok=True)
     if "--tguifilm" in a and "--tgui" not in a:
         a.append("--tgui")
-    for flag in ("quick", "tgui", "tguifilm"):
+    for flag in ("quick", "tgui", "tguifilm", "looks"):
         mark = GAME / f"odtour_{flag}.txt"
         if f"--{flag}" in a:
             TOUR = OUT / f"{TOUR.name}_{flag}"

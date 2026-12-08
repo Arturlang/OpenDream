@@ -17,6 +17,7 @@ internal class DMCodeTreeBuilder(DMCompiler compiler) {
         // Now define everything in the code tree
         compiler.BeginPhase("  define types");
         CodeTree.DefineEverything();
+        compiler.DMObjectTree.InheritWaitFor();
         if (compiler.Settings.PrintCodeTree)
             CodeTree.Print();
 

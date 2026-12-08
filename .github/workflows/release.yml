@@ -1,0 +1,65 @@
+name: Release
+
+# A tag v* (for example v2026.12.07) builds the Windows client and server and the Linux client and
+# publishes them as a GitHub release. A tag test-* builds the same archives and keeps them as a run
+# artifact only (no release): use it to check this workflow.
+on:
+  push:
+    tags:
+      - 'v*'
+      - 'test-*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        submodules: recursive
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 10.0.x
+
+    - name: Build (Windows)
+      shell: bash
+      run: |
+        dotnet build DMCompiler/DMCompiler.csproj -c Release -p:NuGetAudit=false --nologo -v q
+        dotnet build OpenDreamServer/OpenDreamServer.csproj -c Release -p:NuGetAudit=false --nologo -v q
+        dotnet build OpenDreamClient/OpenDreamClient.csproj -c Release -p:NuGetAudit=false --nologo -v q
+
+    - name: Build (Linux client)
+      shell: bash
+      run: dotnet build OpenDreamClient -c Release -r linux-x64 --self-contained false -p:TargetOS=Linux -p:NuGetAudit=false --nologo -v q
+
+    - name: Pack
+      shell: bash
+      run: python tools/packaging/pack.py --out dist --label "${GITHUB_REF_NAME}"
+
+    - name: Upload archives (run artifact)
+      uses: actions/upload-artifact@v4
+      with:
+        name: OpenDream-${{ github.ref_name }}
+        path: |
+          dist/*.zip
+          dist/*.tar.gz
+        retention-days: 14
+        compression-level: 0
+
+    - name: Publish release
+      if: startsWith(github.ref_name, 'v')
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh release create "${GITHUB_REF_NAME}" dist/*.zip dist/*.tar.gz \
+          --repo "${GITHUB_REPOSITORY}" \
+          --title "OpenDream ${GITHUB_REF_NAME}" \
+          --generate-notes \
+          --notes "Windows client and server, Linux client. All computers need the .NET 10 runtime (x64). Compile the game again with this build's compile.bat. Client and server must be from the same build."

@@ -1,10 +1,10 @@
 /vector
 	var/const/type = /vector
-	var/len = null as num|null
-	var/size = null as num|null
-	var/x = 0 as num
-	var/y = 0 as num
-	var/z = 0 as num
+	var/tmp/len = null as num|null
+	var/tmp/size = null as num|null
+	var/tmp/x = 0 as num
+	var/tmp/y = 0 as num
+	var/tmp/z = 0 as num
 
 	proc/New(x, y, z)
 	proc/Cross(vector/B)

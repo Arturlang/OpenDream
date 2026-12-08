@@ -33,10 +33,18 @@ public abstract class SharedAppearanceSystem : EntitySystem {
         public int Delay = delay;
         public bool ChainAnim = chainAnim;
         public uint? TurfId = turfId;
+        /// <summary>The animated turf's place (DM x, y, z); TurfZ 0: not a turf</summary>
+        public int TurfX, TurfY, TurfZ;
         public string? Tag = tag;
         public string? Command = command;
         public string? AtomRef = atomRef;
         public bool Stop = stop;
+    }
+
+    /// <summary>A tick's animate() calls for one client, in call order</summary>
+    [Serializable, NetSerializable]
+    public sealed class AnimationEventsBatch(AnimationEvent[] events) : EntityEventArgs {
+        public AnimationEvent[] Events = events;
     }
 
     [Serializable, NetSerializable]
@@ -44,5 +52,11 @@ public abstract class SharedAppearanceSystem : EntitySystem {
         public ClientObjectReference ClientRef = clientRef;
         public int IconId = iconId;
         public string? IconState = iconState;
+    }
+
+    /// <summary>A tick's flick() calls for one client, in call order</summary>
+    [Serializable, NetSerializable]
+    public sealed class FlickEventsBatch(FlickEvent[] events) : EntityEventArgs {
+        public FlickEvent[] Events = events;
     }
 }

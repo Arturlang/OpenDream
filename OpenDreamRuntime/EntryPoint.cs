@@ -26,6 +26,7 @@ namespace OpenDreamRuntime {
         [Dependency] private ServerInfoManager _serverInfoManager = default!;
 
         private ServerVerbSystem? _serverVerbSystem;
+        private string? _testStartFile; // see OpenDreamCVars.TestStartFile
 
         /// <summary>
         /// Says out loud whether this server was built with optimisations. A server built
@@ -40,6 +41,7 @@ namespace OpenDreamRuntime {
         /// </summary>
         private static void LogBuildConfiguration() {
             var sawmill = Logger.GetSawmill("opendream");
+            sawmill.Info($"OpenDream server, commit {OpenDreamShared.BuildInfo.Commit}");
             var unoptimised = new List<string>();
 
             foreach (var assembly in new[] {typeof(EntryPoint).Assembly, typeof(IEntityManager).Assembly}) {
@@ -83,6 +85,10 @@ namespace OpenDreamRuntime {
             _configManager.OverrideDefault(CVars.DiscordRichPresenceSecondIconId, "opendream");
             // BYOND's 3D sounds fall off as falloff / distance past the falloff distance (inverse, clamped)
             _configManager.OverrideDefault(CVars.AudioAttenuation, (int)Robust.Shared.Audio.Attenuation.InverseDistanceClamped);
+            // BYOND has no limit on joins again. The engine's 3 a minute (one forgotten each minute) blocked the
+            // fourth Reconnect for minutes. Now 30, one forgotten each 10 s.
+            _configManager.OverrideDefault(CVars.NetMaxRapidConnections, 30);
+            _configManager.OverrideDefault(CVars.NetRapidConnectionWindow, 10.0);
             _configManager.SetCVar(CVars.GridSplitting, false); // Grid splitting should never be used
             if(string.IsNullOrEmpty(_configManager.GetCVar(OpenDreamCVars.JsonPath))) //if you haven't set the jsonpath cvar, set it to the first valid file path passed as an arg
                 foreach (string arg in Environment.GetCommandLineArgs().Skip(1)) //skip the first element, because it's just the server's exe path
@@ -110,7 +116,12 @@ namespace OpenDreamRuntime {
             int debugAdapterPort = _configManager.GetCVar(OpenDreamCVars.DebugAdapterLaunched);
             if (debugAdapterPort == 0) {
                 _dreamManager.PreInitialize(_configManager.GetCVar(OpenDreamCVars.JsonPath));
-                _dreamManager.StartWorld();
+                _testStartFile = _configManager.GetCVar(OpenDreamCVars.TestStartFile);
+                if (string.IsNullOrEmpty(_testStartFile)) {
+                    _testStartFile = null;
+                    _dreamManager.StartWorld();
+                } else
+                    Logger.GetSawmill("opendream").Info("test start: waiting for the start file");
             } else {
                 // The debug manager is responsible for running _dreamManager.PreInitialize() and .StartWorld()
                 _debugManager.Initialize(debugAdapterPort);
@@ -134,6 +145,12 @@ namespace OpenDreamRuntime {
 
         public override void Update(ModUpdateLevel level, FrameEventArgs frameEventArgs) {
             if (level == ModUpdateLevel.PostEngine) {
+                if (_testStartFile != null && !_dreamManager.Initialized && File.Exists(_testStartFile)) {
+                    _testStartFile = null;
+                    _dreamManager.StartWorld();
+                    Logger.GetSawmill("opendream").Info("test start: world started");
+                }
+
                 _serverVerbSystem?.RunRepeatingVerbs();
                 _dreamManager.Update();
                 _debugManager.Update();

@@ -1,5 +1,6 @@
 using OpenDreamRuntime.Objects;
 using OpenDreamShared.Dream;
+using OpenDreamShared.Rendering;
 using System.Linq;
 using System.Text.RegularExpressions;
 using OpenDreamRuntime.Objects.Types;
@@ -156,7 +157,14 @@ internal static partial class DreamProcNativeHelpers {
     /// </remarks>
     /// <returns>The center (which may not be the turf), the distance along the x-axis, and the distance along the y-axis to iterate.</returns>
     public static (DreamObjectAtom?, ViewRange) ResolveViewArguments(DreamManager dreamMan, DreamObjectAtom? usr, ReadOnlySpan<DreamValue> arguments) {
+        return ResolveViewArguments(dreamMan, usr, arguments, out _);
+    }
+
+    /// <param name="client">A client given as the center. The center is then its eye (its mob when no eye).</param>
+    public static (DreamObjectAtom?, ViewRange) ResolveViewArguments(DreamManager dreamMan, DreamObjectAtom? usr,
+        ReadOnlySpan<DreamValue> arguments, out DreamObjectClient? client) {
         ViewRange range = dreamMan.WorldInstance.DefaultView;
+        client = null;
 
         if(arguments.Length == 0) {
             return (usr, range);
@@ -167,6 +175,10 @@ internal static partial class DreamProcNativeHelpers {
         foreach (var arg in arguments) {
             if(arg.TryGetValueAsDreamObject<DreamObjectAtom>(out var centerObject)) {
                 center = centerObject;
+                client = null;
+            } else if (arg.TryGetValueAsDreamObject<DreamObjectClient>(out var clientObject) && clientObject != null) {
+                client = clientObject;
+                center = clientObject.Connection.Eye ?? clientObject.Connection.Mob;
             } else if(arg.TryGetValueAsInteger(out int distValue)) {
                 range = new ViewRange(distValue);
             } else if (arg.TryGetValueAsString(out var distString)) {
@@ -316,8 +328,10 @@ internal static partial class DreamProcNativeHelpers {
         if (depthValue is null || !depthValue.Value.TryGetValueAsInteger(out var depth))
             depth = bundle.DreamManager.WorldInstance.DefaultView.Range;
 
-        foreach (var mob in bundle.MapManager.GetMobsInRange(centerPos, depth)) {
-            if (MobSeesPosition(bundle, mob, centerPos, ignoreLight))
+        var mobs = bundle.MapManager.GetMobsInRange(centerPos, depth);
+        WarmCenterView(bundle, center, centerPos, mobs, ignoreLight);
+        foreach (var mob in mobs) {
+            if (MobSeesPosition(bundle, mob, center, centerPos, ignoreLight))
                 view.AddValue(new DreamValue(mob));
         }
 
@@ -325,19 +339,54 @@ internal static partial class DreamProcNativeHelpers {
     }
 
     /// <summary>
-    /// True when the center position is on a visible tile of the mob's view. viewers() and hearers() call this for
-    /// every mob in range, so the views are kept in <see cref="ViewCache"/>.
+    /// Makes the center's view in <see cref="ViewCache"/> as far out as the farthest mob, in one go. Asked tile by
+    /// tile from the nearest mob out, the view would be made again for each larger ring.
     /// </summary>
-    private static bool MobSeesPosition(NativeProc.Bundle bundle, DreamObjectMob mob, (int X, int Y, int Z) centerPos, bool ignoreLight) {
-        var (_, range) = ResolveViewArguments(bundle.DreamManager, mob, bundle.Arguments);
-        var eyePos = bundle.AtomManager.GetAtomPosition(mob);
-        int viewX = centerPos.X - eyePos.X + range.Width / 2;
-        int viewY = centerPos.Y - eyePos.Y + range.Height / 2;
-        if (viewX < 0 || viewY < 0 || viewX >= range.Width || viewY >= range.Height)
-            return false; // Outside the view rect: no tile can hold it
+    private static void WarmCenterView(NativeProc.Bundle bundle, DreamObjectAtom center, (int X, int Y, int Z) centerPos,
+        IEnumerable<DreamObjectMob> mobs, bool ignoreLight) {
+        var (_, range) = ResolveViewArguments(bundle.DreamManager, center, bundle.Arguments);
+        int maxRing = -1;
+        foreach (var mob in mobs) {
+            var pos = bundle.AtomManager.GetAtomPosition(mob);
+            maxRing = Math.Max(maxRing, Math.Max(Math.Abs(pos.X - centerPos.X), Math.Abs(pos.Y - centerPos.Y)));
+        }
 
-        return ViewCache.IsVisible(bundle.AtomManager, bundle.MapManager, eyePos, range.Width, range.Height,
-            centerPos.X - eyePos.X, centerPos.Y - eyePos.Y, ignoreLight);
+        maxRing = Math.Min(maxRing, Math.Min(range.Width / 2, range.Height / 2));
+        if (maxRing > 0)
+            ViewCache.IsVisible(bundle.AtomManager, bundle.MapManager, centerPos, range.Width, range.Height,
+                -maxRing, 0, ignoreLight);
+    }
+
+    /// <summary>
+    /// viewers() and hearers(), as BYOND 516 does them (headless checks, PARITY-6): a mob counts when its tile is in
+    /// view(Depth, Center), seen from the center (not from the mob: a view is not the same both ways). For
+    /// viewers(), a BLIND mob never counts, and a mob with SEE_MOBS, SEE_OBJS or SEE_TURFS counts for a center of
+    /// that kind anywhere in the rect. The center's own sight does not matter. All mobs share one view of the
+    /// center, kept in <see cref="ViewCache"/>.
+    /// </summary>
+    private static bool MobSeesPosition(NativeProc.Bundle bundle, DreamObjectMob mob, DreamObjectAtom center, (int X, int Y, int Z) centerPos, bool ignoreLight) {
+        var sight = ignoreLight ? default : mob.Sight;
+        if ((sight & SightFlags.Blind) != 0)
+            return false;
+
+        var (_, range) = ResolveViewArguments(bundle.DreamManager, center, bundle.Arguments);
+        var mobPos = bundle.AtomManager.GetAtomPosition(mob);
+        int dx = mobPos.X - centerPos.X, dy = mobPos.Y - centerPos.Y;
+        int viewX = dx + range.Width / 2;
+        int viewY = dy + range.Height / 2;
+        if (viewX < 0 || viewY < 0 || viewX >= range.Width || viewY >= range.Height)
+            return false; // Outside the center's view rect
+
+        if (sight != 0 && center switch {
+                DreamObjectMob => (sight & SightFlags.SeeMobs) != 0,
+                DreamObjectTurf => (sight & SightFlags.SeeTurfs) != 0,
+                DreamObjectMovable => (sight & SightFlags.SeeObjs) != 0,
+                _ => false
+            })
+            return true;
+
+        return ViewCache.IsVisible(bundle.AtomManager, bundle.MapManager, centerPos, range.Width, range.Height,
+            dx, dy, ignoreLight);
     }
 
     public static DreamValue HandleOviewersOhearers(NativeProc.Bundle bundle, DreamObject? usr, bool ignoreLight) {
@@ -372,11 +421,13 @@ internal static partial class DreamProcNativeHelpers {
             depth = bundle.DreamManager.WorldInstance.DefaultView.Range;
 
         // As hearers(), without the center and its contents (BYOND keeps a mob on the same turf as an obj center)
-        foreach (var mob in bundle.MapManager.GetMobsInRange(centerPos, depth)) {
+        var mobs = bundle.MapManager.GetMobsInRange(centerPos, depth);
+        WarmCenterView(bundle, center, centerPos, mobs, ignoreLight);
+        foreach (var mob in mobs) {
             if (mob == center || mob.Loc == center)
                 continue;
 
-            if (MobSeesPosition(bundle, mob, centerPos, ignoreLight))
+            if (MobSeesPosition(bundle, mob, center, centerPos, ignoreLight))
                 view.AddValue(new DreamValue(mob));
         }
 
@@ -478,35 +529,6 @@ internal static partial class DreamProcNativeHelpers {
         return result.IsNull ? string.Empty : result.Stringify();
     }
 
-    /// <summary>
-    /// Determines whether the first parameter is "visible" to the second parameter, according to BYOND's various rules on visibility.
-    /// </summary>
-    /// <remarks>
-    /// <see langword="TODO:"/> This proc is DEFINITELY incomplete. <br/>
-    /// </remarks>
-    /// <returns>True if observer can see obj. False if not.</returns>
-    public static bool IsObjectVisible(AtomManager atomManager, DreamObjectTree objectTree, DreamObjectAtom obj, DreamObject observer) {
-        if(obj == observer) // Not proven to be true, but makes intuitive sense.
-            return true;
-        if (!atomManager.TryGetAppearance(obj, out var appearance))
-            return false;
-
-        // https://www.byond.com/docs/ref/#/atom/var/invisibility
-        // Ref says: "A value of 101 is absolutely invisible, no matter what"
-        if(appearance.Invisibility == 101)
-            return false;
-
-        // Ref:
-        // "This determines the object's level of invisibility."
-        // "The corresponding mob variable see_invisible controls the maximum level of invisibility that the mob may see."
-        if(observer is DreamObjectMob observerMob) {
-            if(observerMob.SeeInvisible < appearance.Invisibility) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     public static bool TryParseColor(DreamValue value, out Color color) {
         value.TryGetValueAsString(out var str);
         return TryParseColor(str, out color);
@@ -550,21 +572,24 @@ internal static partial class DreamProcNativeHelpers {
                 case 3:
                 case 4:
                 case 5:
-                    // Four colors without alpha are r, g, b and the constant. Alpha stays as it is.
-                    if (listArray.Count == 4 && listArray.TrueForAll(v => v.TryGetValueAsString(out var str) && str.Length is 4 or 7)) {
-                        for (var i = 0; i < 4; ++i) {
-                            if (ColorHelpers.TryParseColor(listArray[i].MustGetValueAsString(), out var rowColor, defaultAlpha: "00"))
-                                matrix.SetRow(i == 3 ? 4 : i, rowColor);
-                        }
-
-                        matrix.SetRow(3, 0, 0, 0, 1);
+                    // BYOND 516: list(r, g, b) of numbers is the matrix with r/255, g/255, b/255 on its diagonal
+                    if (listArray.Count == 3 && listArray.TrueForAll(v => v.Type == DreamValue.DreamValueType.Float)) {
+                        for (var i = 0; i < 3; ++i)
+                            matrix.SetRow(i, i == 0 ? listArray[0].MustGetValueAsFloat() / 255f : 0f,
+                                i == 1 ? listArray[1].MustGetValueAsFloat() / 255f : 0f,
+                                i == 2 ? listArray[2].MustGetValueAsFloat() / 255f : 0f, 0f);
                         return true;
                     }
 
+                    if (listArray.Count == 1 && !listArray[0].TryGetValueAsString(out _))
+                        return false;
+
+                    // Rows r, g, b, a, constant. A color with no alpha part has alpha 0, but 1 in the alpha row
+                    // (BYOND 516: list("#f00", "#0f0", "#00f", "#123") has the alpha row 0.07, 0.13, 0.2, 1)
                     for (var i = 0; i < listArray.Count && i < 5; ++i) {
                         var listValue = listArray[i];
                         if (listValue.TryGetValueAsString(out var RGBString)) {
-                            if (ColorHelpers.TryParseColor(RGBString, out var color, defaultAlpha: "00")) {
+                            if (ColorHelpers.TryParseColor(RGBString, out var color, defaultAlpha: i == 3 ? "ff" : "00")) {
                                 matrix.SetRow(i, color);
                             }
                         }
@@ -579,6 +604,11 @@ internal static partial class DreamProcNativeHelpers {
                                            0f);
                     }
                     return true;
+                case 10: // BYOND 516: 10 and 11 numbers are 12 with the missing constants 0
+                case 11:
+                    while (listArray.Count < 12)
+                        listArray.Add(new DreamValue(0));
+                    goto case 12;
                 case 12: // list(rr,rg,rb, gr,gg,gb, br,bg,bb, cr,cg,cb)
                     for (var row = 0; row < listArray.Count && row < 3; ++row) {
                         var offset = row * 3;

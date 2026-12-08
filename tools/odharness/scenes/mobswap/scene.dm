@@ -111,6 +111,22 @@
 					del(H)
 				note("swap")
 				return
+			if(fexists("agent.txt"))
+				fdel("agent.txt")
+				// TGMC's spatial agent (T30): a new body on the same tile, its icon made at runtime (TGMC builds each
+				// human's body icon with Blend), gets the key; the old mob's HUD is deleted in the same tick, and the old
+				// mob goes to nullspace (TGMC's qdel), then is deleted 2 s later.
+				var/mob/body/B = new(loc)
+				var/icon/I = icon('arrow.dmi', "arrow")
+				I.Blend(rgb(rand(0, 255), rand(0, 255), rand(0, 255)), ICON_ADD)
+				B.icon = I
+				B.key = key
+				for(var/obj/hud/H as anything in hud)
+					del(H)
+				note("agent")
+				loc = null
+				sleep(20)
+				del(src)
 			if(fexists("del.txt"))
 				fdel("del.txt")
 				// 50 HUD objects deleted, and no change of client.screen. BYOND takes them out of client.screen.
@@ -123,3 +139,28 @@
 				client.eye = M
 				note("del [client.screen.len]")
 			sleep(1)
+
+// T30: an icon made by DM code (TGMC makes each new body's icons so), big (about 400 KB), the same bytes each time.
+// Each call makes it again: a new resource id with the same data.
+/mob/verb/make_icon(n as num)
+	var/icon/I = icon('o01.dmi')
+	I.Blend(rgb(40, 80, 120), ICON_ADD)
+	var/obj/O = new(locate(2 + n, 2, 1))
+	O.name = "made[n]"
+	O.icon = I
+	O.icon_state = "s01"
+
+// T30: TGMC's new body came in a tick with 95 animate() calls. A new obj with a new look (its colour from n) and 200
+// animate() calls on HUD objects in the same tick.
+/mob/verb/make_burst(n as num)
+	for(var/i in 1 to 200)
+		animate(hud[i], alpha = 254 - (n % 2), time = 1)
+	var/obj/O = new(locate(2 + n, 3, 1))
+	O.name = "burst[n]"
+	O.icon = 'arrow.dmi'
+	O.icon_state = "arrow"
+	O.color = rgb(n * 7 % 256, 100, 200)
+
+// The case counts frames: draw at 60, not at world.fps (client.fps 0 means world.fps, as on BYOND)
+/client
+	fps = 60

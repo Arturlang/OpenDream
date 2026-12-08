@@ -1,0 +1,3 @@
+// Floor decals flicker while the mob walks (case "decalflicker")
+#include "skin.dmf"
+#include "scene.dm"
