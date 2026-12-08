@@ -151,6 +151,7 @@ public sealed partial class DreamConnection {
 
     /// <summary>Sends the waiting output() text and sounds. DreamManager calls it at the end of each tick.</summary>
     public void FlushBatch() {
+        FlushClientInfo();
         lock (_batch) {
             if (_batch.Count == 0)
                 return;
@@ -245,7 +246,7 @@ public sealed partial class DreamConnection {
             pvs.RemoveSessionOverride(oldMob.Entity, Session);
         if (_mob != null && _entityManager.EntityExists(_mob.Entity))
             pvs.AddSessionOverride(_mob.Entity, Session);
-        SendClientInfoUpdate();
+        QueueClientInfoUpdate();
     }
 
     public void UpdateStat() {
@@ -289,8 +290,52 @@ public sealed partial class DreamConnection {
             pvs.SetSessionView(Session, pixelOffset / iconSize, scale);
     }
 
+    // MISC-43: client var sets only mark the client info. It goes before this connection's next message or when
+    // the tick ends, once, and only when a value is not the same as in the last one sent.
+    private bool _clientInfoQueued;
+    private MsgUpdateClientInfo? _lastClientInfo;
+
+    /// <summary>Count of client info messages sent to this connection (for tests)</summary>
+    public int ClientInfoSent { get; private set; }
+
+    public void QueueClientInfoUpdate() {
+        _clientInfoQueued = true;
+    }
+
+    private void FlushClientInfo() {
+        if (!_clientInfoQueued)
+            return;
+
+        _clientInfoQueued = false;
+        if (Client == null)
+            return;
+
+        var msg = MakeClientInfo();
+        if (_lastClientInfo != null && SameClientInfo(_lastClientInfo, msg))
+            return;
+
+        _lastClientInfo = msg;
+        ClientInfoSent++;
+        Session?.Channel.SendMessage(msg);
+    }
+
+    private static bool SameClientInfo(MsgUpdateClientInfo a, MsgUpdateClientInfo b) =>
+        a.IconSize == b.IconSize && a.View.Width == b.View.Width && a.View.Height == b.View.Height &&
+        a.MapFormat == b.MapFormat && a.ShowPopupMenus == b.ShowPopupMenus && a.CursorResource == b.CursorResource &&
+        a.Fps == b.Fps && a.ClientColor.Equals(b.ClientColor) && a.Mob == b.Mob && a.PixelEntity == b.PixelEntity &&
+        a.MobType == b.MobType && a.WorldName == b.WorldName && a.ServerCommit == b.ServerCommit;
+
+    /// <summary>Sends the client info now, also when it did not change (a new session)</summary>
     public void SendClientInfoUpdate() {
-        MsgUpdateClientInfo msg = new() {
+        _clientInfoQueued = false;
+        var msg = MakeClientInfo();
+        _lastClientInfo = msg;
+        ClientInfoSent++;
+        Send(msg);
+    }
+
+    private MsgUpdateClientInfo MakeClientInfo() {
+        return new MsgUpdateClientInfo {
             IconSize = _dreamManager.WorldInstance.IconSize,
             View = Client!.View,
             MapFormat = _dreamManager.WorldInstance.MapFormat,
@@ -305,8 +350,6 @@ public sealed partial class DreamConnection {
             WorldName = _dreamManager.WorldInstance.GetVariable("name").TryGetValueAsString(out var worldName) ? worldName : string.Empty,
             ServerCommit = OpenDreamShared.BuildInfo.Commit
         };
-
-        Send(msg);
     }
 
     public void SetOutputStatPanel(string name) {
