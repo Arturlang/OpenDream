@@ -103,6 +103,13 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             _view = value;
             DefaultMapBounds = new(0, 0, _view.Width, _view.Height);
             DefaultMap?.UpdateViewRange(_view, DefaultMapBounds);
+            // A map control of the skin is made before the icon size comes: its viewport was 0x0 and it drew nothing
+            foreach (var window in Windows.Values) {
+                foreach (var control in window.ChildControls) {
+                    if (control is ControlMap map && map != DefaultMap)
+                        map.UpdateViewRange(_view);
+                }
+            }
         }
     }
 

@@ -2286,6 +2286,26 @@ def run_zoomnormal(case, golden):
     return []
 
 
+def run_popupplanes(case, golden):
+    """T62 (TGMC: a camera tablet makes the whole screen black). scenes/popupplanes (BYOND recorded: main map green,
+    map2 red): a second map control of the skin with its own plane master and relay, with the same render_target
+    "*game" as the main map's (TGMC's plane_master_group/popup). OD drew nothing on a skin map control (its viewport
+    was 0x0: made before the icon size came), and with one table of render targets for all maps the main map drew
+    its planes into map2's small target: the main map went black."""
+    from PIL import Image
+    odh("scene", case, 700, 500, "--od-only", "--wait", 0)
+    png = OUT / f"scene_{case}_od.png"
+    got = None
+    end = time.time() + 10
+    while time.time() < end:
+        odh("shot", case, "od", "--scene")
+        im = Image.open(png).convert("RGB")
+        got = (im.getpixel((100, 100)), im.getpixel((570, 140)))
+        if all(max(abs(a - b) for a, b in zip(g, w)) <= 4 for g, w in zip(got, ((48, 160, 48), (192, 48, 48)))):
+            return []
+    return [f"{case}: main map {got[0]}, map2 {got[1]}; want green (48, 160, 48) and red (192, 48, 48)"]
+
+
 def run_ktvis(case, golden):
     """A vis_contents item is part of its KEEP_TOGETHER holder's group (scenes/ktvis; BYOND recorded): the group gets
     the holder's colour (red), alpha (half white) and blend (BLEND_ADD: floor + #404040), also when the item has
@@ -5079,7 +5099,7 @@ def run_bugreport(case, golden):
 
 CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": run_sharedparticles, "hiddenbrowser": run_hiddenbrowser, "outlinelag": run_outlinelag, "holoscan": run_holoscan,
          "particlecolor": run_particlecolor, "xenofx": run_xenofx, "screech": run_screech, "turfshake": run_turfshake, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim,
-         "zoomnormal": run_zoomnormal, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
+         "zoomnormal": run_zoomnormal, "popupplanes": run_popupplanes, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick,
          "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall,
