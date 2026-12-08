@@ -77,7 +77,7 @@ BYOND only (no OpenDream build), and a short animated capture of a running scene
 `scenes/fog` is the TGMC camera-fog prototype (soft reveal disks masked by server LOS markers; see its scene.dme).
 
 `--by-port N --dme FILE` runs a BYOND-only side copy with its own state keys, so an open scene keeps running
-(`stop scene-side` ends side copies).
+(`stop scene-side` ends side copies). `shot`/`film ... --scene --by-port N` act on that side copy.
 
 OD servers started by the harness listen on 127.0.0.1 only (no Windows Firewall prompt per exe path);
 `ODH_PUBLIC=1` in the environment lets other machines connect.

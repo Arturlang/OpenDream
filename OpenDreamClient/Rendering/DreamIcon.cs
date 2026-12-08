@@ -190,6 +190,13 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
     private TimeSpan AnimationClockStart => _clockParent?.AnimationClockStart ?? _animationStartTime;
 
+    /// <summary>
+    /// The start time of an icon animation that starts now. A game state is applied in a tick at that tick's
+    /// CurTime, a tick before the time of the next frame: started there, the first frame was a tick short
+    /// (scenes/playonce; BYOND shows all of it).
+    /// </summary>
+    private TimeSpan AnimationNow => gameTiming.InSimulation ? gameTiming.CurTime + gameTiming.TickPeriod : gameTiming.CurTime;
+
     public DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfaceManager interfaceManager, IGameTiming gameTiming, IClyde clyde, ClientAppearanceSystem appearanceSystem, uint appearanceId,
         AtomDirection? parentDir = null, string? parentIconState = null, int? parentIcon = null) : this(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem) {
         _parentIcon = parentIcon;
@@ -1203,7 +1210,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         if (icon == null) {
             DMI = null;
             if (restart)
-                _animationStartTime = gameTiming.CurTime;
+                _animationStartTime = AnimationNow;
         } else {
             IoCManager.Resolve<IDreamResourceManager>().LoadResourceAsync<DMIResource>(icon.Value, dmi => {
                 if (dmi.Id != _effectiveIcon) return; //Icon changed while resource was loading
@@ -1214,7 +1221,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
                 _animationFrame = 0;
                 _animationComplete = false;
-                _animationStartTime = gameTiming.CurTime;
+                _animationStartTime = AnimationNow;
             });
         }
 
