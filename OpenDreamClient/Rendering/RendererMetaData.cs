@@ -180,8 +180,10 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
             // rows let SS13's black lighting backdrop land a row south of a turf,
             // where southern-rows-in-front drew it OVER that turf's lighting - the
             // top half of every turf blacking out at each tile transition.
-            // TOPDOWN_LAYER and up: drawn as in TOPDOWN, no rows (TGMC's floors)
-            if (IsBackgroundLayer || other.IsBackgroundLayer || (Layer >= TopdownLayer && other.Layer >= TopdownLayer)) {
+            // TOPDOWN_LAYER and up: drawn as in TOPDOWN, no rows (TGMC's floors), over all lower layers of the plane
+            // (BYOND 516, scene topdownmix). Rows for a pair with one of them gave no single order: T33, TGMC's
+            // landing lights (2.75) on the floor plane showed on some floors and not on others while walking.
+            if (IsBackgroundLayer || other.IsBackgroundLayer || Layer >= TopdownLayer || other.Layer >= TopdownLayer) {
                 val = Layer.CompareTo(other.Layer);
                 if (val != 0) {
                     return val;

@@ -4290,6 +4290,37 @@ def run_decalflicker(case, golden):
     return []
 
 
+def run_topdownmix(case, golden):
+    """T33 (TGMC Sulaco: a light stripe by the hull flickers while the player walks): TGMC's landing lights are on
+    FLOOR_PLANE at layer 2.75, the floors at TOPDOWN_LAYER + 2, turf decals at + 4. In SIDE_MAP BYOND draws all layers
+    from TOPDOWN_LAYER up over the others of the plane (scenes/topdownmix, byond.png: no lamp in any shot). OD sorted
+    a pair with one topdown layer by tile rows: not one order (floor > lamp > decal of the row north > floor), so the
+    lamps showed on some floors and not on others, other ones at each step. Each frame of the walk: no cyan."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        # The mob steps each 0.4 s from its login: 150 frames hold several steps
+        dump = p.framedump(150, 40)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    import numpy as np
+    from PIL import Image
+    frames = sorted((p.dir / "framedump").glob("*.png"))
+    if len(frames) < 5:
+        return [f"{case}: {len(frames)} different frames, want 5 or more (the mob must walk; {dump})"]
+    bad = []
+    for f in frames:
+        a = np.asarray(Image.open(f).convert("RGB")).astype(int)
+        cyan = int(((a[..., 0] < 40) & (a[..., 1] > 215) & (a[..., 2] > 215)).sum())
+        if cyan:
+            bad.append(f"{f.name} {cyan // 1024} tiles")
+    if bad:
+        return [f"{case}: lamps (layer 2.75) drawn over topdown floors in {len(bad)} of {len(frames)} frames, "
+                f"BYOND none: {bad[:4]}"]
+    return []
+
+
 def run_hudflash(case, golden):
     """RATWOOD-5 (Ratwood: the HUD frame flashes on each mob move). scenes/hudflash: a 640x480 frame at
     "WEST-5:0,SOUTH:0" (magenta, alpha 128) over a 15x15 view; the mob walks, and each step sets
@@ -6164,7 +6195,7 @@ CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": 
          "zoomnormal": run_zoomnormal, "popupplanes": run_popupplanes, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick,
-         "decalflicker": run_decalflicker, "hudflash": run_hudflash, "charpreview": run_charpreview, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall,
+         "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall,
          "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
