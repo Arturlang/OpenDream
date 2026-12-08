@@ -1,7 +1,8 @@
 """Checks of the harness itself. python -I harness_check.py [case ...]   (ODH_SLOT; prints PASS/FAIL, exit 0 or 1)
   failed_play  play whose client start fails stops the server it started (HARNESS-2)
   logcap       a server whose log passes ODH_LOG_CAP_MB is stopped (HARNESS-6)
-  slots        stop all on one slot stops all of that slot (--reuse scenes too) and nothing of another (HARNESS-8)"""
+  slots        stop all on one slot stops all of that slot (--reuse scenes too) and nothing of another (HARNESS-8)
+  badjson      a missing, empty or bad opendream.json_path: one fatal line, exit code 1, no NRE (MISC-44)"""
 import json, os, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -105,7 +106,49 @@ def case_slots():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-CASES = {"failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots}
+def case_badjson():
+    """MISC-44: a missing, empty or bad opendream.json_path ends the server with one clear fatal line and exit code 1,
+    not a NullReferenceException. Four servers at once, each on its own port."""
+    tmp = Path(tempfile.mkdtemp(prefix="odh_badjson_"))
+    (tmp / "bad.json").write_text("{ not json")
+    (tmp / "null.json").write_text("null")
+    missing = tmp / "missing.json"
+    runs = {"missing": (str(missing), str(missing.resolve()) + " was not found"),
+            "empty": ("", "opendream.json_path is empty"),
+            "bad": (str(tmp / "bad.json"), "could not be read"),
+            "null": (str(tmp / "null.json"), "could not be read")}
+    procs = {}
+    try:
+        for i, (name, (path, _)) in enumerate(runs.items()):
+            port = odh.OD_PORT + 20 + 2 * i  # free in the slot's 40 ports
+            procs[name] = subprocess.Popen(
+                [str(odh.OD / "bin/Content.Server/OpenDreamServer.exe"), *odh.LOCAL_ONLY, *odh.scene_net(port, port + 1),
+                 "--cvar", "log.enabled=false", "--cvar", f"opendream.json_path={path}"],
+                cwd=tmp, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        errs = []
+        for name, p in procs.items():
+            try:
+                out = p.communicate(timeout=60)[0].decode("utf-8", "replace")
+            except subprocess.TimeoutExpired:
+                p.kill()
+                out = p.communicate()[0].decode("utf-8", "replace")
+                errs.append(f"{name}: still ran after 60 s")
+            want = runs[name][1]
+            if "NullReferenceException" in out:
+                errs.append(f"{name}: NullReferenceException")
+            if not any("FATL" in ln and want in ln for ln in out.splitlines()):
+                errs.append(f"{name}: no fatal line with '{want}'")
+            if p.returncode != 1:
+                errs.append(f"{name}: exit code {p.returncode}")
+        return "; ".join(errs) or None
+    finally:
+        for p in procs.values():
+            if p.poll() is None:
+                p.kill()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+CASES = {"failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots, "badjson": case_badjson}
 NEED_SCENE = {"failed_play", "logcap"}
 
 if __name__ == "__main__":

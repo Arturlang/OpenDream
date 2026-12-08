@@ -113,9 +113,10 @@ any Content.Client.zip in bin/Content.Server>.
 
 Each OD server the harness starts gets a guard process (`odh.py logguard`): when the server's log passes
 `ODH_LOG_CAP_MB` (default 1024; 0 turns the guard off) it stops the server and writes a last line in the log.
-`python -I harness_check.py [failed_play] [logcap] [slots]` (ODH_SLOT, about 3 s) checks the harness itself: a failed
+`python -I harness_check.py [failed_play] [logcap] [slots] [badjson]` (ODH_SLOT, about 5 s) checks the harness itself: a failed
 `play` start stops its server (HARNESS-2); the guard stops scenes/logflood at 4 MB (HARNESS-6); `stop all` on
-one slot stops its scene client and not another slot's server (HARNESS-8, no game needed).
+one slot stops its scene client and not another slot's server (HARNESS-8, no game needed). badjson checks the
+server: a missing, empty or bad `opendream.json_path` gives one fatal line and exit code 1, no NRE (MISC-44).
 
 ## Things that bite
 
