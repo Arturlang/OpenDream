@@ -64,7 +64,35 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     private TimeSpan _animatedLookTime;
     private int _animatedLookVersion, _lookVersion;
     /// <summary>Animated looks made since start (test probe)</summary>
-    public static long AnimatedLooksMade;
+    public static long AnimatedLooksMade, AnimatedLookCopies;
+    // The base look _animatedAppearance was copied from, and whether its filters were changed since
+    private ImmutableAppearance? _animatedBase;
+    private bool _animatedFilters;
+
+    /// <summary>Puts each var an animation can change back to the base's value</summary>
+    private static void ResetAnimatedVars(ImmutableAppearance source, MutableAppearance into, bool filters) {
+        into.Direction = source.Direction;
+        into.Icon = source.Icon;
+        into.IconState = source.IconState;
+        into.Invisibility = source.Invisibility;
+        into.Maptext = source.Maptext;
+        into.Alpha = source.Alpha;
+        into.Color = source.Color;
+        into.ColorMatrix = source.ColorMatrix;
+        into.GlideSize = source.GlideSize;
+        into.Layer = source.Layer;
+        into.MaptextSize = source.MaptextSize;
+        into.MaptextOffset = source.MaptextOffset;
+        into.PixelOffset = source.PixelOffset;
+        into.PixelOffset2 = source.PixelOffset2;
+        if (ReferenceEquals(into.Transform, MutableAppearance.Default.Transform) || ReferenceEquals(into.Transform, source.Transform))
+            into.Transform = new float[6];
+        Array.Copy(source.Transform, into.Transform, 6);
+        if (filters) {
+            into.Filters.Clear();
+            into.Filters.AddRange(source.Filters);
+        }
+    }
     private AtomDirection _direction;
     private string? _iconState;
 
@@ -1093,7 +1121,17 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         if (_animatedLook != null && _animatedLookVersion == _lookVersion && _animatedLookTime == now && (DreamViewOverlay.PerfExp & 2) == 0)
             return _animatedLook;
 
-        _animatedAppearance = _appearance.ToMutable();
+        // The last frame's copy of the same base: only the vars an animation can change go back to the base
+        if (_animatedAppearance != null && ReferenceEquals(_animatedBase, _appearance) && (DreamViewOverlay.PerfExp & 4) == 0) {
+            ResetAnimatedVars(_appearance, _animatedAppearance, _animatedFilters);
+        } else {
+            _animatedAppearance = _appearance.ToMutable();
+            AnimatedLookCopies++;
+            _animatedBase = _appearance;
+        }
+
+        var filtersTouched = false;
+        var appearanceBase = _appearance;
         List<AppearanceAnimation>? toRemove = null;
         List<AppearanceAnimation>? toReAdd = null;
         HashSet<AnimationSequence>? busy = null;
@@ -1101,9 +1139,11 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             AppearanceAnimation animation = _appearanceAnimations[i];
             // One step of each sequence at a time, the first in the list. A step of a parallel sequence after the
             // first was not parallel itself, so it stopped all steps after it (a jitter beside a turn).
-            busy ??= new();
-            if (!busy.Add(animation.Sequence))
-                continue;
+            if (_appearanceAnimations.Count > 1) {
+                busy ??= new();
+                if (!busy.Add(animation.Sequence))
+                    continue;
+            }
             if (gameTiming.CurTime < animation.Start) // Not started: at factor 0 it put back the base over a running step
                 continue;
 
@@ -1230,6 +1270,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             if ((vars & AnimatedVars.Filters) != 0) {
                 var from = _appearance.Filters;
                 var to = endAppearance.Filters;
+                filtersTouched = true;
                 _animatedAppearance.Filters.Clear();
                 for (var f = 0; f < to.Length; f++)
                     _animatedAppearance.Filters.Add(from.Length == to.Length ? DreamFilter.Interpolate(from[f], to[f], factor) : to[f]);
@@ -1274,6 +1315,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             if (_setAfterAppearance != null) {
                 _appearance = WithVars(_appearance, _setAfterAnimate, _setAfterAppearance);
                 CopyVars(_setAfterAnimate, _setAfterAppearance, _animatedAppearance);
+                filtersTouched |= (_setAfterAnimate & AnimatedVars.Filters) != 0;
             }
 
             _setAfterAnimate = AnimatedVars.None;
@@ -1281,7 +1323,11 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         }
 
         AnimatedLooksMade++;
-        _animatedLook = new(_animatedAppearance, null); //one of the very few times it's okay to do this.
+        _animatedFilters = filtersTouched;
+        // The lists are those of the base: shared, not copied. One of the very few times it's okay to do this.
+        _animatedLook = (DreamViewOverlay.PerfExp & 4) == 0
+            ? new(_animatedAppearance, null, appearanceBase, !filtersTouched)
+            : new(_animatedAppearance, null);
         _animatedLookTime = now;
         _animatedLookVersion = _lookVersion;
         return _animatedLook;

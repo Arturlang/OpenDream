@@ -87,7 +87,11 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
     [NonSerialized] private List<uint>? _overlayIDs;
     [NonSerialized] private List<uint>? _underlayIDs;
 
-    public ImmutableAppearance(MutableAppearance appearance, SharedAppearanceSystem? serverAppearanceSystem) {
+    /// <param name="listsFrom">An appearance whose overlays, underlays, vis_contents and verbs are the same as these:
+    /// its arrays are shared, not copied (client animation frames)</param>
+    /// <param name="sameFilters">The filters too are the same as those of <paramref name="listsFrom"/></param>
+    public ImmutableAppearance(MutableAppearance appearance, SharedAppearanceSystem? serverAppearanceSystem,
+        ImmutableAppearance? listsFrom = null, bool sameFilters = false) {
         _appearanceSystem = serverAppearanceSystem;
 
         Name = appearance.Name;
@@ -124,12 +128,12 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         VisFlags = appearance.VisFlags;
         AnimateMovement = appearance.AnimateMovement;
 
-        Overlays = appearance.Overlays.ToArray();
-        Underlays = appearance.Underlays.ToArray();
+        Overlays = listsFrom?.Overlays ?? appearance.Overlays.ToArray();
+        Underlays = listsFrom?.Underlays ?? appearance.Underlays.ToArray();
 
-        VisContents = appearance.VisContents.ToArray();
-        Filters = appearance.Filters.ToArray();
-        Verbs = appearance.Verbs.ToArray();
+        VisContents = listsFrom?.VisContents ?? appearance.VisContents.ToArray();
+        Filters = sameFilters && listsFrom != null ? listsFrom.Filters : appearance.Filters.ToArray();
+        Verbs = listsFrom?.Verbs ?? appearance.Verbs.ToArray();
         Override = appearance.Override;
 
         if (appearance.Transform != MutableAppearance.Default.Transform) {

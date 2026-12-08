@@ -3455,7 +3455,7 @@ def run_stormdraw(case, golden):
     p.framewatch(10)
     b = p.send("status")
     frames = max(1, b["frames_rendered"] - a["frames_rendered"])
-    per = {k: (b[k] - a[k]) / frames for k in ("sprites_drawn", "smooth_passes", "rt_rents", "full_renders", "animated_looks")}
+    per = {k: (b[k] - a[k]) / frames for k in ("sprites_drawn", "smooth_passes", "rt_rents", "full_renders", "animated_looks", "animated_copies")}
     print(f"  {case}: turned sprites {turned}; per drawn frame ({frames}): " +
           ", ".join(f"{k} {v:.1f}" for k, v in per.items()))
     fails = []
@@ -3470,6 +3470,9 @@ def run_stormdraw(case, golden):
         fails.append(f"{case}: {per['rt_rents']:.0f} render target rents a frame, want 20 or less")
     if per["animated_looks"] > 110:
         fails.append(f"{case}: {per['animated_looks']:.0f} animated looks made a frame for 100 animated atoms, want one each")
+    # A new full copy of the base look only when the base changes (a pulse step's end), not each frame
+    if per["animated_copies"] > 10:
+        fails.append(f"{case}: {per['animated_copies']:.0f} full copies of a look a frame for 100 animated atoms, want 10 or less")
 
     # The same 300 again after all went: the resource update callbacks must not grow. The overlay icons of an atom
     # stayed in their file's callback list when the atom went or its look changed; each remove scanned that list, and
