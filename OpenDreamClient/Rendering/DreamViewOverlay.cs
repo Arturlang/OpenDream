@@ -2000,7 +2000,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
                 tValue = 0;
                 var firstSprite = _spriteContainer.Count;
-                ProcessIconComponents(sprite.Icon, worldPos - new Vector2(0.5f), entity, false, ref tValue, _spriteContainer, seeVis, flick: flick, boundOffset: sprite.BoundOffset, sortPosition: sortPos - new Vector2(0.5f), footprintRows: BoundRows(sprite.BoundSize));
+                // Drawn on whole pixels, as BYOND glides: the map corner is on whole pixels too, so the eye's mob and
+                // what moves with it keep their place on the screen. At a part of a pixel each sprite was rounded on
+                // its own (a turned one sampled bilinear): T73, the Behemoth's pillar shook 1 px against it.
+                var drawPos = new Vector2(MathF.Round(worldPos.X * IconSize), MathF.Round(worldPos.Y * IconSize)) / IconSize;
+                ProcessIconComponents(sprite.Icon, drawPos - new Vector2(0.5f), entity, false, ref tValue, _spriteContainer, seeVis, flick: flick, boundOffset: sprite.BoundOffset, sortPosition: sortPos - new Vector2(0.5f), footprintRows: BoundRows(sprite.BoundSize));
                 if (entity == _drawnEye) {
                     _drawnEyeDrawnNow = true;
                     if (entity != _currentEye)

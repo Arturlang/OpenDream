@@ -100,7 +100,7 @@ def server_log():
 # the next case's server starts beside it (odh.py scene-prestart): it loads its json and runs no DM code until that
 # case asks for it, so the scene starts as before, less the 0.8 s of a server start. Not while a SOLO case runs:
 # those measure frames or times, and a server start takes CPU.
-SOLO = {"fpscap", "holdframes", "movelag", "slowball", "animstart", "parallax", "planeswap", "relayswap", "parallelstart",
+SOLO = {"fpscap", "mobdraw", "holdframes", "movelag", "slowball", "animstart", "parallax", "planeswap", "relayswap", "parallelstart",
         "browsersc", "soundcheck", "statusbubble", "newlookanim", "inputkeys", "animloop", "preloadslow",
         "floatlayers", "easing", "tgmacros"}
 PLAN_FILE = OUT / "scene_plan.json"
@@ -4673,6 +4673,70 @@ def run_slowball(case, golden):
     return fails
 
 
+def mobdraw_pillar(path):
+    """scenes/mobdraw frame: the pixels of the Behemoth's blue tail and of the pillar's yellow in a box at the middle
+    of the window (the eye follows the Behemoth; the lying human at (11,2) stays out of the box)"""
+    from PIL import Image
+    im = Image.open(path).convert("RGB")
+    w, h = im.size
+    box = im.crop((w // 2 - 60, h // 2 - 50, w // 2 + 40, h // 2 + 30))
+    tail, pillar = set(), set()
+    for i, (r, g, b) in enumerate(box.get_flattened_data()):
+        at = (i % box.width, i // box.width)
+        if b > r + 40 and b > 90:
+            tail.add(at)
+        elif r > 200 and g > 150 and b < 90 and r - g < 90:
+            pillar.add(at)
+    if not tail or not pillar:
+        return None
+    return frozenset(tail), frozenset(pillar)
+
+
+def run_mobdraw(case, golden):
+    """T73 (TGMC: the Behemoth's carried pillar stutters while it moves; scenes/mobdraw). The pillar follows its
+    holder with loc = in the holder's Moved(), with the same glide_size; the eye is the Behemoth. Both glide the
+    same (probe track), but the client drew each sprite at a part of a pixel (the map corner is on whole pixels):
+    the pillar (turned, sampled bilinear) and the Behemoth (keep-together) were rounded each in their own way, and
+    the pillar moved against the Behemoth by up to 1.3 px from frame to frame. BYOND glides on whole pixels. Verb
+    stroll walks 4 tiles east; in the frames of one dir the pillar must keep its place on the Behemoth.
+    The scene also holds T64 (fireman carry, the game's steps from grab to carry): BYOND 516 shot and OD the same
+    to the pixel (not a check here; see the issue file)."""
+    p = Probe("odprobe")
+    odh("scene", case, 700, 470, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        dump_dir = p.dir / "framedump"
+        for f in dump_dir.glob("*.png"):
+            f.unlink()
+        p.command("stroll")
+        p.framedump(150, 150)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    frames = sorted(dump_dir.glob("*.png"), key=lambda f: int(f.stem.split("_")[0]))
+    rows = [m for m in map(mobdraw_pillar, frames) if m]
+    if len(rows) < 10:
+        return [f"{case}: Behemoth and pillar found in {len(rows)} of {len(frames)} frames"]
+    # The frames of one look of the Behemoth (its tail pixels by the pixel count: one dir); the eye follows it, so
+    # its pixels and the pillar's must stay the same in each frame of that look
+    counts = {}
+    for tail, _ in rows:
+        counts[len(tail)] = counts.get(len(tail), 0) + 1
+    n_main = max(counts, key=counts.get)
+    main = [(tail, pillar) for tail, pillar in rows if len(tail) == n_main]
+    tails = {tail for tail, _ in main}
+    pillars = {pillar for _, pillar in main}
+    print(f"  {case}: {len(frames)} frames, {len(main)} of one look: {len(tails)} different Behemoth pictures, "
+          f"{len(pillars)} different pillar pictures")
+    fails = []
+    if len(main) < 20:
+        fails.append(f"{case}: only {len(main)} frames of one look")
+    if len(pillars) > 1:
+        fails.append(f"{case}: T73 the pillar moved on the Behemoth: {len(pillars)} pictures in {len(main)} frames (BYOND: 1)")
+    if len(tails) > 1:
+        fails.append(f"{case}: T73 the Behemoth (the eye) moved on the screen: {len(tails)} pictures (BYOND: 1)")
+    return fails
+
+
 def run_radialanim(case, golden):
     """T20 (TGMC: radial choices blank until the mouse goes over one; scenes/radialanim). A new slice is animated
     (scale 0.1 to 1), then gets its choice icon as an overlay, in one tick. The client put the animation's start
@@ -5194,7 +5258,7 @@ CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": 
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
          "coldglide": run_coldglide, "agentswap": run_agentswap, "madeicon": run_madeicon, "netstorm": run_netstorm, "rejoin": run_rejoin, "screendel": run_screendel, "bugreport": run_bugreport,
-         "clientlog": run_clientlog}
+         "clientlog": run_clientlog, "mobdraw": run_mobdraw}
 
 
 # Cases that get a new client, not one that was on another scene's server. slowball: in a client that comes from
