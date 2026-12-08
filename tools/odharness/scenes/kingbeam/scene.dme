@@ -1,0 +1,3 @@
+// T54 King's Zero-Form beam charge fade-in
+#include "skin.dmf"
+#include "scene.dm"

@@ -5104,6 +5104,58 @@ def run_mobdraw(case, golden):
     return fails
 
 
+def run_kingbeam(case, golden):
+    """T54 guard (TGMC King's Zero-Form beam charge fade-in; scenes/kingbeam, measure.py). The beam type animates
+    alpha 0 to 255 over 2 s in New(), then the game sets alpha = 255 at once; its look is a nullspace object that
+    fades the same way, in each segment's vis_contents. BYOND film: the set alpha does not stop the fade, the
+    vis_contents object fades too, and row 1 (both) is the product of both. Verb fire draws the three rows. The
+    client films about 0.3 s, then one frame after the fade. Levels of the last early frame (at most 0.4 s after
+    the first beam frame) as a part of the end level: BYOND at 0.3 s row 1 about 0.02, rows 2 and 3 about 0.15.
+    Passed on main when written (no OD fault found for T54)."""
+    sys.path.insert(0, str(SCENES / "kingbeam"))
+    import measure as kb_measure
+    from PIL import Image
+    p = Probe("odprobe")
+    odh("scene", case, 496, 340, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    dump_dir = p.dir / "framedump"
+    early_dir = p.dir / "framedump_early"
+    early_dir.mkdir(exist_ok=True)
+    try:
+        p.wait_ready()
+        for d in (dump_dir, early_dir):
+            for f in d.glob("*.png"):
+                f.unlink()
+        p.command("fire")
+        p.framedump(50, 50)
+        for f in dump_dir.glob("*.png"):
+            f.rename(early_dir / f.name)
+        time.sleep(2.2)  # the 2 s fade ends: no state to wait on, the client runs it by its own clock
+        p.framedump(1, 1)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    end_frames = list(dump_dir.glob("*.png"))
+    if not end_frames:
+        return [f"{case}: no end frame"]
+    end_im = Image.open(end_frames[0]).convert("RGB")
+    rows = kb_measure.rows_of(end_im)
+    if len(rows) < 3:
+        return [f"{case}: beam rows not found at the end ({rows})"]
+    end = kb_measure.levels(end_im, rows)
+    early = [(kb_measure.frame_ms(f), kb_measure.levels(Image.open(f).convert("RGB"), rows))
+             for f in sorted(early_dir.glob("*.png"), key=kb_measure.frame_ms)]
+    lit = [(ms, lv) for ms, lv in early if max(lv) > 1]
+    if not lit or min(end) < 150:
+        return [f"{case}: no beam in the first {len(early)} frames, or end levels low {end}"]
+    at = [lv for ms, lv in lit if ms <= lit[0][0] + 400][-1]
+    part = [round(a / e, 2) for a, e in zip(at, end)]
+    print(f"  {case}: {len(early)} early frames, rows {rows}, levels at most 0.4 s in / end: {part}, end {[round(e) for e in end]}")
+    fails = []
+    for name, v, hi in (("game path", part[0], 0.25), ("segments alone", part[1], 0.5), ("visuals alone", part[2], 0.5)):
+        if v > hi:
+            fails.append(f"{case}: T54 {name}: {v} of the end level early, want at most {hi} (a 2 s fade-in)")
+    return fails
+
+
 def run_mirage(case, golden):
     """T50 (TGMC Hunter's Mirage: each illusion and the Hunter drawn as a jumble of all of them; scenes/mirage,
     BYOND shot scenes/mirage/byond.png). A carbon mob has render_target = ref(src) (drawn, no "*"); the illusions
@@ -5676,7 +5728,7 @@ CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": 
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
          "coldglide": run_coldglide, "agentswap": run_agentswap, "madeicon": run_madeicon, "netstorm": run_netstorm, "rejoin": run_rejoin, "screendel": run_screendel, "bugreport": run_bugreport,
-         "clientlog": run_clientlog, "mobdraw": run_mobdraw, "fontface": run_fontface, "mapzoom": run_mapzoom, "playonce": run_playonce, "mirage": run_mirage}
+         "clientlog": run_clientlog, "mobdraw": run_mobdraw, "fontface": run_fontface, "mapzoom": run_mapzoom, "playonce": run_playonce, "mirage": run_mirage, "kingbeam": run_kingbeam}
 
 
 # Cases that get a new client, not one that was on another scene's server. slowball was here until MISC-13 was
