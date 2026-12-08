@@ -2163,7 +2163,19 @@ def run_mappreview(case, golden):
         common = Counter(px[x, y] for x, y in area).most_common(3)
         return [f"{case}: want the 40,40,40 floor under the previews (at least {len(area) // 2} px), got {near}; "
                 f"most common colours there {common}"]
-    return []
+    # T62: browse(null) closes the window and the map control in it; the next page in the same window has none.
+    # OD kept the control: TGMC's camera tablet map drew a black box over the next TGUI window.
+    try:
+        p.command("reopen")
+        left = None
+        for _ in range(30):
+            left = p.winget("prefmap", "type")
+            if not left:
+                return []
+            time.sleep(0.1)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    return [f"{case}: after browse(null) and a new page in prefwin, the map control prefmap is still there ({left!r})"]
 
 
 def run_planescale(case, golden):

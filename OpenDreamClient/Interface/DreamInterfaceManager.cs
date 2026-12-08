@@ -361,7 +361,14 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             // Closing the referenced window or browser
             if (referencedElement is ControlWindow window) {
                 if (windowId != null && _browsePopups.TryGetValue(windowId, out var popup)) {
-                    // The popup stays, hidden, and a later browse() to this id shows it again
+                    // The popup stays, hidden, and a later browse() to this id shows it again. On BYOND the window
+                    // goes, with the controls that winset put in it: TGUI's map of a camera tablet stayed and drew a
+                    // black box over the next TGUI page in this window. The hidden page gets no unload to remove it.
+                    foreach (var child in window.ChildControls.ToArray()) {
+                        if (child != popup.Browser)
+                            window.RemoveChild(child);
+                    }
+
                     popup.Hide();
                     return;
                 } else {
