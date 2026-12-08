@@ -3438,6 +3438,7 @@ def run_stormdraw(case, golden):
     p.set_cvar("opendream.perf_exp", os.environ.get("PERF_EXP", "0"))  # TEMP PERF-10
     p.command("storm 0")
     p.command("still 300")
+    p.command("pulse 100")
     deadline, turned = time.time() + 5, 0
     while time.time() < deadline:
         turned = sum(1 for s in p.screen()["sprites"]
@@ -3449,7 +3450,7 @@ def run_stormdraw(case, golden):
     p.framewatch(10)
     b = p.send("status")
     frames = max(1, b["frames_rendered"] - a["frames_rendered"])
-    per = {k: (b[k] - a[k]) / frames for k in ("sprites_drawn", "smooth_passes", "rt_rents", "full_renders")}
+    per = {k: (b[k] - a[k]) / frames for k in ("sprites_drawn", "smooth_passes", "rt_rents", "full_renders", "animated_looks")}
     print(f"  {case}: turned sprites {turned}; per drawn frame ({frames}): " +
           ", ".join(f"{k} {v:.1f}" for k, v in per.items()))
     fails = []
@@ -3462,6 +3463,8 @@ def run_stormdraw(case, golden):
         fails.append(f"{case}: {per['smooth_passes']:.0f} bilinear copies a frame, want 5 or less (one per frame texture)")
     if per["rt_rents"] > 20:
         fails.append(f"{case}: {per['rt_rents']:.0f} render target rents a frame, want 20 or less")
+    if per["animated_looks"] > 110:
+        fails.append(f"{case}: {per['animated_looks']:.0f} animated looks made a frame for 100 animated atoms, want one each")
     p.command("still 0")
     return fails
 

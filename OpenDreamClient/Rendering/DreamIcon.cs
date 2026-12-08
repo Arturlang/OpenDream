@@ -43,6 +43,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 return;
 
             _appearance = value;
+            _lookVersion++;
             UpdateIcon();
         }
     }
@@ -51,6 +52,14 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
     //acts as a cache for the mutable appearance, so we don't have to ToMutable() every frame
     private MutableAppearance? _animatedAppearance;
+
+    // The animated look of one time. A sprite reads Appearance many times a frame; each read made a new look.
+    // _lookVersion goes up on each change of the base look or of the animations.
+    private ImmutableAppearance? _animatedLook;
+    private TimeSpan _animatedLookTime;
+    private int _animatedLookVersion, _lookVersion;
+    /// <summary>Animated looks made since start (test probe)</summary>
+    public static long AnimatedLooksMade;
     private AtomDirection _direction;
     private string? _iconState;
 
@@ -432,6 +441,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         // tick while a continue-flagged animate() glides them, so only those survive and nothing is rebased.
         if (_appearanceAnimations != null && _appearanceAnimations.Any(anim => (anim.Flags & AnimationFlags.AnimationContinue) != 0))
             _appearanceAnimations.RemoveAll(anim => (anim.Flags & AnimationFlags.AnimationContinue) == 0);
+        _lookVersion++;
 
         // An appearance still on its way is dropped once another one is set (a toggle back to a known look stays)
         _wantedAppearance = appearanceId;
@@ -580,6 +590,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         if (_additiveVars != AnimatedVars.None)
             _restLook = appearance;
 
+        _lookVersion++;
         Appearance = appearance;
     }
 
@@ -610,6 +621,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
             _appearanceAnimations[i] = animation.WithEnd(new ImmutableAppearance(target, null));
         }
+
+        _lookVersion++;
 
         return new ImmutableAppearance(newBase, null);
     }
@@ -681,6 +694,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     //three things to do here, chained animations, loops and parallel animations
     public void StartAppearanceAnimation(ImmutableAppearance endingAppearance, TimeSpan duration, AnimationEasing easing, int loops, AnimationFlags flags, int delay, bool chainAnim, string? tag, string? command, Action<string>? commandRunner, ImmutableAppearance? startAppearance = null) {
         _appearance = CalculateAnimatedAppearance(); //Animation starts from the current animated appearance
+        _lookVersion++;
         if (tag != null) {
             RemoveAppearanceAnimationsByTag(tag);
             flags |= AnimationFlags.AnimationParallel;
@@ -785,6 +799,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         _restLook = endingAppearance;
         _appearanceAnimations.Add(new AppearanceAnimation(start, duration, endingAppearance, easing, flags, delay, true, tag,
             command, commandRunner, vars, sequence) { FromPixel = from.PixelOffset, FromPixel2 = from.PixelOffset2 });
+        _lookVersion++;
     }
 
     public void StopAppearanceAnimation(string? tag) {
@@ -795,6 +810,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         }
 
         _appearance = CalculateAnimatedAppearance();
+        _lookVersion++;
         RemoveAppearanceAnimationsByTag(tag);
     }
 
@@ -803,6 +819,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     /// </summary>
     /// <param name="appearanceAnimation">Animation to end</param>
     private void EndAppearanceAnimation(AppearanceAnimation? appearanceAnimation) {
+        _lookVersion++;
         if (appearanceAnimation == null) {
             if (_appearanceAnimations?.Count > 0 && _appearance != null) {
                 // Each animated var at the end of its sequence: the last step last (a loop's steps are in the list in
@@ -847,6 +864,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             return;
 
         _appearanceAnimations.RemoveAll(animation => animation.Tag == tag);
+        _lookVersion++;
     }
 
     public void GetWorldAABB(Vector2 worldPos, ref Box2? aabb) {
@@ -1036,6 +1054,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
     /// <summary>Additive offsets that no step animates now go back to one sequence at a time, from their end value</summary>
     private void EndAdditiveOffsets() {
+        _lookVersion++;
         var still = AnimatedVars.None;
         foreach (var animation in _appearanceAnimations!)
             still |= animation.Vars;
@@ -1058,6 +1077,10 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         }
 
         _textureDirty = true; //if we have animations, we need to recalculate the texture
+        var now = gameTiming.CurTime;
+        if (_animatedLook != null && _animatedLookVersion == _lookVersion && _animatedLookTime == now && (DreamViewOverlay.PerfExp & 2) == 0)
+            return _animatedLook;
+
         _animatedAppearance = _appearance.ToMutable();
         List<AppearanceAnimation>? toRemove = null;
         List<AppearanceAnimation>? toReAdd = null;
@@ -1245,7 +1268,11 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             _setAfterAppearance = null;
         }
 
-        return new(_animatedAppearance, null); //one of the very few times it's okay to do this.
+        AnimatedLooksMade++;
+        _animatedLook = new(_animatedAppearance, null); //one of the very few times it's okay to do this.
+        _animatedLookTime = now;
+        _animatedLookVersion = _lookVersion;
+        return _animatedLook;
     }
 
     private void UpdateIcon() {
