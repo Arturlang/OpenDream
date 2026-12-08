@@ -574,11 +574,12 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                     map.MapDescriptor.FontFamily.Value, (int)map.MapDescriptor.FontSize.Value);
             }
 
-            var size = _mapTextRenderer.Measure(text, width);
-            _netManager.ClientSendMessage(new MsgPromptResponse {
-                PromptId = promptId,
-                Type = DreamValueType.Text,
-                Value = $"{size.X}x{size.Y}"
+            _mapTextRenderer.MeasureWhenReady(text, width, size => {
+                _netManager.ClientSendMessage(new MsgPromptResponse {
+                    PromptId = promptId,
+                    Type = DreamValueType.Text,
+                    Value = $"{size.X}x{size.Y}"
+                });
             });
         });
     }

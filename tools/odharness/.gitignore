@@ -31,3 +31,4 @@ scenes/mapfont/font.dm
 scenes/mapfont/fonts/
 scenes/browsersc/data/
 scenes/screenrange/clicks_od.txt
+scenes/maptexticon/measure.txt

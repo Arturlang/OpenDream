@@ -1,0 +1,15 @@
+{
+  "_note": "BUBBER-5, BYOND 516.1686 DreamSeeker, scenes/maptexticon MeasureText results (world.log MEASURE lines). Not here: twin_br and br (an icon then <br>: BYOND keeps one line), wrap_s3plain (24 on BYOND; plain Spess Font 3 lines, 25 on OD before this case, no icon).",
+  "measure": {
+    "twin_plain": "49x12", "twin_tgmc": "60x12", "twin_bare": "58x12", "twin_nbsp": "51x12", "twin_two": "18x9",
+    "twin_big": "16x16", "twin_bigtext": "21x18", "twin_null": "49x12", "twin_bad": "49x12",
+    "twin_smallplain": "24x8", "twin_smallicon": "33x11", "twin_emoteplain": "69x8", "twin_emoteicon": "78x11",
+    "wrap_s2plain": "112x16", "wrap_s2icon": "112x20", "wrap_s2icon2": "112x19", "wrap_s3icon": "112x28",
+    "wrap_g2plain": "112x22", "wrap_g2icon9": "112x22", "wrap_g2big1": "112x28", "wrap_g2big2": "112x28",
+    "wrap_g3big2": "112x38", "wrap_g1big": "112x18", "wrap_g3plain": "112x32",
+    "emote": "112x11", "radio_lang": "112x12", "tgmc": "112x12", "between": "112x12", "big": "112x18",
+    "wrap": "112x36", "null": "112x12", "badstate": "112x12", "only": "112x9", "small": "112x11",
+    "emotewrap": "112x20", "bigwrap": "112x31", "after": "112x12", "brtext": "112x24", "emotewrapplain": "112x16",
+    "bigline2": "112x30", "smallplain": "112x8", "emoteplain": "112x8", "smallbig": "112x18", "bigfirst": "112x31"
+  }
+}
