@@ -1,0 +1,14 @@
+// Copies a texture; a fully clear texel becomes clear black. Bilinear sampling of the copy then fades an opaque
+// edge toward black as it fades out (BYOND's scaled particles), and keeps the colour of soft (part clear) texels.
+
+light_mode unshaded;
+blend_mode none;
+
+void fragment() {
+    highp vec4 color = texture(TEXTURE, UV);
+    if (color.a < 0.002) {
+        color = vec4(0.0);
+    }
+
+    COLOR = color;
+}
