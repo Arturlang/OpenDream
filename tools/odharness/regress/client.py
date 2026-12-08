@@ -3463,6 +3463,22 @@ def run_rejoin(case, golden):
         time.sleep(0.05)
     p.command(".reconnect")
     back_in(".reconnect with no connection", n)
+
+    # MISC-6: a lost connection the server has not seen yet (a killed client, a dropped link): the client's leave
+    # goes nowhere (net.fakeloss 1), then it joins again from the same address. The engine named it name_2, a new
+    # user: a second mob, and the old one came back only after the 25 s timeout. Now the new join takes the name
+    # and the old connection is dropped (BYOND gives the key to the new connection).
+    n = connects()
+    p.set_cvar("net.fakeloss", 1)
+    try:
+        p.send("disconnect")
+        end = time.time() + 5
+        while time.time() < end and p.send("status").get("runlevel") != "Initialize":
+            time.sleep(0.05)
+    finally:
+        p.set_cvar("net.fakeloss", 0)
+    p.send("connect", scene_state().get("scene_od_port"))
+    back_in("join again before the server saw the leave", n)
     return fails
 
 
