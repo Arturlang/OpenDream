@@ -1,0 +1,106 @@
+#define HUMAN_HEIGHT_DWARF 6
+#define HUMAN_HEIGHT_SHORT 10
+#define HUMAN_HEIGHT_MEDIUM 12
+#define HUMAN_HEIGHT_TALL 14
+#define HUMAN_HEIGHT_TALLEST 18
+
+/world
+	view = "5x3"
+	maxx = 7
+	maxy = 5
+	maxz = 1
+	turf = /turf/floor
+	mob = /mob/eye
+
+/turf/floor
+	icon = 'tiles.dmi'
+	icon_state = "floor"
+
+/mob/eye
+	invisibility = 101
+
+/mob/eye/Login()
+	..()
+	loc = locate(4, 3, 1)
+	winset(src, "map", "zoom=3;zoom-mode=normal")
+#ifdef ROWS
+	// -D ROWS: a colour-coded 32x32 (red 8 * column, green 8 * row from the top) as an overlay with one displace
+	// filter each, to read back where each pixel came from
+	var/list/specs = list(list("Cut2", 1), list("Cut4", 1), list("Cut1", 2), list("Cut5", 1), list("Cut2", 3))
+	for(var/i in 1 to length(specs))
+		var/obj/O = new(locate(1 + i, 3, 1))
+		var/mutable_appearance/MA = mutable_appearance('rows.dmi', "rows", -40)
+		MA.filters += filter(type = "displace", icon = icon('cut.dmi', specs[i][1]), x = 0, y = 0, size = specs[i][2])
+		O.overlays += MA
+	return
+#endif
+	var/list/heights = list(HUMAN_HEIGHT_MEDIUM, HUMAN_HEIGHT_SHORT, HUMAN_HEIGHT_TALL, HUMAN_HEIGHT_TALLEST, HUMAN_HEIGHT_DWARF)
+	for(var/i in 1 to length(heights))
+		var/mob/human/H = new(locate(1 + i, 3, 1))
+		H.mob_height = heights[i]
+		H.name = "h[heights[i]]"
+		H.build()
+
+// tg __HELPERS/icons.dm
+/proc/mutable_appearance(icon, icon_state = "", layer = FLOAT_LAYER)
+	var/mutable_appearance/MA = new()
+	MA.icon = icon
+	MA.icon_state = icon_state
+	MA.layer = layer
+	MA.plane = FLOAT_PLANE
+	return MA
+
+/mob/human
+	var/mob_height = HUMAN_HEIGHT_MEDIUM
+
+/mob/human/proc/build()
+	var/list/parts = list("human_chest_m", "human_head_m", "human_l_arm", "human_r_arm", "human_l_hand", "human_r_hand", "human_l_leg", "human_r_leg")
+	var/list/standing = list()
+	for(var/state in parts)
+		var/mutable_appearance/MA = mutable_appearance('bodyparts_greyscale.dmi', state, -40)
+		MA.color = "#ffe0bd"
+		standing += apply_height_filter(MA)
+	var/mutable_appearance/uniform = mutable_appearance('color.dmi', "jumpsuit", -30)
+	uniform.color = "#4060c0"
+	standing += apply_height_filter(uniform)
+	standing += mutable_appearance('feet.dmi', "jackboots", -25)
+	var/mutable_appearance/hat = mutable_appearance('hats.dmi', "tophat", -10)
+	hat.pixel_z += upper_offset()
+	standing += hat
+	overlays += standing
+
+/mob/human/proc/upper_offset()
+	switch(mob_height)
+		if(HUMAN_HEIGHT_DWARF)
+			return -5
+		if(HUMAN_HEIGHT_SHORT)
+			return -1
+		if(HUMAN_HEIGHT_TALL)
+			return 1
+		if(HUMAN_HEIGHT_TALLEST)
+			return 3
+	return 0
+
+// tg datum.dm add_filter: filters built one by one with filter(), in priority order
+/mob/human/proc/add_displace(image/appearance, icon/map, size)
+	appearance.filters += filter(type = "displace", icon = map, x = 0, y = 0, size = size)
+
+/mob/human/proc/apply_height_filter(image/appearance)
+	var/static/icon/cut_torso_mask = icon('cut.dmi', "Cut1")
+	var/static/icon/cut_legs_mask = icon('cut.dmi', "Cut2")
+	var/static/icon/lenghten_torso_mask = icon('cut.dmi', "Cut3")
+	var/static/icon/lenghten_legs_mask = icon('cut.dmi', "Cut4")
+	var/static/icon/lenghten_arms_mask = icon('cut.dmi', "Cut5")
+	switch(mob_height)
+		if(HUMAN_HEIGHT_DWARF)
+			add_displace(appearance, cut_torso_mask, 2)
+			add_displace(appearance, cut_legs_mask, 3)
+		if(HUMAN_HEIGHT_SHORT)
+			add_displace(appearance, cut_legs_mask, 1)
+		if(HUMAN_HEIGHT_TALL)
+			add_displace(appearance, lenghten_legs_mask, 1)
+		if(HUMAN_HEIGHT_TALLEST)
+			add_displace(appearance, lenghten_torso_mask, 1)
+			add_displace(appearance, lenghten_arms_mask, 1)
+			add_displace(appearance, lenghten_legs_mask, 1)
+	return appearance

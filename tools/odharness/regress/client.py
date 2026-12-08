@@ -2633,6 +2633,49 @@ def chat_rings(png, floor=(0x3c, 0x46, 0x50)):
     return ["%02x%02x%02x" % tuple(sorted(c[k] for c in r)[len(r) // 2] for k in range(3)) for r in rings]
 
 
+def map_grid(png, zoom, floor):
+    """The map's pixels (one sample in the middle of each zoom x zoom block), found by the floor colour's box."""
+    from PIL import Image
+    im = Image.open(png).convert("RGB")
+    px = im.load()
+    pts = [(x, y) for y in range(0, im.size[1], 2) for x in range(0, im.size[0], 2) if px[x, y] == floor]
+    x0, y0 = min(p[0] for p in pts), min(p[1] for p in pts)
+    # The box's edge to the pixel: step back while still floor
+    while x0 > 0 and px[x0 - 1, y0] == floor:
+        x0 -= 1
+    while y0 > 0 and px[x0, y0 - 1] == floor:
+        y0 -= 1
+    x1 = max(p[0] for p in pts)
+    y1 = max(p[1] for p in pts)
+    w, h = (x1 - x0) // zoom + 1, (y1 - y0) // zoom + 1
+    return [[px[min(x0 + x * zoom + zoom // 2, im.size[0] - 1), min(y0 + y * zoom + zoom // 2, im.size[1] - 1)]
+             for x in range(w)] for y in range(h)]
+
+
+def run_heightfx(case, golden):
+    """BUBBER-3 (tg human height, scenes/heightfx; BYOND 516 shot byond.png, map zoom 3): body parts and jumpsuit
+    are overlays with displace filters whose map is an /icon from cut.dmi (one 32x32 frame). Per human (medium,
+    short, tall, tallest, dwarf) the map pixels that differ from BYOND. OD read the map from the whole icon texture
+    (an atlas): the bodies were smeared and twisted."""
+    floor = (0x3c, 0x46, 0x50)
+    want = map_grid(SCENES / case / "byond.png", 3, floor)
+    odh("scene", case, 640, 480, "--od-only", "--wait", 1, "--shot")
+    got = map_grid(OUT / f"scene_{case}_od.png", 3, floor)
+    if (len(got), len(got[0])) != (len(want), len(want[0])):
+        return [f"{case}: map {len(got[0])}x{len(got)} map px, BYOND {len(want[0])}x{len(want)}"]
+    names = ["medium", "short", "tall", "tallest", "dwarf"]
+    counts = []
+    for i in range(5):
+        n = 0
+        for y in range(len(want)):
+            for x in range(32 * i, 32 * i + 32):
+                if max(abs(a - b) for a, b in zip(got[y][x], want[y][x])) > 40:
+                    n += 1
+        counts.append(n)
+    print(f"  {case}: map px unlike BYOND per human: " + ", ".join(f"{a} {b}" for a, b in zip(names, counts)))
+    return [f"{case}: {a} has {b} map px unlike BYOND (want 6 or less)" for a, b in zip(names, counts) if b > 6]
+
+
 def run_bubberchat(case, golden):
     """BUBBER-2 (tg runechat, scenes/bubberchat; BYOND 516 shot byond.png, map zoom 2): the runechat plane master's
     "AO" outline (size 2, #04080F20, OUTLINE_SQUARE) is a faint dark band around the text. OD made the outline on the
@@ -6243,7 +6286,7 @@ CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": 
          "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus,
          "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
          "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
-         "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "bubberchat": run_bubberchat, "ktshadow": run_ktshadow, "mugshot": run_mugshot,
+         "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "bubberchat": run_bubberchat, "heightfx": run_heightfx, "ktshadow": run_ktshadow, "mugshot": run_mugshot,
          "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar,
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,

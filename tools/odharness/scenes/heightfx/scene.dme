@@ -1,0 +1,5 @@
+// BUBBER-3: /tg/ (Bubberstation) human height (human_update_icons.dm apply_height / apply_height_filter). Each body
+// part and the jumpsuit is an overlay with displace filters whose map is an /icon from cut.dmi; the hat moves by
+// pixel_z (UPPER_BODY), the shoes stay. Left to right: medium, short, tall, tallest, dwarf. Map zoom 3.
+#include "skin.dmf"
+#include "scene.dm"
