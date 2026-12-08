@@ -4099,6 +4099,43 @@ def run_decalflicker(case, golden):
     return []
 
 
+def run_hudflash(case, golden):
+    """RATWOOD-5 (Ratwood: the HUD frame flashes on each mob move). scenes/hudflash: a 640x480 frame at
+    "WEST-5:0,SOUTH:0" (magenta, alpha 128) over a 15x15 view; the mob walks, and each step sets
+    client.mouse_pointer_icon (the same icon) 4 times: OD sends the client info each time. The client reset the map
+    to the bare 15x15 view on each one, so a frame showed no frame (and its UI draw threw). Each filmed frame must
+    show the frame on the left panel (off the view) and over the map, and the film must scroll."""
+    p = Probe("odprobe")
+    odh("scene", case, 656, 519, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    log = OUT / "scene_od_client.log"
+    try:
+        p.wait_ready()
+        start = log.stat().st_size
+        dump = p.framedump(60, 60)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    with open(log, "rb") as f:
+        f.seek(start)
+        thrown = f.read().decode("utf-8", "replace").count("Caught exception while trying to draw")
+    from PIL import Image
+    frames = sorted((p.dir / "framedump").glob("*.png"))
+    if len(frames) < 10:
+        return [f"{case}: {len(frames)} different frames, want 10 or more (the mob must walk; {dump})"]
+    if thrown:
+        return [f"{case}: the UI draw threw {thrown} times while the mob walked (frames lost; see {log})"]
+    bad = []
+    for f in frames:
+        im = Image.open(f).convert("RGB")
+        for x, y in ((40, 240), (200, 100)):
+            r, g, b = im.getpixel((x, y))
+            if not (r > 60 and b > 60 and g < r - 40):
+                bad.append((f.name, x, y, (r, g, b)))
+    if bad:
+        return [f"{case}: frame missing in {len({b[0] for b in bad})} of {len(frames)} kept frames: {bad[:4]} "
+                f"({p.dir / 'framedump'})"]
+    return []
+
+
 def prompts_now():
     """The open prompts of the scene client (prompt hook's prompts.json)"""
     f = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / slot_name("odprompt") / "prompts.json"
@@ -5718,7 +5755,7 @@ CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": 
          "zoomnormal": run_zoomnormal, "popupplanes": run_popupplanes, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick,
-         "decalflicker": run_decalflicker, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall,
+         "decalflicker": run_decalflicker, "hudflash": run_hudflash, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall,
          "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
