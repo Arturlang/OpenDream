@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Text;
 
 namespace OpenDreamRuntime.Procs.Native;
@@ -19,6 +20,30 @@ public static class ByteText {
             length += CharBytes(text, ref i);
 
         return length;
+    }
+
+    private static readonly string[] AsciiChars = Enumerable.Range(0, 128).Select(c => ((char)c).ToString()).ToArray();
+
+    /// <summary>
+    /// text[byteIndex] as BYOND gives it (1-based byte index): the whole character that starts at that byte, U+FFFD
+    /// for a byte inside a character, null when out of bounds.
+    /// </summary>
+    public static string? CharAt(string text, int byteIndex) {
+        if (byteIndex < 1)
+            return null;
+
+        int i = byteIndex - 1;
+        if (i < text.Length && text[i] < 0x80 && Ascii.IsValid(text.AsSpan(0, i)))
+            return AsciiChars[text[i]];
+        if (byteIndex > Length(text))
+            return null;
+
+        int start = CharIndex(text, i);
+        if (start < 0)
+            return "�";
+
+        int count = char.IsHighSurrogate(text[start]) && start + 1 < text.Length && char.IsLowSurrogate(text[start + 1]) ? 2 : 1;
+        return text.Substring(start, count);
     }
 
     /// <summary>The byte offset of UTF-16 index charIndex.</summary>
