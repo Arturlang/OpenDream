@@ -1,0 +1,15 @@
+// A world that floods world.log, as a server that loops on an error (HARNESS-6). For harness_check.py logcap.
+/world
+	maxx = 1
+	maxy = 1
+	maxz = 1
+	fps = 20
+
+/world/New()
+	..()
+	spawn(0)
+		var/line = "flood [jointext(new /list(50), "0123456789")]"
+		while(TRUE)
+			for(var/i in 1 to 500)
+				world.log << line
+			sleep(world.tick_lag)

@@ -127,7 +127,31 @@ def spawn(args, log, cwd, env=None):
     # Fully detached, so a calling shell never waits on the child's inherited handles
     p = subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, close_fds=True,
                          creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS)
+    if Path(args[0]).name == "OpenDreamServer.exe" and LOG_CAP_MB > 0:
+        subprocess.Popen([sys.executable, "-I", str(HERE / "odh.py"), "logguard", str(p.pid), str(log), str(LOG_CAP_MB)],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
+                         creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS)
     return p.pid
+
+
+# A server that loops on an error can fill the disk (HARNESS-6: 6.3 GB in 3 min). A guard process stops the server
+# when its log passes ODH_LOG_CAP_MB (default 1024; 0: no guard).
+LOG_CAP_MB = float(os.environ.get("ODH_LOG_CAP_MB", "1024"))
+
+
+def cmd_logguard(a):
+    pid, log, cap = int(a[0]), Path(a[1]), float(a[2])
+    while alive(pid):
+        try:
+            size = log.stat().st_size
+        except OSError:
+            size = 0
+        if size > cap * 2 ** 20:
+            kill(pid)
+            with open(log, "a", encoding="utf-8") as f:
+                f.write(f"\nodh logguard: server {pid} stopped: its log passed {cap:g} MB (ODH_LOG_CAP_MB)\n")
+            return
+        time.sleep(0.5)
 
 
 ECHO_POS = 0  # how much of the server log play has printed
