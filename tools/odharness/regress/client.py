@@ -4612,6 +4612,22 @@ def run_goonskin(case, golden):
         order = [t.partition("\t")[0] for t in tabs]
         if order != ["Status", "Commands", "\U0001F1E6Atom", "\U0001F1E6Debug"]:
             fails.append(f"{case}: info tab order {order} (BYOND: Status, Commands, then the two admin tabs)")
+        # GOON-3: Goonstation's menu item "Use /TG/ style controls" runs "toggle-client-setting tg_controls", a verb
+        # with "as anything in" a list. OD's client dropped a command whose argument was not exactly text, num or an
+        # atom ("Parsing verb args of type Anything is unimplemented"), also "text|null" and "num|null".
+        log = OUT / "scene_od_server.log"
+        for cmd in ("toggle-client-setting tg_controls", "shot-arg auto", "num-arg 41"):
+            p.command(cmd)
+        want = ["toggle tg_controls", "text auto", "num 42"]
+        got, end = [], time.time() + 3
+        while time.time() < end:
+            got = re.findall(r"GOON3 (.*)", log.read_text("utf-8", "replace")) if log.exists() else []
+            if len(got) >= len(want):
+                break
+            time.sleep(0.05)
+        got = [g.strip() for g in got]
+        if got != want:
+            fails.append(f"{case}: verb commands with arguments ran as {got}, want {want}")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails

@@ -1161,6 +1161,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             var arguments = new object?[verbInfo.Arguments.Length];
             for (int i = 0; i < verbInfo.Arguments.Length; i++) {
                 DreamValueType argumentType = verbInfo.Arguments[i].Types;
+                // "as anything" (Goonstation's "as anything in list") and "as text|null" take the text as it is
+                var takesText = argumentType == DreamValueType.Anything ||
+                                (argumentType & (DreamValueType.Text | DreamValueType.Message | DreamValueType.CommandText)) != 0;
 
                 if (argumentType is DreamValueType.Text or DreamValueType.Message or DreamValueType.CommandText) {
                     arguments[i] = args[i];
@@ -1173,12 +1176,18 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
                     arguments[i] = numArg;
                 } else if ((argumentType & (DreamValueType.Mob | DreamValueType.Obj)) != 0) {
-                    if (verbSystem.FindAtomArgument(args[i], argumentType, typed) is not { } atom) {
+                    if (verbSystem.FindAtomArgument(args[i], argumentType, typed) is { } atom) {
+                        arguments[i] = atom;
+                    } else if (takesText) {
+                        arguments[i] = args[i];
+                    } else {
                         _sawmill.Error($"No atom in view named \"{args[i]}\"; ignoring command ({fullCommand})");
                         return false;
                     }
-
-                    arguments[i] = atom;
+                } else if ((argumentType & DreamValueType.Num) != 0 && float.TryParse(args[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var num)) {
+                    arguments[i] = num;
+                } else if (takesText) {
+                    arguments[i] = args[i];
                 } else {
                     _sawmill.Error($"Parsing verb args of type {argumentType} is unimplemented; ignoring command ({fullCommand})");
                     return false;
