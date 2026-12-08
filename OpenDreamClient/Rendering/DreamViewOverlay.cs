@@ -523,6 +523,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
             _spriteContainer.Clear();
             _sortIndex = 0;
+            ClearDrawnTargetOwners();
             CollectScreenObjects(seeVis, worldAABB.BottomLeft, mapControlId);
             _spriteContainer.Sort();
         _perfSprites = _spriteContainer.Count;
@@ -702,6 +703,39 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
     }
 
+    // Drawn render targets (no "*") of this frame's sprites: name -> the atom that keeps the name
+    private readonly Dictionary<string, (int NetId, RendererMetaData Sprite, RendererMetaData Placeholder)> _drawnTargetOwners = new();
+    private int _drawnTargetCopies;
+
+    private void ClearDrawnTargetOwners() {
+        _drawnTargetOwners.Clear();
+        _drawnTargetCopies = 0;
+    }
+
+    /// <summary>
+    /// Many atoms can have the same drawn render_target: TGMC's Mirage illusions copy the Hunter's appearance, so
+    /// they get its render_target (ref of the Hunter). BYOND draws each atom as itself, and a render_source gets the
+    /// first atom (the oldest). Before, all were drawn into one texture and each atom showed all of them (T50).
+    /// Now the oldest atom keeps the name; each other one gets its own target.
+    /// </summary>
+    private void ShareDrawnTarget(RendererMetaData sprite, RendererMetaData placeholder) {
+        var name = sprite.RenderTarget!;
+        if (!_drawnTargetOwners.TryGetValue(name, out var owner)) {
+            _drawnTargetOwners[name] = (sprite.NetId, sprite, placeholder);
+            return;
+        }
+
+        var moved = (sprite, placeholder);
+        if (sprite.NetId < owner.NetId) {
+            _drawnTargetOwners[name] = (sprite.NetId, sprite, placeholder);
+            moved = (owner.Sprite, owner.Placeholder);
+        }
+
+        var own = string.Concat(name, "\u0001", (++_drawnTargetCopies).ToString(CultureInfo.InvariantCulture));
+        moved.Item1.RenderTarget = own;
+        moved.Item2.RenderSource = own;
+    }
+
     private void ClearRenderTargetNames() {
         RenderSourceLookup.Clear();
         _renderTargetPlanes.Clear();
@@ -715,6 +749,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         _spriteContainer.Clear();
         _sortIndex = 0;
+        ClearDrawnTargetOwners();
 
         CollectScreenObjects(127, Vector2.Zero, mapControlId);
         var viewportSize = MoveMapControlSpritesToBounds() ?? controlSize;
@@ -1020,6 +1055,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             renderTargetPlaceholder.RenderSource = current.RenderTarget;
             renderTargetPlaceholder.MouseOpacity = current.MouseOpacity;
             renderTargetPlaceholder.AppearanceFlags = current.AppearanceFlags;
+            ShareDrawnTarget(current, renderTargetPlaceholder);
             result.Add(renderTargetPlaceholder);
         }
 
@@ -1962,6 +1998,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private void CollectVisibleSprites(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, sbyte seeVis, SightFlags sight, Box2 worldAABB, string? mapControlId) {
         _spriteContainer.Clear();
         _sortIndex = 0;
+        ClearDrawnTargetOwners();
 
         // This exists purely because the tiebreaker var needs to exist somewhere
         // It's set to 0 again before every unique call to ProcessIconComponents
