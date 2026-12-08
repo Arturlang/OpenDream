@@ -1775,7 +1775,15 @@ def conqueror_aura(path, grid=None):
         r, g, b = px[centre(25, ty)]
         return round(r / 30) - 1 if g > 150 and b < 100 else None
 
-    return n, phase(1), phase(3)
+    # Obliteration warning around (13,7): violet px, each second px of each second row
+    cx, cy = centre(13, 7)
+    ox, oy = cx - 16 * t, cy + 16 * t
+    violet = 0
+    for y in range(int(oy - 112 * t), int(oy + 80 * t), 2):
+        for x in range(int(ox - 80 * t), int(ox + 112 * t), 2):
+            r, g, b = px[x, y]
+            violet += b > g + 25 and r > g + 10
+    return n, phase(1), phase(3), violet
 
 
 def phase_starts(frames):
@@ -1792,7 +1800,10 @@ def run_conqueror(case, golden):
     T78 Domination: BYOND runs a looping icon state of a new obj on one clock for all atoms (an obj made each 0.7 s
     with an 8-frame state of 0.1 s frames showed first frames 6 5 5 3 2 and 2 1 0, film; also with a new colour
     each time); a play-once state starts at frame 0 (0 0 0). OD started each new obj at frame 0: TGMC's Domination
-    and its reappearance (looping states) did not match BYOND's frames."""
+    and its reappearance (looping states) did not match BYOND's frames.
+    T78 Obliteration: the warning (160x160) is in the vis_contents of the KEEP_TOGETHER mob, whose render_target is
+    its ref (TGMC's emissive blocker). OD drew a drawn render target at the main icon's size, so the map showed the
+    mob's group cut to 64x64 (BYOND film: 34011 violet px at the peak; OD 4381)."""
     p = Probe("odprobe")
     odh("scene", case, 816, 540, "--od-only", "--wait", 0, "--cvar", p.cvar)
     try:
@@ -1826,6 +1837,11 @@ def run_conqueror(case, golden):
                      f"(one less each 0.7 s)")
     if not onces or any(onces):
         fails.append(f"{case}: new objs with a play-once state start at frames {onces}, BYOND at 0")
+    peak = max(r[3] for r in rows)
+    print(f"  {case}: Obliteration warning: up to {peak} violet px (of each 4)")
+    if peak < 4000:
+        fails.append(f"{case}: Obliteration warning cut to {peak} violet px (of each 4), BYOND about 8500 (the whole "
+                     f"circle)")
     return fails
 
 
