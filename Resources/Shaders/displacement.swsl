@@ -22,6 +22,14 @@ void fragment() {
     highp vec4 dis = texture(displacement_map, subcoord);
     highp vec2 move = (dis.rg - 0.5 * dis.a) * 2.0 * size;
 
-    highp vec4 col = texture(TEXTURE, UV + vec2(move.x, -move.y) / texSize);
-    COLOR = vec4(col);
+    // Bilinear read of the input (a nearest-sampled render target): a move of part of a pixel blends two pixels, as
+    // BYOND (a 0.5 px move splits a line evenly over two pixels). Nearest cut lines moved by about 1 px (MISC-31).
+    highp vec2 p = UV * texSize + vec2(move.x, -move.y) - 0.5;
+    highp vec2 f = fract(p);
+    highp vec2 base = (floor(p) + 0.5) / texSize;
+    highp vec2 px = vec2(1.0, 0.0) / texSize;
+    highp vec2 py = vec2(0.0, 1.0) / texSize;
+    highp vec4 top = mix(texture(TEXTURE, base), texture(TEXTURE, base + px), f.x);
+    highp vec4 bottom = mix(texture(TEXTURE, base + py), texture(TEXTURE, base + px + py), f.x);
+    COLOR = mix(top, bottom, f.y);
 }
