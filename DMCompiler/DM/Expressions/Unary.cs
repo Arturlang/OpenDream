@@ -17,7 +17,9 @@ internal sealed class Negate(Location location, DMExpression expr) : UnaryOp(loc
         if (!Expr.TryAsConstant(compiler, out constant) || constant is not Number number)
             return false;
 
-        constant = new Number(Location, number.Value == 0 ? 0 : -number.Value); // BYOND gives 0, not -0
+        // BYOND folds -x as 0 - x: 0, not -0, and a NaN keeps its sign (-1.#IND is "NaN")
+        var value = number.Value;
+        constant = new Number(Location, value == 0 ? 0 : float.IsNaN(value) ? value : -value);
         return true;
     }
 

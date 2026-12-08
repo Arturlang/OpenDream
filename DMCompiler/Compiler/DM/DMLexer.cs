@@ -280,7 +280,8 @@ public sealed class DMLexer : TokenLexer {
                         if (text is "1.#INF" or "1#INF") {
                             token = CreateToken(TokenType.DM_Float, text, float.PositiveInfinity);
                         } else if (text is "1.#IND" or "1#IND") {
-                            token = CreateToken(TokenType.DM_Float, text, float.NaN);
+                            // BYOND's 1.#IND has the sign bit clear (json_encode: "NaN"); float.NaN has it set
+                            token = CreateToken(TokenType.DM_Float, text, BitConverter.Int32BitsToSingle(0x7FC00000));
                         } else if (text.StartsWith("0x") && int.TryParse(text.Substring(2), NumberStyles.HexNumber, null, out int intValue)) {
                             token = CreateToken(TokenType.DM_Integer, text, intValue);
                         } else if (int.TryParse(text, out intValue)) {
