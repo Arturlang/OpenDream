@@ -35,6 +35,9 @@ public interface IDreamResourceManager {
 
     void LookupResourceAsync(string resourcePath, Action<int> onSuccess, Action onFailure);
 
+    /// <summary>The server said one of its resources changed</summary>
+    event Action? ResourceUpdated;
+
     ResPath GetCacheFilePath(string filename);
     public bool EnsureCacheFile(string filename, int timeoutSeconds = 5);
 
@@ -544,7 +547,10 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         }
     }
 
+    public event Action? ResourceUpdated;
+
     private void RxResourceUpdateNotification(MsgNotifyResourceUpdate message) {
+        ResourceUpdated?.Invoke();
         _sentHashes.Remove(message.ResourceId);
         _sentData.Remove(message.ResourceId);
         if (!_loadingResources.ContainsKey(message.ResourceId) && _resourceCache.TryGetValue(message.ResourceId, out var cached)) { //either we're already requesting it, or we don't have it so don't need to update

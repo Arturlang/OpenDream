@@ -85,6 +85,11 @@ public sealed class MapTextRenderer {
     /// interface (re)loads.
     /// </summary>
     public void SetMapStyle(string styleSheet, string fontFamily, int fontSizePoints) {
+        if (!_watchingResources) {
+            _watchingResources = true;
+            _dreamResourceManager.ResourceUpdated += ForgetMissingFonts;
+        }
+
         if (!string.Equals(styleSheet, _styleSheetSource, StringComparison.Ordinal)) {
             _styleSheetSource = styleSheet;
             ParseStyleSheet(styleSheet);
@@ -102,6 +107,49 @@ public sealed class MapTextRenderer {
         _fontCache.Clear();
         if (family != null && !_fontFamilies.ContainsKey(family))
             RequestFontFamily(family);
+    }
+
+    /// <summary>
+    /// Off a server: forget its fonts, icon files and skin style. They are the server's (resource ids, files by
+    /// name); kept, a family that one server did not have stayed "none" on the next one (MISC-45).
+    /// </summary>
+    public void Reset() {
+        _generation++;
+        _fontFamilies.Clear();
+        _fontFamiliesRequested.Clear();
+        _fontCache.Clear();
+        _fontWaiters.Clear();
+        _iconFiles.Clear();
+        _iconWaiters.Clear();
+        _classRules.Clear();
+        _styleSheetSource = string.Empty;
+        _mapFontFamily = null;
+        _mapFontSize = FallbackFontSize;
+    }
+
+    /// Counts the resets: an answer for a lookup made before the last one is dropped
+    private int _generation;
+
+    private bool _watchingResources;
+
+    /// The server's resources changed: a family it did not have is asked for again at its next use
+    private void ForgetMissingFonts() {
+        var missing = new List<string>();
+        foreach (var (family, font) in _fontFamilies) {
+            if (font == null)
+                missing.Add(family);
+        }
+
+        if (missing.Count == 0)
+            return;
+
+        foreach (var family in missing) {
+            _fontFamilies.Remove(family);
+            _fontFamiliesRequested.Remove(family);
+        }
+
+        _fontCache.Clear();
+        DreamViewOverlay.RequestRedraw();
     }
 
     /// <summary>
@@ -331,7 +379,11 @@ public sealed class MapTextRenderer {
             return;
 
         _iconFiles[id] = null;
+        var generation = _generation;
         _dreamResourceManager.LoadResourceAsync<DMIResource>(id, dmi => {
+            if (generation != _generation)
+                return;
+
             _iconFiles[id] = dmi;
             DreamViewOverlay.RequestRedraw();
             if (_iconWaiters.Remove(id, out var waiters)) {
@@ -1038,10 +1090,13 @@ public sealed class MapTextRenderer {
             }
         }
 
-        TryCandidate(family, candidates, 0);
+        TryCandidate(family, candidates, 0, _generation);
     }
 
-    private void TryCandidate(string family, List<string> candidates, int index) {
+    private void TryCandidate(string family, List<string> candidates, int index, int generation) {
+        if (generation != _generation)
+            return;
+
         if (index >= candidates.Count) {
             _fontFamilies[family] = null; // Nothing matched; stay on the default face
             FontFamilyDone();
@@ -1052,11 +1107,15 @@ public sealed class MapTextRenderer {
         var path = candidates[index];
         _dreamResourceManager.LookupResourceAsync(path,
             resourceId => _dreamResourceManager.LoadResourceAsync<DreamResource>(resourceId, resource => {
+                if (generation != _generation)
+                    return;
+
                 try {
                     // FontResource only ever reads from a content root, so the DM
                     // resource's bytes are mounted into the VFS rather than written to
                     // the download cache, which lives outside it.
-                    var mountPath = new ResPath($"/OpenDream/MapFonts/{SanitizeFileName(family)}.ttf");
+                    // One path per server: the resource cache keeps a font by its path
+                    var mountPath = new ResPath($"/OpenDream/MapFonts/{generation}_{SanitizeFileName(family)}.ttf");
                     _resourceManager.MountStreamAt(new MemoryStream(resource.CopyData()), mountPath);
                     _fontFamilies[family] = _resourceCache.GetResource<FontResource>(mountPath);
                     // A family resolving mid-session invalidates every fallback font
@@ -1071,7 +1130,7 @@ public sealed class MapTextRenderer {
 
                 FontFamilyDone();
             }),
-            () => TryCandidate(family, candidates, index + 1));
+            () => TryCandidate(family, candidates, index + 1, generation));
     }
 
     private static string SanitizeFileName(string name) {

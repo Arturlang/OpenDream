@@ -196,8 +196,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         // Off the server, the skin goes. Left in, its map drew a world that was gone: the draw threw, and after a
         // reconnect the window stayed black
         _client.RunLevelChanged += (_, args) => {
-            if (args.NewLevel == ClientRunLevel.Initialize && args.OldLevel >= ClientRunLevel.Connected)
+            if (args.NewLevel == ClientRunLevel.Initialize && args.OldLevel >= ClientRunLevel.Connected) {
                 Reset();
+                // Its fonts and icon files are the old server's too
+                _mapTextRenderer.Reset();
+            }
             if (args.NewLevel == ClientRunLevel.Connected) {
                 TestProbeHook.Connects++;
                 // Reconnect after a lost connection goes here
