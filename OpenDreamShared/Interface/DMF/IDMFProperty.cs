@@ -413,6 +413,9 @@ public struct DMFPropertyPos : IDMFProperty, IEquatable<DMFPropertyPos> {
 public struct DMFPropertyColor : IDMFProperty {
     public Color Value;
 
+    /// <summary>Set by "transparent", which is not "none" for some params (browser inner-background-color)</summary>
+    public bool IsTransparent;
+
     public DMFPropertyColor(Color value) {
         Value = value;
     }
@@ -420,6 +423,9 @@ public struct DMFPropertyColor : IDMFProperty {
     public DMFPropertyColor(string stringValue) {
         if (stringValue.Equals("none", StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(stringValue)) {
             Value = Color.Transparent;
+        } else if (stringValue.Equals("transparent", StringComparison.OrdinalIgnoreCase)) {
+            Value = Color.Transparent;
+            IsTransparent = true;
         } else {
             Color? deserializedColor = Color.TryFromName(stringValue, out var color)
                     ? color :
@@ -461,12 +467,16 @@ public struct DMFPropertyColor : IDMFProperty {
     }
 
     public string AsRaw() {
+        if (IsTransparent)
+            return "transparent";
         if(Value == Color.Transparent)
             return "";
         return Value.ToHexNoAlpha().ToLowerInvariant(); // BYOND gives lower case hex
     }
 
     public string AsSnowflake() {
+        if (IsTransparent)
+            return "transparent";
         if(Value == Color.Transparent)
             return "none";
         return Value.ToHexNoAlpha().ToLowerInvariant(); // BYOND gives lower case hex

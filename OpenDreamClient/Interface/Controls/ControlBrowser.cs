@@ -913,7 +913,10 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     protected override void UpdateElementDescriptor() {
         base.UpdateElementDescriptor();
 
-        _panel.PanelOverride = new StyleBoxFlat(Color.White); // Always white background
+        // BYOND: none is white, transparent shows what is under the control (the page's own clear parts too)
+        var inner = ((ControlDescriptorBrowser)ControlDescriptor).InnerBackgroundColor;
+        _panel.PanelOverride = inner.IsTransparent ? new StyleBoxEmpty()
+            : new StyleBoxFlat(inner.Value == Color.Transparent ? Color.White : inner.Value);
     }
 
     /// <summary>

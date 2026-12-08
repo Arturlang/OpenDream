@@ -4825,6 +4825,41 @@ def run_charpreview(case, golden):
     return [f"{case}: pixels (point: got, want) {bad}"]
 
 
+def run_browserclear(case, golden):
+    """TG-1 (/tg/ escape menu not see-through). scenes/browserclear: floor #C83C14 under three browser controls.
+    "menu" has inner-background-color transparent (as tg's mapwindow.escape_menu): its page's top half is
+    rgba(0,0,0,0.5), the bottom half clear, so the floor must show through (half dark, then whole). "plain" (none)
+    must be white, "blue" (#0000ff) blue, under pages with a clear background (BYOND ref, inner-background-color).
+    OD drew every browser on white: the menu was opaque.
+    The half dark part: BYOND blends in sRGB bytes, (100,30,10); Robust's UI pass blends in linear light,
+    (146,41,11). Not the same (known gap, see TG-1), so that point only has to be dark floor, not white or black."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 300, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    want = {(100, 60): (120, 35, 10), (100, 240): (200, 60, 20), (300, 75): (255, 255, 255), (300, 225): (0, 0, 255)}
+    room = {(100, 60): 30}
+
+    def off(a, b, xy=None):
+        return a is None or max(abs(x - y) for x, y in zip(a, b)) > room.get(xy, 8)
+
+    got = {}
+    end = time.time() + 10
+    try:
+        p.wait_ready()
+        from PIL import Image
+        while time.time() < end:
+            p.framedump(1, 1)
+            frames = sorted((p.dir / "framedump").glob("*.png"))
+            im = Image.open(frames[-1]).convert("RGB")
+            got = {xy: im.getpixel(xy) for xy in want}
+            if not any(off(got[xy], c, xy) for xy, c in want.items()):
+                return []
+            time.sleep(0.2)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    bad = {xy: (got.get(xy), c) for xy, c in want.items() if off(got.get(xy), c, xy)}
+    return [f"{case}: pixels (point: got, want) {bad}"]
+
+
 def prompts_now():
     """The open prompts of the scene client (prompt hook's prompts.json)"""
     f = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / slot_name("odprompt") / "prompts.json"
@@ -6790,7 +6825,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "zoomnormal": run_zoomnormal, "popupplanes": run_popupplanes, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "dblclick": run_dblclick,
-         "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall,
+         "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall,
          "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
