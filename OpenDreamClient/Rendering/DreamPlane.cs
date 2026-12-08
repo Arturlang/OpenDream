@@ -277,7 +277,9 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             // And like DrawIcon, the group turns about its main icon, not about the centre of its texture. A lying
             // TGMC human (90 degree transform) had its click area tiles away from where it was drawn.
             Vector2? pivot = null;
+            var area = new Box2(Vector2.Zero, textureSize);
             if (sprite.KeepTogetherDrawn) {
+                area = sprite.KeepTogetherContent;
                 Vector2 mainSize = sprite.MainIcon?.DMI?.IconSize ?? new Vector2i(overlay.IconSize, overlay.IconSize);
                 pivot = sprite.KeepTogetherPixelOffset + mainSize / 2;
             }
@@ -296,7 +298,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                     var drawMatrix = DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, tilePos, textureSize, renderTargetSize, pivot);
                     handle.SetTransform(drawMatrix);
                     if (Matrix3x2.Invert(drawMatrix, out var fromMouseMap))
-                        overlay.MouseMapBoxes.Add(new(sprite.ClickUid, sprite.IsScreen, fromMouseMap, textureSize));
+                        overlay.MouseMapBoxes.Add(new(sprite.ClickUid, sprite.IsScreen, fromMouseMap, area));
                     // Pre-encode: the readback compares raw bytes against MouseMapLookup keys
                     handle.DrawTextureRect(texture, new Box2(Vector2.Zero, textureSize), Color.ToSrgb(targetColor));
                 }

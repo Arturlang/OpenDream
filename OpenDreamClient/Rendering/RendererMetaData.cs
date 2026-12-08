@@ -60,6 +60,9 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
 
     /// <summary>The texture is a keep-together group: it turns about the main icon, not about its own centre</summary>
     public bool KeepTogetherDrawn;
+
+    /// <summary>The part of the keep-together texture that holds the group, without the empty margin (texture pixels)</summary>
+    public Box2 KeepTogetherContent;
     public string? Maptext;
     public Vector2i? MaptextSize;
     public ParticleSystem? Particles;
@@ -108,6 +111,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         RepeatY = 1;
         KeepTogetherPixelOffset = Vector2.Zero;
         KeepTogetherDrawn = false;
+        KeepTogetherContent = default;
         Maptext = null;
         MaptextSize = null;
         Particles = null;
