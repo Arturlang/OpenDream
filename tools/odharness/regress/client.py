@@ -2907,6 +2907,14 @@ def run_maptexticon(case, golden):
     return fails
 
 
+def run_fontcache(case, golden):
+    """MISC-45: one client goes from scenes/bubberchat (its skin style names Pixellari, which that scene does not
+    have) to boldtext and screentext (which have it). The client kept "no Pixellari" from the first server: their
+    Pixellari text was drawn in the default face (boldtext boxes too narrow, screentext's READY moved)."""
+    odh("scene", "bubberchat", 640, 480, "--od-only", "--wait", 1)
+    return run_boldtext("boldtext", golden) + run_screentext("screentext", golden)
+
+
 def run_heightfx(case, golden):
     """BUBBER-3 (tg human height, scenes/heightfx; BYOND 516 shot byond.png, map zoom 3): body parts and jumpsuit
     are overlays with displace filters whose map is an /icon from cut.dmi (one 32x32 frame). Per human (medium,
@@ -6541,7 +6549,7 @@ CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": 
          "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus,
          "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
          "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
-         "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "bubberchat": run_bubberchat, "maptexticon": run_maptexticon, "heightfx": run_heightfx, "ktshadow": run_ktshadow, "mugshot": run_mugshot,
+         "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "bubberchat": run_bubberchat, "maptexticon": run_maptexticon, "fontcache": run_fontcache, "heightfx": run_heightfx, "ktshadow": run_ktshadow, "mugshot": run_mugshot,
          "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar,
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
