@@ -691,6 +691,26 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// The control scales that texture to fit, as BYOND zooms such a map to show all its screen objects.
     /// </summary>
     public Texture? RenderScreenObjectsForMapControl(DrawingHandleWorld handle, Vector2i controlSize, string mapControlId) {
+        // Each map has its own render targets. TGMC's camera tablet and console give their map a copy of each plane
+        // master, with the same render_target names as the main map's: with one table the main map drew its planes
+        // into this map's small targets (the screen went black) and this map read the main map's.
+        ClearRenderTargetNames();
+        try {
+            return RenderMapControl(handle, controlSize, mapControlId);
+        } finally {
+            ClearRenderTargetNames();
+        }
+    }
+
+    private void ClearRenderTargetNames() {
+        RenderSourceLookup.Clear();
+        _renderTargetPlanes.Clear();
+        _filledRenderTargets.Clear();
+        _clearRenderTargets.Clear();
+        _foreignSourceThisFrame = false;
+    }
+
+    private Texture? RenderMapControl(DrawingHandleWorld handle, Vector2i controlSize, string mapControlId) {
         var renderState = GetMapControlRenderState(mapControlId);
 
         _spriteContainer.Clear();
