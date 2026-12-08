@@ -558,7 +558,12 @@ def run_contextmenu(case, golden):
             return (x - 1) * 32 + 16, (7 - y) * 32 + 16
 
         for name, x, y, listed in (("lamp", 2, 6, True), ("lamp", 3, 5, False), ("lamp", 4, 6, False),
-                                   ("coin", 2, 2, True), ("coin", 6, 2, False), ("coin", 5, 2, False)):
+                                   ("coin", 2, 2, True), ("coin", 6, 2, False), ("coin", 5, 2, False),
+                                   # T68 part 2: the KEEP_TOGETHER marine at (6,6); OD listed it up to 4 tiles away
+                                   # (the empty margin of the group texture)
+                                   ("marine", 6, 6, True), ("marine", 7, 7, False), ("marine", 5, 6, False),
+                                   ("marine", 6, 5, False), ("marine", 7, 5, False), ("marine", 4, 6, False),
+                                   ("marine", 6, 3, False), ("marine", 3, 5, False)):
             items = p.context(*at(x, y)).get("items") or []
             if (name in items) != listed:
                 fails.append(f"{case}: T68: menu at ({x},{y}) {items}, {name} {'expected' if listed else 'not expected'}")
