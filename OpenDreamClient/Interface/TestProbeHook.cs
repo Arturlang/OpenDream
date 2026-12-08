@@ -73,7 +73,7 @@ internal static class TestProbeHook {
 
         return false;
     }
-    private static bool _trackXY, _trackImg;
+    private static bool _trackXY, _trackImg, _trackEye;
     private static List<EntityUid>? _trackUids;
     private static readonly List<object?> _trackRows = new();
     private static readonly List<object?> _trackTimes = new();
@@ -726,6 +726,9 @@ internal static class TestProbeHook {
                         // track ICON_STATE MS img: each frame [ms, eye x, eye y, mean x, mean y, count] of the
                         // client images on turfs with that icon_state (in tiles)
                         _trackImg = parts.Length > 4 && parts[4] == "img";
+                        // track - MS eye: each frame [ms, game time ms, frames drawn, eye x, eye y, mob x, mob y,
+                        // mob end x, mob end y, glide size, last server tick] (mob: the attached entity; end: its glide end)
+                        _trackEye = parts.Length > 4 && parts[4] == "eye";
                         _trackUids = null;
                         _trackRows.Clear();
                         _trackTimes.Clear();
@@ -877,6 +880,37 @@ internal static class TestProbeHook {
 
     private static void TrackFrame(IResourceManager resources, ResPath root) {
         var entities = IoCManager.Resolve<IEntityManager>();
+        if (_trackEye) {
+            var timing = IoCManager.Resolve<Robust.Client.Timing.IClientGameTiming>();
+            var eyePos = IoCManager.Resolve<IEyeManager>().CurrentEye.Position.Position;
+            var eyeRow = new List<object?> { Math.Round(_trackClock.Elapsed.TotalMilliseconds, 2),
+                Math.Round(timing.CurTime.TotalMilliseconds, 2), FramesDrawn, Math.Round(eyePos.X, 4), Math.Round(eyePos.Y, 4) };
+            var mob = IoCManager.Resolve<Robust.Client.Player.IPlayerManager>().LocalSession?.AttachedEntity;
+            if (mob is { } m && entities.TryGetComponent<TransformComponent>(m, out var mx)) {
+                var drawn = mx.LocalPosition;
+                var end = entities.System<AtomGlideSystem>().TryGetLogicalPosition(m, mx, out var e) ? e : drawn;
+                entities.TryGetComponent<DMISpriteComponent>(m, out var mobSprite);
+                eyeRow.Add(Math.Round(drawn.X, 4));
+                eyeRow.Add(Math.Round(drawn.Y, 4));
+                eyeRow.Add(Math.Round(end.X, 4));
+                eyeRow.Add(Math.Round(end.Y, 4));
+                eyeRow.Add(mobSprite?.Icon.GlideSize);
+            } else {
+                for (var i = 0; i < 5; i++)
+                    eyeRow.Add(null);
+            }
+
+            eyeRow.Add(timing.LastRealTick.Value);
+            _trackRows.Add(eyeRow);
+            if (_trackClock.Elapsed.TotalMilliseconds < _trackMs)
+                return;
+
+            Write(resources, root, _pendingTrackId!, new() { ["rows"] = new List<object?>(_trackRows) });
+            _trackRows.Clear();
+            _pendingTrackId = null;
+            return;
+        }
+
         if (_trackImg) {
             var eye = IoCManager.Resolve<IEyeManager>().CurrentEye.Position.Position;
             double sx = 0, sy = 0;
