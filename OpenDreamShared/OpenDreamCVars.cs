@@ -101,6 +101,10 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> DebugRenderPerf =
         CVarDef.Create("opendream.debug_renderperf", false, CVar.CLIENTONLY);
 
+    // TEMP PERF-10 A/B switches (bits)
+    public static readonly CVarDef<int> PerfExp =
+        CVarDef.Create("opendream.perf_exp", 0, CVar.CLIENTONLY);
+
     /// <summary>
     /// Simulations for one /particles datum on many atoms: each atom draws one of these (by its entity). 0: one for
     /// each atom, as BYOND runs them.
