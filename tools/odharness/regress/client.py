@@ -4843,7 +4843,9 @@ def run_mapzoom(case, golden):
     red eye tile. BYOND shots (map only, 384 px map control): zoom=1 a 224 px map centred, red 32 px; zoom=2 red 64
     px, the map fills the control and is cut; icon-size=16 red 16 px, map 112; letterbox=false at zoom 0 fills the
     width (red 54 px) and cuts the height; zoom=1.5 with zoom-mode=blur red 48 px, map 336, each 1 px line spread
-    over 3 px (bilinear from the map's own size). OD drew the fitted map each time."""
+    over 3 px (bilinear from the map's own size). OD drew the fitted map each time.
+    "dmf": the skin's icon-size = 32 before any winset (BYOND by_dmf.png: as zoom=1). e399737b read it when the skin
+    loaded, before the world's icon size came (0): zoom infinity, a black map (scene mobdraw)."""
     p = Probe("odprobe")
     odh("scene", case, 400, 300, "--od-only", "--wait", 0, "--cvar", p.cvar)
     dump_dir = p.dir / "framedump"
@@ -4851,10 +4853,11 @@ def run_mapzoom(case, golden):
     try:
         p.wait_ready()
         cw, ch = (int(v) for v in p.winget("map", "size").split("x"))
-        for name, params in (("fit", "zoom=0"), ("zoom1", "zoom=1"), ("zoom2", "zoom=2"),
+        for name, params in (("dmf", None), ("fit", "icon-size=0"), ("zoom1", "zoom=1"), ("zoom2", "zoom=2"),
                              ("icon16", "zoom=0;icon-size=16"), ("nolb", "icon-size=0;letterbox=false"),
                              ("blur", "letterbox=true;zoom=1.5;zoom-mode=blur")):
-            p.command('.winset "' + ";".join("map." + x for x in params.split(";")) + '"')
+            if params:
+                p.command('.winset "' + ";".join("map." + x for x in params.split(";")) + '"')
             for f in dump_dir.glob("*.png"):
                 f.unlink()
             p.framedump(2, 2)
@@ -4868,7 +4871,7 @@ def run_mapzoom(case, golden):
     fit = shots["fit"]
     cx, cy = fit["red_cx"], fit["red_cy"]
     fails = []
-    want = {"zoom1": (32, 224), "zoom2": (64, None), "icon16": (16, 112),
+    want = {"dmf": (32, 224), "zoom1": (32, 224), "zoom2": (64, None), "icon16": (16, 112),
             "nolb": (32 * max(cw, ch) / 224, None), "blur": (48, 336)}
     for name, (red, width) in want.items():
         m = shots[name]
@@ -5733,7 +5736,9 @@ CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": 
 
 # Cases that get a new client, not one that was on another scene's server. slowball was here until MISC-13 was
 # gone (its first glide after a change of server jumped a tile; the animate() came before its start look, as MISC-19).
-FRESH_CLIENT = set()
+# mapzoom: a client from another scene keeps the world icon size, so the skin icon-size read before it comes (a
+# black map) does not show.
+FRESH_CLIENT = {"mapzoom"}
 
 
 def main(a):
