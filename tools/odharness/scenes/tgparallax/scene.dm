@@ -3,7 +3,7 @@
 // emissive plate. The parallax plane multiplies its stars onto the white space. The emissive plate's colour filter
 // turns space into alpha, and the lighting plate (black backdrop, no lights) is cut there by an inverse alpha mask:
 // space is not darkened, the floor is black (living) or dim (GHOST: lighting_cutoff 15). Space on the left 8
-// columns, floor on the right 7. STEPS: living, then the ghost's cutoff after 2 s.
+// columns, floor on the right 7. Verb "ghost": the cutoff of a ghost (15).
 // The filters are set as tg's add_filter() does: atom.filters = filter_cache, a list of filter objects kept and set
 // again after each change. OD dropped its ref to each object it read from that list, so they were deleted and the
 // next set lost them: the lighting plate kept only its last filter, the emissive plate none, and space was black.
@@ -259,18 +259,17 @@
 #else
 	lighting.set_light_cutoff(0)
 #endif
-#ifdef STEPS
-	// The case: living first, then as a ghost (show_to() of the new mob sets the cutoff again)
-	spawn(20)
-		lighting.set_light_cutoff(15)
-		world.log << "TGPX ghost"
-#endif
 	var/atom/movable/screen/parallax_home/home = new
 	home.vis_contents += new /atom/movable/screen/parallax_layer(null, "layer1", 1)
 	home.vis_contents += new /atom/movable/screen/parallax_layer(null, "layer2", 2)
 	client.screen += home
 	var/atom/movable/screen/plane_master/emissive_slate/E = locate() in pms
 	world.log << "TGPX lighting filters [length(lighting.filters)] emissive filters [length(E.filters)]"
+
+// The case: living first, then this verb as ghostize() (show_to() of the new mob sets the cutoff again)
+/mob/viewer/verb/ghost()
+	var/atom/movable/screen/plane_master/lighting/L = locate() in client.screen
+	L.set_light_cutoff(15)
 
 /client
 	fps = 60
