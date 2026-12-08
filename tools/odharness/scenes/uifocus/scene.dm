@@ -32,7 +32,9 @@ var/global/vv_page = {"<html><head><title>VV test</title><style>body{background:
 <option value=''>Select option</option><option value='one'>One</option><option value='two'>Two</option>
 <option value='three'>Three</option></select>
 <input type='text' id='filter' style='width:100%'>
-<script>document.getElementById("filter").onkeydown=function(e){if(e.key=="Enter")location.href="byond://?vvtext="+encodeURIComponent(this.value);};</script>
+<textarea id='ta' style='background:#8899aa'></textarea>
+<script>document.getElementById("filter").onkeydown=function(e){if(e.key=="Enter")location.href="byond://?vvtext="+encodeURIComponent(this.value);};
+window.kp=new Array();document.addEventListener("keypress",function(e){window.kp.push(e.keyCode);});</script>
 </body></html>"}
 
 var/global/tgin_page = {"<html><head><style>html,body{margin:0;background:#202020;color:#fff}</style></head><body>
