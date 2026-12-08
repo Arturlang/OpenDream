@@ -1,0 +1,3 @@
+// RATWOOD-8: Ratwood's character sheet preview, a map control with icon-size 64 smaller than its content
+#include "skin.dmf"
+#include "scene.dm"

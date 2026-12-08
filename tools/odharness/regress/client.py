@@ -4136,6 +4136,41 @@ def run_hudflash(case, golden):
     return []
 
 
+def run_charpreview(case, golden):
+    """RATWOOD-8 (Ratwood's character sheet preview: sprites about 4x too large and outside the preview box).
+    scenes/charpreview copies the skin's character_preview_map (pos 310,230, size 172x192, icon-size 64) and the
+    game's screen objects (a grey background "0,0 to 3,3", previews at 1,2 2,2 1,1 2,1 in red, green, blue, yellow).
+    BYOND (scene shot): the 4x4 tile content at 64 px a tile, centred in the control and cut at its edges. OD before
+    MISC-5 (1e3d99f8, 13878d39) made the control icon-size x view tiles large (960x960, past the window) and fitted
+    the content to it: 7.5x, each preview 240 px."""
+    p = Probe("odprobe")
+    odh("scene", case, 516, 489, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    want = {(364, 294): (255, 0, 0), (428, 294): (0, 255, 0), (364, 358): (0, 0, 255), (428, 358): (255, 255, 0),
+            (314, 234): (128, 128, 128), (478, 418): (128, 128, 128),
+            (300, 300): (32, 0, 64), (490, 300): (32, 0, 64), (400, 225): (32, 0, 64), (400, 426): (32, 0, 64)}
+
+    def off(a, b):
+        return a is None or max(abs(x - y) for x, y in zip(a, b)) > 8
+
+    got = {}
+    end = time.time() + 10
+    try:
+        p.wait_ready()
+        from PIL import Image
+        while time.time() < end:
+            p.framedump(1, 1)
+            frames = sorted((p.dir / "framedump").glob("*.png"))
+            im = Image.open(frames[-1]).convert("RGB")
+            got = {xy: im.getpixel(xy) for xy in want}
+            if not any(off(got[xy], c) for xy, c in want.items()):
+                return []
+            time.sleep(0.2)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    bad = {xy: (got.get(xy), c) for xy, c in want.items() if off(got.get(xy), c)}
+    return [f"{case}: pixels (point: got, want) {bad}"]
+
+
 def prompts_now():
     """The open prompts of the scene client (prompt hook's prompts.json)"""
     f = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / slot_name("odprompt") / "prompts.json"
@@ -5771,7 +5806,7 @@ CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": 
          "zoomnormal": run_zoomnormal, "popupplanes": run_popupplanes, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick,
-         "decalflicker": run_decalflicker, "hudflash": run_hudflash, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall,
+         "decalflicker": run_decalflicker, "hudflash": run_hudflash, "charpreview": run_charpreview, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall,
          "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
