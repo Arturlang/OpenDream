@@ -79,6 +79,7 @@ var/datum/od_grid/ship
 
 /mob/player/Login()
 	..()
+	client.fps = 60 // Map frames between server ticks (client.fps 0 draws at world.fps, as BYOND)
 	loc = locate(12, 3, 1)
 
 /mob/verb/pose(cx as num, cy as num, a as num)
