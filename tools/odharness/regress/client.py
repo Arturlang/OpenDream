@@ -3229,6 +3229,46 @@ def run_netstorm(case, golden):
     return fails
 
 
+def run_rejoin(case, golden):
+    """MISC-24: a client that leaves and joins the same server again (a lost connection, .reconnect) gets its old
+    mob back by key (client/New sets only mob). client.eye stayed null: the client was attached to no entity and drew
+    nothing. scenes/netstorm (no storm): the client leaves and joins again; it must draw what it drew before."""
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "netstorm", 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    p.wait_ready()
+
+    def drawn():
+        return sorted(str(s.get("name")) for s in p.screen()["sprites"])
+
+    before = drawn()
+    p.send("disconnect")
+    deadline = time.time() + 15
+    while True:
+        try:
+            p.send("connect", scene_state().get("scene_od_port"))
+            break
+        except ProbeError:
+            if time.time() > deadline:
+                raise
+            time.sleep(0.1)
+    after, t0 = [], time.time()
+    while time.time() - t0 < 10:
+        try:
+            if p.send("status").get("runlevel") == "InGame":
+                after = drawn()
+                if after == before:
+                    break
+        except ProbeError:
+            pass
+        time.sleep(0.1)
+    took = round(time.time() - t0, 1)
+    print(f"  {case}: before {len(before)} sprites, after joining again {len(after)} ({took} s)")
+    if after != before:
+        return [f"{case}: after joining the same server again the client drew {len(after)} sprites, before "
+                f"{len(before)}"]
+    return []
+
+
 def run_coldglide(case, golden):
     """A change of body while its icon files are still on the way (scenes/mobswap, its own empty disk cache, 50 ms
     lag, no preload; TGMC: an admin's ctrl-shift click spawn soon after join). The body is not drawn until its files
@@ -5039,7 +5079,7 @@ CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": 
          "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar,
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
-         "coldglide": run_coldglide, "agentswap": run_agentswap, "madeicon": run_madeicon, "netstorm": run_netstorm, "screendel": run_screendel, "bugreport": run_bugreport,
+         "coldglide": run_coldglide, "agentswap": run_agentswap, "madeicon": run_madeicon, "netstorm": run_netstorm, "rejoin": run_rejoin, "screendel": run_screendel, "bugreport": run_bugreport,
          "clientlog": run_clientlog}
 
 
