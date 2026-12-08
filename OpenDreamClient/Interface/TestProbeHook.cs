@@ -61,6 +61,18 @@ internal static class TestProbeHook {
     private static string? _pendingTrackId;
     private static string _trackState = string.Empty;
     private static double _trackMs;
+
+    /// <summary>track xy: the icon_state is one of the names between "|"; a name that ends with "*" is a prefix</summary>
+    private static bool TrackMatches(string? state) {
+        if (state == null)
+            return false;
+        foreach (var name in _trackState.Split('|')) {
+            if (name.EndsWith('*') ? state.StartsWith(name.Substring(0, name.Length - 1), StringComparison.Ordinal) : state == name)
+                return true;
+        }
+
+        return false;
+    }
     private static bool _trackXY, _trackImg;
     private static List<EntityUid>? _trackUids;
     private static readonly List<object?> _trackRows = new();
@@ -677,6 +689,7 @@ internal static class TestProbeHook {
                         // track ICON_STATE MS xy: each frame all such entities, found again each frame (new ones
                         // too): [ms, [net id, world x, world y, pixel_x, pixel_y] ...], position in tiles, as drawn;
                         // also "times": for each row [game time (CurTime) ms, map frames drawn]
+                        // (xy: ICON_STATE may be "a|b|pre*": more states in one film)
                         _trackState = parts[2];
                         _trackMs = double.Parse(parts[3], CultureInfo.InvariantCulture);
                         _trackXY = parts.Length > 4 && parts[4] == "xy";
@@ -870,7 +883,7 @@ internal static class TestProbeHook {
             var xyRow = new List<object?> { (float)Math.Round(_trackClock.Elapsed.TotalMilliseconds, 1) };
             var all = entities.AllEntityQueryEnumerator<DMISpriteComponent, TransformComponent>();
             while (all.MoveNext(out var uid, out var sprite, out var xform)) {
-                if (sprite.Icon.Appearance is not { } look || look.IconState != _trackState || xform.GridUid == null)
+                if (sprite.Icon.Appearance is not { } look || !TrackMatches(look.IconState) || xform.GridUid == null)
                     continue;
                 var (px, py) = (look.PixelOffset.X, look.PixelOffset.Y);
                 var world = xformSystem.GetWorldPosition(xform);

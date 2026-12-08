@@ -1,0 +1,3 @@
+// TGMC mob drawing: T64 fireman carry, T73 Behemoth's carried pillar
+#include "skin.dmf"
+#include "scene.dm"
