@@ -657,7 +657,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     /// then scale its colour too: TGMC's lighting plate, masked by emissives, brightened lit machines 1.5x.</param>
     public ShaderInstance GetFilterShader(DreamFilter filter, Dictionary<string, IRenderTexture> renderSourceLookup, bool premultiplied) {
         var shader = GetFilterShader(filter, renderSourceLookup);
-        if (!premultiplied || filter is not (DreamFilterAlpha or DreamFilterDropShadow))
+        if (!premultiplied || filter is not (DreamFilterAlpha or DreamFilterDropShadow or DreamFilterOutline))
             return shader;
 
         shader = shader.Duplicate();
@@ -811,6 +811,10 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
 
                 break;
         }
+
+        // Set even when false: a uniform not set keeps the last draw's value (a plane master's true)
+        if (filter.FilterType is "alpha" or "drop_shadow" or "outline")
+            instance.SetParameter("premultiplied", false);
 
         _usedFilters.Add(filter);
         _filterShaders[filter] = instance;

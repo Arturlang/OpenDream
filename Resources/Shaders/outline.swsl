@@ -5,6 +5,7 @@ light_mode unshaded;
 // size 2 gives 0.75 next to the image and 0.5 one pixel out (scenes/outlines).
 uniform highp float size; // unused: one pass is one pixel
 uniform highp vec4 color;
+uniform bool premultiplied; // The image is a render target (a plane master's): in and out are premultiplied
 
 highp float alphaAt(highp vec2 ps, highp float x, highp float y) {
 	return texture2D(TEXTURE, UV + vec2(x, y) * ps).a;
@@ -30,7 +31,13 @@ void fragment() {
 
 	// The image goes over the outline
 	highp float alpha = col.a + outline_alpha * (1.0 - col.a);
-	COLOR = alpha > 0.0
-		? vec4((col.rgb * col.a + color.rgb * outline_alpha * (1.0 - col.a)) / alpha, alpha)
-		: vec4(0.0);
+	// A premultiplied image stays premultiplied: a straight result added the outline's full colour where its
+	// alpha was small (tg runechat plane outline: a light halo, BUBBER-2)
+	if (premultiplied) {
+		COLOR = vec4(min(col.rgb, vec3(col.a)) + color.rgb * outline_alpha * (1.0 - col.a), alpha);
+	} else {
+		COLOR = alpha > 0.0
+			? vec4((col.rgb * col.a + color.rgb * outline_alpha * (1.0 - col.a)) / alpha, alpha)
+			: vec4(0.0);
+	}
 }
