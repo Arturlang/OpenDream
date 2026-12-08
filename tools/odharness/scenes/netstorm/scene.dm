@@ -137,6 +137,11 @@ var/marks = 0
 
 // MISC-29: a sound whose file the client does not have yet, then a stop of its channel in the same tick. The play
 // waits for the file; it must not play after the stop.
+// MISC-16: a prompt of this server that is open when the client leaves must close
+/mob/verb/ask()
+	set waitfor = FALSE
+	alert(usr, "Old prompt", "R1")
+
 /mob/verb/voidtest()
 	usr << sound('late.wav', channel = 5)
 	usr << sound(null, channel = 5)

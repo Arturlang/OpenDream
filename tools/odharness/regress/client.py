@@ -3284,14 +3284,39 @@ def run_netstorm(case, golden):
 def run_rejoin(case, golden):
     """MISC-24: a client that leaves and joins the same server again (a lost connection, .reconnect) gets its old
     mob back by key (client/New sets only mob). client.eye stayed null: the client was attached to no entity and drew
-    nothing. scenes/netstorm (no storm): the client leaves and joins again; it must draw what it drew before."""
+    nothing. scenes/netstorm (no storm): the client leaves and joins again; it must draw what it drew before.
+    MISC-32: "Reconnect" in the title bar menu (as DreamSeeker's) while connected, and .reconnect after the
+    connection is gone (OD did nothing then: no server to go back to). MISC-16: an alert() of the old session
+    must close."""
     p = Probe("odprobe", timeout=20)
-    odh("scene", "netstorm", 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    odh("scene", "netstorm", 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar,
+        "--cvar", f"opendream.test_prompt_dir={slot_name('odprompt')}")
     p.wait_ready()
 
     def drawn():
         return sorted(str(s.get("name")) for s in p.screen()["sprites"])
 
+    def connects():
+        return p.send("status").get("connects", 0)
+
+    def back_in(label, since, secs=10):
+        after, t0 = [], time.time()
+        while time.time() - t0 < secs:
+            try:
+                st = p.send("status")
+                if st.get("runlevel") == "InGame" and st.get("connects", 0) > since:
+                    after = drawn()
+                    if after == before:
+                        break
+            except ProbeError:
+                pass
+            time.sleep(0.1)
+        took = round(time.time() - t0, 1)
+        print(f"  {case}: {label}: before {len(before)} sprites, after {len(after)} ({took} s)")
+        if after != before:
+            fails.append(f"{case}: {label}: the client drew {len(after)} sprites, before {len(before)}")
+
+    fails = []
     before = drawn()
     p.send("disconnect")
     deadline = time.time() + 15
@@ -3303,22 +3328,34 @@ def run_rejoin(case, golden):
             if time.time() > deadline:
                 raise
             time.sleep(0.1)
-    after, t0 = [], time.time()
-    while time.time() - t0 < 10:
-        try:
-            if p.send("status").get("runlevel") == "InGame":
-                after = drawn()
-                if after == before:
-                    break
-        except ProbeError:
-            pass
+    back_in("probe connect", -1)
+
+    # Title bar "Reconnect" while connected, with an alert() of this session open
+    p.command("ask")
+    end = time.time() + 5
+    while time.time() < end and not any(q.get("title") == "R1" for q in prompts_now()):
         time.sleep(0.1)
-    took = round(time.time() - t0, 1)
-    print(f"  {case}: before {len(before)} sprites, after joining again {len(after)} ({took} s)")
-    if after != before:
-        return [f"{case}: after joining the same server again the client drew {len(after)} sprites, before "
-                f"{len(before)}"]
-    return []
+    if not any(q.get("title") == "R1" for q in prompts_now()):
+        fails.append(f"{case}: the scene's alert did not open")
+    items = p.send("sysmenu")["items"]
+    if "Reconnect" not in items:
+        fails.append(f"{case}: no Reconnect in the title bar menu: {items}")
+    else:
+        n = connects()
+        p.send("sysmenu_select", "Reconnect")
+        back_in("title bar Reconnect", n)
+        if any(q.get("title") == "R1" for q in prompts_now()):
+            fails.append(f"{case}: the old session's alert stays open after the reconnect")
+
+    # Connection gone (the client sits on the connect screen): .reconnect joins the last server
+    n = connects()
+    p.send("disconnect")
+    end = time.time() + 5
+    while time.time() < end and p.send("status").get("runlevel") != "Initialize":
+        time.sleep(0.05)
+    p.command(".reconnect")
+    back_in(".reconnect with no connection", n)
+    return fails
 
 
 def run_coldglide(case, golden):
