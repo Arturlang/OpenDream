@@ -58,7 +58,15 @@
 	L.underlays += light
 	var/obj/coin/C = new(locate(2, 2, 1))
 	C.transform = matrix().Translate(4, 0)
+	// T68, part 2: a KEEP_TOGETHER atom (TGMC humans and xenos) is listed only where its group is drawn
+	var/obj/marine/M = new(locate(6, 6, 1))
+	M.overlays += image('arrow.dmi', "dot")
 
+/obj/marine
+	name = "marine"
+	icon = 'arrow.dmi'
+	icon_state = "arrow"
+	appearance_flags = KEEP_TOGETHER
 /obj/nomouse_master
 	name = ""
 	appearance_flags = PLANE_MASTER
