@@ -5104,6 +5104,57 @@ def run_mobdraw(case, golden):
     return fails
 
 
+def run_mirage(case, golden):
+    """T50 (TGMC Hunter's Mirage: each illusion and the Hunter drawn as a jumble of all of them; scenes/mirage,
+    BYOND shot scenes/mirage/byond.png). A carbon mob has render_target = ref(src) (drawn, no "*"); the illusions
+    copy its appearance each second, so all have that name. OD drew all into one texture and each showed all four
+    dirs' halves. BYOND: each atom as itself; a render_source of the name shows the Hunter (the oldest). Checks the
+    colour halves in each tile after the illusions' first copy."""
+    p = Probe("odprobe")
+    odh("scene", case, 304, 220, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    log = server_log()
+    try:
+        p.wait_ready()
+        t0 = time.time()
+        while time.time() - t0 < 8 and log.read_text("utf-8", "replace").count("COPIED") < 3:
+            time.sleep(0.05)
+        if log.read_text("utf-8", "replace").count("COPIED 1") < 3:
+            return [f"{case}: the illusions did not copy the Hunter's render_target (log)"]
+        dump_dir = p.dir / "framedump"
+        for f in dump_dir.glob("*.png"):
+            f.unlink()
+        p.framedump(3, 3)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    frames = sorted(dump_dir.glob("*.png"), key=lambda f: int(f.stem.split("_")[0]))
+    if not frames:
+        return [f"{case}: no frames"]
+    from PIL import Image
+    im = Image.open(frames[-1]).convert("RGB")
+    px = im.load()
+    floor = [(x, y) for y in range(im.height) for x in range(im.width) if px[x, y] == (40, 40, 40)]
+    if not floor:
+        return [f"{case}: no map found"]
+    left, top = min(x for x, _ in floor), min(y for _, y in floor)
+    colours = {"red": (255, 0, 0), "green": (0, 255, 0), "blue": (0, 0, 255), "yellow": (255, 255, 0)}
+    want = {(2, 4): "red", (4, 4): "yellow", (6, 4): "blue", (8, 4): "green", (5, 2): "red"}
+    fails, seen = [], {}
+    for (tx, ty), own in want.items():
+        x0, y0 = left + (tx - 1) * 32, top + (5 - ty) * 32
+        counts = {n: 0 for n in colours}
+        for y in range(y0, y0 + 32):
+            for x in range(x0, x0 + 32):
+                for n, c in colours.items():
+                    if px[x, y] == c:
+                        counts[n] += 1
+        seen[(tx, ty)] = {n: v for n, v in counts.items() if v}
+        others = sum(v for n, v in counts.items() if n != own)
+        if counts[own] < 400 or others > 32:
+            fails.append(f"{case}: T50 tile {tx},{ty}: {seen[(tx, ty)]}, want {own} half only (512 px)")
+    print(f"  {case}: {seen}")
+    return fails
+
+
 def run_radialanim(case, golden):
     """T20 (TGMC: radial choices blank until the mouse goes over one; scenes/radialanim). A new slice is animated
     (scale 0.1 to 1), then gets its choice icon as an overlay, in one tick. The client put the animation's start
@@ -5625,7 +5676,7 @@ CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": 
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
          "coldglide": run_coldglide, "agentswap": run_agentswap, "madeicon": run_madeicon, "netstorm": run_netstorm, "rejoin": run_rejoin, "screendel": run_screendel, "bugreport": run_bugreport,
-         "clientlog": run_clientlog, "mobdraw": run_mobdraw, "fontface": run_fontface, "mapzoom": run_mapzoom, "playonce": run_playonce}
+         "clientlog": run_clientlog, "mobdraw": run_mobdraw, "fontface": run_fontface, "mapzoom": run_mapzoom, "playonce": run_playonce, "mirage": run_mirage}
 
 
 # Cases that get a new client, not one that was on another scene's server. slowball was here until MISC-13 was
