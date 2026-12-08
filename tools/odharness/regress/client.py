@@ -4615,7 +4615,7 @@ def run_goonskin(case, golden):
         # GOON-3: Goonstation's menu item "Use /TG/ style controls" runs "toggle-client-setting tg_controls", a verb
         # with "as anything in" a list. OD's client dropped a command whose argument was not exactly text, num or an
         # atom ("Parsing verb args of type Anything is unimplemented"), also "text|null" and "num|null".
-        log = OUT / "scene_od_server.log"
+        log = server_log()
         for cmd in ("toggle-client-setting tg_controls", "shot-arg auto", "num-arg 41"):
             p.command(cmd)
         want = ["toggle tg_controls", "text auto", "num 42"]
