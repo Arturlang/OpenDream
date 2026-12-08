@@ -56,7 +56,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     public readonly Dictionary<Color, RendererMetaData> MouseMapLookup = new();
 
     /// <summary>A box drawn into the last mouse map: the atom, and the matrix from mouse map pixels to the box</summary>
-    public readonly record struct MouseMapBox(EntityUid ClickUid, bool IsScreen, Matrix3x2 FromMouseMap, Vector2 Size);
+    public readonly record struct MouseMapBox(EntityUid ClickUid, bool IsScreen, Matrix3x2 FromMouseMap, Box2 Area);
 
     /// <summary>Each box drawn into the last mouse map, also those under others (the right-click menu lists them all)</summary>
     public readonly List<MouseMapBox> MouseMapBoxes = new();
@@ -1486,8 +1486,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
         //KEEP_TOGETHER groups
         bool keepTogether = iconMetaData.KeepTogetherGroup?.Count > 0; // Building the group texture empties the group
         if (keepTogether) {
-            var (ktMin, ktSize) = GetKeepTogetherBounds(iconMetaData, renderTargetSize, positionOffset);
+            var (ktMin, ktSize) = GetKeepTogetherBounds(iconMetaData, renderTargetSize, positionOffset, out var contentMin, out var contentMax);
             var ktOffset = -ktMin / IconSize;
+            // The right-click menu lists the atom only over the group, not over the empty margin (T68)
+            iconMetaData.KeepTogetherContent = new Box2(Vector2.Max(contentMin - ktMin, Vector2.Zero),
+                Vector2.Min(contentMax - ktMin, new Vector2(ktSize.X, ktSize.Y)));
             iconMetaData.TextureOverride = ProcessKeepTogether(handle, iconMetaData, ktSize, ktOffset);
             iconMetaData.TextureOverridePremultiplied = true;
             positionOffset -= ktOffset; //correct for KT group texture offset
@@ -2473,7 +2476,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// layer) still draw. Members are only kept where they can reach the render target, unless the group is
     /// scaled or rotated: that pivots on the texture's centre, so the rect has to stay centred on the main icon.
     /// </summary>
-    private (Vector2 Min, Vector2i Size) GetKeepTogetherBounds(RendererMetaData iconMetaData, Vector2i renderTargetSize, Vector2 positionOffset) {
+    private (Vector2 Min, Vector2i Size) GetKeepTogetherBounds(RendererMetaData iconMetaData, Vector2i renderTargetSize, Vector2 positionOffset,
+        out Vector2 contentMin, out Vector2 contentMax) {
         // Room for filters and transforms on members that the rects below don't account for
         const float margin = 128;
         const int maxSize = 8192;
@@ -2493,6 +2497,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             max = Vector2.Max(max, itemMin + IconSizeOf(item));
         }
 
+        contentMin = min;
+        contentMax = max;
         min -= new Vector2(margin);
         max += new Vector2(margin);
 

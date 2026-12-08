@@ -270,7 +270,7 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
                 continue;
 
             var local = Vector2.Transform(mousePos, box.FromMouseMap);
-            if (local.X >= 0 && local.Y >= 0 && local.X < box.Size.X && local.Y < box.Size.Y)
+            if (local.X >= box.Area.Left && local.Y >= box.Area.Bottom && local.X < box.Area.Right && local.Y < box.Area.Top)
                 entities.Add(box.ClickUid);
         }
 
