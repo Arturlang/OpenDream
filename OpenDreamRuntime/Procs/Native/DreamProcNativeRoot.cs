@@ -591,14 +591,14 @@ internal static class DreamProcNativeRoot {
     [DreamProcParameter("database_or_query", Type = DreamValueTypeFlag.DreamObject)]
     public static DreamValue NativeProc__dm_db_error_msg(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         var databaseOrQuery = bundle.GetArgument(0, "database_or_query");
-
+        string? message = null;
         if (databaseOrQuery.TryGetValueAsDreamObject<DreamObjectDatabase>(out var database))
-            return new DreamValue(database.GetErrorMessage());
+            message = database.GetErrorMessage();
+        else if (databaseOrQuery.TryGetValueAsDreamObject<DreamObjectDatabaseQuery>(out var query))
+            message = query.GetErrorMessage();
 
-        if (databaseOrQuery.TryGetValueAsDreamObject<DreamObjectDatabaseQuery>(out var query))
-            return new DreamValue(query.GetErrorMessage());
-
-        return DreamValue.Null;
+        // No error is null here (ErrorMsg() gives "" as BYOND's /database does)
+        return string.IsNullOrEmpty(message) ? DreamValue.Null : new DreamValue(message);
     }
 
     [DreamProc("_dm_db_columns")]
