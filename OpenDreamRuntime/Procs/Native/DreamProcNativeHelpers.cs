@@ -157,7 +157,14 @@ internal static partial class DreamProcNativeHelpers {
     /// </remarks>
     /// <returns>The center (which may not be the turf), the distance along the x-axis, and the distance along the y-axis to iterate.</returns>
     public static (DreamObjectAtom?, ViewRange) ResolveViewArguments(DreamManager dreamMan, DreamObjectAtom? usr, ReadOnlySpan<DreamValue> arguments) {
+        return ResolveViewArguments(dreamMan, usr, arguments, out _);
+    }
+
+    /// <param name="client">A client given as the center. The center is then its eye (its mob when no eye).</param>
+    public static (DreamObjectAtom?, ViewRange) ResolveViewArguments(DreamManager dreamMan, DreamObjectAtom? usr,
+        ReadOnlySpan<DreamValue> arguments, out DreamObjectClient? client) {
         ViewRange range = dreamMan.WorldInstance.DefaultView;
+        client = null;
 
         if(arguments.Length == 0) {
             return (usr, range);
@@ -168,6 +175,10 @@ internal static partial class DreamProcNativeHelpers {
         foreach (var arg in arguments) {
             if(arg.TryGetValueAsDreamObject<DreamObjectAtom>(out var centerObject)) {
                 center = centerObject;
+                client = null;
+            } else if (arg.TryGetValueAsDreamObject<DreamObjectClient>(out var clientObject) && clientObject != null) {
+                client = clientObject;
+                center = clientObject.Connection.Eye ?? clientObject.Connection.Mob;
             } else if(arg.TryGetValueAsInteger(out int distValue)) {
                 range = new ViewRange(distValue);
             } else if (arg.TryGetValueAsString(out var distString)) {
@@ -516,36 +527,6 @@ internal static partial class DreamProcNativeHelpers {
     private static string CallReplacementProc(DreamProc proc, string match) {
         using var result = proc.Spawn(null, new DreamProcArguments([new DreamValue(match)]));
         return result.IsNull ? string.Empty : result.Stringify();
-    }
-
-    /// <summary>
-    /// Determines whether the first parameter is "visible" to the second parameter, according to BYOND's various rules on visibility.
-    /// </summary>
-    /// <remarks>
-    /// <see langword="TODO:"/> This proc is DEFINITELY incomplete. <br/>
-    /// </remarks>
-    /// <returns>True if observer can see obj. False if not.</returns>
-    public static bool IsObjectVisible(AtomManager atomManager, DreamObjectTree objectTree, DreamObjectAtom obj, DreamObject observer) {
-        if(obj == observer) // Not proven to be true, but makes intuitive sense.
-            return true;
-        // No appearance (a turf made at run time with no appearance system: DM unit tests) is invisibility 0
-        if (!atomManager.TryGetAppearance(obj, out var appearance))
-            return true;
-
-        // https://www.byond.com/docs/ref/#/atom/var/invisibility
-        // Ref says: "A value of 101 is absolutely invisible, no matter what"
-        if(appearance.Invisibility == 101)
-            return false;
-
-        // Ref:
-        // "This determines the object's level of invisibility."
-        // "The corresponding mob variable see_invisible controls the maximum level of invisibility that the mob may see."
-        if(observer is DreamObjectMob observerMob) {
-            if(observerMob.SeeInvisible < appearance.Invisibility) {
-                return false;
-            }
-        }
-        return true;
     }
 
     public static bool TryParseColor(DreamValue value, out Color color) {

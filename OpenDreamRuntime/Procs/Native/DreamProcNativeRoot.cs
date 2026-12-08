@@ -21,6 +21,7 @@ using JetBrains.Annotations;
 using OpenDreamRuntime.Map;
 using OpenDreamRuntime.Objects.Types;
 using OpenDreamRuntime.Rendering;
+using OpenDreamShared.Rendering;
 using DreamValueType = OpenDreamRuntime.DreamValue.DreamValueType;
 using DreamValueTypeFlag = OpenDreamRuntime.DreamValue.DreamValueTypeFlag;
 using Robust.Server;
@@ -2166,22 +2167,40 @@ internal static class DreamProcNativeRoot {
     /// view(), range(), oview() and orange(). The list has the contents of the center, then each turf in range (only the
     /// visible ones for view()) with its area and contents. oview() and orange() leave out the center and its contents.
     /// A range of "WxH" is a rectangle; an even size has its extra row and column below and to the left.
+    /// view() and oview() of a mob use its sight and see_invisible (BYOND 516, PARITY-6): BLIND sees nothing,
+    /// SEE_THRU or SEE_MOBS|SEE_OBJS|SEE_TURFS see the whole rect, SEE_OBJS and SEE_MOBS see invisible objs and mobs
+    /// (up to 100). range() hides invisibility 101 only. A client center is its eye, with its mob's sight; its mob
+    /// and the mob's contents are not listed; with MOB_PERSPECTIVE the tiles are the ones its mob sees.
     /// </summary>
     private static DreamValue ViewOrRange(NativeProc.Bundle bundle, DreamObject? usr, bool isView, bool excludeCenter) {
-        (DreamObjectAtom? center, ViewRange range) = DreamProcNativeHelpers.ResolveViewArguments(bundle.DreamManager, usr as DreamObjectAtom, bundle.Arguments);
+        (DreamObjectAtom? center, ViewRange range) = DreamProcNativeHelpers.ResolveViewArguments(bundle.DreamManager,
+            usr as DreamObjectAtom, bundle.Arguments, out var client);
         if (center is null)
             return new DreamValue(bundle.ObjectTree.CreateList());
 
+        // The mob whose sight counts
+        DreamObjectMob? viewer = client != null ? client.Connection.Mob : center as DreamObjectMob;
+        SightFlags sight = isView && viewer != null ? viewer.Sight : 0;
+        const SightFlags seeAll = SightFlags.SeeMobs | SightFlags.SeeObjs | SightFlags.SeeTurfs;
+        if ((sight & SightFlags.Blind) != 0)
+            return BlindView(bundle, center, client != null, excludeCenter);
+
+        bool xray = (sight & SightFlags.SeeThroughOpaque) != 0 || (sight & seeAll) == seeAll;
+        int seeInvisible = isView && viewer != null ? viewer.SeeInvisible : 100;
+        bool seeObjs = (sight & SightFlags.SeeObjs) != 0, seeMobs = (sight & SightFlags.SeeMobs) != 0;
+
         // Room for each turf and its area, so the list does not grow many times
-        bool walksMap = range.Width > 0 && range.Height > 0 && center is not DreamObjectMovable { Loc: { } and not DreamObjectTurf };
+        bool walksMap = range.Width > 0 && range.Height > 0 && (client != null || center is not DreamObjectMovable { Loc: { } and not DreamObjectTurf });
         DreamList list = bundle.ObjectTree.CreateList(walksMap ? Math.Min(range.Width * range.Height + 1, 1024) : 0);
 
         // Contents of the center, areas, and atoms in a container. Turfs and movables of cells go in only when hasPreAdded.
         HashSet<DreamObject> added = new();
         HashSet<DreamObject>? excluded = null;
-        if (excludeCenter) {
-            excluded = new() { center };
-            if (center.TryGetVariable("contents", out var excludedContents) && excludedContents.TryGetValueAsDreamList(out var excludedList)) {
+        // A client's mob is left out, also by view()
+        DreamObjectAtom? excludedAtom = client != null ? client.Connection.Mob : excludeCenter ? center : null;
+        if (excludedAtom != null) {
+            excluded = new() { excludedAtom };
+            if (excludedAtom.TryGetVariable("contents", out var excludedContents) && excludedContents.TryGetValueAsDreamList(out var excludedList)) {
                 foreach (var item in excludedList.EnumerateValues()) {
                     if (item.TryGetValueAsDreamObject(out var itemObject) && itemObject != null)
                         excluded.Add(itemObject);
@@ -2192,7 +2211,6 @@ internal static class DreamProcNativeRoot {
         }
 
         var atomManager = bundle.AtomManager;
-        var objectTree = bundle.ObjectTree;
 
         // Set before the map walk. False when no atom went in before it.
         bool hasPreAdded = true;
@@ -2212,8 +2230,13 @@ internal static class DreamProcNativeRoot {
         }
 
         bool AddVisible(DreamObjectAtom atom) {
-            if (atom != center && !DreamProcNativeHelpers.IsObjectVisible(atomManager, objectTree, atom, center))
-                return false;
+            // No appearance (a turf made at run time in DM unit tests) is invisibility 0
+            if (atom != center && atomManager.TryGetAppearance(atom, out var appearance)) {
+                int invisibility = appearance.Invisibility;
+                if (invisibility > seeInvisible &&
+                    (invisibility > 100 || !(atom is DreamObjectMob ? seeMobs : seeObjs && atom is DreamObjectMovable)))
+                    return false;
+            }
 
             list.AddValue(new DreamValue(atom));
             return true;
@@ -2259,22 +2282,24 @@ internal static class DreamProcNativeRoot {
             contents.Dispose();
         }
 
-        // A center inside an object sees only that object and what is in it
-        if (center is DreamObjectMovable { Loc: { } container and not DreamObjectTurf }) {
-            AddContents(center);
-            Add(container);
-            AddContents(container);
-            return new DreamValue(list);
-        }
+        if (client == null) {
+            // A center inside an object sees only that object and what is in it
+            if (center is DreamObjectMovable { Loc: { } container and not DreamObjectTurf }) {
+                AddContents(center);
+                Add(container);
+                AddContents(container);
+                return new DreamValue(list);
+            }
 
-        // The contents of a center that is not a turf come first, also when the range is empty
-        if (center is not DreamObjectTurf)
-            AddContents(center);
+            // The contents of a center that is not a turf come first, also when the range is empty
+            if (center is not DreamObjectTurf)
+                AddContents(center);
 
-        // A movable on no map (BYOND 516): its contents, then itself
-        if (center is DreamObjectMovable { Loc: null }) {
-            Add(center);
-            return new DreamValue(list);
+            // A movable on no map (BYOND 516): its contents, then itself
+            if (center is DreamObjectMovable { Loc: null }) {
+                Add(center);
+                return new DreamValue(list);
+            }
         }
 
         if (range.Width <= 0 || range.Height <= 0)
@@ -2283,18 +2308,40 @@ internal static class DreamProcNativeRoot {
         hasPreAdded = added.Count > 0;
 
         var eyePos = atomManager.GetAtomPosition(center);
+        // The tiles are seen from here, and listed in rings out from here. The rect stays round eyePos.
+        var originPos = eyePos;
+        if (isView && client != null && viewer != null && viewer != center && !EyePerspective(client)) {
+            originPos = atomManager.GetAtomPosition(viewer);
+            if (originPos.Z != eyePos.Z)
+                return new DreamValue(list);
+        }
+
+        int ox = eyePos.X - originPos.X, oy = eyePos.Y - originPos.Y;
+        int minX = ox - range.Width / 2, maxX = ox + range.Width - range.Width / 2 - 1;
+        int minY = oy - range.Height / 2, maxY = oy + range.Height - range.Height / 2 - 1;
+        int rings = Math.Max(Math.Max(-minX, maxX), Math.Max(-minY, maxY));
+        // A mob outside the eye's rect sees none of it, also with SEE_THRU (BYOND 516)
+        if (minX > 0 || maxX < 0 || minY > 0 || maxY < 0)
+            return new DreamValue(list);
+
         var mapManager = bundle.MapManager;
         DreamProcNativeHelpers.ViewBuffer? viewBuffer = null;
-        if (isView) {
-            viewBuffer = DreamProcNativeHelpers.RentViewBuffer(range.Width, range.Height);
-            DreamProcNativeHelpers.CollectViewData(atomManager, mapManager, eyePos, viewBuffer);
+        int bufferHalfW = 0, bufferHalfH = 0;
+        if (isView && !xray) {
+            int bufferW = range.Width, bufferH = range.Height;
+            if (ox != 0 || oy != 0) {
+                bufferW = 2 * Math.Max(-minX, maxX) + 1;
+                bufferH = 2 * Math.Max(-minY, maxY) + 1;
+            }
+
+            bufferHalfW = bufferW / 2;
+            bufferHalfH = bufferH / 2;
+            viewBuffer = DreamProcNativeHelpers.RentViewBuffer(bufferW, bufferH);
+            DreamProcNativeHelpers.CollectViewData(atomManager, mapManager, originPos, viewBuffer);
             ViewAlgorithm.CalculateVisibility(viewBuffer.Tiles);
         }
 
-        // Rings out from the center; in a ring, by x and then by y
-        int minX = -(range.Width / 2), maxX = range.Width - range.Width / 2 - 1;
-        int minY = -(range.Height / 2), maxY = range.Height - range.Height / 2 - 1;
-        int rings = Math.Max(Math.Max(-minX, maxX), Math.Max(-minY, maxY));
+        // Rings out from the origin; in a ring, by x and then by y
         for (int ring = 0; ring <= rings; ring++) {
             for (int dx = -ring; dx <= ring; dx++) {
                 if (dx < minX || dx > maxX)
@@ -2307,12 +2354,12 @@ internal static class DreamProcNativeRoot {
                         continue;
 
                     if (viewBuffer != null) {
-                        if (viewBuffer.Tiles[dx - minX, dy - minY] is not { IsVisible: true })
+                        if (viewBuffer.Tiles[dx + bufferHalfW, dy + bufferHalfH] is not { IsVisible: true })
                             continue;
 
                         // A tile has a cell
-                        AddCell(viewBuffer.Cells[dx - minX, dy - minY]!);
-                    } else if (mapManager.TryGetCellAt((eyePos.X + dx, eyePos.Y + dy), eyePos.Z, out var cell)) {
+                        AddCell(viewBuffer.Cells[dx + bufferHalfW, dy + bufferHalfH]!);
+                    } else if (mapManager.TryGetCellAt((originPos.X + dx, originPos.Y + dy), originPos.Z, out var cell)) {
                         AddCell(cell);
                     }
                 }
@@ -2322,6 +2369,27 @@ internal static class DreamProcNativeRoot {
         if (viewBuffer != null)
             DreamProcNativeHelpers.ReturnViewBuffer(viewBuffer);
 
+        return new DreamValue(list);
+    }
+
+    /// <summary>client.perspective has EYE_PERSPECTIVE</summary>
+    private static bool EyePerspective(DreamObjectClient client) {
+        using var perspective = client.GetVariable("perspective");
+        return perspective.TryGetValueAsInteger(out var value) && (value & (int)ClientPerspective.Eye) != 0;
+    }
+
+    /// <summary>
+    /// view() and oview() of a BLIND mob (BYOND 516): nothing on a map; in a container, the container only; on no
+    /// map, the mob only (oview: nothing). Its contents are not listed. A client center: nothing.
+    /// </summary>
+    private static DreamValue BlindView(NativeProc.Bundle bundle, DreamObjectAtom center, bool isClient, bool excludeCenter) {
+        var list = bundle.ObjectTree.CreateList();
+        if (isClient)
+            return new DreamValue(list);
+        if (center is DreamObjectMovable { Loc: { } container and not DreamObjectTurf })
+            list.AddValue(new DreamValue(container));
+        else if (center is DreamObjectMovable { Loc: null } && !excludeCenter)
+            list.AddValue(new DreamValue(center));
         return new DreamValue(list);
     }
 
