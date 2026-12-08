@@ -3437,15 +3437,20 @@ def run_stormdraw(case, golden):
     p.wait_ready()
     p.set_cvar("opendream.perf_exp", os.environ.get("PERF_EXP", "0"))  # TEMP PERF-10
     p.command("storm 0")
+
+    def wait_turned(want):
+        deadline, n = time.time() + 5, -1
+        while time.time() < deadline:
+            n = sum(1 for s in p.screen()["sprites"]
+                    if abs(s["transform"][0] - 1) > 1e-3 or abs(s["transform"][1]) > 1e-3)
+            if n == want:
+                break
+            time.sleep(0.05)
+        return n
+
     p.command("still 300")
     p.command("pulse 100")
-    deadline, turned = time.time() + 5, 0
-    while time.time() < deadline:
-        turned = sum(1 for s in p.screen()["sprites"]
-                     if abs(s["transform"][0] - 1) > 1e-3 or abs(s["transform"][1]) > 1e-3)
-        if turned >= 300:
-            break
-        time.sleep(0.05)
+    turned = wait_turned(300)
     a = p.send("status")
     p.framewatch(10)
     b = p.send("status")
@@ -3465,6 +3470,20 @@ def run_stormdraw(case, golden):
         fails.append(f"{case}: {per['rt_rents']:.0f} render target rents a frame, want 20 or less")
     if per["animated_looks"] > 110:
         fails.append(f"{case}: {per['animated_looks']:.0f} animated looks made a frame for 100 animated atoms, want one each")
+
+    # The same 300 again after all went: the resource update callbacks must not grow. The overlay icons of an atom
+    # stayed in their file's callback list when the atom went or its look changed; each remove scanned that list, and
+    # in a long storm the client spent all its time there.
+    p.command("still 0")
+    wait_turned(0)
+    p.command("still 300")
+    p.command("pulse 100")
+    wait_turned(300)
+    c = p.send("status")
+    grown = c["resource_callbacks"] - b["resource_callbacks"]
+    print(f"  {case}: resource callbacks {b['resource_callbacks']} -> {c['resource_callbacks']} after the 300 were made again")
+    if grown > 30:
+        fails.append(f"{case}: resource update callbacks grew by {grown} when 300 atoms were made again (icons kept after they went)")
     p.command("still 0")
     return fails
 

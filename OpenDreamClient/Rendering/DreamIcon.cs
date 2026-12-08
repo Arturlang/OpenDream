@@ -20,13 +20,18 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     public DMIResource? DMI {
         get => _dmi;
         private set {
-            _dmi?.OnUpdateCallbacks.Remove(DirtyTexture);
+            _dmi?.OnUpdateCallbacks.Remove(DirtyTextureAction);
             _dmi = value;
             CheckSizeChange();
         }
     }
 
     private DMIResource? _dmi;
+
+    // One delegate, so the file's callback set finds it
+    private Action? _dirtyTextureAction;
+    private Action DirtyTextureAction => _dirtyTextureAction ??= DirtyTexture;
+    private bool _disposed;
 
     public int AnimationFrame {
         get {
@@ -229,9 +234,16 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     }
 
     public void Dispose() {
+        _disposed = true;
         CachedTexture = null;
         LastRenderedTexture = null;
         DMI = null; //triggers the removal of the onUpdateCallback
+        // The overlays too: else each stayed in its file's callbacks for the rest of the session
+        if ((DreamViewOverlay.PerfExp & 8) != 0) return; // TEMP PERF-10
+        foreach (var overlay in Overlays)
+            overlay.Dispose();
+        foreach (var underlay in Underlays)
+            underlay.Dispose();
     }
 
     public Texture? GetTexture(DreamViewOverlay viewOverlay, DrawingHandleWorld handle, RendererMetaData iconMetaData, Texture? textureOverride, ClientAppearanceSystem.Flick? flick) {
@@ -455,7 +467,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         }
 
         appearanceSystem.LoadAppearance(appearanceId.Value, appearance => {
-            if (_wantedAppearance != appearance.MustGetId())
+            if (_wantedAppearance != appearance.MustGetId() || _disposed)
                 return;
 
             _waitingAppearance = appearance;
@@ -1300,9 +1312,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 _animationStartTime = AnimationNow;
         } else {
             IoCManager.Resolve<IDreamResourceManager>().LoadResourceAsync<DMIResource>(icon.Value, dmi => {
-                if (dmi.Id != _effectiveIcon) return; //Icon changed while resource was loading
-                dmi.OnUpdateCallbacks.Add(DirtyTexture);
+                if (dmi.Id != _effectiveIcon || _disposed) return; //Icon changed while resource was loading
                 DMI = dmi;
+                dmi.OnUpdateCallbacks.Add(DirtyTextureAction);
                 if (!restart)
                     return;
 
@@ -1312,6 +1324,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             });
         }
 
+        if ((DreamViewOverlay.PerfExp & 8) == 0) // TEMP PERF-10
+            foreach (var old in Overlays)
+                old.Dispose();
         Overlays.Clear();
         foreach (var overlayAppearance in Appearance.Overlays) {
             DreamIcon overlay = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem, overlayAppearance.MustGetId(), _direction, _iconState, _effectiveIcon);
@@ -1321,6 +1336,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             Overlays.Add(overlay);
         }
 
+        if ((DreamViewOverlay.PerfExp & 8) == 0) // TEMP PERF-10
+            foreach (var old in Underlays)
+                old.Dispose();
         Underlays.Clear();
         foreach (var underlayAppearance in Appearance.Underlays) {
             DreamIcon underlay = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem, underlayAppearance.MustGetId(), _direction, _iconState, _effectiveIcon);
