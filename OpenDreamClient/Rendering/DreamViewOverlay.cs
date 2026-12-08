@@ -203,7 +203,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     /// <summary>Engine GPU stats are on (cvar display.gpu_stats): mark the parts of the map drawing</summary>
     internal static bool GpuTags;
-    internal static int PerfExp; // TEMP PERF-10
     /// <summary>Since start, for the test probe: sprites of drawn map frames, bilinear copies made, full renders</summary>
     public static long SpritesDrawn, SmoothPasses, FullRenders, FloatOrderLists;
     internal static IClyde? GpuClyde;
@@ -306,7 +305,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _perfWatch.Restart();
         GpuClyde = _clyde;
         GpuTags = _configManager.GetCVar(Robust.Shared.CVars.DisplayGpuStats) > 0;
-        PerfExp = _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.PerfExp);
 
         // The map's style each frame, not only at the first maptext: its fonts are fetched before a maptext needs them
         if (_interfaceManager.DefaultMap is {} styleMap) {
@@ -1209,8 +1207,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// </summary>
     private static List<DreamIcon>? FloatLayerOrder(List<DreamIcon> icons, bool reverse) {
         // Null: list order (reversed). Most icons have no two float layers: no list is made for them.
-        if ((PerfExp & 16) != 0) // TEMP PERF-10
-            return InFloatLayerOrder(icons, reverse);
         var floats = 0;
         foreach (var icon in icons) {
             if (icon.Appearance is { Layer: < 0 } && ++floats == 2)
@@ -1530,7 +1526,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // PIXEL_SCALE keeps the nearest sampling, so pixels stay sharp.
         if ((IsScalingOrRotating(iconMetaData.TransformToApply) || HasSubPixelTranslation(iconMetaData.TransformToApply)) &&
             (iconMetaData.AppearanceFlags & AppearanceFlags.PixelScale) == 0) {
-            frame = iconMetaData.FrameIsShared && (PerfExp & 1) == 0 && !keepTogether && iconMetaData.Maptext == null
+            frame = iconMetaData.FrameIsShared && !keepTogether && iconMetaData.Maptext == null
                 ? DreamIcon.SharedSmoothFrames.Get(this, _renderTargetPool, handle, frame)
                 : SmoothForTransform(handle, frame);
         }

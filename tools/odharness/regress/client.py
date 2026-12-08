@@ -3435,7 +3435,6 @@ def run_stormdraw(case, golden):
     p = Probe("odprobe", timeout=20)
     odh("scene", "netstorm", 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
     p.wait_ready()
-    p.set_cvar("opendream.perf_exp", os.environ.get("PERF_EXP", "0"))  # TEMP PERF-10
     p.command("storm 0")
 
     def wait_turned(want):

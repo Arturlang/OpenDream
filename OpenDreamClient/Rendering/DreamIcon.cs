@@ -267,7 +267,6 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         LastRenderedTexture = null;
         DMI = null; //triggers the removal of the onUpdateCallback
         // The overlays too: else each stayed in its file's callbacks for the rest of the session
-        if ((DreamViewOverlay.PerfExp & 8) != 0) return; // TEMP PERF-10
         foreach (var overlay in Overlays)
             overlay.Dispose();
         foreach (var underlay in Underlays)
@@ -1118,11 +1117,11 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
         _textureDirty = true; //if we have animations, we need to recalculate the texture
         var now = gameTiming.CurTime;
-        if (_animatedLook != null && _animatedLookVersion == _lookVersion && _animatedLookTime == now && (DreamViewOverlay.PerfExp & 2) == 0)
+        if (_animatedLook != null && _animatedLookVersion == _lookVersion && _animatedLookTime == now)
             return _animatedLook;
 
         // The last frame's copy of the same base: only the vars an animation can change go back to the base
-        if (_animatedAppearance != null && ReferenceEquals(_animatedBase, _appearance) && (DreamViewOverlay.PerfExp & 4) == 0) {
+        if (_animatedAppearance != null && ReferenceEquals(_animatedBase, _appearance)) {
             ResetAnimatedVars(_appearance, _animatedAppearance, _animatedFilters);
         } else {
             _animatedAppearance = _appearance.ToMutable();
@@ -1325,9 +1324,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         AnimatedLooksMade++;
         _animatedFilters = filtersTouched;
         // The lists are those of the base: shared, not copied. One of the very few times it's okay to do this.
-        _animatedLook = (DreamViewOverlay.PerfExp & 4) == 0
-            ? new(_animatedAppearance, null, appearanceBase, !filtersTouched)
-            : new(_animatedAppearance, null);
+        _animatedLook = new(_animatedAppearance, null, appearanceBase, !filtersTouched);
         _animatedLookTime = now;
         _animatedLookVersion = _lookVersion;
         return _animatedLook;
@@ -1370,9 +1367,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             });
         }
 
-        if ((DreamViewOverlay.PerfExp & 8) == 0) // TEMP PERF-10
-            foreach (var old in Overlays)
-                old.Dispose();
+        foreach (var old in Overlays)
+            old.Dispose();
         Overlays.Clear();
         foreach (var overlayAppearance in Appearance.Overlays) {
             DreamIcon overlay = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem, overlayAppearance.MustGetId(), _direction, _iconState, _effectiveIcon);
@@ -1382,9 +1378,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             Overlays.Add(overlay);
         }
 
-        if ((DreamViewOverlay.PerfExp & 8) == 0) // TEMP PERF-10
-            foreach (var old in Underlays)
-                old.Dispose();
+        foreach (var old in Underlays)
+            old.Dispose();
         Underlays.Clear();
         foreach (var underlayAppearance in Appearance.Underlays) {
             DreamIcon underlay = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem, underlayAppearance.MustGetId(), _direction, _iconState, _effectiveIcon);
