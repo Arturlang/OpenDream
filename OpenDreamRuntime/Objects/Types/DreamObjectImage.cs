@@ -272,6 +272,8 @@ public sealed class DreamObjectImage : DreamObject {
                         filterObject.DecRef();
                     } else { // It's a list of filters
                         foreach (var filter in valueList.EnumerateValues()) {
+                            // A filter object in the list is the list's ref, not ours: drop only a ref we made (TG-4)
+                            bool made = false;
                             if (!filter.TryGetValueAsDreamObject<DreamObjectFilter>(out var filterObject)) {
                                 if (!filter.TryGetValueAsDreamList(out var filterValues))
                                     continue;
@@ -279,10 +281,12 @@ public sealed class DreamObjectImage : DreamObject {
                                 filterObject = DreamObjectFilter.TryCreateFilter(ObjectTree, filterValues);
                                 if (filterObject == null)
                                     continue;
+                                made = true;
                             }
 
                             Filters.AddValue(new(filterObject));
-                            filterObject.DecRef();
+                            if (made)
+                                filterObject.DecRef();
                         }
                     }
                 } else if (!value.IsNull) {
