@@ -116,6 +116,10 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
     public Vector2i ViewportSize {
         get => _viewportSize;
         set {
+            // The same size again (each client info message sets it) keeps the viewport and its render targets
+            if (_viewportSize == value)
+                return;
+
             _viewportSize = value;
             InvalidateViewport();
         }
@@ -180,6 +184,16 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
             return;
 
         _viewport!.Render();
+        // The render can change the map's size (screen objects outside the view): then the viewport is made again.
+        // Render the new one at once, so this frame is not lost.
+        if (_viewport == null) {
+            if (!EnsureViewportCreated())
+                return;
+
+            _viewport!.Render();
+            if (_viewport == null)
+                return;
+        }
 
         if (_queuedScreenshots.Count != 0) {
             var callbacks = _queuedScreenshots.ToArray();

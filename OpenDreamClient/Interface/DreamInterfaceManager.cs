@@ -100,8 +100,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             if (value.Width > 45 || value.Height > 45)
                 value = new(Math.Min(value.Width, 45), Math.Min(value.Height, 45));
 
+            // The same view again (each client info message sends it) keeps the map grown for screen objects
+            // outside the view. Reset, the map showed one frame of the bare view (RATWOOD-5).
+            if (value.Width != _view.Width || value.Height != _view.Height || DefaultMapBounds == default)
+                DefaultMapBounds = new(0, 0, value.Width, value.Height);
             _view = value;
-            DefaultMapBounds = new(0, 0, _view.Width, _view.Height);
             DefaultMap?.UpdateViewRange(_view, DefaultMapBounds);
             // A map control of the skin is made before the icon size comes: its viewport was 0x0 and it drew nothing
             foreach (var window in Windows.Values) {
