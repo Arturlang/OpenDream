@@ -259,6 +259,24 @@
 			ghost.dir = i % 2 ? WEST : NORTH
 			will_adjust(gh, ghost, ghost.dir)
 
+	// Icon animation phase of a new obj: a new one each 0.7 s at (25,1), 8 frames of 0.1 s, gone after 0.6 s;
+	// a play-once one at (25,3). -D NEWLOOK: each a new colour (a new appearance).
+	spawn(0)
+		for()
+			var/obj/p = new(locate(25, 1, 1))
+			p.icon = 'phase.dmi'
+			p.icon_state = "phase"
+			#ifdef NEWLOOK
+			p.color = rgb(255, 255, 255 - (world.time / 7) % 200)
+			#endif
+			var/obj/once = new(locate(25, 3, 1))
+			once.icon = 'phase.dmi'
+			once.icon_state = "phase1"
+			spawn(6)
+				p.loc = null
+				once.loc = null
+			sleep(7)
+
 	var/list/endurance = list()
 	for(var/d in list(SOUTH, EAST))
 		var/obj/conq/m = conq(d == SOUTH ? 3 : 7, 7, d)
