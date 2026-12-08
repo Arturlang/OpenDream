@@ -1122,6 +1122,11 @@ if __name__ == "__main__":
     if "--scene" in argv:
         argv.remove("--scene")
         PREFIX = "scene_"
+        # --scene --by-port N: the BYOND side copy started with that port
+        if "--by-port" in argv and sys.argv[1] != "scene":
+            i = argv.index("--by-port")
+            PREFIX = f"scene{argv[i + 1]}_"
+            del argv[i:i + 2]
     if "--title" in argv:
         i = argv.index("--title")
         TITLE = argv[i + 1]

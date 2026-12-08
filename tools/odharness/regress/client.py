@@ -102,7 +102,7 @@ def server_log():
 # those measure frames or times, and a server start takes CPU.
 SOLO = {"fpscap", "mobdraw", "holdframes", "movelag", "slowball", "animstart", "parallax", "planeswap", "relayswap", "parallelstart",
         "browsersc", "soundcheck", "statusbubble", "newlookanim", "inputkeys", "animloop", "preloadslow",
-        "floatlayers", "easing", "tgmacros"}
+        "floatlayers", "easing", "tgmacros", "playonce"}
 PLAN_FILE = OUT / "scene_plan.json"
 RUN = {"case": None, "next": None, "first": True, "prestart": None, "plan": {}, "new_plan": {}}
 
@@ -4881,6 +4881,58 @@ def run_mapzoom(case, golden):
     return fails
 
 
+def run_playonce(case, golden):
+    """MISC-10 (the first frame of a play-once icon animation showed one tick, 0.1 s, less than on BYOND).
+    scenes/playonce, world.fps 10: each 1.5 s "a" gets icon_state once1 (6 frames of 0.1 s, loop 1), "b" once2 (0.2 s
+    frames), "d" a flick of once2. BYOND films (map only, 9 starts, window shots 15-20 ms apart): first frame (black)
+    of once1 67-108 ms, once2 158-198 ms, flick 158-220 ms. OD: once1 0 ms (not drawn), once2 77-101 ms; flick
+    197-203 ms (right)."""
+    from PIL import Image
+    p = Probe("odprobe")
+    odh("scene", case, 300, 300, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    names = {"K": (0, 0, 0), "R": (255, 0, 0), "G": (0, 255, 0), "B": (0, 0, 255), "Y": (255, 255, 0),
+             "W": (255, 255, 255), "-": (128, 128, 128)}
+    try:
+        p.wait_ready()
+        # One cycle is 1.5 s: 2.1 s of frames hold a whole start with the floor before it
+        old, p.timeout = p.timeout, 15
+        p.send("framedump", 300, 60)
+        p.timeout = old
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    frames = sorted((p.dir / "framedump").glob("*.png"))
+    if not frames:
+        return [f"{case}: no frame filmed"]
+    w, h = Image.open(frames[0]).size
+    s = min(w, h) / 3
+    pts = {"a": (w / 2 - s, h / 2), "b": (w / 2 + s, h / 2), "d": (w / 2, h / 2 - s)}
+    seq = {k: [] for k in pts}
+    for f in frames:
+        ms = int(f.stem.split("_")[1])
+        im = Image.open(f).convert("RGB")
+        for k, (x, y) in pts.items():
+            c = im.getpixel((int(x), int(y)))
+            n = min(names, key=lambda m: sum((a - b) ** 2 for a, b in zip(names[m], c)))
+            if not seq[k] or seq[k][-1][1] != n:
+                seq[k].append((ms, n))
+    first = {}
+    for k, runs in seq.items():
+        # From the floor ("-") to the first colour of the start, then to red
+        for i in range(1, len(runs) - 1):
+            if runs[i - 1][1] == "-" and runs[i][1] in "KR":
+                red = next((ms for ms, n in runs[i:] if n == "R"), None)
+                if red is not None:
+                    first[k] = red - runs[i][0]
+                    break
+    print(f"  {case}: first frame ms {first}  runs " + "; ".join(
+        f"{k} " + " ".join(n for _, n in v) for k, v in seq.items()))
+    fails = []
+    for k, (lo, hi) in {"a": (60, 140), "b": (160, 240), "d": (160, 240)}.items():
+        if first.get(k) is None or not lo <= first[k] <= hi:
+            fails.append(f"{case}: {k}: first frame {first.get(k)} ms, BYOND {lo}-{hi}")
+    return fails
+
+
 def run_fontface(case, golden):
     """T61 (TGMC mission start message: other face, wider, second line lower than BYOND; scenes/fontface, BYOND shots
     by1.png at zoom 1 and by2.png at zoom 2). TGMC asks for font-family "F25 Bank"; f25_bank.ttf names itself
@@ -5566,7 +5618,7 @@ CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": 
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
          "coldglide": run_coldglide, "agentswap": run_agentswap, "madeicon": run_madeicon, "netstorm": run_netstorm, "rejoin": run_rejoin, "screendel": run_screendel, "bugreport": run_bugreport,
-         "clientlog": run_clientlog, "mobdraw": run_mobdraw, "fontface": run_fontface, "mapzoom": run_mapzoom}
+         "clientlog": run_clientlog, "mobdraw": run_mobdraw, "fontface": run_fontface, "mapzoom": run_mapzoom, "playonce": run_playonce}
 
 
 # Cases that get a new client, not one that was on another scene's server. slowball was here until MISC-13 was
