@@ -381,6 +381,17 @@ public sealed class InterfaceMacro : InterfaceElement {
         // args.Handle() omitted on purpose, in BYOND both the "specific" keybind and the ANY keybind are triggered
     }
 
+    /// <summary>
+    /// The main window lost the OS focus: the game gets a release for each key it saw go down, as on BYOND.
+    /// Robust releases only its key binds there, not the ANY macros.
+    /// </summary>
+    public static void ReleaseAnyPresses(IInputManager inputManager) {
+        var held = new List<Keyboard.Key>(AnyPressesDelivered);
+        foreach (var key in held)
+            inputManager.KeyUp(new KeyEventArgs(key, false, false, false, false, false, 0));
+        AnyPressesDelivered.Clear();
+    }
+
     private void OnMacroPress(ICommonSession? session) {
         if (string.IsNullOrEmpty(Command))
             return;

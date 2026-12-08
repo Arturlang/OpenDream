@@ -251,6 +251,21 @@ def run_tgmacros(case, golden):
         client_log = f.read().decode("utf-8", "replace")
     fails += [f"{case}: {ln.strip()[:150]}" for ln in client_log.splitlines() if "Invalid keybind" in ln]
 
+    # MISC-35: W held, then the main window loses the OS focus (alt-tab). BYOND sends the key-up macros; OD sent
+    # none, so TGMC walked on. The focus event is the probe's (the real OS focus does not change).
+    try:
+        p.send("keydown", "W")
+        if "down W" not in wait_text("down W", 3):
+            fails.append(f"{case}: MISC-35: no KeyDown for W held")
+        else:
+            p.send("window_focus", "false")
+            if "up W held=[]" not in wait_text("up W", 3):
+                fails.append(f"{case}: MISC-35: window lost focus with W held: no KeyUp for W")
+        p.send("window_focus", "true")
+        p.send("keyup", "W")
+    except ProbeError as e:
+        fails.append(f"{case}: MISC-35: probe: {e}")
+
     # T69: TGMC's Tab macro ".winset "input.focus=true?map.focus=true:input.focus=true"" moves the keyboard from the
     # map to the input bar and back. OD read the ":" of the ternary as a ":type" control id (so no else), and the
     # bar took Tab for completion, so the macro did not run while it had the keyboard. The focus read is the client's
