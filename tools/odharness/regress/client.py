@@ -4663,11 +4663,11 @@ def run_screentext(case, golden):
     text-align:center valign='top'), had no valign (BYOND: none is bottom; valign and align='top' move the text),
     gave a <br> the height of its outer span, and drew <font size = 2> in NotoSans, not the face around it.
     The hive and squad titles are in "F25 Bank", which is not the family name in f25_bank.ttf ("F25 Bank Printer"):
-    both engines draw a fallback face (Arial, NotoSans), so their tops get 10 px."""
+    BYOND draws Arial. OD drew NotoSans (squad and hive boxes up to 40 px off); since T61 Liberation Sans, 2 px."""
     p = Probe("odprobe")
     # client area 480x480: the map at scale 1
     odh("scene", case, 496, 519, "--od-only", "--wait", 0, "--cvar", p.cvar)
-    loose = {"squad": (2, 10, 40, 10), "hive": (6, 10, 6, 15)}
+    loose = {}
     wrong = {"?": ("no frame", None)}
     try:
         p.wait_ready()
@@ -4688,6 +4688,112 @@ def run_screentext(case, golden):
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
     return [f"{case}: {name} text at {got}, BYOND {want}" for name, (got, want) in wrong.items()]
+# name: (left, right, top, bottom) in map pixels
+FONTFACE_ROWS = {"mission": (0, 480, 0, 64), "plain": (0, 480, 64, 96), "missing": (0, 480, 96, 128),
+                 "arial": (0, 480, 128, 160), "small": (0, 480, 160, 192)}
+FONTFACE_ROWS.update({f"col{i}": (i * 80, i * 80 + 80, 192, 288) for i in range(6)})
+
+
+def fontface_measure(path, zoom):
+    """Per row of scenes/fontface: the box of the bright (text) pixels and the runs of rows with bright pixels (the
+    lines), in map pixels; and the count of edge pixels (not floor, not bright). The map is found by its floor."""
+    from PIL import Image
+    im = Image.open(path).convert("RGB")
+    px = im.load()
+    w, h = im.size
+    floor = (0x30, 0x38, 0x40)
+    near = lambda c: max(abs(a - b) for a, b in zip(c, floor)) < 6  # noqa: E731
+    xs = [x for x in range(w) if near(px[x, h // 2])]
+    if not xs:
+        return None
+    ys = [y for y in range(h) if near(px[xs[0], y])]
+    x0, y0 = xs[0], ys[0]
+    if xs[-1] + 1 - x0 < 480 * zoom or ys[-1] + 1 - y0 < 288 * zoom - 4:
+        return None
+    out = {}
+    for name, (left, right, ra, rb) in FONTFACE_ROWS.items():
+        lit, edge = [], 0
+        for my in range(ra * zoom, rb * zoom):
+            row = []
+            for mx in range(left * zoom, right * zoom):
+                c = px[x0 + mx, y0 + my]
+                if sum(c) > 480:
+                    row.append(mx)
+                elif not near(c) and sum(c) > 240:
+                    edge += 1
+            lit.append(row)
+        rows = [i for i, r in enumerate(lit) if r]
+        if not rows:
+            out[name] = None
+            continue
+        runs = []
+        for i in rows:
+            if runs and i == runs[-1][1]:
+                runs[-1][1] = i + 1
+            else:
+                runs.append([i, i + 1])
+        allx = [x for r in lit for x in r]
+        out[name] = {"box": tuple(v / zoom for v in (min(allx), rows[0] + ra * zoom, max(allx) + 1, rows[-1] + 1 + ra * zoom)),
+                     "lines": [((a + ra * zoom) / zoom, (b + ra * zoom) / zoom) for a, b in runs], "edge": edge / zoom / zoom,
+                     # rows of an underline: lit across most of a long text
+                     "rule": sum(1 for r in lit if len(r) > max(0.8 * (max(allx) - min(allx)), 60 * zoom)) / zoom}
+    return out
+
+
+def fontface_diff(got, want, tol):
+    """What differs by more than tol map pixels between two fontface_measure results."""
+    if got is None:
+        return ["no map in the frame"]
+    bad = []
+    for name, w_ in want.items():
+        g = got.get(name)
+        if g is None or w_ is None:
+            if g != w_:
+                bad.append(f"{name}: {g and g['box']} BYOND {w_ and w_['box']}")
+            continue
+        lines_ok = len(g["lines"]) == len(w_["lines"]) and all(
+            abs(a - c) <= tol and abs(b - d) <= tol for (a, b), (c, d) in zip(g["lines"], w_["lines"]))
+        if any(abs(a - b) > tol for a, b in zip(g["box"], w_["box"])) or not lines_ok:
+            bad.append(f"{name}: box {g['box']} lines {g['lines']}; BYOND box {w_['box']} lines {w_['lines']}")
+        if g["rule"] != w_["rule"]:
+            bad.append(f"{name}: underline {g['rule']} px thick, BYOND {w_['rule']}")
+    return bad
+
+
+def run_fontface(case, golden):
+    """T61 (TGMC mission start message: other face, wider, second line lower than BYOND; scenes/fontface, BYOND shots
+    by1.png at zoom 1 and by2.png at zoom 2). TGMC asks for font-family "F25 Bank"; f25_bank.ttf names itself
+    "F25 Bank Printer", so BYOND finds no face of that name and draws Arial. Maptext with no font at all is Arial 10pt
+    on BYOND too. OD drew both in NotoSans (no font: 8pt). Each row: the box of the text and the top and bottom of
+    each line, in map pixels, at zoom 1 and zoom 2 (BYOND doubles the zoom 1 text there); the underline's thickness.
+    Line spacing (columns): BYOND puts the first baseline an ascent below the top, and line-height m makes lines
+    m * ascent apart (Grand9K Pixel 6pt with 1.0: 10 px, TGMC runechat; OD had 12, the normal spacing)."""
+    p = Probe("odprobe")
+    scene = HERE.parent / "scenes" / case
+    want = {1: fontface_measure(scene / "by1.png", 1), 2: fontface_measure(scene / "by2.png", 2)}
+    # OD's main map takes no zoom (MISC-5): it fits the window. Client area 480x288 is zoom 1, 960x576 zoom 2.
+    odh("scene", case, 496, 327, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        for zoom in (1, 2):
+            if zoom == 2:
+                p.send("size", 960, 576)
+            t0, bad = time.time(), ["no frame"]
+            while bad and time.time() - t0 < 6:
+                p.framedump(1, 1)
+                frames = sorted((p.dir / "framedump").glob("*.png"))
+                got = fontface_measure(frames[-1], zoom) if frames else None
+                bad = fontface_diff(got, want[zoom], 2 if zoom == 1 else 1.5)
+            if got:
+                print(f"  {case}: zoom {zoom}: edge pixels OD/BYOND " +
+                      ", ".join(f"{k} {got[k]['edge']:.0f}/{v['edge']:.0f}" for k, v in want[zoom].items() if v and got.get(k)))
+            fails += [f"{case}: zoom {zoom}: {b}" for b in bad]
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def run_slowball(case, golden):
     """T43 (TGMC: the TE tesla shock rifle's ball is very stuttery; scenes/slowball). Each 0.4 s the ball moves a
     tile, sets pixel_x back by the tile and animates it 4.5 ds (ANIMATION_END_NOW) while the last glide still runs.
@@ -5338,7 +5444,7 @@ CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": 
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
          "coldglide": run_coldglide, "agentswap": run_agentswap, "madeicon": run_madeicon, "netstorm": run_netstorm, "rejoin": run_rejoin, "screendel": run_screendel, "bugreport": run_bugreport,
-         "clientlog": run_clientlog, "mobdraw": run_mobdraw}
+         "clientlog": run_clientlog, "mobdraw": run_mobdraw, "fontface": run_fontface}
 
 
 # Cases that get a new client, not one that was on another scene's server. slowball: in a client that comes from
