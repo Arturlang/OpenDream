@@ -10,7 +10,7 @@ Compares what OpenDream's builtins return against BYOND's, case by case.
     python -I ../odh.py parity <suite> ...   # same as run.py
 
 Engines run one at a time on the harness's own ports (`procs.py`: OD 26420/26421, BYOND 26020). The
-harness keeps its PIDs in `state.json` and stops only those, so `odh.py` work and other agents' engines
+harness keeps its PIDs in `state.json` (ODH_SLOT=N: `state.slotN.json`) and stops only those, so `odh.py` work and other agents' engines
 are safe. A run of a few thousand cases takes seconds. Cases that hung BYOND in the last golden are
 skipped at once on later runs (BYOND does not change). OD always runs every case.
 

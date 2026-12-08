@@ -1,5 +1,6 @@
 out/
 state.json
+state.slot*.json
 __pycache__/
 *.pyc
 # Local tool installs: see README "Setup"
@@ -18,6 +19,7 @@ parity/build/
 parity/results/
 parity/findings/
 parity/state.json
+parity/state.slot*.json
 scenes/*/events_*.txt
 scenes/*/results_*.txt
 scenes/t2f/out.txt

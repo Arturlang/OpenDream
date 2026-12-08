@@ -1,7 +1,7 @@
 """OpenDream vs BYOND self-test harness.
 
 Run with `python -I odh.py <command> ...`. State (PIDs, ports, log paths) lives in state.json
-next to this file, so commands can be issued one at a time from any shell.
+next to this file (ODH_SLOT=N: state.slotN.json), so commands can be issued one at a time from any shell.
 
   play       <game_dir> [--dme X.dme] [--by] [--no-build] [--recompile] [--cvar k=v] [--server-cvar k=v] [--plain]  build if stale, compile if stale, restart server+client
              (--plain: the client gets no cvar, as a player's: no probe, no renderperf; --cvar is dropped)
@@ -36,7 +36,8 @@ next to this file, so commands can be issued one at a time from any shell.
   bench      [scene]                                   headless per-operation timings, BYOND vs OD (one engine at a time)
   (any command) --scene                                act on the scene engines (shot/click/key/windows/tree)
   parity     <suite> [--od-only] [--build-only]         builtin proc parity vs BYOND golden (parity/README.md)
-  stop       [scene|od|by|od-client|od-server|by-client|by-server|all]  kill harness-started processes by PID
+  stop       [scene|od|by|game|od-client|od-server|by-client|by-server|all]  kill this slot's harness-started processes
+             by PID (game: od and by; all: game and scenes)
   status                                               what is running
 """
 import io
@@ -44,7 +45,9 @@ import json, os, re, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-STATE = Path(os.environ.get("ODH_STATE_DIR") or HERE) / "state.json"
+sys.path.insert(0, str(HERE))
+from probe import state_file  # noqa: E402
+STATE = state_file(HERE / "state.json")  # one per slot (HARNESS-8)
 OUT = HERE / "out"
 OD = Path(os.environ.get("OD_ROOT", HERE.parents[1]))
 BYOND = Path(os.environ.get("BYOND_BIN", r"C:\Program Files (x86)\BYOND\bin"))
@@ -221,7 +224,7 @@ SCENE_OD_PORT, SCENE_OD_TOPIC, SCENE_BY_PORT = (p + 40 * SLOT for p in (26410, 2
 # Two places for a scene server, so the next scene's server (scene-prestart) can start beside the running one
 SCENE_PORTS = [(SCENE_OD_PORT, SCENE_OD_TOPIC, OUT / "scene_od_server.log"),
                (SCENE_OD_PORT + 20, SCENE_OD_TOPIC + 20, OUT / "scene_od_server2.log")]
-SPARE = OUT / "scene_spare.json"  # the prestarted server; its own file, as scene-prestart runs beside other commands
+SPARE = state_file(OUT / "scene_spare.json")  # the prestarted server; its own file, as scene-prestart runs beside other commands
 SCENES = HERE / "scenes"
 
 
@@ -1026,7 +1029,7 @@ def cmd_play(a):
             raise SystemExit("OD compile failed")
         mark_defs()
     by = "--by" in a
-    cmd_stop(["all" if by else "od"])
+    cmd_stop(["game" if by else "od"])
     if by:
         dmb = dme.with_suffix(".dmb")
         same_by, mark_by = compiled_with(dmb, defs)
@@ -1045,7 +1048,7 @@ def cmd_play(a):
                        *sum((["--cvar", a[i + 1]] for i, x in enumerate(a) if x == "--server-cvar"), [])])
         cmd_od_client([str(game), *cvars(a), *(["--plain"] if "--plain" in a else [])])
     except (SystemExit, KeyboardInterrupt):
-        cmd_stop(["all" if by else "od"])  # no server stays behind a start that failed
+        cmd_stop(["game" if by else "od"])  # no server stays behind a start that failed
         raise
     if by:
         cmd_by_client([])
@@ -1081,7 +1084,7 @@ def follow_server():
                         break
     except KeyboardInterrupt:
         print("\n--- stopping the game ---")
-    cmd_stop(["all"])
+    cmd_stop(["game"])
 
 
 def opt_arg(a, name, default=None):
@@ -1090,15 +1093,20 @@ def opt_arg(a, name, default=None):
 
 def cmd_stop(a, keep_spare=False):
     which = a[0] if a else "all"
-    if which == "scene" and not keep_spare:
+    if which in ("scene", "all") and not keep_spare:
         drop_spare()
     s = load()
     keys = {"od": ["od_client", "od_client2", "od_server"], "by": ["by_client", "by_server"],
             "scene": ["scene_od_client", "scene_od_server", "scene_by_client", "scene_by_server"],
-            "scene-side": [k for k in s if k.startswith("scene2")],
+            "scene-side": [k for k in s if re.fullmatch(r"scene\d+_by_(client|server)", k)],
             "scene-servers": ["scene_od_server", "scene_by_server", "scene_by_client"],
             "od-client": ["od_client"], "od-client2": ["od_client2"], "od-server": ["od_server"], "by-client": ["by_client"], "by-server": ["by_server"]}
-    for k in keys.get(which, keys["od"] + keys["by"]):
+    keys["game"] = keys["od"] + keys["by"]
+    # all: the scene processes too (a --reuse scene client stays after its case)
+    keys["all"] = keys["game"] + keys["scene"] + keys["scene-side"]
+    if which not in keys:
+        raise SystemExit(f"stop: unknown {which!r}; one of {', '.join(keys)}")
+    for k in keys[which]:
         t0 = time.time()
         if alive(s.get(k)):
             SUB[f"stop_alive_{k}"] = time.time() - t0

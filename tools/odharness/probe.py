@@ -18,6 +18,21 @@ def slot_name(name):
     return name if slot == "0" or name.endswith(f"_{slot}") else f"{name}_{slot}"
 
 
+HARNESS = Path(__file__).resolve().parent
+
+
+def state_file(path):
+    """A harness state file (path under the harness folder) for this slot: slot 0 the name as it is, slot N
+    <stem>.slotN<suffix>, so a stop on one slot never sees the PIDs of another. ODH_STATE_DIR moves the harness
+    folder part (tests)."""
+    path = Path(path)
+    slot = int(os.environ.get("ODH_SLOT") or 0)
+    if slot:
+        path = path.with_name(f"{path.stem}.slot{slot}{path.suffix}")
+    d = os.environ.get("ODH_STATE_DIR")
+    return Path(d) / path.relative_to(HARNESS) if d else path
+
+
 class ProbeError(Exception):
     pass
 

@@ -16,7 +16,7 @@ ODH = HERE.parent / "odh.py"
 OUT = HERE.parent / "out"
 SCENES = HERE.parent / "scenes"
 sys.path.insert(0, str(HERE.parent))
-from probe import Probe, ProbeError, slot_name  # noqa: E402
+from probe import Probe, ProbeError, slot_name, state_file  # noqa: E402
 
 TOLERANCE = 0.1  # tiles
 
@@ -84,7 +84,7 @@ def odh(*args):
     return r.stdout
 
 
-STATE = HERE.parent / "state.json"
+STATE = state_file(HERE.parent / "state.json")
 
 
 def scene_state():
@@ -4587,7 +4587,7 @@ def run_relaunch(case, golden):
             return [f"{case}: the page got no url from winget"]
         p.send("js", "relaunch", "relaunch()")
         if (n := logins(2)) < 2:
-            alive = "alive" if subprocess.run(["tasklist", "/FI", f"PID eq {json.loads((HERE.parent / 'state.json').read_text()).get('scene_od_client')}"],
+            alive = "alive" if subprocess.run(["tasklist", "/FI", f"PID eq {json.loads(STATE.read_text()).get('scene_od_client')}"],
                                               capture_output=True, text=True).stdout.count("OpenDreamClient") else "exited"
             return [f"{case}: after the relaunch button: {n} login(s), want 2 (the client {alive})"]
         end = time.time() + 20
