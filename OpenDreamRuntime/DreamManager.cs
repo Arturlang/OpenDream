@@ -64,7 +64,8 @@ public sealed partial class DreamManager {
     [Dependency] private IEntityManager _entityManager = default!;
 
     //TODO This arg is awful and temporary until RT supports cvar overrides in unit tests
-    public void PreInitialize(string? jsonPath) {
+    /// <returns>False if the json did not load; the server then stops with exit code 1</returns>
+    public bool PreInitialize(string? jsonPath) {
         _sawmill = Logger.GetSawmill("opendream");
         ListPoolThreshold = _config.GetCVar(OpenDreamCVars.ListPoolThreshold);
         ListPoolSize = _config.GetCVar(OpenDreamCVars.ListPoolSize);
@@ -73,10 +74,14 @@ public sealed partial class DreamManager {
         InitializeConnectionManager();
         _dreamResourceManager.PreInitialize();
 
-        if (!LoadJson(jsonPath)) {
-            _taskManager.RunOnMainThread(() => { IoCManager.Resolve<IBaseServer>().Shutdown("Error while loading the compiled json. The opendream.json_path CVar may be empty, or points to a file that doesn't exist"); });
-            return;
+        if (!LoadJson(jsonPath, out var error)) {
+            _sawmill.Fatal(error);
+            Environment.ExitCode = 1;
+            _taskManager.RunOnMainThread(() => { IoCManager.Resolve<IBaseServer>().Shutdown("No compiled json"); });
+            return false;
         }
+
+        return true;
     }
 
     private bool _compactHeapDone;
@@ -102,9 +107,11 @@ public sealed partial class DreamManager {
     }
 
     public void Shutdown() {
-        WorldInstance.DecRef();
-        WorldInstance.Delete();
-        WorldInstance = null!;
+        if (WorldInstance != null) { // null if the json did not load
+            WorldInstance.DecRef();
+            WorldInstance.Delete();
+            WorldInstance = null!;
+        }
 
         ShutdownConnectionManager();
         Initialized = false;
@@ -328,14 +335,34 @@ public sealed partial class DreamManager {
         return _objectTree.TryGetGlobalProc(name, out proc);
     }
 
-    public bool LoadJson(string? jsonPath) {
-        if (string.IsNullOrEmpty(jsonPath) || !File.Exists(jsonPath))
-            return false;
+    public bool LoadJson(string? jsonPath) => LoadJson(jsonPath, out _);
 
-        string jsonSource = File.ReadAllText(jsonPath);
-        DreamCompiledJson? json = JsonSerializer.Deserialize<DreamCompiledJson>(jsonSource);
-        if (json == null)
+    public bool LoadJson(string? jsonPath, out string error) {
+        if (string.IsNullOrEmpty(jsonPath)) {
+            error = "opendream.json_path is empty: give the path of the compiled .json";
             return false;
+        }
+
+        var fullPath = Path.GetFullPath(jsonPath);
+        if (!File.Exists(fullPath)) {
+            error = $"The compiled json {fullPath} was not found";
+            return false;
+        }
+
+        DreamCompiledJson? json;
+        try {
+            json = JsonSerializer.Deserialize<DreamCompiledJson>(File.ReadAllText(fullPath));
+        } catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) {
+            error = $"The compiled json {fullPath} could not be read: {e.Message}";
+            return false;
+        }
+
+        if (json == null) {
+            error = $"The compiled json {fullPath} could not be read: it holds null";
+            return false;
+        }
+
+        error = string.Empty;
 
         if (!json.Metadata.Version.Equals(OpcodeVerifier.GetOpcodesHash())) {
             _sawmill.Error("Compiler opcode version does not match the runtime version!");
