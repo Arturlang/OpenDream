@@ -1186,9 +1186,17 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     private void ProcessVisContents(DreamIcon icon, RendererMetaData current, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, List<RendererMetaData> apartTarget, sbyte seeVis, bool keepTogether, bool underlays) {
+        // Turfs keep their places relative to each other, from the south-west corner of all of them (TGMC's camera
+        // console and tablet put the turfs the camera sees in one screen object's vis_contents)
+        var turfOrigin = new Vector2i(int.MaxValue, int.MaxValue);
+        foreach (var visContent in icon.Appearance!.VisContents) {
+            if (VisTurfRef.TryDecode(visContent, out var x, out var y, out _))
+                turfOrigin = new Vector2i(Math.Min(turfOrigin.X, x), Math.Min(turfOrigin.Y, y));
+        }
+
         foreach (var visContent in icon.Appearance!.VisContents) {
             if (VisTurfRef.TryDecode(visContent, out var turfX, out var turfY, out var turfZ)) {
-                ProcessVisTurf(new Vector2i(turfX, turfY), new MapId(turfZ), icon, current, isScreen, ref tieBreaker, result, seeVis, keepTogether, underlays);
+                ProcessVisTurf(new Vector2i(turfX, turfY), new MapId(turfZ), new Vector2i(turfX, turfY) - turfOrigin, icon, current, isScreen, ref tieBreaker, result, seeVis, keepTogether, underlays);
                 continue;
             }
 
@@ -1227,11 +1235,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     /// <summary>
-    /// A turf in vis_contents, as BYOND: the turf and what is on it, at the holder's place. Each keeps its own plane
+    /// A turf in vis_contents, as BYOND: the turf and what is on it, at the holder's place plus its place among
+    /// the holder's turfs. Each keeps its own plane
     /// (TGMC's open space shows the level below on that level's planes). The client has the turf's level from the
     /// server's extra view point there (VisTurfViewSystem).
     /// </summary>
-    private void ProcessVisTurf(Vector2i tile, MapId map, DreamIcon icon, RendererMetaData current, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis, bool keepTogether, bool underlays) {
+    private void ProcessVisTurf(Vector2i tile, MapId map, Vector2i place, DreamIcon icon, RendererMetaData current, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis, bool keepTogether, bool underlays) {
         if (!_mapSystem.TryFindGridAt(new MapCoordinates(tile.X + 0.5f, tile.Y + 0.5f, map), out var gridUid, out var grid))
             return;
 
@@ -1245,7 +1254,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             return;
 
         tieBreaker++;
-        ProcessIconComponents(GetVisIcon(turfIcon, icon, visFlags), current.Position, EntityUid.Invalid, isScreen, ref tieBreaker, result, seeVis, current, keepTogether, isVisContent: true);
+        ProcessIconComponents(GetVisIcon(turfIcon, icon, visFlags), current.Position + place, EntityUid.Invalid, isScreen, ref tieBreaker, result, seeVis, current, keepTogether, isVisContent: true);
 
         // What is on the turf, at the same place relative to it
         foreach (var entity in VisTurfContents(map, gridUid, tile)) {
@@ -1254,7 +1263,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
             var offset = _transformSystem.GetWorldPosition(entity) - (Vector2)tile;
             tieBreaker++;
-            ProcessIconComponents(sprite.Icon, current.Position + offset, entity, isScreen, ref tieBreaker, result, seeVis, current, keepTogether, isVisContent: true, footprintRows: BoundRows(sprite.BoundSize));
+            ProcessIconComponents(sprite.Icon, current.Position + place + offset, entity, isScreen, ref tieBreaker, result, seeVis, current, keepTogether, isVisContent: true, footprintRows: BoundRows(sprite.BoundSize));
         }
     }
 

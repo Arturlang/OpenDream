@@ -2287,23 +2287,28 @@ def run_zoomnormal(case, golden):
 
 
 def run_popupplanes(case, golden):
-    """T62 (TGMC: a camera tablet makes the whole screen black). scenes/popupplanes (BYOND recorded: main map green,
-    map2 red): a second map control of the skin with its own plane master and relay, with the same render_target
+    """T62 (TGMC: a camera tablet makes the whole screen black, its view wrong). scenes/popupplanes (BYOND recorded,
+    by.png): a second map control of the skin with its own plane master and relay, with the same render_target
     "*game" as the main map's (TGMC's plane_master_group/popup). OD drew nothing on a skin map control (its viewport
     was 0x0: made before the icon size came), and with one table of render targets for all maps the main map drew
-    its planes into map2's small target: the main map went black."""
+    its planes into map2's small target: the main map went black. A screen object at map2:2,2 has the turfs 1,1 to
+    2,2 in its vis_contents (TGMC's camera view): BYOND keeps their places to each other (blue turf 2,2 at map2 tile
+    3,3); OD drew all at 2,2."""
     from PIL import Image
+    want = {"main": ((100, 100), (48, 160, 48)), "map2 1,1": ((501, 218), (192, 48, 48)),
+            "map2 2,2": ((576, 143), (48, 160, 48)), "map2 3,3": ((650, 68), (48, 48, 192))}
     odh("scene", case, 700, 500, "--od-only", "--wait", 0)
     png = OUT / f"scene_{case}_od.png"
-    got = None
+    bad = []
     end = time.time() + 10
     while time.time() < end:
         odh("shot", case, "od", "--scene")
         im = Image.open(png).convert("RGB")
-        got = (im.getpixel((100, 100)), im.getpixel((570, 140)))
-        if all(max(abs(a - b) for a, b in zip(g, w)) <= 4 for g, w in zip(got, ((48, 160, 48), (192, 48, 48)))):
+        bad = [f"{n} {im.getpixel(xy)} (want {c})" for n, (xy, c) in want.items()
+               if max(abs(a - b) for a, b in zip(im.getpixel(xy), c)) > 4]
+        if not bad:
             return []
-    return [f"{case}: main map {got[0]}, map2 {got[1]}; want green (48, 160, 48) and red (192, 48, 48)"]
+    return [f"{case}: {'; '.join(bad)}"]
 
 
 def run_ktvis(case, golden):
