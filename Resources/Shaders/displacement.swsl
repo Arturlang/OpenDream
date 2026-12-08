@@ -5,6 +5,9 @@ uniform highp float size;
 uniform highp float x;
 uniform highp float y;
 uniform sampler2D displacement_map;
+uniform highp vec4 map_rect; // The map's frame in displacement_map: left, top, right, bottom in UV
+uniform highp vec2 map_size; // The map's size in pixels
+uniform bool map_premultiplied; // The map is a render target
 
 // BYOND: red and green move the image by (value - 0.5) * 2 * size pixels (scenes/screech: red 255 moves it 10 px
 // with size 10, red 192 5 px). The old clamp made each value off 0.5 a move of nearly the full size: the smooth edge
@@ -12,14 +15,19 @@ uniform sampler2D displacement_map;
 void fragment() {
     highp vec2 texSize = vec2(textureSize(TEXTURE, 0));
     highp vec2 iResolution = texSize / 2.0; //input texture is doubled in size, but we need the original size
-    highp vec2 dResolution = vec2(textureSize(displacement_map, 0)); //this one is its original size
+    highp vec2 dResolution = map_size;
 
     highp vec2 offset = vec2(x,y)/iResolution.xy;
 
     highp vec2 subcoord = ((UV * texSize/dResolution) + (0.5 - (texSize/dResolution)/2.0)) + offset;
-    // A render target holds premultiplied colour: 0.5 * alpha is no move, and alpha scales the move.
-    // (An icon map is not premultiplied; its clear pixels are 0 in all channels, which is no move too.)
-    highp vec4 dis = texture(displacement_map, subcoord);
+    // Alpha scales the move. A render target holds premultiplied colour (0.5 * alpha is no move); an icon does not,
+    // and its clear pixels can hold any colour (tg's cut.dmi: c0c0c0), which must not move.
+    // Outside the map: no move (an icon's frame is part of an atlas)
+    highp vec4 dis = vec4(0.0);
+    if (subcoord.x >= 0.0 && subcoord.y >= 0.0 && subcoord.x < 1.0 && subcoord.y < 1.0)
+        dis = texture(displacement_map, vec2(mix(map_rect.x, map_rect.z, subcoord.x), mix(map_rect.y, map_rect.w, subcoord.y)));
+    if (!map_premultiplied)
+        dis.rg *= dis.a;
     highp vec2 move = (dis.rg - 0.5 * dis.a) * 2.0 * size;
 
     // Bilinear read of the input (a nearest-sampled render target): a move of part of a pixel blends two pixels, as

@@ -622,6 +622,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         return filter switch {
             DreamFilterAlpha { Icon: not 0, RenderSource: null or "" } alpha => _iconFrames.ContainsKey(alpha.Icon),
             DreamFilterLayer { Icon: not 0, RenderSource: null or "" } layer => _iconFrames.ContainsKey(layer.Icon),
+            DreamFilterDisplace { Icon: not 0, RenderSource: null or "" } displace => _iconFrames.ContainsKey(displace.Icon),
             _ => true
         };
     }
@@ -799,14 +800,21 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
 
                 break;
             case DreamFilterDisplace displace:
+                // The map is one frame, as the alpha mask. The whole icon texture was read before: an atlas, so the
+                // map was other icons' pixels (tg height filters twisted the mob, BUBBER-3).
+                void SetMap(Texture texture, Box2 rect, Vector2 size, bool premultiplied) {
+                    instance.SetParameter("displacement_map", texture);
+                    instance.SetParameter("map_rect", new Vector4(rect.Left, rect.Bottom, rect.Right, rect.Top));
+                    instance.SetParameter("map_size", size);
+                    instance.SetParameter("map_premultiplied", premultiplied);
+                }
+
                 if (!string.IsNullOrEmpty(displace.RenderSource) && renderSourceLookup.TryGetValue(displace.RenderSource, out renderSourceTexture)) {
-                    instance.SetParameter("displacement_map", renderSourceTexture.Texture);
-                } else if (displace.Icon != 0) {
-                    _dreamResourceManager.LoadResourceAsync<DMIResource>(displace.Icon, rsc => {
-                        instance.SetParameter("displacement_map", rsc.Texture);
-                    });
+                    SetMap(renderSourceTexture.Texture, new Box2(0, 0, 1, 1), renderSourceTexture.Size, true);
+                } else if (displace.Icon != 0 && TryGetIconFrame(displace.Icon, out var map)) {
+                    SetMap(map.Texture, map.Rect, map.Size, false);
                 } else {
-                    instance.SetParameter("displacement_map", Texture.Transparent);
+                    SetMap(Texture.Transparent, new Box2(0, 0, 1, 1), Vector2.One, true);
                 }
 
                 break;

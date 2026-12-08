@@ -2655,8 +2655,8 @@ def map_grid(png, zoom, floor):
 def run_heightfx(case, golden):
     """BUBBER-3 (tg human height, scenes/heightfx; BYOND 516 shot byond.png, map zoom 3): body parts and jumpsuit
     are overlays with displace filters whose map is an /icon from cut.dmi (one 32x32 frame). Per human (medium,
-    short, tall, tallest, dwarf) the map pixels that differ from BYOND. OD read the map from the whole icon texture
-    (an atlas): the bodies were smeared and twisted."""
+    short, tall, tallest, dwarf) the map pixels that differ from BYOND. OD moved pixels where the map is clear
+    (cut.dmi's clear pixels are c0c0c0 with alpha 0: a 1.5 px move): the bodies were smeared and twisted. -D ROWS shows each move."""
     floor = (0x3c, 0x46, 0x50)
     want = map_grid(SCENES / case / "byond.png", 3, floor)
     odh("scene", case, 640, 480, "--od-only", "--wait", 1, "--shot")
