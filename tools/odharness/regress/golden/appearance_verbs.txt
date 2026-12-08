@@ -1,0 +1,10 @@
+atom_from_atom	/obj/a/verb/va
+atom_from_appearance	/obj/a/verb/va
+ma_new_from_atom	/obj/b/verb/vb,/obj/b/verb/vb2,/proc/vx
+atom_from_ma	/obj/b/verb/vb,/obj/b/verb/vb2,/proc/vx
+atom_from_fresh_ma	
+mob_before	/mob/m/verb/vm
+mob_from_ma	 dir 4
+turf_from_ma_dir	4
+turf_from_atom_dir	1
+image_from_ma	/obj/b/verb/vb,/obj/b/verb/vb2,/proc/vx

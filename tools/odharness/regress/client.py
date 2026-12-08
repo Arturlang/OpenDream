@@ -5547,7 +5547,8 @@ def run_mirage(case, golden):
     BYOND shot scenes/mirage/byond.png). A carbon mob has render_target = ref(src) (drawn, no "*"); the illusions
     copy its appearance each second, so all have that name. OD drew all into one texture and each showed all four
     dirs' halves. BYOND: each atom as itself; a render_source of the name shows the Hunter (the oldest). Checks the
-    colour halves in each tile after the illusions' first copy."""
+    colour halves in each tile after the illusions' first copy. T80 (Hunter pounce after-images all face south):
+    an obj given a /mutable_appearance takes its dir on BYOND; OD kept the obj's dir. Row 2: one per mob."""
     p = Probe("odprobe")
     odh("scene", case, 304, 220, "--od-only", "--wait", 0, "--cvar", p.cvar)
     log = server_log()
@@ -5576,6 +5577,8 @@ def run_mirage(case, golden):
     left, top = min(x for x, _ in floor), min(y for _, y in floor)
     colours = {"red": (255, 0, 0), "green": (0, 255, 0), "blue": (0, 0, 255), "yellow": (255, 255, 0)}
     want = {(2, 4): "red", (4, 4): "yellow", (6, 4): "blue", (8, 4): "green", (5, 2): "red"}
+    # T80: after-images (obj.appearance = a mutable appearance with the owner's dir) 2 tiles below each mob
+    want.update({(2, 2): "red", (4, 2): "yellow", (6, 2): "blue", (8, 2): "green"})
     fails, seen = [], {}
     for (tx, ty), own in want.items():
         x0, y0 = left + (tx - 1) * 32, top + (5 - ty) * 32
@@ -5588,7 +5591,8 @@ def run_mirage(case, golden):
         seen[(tx, ty)] = {n: v for n, v in counts.items() if v}
         others = sum(v for n, v in counts.items() if n != own)
         if counts[own] < 400 or others > 32:
-            fails.append(f"{case}: T50 tile {tx},{ty}: {seen[(tx, ty)]}, want {own} half only (512 px)")
+            fails.append(f"{case}: {'T80' if ty == 2 and tx != 5 else 'T50'} tile {tx},{ty}: {seen[(tx, ty)]}, "
+                         f"want {own} half only (512 px)")
     print(f"  {case}: {seen}")
     return fails
 

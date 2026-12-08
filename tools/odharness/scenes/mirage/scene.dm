@@ -82,6 +82,29 @@
 
 var/mob/xeno/hunter/hunter
 
+// TGMC /obj/effect/temp_visual/after_image (temporary_visuals/miscellaneous.dm); alpha 255 and no fade-out here,
+// so the dir can be read in a shot
+/obj/effect/after_image
+	layer = 3
+	alpha = 255
+	density = FALSE
+	mouse_opacity = 0
+
+/obj/effect/after_image/New(loc, atom/owner)
+	..()
+	var/mutable_appearance/after_image = new()
+	after_image.appearance = owner.appearance
+	after_image.render_target = null
+	after_image.density = initial(density)
+	after_image.alpha = initial(alpha)
+	after_image.appearance_flags = RESET_COLOR|RESET_ALPHA|PASS_MOUSE
+	after_image.mouse_opacity = 0
+	after_image.layer = 3
+	after_image.dir = owner.dir
+	after_image.pixel_x = owner.pixel_x
+	after_image.pixel_y = owner.pixel_y
+	appearance = after_image
+
 /world/New()
 	..()
 	hunter = new(locate(2, 4, 1))
@@ -105,6 +128,13 @@ var/mob/xeno/hunter/hunter
 					sleep(10)
 #endif
 		world.log << "ILLUSIONS MADE"
+#ifndef WALK
+		// T80: an after-image (Hunter pounce) of each, 2 tiles below it, with its owner's dir
+		for(var/mob/M in world)
+			if(M.y == 4)
+				new /obj/effect/after_image(locate(M.x, 2, 1), M)
+		world.log << "AFTERIMAGES MADE"
+#endif
 
 /mob/Login()
 	..()

@@ -107,11 +107,13 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
                 if (!AtomManager.TryCreateAppearanceFrom(value, out var newAppearance))
                     return; // Ignore attempts to set an invalid appearance
 
-                // The dir and the verbs do not get changed
-                var oldAppearance = AtomManager.MustGetAppearance(this);
-                newAppearance.Direction = oldAppearance.Direction;
-                newAppearance.Verbs.Clear();
-                newAppearance.Verbs.AddRange(oldAppearance.Verbs);
+                // BYOND 516: the dir and the verbs are kept, except from a /mutable_appearance object
+                if (!value.TryGetValueAsDreamObject<DreamObjectImage>(out var sourceImage) || !sourceImage.IsMutableAppearance) {
+                    var oldAppearance = AtomManager.MustGetAppearance(this);
+                    newAppearance.Direction = oldAppearance.Direction;
+                    newAppearance.Verbs.Clear();
+                    newAppearance.Verbs.AddRange(oldAppearance.Verbs);
+                }
 
                 AtomManager.SetAtomAppearance(this, newAppearance);
                 newAppearance.Dispose();
