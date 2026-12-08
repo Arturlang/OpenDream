@@ -49,6 +49,9 @@ public sealed class DreamObjectSavefile : DreamObject {
     private string? _byondOriginal;
     private string _currentPath = "/";
 
+    /// <summary>The file is not a savefile: writes give "savefile is read-only", and it is not flushed</summary>
+    private bool _readOnly;
+
     /// <summary>The stream position in the current directory's values</summary>
     private int _position;
 
@@ -124,6 +127,8 @@ public sealed class DreamObjectSavefile : DreamObject {
             SavefileLegacyJson.Read(data, _root);
         } else if (!_isTemporary && string.IsNullOrEmpty(data)) {
             Flush(); // A named savefile exists from when it is opened
+        } else if (!string.IsNullOrEmpty(data)) {
+            _readOnly = true; // As BYOND: a file that is not a savefile is not written over
         }
 
         CurrentDir = _root;
@@ -232,6 +237,7 @@ public sealed class DreamObjectSavefile : DreamObject {
 
     /// <summary>savefile &lt;&lt; value: writes at the stream position of the current directory, ending the stream there.</summary>
     public override void OperatorOutput(DreamValue value) {
+        CheckWritable();
         if (_position < CurrentDir.Values.Count)
             CurrentDir.Values.RemoveRange(_position, CurrentDir.Values.Count - _position);
 
@@ -265,6 +271,7 @@ public sealed class DreamObjectSavefile : DreamObject {
 
     /// <summary>savefile["path"] &lt;&lt; value: replaces the values at path, and the objects of the old value.</summary>
     public void WriteEntry(string entryPath, DreamValue value) {
+        CheckWritable();
         var (node, path) = Walk(entryPath, true)!.Value;
         node.Values.Clear();
         node.RemoveObjectChildren();
@@ -329,15 +336,18 @@ public sealed class DreamObjectSavefile : DreamObject {
     public void ImportText(string? path, string text) {
         var (node, _) = path == null ? (CurrentDir, _currentPath) : Walk(path, true)!.Value;
         SavefileText.Read(text, node, import: true);
+        _readOnly = false; // BYOND writes a file that was not a savefile after ImportText()
         MarkChanged();
     }
 
     public void AddSavefileDir(string index) {
+        CheckWritable();
         Walk(index, true);
         MarkChanged();
     }
 
     public void RemoveSavefileDir(string index) {
+        CheckWritable();
         int slash = index.LastIndexOf('/');
         var parent = slash < 0 ? (CurrentDir, _currentPath) : Walk(index[..slash], false);
         if (parent?.Node.RemoveChild(index[(slash + 1)..]) == true)
@@ -345,6 +355,7 @@ public sealed class DreamObjectSavefile : DreamObject {
     }
 
     public void RenameSavefileDir(string name, string newName) {
+        CheckWritable();
         int index = CurrentDir.ChildNames.ToList().IndexOf(name);
         if (index < 0)
             return;
@@ -355,6 +366,7 @@ public sealed class DreamObjectSavefile : DreamObject {
     public bool HasDir(string path) => Walk(path, false) != null;
 
     public void ClearSavefileDirs() {
+        CheckWritable();
         CurrentDir.ClearChildren();
         MarkChanged();
     }
@@ -412,7 +424,15 @@ public sealed class DreamObjectSavefile : DreamObject {
     public void Unlock() {
     }
 
-    private void MarkChanged() => SavefilesToFlush.Add(this);
+    private void MarkChanged() {
+        if (!_readOnly)
+            SavefilesToFlush.Add(this);
+    }
+
+    private void CheckWritable() {
+        if (_readOnly)
+            throw new DMException("savefile is read-only");
+    }
 
     private void SetCurrent(SaveNode node, string path) {
         CurrentDir = node;
@@ -802,6 +822,9 @@ public sealed class DreamObjectSavefile : DreamObject {
         var definition = dreamObject.ObjectDefinition;
         foreach (var name in CurrentDir.ChildNames.ToList()) {
             if (!definition.Variables.ContainsKey(name) || !IsSavedVar(definition, name))
+                continue;
+            // A directory with no value (made by a read of a missing entry) does not set the var
+            if (CurrentDir.TryGetChild(name, out var child) && child.Values.Count == 0)
                 continue;
 
             using var value = ReadEntry(name);
