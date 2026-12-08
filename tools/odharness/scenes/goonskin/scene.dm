@@ -35,3 +35,22 @@
 /mob/verb/atom_one()
 	set category = "🇦Atom"
 	usr << "atom"
+
+// GOON-3: the skin menu's "Use /TG/ style controls" runs "toggle-client-setting tg_controls"; the verb takes
+// "as anything in" a list. Also typed args of "text|null" and "num|null" verbs. Each logs what it got.
+var/list/goon_settings = list("tg_controls" = FALSE, "tg_layout" = FALSE)
+
+/client/verb/toggle_client_setting(setting as anything in global.goon_settings)
+	set hidden = TRUE
+	set name = "toggle-client-setting"
+	world.log << "GOON3 toggle [setting]"
+
+/client/verb/shot_arg(arg as text|null)
+	set hidden = TRUE
+	set name = "shot-arg"
+	world.log << "GOON3 text [arg]"
+
+/client/verb/num_arg(n as num|null)
+	set hidden = TRUE
+	set name = "num-arg"
+	world.log << "GOON3 num [n + 1]"
