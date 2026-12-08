@@ -3426,6 +3426,46 @@ def run_netstorm(case, golden):
     return fails
 
 
+def run_stormdraw(case, golden):
+    """PERF-10: draw work per map frame under many sprites (scenes/netstorm, verb still 300: 300 explosions in fixed
+    places, each with a turned overlay, a third at alpha 150). Counts from the probe status over drawn frames
+    (framewatch makes each frame drawn in full), not frame times. Each turned sprite made its own bilinear copy of its
+    frame in a render target each frame: 300 copies and 300 render target rents a frame; now one shared copy per
+    frame texture."""
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "netstorm", 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    p.wait_ready()
+    p.set_cvar("opendream.perf_exp", os.environ.get("PERF_EXP", "0"))  # TEMP PERF-10
+    p.command("storm 0")
+    p.command("still 300")
+    deadline, turned = time.time() + 5, 0
+    while time.time() < deadline:
+        turned = sum(1 for s in p.screen()["sprites"]
+                     if abs(s["transform"][0] - 1) > 1e-3 or abs(s["transform"][1]) > 1e-3)
+        if turned >= 300:
+            break
+        time.sleep(0.05)
+    a = p.send("status")
+    p.framewatch(10)
+    b = p.send("status")
+    frames = max(1, b["frames_rendered"] - a["frames_rendered"])
+    per = {k: (b[k] - a[k]) / frames for k in ("sprites_drawn", "smooth_passes", "rt_rents", "full_renders")}
+    print(f"  {case}: turned sprites {turned}; per drawn frame ({frames}): " +
+          ", ".join(f"{k} {v:.1f}" for k, v in per.items()))
+    fails = []
+    if turned < 300:
+        fails.append(f"{case}: {turned} turned explosion sprites drawn, want 300")
+    if per["sprites_drawn"] < 600:
+        fails.append(f"{case}: {per['sprites_drawn']:.0f} sprites a frame, want 600 or more")
+    # Margins: the shared copies are made once; a few may come back after a cache drop
+    if per["smooth_passes"] > 5:
+        fails.append(f"{case}: {per['smooth_passes']:.0f} bilinear copies a frame, want 5 or less (one per frame texture)")
+    if per["rt_rents"] > 20:
+        fails.append(f"{case}: {per['rt_rents']:.0f} render target rents a frame, want 20 or less")
+    p.command("still 0")
+    return fails
+
+
 def run_rejoin(case, golden):
     """MISC-24: a client that leaves and joins the same server again (a lost connection, .reconnect) gets its old
     mob back by key (client/New sets only mob). client.eye stayed null: the client was attached to no entity and drew
@@ -6027,7 +6067,7 @@ CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": 
          "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar,
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
-         "coldglide": run_coldglide, "agentswap": run_agentswap, "madeicon": run_madeicon, "netstorm": run_netstorm, "rejoin": run_rejoin, "screendel": run_screendel, "bugreport": run_bugreport,
+         "coldglide": run_coldglide, "agentswap": run_agentswap, "madeicon": run_madeicon, "netstorm": run_netstorm, "stormdraw": run_stormdraw, "rejoin": run_rejoin, "screendel": run_screendel, "bugreport": run_bugreport,
          "clientlog": run_clientlog, "mobdraw": run_mobdraw, "fontface": run_fontface, "boldtext": run_boldtext, "mapzoom": run_mapzoom, "playonce": run_playonce, "mirage": run_mirage, "kingbeam": run_kingbeam}
 
 

@@ -542,6 +542,9 @@ internal static class TestProbeHook {
                             ["connects"] = Connects,
                             // Map frames drawn in full and frames that showed the last image again (since start)
                             ["frames_rendered"] = DreamViewOverlay.FramesRendered, ["frames_held"] = DreamViewOverlay.FramesHeld,
+                            // Draw work of map frames (since start): sprites, render target rents, bilinear copies, full renders
+                            ["sprites_drawn"] = DreamViewOverlay.SpritesDrawn, ["rt_rents"] = RenderTargetPool.Rents,
+                            ["smooth_passes"] = DreamViewOverlay.SmoothPasses, ["full_renders"] = DreamViewOverlay.FullRenders,
                             ["view_overlays"] = CountViewOverlays(),
                             ["frames_waiting_appearance"] = FramesWaitingAppearance,
                             ["frames_no_screen"] = FramesNoScreen, ["last_no_screen"] = LastNoScreen,

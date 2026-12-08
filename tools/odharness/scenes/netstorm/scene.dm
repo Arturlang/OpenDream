@@ -36,6 +36,10 @@ var/list/items = list()
 /mob/verb/chat(n as num)
 	global.chat = n
 
+// PERF-10: the client's frame rate (0: world.fps, 20)
+/mob/verb/cfps(n as num)
+	usr.client.fps = n
+
 var/fx = 0
 /mob/verb/fx(n as num)
 	global.fx = n
@@ -113,6 +117,27 @@ var/marks = 0
 			vis_contents -= P
 			del(P)
 		del(src)
+
+// PERF-10: N still explosions in fixed places (no random): turned overlays, a third at alpha 150. For draw counts and
+// pictures that can be compared.
+/obj/effect/still
+	icon = 'smoke.dmi'
+	icon_state = "smoke5"
+	layer = 5
+
+/mob/verb/still(n as num)
+	for(var/obj/effect/still/S in world)
+		del(S)
+	for(var/i in 1 to n)
+		var/obj/effect/still/S = new(locate(10 + i % 5 * 3, 10 + round(i / 5) % 5 * 3, 1))
+		S.pixel_x = i % 7 - 3
+		var/image/I = image('smoke.dmi', S, "smoke5", 10, -16, -16)
+		var/matrix/M = matrix()
+		M.Turn(i * 37 % 360)
+		I.transform = M
+		S.overlays += I
+		if(i % 3 == 0)
+			S.alpha = 150
 
 /proc/shake(client/C)
 	for(var/i in 0 to 5)

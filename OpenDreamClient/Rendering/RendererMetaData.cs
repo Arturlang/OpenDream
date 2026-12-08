@@ -35,6 +35,8 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     // icon of its atom, and its text texture made the atom clickable only on the letters.
     public Texture? RenderedTexture;
     public bool TextureOverridePremultiplied;
+    /// <summary>The texture of this frame does not change while it is in use: an icon frame or a shared colour frame</summary>
+    public bool FrameIsShared;
     /// The main icon drawn into its own keep-together group: its filters apply to the whole group, not to it.
     public bool NoFilters;
     /// BACKGROUND_LAYER content: renders behind everything on its plane and, like
@@ -99,6 +101,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         TextureOverride = null;
         RenderedTexture = null;
         TextureOverridePremultiplied = false;
+        FrameIsShared = false;
         NoFilters = false;
         IsBackgroundLayer = false;
         RepeatX = 1;
@@ -115,6 +118,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         if (MainIcon == null)
             return null;
 
+        FrameIsShared = false;
         var texture = MainIcon.GetTexture(viewOverlay, handle, this, TextureOverride, Flick);
         RenderedTexture = texture;
         if (Maptext == null) // Debug windows show the icon, not its text

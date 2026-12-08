@@ -271,6 +271,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             CachedTexture = null;
         } else if (canSkipFullRender) {
             TextureRenderOffset = Vector2.Zero;
+            iconMetaData.FrameIsShared = textureOverride == null;
             return frame;
         } else {
             if (textureOverride is not null) { //no caching in the presence of overrides
@@ -284,6 +285,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             // (192 TGMC fire tiles of one colour drew their frame 28 times a frame).
             if (Appearance?.Filters.Length is 0 or null || iconMetaData.NoFilters) {
                 CachedTexture = null;
+                iconMetaData.FrameIsShared = true;
                 return SharedColorFrames.Get(this, viewOverlay, handle, iconMetaData, frame);
             }
 
@@ -340,6 +342,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             foreach (var entry in Entries.Values)
                 entry.Pool.Return(entry.Target);
             Entries.Clear();
+            SharedSmoothFrames.Clear();
         }
 
         /// <summary>End of a drawn map frame: frames unused for a while go back to the pool</summary>
@@ -354,9 +357,66 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
             foreach (var key in Old) {
                 Entries.Remove(key, out var entry);
-                entry!.Pool.Return(entry.Target);
+                SharedSmoothFrames.Drop(entry!.Target.Texture);
+                entry.Pool.Return(entry.Target);
             }
 
+            Old.Clear();
+        }
+    }
+
+    /// <summary>
+    /// Bilinear copies (<see cref="DreamViewOverlay.SmoothForTransform"/>) of frames that do not change: icon frames
+    /// and shared colour frames. All sprites with a transform share one copy per frame. Before, each drew its own copy
+    /// each frame: 1500 turned explosions were 1500 render target passes a frame.
+    /// </summary>
+    internal static class SharedSmoothFrames {
+        private sealed class Entry(IRenderTexture target, RenderTargetPool pool) {
+            public readonly IRenderTexture Target = target;
+            public readonly RenderTargetPool Pool = pool;
+            public uint LastUsed;
+        }
+
+        private static readonly Dictionary<Texture, Entry> Entries = new(ReferenceEqualityComparer.Instance);
+        private static readonly List<Texture> Old = new();
+        private static uint _frame;
+
+        public static Texture Get(DreamViewOverlay overlay, RenderTargetPool pool, DrawingHandleWorld handle, Texture frame) {
+            if (!Entries.TryGetValue(frame, out var entry)) {
+                var target = pool.RentFiltered(frame.Size);
+                overlay.DrawSmoothed(handle, frame, target);
+                entry = new Entry(target, pool);
+                Entries.Add(frame, entry);
+            }
+
+            entry.LastUsed = _frame;
+            return entry.Target.Texture;
+        }
+
+        /// <summary>The source frame goes back to the pool: its copy goes too</summary>
+        public static void Drop(Texture frame) {
+            if (Entries.Remove(frame, out var entry))
+                entry.Pool.Return(entry.Target);
+        }
+
+        public static void Clear() {
+            foreach (var entry in Entries.Values)
+                entry.Pool.Return(entry.Target);
+            Entries.Clear();
+        }
+
+        /// <summary>End of a drawn map frame: copies unused for a while go back to the pool</summary>
+        public static void EndFrame() {
+            if (++_frame % 60 != 0)
+                return;
+
+            foreach (var (key, entry) in Entries) {
+                if (_frame - entry.LastUsed > 120)
+                    Old.Add(key);
+            }
+
+            foreach (var key in Old)
+                Drop(key);
             Old.Clear();
         }
     }
@@ -1254,6 +1314,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         Vector2 requiredRenderSpace = frame.Size;
         var filters = iconMetaData.NoFilters ? Array.Empty<DreamFilter>() : iconMetaData.MainIcon!.Appearance!.Filters;
         DreamViewOverlay.PerfFullRenders++;
+        DreamViewOverlay.FullRenders++;
         if (DreamViewOverlay.GpuTags)
             DreamViewOverlay.GpuTag(iconMetaData.IsPlaneMaster ? "pm color" : "color");
         // A filter that does nothing in this frame is left out (only for render target images: they are drawn again

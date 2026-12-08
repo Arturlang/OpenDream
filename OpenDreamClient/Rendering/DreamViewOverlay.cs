@@ -203,6 +203,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     /// <summary>Engine GPU stats are on (cvar display.gpu_stats): mark the parts of the map drawing</summary>
     internal static bool GpuTags;
+    internal static int PerfExp; // TEMP PERF-10
+    /// <summary>Since start, for the test probe: sprites of drawn map frames, bilinear copies made, full renders</summary>
+    public static long SpritesDrawn, SmoothPasses, FullRenders;
     internal static IClyde? GpuClyde;
     /// <summary>Counts for RENDERPERF, summed over its frames</summary>
     internal static long PerfFilterPasses, PerfParticleSystems, PerfParticles, PerfKeepTogether, PerfPlanesDrawn, PerfMouseMapSprites, PerfMaptext, PerfFullRenders, PerfEmptyPlanes, PerfEmptyPlanesFx, PerfParticleDrawTicks, PerfDirectPlanes;
@@ -303,6 +306,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _perfWatch.Restart();
         GpuClyde = _clyde;
         GpuTags = _configManager.GetCVar(Robust.Shared.CVars.DisplayGpuStats) > 0;
+        PerfExp = _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.PerfExp);
 
         // The map's style each frame, not only at the first maptext: its fonts are fetched before a maptext needs them
         if (_interfaceManager.DefaultMap is {} styleMap) {
@@ -445,6 +449,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             _appearanceSystem.CleanUpUnusedFilters();
             _appearanceSystem.ResetFilterUsageFlags();
             DreamIcon.SharedColorFrames.EndFrame();
+            DreamIcon.SharedSmoothFrames.EndFrame();
         }
 
         CleanUpVisVariants();
@@ -564,6 +569,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             FramesHeld++;
         } else {
             FramesRendered++;
+            SpritesDrawn += _spriteContainer.Count;
             RefreshRenderTargets(args.WorldHandle, viewportSize);
             ClearPlanes();
             ProcessSprites(worldHandle, viewportSize, worldAABB);
@@ -1518,7 +1524,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // PIXEL_SCALE keeps the nearest sampling, so pixels stay sharp.
         if ((IsScalingOrRotating(iconMetaData.TransformToApply) || HasSubPixelTranslation(iconMetaData.TransformToApply)) &&
             (iconMetaData.AppearanceFlags & AppearanceFlags.PixelScale) == 0) {
-            frame = SmoothForTransform(handle, frame);
+            frame = iconMetaData.FrameIsShared && (PerfExp & 1) == 0 && !keepTogether && iconMetaData.Maptext == null
+                ? DreamIcon.SharedSmoothFrames.Get(this, _renderTargetPool, handle, frame)
+                : SmoothForTransform(handle, frame);
         }
 
         handle.UseShader(GetBlendAndColorShader(iconMetaData, ignoreColor: true));
@@ -1590,7 +1598,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// <summary>A bilinear-sampled copy of the texture, for drawing through a scaling or rotating transform</summary>
     public Texture SmoothForTransform(DrawingHandleWorld handle, Texture frame) {
         var smoothed = _renderTargetPool.RentFiltered(frame.Size);
+        DrawSmoothed(handle, frame, smoothed);
+        _renderTargetPool.ReturnAtEndOfFrame(smoothed);
+        return smoothed.Texture;
+    }
 
+    /// <summary>Draws the bilinear copy of <paramref name="frame"/> into <paramref name="smoothed"/> (same size, filtered)</summary>
+    public void DrawSmoothed(DrawingHandleWorld handle, Texture frame, IRenderTexture smoothed) {
+        SmoothPasses++;
         GpuTag("smooth");
         handle.RenderInRenderTarget(smoothed, () => {
             // A blend_mode none copy: alpha-blending here would multiply RGB by
@@ -1602,9 +1617,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
             handle.DrawTextureRect(frame, new Box2(Vector2.Zero, frame.Size));
         }, Color.Black.WithAlpha(0));
         GpuTag(null);
-
-        _renderTargetPool.ReturnAtEndOfFrame(smoothed);
-        return smoothed.Texture;
     }
 
     /// <summary>
