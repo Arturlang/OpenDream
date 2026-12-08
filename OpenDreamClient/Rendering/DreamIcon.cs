@@ -509,6 +509,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         if (_appearanceAnimations is { Count: > 0 } && _appearance != null &&
             !_appearanceAnimations.Any(anim => (anim.Flags & AnimationFlags.AnimationContinue) != 0))
             appearance = RebaseAnimations(appearance);
+        // A new state's offsets are the newest end of offsets that add up (its tile changed with them)
+        if (_additiveVars != AnimatedVars.None)
+            _restLook = appearance;
 
         Appearance = appearance;
     }
@@ -703,8 +706,18 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             _appearance = WithVars(_appearance, added, sequence.StartLook);
         sequence.Vars |= vars;
         sequence.LastSentEnd = endingAppearance;
+
+        // An offset that another sequence animates now: the two add up from here (see _additiveVars)
+        if ((vars & PixelVars) != AnimatedVars.None) {
+            foreach (var other in _appearanceAnimations) {
+                if (other.Sequence != sequence)
+                    _additiveVars |= vars & other.Vars & PixelVars;
+            }
+        }
+
+        _restLook = endingAppearance;
         _appearanceAnimations.Add(new AppearanceAnimation(start, duration, endingAppearance, easing, flags, delay, true, tag,
-            command, commandRunner, vars, sequence));
+            command, commandRunner, vars, sequence) { FromPixel = from.PixelOffset, FromPixel2 = from.PixelOffset2 });
     }
 
     public void StopAppearanceAnimation(string? tag) {
@@ -738,6 +751,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                         CopyVars(animation.Vars, animation.EndAppearance, end);
                 }
 
+                if (_additiveVars != AnimatedVars.None && _restLook != null)
+                    CopyVars(_additiveVars, _restLook, end);
                 if (_setAfterAppearance != null)
                     CopyVars(_setAfterAnimate, _setAfterAppearance, end);
 
@@ -746,6 +761,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             }
 
             _appearanceAnimations?.Clear();
+            _additiveVars = AnimatedVars.None;
             _setAfterAnimate = AnimatedVars.None;
             _setAfterAppearance = null;
             return;
@@ -879,8 +895,97 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         return factor;
     }
 
+    /// <summary>The part of a step's time that has gone, 0 to 1</summary>
+    private float TimeFactor(AppearanceAnimation animation) {
+        var animationDurationTicks = Math.Max(animation.Duration.Ticks, 1);
+        return Math.Clamp((float)(gameTiming.CurTime - animation.Start).Ticks / animationDurationTicks, 0.0f, 1.0f);
+    }
+
+    private static float EasedFactor(AnimationEasing easing, float timeFactor) {
+        // The easing type and its EASE_IN/EASE_OUT flags share one value; switching on all of it matched no
+        // curve for e.g. CIRCULAR_EASING|EASE_OUT, so the animation snapped instead of moving (TGMC's jump)
+        var curve = easing & ~(AnimationEasing.EaseIn | AnimationEasing.EaseOut);
+        var easeIn = (easing & AnimationEasing.EaseIn) != 0;
+        var easeOut = (easing & AnimationEasing.EaseOut) != 0;
+        // With no flag, BYOND eases both ends, except for the curves made for the end
+        if (!easeIn && !easeOut) {
+            easeOut = true;
+            easeIn = curve is not (AnimationEasing.Bounce or AnimationEasing.Elastic or AnimationEasing.Jump);
+        }
+
+        if (easeIn && easeOut && curve == AnimationEasing.Back && timeFactor < 0.5f) { // BYOND: Penner's back-in-out first half, then the plain back-out
+            const float s = BackOvershoot * 1.525f;
+            var t2 = timeFactor * 2;
+            return t2 * t2 * ((s + 1) * t2 - s) / 2;
+        }
+
+        if (easeIn && easeOut) // in, then out
+            return timeFactor < 0.5f
+                ? (1 - EaseOutCurve(curve, 1 - timeFactor * 2)) / 2
+                : 0.5f + EaseOutCurve(curve, timeFactor * 2 - 1) / 2;
+        if (easeIn) // the curve mirrored: slow start, fast finish
+            return 1 - EaseOutCurve(curve, 1 - timeFactor);
+        return EaseOutCurve(curve, timeFactor);
+    }
+
+    private const AnimatedVars PixelVars = AnimatedVars.PixelX | AnimatedVars.PixelY | AnimatedVars.PixelW | AnimatedVars.PixelZ;
+
+    /// <summary>
+    /// Pixel offsets that two or more sequences animate at once, and the look with their values when all end (the
+    /// newest end or state). BYOND adds the change of each parallel sequence. /tg/ projectiles animate once for each
+    /// tile crossed in a tick (PARALLEL | CONTINUE) and move the offsets back a tile between the calls. OD drew the
+    /// step that ended last at its end, with the offsets of the tile before: 28-30 px off the line (MISC-34).
+    /// </summary>
+    private AnimatedVars _additiveVars;
+    private ImmutableAppearance? _restLook;
+
+    /// <summary>Each additive offset: its value at the end, less what each sequence has still to move</summary>
+    private void ApplyAdditiveOffsets(MutableAppearance into) {
+        var rest = _restLook!;
+        Vector2 sum = rest.PixelOffset, sum2 = rest.PixelOffset2;
+        HashSet<AnimationSequence> seen = new();
+        foreach (var animation in _appearanceAnimations!) {
+            if ((animation.Vars & _additiveVars) == 0 || !seen.Add(animation.Sequence))
+                continue;
+
+            // A step not started yet has all of its move still to go
+            var factor = gameTiming.CurTime < animation.Start ? 0f : EasedFactor(animation.Easing, TimeFactor(animation));
+            var last = animation.Sequence.LastSentEnd ?? animation.EndAppearance;
+            var now = Vector2.Lerp(animation.FromPixel, animation.EndAppearance.PixelOffset, factor);
+            var now2 = Vector2.Lerp(animation.FromPixel2, animation.EndAppearance.PixelOffset2, factor);
+            if ((animation.Vars & AnimatedVars.PixelX) != 0) sum.X += now.X - last.PixelOffset.X;
+            if ((animation.Vars & AnimatedVars.PixelY) != 0) sum.Y += now.Y - last.PixelOffset.Y;
+            if ((animation.Vars & AnimatedVars.PixelW) != 0) sum2.X += now2.X - last.PixelOffset2.X;
+            if ((animation.Vars & AnimatedVars.PixelZ) != 0) sum2.Y += now2.Y - last.PixelOffset2.Y;
+        }
+
+        var offset = RoundToInt(sum);
+        var offset2 = RoundToInt(sum2);
+        if ((_additiveVars & AnimatedVars.PixelX) != 0) into.PixelOffset.X = offset.X;
+        if ((_additiveVars & AnimatedVars.PixelY) != 0) into.PixelOffset.Y = offset.Y;
+        if ((_additiveVars & AnimatedVars.PixelW) != 0) into.PixelOffset2.X = offset2.X;
+        if ((_additiveVars & AnimatedVars.PixelZ) != 0) into.PixelOffset2.Y = offset2.Y;
+    }
+
+    /// <summary>Additive offsets that no step animates now go back to one sequence at a time, from their end value</summary>
+    private void EndAdditiveOffsets() {
+        var still = AnimatedVars.None;
+        foreach (var animation in _appearanceAnimations!)
+            still |= animation.Vars;
+
+        var done = _additiveVars & ~still;
+        if (done == AnimatedVars.None)
+            return;
+
+        if (_appearance != null)
+            _appearance = WithVars(_appearance, done, _restLook!);
+        _additiveVars &= ~done;
+    }
+
     private ImmutableAppearance? CalculateAnimatedAppearance() {
         if (_appearanceAnimations == null || _appearanceAnimations.Count == 0 || _appearance == null) {
+            if (_additiveVars != AnimatedVars.None && _appearanceAnimations != null)
+                EndAdditiveOffsets();
             _animatedAppearance = null; //null it if _appearanceAnimations is empty
             return _appearance;
         }
@@ -900,32 +1005,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             if (gameTiming.CurTime < animation.Start) // Not started: at factor 0 it put back the base over a running step
                 continue;
 
-            var animationDurationTicks = Math.Max(animation.Duration.Ticks, 1);
-            float timeFactor = Math.Clamp((float)(gameTiming.CurTime - animation.Start).Ticks / animationDurationTicks, 0.0f, 1.0f);
-            // The easing type and its EASE_IN/EASE_OUT flags share one value; switching on all of it matched no
-            // curve for e.g. CIRCULAR_EASING|EASE_OUT, so the animation snapped instead of moving (TGMC's jump)
-            var curve = animation.Easing & ~(AnimationEasing.EaseIn | AnimationEasing.EaseOut);
-            var easeIn = (animation.Easing & AnimationEasing.EaseIn) != 0;
-            var easeOut = (animation.Easing & AnimationEasing.EaseOut) != 0;
-            // With no flag, BYOND eases both ends, except for the curves made for the end
-            if (!easeIn && !easeOut) {
-                easeOut = true;
-                easeIn = curve is not (AnimationEasing.Bounce or AnimationEasing.Elastic or AnimationEasing.Jump);
-            }
-
-            float factor;
-            if (easeIn && easeOut && curve == AnimationEasing.Back && timeFactor < 0.5f) { // BYOND: Penner's back-in-out first half, then the plain back-out
-                const float s = BackOvershoot * 1.525f;
-                var t2 = timeFactor * 2;
-                factor = t2 * t2 * ((s + 1) * t2 - s) / 2;
-            } else if (easeIn && easeOut) // in, then out
-                factor = timeFactor < 0.5f
-                    ? (1 - EaseOutCurve(curve, 1 - timeFactor * 2)) / 2
-                    : 0.5f + EaseOutCurve(curve, timeFactor * 2 - 1) / 2;
-            else if (easeIn) // the curve mirrored: slow start, fast finish
-                factor = 1 - EaseOutCurve(curve, 1 - timeFactor);
-            else
-                factor = EaseOutCurve(curve, timeFactor);
+            var timeFactor = TimeFactor(animation);
+            var factor = EasedFactor(animation.Easing, timeFactor);
 
             var endAppearance = animation.EndAppearance;
             var vars = animation.Vars;
@@ -1070,6 +1151,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             }
         }
 
+        if (_additiveVars != AnimatedVars.None && _restLook != null)
+            ApplyAdditiveOffsets(_animatedAppearance);
+
         if(toRemove != null)
             foreach (AppearanceAnimation animation in toRemove) {
                 EndAppearanceAnimation(animation);
@@ -1079,6 +1163,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             foreach (AppearanceAnimation animation in toReAdd) {
                 _appearanceAnimations.Add(animation);
             }
+
+        if (_additiveVars != AnimatedVars.None)
+            EndAdditiveOffsets();
 
         if (_appearanceAnimations.Count == 0) {
             // All done: the vars set after the animate() hold, as on the server
@@ -1345,15 +1432,17 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         /// <summary>The vars this step animates</summary>
         public readonly AnimatedVars Vars = vars;
         public readonly AnimationSequence Sequence = sequence;
+        /// <summary>The pixel offsets the step starts from (used when sequences add up, see _additiveVars)</summary>
+        public Vector2i FromPixel, FromPixel2;
 
         public AppearanceAnimation WithEnd(ImmutableAppearance end) =>
-            new(Start, Duration, end, Easing, Flags, Delay, LastInSequence, Tag, Command, CommandRunner, Vars, Sequence);
+            new(Start, Duration, end, Easing, Flags, Delay, LastInSequence, Tag, Command, CommandRunner, Vars, Sequence) { FromPixel = FromPixel, FromPixel2 = FromPixel2 };
 
         public AppearanceAnimation At(TimeSpan start) =>
-            new(start, Duration, EndAppearance, Easing, Flags, Delay, LastInSequence, Tag, Command, CommandRunner, Vars, Sequence);
+            new(start, Duration, EndAppearance, Easing, Flags, Delay, LastInSequence, Tag, Command, CommandRunner, Vars, Sequence) { FromPixel = FromPixel, FromPixel2 = FromPixel2 };
 
         public AppearanceAnimation NotLast() =>
-            new(Start, Duration, EndAppearance, Easing, Flags, Delay, false, Tag, Command, CommandRunner, Vars, Sequence);
+            new(Start, Duration, EndAppearance, Easing, Flags, Delay, false, Tag, Command, CommandRunner, Vars, Sequence) { FromPixel = FromPixel, FromPixel2 = FromPixel2 };
 
         public bool Equals(AppearanceAnimation other) {
             return ReferenceEquals(Sequence, other.Sequence) && Vars == other.Vars &&
