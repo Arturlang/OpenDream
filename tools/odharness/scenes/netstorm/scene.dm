@@ -28,6 +28,12 @@ var/list/items = list()
 
 /mob/Login()
 	..()
+#ifdef AUTOSTORM
+	// PERF-10 BYOND reference: no verbs needed. 100 frames a second, the storm 3 s after login.
+	client.fps = 100
+	spawn(3 SECONDS)
+		global.storm = 30
+#endif
 	loc = locate(16, 16, 1)
 
 /mob/verb/storm(n as num)
@@ -138,6 +144,14 @@ var/marks = 0
 		S.overlays += I
 		if(i % 3 == 0)
 			S.alpha = 150
+
+// PERF-10: the first N still explosions fade out and in without end
+/mob/verb/pulse(n as num)
+	for(var/obj/effect/still/S in world)
+		if(n-- <= 0)
+			break
+		animate(S, alpha = 100, time = 10, loop = -1)
+		animate(alpha = 255, time = 10)
 
 /proc/shake(client/C)
 	for(var/i in 0 to 5)
