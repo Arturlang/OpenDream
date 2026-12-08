@@ -30,6 +30,9 @@ public interface IDreamResourceManager {
     /// <typeparam name="T">The type of resource to load as.</typeparam>
     void LoadResourceAsync<T>(int resourceId, Action<T> onLoadCallback) where T : DreamResource;
 
+    /// <summary>Update callbacks of all loaded resources (test probe)</summary>
+    int CountUpdateCallbacks();
+
     void LookupResourceAsync(string resourcePath, Action<int> onSuccess, Action onFailure);
 
     ResPath GetCacheFilePath(string filename);
@@ -51,6 +54,13 @@ public interface IDreamResourceManager {
 internal sealed partial class DreamResourceManager : IDreamResourceManager {
     private readonly Dictionary<int, LoadingResourceEntry> _loadingResources = new();
     private readonly Dictionary<int, DreamResource> _resourceCache = new();
+
+    public int CountUpdateCallbacks() {
+        var n = 0;
+        foreach (var resource in _resourceCache.Values)
+            n += resource.OnUpdateCallbacks.Count;
+        return n;
+    }
     private readonly Dictionary<string, PendingResourceLookup> _pendingResourceLookups = new();
     private readonly Dictionary<string, int> _resourcePathToIdCache = new(); //note this can contain both \ref[]s and paths
 
@@ -509,7 +519,8 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             if (_resourceCache.ContainsKey(message.ResourceId)) {
                 _resourceCache[message.ResourceId].UpdateData(message.ResourceData); //we update instead of replacing so we don't have to replace the handle in everything that uses it
                 OpenDreamClient.Rendering.DreamIcon.SharedColorFrames.Clear();
-                _resourceCache[message.ResourceId].OnUpdateCallbacks.ForEach(cb => cb.Invoke());
+                foreach (var cb in _resourceCache[message.ResourceId].OnUpdateCallbacks)
+                    cb.Invoke();
                 resource = _resourceCache[message.ResourceId];
             } else {
                 resource = LoadResourceFromData(

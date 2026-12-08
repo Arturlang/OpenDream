@@ -546,6 +546,7 @@ internal static class TestProbeHook {
                             ["sprites_drawn"] = DreamViewOverlay.SpritesDrawn, ["rt_rents"] = RenderTargetPool.Rents,
                             ["smooth_passes"] = DreamViewOverlay.SmoothPasses, ["full_renders"] = DreamViewOverlay.FullRenders,
                             ["animated_looks"] = DreamIcon.AnimatedLooksMade,
+                            ["resource_callbacks"] = IoCManager.Resolve<OpenDreamClient.Resources.IDreamResourceManager>().CountUpdateCallbacks(),
                             ["view_overlays"] = CountViewOverlays(),
                             ["frames_waiting_appearance"] = FramesWaitingAppearance,
                             ["frames_no_screen"] = FramesNoScreen, ["last_no_screen"] = LastNoScreen,
