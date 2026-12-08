@@ -2212,7 +2212,7 @@ internal static class DreamProcNativeRoot {
         }
 
         bool AddVisible(DreamObjectAtom atom) {
-            if (!isView && atom != center && !DreamProcNativeHelpers.IsObjectVisible(atomManager, objectTree, atom, center))
+            if (atom != center && !DreamProcNativeHelpers.IsObjectVisible(atomManager, objectTree, atom, center))
                 return false;
 
             list.AddValue(new DreamValue(atom));
@@ -2270,6 +2270,12 @@ internal static class DreamProcNativeRoot {
         // The contents of a center that is not a turf come first, also when the range is empty
         if (center is not DreamObjectTurf)
             AddContents(center);
+
+        // A movable on no map (BYOND 516): its contents, then itself
+        if (center is DreamObjectMovable { Loc: null }) {
+            Add(center);
+            return new DreamValue(list);
+        }
 
         if (range.Width <= 0 || range.Height <= 0)
             return new DreamValue(list);
