@@ -195,6 +195,12 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         _client.RunLevelChanged += (_, args) => {
             if (args.NewLevel == ClientRunLevel.Initialize && args.OldLevel >= ClientRunLevel.Connected)
                 Reset();
+            if (args.NewLevel == ClientRunLevel.Connected) {
+                TestProbeHook.Connects++;
+                // Reconnect after a lost connection goes here
+                if (_netManager.ServerChannel?.RemoteEndPoint is { } endPoint)
+                    _lastServer = (endPoint.Address.ToString(), (ushort)endPoint.Port);
+            }
         };
 
         Cursors = new(_clyde);
@@ -222,6 +228,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         _netManager.RegisterNetMessage<MsgAckLoadInterface>();
         _netManager.RegisterNetMessage<MsgUpdateClientInfo>(RxUpdateClientInfo);
         _clyde.OnWindowFocused += OnWindowFocused;
+        // DreamSeeker's title bar menu has "Reconnect" (Windows only, as "Report a bug...")
+        _clyde.MainWindow.AddSystemMenuItem(ReconnectMenuText, () => Reconnect(null, false));
         BugReporter = new BugReporter(this);
     }
 
@@ -787,6 +795,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     /// <summary>Where a reconnect goes once the client has left the server</summary>
     private (string Host, ushort Port)? _reconnectTo;
 
+    /// <summary>The server of the last connection: .reconnect after the connection was lost goes there</summary>
+    private (string Host, ushort Port)? _lastServer;
+
+    public const string ReconnectMenuText = "Reconnect";
+
     /// <summary>A .quit before this time is the second half of a relaunch: this client stays (see Reconnect)</summary>
     private TimeSpan _relaunchQuitUntil;
 
@@ -812,7 +825,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         } else if (_netManager.ServerChannel?.RemoteEndPoint is { } endPoint) {
             host = endPoint.Address.ToString();
             port = endPoint.Port;
+        } else if (_lastServer is var (lastHost, lastPort)) {
+            host = lastHost;
+            port = lastPort;
         } else {
+            _sawmill.Warning("Cannot reconnect: no server joined yet");
             return;
         }
 
@@ -1840,6 +1857,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         _browsePopups.Clear();
         _pendingBrowseWindows.Clear();
         _knownBrowseWindows.Clear();
+        // input() and alert() of the old server: no one waits for the answer (MISC-16)
+        PromptWindow.CloseAll();
 
         Windows.Clear();
         Menus.Clear();

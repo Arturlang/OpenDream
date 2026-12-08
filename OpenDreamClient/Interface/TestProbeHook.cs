@@ -33,6 +33,8 @@ namespace OpenDreamClient.Interface;
 internal static class TestProbeHook {
     /// <summary>Map frames drawn since the last probe "connect" (or since start)</summary>
     public static int FramesDrawn;
+    /// <summary>Connections made to a server since start</summary>
+    public static int Connects;
     /// <summary>Map frames drawn while a state waited for an appearance (the old look was drawn)</summary>
     public static int FramesWaitingAppearance;
     /// <summary>Main map frames drawn with no screen object while the frame before had some (the HUD flashed off)</summary>
@@ -502,6 +504,7 @@ internal static class TestProbeHook {
                     case "status": {
                         var status = new Dictionary<string, object?> {
                             ["runlevel"] = IoCManager.Resolve<IBaseClient>().RunLevel.ToString(), ["frames"] = FramesDrawn,
+                            ["connects"] = Connects,
                             // Map frames drawn in full and frames that showed the last image again (since start)
                             ["frames_rendered"] = DreamViewOverlay.FramesRendered, ["frames_held"] = DreamViewOverlay.FramesHeld,
                             ["view_overlays"] = CountViewOverlays(),

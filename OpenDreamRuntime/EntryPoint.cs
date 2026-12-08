@@ -85,6 +85,10 @@ namespace OpenDreamRuntime {
             _configManager.OverrideDefault(CVars.DiscordRichPresenceSecondIconId, "opendream");
             // BYOND's 3D sounds fall off as falloff / distance past the falloff distance (inverse, clamped)
             _configManager.OverrideDefault(CVars.AudioAttenuation, (int)Robust.Shared.Audio.Attenuation.InverseDistanceClamped);
+            // BYOND has no limit on joins again. The engine's 3 a minute (one forgotten each minute) blocked the
+            // fourth Reconnect for minutes. Now 30, one forgotten each 10 s.
+            _configManager.OverrideDefault(CVars.NetMaxRapidConnections, 30);
+            _configManager.OverrideDefault(CVars.NetRapidConnectionWindow, 10.0);
             _configManager.SetCVar(CVars.GridSplitting, false); // Grid splitting should never be used
             if(string.IsNullOrEmpty(_configManager.GetCVar(OpenDreamCVars.JsonPath))) //if you haven't set the jsonpath cvar, set it to the first valid file path passed as an arg
                 foreach (string arg in Environment.GetCommandLineArgs().Skip(1)) //skip the first element, because it's just the server's exe path

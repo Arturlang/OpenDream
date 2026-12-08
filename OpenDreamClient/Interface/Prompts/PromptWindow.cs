@@ -218,11 +218,26 @@ public abstract class PromptWindow : OSWindow {
             prompt.TakeKeyboard();
     }
 
+    private static bool _closingAll;
+
+    /// <summary>Close all prompts and send no answer: the server that asked is gone (MISC-16)</summary>
+    public static void CloseAll() {
+        _closingAll = true;
+        try {
+            foreach (var prompt in OpenPrompts.ToArray()) {
+                prompt._promptFinished = true;
+                prompt.Close();
+            }
+        } finally {
+            _closingAll = false;
+        }
+    }
+
     private void PromptWindow_Closed() {
         OpenPrompts.Remove(this);
         // Listed while its window is open, answered or not: an answered prompt that stayed open was not seen
         PromptTestHook.Unregister(this);
-        if (!_handOff || OpenPrompts.Count == 0)
+        if (!_handOff || _closingAll || OpenPrompts.Count == 0)
             return;
         var next = OpenPrompts[0];
         if (_wasActive)
