@@ -94,6 +94,7 @@ public struct ProcDecoder(IReadOnlyList<string> strings, byte[] bytecode) {
                 return (opcode, ReadString());
 
             case DreamProcOpcode.PushModifiedType:
+            case DreamProcOpcode.CreateAssociativeListMasked:
                 return (opcode, ReadInt(), ReadString());
 
             case DreamProcOpcode.DereferenceCall:

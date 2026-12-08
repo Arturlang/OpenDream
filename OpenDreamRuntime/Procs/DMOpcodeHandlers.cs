@@ -103,6 +103,29 @@ namespace OpenDreamRuntime.Procs {
             return ProcStatus.Continue;
         }
 
+        public static ProcStatus CreateAssociativeListMasked(DMProcState state) {
+            var size = state.ReadInt();
+            var keyMask = state.ReadString();
+            var list = state.Proc.ObjectTree.CreateList(size);
+            var popped = state.PopCount(size * 2);
+
+            for (int i = 0; i < popped.Length; i += 2) {
+                using var key = popped[i];
+                using var value = popped[i + 1];
+
+                if (keyMask[i / 2] == '0') {
+                    list.AddValue(value);
+                } else {
+                    list.SetValue(key, value, allowGrowth: true);
+                }
+            }
+            state.ReleasePoppedStackValues(size * 2);
+
+            state.Push(new DreamValue(list));
+            list.DecRef();
+            return ProcStatus.Continue;
+        }
+
         public static ProcStatus CreateStrictAssociativeList(DMProcState state) {
             var size = state.ReadInt();
             var list = state.Proc.ObjectTree.CreateAssocList(size);
