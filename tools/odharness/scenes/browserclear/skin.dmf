@@ -1,0 +1,34 @@
+window "mainwindow"
+	elem "mainwindow"
+		type = MAIN
+		pos = 0,0
+		size = 400x300
+		is-default = true
+	elem "map"
+		type = MAP
+		pos = 0,0
+		size = 400x300
+		anchor1 = 0,0
+		anchor2 = 100,100
+		is-default = true
+	elem "menu"
+		type = BROWSER
+		pos = 0,0
+		size = 200x300
+		anchor1 = 0,0
+		anchor2 = 50,100
+		background-color = none
+		inner-background-color = transparent
+	elem "plain"
+		type = BROWSER
+		pos = 200,0
+		size = 200x150
+		anchor1 = 50,0
+		anchor2 = 100,50
+	elem "blue"
+		type = BROWSER
+		pos = 200,150
+		size = 200x150
+		anchor1 = 50,50
+		anchor2 = 100,100
+		inner-background-color = #0000ff

@@ -1,0 +1,3 @@
+// TG-1: a browser control with inner-background-color transparent over the map
+#include "skin.dmf"
+#include "scene.dm"
