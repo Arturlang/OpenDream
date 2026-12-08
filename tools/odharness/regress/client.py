@@ -100,7 +100,7 @@ def server_log():
 # the next case's server starts beside it (odh.py scene-prestart): it loads its json and runs no DM code until that
 # case asks for it, so the scene starts as before, less the 0.8 s of a server start. Not while a SOLO case runs:
 # those measure frames or times, and a server start takes CPU.
-SOLO = {"fpscap", "mobdraw", "holdframes", "movelag", "slowball", "animstart", "parallax", "planeswap", "relayswap", "parallelstart",
+SOLO = {"tgwalk", "fpscap", "mobdraw", "holdframes", "movelag", "slowball", "animstart", "parallax", "planeswap", "relayswap", "parallelstart",
         "browsersc", "soundcheck", "statusbubble", "newlookanim", "inputkeys", "animloop", "preloadslow",
         "floatlayers", "easing", "tgmacros", "playonce"}
 PLAN_FILE = OUT / "scene_plan.json"
@@ -6536,7 +6536,53 @@ def run_bugreport(case, golden):
     return fails
 
 
-CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": run_sharedparticles, "hiddenbrowser": run_hiddenbrowser, "outlinelag": run_outlinelag, "holoscan": run_holoscan,
+def run_tgwalk(case, golden):
+    """TG-3 (/tg/: movement feels stuttery; scenes/tgwalk -D ALTLATE). A mob (the eye) walks with /tg/'s step time and
+    glide: a step each 3 ticks, glide_size 32 / 3. Every other step's tick burns 20 ms of CPU before the update goes
+    out, so the steps come 130 and 170 ms apart, as on a busy /tg/ server (measured there: 100-210 ms). The client
+    put an atom at the end of its glide when a new step came (a jump of the glide left: 4 px) and stood still when
+    the glide ended before the next step (BYOND does the same). Now a step during a glide (or just after it) glides on
+    from the drawn place and ends half a tick later. Probe track eye: per drawn frame the eye's place; a frame that
+    moves 2.5 px more than the glide speed gives, or a frame with no move between steps, counts. Before: 8-14 in 3 s
+    (jumps of 3.5-7.3 px, 3-7 still frames); after: 0-1."""
+    p = Probe("odprobe")
+    odh("scene", case, 480, 480, "--od-only", "--wait", 0, "-D", "ALTLATE", "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        old = p.timeout
+        p.timeout = 15
+        reply = p.send("track", "-", 3000, "eye")
+        p.timeout = old
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    rows = [r for r in reply["rows"] if r[5] is not None]
+    drawn = [b for a, b in zip(rows, rows[1:]) if b[2] != a[2]]
+    speed = 32 / 3 / 50  # px a ms
+    snaps, still, frames, cur = [], 0, 0, 0
+    steps = [i for i in range(1, len(drawn)) if abs(drawn[i][7] - drawn[i - 1][7]) > 0.001]
+    if len(steps) < 12:
+        return [f"{case}: the mob made {len(steps)} steps in 3 s (want 18 or more)"]
+    for i in range(steps[0], steps[-1] + 1):  # the first step's frame only sets the direction
+        a, b = drawn[i - 1], drawn[i]
+        step_dir = 1 if b[7] > a[7] else -1 if b[7] < a[7] else 0
+        if step_dir and step_dir != cur:
+            cur = step_dir  # a turn: this frame is left out
+            continue
+        dt = b[0] - a[0]
+        move = (b[3] - a[3]) * 32 * cur
+        frames += 1
+        if move > speed * dt + 2.5:
+            snaps.append(round(move - speed * dt, 1))
+        elif abs(move) < 0.05:
+            still += 1
+    print(f"  {case}: {len(steps)} steps, {frames} frames, jumps over the glide (px) {snaps[:10]}, still frames {still}")
+    if len(snaps) + still > 3:
+        return [f"{case}: TG-3 the walk was not even: {len(snaps)} frames jumped (px over the glide {snaps[:8]}), "
+                f"{still} frames stood still, in {frames} frames (want 3 or fewer in all)"]
+    return []
+
+
+CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": run_sharedparticles, "hiddenbrowser": run_hiddenbrowser, "outlinelag": run_outlinelag, "holoscan": run_holoscan,
          "particlecolor": run_particlecolor, "xenofx": run_xenofx, "conqueror": run_conqueror, "debris": run_debris, "screech": run_screech, "radialblur": run_radialblur, "turfshake": run_turfshake, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim,
          "zoomnormal": run_zoomnormal, "popupplanes": run_popupplanes, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
