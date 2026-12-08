@@ -765,3 +765,162 @@ def check_docked_view(case, p):
     if got.get("atom") != "turf:18,22,1":
         fails.append(f"{case}: pick on the docked ship's floor at 18,22 gives {got}, want turf:18,22,1")
     return fails[:8]
+
+
+# scenes/shuttlecrash (stage 6: collision and bounce)
+CRASH_OUT = Path(__file__).resolve().parent.parent / "out" / "shuttlecrash"
+CRASH_SHIPDOOR = (0x30, 0xB0, 0x60)
+CRASH_STATIONDOOR = (0x90, 0x90, 0x30)
+CRASH_JUMP_PX = 3  # Most a drawn edge may go back in a frame: the bounce (0.64 px a frame at 12 t/s), the glide that catches up a tick at twice that after the hit, 1 px rounding
+CRASH_SPEED = 12  # tiles/s: 0.6 tiles a tick at 20 ticks a second
+
+
+def colour_edge(im, colour, row, rightmost):
+    """x of the leftmost (or rightmost) pixel of a colour in a band of rows round row"""
+    px = im.load()
+    w, h = im.size
+    xs = [x for y in range(max(0, row - 6), min(h, row + 7)) for x in range(w) if px[x, y] == colour]
+    if not xs:
+        return None
+    return max(xs) if rightmost else min(xs)
+
+
+def crash_film(p, label, command, frames=50):
+    """Frames of a dump that runs the command as its clock starts: [(ms, image)]; first, contact, last kept"""
+    p.framedump(frames, frames, command)
+    files = sorted((p.dir / "framedump").glob("*.png"), key=lambda f: int(f.stem.split("_")[0]))
+    out = [(float(f.stem.split("_")[1]), Image.open(f).convert("RGB"), f) for f in files]
+    CRASH_OUT.mkdir(parents=True, exist_ok=True)
+    for old in CRASH_OUT.glob(f"{label}_*.png"):
+        old.unlink()
+    return out
+
+
+def check_crash(case, label, film, on_board):
+    """The ship's west door against the station door, each frame: never drawn over it, and no edge that goes back
+    more than CRASH_JUMP_PX in a frame (a ship drawn into the wall and put back)"""
+    fails = []
+    if len(film) < 10:
+        return [f"{case}: {label}: {len(film)} kept frames"]
+    row = int(mob_centre(film[0][1])[1]) if on_board else None
+    gaps, mobs = [], []
+    for ms, im, f in film:
+        centre = mob_centre(im)
+        if centre is None:
+            continue
+        r = row if on_board else int(centre[1])
+        ship = colour_edge(im, CRASH_SHIPDOOR, r, rightmost=False)
+        # The door's right edge from its left one: a ship drawn over the wall covers the right edge
+        station = colour_edge(im, CRASH_STATIONDOOR, r, rightmost=False)
+        if ship is None or station is None:
+            continue
+        station += 31
+        gaps.append((ms, ship - station - 1, ship, station, f))
+        mobs.append(centre)
+    if len(gaps) < 10:
+        return [f"{case}: {label}: the doors are in {len(gaps)} frames only"]
+    closest = min(gaps, key=lambda g: g[1])
+    near = [f"{g[0]:.0f}:{g[1]}" for g in gaps if abs(g[0] - closest[0]) <= 120]
+    print(f"  {case}: {label}: gap px by ms near the contact: {' '.join(near)}")
+    (CRASH_OUT / f"{label}_first.png").write_bytes(gaps[0][4].read_bytes())
+    (CRASH_OUT / f"{label}_contact.png").write_bytes(closest[4].read_bytes())
+    (CRASH_OUT / f"{label}_last.png").write_bytes(gaps[-1][4].read_bytes())
+    if closest[1] < 0:
+        fails.append(f"{case}: {label}: the ship is drawn {-closest[1]} px into the station wall at {closest[0]:.0f} ms ({CRASH_OUT})")
+    # The edge that moves: the ship's from outside, the station's on board
+    moving = [(g[0], g[3] if on_board else g[2]) for g in gaps]
+    sign = 1 if on_board else -1  # On board the station comes in from the left (x grows), outside the ship goes left
+    back = [(moving[i][0], sign * (moving[i - 1][1] - moving[i][1])) for i in range(1, len(moving))]
+    worst = max(back, key=lambda b: b[1])
+    if worst[1] > CRASH_JUMP_PX:
+        fails.append(f"{case}: {label}: the drawn ship jumps back {worst[1]} px in a frame at {worst[0]:.0f} ms ({CRASH_OUT})")
+    if on_board:
+        spread = max(dist(m, mobs[0]) for m in mobs)
+        if spread > 0.5:
+            fails.append(f"{case}: {label}: the player moves {spread:.1f} px on screen (camera not steady)")
+    print(f"  {case}: {label}: {len(film)} kept frames, closest gap {closest[1]} px at {closest[0]:.0f} ms, "
+          f"most back in a frame {worst[1]} px" + (f", player still within {max(dist(m, mobs[0]) for m in mobs):.1f} px" if on_board else ""))
+    return fails
+
+
+def crash_report(after):
+    got = wait_log("report", after, 5)
+    return [float(x) for x in got[:8]] if got else None
+
+
+def run_shuttlebounce(case, golden, odh, Probe, ProbeError):
+    """scenes/shuttlecrash. The ship flies west at CRASH_SPEED into the station's east wall, filmed from the station
+    and on board: never drawn in the wall, no jump back, the camera on board steady; the server stops it at the face
+    and it bounces at a tenth of the speed. A slow approach (0.4 t/s) touches the wall by the door, stops, and docks with dock(). A hit
+    on the red wall at 6 t/s breaks it; the crew mob is thrown."""
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "shuttlecrash", 624, 647, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        for label, board in (("outside", False), ("board", True)):
+            p.command("board" if board else "leave")
+            mark = len(fly_log(0))
+            p.command("crash 21.1 22 0 0 0")  # Gap 2.1: the contact falls mid-tick
+            wait_log("crash", mark, 5)
+            time.sleep(0.3)  # The placed pose reaches the client (a tick); no state to wait on in the frame
+            mark = len(fly_log(0))
+            fails += check_crash(case, label, crash_film(p, label, f"crash 21.1 22 0 -{CRASH_SPEED} 0", frames=70), board)
+            p.command("report")
+            r = crash_report(mark)
+            if r is None:
+                fails.append(f"{case}: {label}: no report")
+            else:
+                # West face (pivot - 3.5) at the wall face 15.5 or back from it; bouncing east at a tenth of the speed
+                print(f"  {case}: {label}: server after the film: x {r[0]:.3f}, velocity {r[3]:.3f},{r[4]:.3f}, time {r[7]}")
+                if r[0] - 3.5 < 15.5 - 0.01:
+                    fails.append(f"{case}: {label}: server pose {r[0]:.3f}: in the wall")
+                # Restitution 0.1, then damping 0.05 a second for up to 3 s
+                if not 0.07 * CRASH_SPEED <= r[3] <= 0.1 * CRASH_SPEED or abs(r[4]) > 0.01:
+                    fails.append(f"{case}: {label}: velocity after the hit {r[3]:.3f},{r[4]:.3f}, want {0.07 * CRASH_SPEED:.2f}-{0.1 * CRASH_SPEED:.2f},0")
+
+        # Slow approach by the door, touch, dock (SS14: docking airlocks are fixtures, ships touch and dock)
+        mark = len(fly_log(0))
+        p.command("crash 19.6 22 0 -0.4 0")
+        touch = wait_log("impact turf", mark, 5)
+        time.sleep(0.2)  # A tick for the stop
+        p.command("report")
+        r = crash_report(mark)
+        if not touch or r is None:
+            fails.append(f"{case}: slow approach: no touch ({touch}) or report")
+        else:
+            if abs(r[0] - 19.0) > 0.01 or abs(r[3]) > 1e-3:
+                fails.append(f"{case}: slow approach: at {r[0]:.4f} moving {r[3]:.4f}, want at rest at 19.0 (touching)")
+            mark = len(fly_log(0))
+            p.command("dock")
+            if not wait_log("docking", mark, 3):
+                fails.append(f"{case}: slow approach: dock() refused ({wait_log('dock refused', mark, 0.5)})")
+            else:
+                end = time.time() + 3
+                docked = False
+                while time.time() < end and not docked:
+                    m2 = len(fly_log(0))
+                    p.command("report")
+                    r = crash_report(m2)
+                    docked = r is not None and r[6] == 1
+                    time.sleep(0.2)
+                if not docked:
+                    fails.append(f"{case}: slow approach: not docked after the approach")
+                print(f"  {case}: slow approach touched at 19.0, docked {docked}")
+                p.command("undock")
+
+        # The red wall at 6 t/s: broken, the ship goes on; the crew is thrown
+        mark = len(fly_log(0))
+        p.command("crash 38 22 0 6 0")
+        broke = wait_log("broke", mark, 3)
+        thrown = wait_log("thrown", mark, 3)
+        if not broke:
+            fails.append(f"{case}: the red wall did not break at 6 t/s")
+        if not thrown:
+            fails.append(f"{case}: the crew was not thrown")
+        print(f"  {case}: red wall broke at {broke}, crew thrown {thrown}")
+        p.command("stop")
+        p.command("leave")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
