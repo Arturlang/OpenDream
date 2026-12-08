@@ -1,0 +1,3 @@
+// MISC-5: map zoom, icon-size, letterbox, zoom-mode set by winset
+#include "skin.dmf"
+#include "scene.dm"

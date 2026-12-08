@@ -2377,7 +2377,8 @@ def run_zoomnormal(case, golden):
     odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
     try:
         p.wait_ready()
-        dump = p.framedump(40, 40)
+        # The eye glides 0.55 s and stands 0.55 s: 120 frames (over 1.1 s at 100 fps) hold a glide
+        dump = p.framedump(120, 40)
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
     frames = sorted((p.dir / "framedump").glob("*.png"))
@@ -4804,6 +4805,82 @@ def fontface_diff(got, want, tol):
     return bad
 
 
+def mapzoom_metrics(path):
+    """Red tile box (eye tile, 32 px icon) and the grey map's run on the row above it, in frame pixels; lines: the
+    median width of the white floor lines on that row (pixels over 135)."""
+    from PIL import Image
+    im = Image.open(path).convert("RGB")
+    px = im.load()
+    w, h = im.size
+    red = [(x, y) for y in range(h) for x in range(w) if px[x, y][0] > 200 and px[x, y][1] < 60]
+    if not red:
+        raise ValueError(f"{path.name}: no red tile")
+    x0, x1 = min(p[0] for p in red), max(p[0] for p in red)
+    y0, y1 = min(p[1] for p in red), max(p[1] for p in red)
+    row = [px[x, max(y0 - 3, 0)][0] for x in range(w)]
+    on = [x for x in range(w) if row[x] > 40]
+    runs, cur = [], 0
+    for v in row:
+        if v > 135:
+            cur += 1
+        elif cur:
+            runs.append(cur)
+            cur = 0
+    return {"red": x1 - x0 + 1, "red_cx": (x0 + x1) / 2, "red_cy": (y0 + y1) / 2,
+            "map": (min(on), max(on)) if on else None, "lines": sorted(runs)[len(runs) // 2] if runs else 0}
+
+
+def run_mapzoom(case, golden):
+    """MISC-5 (map zoom set by winset or the .dmf took no effect on the main map: TGMC's pixel size and scaling
+    preferences, winset(mapwindow.map, "zoom=..."), did nothing). scenes/mapzoom: a 7x7 tile view (224 px) with a
+    red eye tile. BYOND shots (map only, 384 px map control): zoom=1 a 224 px map centred, red 32 px; zoom=2 red 64
+    px, the map fills the control and is cut; icon-size=16 red 16 px, map 112; letterbox=false at zoom 0 fills the
+    width (red 54 px) and cuts the height; zoom=1.5 with zoom-mode=blur red 48 px, map 336, each 1 px line spread
+    over 3 px (bilinear from the map's own size). OD drew the fitted map each time."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 300, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    dump_dir = p.dir / "framedump"
+    shots = {}
+    try:
+        p.wait_ready()
+        cw, ch = (int(v) for v in p.winget("map", "size").split("x"))
+        for name, params in (("fit", "zoom=0"), ("zoom1", "zoom=1"), ("zoom2", "zoom=2"),
+                             ("icon16", "zoom=0;icon-size=16"), ("nolb", "icon-size=0;letterbox=false"),
+                             ("blur", "letterbox=true;zoom=1.5;zoom-mode=blur")):
+            p.command('.winset "' + ";".join("map." + x for x in params.split(";")) + '"')
+            for f in dump_dir.glob("*.png"):
+                f.unlink()
+            p.framedump(2, 2)
+            frames = sorted(dump_dir.glob("*.png"))
+            if not frames:
+                return [f"{case}: {name}: no frame filmed"]
+            shots[name] = mapzoom_metrics(frames[-1])
+    except (ProbeError, ValueError) as e:
+        return [f"{case}: {e}"]
+    print(f"  {case}: control {cw}x{ch} {shots}")
+    fit = shots["fit"]
+    cx, cy = fit["red_cx"], fit["red_cy"]
+    fails = []
+    want = {"zoom1": (32, 224), "zoom2": (64, None), "icon16": (16, 112),
+            "nolb": (32 * max(cw, ch) / 224, None), "blur": (48, 336)}
+    for name, (red, width) in want.items():
+        m = shots[name]
+        got_w = m["map"][1] - m["map"][0] + 1 if m["map"] else 0
+        if abs(m["red"] - red) > 1.5:
+            fails.append(f"{case}: {name}: red tile {m['red']} px wide, BYOND {red:.0f}")
+        if width is None:
+            if got_w < cw - 2:
+                fails.append(f"{case}: {name}: map {got_w} px wide, BYOND fills the control ({cw})")
+        elif abs(got_w - width) > 2:
+            fails.append(f"{case}: {name}: map {got_w} px wide, BYOND {width}")
+        if abs(m["red_cx"] - cx) > 1.5 or abs(m["red_cy"] - cy) > 1.5:
+            fails.append(f"{case}: {name}: red tile centre {m['red_cx']},{m['red_cy']}, not centred as at zoom 0 "
+                         f"({cx},{cy})")
+    if shots["blur"]["lines"] < 3:
+        fails.append(f"{case}: blur: lines {shots['blur']['lines']} px wide, BYOND 3 (bilinear)")
+    return fails
+
+
 def run_fontface(case, golden):
     """T61 (TGMC mission start message: other face, wider, second line lower than BYOND; scenes/fontface, BYOND shots
     by1.png at zoom 1 and by2.png at zoom 2). TGMC asks for font-family "F25 Bank"; f25_bank.ttf names itself
@@ -4815,7 +4892,7 @@ def run_fontface(case, golden):
     p = Probe("odprobe")
     scene = HERE.parent / "scenes" / case
     want = {1: fontface_measure(scene / "by1.png", 1), 2: fontface_measure(scene / "by2.png", 2)}
-    # OD's main map takes no zoom (MISC-5): it fits the window. Client area 480x288 is zoom 1, 960x576 zoom 2.
+    # Client area 480x288 holds the map at zoom 1 (the skin's), 960x576 at zoom 2
     odh("scene", case, 496, 327, "--od-only", "--wait", 0, "--cvar", p.cvar)
     fails = []
     try:
@@ -4823,6 +4900,7 @@ def run_fontface(case, golden):
         for zoom in (1, 2):
             if zoom == 2:
                 p.send("size", 960, 576)
+                p.command('.winset "map.zoom=2"')
             t0, bad = time.time(), ["no frame"]
             while bad and time.time() - t0 < 6:
                 p.framedump(1, 1)
@@ -5488,7 +5566,7 @@ CASES = {"fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": 
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
          "coldglide": run_coldglide, "agentswap": run_agentswap, "madeicon": run_madeicon, "netstorm": run_netstorm, "rejoin": run_rejoin, "screendel": run_screendel, "bugreport": run_bugreport,
-         "clientlog": run_clientlog, "mobdraw": run_mobdraw, "fontface": run_fontface}
+         "clientlog": run_clientlog, "mobdraw": run_mobdraw, "fontface": run_fontface, "mapzoom": run_mapzoom}
 
 
 # Cases that get a new client, not one that was on another scene's server. slowball was here until MISC-13 was
