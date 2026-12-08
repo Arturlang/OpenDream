@@ -390,7 +390,12 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
             return;
         }
 
-        _dreamManager.PreInitialize(reqLaunch.Arguments.JsonPath);
+        if (!_dreamManager.PreInitialize(reqLaunch.Arguments.JsonPath)) {
+            reqLaunch.RespondError(client, "The compiled json did not load: see the server log");
+            client.Close();
+            return;
+        }
+
         InitializePossibleBreakpoints();
         _possibleFunctionBreakpoints = IterateProcs()
             .Distinct()

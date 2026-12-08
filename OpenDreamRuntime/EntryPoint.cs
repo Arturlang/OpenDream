@@ -115,7 +115,8 @@ namespace OpenDreamRuntime {
 
             int debugAdapterPort = _configManager.GetCVar(OpenDreamCVars.DebugAdapterLaunched);
             if (debugAdapterPort == 0) {
-                _dreamManager.PreInitialize(_configManager.GetCVar(OpenDreamCVars.JsonPath));
+                if (!_dreamManager.PreInitialize(_configManager.GetCVar(OpenDreamCVars.JsonPath)))
+                    return;
                 _testStartFile = _configManager.GetCVar(OpenDreamCVars.TestStartFile);
                 if (string.IsNullOrEmpty(_testStartFile)) {
                     _testStartFile = null;
