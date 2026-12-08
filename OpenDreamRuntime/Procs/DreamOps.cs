@@ -1359,8 +1359,12 @@ public static class DreamOps {
             if (!index.TryGetValueAsInteger(out int strIndex))
                 ThrowAttemptedToIndexString(index);
 
-            char c = strValue[strIndex - 1];
-            return new DreamValue(Convert.ToString(c));
+            // BYOND: the index counts bytes, as copytext() does.
+            var c = ByteText.CharAt(strValue, strIndex);
+            if (c == null)
+                throw new DMException("list index out of bounds");
+
+            return new DreamValue(c);
         }
 
         if (indexing.TryGetValueAsDreamObject<DreamObject>(out var dreamObject)) {
