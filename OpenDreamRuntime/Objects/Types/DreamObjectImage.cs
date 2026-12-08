@@ -150,9 +150,13 @@ public sealed class DreamObjectImage : DreamObject {
                 if (!AtomManager.TryCreateAppearanceFrom(value, out var newAppearance))
                     return; // Ignore attempts to set an invalid appearance
 
-                // The dir does not get changed
-                var originalAppearance = AtomManager.MustGetAppearance(this);
-                newAppearance.Direction = originalAppearance.Direction;
+                // BYOND 516: a /mutable_appearance takes the dir; an /image keeps it, except from a /mutable_appearance
+                if (!IsMutableAppearance &&
+                    (!value.TryGetValueAsDreamObject<DreamObjectImage>(out var sourceImage) || !sourceImage.IsMutableAppearance)) {
+                    var originalAppearance = AtomManager.MustGetAppearance(this);
+                    newAppearance.Direction = originalAppearance.Direction;
+                }
+
                 AtomManager.SetAtomAppearance(this, newAppearance);
                 newAppearance.Dispose();
                 break;

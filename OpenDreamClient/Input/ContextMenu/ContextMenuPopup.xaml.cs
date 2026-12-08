@@ -134,6 +134,10 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
         var f = args.Function;
         if (f == EngineKeyFunctions.TextHistoryNext || f == EngineKeyFunctions.TextHistoryPrev) {
             var delta = f == EngineKeyFunctions.TextHistoryNext ? 1 : -1;
+            // Windows: a key move in the first menu closes the open submenu
+            if (sub == null && OpenVerbMenu != null)
+                CloseSubmenu();
+
             var count = sub?.Rows().Count ?? Items().Count;
             if (count > 0) {
                 var from = sub?.Hilite ?? Hilite;
@@ -186,9 +190,11 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
     /// verbs open, or the verb runs); with several, the next of them is highlighted. As the user sees it on BYOND;
     /// the recording of 2026-12-02 showed no effect of letters in the first menu and is not trusted for them.
     /// All letters, W, A, S and D too: the game gets no key while the menu is open (the user's choice).
+    /// The mouse on an entry whose verbs are open: the letter goes to the verbs (T31, the user's word of 2026-12-08;
+    /// not recorded on BYOND).
     /// </summary>
     public void TypeLetter(char letter) {
-        var sub = _keysInSubmenu ? OpenVerbMenu : null;
+        var sub = _keysInSubmenu ? OpenVerbMenu : HiliteVerbMenu();
         var names = new List<string>();
         if (sub != null) {
             foreach (var row in sub.Rows())
@@ -206,6 +212,10 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
 
         if (matches.Count == 0)
             return;
+
+        // A verb chosen: Enter and the arrows go on in the verbs
+        if (sub != null)
+            _keysInSubmenu = true;
 
         var current = sub?.Hilite ?? Hilite;
         if (matches.Count == 1) {
@@ -232,6 +242,15 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
             sub.SetHilite(next);
         else
             SetHilite(next);
+    }
+
+    /// <summary>The open verbs of the highlighted entry, if they have one or more verbs</summary>
+    private VerbMenuPopup? HiliteVerbMenu() {
+        var sub = OpenVerbMenu;
+        if (sub == null || _activeItem == null || Hilite < 0 || Items().IndexOf(_activeItem) != Hilite)
+            return null;
+
+        return sub.Rows().Count > 0 ? sub : null;
     }
 
     public void RepopulateEntities(ScalingViewport viewport, Vector2 relativePos, ScreenCoordinates pointerLocation) {

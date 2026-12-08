@@ -92,7 +92,11 @@ with no cvar at all (no probe, no `debug_renderperf`; `--cvar` is dropped) and d
 and `film` still capture it. Use it to check that a bug is not hidden by the test cvars.
 
 `ODH_SLOT=N` (1, 2, ...) in the environment runs a second harness beside this one (another worktree of the
-repository): its own ports (+40 a slot) and client data folders. Each worktree has its own `state.json`.
+repository): its own ports (+40 a slot) and client data folders. Each slot has its own state file (slot 0
+`state.json`, slot N `state.slotN.json`; also `parity/state.slotN.json`, `out/scene_spare.slotN.json`), so
+`stop` on one slot never stops a process of another slot in the same checkout (HARNESS-8). `stop all` stops this
+slot's game, scenes (a `--reuse` client too) and prestarted scene server; `stop game` only od and by.
+`ODH_STATE_DIR` moves the state files (tests only). Logs in `out/` are still shared by the slots of one checkout.
 Slots 3-5 put the BYOND port of regress.py and parity runs in a Windows excluded TCP range: set `ODH_BY_PORT`
 (for example 26300) for a run that starts BYOND.
 
@@ -109,8 +113,9 @@ any Content.Client.zip in bin/Content.Server>.
 
 Each OD server the harness starts gets a guard process (`odh.py logguard`): when the server's log passes
 `ODH_LOG_CAP_MB` (default 1024; 0 turns the guard off) it stops the server and writes a last line in the log.
-`python -I harness_check.py [failed_play] [logcap]` (ODH_SLOT, about 3 s) checks the harness itself: a failed
-`play` start stops its server (HARNESS-2); the guard stops scenes/logflood at 4 MB (HARNESS-6).
+`python -I harness_check.py [failed_play] [logcap] [slots]` (ODH_SLOT, about 3 s) checks the harness itself: a failed
+`play` start stops its server (HARNESS-2); the guard stops scenes/logflood at 4 MB (HARNESS-6); `stop all` on
+one slot stops its scene client and not another slot's server (HARNESS-8, no game needed).
 
 ## Things that bite
 

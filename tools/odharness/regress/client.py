@@ -16,7 +16,7 @@ ODH = HERE.parent / "odh.py"
 OUT = HERE.parent / "out"
 SCENES = HERE.parent / "scenes"
 sys.path.insert(0, str(HERE.parent))
-from probe import Probe, ProbeError, slot_name  # noqa: E402
+from probe import Probe, ProbeError, slot_name, state_file  # noqa: E402
 
 TOLERANCE = 0.1  # tiles
 
@@ -84,7 +84,7 @@ def odh(*args):
     return r.stdout
 
 
-STATE = HERE.parent / "state.json"
+STATE = state_file(HERE.parent / "state.json")
 
 
 def scene_state():
@@ -1230,16 +1230,22 @@ def run_seethrough(case, golden):
     """T53 (TGMC: the xeno "Toggle Seethrough" does nothing): scenes/seethrough, the steps of seethrough_mob. The
     owner's override image of a vis_contents item (that draws the mob's render target) is at alpha 170 on plane -2.
     BYOND recorded: the mob pink (2/3 red on white), and gone with plane -2 hidden (-D HIDE_PLANE). OD took no client
-    images for vis_contents items: the mob stayed solid red."""
+    images for vis_contents items: the mob stayed solid red.
+    T81: tgmc.dme, TGMC's plane chain and a KEEP_TOGETHER xeno with overlays and a vis_contents item, over a
+    striped floor: a = 1 - (pixel over white - pixel over black) / 255 per part. BYOND 516 (-D NO_AO): own body
+    0.667, own overlays and vis_contents item solid (1.0; the yellow overlay its own 0.502), another player's xeno
+    solid. OD drew the overlays and the item into the render target, so at 0.667 (yellow 0.333), the item clipped."""
     from PIL import Image
     p = Probe("odprobe")
-    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    odh("scene", case, 240, 260, "--od-only", "--wait", 0, "--dme", "tgmc.dme", "-D", "NO_AO", "-D", "WOUND",
+        "--cvar", p.cvar)
     fails = []
     try:
         p.wait_ready()
         deadline, item = time.time() + 5, None
         while time.time() < deadline:
-            item = next(iter(p.find(p.screen(), name="seethrough")), None)
+            items = p.find(p.screen(), name="seethrough")  # the other xeno's item has the name too
+            item = next((i for i in items if i.get("plane") == -2), items[0] if items else None)
             if item and abs(item.get("alpha", 1) - 170 / 255) < 0.02:
                 break
             time.sleep(0.2)
@@ -1247,13 +1253,54 @@ def run_seethrough(case, golden):
             fails.append(f"{case}: the seethrough item is drawn with alpha {item and item.get('alpha')} on plane "
                          f"{item and item.get('plane')}, want 0.667 on -2 (the override image)")
         odh("shot", case, "od", "--scene")
-        im = Image.open(OUT / f"scene_{case}_od.png").convert("RGB")
-        found = [px for px in im.get_flattened_data() if px[0] > 200 and px[1] < 30]
-        if found:
-            fails.append(f"{case}: {len(found)} solid red pixels, want the mob at 2/3 alpha (pink)")
     except ProbeError as e:
-        fails.append(f"{case}: probe: {e}")
+        return [f"{case}: probe: {e}"]
+    im = Image.open(OUT / f"scene_{case}_od.png").convert("RGB")
+    got = seethrough_alpha(im)
+    if got is None:
+        return fails + [f"{case}: no striped map found"]
+    want = {("own", "body"): 0.667, ("own", "ova"): 1.0, ("own", "ova+ovb"): 1.0, ("own", "ovh"): 0.502,
+            ("own", "body+ovh"): 0.835, ("other", "body"): 1.0, ("other", "ova"): 1.0, ("other", "ovh"): 0.502,
+            ("wound", "body"): 1.0}
+    bad = {k: round(got.get(k, -1), 3) for k, v in want.items() if abs(got.get(k, -1) - v) > 0.02}
+    print(f"  {case}: " + ", ".join(f"{m} {c} {got.get((m, c), -1):.3f}" for m, c in want))
+    if bad:
+        fails.append(f"{case}: T81 alpha per part {bad}, want (BYOND) " + str({k: want[k] for k in bad}))
     return fails
+
+
+def seethrough_alpha(im):
+    """{(mob, parts): a} in a shot of scenes/seethrough tgmc.dme; the floor has 4 px black / white columns"""
+    parts = {"body": (8, 8, 23, 23), "ova": (2, 2, 13, 13), "ovb": (8, 2, 19, 13), "ovh": (16, 16, 27, 27)}
+    tiles = {"own": (2, 2), "other": (1, 3), "wound": (3, 2), "owound": (2, 3)}
+    px = im.load()
+
+    def cls(x, y):
+        return "+".join(n for n, (x0, y0, x1, y1) in parts.items() if x0 <= x <= x1 and y0 <= y <= y1)
+
+    origin = None
+    for y in range(im.height):
+        for x in range(4, im.width - 12):
+            if all(px[x + i, y] == (255, 255, 255) and px[x + 4 + i, y] == (0, 0, 0) for i in range(4)) and \
+               px[x - 1, y] != (255, 255, 255):
+                origin = (x - 4, y)
+                break
+        if origin:
+            break
+    if not origin:
+        return None
+    acc = {}
+    for mob, (tc, tr) in tiles.items():
+        for y in range(32):
+            for x in range(28):
+                c = cls(x, y)
+                if not c or cls(x + 4, y) != c:
+                    continue
+                mx = tc * 32 + x
+                p1, p2 = px[origin[0] + mx, origin[1] + tr * 32 + y], px[origin[0] + mx + 4, origin[1] + tr * 32 + y]
+                black, white = (p1, p2) if (mx // 4) % 2 == 0 else (p2, p1)
+                acc.setdefault((mob, c), []).append(1 - sum(w - b for w, b in zip(white, black)) / 765)
+    return {k: sum(v) / len(v) for k, v in acc.items()}
 
 
 def run_planetinv(case, golden):
@@ -2799,7 +2846,9 @@ def run_menukeys(case, golden):
     The letter steps of the 2026-12-02 recording are not in the golden: they showed no effect of letters in the first
     menu, but the user sees letters select there on BYOND. Every letter, W, A, S and D too, goes to the menu and
     the game gets no key ("keys") while it is open, also for a letter no entry starts with (T31, the user's
-    choice); after Esc the game gets keys again. Letters reach the menu only while the OS text input is on."""
+    choice); after Esc the game gets keys again. Letters reach the menu only while the OS text input is on.
+    Steps 42-47 (golden/client_menukeys_user.json, the user's word of 2026-12-08): with the mouse on an entry whose
+    verbs are open, letters go to the verbs."""
     def same(key, got, want):
         if key.endswith(" menus") and got and want and all(i == "" for i in want[0]["items"]):
             got = [{**got[0], "items": [""] * len(got[0]["items"])}] + got[1:]
@@ -4585,7 +4634,7 @@ def run_relaunch(case, golden):
             return [f"{case}: the page got no url from winget"]
         p.send("js", "relaunch", "relaunch()")
         if (n := logins(2)) < 2:
-            alive = "alive" if subprocess.run(["tasklist", "/FI", f"PID eq {json.loads((HERE.parent / 'state.json').read_text()).get('scene_od_client')}"],
+            alive = "alive" if subprocess.run(["tasklist", "/FI", f"PID eq {json.loads(STATE.read_text()).get('scene_od_client')}"],
                                               capture_output=True, text=True).stdout.count("OpenDreamClient") else "exited"
             return [f"{case}: after the relaunch button: {n} login(s), want 2 (the client {alive})"]
         end = time.time() + 20
@@ -5545,7 +5594,8 @@ def run_mirage(case, golden):
     BYOND shot scenes/mirage/byond.png). A carbon mob has render_target = ref(src) (drawn, no "*"); the illusions
     copy its appearance each second, so all have that name. OD drew all into one texture and each showed all four
     dirs' halves. BYOND: each atom as itself; a render_source of the name shows the Hunter (the oldest). Checks the
-    colour halves in each tile after the illusions' first copy."""
+    colour halves in each tile after the illusions' first copy. T80 (Hunter pounce after-images all face south):
+    an obj given a /mutable_appearance takes its dir on BYOND; OD kept the obj's dir. Row 2: one per mob."""
     p = Probe("odprobe")
     odh("scene", case, 304, 220, "--od-only", "--wait", 0, "--cvar", p.cvar)
     log = server_log()
@@ -5574,6 +5624,8 @@ def run_mirage(case, golden):
     left, top = min(x for x, _ in floor), min(y for _, y in floor)
     colours = {"red": (255, 0, 0), "green": (0, 255, 0), "blue": (0, 0, 255), "yellow": (255, 255, 0)}
     want = {(2, 4): "red", (4, 4): "yellow", (6, 4): "blue", (8, 4): "green", (5, 2): "red"}
+    # T80: after-images (obj.appearance = a mutable appearance with the owner's dir) 2 tiles below each mob
+    want.update({(2, 2): "red", (4, 2): "yellow", (6, 2): "blue", (8, 2): "green"})
     fails, seen = [], {}
     for (tx, ty), own in want.items():
         x0, y0 = left + (tx - 1) * 32, top + (5 - ty) * 32
@@ -5586,7 +5638,8 @@ def run_mirage(case, golden):
         seen[(tx, ty)] = {n: v for n, v in counts.items() if v}
         others = sum(v for n, v in counts.items() if n != own)
         if counts[own] < 400 or others > 32:
-            fails.append(f"{case}: T50 tile {tx},{ty}: {seen[(tx, ty)]}, want {own} half only (512 px)")
+            fails.append(f"{case}: {'T80' if ty == 2 and tx != 5 else 'T50'} tile {tx},{ty}: {seen[(tx, ty)]}, "
+                         f"want {own} half only (512 px)")
     print(f"  {case}: {seen}")
     return fails
 
