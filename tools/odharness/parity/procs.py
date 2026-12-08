@@ -11,7 +11,7 @@ import odh  # noqa: E402
 OD_PORT, OD_TOPIC, BY_PORT = (p + 40 * odh.SLOT for p in (26420, 26421, 26020))
 # Slots 3-5 put BY_PORT in a Windows excluded TCP range (26126-26225): ODH_BY_PORT gives another one
 BY_PORT = int(os.environ.get("ODH_BY_PORT", BY_PORT))
-STATE = HERE / "state.json"
+STATE = odh.state_file(HERE / "state.json")
 KEYS = ("od_server", "by_server", "od_client", "by_client")
 
 

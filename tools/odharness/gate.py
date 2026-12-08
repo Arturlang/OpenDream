@@ -207,7 +207,7 @@ def bisect(a):
         raise SystemExit("bisect needs a clean tree (tracked files). Commit or stash first:\n" + dirty)
     copy = OUT / "harness"
     shutil.rmtree(copy, ignore_errors=True)
-    shutil.copytree(HERE, copy, ignore=shutil.ignore_patterns("out", "build", "__pycache__", "state.json"))
+    shutil.copytree(HERE, copy, ignore=shutil.ignore_patterns("out", "build", "__pycache__", "state.json", "state.slot*.json"))
     step = [sys.executable, "-I", str(copy / "gate.py"), "--force", *[x for x in a[1:] if x not in (good, bad)]]
     env = dict(os.environ, OD_ROOT=str(OD))
     subprocess.run(["git", "bisect", "start", bad, good], cwd=OD, check=True)
