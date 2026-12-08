@@ -52,13 +52,14 @@
 	client.screen += new /atom/movable/screen/plane_master/hud
 	loc = locate(15, 10, 1)
 	spawn(0)
-		while(src)
-			for(var/i in 1 to 6)
-				step(src, EAST)
-				sleep(2)
-			for(var/i in 1 to 6)
-				step(src, WEST)
-				sleep(2)
+		var/d = EAST
+		var/n = 0
+		while(src && walking)
+			step(src, d)
+			if(++n == 6)
+				n = 0
+				d = turn(d, 180)
+			sleep(2)
 
 // Ratwood's Moved() comes from Move() (tg's movement code); BYOND has no built-in Moved()
 /mob/walker/Move()
@@ -76,3 +77,17 @@
 	for(var/i in 1 to 4)
 		client.mouse_pointer_icon = 'tiles.dmi'
 #endif
+	// MISC-43: one real change a step, made by 3 sets in the same tick: the client must get 1 message a step
+	for(var/i in 1 to 3)
+		client.show_popup_menus = !client.show_popup_menus
+	steps++
+	world.log << "HUDFLASH step [steps] popups [client.show_popup_menus]"
+
+/mob/walker
+	var/walking = 1
+	var/steps = 0
+
+/mob/walker/verb/stopwalk()
+	set hidden = 1
+	walking = 0
+	world.log << "HUDFLASH stop [steps] popups [client.show_popup_menus]"

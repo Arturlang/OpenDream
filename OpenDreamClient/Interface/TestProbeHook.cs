@@ -419,6 +419,16 @@ internal static class TestProbeHook {
                         Write(resources, root, id, new() { ["done"] = command });
                         break;
                     }
+                    case "clientinfo": {
+                        // Client info messages received, and the values of the last one
+                        var info = (DreamInterfaceManager)interfaceManager;
+                        Write(resources, root, id, new() {
+                            ["received"] = info.ClientInfoReceived, ["cursor"] = info.CursorResource,
+                            ["popups"] = info.ShowPopupMenus, ["fps"] = info.ClientFps ?? -1,
+                            ["view"] = info.View.Width + "x" + info.View.Height
+                        });
+                        break;
+                    }
                     case "bugreports": {
                         // Bug reports written, refused (sent by the server or a page) and held back (10 s limit)
                         var reporter = ((DreamInterfaceManager)interfaceManager).BugReporter;

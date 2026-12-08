@@ -666,6 +666,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         var (mobType, worldName, serverCommit) = (msg.MobType, msg.WorldName, msg.ServerCommit);
 
         RunOnMainThread(() => {
+            ClientInfoReceived++;
+            CursorResource = cursorResource;
             MobType = mobType;
             WorldName = worldName;
             ServerCommit = serverCommit;
@@ -678,6 +680,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             UpdateClientInfo(iconSize, view, mapFormat, showPopupMenus, cursorResource);
         });
     }
+
+    /// <summary>Count of client info messages received (for tests)</summary>
+    public int ClientInfoReceived { get; private set; }
+    /// <summary>client.mouse_pointer_icon's resource id as the server sent it, 0 for none</summary>
+    public int CursorResource { get; private set; }
 
     /// <summary>client.fps as the server sent it; 0 until then (no cap)</summary>
     private int? _clientFps;

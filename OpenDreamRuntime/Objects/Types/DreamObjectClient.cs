@@ -64,7 +64,7 @@ public sealed class DreamObjectClient : DreamObject {
 
         if (Connection.Session != null)
             PvsOverrideSystem?.AddSessionOverride(PixelEntity, Connection.Session);
-        Connection.SendClientInfoUpdate();
+        Connection.QueueClientInfoUpdate();
         return PixelSprite;
     }
 
@@ -217,19 +217,19 @@ public sealed class DreamObjectClient : DreamObject {
                 }
 
                 UpdatePvsView();
-                Connection.SendClientInfoUpdate();
+                Connection.QueueClientInfoUpdate();
                 break;
             }
             case "fps": {
                 value.TryGetValueAsFloat(out var fps);
                 _fps = Math.Max(fps, 0);
-                Connection.SendClientInfoUpdate();
+                Connection.QueueClientInfoUpdate();
                 break;
             }
             case "tick_lag": { // The same value as fps, in deciseconds a frame (Goonstation sets only this)
                 value.TryGetValueAsFloat(out var tickLag);
                 _fps = tickLag > 0 ? 10f / tickLag : 0;
-                Connection.SendClientInfoUpdate();
+                Connection.QueueClientInfoUpdate();
                 break;
             }
             case "show_popup_menus": {
@@ -240,7 +240,7 @@ public sealed class DreamObjectClient : DreamObject {
                     ShowPopupMenus = true;
                 }
 
-                Connection.SendClientInfoUpdate();
+                Connection.QueueClientInfoUpdate();
                 break;
             }
             case "screen": {
@@ -295,7 +295,7 @@ public sealed class DreamObjectClient : DreamObject {
                 else
                     CursorIcon = null;
 
-                Connection.SendClientInfoUpdate();
+                Connection.QueueClientInfoUpdate();
                 break;
             case "color": {
                 // A color or a color matrix list. Anything else is no color.
@@ -307,7 +307,7 @@ public sealed class DreamObjectClient : DreamObject {
                     Color = ColorMatrix.Identity;
 
                 base.SetVar(varName, value);
-                Connection.SendClientInfoUpdate();
+                Connection.QueueClientInfoUpdate();
                 break;
             }
             case "pixel_x" or "pixel_y" or "pixel_w" or "pixel_z": {

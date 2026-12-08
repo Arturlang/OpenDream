@@ -4108,21 +4108,50 @@ def run_hudflash(case, golden):
     p = Probe("odprobe")
     odh("scene", case, 656, 519, "--od-only", "--wait", 0, "--cvar", p.cvar)
     log = OUT / "scene_od_client.log"
+    slog = server_log()
+
+    def steps_logged():
+        return re.findall(r"HUDFLASH (step|stop) (\d+) popups (\d)", slog.read_text("utf-8", "replace")) \
+            if slog.exists() else []
+
     try:
         p.wait_ready()
         start = log.stat().st_size
+        info0, steps0 = p.send("clientinfo"), steps_logged()
         dump = p.framedump(60, 60)
+        # MISC-43: each step sets client.mouse_pointer_icon 4 times to the same icon and changes
+        # client.show_popup_menus once by 3 sets in one tick. The client must get one message a step, with the
+        # last value. OD sent one for each set: 7 a step.
+        p.command("stopwalk")
+        stop, end = None, time.time() + 3
+        while stop is None and time.time() < end:
+            stop = next((s for s in steps_logged() if s[0] == "stop"), None)
+            time.sleep(0.05)
+        info1 = p.send("clientinfo")
+        while stop and info1.get("popups") != (stop[2] == "1") and time.time() < end:
+            time.sleep(0.05)
+            info1 = p.send("clientinfo")
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
+    fails = []
+    if stop is None:
+        fails.append(f"{case}: no HUDFLASH stop line in {slog}")
+    else:
+        steps = int(stop[1]) - (int(steps0[-1][1]) if steps0 else 0)
+        got = info1["received"] - info0["received"]
+        if abs(got - steps) > 1:
+            fails.append(f"{case}: {got} client info messages for {steps} steps, want one a step (MISC-43)")
+        if info1.get("popups") != (stop[2] == "1"):
+            fails.append(f"{case}: client show_popup_menus {info1.get('popups')}, server {stop[2]} (last change lost)")
     with open(log, "rb") as f:
         f.seek(start)
         thrown = f.read().decode("utf-8", "replace").count("Caught exception while trying to draw")
     from PIL import Image
     frames = sorted((p.dir / "framedump").glob("*.png"))
     if len(frames) < 10:
-        return [f"{case}: {len(frames)} different frames, want 10 or more (the mob must walk; {dump})"]
+        return fails + [f"{case}: {len(frames)} different frames, want 10 or more (the mob must walk; {dump})"]
     if thrown:
-        return [f"{case}: the UI draw threw {thrown} times while the mob walked (frames lost; see {log})"]
+        return fails + [f"{case}: the UI draw threw {thrown} times while the mob walked (frames lost; see {log})"]
     bad = []
     for f in frames:
         im = Image.open(f).convert("RGB")
@@ -4131,9 +4160,9 @@ def run_hudflash(case, golden):
             if not (r > 60 and b > 60 and g < r - 40):
                 bad.append((f.name, x, y, (r, g, b)))
     if bad:
-        return [f"{case}: frame missing in {len({b[0] for b in bad})} of {len(frames)} kept frames: {bad[:4]} "
+        return fails + [f"{case}: frame missing in {len({b[0] for b in bad})} of {len(frames)} kept frames: {bad[:4]} "
                 f"({p.dir / 'framedump'})"]
-    return []
+    return fails
 
 
 def run_charpreview(case, golden):
