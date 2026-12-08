@@ -68,6 +68,16 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public ParticleSystem? Particles;
     public ClientAppearanceSystem.Flick? Flick;
 
+    /// <summary>
+    /// For a sprite on a grid that is not the eye's: the place is in that grid's own tiles, and this moves it into
+    /// the view's tiles (turn and move). Null for the eye's grid and screen objects.
+    /// </summary>
+    public Matrix3x2? GridToView;
+    /// <summary>The grid the sprite is on (turf sprites too), invalid for screen objects</summary>
+    public EntityUid GridUid;
+    /// <summary>Order of grids within a plane: a grid on another level's map draws over that level</summary>
+    public int GridRank;
+
     public bool IsPlaneMaster => (AppearanceFlags & AppearanceFlags.PlaneMaster) != 0;
     public bool HasRenderSource => !string.IsNullOrEmpty(RenderSource);
     public bool ShouldPassMouse => HasRenderSource && (AppearanceFlags & AppearanceFlags.PassMouse) != 0;
@@ -115,6 +125,9 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         Maptext = null;
         MaptextSize = null;
         Particles = null;
+        GridToView = null;
+        GridUid = EntityUid.Invalid;
+        GridRank = 0;
         Flick = null;
     }
 
@@ -162,6 +175,11 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
 
         //sub-plane (ie, HUD vs not HUD)
         val = IsScreen.CompareTo(other.IsScreen);
+        if (val != 0) {
+            return val;
+        }
+
+        val = GridRank.CompareTo(other.GridRank);
         if (val != 0) {
             return val;
         }

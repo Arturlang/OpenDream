@@ -160,9 +160,21 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             if (!Enabled) // Inside the RenderInRenderTarget() to ensure it gets cleared
                 return;
 
+            // The image starts one tile left of and below the view (the margin)
+            var positionOffset = -worldAABB.BottomLeft + (direct ? Vector2.Zero : Vector2.One);
+            // Shuttles hide the host under them on every plane: the host's world sprites sort first, then erase
+            var erase = overlay.HasGridFootprints;
+            var hostDrawn = false;
             foreach (var sprite in Sprites) {
-                // The image starts one tile left of and below the view (the margin)
-                var positionOffset = -worldAABB.BottomLeft + (direct ? Vector2.Zero : Vector2.One);
+                if (erase) {
+                    if (sprite.IsScreen || sprite.GridRank > 0) {
+                        if (hostDrawn)
+                            overlay.EraseUnderGrids(handle, target.Size, positionOffset, shipFollows: sprite.GridRank > 0);
+                        erase = false;
+                    } else {
+                        hostDrawn = true;
+                    }
+                }
 
                 if (sprite.HasRenderSource) {
                     // A render_source with no render_target to match draws nothing
@@ -175,6 +187,9 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
 
                 overlay.DrawIcon(handle, target.Size, sprite, positionOffset);
             }
+
+            if (erase && hostDrawn)
+                overlay.EraseUnderGrids(handle, target.Size, positionOffset);
         }, new Color());
 
         if (direct) {
@@ -245,6 +260,11 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 continue;
             }
 
+            // The host under a shuttle is hidden (DreamViewOverlay.EraseUnderGrids). The mouse map has every plane
+            // in one image, so it leaves out each host sprite whose centre is under a ship tile.
+            if (overlay.UnderGridFootprint(sprite))
+                continue;
+
             var texture = sprite.RenderedTexture;
             if (texture == null) {
                 if (stats != null)
@@ -290,12 +310,15 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             var colorB = (byte)((hash >> 16) & 0xFF);
             Color targetColor = new Color(colorR, colorG, colorB); //TODO - this could result in mis-clicks due to hash-collision since we ditch a whole byte.
             overlay.MouseMapLookup[targetColor] = sprite;
+            Matrix3x2? gridPixels = sprite.GridToView is { } toView
+                ? DreamViewOverlay.GridPixelMatrix(toView, -worldAABB.BottomLeft, overlay.IconSize)
+                : null;
             // A stretched "a to b" screen_loc is one sprite with a repeat count: each tile takes clicks, as each is
             // drawn (TGMC's storage slots are one "4:16,2:16 to 9:16,2:16" object; only its first slot took clicks)
             for (int tileX = 0; tileX < sprite.RepeatX; tileX++) {
                 for (int tileY = 0; tileY < sprite.RepeatY; tileY++) {
                     var tilePos = pos + new Vector2(textureSize.X * tileX, textureSize.Y * tileY);
-                    var drawMatrix = DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, tilePos, textureSize, renderTargetSize, pivot);
+                    var drawMatrix = DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, tilePos, textureSize, renderTargetSize, pivot, gridPixels);
                     handle.SetTransform(drawMatrix);
                     if (Matrix3x2.Invert(drawMatrix, out var fromMouseMap))
                         overlay.MouseMapBoxes.Add(new(sprite.ClickUid, sprite.IsScreen, fromMouseMap, area));

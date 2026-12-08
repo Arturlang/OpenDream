@@ -1,0 +1,100 @@
+made	1 1 22 5 25 1
+made in place	1 1
+undock	1
+flying	0 2 1 22 5 0 2
+identity	1 1 1 1 1 kept 2205
+identity place	22,5,2 /area/ship 1 1
+host left	/turf /area
+in flight	1 22,5,2 1
+too far	0 too far
+lined up	1  0
+too turned	0 too turned
+too fast	0 too fast
+blocked	0 blocked 2 1 1
+blocked dock	0 0 blocked
+bad port	0 bad port
+dock	1 1 0
+cancel	0 0 1 1
+docked	0 1 13 16 0 1 1
+litter	14,15,1 1 1
+docked input	13 16 1
+litter left	1 /turf/ship
+q0 view before	1 1 1
+q0 dock	1
+q0 state	1 1 13 16 0 0 1
+q0 hooks	1 
+q0 layout bad	0
+q0 port	11,15,1 8 1
+q0 under	0 0 under0
+q0 get_step	1 1
+q0 walk	Exit station,Enter stationdoor,Exited station,Entered stationdoor,Exit stationdoor,Enter shipdoor,Exited stationdoor,Entered shipdoor,Crossed mat,Exit shipdoor,Enter stationdoor,Exited shipdoor,Uncrossed mat,Entered stationdoor,Exit stationdoor,Enter station,Exited stationdoor,Entered station
+q0 walk order	same
+q0 walk in	12,15,1 2104 /area/ship
+q0 view in	1 1 0 1
+q0 view out	1 1 0 1
+q0 range	1 1
+q0 oview	1 0
+q0 undock	1
+q0 after undock	0 13 16 0 0 1 1 under0 13,16,1
+q0 ship frame	11,15,2 8 1
+q1 view before	1 1 1
+q1 dock	1
+q1 state	1 1 13 16 0 0 1
+q1 hooks	1 1
+q1 layout bad	0
+q1 port	11,15,1 8 1
+q1 under	0 0 under1
+q1 get_step	1 1
+q1 walk	Exit station,Enter stationdoor,Exited station,Entered stationdoor,Exit stationdoor,Enter shipdoor,Exited stationdoor,Entered shipdoor,Crossed mat,Exit shipdoor,Enter stationdoor,Exited shipdoor,Uncrossed mat,Entered stationdoor,Exit stationdoor,Enter station,Exited stationdoor,Entered station
+q1 walk order	same
+q1 walk in	12,15,1 2106 /area/ship
+q1 view in	1 1 0 1
+q1 view out	1 1 0 1
+q1 range	1 1
+q1 oview	1 0
+q1 undock	1
+q1 after undock	0 13 16 0 0 1 1 under1 13,16,1
+q1 ship frame	11,15,2 8 1
+q2 view before	1 1 1
+q2 dock	1
+q2 state	1 1 13 16 0 0 1
+q2 hooks	1 2
+q2 layout bad	0
+q2 port	11,15,1 8 1
+q2 under	0 0 under2
+q2 get_step	1 1
+q2 walk	Exit station,Enter stationdoor,Exited station,Entered stationdoor,Exit stationdoor,Enter shipdoor,Exited stationdoor,Entered shipdoor,Crossed mat,Exit shipdoor,Enter stationdoor,Exited shipdoor,Uncrossed mat,Entered stationdoor,Exit stationdoor,Enter station,Exited stationdoor,Entered station
+q2 walk order	same
+q2 walk in	12,15,1 2304 /area/ship
+q2 view in	1 1 0 1
+q2 view out	1 1 0 1
+q2 range	1 1
+q2 oview	1 0
+q2 undock	1
+q2 after undock	0 13 16 0 0 1 1 under2 13,16,1
+q2 ship frame	11,15,2 8 1
+q3 view before	1 1 1
+q3 dock	1
+q3 state	1 1 13 16 0 0 1
+q3 hooks	1 3
+q3 layout bad	0
+q3 port	11,15,1 8 1
+q3 under	0 0 under3
+q3 get_step	1 1
+q3 walk	Exit station,Enter stationdoor,Exited station,Entered stationdoor,Exit stationdoor,Enter shipdoor,Exited stationdoor,Entered shipdoor,Crossed mat,Exit shipdoor,Enter stationdoor,Exited shipdoor,Uncrossed mat,Entered stationdoor,Exit stationdoor,Enter station,Exited stationdoor,Entered station
+q3 walk order	same
+q3 walk in	12,15,1 2306 /area/ship
+q3 view in	1 1 0 1
+q3 view out	1 1 0 1
+q3 range	1 1
+q3 oview	1 0
+q3 undock	1
+q3 after undock	0 13 16 0 0 1 1 under3 13,16,1
+q3 ship frame	11,15,2 8 1
+q1 arrow	8 0 4 0 2
+q1 stepper	0 8 22 4 8 16
+q1 after	8 0 4 0
+hooks total	6 7 1 2 3 1
+set docked	error
+over docked ship	0 other ship 0
+del docked	1 1 1

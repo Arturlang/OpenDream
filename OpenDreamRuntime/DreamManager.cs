@@ -306,6 +306,8 @@ public sealed partial class DreamManager {
 
             using (Profiler.BeginZone("Map Update", color: (uint)Color.LightPink.ToArgb())) {
                 UpdateStat();
+                if (_dreamMapManager is DreamMapManager maps)
+                    maps.UpdateGrids((float)_gameTiming.TickPeriod.TotalSeconds);
                 _dreamMapManager.UpdateTiles();
             }
 

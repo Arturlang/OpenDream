@@ -153,6 +153,7 @@ proc/winset(player, control_id, params)
 #include "Types\Image.dm"
 #include "Types\List.dm"
 #include "Types\Matrix.dm"
+#include "Types\OdGrid.dm"
 #include "Types\Mutable_Appearance.dm"
 #include "Types\Particles.dm"
 #include "Types\PixLoc.dm"
@@ -210,6 +211,8 @@ proc/__od_take_blocker(atom/movable/Mover)
 proc/__od_gc_heap()
 proc/__od_gc_stats()
 proc/__od_proc_profile(file)
+proc/__od_level_place(z, host_z, x, y, angle)
+proc/__od_level_bounds(z, x1, y1, x2, y2)
 
 proc/get_step_towards(atom/movable/Ref, /atom/Trg)
 	var/dir = get_dir(Ref, Trg)

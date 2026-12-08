@@ -22,7 +22,7 @@ internal sealed partial class DreamViewOverlay {
     private static readonly TimeSpan MaxHold = TimeSpan.FromSeconds(1);
 
     private readonly record struct ViewKey(Box2 WorldAABB, Vector2i ViewportSize, string? MapControlId, int Epoch,
-        bool MouseMap, bool ScreenOverlay, int DebugPlane, bool DebugPlaneAlpha, int IconSize);
+        bool MouseMap, bool ScreenOverlay, int DebugPlane, bool DebugPlaneAlpha, int IconSize, Matrix3x2 WorldFromView);
 
     /// <summary>What a sprite draws. Icons and looks are compared by reference: a new look is a new frame.</summary>
     private struct SpriteKey {
@@ -41,6 +41,7 @@ internal sealed partial class DreamViewOverlay {
         public ColorMatrix Matrix;
         public float Alpha;
         public Matrix3x2 Transform;
+        public Matrix3x2? GridToView;
         public string? RenderSource, RenderTarget, Maptext;
         public Vector2i? MaptextSize;
         public AppearanceFlags Flags;
@@ -57,7 +58,8 @@ internal sealed partial class DreamViewOverlay {
             GroupMember == o.GroupMember && Color == o.Color && Matrix.Equals(in o.Matrix) && Alpha.Equals(o.Alpha) &&
             Transform == o.Transform && RenderSource == o.RenderSource && RenderTarget == o.RenderTarget &&
             Maptext == o.Maptext && MaptextSize == o.MaptextSize && Flags == o.Flags && Blend == o.Blend &&
-            MouseOpacity == o.MouseOpacity && ClickUid == o.ClickUid && RepeatX == o.RepeatX && RepeatY == o.RepeatY;
+            MouseOpacity == o.MouseOpacity && ClickUid == o.ClickUid && RepeatX == o.RepeatX && RepeatY == o.RepeatY &&
+            GridToView == o.GridToView;
     }
 
     private List<SpriteKey> _drawnKeys = new();
@@ -81,7 +83,7 @@ internal sealed partial class DreamViewOverlay {
     private bool CanHoldFrame(Vector2i viewportSize, Box2 worldAABB, string? mapControlId) {
         var view = new ViewKey(worldAABB, viewportSize, mapControlId, _redrawEpoch, MouseMapRenderEnabled,
             ScreenOverlayEnabled, _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugPlane),
-            _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugPlaneAlpha), IconSize);
+            _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugPlaneAlpha), IconSize, _worldFromView);
 
         _frameKeys.Clear();
         // The probe's framewatch and screen read the sprites as drawn: those frames are drawn
@@ -147,6 +149,7 @@ internal sealed partial class DreamViewOverlay {
             Matrix = sprite.ColorMatrixToApply,
             Alpha = sprite.AlphaToApply,
             Transform = sprite.TransformToApply,
+            GridToView = sprite.GridToView,
             RenderSource = sprite.RenderSource,
             RenderTarget = sprite.RenderTarget,
             Maptext = sprite.Maptext,

@@ -257,12 +257,16 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
         ContextMenu.RemoveAllChildren();
         _activeItem = null;
 
+        var overlay = _overlayManager.GetOverlay<DreamViewOverlay>();
         var mapCoords = viewport.ScreenToMap(pointerLocation.Position);
+        // The drawn view turns with the eye's grid when that grid is moved: the world point under the mouse
+        if (!overlay.MainViewIsWorld)
+            mapCoords = new MapCoordinates(overlay.ViewToWorld(overlay.EngineToView(mapCoords.Position)), mapCoords.MapId);
 
         // The atoms with a box under the mouse in the last mouse map, as drawn: the click areas. A part on a plane
         // the mouse does not see is not one (TGMC's flashlight puts an image of up to 11 tiles under its holder).
+        // A box on a turned grid has the grid's matrix in it.
         var entities = new HashSet<EntityUid>();
-        var overlay = _overlayManager.GetOverlay<DreamViewOverlay>();
         var drawBox = viewport.GetDrawBox();
         var mousePos = (relativePos - drawBox.TopLeft) / drawBox.Size * viewport.ViewportSize;
         foreach (var box in overlay.MouseMapBoxes) {

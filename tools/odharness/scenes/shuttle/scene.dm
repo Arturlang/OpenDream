@@ -1,0 +1,115 @@
+// Shuttle grids, stage 2 (OD only): level 2 is a small ship (turfs 2,2 to 6,5), a /datum/od_grid over level 1, at
+// a place and angle set from DM. Marks: marka (2,2), markb (6,2), markc (2,5); a crate at (4,3); an opaque wall at
+// (5,4). Host marks on level 1: hostmark (10,12), hostmark2 (15,13).
+// Verbs (the test runs them as commands): pose cx cy a (ship centre on level 1, angle in degrees, counterclockwise),
+// fly (a set path, one step a tick), board (player to 3,4 on the ship), leave (player to 12,3 on level 1).
+// The ship's grid point (x, y) is the centre of its turf (x, y). Each pose goes to world.log: "pose T cx cy a".
+/world
+	view = 8
+	maxx = 24
+	maxy = 24
+	maxz = 2
+	fps = 10
+	turf = /turf/space
+	mob = /mob/player
+
+/turf/space
+	icon = 'tiles.dmi'
+	icon_state = "space"
+
+/turf/hostmark
+	icon = 'tiles.dmi'
+	icon_state = "hostmark"
+
+/turf/hostmark2
+	icon = 'tiles.dmi'
+	icon_state = "hostmark2"
+
+/turf/ship
+	icon = 'tiles.dmi'
+	icon_state = "shipfloor"
+
+/turf/ship/a
+	icon_state = "marka"
+
+/turf/ship/b
+	icon_state = "markb"
+
+/turf/ship/c
+	icon_state = "markc"
+
+/turf/ship/wall
+	icon_state = "wall"
+	opacity = 1
+
+/obj/crate
+	icon = 'tiles.dmi'
+	icon_state = "crate"
+
+/mob/player
+	icon = 'tiles.dmi'
+	icon_state = "mob"
+	layer = 5
+
+var/ship_cx = 12
+var/ship_cy = 7.5
+var/ship_a = 0
+var/ship_flying = 0
+var/ship_step = 0
+
+var/datum/od_grid/ship
+
+/proc/ship_place(cx, cy, a)
+	ship_cx = cx
+	ship_cy = cy
+	ship_a = a
+	// The datum's pivot is the centre of the ship's turfs, (4, 3.5). The datum keeps it on level 1's turfs: a test
+	// that puts the ship far off the level (out of PVS range) uses the test proc.
+	if(cx > world.maxx + 50)
+		__od_level_place(2, 1, cx, cy, a)
+	else
+		ship.place(cx, cy, a)
+	world.log << "pose [world.time] [cx] [cy] [a]"
+
+/proc/ship_fly()
+	while(ship_flying)
+		ship_step++
+		ship_place(12 + 1 * cos(ship_step * 3), 7.5 + 1 * sin(ship_step * 3), ship_step * 3)
+		sleep(world.tick_lag)
+
+/mob/player/Login()
+	..()
+	client.fps = 60 // Map frames between server ticks (client.fps 0 draws at world.fps, as BYOND)
+	loc = locate(12, 3, 1)
+
+/mob/verb/pose(cx as num, cy as num, a as num)
+	ship_flying = 0
+	ship_place(cx, cy, a)
+
+/mob/verb/fly()
+	if(ship_flying)
+		return
+	ship_flying = 1
+	spawn(0)
+		ship_fly()
+
+/mob/verb/board()
+	loc = locate(3, 4, 2)
+
+/mob/verb/leave()
+	loc = locate(12, 3, 1)
+
+/world/New()
+	..()
+	new /turf/hostmark(locate(10, 12, 1))
+	new /turf/hostmark2(locate(15, 13, 1))
+	__od_level_bounds(2, 2, 2, 6, 5)
+	for(var/turf/T in block(locate(2, 2, 2), locate(6, 5, 2)))
+		new /turf/ship(T)
+	new /turf/ship/a(locate(2, 2, 2))
+	new /turf/ship/b(locate(6, 2, 2))
+	new /turf/ship/c(locate(2, 5, 2))
+	new /turf/ship/wall(locate(5, 4, 2))
+	new /obj/crate(locate(4, 3, 2))
+	ship = new /datum/od_grid(2, 1)
+	ship_place(12, 7.5, 0)
