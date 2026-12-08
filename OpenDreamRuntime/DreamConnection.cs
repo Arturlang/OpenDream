@@ -213,7 +213,10 @@ public sealed partial class DreamConnection {
         }
 
         StatObj = new(newMob);
-        if (Eye is not null && Eye == oldMob) {
+        // The eye follows the mob (BYOND: client.eye is the mob by default). Also when it is null: a client that
+        // joins again finds its old mob by key (client/New) and set only mob; the eye stayed null, and the client
+        // was in no entity and drew nothing (MISC-24)
+        if (Eye == oldMob) {
             Eye = newMob;
         }
 
