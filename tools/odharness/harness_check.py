@@ -1,7 +1,8 @@
 """Checks of the harness itself. python -I harness_check.py [case ...]   (ODH_SLOT; prints PASS/FAIL, exit 0 or 1)
   failed_play  play whose client start fails stops the server it started (HARNESS-2)
-  logcap       a server whose log passes ODH_LOG_CAP_MB is stopped (HARNESS-6)"""
-import os, subprocess, sys, time
+  logcap       a server whose log passes ODH_LOG_CAP_MB is stopped (HARNESS-6)
+  slots        stop all on one slot stops all of that slot (--reuse scenes too) and nothing of another (HARNESS-8)"""
+import json, os, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -74,11 +75,43 @@ def case_logcap():
     return None
 
 
-CASES = {"failed_play": case_failed_play, "logcap": case_logcap}
+def case_slots():
+    """stop all on slot 7 stops slot 7's processes (a --reuse scene client too) and none of slot 0. Python sleepers
+    stand for the engines; the state files are in a temp folder (ODH_STATE_DIR)."""
+    tmp = Path(tempfile.mkdtemp(prefix="odh_slots_"))
+    procs = [subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(60)"], stdin=subprocess.DEVNULL)
+             for _ in range(3)]
+    other, game, scene = (p.pid for p in procs)
+    try:
+        (tmp / "state.json").write_text(json.dumps({"od_server": other}))
+        (tmp / "state.slot7.json").write_text(json.dumps({"od_server": game, "scene_od_client": scene}))
+        env = {**os.environ, "ODH_STATE_DIR": str(tmp), "ODH_SLOT": "7"}
+        r = subprocess.run([sys.executable, "-I", str(HERE / "odh.py"), "stop", "all"], env=env, capture_output=True,
+                           text=True)
+        if r.returncode:
+            return "odh.py stop all failed: " + (r.stdout + r.stderr)[-500:]
+        errs = []
+        if not odh.alive(other):
+            errs.append("stopped slot 0's od_server")
+        if not wait_dead(game, 2):
+            errs.append("slot 7's od_server still runs")
+        if not wait_dead(scene, 2):
+            errs.append("slot 7's scene_od_client still runs")
+        return "; ".join(errs) or None
+    finally:
+        for p in procs:
+            p.kill()
+            p.wait()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+CASES = {"failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots}
+NEED_SCENE = {"failed_play", "logcap"}
 
 if __name__ == "__main__":
     names = sys.argv[1:] or list(CASES)
-    compile_scene()
+    if NEED_SCENE & set(names):
+        compile_scene()
     bad = 0
     for n in names:
         t0 = time.time()

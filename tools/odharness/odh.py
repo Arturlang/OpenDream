@@ -44,7 +44,7 @@ import json, os, re, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-STATE = HERE / "state.json"
+STATE = Path(os.environ.get("ODH_STATE_DIR") or HERE) / "state.json"
 OUT = HERE / "out"
 OD = Path(os.environ.get("OD_ROOT", HERE.parents[1]))
 BYOND = Path(os.environ.get("BYOND_BIN", r"C:\Program Files (x86)\BYOND\bin"))
