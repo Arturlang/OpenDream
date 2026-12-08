@@ -170,6 +170,26 @@ def wait_log(log, pattern, timeout, pid=None, echo=False):
     raise SystemExit(f"timed out after {timeout}s waiting for /{pattern}/ in {log}")
 
 
+def wait_by_port(port, pid, timeout=30):
+    """Wait until DreamDaemon accepts a connection on its port. Start DreamSeeker only after this: a DreamSeeker with
+    no server opens a "connection failed" window on the user's desktop. On failure, stop the server and exit."""
+    import socket
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+                return
+        except OSError:
+            pass
+        if not alive(pid):
+            break
+        time.sleep(0.2)
+    if alive(pid):
+        kill(pid)
+    raise SystemExit(f"DreamDaemon (pid {pid}) does not listen on port {port}; no DreamSeeker started. A port in a "
+                     "Windows excluded range (netsh int ipv4 show excludedportrange protocol=tcp) fails: use --by-port N")
+
+
 SUB = {}  # finer timings inside scene phases (ODH-TIMING sub_*); not part of the phase sum
 TITLE = None  # --title X on any command targets a popup window by title substring
 PREFIX = ""   # --scene on any command acts on the scene engines instead of the game ones
@@ -266,6 +286,7 @@ def cmd_by_server(a):
 
 
 def cmd_by_client(a):
+    wait_by_port(BY_PORT, load().get("by_server"), 120)
     pid = spawn([str(BYOND / "dreamseeker.exe"), f"byond://127.0.0.1:{BY_PORT}"], OUT / "by_client.log", HERE)
     s = load(); s.update(by_client=pid); save(s)
     # DreamSeeker's window appears once the connection lands.
@@ -642,7 +663,7 @@ def cmd_scene(a):
         s[PREFIX + "by_server"] = spawn([str(BYOND / "dreamdaemon.exe"), dmb, str(by_port), "-trusted", "-invisible"],
                                      OUT / f"{PREFIX}by_server.log", d)
         save(s)
-        time.sleep(3)
+        wait_by_port(by_port, s[PREFIX + "by_server"])
         s[PREFIX + "by_client"] = spawn([str(BYOND / "dreamseeker.exe"), f"byond://127.0.0.1:{by_port}"], OUT / f"{PREFIX}by_client.log", d)
         save(s)
         for e, pid in engines("by"):
@@ -689,6 +710,7 @@ def cmd_scene(a):
                                      client_log, d)
         s["scene_od_client_cvars"] = cvars(a)
         if not od_only:
+            wait_by_port(by_port, s[PREFIX + "by_server"])
             s[PREFIX + "by_client"] = spawn([str(BYOND / "dreamseeker.exe"), f"byond://127.0.0.1:{by_port}"], OUT / f"{PREFIX}by_client.log", d)
         save(s)
         wait_log(client_log, "RENDERPERF", 180, s["scene_od_client"])
