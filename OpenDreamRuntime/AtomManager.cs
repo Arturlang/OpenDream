@@ -222,6 +222,20 @@ public sealed partial class AtomManager {
     /// <summary>pixel_x/y/w/z, icon_w/z, maptext_x/y: -32767 to 32767</summary>
     private static int Offset16(DreamValue value) => (int)Math.Clamp(WholeOrZero(value), -32767, 32767);
 
+    /// <summary>color = list(color text): that color, alpha included (BYOND 516)</summary>
+    private static bool TryListAsColorText(DreamList list, [NotNullWhen(true)] out string? color) {
+        color = null;
+        if (list.GetLength() != 1)
+            return false;
+
+        using var item = list.GetValue(new DreamValue(1));
+        if (!item.TryGetValueAsString(out var text) || !ColorHelpers.TryParseColor(text, out _))
+            return false;
+
+        color = text;
+        return true;
+    }
+
     /// <summary>maptext_width/height: 1 to 65535; 0, under 0 or not a number is 32</summary>
     private static int MaptextSize(DreamValue value) {
         var whole = WholeOrZero(value);
@@ -283,12 +297,19 @@ public sealed partial class AtomManager {
                 break;
             case "color":
                 if(value.TryGetValueAsDreamList(out var list)) {
+                    if (TryListAsColorText(list, out var listColor)) {
+                        appearance.SetColor(listColor);
+                        break;
+                    }
+
                     if(DreamProcNativeHelpers.TryParseColorMatrix(list, out var matrix)) {
                         appearance.SetColor(in matrix);
                         break;
                     }
 
-                    throw new ArgumentException($"Cannot set appearance's color to {value}");
+                    // A list of another length is no color, not an error (BYOND 516)
+                    appearance.SetColor(ColorMatrix.Identity);
+                    break;
                 }
 
                 value.TryGetValueAsString(out var colorString);
@@ -589,7 +610,10 @@ public sealed partial class AtomManager {
                     return DreamValue.Null;
                 }
 
-                return new DreamValue(appearance.Color.ToHexNoAlpha().ToLower()); // BYOND quirk, does not return the alpha channel for some reason.
+                // No alpha part (BYOND). Each part rounds to the nearest byte: 0.5 is 0x80 (BYOND 516)
+                var c = appearance.Color;
+                static int Byte(float f) => Math.Clamp((int)MathF.Round(f * 255f, MidpointRounding.AwayFromZero), 0, 255);
+                return new DreamValue($"#{Byte(c.R):x2}{Byte(c.G):x2}{Byte(c.B):x2}");
             case "layer":
                 return new(appearance.Layer);
             case "invisibility":

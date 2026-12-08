@@ -591,21 +591,24 @@ internal static partial class DreamProcNativeHelpers {
                 case 3:
                 case 4:
                 case 5:
-                    // Four colors without alpha are r, g, b and the constant. Alpha stays as it is.
-                    if (listArray.Count == 4 && listArray.TrueForAll(v => v.TryGetValueAsString(out var str) && str.Length is 4 or 7)) {
-                        for (var i = 0; i < 4; ++i) {
-                            if (ColorHelpers.TryParseColor(listArray[i].MustGetValueAsString(), out var rowColor, defaultAlpha: "00"))
-                                matrix.SetRow(i == 3 ? 4 : i, rowColor);
-                        }
-
-                        matrix.SetRow(3, 0, 0, 0, 1);
+                    // BYOND 516: list(r, g, b) of numbers is the matrix with r/255, g/255, b/255 on its diagonal
+                    if (listArray.Count == 3 && listArray.TrueForAll(v => v.Type == DreamValue.DreamValueType.Float)) {
+                        for (var i = 0; i < 3; ++i)
+                            matrix.SetRow(i, i == 0 ? listArray[0].MustGetValueAsFloat() / 255f : 0f,
+                                i == 1 ? listArray[1].MustGetValueAsFloat() / 255f : 0f,
+                                i == 2 ? listArray[2].MustGetValueAsFloat() / 255f : 0f, 0f);
                         return true;
                     }
 
+                    if (listArray.Count == 1 && !listArray[0].TryGetValueAsString(out _))
+                        return false;
+
+                    // Rows r, g, b, a, constant. A color with no alpha part has alpha 0, but 1 in the alpha row
+                    // (BYOND 516: list("#f00", "#0f0", "#00f", "#123") has the alpha row 0.07, 0.13, 0.2, 1)
                     for (var i = 0; i < listArray.Count && i < 5; ++i) {
                         var listValue = listArray[i];
                         if (listValue.TryGetValueAsString(out var RGBString)) {
-                            if (ColorHelpers.TryParseColor(RGBString, out var color, defaultAlpha: "00")) {
+                            if (ColorHelpers.TryParseColor(RGBString, out var color, defaultAlpha: i == 3 ? "ff" : "00")) {
                                 matrix.SetRow(i, color);
                             }
                         }
@@ -620,6 +623,11 @@ internal static partial class DreamProcNativeHelpers {
                                            0f);
                     }
                     return true;
+                case 10: // BYOND 516: 10 and 11 numbers are 12 with the missing constants 0
+                case 11:
+                    while (listArray.Count < 12)
+                        listArray.Add(new DreamValue(0));
+                    goto case 12;
                 case 12: // list(rr,rg,rb, gr,gg,gb, br,bg,bb, cr,cg,cb)
                     for (var row = 0; row < listArray.Count && row < 3; ++row) {
                         var offset = row * 3;
