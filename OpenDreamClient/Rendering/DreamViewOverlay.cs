@@ -1028,7 +1028,15 @@ internal sealed partial class DreamViewOverlay : Overlay {
             current.IsBackgroundLayer = true;
         }
 
-        keepTogether |= ((current.AppearanceFlags & AppearanceFlags.KeepTogether) != 0); //KEEP_TOGETHER
+        // BYOND 516: an override client image in the atom's vis_contents that draws the atom's own "*" render target
+        // (TGMC seethrough) ends KEEP_TOGETHER: the target holds the icon only, overlays and vis_contents are drawn
+        // on the map (T81, scenes/seethrough tgmc.dme)
+        if ((current.AppearanceFlags & AppearanceFlags.KeepTogether) != 0) {
+            if (current.RenderTarget is { Length: > 0 } ownTarget && ownTarget[0] == '*' && SelfTargetImageInVis(icon, ownTarget))
+                current.AppearanceFlags &= ~AppearanceFlags.KeepTogether;
+            else
+                keepTogether = true;
+        }
 
         // If the render-target starts with *, we don't render it to the base render target.
         // If it doesn't we create a placeholder RenderMetaData to position it correctly.
@@ -1240,6 +1248,24 @@ internal sealed partial class DreamViewOverlay : Overlay {
         for (var i = 0; i < slots.Count; i++)
             ordered[slots[i]] = sorted[i];
         return ordered;
+    }
+
+    /// <summary>True when an item in the icon's vis_contents has an override client image that draws the target</summary>
+    private bool SelfTargetImageInVis(DreamIcon icon, string target) {
+        foreach (var visContent in icon.Appearance!.VisContents) {
+            if (VisTurfRef.TryDecode(visContent, out _, out _, out _))
+                continue;
+            if (!_imagesSystem.TryGetClientImages(_entityManager.GetEntity(visContent), null, out var images))
+                continue;
+            foreach (var image in images) {
+                if (_spriteQuery.TryGetComponent(_entityManager.GetEntity(image), out var imageSprite) &&
+                    imageSprite.Icon.Appearance is { Override: true } imageAppearance &&
+                    imageAppearance.RenderSource == target)
+                    return true;
+            }
+        }
+
+        return false;
     }
 
     private void ProcessVisContents(DreamIcon icon, RendererMetaData current, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, List<RendererMetaData> apartTarget, sbyte seeVis, bool keepTogether, bool underlays) {
