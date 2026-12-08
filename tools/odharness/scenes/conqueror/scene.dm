@@ -284,9 +284,30 @@
 		endurance[h] = m
 		endurance_adjust(h, m)
 
+	// As in the game: the Will and Endurance holders and the three xeno_wounds vis objs come first
 	var/obj/conq/ob = conq(13, 7)
+	will(ob)
+	var/obj/holder/oe = new(null, /particles/conqueror_endurance, ob)
+	endurance_adjust(oe, ob)
+	for(var/i in 1 to 3)
+		var/obj/wound = new
+		wound.icon = 'conqueror.dmi'
+		wound.icon_state = "none"
+		wound.vis_flags = VIS_INHERIT_DIR|VIS_INHERIT_ID|VIS_INHERIT_PLANE
+		wound.layer = 4.1
+		ob.vis_contents += wound
 	var/obj/effect/obliteration_warning/w = new
 	ob.vis_contents += w
+	// atoms/atom_movable.dm update_emissive_block(), EMISSIVE_BLOCK_UNIQUE (TGMC's xenos): the mob's render_target is
+	// its ref, and an emissive blocker (render_steps.dm) with that render_source is its overlay on EMISSIVE_PLANE (13)
+	ob.render_target = ref(ob)
+	var/mutable_appearance/blocker = new()
+	blocker.render_source = ob.render_target
+	blocker.appearance_flags = KEEP_APART|KEEP_TOGETHER|RESET_COLOR|RESET_TRANSFORM
+	blocker.color = list(0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,1, 0,0,0,0)
+	blocker.plane = 13
+	blocker.layer = FLOAT_LAYER
+	ob.overlays += blocker.appearance
 	var/obj/human/lift = new(locate(18, 3, 1))
 
 	spawn(0)
@@ -313,6 +334,14 @@
 				animate(time = 12 * 0.4)
 				animate(pixel_y = lift.pixel_y - 70, time = 12 * 0.3, easing = SINE_EASING|EASE_IN)
 
+// TGMC's emissive plane master: drawn into a render target, not on the map
+/obj/emissive_plane
+	plane = 13
+	appearance_flags = PLANE_MASTER
+	render_target = "*emissive"
+	screen_loc = "1,1"
+
 /mob/Login()
 	..()
+	client.screen += new /obj/emissive_plane
 	loc = locate(13, 8, 1)

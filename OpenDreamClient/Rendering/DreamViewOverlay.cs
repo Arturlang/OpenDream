@@ -453,6 +453,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         CleanUpVisVariants();
 
         RenderSourceLookup.Clear();
+        _drawnTargetOrigins.Clear();
         _filledRenderTargets.Clear();
         _clearRenderTargets.Clear();
         _foreignSourceThisFrame = false;
@@ -740,8 +741,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
         moved.Item2.RenderSource = own;
     }
 
+    /// <summary>Drawn render targets of KEEP_TOGETHER groups: the main icon's corner in the target is at -origin (px)</summary>
+    private readonly Dictionary<string, Vector2> _drawnTargetOrigins = new();
+
     private void ClearRenderTargetNames() {
         RenderSourceLookup.Clear();
+        _drawnTargetOrigins.Clear();
         _renderTargetPlanes.Clear();
         _filledRenderTargets.Clear();
         _clearRenderTargets.Clear();
@@ -1547,6 +1552,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         if (iconMetaData.MainIcon != null)
             pixelPosition += iconMetaData.MainIcon.TextureRenderOffset;
+        if (iconMetaData.HasRenderSource && _drawnTargetOrigins.TryGetValue(iconMetaData.RenderSource!, out var sourceOrigin))
+            pixelPosition += sourceOrigin;
 
         // BYOND draws atoms that have a scaling/rotating transform with bilinear
         // filtering, which keeps scaled gradients (e.g. lighting overlays) smooth.
@@ -1807,6 +1814,15 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     // Only a "*" target: a drawn one (no "*") is drawn at the sprite's place from its corner
                     var size = sprite.IsPlaneMaster ? viewportSize
                         : (sprite.RenderTarget[0] == '*' ? RenderTargetSize(sprite) : sprite.MainIcon?.DMI?.IconSize) ?? viewportSize;
+                    // A drawn KEEP_TOGETHER group: the whole group (T78: TGMC's xenos have a render_target for their
+                    // emissive blocker; the map shows them from it, and the Obliteration warning in the Conqueror's
+                    // vis_contents was cut to its 64x64 icon)
+                    if (!sprite.IsPlaneMaster && sprite.RenderTarget[0] != '*' && sprite.KeepTogetherGroup?.Count > 0) {
+                        var (ktMin, ktSize) = GetKeepTogetherBounds(sprite, viewportSize, -sprite.Position, out _, out _, clampToTarget: false);
+                        size = ktSize;
+                        _drawnTargetOrigins[sprite.RenderTarget] = ktMin;
+                    }
+
                     tmpRenderTarget = _renderTargetPool.Rent(size);
                     RenderSourceLookup.Add(sprite.RenderTarget, tmpRenderTarget);
                     _renderTargetPool.ReturnAtEndOfFrame(tmpRenderTarget);
@@ -1863,7 +1879,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private void DrawOnRenderTarget(DrawingHandleWorld handle, IRenderTexture renderTarget, RendererMetaData sprite, bool clearTarget) {
         // The icon in the middle of the target: a target made bigger for a transform has room on each side
         var iconSize = sprite.MainIcon?.DMI?.IconSize ?? renderTarget.Size;
-        var margin = Vector2.Max((Vector2)(renderTarget.Size - iconSize) / 2f / IconSize, Vector2.Zero);
+        var margin = _drawnTargetOrigins.TryGetValue(sprite.RenderTarget!, out var origin)
+            ? -origin / IconSize
+            : Vector2.Max((Vector2)(renderTarget.Size - iconSize) / 2f / IconSize, Vector2.Zero);
         handle.RenderInRenderTarget(renderTarget, () => {
             //draw the sprite centered on the RenderTarget
             DrawIcon(handle, renderTarget.Size, sprite, -sprite.Position + margin);
@@ -2477,7 +2495,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// scaled or rotated: that pivots on the texture's centre, so the rect has to stay centred on the main icon.
     /// </summary>
     private (Vector2 Min, Vector2i Size) GetKeepTogetherBounds(RendererMetaData iconMetaData, Vector2i renderTargetSize, Vector2 positionOffset,
-        out Vector2 contentMin, out Vector2 contentMax) {
+        out Vector2 contentMin, out Vector2 contentMax, bool clampToTarget = true) {
         // Room for filters and transforms on members that the rects below don't account for
         const float margin = 128;
         const int maxSize = 8192;
@@ -2511,7 +2529,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var half = new Vector2(Math.Min(RoundUp((int)MathF.Ceiling(extent.X * 2)), maxSize) / 2f,
                 Math.Min(RoundUp((int)MathF.Ceiling(extent.Y * 2)), maxSize) / 2f);
             return (center - half, new Vector2i((int)(half.X * 2), (int)(half.Y * 2)));
-        } else {
+        } else if (clampToTarget) {
             // The group is drawn moved by its transform's translation: keep the part that is on the screen there.
             // Without it, TGMC's parallax in shuttle transit (layers moved 480 px by transform) kept only the
             // part that was on the screen before the move, and the space showed no stars.
