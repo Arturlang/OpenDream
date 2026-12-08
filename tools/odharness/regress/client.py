@@ -3824,6 +3824,13 @@ def uifocus_select(case, p, wait_event):
     p.send("mouseat", "vv", 30, 87, "left")  # "Two", the third row of the list under the menu
     if (got := wait_event("pick two")) is not None:
         fails.append(f"{case}: vv: a click on 'Two' in the open list: events {got!r}, want 'pick two'")
+    # MISC-3: Esc does not close a browse() popup (BYOND: no skin or page code closes VV on Esc; only TGUI pages
+    # close themselves). In the page, and as an OS key with the map focused.
+    p.keys("{ESC}")
+    p.command(".winset map.focus=true")
+    p.send("keycombo", "Escape")
+    if "vv" not in [x["name"] for x in p.popups()]:
+        fails.append(f"{case}: vv: Esc closed the popup (MISC-3: BYOND keeps it)")
     return fails
 
 
