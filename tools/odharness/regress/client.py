@@ -2611,6 +2611,63 @@ def run_premultmask(case, golden):
     return []
 
 
+def run_tgparallax(case, golden):
+    """TG-4 (/tg/: space black for a living mob, 15 % as a ghost): scenes/tgparallax, tg's plane chain with its
+    filters set as add_filter() does (filters = filter_cache). Space on the left of the map, floor on the right; the
+    verb "ghost" sets the lighting cutoff from 0 (living) to 15 (ghost). OD deleted the filter objects of filter_cache, so the
+    lighting plate lost its emissive mask: space was 0,0,0 (living) and 1.4,1.4,2.4 (ghost). BYOND (recorded, mean RGB):
+    space 8.6,10.6,15.5 in both; floor 0,0,0 living, 12,13,14 ghost."""
+    from PIL import Image
+    p = Probe("odprobe")
+    odh("scene", case, 500, 520, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    dump_dir = p.dir / "framedump"
+
+    def means():
+        for f in dump_dir.glob("*.png"):
+            f.unlink()
+        p.framedump(1, 1)
+        frames = sorted(dump_dir.glob("*.png"))
+        if not frames:
+            return None
+        im = Image.open(frames[-1]).convert("RGB")
+        w, h = im.size
+        out = []
+        for x0, x1 in ((0.06, 0.46), (0.62, 0.94)):
+            box = im.crop((round(w * x0), round(h * 0.1), round(w * x1), round(h * 0.9)))
+            px = list(box.get_flattened_data() if hasattr(box, "get_flattened_data") else box.getdata())
+            out.append(tuple(round(sum(c[i] for c in px) / len(px), 1) for i in range(3)))
+        return out
+
+    def near(a, b, tol=1.5):
+        return max(abs(x - y) for x, y in zip(a, b)) <= tol
+
+    space_want, living_want, ghost_want = (8.6, 10.6, 15.5), (0, 0, 0), (12, 13, 14)
+    living = ghost = last = None
+    try:
+        p.wait_ready()
+        for want in (living_want, ghost_want):
+            if want is ghost_want:
+                p.command("ghost")
+            deadline, got = time.time() + 3, None
+            while time.time() < deadline and got is None:
+                last = means()
+                if last and near(last[0], space_want) and near(last[1], want):
+                    got = last
+            if want is living_want:
+                living = got
+            else:
+                ghost = got
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    print(f"  {case}: living {living}, ghost {ghost}, last {last}")
+    fails = []
+    if living is None:
+        fails.append(f"{case}: living: space and floor never {space_want} and {living_want} (BYOND); last {last}")
+    if ghost is None:
+        fails.append(f"{case}: ghost: space and floor never {space_want} and {ghost_want} (BYOND); last {last}")
+    return fails
+
+
 def run_goonlight(case, golden):
     """Goonstation's lighting (scenes/goonlight): plane 5 is a BLEND_MULTIPLY plane master of BLEND_ADD corner tiles
     (RGBA = weights of four corners, through a colour matrix), plus ambient light that a KEEP_TOGETHER BLEND_ADD
@@ -6594,7 +6651,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
          "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus,
          "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
-         "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask,
+         "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax,
          "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "bubberchat": run_bubberchat, "maptexticon": run_maptexticon, "fontcache": run_fontcache, "heightfx": run_heightfx, "ktshadow": run_ktshadow, "mugshot": run_mugshot,
          "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar,
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
