@@ -315,6 +315,9 @@ public enum DreamProcOpcode : byte {
     /// <summary>The value under the top N values moves to the top (an assignment's right side, evaluated first)</summary>
     [OpcodeMetadata(0, OpcodeArgType.ListSize)]
     RaiseValue = 0x9E,
+    /// <summary>As CreateAssociativeList; the string has a '1' for each entry with a key, so a null key stays a key</summary>
+    [OpcodeMetadata(0, OpcodeArgType.ListSize, OpcodeArgType.String)]
+    CreateAssociativeListMasked = 0x9F,
 }
 // ReSharper restore MissingBlankLines
 

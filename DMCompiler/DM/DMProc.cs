@@ -672,6 +672,13 @@ internal sealed class DMProc {
         WriteListSize(size);
     }
 
+    public void CreateAssociativeListMasked(int size, string keyMask) {
+        ResizeStack(-(size * 2 - 1));
+        WriteOpcode(DreamProcOpcode.CreateAssociativeListMasked);
+        WriteListSize(size);
+        WriteString(keyMask);
+    }
+
     public void CreateStrictAssociativeList(int size) {
         ResizeStack(-(size * 2 - 1)); //Shrinks by twice the size of the alist, grows by 1
         WriteOpcode(DreamProcOpcode.CreateStrictAssociativeList);

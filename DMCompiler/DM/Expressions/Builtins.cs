@@ -492,6 +492,11 @@ internal sealed class List : DMExpression {
     }
 
     public override void EmitPushValue(ExpressionContext ctx) {
+        // A key that can be null at run time needs a mask: a null key is not "no key"
+        string? keyMask = null;
+        if (_isAssociative && _values.Any(v => v.Key != null && KeyCanBeNull(ctx.Compiler, v.Key)))
+            keyMask = string.Concat(_values.Select(v => v.Key == null ? '0' : '1'));
+
         foreach (var value in _values) {
             if (_isAssociative) {
                 if (value.Key == null) {
@@ -504,11 +509,21 @@ internal sealed class List : DMExpression {
             value.Value.EmitPushValue(ctx);
         }
 
-        if (_isAssociative) {
+        if (keyMask != null) {
+            ctx.Proc.CreateAssociativeListMasked(_values.Length, keyMask);
+        } else if (_isAssociative) {
             ctx.Proc.CreateAssociativeList(_values.Length);
         } else {
             ctx.Proc.CreateList(_values.Length);
         }
+    }
+
+    private static bool KeyCanBeNull(DMCompiler compiler, DMExpression key) {
+        if (key is StringFormat)
+            return false;
+        if (key.TryAsConstant(compiler, out var constant))
+            return constant is Null;
+        return true;
     }
 
     public override bool TryAsJsonRepresentation(DMCompiler compiler, out object? json) {
