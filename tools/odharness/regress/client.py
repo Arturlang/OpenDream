@@ -1767,16 +1767,30 @@ def run_projectile(case, golden):
     """/tg/ projectiles (G12, scenes/projectile): animate_movement = NO_STEPS; each tick the bullet steps a tile, sets
     pixel_x/y back by a tile and animates to its place. OD glided the step (it had no animate_movement), so the
     bullet was drawn up to a tile behind on one axis: it zigzagged 30-40 px off its line. BYOND (film, measure.py)
-    keeps it within 1 px of the line. Each bullet seen in 2 s must stay within 4 px."""
+    keeps it within 1 px of the line. Each bullet seen in 2 s must stay within 4 px.
+    MISC-34: in a tick that crosses two tiles the scene calls animate() three times; all run at once. The client drew
+    the step that ended last at its end: the first call's end, which has the offsets of the tile before, so the bullet
+    stood 28-30 px off its line for the rest of the tick. It shows only in some frames: probe screen samples caught
+    it in about half the runs. Probe "track ... xy" gives each drawn frame: before the fix every 2 s film had it."""
     sys.path.insert(0, str(HERE.parent / "scenes" / "projectile"))
-    from probe_paths import sample, stats
+    from probe_paths import stats
     p = Probe("odprobe")
     odh("scene", case, 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
     try:
         p.wait_ready()
-        paths = sample(p, 2.0)
+        old = p.timeout
+        p.timeout = 12
+        rows = p.send("track", "bullet", 2000, "xy")["rows"]
+        p.timeout = old
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
+    paths = {}
+    for row in rows:
+        for nid, wx, wy, px, py in row[1:]:
+            pts = paths.setdefault(nid, [])
+            c = (wx * 32 + px, wy * 32 + py)
+            if not pts or pts[-1][1:] != c:
+                pts.append((row[0], *c))
     res = [stats(pts) for pts in paths.values() if len(pts) >= 4]
     if len(res) < 3:
         return [f"{case}: saw {len(res)} bullet flights, the scene fires 2 a second"]
