@@ -213,8 +213,9 @@ public sealed class ParticleSystem {
 
     /// <param name="transform">Maps particle space (pixels, y up, origin at the centre of the atom) to the target</param>
     /// <param name="tint">The owner's colour and alpha (a particle holder in vis_contents gets its holder's)</param>
+    /// <param name="smooth">Gives a bilinear copy of a frame, for scaled or turned particles</param>
     /// <returns>The count of particles drawn</returns>
-    public int Draw(DrawingHandleWorld handle, Matrix3x2 transform, Color tint) {
+    public int Draw(DrawingHandleWorld handle, Matrix3x2 transform, Color tint, Func<Texture, Texture>? smooth = null) {
         // Live particles by z, lower first; equal z in slot order. Most systems (flat ones) are in order already.
         if (_order.Length < _particles.Length)
             _order = new int[_particles.Length];
@@ -242,6 +243,22 @@ public sealed class ParticleSystem {
             var step = p.TickTime / TickSeconds;
             var at = new Vector2(p.Position.X + p.Velocity.X * step, p.Position.Y + p.Velocity.Y * step);
             var size = p.Texture!.Size;
+            // BYOND draws a particle with no scale and no turn on whole pixels, sharp; a scaled or turned one
+            // bilinear and fainter (scenes/partcal, MISC-31)
+            var plain = MathF.Abs(p.Scale.X - 1f) < 0.001f && MathF.Abs(p.Scale.Y - 1f) < 0.001f &&
+                        MathF.Abs(p.Rotation % 360f) < 0.001f;
+            var texture = p.Texture;
+            if (plain)
+                at = new Vector2(MathF.Round(at.X), MathF.Round(at.Y));
+            else if (smooth != null) {
+                if (!_smoothed.TryGetValue(p.Texture, out var s)) {
+                    s = smooth(p.Texture);
+                    _smoothed[p.Texture] = s;
+                }
+
+                texture = s;
+            }
+
             // Its own scale and rotation, about its own centre (rotation is clockwise; y is up here)
             var own = Matrix3x2.CreateScale(p.Scale.X, p.Scale.Y)
                       * Matrix3x2.CreateRotation(-p.Rotation * MathF.PI / 180f)
@@ -250,13 +267,19 @@ public sealed class ParticleSystem {
             // The engine makes a draw colour linear; the map works on sRGB bytes.
             // The region is in by half a pixel: a turned or scaled frame took colour from the next frame of the DMI
             // (TGMC fire.dmi: purple and black lines from the state beside "bonfire", T39).
-            handle.DrawTextureRectRegion(p.Texture, new Box2(-size / 2f, size / 2f), Color.ToSrgb(p.Color * tint),
-                new UIBox2(0.5f, 0.5f, size.X - 0.5f, size.Y - 0.5f));
+            if (texture != p.Texture)
+                handle.DrawTextureRect(texture, new Box2(-size / 2f, size / 2f), Color.ToSrgb(p.Color * tint));
+            else
+                handle.DrawTextureRectRegion(p.Texture, new Box2(-size / 2f, size / 2f), Color.ToSrgb(p.Color * tint),
+                    new UIBox2(0.5f, 0.5f, size.X - 0.5f, size.Y - 0.5f));
         }
 
+        _smoothed.Clear();
         return count;
     }
 
+    /// <summary>The bilinear copy of each frame, for one draw</summary>
+    private readonly Dictionary<Texture, Texture> _smoothed = new();
     private int[] _order = Array.Empty<int>();
     private readonly ZOrder _zOrder = new();
 
