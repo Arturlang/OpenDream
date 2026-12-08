@@ -1999,6 +1999,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     private void OnWindowFocused(WindowFocusedEventArgs args) {
+        if (!args.Focused && args.Window == _clyde.MainWindow)
+            InterfaceMacro.ReleaseAnyPresses(_inputManager);
+
         if (ClydeWindowIdToControl.TryGetValue(args.Window.Id, out var controlWindow)) {
             _sawmill.Verbose($"window id {controlWindow.Id} was {(args.Focused ? "focused" : "defocused")}");
             WindowDescriptor descriptor = (WindowDescriptor)controlWindow.ElementDescriptor;

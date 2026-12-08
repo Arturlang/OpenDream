@@ -406,6 +406,19 @@ internal static class TestProbeHook {
                         Write(resources, root, id, new() { ["done"] = "keycombo", ["handled"] = downArgs.Handled });
                         break;
                     }
+                    case "keydown":
+                    case "keyup": {
+                        // keydown|keyup KEY: only the press or only the release, as an OS key event (a held key)
+                        var holdInput = IoCManager.Resolve<Robust.Client.Input.IInputManager>();
+                        var holdArgs = new Robust.Client.Input.KeyEventArgs(Enum.Parse<Robust.Client.Input.Keyboard.Key>(parts[2]),
+                            false, false, false, false, false, 0);
+                        if (command == "keydown")
+                            holdInput.KeyDown(holdArgs);
+                        else
+                            holdInput.KeyUp(holdArgs);
+                        Write(resources, root, id, new() { ["done"] = command });
+                        break;
+                    }
                     case "bugreports": {
                         // Bug reports written, refused (sent by the server or a page) and held back (10 s limit)
                         var reporter = ((DreamInterfaceManager)interfaceManager).BugReporter;
