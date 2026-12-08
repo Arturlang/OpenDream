@@ -1554,6 +1554,12 @@ def run_xenofx(case, golden):
         fails.append(f"{case}: T72 bulwark: {m['purple']} purple px, {m['purple_q']} in the emptiest quarter")
     if m["fire_purple"] > n:
         fails.append(f"{case}: T39 fire: {m['fire_purple']} purple px in the red fire")
+    # MISC-31: scaled and turned particles are bilinear and fainter on BYOND (BYOND film, 16 frames: bulwark purple
+    # 484, lying toxin green 250 px a frame; OD with nearest sampling 1272 and 486)
+    if m["purple"] > 726 * n:
+        fails.append(f"{case}: MISC-31 bulwark: {m['purple'] / n:.0f} purple px a frame, BYOND 484")
+    if m["near"] > 375 * n:
+        fails.append(f"{case}: MISC-31 toxin: {m['near'] / n:.0f} green px a frame on the lying bodies, BYOND 250")
     return fails
 
 

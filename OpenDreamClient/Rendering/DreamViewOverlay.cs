@@ -1527,14 +1527,22 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         // The atom's colour, colour matrix and alpha apply to its particles: a TGMC particle holder in a sentinel's
         // vis_contents takes the sentinel's green (T75)
-        handle.UseShader(GetBlendAndColorShader(iconMetaData));
+        var particleShader = GetBlendAndColorShader(iconMetaData);
+        handle.UseShader(particleShader);
         var tint = iconMetaData.ColorToApply;
         tint.A *= iconMetaData.AlphaToApply;
         var start = System.Diagnostics.Stopwatch.GetTimestamp();
+        // A scaled or turned particle is drawn from a bilinear copy of its frame (MISC-31)
+        Texture Smooth(Texture frame) {
+            var smoothed = SmoothPremultiplied(handle, frame);
+            handle.UseShader(particleShader);
+            return smoothed;
+        }
+
         // Particle positions count from the centre of the atom (BYOND), and a transform turns them about it: about
         // the middle of the particle area the particles of a lying TGMC human went tiles away (T74)
         PerfParticles += iconMetaData.Particles.Draw(handle, CalculateDrawingMatrix(iconMetaData.TransformToApply,
-            pixelPosition + new Vector2(IconSize / 2f), iconMetaData.Particles.RenderSize, renderTargetSize, Vector2.Zero), tint);
+            pixelPosition + new Vector2(IconSize / 2f), iconMetaData.Particles.RenderSize, renderTargetSize, Vector2.Zero), tint, Smooth);
         PerfParticleDrawTicks += System.Diagnostics.Stopwatch.GetTimestamp() - start;
         PerfParticleSystems++;
     }
@@ -1559,6 +1567,23 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }, Color.Black.WithAlpha(0));
         GpuTag(null);
 
+        _renderTargetPool.ReturnAtEndOfFrame(smoothed);
+        return smoothed.Texture;
+    }
+
+    /// <summary>
+    /// A bilinear copy of a frame, premultiplied, for particles. Drawn with the straight blend, a texel between a
+    /// shape and its clear border gets alpha squared: BYOND's scaled and turned particles are as faint as that.
+    /// scenes/partcal, TGMC's 3x3 "x" shape: ink at scale 0.6 BYOND 2551, this 3780, nearest sampling 14539;
+    /// spinning at scale 1 BYOND 11500, this 10866, nearest 23425 (MISC-31).
+    /// </summary>
+    public Texture SmoothPremultiplied(DrawingHandleWorld handle, Texture frame) {
+        var smoothed = _renderTargetPool.RentFiltered(frame.Size);
+        handle.RenderInRenderTarget(smoothed, () => {
+            handle.UseShader(null);
+            handle.SetTransform(CreateRenderTargetFlipMatrix(smoothed.Size, Vector2.Zero));
+            handle.DrawTextureRect(frame, new Box2(Vector2.Zero, frame.Size));
+        }, Color.Black.WithAlpha(0));
         _renderTargetPool.ReturnAtEndOfFrame(smoothed);
         return smoothed.Texture;
     }
