@@ -1184,24 +1184,7 @@ public static class DreamOps {
                     postPrefix = formatType;
                     continue;
                 case FormatSuffix.Icon:
-                    var iconValue = interps[nextInterpIndex];
-                    if (!iconValue.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom))
-                        continue;
-                    if (!state.Proc.AtomManager.TryGetAppearance(atom, out var appearance))
-                        continue;
-
-                    var entitySystemManager = IoCManager.Resolve<IEntitySystemManager>();
-                    if (!entitySystemManager.TryGetEntitySystem(out ServerAppearanceSystem? appearanceSystem))
-                        continue;
-                    if (!appearanceSystem.AddAppearance(appearance).TryGetId(out var appearanceId))
-                        continue;
-
-                    // Encode the 4-byte appearance ID as characters in the string
-                    var upper = (char)(((ushort)(appearanceId & 0xFFFF0000)) >> 16);
-                    var lower = (char)((ushort)(appearanceId & 0xFFFF));
-                    formattedString.Append(StringFormatting.Icon);
-                    formattedString.Append(upper);
-                    formattedString.Append(lower);
+                    AppendIconMacro(formattedString, interps[nextInterpIndex], state);
                     continue;
                 default:
                     if (Enum.IsDefined(typeof(FormatSuffix), formatType)) {
@@ -1217,6 +1200,44 @@ public static class DreamOps {
         if (formattedString.Capacity <= 8192)
             _formatBuilder = formattedString;
         return formatted;
+    }
+
+    /// <summary>
+    /// "\icon[x]" as BYOND 516 writes it: &lt;IMG CLASS=icon SRC=[ref of the icon file] ICONSTATE='state'&gt;.
+    /// An atom, image or appearance gives its icon and icon_state, an /icon its own file, a text only the state;
+    /// anything else SRC=[0x0]. No ICONSTATE when the state is empty. Maptext draws it (runechat's icons).
+    /// </summary>
+    private static void AppendIconMacro(StringBuilder formattedString, DreamValue value, DMProcState state) {
+        uint iconRef = 0;
+        string? iconState = null;
+        var resourceManager = state.Proc.DreamResourceManager;
+
+        if (value.TryGetValueAsDreamObject<DreamObjectIcon>(out var iconObject)) {
+            iconRef = state.Proc.RefManager.GetRef(new DreamValue(iconObject.Icon.GenerateDMI()));
+        } else if (value.TryGetValueAsDreamResource(out _)) {
+            iconRef = state.Proc.RefManager.GetRef(value);
+        } else if (value.TryGetValueAsString(out var text)) {
+            iconState = text;
+        } else {
+            int? iconId = null;
+            if (value.TryGetValueAsDreamObject(out var dreamObject) && dreamObject != null) {
+                // A mutable_appearance is read as it is: no appearance is made for it
+                if (dreamObject is DreamObjectImage { IsMutableAppearance: true, MutableAppearance: { } mutable })
+                    (iconId, iconState) = (mutable.Icon, mutable.IconState);
+                else if (state.Proc.AtomManager.TryGetAppearance(dreamObject, out var appearance))
+                    (iconId, iconState) = (appearance.Icon, appearance.IconState);
+            } else if (value.TryGetValueAsAppearance(out var valueAppearance)) {
+                (iconId, iconState) = (valueAppearance.Icon, valueAppearance.IconState);
+            }
+
+            if (iconId is { } id && resourceManager.TryLoadResource(id, out var iconResource))
+                iconRef = state.Proc.RefManager.GetRef(new DreamValue(iconResource));
+        }
+
+        formattedString.Append("<IMG CLASS=icon SRC=[0x").Append(iconRef.ToString("x")).Append(']');
+        if (!string.IsNullOrEmpty(iconState))
+            formattedString.Append(" ICONSTATE='").Append(iconState).Append('\'');
+        formattedString.Append('>');
     }
 
     /// <summary>addtext() and other joins of many values: the text values in order, others give nothing</summary>
