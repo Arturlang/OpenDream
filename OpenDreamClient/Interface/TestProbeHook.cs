@@ -562,7 +562,9 @@ internal static class TestProbeHook {
                         // text_input: the OS sends typed text to the focused control's window (SDL text input on)
                         Write(resources, root, id, new() {
                             ["focus"] = FocusedControl(interfaceManager),
-                            ["text_input"] = IoCManager.Resolve<Robust.Client.UserInterface.IUserInterfaceManager>().KeyboardFocused?.Root?.Window?.TextInputActive ?? false
+                            ["text_input"] = IoCManager.Resolve<Robust.Client.UserInterface.IUserInterfaceManager>().KeyboardFocused?.Root?.Window?.TextInputActive ?? false,
+                            // The OS focus of the main window (a test window in the background has none)
+                            ["window_focused"] = IoCManager.Resolve<IClyde>().MainWindow.IsFocused
                         });
                         break;
                     case "context_close":
