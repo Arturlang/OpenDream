@@ -415,7 +415,8 @@ public sealed partial class DreamMapManager {
         grid.AtEdge = false;
 
         if (quarter != 0) {
-            TurnAtoms(host, footprint, quarter);
+            if (grid.TurnAtomsOnDock)
+                TurnAtoms(host, footprint, quarter);
             if (!grid.Deleting)
                 grid.SpawnProc("on_rotate", null, new DreamValue(quarter)).Dispose();
         }

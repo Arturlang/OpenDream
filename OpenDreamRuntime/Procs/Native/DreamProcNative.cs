@@ -275,6 +275,7 @@ internal static class DreamProcNative {
             SetOverridableNativeProc(objectTree, odGrid, DreamProcNativeGrid.NativeProc_dock);
             SetOverridableNativeProc(objectTree, odGrid, DreamProcNativeGrid.NativeProc_undock);
             SetOverridableNativeProc(objectTree, odGrid, DreamProcNativeGrid.NativeProc_dock_blocked);
+            SetOverridableNativeProc(objectTree, odGrid, DreamProcNativeGrid.NativeProc_use_level);
         }
 
         SetOverridableNativeProc(objectTree, objectTree.World, DreamProcNativeWorld.NativeProc_Error);

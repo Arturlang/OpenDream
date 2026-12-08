@@ -122,6 +122,25 @@ public sealed partial class DreamMapManager {
         PlaceGrid(grid);
     }
 
+    /// <summary>
+    /// use_level(z): a ship made docked that has not flown yet flies on level z (its other turfs are not drawn).
+    /// z must be on its own map, not the host, not used by another ship.
+    /// </summary>
+    public bool UseShipLevel(DreamObjectGrid grid, int z) {
+        if (grid.Mode != DreamObjectGrid.GridMode.Docked || grid.ShipZ != 0 || z == grid.HostZ)
+            return false;
+        if (!_levels.TryGetValue(z - 1, out var level) || level.HostZ != 0)
+            return false;
+        foreach (var other in _grids) {
+            if (other.ShipZ == z || other.HostZ == z)
+                return false;
+        }
+
+        grid.ShipZ = z;
+        SetLevelTileBounds(z, new Box2i(1, 1, 0, 0));
+        return true;
+    }
+
     private int TakeShipLevel() {
         if (_freeShipLevels.TryPop(out var z) && _levels.TryGetValue(z - 1, out var level) && level.HostZ == 0)
             return z;
@@ -245,11 +264,12 @@ public sealed partial class DreamMapManager {
         PlaceGrid(grid);
     }
 
-    /// <summary>The host turf under the centre of a ship turf now, or null</summary>
+    /// <summary>The host turf under the centre of a ship turf now, or null. In flight any turf of the ship's level
+    /// counts (one off the ship too: where a thing that leaves the ship is).</summary>
     public DreamObjectTurf? GetHostTurf(DreamObjectGrid grid, DreamObjectTurf shipTurf) {
         if (grid.Mode == DreamObjectGrid.GridMode.Docked) // The ship's turfs are host turfs
             return shipTurf.Z == grid.HostZ && InBounds(grid.Bounds, new Vector2i(shipTurf.X, shipTurf.Y)) ? shipTurf : null;
-        if (grid.Mode == DreamObjectGrid.GridMode.None || shipTurf.Z != grid.ShipZ || !InBounds(grid.Bounds, new Vector2i(shipTurf.X, shipTurf.Y)))
+        if (grid.Mode == DreamObjectGrid.GridMode.None || shipTurf.Z != grid.ShipZ)
             return null;
 
         var (sin, cos) = Math.SinCos(grid.State.Angle * Math.PI / 180);
