@@ -434,6 +434,13 @@ public class DreamObject {
         _varCount = 0;
     }
 
+    /// <summary>Gives another object of the same definition each var this one set (a turf that moves to a ship)</summary>
+    public void CopyInstanceVariablesTo(DreamObject other) {
+        DebugTools.Assert(other.ObjectDefinition == ObjectDefinition);
+        for (var i = 0; i < _varCount; i++)
+            other.SetSlotValue(_varSlots![i], _varValues![i]);
+    }
+
     public bool HasVariable(string name) {
         DebugTools.Assert(!Deleted, "Cannot call HasVariable() on a deleted object");
 

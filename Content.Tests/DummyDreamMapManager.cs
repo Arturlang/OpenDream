@@ -10,6 +10,7 @@ using OpenDreamRuntime.Procs;
 using OpenDreamShared.Dream;
 using Robust.Shared.GameObjects;
 using Robust.Shared.IoC;
+using Robust.Shared.Map;
 using Robust.Shared.Maths;
 
 namespace Content.Tests;
@@ -112,7 +113,7 @@ public sealed partial class DummyDreamMapManager : IDreamMapManager {
 
         if (levels > Levels) {
             for (var z = Levels + 1; z <= levels; z++) {
-                _levels.Add(new IDreamMapManager.Level(z, default, _objectTree.Turf.ObjectDefinition, DefaultArea, Size));
+                _levels.Add(new IDreamMapManager.Level(z, default, new MapId(z), _objectTree.Turf.ObjectDefinition, DefaultArea, Size));
             }
         } else if (levels < Levels) {
             _levels.RemoveRange(levels, Levels - levels);
@@ -146,6 +147,19 @@ public sealed partial class DummyDreamMapManager : IDreamMapManager {
 
     public EntityUid GetZLevelEntity(int z) {
         return EntityUid.Invalid;
+    }
+
+    public bool TryGetLevel(int z, [NotNullWhen(true)] out IDreamMapManager.Level? level) {
+        level = z >= 1 && z <= _levels.Count ? _levels[z - 1] : null;
+        return level != null;
+    }
+
+    public int GetZOfGrid(EntityUid grid, TransformComponent? xform = null) {
+        return 0;
+    }
+
+    public MapCoordinates LevelToMap(int z, System.Numerics.Vector2 position) {
+        return new MapCoordinates(position, new MapId(z));
     }
 
     public IEnumerable<DreamObjectMob> GetMobsInRange((int X, int Y, int Z) loc, int distance) {

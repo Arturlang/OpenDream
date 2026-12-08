@@ -14,6 +14,9 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
     private DreamFilterList? _filters;
     private DreamList? _visLocs; // TODO: Implement
 
+    /// <summary>The vis_contents list, if one was made</summary>
+    public DreamVisContentsList? VisContentsIfMade => _visContents;
+
     protected string GetRTEntityDesc() {
         if (AtomManager.TryGetAppearance(this, out var appearance) && appearance.Desc != null)
             return appearance.Desc;

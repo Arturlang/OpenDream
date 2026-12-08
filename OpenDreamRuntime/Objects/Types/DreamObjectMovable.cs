@@ -12,13 +12,21 @@ public class DreamObjectMovable : DreamObjectAtom {
     public readonly DMISpriteComponent SpriteComponent;
     public DreamObjectAtom? Loc;
 
-    // TODO: Cache this shit. GetWorldPosition is slow.
-    public Vector2i Position => Loc is DreamObjectTurf turf
+    // In a container: the turf of the outermost one. The world position was the same while each level was at its
+    // map's origin; a level on another level's map is not.
+    public Vector2i Position => OuterTurf() is { } turf
         ? (turf.X, turf.Y)
         : (Vector2i?)TransformSystem?.GetWorldPosition(_transformComponent) ?? (0, 0);
     public int X => Position.X;
     public int Y => Position.Y;
-    public int Z => Loc is DreamObjectTurf turf ? turf.Z : (int)_transformComponent.MapID;
+    public int Z => OuterTurf() is { } turf ? turf.Z : (int)_transformComponent.MapID;
+
+    private DreamObjectTurf? OuterTurf() {
+        var loc = Loc;
+        for (var depth = 0; loc is DreamObjectMovable movable && depth < 64; depth++)
+            loc = movable.Loc;
+        return loc as DreamObjectTurf;
+    }
 
     private readonly TransformComponent _transformComponent;
     private readonly MetaDataComponent _metaDataComponent;
@@ -366,6 +374,22 @@ public class DreamObjectMovable : DreamObjectAtom {
                 throw new ArgumentException($"Invalid loc {loc}");
         }
     }
+
+    /// <summary>
+    /// The loc turf moved to another place (a shuttle moves cells): the entity goes to the turf's new place, with no
+    /// Enter or Exit. True if the bounds cover more turfs than loc (call <see cref="UpdateCoveredTurfs"/> after all
+    /// cells moved).
+    /// </summary>
+    public bool FollowTurf() {
+        if (Loc is not DreamObjectTurf turf || TransformSystem == null || _transformComponent.Deleted)
+            return _coveredTurfs is { Count: > 0 };
+
+        var level = DreamMapManager.GetZLevelEntity(turf.Z);
+        TransformSystem.SetCoordinates((Entity, _transformComponent, _metaDataComponent), new EntityCoordinates(level, new Vector2(turf.X, turf.Y)));
+        return _coveredTurfs is { Count: > 0 } || _boundWidth != null || _boundHeight != null;
+    }
+
+    public void UpdateCoveredTurfs() => UpdateCovering();
 
     private void ReleaseLocRef() {
         if (Deleting && !Deleted) {

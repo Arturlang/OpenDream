@@ -79,6 +79,8 @@ internal static class DreamProcNative {
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc___od_gc_heap);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc___od_gc_stats);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc___od_proc_profile);
+        objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc___od_level_place);
+        objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc___od_level_bounds);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_isnum);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_ispath);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_istext);
@@ -261,6 +263,20 @@ internal static class DreamProcNative {
         objectTree.SetNativeProc(objectTree.DatabaseQuery, DreamProcNativeDatabaseQuery.NativeProc_RowsAffected);
 
         objectTree.SetNativeProc(objectTree.Generator, DreamProcNativeGenerator.NativeProc_Rand);
+
+        if (objectTree.OdGrid is { } odGrid) {
+            SetOverridableNativeProc(objectTree, odGrid, DreamProcNativeGrid.NativeProc_set_input);
+            SetOverridableNativeProc(objectTree, odGrid, DreamProcNativeGrid.NativeProc_place);
+            SetOverridableNativeProc(objectTree, odGrid, DreamProcNativeGrid.NativeProc_set_velocity);
+            SetOverridableNativeProc(objectTree, odGrid, DreamProcNativeGrid.NativeProc_get_host_turf);
+            SetOverridableNativeProc(objectTree, odGrid, DreamProcNativeGrid.NativeProc_get_ship_turf);
+            SetOverridableNativeProc(objectTree, odGrid, DreamProcNativeGrid.NativeProc_release);
+            SetOverridableNativeProc(objectTree, odGrid, DreamProcNativeGrid.NativeProc_can_dock);
+            SetOverridableNativeProc(objectTree, odGrid, DreamProcNativeGrid.NativeProc_dock);
+            SetOverridableNativeProc(objectTree, odGrid, DreamProcNativeGrid.NativeProc_undock);
+            SetOverridableNativeProc(objectTree, odGrid, DreamProcNativeGrid.NativeProc_dock_blocked);
+            SetOverridableNativeProc(objectTree, odGrid, DreamProcNativeGrid.NativeProc_use_level);
+        }
 
         SetOverridableNativeProc(objectTree, objectTree.World, DreamProcNativeWorld.NativeProc_Error);
         SetOverridableNativeProc(objectTree, objectTree.World, DreamProcNativeWorld.NativeProc_Reboot);
