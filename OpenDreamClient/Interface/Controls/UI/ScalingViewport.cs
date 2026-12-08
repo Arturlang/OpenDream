@@ -57,8 +57,31 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
 
     public Vector2i MapControlClipOffset { get; set; }
     /// <summary>The map control's zoom; 0 fits the content to the control</summary>
-    public float MapZoom { get; set; }
-    public bool Letterbox { get; set; } = true;
+    public float MapZoom {
+        get => _mapZoom;
+        set {
+            if (_mapZoom == value)
+                return;
+
+            _mapZoom = value;
+            InvalidateViewport();
+        }
+    }
+
+    /// <summary>With zoom 0: true fits all of the view in the control, false fills the control and cuts the view</summary>
+    public bool Letterbox {
+        get => _letterbox;
+        set {
+            if (_letterbox == value)
+                return;
+
+            _letterbox = value;
+            InvalidateViewport();
+        }
+    }
+
+    private float _mapZoom;
+    private bool _letterbox = true;
 
     public Vector2i MapControlFullSize {
         get => _mapControlFullSize;
@@ -234,14 +257,12 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
 
     // Draw box in pixel coords to draw the viewport at.
     public UIBox2i GetDrawBox() {
-        var vpSize = _viewport?.Size ?? new Vector2i(Math.Max(ViewportSize.X, 1), Math.Max(ViewportSize.Y, 1));
+        var vpSize = new Vector2(Math.Max(ViewportSize.X, 1), Math.Max(ViewportSize.Y, 1));
         var ourSize = (Vector2)PixelSize;
 
         if (FixedStretchSize == null) {
-            var (ratioX, ratioY) = ourSize / vpSize;
-            var ratio = Math.Min(ratioX, ratioY);
-
-            var size = vpSize * ratio;
+            // Centred; a zoomed view larger than the control is cut at the control's edges
+            var size = vpSize * MapScale(ourSize);
             // Size
             var pos = (ourSize - size) / 2;
 
@@ -253,15 +274,23 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         }
     }
 
+    /// <summary>Screen pixels per map pixel: the zoom, or (zoom 0) the scale that fits or fills the control</summary>
+    private float MapScale(Vector2 ourSize) {
+        if (MapControlId == null && MapZoom > 0)
+            return MapZoom;
+
+        var ratio = ourSize / new Vector2(Math.Max(ViewportSize.X, 1), Math.Max(ViewportSize.Y, 1));
+        return MapControlId != null || Letterbox ? Math.Min(ratio.X, ratio.Y) : Math.Max(ratio.X, ratio.Y);
+    }
+
     private void RegenerateViewport() {
         DebugTools.AssertNull(_viewport);
 
-        var vpSizeBase = ViewportSize;
         var ourSize = MapControlId != null && MapControlFullSize.X > 0 && MapControlFullSize.Y > 0
             ? MapControlFullSize
             : PixelSize;
-        var (ratioX, ratioY) = ourSize / (Vector2) vpSizeBase;
-        var ratio = Math.Min(ratioX, ratioY);
+        // zoom-mode blur scales the map from its own size with bilinear sampling
+        var ratio = MapControlId == null && StretchMode == ScalingViewportStretchMode.Bilinear ? 1f : MapScale(ourSize);
         var renderScale = 1;
         switch (_renderScaleMode) {
             case ScalingViewportRenderScaleMode.CeilInt:
