@@ -1151,7 +1151,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             if (!keepTogether || keepApart) { //KEEP_TOGETHER wasn't set on our parent, or KEEP_APART
                 ProcessIconComponents(underlay, current.Position, uid, isScreen, ref tieBreaker, apartTarget, seeVis, current, groupRenderTarget: keepTogether && RendersElsewhere(underlay));
             } else {
-                current.KeepTogetherGroup ??= new();
+                current.KeepTogetherGroup ??= NewGroup();
                 ProcessIconComponents(underlay, current.Position, uid, isScreen, ref tieBreaker, current.KeepTogetherGroup, seeVis, current, keepTogether, keepApartTarget: apartTarget);
             }
         }
@@ -1182,7 +1182,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             if (!keepTogether || keepApart) { //KEEP_TOGETHER wasn't set on our parent, or KEEP_APART
                 ProcessIconComponents(overlay, current.Position, uid, isScreen, ref tieBreaker, apartTarget, seeVis, current, groupRenderTarget: keepTogether && RendersElsewhere(overlay));
             } else {
-                current.KeepTogetherGroup ??= new();
+                current.KeepTogetherGroup ??= NewGroup();
                 ProcessIconComponents(overlay, current.Position, uid, isScreen, ref tieBreaker, current.KeepTogetherGroup, seeVis, current, keepTogether, keepApartTarget: apartTarget);
             }
         }
@@ -1238,6 +1238,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         //flatten KeepTogetherGroup. Done here so we get implicit recursive iteration down the tree.
         if (current.KeepTogetherGroup?.Count > 0) {
+            RendererMetaData.GroupListsMade++;
             List<RendererMetaData> flatKeepTogetherGroup = new List<RendererMetaData>(current.KeepTogetherGroup.Count);
 
             foreach (RendererMetaData ktItem in current.KeepTogetherGroup) {
@@ -1273,6 +1274,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// the places they hold, -28 before -21 before -1, as BYOND; the others keep their places. Their tie-breakers come
     /// in this order. TGMC dresses a mob before it adds the body at -28: in list order the body hid gloves and boots.
     /// </summary>
+    private static List<RendererMetaData> NewGroup() {
+        RendererMetaData.GroupListsMade++;
+        return new();
+    }
+
     private static List<DreamIcon>? FloatLayerOrder(List<DreamIcon> icons, bool reverse) {
         // Null: list order (reversed). Most icons have no two float layers: no list is made for them.
         var floats = 0;
@@ -1371,7 +1377,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             if (keepApart) {
                 ProcessIconComponents(visIcon, current.Position, visContentEntity, isScreen, ref tieBreaker, apartTarget, seeVis, current, isVisContent: true);
             } else {
-                current.KeepTogetherGroup ??= new();
+                current.KeepTogetherGroup ??= NewGroup();
                 ProcessIconComponents(visIcon, current.Position, visContentEntity, isScreen, ref tieBreaker, current.KeepTogetherGroup, seeVis, current, keepTogether, keepApartTarget: apartTarget, isVisContent: true);
             }
         }
@@ -3010,6 +3016,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         iconMetaData.AlphaToApply = 1f;
         iconMetaData.BlendMode = BlendMode.Default;
 
+        RendererMetaData.GroupListsMade++;
         List<RendererMetaData> ktItems = new List<RendererMetaData>(iconMetaData.KeepTogetherGroup!.Count + 1) {
             iconMetaData
         };

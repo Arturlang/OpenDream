@@ -66,6 +66,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     private int _animatedLookVersion, _lookVersion;
     /// <summary>Animated looks made since start (test probe)</summary>
     public static long AnimatedLooksMade, AnimatedLookCopies;
+    /// <summary>Look changes put on (UpdateIcon) and overlay/underlay icons made for them, since start (test probe)</summary>
+    public static long IconUpdates, OverlayIconsMade;
     // The base look _animatedAppearance was copied from, and whether its filters were changed since
     private ImmutableAppearance? _animatedBase;
     private bool _animatedFilters;
@@ -1424,6 +1426,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     }
 
     private void UpdateIcon() {
+        IconUpdates++;
         DirtyTexture();
 
         if (Appearance == null) {
@@ -1463,6 +1466,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             });
         }
 
+        OverlayIconsMade += Appearance.Overlays.Length + Appearance.Underlays.Length;
         foreach (var old in Overlays)
             old.Dispose();
         Overlays.Clear();
