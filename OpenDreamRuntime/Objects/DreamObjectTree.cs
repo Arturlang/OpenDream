@@ -548,16 +548,28 @@ public sealed partial class DreamObjectTree {
         return proc;
     }
 
+    /// <summary>The json has no global proc for a native proc of this runtime: it is from another DMCompiler</summary>
+    public sealed class MissingNativeProcException(string procName) : Exception($"No global proc {procName}") {
+        public readonly string ProcName = procName;
+    }
+
+    private int GlobalNativeProcId(string name) {
+        if (!_globalProcIds.TryGetValue(name, out var id))
+            throw new MissingNativeProcException(name);
+
+        return id;
+    }
+
     internal void SetGlobalNativeProc(NativeProc.HandlerFn func) {
         var (name, defaultArgumentValues, argumentNames) = NativeProc.GetNativeInfo(func);
-        var proc = new NativeProc(_globalProcIds[name], Root, name, argumentNames, defaultArgumentValues, func, _dreamManager, _refManager, _atomManager, _dreamMapManager, _dreamResourceManager, _walkManager, this);
+        var proc = new NativeProc(GlobalNativeProcId(name), Root, name, argumentNames, defaultArgumentValues, func, _dreamManager, _refManager, _atomManager, _dreamMapManager, _dreamResourceManager, _walkManager, this);
 
         Procs[proc.Id] = proc;
     }
 
     public void SetGlobalNativeProc(Func<AsyncNativeProc.AsyncNativeProcState, Task<DreamValue>> func) {
         var (name, defaultArgumentValues, argumentNames) = NativeProc.GetNativeInfo(func);
-        var proc = new AsyncNativeProc(_globalProcIds[name], Root, name, argumentNames, defaultArgumentValues, func);
+        var proc = new AsyncNativeProc(GlobalNativeProcId(name), Root, name, argumentNames, defaultArgumentValues, func);
 
         Procs[proc.Id] = proc;
     }

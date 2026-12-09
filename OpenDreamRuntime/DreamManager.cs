@@ -371,11 +371,15 @@ public sealed partial class DreamManager {
             return false;
         }
 
-        error = string.Empty;
-
-        if (!json.Metadata.Version.Equals(OpcodeVerifier.GetOpcodesHash())) {
-            _sawmill.Error("Compiler opcode version does not match the runtime version!");
+        // Its bytecode would be read with other opcodes
+        var runtimeHash = OpcodeVerifier.GetOpcodesHash();
+        if (json.Metadata?.Version is not { } jsonHash || !jsonHash.Equals(runtimeHash)) {
+            error = $"The compiled json {fullPath} was made by another DMCompiler (opcode hash {json.Metadata?.Version ?? "none"}, " +
+                    $"this server {runtimeHash}): compile it again with the DMCompiler of this build";
+            return false;
         }
+
+        error = string.Empty;
 
         OptionalErrors = json.OptionalErrors;
 
@@ -385,7 +389,13 @@ public sealed partial class DreamManager {
 
         _refManager.Initialize();
         _objectTree.LoadJson(json);
-        DreamProcNative.SetupNativeProcs(_objectTree);
+        try {
+            DreamProcNative.SetupNativeProcs(_objectTree);
+        } catch (DreamObjectTree.MissingNativeProcException e) {
+            error = $"The compiled json {fullPath} has no proc {e.ProcName} that this server needs (made by another " +
+                    "DMCompiler): compile it again with the DMCompiler of this build";
+            return false;
+        }
         ImageConstructor = _objectTree.Image.ObjectDefinition.GetProc("New");
         _objectTree.TryGetGlobalProc("image", out ImageFactoryProc!);
 
