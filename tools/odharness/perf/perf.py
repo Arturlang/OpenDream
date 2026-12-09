@@ -81,6 +81,7 @@ def spawn_server(engine, cwd, dmb_or_json, log, params=""):
         if params:
             args += ["-params", params]
     pid = odh.spawn(args, log, cwd)
+    procs.started(pid)
     procs.remember(SERVER_KEY[engine], pid)
     return pid
 

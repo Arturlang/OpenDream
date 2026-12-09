@@ -3,12 +3,16 @@
   logcap       a server whose log passes ODH_LOG_CAP_MB is stopped (HARNESS-6)
   slots        stop all on one slot stops all of that slot (--reuse scenes too) and nothing of another (HARNESS-8)
   badjson      a missing, empty or bad opendream.json_path: one fatal line, exit code 1, no NRE (MISC-44)
-  oldjson      a json from another DMCompiler: one fatal line (compile again), exit code 1 (LOG-3)"""
+  oldjson      a json from another DMCompiler: one fatal line (compile again), exit code 1 (LOG-3)
+  zerostate    an empty or bad state file is taken as empty; a killed write keeps the old file (HARNESS-9)
+  gatecrash    gate.py: a runner that crashes or runs 0 cases is a FAIL with its reason (HARNESS-9)
+  noserver     a regress run that crashes after the server start leaves no server (HARNESS-9)"""
 import json, os, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path[1:1] = [str(HERE / "parity"), str(HERE / "regress")]
 import odh  # noqa: E402
 
 SCENE = HERE / "scenes" / "logflood"
@@ -192,8 +196,131 @@ def case_oldjson():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def case_zerostate():
+    """HARNESS-9: an empty or bad state file (odh.py and parity/procs.py) is taken as empty, and a write killed
+    midway leaves the old file whole."""
+    import pathlib
+    import procs
+    tmp = Path(tempfile.mkdtemp(prefix="odh_zerostate_"))
+    saved = odh.STATE, procs.STATE
+    real_write = pathlib.Path.write_text
+    errs = []
+    try:
+        odh.STATE, procs.STATE = tmp / "state.json", tmp / "parity_state.json"
+        for text in ("", "\0" * 26, "{ not json"):
+            for f in (odh.STATE, procs.STATE):
+                f.write_text(text)
+            try:
+                if odh.load() != {} or procs.load() != {}:
+                    errs.append(f"{text[:4]!r}: load is not empty")
+                procs.remember("od_server", 1)
+                if json.loads(procs.STATE.read_text()) != {"od_server": 1}:
+                    errs.append(f"{text[:4]!r}: remember wrote {procs.STATE.read_text()!r}")
+            except Exception as e:  # noqa: BLE001
+                errs.append(f"{text[:4]!r}: {type(e).__name__}: {e}")
+
+        def killed_write(self, *a, **k):  # the file is opened (emptied), then the run is killed
+            open(self, "w").close()
+            raise KeyboardInterrupt("killed mid-write")
+
+        for f in (odh.STATE, procs.STATE):
+            f.write_text(json.dumps({"od_server": 2}))
+        pathlib.Path.write_text = killed_write
+        for write in (lambda: odh.save({"od_server": 3}), lambda: procs.remember("od_server", 3)):
+            try:
+                write()
+            except KeyboardInterrupt:
+                pass
+        pathlib.Path.write_text = real_write
+        for name, f, load in (("odh", odh.STATE, odh.load), ("procs", procs.STATE, procs.load)):
+            try:
+                if load() != {"od_server": 2}:
+                    errs.append(f"{name} state after a killed write: {f.read_text()!r}")
+            except Exception as e:  # noqa: BLE001
+                errs.append(f"{name} after a killed write: {type(e).__name__}: {e}")
+        return "; ".join(errs) or None
+    finally:
+        pathlib.Path.write_text = real_write
+        odh.STATE, procs.STATE = saved
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def case_gatecrash():
+    """HARNESS-9: a check whose runner crashes or runs no case is a FAIL in gate.py with the reason, with or without
+    a baseline. The runners are a python that raises and one that runs 0 cases."""
+    import contextlib, io
+    import gate
+    tmp = Path(tempfile.mkdtemp(prefix="odh_gatecrash_"))
+    saved = {k: getattr(gate, k) for k in ("OUT", "STATE", "BASELINE", "run_py", "SMOKE_OUT") if hasattr(gate, k)}
+    fakes = {"crash": "print('starting'); raise RuntimeError('boom')", "none": "print('0/0 pass (0s)')"}
+    errs = []
+    try:
+        gate.OUT, gate.STATE, gate.BASELINE = tmp, tmp / "state.json", tmp / "baseline.json"
+        gate.SMOKE_OUT = tmp / "smoke"
+        for fake, code in fakes.items():
+            gate.run_py = lambda args, cwd, code=code: subprocess.run(
+                [sys.executable, "-I", "-c", code], cwd=cwd, capture_output=True, text=True)
+            for base in (False, True):
+                if base:  # a baseline with no failing case
+                    gate.BASELINE.write_text(json.dumps({n: {"fails": []} for n in gate.checks()}))
+                out = io.StringIO()
+                try:
+                    with contextlib.redirect_stdout(out):
+                        rc = gate.gate(["--checks", "regress,client,smoke,render,parity:global", "--no-build",
+                                        "--force"])
+                except Exception as e:  # noqa: BLE001
+                    errs.append(f"{fake}: gate raised {type(e).__name__}: {e}")
+                    continue
+                text = out.getvalue()
+                ok_lines = [ln.split()[1] for ln in text.splitlines() if ln.startswith("ok ")]
+                if rc != 1 or ok_lines or "gate: ok" in text:
+                    errs.append(f"{fake} (baseline {base}): rc {rc}, ok {ok_lines}")
+                elif "(runner)" not in text:
+                    errs.append(f"{fake} (baseline {base}): no reason shown")
+                gate.BASELINE.unlink(missing_ok=True)
+        return "; ".join(errs) or None
+    finally:
+        for k in ("OUT", "STATE", "BASELINE", "run_py", "SMOKE_OUT"):
+            if k in saved:
+                setattr(gate, k, saved[k])
+            elif hasattr(gate, k):
+                delattr(gate, k)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def case_noserver():
+    """HARNESS-9: no server outlives a regress run that crashes after it started the server (here the PID record
+    raises, as with a bad state file)."""
+    import procs
+    import regress
+    pids = []
+    real_spawn, real_remember = odh.spawn, procs.remember
+
+    def spawn(*a, **k):
+        pids.append(real_spawn(*a, **k))
+        return pids[-1]
+
+    def remember(key, pid):
+        raise ValueError("simulated bad state file")
+
+    odh.spawn, procs.remember = spawn, remember
+    try:
+        regress.run("od", regress.build("trimtext"))
+    except Exception:  # noqa: BLE001
+        pass
+    finally:
+        odh.spawn, procs.remember = real_spawn, real_remember
+    if not pids:
+        return "no server was started"
+    left = [p for p in pids if not wait_dead(p, 5)]
+    for p in left:
+        odh.kill(p)
+    return f"server {left} still ran after the crashed run" if left else None
+
+
 CASES = {"failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots, "badjson": case_badjson,
-         "oldjson": case_oldjson}
+         "oldjson": case_oldjson, "zerostate": case_zerostate, "gatecrash": case_gatecrash,
+         "noserver": case_noserver}
 NEED_SCENE = {"failed_play", "logcap", "oldjson"}
 
 if __name__ == "__main__":

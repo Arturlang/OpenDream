@@ -5,7 +5,7 @@
 Each cases/<name>/case.dm is built with lib.dm into its own world, run on OpenDream, and its lines are
 compared with golden/<name>.txt (the BYOND result). --golden runs BYOND first and saves its result.
 """
-import shutil, sys, time
+import atexit, shutil, sys, time
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -40,9 +40,9 @@ def run(engine, d):
         res.unlink()
     (perf.compile_od if engine == "od" else perf.compile_byond)(d, "scene.dme")
     target = d / ("scene.json" if engine == "od" else "scene.dmb")
-    perf.spawn_server(engine, d, target, d / f"server_{engine}.log")
     t0 = time.time()
     try:
+        perf.spawn_server(engine, d, target, d / f"server_{engine}.log")
         while time.time() - t0 < TIMEOUT:
             if res.exists() and "#DONE" in res.read_text("utf-8", "replace"):
                 break
@@ -56,6 +56,7 @@ def run(engine, d):
 
 
 def main(a):
+    atexit.register(procs.kill_started)  # no server outlives a crash (HARNESS-9)
     cases = [x for x in a if not x.startswith("--")] or sorted(p.name for p in (HERE / "cases").iterdir())
     (HERE / "golden").mkdir(exist_ok=True)
     failed = 0

@@ -19,7 +19,9 @@ from pathlib import Path
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 HERE = Path(__file__).resolve().parent
-OD = Path(os.environ.get("OD_ROOT", HERE.parents[1]))
+sys.path.insert(0, str(HERE))
+from probe import read_state, write_state  # noqa: E402
+OD =Path(os.environ.get("OD_ROOT", HERE.parents[1]))
 OUT = HERE / "out" / "gate"
 STATE = OUT / "state.json"
 BASELINE = OUT / "baseline.json"
@@ -82,10 +84,46 @@ def run_py(args, cwd):
                           encoding="utf-8", errors="replace")
 
 
+# A failing "case" that says the runner itself failed (exit code, crash, no result, 0 cases). It always fails the
+# gate, baseline or not, and is never accepted (HARNESS-9).
+RUNNER = "(runner) "
+
+
+def tail(r):
+    lines = [ln.strip() for ln in ((r.stderr or "") + "\n" + (r.stdout or "")).splitlines() if ln.strip()]
+    err = [ln for ln in (r.stderr or "").splitlines() if ln.strip()]
+    return (err or lines or ["no output"])[-1][:200]
+
+
+def runner_error(r, total, fails, codes=(0, 1)):
+    """{RUNNER reason} when the run is not a real result, else {}. total: cases run, None when no summary."""
+    why = []
+    if r.returncode not in codes:
+        why.append(f"exit code {r.returncode}")
+    if "Traceback (most recent call last)" in (r.stderr or "") + (r.stdout or ""):
+        why.append("crashed")
+    if total is None:
+        why.append("no summary line")
+    elif total == 0:
+        why.append("0 cases run")
+    if r.returncode and not fails and not why:
+        why.append(f"exit code {r.returncode} with no failing case")
+    return {f"{RUNNER}{', '.join(why)}: {tail(r)}"} if why else set()
+
+
+def summary(r, pattern):
+    """(passed, total) from the runner's summary line, or (None, None)"""
+    m = re.search(pattern, r.stdout or "", re.M)
+    return (int(m[1]), int(m[2])) if m else (None, None)
+
+
 # Each check: (projects it needs, extra inputs, runner returning the set of failing case names)
 def check_regress():
     r = run_py([HERE / "regress" / "regress.py"], HERE / "regress")
-    return {ln[5:].strip() for ln in r.stdout.splitlines() if ln.startswith("FAIL ")}
+    out = (r.stdout or "").splitlines()
+    fails = {ln[5:].strip() for ln in out if ln.startswith("FAIL ")}
+    fails |= {ln.strip() for ln in out if re.match(r"^\S+: (no golden|BYOND gave no result)", ln)}
+    return fails | runner_error(r, summary(r, r"^(\d+)/(\d+) pass$")[1], fails)
 
 
 def check_parity(suite):
@@ -94,14 +132,28 @@ def check_parity(suite):
     report.unlink(missing_ok=True)
     r = run_py([HERE / "parity" / "run.py", suite, "--od-only"], HERE / "parity")
     if not report.exists():
-        return {f"(no report) {r.stdout[-300:]}"}
-    return {ln[7:].strip() for ln in report.read_text("utf-8", "replace").splitlines() if ln.startswith("[fail] ")}
+        return {f"{RUNNER}no report: {tail(r)}"}
+    fails = {ln[7:].strip() for ln in report.read_text("utf-8", "replace").splitlines() if ln.startswith("[fail] ")}
+    m = re.search(r"^TOTAL\s+([\d\s]+)$", r.stdout or "", re.M)
+    total = sum(map(int, m[1].split())) if m else None
+    return fails | runner_error(r, total, fails, codes=(0,))
+
+
+SMOKE_OUT = HERE / "out" / "smoke"
 
 
 def check_smoke():
-    run_py([HERE / "smoke" / "smoke.py"], HERE / "smoke")
-    od = json.loads((HERE / "out" / "smoke" / "od.json").read_text("utf-8"))
-    by_file = HERE / "out" / "smoke" / "byond.json"
+    od_file = SMOKE_OUT / "od.json"
+    od_file.unlink(missing_ok=True)  # an old one must not stand for this run
+    r = run_py([HERE / "smoke" / "smoke.py"], HERE / "smoke")
+    try:
+        od = json.loads(od_file.read_text("utf-8"))
+    except (OSError, ValueError):
+        return {f"{RUNNER}exit code {r.returncode}, no od.json: {tail(r)}"}
+    bad = runner_error(r, len(od.get("tests", {})), {"?"})
+    if bad:
+        return bad
+    by_file = SMOKE_OUT / "byond.json"
     by = json.loads(by_file.read_text("utf-8")) if by_file.exists() else {"notices": []}
     fails = {f"test {k}" for k, v in od["tests"].items() if v["status"] == 1}
     fails |= {f"runtime {x}" for x in od["runtimes"]}
@@ -115,15 +167,16 @@ def check_smoke():
 def check_client():
     r = run_py([HERE / "regress" / "client.py"], HERE / "regress")
     fails = set()
-    for ln in r.stdout.splitlines():
+    for ln in (r.stdout or "").splitlines():
         if ln.startswith("  ") and ": " in ln:
             fails.add(ln.strip())
-    return fails
+    return fails | runner_error(r, summary(r, r"^(\d+)/(\d+) pass \(")[1], fails)
 
 
 def check_render():
     r = run_py([HERE / "parity" / "render.py", "render"], HERE / "parity")
-    return {ln.strip()[5:75].strip() for ln in r.stdout.splitlines() if ln.strip().startswith("FAIL ")}
+    fails = {ln.strip()[5:75].strip() for ln in (r.stdout or "").splitlines() if ln.strip().startswith("FAIL ")}
+    return fails | runner_error(r, summary(r, r"^\S+: (\d+)/(\d+) cells pass")[1], fails, codes=(0,))
 
 
 def checks():
@@ -160,7 +213,7 @@ def gate(a):
     if "--no-build" not in a and not build(need):
         return 125
     OUT.mkdir(parents=True, exist_ok=True)
-    state, base = load(STATE), load(BASELINE)
+    state, base = read_state(STATE), load(BASELINE)
     worse = False
     t_all = time.time()
     for n in names:
@@ -174,20 +227,24 @@ def gate(a):
             fails = runner()
             secs, note = time.time() - t0, ""
             state[n] = {"stamp": stamp, "fails": sorted(fails), "secs": secs}
-            STATE.write_text(json.dumps(state, indent=1), "utf-8")
+            write_state(STATE, state, indent=1)
+        broken = sorted(x for x in fails if x.startswith(RUNNER))
+        fails -= set(broken)
         old = set(base.get(n, {}).get("fails", fails))
         new_fail, new_pass = sorted(fails - old), sorted(old - fails)
-        worse |= bool(new_fail)
-        print(f"{'FAIL' if new_fail else 'ok  '} {n:18} {len(fails):5} failing, {len(new_fail)} new, "
-              f"{len(new_pass)} fixed  {secs:5.0f}s{note}", flush=True)
+        worse |= bool(new_fail or broken)
+        print(f"{'FAIL' if new_fail or broken else 'ok  '} {n:18} {len(fails):5} failing, {len(new_fail)} new, "
+              f"{len(new_pass) if not broken else '?'} fixed  {secs:5.0f}s{note}", flush=True)
+        for x in broken:
+            print(f"       ! {x[:300]}")
         for x in new_fail[:15]:
             print(f"       + {x[:160]}")
-        for x in new_pass[:5]:
+        for x in new_pass[:5] if not broken else []:
             print(f"       - {x[:160]}")
     if "--accept" in a:
         for n in names:
-            base[n] = {"fails": state[n]["fails"]}
-        BASELINE.write_text(json.dumps(base, indent=1), "utf-8")
+            base[n] = {"fails": [x for x in state[n]["fails"] if not x.startswith(RUNNER)]}
+        write_state(BASELINE, base, indent=1)
         print("baseline accepted")
     print(f"gate: {'NEW FAILURES' if worse else 'ok'} in {time.time() - t_all:.0f}s")
     if "--case" in a:
