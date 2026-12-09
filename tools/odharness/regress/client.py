@@ -5082,6 +5082,95 @@ def run_relaunch(case, golden):
         return [f"{case}: probe: {e}"]
     return []
 
+def run_iframestore(case, golden):
+    """BUBBER-6: tgui's chat storage (common/storage.ts) reads the storage address from the page's tgui:storagecdn
+    meta, puts a hidden iframe from it on the page and does a HEAD fetch of it. The iframe must post 'ready'
+    (IndexedDB open) and the HEAD must give 200, or the chat falls back to hubStorage ("[Storage] Falling back to
+    hubStorage"). OD emptied the meta in every page, and Chromium's Local Network Access left requests from our
+    pages to localhost with no answer. The iframe page comes from a local http server on a fixed slot port (one
+    origin, so IndexedDB carries over), with Access-Control-Allow-Origin: * as GitHub Pages sends. After .quit and a
+    new client, the values stored in IndexedDB and hubStorage must come back (costs one client start).
+    ODH_IFRAMESTORE_URL tries another address (a manual check, not for normal runs)."""
+    import http.server, threading, uuid
+
+    class Handler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(SCENES / case), **k)
+
+        def end_headers(self):
+            self.send_header("Access-Control-Allow-Origin", "*")
+            super().end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    port = 26425 + 40 * int(os.environ.get("ODH_SLOT", "0"))
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = os.environ.get("ODH_IFRAMESTORE_URL") or f"http://localhost:{port}/iframe.html"
+    p = Probe("odprobe")
+
+    def run(token):
+        (SCENES / case / "cdn.txt").write_text(f"{url}\n{token}", "utf-8")
+        odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+        p.wait_ready()
+        st, end = {}, time.time() + 8
+        while time.time() < end:
+            try:
+                st = json.loads(p.js_eval("store", "JSON.stringify(st)"))
+            except (ProbeError, ValueError):
+                st = {}
+            if st.get("head") and st.get("hubprev") and (st.get("now") or st.get("head") != "200"):
+                break
+            time.sleep(0.1)
+        print(f"  {case}: page state {st}")
+        return st
+
+    def cef_cache_dir():
+        log = OUT / "scene_od_client.log"
+        found = re.findall(r"locked CEF cache directory (\d+)", log.read_text("utf-8", "replace")) if log.exists() else []
+        return found[-1] if found else None
+
+    one, two = uuid.uuid4().hex[:8], uuid.uuid4().hex[:8]
+    fails = []
+    try:
+        st = run(one)
+        if st.get("cdn") != url:
+            return [f"{case}: the page's tgui:storagecdn meta is {st.get('cdn')!r}, the server sent {url}"]
+        if st.get("head") != "200":
+            fails.append(f"{case}: HEAD fetch of {url} gave {st.get('head')!r}, want 200")
+        if not st.get("ready"):
+            fails.append(f"{case}: the storage iframe sent no 'ready' (loads {st.get('load')}, error {st.get('err')!r})")
+        elif st.get("now") != one:
+            fails.append(f"{case}: IndexedDB in the iframe: stored {one}, read back {st.get('now')!r}")
+        if fails:
+            return fails
+        # .quit closes the client as a player does; the next client must read both values back
+        pid = scene_state().get("scene_od_client")
+        p.command(".quit")
+        end = time.time() + 15
+        while time.time() < end and pid and subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"],
+                                                           capture_output=True, text=True).stdout.count(str(pid)):
+            time.sleep(0.2)
+        dir_one = cef_cache_dir()
+        st = run(two)
+        # CEF caches are shared by all clients on the machine (first free one), so a client beside ours can take
+        # the cache of the first run
+        if dir_one != cef_cache_dir():
+            print(f"  {case}: SKIP the restart check: CEF cache {dir_one}, then {cef_cache_dir()}")
+            return fails
+        if st.get("prev") != one:
+            fails.append(f"{case}: iframe IndexedDB after a client restart: {st.get('prev')!r}, want {one}")
+        if st.get("hubprev") != one:
+            fails.append(f"{case}: hubStorage after a client restart: {st.get('hubprev')!r}, want {one}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    return fails
+
+
 def run_keynames(case, golden):
     """The key names the Any macro gives in [[*]] (scenes/tgkeys), as BYOND writes them. BYOND (recorded in
     tgkeys): "Shift", "Ctrl", "`"; the other names from BYOND's key list. OD gave "SHIFT", "CTRL", "NORTH",
@@ -6643,7 +6732,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "particlecolor": run_particlecolor, "xenofx": run_xenofx, "conqueror": run_conqueror, "debris": run_debris, "screech": run_screech, "radialblur": run_radialblur, "turfshake": run_turfshake, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim,
          "zoomnormal": run_zoomnormal, "popupplanes": run_popupplanes, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
-         "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "twoclients": run_twoclients, "dblclick": run_dblclick,
+         "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "twoclients": run_twoclients, "dblclick": run_dblclick,
          "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall,
          "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,

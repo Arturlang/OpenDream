@@ -833,8 +833,6 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: false);
         var html = reader.ReadToEnd();
         var skipStorageShim = _cfg.GetCVar(OpenDreamCVars.DisableBrowserStorageShim);
-        if (!skipStorageShim)
-            html = DisableRemoteTguiStorageCdn(html);
 
         if (html.Contains("window.__opendreamStorageShim", StringComparison.Ordinal) &&
             html.Contains("window.__opendreamGeometryShim", StringComparison.Ordinal) &&
@@ -873,21 +871,6 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         }
 
         return new MemoryStream(Encoding.UTF8.GetBytes(html));
-    }
-
-    private static string DisableRemoteTguiStorageCdn(string html) {
-        const string StorageCdnMetaPrefix = "<meta id=\"tgui:storagecdn\" content=\"";
-
-        var metaIndex = html.IndexOf(StorageCdnMetaPrefix, StringComparison.OrdinalIgnoreCase);
-        if (metaIndex < 0)
-            return html;
-
-        var valueStart = metaIndex + StorageCdnMetaPrefix.Length;
-        var valueEnd = html.IndexOf('"', valueStart);
-        if (valueEnd < 0)
-            return html;
-
-        return html[..valueStart] + html[valueEnd..];
     }
 
     public ControlBrowser(ControlDescriptor controlDescriptor, ControlWindow window)
