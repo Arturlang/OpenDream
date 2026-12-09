@@ -730,7 +730,8 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
 
     /// <summary>
     /// Blocking check for a cached file from `browse_rsc()`, on the browser's request thread.
-    /// A file sent with browse_rsc() whose data is on its way: wait up to timeoutSeconds.
+    /// A file sent with browse_rsc() whose data is on its way: wait up to timeoutSeconds, from its last part if parts
+    /// come.
     /// A file not sent yet: ask the server once and wait up to 100 ms; later asks give false at once.
     /// </summary>
     /// <param name="filename">filepath of the cached resource (eg `./foo.png`)</param>
@@ -758,7 +759,9 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
                 if (_resourceManager.UserData.Exists(actualPath))
                     return true;
 
-                var end = _activeBrowseRscRequests.Contains(filename) ? onWayEnd : askEnd;
+                // While its parts come, the wait goes on: timeoutSeconds from the last part
+                var end = _browseRscProgress.TryGetValue(filename, out var last) ? last.AddSeconds(timeoutSeconds)
+                    : _activeBrowseRscRequests.Contains(filename) ? onWayEnd : askEnd;
                 var left = end - DateTime.UtcNow;
                 if (left <= TimeSpan.Zero)
                     break;
