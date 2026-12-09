@@ -939,6 +939,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // that draws the mob's render target, at alpha 170, for the owner only: T53).
         List<NetEntity>? attachedClientImages = null;
         var overridden = false;
+        var ownAppearance = icon.Appearance;
         if ((parentIcon == null || isVisContent) && _imagesSystem.TryGetClientImages(uid, turfCoords, out attachedClientImages)) {
             foreach (NetEntity ciNetEntity in attachedClientImages) {
                 if (!_spriteQuery.TryGetComponent(_entityManager.GetEntity(ciNetEntity), out var imageSprite))
@@ -1049,6 +1050,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
             // FLOAT_PLANE with no parent floats on plane 0
             current.Plane = icon.Appearance.Plane < -10000 ? icon.Appearance.Plane + 32767 : icon.Appearance.Plane;
             current.Layer = Math.Max(0, icon.Appearance.Layer); //float layers are invalid for icons with no parent
+            // An override image floats on the atom's plane and layer (TG-8: tg's "static" humans went to plane 0)
+            if (overridden) {
+                var ownPlane = ownAppearance.Plane < -10000 ? ownAppearance.Plane + 32767 : ownAppearance.Plane;
+                if (icon.Appearance.Plane < -10000)
+                    current.Plane = ownPlane + (icon.Appearance.Plane + 32767);
+                if (icon.Appearance.Layer < 0)
+                    current.Layer = Math.Max(0, ownAppearance.Layer);
+            }
             current.MouseOpacity = icon.Appearance.MouseOpacity;
         }
 

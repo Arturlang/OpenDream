@@ -2856,6 +2856,15 @@ def run_thermals(case, golden):
     return fails
 
 
+def run_overrideimg(case, golden):
+    """TG-8 (/tg/: dead in the body, no humans seen). scenes/overrideimg (BYOND recorded, byond.png): an override
+    client image with no plane or layer (FLOAT_PLANE, FLOAT_LAYER) on a mob on plane -4 is drawn on the mob's plane
+    and layer: over the red crate under it (layer 3), yellow. OD drew it on plane 0, under tg's render plates: red."""
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0)
+    return marked_tiles(case, OUT / f"scene_{case}_od.png",
+                        {"image": ((-2, 0), (255, 255, 0)), "no image": ((2, 0), (0, 0, 255))})
+
+
 def run_rtshadow(case, golden):
     """T34 (scenes/rtshadow; BYOND recorded): an overlay with a render_target (no "*") of a KEEP_TOGETHER atom is drawn
     as if it had no parent, on plane 0, not on the parent's plane. TGMC's light shadows are such overlays (black,
@@ -7026,7 +7035,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
          "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus,
          "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
-         "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax, "visinherit": run_visinherit, "visshared": run_visshared, "thermals": run_thermals,
+         "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax, "visinherit": run_visinherit, "visshared": run_visshared, "thermals": run_thermals, "overrideimg": run_overrideimg,
          "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "bubberchat": run_bubberchat, "maptexticon": run_maptexticon, "fontcache": run_fontcache, "heightfx": run_heightfx, "ktshadow": run_ktshadow, "mugshot": run_mugshot,
          "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar,
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
