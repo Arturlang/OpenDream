@@ -226,6 +226,10 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
 
         paramsBuilder.Append($"icon-x={clickParams.IconX.ToString()};");
         paramsBuilder.Append($"icon-y={clickParams.IconY.ToString()};");
+        if (clickParams.VisX != 0) {
+            paramsBuilder.Append($"vis-x={clickParams.VisX.ToString()};");
+            paramsBuilder.Append($"vis-y={clickParams.VisY.ToString()};");
+        }
 
         string button = GetButtonParamName(clickParams.Button);
 

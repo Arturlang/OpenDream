@@ -57,8 +57,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
     public readonly ShaderInstance BlockColorInstance;
     public readonly Dictionary<Color, RendererMetaData> MouseMapLookup = new();
 
-    /// <summary>A box drawn into the last mouse map: the atom, and the matrix from mouse map pixels to the box</summary>
-    public readonly record struct MouseMapBox(EntityUid ClickUid, bool IsScreen, Matrix3x2 FromMouseMap, Box2 Area);
+    /// <summary>A box drawn into the last mouse map: the atom, and the matrix from mouse map pixels to the box.
+    /// Frame: the main icon in the box (icon-x/icon-y count from it).</summary>
+    public readonly record struct MouseMapBox(EntityUid ClickUid, bool IsScreen, Matrix3x2 FromMouseMap, Box2 Area,
+        RendererMetaData? Sprite = null, Box2 Frame = default);
 
     /// <summary>Each box drawn into the last mouse map, also those under others (the right-click menu lists them all)</summary>
     public readonly List<MouseMapBox> MouseMapBoxes = new();

@@ -1,0 +1,35 @@
+{
+  "how": "BYOND 516, scenes/visxy, left clicks posted into DreamSeeker's map (E:/ToolData/AI-tools/opendream/tgmouse/visxy_by.py); points are 1-based view pixels from the bottom-left; null: no click",
+  "points": [
+    [49, 49, "plain icon-x=17;icon-y=17;left=1;button=left;screen-loc=2:17,2:17"],
+    [114, 18, "scaled icon-x=1;icon-y=1;vis-x=2;vis-y=2;left=1;button=left;screen-loc=4:18,1:18"],
+    [175, 79, "scaled icon-x=32;icon-y=32;vis-x=63;vis-y=63;left=1;button=left;screen-loc=6:15,3:15"],
+    [140, 50, "scaled icon-x=14;icon-y=17;vis-x=28;vis-y=34;left=1;button=left;screen-loc=5:12,2:18"],
+    [113, 17, "scaled icon-x=1;icon-y=1;left=1;button=left;screen-loc=4:17,1:17"],
+    [113, 50, "scaled icon-x=1;icon-y=17;vis-x=1;vis-y=34;left=1;button=left;screen-loc=4:17,2:18"],
+    [266, 38, "shifted icon-x=2;icon-y=2;left=1;button=left;screen-loc=9:10,2:6"],
+    [295, 67, "shifted icon-x=31;icon-y=31;left=1;button=left;screen-loc=10:7,3:3"],
+    [370, 18, "turned icon-x=63;icon-y=1;vis-x=2;vis-y=2;left=1;button=left;screen-loc=12:18,1:18"],
+    [399, 79, "turned icon-x=2;icon-y=30;vis-x=31;vis-y=63;left=1;button=left;screen-loc=13:15,3:15"],
+    [385, 30, "turned icon-x=51;icon-y=16;vis-x=17;vis-y=14;left=1;button=left;screen-loc=13:1,1:30"],
+    [400, 30, "turned icon-x=51;icon-y=31;vis-x=32;vis-y=14;left=1;button=left;screen-loc=13:16,1:30"],
+    [114, 338, "mapscaled icon-x=1;icon-y=1;vis-x=2;vis-y=2;left=1;button=left;screen-loc=4:18,11:18"],
+    [175, 399, "mapscaled icon-x=32;icon-y=32;vis-x=63;vis-y=63;left=1;button=left;screen-loc=6:15,13:15"],
+    [458, 354, "visitem icon-x=2;icon-y=2;left=1;button=left;screen-loc=15:10,12:2"],
+    [487, 383, "visitem icon-x=31;icon-y=31;left=1;button=left;screen-loc=16:7,12:31"],
+    [274, 354, "big icon-x=2;icon-y=2;left=1;button=left;screen-loc=9:18,12:2"],
+    [335, 415, "big icon-x=63;icon-y=63;left=1;button=left;screen-loc=11:15,13:31"]
+  ],
+  "pixeled": [
+    [488, 37, "pixeled icon-x=8;icon-y=5;left=1;button=left;screen-loc=16:8,2:5"],
+    [517, 66, null]
+  ],
+  "kinesis": [
+    [1, 1, "catcher icon-x=1;icon-y=1;left=1;button=left;screen-loc=1:1,1:1"],
+    [16, 16, "catcher icon-x=12;icon-y=16;vis-x=16;vis-y=16;left=1;button=left;screen-loc=1:16,1:16"],
+    [608, 480, "catcher icon-x=480;icon-y=480;vis-x=608;vis-y=480;left=1;button=left;screen-loc=19:32,15:32"],
+    [304, 240, "catcher icon-x=240;icon-y=240;vis-x=304;vis-y=240;left=1;button=left;screen-loc=10:16,8:16"],
+    [100, 200, "catcher icon-x=79;icon-y=200;vis-x=100;vis-y=200;left=1;button=left;screen-loc=4:4,7:8"],
+    [40, 470, "catcher icon-x=31;icon-y=470;vis-x=40;vis-y=470;left=1;button=left;screen-loc=2:8,15:22"]
+  ]
+}
