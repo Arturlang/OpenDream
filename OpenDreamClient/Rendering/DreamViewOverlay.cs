@@ -571,6 +571,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             EntitiesInView.Clear();
             _lookupSystem.GetEntitiesIntersecting(eyeCoords.MapId, lookupBox.Scale(1.2f), EntitiesInView, MapLookupFlags);
             _visTurfContents.Clear();
+            _visTurfAdded.Clear();
+            _visTurfChunks.Clear();
             _visTurfArea = lookupBox.Scale(1.2f);
 
             // The atoms of a grid on another level's map are its children. The client's lookup did not find them
@@ -1385,32 +1387,54 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     /// <summary>The movables on a tile of another level (on the level's grid itself, not screen objects); one lookup per level and frame</summary>
     private List<EntityUid> VisTurfContents(EntityUid gridUid, Vector2i tile) {
+        var map = _xformQuery.GetComponent(gridUid).MapID;
         if (!_visTurfContents.TryGetValue(gridUid, out var byTile)) {
             byTile = new();
             _visTurfContents[gridUid] = byTile;
-            _visTurfLookup.Clear();
-            _lookupSystem.GetEntitiesIntersecting(_xformQuery.GetComponent(gridUid).MapID, _visTurfArea, _visTurfLookup, MapLookupFlags);
-            foreach (var entity in _visTurfLookup) {
-                if (!_spriteQuery.TryGetComponent(entity, out var sprite) || sprite.ScreenLocation != null)
-                    continue;
-                if (!_xformQuery.TryGetComponent(entity, out var xform) || xform.ParentUid != gridUid)
-                    continue;
+            AddVisTurfContents(map, gridUid, _visTurfArea, byTile);
+        }
 
-                var pos = xform.LocalPosition;
-                var on = new Vector2i((int)MathF.Floor(pos.X + 0.5f), (int)MathF.Floor(pos.Y + 0.5f));
-                if (!byTile.TryGetValue(on, out var list))
-                    byTile[on] = list = new();
-                list.Add(entity);
+        // A turf far from the eye (/tg/'s camera console, TG-5): look in its chunk too, once a frame.
+        // The chunk is in the grid's tiles; a ship's grid may be moved or turned on its map.
+        var gridToWorld = _transformSystem.GetWorldMatrix(gridUid);
+        if (!_visTurfArea.Contains(Vector2.Transform(new Vector2(tile.X, tile.Y), gridToWorld))) {
+            var chunk = new Vector2i((int)MathF.Floor(tile.X / (float)VisTurfChunk), (int)MathF.Floor(tile.Y / (float)VisTurfChunk));
+            if (_visTurfChunks.Add((gridUid, chunk))) {
+                var corner = chunk * VisTurfChunk;
+                var box = new Box2(corner.X - 1, corner.Y - 1, corner.X + VisTurfChunk + 1, corner.Y + VisTurfChunk + 1);
+                AddVisTurfContents(map, gridUid, gridToWorld.TransformBox(box), byTile);
             }
         }
 
         return byTile.TryGetValue(tile, out var found) ? found : NoEntities;
     }
 
+    private void AddVisTurfContents(MapId map, EntityUid gridUid, Box2 area, Dictionary<Vector2i, List<EntityUid>> byTile) {
+        _visTurfLookup.Clear();
+        _lookupSystem.GetEntitiesIntersecting(map, area, _visTurfLookup, MapLookupFlags);
+        foreach (var entity in _visTurfLookup) {
+            if (!_spriteQuery.TryGetComponent(entity, out var sprite) || sprite.ScreenLocation != null)
+                continue;
+            if (!_xformQuery.TryGetComponent(entity, out var xform) || xform.ParentUid != gridUid)
+                continue;
+            if (!_visTurfAdded.Add(entity)) // Already found by another lookup of this frame
+                continue;
+
+            var pos = xform.LocalPosition; // In the grid's tiles
+            var on = new Vector2i((int)MathF.Floor(pos.X + 0.5f), (int)MathF.Floor(pos.Y + 0.5f));
+            if (!byTile.TryGetValue(on, out var list))
+                byTile[on] = list = new();
+            list.Add(entity);
+        }
+    }
+
     private static readonly List<EntityUid> NoEntities = new();
+    private const int VisTurfChunk = 16;
     // Per frame: the entities on each tile of the levels that turfs in vis_contents came from, and the area to look in
     private readonly Dictionary<EntityUid, Dictionary<Vector2i, List<EntityUid>>> _visTurfContents = new();
     private readonly HashSet<EntityUid> _visTurfLookup = new();
+    private readonly HashSet<EntityUid> _visTurfAdded = new();
+    private readonly HashSet<(EntityUid, Vector2i)> _visTurfChunks = new();
     private Box2 _visTurfArea;
 
     /// <summary>The icon to draw for a vis_contents member. VIS_INHERIT_ICON, _ICON_STATE and _DIR need a copy that uses the parent's values.</summary>
