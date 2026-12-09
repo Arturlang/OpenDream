@@ -92,6 +92,14 @@ internal sealed partial class DreamViewOverlay {
         // The probe's framewatch and screen read the sprites as drawn: those frames are drawn
         var holdable = !ProbeSnapshotRequested && ProbeWatchFramesLeft == 0 && _baseRenderTarget != null &&
                        _baseRenderTarget.Size == viewportSize && _gameTiming.RealTime - _lastFullDraw < MaxHold;
+        // Particles or a flick: no frame is held, so no keys. The keys of 4000 /tg/ sprites cost 8% of the frame
+        // (TG-17). The next frame is drawn too (no last view to match).
+        if (!NothingMovesByItself()) {
+            _drawnView = null;
+            _lastFullDraw = _gameTiming.RealTime;
+            return false;
+        }
+
         foreach (var sprite in _spriteContainer) {
             if (!AddKey(sprite, false))
                 holdable = false;
@@ -116,6 +124,22 @@ internal sealed partial class DreamViewOverlay {
         (_drawnKeys, _frameKeys) = (_frameKeys, _drawnKeys);
         _lastFullDraw = _gameTiming.RealTime;
         return false;
+    }
+
+    private bool NothingMovesByItself() {
+        foreach (var sprite in _spriteContainer) {
+            if (sprite.Particles != null || sprite.Flick != null)
+                return false;
+            if (sprite.KeepTogetherGroup == null)
+                continue;
+
+            foreach (var member in sprite.KeepTogetherGroup) {
+                if (member.Particles != null || member.Flick != null)
+                    return false;
+            }
+        }
+
+        return true;
     }
 
     private bool SameKeys() {
