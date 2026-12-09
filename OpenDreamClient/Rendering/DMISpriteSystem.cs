@@ -44,6 +44,9 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         _mapOverlay = default!;
     }
 
+    /// <summary>Bounds of entities worked out for the visibility test, since start (test probe)</summary>
+    public static long VisibilityBounds;
+
     /// <summary>
     /// Checks if a sprite should be visible to the player<br/>
     /// Checks the appearance's invisibility, if it's inside the given AABB, and whether it's parented to another entity
@@ -52,26 +55,21 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     /// <param name="transform">The entity's transform, the parent check is skipped if this is null</param>
     /// <param name="seeInvisibility">The eye's see_invisibility var</param>
     /// <param name="worldAABB">The box visible to the viewport</param>
-    /// <summary>Bounds of entities worked out for the visibility test, since start (test probe)</summary>
-    public static long VisibilityBounds;
-
     public bool IsVisible(DMISpriteComponent sprite, TransformComponent? transform, int? seeInvisibility, Box2? worldAABB) {
+        // Only movables not inside another movable's contents (parented to the grid). Tested first: most entities in
+        // view of a /tg/ crowd are worn or carried items, and their look and bounds cost (TG-17).
+        if (transform != null && transform.ParentUid != transform.GridUid)
+            return false;
+
         var icon = sprite.Icon;
         if (icon.Appearance?.Invisibility > seeInvisibility)
             return false;
 
-        if (transform != null) {
-            if (worldAABB != null) {
-                Box2? aabb = null;
-                VisibilityBounds++;
-                icon.GetWorldAABB(_transformSystem.GetWorldPosition(transform), ref aabb);
-                if (aabb.HasValue && !worldAABB.Value.Intersects(aabb.Value))
-                    return false;
-            }
-
-            //Only render movables not inside another movable's contents (parented to the grid)
-            //TODO: Use RobustToolbox's container system/components?
-            if (transform.ParentUid != transform.GridUid)
+        if (transform != null && worldAABB != null) {
+            Box2? aabb = null;
+            VisibilityBounds++;
+            icon.GetWorldAABB(_transformSystem.GetWorldPosition(transform), ref aabb);
+            if (aabb.HasValue && !worldAABB.Value.Intersects(aabb.Value))
                 return false;
         }
 
