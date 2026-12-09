@@ -1,0 +1,3 @@
+// LOG-2: a browse() page shows icon states of a DMI the client has not loaded
+#include "skin.dmf"
+#include "scene.dm"
