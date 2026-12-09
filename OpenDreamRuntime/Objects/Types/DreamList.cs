@@ -578,25 +578,6 @@ public class DreamList : DreamObject, IDreamList {
         return _values?.Count ?? 0;
     }
 
-    public DreamList Union(DreamList other) {
-        var ownValues = (IEnumerable<DreamValue>?)_values ?? Array.Empty<DreamValue>();
-        DreamList newList = new DreamList(ObjectDefinition, ownValues.Union(other.EnumerateValues()).ToList(), null);
-        // Read the fields, not GetAssociativeValues(), which would add an empty table to a list without one
-        if (_associativeValues != null) {
-            foreach ((DreamValue key, DreamValue value) in _associativeValues) {
-                newList.SetValue(key, value);
-            }
-        }
-
-        if (other._associativeValues != null) {
-            foreach ((DreamValue key, DreamValue value) in other._associativeValues) {
-                newList.SetValue(key, value);
-            }
-        }
-
-        return newList;
-    }
-
     public override string ToString() {
         string assoc = IsAssociative ? ", assoc" : "";
         return $"/list{{len={GetLength()}{assoc}}}";
@@ -650,17 +631,47 @@ public class DreamList : DreamObject, IDreamList {
         SetValue(index, value);
     }
 
+    /// <summary>The association of key in an operand list (a /list or an /alist), not owned</summary>
+    public static bool TryGetOperandAssoc(IDreamList list, DreamValue key, out DreamValue assoc) {
+        if (list is DreamList dreamList) {
+            // Read the field, not GetAssociativeValues(), which would add an empty table to a list without one
+            if (dreamList._associativeValues != null && dreamList._associativeValues.TryGetValue(key, out assoc))
+                return true;
+        } else if (list.GetAssociativeValues().TryGetValue(key, out assoc) && !assoc.IsNull) {
+            return true;
+        }
+
+        assoc = default;
+        return false;
+    }
+
+    /// <summary>Adds an item and its association in from (null: none)</summary>
+    public void AddWithOperandAssoc(DreamValue value, IDreamList? from) {
+        AddValue(value);
+        if (from != null && value.Type != DreamValue.DreamValueType.Float && TryGetOperandAssoc(from, value, out var assoc))
+            SetValue(value, assoc);
+    }
+
+    /// <summary>L + L2 and L += L2: each item of L2 goes on the end with its association, also when it is here</summary>
+    private void AppendItems(IDreamList bList) {
+        // A copy: L += L changes the list it reads
+        foreach (var value in bList.CopyToArray())
+            AddWithOperandAssoc(value, bList);
+    }
+
+    /// <summary>L | L2 and L |= L2: the items of L2 not here, with their association</summary>
+    private void CombineItems(IDreamList bList) {
+        foreach (var value in bList.CopyToArray()) {
+            if (!ContainsValue(value))
+                AddWithOperandAssoc(value, bList);
+        }
+    }
+
     public override DreamValue OperatorAdd(DreamValue b, DMProcState state) {
         DreamList listCopy = (DreamList)CreateCopy();
 
-        if (b.TryGetValueAsDreamList(out var bList)) {
-            foreach (DreamValue value in bList.EnumerateValues()) {
-                if (bList._associativeValues?.TryGetValue(value, out var assocValue) is true) {
-                    listCopy.SetValue(value, assocValue);
-                } else {
-                    listCopy.AddValue(value);
-                }
-            }
+        if (b.TryGetValueAsIDreamList(out var bList)) {
+            listCopy.AppendItems(bList);
         } else {
             listCopy.AddValue(b);
         }
@@ -671,7 +682,7 @@ public class DreamList : DreamObject, IDreamList {
     public override DreamValue OperatorSubtract(DreamValue b, DMProcState state) {
         DreamList listCopy = (DreamList)CreateCopy();
 
-        if (b.TryGetValueAsDreamList(out var bList)) {
+        if (b.TryGetValueAsIDreamList(out var bList)) {
             foreach (DreamValue value in bList.EnumerateValues()) {
                 listCopy.RemoveValue(value);
             }
@@ -685,10 +696,10 @@ public class DreamList : DreamObject, IDreamList {
     public override DreamValue OperatorOr(DreamValue b, DMProcState state) {
         DreamList list;
 
-        if (b.TryGetValueAsDreamList(out var bList)) {  // List | List
-            list = Union(bList);
-        } else {                                        // List | x
-            list = (DreamList)CreateCopy();
+        list = (DreamList)CreateCopy();
+        if (b.TryGetValueAsIDreamList(out var bList)) {  // List | List: an item here keeps its association
+            list.CombineItems(bList);
+        } else if (!list.ContainsValue(b)) {             // List | x
             list.AddValue(b);
         }
 
@@ -696,18 +707,8 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     public override DreamValue OperatorAppend(DreamValue b) {
-        if (b.TryGetValueAsDreamList(out var bList)) {
-            var values = bList.EnumerateValues().ToList();
-            var valueCount = values.Count; // Some lists return a reference to their internal values list which could change with each loop
-            for (int i = 0; i < valueCount; i++) {
-                var value = values[i];
-                AddValue(value); // Always add the value
-                if (bList._associativeValues?.TryGetValue(value, out var assocValue) is true) { // Ensure the associated value is correct
-                    _associativeValues ??= new();
-                    _associativeValues[value] = assocValue;
-                    assocValue.IncRef();
-                }
-            }
+        if (b.TryGetValueAsIDreamList(out var bList)) {
+            AppendItems(bList);
         } else {
             AddValue(b);
         }
@@ -717,7 +718,7 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     public override DreamValue OperatorRemove(DreamValue b) {
-        if (b.TryGetValueAsDreamList(out var bList)) {
+        if (b.TryGetValueAsIDreamList(out var bList)) {
             DreamValue[] values = bList.EnumerateValues().ToArray();
 
             foreach (DreamValue value in values) {
@@ -732,16 +733,8 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     public override DreamValue OperatorCombine(DreamValue b) {
-        if (b.TryGetValueAsDreamList(out var bList)) {
-            foreach (DreamValue value in bList.EnumerateValues()) {
-                if (ContainsValue(value))
-                    continue;
-
-                if (bList._associativeValues?.TryGetValue(value, out var associatedValue) is true)
-                    SetValue(value, associatedValue);
-                else
-                    AddValue(value);
-            }
+        if (b.TryGetValueAsIDreamList(out var bList)) {
+            CombineItems(bList);
         } else if (!ContainsValue(b)) {
             AddValue(b);
         }
@@ -751,7 +744,7 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     public override DreamValue OperatorMask(DreamValue b) {
-        if (b.TryGetValueAsDreamList(out var bList)) {
+        if (b.TryGetValueAsIDreamList(out var bList)) {
             for (int i = 1; i <= GetLength(); i++) {
                 using var value = GetValue(new DreamValue(i));
 
