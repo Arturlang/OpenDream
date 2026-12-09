@@ -512,7 +512,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (!_xformQuery.TryGetComponent(eye, out var eyeTransform))
             return;
 
-        _mobSightQuery.TryGetComponent(eye, out var mobSight);
+        // sight and see_invisible are client.mob's, also when client.eye is another atom (TG-36: in tg's chameleon
+        // dummy the eye is an obj with neither, and tg's lighting objects, invisibility 20, were hidden)
+        if (!_interfaceManager.Mob.IsValid() || !_entityManager.TryGetEntity(_interfaceManager.Mob, out var sightUid) ||
+            !_mobSightQuery.TryGetComponent(sightUid.Value, out var mobSight))
+            _mobSightQuery.TryGetComponent(eye, out mobSight);
         // BYOND's default see_invisible is 0. Falling back to 127 meant "see
         // everything invisible" whenever the eye had no sight component - which is
         // what happens while inside a closet or other container - and gave the player

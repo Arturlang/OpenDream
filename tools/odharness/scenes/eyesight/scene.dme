@@ -1,0 +1,3 @@
+// mob in an obj that is client.eye: the mob's sight and see_invisible (TG-36)
+#include "skin.dmf"
+#include "scene.dm"

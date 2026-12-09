@@ -2865,6 +2865,25 @@ def run_overrideimg(case, golden):
                         {"image": ((-2, 0), (255, 255, 0)), "no image": ((2, 0), (0, 0, 255))})
 
 
+def run_eyesight(case, golden):
+    """TG-36 (/tg/ chameleon projector: full bright view). scenes/eyesight (BYOND recorded, byond.png): the mob is in
+    an obj (green) that is client.eye; BYOND uses the mob's see_invisible (25) and sight (SEE_MOBS). The obj with
+    invisibility 20 (tg's lighting objects) is seen, the one with 30 not, the mob behind the wall is seen. OD used the
+    eye's (an obj: 0, 0): floor, floor, black."""
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0)
+    return marked_tiles(case, OUT / f"scene_{case}_od.png",
+                        {"invisibility 20": ((-2, 0), (255, 255, 0)), "invisibility 30": ((-2, 2), (128, 128, 128)),
+                         "mob behind wall": ((2, 1), (0, 0, 255))})
+
+
+def run_invisimage(case, golden):
+    """TG-29 (/tg/ xenobio camera marker missing). scenes/eyesight (BYOND recorded, byond.png): a client image (no
+    override) on an obj with invisibility 60 over the client's see_invisible 25, as tg's marker image on its camera
+    eye mob. BYOND draws the image (magenta at 2,6), not the obj. OD left out the whole atom: floor."""
+    odh("scene", "eyesight", 400, 400, "--od-only", "--wait", 0)
+    return marked_tiles("eyesight", OUT / "scene_eyesight_od.png", {"image": ((-2, -2), (255, 0, 255))})
+
+
 def run_rtshadow(case, golden):
     """T34 (scenes/rtshadow; BYOND recorded): an overlay with a render_target (no "*") of a KEEP_TOGETHER atom is drawn
     as if it had no parent, on plane 0, not on the parent's plane. TGMC's light shadows are such overlays (black,
@@ -7035,7 +7054,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
          "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus,
          "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
-         "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax, "visinherit": run_visinherit, "visshared": run_visshared, "thermals": run_thermals, "overrideimg": run_overrideimg,
+         "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax, "visinherit": run_visinherit, "visshared": run_visshared, "thermals": run_thermals, "overrideimg": run_overrideimg, "eyesight": run_eyesight,
          "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "bubberchat": run_bubberchat, "maptexticon": run_maptexticon, "fontcache": run_fontcache, "heightfx": run_heightfx, "ktshadow": run_ktshadow, "mugshot": run_mugshot,
          "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar,
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
