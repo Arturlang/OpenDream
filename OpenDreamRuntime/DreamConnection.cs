@@ -719,13 +719,28 @@ public sealed partial class DreamConnection {
         Send(msg);
     }
 
+    /// <summary>In parts on the resource channels in turn (see <see cref="MsgBrowseResourceResponse"/>)</summary>
     private void SendBrowseResourceResponse(string filename, DreamResource resource) {
-        var msg = new MsgBrowseResourceResponse() {
-            Filename = filename,
-            Data = resource.ResourceData!, //honestly if this is null, something mega fucked up has happened and we should error hard
-        };
-        Send(msg);
+        var data = resource.ResourceData!;
+        var cfg = IoCManager.Resolve<Robust.Shared.Configuration.IConfigurationManager>();
+        var channels = Math.Clamp(cfg.GetCVar(OpenDreamShared.OpenDreamCVars.ResourceChannels), 0, MsgResource.MaxChannels);
+        var offset = 0;
+        do {
+            var length = Math.Min(MsgBrowseResourceResponse.PartSize, data.Length - offset);
+            var msg = new MsgBrowseResourceResponse {
+                Filename = filename,
+                Offset = offset,
+                Total = data.Length,
+                Data = offset == 0 && length == data.Length ? data : data.AsSpan(offset, length).ToArray(),
+                Channel = channels > 0 ? 1 + (int)(_nextBrowseChannel++ % (uint)channels) : 0
+            };
+
+            Send(msg);
+            offset += length;
+        } while (offset < data.Length);
     }
+
+    private uint _nextBrowseChannel;
 
     public void HandleBrowseResourceRequest(string filename) {
         filename = NormalizeBrowseRscFilename(filename);
