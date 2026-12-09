@@ -1156,6 +1156,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             }
         }
 
+        FloatLayerOrderDone(underlayOrder);
         ProcessVisContents(icon, current, isScreen, ref tieBreaker, result, apartTarget, seeVis, keepTogether, true);
 
         tieBreaker++;
@@ -1187,6 +1188,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             }
         }
 
+        FloatLayerOrderDone(overlayOrder);
         //client images act as either an overlay or replace the main icon
         //notably they cannot be applied to overlays, so don't check for them if this is an under/overlay
         //note also that we use turfCoords and not current.Position because we want world-coordinates, not screen coordinates. This is only used for turfs.
@@ -1290,29 +1292,59 @@ internal sealed partial class DreamViewOverlay : Overlay {
         return null;
     }
 
+    // Order lists are lent for one overlay loop (FloatLayerOrderDone gives them back): a /tg/ human made 4 lists a
+    // frame, and their garbage took the GC to about half of the main thread (TG-17)
+    private static readonly Stack<List<DreamIcon>> FloatOrderPool = new();
+    private static readonly List<int> FloatSlots = new();
+    private static readonly List<DreamIcon> FloatSorted = new();
+
+    private static void FloatLayerOrderDone(List<DreamIcon>? ordered) {
+        if (ordered == null)
+            return;
+
+        ordered.Clear();
+        FloatOrderPool.Push(ordered);
+    }
+
     private static List<DreamIcon> InFloatLayerOrder(List<DreamIcon> icons, bool reverse) {
-        FloatOrderLists++;
-        var ordered = new List<DreamIcon>(icons.Count);
+        List<DreamIcon> ordered;
+        if (FloatOrderPool.Count > 0) {
+            ordered = FloatOrderPool.Pop();
+        } else {
+            FloatOrderLists++;
+            ordered = new List<DreamIcon>(icons.Count);
+        }
+
         for (var i = 0; i < icons.Count; i++)
             ordered.Add(icons[reverse ? icons.Count - 1 - i : i]);
 
-        static bool IsFloat(DreamIcon i) => i.Appearance is { Layer: < 0 };
-
-        var slots = new List<int>();
+        FloatSlots.Clear();
+        FloatSorted.Clear();
         for (var i = 0; i < ordered.Count; i++) {
-            if (IsFloat(ordered[i]))
-                slots.Add(i);
+            if (ordered[i].Appearance is { Layer: < 0 }) {
+                FloatSlots.Add(i);
+                FloatSorted.Add(ordered[i]);
+            }
         }
 
-        if (slots.Count < 2)
+        if (FloatSlots.Count < 2)
             return ordered;
 
-        var floats = slots.Select(i => ordered[i]).ToList();
-        // Stable: equal layers keep list order
-        var sorted = floats.Select((icon, index) => (icon, index))
-            .OrderBy(x => x.icon.Appearance!.Layer).ThenBy(x => x.index).Select(x => x.icon).ToList();
-        for (var i = 0; i < slots.Count; i++)
-            ordered[slots[i]] = sorted[i];
+        // Insertion sort by layer: stable, equal layers keep list order
+        for (var i = 1; i < FloatSorted.Count; i++) {
+            var icon = FloatSorted[i];
+            var layer = icon.Appearance!.Layer;
+            var j = i - 1;
+            while (j >= 0 && FloatSorted[j].Appearance!.Layer > layer) {
+                FloatSorted[j + 1] = FloatSorted[j];
+                j--;
+            }
+
+            FloatSorted[j + 1] = icon;
+        }
+
+        for (var i = 0; i < FloatSlots.Count; i++)
+            ordered[FloatSlots[i]] = FloatSorted[i];
         return ordered;
     }
 
