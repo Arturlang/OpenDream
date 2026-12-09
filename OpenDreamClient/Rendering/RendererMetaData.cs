@@ -86,8 +86,28 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         Reset();
     }
 
+    // Keep-together member lists are lent, not made each frame (TG-17: 3 lists a /tg/ human a frame fed the GC)
+    private static readonly Stack<List<RendererMetaData>> GroupPool = new();
+
     /// <summary>Keep-together member lists made since start (test probe)</summary>
     public static long GroupListsMade;
+
+    public static List<RendererMetaData> RentGroup() {
+        if (GroupPool.Count > 0)
+            return GroupPool.Pop();
+
+        GroupListsMade++;
+        return new List<RendererMetaData>();
+    }
+
+    /// <summary>Gives a list back; the caller must hold no other reference to it</summary>
+    public static void ReturnGroup(List<RendererMetaData>? list) {
+        if (list == null)
+            return;
+
+        list.Clear();
+        GroupPool.Push(list);
+    }
 
     public void Reset() {
         MainIcon = null;
@@ -110,6 +130,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         TransformToApply = Matrix3x2.Identity;
         RenderSource = "";
         RenderTarget = "";
+        ReturnGroup(KeepTogetherGroup);
         KeepTogetherGroup = null; //don't actually need to allocate this 90% of the time
         AppearanceFlags = AppearanceFlags.None;
         BlendMode = BlendMode.Default;
