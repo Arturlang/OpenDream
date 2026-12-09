@@ -5,6 +5,7 @@ using OpenDreamShared.Dream;
 using OpenDreamShared.Resources;
 using Robust.Client.Graphics;
 using Robust.Shared.Timing;
+using System.Globalization;
 using System.Linq;
 using OpenDreamClient.Interface;
 
@@ -668,11 +669,38 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         var oldBase = _appearance!;
         var newBase = updated.ToMutable();
 
-        for (var i = 0; i < _appearanceAnimations!.Count; i++) {
+        // A filter's animate() owns that one filter: the base keeps its start, the rest of the list is the update's.
+        // The whole list was held, so a filter taken out stayed for the whole loop (TG-10).
+        foreach (var animation in _appearanceAnimations!) {
+            if ((animation.Vars & AnimatedVars.Filters) == 0 || FilterKey(animation.Tag) is not { } key)
+                continue;
+            var u = FilterIndex(updated.Filters, key);
+            var o = FilterIndex(oldBase.Filters, key);
+            if (u >= 0 && o >= 0)
+                newBase.Filters[u] = oldBase.Filters[o];
+        }
+
+        List<int>? gone = null;
+        for (var i = 0; i < _appearanceAnimations.Count; i++) {
             var animation = _appearanceAnimations[i];
+            var filterKey = (animation.Vars & AnimatedVars.Filters) != 0 ? FilterKey(animation.Tag) : null;
+            var vars = filterKey != null ? animation.Vars & ~AnimatedVars.Filters : animation.Vars;
+            int u = -1, e = -1;
+            if (filterKey != null) {
+                u = FilterIndex(updated.Filters, filterKey);
+                e = FilterIndex(animation.EndAppearance.Filters, filterKey);
+                if (u < 0 || e < 0) { // The filter is gone: so is its animation
+                    gone ??= new();
+                    gone.Add(i);
+                    continue;
+                }
+            }
+
             // An animated var the server has at another value than the sequence's end was set after the animate()
             if (animation.LastInSequence) {
-                var setAfter = DiffVars(updated, animation.EndAppearance) & animation.Vars;
+                var setAfter = DiffVars(updated, animation.EndAppearance) & vars;
+                if (filterKey != null && !DreamFilter.SameValues(updated.Filters[u], animation.EndAppearance.Filters[e]))
+                    setAfter |= AnimatedVars.Filters;
                 if (setAfter != AnimatedVars.None) {
                     _setAfterAnimate |= setAfter;
                     _setAfterAppearance = updated;
@@ -680,15 +708,42 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             }
 
             var target = updated.ToMutable();
-            CopyVars(animation.Vars, animation.EndAppearance, target);
-            CopyVars(animation.Vars, oldBase, newBase);
+            CopyVars(vars, animation.EndAppearance, target);
+            if (filterKey != null) {
+                target.Filters.Clear();
+                target.Filters.AddRange(newBase.Filters);
+                target.Filters[u] = animation.EndAppearance.Filters[e];
+            }
+
+            CopyVars(vars, oldBase, newBase);
 
             _appearanceAnimations[i] = animation.WithEnd(new ImmutableAppearance(target, null));
+        }
+
+        if (gone != null) {
+            for (var g = gone.Count - 1; g >= 0; g--)
+                _appearanceAnimations.RemoveAt(gone[g]);
         }
 
         _lookVersion++;
 
         return new ImmutableAppearance(newBase, null);
+    }
+
+    /// <summary>The filter a filter's animate() runs on (its tag from the server: name, else index), or null</summary>
+    private static string? FilterKey(string? tag) =>
+        tag != null && tag.StartsWith("\u0001filter ", StringComparison.Ordinal) ? tag.Substring(8) : null;
+
+    private static int FilterIndex(DreamFilter[] filters, string key) {
+        for (var i = 0; i < filters.Length; i++) {
+            if (filters[i].FilterName == key)
+                return i;
+        }
+
+        if (int.TryParse(key, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) && index >= 0 &&
+            index < filters.Length && filters[index].FilterName == null)
+            return index;
+        return -1;
     }
 
     /// <summary>
@@ -1294,14 +1349,23 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                     (animation.Flags & AnimationFlags.AnimationLinearTransform) != 0, _animatedAppearance.Transform);
             }
 
-            // animate() of a filter: each filter goes from its start to its end vars
+            // animate() of a filter: each filter goes from its start to its end vars. Only the ones that change, so
+            // two filter animations of one atom both show.
             if ((vars & AnimatedVars.Filters) != 0) {
                 var from = _appearance.Filters;
                 var to = endAppearance.Filters;
+                if (!filtersTouched || from.Length != to.Length) {
+                    _animatedAppearance.Filters.Clear();
+                    _animatedAppearance.Filters.AddRange(from.Length == to.Length ? from : to);
+                }
+
                 filtersTouched = true;
-                _animatedAppearance.Filters.Clear();
-                for (var f = 0; f < to.Length; f++)
-                    _animatedAppearance.Filters.Add(from.Length == to.Length ? DreamFilter.Interpolate(from[f], to[f], factor) : to[f]);
+                if (from.Length == to.Length && _animatedAppearance.Filters.Count == to.Length) {
+                    for (var f = 0; f < to.Length; f++) {
+                        if (!DreamFilter.SameValues(from[f], to[f]))
+                            _animatedAppearance.Filters[f] = DreamFilter.Interpolate(from[f], to[f], factor);
+                    }
+                }
             }
 
             if (timeFactor >= 1f) {

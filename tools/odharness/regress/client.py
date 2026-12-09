@@ -6822,6 +6822,28 @@ def run_filteranim(case, golden):
     return fails
 
 
+def run_filterremove(case, golden):
+    """TG-10 (/tg/ grav gen filter stays; scenes/filterremove). A filter with a loop = -1 animate() is taken out by
+    filters = a list without it (tg remove_filter) at 3 s: "grav" must have no filter, "keep" only its green outline;
+    at 4 s "keep" gets a blue outline (filters = null, then a new list). BYOND shot byond.png. OD kept the animated
+    list: the red outline stayed and the blue never came."""
+    p = Probe("odprobe", timeout=30)
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    p.wait_ready()
+    last = {}
+    t0 = time.time()
+    while time.time() - t0 < 9:
+        for s in p.screen()["sprites"]:
+            if s.get("name") in ("grav", "keep"):
+                last[s["name"]] = s.get("filters")
+        if "grav" in last and last["grav"] is None and "(0, 0, 1, 1)" in (last.get("keep") or "") and \
+                (last.get("keep") or "").count("outline") == 1:
+            return []
+        time.sleep(0.05)
+    return [f"{case}: after the removal grav filters {last.get('grav')!r}, keep {last.get('keep')!r} "
+            f"(want none, one blue outline)"]
+
+
 SOUND_START_FRAMES = 6  # message to sound start, 3-4 on a quiet machine; 100 ms at 60 fps
 
 
@@ -7172,7 +7194,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "dblclick": run_dblclick,
          "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload,
-         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud,
+         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
