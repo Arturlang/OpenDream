@@ -1,0 +1,3 @@
+// BUBBER-6: tgui's iframe storage (hidden iframe + HEAD fetch) from a browse() page
+#include "skin.dmf"
+#include "scene.dm"

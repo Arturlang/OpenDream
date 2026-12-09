@@ -1,0 +1,35 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<script>
+// Same steps as tgui's storage iframe (tgui/public/iframe.html): IndexedDB, then 'ready' to the parent.
+var dbPromise = (async function() {
+  if (document.requestStorageAccess) {
+    try {
+      if (!(await document.hasStorageAccess()))
+        await document.requestStorageAccess({ all: true });
+    } catch (e) {}
+  }
+  return new Promise(function(resolve, reject) {
+    var req = indexedDB.open('tgui', 1);
+    req.onupgradeneeded = function() { req.result.createObjectStore('storage'); };
+    req.onsuccess = function() { resolve(req.result); };
+    req.onerror = function() { reject(req.error); };
+  });
+})();
+function store(mode) {
+  return dbPromise.then(function(db) { return db.transaction('storage', mode).objectStore('storage'); });
+}
+window.addEventListener('message', function(ev) {
+  var d = ev.data;
+  if (d.type === 'get') {
+    store('readonly').then(function(s) {
+      var r = s.get(d.key);
+      r.onsuccess = function() { ev.source.postMessage({ key: d.key, value: r.result }, '*'); };
+    });
+  } else if (d.type === 'set') {
+    store('readwrite').then(function(s) { s.put(d.value, d.key); });
+  }
+});
+dbPromise.then(function() { window.parent.postMessage('ready', '*'); },
+  function(e) { window.parent.postMessage({ key: 'iframe-error', value: String(e) }, '*'); });
+</script></head></html>

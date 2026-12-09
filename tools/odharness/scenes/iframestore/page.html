@@ -1,0 +1,51 @@
+<html><head><meta charset="utf-8">
+<meta id="tgui:storagecdn" content="[CDN]">
+<style>html,body{margin:0;height:100%;background:#2266aa;}</style>
+<script>
+// tgui's StorageProxy (common/storage.ts): a hidden iframe from the storage CDN (tgui.html's meta tag, read as
+// tgui-setup/helpers.js does) must post 'ready' in 5 s, and a HEAD fetch of it must give 200. The test reads window.st.
+var CDN = document.getElementById('tgui:storagecdn').getAttribute('content'), TOKEN = "[TOKEN]";
+var st = { cdn: CDN, load: 0, ready: 0, head: "", prev: "", now: "", err: "", hub: typeof window.hubStorage };
+function ask(win, key) {
+  return new Promise(function(resolve) {
+    function on(ev) {
+      if (ev.source === win && ev.data && ev.data.key === key) {
+        window.removeEventListener('message', on);
+        resolve(ev.data.value);
+      }
+    }
+    window.addEventListener('message', on);
+    win.postMessage({ type: 'get', key: key }, '*');
+  });
+}
+window.addEventListener('load', function() {
+  var f = document.createElement('iframe');
+  f.style.display = 'none';
+  f.allow = 'storage-access';
+  f.src = CDN;
+  f.onload = function() { st.load++; };
+  window.addEventListener('message', function(ev) {
+    if (ev.source !== f.contentWindow)
+      return;
+    if (ev.data && ev.data.key === 'iframe-error')
+      st.err = String(ev.data.value);
+    if (ev.data !== 'ready')
+      return;
+    st.ready = 1;
+    var w = f.contentWindow;
+    ask(w, 'odtest').then(function(v) {
+      st.prev = v === undefined ? "none" : String(v);
+      w.postMessage({ type: 'set', key: 'odtest', value: TOKEN }, '*');
+      return ask(w, 'odtest');
+    }).then(function(v) { st.now = String(v); });
+  });
+  if (window.hubStorage)
+    hubStorage.getItem('odtest').then(function(v) {
+      st.hubprev = v === null ? "none" : String(v);
+      hubStorage.setItem('odtest', TOKEN);
+    });
+  fetch(CDN, { method: 'HEAD' }).then(function(r) { st.head = String(r.status); },
+    function(e) { st.head = "error " + e; });
+  document.body.appendChild(f);
+});
+</script></head><body></body></html>

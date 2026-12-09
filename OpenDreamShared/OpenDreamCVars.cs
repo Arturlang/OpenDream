@@ -47,8 +47,8 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.rsc_cache", "RscCache", CVar.CLIENTONLY);
 
     /// <summary>
-    /// Skips the browser storage shim and leaves TGUI's own storage CDN reference intact.
-    /// Diagnostic toggle: the shim replaces TGUI's storage backend, so it is the first thing
+    /// Skips the browser storage shim (window.hubStorage).
+    /// Diagnostic toggle: the shim gives TGUI's fallback storage backend, so it is the first thing
     /// to rule out when TGUI dies with a bare "Script error." that master does not produce.
     /// </summary>
     public static readonly CVarDef<bool> DisableBrowserStorageShim =
