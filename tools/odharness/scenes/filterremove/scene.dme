@@ -1,0 +1,3 @@
+// TG-10: a filter removed while its animation loops (case "filterremove")
+#include "skin.dmf"
+#include "scene.dm"
