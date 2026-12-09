@@ -25,6 +25,7 @@ namespace OpenDreamRuntime;
 
 public sealed partial class DreamManager {
     public DreamObjectWorld WorldInstance { get; set; } = default!;
+    private DreamProc? _worldTick;
     public Exception? LastDMException { get; set; }
 
     public event EventHandler<Exception>? OnException;
@@ -298,6 +299,12 @@ public sealed partial class DreamManager {
             using (Profiler.BeginZone("DM Execution", color: (uint)Color.LightPink.ToArgb()))
                 _procScheduler.Process();
 
+            // As BYOND: after the sleeping procs, before the map goes out; a sleep does not hold the tick
+            if (_worldTick != null && Initialized && !WorldInstance.Deleted) {
+                using (Profiler.BeginZone("world.Tick", color: (uint)Color.LightPink.ToArgb()))
+                    DreamThread.Run(_worldTick, WorldInstance, null).Dispose();
+            }
+
             if (!Initialized || WorldInstance.Deleted) {
                 foreach (var connection in _connections.Values)
                     connection.FlushBatch();
@@ -384,6 +391,9 @@ public sealed partial class DreamManager {
 
         _dreamMapManager.Initialize();
         WorldInstance = new DreamObjectWorld(_objectTree.World.ObjectDefinition);
+        // Null when the game does not override it: an empty Tick() costs nothing
+        var tick = WorldInstance.GetProc("Tick");
+        _worldTick = tick is DMProc {Bytecode.Length: 0} ? null : tick;
 
         // world.name not set by the game is the name of the .dme, as in BYOND 516 (PARITY-12). The compiler names
         // the json after the .dme.
