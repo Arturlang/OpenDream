@@ -881,7 +881,8 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     protected override Control CreateUIElement() {
         _panel = new PanelContainer {
             Children = {
-                (_webView = new WebViewControl {AlwaysActive = true})
+                // Opaque white as WebView2's default: a page with color-scheme dark then gets its dark canvas
+                (_webView = new WebViewControl {PageBackground = Color.White, AlwaysActive = true})
             }
         };
         _panel.AddChild(new FrameWatchControl(this, _webView));

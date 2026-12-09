@@ -5171,6 +5171,63 @@ def run_iframestore(case, golden):
     return fails
 
 
+def run_playerpanel(case, golden):
+    """TG-6: admin player panels as raw browse() HTML (scenes/playerpanel). /tg/'s Player Panel sets no colours:
+    black on white. Bubberstation's Show Player Panel asks for color-scheme "light dark": with a dark OS theme,
+    light text on a dark page. OD drew that page white on white (see below). The second check only tests
+    something with a dark Windows app theme (it prints "dark theme")."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    expr = ("(function(){function c(e){var s=getComputedStyle(e);return s.color+'/'+s.backgroundColor}"
+            "return JSON.stringify({body:c(document.body),title:c(document.getElementById('title')),"
+            "row:c(document.getElementById('search1')),input:c(document.getElementById('filter')),"
+            "root:getComputedStyle(document.documentElement).colorScheme,"
+            "dark:matchMedia('(prefers-color-scheme: dark)').matches,mode:document.compatMode})})()")
+    st = {}
+    try:
+        p.wait_ready()
+        end = time.time() + 8
+        while time.time() < end and not st:
+            try:
+                st = json.loads(p.js_eval("players", expr))
+            except (ProbeError, ValueError):
+                time.sleep(0.2)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    print(f"  {case}: {st}")
+    if not st:
+        return [f"{case}: no answer from the players page"]
+    fails = []
+    for k in ("body", "title", "row"):
+        color = st[k].split("/")[0]
+        if color != "rgb(0, 0, 0)":
+            fails.append(f"{case}: {k} text colour {color}, want the default black (rgb(0, 0, 0))")
+    if st["input"].split("/")[1] not in ("rgb(255, 255, 255)", "rgba(0, 0, 0, 0)"):
+        fails.append(f"{case}: search box {st['input']}, want a light box")
+    # Bubberstation's Show Player Panel asks for color-scheme "light dark": with a dark OS theme Chromium gives light
+    # text on a dark canvas. OD's browsers had a transparent background, where Chromium paints no dark canvas: the
+    # white panel behind showed, white on white. Text and page background must differ.
+    from PIL import Image
+    try:
+        text = p.js_eval("opts", "getComputedStyle(document.body).color")
+        pop = next(x for x in p.popups() if x["name"] == "opts")
+        dump = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / slot_name("odprobe") / "framedump"
+        p.framedump(3, 3)
+        newest = max(dump.glob("*.png"), key=lambda f: f.stat().st_mtime)
+    except (ProbeError, StopIteration) as e:
+        return fails + [f"{case}: opts popup: {e}"]
+    x, y, w, h = (int(float(pop[k])) for k in ("x", "y", "w", "h"))
+    im = Image.open(newest).convert("L").crop((x + 4, y + h // 3, x + w - 4, y + h - 4))
+    hist = im.histogram()
+    bg = max(range(256), key=lambda v: hist[v])  # the most common shade: the page background
+    rgb = [int(v) for v in re.findall(r"\d+", text)[:3]]
+    lum = (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) // 1000 if len(rgb) == 3 else -1
+    print(f"  {case}: opts text {text} (lum {lum}), page background shade {bg}, dark theme {st['dark']}")
+    if abs(lum - bg) < 100:
+        fails.append(f"{case}: Show Player Panel text {text} on a page of shade {bg}: no contrast")
+    return fails
+
+
 def run_keynames(case, golden):
     """The key names the Any macro gives in [[*]] (scenes/tgkeys), as BYOND writes them. BYOND (recorded in
     tgkeys): "Shift", "Ctrl", "`"; the other names from BYOND's key list. OD gave "SHIFT", "CTRL", "NORTH",
@@ -6732,7 +6789,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "particlecolor": run_particlecolor, "xenofx": run_xenofx, "conqueror": run_conqueror, "debris": run_debris, "screech": run_screech, "radialblur": run_radialblur, "turfshake": run_turfshake, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim,
          "zoomnormal": run_zoomnormal, "popupplanes": run_popupplanes, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
-         "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "twoclients": run_twoclients, "dblclick": run_dblclick,
+         "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "dblclick": run_dblclick,
          "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall,
          "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
