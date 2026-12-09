@@ -193,6 +193,13 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<int> CompactHeapAfter =
         CVarDef.Create("opendream.compact_heap_after", 0, CVar.SERVERONLY);
 
+    /// <summary>
+    /// Server: a file to write a line each tick to: ms of the parts of the tick, GC counts and pause, bytes
+    /// allocated. Empty: off. For measurements.
+    /// </summary>
+    public static readonly CVarDef<string> TickLog =
+        CVarDef.Create("opendream.tick_log", string.Empty, CVar.SERVERONLY);
+
     public static readonly CVarDef<bool> AlwaysShowExceptions =
         CVarDef.Create("opendream.always_show_exceptions", false, CVar.SERVERONLY);
 

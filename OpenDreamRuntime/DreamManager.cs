@@ -86,6 +86,7 @@ public sealed partial class DreamManager {
     }
 
     private bool _compactHeapDone;
+    private readonly TickLog _tickLog = new();
     private readonly long _startTicks = Environment.TickCount64;
 
     public void StartWorld() {
@@ -291,13 +292,17 @@ public sealed partial class DreamManager {
 
         MaybeCompactHeap();
         LogEntityCensus();
+        _tickLog.Open(_config.GetCVar(OpenDreamCVars.TickLog));
+        _tickLog.Begin();
         _dreamResourceManager.UpdatePreloads();
+        _tickLog.Part("preload");
 
         using (Profiler.BeginZone("Tick", color: (uint)Color.OrangeRed.ToArgb())) {
             CurrentTickStart = System.Diagnostics.Stopwatch.GetTimestamp();
 
             using (Profiler.BeginZone("DM Execution", color: (uint)Color.LightPink.ToArgb()))
                 _procScheduler.Process();
+            _tickLog.Part("dm");
 
             // As BYOND: after the sleeping procs, before the map goes out; a sleep does not hold the tick
             if (_worldTick != null && Initialized && !WorldInstance.Deleted) {
@@ -318,6 +323,8 @@ public sealed partial class DreamManager {
                 _dreamMapManager.UpdateTiles();
             }
 
+            _tickLog.Part("map");
+
             using (Profiler.BeginZone("ByondApi Thread Syncs & Temp Refs"))
                 ByondApi.ByondApi.Update();
 
@@ -331,10 +338,17 @@ public sealed partial class DreamManager {
                 visTurfView.PlaceViewPoints(); // not in the unit test world
             if (_entityManager.EntitySysManager.TryGetEntitySystem<Rendering.ServerClientImagesSystem>(out var clientImages))
                 clientImages.Flush();
+            _tickLog.Part("misc");
             foreach (var connection in _connections.Values)
                 connection.FlushBatch();
+            _tickLog.Part("flush");
 
             WorldInstance.RecordTickUsage(WorldInstance.TickUsage);
+        }
+
+        if (_tickLog.On) {
+            _tickLog.Note("clients", _connections.Count);
+            _tickLog.End();
         }
 
         Profiler.EmitFrameMark();
