@@ -1,0 +1,9 @@
+called	1
+usr	null
+calls_in_10_ticks	10
+ticks_since_last_call	1x10
+order	T0 S1 T1 S2 T2 S3 T3
+tick_usage_after_40	40 or more
+sleeping_tick_time	10
+sleeping_tick_calls	10
+sleeping_tick_ends	3

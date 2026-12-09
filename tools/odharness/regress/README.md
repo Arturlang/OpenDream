@@ -42,6 +42,7 @@ seconds per case.
 | `filter_cache` | TG-2: tg keeps filter objects in filter_cache and sets `atom.filters = filter_cache` after each add_filter/remove_filter. OD released each filter object of the list after copying it, so after a few changes only the newest filter was left: the lighting plate lost its emissive mask and cut-down, and the /tg/ preferences preview was black. |
 | `hitbox_bounds` | TGMC tank hitbox (bound_x/y -32, 96x96, forceMove). Its locs and the turfs that list it ignored bound_x/bound_y: it took the 3x3 north-east of its loc, so it blocked the wrong tiles; bounds() listed it twice. |
 | `filters_list_reuse` | TG-4: tg's add_filter() sets `filters = filter_cache` (kept filter objects) after each change. OD let go of a ref to each object it read from the list, so they were deleted and the next set lost them (tg lighting plate kept one filter of three: space black). |
+| `world_tick` | TG-23: OD never called `world/Tick()`. /tg/ sets `GLOB.last_maptick_time` there; it stayed 0, so move loops were timed in the past and a drift's first step came in the same tick as the player's (a diagonal drift jumped). BYOND: one call a tick, after the procs woken in that tick (tick_usage counts them), usr null; a sleeping Tick() does not hold the tick and is called again the next tick. Golden needs `ODH_BY_PORT` on slots 3-5. |
 
 A case folder may hold its own `scene.dme` (when the include order matters) and more `.dm` files.
 
