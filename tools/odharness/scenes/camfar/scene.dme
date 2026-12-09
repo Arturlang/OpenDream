@@ -1,0 +1,3 @@
+// TG-5: turfs far from the player in a screen object's vis_contents, on a second map control
+#include "skin.dmf"
+#include "scene.dm"

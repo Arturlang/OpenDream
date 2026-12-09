@@ -1505,7 +1505,10 @@ public sealed class DreamVisContentsList : DreamList {
             var ownerZ = OwnerZ;
             (_turfLinks ??= new())[turf] = ownerZ;
             (turf.VisHolders ??= new()).Add(this);
-            EntityManager.System<VisTurfViewSystem>().AddLink(ownerZ, turf.Z);
+            var visTurfView = EntityManager.System<VisTurfViewSystem>();
+            visTurfView.AddLink(ownerZ, turf.Z);
+            // The view points read the turf's place when placed, so a moved turf (shuttle) is followed
+            visTurfView.AddHolderTurf(_owner, turf);
         } else {
             // BYOND 516 adds nothing and gives no error for null, an area, text, a number, a type, a file, an
             // icon or a datum. (It does keep an /image or /mutable_appearance; OD does not yet.) PARITY-7
@@ -1570,7 +1573,9 @@ public sealed class DreamVisContentsList : DreamList {
         if (atom is DreamObjectMovable movable)
             _pvsOverrideSystem?.RemoveGlobalOverride(movable.Entity);
         else if (atom is DreamObjectTurf turf && _turfLinks != null && _turfLinks.Remove(turf, out var fromZ)) {
-            EntityManager.System<VisTurfViewSystem>().RemoveLink(fromZ, turf.Z);
+            var visTurfView = EntityManager.System<VisTurfViewSystem>();
+            visTurfView.RemoveLink(fromZ, turf.Z);
+            visTurfView.RemoveHolderTurf(_owner, turf);
             turf.VisHolders?.Remove(this);
         }
     }

@@ -4825,6 +4825,42 @@ def run_charpreview(case, golden):
     return [f"{case}: pixels (point: got, want) {bad}"]
 
 
+def run_camfar(case, golden):
+    """TG-5 (/tg/ camera console shows the turfs only). scenes/camfar: a screen object on the map control "cam" has
+    5x5 turfs 67 tiles from the player in its vis_contents (as tg's camera console), a red crate and a blue mob on
+    two of them. BYOND draws the turfs with what is on them (byond.png). OD sent only the turfs' map: the crate
+    and the mob were outside the client's PVS, so the map showed bare floor."""
+    p = Probe("odprobe")
+    odh("scene", case, 496, 280, "--od-only", "--wait", 0, "--cvar", p.cvar)
+
+    def counts(im):
+        # Only the cam map has red or blue
+        px = im.load()
+        red = blue = 0
+        for x in range(0, im.width, 2):
+            for y in range(0, im.height, 2):
+                r, g, b = px[x, y]
+                red += r > 180 and g < 80 and b < 80
+                blue += b > 180 and r < 80 and g < 100
+        return red, blue
+
+    got = (0, 0)
+    end = time.time() + 10
+    try:
+        p.wait_ready()
+        from PIL import Image
+        while time.time() < end:
+            p.framedump(1, 1)
+            frames = sorted((p.dir / "framedump").glob("*.png"))
+            got = counts(Image.open(frames[-1]).convert("RGB"))
+            if got[0] > 100 and got[1] > 100:
+                return []
+            time.sleep(0.2)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    return [f"{case}: want the red crate and the blue mob on the cam map (over 100 px each, every 2nd px), got {got}"]
+
+
 def run_browserclear(case, golden):
     """TG-1 (/tg/ escape menu not see-through). scenes/browserclear: floor #C83C14 under three browser controls.
     "menu" has inner-background-color transparent (as tg's mapwindow.escape_menu): its page's top half is
@@ -6825,7 +6861,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "zoomnormal": run_zoomnormal, "popupplanes": run_popupplanes, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "dblclick": run_dblclick,
-         "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall,
+         "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall,
          "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,

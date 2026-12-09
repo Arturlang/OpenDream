@@ -1,3 +1,4 @@
+using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
 using Robust.Server.GameObjects;
 using Robust.Shared.Enums;
@@ -26,6 +27,39 @@ public sealed class VisTurfViewSystem : EntitySystem {
     private readonly HashSet<int> _wanted = new();
     private readonly List<int> _drop = new();
 
+    // Movables whose vis_contents hold turfs -> those turfs (count of entries). A client with such a movable in
+    // client.screen (/tg/'s camera console map) sees the turfs with what is on them: it gets view points there.
+    private readonly Dictionary<DreamObjectMovable, Dictionary<DreamObjectTurf, int>> _holders = new();
+    // Per session: (level, x, y) of a chunk with shown turfs -> its view point entity
+    private readonly Dictionary<ICommonSession, Dictionary<(int Z, int X, int Y), EntityUid>> _screenPoints = new();
+    private readonly HashSet<(int Z, int X, int Y)> _wantedChunks = new();
+    private readonly List<(int Z, int X, int Y)> _dropChunks = new();
+
+    // A view point sees a square of about twice the PVS range, so one each 16 tiles covers the turfs
+    private const int ChunkSize = 16;
+
+    public void AddHolderTurf(DreamObject owner, DreamObjectTurf turf) {
+        if (owner is not DreamObjectMovable movable)
+            return;
+        if (!_holders.TryGetValue(movable, out var turfs))
+            _holders[movable] = turfs = new();
+        turfs[turf] = turfs.GetValueOrDefault(turf) + 1;
+    }
+
+    public void RemoveHolderTurf(DreamObject owner, DreamObjectTurf turf) {
+        if (owner is not DreamObjectMovable movable || !_holders.TryGetValue(movable, out var turfs) ||
+            !turfs.TryGetValue(turf, out var count))
+            return;
+        if (count > 1) {
+            turfs[turf] = count - 1;
+            return;
+        }
+
+        turfs.Remove(turf);
+        if (turfs.Count == 0)
+            _holders.Remove(movable);
+    }
+
     public void AddLink(int fromZ, int toZ) {
         if (fromZ == toZ || fromZ <= 0 || toZ <= 0)
             return;
@@ -52,6 +86,7 @@ public sealed class VisTurfViewSystem : EntitySystem {
             if (connection.Session is not { } session)
                 continue;
 
+            PlaceScreenPoints(connection, session);
             _wanted.Clear();
             // The eye is a movable or a turf
             var (eyeX, eyeY, eyeZ) = connection.Eye switch {
@@ -105,12 +140,74 @@ public sealed class VisTurfViewSystem : EntitySystem {
                 (gone ??= new()).Add(session);
         }
 
+        if (gone != null) {
+            foreach (var session in gone) {
+                foreach (var point in _viewPoints[session].Values)
+                    QueueDel(point);
+                _viewPoints.Remove(session);
+            }
+        }
+
+        gone = null;
+        foreach (var session in _screenPoints.Keys) {
+            if (session.Status is SessionStatus.Disconnected or SessionStatus.Zombie)
+                (gone ??= new()).Add(session);
+        }
+
         if (gone == null)
             return;
         foreach (var session in gone) {
-            foreach (var point in _viewPoints[session].Values)
+            foreach (var point in _screenPoints[session].Values)
                 QueueDel(point);
-            _viewPoints.Remove(session);
+            _screenPoints.Remove(session);
+        }
+    }
+
+    /// <summary>View points on the turfs that the client's screen objects show in their vis_contents</summary>
+    private void PlaceScreenPoints(DreamConnection connection, ICommonSession session) {
+        _wantedChunks.Clear();
+        var screen = connection.Client?.Screen;
+        if (screen != null && _holders.Count > 0) {
+            foreach (var (holder, turfs) in _holders) {
+                if (!screen.ContainsValue(new(holder)))
+                    continue;
+
+                foreach (var turf in turfs.Keys) {
+                    _wantedChunks.Add((turf.Z, turf.X / ChunkSize * ChunkSize + ChunkSize / 2,
+                        turf.Y / ChunkSize * ChunkSize + ChunkSize / 2));
+                }
+            }
+        }
+
+        if (!_screenPoints.TryGetValue(session, out var points)) {
+            if (_wantedChunks.Count == 0)
+                return;
+            _screenPoints[session] = points = new();
+        }
+
+        _dropChunks.Clear();
+        foreach (var key in points.Keys) {
+            if (!_wantedChunks.Contains(key))
+                _dropChunks.Add(key);
+        }
+
+        foreach (var key in _dropChunks) {
+            QueueDel(points[key]);
+            points.Remove(key);
+        }
+
+        foreach (var key in _wantedChunks) {
+            // A ship's level moves on its map: the point follows it
+            var coords = _mapManager.LevelToMap(key.Z, new Vector2(key.X, key.Y));
+            if (points.TryGetValue(key, out var point) && !Deleted(point)) {
+                if (_transform.GetMapCoordinates(point) != coords)
+                    _transform.SetMapCoordinates(point, coords);
+                continue;
+            }
+
+            point = Spawn(null, coords);
+            points[key] = point;
+            _viewSubscriber.AddViewSubscriber(point, session);
         }
     }
 

@@ -1,0 +1,19 @@
+window "mainwindow"
+	elem "mainwindow"
+		type = MAIN
+		pos = 0,0
+		size = 480x240
+		is-default = true
+	elem "map"
+		type = MAP
+		pos = 0,0
+		size = 240x240
+		anchor1 = none
+		anchor2 = none
+		is-default = true
+	elem "cam"
+		type = MAP
+		pos = 240,0
+		size = 240x240
+		anchor1 = none
+		anchor2 = none
