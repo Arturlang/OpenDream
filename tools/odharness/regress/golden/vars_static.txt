@@ -1,0 +1,15 @@
+listed	c,g,plain,s
+len has more	1
+plain in vars	1
+plain read	1
+s in vars	1
+s read	5
+g in vars	1
+g read	7
+c in vars	1
+c read	9
+set s	6 6
+set g	8 8
+set c	runtime
+copy loop errors	1
+after copy	1 6 8
