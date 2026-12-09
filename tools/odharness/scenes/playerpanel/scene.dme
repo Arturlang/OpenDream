@@ -1,0 +1,3 @@
+// TG-6: /tg/'s old admin Player Panel (raw browse() HTML, no text colour set)
+#include "skin.dmf"
+#include "scene.dm"
