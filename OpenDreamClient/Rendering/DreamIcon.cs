@@ -42,7 +42,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
     [ViewVariables]
     public ImmutableAppearance? Appearance {
-        get => CalculateAnimatedAppearance();
+        get => _visSource != null && _appearance != null ? VisSourceLook() : CalculateAnimatedAppearance();
         private set {
             if (_appearance?.Equals(value) is true)
                 return;
@@ -107,6 +107,21 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     private int? _visIcon;
     private string? _visIconState;
     private AtomDirection _visDir;
+
+    /// <summary>
+    /// The animated vis_contents item this variant copies: its animated look has no id, so the variant is made from
+    /// the server's look and takes colour, alpha, transform and the like from the item at each draw
+    /// </summary>
+    private DreamIcon? _visSource;
+
+    /// <summary>The id of the newest look the server gave (an animated or ended animation's look has none)</summary>
+    public uint? ServerAppearanceId => _wantedAppearance;
+
+    private ImmutableAppearance? VisSourceLook() {
+        if (_visSource!.Animating)
+            _textureDirty = true;
+        return _visSource.Appearance ?? _appearance;
+    }
 
     public AtomDirection Direction => _direction;
     public string? IconState => _iconState;
@@ -258,12 +273,13 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     /// Makes an icon for a vis_contents member that uses the icon, icon_state or dir of its parent.
     /// <paramref name="inherit"/> selects which of them.
     /// </summary>
-    public DreamIcon CreateVisVariant(uint appearanceId, VisFlags inherit, int? parentIcon, string? parentIconState, AtomDirection parentDir) {
+    public DreamIcon CreateVisVariant(uint appearanceId, VisFlags inherit, int? parentIcon, string? parentIconState, AtomDirection parentDir, DreamIcon? source = null) {
         var variant = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem) {
             _visInherit = inherit,
             _visIcon = parentIcon,
             _visIconState = parentIconState,
-            _visDir = parentDir
+            _visDir = parentDir,
+            _visSource = source
         };
 
         variant.SetAppearance(appearanceId);

@@ -2785,6 +2785,41 @@ def run_ktvis(case, golden):
     return fails
 
 
+def run_visinherit(case, golden):
+    """TG-25 (scenes/visinherit). /tg/ pipes draw their gas through one shared vis_contents item with
+    VIS_INHERIT_ICON_STATE, whose color is animate()d: OD drew an item that had been animated as itself (state "",
+    the red error picture, times its colour: black pipes). 2,2 must be green, 2,4 (VIS_INHERIT_ICON, alpha animated)
+    blue. Before: black and red."""
+    return vis_tiles(case, {"gas 2,2": ((1, 1), (0, 255, 0)), "icon 2,4": ((1, 3), (0, 0, 255))})
+
+
+def run_visshared(case, golden):
+    """TG-12 (scenes/visinherit). 4,2 and 6,2 share one vis_contents item; 6,2 drops it before the client joins. OD
+    kept one PVS override per item, not a count: the drop stopped sending it to everyone, so 4,2 (alpha 0 holder,
+    RESET_ALPHA item: /tg/ plastic flaps) was empty. It must be white, 6,2 the grey floor."""
+    return vis_tiles(case, {"shared 4,2": ((3, 1), (255, 255, 255)), "dropped 6,2": ((5, 1), (128, 128, 128))})
+
+
+def vis_tiles(case, want):
+    """scenes/visinherit: each named tile's middle has its colour, and still has it after the animations end"""
+    from PIL import Image
+    odh("scene", "visinherit", 400, 400, "--od-only", "--wait", 0)
+    png = OUT / "scene_visinherit_od.png"
+    tile = 361 / 7
+    bad = []
+    start = time.time()
+    while time.time() < start + 8:
+        odh("shot", "visinherit", "od", "--scene")
+        im = Image.open(png).convert("RGB")
+        got = {n: im.getpixel((round(19 + (tx + 0.5) * tile), round(31 + 361 - (ty + 0.5) * tile)))
+               for n, ((tx, ty), _) in want.items()}
+        bad = [f"{n} is {got[n]}, want {c}" for n, (_, c) in want.items()
+               if max(abs(a - b) for a, b in zip(got[n], c)) > 4]
+        if not bad and time.time() > start + 1.5:  # the animations end 0.7 s after login: still right after them
+            return []
+    return [f"{case}: {'; '.join(bad)}"]
+
+
 def run_rtshadow(case, golden):
     """T34 (scenes/rtshadow; BYOND recorded): an overlay with a render_target (no "*") of a KEEP_TOGETHER atom is drawn
     as if it had no parent, on plane 0, not on the parent's plane. TGMC's light shadows are such overlays (black,
@@ -6868,7 +6903,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
          "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus,
          "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
-         "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax,
+         "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax, "visinherit": run_visinherit, "visshared": run_visshared,
          "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "bubberchat": run_bubberchat, "maptexticon": run_maptexticon, "fontcache": run_fontcache, "heightfx": run_heightfx, "ktshadow": run_ktshadow, "mugshot": run_mugshot,
          "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar,
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,

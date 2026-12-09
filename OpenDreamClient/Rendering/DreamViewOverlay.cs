@@ -1440,15 +1440,28 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// <summary>The icon to draw for a vis_contents member. VIS_INHERIT_ICON, _ICON_STATE and _DIR need a copy that uses the parent's values.</summary>
     private DreamIcon GetVisIcon(DreamIcon visIcon, DreamIcon parent, VisFlags visFlags) {
         var inherit = visFlags & (VisFlags.InheritIcon | VisFlags.InheritIconState | VisFlags.InheritDir);
-        if (inherit == VisFlags.None || visIcon.Appearance is not { } appearance || !appearance.TryGetId(out var appearanceId))
+        if (inherit == VisFlags.None || visIcon.Appearance is not { } appearance)
             return visIcon;
 
-        var key = new VisVariantKey(appearanceId.Value, inherit,
+        // An animated look (and the look an animation ended at) has no id. The variant is then made from the server's
+        // look and follows this item. Drawn as itself, a /tg/ pipe's gas showed its file's "" state (TG-25).
+        DreamIcon? source = null;
+        uint id;
+        if (appearance.TryGetId(out var appearanceId)) {
+            id = appearanceId.Value;
+        } else if (visIcon.ServerAppearanceId is { } serverId) {
+            id = serverId;
+            source = visIcon;
+        } else {
+            return visIcon;
+        }
+
+        var key = new VisVariantKey(id, inherit,
             (inherit & VisFlags.InheritIcon) != 0 ? parent.EffectiveIcon : null,
             (inherit & VisFlags.InheritIconState) != 0 ? parent.IconState : null,
-            (inherit & VisFlags.InheritDir) != 0 ? parent.Direction : default);
+            (inherit & VisFlags.InheritDir) != 0 ? parent.Direction : default, source);
         if (!_visVariants.TryGetValue(key, out var variant)) {
-            variant = new VisVariant(visIcon.CreateVisVariant(key.AppearanceId, inherit, key.Icon, key.IconState, key.Dir));
+            variant = new VisVariant(visIcon.CreateVisVariant(key.AppearanceId, inherit, key.Icon, key.IconState, key.Dir, source));
             _visVariants.Add(key, variant);
         }
 
@@ -1476,7 +1489,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
     }
 
-    private readonly record struct VisVariantKey(uint AppearanceId, VisFlags Inherit, int? Icon, string? IconState, AtomDirection Dir);
+    private readonly record struct VisVariantKey(uint AppearanceId, VisFlags Inherit, int? Icon, string? IconState, AtomDirection Dir, DreamIcon? Source);
 
     private sealed class VisVariant(DreamIcon icon) {
         public readonly DreamIcon Icon = icon;

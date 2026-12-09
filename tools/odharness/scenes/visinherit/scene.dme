@@ -1,0 +1,3 @@
+// vis_contents items with VIS_INHERIT_* flags (TG-25, TG-12)
+#include "skin.dmf"
+#include "scene.dm"
