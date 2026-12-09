@@ -2,7 +2,8 @@
   failed_play  play whose client start fails stops the server it started (HARNESS-2)
   logcap       a server whose log passes ODH_LOG_CAP_MB is stopped (HARNESS-6)
   slots        stop all on one slot stops all of that slot (--reuse scenes too) and nothing of another (HARNESS-8)
-  badjson      a missing, empty or bad opendream.json_path: one fatal line, exit code 1, no NRE (MISC-44)"""
+  badjson      a missing, empty or bad opendream.json_path: one fatal line, exit code 1, no NRE (MISC-44)
+  oldjson      a json from another DMCompiler: one fatal line (compile again), exit code 1 (LOG-3)"""
 import json, os, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -148,8 +149,52 @@ def case_badjson():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-CASES = {"failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots, "badjson": case_badjson}
-NEED_SCENE = {"failed_play", "logcap"}
+def case_oldjson():
+    """LOG-3: a json from another DMCompiler (opcode hash changed) or one without a native proc of this runtime
+    (__od_savefile_convert renamed) ends the server with one fatal line that says to compile again, exit code 1,
+    not a KeyNotFoundException. Made from scenes/logflood's json."""
+    tmp = Path(tempfile.mkdtemp(prefix="odh_oldjson_"))
+    text = (SCENE / "scene.json").read_text("utf-8")
+    hash_now = json.loads(text)["Metadata"]["Version"]
+    old_hash = "0123456789ABCDEF0123456789ABCDEF"
+    (tmp / "oldhash.json").write_text(text.replace(hash_now, old_hash), "utf-8")
+    (tmp / "nonative.json").write_text(text.replace('"__od_savefile_convert"', '"__od_savefile_convurt"'), "utf-8")
+    runs = {"oldhash": ["compile it again", old_hash, hash_now],
+            "nonative": ["compile it again", "__od_savefile_convert"]}
+    procs = {}
+    try:
+        for i, name in enumerate(runs):
+            port = odh.OD_PORT + 28 + 2 * i  # free in the slot's 40 ports (badjson has + 20..27)
+            procs[name] = subprocess.Popen(
+                [str(odh.OD / "bin/Content.Server/OpenDreamServer.exe"), *odh.LOCAL_ONLY, *odh.scene_net(port, port + 1),
+                 "--cvar", "log.enabled=false", "--cvar", f"opendream.json_path={tmp / (name + '.json')}"],
+                cwd=tmp, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        errs = []
+        for name, p in procs.items():
+            try:
+                out = p.communicate(timeout=60)[0].decode("utf-8", "replace")
+            except subprocess.TimeoutExpired:
+                p.kill()
+                out = p.communicate()[0].decode("utf-8", "replace")
+                errs.append(f"{name}: still ran after 60 s")
+            if "KeyNotFoundException" in out or "unhandled" in out:
+                errs.append(f"{name}: unhandled exception")
+            fatal = [ln for ln in out.splitlines() if "FATL" in ln]
+            if len(fatal) != 1 or not all(w in fatal[0] for w in runs[name]):
+                errs.append(f"{name}: want one fatal line with {runs[name]}, got {fatal}")
+            if p.returncode != 1:
+                errs.append(f"{name}: exit code {p.returncode}")
+        return "; ".join(errs) or None
+    finally:
+        for p in procs.values():
+            if p.poll() is None:
+                p.kill()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+CASES = {"failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots, "badjson": case_badjson,
+         "oldjson": case_oldjson}
+NEED_SCENE = {"failed_play", "logcap", "oldjson"}
 
 if __name__ == "__main__":
     names = sys.argv[1:] or list(CASES)
