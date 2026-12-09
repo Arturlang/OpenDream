@@ -881,8 +881,9 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     protected override Control CreateUIElement() {
         _panel = new PanelContainer {
             Children = {
-                // Opaque white as WebView2's default: a page with color-scheme dark then gets its dark canvas
-                (_webView = new WebViewControl {PageBackground = Color.White, AlwaysActive = true})
+                // Opaque white as WebView2's default: a page with color-scheme dark then gets its dark canvas.
+                // inner-background-color: transparent keeps the page clear (/tg/'s escape menu, TG-1).
+                (_webView = new WebViewControl {PageBackground = PageBackgroundFor(), AlwaysActive = true})
             }
         };
         _panel.AddChild(new FrameWatchControl(this, _webView));
@@ -917,6 +918,15 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         var inner = ((ControlDescriptorBrowser)ControlDescriptor).InnerBackgroundColor;
         _panel.PanelOverride = inner.IsTransparent ? new StyleBoxEmpty()
             : new StyleBoxFlat(inner.Value == Color.Transparent ? Color.White : inner.Value);
+        _webView.PageBackground = PageBackgroundFor(); // Used when the browser starts next
+    }
+
+    /// <summary>The browser's opaque page background (BYOND: none is white), or null (clear) for transparent</summary>
+    private Color? PageBackgroundFor() {
+        var inner = ((ControlDescriptorBrowser)ControlDescriptor).InnerBackgroundColor;
+        if (inner.IsTransparent)
+            return null;
+        return inner.Value == Color.Transparent ? Color.White : inner.Value;
     }
 
     /// <summary>
