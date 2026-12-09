@@ -4162,6 +4162,46 @@ def run_stormdraw(case, golden):
     return fails
 
 
+def run_busycrowd(case, golden):
+    """TG-17: frame work with a crowd of /tg/-like humans on fire and bonfires (scenes/busycrowd -D AUTO: 60 humans,
+    KEEP_TOGETHER, 24 float-layer overlays each, fire overlay and light underlay changed every 0.2 s; 6 bonfire
+    particle emitters). Counts per drawn frame from the probe status (framewatch: each frame drawn in full), not frame
+    times. Garbage made each frame took the GC to about half of the main thread in /tg/ engineering with 120 humans:
+    the float-layer order lists of each human, its keep-together member lists, and the hold-check keys of all sprites
+    in frames that particles keep from being held."""
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "busycrowd", 500, 500, "--od-only", "--wait", 0, "-D", "AUTO", "--cvar", p.cvar)
+    p.wait_ready()
+    deadline, lights, humans = time.time() + 10, 0, 0
+    while time.time() < deadline:
+        states = [s.get("icon_state") for s in p.screen()["sprites"]]
+        lights, humans = states.count("light"), states.count(None)
+        if lights >= 60 and humans >= 61:
+            break
+        time.sleep(0.1)
+    a = p.send("status")
+    p.framewatch(10)
+    b = p.send("status")
+    frames = max(1, b["frames_rendered"] - a["frames_rendered"])
+    keys = ("float_order_lists", "kt_lists", "hold_keys", "icon_updates", "overlay_icons_made")
+    per = {k: (b.get(k, 0) - a.get(k, 0)) / frames for k in keys}
+    print(f"  {case}: {humans - 1} humans, {lights} lights; per drawn frame ({frames}): " +
+          ", ".join(f"{k} {v:.1f}" for k, v in per.items()))
+    fails = []
+    if lights < 60 or humans < 61:
+        fails.append(f"{case}: {humans - 1} humans and {lights} lights drawn, want 60 each")
+    # Old: 1 a human a frame (its overlays; the one underlay needs none)
+    if per["float_order_lists"] > 5:
+        fails.append(f"{case}: {per['float_order_lists']:.0f} float-layer order lists made a frame, want 5 or less")
+    # Old: 2 a human a frame (members, and the sorted copy for drawing)
+    if per["kt_lists"] > 5:
+        fails.append(f"{case}: {per['kt_lists']:.0f} keep-together member lists made a frame, want 5 or less")
+    # Particles on screen: no frame can be held, so no sprite keys (old: one a sprite, about 2000)
+    if per["hold_keys"] > 50:
+        fails.append(f"{case}: {per['hold_keys']:.0f} hold-check keys a frame with particles on screen, want 50 or less")
+    return fails
+
+
 def run_rejoin(case, golden):
     """MISC-24: a client that leaves and joins the same server again (a lost connection, .reconnect) gets its old
     mob back by key (client/New sets only mob). client.eye stayed null: the client was attached to no entity and drew
@@ -7230,7 +7270,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar,
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
-         "coldglide": run_coldglide, "agentswap": run_agentswap, "madeicon": run_madeicon, "netstorm": run_netstorm, "stormdraw": run_stormdraw, "rejoin": run_rejoin, "screendel": run_screendel, "bugreport": run_bugreport,
+         "coldglide": run_coldglide, "agentswap": run_agentswap, "madeicon": run_madeicon, "netstorm": run_netstorm, "stormdraw": run_stormdraw, "busycrowd": run_busycrowd, "rejoin": run_rejoin, "screendel": run_screendel, "bugreport": run_bugreport,
          "clientlog": run_clientlog, "mobdraw": run_mobdraw, "fontface": run_fontface, "boldtext": run_boldtext, "mapzoom": run_mapzoom, "playonce": run_playonce, "mirage": run_mirage, "kingbeam": run_kingbeam}
 
 

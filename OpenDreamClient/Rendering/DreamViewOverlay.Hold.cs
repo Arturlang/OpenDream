@@ -76,6 +76,9 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>Frames held and drawn in full, since the client started (test probe)</summary>
     public static int FramesHeld, FramesRendered;
 
+    /// <summary>Sprite keys made for the hold check, since start (test probe)</summary>
+    public static long HoldKeysMade;
+
     /// <summary>
     /// True when the frame can show the last image: the same sprites and view, nothing that moves by itself (particles,
     /// a flick), no probe request that needs a drawn frame. Call after the sprites are collected and sorted.
@@ -129,6 +132,7 @@ internal sealed partial class DreamViewOverlay {
 
     /// <summary>Adds the sprite's key; false when the sprite changes by itself from frame to frame</summary>
     private bool AddKey(RendererMetaData sprite, bool groupMember) {
+        HoldKeysMade++;
         var icon = sprite.MainIcon;
         _frameKeys.Add(new SpriteKey {
             Icon = icon,

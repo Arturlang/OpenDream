@@ -86,6 +86,9 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         Reset();
     }
 
+    /// <summary>Keep-together member lists made since start (test probe)</summary>
+    public static long GroupListsMade;
+
     public void Reset() {
         MainIcon = null;
         Position = Vector2.Zero;

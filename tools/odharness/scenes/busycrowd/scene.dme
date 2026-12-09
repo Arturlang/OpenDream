@@ -1,0 +1,3 @@
+// TG-17: humans on fire and bonfires (case busycrowd)
+#include "skin.dmf"
+#include "scene.dm"
