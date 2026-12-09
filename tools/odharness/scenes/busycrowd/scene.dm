@@ -2,7 +2,7 @@
 // Human: KEEP_TOGETHER, 24 overlays on float layers (added out of layer order, as /tg/ does), a KEEP_APART overlay on
 // another plane (emissive blocker). On fire: a KEEP_APART fire overlay and a big BLEND_ADD light underlay; each burn
 // tick (0.2 s, /tg/ fire_stacks) the fire overlay and the light underlay are taken off and put on again
-// (update_overlays and the light's hide/show). Bonfire: /tg/'s /particles/bonfire.
+// (update_overlays and the light's hide/show). 15 objs in each human's contents. Bonfire: /tg/'s /particles/bonfire.
 // Verbs: crowd N, burn N, bonfire N, cfps N. -D AUTO: 60 humans, all burning, 6 bonfires, client.fps 100.
 /world
 	view = 7
@@ -81,6 +81,9 @@ var/list/fires = list()
 		I.pixel_y = (k % 6) - 3
 		I.pixel_x = (k % 4) - 2
 		overlays += I
+	// Worn and carried items: /tg/ outfits put 15-25 objects in a human's contents
+	for(var/k in 1 to 15)
+		new /obj/item(src)
 	var/image/B = image('body.dmi', icon_state = "p0")
 	B.plane = 5
 	B.appearance_flags = KEEP_APART | RESET_COLOR
@@ -116,6 +119,10 @@ var/list/fires = list()
 		light.alpha = 120 + stacks * 6
 		light.appearance_flags = RESET_COLOR | RESET_ALPHA | RESET_TRANSFORM | KEEP_APART
 		underlays += light
+
+/obj/item
+	icon = 'body.dmi'
+	icon_state = "p3"
 
 /particles/bonfire
 	icon = 'spark.dmi'
