@@ -4163,7 +4163,7 @@ def run_stormdraw(case, golden):
 
 
 def run_busycrowd(case, golden):
-    """TG-17: frame work with a crowd of /tg/-like humans on fire and bonfires (scenes/busycrowd -D AUTO: 60 humans,
+    """TG-17: frame work with a crowd of /tg/-like humans on fire and bonfires (scenes/busycrowd -D AUTO: 60 humans with 15 items each,
     KEEP_TOGETHER, 24 float-layer overlays each, fire overlay and light underlay changed every 0.2 s; 6 bonfire
     particle emitters). Counts per drawn frame from the probe status (framewatch: each frame drawn in full), not frame
     times. Garbage made each frame took the GC to about half of the main thread in /tg/ engineering with 120 humans:
@@ -4183,7 +4183,7 @@ def run_busycrowd(case, golden):
     p.framewatch(10)
     b = p.send("status")
     frames = max(1, b["frames_rendered"] - a["frames_rendered"])
-    keys = ("float_order_lists", "kt_lists", "hold_keys", "icon_updates", "overlay_icons_made")
+    keys = ("float_order_lists", "kt_lists", "hold_keys", "visibility_bounds", "icon_updates", "overlay_icons_made")
     per = {k: (b.get(k, 0) - a.get(k, 0)) / frames for k in keys}
     print(f"  {case}: {humans - 1} humans, {lights} lights; per drawn frame ({frames}): " +
           ", ".join(f"{k} {v:.1f}" for k, v in per.items()))
@@ -4199,6 +4199,10 @@ def run_busycrowd(case, golden):
     # Particles on screen: no frame can be held, so no sprite keys (old: one a sprite, about 2000)
     if per["hold_keys"] > 50:
         fails.append(f"{case}: {per['hold_keys']:.0f} hold-check keys a frame with particles on screen, want 50 or less")
+    # Bounds only for entities on the map (61 mobs, 6 bonfires), not for the 900 items in the humans' contents
+    if per["visibility_bounds"] > 200:
+        fails.append(f"{case}: bounds of {per['visibility_bounds']:.0f} entities worked out a frame, want 200 or less "
+                     "(items in contents are never drawn)")
     return fails
 
 

@@ -52,6 +52,9 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     /// <param name="transform">The entity's transform, the parent check is skipped if this is null</param>
     /// <param name="seeInvisibility">The eye's see_invisibility var</param>
     /// <param name="worldAABB">The box visible to the viewport</param>
+    /// <summary>Bounds of entities worked out for the visibility test, since start (test probe)</summary>
+    public static long VisibilityBounds;
+
     public bool IsVisible(DMISpriteComponent sprite, TransformComponent? transform, int? seeInvisibility, Box2? worldAABB) {
         var icon = sprite.Icon;
         if (icon.Appearance?.Invisibility > seeInvisibility)
@@ -60,6 +63,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         if (transform != null) {
             if (worldAABB != null) {
                 Box2? aabb = null;
+                VisibilityBounds++;
                 icon.GetWorldAABB(_transformSystem.GetWorldPosition(transform), ref aabb);
                 if (aabb.HasValue && !worldAABB.Value.Intersects(aabb.Value))
                     return false;
