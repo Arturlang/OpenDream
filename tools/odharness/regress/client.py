@@ -2820,6 +2820,42 @@ def vis_tiles(case, want):
     return [f"{case}: {'; '.join(bad)}"]
 
 
+def marked_tiles(case, png, want, shots=8):
+    """Each named tile (dx, dy from the green #00FF00 tile, y down) has its colour: shot again until so or timeout"""
+    from PIL import Image
+    bad = []
+    end = time.time() + shots
+    while True:
+        odh("shot", case, "od", "--scene")
+        im = Image.open(png).convert("RGB")
+        me = boxes(png, {"me": "#00FF00"}).get("me")
+        if me:
+            size = me[2] - me[0] + 1
+            cx, cy = (me[0] + me[2]) // 2, (me[1] + me[3]) // 2
+            got = {n: im.getpixel((cx + dx * size, cy + dy * size)) for n, ((dx, dy), _) in want.items()}
+            bad = [f"{n} is {got[n]}, want {c}" for n, (_, c) in want.items()
+                   if max(abs(a - b) for a, b in zip(got[n], c)) > 4]
+        else:
+            bad = ["no green viewer tile"]
+        if not bad or time.time() > end:
+            return [f"{case}: {'; '.join(bad)}"] if bad else []
+
+
+def run_thermals(case, golden):
+    """TG-7 (/tg/ thermals show objs and mobs through walls). scenes/thermals (BYOND recorded, byond_*.png): behind
+    an opaque wall a red obj (2 east, 1 north of the viewer) and a blue mob (2 east, 1 south). SEE_MOBS draws the
+    mob only, SEE_OBJS the obj only, SEE_TURFS the floor only. OD drew every movable with SEE_MOBS or SEE_OBJS."""
+    black, floor, red, blue = (0, 0, 0), (128, 128, 128), (255, 0, 0), (0, 0, 255)
+    fails = []
+    for defs, (obj, mob, turf) in ((("SM",), (black, blue, black)), (("SO",), (red, black, black)),
+                                   (("SM", "ST"), (floor, blue, floor))):
+        odh("scene", case, 400, 400, "--od-only", "--wait", 0, *sum((["-D", d] for d in defs), []))
+        png = OUT / f"scene_{case}_{'_'.join(defs)}_od.png"
+        fails += [f"{f} ({'+'.join(defs)})" for f in
+                  marked_tiles(f"{case}_{'_'.join(defs)}", png, {"obj": ((2, -1), obj), "mob": ((2, 1), mob), "floor": ((2, 0), turf)})]
+    return fails
+
+
 def run_rtshadow(case, golden):
     """T34 (scenes/rtshadow; BYOND recorded): an overlay with a render_target (no "*") of a KEEP_TOGETHER atom is drawn
     as if it had no parent, on plane 0, not on the parent's plane. TGMC's light shadows are such overlays (black,
@@ -6990,7 +7026,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
          "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus,
          "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
-         "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax, "visinherit": run_visinherit, "visshared": run_visshared,
+         "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax, "visinherit": run_visinherit, "visshared": run_visshared, "thermals": run_thermals,
          "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "bubberchat": run_bubberchat, "maptexticon": run_maptexticon, "fontcache": run_fontcache, "heightfx": run_heightfx, "ktshadow": run_ktshadow, "mugshot": run_mugshot,
          "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar,
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,

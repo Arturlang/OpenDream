@@ -1,0 +1,3 @@
+// mob.sight SEE_MOBS / SEE_OBJS / SEE_TURFS behind a wall (TG-7)
+#include "skin.dmf"
+#include "scene.dm"
