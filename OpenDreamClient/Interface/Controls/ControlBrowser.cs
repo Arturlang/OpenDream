@@ -1230,9 +1230,17 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         DMIResource? dmi = null;
         TaskCompletionSource loadedResource = new();
 
-        _dreamResource.LoadResourceAsync<DMIResource>(resourceId, resource => {
-            dmi = resource;
-            loadedResource.SetResult();
+        // On a CEF thread: the resource manager and its timers are game thread only
+        _taskManager.RunOnMainThread(() => {
+            try {
+                _dreamResource.LoadResourceAsync<DMIResource>(resourceId, resource => {
+                    dmi = resource;
+                    loadedResource.TrySetResult();
+                });
+            } catch (Exception e) {
+                _sawmill.Error($"Loading icon resource {resourceId} for browser image {uri} failed: {e}");
+                loadedResource.TrySetResult();
+            }
         });
 
         if (!loadedResource.Task.Wait(TimeSpan.FromSeconds(5))) {
