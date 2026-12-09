@@ -5080,6 +5080,65 @@ def run_dblclick(case, golden):
     return fails
 
 
+def run_relog(case, golden):
+    """MISC-46 (issue #3, Ratwood): a client that joins with the icon files on its disk (every join after the first,
+    so each reconnect) drew the turfs and no object. The list of all looks is big and came after the first map
+    state; its sprites read their icons from disk at once, before the client info gave the world icon size (0): the
+    size was NaN, the lookup tree kept no box for them, and the map found none. scenes/relog (3000 looks): the
+    first client gets the files, a new client process (Player2) must draw the same objects; then objects made and
+    deleted by Player2 must come and go on both."""
+    p1, p2 = Probe("odprobe"), Probe("odprobeB", timeout=10)
+    odh("scene", "relog", 400, 400, "--od-only", "--wait", 0, "--cvar", p1.cvar)
+    want = {"rock", "door", "holder", "visitem"}
+
+    def names(p):
+        return {str(s.get("name")) for s in p.screen()["sprites"]}
+
+    def wait_names(p, test, secs=8):
+        got, end = set(), time.time() + secs
+        while time.time() < end:
+            try:
+                got = names(p)
+                if test(got):
+                    break
+            except ProbeError:
+                pass
+            time.sleep(0.1)
+        return got
+
+    fails = []
+    got = wait_names(p1, lambda n: want <= n, 10)
+    if not want <= got:
+        return [f"{case}: the first client drew {sorted(got)}, want {sorted(want)} among them"]
+    odh("od-client", ".", "--scene", "--second", "--username", "Player2", "--no-wait", "--cvar", p2.cvar)
+    try:
+        p2.wait_ready()
+        got = wait_names(p2, lambda n: want <= n)
+        print(f"  {case}: new client drew {sorted(got)}")
+        if not want <= got:
+            fails.append(f"{case}: a new client with the icons on disk drew {sorted(got)}, no {sorted(want - got)}")
+        p2.command("deldoor")
+        for who, p in (("first", p1), ("new", p2)):
+            if "door" in wait_names(p, lambda n: "door" not in n, 5):
+                fails.append(f"{case}: the {who} client still draws the door the new player deleted")
+        p2.command("away 2")
+        for who, p in (("first", p1), ("new", p2)):
+            if "late" not in wait_names(p, lambda n: "late" in n, 5):
+                fails.append(f"{case}: the {who} client does not draw the objects the new player made")
+        p2.command("unlate")
+        for who, p in (("first", p1), ("new", p2)):
+            if "late" in wait_names(p, lambda n: "late" not in n, 5):
+                fails.append(f"{case}: the {who} client still draws the deleted objects")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            odh("stop", "od-client2")
+        except RuntimeError:
+            pass
+    return fails
+
+
 def run_twoclients(case, golden):
     """Two clients on this machine in one game (scenes/emailui; the second through odh.py od-client --second). Each
     must get its own folder for browse() files: both used Cache/<server>, wrote the same files at once, and one lost
@@ -6924,7 +6983,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "zoomnormal": run_zoomnormal, "popupplanes": run_popupplanes, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "dblclick": run_dblclick,
-         "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon,
+         "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog,
          "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,

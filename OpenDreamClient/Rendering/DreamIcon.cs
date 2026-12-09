@@ -932,6 +932,10 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     }
 
     public void GetWorldAABB(Vector2 worldPos, ref Box2? aabb) {
+        // No world icon size yet (no client info): no box. A NaN box kept the atom out of the lookup tree (MISC-46).
+        if (interfaceManager.IconSize <= 0)
+            return;
+
         if (DMI != null && Appearance != null) {
             var size = DMI.IconSize / (float)interfaceManager.IconSize;
             var pixelOffset = Appearance.TotalPixelOffset / (float)interfaceManager.IconSize;
