@@ -84,6 +84,10 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     /// <summary>Files the browser asked for before a browse_rsc(): asked of the server once</summary>
     private readonly HashSet<string> _speculativeBrowseRscRequests = new();
     private readonly object _browseRscLock = new();
+    /// <summary>browse_rsc() files coming in parts: the data so far, the parts got, bytes got</summary>
+    private readonly Dictionary<string, (byte[] Data, HashSet<int> Offsets, int Got)> _browseRscParts = new();
+    /// <summary>When a part of the file last came (under _browseRscLock): a wait goes on while parts come</summary>
+    private readonly Dictionary<string, DateTime> _browseRscProgress = new();
 
     private static string NormalizeCacheFilename(string filename) {
         // BYOND drops directory components for browse_rsc() cache filenames.
@@ -173,6 +177,16 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
 
         _sawmill.Verbose($"Received cache check for {filename} hash: {BitConverter.ToString(message.DataHash)}");
         EnsureCacheDirectory();
+        if (_browseRscParts.ContainsKey(filename)) {
+            // Its parts are on their way already (asked for before this message came)
+            lock (_browseRscLock) {
+                _activeBrowseRscRequests.Add(filename);
+                Monitor.PulseAll(_browseRscLock);
+            }
+
+            return;
+        }
+
         if(_resourceManager.UserData.Exists(cacheFilePath) && GetFileHash(cacheFilePath).SequenceEqual(message.DataHash)){
             _sawmill.Verbose($"Cache hit for {filename}");
         } else {
@@ -202,13 +216,41 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
 
     private void RxBrowseResourceResponse(MsgBrowseResourceResponse message) {
         var filename = NormalizeCacheFilename(message.Filename);
+        byte[] data;
+        if (message.Offset == 0 && message.Data.Length == message.Total) {
+            data = message.Data;
+            _browseRscParts.Remove(filename);
+        } else {
+            if (!_browseRscParts.TryGetValue(filename, out var parts) || parts.Data.Length != message.Total)
+                parts = (new byte[message.Total], new HashSet<int>(), 0);
+
+            // A part sent twice (the file asked for twice) counts once
+            if (parts.Offsets.Add(message.Offset)) {
+                message.Data.CopyTo(parts.Data, message.Offset);
+                parts.Got += message.Data.Length;
+            }
+
+            if (parts.Got < message.Total) {
+                _browseRscParts[filename] = parts;
+                lock (_browseRscLock) {
+                    _browseRscProgress[filename] = DateTime.UtcNow;
+                    Monitor.PulseAll(_browseRscLock);
+                }
+
+                return;
+            }
+
+            _browseRscParts.Remove(filename);
+            data = parts.Data;
+        }
 
         EnsureCacheDirectory();
-        CreateCacheFile(filename, message.Data);
+        CreateCacheFile(filename, data);
 
         lock (_browseRscLock) {
             _activeBrowseRscRequests.Remove(filename);
             _speculativeBrowseRscRequests.Remove(filename);
+            _browseRscProgress.Remove(filename);
             Monitor.PulseAll(_browseRscLock);
         }
     }
