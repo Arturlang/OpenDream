@@ -175,8 +175,17 @@ public sealed partial class AtomGlideSystem : EntitySystem {
             startingFrom = e.OldPosition.Position;
             var step = ChebyshevLength(glidingTo - lastEnd);
             if (step > 0.001f && sprite.Icon.GlideSize is { } glideSize) {
-                var stepTime = step / CalculateMovementSpeed(_interfaceManager.IconSize, glideSize);
-                var margin = (float)_gameTiming.TickPeriod.TotalSeconds / 2;
+                var speed = CalculateMovementSpeed(_interfaceManager.IconSize, glideSize);
+                var tick = (float)_gameTiming.TickPeriod.TotalSeconds;
+                // Stay at most two ticks of glide behind the old end. A mover that steps faster than it glides
+                // (glide_size 0, a tile each tick) fell 8 tiles behind.
+                var behind = startingFrom - lastEnd;
+                var maxBehind = speed * tick * 2;
+                if (ChebyshevLength(behind) > maxBehind)
+                    startingFrom = lastEnd + behind * (maxBehind / ChebyshevLength(behind));
+
+                var stepTime = step / speed;
+                var margin = tick / 2;
                 speedScale = Math.Max(0.5f, ChebyshevLength(glidingTo - startingFrom) / step * stepTime / (stepTime + margin));
             }
         }
