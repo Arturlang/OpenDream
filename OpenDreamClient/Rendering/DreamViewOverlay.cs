@@ -916,7 +916,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private static bool RendersElsewhere(DreamIcon icon) =>
         !string.IsNullOrEmpty(icon.Appearance?.RenderTarget);
 
-    private void ProcessIconComponents(DreamIcon icon, Vector2 position, EntityUid uid, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis, RendererMetaData? parentIcon = null, bool keepTogether = false, Vector3? turfCoords = null, ClientAppearanceSystem.Flick? flick = null, Vector2i boundOffset = default, Vector2? sortPosition = null, List<RendererMetaData>? keepApartTarget = null, bool isVisContent = false, int footprintRows = 1, bool groupRenderTarget = false) {
+    private void ProcessIconComponents(DreamIcon icon, Vector2 position, EntityUid uid, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis, RendererMetaData? parentIcon = null, bool keepTogether = false, Vector3? turfCoords = null, ClientAppearanceSystem.Flick? flick = null, Vector2i boundOffset = default, Vector2? sortPosition = null, List<RendererMetaData>? keepApartTarget = null, bool isVisContent = false, int footprintRows = 1, bool groupRenderTarget = false, bool imagesOnly = false) {
         if (icon.Appearance is null) //in the event that appearance hasn't loaded yet
             return;
 
@@ -1074,6 +1074,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
             current.IsBackgroundLayer = true;
         }
 
+        // An atom over the client's see_invisible: BYOND draws its client images only (TG-29: tg's camera eye marker)
+        if (imagesOnly && !overridden) {
+            ProcessClientImages(attachedClientImages, current, uid, isScreen, ref tieBreaker, result, seeVis);
+            return;
+        }
+
         // BYOND 516: an override client image in the atom's vis_contents that draws the atom's own "*" render target
         // (TGMC seethrough) ends KEEP_TOGETHER: the target holds the icon only, overlays and vis_contents are drawn
         // on the map (T81, scenes/seethrough tgmc.dme)
@@ -1182,16 +1188,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         //client images act as either an overlay or replace the main icon
         //notably they cannot be applied to overlays, so don't check for them if this is an under/overlay
         //note also that we use turfCoords and not current.Position because we want world-coordinates, not screen coordinates. This is only used for turfs.
-        if (attachedClientImages != null) {
-            foreach(NetEntity ciNetEntity in attachedClientImages) {
-                EntityUid imageEntity = _entityManager.GetEntity(ciNetEntity);
-                if (!_spriteQuery.TryGetComponent(imageEntity, out var sprite))
-                    continue;
-                if (sprite.Icon.Appearance == null || sprite.Icon.Appearance.Override)
-                    continue;
-                ProcessIconComponents(sprite.Icon, current.Position, uid, isScreen, ref tieBreaker, result, seeVis, current);
-            }
-        }
+        ProcessClientImages(attachedClientImages, current, uid, isScreen, ref tieBreaker, result, seeVis);
 
         ProcessVisContents(icon, current, isScreen, ref tieBreaker, result, apartTarget, seeVis, keepTogether, false);
 
@@ -1253,6 +1250,19 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
 
         result.Add(current);
+    }
+
+    private void ProcessClientImages(List<NetEntity>? images, RendererMetaData parent, EntityUid uid, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis) {
+        if (images == null)
+            return;
+
+        foreach (NetEntity ciNetEntity in images) {
+            if (!_spriteQuery.TryGetComponent(_entityManager.GetEntity(ciNetEntity), out var sprite))
+                continue;
+            if (sprite.Icon.Appearance == null || sprite.Icon.Appearance.Override)
+                continue;
+            ProcessIconComponents(sprite.Icon, parent.Position, uid, isScreen, ref tieBreaker, result, seeVis, parent);
+        }
     }
 
     /// <summary>Adds the vis_contents of <paramref name="icon"/>: the VIS_UNDERLAY ones, or all the others</summary>
@@ -2225,11 +2235,17 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     continue;
 
                 var transform = _xformQuery.GetComponent(entity);
-                if (!_spriteSystem.IsVisible(sprite, transform, seeVis, lookupBox))
-                    continue;
+                var imagesOnly = false;
+                if (!_spriteSystem.IsVisible(sprite, transform, seeVis, lookupBox)) {
+                    // Over see_invisible: its client images are still drawn (TG-29)
+                    if (!_spriteSystem.IsVisible(sprite, transform, null, lookupBox) || !_imagesSystem.TryGetClientImages(entity, null, out var _))
+                        continue;
+                    imagesOnly = true;
+                }
 
                 if (_otherGrids.Count > 0 && transform.GridUid != gridUid) {
-                    CollectOtherGridEntity(entity, sprite, transform, tiles, eyeTile, seeVis, sight);
+                    if (!imagesOnly)
+                        CollectOtherGridEntity(entity, sprite, transform, tiles, eyeTile, seeVis, sight);
                     continue;
                 }
 
@@ -2263,8 +2279,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 // its own (a turned one sampled bilinear): T73, the Behemoth's pillar shook 1 px against it.
                 // Whole pixels of the view's frame: on board a ship that is the ship's tiles, as for its view corner.
                 var drawPos = new Vector2(MathF.Round(viewPos.X * IconSize), MathF.Round(viewPos.Y * IconSize)) / IconSize;
-                ProcessIconComponents(sprite.Icon, drawPos - new Vector2(0.5f), entity, false, ref tValue, _spriteContainer, seeVis, flick: flick, boundOffset: sprite.BoundOffset, sortPosition: sortPos - new Vector2(0.5f), footprintRows: BoundRows(sprite.BoundSize));
+                ProcessIconComponents(sprite.Icon, drawPos - new Vector2(0.5f), entity, false, ref tValue, _spriteContainer, seeVis, flick: flick, boundOffset: sprite.BoundOffset, sortPosition: sortPos - new Vector2(0.5f), footprintRows: BoundRows(sprite.BoundSize), imagesOnly: imagesOnly);
                 TagGrid(firstSprite, gridUid, null, _viewGridRank);
+                if (imagesOnly)
+                    continue;
                 if (entity == _drawnEye) {
                     _drawnEyeDrawnNow = true;
                     if (entity != _currentEye)
