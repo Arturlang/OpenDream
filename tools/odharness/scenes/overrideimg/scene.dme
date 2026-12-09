@@ -1,0 +1,3 @@
+// An override client image with FLOAT_PLANE and FLOAT_LAYER on a mob (TG-8)
+#include "skin.dmf"
+#include "scene.dm"
