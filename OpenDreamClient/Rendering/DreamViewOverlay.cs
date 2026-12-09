@@ -2228,9 +2228,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 // destination row the moment the move commits.
                 var sortPos = worldPos;
 
-                // Check for visibility if the eye doesn't have SEE_OBJS or SEE_MOBS
-                // TODO: Differentiate between objs and mobs
-                if ((sight & (SightFlags.SeeObjs|SightFlags.SeeMobs)) == 0 && _tileInfo != null) {
+                // On a hidden tile a mob needs SEE_MOBS, any other movable SEE_OBJS (TG-7: thermals drew objs too)
+                if ((sight & SeeFlagFor(entity)) == 0 && _tileInfo != null) {
                     var tilePos = ViewTile(gridUid, grid, worldPos) - eyeTile.GridIndices + _tileInfoEyeIndex;
                     if (tilePos.X < 0 || tilePos.Y < 0 || tilePos.X >= _tileInfo.GetLength(0) || tilePos.Y >= _tileInfo.GetLength(1))
                         continue;
@@ -2852,13 +2851,17 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
     }
 
+    // Only mobs have a sight component
+    private SightFlags SeeFlagFor(EntityUid entity) =>
+        _mobSightQuery.HasComponent(entity) ? SightFlags.SeeMobs : SightFlags.SeeObjs;
+
     private void CollectOtherGridEntity(EntityUid entity, DMISpriteComponent sprite, TransformComponent transform, ViewAlgorithm.Tile?[,] tiles, TileRef eyeTile, sbyte seeVis, SightFlags sight) {
         if (transform.GridUid is not { } other || !_otherGridFrames.TryGetValue(other, out var frame))
             return;
 
         // Parented to its grid (IsVisible): the local place is the place in the grid's tiles
         var local = transform.LocalPosition;
-        if ((sight & (SightFlags.SeeObjs | SightFlags.SeeMobs)) == 0 && !ViewPointSeen(Vector2.Transform(local, frame.ToView), tiles, eyeTile, frame.Rank))
+        if ((sight & SeeFlagFor(entity)) == 0 && !ViewPointSeen(Vector2.Transform(local, frame.ToView), tiles, eyeTile, frame.Rank))
             return;
 
         var tValue = 0;
