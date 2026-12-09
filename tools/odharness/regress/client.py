@@ -101,7 +101,7 @@ def server_log():
 # case asks for it, so the scene starts as before, less the 0.8 s of a server start. Not while a SOLO case runs:
 # those measure frames or times, and a server start takes CPU.
 SOLO = {"tgwalk", "fpscap", "mobdraw", "holdframes", "movelag", "slowball", "animstart", "parallax", "planeswap", "relayswap", "parallelstart",
-        "browsersc", "soundcheck", "statusbubble", "newlookanim", "inputkeys", "animloop", "preloadslow",
+        "browsersc", "tguiload", "soundcheck", "statusbubble", "newlookanim", "inputkeys", "animloop", "preloadslow",
         "floatlayers", "easing", "tgmacros", "playonce"}
 PLAN_FILE = OUT / "scene_plan.json"
 RUN = {"case": None, "next": None, "first": True, "prestart": None, "plan": {}, "new_plan": {}}
@@ -4692,6 +4692,37 @@ def run_browsersc(case, golden):
     return fails
 
 
+def run_tguiload(case, golden):
+    """TG-18: TGUI's first window for a remote player with none of its files (scenes/tguiload: a 2.9 MB bundle by
+    browse_rsc(), loaded by a script tag that tries again after 0.5 s on an error). Link: 100 ms latency from the
+    server and an uplink of 1500 KB/s (net.fakebandwidth). The file went in one message on the shared channel 0 (64
+    packets in flight a round trip), and the browser gave up on it after 5 s: 404, then a second try. Ready after
+    7.0-7.1 s, 2 tries (Linux client in WSL: 6.6 s, 2 tries). The warm open (the same files again) is a control."""
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    events.unlink(missing_ok=True)
+    odh("scene", case, 400, 300, "--od-only", "--wait", 0, "--server-cvar", "net.fakelagmin=0.1",
+        "--server-cvar", "net.fakebandwidth=1500")
+    deadline, text = time.time() + 30, ""
+    while time.time() < deadline and text.count("open=") < 2:
+        text = events.read_text("utf-8", "replace") if events.exists() else ""
+        time.sleep(0.1)
+    print(f"  {case}: {' | '.join(text.split())}")
+    opens = [dict(x.split("=", 1) for x in line.split(";")) for line in text.split() if line.startswith("open=")]
+    if len(opens) < 2:
+        return [f"{case}: the page did not say ready twice in 30 s: {text.strip()!r}"]
+    fails = []
+    cold, warm = opens[0], opens[1]
+    if cold.get("ok") != "true" or warm.get("ok") != "true":
+        fails.append(f"{case}: the bundle ran with the wrong data: {opens}")
+    if cold.get("tries") != "1":
+        fails.append(f"{case}: the cold bundle took {cold.get('tries')} tries: the browser gave up on a file on its way")
+    if int(cold["ms"]) > 3500:
+        fails.append(f"{case}: the cold window was ready after {cold['ms']} ms, want 3500 or less")
+    if int(warm["ms"]) > 1000:
+        fails.append(f"{case}: the warm window was ready after {warm['ms']} ms, want 1000 or less")
+    return fails
+
+
 def tguiscale_run(p, scale):
     """scenes/tguiscale at a UI scale: the page's report as a dict"""
     events = HERE.parent / "scenes" / "tguiscale" / "events_od.txt"
@@ -7047,7 +7078,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "zoomnormal": run_zoomnormal, "popupplanes": run_popupplanes, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "dblclick": run_dblclick,
-         "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog,
+         "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload,
          "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
