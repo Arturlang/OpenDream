@@ -40,6 +40,10 @@ Run after every change, before a commit:
 Each check runs again only when its inputs changed (built binaries, its own tool files, TGMC code for smoke).
 The result is the list of failing cases by name: `+` newly failing, `-` fixed. A count that stays the same can
 hide one fix and one new break, so the gate never compares counts. Exit 1 on any new failure.
+A runner that exits with an error, crashes, leaves no result or runs 0 cases is a FAIL with a `!` line that gives
+the reason, baseline or not; it is never accepted into the baseline (HARNESS-9).
+State files (odh.py, parity/procs.py, gate) are written atomically; an empty or bad one is read as empty with a
+warning.
 
 To find the commit that broke a case:
 
@@ -113,7 +117,8 @@ any Content.Client.zip in bin/Content.Server>.
 
 Each OD server the harness starts gets a guard process (`odh.py logguard`): when the server's log passes
 `ODH_LOG_CAP_MB` (default 1024; 0 turns the guard off) it stops the server and writes a last line in the log.
-`python -I harness_check.py [failed_play] [logcap] [slots] [badjson] [oldjson]` (ODH_SLOT, about 6 s) checks the harness itself: a failed
+`python -I harness_check.py [failed_play] [logcap] [slots] [badjson] [oldjson] [zerostate] [gatecrash] [noserver]`
+(ODH_SLOT, about 9 s) checks the harness itself (zerostate, gatecrash, noserver: HARNESS-9, see the docstring): a failed
 `play` start stops its server (HARNESS-2); the guard stops scenes/logflood at 4 MB (HARNESS-6); `stop all` on
 one slot stops its scene client and not another slot's server (HARNESS-8, no game needed). badjson checks the
 server: a missing, empty or bad `opendream.json_path` gives one fatal line and exit code 1, no NRE (MISC-44). oldjson: a json from

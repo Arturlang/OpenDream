@@ -5,7 +5,7 @@
     s = p.screen()                    # {"width", "height", "sprites": [{name, icon_state, x, y, w, h, screen, ...}]}
     p.pick(x, y) / p.hover(x, y)      # {"atom", "name", "icon_x", "icon_y", "screen"} in render-target pixels
 """
-import itertools, json, os, time
+import itertools, json, os, sys, time
 from pathlib import Path
 
 USER_DATA = Path(os.environ["APPDATA"]) / "Space Station 14" / "data"
@@ -31,6 +31,44 @@ def state_file(path):
         path = path.with_name(f"{path.stem}.slot{slot}{path.suffix}")
     d = os.environ.get("ODH_STATE_DIR")
     return Path(d) / path.relative_to(HARNESS) if d else path
+
+
+def read_state(path):
+    """A json state file as a dict. Missing: {}. Empty or bad (a run killed mid-write, HARNESS-9): {} and a
+    warning, no exception, so a stop still runs."""
+    path = Path(path)
+    try:
+        text = path.read_text("utf-8", "replace")
+    except FileNotFoundError:
+        return {}
+    try:
+        s = json.loads(text)
+        if isinstance(s, dict):
+            return s
+    except ValueError:
+        pass
+    print(f"warning: state file {path} is empty or bad ({len(text)} chars); taken as empty", file=sys.stderr)
+    return {}
+
+
+def write_state(path, s, indent=2):
+    """Write a json state file atomically (a temp file, then replace): a reader sees the old or the new file."""
+    path = Path(path)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps(s, indent=indent), "utf-8")
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    for i in range(50):  # Windows: replace fails while another process reads the file
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if i == 49:
+                tmp.unlink(missing_ok=True)
+                raise
+            time.sleep(0.02)
 
 
 class ProbeError(Exception):

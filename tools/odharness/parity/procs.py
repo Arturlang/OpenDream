@@ -1,7 +1,7 @@
 """Ports and processes of the parity harness. They are separate from odh.py's scene ports and state, so a
 parity run and other odh.py work (or another agent) can run at the same time. stop() kills only the
 processes this harness started, by PID."""
-import json, os, subprocess, sys
+import os, subprocess, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -15,14 +15,32 @@ STATE = odh.state_file(HERE / "state.json")
 KEYS = ("od_server", "by_server", "od_client", "by_client")
 
 
+# PIDs started in this process, also when the state file write failed: stop() kills them (HARNESS-9)
+STARTED = set()
+
+
 def load():
-    return json.loads(STATE.read_text()) if STATE.exists() else {}
+    return odh.read_state(STATE)
+
+
+def started(pid):
+    """Note a process this harness started before anything else can fail"""
+    STARTED.add(pid)
+
+
+def kill_started():
+    """Kill what this process started (an atexit for runners that leave nothing behind)"""
+    for p in STARTED:
+        if odh.alive(p):
+            odh.kill(p)
+    STARTED.clear()
 
 
 def remember(key, pid):
+    STARTED.add(pid)
     s = load()
     s[key] = pid
-    STATE.write_text(json.dumps(s, indent=2))
+    odh.write_state(STATE, s)
 
 
 def pid(key):
@@ -31,11 +49,11 @@ def pid(key):
 
 def stop():
     s = load()
-    for k in KEYS:
-        p = s.pop(k, None)
+    for p in {s.pop(k, None) for k in KEYS} | STARTED:
         if p and odh.alive(p):
             subprocess.run(["taskkill", "/PID", str(p), "/F"], capture_output=True)
-    STATE.write_text(json.dumps(s, indent=2))
+    STARTED.clear()
+    odh.write_state(STATE, s)
     for p in orphans():
         subprocess.run(["taskkill", "/PID", str(p), "/F"], capture_output=True)
 

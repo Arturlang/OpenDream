@@ -46,7 +46,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from probe import state_file  # noqa: E402
+from probe import read_state, state_file, write_state  # noqa: E402
 STATE = state_file(HERE / "state.json")  # one per slot (HARNESS-8)
 OUT = HERE / "out"
 OD = Path(os.environ.get("OD_ROOT", HERE.parents[1]))
@@ -70,11 +70,11 @@ WIN32 = HERE / "win32.ps1"
 
 
 def load():
-    return json.loads(STATE.read_text()) if STATE.exists() else {}
+    return read_state(STATE)
 
 
 def save(s):
-    STATE.write_text(json.dumps(s, indent=2))
+    write_state(STATE, s)
 
 
 def _kernel32():
@@ -832,14 +832,7 @@ def cmd_scene_prestart(a):
         return
     drop_spare()
     import shutil
-    for _ in range(20):  # state.json can be half written by a command that runs now
-        try:
-            cur = load().get("scene_od_port", SCENE_OD_PORT)
-            break
-        except ValueError:
-            time.sleep(0.05)
-    else:
-        return
+    cur = load().get("scene_od_port", SCENE_OD_PORT)
     port, topic, log = next(x for x in SCENE_PORTS if x[0] != cur)
     js = dme.with_suffix(".json")
     # A copy: a compile of this scene with other defines while the server starts must not change what it loads
@@ -852,8 +845,8 @@ def cmd_scene_prestart(a):
                  *LOCAL_ONLY, *scene_net(port, topic),
                  "--cvar", f"opendream.json_path={copy}", "--cvar", f"opendream.test_start_file={go}", *server_cvars],
                 log, d)
-    SPARE.write_text(json.dumps({"key": spare_key(name, dme_name, defs, server_cvars), "pid": pid, "port": port,
-                                 "log": str(log), "go": str(go), "json_mtime": mtime}), "utf-8")
+    write_state(SPARE, {"key": spare_key(name, dme_name, defs, server_cvars), "pid": pid, "port": port,
+                        "log": str(log), "go": str(go), "json_mtime": mtime}, indent=None)
     print(f"scene-prestart: {name} server pid={pid} port={port}")
 
 
