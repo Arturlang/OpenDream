@@ -180,19 +180,38 @@ public sealed class DreamAssocList(DreamObjectDefinition aListDef, int size) : D
     public override DreamValue OperatorAdd(DreamValue b, DMProcState state) {
         var listCopy = (DreamAssocList)CreateCopy();
 
-        if (b.TryGetValueAsIDreamList(out var bList)) {
-            foreach (var pair in bList.EnumerateAssocValues()) {
-                if (listCopy.ContainsKey(pair.Key)) {
-                    continue;
-                }
+        listCopy.AppendItems(b, true);
+        return new DreamValue(listCopy);
+    }
 
-                listCopy.SetValue(pair.Key, pair.Value);
-            }
-        } else {
-            listCopy.AddValue(b);
+    /// <summary>
+    /// Adds the keys of b that are not here. BYOND 516: for + and += a /list's association also replaces
+    /// the value of a key that is here; an /alist's does not, nor does any for | and |=.
+    /// </summary>
+    private void AppendItems(DreamValue b, bool listAssocReplaces) {
+        if (!b.TryGetValueAsIDreamList(out var bList)) {
+            AddValue(b);
+            return;
         }
 
-        return new DreamValue(listCopy);
+        if (bList == this)
+            return;
+
+        var replaces = listAssocReplaces && bList is DreamList;
+        foreach (var key in bList.CopyToArray()) {
+            var has = DreamList.TryGetOperandAssoc(bList, key, out var assoc);
+            if (!ContainsKey(key))
+                SetValue(key, has ? assoc : DreamValue.Null);
+            else if (has && replaces)
+                SetValue(key, assoc);
+        }
+    }
+
+    /// <summary>a &amp; b: the keys here that are in b (or are b), with their values here</summary>
+    public DreamAssocList Intersect(DreamValue b) {
+        var listCopy = (DreamAssocList)CreateCopy();
+        listCopy.MaskItems(b);
+        return listCopy;
     }
 
     public override DreamValue OperatorSubtract(DreamValue b, DMProcState state) {
@@ -216,26 +235,20 @@ public sealed class DreamAssocList(DreamObjectDefinition aListDef, int size) : D
     }
 
     public override DreamValue OperatorOr(DreamValue b, DMProcState state) {
-        return OperatorAdd(b, state);
+        var listCopy = (DreamAssocList)CreateCopy();
+
+        listCopy.AppendItems(b, false);
+        return new DreamValue(listCopy);
     }
 
     public override DreamValue OperatorCombine(DreamValue b) {
-        return OperatorAppend(b);
+        AppendItems(b, false);
+        IncRef();
+        return new(this);
     }
 
     public override DreamValue OperatorAppend(DreamValue b) {
-        if (b.TryGetValueAsIDreamList(out var bList)) {
-            foreach (var pair in bList.EnumerateAssocValues()) {
-                if (ContainsKey(pair.Key)) {
-                    continue;
-                }
-
-                SetValue(pair.Key, pair.Value);
-            }
-        } else {
-            AddValue(b);
-        }
-
+        AppendItems(b, true);
         IncRef();
         return new(this);
     }
@@ -258,6 +271,12 @@ public sealed class DreamAssocList(DreamObjectDefinition aListDef, int size) : D
     }
 
     public override DreamValue OperatorMask(DreamValue b) {
+        MaskItems(b);
+        IncRef();
+        return new(this);
+    }
+
+    private void MaskItems(DreamValue b) {
         if (b.TryGetValueAsIDreamList(out var bList)) {
             if (bList != this) {
                 foreach (var value in CopyToArray()) {
@@ -275,9 +294,6 @@ public sealed class DreamAssocList(DreamObjectDefinition aListDef, int size) : D
                 SetValue(b, item);
             }
         }
-
-        IncRef();
-        return new(this);
     }
 
     public override DreamValue OperatorEquivalent(DreamValue b) {

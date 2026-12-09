@@ -290,6 +290,9 @@ public static class DreamOps {
     /// <summary>a &amp; b</summary>
     [MustDisposeResource]
     public static DreamValue BitAnd(DreamValue first, DreamValue second, DreamObjectTree objectTree) {
+        if (first.TryGetValueAsDreamObject<DreamAssocList>(out var alist))
+            return new DreamValue(alist.Intersect(second));
+
         if (!first.IsDreamObject<DreamList>() && !first.IsNull && !second.IsNull)
             return new DreamValue(first.MustGetValueAsInteger() & second.MustGetValueAsInteger());
 
@@ -298,7 +301,7 @@ public static class DreamOps {
 
         DreamList newList = objectTree.CreateList();
 
-        if (second.TryGetValueAsDreamList(out var secondList)) {
+        if (second.TryGetValueAsIDreamList(out var secondList)) {
             int len = list.GetLength();
 
             for (int i = 1; i <= len; i++) {
@@ -374,29 +377,41 @@ public static class DreamOps {
     /// <summary>a ^ b, and the value part of a ^= b</summary>
     [MustDisposeResource]
     public static DreamValue BitXor(DreamValue first, DreamValue second, DreamObjectTree objectTree) {
-        if (first.TryGetValueAsDreamList(out var list)) {
-            DreamList newList = objectTree.CreateList();
-            List<DreamValue> values;
+        // BYOND: the items of a not in b, then those of b not in a, each with its association
+        if (first.TryGetValueAsIDreamList(out var list)) {
+            second.TryGetValueAsIDreamList(out var secondList);
+            DreamAssocList? newAList = null;
+            DreamList? newList = null;
+            if (list is DreamAssocList)
+                newAList = objectTree.CreateAssocList();
+            else
+                newList = objectTree.CreateList();
 
-            if (second.TryGetValueAsDreamList(out var secondList)) {
-                values = secondList.EnumerateValues().ToList();
-            } else {
-                values = new List<DreamValue> { second };
-            }
-
-            foreach (DreamValue value in values) {
-                bool inFirstList = list.ContainsValue(value);
-                bool inSecondList = secondList?.ContainsValue(value) == true;
-
-                if (inFirstList ^ inSecondList) {
-                    newList.AddValue(value);
-
-                    using var associatedValue = inFirstList ? list.GetValue(value) : secondList?.GetValue(value) ?? DreamValue.Null;
-                    if (!associatedValue.IsNull) newList.SetValue(value, associatedValue);
+            void Add(DreamValue value, IDreamList? from) {
+                if (newList != null) {
+                    newList.AddWithOperandAssoc(value, from);
+                } else if (from != null && DreamList.TryGetOperandAssoc(from, value, out var assoc)) {
+                    newAList!.SetValue(value, assoc);
+                } else {
+                    newAList!.SetValue(value, DreamValue.Null);
                 }
             }
 
-            return new DreamValue(newList);
+            foreach (var value in list.CopyToArray()) {
+                if (secondList != null ? !secondList.ContainsValue(value) : value != second)
+                    Add(value, list);
+            }
+
+            if (secondList != null) {
+                foreach (var value in secondList.CopyToArray()) {
+                    if (!list.ContainsValue(value))
+                        Add(value, secondList);
+                }
+            } else if (!list.ContainsValue(second)) {
+                Add(second, null);
+            }
+
+            return newList != null ? new DreamValue(newList) : new DreamValue(newAList!);
         }
 
         switch (first.Type) {
