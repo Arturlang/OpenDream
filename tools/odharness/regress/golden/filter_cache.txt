@@ -1,0 +1,7 @@
+after emissives	1 alpha:emissives cache=1 data=1
+after cutoff 0.1	3 alpha:emissives,color:light_cutdown,color:light_cutup cache=3 data=3
+after cutoff 0	3 alpha:emissives,color:light_cutdown,color:light_cutup cache=3 data=3
+emissives again	3 alpha:emissives,color:light_cutdown,color:light_cutup cache=3 data=3
+insert filters into list	2
+add filters to list	2
+remove filter from list	1
