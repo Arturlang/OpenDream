@@ -74,6 +74,26 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         return true;
     }
 
+    // The world icon size the lookup tree boxes were made with
+    private int _treeIconSize;
+
+    /// <summary>
+    /// A new world icon size (the client info) changes each atom's box. The client info can come after the first map
+    /// state and the icons (read from disk at once on a rejoin): the boxes are made again for all (MISC-46).
+    /// </summary>
+    public override void FrameUpdate(float frameTime) {
+        var iconSize = _interfaceManager.IconSize;
+        if (iconSize == _treeIconSize)
+            return;
+
+        _treeIconSize = iconSize;
+        var query = AllEntityQuery<DMISpriteComponent, TransformComponent>();
+        while (query.MoveNext(out var uid, out _, out var xform)) {
+            if (xform.GridUid != null)
+                _lookupSystem.FindAndAddToEntityTree(uid, recursive: false, xform: xform);
+        }
+    }
+
     private void OnIconSizeChanged(EntityUid uid) {
         if (!_entityManager.TryGetComponent<TransformComponent>(uid, out var transform))
             return;

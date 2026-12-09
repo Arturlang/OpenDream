@@ -1,0 +1,3 @@
+// A player joins again and must see all objects (case "relog", MISC-46)
+#include "skin.dmf"
+#include "scene.dm"
