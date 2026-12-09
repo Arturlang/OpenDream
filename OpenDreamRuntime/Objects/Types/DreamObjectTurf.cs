@@ -10,8 +10,6 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
     public int Y { get; private set; }
     public int Z { get; private set; }
     public readonly TurfContentsList Contents;
-    /// <summary>vis_contents lists that hold this turf. They hold its place, so a move tells them.</summary>
-    public List<DreamVisContentsList>? VisHolders;
     public ImmutableAppearance Appearance;
     public IDreamMapManager.Cell Cell;
     public bool IsDense;

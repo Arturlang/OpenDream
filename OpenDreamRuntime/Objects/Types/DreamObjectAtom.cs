@@ -6,16 +6,21 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
     private DreamOverlaysList Underlays => _underlays ??= new(ObjectTree.List.ObjectDefinition, this, AppearanceSystem, true);
     private DreamVisContentsList VisContents => _visContents ??= new(ObjectTree.List.ObjectDefinition, PvsOverrideSystem, this);
     private DreamFilterList Filters => _filters ??= new(ObjectTree.List.ObjectDefinition, this);
-    private DreamList VisLocs => _visLocs ??= ObjectTree.CreateList();
+    private DreamVisLocsList VisLocs => _visLocs ??= new(ObjectTree.List.ObjectDefinition, this);
 
     private DreamOverlaysList? _overlays;
     private DreamOverlaysList? _underlays;
     private DreamVisContentsList? _visContents;
     private DreamFilterList? _filters;
-    private DreamList? _visLocs; // TODO: Implement
+    private DreamVisLocsList? _visLocs;
 
     /// <summary>The vis_contents list, if one was made</summary>
     public DreamVisContentsList? VisContentsIfMade => _visContents;
+
+    /// <summary>
+    /// The vis_contents lists that hold this atom (vis_locs). A turf's hold its place, so a move tells them.
+    /// </summary>
+    public List<DreamVisContentsList>? VisHolders;
 
     protected string GetRTEntityDesc() {
         if (AtomManager.TryGetAppearance(this, out var appearance) && appearance.Desc != null)
@@ -27,6 +32,7 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
     protected override void HandleDeletion() {
         _overlays?.DecRef();
         _underlays?.DecRef();
+        _visContents?.ClearVisContentsRefs(); // Also when the list is still referenced: its items leave
         _visContents?.DecRef();
         _filters?.DecRef();
         _visLocs?.DecRef();
@@ -120,6 +126,11 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
 
                 AtomManager.SetAtomAppearance(this, newAppearance);
                 newAppearance.Dispose();
+                break;
+            case "vis_locs":
+                // vis_locs = null takes the atom out of every vis_contents (/tg/'s Destroy). Nothing else is set.
+                if (value.IsNull || (value.TryGetValueAsDreamList(out var locsList) && locsList.GetLength() == 0))
+                    VisLocs.Cut();
                 break;
             case "overlays": {
                 Overlays.ReplaceWith(value);

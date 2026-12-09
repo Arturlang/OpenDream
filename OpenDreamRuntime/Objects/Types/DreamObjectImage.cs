@@ -406,6 +406,7 @@ public sealed class DreamObjectImage : DreamObject {
         loc?.DecRef();
         _overlays?.DecRef();
         _underlays?.DecRef();
+        (_visContents as DreamVisContentsList)?.ClearVisContentsRefs();
         _visContents?.DecRef();
         _filters?.DecRef();
         base.HandleDeletion();
