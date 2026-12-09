@@ -1,0 +1,3 @@
+// Mouse params on transformed, offset and big atoms (TG-19)
+#include "skin.dmf"
+#include "scene.dm"

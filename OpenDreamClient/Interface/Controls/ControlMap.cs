@@ -124,8 +124,8 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         _entitySystemManager.Resolve(ref _mouseInput);
 
         var underMouse = _mouseInput.GetAtomUnderMouse(Viewport, relativePos, globalPos);
-        UpdateAtomUnderMouse(underMouse?.Atom, relativePos, underMouse?.IconPosition ?? Vector2i.Zero);
-        _mouseInput.HandleDragMove(Viewport, relativePos, underMouse?.Atom, underMouse?.IconPosition ?? Vector2i.Zero);
+        UpdateAtomUnderMouse(underMouse?.Atom, relativePos, underMouse?.IconPosition ?? Vector2i.Zero, underMouse?.VisPosition);
+        _mouseInput.HandleDragMove(Viewport, relativePos, underMouse?.Atom, underMouse?.IconPosition ?? Vector2i.Zero, underMouse?.VisPosition);
     }
 
     /// <summary>A left button press or release at this point of the viewport, as a real one. The test probe calls it.</summary>
@@ -144,7 +144,7 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
     }
 
     private void OnViewportMouseExitedEvent(GUIMouseHoverEventArgs e) {
-        UpdateAtomUnderMouse(null, Vector2.Zero, Vector2i.Zero);
+        UpdateAtomUnderMouse(null, Vector2.Zero, Vector2i.Zero, null);
     }
 
     public void OnShowEvent() {
@@ -196,7 +196,7 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         }
     }
 
-    private void UpdateAtomUnderMouse(ClientObjectReference? atom, Vector2 relativePos, Vector2i iconPos) {
+    private void UpdateAtomUnderMouse(ClientObjectReference? atom, Vector2 relativePos, Vector2i iconPos, Vector2i? vis) {
         if (!_atomUnderMouse.Equals(atom)) {
             _entitySystemManager.Resolve(ref _appearanceSystem);
             var name = (atom != null) ? _appearanceSystem.GetNameUnformatted(atom.Value) : string.Empty;
@@ -205,10 +205,10 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
             if (_atomUnderMouse != null)
                 _mouseInput?.HandleAtomMouseExited(Viewport, _atomUnderMouse.Value);
             if (atom != null) {
-                _mouseInput?.HandleAtomMouseEntered(Viewport, relativePos, atom.Value, iconPos);
+                _mouseInput?.HandleAtomMouseEntered(Viewport, relativePos, atom.Value, iconPos, vis);
             }
         } else if (atom.HasValue) {
-            _mouseInput?.HandleAtomMouseMove(Viewport, relativePos, atom.Value, iconPos);
+            _mouseInput?.HandleAtomMouseMove(Viewport, relativePos, atom.Value, iconPos, vis);
         }
 
         _atomUnderMouse = atom;

@@ -92,12 +92,12 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         RaiseNetworkEvent(new StatClickedEvent(atomRef, button, shift, ctrl, alt));
     }
 
-    public void HandleAtomMouseEntered(ScalingViewport viewport, Vector2 relativePos, ClientObjectReference atomRef, Vector2i iconPos) {
+    public void HandleAtomMouseEntered(ScalingViewport viewport, Vector2 relativePos, ClientObjectReference atomRef, Vector2i iconPos, Vector2i? vis = null) {
         UpdateMouseCursor(viewport, atomRef);
         if (!HasMouseEventEnabled(atomRef, AtomMouseEvents.Enter))
             return;
 
-        RaiseNetworkEvent(new MouseEnteredEvent(atomRef, CreateClickParams(viewport, relativePos, iconPos)));
+        RaiseNetworkEvent(new MouseEnteredEvent(atomRef, CreateClickParams(viewport, relativePos, iconPos, vis)));
     }
 
     public void HandleAtomMouseExited(ScalingViewport viewport, ClientObjectReference atomRef) {
@@ -108,11 +108,11 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         RaiseNetworkEvent(new MouseExitedEvent(atomRef, CreateClickParams(viewport, Vector2.Zero, Vector2i.Zero)));
     }
 
-    public void HandleAtomMouseMove(ScalingViewport viewport, Vector2 relativePos, ClientObjectReference atomRef, Vector2i iconPos) {
+    public void HandleAtomMouseMove(ScalingViewport viewport, Vector2 relativePos, ClientObjectReference atomRef, Vector2i iconPos, Vector2i? vis = null) {
         if (!HasMouseEventEnabled(atomRef, AtomMouseEvents.Move))
             return;
 
-        RaiseNetworkEvent(new MouseMoveEvent(atomRef, CreateClickParams(viewport, relativePos, iconPos)));
+        RaiseNetworkEvent(new MouseMoveEvent(atomRef, CreateClickParams(viewport, relativePos, iconPos, vis)));
     }
 
     /// <summary>The wheel turned over the viewport. Delta is Robust's (1 a notch, + up). Null keys: as held now.</summary>
@@ -123,14 +123,16 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         if (!HasMouseEventEnabled(under.Atom, AtomMouseEvents.Wheel))
             return;
 
-        var p = CreateClickParams(viewport, relativePos, under.IconPosition);
+        var p = CreateClickParams(viewport, relativePos, under.IconPosition, under.VisPosition);
         p = new(p.ScreenLoc, p.Button, shift ?? _inputManager.IsKeyDown(Keyboard.Key.Shift),
             ctrl ?? _inputManager.IsKeyDown(Keyboard.Key.Control), alt ?? _inputManager.IsKeyDown(Keyboard.Key.Alt),
-            p.IconX, p.IconY, p.Control);
+            p.IconX, p.IconY, p.Control, p.VisX, p.VisY);
         RaiseNetworkEvent(new MouseWheelEvent(under.Atom, (int)MathF.Round(delta.X * 120), (int)MathF.Round(delta.Y * 120), p));
     }
 
-    public (ClientObjectReference Atom, Vector2i IconPosition, bool IsScreen)? GetAtomUnderMouse(ScalingViewport viewport, Vector2 relativePos, ScreenCoordinates globalPos) {
+    /// <summary>The atom under a point, with BYOND's icon-x/icon-y (1-based, through the transform) and vis-x/vis-y
+    /// (null where they equal icon-x/icon-y)</summary>
+    public (ClientObjectReference Atom, Vector2i IconPosition, bool IsScreen, Vector2i? VisPosition)? GetAtomUnderMouse(ScalingViewport viewport, Vector2 relativePos, ScreenCoordinates globalPos) {
         _dreamViewOverlay ??= _overlayManager.GetOverlay<DreamViewOverlay>();
         if(_dreamViewOverlay.MouseMap == null)
             return null;
@@ -161,13 +163,53 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
             if (turf == null)
                 return null;
 
-            return (turf.Value.Atom, turf.Value.IconPosition, false);
+            return (turf.Value.Atom, turf.Value.IconPosition + Vector2i.One, false, null);
         } else {
-            var iconPosition = (Vector2i) (((turned ? spritePos : mapCoords.Position) - underMouse.Position) * _dreamInterfaceManager.IconSize);
             var reference = new ClientObjectReference(_entityManager.GetNetEntity(underMouse.ClickUid));
+            if (IconPoint(underMouse, mousePos) is { } point)
+                return (reference, point.Icon, underMouse.IsScreen, point.Vis);
 
-            return (reference, iconPosition, underMouse.IsScreen);
+            var offset = ((turned ? spritePos : mapCoords.Position) - underMouse.Position) * _dreamInterfaceManager.IconSize;
+            var iconPosition = new Vector2i((int)MathF.Floor(offset.X) + 1, (int)MathF.Floor(offset.Y) + 1);
+            return (reference, iconPosition, underMouse.IsScreen, null);
         }
+    }
+
+    /// <summary>
+    /// icon-x/icon-y and vis-x/vis-y of a mouse map pixel on a drawn sprite, as BYOND 516 (scenes/visxy): the pixel's
+    /// top-left corner goes back through the draw matrix into the main icon; x counts from 1 at the left, y from 1 at
+    /// the bottom (a y-down floor, so a value on a pixel edge goes down). vis is the pixel in the drawn box of the
+    /// main icon, from 1 at its bottom-left.
+    /// </summary>
+    private (Vector2i Icon, Vector2i? Vis)? IconPoint(RendererMetaData sprite, Vector2 mousePos) {
+        var pixel = new Vector2(MathF.Floor(mousePos.X), MathF.Floor(mousePos.Y));
+        var boxes = _dreamViewOverlay!.MouseMapBoxes;
+        for (var i = boxes.Count - 1; i >= 0; i--) {
+            var box = boxes[i];
+            if (!ReferenceEquals(box.Sprite, sprite))
+                continue;
+
+            var centre = Vector2.Transform(pixel + new Vector2(0.5f), box.FromMouseMap);
+            if (centre.X < box.Area.Left || centre.Y < box.Area.Bottom || centre.X >= box.Area.Right || centre.Y >= box.Area.Top)
+                continue;
+
+            var local = Vector2.Transform(pixel, box.FromMouseMap) - box.Frame.BottomLeft;
+            var icon = new Vector2i((int)MathF.Floor(local.X + 0.001f) + 1, (int)MathF.Ceiling(local.Y - 0.001f));
+            if (!Matrix3x2.Invert(box.FromMouseMap, out var toMouseMap))
+                return (icon, null);
+
+            // The drawn box of the main icon, in mouse map pixels (y down)
+            var a = Vector2.Transform(box.Frame.BottomLeft, toMouseMap);
+            var b = Vector2.Transform(box.Frame.BottomRight, toMouseMap);
+            var c = Vector2.Transform(box.Frame.TopLeft, toMouseMap);
+            var d = Vector2.Transform(box.Frame.TopRight, toMouseMap);
+            var left = MathF.Round(MathF.Min(MathF.Min(a.X, b.X), MathF.Min(c.X, d.X)));
+            var bottom = MathF.Round(MathF.Max(MathF.Max(a.Y, b.Y), MathF.Max(c.Y, d.Y)));
+            var vis = new Vector2i((int)(pixel.X - left) + 1, (int)(bottom - pixel.Y));
+            return (icon, vis == icon ? null : vis);
+        }
+
+        return null;
     }
 
     /// <summary>The turf of a grid under a point in that grid's tiles, as the renderer places them</summary>
@@ -224,7 +266,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
             return false;
 
         var atom = underMouse.Value.Atom;
-        var clickParams = CreateClickParams(viewport, args, underMouse.Value.IconPosition); // If client.show_popup_menu is disabled, this will handle sending right clicks
+        var clickParams = CreateClickParams(viewport, args, underMouse.Value.IconPosition, underMouse.Value.VisPosition); // If client.show_popup_menu is disabled, this will handle sending right clicks
 
         _selectedEntity = new(atom, args.PointerLocation, clickParams) { PressRelative = args.RelativePixelPosition };
         if (HasMouseEventEnabled(atom, AtomMouseEvents.Down))
@@ -236,7 +278,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     /// The mouse moved over the map. With a button held after a press, this is client.MouseDrag(): the pressed atom,
     /// the atom under the mouse now, and the held button in the params.
     /// </summary>
-    public void HandleDragMove(ScalingViewport viewport, Vector2 relativePos, ClientObjectReference? over, Vector2i iconPos) {
+    public void HandleDragMove(ScalingViewport viewport, Vector2 relativePos, ClientObjectReference? over, Vector2i iconPos, Vector2i? vis = null) {
         if (_selectedEntity is not { } selected)
             return;
         if (!selected.IsDrag && (relativePos - selected.PressRelative).Length() > 3f) {
@@ -249,7 +291,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
             return;
 
         var held = selected.ClickParams;
-        var now = CreateClickParams(viewport, relativePos, iconPos);
+        var now = CreateClickParams(viewport, relativePos, iconPos, vis);
         var loc = now.ScreenLoc.ToCoordinates();
         if (selected.LastDragLoc == loc && Equals(selected.LastDragOver, over))
             return;
@@ -257,7 +299,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         selected.LastDragOver = over;
         selected.LastDragLoc = loc;
         var dragParams = new ClickParams(now.ScreenLoc, held.Button, held.Shift, held.Ctrl, held.Alt, now.IconX,
-            now.IconY, now.Control);
+            now.IconY, now.Control, now.VisX, now.VisY);
         RaiseNetworkEvent(new MouseDragEvent(selected.Atom, over, held.Control, dragParams));
     }
 
@@ -273,7 +315,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         // always followed by a release (TGMC guns fire from MouseDown() until MouseUp()).
         var upAtom = overAtom?.Atom ?? _selectedEntity.Atom;
         var up = HasMouseEventEnabled(upAtom, AtomMouseEvents.Up)
-            ? new MouseUpEvent(upAtom, CreateClickParams(viewport, args, overAtom?.IconPosition ?? Vector2i.Zero))
+            ? new MouseUpEvent(upAtom, CreateClickParams(viewport, args, overAtom?.IconPosition ?? Vector2i.Zero, overAtom?.VisPosition))
             : null;
 
         if (!_selectedEntity.IsDrag) {
@@ -346,7 +388,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     /// <summary>For tests: the pointer last set over the map (default, base, over, drag, drop, standard)</summary>
     public string CursorName { get; private set; } = "default";
 
-    private ClickParams CreateClickParams(ScalingViewport viewport, GUIBoundKeyEventArgs args, Vector2i iconPos) {
+    private ClickParams CreateClickParams(ScalingViewport viewport, GUIBoundKeyEventArgs args, Vector2i iconPos, Vector2i? vis = null) {
         MouseButton button = GetMouseButton(args.Function);
         bool shift = _inputManager.IsKeyDown(Keyboard.Key.Shift);
         bool ctrl = _inputManager.IsKeyDown(Keyboard.Key.Control);
@@ -355,21 +397,16 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         Vector2 screenLocPos = (args.RelativePixelPosition - viewportBox.TopLeft) / viewportBox.Size * viewport.ViewportSize;
         ScreenLocation screenLoc = ViewRelativeScreenLoc(viewport, screenLocPos);
 
-        // TODO: Take icon transformations into account for iconPos
-        return new(screenLoc, button, shift, ctrl, alt, iconPos.X, iconPos.Y, viewport.ControlName);
+        return new(screenLoc, button, shift, ctrl, alt, iconPos.X, iconPos.Y, viewport.ControlName, vis?.X ?? 0, vis?.Y ?? 0);
     }
 
-    /// <summary>
-    /// <see cref="CreateClickParams(OpenDreamClient.Interface.Controls.UI.ScalingViewport,Robust.Client.UserInterface.GUIBoundKeyEventArgs,Robust.Shared.Maths.Vector2i)"/>
-    /// but without information about mouse/keyboard buttons
-    /// </summary>
-    private ClickParams CreateClickParams(ScalingViewport viewport, Vector2 relativePos, Vector2i iconPos) {
+    /// <summary>The same with no mouse or key buttons</summary>
+    private ClickParams CreateClickParams(ScalingViewport viewport, Vector2 relativePos, Vector2i iconPos, Vector2i? vis = null) {
         UIBox2i viewportBox = viewport.GetDrawBox();
         Vector2 screenLocPos = (relativePos - viewportBox.TopLeft) / viewportBox.Size * viewport.ViewportSize;
         ScreenLocation screenLoc = ViewRelativeScreenLoc(viewport, screenLocPos);
 
-        // TODO: Take icon transformations into account for iconPos
-        return new(screenLoc, MouseButton.Left, false, false, false, iconPos.X, iconPos.Y, viewport.ControlName);
+        return new(screenLoc, MouseButton.Left, false, false, false, iconPos.X, iconPos.Y, viewport.ControlName, vis?.X ?? 0, vis?.Y ?? 0);
     }
 
     /// <summary>
@@ -387,7 +424,9 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
             y += bounds.Bottom * iconSize;
         }
 
-        return new ScreenLocation((int)MathF.Floor(x), (int)MathF.Floor(y), iconSize);
+        // Pixel offsets from 1 to 32, as BYOND: the last pixel of tile 19 is "19:32" (scenes/visxy)
+        var loc = new ScreenLocation((int)MathF.Floor(x), (int)MathF.Floor(y), iconSize);
+        return new ScreenLocation(loc.X + 1, loc.Y + 1, loc.PixelOffsetX + 1, loc.PixelOffsetY + 1);
     }
 
     public static MouseButton GetMouseButton(BoundKeyFunction function) {

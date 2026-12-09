@@ -310,6 +310,9 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             var colorB = (byte)((hash >> 16) & 0xFF);
             Color targetColor = new Color(colorR, colorG, colorB); //TODO - this could result in mis-clicks due to hash-collision since we ditch a whole byte.
             overlay.MouseMapLookup[targetColor] = sprite;
+            var frameSize = sprite.MainIcon?.DMI?.IconSize ?? new Vector2i(overlay.IconSize, overlay.IconSize);
+            var frame = Box2.FromDimensions(sprite.KeepTogetherPixelOffset - (sprite.MainIcon?.TextureRenderOffset ?? Vector2.Zero),
+                frameSize);
             Matrix3x2? gridPixels = sprite.GridToView is { } toView
                 ? DreamViewOverlay.GridPixelMatrix(toView, -worldAABB.BottomLeft, overlay.IconSize)
                 : null;
@@ -321,7 +324,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                     var drawMatrix = DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, tilePos, textureSize, renderTargetSize, pivot, gridPixels);
                     handle.SetTransform(drawMatrix);
                     if (Matrix3x2.Invert(drawMatrix, out var fromMouseMap))
-                        overlay.MouseMapBoxes.Add(new(sprite.ClickUid, sprite.IsScreen, fromMouseMap, area));
+                        overlay.MouseMapBoxes.Add(new(sprite.ClickUid, sprite.IsScreen, fromMouseMap, area, sprite, frame));
                     // Pre-encode: the readback compares raw bytes against MouseMapLookup keys
                     handle.DrawTextureRect(texture, new Box2(Vector2.Zero, textureSize), Color.ToSrgb(targetColor));
                 }

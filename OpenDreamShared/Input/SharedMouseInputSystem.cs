@@ -33,7 +33,7 @@ public class SharedMouseInputSystem : EntitySystem {
 
     [Serializable, NetSerializable]
     public struct ClickParams(ScreenLocation screenLoc, MouseButton button, bool shift, bool ctrl, bool alt, int iconX, int iconY,
-        string control = "") {
+        string control = "", int visX = 0, int visY = 0) {
         public ScreenLocation ScreenLoc { get; } = screenLoc;
         public MouseButton Button { get; } = button;
         public bool Right => Button == MouseButton.Right;
@@ -43,6 +43,10 @@ public class SharedMouseInputSystem : EntitySystem {
         public bool Alt { get; } = alt;
         public int IconX { get; } = iconX;
         public int IconY { get; } = iconY;
+        /// <summary>vis-x/vis-y, from the drawn box's bottom-left (1-based); 0: not sent (BYOND sends them when they
+        /// differ from icon-x/icon-y)</summary>
+        public int VisX { get; } = visX;
+        public int VisY { get; } = visY;
         /// <summary>The skin control, as "window.control" (BYOND's control argument)</summary>
         public string Control { get; } = control;
     }

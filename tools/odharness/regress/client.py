@@ -435,6 +435,50 @@ def run_mousedown(case, golden):
     return fails
 
 
+def run_visxy(case, golden):
+    """Click params icon-x/y and vis-x/y against BYOND (golden/client_visxy.json, scenes/visxy). BYOND maps icon-x/y
+    back through the transform and sends vis-x/y (from the drawn box's corner) when they differ. OD sent no vis-x and
+    an icon-x with no transform: /tg/'s kinesis took the turf 2 tiles west of the mouse on a 19x15 view (TG-19)."""
+    want = json.loads((HERE / "golden" / "client_visxy.json").read_text("utf-8"))
+    p = Probe("odprobe")
+    events = SCENES / "visxy" / "events_od.txt"
+    odh("scene", "visxy", 640, 520, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    fails = []
+    try:
+        h = p.wait_ready()["height"]
+
+        def click(px, py):
+            before = events.read_text("utf-8", "replace") if events.exists() else ""
+            x, y = px - 0.5, h - py + 0.5
+            p.press(x, y)
+            p.release(x, y)
+            for _ in range(40):
+                now = events.read_text("utf-8", "replace") if events.exists() else ""
+                if len(now) > len(before):
+                    return now[len(before):].strip().removeprefix("click ")
+                time.sleep(0.05)
+            return None
+
+        def check(points):
+            for px, py, line in points:
+                got = click(px, py)
+                same = got == line
+                if got is not None and line is not None:
+                    gname, _, gparams = got.partition(" ")
+                    wname, _, wparams = line.partition(" ")
+                    same = gname == wname and sorted(gparams.split(";")) == sorted(wparams.split(";"))
+                if not same:
+                    fails.append(f"{case}: at {px},{py} got '{got}', BYOND '{line}'")
+
+        check(want["points"])
+        p.command("kinesis")
+        time.sleep(0.3)
+        check(want["kinesis"])
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def run_floatlayers(case, golden):
     """Overlays on float layers draw in layer order, not list order (scenes/floatlayers, same order as BYOND's
     screenshot). With the body overlay last in the list and a FLOAT_LAYER overlay beside it, OD drew the body over
@@ -7083,7 +7127,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "dblclick": run_dblclick,
          "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload,
-         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown,
+         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
