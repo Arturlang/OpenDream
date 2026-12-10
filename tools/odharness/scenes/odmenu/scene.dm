@@ -1,0 +1,75 @@
+// The client's OpenDream menu (MISC-48): the game gets and sets its entries by id (winget/winset), as a skin's.
+// The main window's is-fullscreen (MISC-47): tg's Toggle Fullscreen and TGMC's.
+// Log: events_<engine>.txt; winget results: results_<engine>.txt, "key<TAB>value" a line
+#ifdef OPENDREAM
+#define ENGINE "od"
+#else
+#define ENGINE "byond"
+#endif
+
+/world
+	name = "OpenDream Menu Scene"
+	view = 5
+	maxx = 11
+	maxy = 11
+	maxz = 1
+	fps = 20
+
+/proc/note(text)
+	text2file("[text]", "events_[ENGINE].txt")
+
+/proc/result(key, value)
+	text2file("[key]\t[value]", "results_[ENGINE].txt")
+
+/client/verb/noop()
+	set hidden = TRUE
+
+/client/verb/getmenu()
+	set hidden = TRUE
+	fdel("results_[ENGINE].txt")
+	result("menus", winget(src, null, "menus"))
+	result("list", winget(src, "menu.*", "name"))
+	result("listhidden", winget(src, "opendream_menu.*", "name"))
+	result("bugreport.name", winget(src, "opendream_bugreport", "name"))
+	result("bugreport.type", winget(src, "opendream_bugreport", "type"))
+	result("vsync.can-check", winget(src, "opendream_vsync", "can-check"))
+	result("clipboard.is-checked", winget(src, "opendream_bugreport_clipboard", "is-checked"))
+	result("chat.is-checked", winget(src, "opendream_bugreport_chat", "is-checked"))
+	result("screenshot.name", winget(src, "opendream_screenshot", "name"))
+	note("got menu")
+
+/client/verb/setmenu()
+	set hidden = TRUE
+	winset(src, "opendream_reconnect", "name=\"Join again\";is-disabled=true")
+	winset(src, "opendream_bugreport_chat", "is-checked=true")
+	winset(src, "opendream_vsync", "index=1")
+	winset(src, "opendream_debug", "parent=none")
+	note("set menu")
+
+/client/verb/hidebugreport()
+	set hidden = TRUE
+	winset(src, "opendream_bugreport", "parent=none")
+	note("hid bugreport")
+
+// tg: client/verb/toggle_fullscreen -> set_fullscreen()
+/client/verb/fs_tg(on as num)
+	set hidden = TRUE
+	winset(src, "mainwindow", "is-fullscreen=[on ? "true" : "false"]")
+	result("fs_tg[on]", winget(src, "mainwindow", "is-fullscreen"))
+	note("fs_tg [on]")
+
+// TGMC: the menu goes too, and stays gone
+/client/verb/fs_tgmc(on as num)
+	set hidden = TRUE
+	winset(src, "mainwindow", "menu=;is-fullscreen=[on ? "true" : "false"]")
+	note("fs_tgmc [on]")
+
+/client/verb/menuback()
+	set hidden = TRUE
+	winset(src, "mainwindow", "menu=menu")
+	note("menu back")
+
+/mob/Login()
+	..()
+	fdel("events_[ENGINE].txt")
+	note("login")

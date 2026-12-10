@@ -10,6 +10,8 @@ public sealed class InterfaceMenu : InterfaceElement {
     public readonly Dictionary<string, MenuElement> MenuElementsByName = new();
     public readonly MenuBar MenuBar;
 
+    /// <summary>Top-level elements in the order they were added</summary>
+    private readonly List<MenuElement> _topLevel = new();
     private readonly bool _pauseMenuCreation;
 
     public InterfaceMenu(MenuDescriptor descriptor) : base(descriptor) {
@@ -44,6 +46,7 @@ public sealed class InterfaceMenu : InterfaceElement {
         MenuElement element;
         if (string.IsNullOrEmpty(elementDescriptor.Category.Value)) {
             element = new(elementDescriptor, this);
+            _topLevel.Add(element);
         } else {
             if (!MenuElementsById.TryGetValue(elementDescriptor.Category.Value, out var parentMenu) &&
                 !MenuElementsByName.TryGetValue(elementDescriptor.Category.Value, out parentMenu)) {
@@ -55,10 +58,12 @@ public sealed class InterfaceMenu : InterfaceElement {
 
                 parentMenu = new(parentMenuDescriptor, this);
                 MenuElementsById.Add(parentMenu.Id.AsRaw(), parentMenu);
+                _topLevel.Add(parentMenu);
             }
 
             //now add this as a child
             element = new MenuElement(elementDescriptor, this);
+            element.Parent = parentMenu;
             parentMenu.Children.Add(element);
         }
 
@@ -67,16 +72,49 @@ public sealed class InterfaceMenu : InterfaceElement {
         CreateMenu(); // Update the menu to include the new child
     }
 
-    private void CreateMenu() {
+    /// <summary>Removes the element and its children (winset parent=none)</summary>
+    public void RemoveElement(MenuElement element) {
+        if (element.Parent != null)
+            element.Parent.Children.Remove(element);
+        else
+            _topLevel.Remove(element);
+
+        void Forget(MenuElement e) {
+            MenuElementsById.Remove(e.Id.AsRaw());
+            if (MenuElementsByName.TryGetValue(e.MenuElementDescriptor.Name.AsRaw(), out var named) && named == e)
+                MenuElementsByName.Remove(e.MenuElementDescriptor.Name.AsRaw());
+            foreach (var child in e.Children)
+                Forget(child);
+        }
+
+        Forget(element);
+        CreateMenu();
+    }
+
+    /// <summary>The elements in menu order: one with index N (1 or more) goes to place N among them</summary>
+    private static List<MenuElement> Ordered(List<MenuElement> elements) {
+        var result = new List<MenuElement>(elements.Count);
+        var placed = new List<MenuElement>();
+        foreach (var e in elements) {
+            if (e.MenuElementDescriptor.Index.Value >= 1)
+                placed.Add(e);
+            else
+                result.Add(e);
+        }
+
+        placed.Sort((a, b) => a.MenuElementDescriptor.Index.Value.CompareTo(b.MenuElementDescriptor.Index.Value));
+        foreach (var e in placed)
+            result.Insert(Math.Clamp((int)e.MenuElementDescriptor.Index.Value - 1, 0, result.Count), e);
+        return result;
+    }
+
+    public void CreateMenu() {
         if (_pauseMenuCreation)
             return;
 
         MenuBar.Menus.Clear();
 
-        foreach (MenuElement menuElement in MenuElementsById.Values) {
-            if (!string.IsNullOrEmpty(menuElement.Category.Value)) // We only want the root-level menus here
-                continue;
-
+        foreach (MenuElement menuElement in Ordered(_topLevel)) {
             MenuBar.Menu menu = new() {
                 Title = menuElement.MenuElementDescriptor.Name.AsRaw()
             };
@@ -86,13 +124,15 @@ public sealed class InterfaceMenu : InterfaceElement {
 
             MenuBar.Menus.Add(menu);
             //visit each node in the tree, populating the menu from that
-            foreach (MenuElement child in menuElement.Children)
+            foreach (MenuElement child in Ordered(menuElement.Children))
                 menu.Entries.Add(child.CreateMenuEntry());
         }
     }
 
     public sealed class MenuElement(MenuElementDescriptor data, InterfaceMenu menu) : InterfaceElement(data) {
         public readonly List<MenuElement> Children = new();
+        public MenuElement? Parent;
+        public InterfaceMenu Menu => menu;
 
         public MenuElementDescriptor MenuElementDescriptor => (MenuElementDescriptor) ElementDescriptor;
         public DMFPropertyString Category => MenuElementDescriptor.Category;
@@ -107,7 +147,7 @@ public sealed class InterfaceMenu : InterfaceElement {
                     Text = text
                 };
 
-                foreach(MenuElement child in Children)
+                foreach(MenuElement child in Ordered(Children))
                     subMenu.Entries.Add(child.CreateMenuEntry());
 
                 return subMenu;
@@ -121,20 +161,36 @@ public sealed class InterfaceMenu : InterfaceElement {
                     text += " ☑";
 
             MenuBar.MenuButton menuButton = new() {
-                Text = text
+                Text = text,
+                Disabled = MenuElementDescriptor.IsDisabled.Value
             };
 
-            menuButton.OnPressed += () => {
-                if(MenuElementDescriptor.CanCheck.Value)
-                    if(!string.IsNullOrEmpty(MenuElementDescriptor.Group.Value))
-                        menu.SetGroupChecked(MenuElementDescriptor.Group.Value, MenuElementDescriptor.Id.AsRaw());
-                    else
-                        MenuElementDescriptor.IsChecked = new DMFPropertyBool(!MenuElementDescriptor.IsChecked.Value);
-                menu.CreateMenu();
-                if(!string.IsNullOrEmpty(MenuElementDescriptor.Command.Value))
-                    InterfaceManager.RunCommand(Command.AsRaw());
-            };
+            menuButton.OnPressed += Press;
             return menuButton;
+        }
+
+        /// <summary>The user picks this entry</summary>
+        public void Press() {
+            if (MenuElementDescriptor.IsDisabled.Value)
+                return;
+
+            if(MenuElementDescriptor.CanCheck.Value)
+                if(!string.IsNullOrEmpty(MenuElementDescriptor.Group.Value))
+                    menu.SetGroupChecked(MenuElementDescriptor.Group.Value, MenuElementDescriptor.Id.AsRaw());
+                else
+                    MenuElementDescriptor.IsChecked = new DMFPropertyBool(!MenuElementDescriptor.IsChecked.Value);
+            menu.CreateMenu();
+            if (!string.IsNullOrEmpty(MenuElementDescriptor.Command.Value))
+                InterfaceManager.RunCommand(Command.AsRaw());
+            else if ((InterfaceManager as DreamInterfaceManager)?.OpenDreamMenu.DefaultCommand(Id.AsRaw()) is { } command) // A skin's own copy of an OpenDream entry
+                InterfaceManager.RunCommand(command);
+        }
+
+        protected override void UpdateElementDescriptor() {
+            // winset of name, is-checked, is-disabled, index
+            menu.MenuElementsByName[MenuElementDescriptor.Name.AsRaw()] = this;
+            menu.CreateMenu();
+            (InterfaceManager as DreamInterfaceManager)?.OpenDreamMenu.ElementChanged(this);
         }
 
         public override void AddChild(ElementDescriptor descriptor) {

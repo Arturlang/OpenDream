@@ -1,0 +1,18 @@
+macro "default"
+	elem "f5"
+		name = "F5"
+		command = "noop"
+window "mainwindow"
+	elem "mainwindow"
+		type = MAIN
+		pos = 0,0
+		size = 480x360
+		is-default = true
+		macro = "default"
+	elem "map"
+		type = MAP
+		pos = 0,0
+		size = 480x360
+		anchor1 = 0,0
+		anchor2 = 100,100
+		is-default = true

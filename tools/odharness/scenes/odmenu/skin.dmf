@@ -1,0 +1,31 @@
+macro "default"
+	elem "f5"
+		name = "F5"
+		command = "noop"
+menu "menu"
+	elem "file"
+		name = "&File"
+		command = ""
+	elem "file_quit"
+		name = "Quit"
+		command = "noop"
+		category = "&File"
+	elem "opendream_screenshot"
+		name = "Take screenshot"
+		command = ""
+		category = "&File"
+window "mainwindow"
+	elem "mainwindow"
+		type = MAIN
+		pos = 0,0
+		size = 480x360
+		is-default = true
+		macro = "default"
+		menu = "menu"
+	elem "map"
+		type = MAP
+		pos = 0,0
+		size = 480x360
+		anchor1 = 0,0
+		anchor2 = 100,100
+		is-default = true

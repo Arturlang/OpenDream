@@ -1,0 +1,8 @@
+// The client's OpenDream menu (MISC-48) and the main window's is-fullscreen (MISC-47): see scene.dm
+// -D NOMENU: a skin whose main window has no menu
+#ifdef NOMENU
+#include "skin_nomenu.dmf"
+#else
+#include "skin.dmf"
+#endif
+#include "scene.dm"

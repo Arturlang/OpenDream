@@ -34,6 +34,9 @@ public sealed partial class ControlWindow : InterfaceControl {
     private PanelContainer _menuContainer = default!;
     private LayoutContainer _canvas = default!;
 
+    /// <summary>Test probe: the menu bar shown in this window, or null</summary>
+    public MenuBar? TestMenuBar => _menuContainer is { Visible: true, ChildCount: > 0 } ? _menuContainer.GetChild(0) as MenuBar : null;
+
     /// <summary>The window's inside, where its controls are placed (px)</summary>
     public Vector2i CanvasPixelSize => _canvas.PixelSize;
 
@@ -285,6 +288,9 @@ public sealed partial class ControlWindow : InterfaceControl {
             osWindow.ClydeWindow.IsVisible = WindowDescriptor.IsVisible.Value;
         } else if (clydeWindow != null) {
             clydeWindow.IsVisible = WindowDescriptor.IsVisible.Value;
+            // tg and TGMC: winset(mainwindow, "is-fullscreen=true"). Was kept in the skin only (MISC-47).
+            if (WindowDescriptor.IsDefault.Value)
+                (InterfaceManager as DreamInterfaceManager)?.SetMainFullscreen(WindowDescriptor.IsFullscreen.Value);
         }
 
         // As BYOND: a window that is shown gets keyboard focus (TGMC's say box is typed into at once, Esc closes it)
