@@ -979,7 +979,9 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             return;
 
         var sequence = Interlocked.Increment(ref _injectionSequence);
-        _sawmill.Debug($"inject #{sequence} ({context}) [{ControlDescriptor.Id.Value}]: {script[..Math.Min(script.Length, 400)]}");
+        // Verbose: tg's stat panel and chat pings made 90 % of a 10 MB client log in 50 minutes (LOG-4)
+        if (_sawmill.IsLogLevelEnabled(LogLevel.Verbose))
+            _sawmill.Verbose($"inject #{sequence} ({context}) [{ControlDescriptor.Id.Value}]: {script[..Math.Min(script.Length, 400)]}");
 
         try {
             _webView.ExecuteJavaScript(script);
@@ -1250,7 +1252,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         }
 
         var queryParams = HttpUtility.ParseQueryString(uri.Query);
-        var state = queryParams.Get("state");
+        var state = dmi == null ? null : BrowserIconUrl.State(uri.Query, dmi.Description.States.ContainsKey);
         var direction = ParseIconDirection(queryParams.Get("dir"));
         var frame = ParseIconFrame(queryParams.Get("frame"));
 
@@ -1265,7 +1267,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             return false;
         }
 
-        _sawmill.Debug($"Served browser icon resource {uri.AbsolutePath} state=\"{state}\" dir={direction} frame={frame + 1} length={png.Length}");
+        _sawmill.Verbose($"Served browser icon resource {uri.AbsolutePath} state=\"{state}\" dir={direction} frame={frame + 1} length={png.Length}");
 
         stream = new MemoryStream(png);
         return true;

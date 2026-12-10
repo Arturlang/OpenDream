@@ -147,20 +147,25 @@ public static class HtmlParser {
                     }
 
                     if (closingTag) {
-                        if (isSelfClosing) {
-                            // ignore closing tags of void elements since they don't
-                            // do anything anyway. Should probably warn.
-                            return;
-                        } else if (tags.Count == 0) {
-                            Sawmill.Error("Unexpected closing tag");
-                            return;
-                        } else if (tags.Peek() != tagType) {
-                            Sawmill.Error($"Invalid closing tag </{tagType}>, expected </{tags.Peek()}>");
-                            return;
+                        // As a browser: a close of a void element or of a tag not open does nothing; a close of an
+                        // outer tag also closes the tags open in it. The text after it stays (LOG-4: the parse
+                        // stopped there, and logged an error for each such chat message).
+                        if (isSelfClosing)
+                            break;
+
+                        if (!tags.Contains(tagType)) {
+                            WarnBadClose(tagType, tags.Count > 0 ? tags.Peek() : null);
+                            break;
                         }
 
-                        appendTo.Pop();
-                        tags.Pop();
+                        if (tags.Peek() != tagType)
+                            WarnBadClose(tagType, tags.Peek());
+
+                        while (tags.TryPop(out var open)) {
+                            appendTo.Pop();
+                            if (open == tagType)
+                                break;
+                        }
                     } else {
                         // If a comment contained other HTML tags, we need to make sure those also
                         // get skipped.
@@ -241,6 +246,14 @@ public static class HtmlParser {
         PushCurrentText();
         while (tags.TryPop(out _))
             appendTo.Pop();
+    }
+
+    private static readonly HashSet<string> WarnedCloses = new();
+
+    /// <summary>A bad closing tag is common in game markup: one debug line for each pair of tags</summary>
+    private static void WarnBadClose(string tagType, string? open) {
+        if (WarnedCloses.Add(tagType + ">" + open))
+            Sawmill.Debug($"Closing tag </{tagType}> with <{open ?? "nothing"}> open (more of this pair not logged)");
     }
 
     /**

@@ -12,6 +12,7 @@ public sealed partial class ControlWindow : InterfaceControl {
     [Dependency] private IUserInterfaceManager _uiMgr = default!;
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.window");
+    private readonly HashSet<string> _warnedAnchors = new();
 
     // NOTE: a "window" in BYOND does not necessarily map 1:1 to OS windows.
     // Just like in win32 (which is definitely what this is inspired by let's be real),
@@ -193,7 +194,11 @@ public sealed partial class ControlWindow : InterfaceControl {
             var elementPos = control.Pos;
             var elementSize = control.Size;
 
-            if (control.Anchor1.HasValue) {
+            // BYOND's skin files write "none" as -1,-1. /tg/'s tooltip has anchor2 -1,-1 and a winset anchor1=0,0:
+            // a warning on each layout (LOG-4).
+            var anchor1 = AnchorOrNone(control.Anchor1);
+            var anchor2 = AnchorOrNone(control.Anchor2);
+            if (anchor1.HasValue) {
                 var anchorTo = control.AnchorPosition;
 
                 // Defaults to anchoring relative to the DMF-defined size
@@ -202,24 +207,25 @@ public sealed partial class ControlWindow : InterfaceControl {
                 if (anchorTo.Y == 0)
                     anchorTo.Y = Size.Y;
 
-                var offset1X = elementPos.X - (anchorTo.X * control.Anchor1.Value.X / 100f);
-                var offset1Y = elementPos.Y - (anchorTo.Y * control.Anchor1.Value.Y / 100f);
-                var left = (_canvas.Width * control.Anchor1.Value.X / 100) + offset1X;
-                var top = (_canvas.Height * control.Anchor1.Value.Y / 100) + offset1Y;
+                var offset1X = elementPos.X - (anchorTo.X * anchor1.Value.X / 100f);
+                var offset1Y = elementPos.Y - (anchorTo.Y * anchor1.Value.Y / 100f);
+                var left = (_canvas.Width * anchor1.Value.X / 100) + offset1X;
+                var top = (_canvas.Height * anchor1.Value.Y / 100) + offset1Y;
                 LayoutContainer.SetMarginLeft(element, Math.Max(left, 0));
                 LayoutContainer.SetMarginTop(element, Math.Max(top, 0));
 
-                if (control.Anchor2.HasValue) {
-                    if (control.Anchor2.Value.X < control.Anchor1.Value.X ||
-                        control.Anchor2.Value.Y < control.Anchor1.Value.Y) {
-                        _sawmill.Warning($"Invalid anchor2 value in DMF for element {control.Id}. Ignoring.");
+                if (anchor2.HasValue) {
+                    if (anchor2.Value.X < anchor1.Value.X || anchor2.Value.Y < anchor1.Value.Y) {
+                        // Once for each element: this runs on each layout
+                        if (_warnedAnchors.Add(control.Id.Value))
+                            _sawmill.Warning($"Invalid anchor2 value in DMF for element {control.Id}. Ignoring.");
                     } else {
                         var offset2X = (elementPos.X + elementSize.X) -
-                                       (anchorTo.X * control.Anchor2.Value.X / 100);
+                                       (anchorTo.X * anchor2.Value.X / 100);
                         var offset2Y = (elementPos.Y + elementSize.Y) -
-                                       (anchorTo.Y * control.Anchor2.Value.Y / 100);
-                        var width = (_canvas.Width * control.Anchor2.Value.X / 100) + offset2X - left;
-                        var height = (_canvas.Height * control.Anchor2.Value.Y / 100) + offset2Y - top;
+                                       (anchorTo.Y * anchor2.Value.Y / 100);
+                        var width = (_canvas.Width * anchor2.Value.X / 100) + offset2X - left;
+                        var height = (_canvas.Height * anchor2.Value.Y / 100) + offset2Y - top;
                         element.SetWidth = Math.Max(width, 0);
                         element.SetHeight = Math.Max(height, 0);
                     }
@@ -227,6 +233,10 @@ public sealed partial class ControlWindow : InterfaceControl {
             }
         }
     }
+
+    /// <summary>An anchor, or null for none (BYOND writes none as -1,-1)</summary>
+    public static DMFPropertyPos? AnchorOrNone(DMFPropertyPos? anchor) =>
+        anchor is { X: >= 0, Y: >= 0 } ? anchor : null;
 
     /// <summary>
     /// Updates the control's anchoring position to the window's current size.
