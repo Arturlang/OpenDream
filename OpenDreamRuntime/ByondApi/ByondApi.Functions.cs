@@ -164,6 +164,9 @@ public static unsafe partial class ByondApi {
                 if (varName == null)
                     return SetLastError("varname argument was a null pointer");
 
+                if (IsGlobalRef(loc))
+                    return ReadGlobalInto(varName, result, calledFromMain);
+
                 using var srcValue = ValueFromDreamApi(*loc);
                 if (!srcValue.TryGetValueAsDreamObject(out var srcObj))
                     return SetLastError("loc was not a DreamObject");
@@ -204,6 +207,9 @@ public static unsafe partial class ByondApi {
                 if (!varNameVal.TryGetValueAsString(out var varName))
                     return SetLastError("varname argument was an invalid string ID");
 
+                if (IsGlobalRef(loc))
+                    return ReadGlobalInto(varName, result, calledFromMain);
+
                 using var srcValue = ValueFromDreamApi(*loc);
                 if (!srcValue.TryGetValueAsDreamObject(out var srcObj))
                     return SetLastError("loc argument was not a DreamObject");
@@ -243,6 +249,9 @@ public static unsafe partial class ByondApi {
                     return SetLastError("varname was a null pointer");
 
                 using var srcValue = ValueFromDreamApi(*val);
+                if (IsGlobalRef(loc))
+                    return TryWriteGlobal(varName, srcValue) ? (byte)1 : SetLastError($"no global var named {varName}");
+
                 using var dstValue = ValueFromDreamApi(*loc);
                 if (!dstValue.TryGetValueAsDreamObject(out var dstObj))
                     return SetLastError("loc argument was not a DreamObject");
@@ -276,6 +285,9 @@ public static unsafe partial class ByondApi {
                     return SetLastError("varname argument was an invalid string ID");
 
                 using var srcValue = ValueFromDreamApi(*val);
+                if (IsGlobalRef(loc))
+                    return TryWriteGlobal(varName, srcValue) ? (byte)1 : SetLastError($"no global var named {varName}");
+
                 using var dstValue = ValueFromDreamApi(*loc);
                 if (!dstValue.TryGetValueAsDreamObject(out var dstObj))
                     return SetLastError("loc argument was not a DreamObject");

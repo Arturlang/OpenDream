@@ -179,6 +179,42 @@ public static partial class ByondApi {
         return 0;
     }
 
+    /// <summary>BYOND's global vars object is (World, 1); byondapi-rs and meowtonin make it themselves</summary>
+    private static unsafe bool IsGlobalRef(CByondValue* value) =>
+        value->type == ByondValueType.World && value->data.@ref == 1;
+
+    /// <summary>Reads a global var as global.vars[name] does. No ref is added (as GetVariable)</summary>
+    private static bool TryReadGlobal(string name, out DreamValue value) {
+        int id = _dreamManager!.GlobalNames.IndexOf(name);
+        if (id < 0) {
+            value = DreamValue.Null;
+            return false;
+        }
+
+        value = _dreamManager.GetGlobal(id);
+        value.DecRef();
+        return true;
+    }
+
+    private static unsafe byte ReadGlobalInto(string name, CByondValue* result, bool calledFromMain) {
+        if (!TryReadGlobal(name, out var value))
+            return SetLastError($"no global var named {name}");
+
+        *result = ValueToByondApi(value);
+        if (!calledFromMain)
+            AddTemporaryReference(value);
+        return 1;
+    }
+
+    private static bool TryWriteGlobal(string name, DreamValue value) {
+        int id = _dreamManager!.GlobalNames.IndexOf(name);
+        if (id < 0)
+            return false;
+
+        _dreamManager.SetGlobal(id, value);
+        return true;
+    }
+
     private static bool OnMainThread() => Environment.CurrentManagedThreadId == _mainThreadId;
 
     [SuppressMessage("Usage", "RA0004:Risk of deadlock from accessing Task<T>.Result")]
