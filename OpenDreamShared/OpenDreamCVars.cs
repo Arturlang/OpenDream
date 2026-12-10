@@ -297,4 +297,11 @@ public abstract class OpenDreamCVars {
     /// </summary>
     public static readonly CVarDef<bool> SmoothRotate =
         CVarDef.Create("opendream.smooth_rotate", false, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// Performance display over the main map's top left corner (MISC-51): 0 off, 1 small (FPS, frame time), 2 full.
+    /// Menu entry opendream_perf; Ctrl+Shift+F10 goes to the next level. Saved.
+    /// </summary>
+    public static readonly CVarDef<int> PerfDisplay =
+        CVarDef.Create("opendream.perf_display", 0, CVar.CLIENTONLY | CVar.ARCHIVE);
 }

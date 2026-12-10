@@ -175,6 +175,7 @@ internal static class ClientStateDump {
                 ["max_fps"] = cfg.GetCVar(Robust.Shared.CVars.DisplayMaxFPS),
                 ["measured"] = (float)Math.Round(IoCManager.Resolve<IGameTiming>().FramesPerSecondAvg, 1)
             },
+            ["performance"] = PerfDisplay.Instance?.Describe(),
             ["game"] = manager.WorldName,
             ["connected"] = IoCManager.Resolve<IBaseClient>().RunLevel.ToString(),
             ["seconds_since_connect"] = sinceConnect == null ? null : (float)Math.Round(sinceConnect.Value.TotalSeconds, 1),

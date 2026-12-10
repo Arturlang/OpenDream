@@ -220,6 +220,8 @@ public sealed class OpenDreamMenu {
         AddSeparator("opendream_sep1");
         AddToggle("opendream_vsync", "VSync", Robust.Shared.CVars.DisplayVSync);
         AddToggle("opendream_smoothrotate", "Smooth rotations", OpenDreamCVars.SmoothRotate);
+        AddChoice(PerfDisplay.MenuId, "Performance display", OpenDreamCVars.PerfDisplay, TopId,
+            (PerfDisplay.LevelId(0), "Off", 0), (PerfDisplay.LevelId(1), "Small", 1), (PerfDisplay.LevelId(2), "Full", 2));
         AddChoice("opendream_volume", "Volume", Robust.Shared.CVars.AudioMasterVolume, TopId,
             ("opendream_volume_100", "100%", 1f), ("opendream_volume_75", "75%", 0.75f),
             ("opendream_volume_50", "50%", 0.5f), ("opendream_volume_25", "25%", 0.25f),
