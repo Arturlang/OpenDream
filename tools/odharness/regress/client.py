@@ -8564,6 +8564,8 @@ CASES["remotelate"] = lambda case, golden: remote_cases.run_remotelate(case, gol
 SOLO.add("remotelate")
 import area_cases  # noqa: E402
 CASES["areaweather"] = lambda case, golden: area_cases.run_areaweather(case, golden, odh, Probe, ProbeError)
+import windpi_cases  # noqa: E402
+CASES["windpi"] = lambda case, golden: windpi_cases.run_windpi(case, golden, odh, Probe, ProbeError)
 
 
 def main(a):

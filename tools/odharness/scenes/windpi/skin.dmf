@@ -1,0 +1,27 @@
+window "mainwindow"
+	elem "mainwindow"
+		type = MAIN
+		pos = 0,0
+		size = 640x480
+		is-default = true
+	elem "map"
+		type = MAP
+		pos = 0,0
+		size = 640x480
+		anchor1 = 0,0
+		anchor2 = 100,100
+		is-default = true
+window "skinwin"
+	elem "skinwin"
+		type = MAIN
+		pos = 100,100
+		size = 300x200
+		is-visible = false
+		statusbar = false
+		can-minimize = false
+	elem "sbrowser"
+		type = BROWSER
+		pos = 0,0
+		size = 300x200
+		anchor1 = 0,0
+		anchor2 = 100,100
