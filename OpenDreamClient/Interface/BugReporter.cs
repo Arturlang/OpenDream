@@ -46,6 +46,16 @@ public sealed class BugReporter {
     private bool _busy;
     private Control? _note;
 
+    /// <summary>Test probe: a note is shown at the top of the window</summary>
+    public bool NoteShown => _note != null;
+
+    /// <summary>Test probe, a reused test client: no note, no 10 s wait from the last case's report</summary>
+    public void TestReset() {
+        _note?.Orphan();
+        _note = null;
+        _lastRun = null;
+    }
+
     internal BugReporter(DreamInterfaceManager manager) {
         _manager = manager;
         _cfg = IoCManager.Resolve<IConfigurationManager>();

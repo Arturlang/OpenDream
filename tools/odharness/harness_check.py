@@ -9,7 +9,8 @@
   noserver     a regress run that crashes after the server start leaves no server (HARNESS-9)
   blackshot    an all-black OD shot is taken again, then filled from the client's own frame (HARNESS-11)
   storedzoom   no CEF cache folder keeps a per-host page zoom (read only) (HARNESS-11)
-  sceneimports scene helper modules of the same name load apart in one client.py run (movestate after kingbeam)"""
+  sceneimports scene helper modules of the same name load apart in one client.py run (movestate after kingbeam)
+  resetclient  a reused scene client starts a case with the OpenDream options at start values, no bug report note"""
 import json, os, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -403,7 +404,47 @@ def case_sceneimports():
     return "; ".join(errs) or None
 
 
-CASES = {"failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots, "badjson": case_badjson,
+def case_resetclient():
+    """MISC-51 follow-up: a reused scene client (--reuse) starts the next case with the OpenDream menu options at
+    their start values and no bug report note (bugreport's 15 s note showed in holdframes and smoothrot)."""
+    import client
+    from probe import Probe, ProbeError, USER_DATA, slot_name
+    reports = USER_DATA / slot_name("odresetcheck")
+    p = Probe("odprobe")
+    errs = []
+    try:
+        client.odh("scene", "perfdisplay", 480, 480, "--od-only", "--wait", 0)
+        p.wait_ready()
+        first = odh.load().get("scene_od_client")
+        start = p.send("clientoptions")
+        p.set_cvar("opendream.perf_display", 1)
+        p.set_cvar("opendream.smooth_rotate", "true")
+        p.set_cvar("opendream.bug_report_test", "true")
+        p.set_cvar("opendream.bug_report_dir", slot_name("odresetcheck"))
+        p.command(".bugreport")
+        p.command(".bugreport")  # in 10 s of the first: the note
+        end = time.time() + 5
+        while time.time() < end and not p.send("clientoptions")["note"]:
+            time.sleep(0.05)
+        changed = p.send("clientoptions")
+        if not changed["note"] or changed == start:
+            errs.append(f"could not change the client: {changed}")
+        client.odh("scene", "perfdisplay", 480, 480, "--od-only", "--wait", 0)
+        p.wait_ready()
+        if odh.load().get("scene_od_client") != first:
+            errs.append("the client was not reused")
+        after = p.send("clientoptions")
+        if after != start:
+            errs.append(f"reused client: {after}, want the start values {start}")
+    except (ProbeError, RuntimeError) as e:
+        errs.append(f"probe: {e}")
+    finally:
+        client.odh("stop", "scene")
+        shutil.rmtree(reports, ignore_errors=True)
+    return "; ".join(errs) or None
+
+
+CASES = {"resetclient": case_resetclient, "failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots, "badjson": case_badjson,
          "oldjson": case_oldjson, "zerostate": case_zerostate, "gatecrash": case_gatecrash,
          "noserver": case_noserver, "blackshot": case_blackshot, "storedzoom": case_storedzoom,
          "sceneimports": case_sceneimports}

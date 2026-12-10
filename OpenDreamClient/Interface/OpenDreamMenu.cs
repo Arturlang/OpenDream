@@ -74,6 +74,41 @@ public sealed class OpenDreamMenu {
         _clyde = IoCManager.Resolve<IClyde>();
         IoCManager.Resolve<IInputManager>().FirstChanceOnKeyEvent += OnKeyEvent;
         Register();
+        foreach (var entry in _entries) {
+            if (entry is OptionEntry option)
+                _startValues.TryAdd(option.Key, (option, option.Value()));
+        }
+    }
+
+    /// <summary>Each option's value at client start (config and command line), by key</summary>
+    private readonly Dictionary<string, (OptionEntry Option, object Value)> _startValues = new();
+
+    /// <summary>Each option (by its first entry's id) and its value now (test probe)</summary>
+    public Dictionary<string, object?> TestOptionValues() {
+        var values = new Dictionary<string, object?>();
+        foreach (var (key, (option, _)) in _startValues)
+            values[key] = option.Value().ToString();
+        return values;
+    }
+
+    /// <summary>
+    /// Test probe, a reused test client: every option back to its value at client start, not saved. Gives the keys
+    /// it changed.
+    /// </summary>
+    public List<object?> TestResetOptions() {
+        var changed = new List<object?>();
+        foreach (var (key, (option, value)) in _startValues) {
+            if (Equals(option.Value(), value))
+                continue;
+
+            option.SetValue(value);
+            changed.Add(key);
+        }
+
+        _userValues.Clear();
+        SyncMarks();
+        ClosePopup();
+        return changed;
     }
 
     private readonly IClyde _clyde;
