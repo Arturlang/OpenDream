@@ -18,18 +18,18 @@ namespace OpenDreamClient.Rendering;
 internal sealed partial class DreamViewOverlay {
     /// <summary>The option is on</summary>
     public bool SmoothRotate { get; private set; }
-
-    internal enum PixelArtMode : byte {
-        None,
-        /// <summary>Texel borders blended; the quad's edge is not (tiles of a ship: no seams between them)</summary>
-        Inner,
-        /// <summary>Also the texture's own border fades out over one pixel: the quad is one texel larger</summary>
-        Edge
+    /// <summary>
+    /// How a sprite is read: On, the pixel-art filter. Sides (bits Left, Right, Bottom, Top of the frame): those
+    /// texture borders fade out over one pixel, and the quad is one texel larger there. A ship's floor and wall tiles
+    /// fade only where no ship tile is next to them: the hull is smooth, and there are no seams between tiles.
+    /// </summary>
+    internal readonly record struct PixelArt(bool On, byte Sides) {
+        public const byte Left = 1, Right = 2, Bottom = 4, Top = 8, All = 15;
+        public static readonly PixelArt None = default;
     }
 
-    // [0] Inner, [1] Edge
-    private readonly Dictionary<BlendMode, ShaderInstance>[] _pixelArtBlend = new Dictionary<BlendMode, ShaderInstance>[2];
-    private readonly ShaderInstance[] _pixelArtPremult = new ShaderInstance[2];
+    private readonly Dictionary<(BlendMode, byte), ShaderInstance> _pixelArtBlend = new();
+    private readonly Dictionary<byte, ShaderInstance> _pixelArtPremult = new();
 
     /// <summary>At the start of each frame: a change draws the map again (held frames, kept group textures)</summary>
     private void ReadSmoothRotate() {
@@ -47,39 +47,46 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     private void InitPixelArtShaders() {
         foreach (var shader in _blendModeInstances.Values)
-            SetPixelArt(shader, false, false, false);
-        SetPixelArt(_blendOverlayPremultInstance, false, false, false);
-
-        for (var i = 0; i < 2; i++) {
-            var modes = new Dictionary<BlendMode, ShaderInstance>(_blendModeInstances.Count);
-            foreach (var (mode, shader) in _blendModeInstances) {
-                var copy = shader.Duplicate();
-                SetPixelArt(copy, true, i == 1, false);
-                modes.Add(mode, copy);
-            }
-
-            _pixelArtBlend[i] = modes;
-            _pixelArtPremult[i] = _blendOverlayPremultInstance.Duplicate();
-            SetPixelArt(_pixelArtPremult[i], true, i == 1, true);
-        }
+            SetPixelArt(shader, PixelArt.None, false);
+        SetPixelArt(_blendOverlayPremultInstance, PixelArt.None, false);
     }
 
-    private static void SetPixelArt(ShaderInstance shader, bool on, bool edge, bool premultiplied) {
-        shader.SetParameter("pixelArt", on);
-        shader.SetParameter("pixelArtEdge", edge);
+    private static void SetPixelArt(ShaderInstance shader, PixelArt pixelArt, bool premultiplied) {
+        var s = pixelArt.Sides;
+        shader.SetParameter("pixelArt", pixelArt.On);
+        shader.SetParameter("pixelArtSides", new Vector4((s & PixelArt.Left) != 0 ? 1 : 0, (s & PixelArt.Right) != 0 ? 1 : 0,
+            (s & PixelArt.Bottom) != 0 ? 1 : 0, (s & PixelArt.Top) != 0 ? 1 : 0));
         shader.SetParameter("pixelArtPremult", premultiplied);
     }
 
-    private ShaderInstance BlendInstance(BlendMode mode, PixelArtMode pixelArt) =>
-        pixelArt == PixelArtMode.None ? _blendModeInstances[mode] : _pixelArtBlend[pixelArt == PixelArtMode.Edge ? 1 : 0][mode];
+    private ShaderInstance BlendInstance(BlendMode mode, PixelArt pixelArt) {
+        if (!pixelArt.On)
+            return _blendModeInstances[mode];
+        if (!_pixelArtBlend.TryGetValue((mode, pixelArt.Sides), out var shader)) {
+            shader = _blendModeInstances[mode].Duplicate();
+            SetPixelArt(shader, pixelArt, false);
+            _pixelArtBlend.Add((mode, pixelArt.Sides), shader);
+        }
 
-    private ShaderInstance PremultInstance(PixelArtMode pixelArt) =>
-        pixelArt == PixelArtMode.None ? _blendOverlayPremultInstance : _pixelArtPremult[pixelArt == PixelArtMode.Edge ? 1 : 0];
+        return shader;
+    }
 
-    /// <summary>How a sprite is sampled with the option on. Grid sprites (ship tiles) get no edge fade.</summary>
-    private PixelArtMode PixelArtFor(RendererMetaData sprite, Matrix3x2? gridPixels) {
+    private ShaderInstance PremultInstance(PixelArt pixelArt) {
+        if (!pixelArt.On)
+            return _blendOverlayPremultInstance;
+        if (!_pixelArtPremult.TryGetValue(pixelArt.Sides, out var shader)) {
+            shader = _blendOverlayPremultInstance.Duplicate();
+            SetPixelArt(shader, pixelArt, true);
+            _pixelArtPremult.Add(pixelArt.Sides, shader);
+        }
+
+        return shader;
+    }
+
+    /// <summary>How a sprite is read with the option on</summary>
+    private PixelArt PixelArtFor(RendererMetaData sprite, Matrix3x2? gridPixels) {
         if (!SmoothRotate)
-            return PixelArtMode.None;
+            return PixelArt.None;
 
         var linear = sprite.TransformToApply;
         linear.M31 = linear.M32 = 0;
@@ -89,13 +96,46 @@ internal sealed partial class DreamViewOverlay {
         }
 
         if (KeepsPixelGrid(linear))
-            return PixelArtMode.None;
+            return PixelArt.None;
         // Not turned, only scaled: as BYOND (bilinear; PIXEL_SCALE nearest), except a PIXEL_SCALE sprite made larger
         // by a part of a whole number (even texels)
         if (MathF.Abs(linear.M12) < 0.001f && MathF.Abs(linear.M21) < 0.001f &&
             ((sprite.AppearanceFlags & AppearanceFlags.PixelScale) == 0 || MathF.Abs(linear.M11) < 1 || MathF.Abs(linear.M22) < 1))
-            return PixelArtMode.None;
-        return gridPixels == null ? PixelArtMode.Edge : PixelArtMode.Inner;
+            return PixelArt.None;
+        return new PixelArt(true, gridPixels == null ? PixelArt.All : GridSpriteSides(sprite));
+    }
+
+    /// <summary>
+    /// A turf look of a grid (no entity) that fills its tile: the sides with no tile of the ship next to them (only a
+    /// shuttle's own tiles are known; none for the host seen from on board). Other sprites on a grid: all sides.
+    /// </summary>
+    private byte GridSpriteSides(RendererMetaData sprite) {
+        if (sprite.Uid.IsValid())
+            return PixelArt.All;
+
+        var place = sprite.Position + new Vector2(0.5f);
+        var tile = new Vector2i((int)MathF.Round(place.X), (int)MathF.Round(place.Y));
+        if (sprite.MainIcon?.DMI?.IconSize != new Vector2i(IconSize, IconSize) || (place - tile).Length() > 0.01f)
+            return PixelArt.All;
+
+        for (var i = 0; i < _footprintCount; i++) {
+            var footprint = _footprints[i];
+            if (footprint.Uid != sprite.GridUid)
+                continue;
+
+            byte sides = 0;
+            if (!footprint.Tiles.Contains(tile + new Vector2i(-1, 0)))
+                sides |= PixelArt.Left;
+            if (!footprint.Tiles.Contains(tile + new Vector2i(1, 0)))
+                sides |= PixelArt.Right;
+            if (!footprint.Tiles.Contains(tile + new Vector2i(0, -1)))
+                sides |= PixelArt.Bottom;
+            if (!footprint.Tiles.Contains(tile + new Vector2i(0, 1)))
+                sides |= PixelArt.Top;
+            return sides;
+        }
+
+        return 0;
     }
 
     /// <summary>A whole-number scale, a flip or a quarter turn: each texel stays on whole pixels</summary>
@@ -113,17 +153,21 @@ internal sealed partial class DreamViewOverlay {
 
     /// <summary>
     /// Draws the frame through the current transform, as a quad of size (map pixels; the texture can hold more texels).
-    /// With an edge fade the quad is one texel larger.
+    /// The quad is one texel larger on each side that fades.
     /// </summary>
-    private static void DrawFrame(DrawingHandleWorld handle, Texture frame, Vector2 size, Color color, PixelArtMode pixelArt) {
-        if (pixelArt != PixelArtMode.Edge) {
+    private static void DrawFrame(DrawingHandleWorld handle, Texture frame, Vector2 size, Color color, PixelArt pixelArt) {
+        var s = pixelArt.Sides;
+        if (!pixelArt.On || s == 0) {
             handle.DrawTextureRect(frame, Box2.FromDimensions(Vector2.Zero, size), color);
             return;
         }
 
         var texel = size / frame.Size;
-        var quad = new Box2(-texel, size + texel);
-        handle.DrawTextureRectRegion(frame, quad, color, new UIBox2(-1, -1, frame.Size.X + 1, frame.Size.Y + 1));
+        float left = (s & PixelArt.Left) != 0 ? 1 : 0, right = (s & PixelArt.Right) != 0 ? 1 : 0;
+        float bottom = (s & PixelArt.Bottom) != 0 ? 1 : 0, top = (s & PixelArt.Top) != 0 ? 1 : 0;
+        var quad = new Box2(-left * texel.X, -bottom * texel.Y, size.X + right * texel.X, size.Y + top * texel.Y);
+        // The region counts rows from the top
+        handle.DrawTextureRectRegion(frame, quad, color, new UIBox2(-left, -top, frame.Size.X + right, frame.Size.Y + bottom));
     }
 
     // Map drawn at screen resolution (option on, main map only). The plane and base images hold MapScale x MapScale
