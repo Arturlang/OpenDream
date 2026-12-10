@@ -183,7 +183,7 @@ public static partial class ByondApi {
     private static unsafe bool IsGlobalRef(CByondValue* value) =>
         value->type == ByondValueType.World && value->data.@ref == 1;
 
-    /// <summary>Reads a global var as global.vars[name] does. No ref is added (as GetVariable)</summary>
+    /// <summary>Reads a global var as global.vars[name] does. The value comes with a ref (as GetVariable)</summary>
     private static bool TryReadGlobal(string name, out DreamValue value) {
         int id = _dreamManager!.GlobalNames.IndexOf(name);
         if (id < 0) {
@@ -192,7 +192,6 @@ public static partial class ByondApi {
         }
 
         value = _dreamManager.GetGlobal(id);
-        value.DecRef();
         return true;
     }
 
