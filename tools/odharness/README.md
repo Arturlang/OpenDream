@@ -32,6 +32,7 @@ user's config. `harness_check.py userconfig` checks it.
 | `perf/` | quick speed and memory comparison: micro cases and a TGMC boot (see its README) |
 | `regress/` | one small world per bug found in a real game, OD output compared with BYOND (see its README) |
 | `smoke/` | TGMC's unit tests plus our TGMC checks, headless on both engines (see its README) |
+| `tground/` | a /tg/station round on OD: a player readies through the lobby's procs, the round starts, the MC is watched 60 s (see its README) |
 | `gate.py` | build what changed, run the checks, compare failing cases with the committed known failures (gate_known.json); bisect |
 | `scripts/` | one-off loops kept for reference (helmet capture, soak, jump tracking) |
 
@@ -42,6 +43,8 @@ Run after every change, before a commit:
     python -I gate.py                       # regress, client, smoke, parity; about 4 min, cached parts 0 s
     python -I gate.py --checks regress,parity:geometry    # only what the change can break
     python -I gate.py --all                 # adds render (needs the client)
+    python -I gate.py --checks tground      # opt-in only (not in the default set or --all): /tg/ round start
+                                            # with a readied player, MC health; 5-8 min (tground/README.md)
     python -I gate.py --accept              # the current failures go into gate_known.json (commit it)
 
 Each check runs again only when its inputs changed (built binaries by content hash, its own tool files, TGMC code
