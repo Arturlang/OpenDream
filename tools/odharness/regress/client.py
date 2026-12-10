@@ -2757,6 +2757,65 @@ def run_tgparallax(case, golden):
     return fails
 
 
+def run_tgnightvis(case, golden):
+    """TG-28 / TG-38 (Bubberstation: bloodsucker eyes "amplify colours", worst under emergency lights):
+    scenes/tgnightvis, tg's turf lighting objects (corner colours in a colour matrix) under the lighting plate's
+    light_cutdown / light_cutup colour filters, set as add_filter() does. Five column groups: dark, white 0.6,
+    emergency red, dim red, mixed corners (not checked: scaled). Verbs: "eyes" (colour cutoffs 25,8,5), "emerg"
+    (lighting objects change at run time: dark -> dim red, white -> red, dim red -> dark), "normal", "plain".
+    BYOND 516 (recorded by -D EYES / EMERG / both, mean RGB of the groups' middle columns): a cutoff is a floor under
+    each channel, max(light, cutoff) x floor. Without TG-4's fix (the release of the report) the plate kept only
+    light_cutup: every pixel got +cutoff, white 120 -> 170 red, emergency red 150 -> 200."""
+    from PIL import Image
+    p = Probe("odprobe")
+    odh("scene", case, 520, 540, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    dump_dir = p.dir / "framedump"
+
+    def means():
+        for f in dump_dir.glob("*.png"):
+            f.unlink()
+        p.framedump(1, 1)
+        frames = sorted(dump_dir.glob("*.png"))
+        if not frames:
+            return None
+        im = Image.open(frames[-1]).convert("RGB")
+        w, h = im.size
+        out = []
+        for g in range(4):
+            box = im.crop((round(w * (3 * g + 1.2) / 15), round(h * 0.2), round(w * (3 * g + 1.8) / 15), round(h * 0.8)))
+            px = list(box.get_flattened_data() if hasattr(box, "get_flattened_data") else box.getdata())
+            out.append(tuple(round(sum(c[i] for c in px) / len(px), 1) for i in range(3)))
+        return out
+
+    def near(a, b, tol=2):
+        return all(max(abs(x - y) for x, y in zip(ga, gb)) <= tol for ga, gb in zip(a, b))
+
+    steps = [
+        ("plain", None, [(0, 0, 0), (120, 120, 120), (150, 30, 30), (60, 12, 12)]),
+        ("eyes", "eyes", [(50, 16, 10), (120, 120, 120), (150, 30, 30), (60, 16, 12)]),
+        ("emerg+eyes", "emerg", [(60, 16, 12), (150, 30, 30), (150, 30, 30), (50, 16, 10)]),
+        ("emerg", "plain", [(60, 12, 12), (150, 30, 30), (150, 30, 30), (0, 0, 0)]),
+        ("normal", "normal", [(0, 0, 0), (120, 120, 120), (150, 30, 30), (60, 12, 12)]),
+    ]
+    fails, last = [], None
+    try:
+        p.wait_ready()
+        for name, verb, want in steps:
+            if verb:
+                p.command(verb)
+            deadline, got = time.time() + 3, None
+            while time.time() < deadline and got is None:
+                last = means()
+                if last and near(last, want):
+                    got = last
+            print(f"  {case}: {name}: {got or last}")
+            if got is None:
+                fails.append(f"{case}: {name}: groups {last}, BYOND {want}")
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    return fails
+
+
 def run_goonlight(case, golden):
     """Goonstation's lighting (scenes/goonlight): plane 5 is a BLEND_MULTIPLY plane master of BLEND_ADD corner tiles
     (RGBA = weights of four corners, through a colour matrix), plus ambient light that a KEEP_TOGETHER BLEND_ADD
@@ -7269,7 +7328,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
          "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus,
          "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
-         "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax, "visinherit": run_visinherit, "visshared": run_visshared, "thermals": run_thermals, "overrideimg": run_overrideimg, "eyesight": run_eyesight, "invisimage": run_invisimage,
+         "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax, "tgnightvis": run_tgnightvis, "visinherit": run_visinherit, "visshared": run_visshared, "thermals": run_thermals, "overrideimg": run_overrideimg, "eyesight": run_eyesight, "invisimage": run_invisimage,
          "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "bubberchat": run_bubberchat, "maptexticon": run_maptexticon, "fontcache": run_fontcache, "heightfx": run_heightfx, "ktshadow": run_ktshadow, "mugshot": run_mugshot,
          "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar,
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,

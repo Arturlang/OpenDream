@@ -1,0 +1,4 @@
+// tg's turf lighting under the lighting plate's cutoff filters (TG-28, TG-38). -D EYES (bloodsucker eyes), -D NV,
+// -D GHOST, -D EMERG (the white group in emergency red).
+#include "skin.dmf"
+#include "scene.dm"
