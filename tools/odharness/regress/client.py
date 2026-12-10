@@ -669,6 +669,47 @@ def run_spancrowd(case, golden):
 PLACE_ROWS_MAX, PLACE_PAIRS_MAX = 2000, 1000
 
 
+def run_zholes(case, golden):
+    """TG-43 (/tg/: multi-z holes dip the FPS): scenes/zholes, a 3x3 hole that shows the level below as tg does (turfs
+    in vis_contents of the open turfs and of holder objs around them, offset planes relayed through a filtered plate,
+    a render target obj on a plane with no master). Counts per drawn frame (framewatch) from the probe status, and
+    the hole's pixels. Old: the plane of the render target obj was freed and made again each frame (a full size
+    render target: /tg/ 1-2 a drawn frame)."""
+    p = Probe("odprobe", timeout=20)
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.perf_display", 0)  # Over the map in the shot
+        p.framewatch(10)  # Planes and pools settle
+        a = p.send("status")
+        p.framewatch(30)
+        b = p.send("status")
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    frames = max(1, b["frames_rendered"] - a["frames_rendered"])
+    per = {k: (b.get(k, 0) - a.get(k, 0)) / frames for k in ("planes_made", "vis_turfs", "vis_turf_lists_made")}
+    print(f"  {case}: per drawn frame ({frames}): " + ", ".join(f"{k} {v:.2f}" for k, v in per.items()))
+    fails = []
+    # 9 hole turfs and their 16 neighbours below
+    if per["vis_turfs"] < 24:
+        fails.append(f"{case}: {per['vis_turfs']:.1f} turfs below drawn a frame, want 25")
+    if per["planes_made"] > 0.1:
+        fails.append(f"{case}: {per['planes_made']:.2f} planes (full size render targets) made a frame, want 0")
+
+    odh("shot", case, "od", "--scene")
+    # The level below through the plate's 0.8 colour filter; the ring of turfs below the hole's neighbours lies
+    # under the floor above (BYOND: scenes/zholes/by.png). The map is scaled (400x400 window): about 0.2 tile slack.
+    found = boxes(OUT / f"scene_{case}_od.png", {"marker": "#E0E0E0", "below": "#9A3333", "crate": "#339A33"})
+    if "marker" not in found:
+        return fails + [f"{case}: no player on the shot; found {found}"]
+    got = tiles(found)
+    want = {"below": [3.0, -1.0, 3.0, 3.0], "crate": [4.0, 0.0, 1.0, 1.0]}
+    for name, box in want.items():
+        if name not in got or any(abs(g - w) > 0.3 for g, w in zip(got[name], box)):
+            fails.append(f"{case}: {name} at {got.get(name)} tiles from the player, want {box}")
+    return fails
+
+
 def run_reconnect(case, golden):
     """A client that leaves a server and joins a new one (a server restart; here odh.py scene --reuse) loads the new
     skin and draws the map. OD kept the old main window id: the skin load threw (key "Window 1") and the map
@@ -8223,7 +8264,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "verbusage": run_verbusage, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
-         "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "spancrowd": run_spancrowd, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
+         "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "spancrowd": run_spancrowd, "zholes": run_zholes, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
          "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus,
          "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
          "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "podmenu": run_podmenu, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax, "tgnightvis": run_tgnightvis, "visinherit": run_visinherit, "visshared": run_visshared, "thermals": run_thermals, "overrideimg": run_overrideimg, "eyesight": run_eyesight, "invisimage": run_invisimage,

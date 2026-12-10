@@ -222,6 +222,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
     public static long SpritesDrawn, SmoothPasses, FullRenders, FloatOrderLists;
     /// <summary>Since start, for the test probe: keep-together group textures drawn, maptext texts laid out and drawn</summary>
     public static long KeepTogetherDraws, MaptextDraws;
+    /// <summary>Since start, for the test probe: turfs in vis_contents looked at (multi-z holes show the level below)</summary>
+    public static long VisTurfsDrawn;
+    /// <summary>Since start, for the test probe: planes made (each a full size render target)</summary>
+    public static long PlanesMade;
     internal static IClyde? GpuClyde;
     /// <summary>Counts for RENDERPERF, summed over its frames</summary>
     internal static long PerfFilterPasses, PerfParticleSystems, PerfParticles, PerfKeepTogether, PerfPlanesDrawn, PerfMouseMapSprites, PerfMaptext, PerfFullRenders, PerfEmptyPlanes, PerfEmptyPlanesFx, PerfParticleDrawTicks, PerfDirectPlanes;
@@ -1472,6 +1476,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if ((visFlags & VisFlags.Hide) != 0 || ((visFlags & VisFlags.Underlay) != 0) != underlays)
             return;
 
+        VisTurfsDrawn++;
         tieBreaker++;
         ProcessIconComponents(GetVisIcon(turfIcon, icon, visFlags), current.Position + place, EntityUid.Invalid, isScreen, ref tieBreaker, result, seeVis, current, keepTogether, isVisContent: true);
 
@@ -1523,11 +1528,17 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
             var pos = xform.LocalPosition; // In the grid's tiles
             var on = new Vector2i((int)MathF.Floor(pos.X + 0.5f), (int)MathF.Floor(pos.Y + 0.5f));
-            if (!byTile.TryGetValue(on, out var list))
+            if (!byTile.TryGetValue(on, out var list)) {
                 byTile[on] = list = new();
+                VisTurfListsMade++;
+            }
+
             list.Add(entity);
         }
     }
+
+    /// <summary>Since start, for the test probe: lists of vis_contents turf contents made</summary>
+    public static long VisTurfListsMade;
 
     private static readonly List<EntityUid> NoEntities = new();
     private const int VisTurfChunk = 16;
@@ -1969,6 +1980,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             return plane;
 
         var renderTarget = _clyde.CreateRenderTarget(PlaneSize(viewportSize) * MapScale, new(RenderTargetColorFormat.Rgba8), name: $"Plane {planeIndex}");
+        PlanesMade++;
 
         plane = new(renderTarget);
         planes.Add(planeIndex, plane);
@@ -1987,7 +1999,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         //all sprites with render targets get handled first - these are ordered by sprites.Sort(), so we can just iterate normally
         foreach (var sprite in _spriteContainer) {
-            var plane = GetPlane(planes, sprite.Plane, viewportSize);
+            // Not for a sprite that only fills a render target: an empty plane is freed in the next frame and made
+            // again, a full size render target each frame (TG-43)
+            var plane = sprite.IsPlaneMaster || string.IsNullOrEmpty(sprite.RenderTarget)
+                ? GetPlane(planes, sprite.Plane, viewportSize)
+                : null!;
 
             if (!string.IsNullOrEmpty(sprite.RenderTarget)) {
                 //if this sprite has a render target, draw it to a slate instead. If it needs to be drawn on the map, a second sprite instance will already have been created for that purpose
@@ -2113,6 +2129,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     var plane = planes[planeIndex];
 
                     plane.Draw(this, handle, worldAABB);
+                    if (PlaneStatsWanted && drawMouseMap)
+                        NotePlaneStats(planeIndex, plane);
                     if (plane.SkippedEmpty)
                         continue;
 

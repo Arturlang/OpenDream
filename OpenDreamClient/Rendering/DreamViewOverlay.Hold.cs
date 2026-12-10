@@ -139,6 +139,9 @@ internal sealed partial class DreamViewOverlay {
         if (holdable && _drawnView == view && SameKeys())
             return true;
 
+        if (HoldMissWanted)
+            NoteHoldMiss(holdable, view);
+
         _drawnView = view;
         (_drawnKeys, _frameKeys) = (_frameKeys, _drawnKeys);
         _lastFullDraw = _gameTiming.RealTime;
@@ -205,6 +208,50 @@ internal sealed partial class DreamViewOverlay {
         }
 
         return true;
+    }
+
+    /// <summary>Test probe "holdmiss": why the last frames were not held (counts by reason, the last sprites that changed)</summary>
+    public static bool HoldMissWanted;
+    public static readonly Dictionary<string, int> HoldMisses = new();
+
+    private void NoteHoldMiss(bool holdable, ViewKey view) {
+        string why;
+        if (!holdable) {
+            why = "not holdable";
+        } else if (_drawnView != view) {
+            why = "view";
+        } else if (_frameKeys.Count != _drawnKeys.Count) {
+            why = $"count {_drawnKeys.Count}->{_frameKeys.Count}";
+        } else {
+            var i = 0;
+            while (i < _frameKeys.Count && _frameKeys[i].Same(_drawnKeys[i]))
+                i++;
+            var a = _drawnKeys[i];
+            var b = _frameKeys[i];
+            var field = !ReferenceEquals(a.Icon, b.Icon) ? "icon" : !ReferenceEquals(a.Appearance, b.Appearance) ? "look"
+                : a.Frame != b.Frame ? "frame" : a.Position != b.Position ? "pos" : a.Plane != b.Plane ? "plane"
+                : !a.Layer.Equals(b.Layer) ? "layer" : a.Color != b.Color ? "color" : !a.Alpha.Equals(b.Alpha) ? "alpha"
+                : a.Transform != b.Transform ? "transform" : a.Sources != b.Sources ? "sources" : "other";
+            why = $"{field} plane {a.Plane}->{b.Plane} state {a.IconState}->{b.IconState} pos {a.Position}->{b.Position}";
+        }
+
+        HoldMisses[why] = HoldMisses.GetValueOrDefault(why) + 1;
+    }
+
+    /// <summary>Test probe "planestats": the planes of the last drawn map frame (index:sprites:how, filters of the master)</summary>
+    public static bool PlaneStatsWanted;
+    public static readonly List<string> PlaneStats = new();
+    private int _planeStatsFrame = -1;
+
+    private void NotePlaneStats(int planeIndex, DreamPlane plane) {
+        if (_planeStatsFrame != FramesRendered) {
+            _planeStatsFrame = FramesRendered;
+            PlaneStats.Clear();
+        }
+
+        var how = plane.SkippedEmpty ? "skip" : plane.DrewDirect ? "direct" : plane.Master == null ? "nomaster" : "copy";
+        var filters = plane.Master?.MainIcon?.Appearance?.Filters.Length ?? 0;
+        PlaneStats.Add($"{planeIndex}:{plane.Sprites.Count}:{how}:f{filters}:{plane.Master?.RenderTarget}");
     }
 
     private bool SameKeys() => SameKeys(_frameKeys, _drawnKeys);
