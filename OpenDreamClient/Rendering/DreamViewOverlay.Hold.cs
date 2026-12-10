@@ -110,7 +110,7 @@ internal sealed partial class DreamViewOverlay {
         _frameKeys.Clear();
         // The probe's framewatch and screen read the sprites as drawn: those frames are drawn
         var holdable = !ProbeSnapshotRequested && ProbeWatchFramesLeft == 0 && _baseRenderTarget != null &&
-                       _baseRenderTarget.Size == viewportSize && _gameTiming.RealTime - _lastFullDraw < MaxHold;
+                       _baseRenderTarget.Size == viewportSize * MapScale &&_gameTiming.RealTime - _lastFullDraw < MaxHold;
         // Particles or a flick: no frame is held, so no keys. The keys of 4000 /tg/ sprites cost 8% of the frame
         // (TG-17). The next frame is drawn too (no last view to match).
         if (!NothingMovesByItself()) {

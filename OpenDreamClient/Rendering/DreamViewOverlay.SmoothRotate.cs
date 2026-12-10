@@ -8,11 +8,12 @@ namespace OpenDreamClient.Rendering;
 /// <summary>
 /// Client option "Smooth rotations" (MISC-50, cvar opendream.smooth_rotate, menu entry opendream_smoothrotate).
 /// Off: the map is drawn as BYOND draws it.
-/// On: a sprite whose transform (with its grid's turn) is not a whole-number scale, flip or quarter turn is drawn
-/// with the pixel-art filter (Resources/Shaders/pixelart.swsl): each texel stays flat, and only a texel border is
-/// blended, over one pixel of the target. PIXEL_SCALE: the same (the game asks for sharp pixels; the filter keeps
-/// them sharp and smooths only the edges). Without PIXEL_SCALE it is the same too: at one texel a pixel the filter is
-/// bilinear, as BYOND draws such a sprite.
+/// On: a sprite whose transform (with its grid's turn) turns or skews it (not a quarter turn) is drawn with the
+/// pixel-art filter (Resources/Shaders/pixelart.swsl): each texel stays flat, and only a texel border is blended, over
+/// one pixel of the target. PIXEL_SCALE: the same (the game asks for sharp pixels; the filter keeps them sharp and
+/// smooths only the edges). Without PIXEL_SCALE it is the same too: at one texel a pixel the filter is bilinear, as
+/// BYOND draws such a sprite. Only scaled (not turned): as BYOND, but a PIXEL_SCALE sprite made larger by a part of a
+/// whole number gets the filter (even texels).
 /// </summary>
 internal sealed partial class DreamViewOverlay {
     /// <summary>The option is on</summary>
@@ -89,6 +90,11 @@ internal sealed partial class DreamViewOverlay {
 
         if (KeepsPixelGrid(linear))
             return PixelArtMode.None;
+        // Not turned, only scaled: as BYOND (bilinear; PIXEL_SCALE nearest), except a PIXEL_SCALE sprite made larger
+        // by a part of a whole number (even texels)
+        if (MathF.Abs(linear.M12) < 0.001f && MathF.Abs(linear.M21) < 0.001f &&
+            ((sprite.AppearanceFlags & AppearanceFlags.PixelScale) == 0 || MathF.Abs(linear.M11) < 1 || MathF.Abs(linear.M22) < 1))
+            return PixelArtMode.None;
         return gridPixels == null ? PixelArtMode.Edge : PixelArtMode.Inner;
     }
 
@@ -105,14 +111,92 @@ internal sealed partial class DreamViewOverlay {
         return false;
     }
 
-    /// <summary>Draws the frame through the current transform; with an edge fade the quad is one texel larger</summary>
-    private static void DrawFrame(DrawingHandleWorld handle, Texture frame, Color color, PixelArtMode pixelArt) {
+    /// <summary>
+    /// Draws the frame through the current transform, as a quad of size (map pixels; the texture can hold more texels).
+    /// With an edge fade the quad is one texel larger.
+    /// </summary>
+    private static void DrawFrame(DrawingHandleWorld handle, Texture frame, Vector2 size, Color color, PixelArtMode pixelArt) {
         if (pixelArt != PixelArtMode.Edge) {
-            handle.DrawTextureRect(frame, Box2.FromDimensions(Vector2.Zero, frame.Size), color);
+            handle.DrawTextureRect(frame, Box2.FromDimensions(Vector2.Zero, size), color);
             return;
         }
 
-        var quad = new Box2(-Vector2.One, frame.Size + Vector2.One);
+        var texel = size / frame.Size;
+        var quad = new Box2(-texel, size + texel);
         handle.DrawTextureRectRegion(frame, quad, color, new UIBox2(-1, -1, frame.Size.X + 1, frame.Size.Y + 1));
+    }
+
+    // Map drawn at screen resolution (option on, main map only). The plane and base images hold MapScale x MapScale
+    // pixels for each map pixel. Sprites are placed in map pixels: each matrix into such an image gets a last scale
+    // (ToTarget). Icons, filters on icons, keep-together groups, maptext and "*" render targets stay in map pixels:
+    // they are only drawn larger. A filter on a plane image works in its pixels: its sizes are scaled (ScaleFilters).
+
+    /// <summary>Image pixels for each map pixel of the planes and the base image this frame</summary>
+    public int MapScale { get; private set; } = 1;
+
+    /// <summary>Scale of the image drawn into now: MapScale in plane and base images, 1 in others</summary>
+    private int _drawScale = 1;
+
+    /// <summary>The plane images of this frame (main and render-target ones): they hold MapScale pixels a map pixel</summary>
+    private readonly HashSet<Texture> _mapScaledTextures = new(ReferenceEqualityComparer.Instance);
+
+    private int MapScaleFor(in OverlayDrawArgs args, string? mapControlId) {
+        if (!SmoothRotate || mapControlId != null)
+            return 1;
+        return Math.Clamp((int)MathF.Round(args.Viewport.RenderScale.X), 1, 8);
+    }
+
+    /// <summary>Into an image of scale <see cref="_drawScale"/>: a matrix made for map pixels</summary>
+    private Matrix3x2 ToTarget(in Matrix3x2 matrix) =>
+        _drawScale == 1 ? matrix : matrix * Matrix3x2.CreateScale(_drawScale);
+
+    internal Matrix3x2 ToTargetMatrix(in Matrix3x2 matrix) => ToTarget(matrix);
+
+    /// <summary>The size in map pixels of an image drawn into now</summary>
+    internal Vector2i NativeSize(Vector2i targetSize) => _drawScale == 1 ? targetSize : targetSize / _drawScale;
+
+    /// <summary>Texels of the texture for each map pixel: MapScale for a plane image, else 1</summary>
+    internal float TexelScaleOf(Texture? texture) =>
+        MapScale != 1 && texture != null && _mapScaledTextures.Contains(texture) ? MapScale : 1f;
+
+    /// <summary>Draws into an image of map pixels (a group, a "*" render target) inside a scaled pass</summary>
+    private int BeginNative() {
+        var old = _drawScale;
+        _drawScale = 1;
+        return old;
+    }
+
+    internal void SetDrawScale(int scale) => _drawScale = scale;
+
+    /// <summary>The filters for an image of texelScale texels a map pixel: their pixel sizes scaled</summary>
+    public static DreamFilter[] ScaleFilters(DreamFilter[] filters, float s) {
+        var scaled = new DreamFilter[filters.Length];
+        for (var i = 0; i < filters.Length; i++)
+            scaled[i] = ScaleFilter(filters[i], s);
+        return scaled;
+    }
+
+    private static DreamFilter ScaleFilter(DreamFilter f, float s) {
+        switch (f) {
+            case DreamFilterAlpha a: return a with { X = a.X * s, Y = a.Y * s };
+            case DreamFilterAngularBlur a: return a with { X = a.X * s, Y = a.Y * s };
+            case DreamFilterBloom b: return b with { Size = b.Size * s, Offset = b.Offset * s };
+            case DreamFilterBlur b: return b with { Size = b.Size * s };
+            case DreamFilterDisplace d: return d with { X = d.X * s, Y = d.Y * s, Size = d.Size * s };
+            case DreamFilterDropShadow d: return d with { X = d.X * s, Y = d.Y * s, Size = d.Size * s, Offset = d.Offset * s };
+            case DreamFilterLayer l: {
+                var t = l.Transform;
+                t.M31 *= s;
+                t.M32 *= s;
+                return l with { X = l.X * s, Y = l.Y * s, Transform = t };
+            }
+            case DreamFilterMotionBlur m: return m with { X = m.X * s, Y = m.Y * s };
+            case DreamFilterOutline o: return o with { Size = o.Size * s };
+            case DreamFilterRadialBlur r: return r with { X = r.X * s, Y = r.Y * s };
+            case DreamFilterRays r: return r with { X = r.X * s, Y = r.Y * s, Size = r.Size * s };
+            case DreamFilterRipple r: return r with { X = r.X * s, Y = r.Y * s, Size = r.Size * s, Repeat = r.Repeat * s, Radius = r.Radius * s };
+            case DreamFilterWave w: return w with { X = w.X * s, Y = w.Y * s, Size = w.Size * s };
+            default: return f;
+        }
     }
 }

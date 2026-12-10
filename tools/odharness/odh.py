@@ -260,6 +260,13 @@ def cvars(a):
     return sum((["--cvar", a[i + 1]] for i, x in enumerate(a) if x == "--cvar"), [])
 
 
+def scene_client_cvars(a):
+    """Scene client cvars: --cvar, then env ODH_CLIENT_CVARS "k=v;k=v" (run cases with a client option, e.g.
+    ODH_CLIENT_CVARS=opendream.smooth_rotate=true)"""
+    extra = [x for x in os.environ.get("ODH_CLIENT_CVARS", "").split(";") if x.strip()]
+    return cvars(a) + sum((["--cvar", x.strip()] for x in extra), [])
+
+
 def cmd_od_server(a):
     game = Path(a[0]).resolve()
     js = game / (a[a.index("--json") + 1] if "--json" in a else next(game.glob("*.json")).name)
@@ -788,9 +795,9 @@ def cmd_scene(a):
     else:
         s["scene_od_client"] = spawn([str(OD / "bin/Content.Client/OpenDreamClient.exe"), "--connect", "--connect-address",
                                       f"udp://127.0.0.1:{port}", "--cvar", "opendream.debug_renderperf=true",
-                                      *NO_FILE_LOG, *cvars(a)],
+                                      *NO_FILE_LOG, *scene_client_cvars(a)],
                                      client_log, d)
-        s["scene_od_client_cvars"] = cvars(a)
+        s["scene_od_client_cvars"] = scene_client_cvars(a)
         if not od_only:
             wait_by_port(by_port, s[PREFIX + "by_server"])
             s[PREFIX + "by_client"] = spawn([str(BYOND / "dreamseeker.exe"), f"byond://127.0.0.1:{by_port}"], OUT / f"{PREFIX}by_client.log", d)
@@ -927,7 +934,7 @@ def reuse_client(a):
         return None
     s = load()
     name = next((v.split("=", 1)[1] for v in cvars(a)[1::2] if v.startswith("opendream.test_probe_dir=")), None)
-    if not name or s.get("scene_od_client_cvars") != cvars(a) or not s.get("scene_od_frame") \
+    if not name or s.get("scene_od_client_cvars") != scene_client_cvars(a) or not s.get("scene_od_frame") \
             or not alive(s.get("scene_od_client")):
         return None
     sys.path.insert(0, str(HERE))

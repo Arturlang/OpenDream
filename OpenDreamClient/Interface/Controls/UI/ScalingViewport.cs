@@ -23,6 +23,10 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
     [Dependency] private IInputManager _inputManager = default!;
     [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private IOverlayManager _overlayManager = default!;
+    [Dependency] private Robust.Shared.Configuration.IConfigurationManager _cfg = default!;
+
+    /// <summary>Smooth rotations (MISC-50) when the viewport was made: the map is drawn at its render scale</summary>
+    private bool _smoothRotate;
 
     // Internal viewport creation is deferred.
     private IClydeViewport? _viewport;
@@ -183,6 +187,8 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
     }
 
     protected override void Draw(IRenderHandle handle) {
+        if (_viewport != null && _cfg.GetCVar(OpenDreamShared.OpenDreamCVars.SmoothRotate) != _smoothRotate)
+            InvalidateViewport();
         if (!EnsureViewportCreated())
             return;
 
@@ -229,7 +235,8 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
                 DrawMapControlContent(handle.DrawingHandleScreen, content, drawBox, fullSize);
                 handle.DrawingHandleScreen.UseShader(null);
             }
-        } else if (StretchMode == ScalingViewportStretchMode.Sharp && drawBox.Size != texture.Size) {
+        } else if (StretchMode == ScalingViewportStretchMode.Sharp && drawBox.Size != texture.Size && !_smoothRotate) {
+            // Smooth rotations: the texture holds the map at screen resolution, not blocks: plain bilinear
             // The texture holds each source pixel as a block of render scale x render scale texels
             var source = (Vector2)texture.Size / Math.Max(_curRenderScale, 1);
             _sharpScale ??= IoCManager.Resolve<IPrototypeManager>().Index<ShaderPrototype>(SharpScaleShader).InstanceUnique();
@@ -306,8 +313,10 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         var ourSize = MapControlId != null && MapControlFullSize.X > 0 && MapControlFullSize.Y > 0
             ? MapControlFullSize
             : PixelSize;
-        // zoom-mode blur scales the map from its own size with bilinear sampling
-        var ratio = MapControlId == null && StretchMode == ScalingViewportStretchMode.Bilinear ? 1f : MapScale(ourSize);
+        // zoom-mode blur scales the map from its own size with bilinear sampling. Smooth rotations: the map is drawn
+        // at the screen's size (DreamViewOverlay.MapScale), for each zoom mode.
+        _smoothRotate = _cfg.GetCVar(OpenDreamShared.OpenDreamCVars.SmoothRotate);
+        var ratio = MapControlId == null && StretchMode == ScalingViewportStretchMode.Bilinear && !_smoothRotate ? 1f : MapScale(ourSize);
         var renderScale = 1;
         switch (_renderScaleMode) {
             case ScalingViewportRenderScaleMode.CeilInt:

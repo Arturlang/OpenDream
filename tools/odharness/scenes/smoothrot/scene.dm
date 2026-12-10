@@ -4,7 +4,8 @@
 //   row y=14: PIXEL_SCALE, x = 9, 11, 13, 15
 //   row y=12: no PIXEL_SCALE, same x
 //   row y=10: x=9 outline filter (size 2, green), x=12 scaled 2 and turned 30 with PIXEL_SCALE, x=15 blur (size 1)
-// A ship (level 2, 3x2 white tiles) flies over level 1 at 12,4 turned 30 degrees. Verbs: toship, tosprites.
+// A ship (level 2, 3x2 white tiles) flies over level 1 at 12,4 turned 30 degrees. Verbs: toship, tosprites,
+// cfps N (client.fps), spin (the ship turns for 18 s).
 /world
 	view = "9x7"
 	maxx = 24
@@ -35,6 +36,16 @@
 
 /mob/verb/tosprites()
 	loc = locate(12, 12, 1)
+
+/mob/verb/cfps(n as num)
+	usr.client.fps = n
+
+// A ship that turns all the time (frame time with the option on and off)
+/mob/verb/spin()
+	spawn(0)
+		for(var/a in 0 to 360)
+			ship.place(12, 4, a)
+			sleep(world.tick_lag)
 
 /obj/sq
 	icon = 'tiles.dmi'

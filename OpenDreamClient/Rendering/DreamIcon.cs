@@ -1505,6 +1505,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     private IRenderTexture FullRenderTexture(DreamViewOverlay viewOverlay, DrawingHandleWorld handle, RendererMetaData iconMetaData, Texture frame) {
         Vector2 requiredRenderSpace = frame.Size;
         var filters = iconMetaData.NoFilters ? Array.Empty<DreamFilter>() : iconMetaData.MainIcon!.Appearance!.Filters;
+        // A plane image with more texels a map pixel (smooth rotations): the filters' pixel sizes scale with it
+        if (iconMetaData.TexelScale != 1 && filters.Length > 0)
+            filters = DreamViewOverlay.ScaleFilters(filters, iconMetaData.TexelScale);
         DreamViewOverlay.PerfFullRenders++;
         DreamViewOverlay.FullRenders++;
         if (DreamViewOverlay.GpuTags)
@@ -1559,9 +1562,14 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             }
 
             // The outline shader draws one pixel: size N is N passes, each over the result of the last (BYOND)
-            var passes = filterId is DreamFilterOutline outline ? (int)MathF.Ceiling(outline.Size - 0.01f) : 1;
+            // On a plane image at screen resolution (its size scaled): as many passes, each TexelScale texels wide
+            var passes = filterId is DreamFilterOutline outline ? (int)MathF.Ceiling(outline.Size / iconMetaData.TexelScale - 0.01f) : 1;
             if (passes <= 0) // No outline: the image stays in pong
                 continue;
+            if (filterId is DreamFilterOutline && iconMetaData.TexelScale != 1) {
+                s = s.Duplicate();
+                s.SetParameter("texelStep", iconMetaData.TexelScale);
+            }
 
             DreamViewOverlay.PerfFilterPasses += filterId.FilterType is "blur" or "drop_shadow" ? passes + 1 : passes;
             if (DreamViewOverlay.GpuTags)
