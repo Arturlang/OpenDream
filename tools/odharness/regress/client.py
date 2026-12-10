@@ -8235,6 +8235,8 @@ import perf_cases  # noqa: E402
 CASES["perfdisplay"] = lambda case, golden: perf_cases.run_perfdisplay(case, golden, odh, Probe, ProbeError)
 import sight_cases  # noqa: E402
 CASES["shuttlesight"] = lambda case, golden: sight_cases.run_shuttlesight(case, golden, odh, Probe, ProbeError)
+import lines_cases  # noqa: E402
+CASES["shuttlelines"] = lambda case, golden: lines_cases.run_shuttlelines(case, golden, odh, Probe, ProbeError)
 
 
 def main(a):

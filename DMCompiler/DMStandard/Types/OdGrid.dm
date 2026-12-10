@@ -106,6 +106,26 @@
 	var/attach_max_speed = 2 // Tiles a second: attach() takes hold only when the hull there is this slow (default, not decided)
 	var/list/attached // Read-only: what holds on now (a new list on each read)
 
+// Lines across the hull (SHUTTLE-10). In flight a place of one level is seen from another level of the same world (a
+// flying ship's level and its host, or two ships over one host) in the frame of the level it is seen from.
+// - get_dir(Loc1, Loc2) of two such levels is in Loc1's frame (rounded to a tile), so get_step(Loc1, get_dir(Loc1,
+//   Loc2)) goes towards Loc2: step_towards(), walk_towards(), walk_away() and get_step_away() cross. get_dist() counts
+//   host tiles, as before.
+// - get_step_to(), get_steps_to(), step_to() and walk_to() find a path in Ref's frame. Each cell is the turf at that
+//   place in the world, as get_step() of a movable gives it (board_max_speed applies).
+// - get_step() of a TURF stays on its level (game code walks turfs, e.g. lighting corners, and must not cross). The
+//   world forms below are opt in, for code that means a line in the world (can_see, get_line, projectiles, throws):
+//   get_step_world(Ref, Dir): get_step() in Ref's frame, from a turf too, to the turf at that place in the world: a
+//     flying ship's hull turf there, else the host turf. No speed limit.
+//   get_step_towards_world(Ref, Trg): get_step_world(Ref, get_dir(Ref, Trg)).
+//   locate_world(X, Y, Z): the turf at place X, Y of level Z in the world. Z may be a ship's level: off its hull the
+//     turf at that place in the world (null off the host).
+//   get_offset_world(Ref, Trg): list(dx, dy), Trg's turf centre less Ref's, in tiles of Ref's frame (not rounded
+//     across the hull). Null when they are not in one world.
+//   With no ship in flight each is the same as get_step(), get_step_towards(), locate() and the x / y difference.
+//   A projectile that moves in its level's frame turns its heading by (angle of the old level - angle of the new
+//   level) when it changes level: its path is then straight in the world at that moment. Ship speed is not added.
+
 // Pilot input, held until set again. Each -1 to 1. forward: along the ship's own +y (its north); strafe: along its
 // +x; turn > 0 turns counterclockwise; brake 0 to 1 thrusts against all motion and turning.
 /datum/od_grid/proc/set_input(forward = 0, strafe = 0, turn = 0, brake = 0)

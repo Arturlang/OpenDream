@@ -64,8 +64,11 @@ public partial class DreamMapManager {
         bool moverDense = mover != null && IsDense(mover);
 
         int z = loc.Z;
-        if (z != dest.Z) // Different Z-levels are unreachable
+        if (z != dest.Z && !InFrameOf(loc, ref dest)) // Different Z-levels are unreachable; a flying ship's: in loc's frame
             yield break;
+
+        // While a ship flies, the cells are the turfs at their places in the world (SHUTTLE-10), as get_step() goes
+        bool world = HasMovingGrids;
 
         HashSet<PathFindNode> explored = new();
         Queue<PathFindNode> toExplore = new();
@@ -83,8 +86,13 @@ public partial class DreamMapManager {
             var next = PathFindNode.GetNode(nextX, nextY);
             if (explored.Contains(next))
                 return;
-            if (!TryGetCellAt(new(next.X, next.Y), z, out var cell))
+            IDreamMapManager.Cell? cell;
+            if (!world) {
+                if (!TryGetCellAt(new(next.X, next.Y), z, out cell))
+                    return;
+            } else if (WorldTurf(z, new(next.X, next.Y), true) is not { } turf || !TryGetCellAt(new(turf.X, turf.Y), turf.Z, out cell)) {
                 return;
+            }
             if (mover == null ? cell.Turf.IsDense : moverDense && (cell.Turf.IsDense || cell.Movables.Any(movable => movable != mover && IsDense(movable))))
                 return;
 

@@ -978,6 +978,14 @@ internal static partial class DreamProcNativeHelpers {
         return GetDir(loc1Pos, loc2Pos);
     }
 
+    /// <summary>get_dir(): across a flying ship's hull in the frame of loc1's level (SHUTTLE-10)</summary>
+    public static AtomDirection GetDir(AtomManager atomManager, IDreamMapManager mapManager, DreamObjectAtom loc1, DreamObjectAtom loc2) {
+        var loc1Pos = atomManager.GetAtomPosition(loc1);
+        var loc2Pos = atomManager.GetAtomPosition(loc2);
+        mapManager.InFrameOf(loc1Pos, ref loc2Pos);
+        return GetDir(loc1Pos, loc2Pos);
+    }
+
     /// <inheritdoc cref="GetDir(OpenDreamRuntime.AtomManager,OpenDreamRuntime.Objects.Types.DreamObjectAtom,OpenDreamRuntime.Objects.Types.DreamObjectAtom)"/>
     public static AtomDirection GetDir((int X, int Y, int Z) loc1, (int X, int Y, int Z) loc2) {
         // The z-level does not count
@@ -1031,6 +1039,23 @@ internal static partial class DreamProcNativeHelpers {
 
         mapManager.TryGetTurfAt((locPos.X, locPos.Y), locPos.Z, out var turf);
         return turf;
+    }
+
+    /// <summary>get_step_world() (SHUTTLE-10): the step in the frame of loc's level, from a turf too, to the turf at that
+    /// place in the world (a flying ship's hull there, else the host turf). No speed limit. UP / DOWN: as get_step().</summary>
+    public static DreamObjectTurf? GetStepWorld(AtomManager atomManager, IDreamMapManager mapManager, DreamObjectAtom loc,
+        AtomDirection dir) {
+        if (loc.Deleted || ((int)dir & (int)(AtomDirection.Up | AtomDirection.Down)) != 0 || !mapManager.HasMovingGrids)
+            return GetStep(atomManager, mapManager, loc, dir);
+
+        var pos = atomManager.GetAtomPosition(loc);
+        if (pos.Z == 0)
+            return null;
+
+        var d = (int)dir;
+        var x = pos.X + ((d & (int)AtomDirection.East) != 0 ? 1 : 0) - ((d & (int)AtomDirection.West) != 0 ? 1 : 0);
+        var y = pos.Y + ((d & (int)AtomDirection.North) != 0 ? 1 : 0) - ((d & (int)AtomDirection.South) != 0 ? 1 : 0);
+        return mapManager.LocateWorld(pos.Z, (x, y));
     }
 
     [GeneratedRegex("[^A-Za-z0-9@]")]

@@ -213,6 +213,12 @@ proc/__od_gc_stats()
 proc/__od_proc_profile(file)
 proc/__od_level_place(z, host_z, x, y, angle)
 proc/__od_level_bounds(z, x1, y1, x2, y2)
+// OpenDream only, lines across a flying ship's hull: see Types/OdGrid.dm
+proc/get_step_world(atom/Ref, Dir)
+proc/locate_world(X, Y, Z)
+proc/get_offset_world(atom/Ref, atom/Trg)
+proc/get_step_towards_world(atom/Ref, atom/Trg)
+	return get_step_world(Ref, get_dir(Ref, Trg))
 
 proc/get_step_towards(atom/movable/Ref, /atom/Trg)
 	var/dir = get_dir(Ref, Trg)
