@@ -485,6 +485,34 @@ internal static class TestProbeHook {
                         Write(resources, root, id, new() { ["shown"] = bar != null, ["menus"] = menus });
                         break;
                     }
+                    case "odpopup": {
+                        // odpopup [open|close]: the OpenDream dropdown (Ctrl+Shift+F11) is open, its entries as
+                        // menubar gives them; insystemmenu: the title bar menu holds the entries
+                        var odMenu = ((DreamInterfaceManager)interfaceManager).OpenDreamMenu;
+                        if (parts.Length > 2 && parts[2] == "open")
+                            odMenu.OpenPopup();
+                        else if (parts.Length > 2 && parts[2] == "close")
+                            odMenu.ClosePopup();
+                        var (popupOpen, popupEntries) = odMenu.TestPopup();
+                        var listed = new List<object?>();
+                        void AddPopupEntries(IEnumerable<Robust.Client.UserInterface.Controls.MenuBar.MenuEntry> entries, string indent) {
+                            foreach (var entry in entries) {
+                                if (entry is Robust.Client.UserInterface.Controls.MenuBar.MenuButton b)
+                                    listed.Add(indent + (b.Disabled ? "(off) " : string.Empty) + b.Text);
+                                else if (entry is Robust.Client.UserInterface.Controls.MenuBar.SubMenu s) {
+                                    listed.Add(indent + s.Text + ">");
+                                    AddPopupEntries(s.Entries, indent + "  ");
+                                } else
+                                    listed.Add(indent + "-");
+                            }
+                        }
+
+                        AddPopupEntries(popupEntries, string.Empty);
+                        Write(resources, root, id, new() {
+                            ["open"] = popupOpen, ["entries"] = listed, ["insystemmenu"] = odMenu.InSystemMenu
+                        });
+                        break;
+                    }
                     case "menupress": {
                         // menupress ID: the user picks that menu element (as a click on it), no mouse
                         if (interfaceManager.FindElementWithId(parts[2]) is InterfaceMenu.MenuElement pressed) {

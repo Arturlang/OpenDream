@@ -4321,13 +4321,13 @@ def run_rejoin(case, golden):
         time.sleep(0.1)
     if not any(q.get("title") == "R1" for q in prompts_now()):
         fails.append(f"{case}: the scene's alert did not open")
-    # MISC-48: the entry is in the OpenDream menu now, not in the title bar menu
+    # MISC-48: no menu bar in this skin: Reconnect is in the OpenDream submenu of the title bar menu
     items = p.send("sysmenu")["items"]
-    if "Reconnect" in items:
-        fails.append(f"{case}: Reconnect still in the title bar menu: {items}")
+    if "  Reconnect" not in items:
+        fails.append(f"{case}: no Reconnect in the title bar menu's OpenDream submenu: {items}")
     n = connects()
-    p.send("menupress", "opendream_reconnect")
-    back_in("OpenDream menu Reconnect", n)
+    p.send("sysmenu_select", "Reconnect")
+    back_in("title bar OpenDream > Reconnect", n)
     if any(q.get("title") == "R1" for q in prompts_now()):
         fails.append(f"{case}: the old session's alert stays open after the reconnect")
 
@@ -7542,12 +7542,19 @@ def run_bugreport(case, golden):
         counts(1, 1, 0, "a server-sent .bugreport was not refused")
         r = p.send("keycombo", "F12", "ctrl", "shift")
         counts(1, 1, 1, f"Ctrl+Shift+F12 did not reach the report ({r})")
-        # MISC-48: the menu entry is in the OpenDream menu (here hidden: the skin has no menu), not the title bar
-        items = p.send("sysmenu")["items"]
-        if "Report a bug..." in items or "Reconnect" in items:
-            fails.append(f"{case}: OpenDream entries still in the title bar menu: {items}")
-        p.send("menupress", "opendream_bugreport")
-        counts(1, 1, 2, "the OpenDream menu entry did not reach the report")
+        # MISC-48: the skin has no menu bar: the entry is in the OpenDream submenu of the title bar menu
+        items = []
+        for _ in range(40):
+            items = p.send("sysmenu")["items"]
+            if "  Report a bug..." in items:
+                break
+            time.sleep(0.05)
+        if "OpenDream>" not in items or "  Report a bug..." not in items:
+            fails.append(f"{case}: title bar menu entries {items}")
+        elif not p.send("sysmenu_select", "Report a bug...")["sent"]:
+            fails.append(f"{case}: WM_SYSCOMMAND not sent")
+        else:
+            counts(1, 1, 2, "the title bar menu entry did not reach the report")
         if len([d for d in reports.glob("*") if d.is_dir()]) != 1:
             fails.append(f"{case}: more than one report in 10 s: {[d.name for d in reports.glob('*')]}")
 
@@ -7610,6 +7617,17 @@ def run_odmenu(case, golden):
     def bar():
         r = p.send("menubar")
         return r["shown"], {m["title"]: m["entries"] for m in r["menus"]}
+
+    def sysmenu_has(text, what, present=True):
+        """The title bar menu once it has (or has not) the entry: it is made a frame later, on the window thread"""
+        items = []
+        for _ in range(40):
+            items = p.send("sysmenu")["items"]
+            if (text in items) == present:
+                return items
+            time.sleep(0.05)
+        fails.append(f"{case}: {what}: {text!r} {'missing' if present else 'there'}: {items}")
+        return items
 
     def start(*defines):
         odh("stop", "scene")
@@ -7674,13 +7692,18 @@ def run_odmenu(case, golden):
                 fails.append(f"{case}: tg fullscreen {on}: client {fs}, menu bar {bar()[0]}")
         if p.winget("mainwindow", "is-fullscreen") != "false":
             fails.append(f"{case}: winget is-fullscreen after off: {p.winget('mainwindow', 'is-fullscreen')}")
+        if "OpenDream>" in p.send("sysmenu")["items"]:
+            fails.append(f"{case}: OpenDream in the title bar menu with the bar shown")
         verb("fs_tgmc", "fs_tgmc 1", 1)
         if not p.send("fullscreen")["fullscreen"] or bar()[0]:
             fails.append(f"{case}: TGMC fullscreen: {p.send('fullscreen')}, menu bar shown {bar()[0]} (menu= hides it)")
+        # The bar is gone (menu=): the title bar menu has the entries; back with the bar
+        sysmenu_has("  (off) Join again", "TGMC menu=: the title bar menu")
         verb("fs_tgmc", "fs_tgmc 0", 0)
         verb("menuback", "menu back")
         if p.send("fullscreen")["fullscreen"] or not bar()[0]:
             fails.append(f"{case}: TGMC fullscreen off and menu=menu: {p.send('fullscreen')}, bar {bar()[0]}")
+        sysmenu_has("OpenDream>", "menu=menu: the title bar menu", present=False)
 
         # Restart, with a skin with no menu: no bar; the entries in opendream_menu; the user's pick kept, the game's not
         start("-D", "NOMENU")
@@ -7695,6 +7718,34 @@ def run_odmenu(case, golden):
                          f"false), chat {m.get('chat.is-checked')} (the game's, for the session: want false)")
         if not config.exists() or "bug_report_clipboard = false" not in config.read_text("utf-8"):
             fails.append(f"{case}: the test config file {config.name} does not have the user's pick")
+
+        # MISC-48 follow-up: no bar, so the title bar menu (BYOND: the window icon) has an OpenDream submenu with the
+        # same elements: submenus, check marks as the cvars, handlers, the game's winset
+        items = sysmenu_has("  Bug reports>", "no menu: the title bar menu")
+        for want in ("OpenDream>", "  Report a bug...", "  Reconnect", "  -", "  Volume>", "    Mute ☑", "  Debug>",
+                     "    Copy the files to the clipboard"):
+            if want not in items:
+                fails.append(f"{case}: no menu: title bar menu has no {want!r}: {items}")
+        p.set_cvar("opendream.bug_report_clipboard", "true")
+        sysmenu_has("    Copy the files to the clipboard ☑", "the check mark after the cvar was set")
+        p.send("sysmenu_select", "Copy the files to the clipboard")
+        sysmenu_has("    Copy the files to the clipboard", "the title bar entry's pick (check mark off)")
+        if p.winget("opendream_bugreport_clipboard", "is-checked") != "false":
+            fails.append(f"{case}: the title bar entry's pick did not reach the option")
+        verb("setmenu", "set menu")
+        items = sysmenu_has("  (off) Join again", "the game's winset in the title bar menu")
+        top = [i.replace(" ☑", "") for i in items[items.index("OpenDream>") + 1:]
+               if i.startswith("  ") and not i.startswith("   ")] if "OpenDream>" in items else []
+        if top[:1] != ["  VSync"] or "  Debug>" in top:
+            fails.append(f"{case}: title bar menu after the game's winset: {top}, want VSync first and no Debug")
+
+        # Ctrl+Shift+F11: the dropdown at the window's top left (every OS; Linux has no title bar menu of ours)
+        p.send("keycombo", "F11", "ctrl", "shift")
+        pop = p.send("odpopup")
+        if not pop["open"] or "(off) Join again" not in pop["entries"] or "Bug reports>" not in pop["entries"]:
+            fails.append(f"{case}: Ctrl+Shift+F11 dropdown: {pop}")
+        if p.send("odpopup", "close")["open"]:
+            fails.append(f"{case}: the dropdown did not close")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     finally:
