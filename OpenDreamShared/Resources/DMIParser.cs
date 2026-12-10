@@ -371,6 +371,7 @@ public static class DMIParser {
 
     private static ParsedDMIDescription ParseDMIDescription(string dmiDescription, uint imageWidth) {
         ParsedDMIDescription description = new ParsedDMIDescription();
+        var movementAtRest = new HashSet<string>(); // Names whose entry in States is a movement state
         ParsedDMIState? currentState = null;
         int currentFrameX = 0;
         int currentFrameY = 0;
@@ -436,7 +437,11 @@ public static class DMIParser {
                         currentStateFrameCount = 1;
                         currentStateFrameDelays = null;
                         currentState = new ParsedDMIState(stateName);
-                        description.States.TryAdd(stateName, currentState);
+                        // A normal state takes the place of a movement state of its name listed before it
+                        if (movementAtRest.Remove(stateName))
+                            description.States[stateName] = currentState;
+                        else
+                            description.States.TryAdd(stateName, currentState);
                         break;
                     case "dirs":
                         currentStateDirectionCount = int.Parse(value, CultureInfo.InvariantCulture);
@@ -469,10 +474,16 @@ public static class DMIParser {
                         if (currentState is null || int.Parse(value, CultureInfo.InvariantCulture) == 0)
                             break;
 
-                        // Kept apart: the normal state of this name, before or after it, is the one in States
-                        if (description.States.TryGetValue(currentState.Name, out var named) && named == currentState)
-                            description.States.Remove(currentState.Name);
-                        description.MovementStates.TryAdd(currentState.Name, currentState);
+                        // Kept apart: the normal state of this name, before or after it, is the one in States. Until
+                        // one comes, the first movement state stays in States at its place in the file (icon_states()
+                        // order, as before), and is used at rest.
+                        var firstMovement = description.MovementStates.TryAdd(currentState.Name, currentState);
+                        if (!description.States.TryGetValue(currentState.Name, out var named) || named != currentState)
+                            break; // A normal state of this name came first
+
+                        if (!firstMovement) // A second movement state of the name: the first stays
+                            description.States[currentState.Name] = description.MovementStates[currentState.Name];
+                        movementAtRest.Add(currentState.Name);
                         break;
                     case "hotspot":
                         if (currentState is null) break;
@@ -524,10 +535,6 @@ public static class DMIParser {
                 }
             }
         }
-
-        // A movement state with no normal state of its name is also used at rest, as before
-        foreach (var (name, state) in description.MovementStates)
-            description.States.TryAdd(name, state);
 
         return description;
     }
