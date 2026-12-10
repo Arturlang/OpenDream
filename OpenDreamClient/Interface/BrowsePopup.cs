@@ -185,6 +185,9 @@ internal sealed class BrowsePopup {
     /// <summary>Test probe: the popup is drawn over all other windows</summary>
     public bool IsAtFront => _window.IsOpen && _window.IsAtFront();
 
+    /// <summary>Test probe: a size in UI units, title bar included, set as the window's edge drag sets it</summary>
+    public void TestResize(Vector2 size) => _window.SetSize = size;
+
     /// <summary>Test probe: the window's place and size in pixels, title bar included</summary>
     public UIBox2i PixelRect => UIBox2i.FromDimensions(_window.GlobalPixelPosition, _window.PixelSize);
 

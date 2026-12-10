@@ -39,6 +39,7 @@ internal sealed class MessagePrompt : InputWindow {
         };
 
         // BYOND: a 418x355 window
+        StretchHeight = true;
         SetPromptControl(box, _textEdit, 402, 316, 11, 29, 247);
     }
 

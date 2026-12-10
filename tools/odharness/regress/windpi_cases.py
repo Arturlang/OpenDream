@@ -4,8 +4,12 @@ see devicePixelRatio = the display scale and send CSS px times it (tgui drag.ts)
 client cvar display.uiScale (OD's UI scale; on a real monitor it comes from the display scale). No real input: the
 page runs tgui's geometry code with synthetic mouse events, the native title drag gets its pointer from the probe.
 """
+import json
 import os
 import time
+from pathlib import Path
+
+from probe import slot_name
 
 
 def _wait_r(p, ctl, timeout=6.0):
@@ -229,6 +233,85 @@ def skin_run(p, case, s, fails, table, first):
     table.append((s, "winget mainwindow size", "", wg, main))
     if wg != main:
         fails.append(f"{case} {s}: winget mainwindow size {wg}, want the window's {main} px")
+
+
+def _prompts(prompt_dir):
+    try:
+        return json.loads((prompt_dir / "prompts.json").read_text("utf-8")).get("prompts", [])
+    except (OSError, ValueError):
+        return []
+
+
+def run_listresize(case, golden, odh, Probe, ProbeError):
+    """MISC-53 ("resizing a list input only resizes the border, not the contents"), scenes/windpi at UI scale 1.5
+    and 1. BYOND's input() in list (OD's own prompt window): the OS window made 120x90 px bigger, as by an edge
+    drag; the list and the buttons must follow. OD kept the contents at the old size and place. A resizable
+    browse() popup (as a TGUI list input) resized by its edge: its page must fill it."""
+    p = Probe("odprobe")
+    prompt_dir = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / slot_name("odprompt")
+    odh("scene", "windpi", 700, 500, "--od-only", "--wait", 0, "--cvar", p.cvar,
+        "--cvar", f"opendream.test_prompt_dir={slot_name('odprompt')}")
+    fails = []
+    try:
+        p.wait_ready()
+        for s in (1.5, 1.0):
+            p.set_cvar("display.uiScale", s)
+            p.command("listin")
+            q, end = None, time.time() + 5
+            while q is None and time.time() < end:
+                q = next((x for x in _prompts(prompt_dir) if x.get("title") == "L"), None)
+                time.sleep(0.05)
+            if q is None:
+                fails.append(f"{case} {s}: no list prompt")
+                continue
+            cw, ch = q["client"]
+            ctl = {c[0] + c[1]: c[2:6] for c in q["controls"]}
+            lst, ok = ctl["ListBox"], ctl["ButtonOK"]
+            (prompt_dir / "answer.txt").write_text(f"{q['id']}\tresize\t{cw + 120}x{ch + 90}\n", "utf-8")
+            got, end = q, time.time() + 3
+            while time.time() < end:
+                got = next((x for x in _prompts(prompt_dir) if x.get("id") == q["id"]), q)
+                c2 = {c[0] + c[1]: c[2:6] for c in got["controls"]}
+                if got["client"] == [cw + 120, ch + 90] and c2["ListBox"][2] != lst[2]:
+                    break
+                time.sleep(0.05)
+            c2 = {c[0] + c[1]: c[2:6] for c in got["controls"]}
+            want_list = [lst[2] + 120, lst[3] + 90]
+            print(f"  listresize {s}: client {cw}x{ch} -> {got['client']}, list {lst[2]}x{lst[3]} -> "
+                  f"{c2['ListBox'][2]}x{c2['ListBox'][3]}, OK y {ok[1]} -> {c2['ButtonOK'][1]}")
+            if not _near(c2["ListBox"][2:4], want_list, 3) or not _near([c2["ButtonOK"][1]], [ok[1] + 90], 3):
+                fails.append(f"{case} {s}: list prompt resized {cw}x{ch} -> {got['client']} px: list "
+                             f"{c2['ListBox'][2]}x{c2['ListBox'][3]} (want {want_list[0]}x{want_list[1]}), OK at y "
+                             f"{c2['ButtonOK'][1]} (want {ok[1] + 90})")
+            (prompt_dir / "answer.txt").write_text(f"{q['id']}\tpress\tCancel\n", "utf-8")
+            # A resizable popup resized by its edge
+            p.command("rpop")
+            _wait_page(p, "rpop")
+            pop, end = None, time.time() + 3
+            while time.time() < end and not ((pop := _popup(p, "rpop")) and pop["w"] > 0 and p.js_eval("rpop", "innerWidth") != "0"):
+                time.sleep(0.05)
+            p.send("popupresize", "rpop", pop["w"] / s + 60, pop["h"] / s + 40)
+            want, page, end = None, None, time.time() + 3
+            while time.time() < end:
+                pop = _popup(p, "rpop")
+                want = (pop["w"], pop["h"] - round(22 * s))
+                page = tuple(round(float(v)) for v in p.js_eval("rpop", "innerWidth*devicePixelRatio+'x'+innerHeight*devicePixelRatio").split("x"))
+                if _near(page, want, 3):
+                    break
+                time.sleep(0.05)
+            print(f"  listresize {s}: popup resized to {pop['w']}x{pop['h']} px, page {page[0]}x{page[1]} px")
+            if not _near(page, want, 3):
+                fails.append(f"{case} {s}: resizable popup resized by its edge to {pop['w']}x{pop['h']} px: page "
+                             f"{page[0]}x{page[1]} px, want {want[0]}x{want[1]} (below the title bar)")
+            p.command(".winset \"rpop.is-visible=false\"")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            p.set_cvar("display.uiScale", 0)
+        except ProbeError:
+            pass
+    return fails
 
 
 def run_windpi(case, golden, odh, Probe, ProbeError):

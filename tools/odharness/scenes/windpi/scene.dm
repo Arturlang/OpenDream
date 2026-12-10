@@ -28,6 +28,14 @@
 /mob/verb/plainpop(s as text)
 	src << browse(page_for("plain"), "window=plain;size=[s]")
 
+// MISC-53: a resizable popup, and BYOND's list input
+/mob/verb/rpop()
+	src << browse(page_for("rpop"), "window=rpop;size=300x200;can_resize=1")
+
+/mob/verb/listin()
+	var/v = input(src, "Pick one", "L") as null|anything in list("a", "b", "c")
+	world.log << "listin [v]"
+
 /mob/verb/plainclose()
 	src << browse(null, "window=plain")
 

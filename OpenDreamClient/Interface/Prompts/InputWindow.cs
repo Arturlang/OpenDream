@@ -44,11 +44,37 @@ internal class InputWindow : PromptWindow {
         width = MathF.Max(width, MathF.Ceiling(text.X) + 2 * MessageX);
         // Lines past the first push the rest down
         var extra = MathF.Max(0, MathF.Ceiling(text.Y) - OneLine);
-        Place(MessageLabel, MessageX, MessageY, width - 2 * MessageX, MathF.Ceiling(text.Y));
-        Place(promptControl, x, y + extra, controlWidth ?? width - x - 10, controlHeight);
-        PlaceDialogButtons(width, height + extra - 11 - ButtonHeight);
-        SetClientSize(width, height + extra);
+        _laid = (promptControl, width, height + extra, x, y + extra, controlWidth, controlHeight, MathF.Ceiling(text.Y));
+        LayOut(width, height + extra);
         return extra;
+    }
+
+    // The layout SetPromptControl made: its client size is the smallest the window lays out for
+    private (Control Control, float Width, float Height, float X, float Y, float? ControlWidth, float ControlHeight, float TextHeight)? _laid;
+
+    /// <summary>The input control takes extra height when the window is made taller (a list, a text box)</summary>
+    protected bool StretchHeight { get; init; }
+
+    /// <summary>
+    /// MISC-53: the user resized the window by its edge. The input control and the buttons follow the new size, as a
+    /// resizable dialog. Before, the contents kept their place and size: only the frame grew.
+    /// </summary>
+    protected override void Resized() {
+        base.Resized();
+        if (_laid is { } laid && Size is { X: > 0, Y: > 0 } size)
+            LayOut(MathF.Max(size.X, laid.Width), MathF.Max(size.Y, laid.Height));
+    }
+
+    private void LayOut(float width, float height) {
+        if (_laid is not { } laid)
+            return;
+
+        var dh = height - laid.Height;
+        Place(MessageLabel, MessageX, MessageY, width - 2 * MessageX, laid.TextHeight);
+        Place(laid.Control, laid.X, laid.Y, laid.ControlWidth ?? width - laid.X - 10,
+            laid.ControlHeight + (StretchHeight ? dh : 0));
+        PlaceDialogButtons(width, height - 11 - ButtonHeight);
+        SetClientSize(width, height);
     }
 
     protected const float MessageX = 11, MessageY = 9, OneLine = 16;

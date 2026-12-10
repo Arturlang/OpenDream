@@ -454,6 +454,14 @@ public abstract class PromptWindow : OSWindow {
                 // As the X of the window: the OS asks to close it
                 Close();
                 return "close sent";
+            case "resize": {
+                // "WxH" in pixels: the OS window takes that size, as when the user drags its edge
+                var wh = argument.Split('x');
+                if (ClydeWindow == null || wh.Length != 2 || !int.TryParse(wh[0], out var w) || !int.TryParse(wh[1], out var h))
+                    return "bad size";
+                ClydeWindow.Size = new Vector2i(w, h);
+                return "resized";
+            }
             default:
                 return TestSetInput(action, argument);
         }

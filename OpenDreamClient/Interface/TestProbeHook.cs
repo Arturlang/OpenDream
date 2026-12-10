@@ -378,6 +378,17 @@ internal static class TestProbeHook {
                         Write(resources, root, id, new() { ["done"] = "mousepos" });
                         break;
                     }
+                    case "popupresize": {
+                        // popupresize NAME W H: a browse() popup's edge drag to that size (UI units, title bar included)
+                        if (interfaceManager is DreamInterfaceManager rsManager && rsManager.TryGetBrowsePopup(parts[2], out var rsPopup)) {
+                            rsPopup.TestResize(new Vector2(float.Parse(parts[3], CultureInfo.InvariantCulture), float.Parse(parts[4], CultureInfo.InvariantCulture)));
+                            Write(resources, root, id, new() { ["done"] = "popupresize" });
+                        } else {
+                            Write(resources, root, id, Error($"no popup '{parts[2]}'"));
+                        }
+
+                        break;
+                    }
                     case "window_focus": {
                         // window_focus true|false: the main window gains or loses focus, as the OS event (next frame)
                         var clyde = IoCManager.Resolve<IClyde>();
