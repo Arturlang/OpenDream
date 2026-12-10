@@ -575,7 +575,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
 
         SetViewFrame(gridUid, eyeCoords.MapId, worldAABB, args.WorldAABB, mapControlId, out var viewAABB, out var lookupBox);
-        _probeOrigin = viewAABB.BottomLeft;
+        var drawBox = DrawBox(viewAABB);
+        _probeOrigin = drawBox.BottomLeft;
 
         using (_prof.Group("lookup")) {
             //TODO use a sprite tree.
@@ -606,7 +607,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var tiles = CalculateTileVisibility(gridUid, grid, eyeTile, seeVis, fillEmpty: _otherGrids.Count > 0);
 
         CollectVisibleSprites(tiles, gridUid, grid, eyeTile, seeVis, sight, viewAABB, lookupBox, mapControlId);
-        _heldThisFrame = CanHoldFrame(viewportSize, viewAABB, mapControlId);
+        _heldThisFrame = CanHoldFrame(viewportSize, drawBox, mapControlId);
         if (_heldThisFrame) {
             FramesHeld++;
         } else {
@@ -614,8 +615,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             SpritesDrawn += _spriteContainer.Count;
             RefreshRenderTargets(args.WorldHandle, viewportSize);
             ClearPlanes();
-            ProcessSprites(worldHandle, viewportSize, viewAABB);
-            DrawPlanes(worldHandle, viewAABB);
+            ProcessSprites(worldHandle, viewportSize, drawBox);
+            DrawPlanes(worldHandle, drawBox);
         }
 
         //At this point all the sprites have been rendered to the base target, now we just draw it to the viewport!
@@ -2397,7 +2398,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             _drawnEyeDrawnNow = false;
         }
 
-        CollectScreenObjects(seeVis, worldAABB.BottomLeft, mapControlId);
+        ApplyCamera();
+        CollectScreenObjects(seeVis, DrawBox(worldAABB).BottomLeft, mapControlId);
 
         using (_prof.Group("sort sprites")) {
             _spriteContainer.Sort();
@@ -3274,6 +3276,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _otherGrids.Clear();
         _otherGridFrames.Clear();
         _footprintCount = 0;
+        ResetCamera();
         if (mapControlId == null)
             MainViewIsWorld = true;
     }
@@ -3295,13 +3298,17 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var exactView = Box2.CenteredAround(Vector2.Transform(exactAABB.Center, inverse), exactAABB.Size);
             var corner = exactView.BottomLeft;
             viewAABB = exactView.Translated(new Vector2(MathF.Round(corner.X * IconSize), MathF.Round(corner.Y * IconSize)) / IconSize - corner);
+            // World up (SHUTTLE-5): the sprites are turned by the camera before they are drawn; collect all that can
+            // come on the screen
+            if (SetCamera(gridUid, world, inverse, exactView, exactAABB, mapControlId))
+                viewAABB = BoundsOf(_screenAABB, _cameraInverse);
             lookupBox = BoundsOf(viewAABB, world);
         }
 
         if (mapControlId == null) {
             MainViewIsWorld = _viewIsWorld;
-            _mainViewShift = viewAABB.BottomLeft - exactAABB.BottomLeft;
-            _mainWorldFromView = _worldFromView;
+            _mainViewShift = DrawBox(viewAABB).BottomLeft - exactAABB.BottomLeft;
+            _mainWorldFromView = _cameraTurned ? _cameraInverse * _worldFromView : _worldFromView;
         }
 
         _mapSystem.FindGridsIntersecting(mapId, lookupBox.Scale(1.2f), ref _otherGrids, approx: true, includeMap: false);

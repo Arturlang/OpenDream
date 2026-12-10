@@ -7883,7 +7883,7 @@ def run_odmenu(case, golden):
         start()
         shown, menus = bar()
         od = menus.get("OpenDream", [])
-        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Performance display>", "Volume>",
+        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Shuttle camera>", "Performance display>", "Volume>",
                 "Bug reports>", "Debug>"]
         if not shown or list(menus) != ["File", "OpenDream"] or \
                 [e.replace(" ☑", "") for e in od if not e.startswith("  ")] != want:

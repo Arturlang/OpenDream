@@ -304,4 +304,11 @@ public abstract class OpenDreamCVars {
     /// </summary>
     public static readonly CVarDef<int> PerfDisplay =
         CVarDef.Create("opendream.perf_display", 0, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// The camera on board a flying ship (SHUTTLE-5): 0 ship up (the ship stays upright, the world turns), 1 world
+    /// up (north stays up, the ship turns). Menu entry opendream_shuttlecam. Saved.
+    /// </summary>
+    public static readonly CVarDef<int> ShuttleCamera =
+        CVarDef.Create("opendream.shuttle_camera", 0, CVar.CLIENTONLY | CVar.ARCHIVE);
 }
