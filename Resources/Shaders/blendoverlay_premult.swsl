@@ -22,10 +22,11 @@ blend_mode premultiplied;
 uniform lowp mat4 colorMatrix;
 uniform lowp vec4 offsetVector; // The final row of the 4x5 matrix it kinda is
 uniform lowp float premultAlpha; // The group's own alpha (plane master / KT)
+#include "/Shaders/pixelart.swsl"
 
 void fragment() {
     // The world pipeline stores raw sRGB bytes: no conversion on sample or write.
-    highp vec4 src = zTexture(UV);
+    highp vec4 src = blendSample(UV);
 
     // Un-premultiply. Guarded: fully transparent texels carry no colour.
     highp vec4 oldColor = vec4(0.0, 0.0, 0.0, src.a);

@@ -1,0 +1,39 @@
+// Texture read of the blend shaders. With pixelArt (client option smooth rotations, MISC-50) a turned or scaled
+// sprite keeps each texel flat and blends only across a texel border, over one pixel of the target. The texture must
+// be bilinear. Off: a plain read.
+// pixelArtEdge: also fade out over one pixel at the texture's own border (the quad is drawn one texel larger).
+// pixelArtPremult: the source is premultiplied: the fade scales all channels, not only alpha.
+
+uniform bool pixelArt;
+uniform bool pixelArtEdge;
+uniform bool pixelArtPremult;
+
+highp vec4 blendSample(highp vec2 uv) {
+    if (!pixelArt)
+        return zTexture(uv);
+
+    highp vec2 size = 1.0 / TEXTURE_PIXEL_SIZE;
+    highp vec2 t = uv * size;
+    // Texels for one target pixel, along each texture axis (the vertex stage gets this function too: no dFdx there)
+    highp vec2 w = vec2(1.0);
+#ifdef FRAGMENT_SHADER
+#ifdef HAS_DFDX
+    w = vec2(length(vec2(dFdx(t.x), dFdy(t.x))), length(vec2(dFdx(t.y), dFdy(t.y))));
+#endif
+#endif
+    w = max(w, vec2(0.0001));
+    highp vec2 inside = clamp(t, vec2(0.5), size - vec2(0.5));
+    highp vec2 seam = floor(inside + 0.5);
+    inside = seam + clamp((inside - seam) / w, vec2(-0.5), vec2(0.5));
+    highp vec4 color = zTexture(inside / size);
+    if (pixelArtEdge) {
+        highp vec2 cover2 = clamp(min(t, size - t) / w + 0.5, vec2(0.0), vec2(1.0));
+        highp float cover = cover2.x * cover2.y;
+        if (pixelArtPremult)
+            color *= cover;
+        else
+            color.a *= cover;
+    }
+
+    return color;
+}
