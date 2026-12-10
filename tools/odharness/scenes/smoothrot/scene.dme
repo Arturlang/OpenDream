@@ -1,0 +1,3 @@
+// MISC-50: smooth rotations client option (OD only)
+#include "skin.dmf"
+#include "scene.dm"

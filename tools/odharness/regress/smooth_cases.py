@@ -1,0 +1,225 @@
+"""Client case of the smooth rotations option (MISC-50, client cvar opendream.smooth_rotate, menu opendream_smoothrotate).
+
+smoothrot: scenes/smoothrot, 3 screen pixels for each map pixel. Frame dumps with the option off and on. For each
+    turned 16x16 white square on black: the ideal cover of each screen pixel (the square turned about its centroid,
+    4x4 samples a pixel), and from it
+      steps: pixels more than half off the ideal (a stair-step of the edge shows as a run of these),
+      band:  pixels between 0.1 and 0.9 for each screen pixel of the outline (width of the edge blend in pixels).
+    The ship (3x2 white tiles at 30 degrees): seam pixels (inside the hull by 2 px or more, not white) and its outline.
+    Option on: untransformed squares as with the option off; outline and blur as with it off.
+Numbers of each run: out/smoothrot/metrics.txt; pictures out/smoothrot/{off,on}_{sprites,ship}.png.
+"""
+import math, time
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+OUT = Path(__file__).resolve().parent.parent / "out" / "smoothrot"
+CVAR = "opendream.smooth_rotate"
+SCALE = 3.0  # screen pixels for each map pixel (view 288x224 in an 864x672 client area); set from each picture
+X0 = Y0 = 0.0  # the view's corner in the picture
+ANGLES = (0, 17, 30, 45)
+# Map tile -> screen: eye 12,12 in a 9x7 view
+VIEW_LEFT, VIEW_TOP = 8, 15
+
+
+def geometry(img):
+    global SCALE, X0, Y0
+    h, w = img.shape[:2]
+    SCALE = min(w / 288, h / 224)
+    X0, Y0 = (w - 288 * SCALE) / 2, (h - 224 * SCALE) / 2
+
+
+def tile_centre(x, y):
+    return X0 + ((x - VIEW_LEFT) * 32 + 16) * SCALE, Y0 + ((VIEW_TOP - y) * 32 + 16) * SCALE
+
+
+def load(path):
+    img = np.asarray(Image.open(path).convert("RGB"), dtype=np.float32) / 255.0
+    geometry(img)
+    return img
+
+
+def dump(p, frames=4):
+    p.framedump(frames, frames)
+    files = sorted((p.dir / "framedump").glob("*.png"))
+    return files[-1] if files else None
+
+
+def wait_dump(p, ready, timeout=6.0):
+    """Frame dumps until ready(image) (all looks and the option's redraw are in), or the timeout: the last one"""
+    end, img, path = time.time() + timeout, None, None
+    while time.time() < end:
+        path = dump(p)
+        if path is not None:
+            img = load(path)
+            if ready(img):
+                break
+        time.sleep(0.1)
+    return img, path
+
+
+def box(img, cx, cy, r):
+    h, w = img.shape[:2]
+    x0, y0, x1, y1 = max(0, int(cx - r)), max(0, int(cy - r)), min(w, int(cx + r)), min(h, int(cy + r))
+    return img[y0:y1, x0:x1], x0, y0
+
+
+def ideal_rect(shape, x0, y0, cx, cy, hw, hh, angle, samples=4):
+    """Cover of each pixel by a rect of half sizes hw, hh, turned by angle (degrees) about cx, cy (screen pixels)"""
+    h, w = shape
+    o = (np.arange(samples) + 0.5) / samples
+    ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
+    c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    cover = np.zeros((h, w), np.float32)
+    for oy in o:
+        for ox in o:
+            dx, dy = xs + x0 + ox - cx, ys + y0 + oy - cy
+            u, v = dx * c + dy * s, -dx * s + dy * c
+            cover += (np.abs(u) < hw) & (np.abs(v) < hh)
+    return cover / (samples * samples)
+
+
+def edge_metrics(img, cx, cy, r, hw, hh, angle):
+    """steps, band, max error for a white rect on black in the box about cx, cy"""
+    part, x0, y0 = box(img, cx, cy, r)
+    v = part.mean(axis=2)
+    total = v.sum()
+    if total < 1:
+        return None
+    ys, xs = np.mgrid[0:v.shape[0], 0:v.shape[1]]
+    mx, my = (v * (xs + 0.5)).sum() / total + x0, (v * (ys + 0.5)).sum() / total + y0
+    best = None
+    for a in {angle, -angle}:
+        err = v - ideal_rect(v.shape, x0, y0, mx, my, hw, hh, a)
+        got = (int((np.abs(err) > 0.5).sum()), float(np.abs(err).max()))
+        if best is None or got[0] < best[0]:
+            best = got
+    band = float(((v > 0.1) & (v < 0.9)).sum()) / (4 * (hw + hh))
+    return {"steps": best[0], "band": round(band, 2), "maxerr": round(best[1], 2), "centre": (round(mx, 1), round(my, 1))}
+
+
+def seam_metrics(img, angle, hw, hh, inset=2):
+    """The ship: pixels inside the hull by inset px or more that are not white, and the hull's edge metrics"""
+    v = img.mean(axis=2)
+    total = v.sum()
+    ys, xs = np.mgrid[0:v.shape[0], 0:v.shape[1]]
+    mx, my = (v * (xs + 0.5)).sum() / total, (v * (ys + 0.5)).sum() / total
+    best = None
+    for a in {angle, -angle}:
+        c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+        dx, dy = xs + 0.5 - mx, ys + 0.5 - my
+        u, w = dx * c + dy * s, -dx * s + dy * c
+        inside = (np.abs(u) < hw - inset) & (np.abs(w) < hh - inset)
+        seams = int((inside & (v < 0.9)).sum())
+        if best is None or seams < best[0]:
+            best = (seams, a)
+    edges = edge_metrics(img, mx, my, max(hw, hh) * 1.5, hw, hh, best[1])
+    return {"seams": best[0], **(edges or {})}
+
+
+def sprite_metrics(img):
+    m = {}
+    for row, ps in ((14, "p"), (12, "")):
+        for i, a in enumerate(ANGLES):
+            cx, cy = tile_centre(9 + 2 * i, row)
+            m[f"sq{a}{ps}"] = edge_metrics(img, cx, cy, 20 * SCALE, 8 * SCALE, 8 * SCALE, a)
+    cx, cy = tile_centre(12, 10)
+    m["sq2x30p"] = edge_metrics(img, cx, cy, 36 * SCALE, 16 * SCALE, 16 * SCALE, 30)
+    return m
+
+
+def outline_width(img):
+    """Green outline of the square at 9,10: its width in screen pixels on the row through the centre"""
+    cx, cy = tile_centre(9, 10)
+    row = img[int(cy), int(cx - 16 * SCALE):int(cx)]
+    green = (row[:, 1] > 0.5) & (row[:, 0] < 0.5)
+    return int(green.sum())
+
+
+def blur_band(img):
+    """Blurred square at 15,10: pixels between 0.05 and 0.95 on the row through the centre"""
+    cx, cy = tile_centre(15, 10)
+    row = img[int(cy), int(cx - 16 * SCALE):int(cx + 16 * SCALE)].mean(axis=1)
+    return int(((row > 0.05) & (row < 0.95)).sum())
+
+
+def sprites_ready(img):
+    cx, cy = tile_centre(9, 14)
+    sx, sy = tile_centre(15, 10)
+    return img[int(cy), int(cx)].mean() > 0.9 and img[int(sy), int(sx)].mean() > 0.3
+
+
+def ship_ready(img):
+    return img[img.shape[0] // 2, img.shape[1] // 2].mean() > 0.9
+
+
+def run_smoothrot(case, golden, odh, Probe, ProbeError):
+    p = Probe("odprobe", timeout=10)
+    # Outer size: the client area is 864x672 (3 screen pixels a map pixel) with this machine's window frame
+    odh("scene", "smoothrot", 880, 711, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails, lines = [], []
+    OUT.mkdir(parents=True, exist_ok=True)
+    shots = {}
+
+    def take(name, ready):
+        img, path = wait_dump(p, ready)
+        if path is not None:
+            (OUT / f"{name}.png").write_bytes(Path(path).read_bytes())
+        if img is None or not ready(img):
+            fails.append(f"{case}: {name}: scene not drawn")
+        shots[name] = img
+        return img
+
+    def set_option(on):
+        try:
+            p.set_cvar(CVAR, "true" if on else "false")
+            return True
+        except ProbeError as e:
+            fails.append(f"{case}: cvar {CVAR}: {e}")
+            return False
+
+    try:
+        p.wait_ready()
+        set_option(False)
+        take("off_sprites", sprites_ready)
+        option = set_option(True)
+        take("on_sprites", sprites_ready)
+        p.command("toship")
+        take("on_ship", ship_ready)
+        set_option(False)
+        take("off_ship", ship_ready)
+        p.command("tosprites")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+        return fails
+
+    m = {}
+    for state in ("off", "on"):
+        if shots.get(f"{state}_sprites") is not None:
+            m[state] = sprite_metrics(shots[f"{state}_sprites"])
+            m[state]["outline"] = outline_width(shots[f"{state}_sprites"])
+            m[state]["blur"] = blur_band(shots[f"{state}_sprites"])
+        if shots.get(f"{state}_ship") is not None:
+            m.setdefault(state, {})["ship"] = seam_metrics(shots[f"{state}_ship"], 30, 48 * SCALE, 32 * SCALE)
+    for state, ms in m.items():
+        for k, v in ms.items():
+            lines.append(f"{state} {k} {v}")
+    (OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
+    if not option or "on" not in m or "off" not in m:
+        return fails
+
+    on, off = m["on"], m["off"]
+    # Untransformed squares: as with the option off
+    for name in ("sq0", "sq0p"):
+        cx, cy = on[name]["centre"] if on[name] else (0, 0)
+        a = box(shots["on_sprites"], cx, cy, 20 * SCALE)[0]
+        b = box(shots["off_sprites"], cx, cy, 20 * SCALE)[0]
+        if a.shape != b.shape or np.abs(a - b).max() > 1 / 255:
+            fails.append(f"{case}: {name} not the same with the option on")
+    if on["outline"] != off["outline"]:
+        fails.append(f"{case}: outline {on['outline']} px with the option on, {off['outline']} off")
+    if abs(on["blur"] - off["blur"]) > SCALE:
+        fails.append(f"{case}: blur band {on['blur']} px with the option on, {off['blur']} off")
+    return fails

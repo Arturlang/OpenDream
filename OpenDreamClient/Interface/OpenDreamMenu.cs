@@ -219,6 +219,7 @@ public sealed class OpenDreamMenu {
         AddCommand("opendream_screenshot", "Screenshot...", ".screenshot");
         AddSeparator("opendream_sep1");
         AddToggle("opendream_vsync", "VSync", Robust.Shared.CVars.DisplayVSync);
+        AddToggle("opendream_smoothrotate", "Smooth rotations", OpenDreamCVars.SmoothRotate);
         AddChoice("opendream_volume", "Volume", Robust.Shared.CVars.AudioMasterVolume, TopId,
             ("opendream_volume_100", "100%", 1f), ("opendream_volume_75", "75%", 0.75f),
             ("opendream_volume_50", "50%", 0.5f), ("opendream_volume_25", "25%", 0.25f),

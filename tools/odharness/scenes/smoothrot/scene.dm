@@ -1,0 +1,73 @@
+// MISC-50 (OD only): turned sprites for the smooth rotations option (opendream.smooth_rotate).
+// View 9x7 tiles (288x224 px) in an 864x672 window: 3 screen pixels for each map pixel.
+// Eye at 12,12. A 16x16 white square (icon "sq") on a black floor, turned 0, 17, 30 and 45 degrees:
+//   row y=14: PIXEL_SCALE, x = 9, 11, 13, 15
+//   row y=12: no PIXEL_SCALE, same x
+//   row y=10: x=9 outline filter (size 2, green), x=12 scaled 2 and turned 30 with PIXEL_SCALE, x=15 blur (size 1)
+// A ship (level 2, 3x2 white tiles) flies over level 1 at 12,4 turned 30 degrees. Verbs: toship, tosprites.
+/world
+	view = "9x7"
+	maxx = 24
+	maxy = 24
+	maxz = 2
+	fps = 20
+	turf = /turf/floor
+	mob = /mob/player
+
+/turf/floor
+	icon = 'tiles.dmi'
+	icon_state = "floor"
+
+/turf/ship
+	icon = 'tiles.dmi'
+	icon_state = "ship"
+
+/mob/player
+	icon = null
+
+/mob/player/Login()
+	..()
+	loc = locate(12, 12, 1)
+	client.fps = 60
+
+/mob/verb/toship()
+	loc = locate(12, 4, 1)
+
+/mob/verb/tosprites()
+	loc = locate(12, 12, 1)
+
+/obj/sq
+	icon = 'tiles.dmi'
+	icon_state = "sq"
+
+/obj/sq/New(loc, angle, pixel_scale)
+	..()
+	var/matrix/M = matrix()
+	M.Turn(angle)
+	transform = M
+	if(pixel_scale)
+		appearance_flags |= PIXEL_SCALE
+	name = "sq[angle][pixel_scale ? "p" : ""]"
+
+var/datum/od_grid/ship
+
+/world/New()
+	..()
+	var/list/angles = list(0, 17, 30, 45)
+	for(var/i in 1 to 4)
+		new /obj/sq(locate(7 + 2 * i, 14, 1), angles[i], TRUE)
+		new /obj/sq(locate(7 + 2 * i, 12, 1), angles[i], FALSE)
+	var/obj/sq/O = new(locate(9, 10, 1), 0, FALSE)
+	O.filters = filter(type = "outline", size = 2, color = "#00ff00")
+	O = new(locate(12, 10, 1), 0, TRUE)
+	var/matrix/M = matrix()
+	M.Scale(2)
+	M.Turn(30)
+	O.transform = M
+	O = new(locate(15, 10, 1), 0, FALSE)
+	O.filters = filter(type = "blur", size = 1)
+	__od_level_bounds(2, 2, 2, 4, 3)
+	for(var/turf/T in block(locate(2, 2, 2), locate(4, 3, 2)))
+		new /turf/ship(T)
+	ship = new /datum/od_grid(2, 1)
+	ship.place(12, 4, 30)
