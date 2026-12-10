@@ -95,6 +95,11 @@ var/chatting = 0
 	for(var/mob/human/H in humans)
 		H.overlays += image('body.dmi', icon_state = "p5", layer = -0.5)
 
+// Each eyelid (a render target read in each group) gets another icon: each group texture must be drawn again
+/mob/verb/eyes()
+	for(var/mob/human/H in humans)
+		H.E.icon_state = "p6"
+
 /mob/verb/cfps(n as num)
 	usr.client.fps = n
 
@@ -105,6 +110,7 @@ var/chatting = 0
 	var/stacks = 0
 	var/image/fire
 	var/image/light
+	var/obj/eyelid/E
 
 /mob/human/New(loc, seed)
 	..()
@@ -122,8 +128,25 @@ var/chatting = 0
 	B.appearance_flags = KEEP_APART | RESET_COLOR
 	B.alpha = 40
 	overlays += B
+	// /tg/ eyes: an eyelid obj in vis_contents draws into a "*" render target, an overlay in the group shows it. The
+	// eyelid blinks by a looping animate() (an animated look each frame).
+	E = new
+	E.render_target = "*eyelid[seed]"
+	vis_contents += E
+	var/image/L = image(null, layer = -0.25)
+	L.render_source = "*eyelid[seed]"
+	overlays += L
+	animate(E, alpha = 0, time = 0, loop = -1)
+	animate(time = 200 + seed % 10 * 5)
+	animate(alpha = 255, time = 0)
+	animate(time = 2)
 	spawn(seed % 4)
 		burn_loop()
+
+/obj/eyelid
+	icon = 'body.dmi'
+	icon_state = "p1"
+	alpha = 0
 
 /mob/human/proc/burn_loop()
 	while(src)
