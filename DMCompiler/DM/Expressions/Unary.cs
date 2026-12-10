@@ -85,7 +85,12 @@ internal abstract class AssignmentUnaryOp(Location location, DMExpression expr) 
     public override void EmitPushValue(ExpressionContext ctx) {
         string endLabel = ctx.Proc.NewLabelName();
 
-        DMReference reference = Expr.EmitReference(ctx, endLabel);
+        // BYOND: (v op= x)++ is v++. The op= does not run.
+        var target = Expr;
+        while (target is AssignmentBinaryOp assign)
+            target = assign.Target;
+
+        DMReference reference = target.EmitReference(ctx, endLabel);
         EmitOp(ctx.Proc, reference);
 
         ctx.Proc.AddLabel(endLabel);
