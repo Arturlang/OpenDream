@@ -1,0 +1,3 @@
+{"source": "BYOND 516, odh.py scene movestate --by-only, film 2.5 s, scenes/movestate/measure.py (ms)",
+ "frames": 2507, "move": 1172, "rest": 1335, "both": 0, "move_ovl_c": 1172, "move_ovl_y": 0, "rest_ovl_y": 1335,
+ "rest_ovl_c": 0, "obj_m": 2507, "obj_w": 0, "anim_b": 563}

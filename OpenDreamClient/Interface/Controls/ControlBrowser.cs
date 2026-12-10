@@ -1261,7 +1261,9 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             return false;
         }
 
-        var png = dmi.GetStateAsPng(state, direction, frame);
+        var movement = string.Equals(queryParams.Get("movement"), "true", StringComparison.OrdinalIgnoreCase) ||
+                       queryParams.Get("movement") == "1";
+        var png = dmi.GetStateAsPng(state, direction, frame, movement);
         if (png == null) {
             _sawmill.Error($"Browser icon resource {uri.AbsolutePath} could not render state=\"{state}\" dir={direction} frame={frame + 1} for {uri}. Known states: {dmi.DescribeStatesForLog()}");
             return false;

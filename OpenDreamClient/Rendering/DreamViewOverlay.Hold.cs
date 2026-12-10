@@ -49,6 +49,7 @@ internal sealed partial class DreamViewOverlay {
         public MouseOpacity MouseOpacity;
         public EntityUid ClickUid;
         public int RepeatX, RepeatY;
+        public bool Moving;
 
         public readonly bool Same(in SpriteKey o) =>
             ReferenceEquals(Icon, o.Icon) && ReferenceEquals(Appearance, o.Appearance) && ReferenceEquals(Dmi, o.Dmi) &&
@@ -59,7 +60,7 @@ internal sealed partial class DreamViewOverlay {
             Transform == o.Transform && RenderSource == o.RenderSource && RenderTarget == o.RenderTarget &&
             Maptext == o.Maptext && MaptextSize == o.MaptextSize && Flags == o.Flags && Blend == o.Blend &&
             MouseOpacity == o.MouseOpacity && ClickUid == o.ClickUid && RepeatX == o.RepeatX && RepeatY == o.RepeatY &&
-            GridToView == o.GridToView;
+            GridToView == o.GridToView && Moving == o.Moving;
     }
 
     private List<SpriteKey> _drawnKeys = new();
@@ -187,7 +188,8 @@ internal sealed partial class DreamViewOverlay {
             MouseOpacity = sprite.MouseOpacity,
             ClickUid = sprite.ClickUid,
             RepeatX = sprite.RepeatX,
-            RepeatY = sprite.RepeatY
+            RepeatY = sprite.RepeatY,
+            Moving = icon?.ShowsMovementState ?? false
         });
 
         return sprite.Particles == null && sprite.Flick == null;

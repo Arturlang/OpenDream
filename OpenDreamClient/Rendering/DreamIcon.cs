@@ -329,7 +329,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
             _textureDirty = false;
 
-            var frames = dmi.GetState(iconState)?.GetFrames(_direction);
+            var movementState = !flickPlaying && IsMoving ? dmi.GetMovementState(iconState) : null;
+            var frames = (movementState ?? dmi.GetState(iconState))?.GetFrames(_direction);
             // The flick's state and the atom's own can have different frame counts, so
             // never trust an index taken from one against the other.
             frame = frames != null && animationFrame >= 0 && animationFrame < frames.Length
@@ -1020,7 +1021,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         if(DMI == null || Appearance == null || _animationComplete)
             return;
 
-        DMIParser.ParsedDMIState? dmiState = DMI.Description.GetStateOrDefault(_iconState);
+        DMIParser.ParsedDMIState? dmiState = CurrentParsedState(out var movement);
         if(dmiState == null)
             return;
         DMIParser.ParsedDMIFrame[] frames = dmiState.GetFrames(_direction);
@@ -1032,7 +1033,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         if (sequenceDuration.Ticks <= 0)
             return;
 
-        var elapsed = gameTiming.CurTime - (dmiState.Loop && AnimationClockGlobal ? TimeSpan.Zero : AnimationClockStart);
+        var elapsed = gameTiming.CurTime - (movement ? MovementClockStart
+            : dmiState.Loop && AnimationClockGlobal ? TimeSpan.Zero : AnimationClockStart);
         if (elapsed < TimeSpan.Zero)
             elapsed = TimeSpan.Zero;
 
@@ -1631,6 +1633,48 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     private void DirtyTexture() {
         _textureDirty = true;
         CachedTexture = null;
+    }
+
+    private bool _moving;
+    private TimeSpan _movementStart;
+
+    /// <summary>
+    /// The atom glides between tiles (AtomGlideSystem): a state's movement version is drawn, for its overlays too
+    /// (BYOND, scenes/movestate). Its animation starts when the move starts.
+    /// </summary>
+    public bool Moving {
+        get => _moving;
+        set {
+            if (_moving == value)
+                return;
+
+            _moving = value;
+            if (value)
+                _movementStart = gameTiming.CurTime;
+            MovementChanged();
+        }
+    }
+
+    private bool IsMoving => _moving || (_clockParent?.IsMoving ?? false);
+
+    /// <summary>A movement state is drawn now (the map's frame hold compares it)</summary>
+    public bool ShowsMovementState => IsMoving && DMI?.GetMovementState(_iconState) != null;
+    private TimeSpan MovementClockStart => _moving || _clockParent == null ? _movementStart : _clockParent.MovementClockStart;
+
+    private void MovementChanged() {
+        _animationComplete = false;
+        DirtyTexture();
+        foreach (var overlay in Overlays)
+            overlay.MovementChanged();
+        foreach (var underlay in Underlays)
+            underlay.MovementChanged();
+    }
+
+    /// <summary>The state drawn now: the movement version of the icon_state while moving, if the file has one</summary>
+    private DMIParser.ParsedDMIState? CurrentParsedState(out bool movement) {
+        var state = IsMoving ? DMI!.Description.GetMovementState(_iconState) : null;
+        movement = state != null;
+        return state ?? DMI!.Description.GetStateOrDefault(_iconState);
     }
 
     /// <summary>

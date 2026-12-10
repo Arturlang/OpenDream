@@ -7874,6 +7874,43 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
 # black map) does not show.
 FRESH_CLIENT = {"mapzoom"}
 
+
+def run_movestate(case, golden):
+    """TG-15 (Bubberstation drake borg: no walk animation). scenes/movestate: a mob with a body state and an overlay
+    state, each with a movement version (movement = 1), steps each 0.6 s (0.2 s glide); an obj of a DMI whose
+    movement state comes first. BYOND (golden/client_movestate.json, scenes/movestate/measure.py on a film): the
+    movement states (animated) while gliding, the overlay's too, the normal ones at rest; the obj its normal state.
+    OD dropped movement states (the first state of a name won): never the walk cycle, the obj in its movement state.
+    240 frames dumped (about 1.5 s; the dump keeps changed frames, the measure weighs each by its time); BYOND
+    shows the movement states 47 % of the time."""
+    sys.path.insert(0, str(SCENES / "movestate"))
+    import measure  # noqa: E402
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        p.framedump(240, 240)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    s = measure.summary(measure.measure(p.dir / "framedump"))
+    print(f"  {case}: {s}")
+    fails = []
+    n = max(1, s["frames"])
+    if s["move"] < 0.25 * n or s["rest"] < 0.25 * n:
+        fails.append(f"{case}: movement states {s['move']} of {n} ms, normal {s['rest']} ms (BYOND 47 % / 53 %)")
+    if s["both"] or s["move_ovl_y"] or s["rest_ovl_c"]:
+        fails.append(f"{case}: body and overlay states differ: {s}")
+    if s["move"] and not s["anim_b"]:
+        fails.append(f"{case}: the movement state does not animate (no second frame)")
+    if s["obj_w"] or s["obj_m"] < n * 0.9:
+        fails.append(f"{case}: the obj whose movement state comes first: normal in {s['obj_m']}, movement in "
+                     f"{s['obj_w']} of {n}")
+    return fails
+
+
+CASES["movestate"] = run_movestate
+SOLO.add("movestate")
+
 sys.path.insert(0, str(HERE))
 import shuttle_cases  # noqa: E402
 CASES["shuttleout"] = lambda case, golden: shuttle_cases.run_shuttleout(case, golden, odh, Probe, ProbeError)

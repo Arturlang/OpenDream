@@ -130,3 +130,4 @@ ids from the prompt hook's prompts.json), a browse() popup id, `completion` (the
 list), or a skin element id. `completion` gives that list's entries, the highlighted index and each row's middle
 y. `Probe.js_eval(control, expr)`
 gives a JS expression's value in a browser control's or popup's page (the page answers through byond://odlog).
+| `movestate` | `scenes/movestate`: a mob whose body and overlay states have movement versions (movement = 1) steps each 0.6 s; an obj of a DMI that lists its movement state first. 240 dumped frames, measured by time (`scenes/movestate/measure.py`, also for a BYOND film): movement states while gliding (BYOND 47 % of the time), the overlay's with the body's, both animation frames, the obj in its normal state; `golden/client_movestate.json` (BYOND). | TG-15: OD had no movement states (the first state of a name won): the Bubberstation drake borg never showed its walk cycle. |
