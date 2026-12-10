@@ -81,4 +81,17 @@ public sealed class DMIMovementStateTests {
         var dmi = Parse(Head + "state = \"walk\"\n\tdirs = 1\n\tframes = 1\n\tmovement = 1\n# END DMI\n", 32);
         Assert.That(dmi.GetStateOrDefault("walk"), Is.Not.Null);
     }
+
+    /// <summary>
+    /// A movement-only state keeps its place among the states (icon_states() order, server icon digests): TG-15 put
+    /// it after all others (Icon/TransformStates.dm failed).
+    /// </summary>
+    [Test]
+    public void MovementOnlyStateKeepsItsPlace() {
+        var dmi = Parse(Head +
+            "state = \"a\"\n\tdirs = 1\n\tframes = 1\n" +
+            "state = \"walk\"\n\tdirs = 1\n\tframes = 1\n\tmovement = 1\n" +
+            "state = \"b\"\n\tdirs = 1\n\tframes = 1\n# END DMI\n", 96);
+        Assert.That(string.Join(",", dmi.States.Keys), Is.EqualTo("a,walk,b"));
+    }
 }
