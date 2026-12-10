@@ -115,6 +115,14 @@ public sealed partial class AtomManager {
         }
     }
 
+    private ServerAreaSystem? AreaSystem {
+        get {
+            if(field is null)
+                _entitySystemManager.TryGetEntitySystem(out field);
+            return field;
+        }
+    }
+
     private ServerVerbSystem? VerbSystem {
         get {
             if(field is null)
@@ -784,6 +792,7 @@ public sealed partial class AtomManager {
     public void RegisterPendingAppearances() {
         DMISpriteSystem?.RegisterPendingAppearances();
         AppearanceSystem?.SendQueued();
+        AreaSystem?.Flush();
         ScreenOverlaySystem?.SendPending();
     }
 

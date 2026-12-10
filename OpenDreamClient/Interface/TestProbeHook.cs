@@ -638,6 +638,7 @@ internal static class TestProbeHook {
                             // TG-45: frames whose drawn view reached past the tiles taken for sight, and the most px
                             ["edge_gap_frames"] = DreamViewOverlay.EdgeGapFrames, ["edge_gap_max_px"] = DreamViewOverlay.EdgeGapMaxPx,
                             ["glide_pad_frames"] = DreamViewOverlay.GlidePadFrames,
+                            ["area_sprites"] = DreamViewOverlay.ProbeAreaSprites,
                             ["visibility_bounds"] = DMISpriteSystem.VisibilityBounds, ["place_spans"] = DreamViewOverlay.PlaceSpans, ["place_reorders"] = DreamViewOverlay.PlaceReorders, ["place_rows"] = DreamViewOverlay.PlaceRows, ["place_pairs"] = DreamViewOverlay.PlacePairs, ["place_windows"] = DreamViewOverlay.PlaceWindows, ["place_bigs"] = DreamViewOverlay.PlaceBigs, ["place_queries"] = DreamViewOverlay.PlaceQueries, ["place_calls"] = DreamViewOverlay.PlaceCalls, ["place_sprites"] = DreamViewOverlay.PlaceSprites,
                             ["resource_callbacks"] = IoCManager.Resolve<OpenDreamClient.Resources.IDreamResourceManager>().CountUpdateCallbacks(),
                             ["view_overlays"] = CountViewOverlays(),

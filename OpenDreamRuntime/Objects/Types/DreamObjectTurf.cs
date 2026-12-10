@@ -57,13 +57,8 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
         if (Cell == null!)
             return;
 
-        if (Appearance == null! || oldArea.Appearance == null!)
-            return;
-
-        using var newAppearance = Appearance.ToMutable();
-
-        newAppearance.Overlays.Remove(oldArea.Appearance);
-        DreamMapManager.SetTurfAppearance(this, newAppearance);
+        // The client draws the area's appearance on the tile (TG-47)
+        DreamMapManager.TileAreaChanged(this);
     }
 
     protected override void HandleDeletion() {
