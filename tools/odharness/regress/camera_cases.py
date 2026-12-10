@@ -172,6 +172,130 @@ def films(case, p):
     return fails
 
 
+SEAT = (23, 22)  # The player's ship turf, the ship's pivot
+HOSTOBJ = (30, 22)
+NOSE = (23, 24)
+CRATE = (21, 21)
+
+
+def last_frame(p):
+    p.framedump(3, 3)
+    files = sorted((p.dir / "framedump").glob("*.png"), key=lambda f: int(f.stem.split("_")[0]))
+    a = np.asarray(Image.open(files[-1]).convert("RGB"))
+    key = a[:, :, 0].astype(np.int32) << 16 | a[:, :, 1].astype(np.int32) << 8 | a[:, :, 2]
+    return (a, key), files[-1]
+
+
+def rot(a, v):
+    c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+    return (v[0] * c - v[1] * s, v[0] * s + v[1] * c)
+
+
+def calibrate(p, frame):
+    """Window pixel to the probe's pick pixel: the player's sprite in both (upright, 32 px)"""
+    mob = next(x for x in p.screen()["sprites"] if x.get("icon_state") == "mob" and not x.get("screen"))
+    c = centre(frame, C["mob"])
+    return float(mob["x"]) + float(mob["w"]) / 2 - c[0], float(mob["y"]) + float(mob["h"]) / 2 - c[1]
+
+
+def world_up(case, p):
+    """World up (set by the game's winset on the menu id): north up, the ship turns on the screen about the player;
+    the host stays still in a turn and is where the world puts it; the HUD does not turn; the mouse finds what is
+    drawn; the setting can be locked; back to ship up."""
+    fails = []
+    p.command("lag 0 1")
+    p.command("board")
+    p.command("pose 25.3 20.2 0")
+    time.sleep(0.4)  # The placed pose reaches the client; nothing to wait on in the frame
+    frame, _ = last_frame(p)
+    off = calibrate(p, frame)
+    p.command("camera world")
+    p.command("pose 25.3 20.2 30")
+    got = p.winget("opendream_shuttlecam_world", "is-checked")
+    if str(got.get("value", got) if isinstance(got, dict) else got).lower() not in ("true", "1"):
+        fails.append(f"{case}: winset of opendream_shuttlecam_world: is-checked {got}")
+    time.sleep(0.4)
+    frame, f = last_frame(p)
+    (OUT / "world_up_30.png").write_bytes(f.read_bytes())
+    mob = centre(frame, C["mob"])
+    pose = (25.3, 20.2, 30)
+
+    def want(world):
+        return mob[0] + (world[0] - pose[0]) * 32, mob[1] - (world[1] - pose[1]) * 32
+
+    places = {"hostobj": HOSTOBJ, "hostmob": (31, 22)}
+    for name, ship in (("nose", NOSE), ("crate", CRATE)):
+        r = rot(30, (ship[0] - SEAT[0], ship[1] - SEAT[1]))
+        places[name] = (pose[0] + r[0], pose[1] + r[1])
+    for name, at in places.items():
+        got_at, w = centre(frame, C[name], 40), want(at)
+        if got_at is None or math.hypot(got_at[0] - w[0], got_at[1] - w[1]) > 3:
+            fails.append(f"{case}: world up at 30 degrees: {name} at {got_at}, want {w[0]:.1f},{w[1]:.1f}")
+    # The HUD (status text, screen_loc 1,1) is not turned: its pixels stay in the bottom rows
+    a = frame[0]
+    text = np.nonzero(np.abs(a.astype(np.int16) - 0xD8).max(axis=2) <= 8)[0]
+    if len(text) < 20 or text.min() < a.shape[0] - 40:
+        fails.append(f"{case}: world up: status text rows {text.min() if len(text) else None}-{text.max() if len(text) else None} (turned?)")
+    # Mouse: picks, a click (icon-x/y of the upright host obj and of the turned nose), the right-click menu
+    for name in ("hostobj", "nose", "crate"):
+        at = places[name]
+        w = want(at)
+        got_pick = p.pick(round(w[0] + off[0]), round(w[1] + off[1]))
+        name_got = got_pick.get("name") or got_pick.get("atom")
+        if name not in str(name_got) and not (name == "nose" and "turf" in str(got_pick.get("atom"))):
+            fails.append(f"{case}: world up: pick on {name} gives {got_pick}")
+    w = want((HOSTOBJ[0] + 0.25, HOSTOBJ[1] + 0.25))
+    mark = len(fly_log(0))
+    p.press(round(w[0] + off[0]), round(w[1] + off[1]))
+    p.release(round(w[0] + off[0]), round(w[1] + off[1]))
+    click = wait_log("click hostobj", mark, 3)
+    prm = dict(kv.split("=", 1) for kv in click[0].split(";") if "=" in kv) if click else {}
+    print(f"  {case}: world up: click on the host obj: icon-x {prm.get('icon-x')} icon-y {prm.get('icon-y')}")
+    if not click or abs(int(prm.get("icon-x", 0)) - 25) > 1 or abs(int(prm.get("icon-y", 0)) - 25) > 1:
+        fails.append(f"{case}: world up: click on the host obj: {click}, want icon-x/y 25,25")
+    # 8 px along the ship's own x from the nose's centre: icon-x 25, icon-y 17
+    r = rot(30, (NOSE[0] - SEAT[0] + 0.25, NOSE[1] - SEAT[1]))
+    w = want((pose[0] + r[0], pose[1] + r[1]))
+    time.sleep(0.3)  # Past the double click time of the click above
+    mark = len(fly_log(0))
+    p.press(round(w[0] + off[0]), round(w[1] + off[1]))
+    p.release(round(w[0] + off[0]), round(w[1] + off[1]))
+    click = wait_log("click nose", mark, 3)
+    prm = dict(kv.split("=", 1) for kv in click[0].split(";") if "=" in kv) if click else {}
+    print(f"  {case}: world up: click on the turned nose: icon-x {prm.get('icon-x')} icon-y {prm.get('icon-y')}")
+    if not click or abs(int(prm.get("icon-x", 0)) - 25) > 1 or abs(int(prm.get("icon-y", 0)) - 16.5) > 1.5:
+        fails.append(f"{case}: world up: click on the nose: {click}, want icon-x/y 25,16-17")
+    w = want(HOSTOBJ)
+    items = p.context(round(w[0] + off[0]), round(w[1] + off[1])).get("items") or []
+    p.context_close()
+    if "hostobj" not in items:
+        fails.append(f"{case}: world up: right-click menu on the host obj: {items}")
+
+    # Films: a turn (the host still, the ship turns about the player) and a drift (the ship still, the host moves)
+    p.command("lag 160 3")
+    fails += run_film(case, p, "world_turn", ["pose 25.3 21.2 10"], "drift 0 0 12", "hostobj", None,
+                      turn=("mob", "nose"))
+    fails += run_film(case, p, "world_drift", ["pose 25.3 20.2 30"], "drift -0.93 0.37 0", "nose", "hostobj")
+    p.command("lag 0 1")
+    p.command("stop")
+
+    # Locked by the game: its choices are off (a pick of a disabled entry does nothing); back to ship up
+    p.command("camlock 1")
+    got = p.winget("opendream_shuttlecam_ship", "is-disabled")
+    if str(got.get("value", got) if isinstance(got, dict) else got).lower() not in ("true", "1"):
+        fails.append(f"{case}: camlock: is-disabled {got}")
+    p.command("camlock 0")
+    p.command("camera ship")
+    p.command("pose 25.3 20.2 30")
+    time.sleep(0.4)
+    frame, _ = last_frame(p)
+    nose = centre(frame, C["nose"])
+    mob = centre(frame, C["mob"])
+    if nose is None or abs(nose[0] - mob[0]) > 1 or abs(mob[1] - nose[1] - 64) > 1:
+        fails.append(f"{case}: back to ship up: nose at {nose}, player at {mob} (want 64 px above)")
+    return fails
+
+
 def run_shuttlecam(case, golden, odh, Probe, ProbeError):
     p = Probe("odprobe", timeout=10)
     odh("scene", "shuttlefly", 624, 647, "--od-only", "--wait", 0, "--cvar", p.cvar)
@@ -179,6 +303,7 @@ def run_shuttlecam(case, golden, odh, Probe, ProbeError):
     try:
         p.wait_ready()
         fails += films(case, p)
+        fails += world_up(case, p)
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
