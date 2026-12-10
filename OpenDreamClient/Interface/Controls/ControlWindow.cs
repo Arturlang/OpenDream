@@ -71,6 +71,9 @@ public sealed partial class ControlWindow : InterfaceControl {
             _menuContainer.Visible = false;
         }
 
+        // A main window with no bar has the OpenDream menu in its title bar menu
+        (InterfaceManager as DreamInterfaceManager)?.OpenDreamMenu?.MarkDirty();
+
         if (!WindowDescriptor.IsPane.Value && (!WindowDescriptor.IsDefault.Value || _myWindow.clydeWindow != null || _myWindow.osWindow != null))
             UpdateWindowAttributes(_myWindow);
 

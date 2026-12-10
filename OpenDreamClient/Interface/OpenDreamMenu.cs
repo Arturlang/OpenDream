@@ -1,7 +1,11 @@
 using OpenDreamShared;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
+using Robust.Client.Graphics;
+using Robust.Client.Input;
+using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Configuration;
+using Robust.Shared.Input;
 using Robust.Shared.Serialization.Manager;
 using Robust.Shared.Serialization.Markdown.Mapping;
 
@@ -12,7 +16,9 @@ namespace OpenDreamClient.Interface;
 /// with fixed ids ("opendream", "opendream_..."): a game can winget and winset them (name, is-checked, is-disabled,
 /// index, parent=none), and a skin element with one of these ids is used in place of the client's copy.
 /// It goes in the main window's menu. A main window with no menu gets no bar (BYOND shows none there): the parts go
-/// in menu "opendream_menu", which a game can show with winset(mainwindow, "menu=opendream_menu").
+/// in menu "opendream_menu", which a game can show with winset(mainwindow, "menu=opendream_menu"), and while no bar
+/// shows them they are in the title bar menu (Windows: the window icon, as BYOND's). Ctrl+Shift+F11 opens them as a
+/// dropdown at the window's top left on every OS.
 /// The user's own picks are saved (cvars, the client config); a change by the game or a page is for this session.
 /// To add an entry: one Add... call in Register().
 /// </summary>
@@ -65,7 +71,145 @@ public sealed class OpenDreamMenu {
         _manager = manager;
         _cfg = IoCManager.Resolve<IConfigurationManager>();
         _serialization = IoCManager.Resolve<ISerializationManager>();
+        _clyde = IoCManager.Resolve<IClyde>();
+        IoCManager.Resolve<IInputManager>().FirstChanceOnKeyEvent += OnKeyEvent;
         Register();
+    }
+
+    private readonly IClyde _clyde;
+    private bool _dirty = true;
+    private int _skinLoads;
+    private string? _systemMenuShown;
+    private MenuBar? _popupBar;
+
+    /// <summary>Test probe: the title bar menu would hold the entries (also where the OS has no such menu)</summary>
+    public bool InSystemMenu { get; private set; }
+
+    /// <summary>The menus changed: the title bar menu is made again next frame</summary>
+    internal void MarkDirty() {
+        _dirty = true;
+    }
+
+    internal void SkinGone() {
+        _skinLoads++;
+        _dirty = true;
+        _popupBar?.CloseMenu();
+    }
+
+    internal void FrameUpdate() {
+        if (!_dirty)
+            return;
+
+        _dirty = false;
+        UpdateSystemMenu();
+    }
+
+    /// <summary>The "opendream" element of any menu</summary>
+    private InterfaceMenu.MenuElement? FindTop() {
+        foreach (var menu in _manager.Menus.Values) {
+            if (menu.MenuElementsById.TryGetValue(TopId, out var top))
+                return top;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// A main window with no bar that shows the OpenDream menu (no skin menu, or the game set menu=) has it in the
+    /// title bar menu, as BYOND's window icon menu: one submenu with the same elements, marks and handlers.
+    /// </summary>
+    private void UpdateSystemMenu() {
+        var top = FindTop();
+        var window = _manager.DefaultWindow;
+        var inBar = top != null && window?.TestMenuBar != null && window.WindowDescriptor.Menu.Value == top.Menu.Id.Value;
+        var entries = new List<SystemMenuEntry>();
+        if (top != null && !inBar)
+            entries.Add(ToSystemMenuEntry(top));
+
+        InSystemMenu = entries.Count > 0;
+        var shown = new System.Text.StringBuilder();
+        shown.Append(_skinLoads).Append('|');
+        foreach (var entry in entries)
+            Describe(entry, shown);
+        if (shown.ToString() == _systemMenuShown)
+            return;
+
+        _systemMenuShown = shown.ToString();
+        _clyde.MainWindow.SetSystemMenuItems(entries);
+    }
+
+    private static SystemMenuEntry ToSystemMenuEntry(InterfaceMenu.MenuElement element) {
+        var descriptor = element.MenuElementDescriptor;
+        var entry = new SystemMenuEntry {
+            Text = descriptor.Name.AsRaw().Replace("&", string.Empty),
+            Disabled = descriptor.IsDisabled.Value
+        };
+
+        if (element.Children.Count > 0) {
+            entry.Children = new List<SystemMenuEntry>();
+            foreach (var child in InterfaceMenu.Ordered(element.Children))
+                entry.Children.Add(ToSystemMenuEntry(child));
+        } else if (entry.Text.Length > 0) {
+            entry.Checked = descriptor.CanCheck.Value && descriptor.IsChecked.Value;
+            entry.OnSelected = element.Press;
+        }
+
+        return entry;
+    }
+
+    private static void Describe(SystemMenuEntry entry, System.Text.StringBuilder into) {
+        into.Append(entry.Text).Append(entry.Checked ? "+" : "-").Append(entry.Disabled ? "x" : "o");
+        if (entry.Children == null)
+            return;
+
+        into.Append('[');
+        foreach (var child in entry.Children)
+            Describe(child, into);
+        into.Append(']');
+    }
+
+    /// <summary>
+    /// Ctrl+Shift+F12 is the bug report; Ctrl+Shift+F11 opens the OpenDream menu at the window's top left, on every
+    /// OS: on Linux the title bar is the window manager's, and a fullscreen window has none. A game macro on the key wins.
+    /// </summary>
+    private void OnKeyEvent(KeyEventArgs args, KeyEventType type) {
+        if (args.Key != Keyboard.Key.F11 || !args.Control || !args.Shift || args.Alt || type == KeyEventType.Up)
+            return;
+
+        foreach (var macroSet in _manager.MacroSets.Values) {
+            if (macroSet.IsActive && macroSet.HasMacroOn(Keyboard.Key.F11, true, true, false))
+                return;
+        }
+
+        args.Handle();
+        if (type == KeyEventType.Down)
+            OpenPopup();
+    }
+
+    /// <summary>The OpenDream menu as a dropdown at the main window's top left</summary>
+    public void OpenPopup() {
+        if (FindTop() is not { } top)
+            return;
+
+        var menu = new MenuBar.Menu { Title = top.MenuElementDescriptor.Name.AsRaw() };
+        foreach (var child in InterfaceMenu.Ordered(top.Children))
+            menu.Entries.Add(child.CreateMenuEntry());
+
+        _popupBar ??= new MenuBar();
+        _popupBar.Menus.Clear();
+        _popupBar.Menus.Add(menu);
+        _popupBar.OpenMenu(0);
+    }
+
+    /// <summary>Test probe: the dropdown is open, and its entries</summary>
+    public (bool Open, IReadOnlyList<MenuBar.MenuEntry> Entries) TestPopup() {
+        if (_popupBar is not { IsMenuOpen: true } bar)
+            return (false, Array.Empty<MenuBar.MenuEntry>());
+        return (true, bar.Menus[0].Entries);
+    }
+
+    public void ClosePopup() {
+        _popupBar?.CloseMenu();
     }
 
     private void Register() {

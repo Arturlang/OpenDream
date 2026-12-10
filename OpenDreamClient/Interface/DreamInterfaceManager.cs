@@ -919,6 +919,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             popup.ProcessNativeDrag();
         }
 
+        OpenDreamMenu.FrameUpdate();
         PromptTestHook.FrameUpdate(frameEventArgs.DeltaSeconds, _cfg, _resourceManager);
         TestProbeHook.FrameUpdate(frameEventArgs.DeltaSeconds, _cfg, _resourceManager, this,
             IoCManager.Resolve<IOverlayManager>(), _entitySystemManager);
@@ -1923,6 +1924,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
         Windows.Clear();
         Menus.Clear();
+        OpenDreamMenu.SkinGone();
         foreach (var macroSet in MacroSets.Values)
             macroSet.Shutdown();
         MacroSets.Clear();

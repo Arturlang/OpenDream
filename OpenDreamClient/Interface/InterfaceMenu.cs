@@ -92,7 +92,7 @@ public sealed class InterfaceMenu : InterfaceElement {
     }
 
     /// <summary>The elements in menu order: one with index N (1 or more) goes to place N among them</summary>
-    private static List<MenuElement> Ordered(List<MenuElement> elements) {
+    internal static List<MenuElement> Ordered(List<MenuElement> elements) {
         var result = new List<MenuElement>(elements.Count);
         var placed = new List<MenuElement>();
         foreach (var e in elements) {
@@ -112,6 +112,7 @@ public sealed class InterfaceMenu : InterfaceElement {
         if (_pauseMenuCreation)
             return;
 
+        (InterfaceManager as DreamInterfaceManager)?.OpenDreamMenu?.MarkDirty();
         MenuBar.Menus.Clear();
 
         foreach (MenuElement menuElement in Ordered(_topLevel)) {
