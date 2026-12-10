@@ -84,6 +84,10 @@ call("?podready=1");
 	screen -= podscreen
 	podscreen = null
 
+// No frame cap (with the probe's vsync off): many frames between the full draws of held maps
+/client/verb/podfast()
+	fps = 1000
+
 // A change in the bay: the map control shows it (a held frame must not hide it)
 /client/verb/podchange()
 	for(var/turf/T in block(locate(20, 2, 1), locate(24, 6, 1)))
