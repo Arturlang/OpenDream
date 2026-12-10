@@ -1510,13 +1510,14 @@ internal static class DreamProcNativeRoot {
         if (loc1 == loc2)
             return new DreamValue(-1);
 
-        var (x1, y1, z1) = bundle.AtomManager.GetAtomPosition(loc1);
-        var (x2, y2, z2) = bundle.AtomManager.GetAtomPosition(loc2);
-        if (z1 == 0 || z2 == 0)
+        var pos1 = bundle.AtomManager.GetAtomPosition(loc1);
+        var pos2 = bundle.AtomManager.GetAtomPosition(loc2);
+        if (pos1.Z == 0 || pos2.Z == 0)
             return new DreamValue(float.PositiveInfinity);
 
-        // The z-level does not count
-        return new DreamValue(Math.Max(Math.Abs(x2 - x1), Math.Abs(y2 - y1)));
+        // The z-level does not count. A flying ship and its host: in host tiles.
+        bundle.MapManager.SameWorld(ref pos1, ref pos2);
+        return new DreamValue(Math.Max(Math.Abs(pos2.X - pos1.X), Math.Abs(pos2.Y - pos1.Y)));
     }
 
     [DreamProc("jointext")]

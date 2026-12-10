@@ -106,6 +106,30 @@ public sealed partial class DreamMapManager {
         return HullAt(ship.HostZ, h, ship, out _) ?? (TryGetTurfAt(Round(h), ship.HostZ, out var host) ? host : null);
     }
 
+    /// <summary>A place of a moving ship's level as the host tile under its centre and the host's z (SHUTTLE-6: get_dist()
+    /// and get_dir() across the hull). Else the same place.</summary>
+    private (int X, int Y, int Z) WorldTile((int X, int Y, int Z) tile) {
+        if (MovingGridOfShipZ(tile.Z) is not { } ship)
+            return tile;
+
+        var h = Round(ShipToHost(ship, new Vector2(tile.X, tile.Y)));
+        return (h.X, h.Y, ship.HostZ);
+    }
+
+    public bool SameWorld(ref (int X, int Y, int Z) a, ref (int X, int Y, int Z) b) {
+        if (a.Z == b.Z || _grids.Count == 0)
+            return a.Z == b.Z;
+
+        var wa = WorldTile(a);
+        var wb = WorldTile(b);
+        if (wa.Z != wb.Z)
+            return false;
+
+        a = wa;
+        b = wb;
+        return true;
+    }
+
     /// <summary>After a flight step or a place(): riders go along, host movables under the hull are bumped out</summary>
     private void AfterShipMoved(DreamObjectGrid grid) {
         if (grid.Deleted || !IsMoving(grid))

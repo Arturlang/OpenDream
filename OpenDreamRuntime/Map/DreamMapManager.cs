@@ -593,6 +593,9 @@ public interface IDreamMapManager {
     public DreamObjectTurf? StepAcrossHull(int fromZ, Vector2i to) => TryGetTurfAt(to, fromZ, out var turf) ? turf : null;
     /// <summary>A turf of a flying ship's level that is not its hull: the turf at that place in the world. Else null.</summary>
     public DreamObjectTurf? OffHullTurf(DreamObjectTurf turf) => null;
+    /// <summary>Two places on different levels in one world (a flying ship's level and its host, or two such ships)
+    /// become their host tiles: true then, or when on one level. Else false, and they stay as they are.</summary>
+    public bool SameWorld(ref (int X, int Y, int Z) a, ref (int X, int Y, int Z) b) => a.Z == b.Z;
 
     public IEnumerable<DreamObjectMob> GetMobsInRange((int X, int Y, int Z) loc, int distance);
 
