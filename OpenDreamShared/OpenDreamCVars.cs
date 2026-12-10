@@ -310,6 +310,13 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.smooth_rotate", false, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
+    /// Smooth rotations: the most screen pixels for each map pixel the map is drawn at while a turned sprite is in
+    /// view (MISC-54: each step up costs the square in fill and memory for every plane image). 1: the filter only.
+    /// </summary>
+    public static readonly CVarDef<int> SmoothRotateMaxScale =
+        CVarDef.Create("opendream.smooth_rotate_max_scale", 2, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
     /// Performance display over the main map's top left corner (MISC-51): 0 off, 1 small (FPS, frame time), 2 full.
     /// Menu entry opendream_perf; Ctrl+Shift+F10 goes to the next level. Saved.
     /// </summary>

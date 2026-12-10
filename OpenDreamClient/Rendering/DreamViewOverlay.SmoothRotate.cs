@@ -85,24 +85,47 @@ internal sealed partial class DreamViewOverlay {
 
     /// <summary>How a sprite is read with the option on</summary>
     private PixelArt PixelArtFor(RendererMetaData sprite, Matrix3x2? gridPixels) {
-        if (!SmoothRotate)
+        if (!SmoothRotate || !NeedsPixelArt(sprite, gridPixels))
             return PixelArt.None;
+        return new PixelArt(true, gridPixels == null ? PixelArt.All : GridSpriteSides(sprite));
+    }
 
+    /// <summary>The sprite's transform, with its grid's turn (any matrix with that linear part), moves texels off the
+    /// pixel grid in a way the pixel-art filter is for</summary>
+    private static bool NeedsPixelArt(RendererMetaData sprite, Matrix3x2? gridMatrix) {
         var linear = sprite.TransformToApply;
         linear.M31 = linear.M32 = 0;
-        if (gridPixels is { } grid) {
+        if (gridMatrix is { } grid) {
             grid.M31 = grid.M32 = 0;
             linear *= grid;
         }
 
         if (KeepsPixelGrid(linear))
-            return PixelArt.None;
+            return false;
         // Not turned, only scaled: as BYOND (bilinear; PIXEL_SCALE nearest), except a PIXEL_SCALE sprite made larger
         // by a part of a whole number (even texels)
-        if (MathF.Abs(linear.M12) < 0.001f && MathF.Abs(linear.M21) < 0.001f &&
-            ((sprite.AppearanceFlags & AppearanceFlags.PixelScale) == 0 || MathF.Abs(linear.M11) < 1 || MathF.Abs(linear.M22) < 1))
-            return PixelArt.None;
-        return new PixelArt(true, gridPixels == null ? PixelArt.All : GridSpriteSides(sprite));
+        return !(MathF.Abs(linear.M12) < 0.001f && MathF.Abs(linear.M21) < 0.001f &&
+                 ((sprite.AppearanceFlags & AppearanceFlags.PixelScale) == 0 || MathF.Abs(linear.M11) < 1 || MathF.Abs(linear.M22) < 1));
+    }
+
+    // MISC-54: the map is drawn at scale only while a turned sprite was in view in the last 2 s (a switch draws all
+    // planes again at the other size), and never above the cap (cvar opendream.smooth_rotate_max_scale, default 2).
+    // At 1440p the map was 3x all the time (9x the pixels of every plane image), at 4K 5x (25x).
+    private static readonly TimeSpan TurnedHold = TimeSpan.FromSeconds(2);
+    private TimeSpan _turnedUntil;
+
+    /// <summary>After the sprites are collected: a turned one keeps the map at scale for a while</summary>
+    private void NoteTurnedSprites() {
+        if (!SmoothRotate)
+            return;
+
+        foreach (var sprite in _spriteContainer) {
+            if (!NeedsPixelArt(sprite, sprite.GridToView))
+                continue;
+
+            _turnedUntil = _gameTiming.RealTime + TurnedHold;
+            return;
+        }
     }
 
     /// <summary>
@@ -182,11 +205,20 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>The plane images of this frame (main and render-target ones): they hold MapScale pixels a map pixel</summary>
     private readonly HashSet<Texture> _mapScaledTextures = new(ReferenceEqualityComparer.Instance);
 
+    /// <summary>Test probe (perf): the main map's last viewport render scale, map scale, plane images at scale</summary>
+    public static int ProbeViewportScale, ProbeMapScale, ProbeScaledPlanes;
+
     private int MapScaleFor(in OverlayDrawArgs args, string? mapControlId) {
-        if (!SmoothRotate || mapControlId != null)
+        if (mapControlId != null)
             return 1;
-        return Math.Clamp((int)MathF.Round(args.Viewport.RenderScale.X), 1, 8);
+        ProbeViewportScale = (int)MathF.Round(args.Viewport.RenderScale.X);
+        if (!SmoothRotate || _gameTiming.RealTime >= _turnedUntil)
+            return 1;
+        return Math.Clamp((int)MathF.Round(args.Viewport.RenderScale.X), 1, MaxScale(_configManager));
     }
+
+    public static int MaxScale(Robust.Shared.Configuration.IConfigurationManager cfg) =>
+        Math.Clamp(cfg.GetCVar(OpenDreamCVars.SmoothRotateMaxScale), 1, 8);
 
     /// <summary>Into an image of scale <see cref="_drawScale"/>: a matrix made for map pixels</summary>
     private Matrix3x2 ToTarget(in Matrix3x2 matrix) =>

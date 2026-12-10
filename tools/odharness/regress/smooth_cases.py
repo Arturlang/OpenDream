@@ -19,6 +19,7 @@ from PIL import Image
 
 OUT = Path(__file__).resolve().parent.parent / "out" / "smoothrot"
 CVAR = "opendream.smooth_rotate"
+MAX_SCALE = 2  # opendream.smooth_rotate_max_scale default (MISC-54)
 SCALE = 3.0  # screen pixels for each map pixel (view 288x224 in an 864x672 client area); set from each picture
 X0 = Y0 = 0.0  # the view's corner in the picture
 ANGLES = (0, 17, 30, 45)
@@ -200,8 +201,41 @@ def run_smoothrot(case, golden, odh, Probe, ProbeError):
             fails.append(f"{case}: cvar {CVAR}: {e}")
             return False
 
+    def perf():
+        i = p.send("perf")
+        return {k: i.get(k) for k in ("viewport_scale", "map_scale", "scaled_planes", "render_targets", "texture_mb")}
+
+    def wait_perf(check, timeout=5.0):
+        """perf until check(it) (the 2 s hold after a turned sprite ends), or the last one"""
+        end, got = time.time() + timeout, None
+        while time.time() < end:
+            got = perf()
+            if check(got):
+                break
+            time.sleep(0.1)
+        return got
+
     try:
         p.wait_ready()
+        # MISC-54 cost: nothing turned in view (toplain): the option on draws as off, no plane image at scale
+        p.set_cvar("opendream.perf_display", "2")
+        p.command("toplain")
+        set_option(False)
+        cost_off = wait_perf(lambda i: i["map_scale"] == 1)
+        option = set_option(True)
+        cost_on = wait_perf(lambda i: i["map_scale"] == 1 and i["scaled_planes"] == 0)
+        p.command("tosprites")
+        cost_turned = wait_perf(lambda i: i["map_scale"] > 1)
+        lines.append(f"cost off {cost_off}")
+        lines.append(f"cost on, nothing turned {cost_on}")
+        lines.append(f"cost on, turned sprites {cost_turned}")
+        if option:
+            if cost_on["map_scale"] != 1 or cost_on["scaled_planes"] != 0 or \
+                    cost_on["texture_mb"] > cost_off["texture_mb"] + 1:
+                fails.append(f"{case}: option on, nothing turned in view: {cost_on}; off: {cost_off}")
+            if not 1 < cost_turned["map_scale"] <= MAX_SCALE or cost_turned["viewport_scale"] > MAX_SCALE:
+                fails.append(f"{case}: option on, turned sprites: {cost_turned}, want map scale 2..{MAX_SCALE}")
+        p.set_cvar("opendream.perf_display", "0")  # Its numbers are drawn over the map
         set_option(False)
         take("off_sprites", sprites_ready)
         option = set_option(True)
@@ -238,11 +272,14 @@ def run_smoothrot(case, golden, odh, Probe, ProbeError):
         return fails
 
     on, off = m["on"], m["off"]
-    # Pixel-art filter at screen resolution: each turned square's edge is blended over about one screen pixel
-    # (off: PIXEL_SCALE nearest, band 0; others bilinear in map pixels, band 2-4 px) with no stair-step pixels
+    # Pixel-art filter at the map scale (the window's, at most MAX_SCALE): each turned square's edge is blended over
+    # about one pixel of that scale (off: PIXEL_SCALE nearest, band 0; others bilinear in map pixels, band 2-4 px)
+    # with no stair-step pixels
+    band_max = 1.5 * max(1.0, SCALE / MAX_SCALE)
     for name in [f"sq{a}{ps}" for a in ANGLES[1:] for ps in ("p", "")] + ["sq2x30p"]:
         got, was = on[name], off[name]
-        if not got or not 0.3 <= got["band"] <= 1.5 or got["steps"] > max(5, 0.1 * was["steps"]):
+        # At 2x in this 3x window a texel border can fall inside a screen pixel: a few steps (MISC-54: 0-12)
+        if not got or not 0.3 <= got["band"] <= band_max or got["steps"] > max(5, 0.2 * was["steps"]):
             fails.append(f"{case}: {name} with the option on: {got}; off: {was}")
     for state in ("on", "off"):
         if m[state].get("ship", {}).get("seams", 1) != 0:
@@ -252,7 +289,7 @@ def run_smoothrot(case, golden, odh, Probe, ProbeError):
         fails.append(f"{case}: on board, host tile seam pixels: option on {on.get('board_seams')}, off {off.get('board_seams')}")
     # The hull is smooth too: ship tiles fade on their sides with no ship tile next to them (off: nearest, 956 steps)
     ship = on.get("ship", {})
-    if ship.get("steps", 999) > 5 or not 0.3 <= ship.get("band", 0) <= 1.5:
+    if ship.get("steps", 999) > max(5, 0.06 * off.get("ship", {}).get("steps", 0)) or not 0.3 <= ship.get("band", 0) <= band_max:
         fails.append(f"{case}: ship hull with the option on: {ship}; off: {off.get('ship')}")
     # Untransformed squares: as with the option off
     for name in ("sq0", "sq0p"):

@@ -740,7 +740,12 @@ internal static class TestProbeHook {
 
                         if (parts.Length > 2 && parts[2] == "resetcost")
                             perf.ProbeResetCost();
-                        Write(resources, root, id, perf.ProbeInfo());
+                        var perfInfo = perf.ProbeInfo();
+                        // Smooth rotations (MISC-54): the main map's scales and plane images drawn at scale
+                        perfInfo["viewport_scale"] = DreamViewOverlay.ProbeViewportScale;
+                        perfInfo["map_scale"] = DreamViewOverlay.ProbeMapScale;
+                        perfInfo["scaled_planes"] = DreamViewOverlay.ProbeScaledPlanes;
+                        Write(resources, root, id, perfInfo);
                         break;
                     }
                     case "batchbreaks": {
