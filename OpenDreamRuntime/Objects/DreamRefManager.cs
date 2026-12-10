@@ -331,14 +331,24 @@ public sealed partial class DreamRefManager {
     /// </remarks>
     /// <returns>A string's ID, or null if it hasn't been added to the DM string list</returns>
     public uint? FindStringId(string str) {
-        int idx = _objectTree.Strings.IndexOf(str);
-
-        if (idx < 0) {
-            return null;
+        // An index of the string table (/tg/: ~200,000 strings, and each Byondapi text went through IndexOf).
+        // The table only grows; the first copy of a text keeps its id, as IndexOf found it.
+        var strings = _objectTree.Strings;
+        if (!ReferenceEquals(strings, _indexedStrings)) {
+            _indexedStrings = strings;
+            _stringIds.Clear();
+            _stringIdsIndexed = 0;
         }
 
-        return (uint)idx;
+        for (; _stringIdsIndexed < strings.Count; _stringIdsIndexed++)
+            _stringIds.TryAdd(strings[_stringIdsIndexed], _stringIdsIndexed);
+
+        return _stringIds.TryGetValue(str, out var idx) ? (uint)idx : null;
     }
+
+    private List<string>? _indexedStrings;
+    private readonly Dictionary<string, int> _stringIds = new();
+    private int _stringIdsIndexed;
 
     /// <summary>
     /// Get the amount of alive DreamObjects of type <see cref="RefType"/>
