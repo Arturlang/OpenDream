@@ -106,7 +106,7 @@ public sealed partial class WalkManager {
                 if (cancelSource.IsCancellationRequested)
                     break;
 
-                AtomDirection dir = DreamProcNativeHelpers.GetDir(_atomManager, movable, target);
+                AtomDirection dir = DreamProcNativeHelpers.GetDir(_atomManager, _dreamMapManager, movable, target);
                 if (dir == AtomDirection.None)
                     continue;
 
@@ -140,7 +140,7 @@ public sealed partial class WalkManager {
 
                 var currentLoc = _atomManager.GetAtomPosition(movable);
                 var targetLoc = _atomManager.GetAtomPosition(target);
-                if (currentLoc.Z != targetLoc.Z)
+                if (!_dreamMapManager.InFrameOf(currentLoc, ref targetLoc)) // Across a flying ship's hull: in its frame
                     break;
 
                 var distance = Math.Max(Math.Abs(currentLoc.X - targetLoc.X), Math.Abs(currentLoc.Y - targetLoc.Y));

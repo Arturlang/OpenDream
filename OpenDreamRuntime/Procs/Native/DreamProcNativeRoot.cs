@@ -1211,6 +1211,7 @@ internal static class DreamProcNativeRoot {
         int dist;
         if (bundle.GetArgument(1, "Trg").TryGetValueAsDreamObject<DreamObjectAtom>(out var trgAtom) &&
             trgAtom is not DreamObjectArea && bundle.AtomManager.GetAtomPosition(trgAtom) is var dest && dest.Z != 0) {
+            bundle.MapManager.InFrameOf(loc, ref dest); // Across a flying ship's hull: in Ref's frame
             away = DreamProcNativeHelpers.GetDir(dest, loc); // The z-level does not count
             dist = Math.Max(Math.Abs(dest.X - loc.X), Math.Abs(dest.Y - loc.Y));
         } else {
@@ -3058,6 +3059,54 @@ internal static class DreamProcNativeRoot {
         bundle.GetArgument(4, "y2").TryGetValueAsFloat(out var y2);
         maps.SetLevelTileBounds((int)z, new Box2i((int)x1, (int)y1, (int)x2, (int)y2));
         return DreamValue.Null;
+    }
+
+    /// <summary>SHUTTLE-10 (OdGrid.dm): get_step() from any atom, in its level's frame, to the turf at that place in the
+    /// world: a flying ship's hull there, else the host turf</summary>
+    [DreamProc("get_step_world")]
+    [DreamProcParameter("Ref", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("Dir", Type = DreamValueTypeFlag.Float)]
+    public static DreamValue NativeProc_get_step_world(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "Ref").TryGetValueAsDreamObject<DreamObjectAtom>(out var loc) || loc is DreamObjectArea)
+            return DreamValue.Null;
+
+        bundle.GetArgument(1, "Dir").TryGetValueAsInteger(out var dir);
+        return new(DreamProcNativeHelpers.GetStepWorld(bundle.AtomManager, bundle.MapManager, loc, (AtomDirection)dir));
+    }
+
+    /// <summary>SHUTTLE-10 (OdGrid.dm): locate(X, Y, Z) as the turf at that place in the world</summary>
+    [DreamProc("locate_world")]
+    [DreamProcParameter("X", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("Y", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("Z", Type = DreamValueTypeFlag.Float)]
+    public static DreamValue NativeProc_locate_world(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "X").TryGetValueAsFloat(out var x) ||
+            !bundle.GetArgument(1, "Y").TryGetValueAsFloat(out var y) ||
+            !bundle.GetArgument(2, "Z").TryGetValueAsFloat(out var z))
+            return DreamValue.Null;
+
+        return new(bundle.MapManager.LocateWorld((int)z, ((int)x, (int)y)));
+    }
+
+    /// <summary>SHUTTLE-10 (OdGrid.dm): list(dx, dy), the centre of Trg's turf less the centre of Ref's turf, in tiles of
+    /// Ref's level (not rounded across a flying ship's hull). Null when they are not in one world.</summary>
+    [DreamProc("get_offset_world")]
+    [DreamProcParameter("Ref", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("Trg", Type = DreamValueTypeFlag.DreamObject)]
+    public static DreamValue NativeProc_get_offset_world(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "Ref").TryGetValueAsDreamObject<DreamObjectAtom>(out var refAtom) || refAtom is DreamObjectArea ||
+            !bundle.GetArgument(1, "Trg").TryGetValueAsDreamObject<DreamObjectAtom>(out var trgAtom) || trgAtom is DreamObjectArea)
+            return DreamValue.Null;
+
+        var a = bundle.AtomManager.GetAtomPosition(refAtom);
+        var b = bundle.AtomManager.GetAtomPosition(trgAtom);
+        if (a.Z == 0 || b.Z == 0 || !bundle.MapManager.TryMapPoint(b.Z, new Vector2(b.X, b.Y), a.Z, out var q))
+            return DreamValue.Null;
+
+        var list = bundle.ObjectTree.CreateList();
+        list.AddValue(new(q.X - a.X));
+        list.AddValue(new(q.Y - a.Y));
+        return new(list);
     }
 
     /// <summary>Returns and clears the atom that refused a movable in Enter()</summary>

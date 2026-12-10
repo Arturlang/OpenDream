@@ -596,6 +596,17 @@ public interface IDreamMapManager {
     /// <summary>Two places on different levels in one world (a flying ship's level and its host, or two such ships)
     /// become their host tiles: true then, or when on one level. Else false, and they stay as they are.</summary>
     public bool SameWorld(ref (int X, int Y, int Z) a, ref (int X, int Y, int Z) b) => a.Z == b.Z;
+    /// <summary>b on another level of a's world (a flying ship and its host) becomes the tile of a's level under its
+    /// centre: true then, or when on a's level. Else false, b unchanged (SHUTTLE-10: get_dir() in a's frame).</summary>
+    public bool InFrameOf((int X, int Y, int Z) a, ref (int X, int Y, int Z) b) => a.Z == b.Z;
+    /// <summary>A point of level fromZ as a point of level toZ, if both are one world now</summary>
+    public bool TryMapPoint(int fromZ, Vector2 p, int toZ, out Vector2 q) {
+        q = p;
+        return fromZ == toZ;
+    }
+    /// <summary>locate_world(): the turf at place at of level z in the world: a flying ship's hull there, else the
+    /// host turf; off a flying ship's hull on its level, the turf at that place in the world</summary>
+    public DreamObjectTurf? LocateWorld(int z, Vector2i at) => TryGetTurfAt(at, z, out var turf) ? turf : null;
     /// <summary>view() / range() places in world space while a ship flies near (DreamMapManager.Sight), else null</summary>
     public DreamMapManager.WorldSight? GetWorldSight((int X, int Y, int Z) eye, int width, int height, bool sight, bool ignoreLight) => null;
     public void ReturnWorldSight(DreamMapManager.WorldSight sight) { }

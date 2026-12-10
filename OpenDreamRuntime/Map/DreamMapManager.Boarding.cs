@@ -79,9 +79,13 @@ public sealed partial class DreamMapManager {
     /// level: a step onto a moving ship's hull goes to that hull turf, or is null when the hull moves there faster than
     /// the ship's board_max_speed. Other steps are not changed.
     /// </summary>
-    public DreamObjectTurf? StepAcrossHull(int fromZ, Vector2i to) {
+    public DreamObjectTurf? StepAcrossHull(int fromZ, Vector2i to) => WorldTurf(fromZ, to, true);
+
+    /// <summary>The turf at place `to` of level z in the world (SHUTTLE-10 locate_world()). As StepAcrossHull,
+    /// but no speed limit unless boarding.</summary>
+    private DreamObjectTurf? WorldTurf(int z, Vector2i to, bool boarding) {
         DreamObjectTurf? turf;
-        if (MovingGridOfShipZ(fromZ) is { } ship) {
+        if (MovingGridOfShipZ(z) is { } ship) {
             if (IsHull(ship, to, out turf))
                 return turf;
 
@@ -89,11 +93,11 @@ public sealed partial class DreamMapManager {
             return HullAt(ship.HostZ, h, ship, out _) ?? (TryGetTurfAt(Round(h), ship.HostZ, out turf) ? turf : null);
         }
 
-        var hull = HullAt(fromZ, to, null, out var over);
+        var hull = HullAt(z, to, null, out var over);
         if (hull != null)
-            return HullVelocity(over!, to).Length() <= over!.BoardMaxSpeed ? hull : null;
+            return !boarding || HullVelocity(over!, to).Length() <= over!.BoardMaxSpeed ? hull : null;
 
-        return TryGetTurfAt(to, fromZ, out turf) ? turf : null;
+        return TryGetTurfAt(to, z, out turf) ? turf : null;
     }
 
     /// <summary>A turf of a moving ship's level that is not its hull: the turf at that place in the world. A movable

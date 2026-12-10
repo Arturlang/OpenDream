@@ -1509,10 +1509,10 @@ namespace OpenDreamRuntime.Procs {
                 return ProcStatus.Continue;
             }
 
-            // A flying ship and its host: in host tiles
+            // A flying ship and its host: in the tiles of Loc1's level (SHUTTLE-10), so get_step(Loc1, get_dir(Loc1, Loc2)) goes towards Loc2
             var pos1 = state.Proc.AtomManager.GetAtomPosition(loc1);
             var pos2 = state.Proc.AtomManager.GetAtomPosition(loc2);
-            state.Proc.DreamMapManager.SameWorld(ref pos1, ref pos2);
+            state.Proc.DreamMapManager.InFrameOf(pos1, ref pos2);
             state.Push(new((int)DreamProcNativeHelpers.GetDir(pos1, pos2)));
             return ProcStatus.Continue;
         }
