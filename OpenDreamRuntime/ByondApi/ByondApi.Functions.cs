@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -826,7 +827,97 @@ public static unsafe partial class ByondApi {
     /** <see cref="DMOpcodeHandlers.Locate(DMProcState)"/> */
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static byte Byond_LocateIn(CByondValue* type, CByondValue* list, CByondValue* result) {
-        throw new NotImplementedException();
+        if (type == null || result == null)
+            return SetLastError("type or result argument was a null pointer");
+
+        // An exception must not leave this function: it would go through the library's own frames
+        return RunOnMainThread<byte>(calledFromMain => {
+            try {
+                using var needle = ValueFromDreamApi(*type);
+                using var containerValue = list != null ? ValueFromDreamApi(*list) : DreamValue.Null;
+                var found = LocateIn(needle, containerValue); // its ref goes with the result, as ReadVar gives its value
+                *result = ValueToByondApi(found);
+                if (!calledFromMain)
+                    AddTemporaryReference(found);
+            } catch (Exception e) {
+                return SetLastError(e.Message);
+            }
+
+            return 1;
+        });
+    }
+
+    /// <summary>locate(needle) in container, or locate(needle) when the container is null: as the Locate opcode</summary>
+    [JetBrains.Annotations.MustDisposeResource]
+    private static DreamValue LocateIn(DreamValue needle, DreamValue containerValue) {
+        containerValue.TryGetValueAsDreamObject(out var container);
+        if (container == null || container is DreamObjectWorld) {
+            if (needle.TryGetValueAsString(out var refString))
+                return _refManager!.LocateRef(refString); // a ref text or a tag
+            if (needle.TryGetValueAsType(out var searchingType)) {
+                var atom = _atomManager!.EnumerateAtoms(searchingType).FirstOrDefault();
+                atom?.IncRef();
+                return new DreamValue(atom);
+            }
+
+            return DreamValue.Null;
+        }
+
+        DreamList? containerList;
+        DreamValue contents = DreamValue.Null;
+        if (container is DreamObjectAtom) {
+            contents = container.GetVariable("contents");
+            contents.TryGetValueAsDreamList(out containerList);
+        } else {
+            containerList = container as DreamList;
+        }
+
+        try {
+            if (containerList == null)
+                return DreamValue.Null;
+
+            if (needle.TryGetValueAsString(out var refString)) {
+                var refValue = _refManager!.LocateRef(refString);
+                if (containerList.ContainsValue(refValue))
+                    return refValue;
+                refValue.Dispose();
+                return DreamValue.Null;
+            }
+
+            // BYOND 516: an object as the needle stands for its type (another object of that type is found)
+            TreeEntry? ancestor = null;
+            if (needle.TryGetValueAsType(out var needleType))
+                ancestor = needleType;
+            else if (needle.TryGetValueAsDreamObject(out var needleObj) && needleObj != null)
+                ancestor = needleObj.ObjectDefinition.TreeEntry;
+
+            if (ancestor != null) {
+                foreach (var item in containerList.EnumerateValues()) {
+                    DreamObjectDefinition? itemDef = null;
+                    if (item.TryGetValueAsType(out var itemType))
+                        itemDef = itemType.ObjectDefinition;
+                    else if (item.TryGetValueAsDreamObject(out var itemObj) && itemObj != null)
+                        itemDef = itemObj.ObjectDefinition;
+                    if (itemDef != null && itemDef.IsSubtypeOf(ancestor)) {
+                        item.IncRef();
+                        return item;
+                    }
+                }
+
+                return DreamValue.Null;
+            }
+
+            // A number or other value: itself when in the container
+            if (containerList.ContainsValue(needle)) {
+                needle.IncRef();
+                return needle;
+            }
+
+            return DreamValue.Null;
+        } finally {
+            if (container is DreamObjectAtom)
+                contents.Dispose();
+        }
     }
 
     /** byondapi.h comment:
