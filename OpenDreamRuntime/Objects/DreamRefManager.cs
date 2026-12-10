@@ -343,7 +343,18 @@ public sealed partial class DreamRefManager {
         for (; _stringIdsIndexed < strings.Count; _stringIdsIndexed++)
             _stringIds.TryAdd(strings[_stringIdsIndexed], _stringIdsIndexed);
 
-        return _stringIds.TryGetValue(str, out var idx) ? (uint)idx : null;
+        if (_stringIds.TryGetValue(str, out var idx))
+            return (uint)idx;
+
+        // BYOND's table also holds the var and proc names of the code: add one on its first lookup
+        if (!_objectTree.CodeNames.Contains(str))
+            return null;
+
+        strings.Add(str);
+        idx = strings.Count - 1;
+        _stringIds.TryAdd(str, idx);
+        _stringIdsIndexed = strings.Count;
+        return (uint)idx;
     }
 
     private List<string>? _indexedStrings;
