@@ -853,6 +853,45 @@ internal static class TestProbeHook {
                         });
                         break;
                     }
+                    case "zoom": {
+                        // zoom CONTROL [LEVEL]: a browser's page zoom level (CEF scale); LEVEL sets it first
+                        Controls.ControlBrowser? zoomBrowser = interfaceManager.FindElementWithId(parts[2]) as Controls.ControlBrowser;
+                        if (zoomBrowser == null && interfaceManager is DreamInterfaceManager zoomManager &&
+                            zoomManager.TryGetBrowsePopup(parts[2], out var zoomPopup))
+                            zoomBrowser = zoomPopup.Browser;
+                        if (zoomBrowser == null) {
+                            Write(resources, root, id, Error($"no browser '{parts[2]}'"));
+                            break;
+                        }
+
+                        if (parts.Length > 4 && parts[3] == "wheel") {
+                            // zoom CONTROL wheel DY: a wheel turn with Ctrl held, as a player zooms a page
+                            if (zoomBrowser.TestPageMiddle is not { } middle) {
+                                Write(resources, root, id, Error("browser has no window"));
+                                break;
+                            }
+
+                            // A focused browser takes the Ctrl key itself: then the input manager does not see it held
+                            var zoomUi = IoCManager.Resolve<Robust.Client.UserInterface.IUserInterfaceManager>();
+                            zoomUi.KeyboardFocused?.ReleaseKeyboardFocus();
+                            var zoomInput = IoCManager.Resolve<Robust.Client.Input.IInputManager>();
+                            var ctrl = Robust.Client.Input.Keyboard.Key.Control;
+                            zoomInput.KeyDown(new Robust.Client.Input.KeyEventArgs(ctrl, false, false, true, false, false, 0));
+                            zoomUi.TestMouseWheel(
+                                new Robust.Client.Input.MouseWheelEventArgs(
+                                    new Vector2(0, float.Parse(parts[4], CultureInfo.InvariantCulture)), middle));
+                            zoomInput.KeyUp(new Robust.Client.Input.KeyEventArgs(ctrl, false, false, true, false, false, 0));
+                        } else if (parts.Length > 3) {
+                            zoomBrowser.TestZoomLevel = double.Parse(parts[3], CultureInfo.InvariantCulture);
+                        }
+                        Write(resources, root, id, new() {
+                            ["level"] = zoomBrowser.TestZoomLevel,
+                            ["under"] = zoomBrowser.TestPageMiddle is { } at
+                                ? IoCManager.Resolve<Robust.Client.UserInterface.IUserInterfaceManager>().MouseGetControl(at)?.GetType().Name
+                                : null
+                        });
+                        break;
+                    }
                     case "jsreplies": {
                         var replies = new List<object?>();
                         while (JsReplies.TryDequeue(out var reply))
