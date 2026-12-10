@@ -698,6 +698,13 @@ internal abstract class AssignmentBinaryOp(Location location, DMExpression lhs, 
     private bool _rhsPushed;
 
     public override void EmitPushValue(ExpressionContext ctx) {
+        // initial(v) is a reference only for the ops that read v first (BYOND: "bad assignment")
+        if (LHS is Initial && this is Assignment or AssignmentInto) {
+            ctx.Compiler.Emit(WarningCode.BadExpression, Location, "attempt to reference r-value");
+            ctx.Proc.PushNullAndError();
+            return;
+        }
+
         string endLabel = ctx.Proc.NewLabelName();
 
         if (CanEvaluateRhsFirst && LHS is Dereference lhs && lhs.NeedsRhsFirst(RHS, ctx.Compiler)) {
