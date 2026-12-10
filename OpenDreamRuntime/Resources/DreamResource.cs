@@ -52,7 +52,9 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
         // The length can change while we read: read to the end, not to the length seen at open
         using var data = new MemoryStream(stream.CanSeek ? (int)Math.Min(stream.Length, int.MaxValue) : 0);
         stream.CopyTo(data);
-        return data.ToArray();
+        // Length as at open: the buffer itself, not a copy (preloads read every file: PERF-12)
+        var buffer = data.GetBuffer();
+        return buffer.Length == data.Length ? buffer : data.ToArray();
     }
 
     /// <summary>Copies a file while other processes can still write it (see <see cref="ReadFileShared"/>)</summary>
