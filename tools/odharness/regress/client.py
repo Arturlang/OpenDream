@@ -674,7 +674,7 @@ def run_zholes(case, golden):
     in vis_contents of the open turfs and of holder objs around them, offset planes relayed through a filtered plate,
     a render target obj on a plane with no master). Counts per drawn frame (framewatch) from the probe status, and
     the hole's pixels. Old: the plane of the render target obj was freed and made again each frame (a full size
-    render target: /tg/ 1-2 a drawn frame)."""
+    render target: /tg/ 1-2 a drawn frame); the lists of what is on each turf below were made new each frame."""
     p = Probe("odprobe", timeout=20)
     odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
     try:
@@ -695,6 +695,8 @@ def run_zholes(case, golden):
         fails.append(f"{case}: {per['vis_turfs']:.1f} turfs below drawn a frame, want 25")
     if per["planes_made"] > 0.1:
         fails.append(f"{case}: {per['planes_made']:.2f} planes (full size render targets) made a frame, want 0")
+    if per["vis_turf_lists_made"] > 0.1:
+        fails.append(f"{case}: {per['vis_turf_lists_made']:.2f} lists of turf contents made a frame, want 0")
 
     odh("shot", case, "od", "--scene")
     # The level below through the plate's 0.8 colour filter; the ring of turfs below the hole's neighbours lies
