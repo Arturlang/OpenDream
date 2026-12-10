@@ -3593,18 +3593,22 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     /// <summary>
-    /// If a view point (the centre of a sprite of another grid of that rank) is on a tile the eye sees. The eye grid's
-    /// tile there decides, or the see-through place with no tile of it. For the host of the eye's grid (a lower rank)
-    /// all places in view are seen: the ship's tiles cover the host under them (EraseUnderGrids), and a host sprite
-    /// under a hidden ship tile still shows where it reaches past the hull.
+    /// If a tile of another grid (its centre local, in its grid's frame) is seen. SHUTTLE-7, as the server's
+    /// DreamMapManager.Sight: the cells have the opacity of all grids there (AddOtherGridOpacity); the tile is seen when
+    /// the cell under its centre or under one of 4 points at (+-0.3, +-0.3) of its frame is seen.
     /// </summary>
-    private bool ViewPointSeen(Vector2 viewPos, ViewAlgorithm.Tile?[,] tiles, TileRef eyeTile, int rank) {
-        var tile = new Vector2i((int)MathF.Floor(viewPos.X + 0.5f), (int)MathF.Floor(viewPos.Y + 0.5f));
-        var index = tile - eyeTile.GridIndices + _tileInfoEyeIndex;
+    private bool ViewPointSeen(Vector2 local, Matrix3x2 toView, ViewAlgorithm.Tile?[,] tiles, TileRef eyeTile) {
+        return CellSeen(Vector2.Transform(local, toView), tiles, eyeTile)
+               || CellSeen(Vector2.Transform(local + new Vector2(-0.3f, -0.3f), toView), tiles, eyeTile)
+               || CellSeen(Vector2.Transform(local + new Vector2(0.3f, -0.3f), toView), tiles, eyeTile)
+               || CellSeen(Vector2.Transform(local + new Vector2(-0.3f, 0.3f), toView), tiles, eyeTile)
+               || CellSeen(Vector2.Transform(local + new Vector2(0.3f, 0.3f), toView), tiles, eyeTile);
+    }
+
+    private bool CellSeen(Vector2 viewPos, ViewAlgorithm.Tile?[,] tiles, TileRef eyeTile) {
+        var index = new Vector2i(RoundTile(viewPos.X), RoundTile(viewPos.Y)) - eyeTile.GridIndices + _tileInfoEyeIndex;
         if (index.X < 0 || index.Y < 0 || index.X >= tiles.GetLength(0) || index.Y >= tiles.GetLength(1))
             return false;
-        if (rank < _viewGridRank && !_mergedView) // Merged with a lined-up host: its tiles have their own sight
-            return true;
 
         return tiles[index.X, index.Y]?.IsVisible is true;
     }
@@ -3623,7 +3627,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var viewPos = Vector2.Transform((Vector2)tilePos, toView);
             if (!shown.Contains(viewPos))
                 continue;
-            if ((sight & SightFlags.SeeTurfs) == 0 && !ViewPointSeen(viewPos, tiles, eyeTile, rank))
+            if ((sight & SightFlags.SeeTurfs) == 0 && !ViewPointSeen(tilePos, toView, tiles, eyeTile))
                 continue;
 
             var tValue = 0;
@@ -3647,7 +3651,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         // Parented to its grid (IsVisible): the local place is the place in the grid's tiles
         var local = transform.LocalPosition;
-        if ((sight & SeeFlagFor(entity)) == 0 && !ViewPointSeen(Vector2.Transform(local, frame.ToView), tiles, eyeTile, frame.Rank))
+        if ((sight & SeeFlagFor(entity)) == 0 && !ViewPointSeen(local, frame.ToView, tiles, eyeTile))
             return;
 
         var tValue = 0;

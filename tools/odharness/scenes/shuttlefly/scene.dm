@@ -127,6 +127,8 @@ var/list/held = list()
 /mob/pilot/Login()
 	..()
 	client.fps = 60 // Map frames between server ticks (client.fps 0 draws at world.fps, as BYOND)
+	// SHUTTLE-7: walls shade across the hull; this scene checks places and the erase under the ship, not sight
+	sight = SEE_TURFS | SEE_OBJS | SEE_MOBS
 	loc = locate(23, 22, ship.ship_z)
 	client.screen += status_text
 

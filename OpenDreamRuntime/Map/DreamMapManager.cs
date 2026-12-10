@@ -596,6 +596,9 @@ public interface IDreamMapManager {
     /// <summary>Two places on different levels in one world (a flying ship's level and its host, or two such ships)
     /// become their host tiles: true then, or when on one level. Else false, and they stay as they are.</summary>
     public bool SameWorld(ref (int X, int Y, int Z) a, ref (int X, int Y, int Z) b) => a.Z == b.Z;
+    /// <summary>view() / range() places in world space while a ship flies near (DreamMapManager.Sight), else null</summary>
+    public DreamMapManager.WorldSight? GetWorldSight((int X, int Y, int Z) eye, int width, int height, bool sight, bool ignoreLight) => null;
+    public void ReturnWorldSight(DreamMapManager.WorldSight sight) { }
 
     public IEnumerable<DreamObjectMob> GetMobsInRange((int X, int Y, int Z) loc, int distance);
 

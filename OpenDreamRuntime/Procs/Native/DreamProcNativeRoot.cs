@@ -2326,15 +2326,45 @@ internal static class DreamProcNativeRoot {
             return new DreamValue(list);
 
         var mapManager = bundle.MapManager;
+        int bufferW = range.Width, bufferH = range.Height;
+        if (ox != 0 || oy != 0) {
+            bufferW = 2 * Math.Max(-minX, maxX) + 1;
+            bufferH = 2 * Math.Max(-minY, maxY) + 1;
+        }
+
+        // SHUTTLE-7: a ship flies near, the places are in world space
+        if (mapManager.GetWorldSight(originPos, bufferW, bufferH, isView && !xray, false) is { } world) {
+            int halfW = bufferW / 2, halfH = bufferH / 2;
+            bool sees = isView && !xray;
+            for (int ring = 0; ring <= rings; ring++) {
+                for (int dx = -ring; dx <= ring; dx++) {
+                    if (dx < minX || dx > maxX)
+                        continue;
+                    int dyStep = (dx == -ring || dx == ring) ? 1 : 2 * ring;
+                    for (int dy = -ring; dy <= ring; dy += dyStep) {
+                        if (dy < minY || dy > maxY)
+                            continue;
+                        int x = dx + halfW, y = dy + halfH;
+                        if (world.OwnCells[x, y] is { } own && (!sees || world.Seen(x, y)) && !(isView && world.OwnCovered[x, y]))
+                            AddCell(own);
+                        if (world.Others[x, y] is { } others) {
+                            foreach (var i in others) {
+                                var other = world.OtherTurfs[i];
+                                if ((!sees || other.Seen) && !(isView && other.Covered))
+                                    AddCell(other.Cell);
+                            }
+                        }
+                    }
+                }
+            }
+
+            mapManager.ReturnWorldSight(world);
+            return new DreamValue(list);
+        }
+
         DreamProcNativeHelpers.ViewBuffer? viewBuffer = null;
         int bufferHalfW = 0, bufferHalfH = 0;
         if (isView && !xray) {
-            int bufferW = range.Width, bufferH = range.Height;
-            if (ox != 0 || oy != 0) {
-                bufferW = 2 * Math.Max(-minX, maxX) + 1;
-                bufferH = 2 * Math.Max(-minY, maxY) + 1;
-            }
-
             bufferHalfW = bufferW / 2;
             bufferHalfH = bufferH / 2;
             viewBuffer = DreamProcNativeHelpers.RentViewBuffer(bufferW, bufferH);

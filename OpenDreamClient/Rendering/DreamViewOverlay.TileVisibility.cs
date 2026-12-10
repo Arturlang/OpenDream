@@ -143,9 +143,7 @@ internal partial class DreamViewOverlay {
             }
         }
 
-        _mergedView = fillEmpty && MergeLinedUpGrids(gridUid, newTileInfo, eyeTile, seeVis);
-
-        // Other grids on the map: a place with no tile of this grid is see-through, so they show there
+        // Other grids on the map: a place with no tile of this grid takes their opacity
         if (fillEmpty) {
             for (var x = 0; x < width; x++) {
                 for (var y = 0; y < height; y++) {
@@ -158,19 +156,11 @@ internal partial class DreamViewOverlay {
                     };
                 }
             }
+
+            AddOtherGridOpacity(newTileInfo, eyeTile, seeVis);
         }
 
         ViewAlgorithm.CalculateVisibility(newTileInfo);
-
-        // The eye grid's opacity hides only its own tiles: a place with no tile of it is always seen. Its walls do
-        // not cast shadows on the outside (SS14 shades by sight lines across grids; not done yet). The shadows were
-        // cut in this grid's tiles, so the outside showed black cells in a zigzag.
-        if (fillEmpty && !_mergedView) {
-            foreach (var tile in newTileInfo) {
-                if (tile is { NoTile: true })
-                    tile.Visibility |= ViewAlgorithm.VisibilityFlags.Normal;
-            }
-        }
 
         _tileInfo = newTileInfo;
         _tileInfoFilled = fillEmpty;
@@ -178,63 +168,49 @@ internal partial class DreamViewOverlay {
         return _tileInfo;
     }
 
-    /// <summary>True when the last visibility took the eye's grid and a lined-up grid as one level</summary>
-    private bool _mergedView;
     private readonly HashSet<Vector2i> _opaqueOnGrid = new();
 
     /// <summary>
-    /// A grid lined up with the eye's grid (whole tiles apart, quarter turns: a shuttle just before it docks or just
-    /// after it undocks) is one level with it for sight, as it is when docked. So the view does not change when the
-    /// ship's tiles become host tiles. From the host: the ship's tiles stand for the host tiles under them. On board:
-    /// the host's tiles fill the places with no ship tile. True if a grid was merged. Grids not lined up are seen as
-    /// before.
+    /// SHUTTLE-7, sight in world space (the server does the same: DreamMapManager.Sight.cs). The cells are the eye
+    /// grid's tiles. A cell with a tile of the eye's ship keeps its own opacity. Any other cell is opaque when a tile
+    /// of another grid at the cell's centre is opaque (its turf or an atom on it): the host there, or a ship over it.
+    /// A point between tiles goes to the nearest tile. Then the normal view algorithm runs on the cells.
     /// </summary>
-    private bool MergeLinedUpGrids(EntityUid gridUid, ViewAlgorithm.Tile?[,] tiles, TileRef eyeTile, int seeVis) {
-        var merged = false;
+    private void AddOtherGridOpacity(ViewAlgorithm.Tile?[,] tiles, TileRef eyeTile, int seeVis) {
         var width = tiles.GetLength(0);
         var height = tiles.GetLength(1);
         foreach (var other in _otherGrids) {
-            var (toView, z, rank) = _otherGridFrames[other.Owner];
-            // From the host: ships over it. On board: the ship's host.
-            var shipOverHost = _viewGridRank == 0 && rank > 0;
-            var hostUnderShip = _viewGridRank > 0 && rank == 0;
-            if ((!shipOverHost && !hostUnderShip) || !IsLinedUp(toView) || !Matrix3x2.Invert(toView, out var fromView))
+            var (toView, z, _) = _otherGridFrames[other.Owner];
+            if (!Matrix3x2.Invert(toView, out var fromView))
                 continue;
 
             CollectOpaqueOnGrid(other.Owner, seeVis);
             for (var x = 0; x < width; x++) {
                 for (var y = 0; y < height; y++) {
-                    if (hostUnderShip && tiles[x, y] != null)
-                        continue; // The ship's own tile
+                    var tile = tiles[x, y];
+                    if (tile == null || (_viewGridRank > 0 && !tile.NoTile) || tile.Opaque)
+                        continue; // On board, the ship's own tile decides
 
                     // A drawn tile (x, y) of a grid has its centre at grid point (x, y)
                     var viewTile = eyeTile.GridIndices + new Vector2i(x, y) - _tileInfoEyeIndex;
                     var local = Vector2.Transform((Vector2)viewTile, fromView);
-                    var otherTile = new Vector2i((int)MathF.Round(local.X), (int)MathF.Round(local.Y));
+                    var otherTile = new Vector2i(RoundTile(local.X), RoundTile(local.Y));
+                    if (_opaqueOnGrid.Contains(otherTile)) {
+                        tile.Opaque = true;
+                        continue;
+                    }
+
                     if (!_mapSystem.TryGetTileRef(other.Owner, other.Comp, otherTile, out var tileRef) || tileRef.Tile.IsEmpty)
                         continue;
 
-                    var appearance = TurfIconToDraw(otherTile, z, (uint)tileRef.Tile.TypeId).Appearance;
-                    var tile = tiles[x, y] ??= new ViewAlgorithm.Tile {
-                        DeltaX = x - _tileInfoEyeIndex.X,
-                        DeltaY = y - _tileInfoEyeIndex.Y
-                    };
-                    tile.Opaque = (appearance?.Opacity ?? false) || _opaqueOnGrid.Contains(otherTile);
+                    tile.Opaque = TurfIconToDraw(otherTile, z, (uint)tileRef.Tile.TypeId).Appearance?.Opacity ?? false;
                 }
             }
-
-            merged = true;
         }
-
-        return merged;
     }
 
-    /// <summary>Whole tiles apart and quarter turns: each tile of one grid is on a tile of the other</summary>
-    private static bool IsLinedUp(Matrix3x2 m) {
-        static bool Unit(float v) => MathF.Abs(v) < 1e-4f || MathF.Abs(MathF.Abs(v) - 1) < 1e-4f;
-        static bool Whole(float v) => MathF.Abs(v - MathF.Round(v)) < 1e-3f;
-        return Unit(m.M11) && Unit(m.M12) && Unit(m.M21) && Unit(m.M22) && Whole(m.M31) && Whole(m.M32);
-    }
+    /// <summary>Nearest whole tile, as the server's DreamMapManager.RoundTile</summary>
+    private static int RoundTile(float v) => (int)MathF.Floor(v + 0.5f + 1e-4f);
 
     /// <summary>The tiles of a grid that hold an opaque atom</summary>
     private void CollectOpaqueOnGrid(EntityUid gridUid, int seeVis) {
