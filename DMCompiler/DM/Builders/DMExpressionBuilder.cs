@@ -435,7 +435,12 @@ internal class DMExpressionBuilder(ExpressionContext ctx, DMExpressionBuilder.Sc
                     BuildExpression(prob.Value, inferredPath));
                 break;
             case DMASTInitial initial:
-                result = new Initial(initial.Location, BuildExpression(initial.Value, inferredPath));
+                // BYOND: initial(new X) and initial(new X()) are initial(X); no object is made
+                var initialValue = initial.Value;
+                if (initialValue is DMASTNewExpr { Parameters: null or { Length: 0 } } initialNew)
+                    initialValue = initialNew.Expression;
+
+                result = new Initial(initial.Location, BuildExpression(initialValue, inferredPath));
                 break;
             case DMASTNameof nameof:
                 result = BuildNameof(nameof, inferredPath);
