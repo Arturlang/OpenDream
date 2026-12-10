@@ -126,12 +126,44 @@ def film_jumps(p, command, frames=12):
     return (max(jumps) if jumps else None), len(at)
 
 
+def hold(p, d, n):
+    """A key held n ticks (scene verb hold: a step each tick). Gives [(x, y, z, dir)]."""
+    mark = len(fly_log(0))
+    p.command(f"hold {d} {n}")
+    got = wait_log("hold", mark, 5 + n * 0.1)
+    return [tuple(int(v) for v in s.replace(":", ",").split(",")) for s in got] if got else []
+
+
+# SHUTTLE-12: a key held through the hole keeps its world direction. Ship turned a; the hole (ship 20,20) faces out
+# along the ship's west. From 3 tiles out the key that goes in, 6 steps: 3 tiles inside at ship 23,20 facing the
+# ship's east. Then the ship's west key from there, 6 steps: 3 tiles out on the station level, facing that way.
+HOLD_POSES = ((180, (36, 30), 8, 8, 4), (90, (30, 24), 1, 8, 2), (270, (30, 36), 2, 8, 1))
+
+
+def check_hold(p, case, fails):
+    for a, out, key_in, key_out, out_dir in HOLD_POSES:
+        p.command(f"pose 30 30 {a}")
+        p.command(f"put {out[0]} {out[1]} 1")
+        path = hold(p, key_in, 6)
+        zs = [s[2] for s in path]
+        print(f"  {case}: hold in at {a} deg: {path}")
+        if not path or path[-1] != (23, 20, 2, 4) or 2 not in zs or 1 in zs[zs.index(2):]:
+            fails.append(f"{case}: key held into the hole at {a} deg: path {path}, want straight in to 23,20,2 facing 4")
+        p.command("put 23 20 2")
+        path = hold(p, key_out, 6)
+        zs = [s[2] for s in path]
+        print(f"  {case}: hold out at {a} deg: {path}")
+        if not path or path[-1] != (out[0], out[1], 1, out_dir) or 1 not in zs or 2 in zs[zs.index(1):]:
+            fails.append(f"{case}: key held out of the hole at {a} deg: path {path}, want straight out to {out},1 facing {out_dir}")
+
+
 def run_shuttlewalk(case, golden, odh, Probe, ProbeError):
     p = Probe("odprobe", timeout=10)
     odh("scene", "shuttlewalk", 624, 647, "--od-only", "--wait", 0, "--cvar", p.cvar)
     fails = []
     try:
         p.wait_ready()
+        check_hold(p, case, fails)
         # 1. On board, walk west out of the hole: the player is on the host (the station doorway at 15,20, under the
         # place it left), drawn, and the ship stays drawn
         p.command("pose 19 20 0")
