@@ -1509,7 +1509,11 @@ namespace OpenDreamRuntime.Procs {
                 return ProcStatus.Continue;
             }
 
-            state.Push(new((int)DreamProcNativeHelpers.GetDir(state.Proc.AtomManager, loc1, loc2)));
+            // A flying ship and its host: in host tiles
+            var pos1 = state.Proc.AtomManager.GetAtomPosition(loc1);
+            var pos2 = state.Proc.AtomManager.GetAtomPosition(loc2);
+            state.Proc.DreamMapManager.SameWorld(ref pos1, ref pos2);
+            state.Push(new((int)DreamProcNativeHelpers.GetDir(pos1, pos2)));
             return ProcStatus.Continue;
         }
 
