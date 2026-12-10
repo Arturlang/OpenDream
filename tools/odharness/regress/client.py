@@ -5681,7 +5681,32 @@ def run_playerpanel(case, golden):
     print(f"  {case}: opts text {text} (lum {lum}), page background shade {bg}, dark theme {st['dark']}")
     if abs(lum - bg) < 100:
         fails.append(f"{case}: Show Player Panel text {text} on a page of shade {bg}: no contrast")
-    return fails
+    return fails + playerpanel_gamepanel(case, p, dump)
+
+
+def playerpanel_gamepanel(case, p, dump):
+    """TG-34 guard: /tg/'s Game Panel (a /datum/browser page with common.css by browse_rsc) in a popup: page #272727,
+    title strip #383838, as its CSS says (WebView2 in BYOND 516 draws it so)."""
+    from PIL import Image
+    want = {"page": (0x27, 0x27, 0x27), "title": (0x38, 0x38, 0x38)}
+    got = {}
+    try:
+        p.command("gamepanel")
+        end = time.time() + 8
+        while time.time() < end:
+            pop = next((x for x in p.popups() if x["name"] == "admin2"), None)
+            if pop:
+                x, y, w, h = (int(float(pop[k])) for k in ("x", "y", "w", "h"))
+                p.framedump(1, 1)
+                im = Image.open(max(dump.glob("*.png"), key=lambda f: f.stat().st_mtime)).convert("RGB")
+                # Page: low in the page (no text); title strip: its left end (the page is the popup's last 280 px)
+                got = {"page": im.getpixel((x + w // 2, y + h - 12)), "title": im.getpixel((x + 4, y + h - 280 + 4))}
+                if all(max(abs(a - b) for a, b in zip(got[k], want[k])) <= 3 for k in want):
+                    return []
+            time.sleep(0.2)
+    except ProbeError as e:
+        return [f"{case}: game panel: {e}"]
+    return [f"{case}: game panel colours {got}, want {want}"]
 
 
 def run_browsericon(case, golden):
