@@ -1,4 +1,4 @@
-// In-game bug report (.bugreport, Ctrl+Shift+F12, title bar menu): a map with a plane master, screen objects,
+// In-game bug report (.bugreport, Ctrl+Shift+F12, the OpenDream menu): a map with a plane master, screen objects,
 // TGMC-style Any macros, an output control. Verbs for the test: a .bugreport sent by the server (must be refused)
 // and a game macro on Ctrl+Shift+F12 (the game's key wins).
 // Log: events_<engine>.txt

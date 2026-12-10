@@ -452,6 +452,57 @@ internal static class TestProbeHook {
                             ["sent"] = IoCManager.Resolve<IClyde>().MainWindow.TestSystemMenuSelect(parts[2])
                         });
                         break;
+                    case "menubar": {
+                        // The main window's menu bar as drawn: each menu "Title" with its entries; a submenu is
+                        // "Text>" then its entries one level in ("  "), "-" a separator, "(off) " a disabled entry
+                        var bar = interfaceManager.DefaultWindow?.TestMenuBar;
+                        var menus = new List<object?>();
+                        void AddEntries(List<object?> into, IEnumerable<Robust.Client.UserInterface.Controls.MenuBar.MenuEntry> entries, string indent) {
+                            foreach (var entry in entries) {
+                                switch (entry) {
+                                    case Robust.Client.UserInterface.Controls.MenuBar.MenuButton b:
+                                        into.Add(indent + (b.Disabled ? "(off) " : string.Empty) + b.Text);
+                                        break;
+                                    case Robust.Client.UserInterface.Controls.MenuBar.SubMenu s:
+                                        into.Add(indent + s.Text + ">");
+                                        AddEntries(into, s.Entries, indent + "  ");
+                                        break;
+                                    default:
+                                        into.Add(indent + "-");
+                                        break;
+                                }
+                            }
+                        }
+
+                        if (bar != null) {
+                            foreach (var m in bar.Menus) {
+                                var entries = new List<object?>();
+                                AddEntries(entries, m.Entries, string.Empty);
+                                menus.Add(new Dictionary<string, object?> { ["title"] = m.Title, ["entries"] = entries });
+                            }
+                        }
+
+                        Write(resources, root, id, new() { ["shown"] = bar != null, ["menus"] = menus });
+                        break;
+                    }
+                    case "menupress": {
+                        // menupress ID: the user picks that menu element (as a click on it), no mouse
+                        if (interfaceManager.FindElementWithId(parts[2]) is InterfaceMenu.MenuElement pressed) {
+                            pressed.Press();
+                            Write(resources, root, id, new() { ["done"] = "menupress" });
+                        } else {
+                            Write(resources, root, id, Error("no such menu element"));
+                        }
+
+                        break;
+                    }
+                    case "fullscreen":
+                        // The main window's is-fullscreen as the client took it, and the engine's window mode
+                        Write(resources, root, id, new() {
+                            ["fullscreen"] = ((DreamInterfaceManager)interfaceManager).MainFullscreen,
+                            ["windowmode"] = cfg.GetCVar(Robust.Shared.CVars.DisplayWindowMode)
+                        });
+                        break;
                     case "skinrects": {
                         // Each skin window and control: in the UI tree, shown, place in its OS window and size (px)
                         var rects = new List<object?>();

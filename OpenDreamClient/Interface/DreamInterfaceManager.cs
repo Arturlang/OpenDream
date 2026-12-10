@@ -234,9 +234,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         _netManager.RegisterNetMessage<MsgAckLoadInterface>();
         _netManager.RegisterNetMessage<MsgUpdateClientInfo>(RxUpdateClientInfo);
         _clyde.OnWindowFocused += OnWindowFocused;
-        // DreamSeeker's title bar menu has "Reconnect" (Windows only, as "Report a bug...")
-        _clyde.MainWindow.AddSystemMenuItem(ReconnectMenuText, () => Reconnect(null, false));
         BugReporter = new BugReporter(this);
+        OpenDreamMenu = new OpenDreamMenu(this);
     }
 
     private void RunOnMainThread(Action callback) {
@@ -495,8 +494,33 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         }
     }
 
-    /// <summary>The bug report tool (.bugreport, Ctrl+Shift+F12, the title bar menu)</summary>
+    /// <summary>The bug report tool (.bugreport, Ctrl+Shift+F12, the OpenDream menu)</summary>
     public BugReporter BugReporter { get; private set; } = default!;
+
+    /// <summary>The client's own menu (ids opendream, opendream_...)</summary>
+    public OpenDreamMenu OpenDreamMenu { get; private set; } = default!;
+
+    /// <summary>The main window's is-fullscreen. A test probe client keeps its window as it is.</summary>
+    public bool MainFullscreen { get; private set; }
+
+    public void SetMainFullscreen(bool fullscreen) {
+        if (fullscreen == MainFullscreen)
+            return;
+
+        MainFullscreen = fullscreen;
+        if (!string.IsNullOrEmpty(_cfg.GetCVar(OpenDreamCVars.TestProbeDir)))
+            return;
+
+        // Borderless on the window's screen (SDL); the old size and place come back after
+        _cfg.SetCVar(Robust.Shared.CVars.DisplayWindowMode, (int)(fullscreen ? WindowMode.Fullscreen : WindowMode.Windowed));
+    }
+
+    /// <summary>The menu with this id; made (shown in no window) if the skin has none</summary>
+    internal InterfaceMenu GetOrMakeMenu(string id) {
+        if (!Menus.TryGetValue(id, out var menu))
+            LoadDescriptor(new MenuDescriptor(id));
+        return Menus[id];
+    }
 
     private void RxWinClone(MsgWinClone message) {
         var controlId = message.ControlId;
@@ -819,8 +843,6 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     /// <summary>The server of the last connection: .reconnect after the connection was lost goes there</summary>
     private (string Host, ushort Port)? _lastServer;
 
-    public const string ReconnectMenuText = "Reconnect";
-
     /// <summary>A .quit before this time is the second half of a relaunch: this client stays (see Reconnect)</summary>
     private TimeSpan _relaunchQuitUntil;
 
@@ -1079,6 +1101,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             case not null when fullCommand.StartsWith(".bugreport"):
                 // Text after it is the issue title. Only the user starts a report, not the server or a page.
                 BugReporter.Run(fullCommand.Substring(".bugreport".Length).Trim(), _serverCommandDepth > 0);
+                break;
+
+            case not null when fullCommand.StartsWith(".opendream "):
+                OpenDreamMenu.Run(fullCommand.Substring(".opendream ".Length).Trim(), _serverCommandDepth > 0);
                 break;
 
             case not null when fullCommand.StartsWith(".configure"):
@@ -1489,6 +1515,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     private bool RemoveElement(InterfaceElement element) {
+        if (element is InterfaceMenu.MenuElement menuElement) {
+            menuElement.Menu.RemoveElement(menuElement);
+            return true;
+        }
+
         if (element is not InterfaceControl control)
             return false;
 
@@ -1945,6 +1976,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             ClydeWindowIdToControl.Add(clydeWindow.Id, DefaultWindow);
         }
 
+        OpenDreamMenu.Attach();
         ScheduleSkinDump();
     }
 

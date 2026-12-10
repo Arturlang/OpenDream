@@ -129,7 +129,7 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.test_probe_dir", string.Empty, CVar.CLIENTONLY);
 
     /// <summary>
-    /// Bug report (.bugreport, Ctrl+Shift+F12, title bar menu): the GitHub repository "owner/name" whose new-issue
+    /// Bug report (.bugreport, Ctrl+Shift+F12, the OpenDream menu): the GitHub repository "owner/name" whose new-issue
     /// page opens with the report filled in. Empty: no browser, the files only.
     /// </summary>
     public static readonly CVarDef<string> BugReportRepo =

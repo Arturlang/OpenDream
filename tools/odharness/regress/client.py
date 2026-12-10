@@ -4269,7 +4269,7 @@ def run_rejoin(case, golden):
     """MISC-24: a client that leaves and joins the same server again (a lost connection, .reconnect) gets its old
     mob back by key (client/New sets only mob). client.eye stayed null: the client was attached to no entity and drew
     nothing. scenes/netstorm (no storm): the client leaves and joins again; it must draw what it drew before.
-    MISC-32: "Reconnect" in the title bar menu (as DreamSeeker's) while connected, and .reconnect after the
+    MISC-32: "Reconnect" (the OpenDream menu, MISC-48; was the title bar menu) while connected, and .reconnect after the
     connection is gone (OD did nothing then: no server to go back to). MISC-16: an alert() of the old session
     must close."""
     p = Probe("odprobe", timeout=20)
@@ -4321,15 +4321,15 @@ def run_rejoin(case, golden):
         time.sleep(0.1)
     if not any(q.get("title") == "R1" for q in prompts_now()):
         fails.append(f"{case}: the scene's alert did not open")
+    # MISC-48: the entry is in the OpenDream menu now, not in the title bar menu
     items = p.send("sysmenu")["items"]
-    if "Reconnect" not in items:
-        fails.append(f"{case}: no Reconnect in the title bar menu: {items}")
-    else:
-        n = connects()
-        p.send("sysmenu_select", "Reconnect")
-        back_in("title bar Reconnect", n)
-        if any(q.get("title") == "R1" for q in prompts_now()):
-            fails.append(f"{case}: the old session's alert stays open after the reconnect")
+    if "Reconnect" in items:
+        fails.append(f"{case}: Reconnect still in the title bar menu: {items}")
+    n = connects()
+    p.send("menupress", "opendream_reconnect")
+    back_in("OpenDream menu Reconnect", n)
+    if any(q.get("title") == "R1" for q in prompts_now()):
+        fails.append(f"{case}: the old session's alert stays open after the reconnect")
 
     # Connection gone (the client sits on the connect screen): .reconnect joins the last server
     n = connects()
@@ -7168,7 +7168,7 @@ def run_bugreport(case, golden):
     place, planes, screen objects) and, with the test switch, url.txt in place of the browser (no browser, folder
     window or clipboard in tests). The URL is short, for the right repo, with a body that decodes; nothing in it
     or the files has the user name, the machine name, a drive path or an IP address. In 10 s after it: a .bugreport
-    the server sends is refused, Ctrl+Shift+F12 and the title bar menu entry run the report (and are held back by
+    the server sends is refused, Ctrl+Shift+F12 and the OpenDream menu entry run the report (and are held back by
     the 10 s limit). A game macro on Ctrl+Shift+F12 wins over the client's key."""
     import shutil
     from urllib.parse import urlparse, parse_qs
@@ -7248,13 +7248,12 @@ def run_bugreport(case, golden):
         counts(1, 1, 0, "a server-sent .bugreport was not refused")
         r = p.send("keycombo", "F12", "ctrl", "shift")
         counts(1, 1, 1, f"Ctrl+Shift+F12 did not reach the report ({r})")
+        # MISC-48: the menu entry is in the OpenDream menu (here hidden: the skin has no menu), not the title bar
         items = p.send("sysmenu")["items"]
-        if "Report a bug..." not in items:
-            fails.append(f"{case}: title bar menu entries {items}")
-        elif not p.send("sysmenu_select", "Report a bug...")["sent"]:
-            fails.append(f"{case}: WM_SYSCOMMAND not sent")
-        else:
-            counts(1, 1, 2, "the title bar menu entry did not reach the report")
+        if "Report a bug..." in items or "Reconnect" in items:
+            fails.append(f"{case}: OpenDream entries still in the title bar menu: {items}")
+        p.send("menupress", "opendream_bugreport")
+        counts(1, 1, 2, "the OpenDream menu entry did not reach the report")
         if len([d for d in reports.glob("*") if d.is_dir()]) != 1:
             fails.append(f"{case}: more than one report in 10 s: {[d.name for d in reports.glob('*')]}")
 
@@ -7267,6 +7266,151 @@ def run_bugreport(case, golden):
             fails.append(f"{case}: the client took the key from the game macro ({r}, {p.send('bugreports')})")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def run_odmenu(case, golden):
+    """MISC-48: the client's "OpenDream" menu, after the skin's menus in the main window's menu bar. Its elements
+    have fixed ids (opendream, opendream_...): the game lists them (winget menu.*), renames, disables, checks,
+    re-orders (index) and removes them (parent=none) by winset, and a skin element with one of the ids is used in
+    place of the client's copy. The user's pick is saved (client config) and is there after a restart; a game's
+    check mark is for the session only. With no menu on the main window there is no bar (BYOND shows none): the
+    entries are in menu opendream_menu. Ctrl+Shift+F12 still makes a report when the game removed the entry.
+    MISC-47: tg's winset(mainwindow, "is-fullscreen=true") was kept in the skin only; now the client takes it
+    (a probe client only notes it: the window must not cover the screen) and the menu bar stays.
+    The client runs with its own config file (ROBUST_CONFIG_FILE), never the user's. Two client starts."""
+    import shutil
+    from probe import USER_DATA
+    p = Probe("odprobe")
+    scene = SCENES / case
+    events, results = scene / "events_od.txt", scene / "results_od.txt"
+    config = USER_DATA / f"client_config_{slot_name('odmenu')}.toml"
+    reports = USER_DATA / slot_name("odmenureport")
+    config.unlink(missing_ok=True)
+    shutil.rmtree(reports, ignore_errors=True)
+    old_env = os.environ.get("ROBUST_CONFIG_FILE")
+    os.environ["ROBUST_CONFIG_FILE"] = config.name
+    fails = []
+
+    def wait_for(get, what, timeout=5):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            got = get()
+            if got:
+                return got
+            time.sleep(0.05)
+        fails.append(f"{case}: {what}")
+        return None
+
+    def verb(name, done, *args):
+        events.unlink(missing_ok=True)
+        p.command(" ".join([name, *map(str, args)]))
+        return wait_for(lambda: events.exists() and done in events.read_text("utf-8", "replace"), f"no '{done}'")
+
+    def got_menu():
+        results.unlink(missing_ok=True)
+        verb("getmenu", "got menu")
+        return dict(l.split("\t", 1) for l in results.read_text("utf-8").splitlines() if "\t" in l) \
+            if results.exists() else {}
+
+    def bar():
+        r = p.send("menubar")
+        return r["shown"], {m["title"]: m["entries"] for m in r["menus"]}
+
+    def start(*defines):
+        odh("stop", "scene")
+        odh("scene", case, 480, 360, "--od-only", "--wait", 0, *defines)
+        p.wait_ready()
+        wait_for(lambda: events.exists() and "login" in events.read_text("utf-8", "replace"), "no login")
+
+    try:
+        start()
+        shown, menus = bar()
+        od = menus.get("OpenDream", [])
+        want = ["Report a bug...", "Reconnect", "-", "VSync", "Volume>", "Bug reports>", "Debug>"]
+        if not shown or list(menus) != ["File", "OpenDream"] or \
+                [e.replace(" ☑", "") for e in od if not e.startswith("  ")] != want:
+            fails.append(f"{case}: menu bar shown={shown} {menus}, want File then OpenDream with {want}")
+        if menus.get("File") != ["Quit", "Take screenshot"]:
+            fails.append(f"{case}: File {menus.get('File')}: the skin's opendream_screenshot must be used, no copy")
+        if "  Copy the files to the clipboard ☑" not in od or "  Add the last chat lines" not in od:
+            fails.append(f"{case}: bug report options as the defaults: {od}")
+        if "Report a bug..." in p.send("sysmenu")["items"]:
+            fails.append(f"{case}: Report a bug... still in the title bar menu")
+
+        m = got_menu()
+        for key, want_value in (("bugreport.name", "Report a bug..."), ("bugreport.type", "MENU"),
+                                ("vsync.can-check", "true"), ("clipboard.is-checked", "true"),
+                                ("chat.is-checked", "false"), ("screenshot.name", "Take screenshot")):
+            if m.get(key) != want_value:
+                fails.append(f"{case}: winget {key} gave {m.get(key)!r}, want {want_value!r}")
+        listed = m.get("list", "")
+        if not all(f"menu.{i}.name" in listed for i in ("opendream", "opendream_bugreport", "opendream_volume_50")) \
+                or listed.count("opendream_screenshot") != 1:
+            fails.append(f"{case}: winget menu.* lists {listed[:400]}")
+
+        # The game changes entries; the user picks one
+        verb("setmenu", "set menu")
+        p.send("menupress", "opendream_bugreport_clipboard")
+        shown, menus = bar()
+        od = menus.get("OpenDream", [])
+        top = [e.replace(" ☑", "") for e in od if not e.startswith("  ")]
+        if top[:3] != ["VSync", "Report a bug...", "(off) Join again"] or "Debug>" in top:
+            fails.append(f"{case}: after the game's winset: {top}, want VSync first, Reconnect renamed and off, no Debug")
+        if "  Add the last chat lines ☑" not in od or "  Copy the files to the clipboard" not in od:
+            fails.append(f"{case}: check marks after the game's and the user's change: {od}")
+        if p.winget("opendream_bugreport_clipboard", "is-checked") != "false":
+            fails.append(f"{case}: the user's pick did not clear the check mark")
+
+        # The game removes the report entry: the key still makes a report
+        p.set_cvar("opendream.bug_report_test", "true")
+        p.set_cvar("opendream.bug_report_dir", slot_name("odmenureport"))
+        verb("hidebugreport", "hid bugreport")
+        if "Report a bug..." in str(bar()[1]):
+            fails.append(f"{case}: the removed entry is still in the bar")
+        made = p.send("bugreports")["made"]
+        p.send("keycombo", "F12", "ctrl", "shift")
+        wait_for(lambda: p.send("bugreports")["made"] > made, "Ctrl+Shift+F12 made no report with the entry removed")
+
+        # MISC-47: tg's Toggle Fullscreen, then TGMC's
+        for on in (1, 0):
+            verb("fs_tg", f"fs_tg {on}", on)
+            fs = p.send("fullscreen")
+            if fs["fullscreen"] != bool(on) or fs["windowmode"] != 0 or not bar()[0]:
+                fails.append(f"{case}: tg fullscreen {on}: client {fs}, menu bar {bar()[0]}")
+        if p.winget("mainwindow", "is-fullscreen") != "false":
+            fails.append(f"{case}: winget is-fullscreen after off: {p.winget('mainwindow', 'is-fullscreen')}")
+        verb("fs_tgmc", "fs_tgmc 1", 1)
+        if not p.send("fullscreen")["fullscreen"] or bar()[0]:
+            fails.append(f"{case}: TGMC fullscreen: {p.send('fullscreen')}, menu bar shown {bar()[0]} (menu= hides it)")
+        verb("fs_tgmc", "fs_tgmc 0", 0)
+        verb("menuback", "menu back")
+        if p.send("fullscreen")["fullscreen"] or not bar()[0]:
+            fails.append(f"{case}: TGMC fullscreen off and menu=menu: {p.send('fullscreen')}, bar {bar()[0]}")
+
+        # Restart, with a skin with no menu: no bar; the entries in opendream_menu; the user's pick kept, the game's not
+        start("-D", "NOMENU")
+        if bar()[0]:
+            fails.append(f"{case}: a menu bar with a skin that has no menu: {bar()}")
+        m = got_menu()
+        if "opendream_menu" not in m.get("menus", "").split(";") or \
+                "opendream_menu.opendream_reconnect.name=Reconnect" not in m.get("listhidden", ""):
+            fails.append(f"{case}: no menu: menus {m.get('menus')!r}, opendream_menu.* {m.get('listhidden', '')[:300]}")
+        if m.get("clipboard.is-checked") != "false" or m.get("chat.is-checked") != "false":
+            fails.append(f"{case}: after a restart: clipboard {m.get('clipboard.is-checked')} (the user's pick, want "
+                         f"false), chat {m.get('chat.is-checked')} (the game's, for the session: want false)")
+        if not config.exists() or "bug_report_clipboard = false" not in config.read_text("utf-8"):
+            fails.append(f"{case}: the test config file {config.name} does not have the user's pick")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        if old_env is None:
+            os.environ.pop("ROBUST_CONFIG_FILE", None)
+        else:
+            os.environ["ROBUST_CONFIG_FILE"] = old_env
+        odh("stop", "scene")  # the next case gets a client with the user's config again
+        config.unlink(missing_ok=True)
+        shutil.rmtree(reports, ignore_errors=True)
     return fails
 
 
@@ -7333,7 +7477,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar,
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
-         "coldglide": run_coldglide, "agentswap": run_agentswap, "madeicon": run_madeicon, "netstorm": run_netstorm, "stormdraw": run_stormdraw, "busycrowd": run_busycrowd, "rejoin": run_rejoin, "screendel": run_screendel, "bugreport": run_bugreport,
+         "coldglide": run_coldglide, "agentswap": run_agentswap, "madeicon": run_madeicon, "netstorm": run_netstorm, "stormdraw": run_stormdraw, "busycrowd": run_busycrowd, "rejoin": run_rejoin, "screendel": run_screendel, "bugreport": run_bugreport, "odmenu": run_odmenu,
          "clientlog": run_clientlog, "mobdraw": run_mobdraw, "fontface": run_fontface, "boldtext": run_boldtext, "mapzoom": run_mapzoom, "playonce": run_playonce, "mirage": run_mirage, "kingbeam": run_kingbeam}
 
 

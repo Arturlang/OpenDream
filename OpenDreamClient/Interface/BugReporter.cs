@@ -21,7 +21,7 @@ namespace OpenDreamClient.Interface;
 /// <summary>
 /// In-game bug report: a screenshot of the main window and the client state go into a new folder under the user
 /// data, then the GitHub new-issue page opens in the browser with the title and a short body in the URL.
-/// Ways in: the .bugreport command, Ctrl+Shift+F12, "Report a bug..." in the main window's title bar menu (Windows).
+/// Ways in: the .bugreport command, Ctrl+Shift+F12, "Report a bug..." in the OpenDream menu (OpenDreamMenu).
 /// No token and no GitHub call: the reporter sends the issue in the browser.
 /// </summary>
 public sealed class BugReporter {
@@ -64,8 +64,6 @@ public sealed class BugReporter {
         };
 
         IoCManager.Resolve<IInputManager>().FirstChanceOnKeyEvent += OnKeyEvent;
-        if (!_clyde.MainWindow.AddSystemMenuItem(MenuText, () => Run(string.Empty, false)))
-            _sawmill.Debug("No title bar menu on this OS: use .bugreport or Ctrl+Shift+F12");
     }
 
     /// <summary>

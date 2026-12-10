@@ -1,0 +1,268 @@
+using OpenDreamShared;
+using OpenDreamShared.Interface.Descriptors;
+using OpenDreamShared.Interface.DMF;
+using Robust.Shared.Configuration;
+using Robust.Shared.Serialization.Manager;
+using Robust.Shared.Serialization.Markdown.Mapping;
+
+namespace OpenDreamClient.Interface;
+
+/// <summary>
+/// The "OpenDream" menu: the client's own commands and options, in every game. Its parts are normal menu elements
+/// with fixed ids ("opendream", "opendream_..."): a game can winget and winset them (name, is-checked, is-disabled,
+/// index, parent=none), and a skin element with one of these ids is used in place of the client's copy.
+/// It goes in the main window's menu. A main window with no menu gets no bar (BYOND shows none there): the parts go
+/// in menu "opendream_menu", which a game can show with winset(mainwindow, "menu=opendream_menu").
+/// The user's own picks are saved (cvars, the client config); a change by the game or a page is for this session.
+/// To add an entry: one Add... call in Register().
+/// </summary>
+public sealed class OpenDreamMenu {
+    public const string MenuId = "opendream_menu";
+    public const string TopId = "opendream";
+    private const string Command = ".opendream";
+
+    private abstract class Entry(string id, string name, string parent) {
+        public readonly string Id = id, Name = name, Parent = parent;
+    }
+
+    private sealed class CommandEntry(string id, string name, string parent, string command) : Entry(id, name, parent) {
+        public readonly string Command = command;
+    }
+
+    /// <summary>An option: its value as an object, to put the user's value back while the config is saved</summary>
+    private abstract class OptionEntry(string id, string name, string parent, Func<object> value, Action<object> setValue) : Entry(id, name, parent) {
+        public readonly Func<object> Value = value;
+        public readonly Action<object> SetValue = setValue;
+
+        /// <summary>Entries with the same key are one option (a choice's entries: its submenu)</summary>
+        public abstract string Key { get; }
+    }
+
+    private sealed class ToggleEntry(string id, string name, string parent, Func<bool> get, Action<bool> set)
+        : OptionEntry(id, name, parent, () => get(), v => set((bool)v)) {
+        public readonly Func<bool> Get = get;
+        public readonly Action<bool> Set = set;
+        public override string Key => Id;
+    }
+
+    private sealed class ChoiceEntry(string id, string name, string parent, Func<bool> isSelected, Action select, Func<object> value, Action<object> setValue)
+        : OptionEntry(id, name, parent, value, setValue) {
+        public readonly Func<bool> IsSelected = isSelected;
+        public readonly Action Select = select;
+        public override string Key => Parent;
+    }
+
+    private sealed class SubmenuEntry(string id, string name, string parent) : Entry(id, name, parent);
+
+    private readonly DreamInterfaceManager _manager;
+    private readonly IConfigurationManager _cfg;
+    private readonly ISerializationManager _serialization;
+    private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.menu");
+    private readonly List<Entry> _entries = new();
+    private readonly Dictionary<string, Entry> _byId = new();
+
+    internal OpenDreamMenu(DreamInterfaceManager manager) {
+        _manager = manager;
+        _cfg = IoCManager.Resolve<IConfigurationManager>();
+        _serialization = IoCManager.Resolve<ISerializationManager>();
+        Register();
+    }
+
+    private void Register() {
+        AddSubmenu(TopId, "OpenDream", string.Empty);
+        AddCommand("opendream_bugreport", BugReporter.MenuText, ".bugreport");
+        AddCommand("opendream_reconnect", "Reconnect", ".reconnect");
+        AddCommand("opendream_screenshot", "Screenshot...", ".screenshot");
+        AddSeparator("opendream_sep1");
+        AddToggle("opendream_vsync", "VSync", Robust.Shared.CVars.DisplayVSync);
+        AddChoice("opendream_volume", "Volume", Robust.Shared.CVars.AudioMasterVolume, TopId,
+            ("opendream_volume_100", "100%", 1f), ("opendream_volume_75", "75%", 0.75f),
+            ("opendream_volume_50", "50%", 0.5f), ("opendream_volume_25", "25%", 0.25f),
+            ("opendream_volume_0", "Mute", 0f));
+        AddSubmenu("opendream_bugreports", "Bug reports");
+        AddToggle("opendream_bugreport_chat", "Add the last chat lines", OpenDreamCVars.BugReportOutputLines, "opendream_bugreports");
+        AddToggle("opendream_bugreport_clipboard", "Copy the files to the clipboard", OpenDreamCVars.BugReportClipboard, "opendream_bugreports");
+        // Debug views are for this session only (their cvars are not saved)
+        AddSubmenu("opendream_debug", "Debug");
+        AddToggle("opendream_debug_renderperf", "Log frame times", OpenDreamCVars.DebugRenderPerf, "opendream_debug");
+        AddToggle("opendream_debug_census", "Log entity census", OpenDreamCVars.DebugCensus, "opendream_debug");
+        AddToggle("opendream_debug_mousemap", "Log mouse map", OpenDreamCVars.DebugMouseMap, "opendream_debug");
+        AddToggle("opendream_debug_contextmenu", "Debug entries in right-click menu", OpenDreamCVars.DebugContextMenu, "opendream_debug");
+    }
+
+    private void Add(Entry entry) {
+        if (!_byId.TryAdd(entry.Id, entry))
+            throw new ArgumentException($"OpenDream menu id {entry.Id} is used twice");
+        _entries.Add(entry);
+    }
+
+    public void AddCommand(string id, string name, string command, string parent = TopId) {
+        Add(new CommandEntry(id, name, parent, command));
+    }
+
+    public void AddSeparator(string id, string parent = TopId) {
+        Add(new SubmenuEntry(id, string.Empty, parent));
+    }
+
+    public void AddSubmenu(string id, string name, string parent = TopId) {
+        Add(new SubmenuEntry(id, name, parent));
+    }
+
+    /// <summary>A check mark entry</summary>
+    public void AddToggle(string id, string name, Func<bool> get, Action<bool> set, string parent = TopId) {
+        Add(new ToggleEntry(id, name, parent, get, set));
+    }
+
+    /// <summary>A check mark entry for a bool cvar</summary>
+    public void AddToggle(string id, string name, CVarDef<bool> cvar, string parent = TopId) {
+        AddToggle(id, name, () => _cfg.GetCVar(cvar), value => _cfg.SetCVar(cvar, value), parent);
+        _cfg.OnValueChanged(cvar, _ => SyncMarks());
+    }
+
+    /// <summary>A submenu with one entry (id, name, value) for each value of the cvar; the one in use is checked</summary>
+    public void AddChoice<T>(string id, string name, CVarDef<T> cvar, string parent, params (string Id, string Name, T Value)[] choices) where T : notnull {
+        AddSubmenu(id, name, parent);
+        foreach (var (choiceId, choiceName, value) in choices)
+            Add(new ChoiceEntry(choiceId, choiceName, id, () => Equals(_cfg.GetCVar(cvar), value), () => _cfg.SetCVar(cvar, value),
+                () => _cfg.GetCVar(cvar), v => _cfg.SetCVar(cvar, (T)v)));
+        _cfg.OnValueChanged(cvar, _ => SyncMarks());
+    }
+
+    /// <summary>The command a skin's own copy of an entry runs when it has none</summary>
+    public string? DefaultCommand(string id) {
+        return _byId.GetValueOrDefault(id) switch {
+            CommandEntry c => c.Command,
+            OptionEntry => $"{Command} {id}",
+            _ => null
+        };
+    }
+
+    private static bool InMenus(DreamInterfaceManager manager, string id) {
+        foreach (var menu in manager.Menus.Values) {
+            if (menu.MenuElementsById.ContainsKey(id))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>After a skin loads: the entries the skin does not have go in the main window's menu</summary>
+    internal void Attach() {
+        var menuId = _manager.DefaultWindow?.WindowDescriptor.Menu.Value;
+        if (string.IsNullOrEmpty(menuId) || !_manager.Menus.TryGetValue(menuId, out var menu))
+            menu = _manager.GetOrMakeMenu(MenuId);
+
+        foreach (var entry in _entries) {
+            if (InMenus(_manager, entry.Id))
+                continue;
+
+            var attributes = new MappingDataNode {
+                { "id", entry.Id },
+                { "name", entry.Name }
+            };
+            if (entry.Parent.Length > 0)
+                attributes.Add("category", entry.Parent);
+            if (DefaultCommand(entry.Id) is { } command)
+                attributes.Add("command", command);
+            if (entry is OptionEntry)
+                attributes.Add("can-check", "true");
+            if (entry is ChoiceEntry)
+                attributes.Add("group", entry.Parent);
+
+            menu.AddChild(menu.ElementDescriptor.CreateChildDescriptor(_serialization, attributes)!);
+        }
+
+        SyncMarks();
+    }
+
+    /// <summary>.opendream ID: the user (or, for this session only, the game) picks an option entry</summary>
+    internal void Run(string id, bool fromServer) {
+        if (_byId.GetValueOrDefault(id) is not OptionEntry option) {
+            _sawmill.Warning($"{Command}: no option \"{id}\"");
+            return;
+        }
+
+        if (fromServer)
+            NoteGameChange(option);
+        else
+            _userValues.Remove(option.Key);
+
+        if (option is ToggleEntry toggle)
+            toggle.Set(!toggle.Get());
+        else if (option is ChoiceEntry choice)
+            choice.Select();
+
+        if (!fromServer)
+            Save();
+        SyncMarks();
+    }
+
+    /// <summary>A winset of an entry: a check mark the game sets changes the option, for this session</summary>
+    internal void ElementChanged(InterfaceMenu.MenuElement element) {
+        var isChecked = element.MenuElementDescriptor.IsChecked.Value;
+        switch (_byId.GetValueOrDefault(element.Id.AsRaw())) {
+            case ToggleEntry toggle when toggle.Get() != isChecked:
+                NoteGameChange(toggle);
+                toggle.Set(isChecked);
+                break;
+            case ChoiceEntry choice when isChecked && !choice.IsSelected():
+                NoteGameChange(choice);
+                choice.Select();
+                break;
+            default:
+                return;
+        }
+
+        SyncMarks();
+    }
+
+    /// <summary>The user's value of each option the game changed (by key)</summary>
+    private readonly Dictionary<string, (OptionEntry Option, object Value)> _userValues = new();
+
+    private void NoteGameChange(OptionEntry option) {
+        _userValues.TryAdd(option.Key, (option, option.Value()));
+    }
+
+    /// <summary>The client config, with the user's values of the options the game changed</summary>
+    private void Save() {
+        var now = new List<(OptionEntry, object)>();
+        foreach (var (option, userValue) in _userValues.Values) {
+            var value = option.Value();
+            if (Equals(value, userValue))
+                continue;
+
+            now.Add((option, value));
+            option.SetValue(userValue);
+        }
+
+        _cfg.SaveToFile();
+        foreach (var (option, value) in now)
+            option.SetValue(value);
+    }
+
+    /// <summary>Check marks as the options are</summary>
+    private void SyncMarks() {
+        var changed = new HashSet<InterfaceMenu>();
+        foreach (var menu in _manager.Menus.Values) {
+            foreach (var entry in _entries) {
+                bool value;
+                if (entry is ToggleEntry toggle)
+                    value = toggle.Get();
+                else if (entry is ChoiceEntry choice)
+                    value = choice.IsSelected();
+                else
+                    continue;
+
+                if (!menu.MenuElementsById.TryGetValue(entry.Id, out var element) ||
+                    element.MenuElementDescriptor.IsChecked.Value == value)
+                    continue;
+
+                element.MenuElementDescriptor.IsChecked = new DMFPropertyBool(value);
+                changed.Add(menu);
+            }
+        }
+
+        foreach (var menu in changed)
+            menu.CreateMenu();
+    }
+}
