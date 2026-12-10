@@ -16,8 +16,20 @@ public sealed class DreamObjectMatrix(DreamObjectDefinition objectDefinition) : 
 
     private DreamValue _aInner, _bInner, _cInner, _dInner, _eInner, _fInner;
 
+    // True when a DM type overrides New(): then the args are used where its New() calls ..(), as BYOND does
+    private bool _argsInNew;
+
+    public override bool ShouldCallNew => _argsInNew;
+
     public override void Initialize(DreamProcArguments args) {
-        if (args.Count == 0) {
+        _argsInNew = ObjectDefinition.TreeEntry != ObjectTree.Matrix && ObjectDefinition.GetProc("New") is DMProc { IsNullProc: false };
+        SetFromArguments(_argsInNew ? ReadOnlySpan<DreamValue>.Empty : args.Values);
+        base.Initialize(args);
+    }
+
+    /// <summary>Sets the matrix from the args of new /matrix(...) or of /matrix/New()</summary>
+    public void SetFromArguments(ReadOnlySpan<DreamValue> args) {
+        if (args.Length == 0) {
             A = 1f;
             B = 0f;
             C = 0f;
@@ -25,7 +37,7 @@ public sealed class DreamObjectMatrix(DreamObjectDefinition objectDefinition) : 
             E = 1f;
             F = 0f;
         } else {
-            DreamValue copyMatrixOrA = args.GetArgument(0);
+            DreamValue copyMatrixOrA = args[0];
             if (copyMatrixOrA.TryGetValueAsDreamObject<DreamObjectMatrix>(out var matrixToCopy)) {
                 A = matrixToCopy.A;
                 B = matrixToCopy.B;
@@ -34,11 +46,11 @@ public sealed class DreamObjectMatrix(DreamObjectDefinition objectDefinition) : 
                 E = matrixToCopy.E;
                 F = matrixToCopy.F;
             } else {
-                DreamValue b = args.GetArgument(1);
-                DreamValue c = args.GetArgument(2);
-                DreamValue d = args.GetArgument(3);
-                DreamValue e = args.GetArgument(4);
-                DreamValue f = args.GetArgument(5);
+                DreamValue b = args.Length > 1 ? args[1] : DreamValue.Null;
+                DreamValue c = args.Length > 2 ? args[2] : DreamValue.Null;
+                DreamValue d = args.Length > 3 ? args[3] : DreamValue.Null;
+                DreamValue e = args.Length > 4 ? args[4] : DreamValue.Null;
+                DreamValue f = args.Length > 5 ? args[5] : DreamValue.Null;
                 try { // BYOND runtimes if args are of the wrong type
                     A = copyMatrixOrA.MustGetValueAsFloat();
                     B = b.MustGetValueAsFloat();
@@ -51,8 +63,6 @@ public sealed class DreamObjectMatrix(DreamObjectDefinition objectDefinition) : 
                 }
             }
         }
-
-        base.Initialize(args);
     }
 
     protected override bool TryGetVar(string varName, out DreamValue value) {
