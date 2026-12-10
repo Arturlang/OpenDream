@@ -47,12 +47,16 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     /// <summary>The plane has nothing to show: it is not drawn, and the map under it stays as it is</summary>
     public bool SkippedEmpty { get; private set; }
 
+    /// <summary>The icons went straight into the master's render target (test probe)</summary>
+    public bool DrewDirect { get; private set; }
+
     public void Clear() {
         Master = null;
         Sprites.Clear();
         _temporaryRenderTarget = null;
         Drawn = false;
         SkippedEmpty = false;
+        DrewDirect = false;
     }
 
     /// <summary>
@@ -153,6 +157,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
 
         // A master that copies the plane unchanged: the icons go straight into its render target, with no margin
         var direct = DrawsDirect();
+        DrewDirect = direct;
         if (direct)
             DreamViewOverlay.PerfDirectPlanes++;
         var target = direct ? _temporaryRenderTarget! : mainRenderTarget;

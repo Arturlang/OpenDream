@@ -1,0 +1,3 @@
+// TG-43: a multi-z hole as /tg/ draws it
+#include "skin.dmf"
+#include "scene.dm"

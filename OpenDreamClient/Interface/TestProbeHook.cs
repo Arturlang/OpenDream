@@ -633,6 +633,8 @@ internal static class TestProbeHook {
                             ["icon_updates"] = DreamIcon.IconUpdates, ["overlay_icons_made"] = DreamIcon.OverlayIconsMade,
                             ["kt_lists"] = RendererMetaData.GroupListsMade, ["hold_keys"] = DreamViewOverlay.HoldKeysMade,
                             ["kt_draws"] = DreamViewOverlay.KeepTogetherDraws, ["maptext_draws"] = DreamViewOverlay.MaptextDraws,
+                            ["vis_turfs"] = DreamViewOverlay.VisTurfsDrawn, ["vis_turf_lists_made"] = DreamViewOverlay.VisTurfListsMade,
+                            ["planes_made"] = DreamViewOverlay.PlanesMade,
                             ["visibility_bounds"] = DMISpriteSystem.VisibilityBounds, ["place_spans"] = DreamViewOverlay.PlaceSpans, ["place_reorders"] = DreamViewOverlay.PlaceReorders, ["place_rows"] = DreamViewOverlay.PlaceRows, ["place_pairs"] = DreamViewOverlay.PlacePairs, ["place_windows"] = DreamViewOverlay.PlaceWindows, ["place_bigs"] = DreamViewOverlay.PlaceBigs, ["place_queries"] = DreamViewOverlay.PlaceQueries, ["place_calls"] = DreamViewOverlay.PlaceCalls, ["place_sprites"] = DreamViewOverlay.PlaceSprites,
                             ["resource_callbacks"] = IoCManager.Resolve<OpenDreamClient.Resources.IDreamResourceManager>().CountUpdateCallbacks(),
                             ["view_overlays"] = CountViewOverlays(),
@@ -679,6 +681,26 @@ internal static class TestProbeHook {
                         if (parts.Length > 2 && parts[2] == "resetcost")
                             perf.ProbeResetCost();
                         Write(resources, root, id, perf.ProbeInfo());
+                        break;
+                    }
+                    case "holdmiss": {
+                        // holdmiss on|off|get: count why map frames were not held (first changed sprite key)
+                        if (parts.Length > 2 && parts[2] != "get") {
+                            DreamViewOverlay.HoldMissWanted = parts[2] == "on";
+                            DreamViewOverlay.HoldMisses.Clear();
+                        }
+
+                        var misses = new Dictionary<string, object?>();
+                        foreach (var (key, value) in DreamViewOverlay.HoldMisses)
+                            misses[key] = value;
+                        Write(resources, root, id, misses);
+                        break;
+                    }
+                    case "planestats": {
+                        // planestats on|off|get: the planes of the last drawn map frame
+                        if (parts.Length > 2 && parts[2] != "get")
+                            DreamViewOverlay.PlaneStatsWanted = parts[2] == "on";
+                        Write(resources, root, id, new() { ["planes"] = DreamViewOverlay.PlaneStats.ConvertAll(s => (object?)s) });
                         break;
                     }
                     case "particles": {
