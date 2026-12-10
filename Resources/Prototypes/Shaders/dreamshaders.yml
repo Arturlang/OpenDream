@@ -65,6 +65,11 @@
   path: "/Shaders/griderase.swsl"
 
 - type: shader
+  id: grid_erase_shape
+  kind: source
+  path: "/Shaders/griderase_shape.swsl"
+
+- type: shader
   id: blend_multiply
   kind: source
   path: "/Shaders/blendmultiply.swsl"
