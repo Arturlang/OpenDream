@@ -920,6 +920,17 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             _webView.GrabKeyboardFocus();
     }
 
+    // Read the live keyboard focus, not the last winset. /tg/'s Tab macro toggles with
+    // "browseroutput.focus=true ? map.focus=true : browseroutput.focus=true".
+    public override bool TryGetProperty(string property, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IDMFProperty? value) {
+        if (property == "focus") {
+            value = new DMFPropertyBool(_webView is { Disposed: false } view && view.HasKeyboardFocus());
+            return true;
+        }
+
+        return base.TryGetProperty(property, out value);
+    }
+
     protected override void UpdateElementDescriptor() {
         base.UpdateElementDescriptor();
 

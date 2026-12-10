@@ -1,0 +1,46 @@
+macro "default"
+	elem "shiftdown"
+		name = "SHIFT"
+		command = ".winset :map.right-click=false"
+window "mainwindow"
+	elem "mainwindow"
+		type = MAIN
+		pos = 0,0
+		size = 640x480
+		is-default = true
+		macro = "default"
+	elem "map"
+		type = MAP
+		pos = 0,0
+		size = 640x300
+		anchor1 = 0,0
+		anchor2 = 100,62
+		is-default = true
+	elem "outchild"
+		type = CHILD
+		pos = 0,300
+		size = 640x150
+		anchor1 = 0,62
+		anchor2 = 100,94
+		left = "output_browser"
+		is-vert = false
+		show-splitter = false
+	elem "input"
+		type = INPUT
+		pos = 0,450
+		size = 640x30
+		anchor1 = 0,94
+		anchor2 = 100,100
+		is-default = true
+window "output_browser"
+	elem "output_browser"
+		type = MAIN
+		pos = 0,0
+		size = 640x150
+		is-pane = true
+	elem "browseroutput"
+		type = BROWSER
+		pos = 0,0
+		size = 640x150
+		anchor1 = 0,0
+		anchor2 = 100,100
