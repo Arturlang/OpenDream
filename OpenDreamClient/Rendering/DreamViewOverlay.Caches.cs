@@ -59,7 +59,7 @@ internal sealed partial class DreamViewOverlay {
 
     /// <summary>
     /// The cache entry of the group and the keys of its members now (in _groupKeys), or null when the group changes by
-    /// itself (particles, a flick) or shows another render target.
+    /// itself (particles, a flick) or shows a render target whose content is not known.
     /// </summary>
     private GroupTexture? GetGroupTexture(RendererMetaData main, List<RendererMetaData> items) {
         if (_keepTogetherDepth > 0 || main.MainIcon is not { } mainIcon)
@@ -67,43 +67,10 @@ internal sealed partial class DreamViewOverlay {
 
         _groupKeys.Clear();
         foreach (var item in items) {
-            if (item.Particles != null || item.Flick != null || item.HasRenderSource)
-                return null;
-
-            var icon = item.MainIcon;
-            if (icon?.Appearance is { } look) {
-                foreach (var filter in look.Filters) {
-                    if (FilterRenderSource(filter) != null)
-                        return null;
-                }
-            }
-
-            var isMain = item == main;
             // The main icon is drawn with no colour, transform, filters or blend: those go on the group texture. Its
             // look is not compared: overlays apart from the group (fire, light) change it and not the group.
-            _groupKeys.Add(new SpriteKey {
-                Appearance = isMain ? null : icon?.Appearance,
-                Dmi = icon?.DMI,
-                Frame = icon?.AnimationFrame ?? 0,
-                IconState = icon?.IconState,
-                Dir = icon?.Direction ?? default,
-                Position = item.Position - main.Position,
-                Plane = item.Plane,
-                Layer = item.Layer,
-                NoFilters = isMain || item.NoFilters,
-                Color = isMain ? Color.White : item.ColorToApply,
-                Matrix = item.ColorMatrixToApply,
-                Alpha = isMain ? 1f : item.AlphaToApply,
-                Transform = isMain ? Matrix3x2.Identity : item.TransformToApply,
-                GridToView = isMain ? null : item.GridToView,
-                Maptext = item.Maptext,
-                MaptextSize = item.MaptextSize,
-                Flags = item.AppearanceFlags,
-                Blend = isMain ? BlendMode.Default : item.BlendMode,
-                RepeatX = item.RepeatX,
-                RepeatY = item.RepeatY,
-                Moving = icon?.ShowsMovementState ?? false
-            });
+            if (!TryAddKey(_groupKeys, item, main, item == main))
+                return null;
         }
 
         if (!_groupCache.TryGetValue(mainIcon, out var cache)) {
@@ -115,17 +82,133 @@ internal sealed partial class DreamViewOverlay {
         return cache;
     }
 
-    private bool SameGroupKeys(List<SpriteKey> keys) {
-        if (keys.Count != _groupKeys.Count)
+    /// <summary>
+    /// Adds what the sprite draws, its place from the origin sprite's; false when it changes by itself (particles, a
+    /// flick) or shows a render target whose content is not known to stay the same.
+    /// </summary>
+    private bool TryAddKey(List<SpriteKey> keys, RendererMetaData item, RendererMetaData origin, bool bare, bool byLook = true) {
+        if (item.Particles != null || item.Flick != null)
             return false;
 
-        for (var i = 0; i < keys.Count; i++) {
-            if (!keys[i].Same(_groupKeys[i]))
+        var sources = 0;
+        if (item.HasRenderSource) {
+            if (SourceVersion(item.RenderSource!) is not { } version)
+                return false;
+
+            sources = version;
+        }
+
+        var icon = item.MainIcon;
+        if (icon?.Appearance is { } look && !(bare || item.NoFilters)) {
+            foreach (var filter in look.Filters) {
+                if (FilterRenderSource(filter) is not { } filterSource)
+                    continue;
+                if (SourceVersion(filterSource) is not { } version)
+                    return false;
+
+                sources = HashCode.Combine(sources, version);
+            }
+        }
+
+        keys.Add(new SpriteKey {
+            Appearance = bare || !byLook ? null : icon?.Appearance,
+            Filters = byLook || bare || item.NoFilters ? null : icon?.Appearance?.Filters,
+            Dmi = icon?.DMI,
+            Frame = icon?.AnimationFrame ?? 0,
+            IconState = icon?.IconState,
+            Dir = icon?.Direction ?? default,
+            Position = item.Position - origin.Position,
+            Plane = item.Plane,
+            Layer = item.Layer,
+            NoFilters = bare || item.NoFilters,
+            Color = bare ? Color.White : item.ColorToApply,
+            Matrix = item.ColorMatrixToApply,
+            Alpha = bare ? 1f : item.AlphaToApply,
+            Transform = bare ? Matrix3x2.Identity : item.TransformToApply,
+            GridToView = bare ? null : item.GridToView,
+            RenderSource = item.RenderSource,
+            Maptext = item.Maptext,
+            MaptextSize = item.MaptextSize,
+            Flags = item.AppearanceFlags,
+            Blend = bare ? BlendMode.Default : item.BlendMode,
+            RepeatX = item.RepeatX,
+            RepeatY = item.RepeatY,
+            Moving = icon?.ShowsMovementState ?? false,
+            Sources = sources
+        });
+        return true;
+    }
+
+    /// <summary>What was drawn into a render target this frame and the last frame</summary>
+    private sealed class TargetContent {
+        public List<SpriteKey> Last = new(), Now = new();
+        public int Version;
+        public bool Volatile, Settled;
+        public uint Frame;
+    }
+
+    private readonly Dictionary<string, TargetContent> _targetContent = new();
+    private readonly List<string> _oldTargets = new();
+    private int _targetVersions;
+
+    /// <summary>A sprite is drawn into its render target: note what it draws (tg's eyelids are read by each human)</summary>
+    private void NoteTargetContent(RendererMetaData sprite) {
+        if (!_targetContent.TryGetValue(sprite.RenderTarget!, out var content)) {
+            content = new TargetContent { Version = ++_targetVersions };
+            _targetContent.Add(sprite.RenderTarget!, content);
+        }
+
+        if (content.Frame != _cacheFrame) {
+            content.Frame = _cacheFrame;
+            content.Now.Clear();
+            content.Volatile = false;
+            content.Settled = false;
+        }
+
+        // Drawn into after a group read it this frame: not known
+        if (content.Settled)
+            content.Volatile = true;
+        if (content.Volatile)
+            return;
+
+        // Itself as drawn there (its colour and transform too), and its group. By what is drawn, not by look: tg's
+        // eyelids loop an animate(), and an animated look is new each frame.
+        content.Volatile = !TryAddKey(content.Now, sprite, sprite, false, byLook: false);
+        if (sprite.KeepTogetherGroup != null) {
+            foreach (var member in sprite.KeepTogetherGroup)
+                content.Volatile |= !content.Volatile && !TryAddKey(content.Now, member, sprite, false, byLook: false);
+        }
+    }
+
+    /// <summary>A number that changes when the content of the render target drawn this frame changes, or null</summary>
+    private int? SourceVersion(string target) {
+        if (!_targetContent.TryGetValue(target, out var content) || content.Frame != _cacheFrame || content.Volatile)
+            return null;
+
+        if (!content.Settled) {
+            content.Settled = true;
+            if (!SameKeyLists(content.Now, content.Last))
+                content.Version = ++_targetVersions;
+            (content.Last, content.Now) = (content.Now, content.Last);
+            content.Now.Clear();
+        }
+
+        return content.Version;
+    }
+
+    private static bool SameKeyLists(List<SpriteKey> a, List<SpriteKey> b) {
+        if (a.Count != b.Count)
+            return false;
+
+        for (var i = 0; i < a.Count; i++) {
+            if (!a[i].Same(b[i]))
                 return false;
         }
 
         return true;
     }
+
+    private bool SameGroupKeys(List<SpriteKey> keys) => SameKeyLists(keys, _groupKeys);
 
     /// <summary>End of a drawn map frame: textures unused for 2 s (at 60 fps) go back to the pool</summary>
     private void EndFrameCaches() {
@@ -144,6 +227,15 @@ internal sealed partial class DreamViewOverlay {
         }
 
         _oldGroups.Clear();
+
+        foreach (var (target, content) in _targetContent) {
+            if (_cacheFrame - content.Frame > 120)
+                _oldTargets.Add(target);
+        }
+
+        foreach (var target in _oldTargets)
+            _targetContent.Remove(target);
+        _oldTargets.Clear();
 
         foreach (var (key, entry) in _maptextCache) {
             if (_cacheFrame - entry.LastUsed > 120)
