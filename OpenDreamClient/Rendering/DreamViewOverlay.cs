@@ -3005,7 +3005,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     /// <summary>The tiles of a grid on another level's map (a shuttle), in rows, and its frame</summary>
     private sealed class GridFootprint {
-        public EntityUid Uid;
         public Matrix3x2 ToView;
         public Matrix3x2 FromView;
         public readonly HashSet<Vector2i> Tiles = new();
@@ -3116,7 +3115,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
             _footprints.Add(new GridFootprint());
 
         var footprint = _footprints[_footprintCount++];
-        footprint.Uid = uid;
         footprint.ToView = toView;
         footprint.FromView = fromView;
         footprint.Tiles.Clear();
