@@ -10,7 +10,7 @@ shuttlefly: scenes/shuttlefly, a /datum/od_grid flown by set_input. A set flight
     of the flight model (OpenDreamRuntime/Map/GridFlight.cs) gives; on board the host's beacons are where that pose
     puts them; the ship hides host atoms on a higher plane under it, on board and from outside; key to pixel of a turn.
 """
-import math, time
+import math, sys, time
 from pathlib import Path
 
 from PIL import Image
@@ -207,6 +207,124 @@ def pose(p, pose_):
     p.command(f"pose {pose_[0]} {pose_[1]} {pose_[2]}")
 
 
+# SHUTTLE-6: the host obj of scenes/shuttle, and its mouse log lines ("mouse <what> ...")
+HOST_BOX = (8, 9)
+DIRS = {1: "N", 2: "S", 4: "E", 8: "W", 5: "NE", 6: "SE", 9: "NW", 10: "SW", 0: "-"}
+
+
+def world_tile(v):
+    return (math.floor(v[0] + 0.5 + 1e-4), math.floor(v[1] + 0.5 + 1e-4))
+
+
+def mouse_log(what, mark, timeout=3.0):
+    """Tokens of the first "mouse <what>" line of world.log after the mark, or None"""
+    return wait_log(f"mouse {what}", mark, timeout)
+
+
+def params(tokens):
+    return dict(kv.split("=", 1) for kv in tokens[-1].split(";") if "=" in kv) if tokens else {}
+
+
+def hull_ring(case, p, shot, eye, to_eye, hidden=None):
+    """Just outside the hull all round the host is found; just inside, the ship. A host tile partly outside the
+    turned hull whose centre is under it was left out of the mouse map whole: the mouse found nothing there.
+    to_eye: a ship point in the eye's frame. hidden: a ship tile the eye does not see (the host is drawn there)."""
+    # A few points of each side (a probe pick takes about 0.4 s); main 1295fb86 had nothing at the first four
+    out = [(1.5, 5.62), (3.5, 5.62), (4.5, 1.38), (6.5, 1.38), (1.38, 3), (6.62, 4)]
+    inside = [(2.5, 1.62), (4.5, 5.38), (1.62, 3.5), (6.38, 2.5)]
+    if hidden:
+        inside = [v for v in inside if max(abs(v[0] - hidden[0]), abs(v[1] - hidden[1])) > 0.5]
+    bad = []
+    for want, points in ((",1", out), (",2", inside)):
+        for v in points:
+            pt = rt_point(p, shot, *shot.expect(eye, to_eye(v)))
+            got = p.pick(round(pt[0]), round(pt[1])).get("atom") or "nothing"
+            if got == "nothing" or (got.startswith("turf:") and not got.endswith(want)):
+                bad.append(f"{v}: {got}")
+    n = len(out) + len(inside)
+    print(f"  {case}: round the hull: {n - len(bad)} of {n} points find the host outside and the ship inside")
+    return [f"round the hull {len(bad)} of {n} points wrong: {bad[:4]}"] if bad else []
+
+
+def mouse_across(case, p, shot, pose_):
+    """On board, the mouse on the host obj next to the hull: hover (MouseEntered, icon-x/y under the turn), leave
+    (MouseExited), click, right-click menu, drag onto the ship's crate. Each reaches DM with the host obj."""
+    fails = []
+    # 8 px right and 8 px up of the box's centre in its own (host) frame: icon-x 25, icon-y 24 or 25
+    at = rt_point(p, shot, *shot.expect(MOB_SHIP, host_to_ship(pose_, (HOST_BOX[0] + 0.25, HOST_BOX[1] + 0.25))))
+    at = (round(at[0]), round(at[1]))
+    crate = rt_point(p, shot, *shot.at("crate"))
+    crate = (round(crate[0]), round(crate[1]))
+    hostmark = rt_point(p, shot, *shot.at("hostmark"))
+    hostmark = (round(hostmark[0]), round(hostmark[1]))
+    mark = len(fly_log(0))
+    got = p.hover(*at)
+    if got.get("name") != "hostbox":
+        fails.append(f"hover on the host obj: client finds {got}")
+    enter = mouse_log("enter hostbox", mark)
+    prm = params(enter)
+    print(f"  {case}: hover on the host obj at 30 degrees: {enter}")
+    if not enter or enter[0] != f"{HOST_BOX[0]},{HOST_BOX[1]},1":
+        fails.append(f"MouseEntered of the host obj: {enter}")
+    elif abs(int(prm.get("icon-x", 0)) - 25) > 1 or abs(int(prm.get("icon-y", 0)) - 24.5) > 1:
+        fails.append(f"MouseEntered icon-x/y {prm.get('icon-x')},{prm.get('icon-y')}, want 25,24 (+-1)")
+    p.hover(*hostmark)
+    if not mouse_log("exit hostbox", mark):
+        fails.append("no MouseExited of the host obj")
+    mark = len(fly_log(0))
+    p.press(*at)
+    p.release(*at)
+    click = mouse_log("click hostbox", mark)
+    print(f"  {case}: click on the host obj: {click}")
+    if not click or click[0] != f"{HOST_BOX[0]},{HOST_BOX[1]},1":
+        fails.append(f"Click of the host obj: {click}")
+    items = p.context(*at).get("items") or []
+    p.context_close()
+    if "hostbox" not in items:
+        fails.append(f"right-click menu on the host obj: {items}")
+    fails += hull_ring(case, p, shot, MOB_SHIP, lambda v: v, hidden=(6, 4))  # Behind the wall at 5,4
+    time.sleep(0.3)  # Past the double click time of the click above
+    mark = len(fly_log(0))
+    p.press(*at)
+    p.hover(*crate)
+    p.release(*crate)
+    drop = mouse_log("drop hostbox", mark)
+    if not drop or "crate" not in drop[:4]:  # "onto the crate"
+        fails.append(f"drag of the host obj onto the ship's crate: {drop}")
+    return [f"{case}: mouse across the hull: {x}" for x in fails]
+
+
+def reach_across(case, p):
+    """A player on the ship's west hull tile and the host obj diagonal to it: get_dist() 1 and get_dir() in host
+    tiles, both ways (the click's log line)"""
+    reach = (11, 7.5, 0)  # Ship tile 2,4 over host 9,8; the box at 8,9 is north-west of it
+    p.command("edge")
+    pose(p, reach)
+    edge = (2, 4)
+
+    def placed(shot):
+        got = shot.at("hostmark")
+        want = shot.expect(edge, host_to_ship(reach, HOST["hostmark"]))
+        return [] if got and dist(got, want) <= TOL_PX else [f"hostmark at {got}, want {want}"]
+
+    shot, f = wait_shot(p, placed)
+    if f:
+        return [f"{case}: reach: {x}" for x in f]
+    at = rt_point(p, shot, *shot.expect(edge, host_to_ship(reach, HOST_BOX)))
+    mark = len(fly_log(0))
+    p.press(round(at[0]), round(at[1]))
+    p.release(round(at[0]), round(at[1]))
+    click = mouse_log("click hostbox", mark)
+    print(f"  {case}: click on the host obj from the hull edge: {click}")
+    # Tokens: x,y,z dist D dir R back D2 R2 params
+    if not click or len(click) < 8:
+        return [f"{case}: from the hull edge, click on the host obj next to it: {click}"]
+    if [click[2], click[4], click[6], click[7]] != ["1", "9", "1", "6"]:
+        return [f"{case}: from the hull edge to the host obj next to it: dist {click[2]} {DIRS.get(int(click[4]))}, "
+                f"back {click[6]} {DIRS.get(int(click[7]))}; want 1 NW, back 1 SE"]
+    return []
+
+
 def run_shuttleout(case, golden, odh, Probe, ProbeError):
     p = Probe("odprobe", timeout=10)
     odh("scene", "shuttle", 600, 600, "--od-only", "--wait", 0, "--cvar", p.cvar)
@@ -236,6 +354,18 @@ def run_shuttleout(case, golden, odh, Probe, ProbeError):
             print(f"  {case}: right-click menu on the crate at 30 degrees: {items}")
             if not items or items[0] != "crate":
                 fails.append(f"{case}: right-click menu on the crate at 30 degrees: {items}")
+            fails += [f"{case}: 30 degrees: {x}" for x in hull_ring(case, p, shot30, MOB_HOST, lambda v: ship_to_host((12, 7.5, 30), v))]
+            # SHUTTLE-6: the click reaches DM with the ship's crate; get_dist() from the host player in host tiles
+            time.sleep(0.3)  # Past the double click time
+            mark = len(fly_log(0))
+            p.press(round(x), round(y))
+            p.release(round(x), round(y))
+            click = mouse_log("click crate", mark)
+            c = world_tile(ship_to_host((12, 7.5, 30), SHIP["crate"]))
+            want = str(max(abs(c[0] - MOB_HOST[0]), abs(c[1] - MOB_HOST[1])))
+            print(f"  {case}: click on the crate at 30 degrees: {click} (host tile {c}, dist {want})")
+            if not click or click[0] != "4,3,2" or click[2] != want:
+                fails.append(f"{case}: click on the crate at 30 degrees: {click}, want 4,3,2 dist {want}")
         # In flight: the ship moves between server ticks (10 a second), not only at each
         p.command("fly")
         time.sleep(0.5)
@@ -286,6 +416,10 @@ def run_shuttleboard(case, golden, odh, Probe, ProbeError):
                     items = p.context(round(x), round(y)).get("items") or []
                     p.context_close()
                     print(f"  {case}: right-click menu on {name} at 30 degrees: {items}")
+                fails += mouse_across(case, p, shot, pose_)
+        fails += reach_across(case, p)
+        p.command("board")
+        wait_shot(p, check_board((11, 7.5, 0)))  # The player's step back has ended
         # In flight: the ship stays still on screen, level 1 moves
         p.command("fly")
         time.sleep(0.5)
@@ -413,7 +547,10 @@ def fly_expected(start, dt):
 
 def fly_log(after):
     """Lines of world.log in the scene's server log after a marker line count"""
-    path = Path(__file__).resolve().parent.parent / "out" / "scene_od_server.log"
+    # The scene server has two logs (odh.py scene-prestart): client.py knows the running one
+    main = sys.modules.get("__main__")
+    path = main.server_log() if hasattr(main, "server_log") else \
+        Path(__file__).resolve().parent.parent / "out" / "scene_od_server.log"
     lines = path.read_text("utf-8", "replace").splitlines() if path.exists() else []
     return lines[after:]
 
@@ -993,6 +1130,25 @@ def corner_check(pose_, board):
     return check
 
 
+def corner_picks(p, shot, pose_, board):
+    """SHUTTLE-6: the mouse in a corner's clear half finds the host floor there (NE: its own underlay, the ship
+    turf); in its wall half the ship's wall turf"""
+    eye = CORNER_MOB_SHIP if board else CORNER_MOB_HOST
+    fails = []
+    for name, (tile, off, want) in CORNER_POINTS.items():
+        for part, (dx, dy) in (("clear half", off), ("wall half", (-off[0], -off[1]))):
+            v = (tile[0] + dx, tile[1] + dy)
+            r = rot(pose_[2], (v[0] - CORNER_CENTRE[0], v[1] - CORNER_CENTRE[1]))
+            host = world_tile((pose_[0] + r[0], pose_[1] + r[1]))
+            on_ship = part == "wall half" or want == "shipfloor"
+            expect = f"turf:{tile[0]},{tile[1]},2" if on_ship else f"turf:{host[0]},{host[1]},1"
+            x, y = rt_point(p, shot, *shot.expect(eye, v if board else (pose_[0] + r[0], pose_[1] + r[1])))
+            got = p.pick(round(x), round(y)).get("atom")
+            if got != expect:
+                fails.append(f"{name} corner {part}: pick {got}, want {expect}")
+    return fails
+
+
 def run_shuttlecorner(case, golden, odh, Probe, ProbeError):
     """SHUTTLE-8: diagonal hull corners of a ship flying over a floor show that floor in their clear half (no
     underlay), from the host at 0 and 30 degrees and on board at 30; a corner with an underlay shows the underlay."""
@@ -1015,6 +1171,8 @@ def run_shuttlecorner(case, golden, odh, Probe, ProbeError):
             files = sorted((p.dir / "framedump").glob("*.png"))
             if files:
                 (CORNER_OUT / f"{'board' if board else 'host'}_{a}.png").write_bytes(files[-1].read_bytes())
+            if shot is not None:
+                fails += [f"{case}: {where}, {a} degrees, mouse: {x}" for x in corner_picks(p, shot, pose_, board)]
         p.command("leave")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")

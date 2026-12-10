@@ -1253,8 +1253,18 @@ internal static class TestProbeHook {
             ["icon_x"] = under.Value.IconPosition.X,
             ["icon_y"] = under.Value.IconPosition.Y,
             ["screen"] = under.Value.IsScreen,
-            ["cursor"] = systems.GetEntitySystem<MouseInputSystem>().CursorName
+            ["cursor"] = systems.GetEntitySystem<MouseInputSystem>().CursorName,
+            ["host_hidden"] = DebugHidden(viewport, relative, global)
         };
+    }
+
+    private static string DebugHidden(OpenDreamClient.Interface.Controls.UI.ScalingViewport viewport, Vector2 relative, ScreenCoordinates global) {
+        var view = IoCManager.Resolve<IOverlayManager>().GetOverlay<DreamViewOverlay>();
+        var box = viewport.GetDrawBox();
+        var pixel = (relative - box.TopLeft) / box.Size * viewport.ViewportSize;
+        var hidden = view.HostHiddenAt(view.EngineToView(viewport.ScreenToMap(global.Position).Position),
+            new Vector2i((int)pixel.X, (int)pixel.Y), out _, out var local, out var ship);
+        return $"{hidden} local {local.X:F2},{local.Y:F2} ship {ship?.ClickUid} pos {ship?.Position} rank {ship?.GridRank}";
     }
 
     private static string Describe(ClientObjectReference atom) {

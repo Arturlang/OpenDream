@@ -229,7 +229,8 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     /// <summary>
     /// Draws this plane's mouse map onto the current render target
     /// </summary>
-    public void DrawMouseMap(DrawingHandleWorld handle, DreamViewOverlay overlay, Vector2i renderTargetSize, Box2 worldAABB, MouseMapStats? stats = null, int planeIndex = 0) {
+    /// <param name="shipOnly">Only the world sprites of shuttle grids, for <see cref="DreamViewOverlay.ShipMouseMap"/></param>
+    public void DrawMouseMap(DrawingHandleWorld handle, DreamViewOverlay overlay, Vector2i renderTargetSize, Box2 worldAABB, MouseMapStats? stats = null, int planeIndex = 0, bool shipOnly = false) {
         // NOTE: dropping this plane-level gate entirely is wrong - it lets the
         // lighting and overlay-light planes into the mouse map, where they eat clicks
         // (a flashlight cone becomes clickable, and mobs under it stop being). The
@@ -260,9 +261,9 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 continue;
             }
 
-            // The host under a shuttle is hidden (DreamViewOverlay.EraseUnderGrids). The mouse map has every plane
-            // in one image, so it leaves out each host sprite whose centre is under a ship tile.
-            if (overlay.UnderGridFootprint(sprite))
+            // The host under a shuttle is hidden (DreamViewOverlay.EraseUnderGrids), but the mouse map has every plane
+            // in one image: a host sprite there can cover the ship. The mouse then takes the ship's own mouse map.
+            if (shipOnly && (sprite.GridRank == 0 || sprite.IsScreen))
                 continue;
 
             var texture = sprite.RenderedTexture;
@@ -273,7 +274,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             }
 
             DreamViewOverlay.PerfMouseMapSprites++;
-            if (stats != null) {
+            if (stats != null && !shipOnly) {
                 stats.Registered++;
                 stats.CountPlane(planeIndex);
             }
@@ -323,7 +324,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                     var tilePos = pos + new Vector2(textureSize.X * tileX, textureSize.Y * tileY);
                     var drawMatrix = DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, tilePos, textureSize, renderTargetSize, pivot, gridPixels);
                     handle.SetTransform(drawMatrix);
-                    if (Matrix3x2.Invert(drawMatrix, out var fromMouseMap))
+                    if (!shipOnly && Matrix3x2.Invert(drawMatrix, out var fromMouseMap))
                         overlay.MouseMapBoxes.Add(new(sprite.ClickUid, sprite.IsScreen, fromMouseMap, area, sprite, frame));
                     // Pre-encode: the readback compares raw bytes against MouseMapLookup keys
                     // mouse_opacity 2 fills the group's box, not the empty margin of a keep-together texture (TG-33)

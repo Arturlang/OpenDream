@@ -2105,6 +2105,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     foreach (int planeIndex in planes.Keys.Order())
                         planes[planeIndex].DrawMouseMap(handle, this, mouseMapRenderTarget.Size, worldAABB, mouseStats, planeIndex);
                 }, new Color());
+                DrawShipMouseMap(handle, worldAABB, planes, mouseMapRenderTarget.Size);
 
                 if (mouseStats != null && ++_mouseMapLogFrame % 120 == 0) {
                     _sawmill.Info(
@@ -2969,6 +2970,93 @@ internal sealed partial class DreamViewOverlay : Overlay {
         public readonly List<(Vector2i Tile, AtlasTexture Frame)> Shaped = new();
         public readonly HashSet<Vector2i> ShapedTiles = new();
         public readonly Dictionary<Vector2i, int> TileTypes = new();
+        public EntityUid Uid;
+    }
+
+    /// <summary>The main view's shuttle footprints as the mouse map was drawn (other map controls reuse _footprints)</summary>
+    private sealed class MouseFootprint {
+        public EntityUid Uid;
+        public Matrix3x2 FromView;
+        public readonly HashSet<Vector2i> Tiles = new();
+        public readonly HashSet<Vector2i> ShapedTiles = new();
+    }
+
+    private readonly List<MouseFootprint> _mouseFootprints = new();
+    private int _mouseFootprintCount;
+    private IRenderTexture? _shipMouseMapRenderTarget;
+
+    /// <summary>
+    /// The mouse map of only the shuttle grids' world sprites, drawn when shuttles cover the host in the main view.
+    /// Null when none do.
+    /// </summary>
+    public Texture? ShipMouseMap => _mouseFootprintCount > 0 ? _shipMouseMapRenderTarget?.Texture : null;
+
+    private void DrawShipMouseMap(DrawingHandleWorld handle, Box2 worldAABB, Dictionary<int, DreamPlane> planes, Vector2i size) {
+        _mouseFootprintCount = 0;
+        if (!HasGridFootprints)
+            return;
+
+        if (_shipMouseMapRenderTarget == null || _shipMouseMapRenderTarget.Size != size) {
+            _shipMouseMapRenderTarget?.Dispose();
+            _shipMouseMapRenderTarget = _clyde.CreateRenderTarget(size, new(RenderTargetColorFormat.Rgba8), name: "ShipMouseMap");
+        }
+
+        handle.RenderInRenderTarget(_shipMouseMapRenderTarget, () => {
+            foreach (int planeIndex in planes.Keys.Order())
+                planes[planeIndex].DrawMouseMap(handle, this, size, worldAABB, null, planeIndex, shipOnly: true);
+        }, new Color());
+
+        for (var i = 0; i < _footprintCount; i++) {
+            if (_mouseFootprintCount == _mouseFootprints.Count)
+                _mouseFootprints.Add(new MouseFootprint());
+
+            var from = _footprints[i];
+            var to = _mouseFootprints[_mouseFootprintCount++];
+            to.Uid = from.Uid;
+            to.FromView = from.FromView;
+            to.Tiles.Clear();
+            to.Tiles.UnionWith(from.Tiles);
+            to.ShapedTiles.Clear();
+            to.ShapedTiles.UnionWith(from.ShapedTiles);
+        }
+    }
+
+    /// <summary>
+    /// The shuttle grid whose tile is under a point of the main view (as the mouse map was drawn), the point in that
+    /// grid's tiles, and whether the tile is a shaped hull tile (its clear part shows the host)
+    /// </summary>
+    private bool ShipAt(Vector2 viewPos, out EntityUid grid, out Vector2 local, out bool shaped) {
+        for (var i = 0; i < _mouseFootprintCount; i++) {
+            var footprint = _mouseFootprints[i];
+            local = Vector2.Transform(viewPos, footprint.FromView);
+            var tile = new Vector2i((int)MathF.Floor(local.X + 0.5f), (int)MathF.Floor(local.Y + 0.5f));
+            if (!footprint.Tiles.Contains(tile))
+                continue;
+
+            grid = footprint.Uid;
+            shaped = footprint.ShapedTiles.Contains(tile);
+            return true;
+        }
+
+        grid = EntityUid.Invalid;
+        local = default;
+        shaped = false;
+        return false;
+    }
+
+    /// <summary>
+    /// If a shuttle hides the host at a point of the main view (as EraseUnderGrids does): its tile is there, and not
+    /// the clear part of a shaped hull tile. Then the ship's sprite at that mouse map pixel (null if none), its grid,
+    /// and the point in its tiles.
+    /// </summary>
+    public bool HostHiddenAt(Vector2 viewPos, Vector2i mousePixel, out EntityUid grid, out Vector2 local, out RendererMetaData? ship) {
+        ship = null;
+        if (!ShipAt(viewPos, out grid, out local, out var shaped))
+            return false;
+
+        if (ShipMouseMap is { } map && mousePixel.X >= 0 && mousePixel.Y >= 0 && mousePixel.X < map.Size.X && mousePixel.Y < map.Size.Y)
+            ship = MouseMapLookup.GetValueOrDefault(map.GetPixel(mousePixel.X, mousePixel.Y));
+        return ship != null || !shaped;
     }
 
     private readonly List<GridFootprint> _footprints = new();
@@ -2991,6 +3079,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         footprint.Shaped.Clear();
         footprint.ShapedTiles.Clear();
         footprint.TileTypes.Clear();
+        footprint.Uid = uid;
         var tiles = _mapSystem.GetAllTilesEnumerator(uid, grid);
         while (tiles.MoveNext(out var tileRef)) {
             footprint.Tiles.Add(tileRef.Value.GridIndices);
@@ -3097,28 +3186,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     /// <summary>No turn other than whole quarter turns (tiles then fall on whole pixels)</summary>
     private static bool IsUpright(Matrix3x2 m) => (MathF.Abs(m.M12) < 1e-4f && MathF.Abs(m.M21) < 1e-4f) || (MathF.Abs(m.M11) < 1e-4f && MathF.Abs(m.M22) < 1e-4f);
-
-    /// <summary>If a host sprite is under a shuttle tile (its centre; for the mouse map, which cannot erase)</summary>
-    public bool UnderGridFootprint(RendererMetaData sprite) {
-        if (_footprintCount == 0 || sprite.GridRank > 0 || sprite.IsScreen)
-            return false;
-
-        var centre = SpriteCentre(sprite);
-        for (var i = 0; i < _footprintCount; i++) {
-            var footprint = _footprints[i];
-            var local = Vector2.Transform(centre, footprint.FromView);
-            if (footprint.Tiles.Contains(new Vector2i((int)MathF.Floor(local.X + 0.5f), (int)MathF.Floor(local.Y + 0.5f))))
-                return true;
-        }
-
-        return false;
-    }
-
-    /// <summary>The centre of a sprite's main tile in the view</summary>
-    private static Vector2 SpriteCentre(RendererMetaData sprite) {
-        var centre = sprite.Position + new Vector2(0.5f);
-        return sprite.GridToView is { } toView ? Vector2.Transform(centre, toView) : centre;
-    }
 
     private void AddGridChildren(EntityUid gridUid) {
         using var children = _xformQuery.GetComponent(gridUid).ChildEnumerator;

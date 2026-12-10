@@ -153,11 +153,26 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         if (underMouse == null)
             return null;
 
+        // A host sprite where a shuttle covers the host: the host is not drawn there (EraseUnderGrids), so the mouse
+        // takes the ship's sprite there, else its turf. The clear part of a shaped hull tile keeps the host.
+        var viewPos = _dreamViewOverlay.EngineToView(mapCoords.Position);
+        if (underMouse.GridRank == 0 && !underMouse.IsScreen &&
+            _dreamViewOverlay.HostHiddenAt(viewPos, new Vector2i((int)mousePos.X, (int)mousePos.Y), out var shipGrid, out var shipLocal, out var ship)) {
+            if (ship == null) {
+                if (GetTurfOnGrid(shipGrid, shipLocal, out _) is not { } shipTurf)
+                    return null;
+                return (shipTurf.Atom, shipTurf.IconPosition + Vector2i.One, false, null);
+            }
+
+            underMouse = ship;
+        }
+
         // The drawn view turns with the eye's grid when that grid is moved; a sprite of another grid has its own frame
         var turned = !_dreamViewOverlay.MainViewIsWorld || underMouse.GridToView != null;
-        var spritePos = DreamViewOverlay.SpriteFrame(underMouse, _dreamViewOverlay.EngineToView(mapCoords.Position));
+        var spritePos = DreamViewOverlay.SpriteFrame(underMouse, viewPos);
         if (underMouse.ClickUid == EntityUid.Invalid) { // A turf
-            var turf = turned && underMouse.GridUid.IsValid()
+            // With shuttles in view the grids overlap: the hit's own grid, not the first grid at that place
+            var turf = (turned || _dreamViewOverlay.ShipMouseMap != null) && underMouse.GridUid.IsValid()
                 ? GetTurfOnGrid(underMouse.GridUid, spritePos, out _)
                 : GetTurfUnderMouse(mapCoords, out _);
             if (turf == null)

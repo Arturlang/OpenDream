@@ -1,6 +1,6 @@
 // Shuttle grids, stage 2 (OD only): level 2 is a small ship (turfs 2,2 to 6,5), a /datum/od_grid over level 1, at
 // a place and angle set from DM. Marks: marka (2,2), markb (6,2), markc (2,5); a crate at (4,3); an opaque wall at
-// (5,4). Host marks on level 1: hostmark (10,12), hostmark2 (15,13).
+// (5,4). Host marks on level 1: hostmark (10,12), hostmark2 (15,13); a host obj hostbox at (8,9).
 // Verbs (the test runs them as commands): pose cx cy a (ship centre on level 1, angle in degrees, counterclockwise),
 // fly (a set path, one step a tick), board (player to 3,4 on the ship), leave (player to 12,3 on level 1).
 // The ship's grid point (x, y) is the centre of its turf (x, y). Each pose goes to world.log: "pose T cx cy a".
@@ -51,6 +51,24 @@
 	icon_state = "mob"
 	layer = 5
 
+// SHUTTLE-6: a host obj for the mouse across the hull. Each mouse proc goes to world.log: "mouse <what> ...".
+/obj/hostbox
+	icon = 'tiles.dmi'
+	icon_state = "hostmark2"
+	color = "#808080"
+
+/atom/MouseEntered(location, control, params)
+	world.log << "mouse enter [name] [x],[y],[z] [params]"
+
+/atom/MouseExited(location, control, params)
+	world.log << "mouse exit [name] [x],[y],[z]"
+
+/atom/Click(location, control, params)
+	world.log << "mouse click [name] [x],[y],[z] dist [get_dist(usr, src)] dir [get_dir(usr, src)] back [get_dist(src, usr)] [get_dir(src, usr)] [params]"
+
+/atom/MouseDrop(over_object, src_location, over_location, src_control, over_control, params)
+	world.log << "mouse drop [name] onto [over_object] [params]"
+
 var/ship_cx = 12
 var/ship_cy = 7.5
 var/ship_a = 0
@@ -99,10 +117,14 @@ var/datum/od_grid/ship
 /mob/verb/leave()
 	loc = locate(12, 3, 1)
 
+/mob/verb/edge() // The west hull tile next to markc
+	loc = locate(2, 4, 2)
+
 /world/New()
 	..()
 	new /turf/hostmark(locate(10, 12, 1))
 	new /turf/hostmark2(locate(15, 13, 1))
+	new /obj/hostbox(locate(8, 9, 1))
 	__od_level_bounds(2, 2, 2, 6, 5)
 	for(var/turf/T in block(locate(2, 2, 2), locate(6, 5, 2)))
 		new /turf/ship(T)
