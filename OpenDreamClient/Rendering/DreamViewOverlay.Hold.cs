@@ -148,6 +148,49 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>Second map controls drawn in full and held, since start (test probe)</summary>
     public static int MapControlFramesHeld, MapControlFramesRendered;
 
+    /// <summary>
+    /// As <see cref="CanHoldFrame"/>, for a second map control (TG-42: /tg/'s pod launcher drew its 37 planes each
+    /// frame). Call after its sprites are collected and sorted.
+    /// </summary>
+    private bool CanHoldMapControl(MapControlRenderState state, Vector2i viewportSize, string mapControlId, bool sameSize) {
+        var view = new ViewKey(default, viewportSize, mapControlId, _redrawEpoch, false, false,
+            _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugPlane),
+            _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugPlaneAlpha), IconSize, Matrix3x2.Identity);
+
+        _frameKeys.Clear();
+        var holdable = sameSize && ProbeMapControlRequest == null && _gameTiming.RealTime - state.LastFullDraw < MaxHold;
+        if (!NothingMovesByItself()) {
+            state.DrawnView = null;
+            state.LastFullDraw = _gameTiming.RealTime;
+            return false;
+        }
+
+        foreach (var sprite in _spriteContainer) {
+            if (!AddKey(sprite, false))
+                holdable = false;
+            if (sprite.KeepTogetherGroup == null)
+                continue;
+
+            foreach (var member in sprite.KeepTogetherGroup) {
+                if (!AddKey(member, true))
+                    holdable = false;
+            }
+        }
+
+        foreach (var plane in state.Planes.Values) {
+            if (!plane.Enabled)
+                holdable = false;
+        }
+
+        if (holdable && state.DrawnView == view && SameKeys(_frameKeys, state.DrawnKeys))
+            return true;
+
+        state.DrawnView = view;
+        (state.DrawnKeys, _frameKeys) = (_frameKeys, state.DrawnKeys);
+        state.LastFullDraw = _gameTiming.RealTime;
+        return false;
+    }
+
     private bool NothingMovesByItself() {
         foreach (var sprite in _spriteContainer) {
             if (sprite.Particles != null || sprite.Flick != null)
@@ -164,12 +207,14 @@ internal sealed partial class DreamViewOverlay {
         return true;
     }
 
-    private bool SameKeys() {
-        if (_frameKeys.Count != _drawnKeys.Count)
+    private bool SameKeys() => SameKeys(_frameKeys, _drawnKeys);
+
+    private static bool SameKeys(List<SpriteKey> a, List<SpriteKey> b) {
+        if (a.Count != b.Count)
             return false;
 
-        for (var i = 0; i < _frameKeys.Count; i++) {
-            if (!_frameKeys[i].Same(_drawnKeys[i]))
+        for (var i = 0; i < a.Count; i++) {
+            if (!a[i].Same(b[i]))
                 return false;
         }
 

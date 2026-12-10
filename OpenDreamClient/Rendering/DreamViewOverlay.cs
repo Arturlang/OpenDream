@@ -818,9 +818,15 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         CollectScreenObjects(127, Vector2.Zero, mapControlId);
         var viewportSize = MoveMapControlSpritesToBounds() ?? controlSize;
+        var sameSize = renderState.BaseRenderTarget?.Size == viewportSize;
         RefreshRenderTargets(handle, viewportSize, renderState.Planes, ref renderState.BaseRenderTarget);
         _spriteContainer.Sort();
         _perfSprites = _spriteContainer.Count;
+        if (CanHoldMapControl(renderState, viewportSize, mapControlId, sameSize)) {
+            MapControlFramesHeld++;
+            return renderState.BaseRenderTarget?.Texture;
+        }
+
         MapControlFramesRendered++;
 
         // Probe: keep-together members and where they sit from their group's main icon, before drawing empties the groups
@@ -3204,6 +3210,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private sealed class MapControlRenderState {
         public IRenderTexture? BaseRenderTarget;
         public readonly Dictionary<int, DreamPlane> Planes = new();
+        // Frame hold, as the main map's
+        public List<SpriteKey> DrawnKeys = new();
+        public ViewKey? DrawnView;
+        public TimeSpan LastFullDraw;
     }
 
     // The view's frame: the tiles of the eye's grid. A level on its own map is at the origin, so the frame is the
