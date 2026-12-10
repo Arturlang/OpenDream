@@ -264,6 +264,11 @@ var/last_throw = -1
 /mob/verb/board()
 	loc = seat.loc
 
+// SEE_TURFS: all turfs drawn, no shadows (SHUTTLE-7: a turned hull shades the floor behind it)
+/mob/verb/seeturfs(on as num)
+	sight = on ? SEE_TURFS : 0
+	world.log << "seeturfs [on]"
+
 /mob/verb/report()
 	world.log << "report [ship.x] [ship.y] [ship.angle] [ship.vel_x] [ship.vel_y] [ship.angular_velocity] [ship.docked] [world.time]"
 

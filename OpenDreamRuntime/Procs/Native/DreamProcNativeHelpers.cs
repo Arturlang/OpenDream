@@ -328,6 +328,9 @@ internal static partial class DreamProcNativeHelpers {
         if (depthValue is null || !depthValue.Value.TryGetValueAsInteger(out var depth))
             depth = bundle.DreamManager.WorldInstance.DefaultView.Range;
 
+        if (WorldViewers(bundle, center, centerPos, depth, ignoreLight, false, view))
+            return new DreamValue(view);
+
         var mobs = bundle.MapManager.GetMobsInRange(centerPos, depth);
         WarmCenterView(bundle, center, centerPos, mobs, ignoreLight);
         foreach (var mob in mobs) {
@@ -336,6 +339,64 @@ internal static partial class DreamProcNativeHelpers {
         }
 
         return new DreamValue(view);
+    }
+
+    private static readonly List<DreamObjectMob> WorldMobs = new();
+
+    /// <summary>
+    /// SHUTTLE-7: viewers() / hearers() while a ship flies near the center: the mobs on the places in world space
+    /// within depth, by the rules of <see cref="MobSeesPosition"/>. False when no ship is near.
+    /// </summary>
+    private static bool WorldViewers(NativeProc.Bundle bundle, DreamObjectAtom center, (int X, int Y, int Z) centerPos,
+        int depth, bool ignoreLight, bool excludeCenter, DreamList view) {
+        var (_, range) = ResolveViewArguments(bundle.DreamManager, center, bundle.Arguments);
+        if (bundle.MapManager.GetWorldSight(centerPos, range.Width, range.Height, true, ignoreLight) is not { } world)
+            return false;
+
+        int halfW = range.Width / 2, halfH = range.Height / 2;
+        for (int x = 0; x < range.Width; x++) {
+            for (int y = 0; y < range.Height; y++) {
+                if (Math.Max(Math.Abs(x - halfW), Math.Abs(y - halfH)) > depth)
+                    continue;
+
+                if (world.OwnCells[x, y] is { } own)
+                    AddMobs(own, world.Seen(x, y));
+                if (world.Others[x, y] is { } others) {
+                    foreach (var i in others)
+                        AddMobs(world.OtherTurfs[i].Cell, world.OtherTurfs[i].Seen);
+                }
+            }
+        }
+
+        WorldMobs.Clear();
+        bundle.MapManager.ReturnWorldSight(world);
+        return true;
+
+        void AddMobs(IDreamMapManager.Cell cell, bool seen) {
+            WorldMobs.Clear();
+            foreach (var movable in cell.Movables) {
+                if (movable is DreamObjectMob mob)
+                    WorldMobs.Add(mob);
+                movable.CollectContainedMobs(WorldMobs);
+            }
+
+            foreach (var mob in WorldMobs) {
+                if (excludeCenter && (mob == center || mob.Loc == center))
+                    continue;
+
+                var sight = ignoreLight ? default : mob.Sight;
+                if ((sight & SightFlags.Blind) != 0)
+                    continue;
+                var seesAll = sight != 0 && center switch {
+                    DreamObjectMob => (sight & SightFlags.SeeMobs) != 0,
+                    DreamObjectTurf => (sight & SightFlags.SeeTurfs) != 0,
+                    DreamObjectMovable => (sight & SightFlags.SeeObjs) != 0,
+                    _ => false
+                };
+                if (seesAll || seen)
+                    view.AddValue(new DreamValue(mob));
+            }
+        }
     }
 
     /// <summary>
@@ -421,6 +482,9 @@ internal static partial class DreamProcNativeHelpers {
             depth = bundle.DreamManager.WorldInstance.DefaultView.Range;
 
         // As hearers(), without the center and its contents (BYOND keeps a mob on the same turf as an obj center)
+        if (WorldViewers(bundle, center, centerPos, depth, ignoreLight, true, view))
+            return new DreamValue(view);
+
         var mobs = bundle.MapManager.GetMobsInRange(centerPos, depth);
         WarmCenterView(bundle, center, centerPos, mobs, ignoreLight);
         foreach (var mob in mobs) {
