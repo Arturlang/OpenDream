@@ -97,6 +97,8 @@ public sealed partial class DreamManager {
 
     private bool _compactHeapDone;
     private readonly TickLog _tickLog = new();
+    private readonly StallSampler _stallSampler = new();
+    private bool _stallSamplerStarted;
     private readonly long _startTicks = Environment.TickCount64;
 
     public void StartWorld() {
@@ -302,6 +304,13 @@ public sealed partial class DreamManager {
 
         MaybeCompactHeap();
         LogEntityCensus();
+        if (!_stallSamplerStarted) {
+            _stallSamplerStarted = true;
+            _stallSampler.Start(_gameTiming.TickPeriod);
+            if (IoCManager.Instance?.TryResolveType<IBaseServer>(out var server) == true)
+                server.SlowTickDetail = () => $"DM tick {_tickLog.LastParts()}; {_stallSampler.Detail()}";
+        }
+
         _tickLog.Open(_config.GetCVar(OpenDreamCVars.TickLog));
         _tickLog.Begin();
         _dreamResourceManager.UpdatePreloads();
@@ -364,6 +373,7 @@ public sealed partial class DreamManager {
             _tickLog.End();
         }
 
+        _stallSampler.TickEnd();
         Profiler.EmitFrameMark();
     }
 

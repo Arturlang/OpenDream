@@ -41,17 +41,39 @@ public sealed class TickLog {
     public void Begin() {
         _start = _mark = _clock.ElapsedTicks;
         _parts.Clear();
+        _partCount = 0;
     }
+
+    // The parts of the last tick, kept with the log off too (slow tick line: LastParts)
+    private readonly string[] _partNames = new string[8];
+    private readonly double[] _partMs = new double[8];
+    private int _partCount;
 
     /// <summary>Time since the last mark goes to this part</summary>
     public void Part(string name) {
         var now = _clock.ElapsedTicks;
-        _parts.Append(name).Append('=').Append(Ms(now - _mark).ToString("0.00")).Append(' ');
+        var ms = Ms(now - _mark);
+        if (_partCount < _partNames.Length) {
+            _partNames[_partCount] = name;
+            _partMs[_partCount++] = ms;
+        }
+
+        if (_writer != null)
+            _parts.Append(name).Append('=').Append(ms.ToString("0.00")).Append(' ');
         _mark = now;
     }
 
+    /// <summary>The parts of the last tick, as "name ms" text</summary>
+    public string LastParts() {
+        var text = new StringBuilder();
+        for (var i = 0; i < _partCount; i++)
+            text.Append(i == 0 ? "" : ", ").Append(_partNames[i]).Append(' ').Append(_partMs[i].ToString("0"));
+        return text.ToString();
+    }
+
     public void Note(string name, long value) {
-        _parts.Append(name).Append('=').Append(value).Append(' ');
+        if (_writer != null)
+            _parts.Append(name).Append('=').Append(value).Append(' ');
     }
 
     public void End() {
