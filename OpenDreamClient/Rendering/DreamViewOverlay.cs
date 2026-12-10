@@ -3312,8 +3312,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         // The members are as when the group was last drawn: its texture is used again
         var cache = GetGroupTexture(iconMetaData, ktItems);
-        if (cache is { Target: { } kept } && kept.Size == size && cache.Offset == ktOffset && cache.Epoch == _redrawEpoch &&
-            SameGroupKeys(cache.Keys)) {
+        if (cache is { Same: true, Target: { } kept } && kept.Size == size && cache.Offset == ktOffset &&
+            cache.Epoch == _redrawEpoch) {
             RendererMetaData.ReturnGroup(ktItems);
             return kept.Texture;
         }
@@ -3393,8 +3393,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             cache.Target = ktTexture;
             cache.Offset = ktOffset;
             cache.Epoch = _redrawEpoch;
-            cache.Keys.Clear();
-            cache.Keys.AddRange(_groupKeys);
+            cache.Same = true; // Its keys are those of this texture now
         } else {
             _renderTargetPool.ReturnAtEndOfFrame(ktTexture);
         }

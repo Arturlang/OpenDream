@@ -55,7 +55,7 @@ internal sealed partial class DreamViewOverlay {
         /// <summary>The filters, when the look is not compared (an animated look is new each frame)</summary>
         public DreamFilter[]? Filters;
 
-        private static bool SameFilters(DreamFilter[]? a, DreamFilter[]? b) {
+        internal static bool SameFilters(DreamFilter[]? a, DreamFilter[]? b) {
             if (ReferenceEquals(a, b))
                 return true;
             if (a == null || b == null || a.Length != b.Length)
