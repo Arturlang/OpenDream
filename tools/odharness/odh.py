@@ -334,16 +334,30 @@ def cmd_by_client(a):
     raise SystemExit("DreamSeeker never opened a window")
 
 
+def od_compile_args(defs, dme):
+    """DMCompiler arguments (no exe) of a harness compile; the fingerprint of the json records them"""
+    return ["--suppress-unimplemented", *sum((["--define", d] for d in defs), []), str(dme)]
+
+
+def od_fresh(dme, defs):
+    """(json of dme is up to date for these defines, why not, record after a compile): see fingerprint.py"""
+    sys.path.insert(0, str(HERE))
+    import fingerprint
+    dme = Path(dme)
+    return fingerprint.check(dme.with_suffix(".json"), dme, od_compile_args(defs, dme.name))
+
+
 def cmd_compile_od(a):
     game, dme = Path(a[0]).resolve(), a[1]
     defs = [x for i, x in enumerate(a) if i > 0 and a[i - 1] == "-D"]
-    args = [str(OD / "bin/DMCompiler/DMCompiler.exe"), "--suppress-unimplemented", *sum((["--define", d] for d in defs), []), dme]
+    args = [str(OD / "bin/DMCompiler/DMCompiler.exe"), *od_compile_args(defs, dme)]
     t0 = time.time()
     r = subprocess.run(args, cwd=game, capture_output=True, text=True)
     out = r.stdout + r.stderr
     keep = [l for l in out.splitlines() if re.search(r"error|Compiling|succeeded|failed|^\s+\S.*\d+%|Total time|Peak memory", l, re.I)]
     print("\n".join(keep[-40:]))
     print(f"exit={r.returncode} wall={time.time() - t0:.1f}s")
+    return r.returncode
 
 
 def cmd_compile_by(a):
@@ -735,8 +749,7 @@ def cmd_scene(a):
 
     fresh, mark = scene_compiled(dme, defs)
     if not by_only and not fresh:
-        r = subprocess.run([str(OD / "bin/DMCompiler/DMCompiler.exe"), "--suppress-unimplemented",
-                            *sum((["--define", x] for x in defs), []), dme_name],
+        r = subprocess.run([str(OD / "bin/DMCompiler/DMCompiler.exe"), *od_compile_args(defs, dme_name)],
                            cwd=d, capture_output=True, text=True)
         if r.returncode:
             raise SystemExit("OD compile failed:\n" + r.stdout[-3000:] + r.stderr[-2000:])
@@ -913,17 +926,10 @@ def cmd_scene_prestart(a):
 
 
 def scene_compiled(dme, defs):
-    """(True when dme's json is newer than the scene's DM files and the compiler and was made with these defines,
-    a function that records the defines after a compile). A compile of a scene costs 0.3-0.7 s."""
-    js = dme.with_suffix(".json")
-    same, mark = compiled_with(js, defs)
-    if not same:
-        return False, mark
-    comp = OD / "bin/DMCompiler"
-    sources = [comp / "DMCompiler.dll", *comp.glob("DMStandard/**/*.dm*"),
-               *(f for f in dme.parent.rglob("*") if f.suffix in (".dm", ".dme", ".dmm", ".dmf"))]
-    newest = max(f.stat().st_mtime for f in sources)
-    return js.stat().st_mtime > newest, mark
+    """(True when dme's json is up to date for these defines (fingerprint.py), a function that records the
+    fingerprint after a compile). A compile of a scene costs 0.3-0.7 s."""
+    fresh, _, record = od_fresh(dme, defs)
+    return fresh, record
 
 
 def reuse_client(a):
@@ -1081,16 +1087,15 @@ def cmd_play(a):
         import gate
         if not gate.build(["compiler", "server", "client"]):
             raise SystemExit("OD build failed")
-    compiler = OD / "bin/DMCompiler/DMCompiler.dll"
     defs = game_defines(game)
     d_args = sum((["-D", d] for d in defs), [])
-    same_defs, mark_defs = compiled_with(js, defs)
-    if "--recompile" in a or not same_defs or not js.exists() or js.stat().st_mtime < max(newest_dm(game), compiler.stat().st_mtime):
-        print(f"compiling {dme.name} with OD{' (' + ' '.join(defs) + ')' if defs else ''}...", flush=True)
-        cmd_compile_od([str(game), dme.name, *d_args])
-        if not js.exists() or js.stat().st_mtime < compiler.stat().st_mtime:
+    fresh, why, record = od_fresh(dme, defs)
+    if "--recompile" in a or not fresh:
+        print(f"compiling {dme.name} with OD{' (' + ' '.join(defs) + ')' if defs else ''}"
+              f" ({why or '--recompile'})...", flush=True)
+        if cmd_compile_od([str(game), dme.name, *d_args]) or not js.exists():
             raise SystemExit("OD compile failed")
-        mark_defs()
+        record()
     by = "--by" in a
     cmd_stop(["game" if by else "od"])
     if by:

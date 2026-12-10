@@ -62,14 +62,20 @@ def make_work(game):
 
 def compile_if_needed(game, engine):
     target = game / ("odsmoke.json" if engine == "od" else "odsmoke.dmb")
-    newest = max(perf.newest_source(game, "odsmoke.dme"), (HERE / "tests.dm").stat().st_mtime)
-    if engine == "od":
-        newest = max(newest, perf.od_compiler_mtime())
-    if target.exists() and target.stat().st_mtime > newest:
+    record = None
+    if engine == "od":  # by content: fingerprint.py
+        fresh, _, record = perf.fingerprint.check(target, game / "odsmoke.dme",
+                                                  perf.odh.od_compile_args([], "odsmoke.dme"))
+    else:
+        newest = max(perf.newest_source(game, "odsmoke.dme"), (HERE / "tests.dm").stat().st_mtime)
+        fresh = target.exists() and target.stat().st_mtime > newest
+    if fresh:
         return False
     print(f"{engine}: compiling odsmoke.dme", flush=True)
     t0 = time.time()
     (perf.compile_od if engine == "od" else perf.compile_byond)(game, "odsmoke.dme")
+    if record:
+        record()
     print(f"{engine}: compiled in {time.time() - t0:.0f}s", flush=True)
     return True
 

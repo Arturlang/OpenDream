@@ -10,7 +10,9 @@
   blackshot    an all-black OD shot is taken again, then filled from the client's own frame (HARNESS-11)
   storedzoom   no CEF cache folder keeps a per-host page zoom (read only) (HARNESS-11)
   sceneimports scene helper modules of the same name load apart in one client.py run (movestate after kingbeam)
-  resetclient  a reused scene client starts a case with the OpenDream options at start values, no bug report note"""
+  resetclient  a reused scene client starts a case with the OpenDream options at start values, no bug report note
+  stalecheck   a compiled json is stale only when its inputs changed by content; gate.build builds DMCompiler only
+               for its own sources and does not touch the dll (PERF-13)"""
 import json, os, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -23,10 +25,14 @@ SCENE = HERE / "scenes" / "logflood"
 
 
 def compile_scene():
+    fresh, record = odh.scene_compiled(SCENE / "scene.dme", [])
+    if fresh:
+        return
     r = subprocess.run([str(odh.OD / "bin/DMCompiler/DMCompiler.exe"), "--suppress-unimplemented", "scene.dme"],
                        cwd=SCENE, capture_output=True, text=True)
     if r.returncode:
         raise SystemExit("compile failed: " + r.stdout[-500:])
+    record()
 
 
 def wait_dead(pid, timeout):
@@ -444,10 +450,158 @@ def case_resetclient():
     return "; ".join(errs) or None
 
 
+def case_stalecheck():
+    """PERF-13 proposal 2: a compiled json is stale only when what the compile reads changed (fingerprint.py).
+    A temp scene (scene.dme -> a.dm -> b.dm, an #include of c.dm in #if 0) and a copy of the compiler folder.
+    One real compile (about 0.4 s); the other steps are checks only."""
+    tmp = Path(tempfile.mkdtemp(prefix="odh_stale_"))
+    d, comp = tmp / "scene", tmp / "od" / "bin" / "DMCompiler"
+    d.mkdir()
+    shutil.copytree(odh.OD / "bin" / "DMCompiler", comp)
+    (d / "scene.dme").write_text('#include "a.dm"\n', "utf-8")
+    (d / "a.dm").write_text('#include "sub\\b.dm"\n#if 0\n#include "c.dm"\n#endif\n/world/New()\n\t..()\n', "utf-8")
+    (d / "sub").mkdir()
+    (d / "sub" / "b.dm").write_text("/datum/b/var/x = 1\n", "utf-8")
+    dme = d / "scene.dme"
+    saved = odh.OD
+    try:
+        import fingerprint
+        saved_comp = fingerprint.COMPILER
+    except ImportError:  # the harness before fingerprint.py: odh.OD is all it looks at
+        fingerprint = None
+    errs = []
+
+    def fresh(step, want, defs=()):
+        got = odh.scene_compiled(dme, list(defs))[0]
+        if got != want:
+            errs.append(f"{step}: {'fresh' if got else 'stale'}, want {'fresh' if want else 'stale'}")
+
+    def bump(f):  # a new mtime (later than the json), same content (git checkout, touch)
+        time.sleep(0.02)
+        t = time.time_ns()
+        os.utime(f, ns=(t, t))
+
+    try:
+        r = subprocess.run([str(saved / "bin/DMCompiler/DMCompiler.exe"), "--suppress-unimplemented", "scene.dme"],
+                           cwd=d, capture_output=True, text=True)
+        if r.returncode:
+            return "compile failed: " + r.stdout[-500:]
+        # the checks look at the copy of the compiler (same bytes as the one that compiled)
+        odh.OD = tmp / "od"
+        if fingerprint:
+            fingerprint.COMPILER = comp
+        odh.scene_compiled(dme, [])[1]()
+        fresh("after compile", True)
+        bump(comp / "DMCompiler.dll")
+        bump(comp / "DMStandard" / "_Standard.dm")
+        fresh("compiler touched, same bytes (a build of OpenDreamShared only)", True)
+        bump(d / "a.dm")
+        bump(d / "sub" / "b.dm")
+        fresh("inputs touched, same content (branch switch)", True)
+        fresh("again (new mtimes kept)", True)
+        fresh("other define", False, ["X"])
+        b = (d / "sub" / "b.dm").read_bytes()
+        (d / "sub" / "b.dm").write_bytes(b.replace(b"1", b"2"))
+        fresh("included file changed", False)
+        (d / "sub" / "b.dm").write_bytes(b)
+        fresh("included file back", True)
+        (d / "c.dm").write_text("\n", "utf-8")
+        fresh("a missing included file now there", False)
+        (d / "c.dm").unlink()
+        fresh("and gone again", True)
+        std = comp / "DMStandard" / "_Standard.dm"
+        s = std.read_bytes()
+        std.write_bytes(s + b"\n")
+        fresh("DMStandard changed", False)
+        std.write_bytes(s)
+        fresh("DMStandard back", True)
+        dll = comp / "DMCompiler.dll"
+        dll.write_bytes(dll.read_bytes() + b"\0")
+        fresh("compiler dll changed (json of another compiler)", False)
+        shutil.copyfile(saved / "bin/DMCompiler/DMCompiler.dll", dll)
+        fresh("compiler dll back", True)
+        js = d / "scene.json"
+        js.write_text(js.read_text("utf-8").replace('"Version"', '"Version" '), "utf-8")
+        fresh("json written by another compile", False)
+        if fingerprint:
+            fingerprint.fp_path(js).unlink()
+            fresh("json with no fingerprint", False)
+            odh.scene_compiled(dme, [])[1]()
+            fresh("recorded with no fingerprint before", True)
+            record = odh.scene_compiled(dme, [])[1]
+            time.sleep(0.05)  # the edit must be later than the check's start on the file clock
+            (d / "sub" / "b.dm").write_bytes(b.replace(b"1", b"3"))
+            record()
+            fresh("file changed during the compile", False)
+    except Exception as e:  # noqa: BLE001
+        errs.append(f"{type(e).__name__}: {e}")
+    finally:
+        odh.OD = saved
+        if fingerprint:
+            fingerprint.COMPILER = saved_comp
+        shutil.rmtree(tmp, ignore_errors=True)
+    errs += gate_build_checks()
+    return "; ".join(errs) or None
+
+
+def gate_build_checks():
+    """gate.build: the compiler is built only for its own sources (DMCompiler and what its csproj references, not
+    OpenDreamShared), and a build that changed nothing leaves the dll alone (no touch: it made every json stale).
+    dotnet is a fake here."""
+    import re
+    import gate
+    errs = []
+    refs = re.findall(r'ProjectReference Include="\.\.\\([^"]+)\\[^\\"]+\.csproj"',
+                      (odh.OD / "DMCompiler" / "DMCompiler.csproj").read_text("utf-8"))
+    want = {"DMCompiler", *(x.replace("\\", "/") for x in refs)}
+    if set(gate.PROJECTS["compiler"][2]) != want:
+        errs.append(f"compiler roots {gate.PROJECTS['compiler'][2]}, csproj gives {sorted(want)}")
+    tmp = Path(tempfile.mkdtemp(prefix="odh_gatebuild_"))
+    saved = {k: getattr(gate, k) for k in ("OD", "OUT", "BUILDS") if hasattr(gate, k)}
+    real_run = gate.subprocess.run
+    calls = []
+    try:
+        gate.OD, gate.OUT = tmp, tmp / "out"
+        gate.BUILDS = tmp / "out" / "builds.json"
+        for r in [*gate.PROJECTS["compiler"][2], "OpenDreamShared"]:
+            (tmp / r).mkdir(parents=True, exist_ok=True)
+            (tmp / r / "x.cs").write_text("//", "utf-8")
+        out = tmp / gate.PROJECTS["compiler"][1]
+        out.parent.mkdir(parents=True)
+        out.write_bytes(b"dll")
+        later = out.stat().st_mtime_ns + 10 ** 10
+        gate.subprocess.run = lambda *a, **k: calls.append(a) or subprocess.CompletedProcess(a, 0, "", "")
+        os.utime(tmp / "OpenDreamShared" / "x.cs", ns=(later, later))
+        gate.build(["compiler"])
+        if calls:
+            errs.append("gate.build built DMCompiler for an OpenDreamShared change")
+        calls.clear()
+        os.utime(tmp / "DMCompiler" / "x.cs", ns=(later, later))
+        os.utime(out, ns=(later - 10 ** 11, later - 10 ** 11))
+        before = out.stat().st_mtime_ns
+        gate.build(["compiler"])
+        if len(calls) != 1:
+            errs.append(f"DMCompiler change: {len(calls)} builds, want 1")
+        if out.stat().st_mtime_ns != before:
+            errs.append("gate.build touched the dll after a build")
+        calls.clear()
+        gate.build(["compiler"])
+        if calls:
+            errs.append("gate.build built DMCompiler again with no new change")
+    except Exception as e:  # noqa: BLE001
+        errs.append(f"gate.build: {type(e).__name__}: {e}")
+    finally:
+        gate.subprocess.run = real_run
+        for k, v in saved.items():
+            setattr(gate, k, v)
+        shutil.rmtree(tmp, ignore_errors=True)
+    return errs
+
+
 CASES = {"resetclient": case_resetclient, "failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots, "badjson": case_badjson,
          "oldjson": case_oldjson, "zerostate": case_zerostate, "gatecrash": case_gatecrash,
          "noserver": case_noserver, "blackshot": case_blackshot, "storedzoom": case_storedzoom,
-         "sceneimports": case_sceneimports}
+         "sceneimports": case_sceneimports, "stalecheck": case_stalecheck}
 NEED_SCENE = {"failed_play", "logcap", "oldjson"}
 
 if __name__ == "__main__":
