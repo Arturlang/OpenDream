@@ -1,0 +1,99 @@
+<html><head><style>html,body{margin:0;height:100%;background:#2266aa;overflow:hidden;}</style>
+<script>
+// tgui's window geometry code (tgui/packages/tgui/drag.ts) with its units: pos and size in display pixels, CSS
+// pixels times devicePixelRatio, which tgui reads once when the page loads. The probe calls these functions and
+// reads window.R.
+var WID = "WINDOW_ID";
+var pixelRatio = window.devicePixelRatio || 1;
+var screenOffset = [0, 0];
+var R = "";
+var queue = [], busy = false, cbn = 0;
+function call(q) {
+	queue.push(q);
+	if (!busy) pump();
+}
+function pump() {
+	if (!queue.length) { busy = false; return; }
+	busy = true;
+	location.href = "byond://" + queue.shift();
+	setTimeout(pump, 15);
+}
+function winset(params) {
+	var q = "winset?id=" + WID;
+	for (var k in params) q += "&" + encodeURIComponent(k) + "=" + encodeURIComponent(params[k]);
+	call(q);
+}
+function winget(prop) {
+	return new Promise(function(resolve) {
+		var name = "__cb" + (cbn++);
+		window[name] = function(v) { resolve(v && v[prop] !== undefined ? v[prop] : v); };
+		call("winget?id=" + WID + "&property=" + prop + "&callback=" + name);
+	});
+}
+function sleep(ms) { return new Promise(function(r) { setTimeout(r, ms); }); }
+function winPos() { return [window.screenLeft * pixelRatio, window.screenTop * pixelRatio]; }
+function setupDrag() {
+	var wp = winPos();
+	return winget("pos").then(function(p) { screenOffset = [p.x - wp[0], p.y - wp[1]]; });
+}
+function screenSize() { return [window.screen.availWidth * pixelRatio, window.screen.availHeight * pixelRatio]; }
+// recallWindowGeometry with options.scale: size in CSS px, stored pos (or none: the centre of the screen)
+async function tgOpen(w, h, stored) {
+	R = "busy";
+	winset({"is-visible": "false"});
+	await setupDrag();
+	var size = [w * pixelRatio, h * pixelRatio];
+	var area = screenSize();
+	size = [Math.min(area[0], size[0]), Math.min(area[1], size[1])];
+	winset({size: size[0] + "x" + size[1]});
+	var pos = stored ? stored : [area[0] / 2 - size[0] / 2 - screenOffset[0], area[1] / 2 - size[1] / 2 - screenOffset[1]];
+	winset({pos: (pos[0] + screenOffset[0]) + "," + (pos[1] + screenOffset[1])});
+	winset({"is-visible": "true"});
+	await sleep(400);
+	R = "dpr=" + window.devicePixelRatio + ";pr=" + pixelRatio + ";offset=" + screenOffset + ";area=" + area +
+		";size=" + size[0] + "x" + size[1] + ";pos=" + Math.round(pos[0] + screenOffset[0]) + "," + Math.round(pos[1] + screenOffset[1]) + ";" + now();
+}
+function now() {
+	var p = winPos();
+	return "inner=" + window.innerWidth + "x" + window.innerHeight + ";place=" + Math.round(p[0]) + "," + Math.round(p[1]);
+}
+// A mouse event at a point of the screen (display px), as the page sees it (screenX from clientX)
+function eventAt(px, py) {
+	var dpr = window.devicePixelRatio || 1;
+	var p = [window.screenLeft * dpr, window.screenTop * dpr];
+	return new MouseEvent("mousemove", {clientX: (px - p[0]) / dpr, clientY: (py - p[1]) / dpr});
+}
+// tgui's drag (dragStartHandler / dragMoveHandler / dragEndHandler): the pointer from (sx,sy) by (dx,dy) display px
+async function tgDrag(sx, sy, dx, dy, steps) {
+	R = "busy";
+	await setupDrag();
+	var e = eventAt(sx, sy);
+	var dragPointOffset = [e.screenX * pixelRatio - winPos()[0], e.screenY * pixelRatio - winPos()[1]];
+	var trail = [];
+	for (var i = 1; i <= steps; i++) {
+		var px = sx + dx * i / steps, py = sy + dy * i / steps;
+		e = eventAt(px, py);
+		var pos = [e.screenX * pixelRatio - dragPointOffset[0] + screenOffset[0], e.screenY * pixelRatio - dragPointOffset[1] + screenOffset[1]];
+		winset({pos: Math.round(pos[0]) + "," + Math.round(pos[1])});
+		await sleep(60);
+		trail.push(Math.round(winPos()[0]) + "," + Math.round(winPos()[1]));
+	}
+	await sleep(200);
+	R = "trail=" + trail.join(" ") + ";" + now();
+}
+// tgui's resize from the bottom right corner (resizeStartHandler(1, 1)): the pointer moves by (dx,dy) display px
+async function tgResize(dx, dy) {
+	R = "busy";
+	var wp = winPos();
+	var sx = wp[0] + window.innerWidth * window.devicePixelRatio - 2, sy = wp[1] + window.innerHeight * window.devicePixelRatio - 2;
+	var e = eventAt(sx, sy);
+	var dragPointOffset = [e.screenX * pixelRatio - wp[0], e.screenY * pixelRatio - wp[1]];
+	var initial = [window.innerWidth * pixelRatio, window.innerHeight * pixelRatio];
+	e = eventAt(sx + dx, sy + dy);
+	var off = [e.screenX * pixelRatio - winPos()[0], e.screenY * pixelRatio - winPos()[1]];
+	var size = [Math.round(initial[0] + off[0] - dragPointOffset[0] + 1), Math.round(initial[1] + off[1] - dragPointOffset[1] + 1)];
+	winset({size: size[0] + "x" + size[1]});
+	await sleep(400);
+	R = "asked=" + size[0] + "x" + size[1] + ";" + now();
+}
+</script></head><body></body></html>

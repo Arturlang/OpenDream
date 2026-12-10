@@ -1476,15 +1476,12 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         }
 
         foreach (var id in ids) {
-            // A popup's window gives its geometry in display pixels (see BrowsePopup)
+            // A popup's window gives its geometry in display pixels (see BrowsePopup). Its pos was the skin's 0,0:
+            // tgui's screen offset was then minus the window's place, and a stored place opened that far up-left.
             if (InterfaceManager is DreamInterfaceManager manager && manager.TryGetBrowsePopup(id, out var popup)) {
                 foreach (var property in properties) {
-                    if (property is "size" or "inner-size" or "outer-size" &&
-                        popup.TryGetProperty(property, out var popupValue) && popupValue != null) {
-                        Add(prefixed ? $"{id}.{property}" : property, WingetValueJson(popup.WindowElement, property, popupValue));
-                    } else if (popup.WindowElement.TryGetProperty(property, out var value)) {
+                    if (popup.TryGetProperty(property, out var value) && value != null)
                         Add(prefixed ? $"{id}.{property}" : property, WingetValueJson(popup.WindowElement, property, value));
-                    }
                 }
 
                 continue;

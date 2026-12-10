@@ -369,6 +369,15 @@ internal static class TestProbeHook {
                         Write(resources, root, id, new() { ["done"] = "mouseat" });
                         break;
                     }
+                    case "mousepos": {
+                        // mousepos X Y: the mouse stays at that pixel of the main window (no buttons) until "mousepos off"
+                        var posInput = IoCManager.Resolve<Robust.Client.Input.IInputManager>();
+                        posInput.TestMousePosition = parts[2] == "off" ? null : new ScreenCoordinates(new Vector2(
+                            float.Parse(parts[2], CultureInfo.InvariantCulture), float.Parse(parts[3], CultureInfo.InvariantCulture)),
+                            IoCManager.Resolve<IClyde>().MainWindow.Id);
+                        Write(resources, root, id, new() { ["done"] = "mousepos" });
+                        break;
+                    }
                     case "window_focus": {
                         // window_focus true|false: the main window gains or loses focus, as the OS event (next frame)
                         var clyde = IoCManager.Resolve<IClyde>();
