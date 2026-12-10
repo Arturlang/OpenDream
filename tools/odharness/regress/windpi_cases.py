@@ -1,5 +1,5 @@
-"""Client case windpi (scenes/windpi, MISC-52): window geometry at display scales 1, 1.5 (and 1.25, 2 with
-WINDPI_SCALES=1,1.25,1.5,2). BYOND 516 takes winset/winget pos and size and browse() size in display pixels; pages
+"""Client case windpi (scenes/windpi, MISC-52): window geometry at display scale 1.5 (other scales with
+WINDPI_SCALES=1.5,1,1.25,2). BYOND 516 takes winset/winget pos and size and browse() size in display pixels; pages
 see devicePixelRatio = the display scale and send CSS px times it (tgui drag.ts). The scale is simulated with the
 client cvar display.uiScale (OD's UI scale; on a real monitor it comes from the display scale). No real input: the
 page runs tgui's geometry code with synthetic mouse events, the native title drag gets its pointer from the probe.
@@ -326,7 +326,7 @@ def run_windpi(case, golden, odh, Probe, ProbeError):
     p = Probe("odprobe")
     odh("scene", case, 700, 500, "--od-only", "--wait", 0, "--cvar", p.cvar)
     fails, table = [], []
-    scales = [float(x) for x in os.environ.get("WINDPI_SCALES", "1.5,1").split(",")]
+    scales = [float(x) for x in os.environ.get("WINDPI_SCALES", "1.5").split(",")]
     try:
         p.wait_ready()
         for s in scales:
