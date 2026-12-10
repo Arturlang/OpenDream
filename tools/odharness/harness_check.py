@@ -6,7 +6,9 @@
   oldjson      a json from another DMCompiler: one fatal line (compile again), exit code 1 (LOG-3)
   zerostate    an empty or bad state file is taken as empty; a killed write keeps the old file (HARNESS-9)
   gatecrash    gate.py: a runner that crashes or runs 0 cases is a FAIL with its reason (HARNESS-9)
-  noserver     a regress run that crashes after the server start leaves no server (HARNESS-9)"""
+  noserver     a regress run that crashes after the server start leaves no server (HARNESS-9)
+  blackshot    an all-black OD shot is taken again, then filled from the client's own frame (HARNESS-11)
+  storedzoom   no CEF cache folder keeps a per-host page zoom (read only) (HARNESS-11)"""
 import json, os, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -318,9 +320,67 @@ def case_noserver():
     return f"server {left} still ran after the crashed run" if left else None
 
 
+def case_blackshot():
+    """HARNESS-11: an all-black PrintWindow shot of the OD client is taken again after drawn frames (one black
+    shot), then filled from the client's own frame (two black shots). scenes/holoscan draws orange."""
+    import contextlib, io
+    from PIL import Image
+    from probe import Probe
+    p = Probe("odprobe")
+    real_ps = odh.ps
+    errs = []
+    try:
+        odh.cmd_scene(["holoscan", "480", "480", "--od-only", "--wait", "0", "--no-shot", "--cvar", p.cvar])
+        p.wait_ready()
+        for blacks, want in ((1, "again: not black"), (2, "the client's own frame")):
+            left = [blacks]
+
+            def ps(cmd, pid, *extra):
+                out = real_ps(cmd, pid, *extra)
+                if cmd == "shot" and left[0] > 0:
+                    left[0] -= 1
+                    f = Path(extra[extra.index("-Out") + 1])
+                    x, y, w, h = map(int, odh.re.search(r"client=(-?\d+),(-?\d+),(\d+)x(\d+)", out).groups())
+                    with Image.open(f) as im:
+                        im = im.convert("RGB")
+                    im.paste((0, 0, 0), (x, y, x + w, y + h))
+                    im.save(f)
+                return out
+
+            odh.ps = ps
+            text = io.StringIO()
+            with contextlib.redirect_stdout(text):
+                odh.cmd_shot(["hc_blackshot", "od"])
+            odh.ps = real_ps
+            with Image.open(odh.OUT / "scene_hc_blackshot_od.png") as im:
+                orange = sum(1 for px in im.convert("RGB").getdata() if px == (255, 128, 0))
+            if want not in text.getvalue() or orange < 100:
+                errs.append(f"{blacks} black shot(s): {orange} orange px; log {text.getvalue().strip()[-300:]!r}")
+        return "; ".join(errs) or None
+    finally:
+        odh.ps = real_ps
+        odh.cmd_stop(["scene"])
+
+
+def case_storedzoom():
+    """HARNESS-11: no CEF cache folder keeps a page zoom per host (read only). A client stopped while a page was
+    zoomed leaves one; the next client in that folder then has its first page zoomed."""
+    root = Path(os.environ["APPDATA"]) / "Space Station 14" / "cef_cache"
+    found = []
+    for prefs in sorted(root.glob("*/Default/Preferences")):
+        try:
+            zooms = json.loads(prefs.read_text("utf-8")).get("partition", {}).get("per_host_zoom_levels", {})
+        except (OSError, ValueError):
+            continue
+        for hosts in zooms.values():
+            for host, v in hosts.items():
+                found.append(f"cef_cache/{prefs.parent.parent.name} {host} {v.get('zoom_level')}")
+    return ("stored page zoom: " + "; ".join(found)) if found else None
+
+
 CASES = {"failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots, "badjson": case_badjson,
          "oldjson": case_oldjson, "zerostate": case_zerostate, "gatecrash": case_gatecrash,
-         "noserver": case_noserver}
+         "noserver": case_noserver, "blackshot": case_blackshot, "storedzoom": case_storedzoom}
 NEED_SCENE = {"failed_play", "logcap", "oldjson"}
 
 if __name__ == "__main__":

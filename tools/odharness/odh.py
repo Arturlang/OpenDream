@@ -364,13 +364,68 @@ def cmd_film(a):
         print(ps("film", pid, "-Ms", ms, "-Out", OUT / f"{PREFIX}{name}_{e}"))
 
 
+def shot_client_black(f, out):
+    """The client area box of a win32.ps1 shot, if all its pixels are black; else None"""
+    m = re.search(r"client=(-?\d+),(-?\d+),(\d+)x(\d+)", out)
+    if not m:
+        return None
+    from PIL import Image
+    x, y, w, h = map(int, m.groups())
+    if w < 8 or h < 8:
+        return None
+    box = (x, y, x + w, y + h)
+    with Image.open(f) as im:
+        return box if max(hi for _, hi in im.convert("RGB").crop(box).getextrema()) == 0 else None
+
+
+def od_shot_not_black(pid, f, out):
+    """HARNESS-11: PrintWindow gave all-black OD shots for minutes while the client drew (its own frame dumps were
+    right; 4 cases in a suite run with other slots busy). Then: wait for 2 drawn frames and shoot again; still black:
+    put the client's own frame (probe framedump) in the client area."""
+    box = shot_client_black(f, out)
+    if not box:
+        return
+    s = load()
+    name = next((v.split("=", 1)[1] for v in s.get("scene_od_client_cvars", [])[1::2]
+                 if v.startswith("opendream.test_probe_dir=")), None)
+    probe = None
+    if name and s.get("scene_od_client") == pid:
+        sys.path.insert(0, str(HERE))
+        from probe import Probe
+        probe = Probe(name)
+    print(f"shot: OD client area all black (PrintWindow); shoot again after 2 drawn frames: {f.name}")
+    try:
+        if probe:
+            probe.framewatch(2)
+        box = shot_client_black(f, ps("shot", pid, "-Out", f))
+        if not box or not probe:
+            print("shot: again: " + ("not black" if not box else "still black, no probe to take the client's frame"))
+            return
+        probe.framedump(1, 1)
+        frames = sorted((probe.dir / "framedump").glob("*.png"))
+        if not frames:
+            print("shot: still black, and no frame from the client")
+            return
+        from PIL import Image
+        with Image.open(f) as im, Image.open(frames[-1]) as fr:
+            im = im.convert("RGB")
+            im.paste(fr.convert("RGB").crop((0, 0, box[2] - box[0], box[3] - box[1])), box[:2])
+        im.save(f)
+        print(f"shot: still black: the client's own frame put in the client area {box}")
+    except Exception as e:  # noqa: BLE001 - keep the black shot; the case reports it
+        print(f"shot: black-shot retry failed: {type(e).__name__}: {e}")
+
+
 def cmd_shot(a):
     name, which = a[0], (a[1] if len(a) > 1 else "both")
     OUT.mkdir(exist_ok=True)
     files = []
     for e, pid in engines(which):
         f = OUT / f"{PREFIX}{name}_{e}.png"
-        print(ps("shot", pid, "-Out", f))
+        out = ps("shot", pid, "-Out", f)
+        print(out)
+        if e == "od":
+            od_shot_not_black(pid, f, out)
         files.append(f)
     if len(files) == 2:
         combo = OUT / f"{PREFIX}{name}.png"
