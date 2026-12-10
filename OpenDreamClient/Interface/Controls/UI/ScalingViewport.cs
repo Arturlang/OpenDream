@@ -25,8 +25,14 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
     [Dependency] private IOverlayManager _overlayManager = default!;
     [Dependency] private Robust.Shared.Configuration.IConfigurationManager _cfg = default!;
 
-    /// <summary>Smooth rotations (MISC-50) when the viewport was made: the map is drawn at its render scale</summary>
+    /// <summary>Smooth rotations (MISC-50) when the viewport was made: the map can be drawn at its render scale</summary>
     private bool _smoothRotate;
+    private int _smoothMaxScale;
+
+    /// <summary>The main map's last frame was drawn in map pixels (each a block in the viewport): sharp blit</summary>
+    private int MainMapScale() =>
+        MapControlId == null && _overlayManager.TryGetOverlay(typeof(DreamViewOverlay), out var overlay) &&
+        overlay is DreamViewOverlay dream ? dream.MapScale : 1;
 
     // Internal viewport creation is deferred.
     private IClydeViewport? _viewport;
@@ -188,7 +194,8 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
 
     protected override void Draw(IRenderHandle handle) {
         var perfStart = PerfDisplay.Active && MapControlId == null ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-        if (_viewport != null && _cfg.GetCVar(OpenDreamShared.OpenDreamCVars.SmoothRotate) != _smoothRotate)
+        if (_viewport != null && (_cfg.GetCVar(OpenDreamShared.OpenDreamCVars.SmoothRotate) != _smoothRotate ||
+                                  (_smoothRotate && DreamViewOverlay.MaxScale(_cfg) != _smoothMaxScale)))
             InvalidateViewport();
         if (!EnsureViewportCreated())
             return;
@@ -239,10 +246,11 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
                 DrawMapControlContent(handle.DrawingHandleScreen, content, drawBox, fullSize);
                 handle.DrawingHandleScreen.UseShader(null);
             }
-        } else if (StretchMode == ScalingViewportStretchMode.Sharp && drawBox.Size != texture.Size && !_smoothRotate) {
-            // Smooth rotations: the texture holds the map at screen resolution, not blocks: plain bilinear
-            // The texture holds each source pixel as a block of render scale x render scale texels
-            var source = (Vector2)texture.Size / Math.Max(_curRenderScale, 1);
+        } else if (StretchMode == ScalingViewportStretchMode.Sharp && drawBox.Size != texture.Size) {
+            // The texture holds each source pixel as a block of render scale x render scale texels. Smooth rotations
+            // (map drawn at MapScale): a source pixel is a block of render scale / MapScale texels, 1 at the cap; an
+            // upright map pixel is still whole screen pixels at a whole-number window scale (MISC-54)
+            var source = (Vector2)texture.Size / Math.Max(_curRenderScale / Math.Max(MainMapScale(), 1), 1);
             _sharpScale ??= IoCManager.Resolve<IPrototypeManager>().Index<ShaderPrototype>(SharpScaleShader).InstanceUnique();
             _sharpScale.SetParameter("source", source);
             _sharpScale.SetParameter("scale", (Vector2)drawBox.Size / source);
@@ -322,6 +330,7 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         // zoom-mode blur scales the map from its own size with bilinear sampling. Smooth rotations: the map is drawn
         // at the screen's size (DreamViewOverlay.MapScale), for each zoom mode.
         _smoothRotate = _cfg.GetCVar(OpenDreamShared.OpenDreamCVars.SmoothRotate);
+        _smoothMaxScale = DreamViewOverlay.MaxScale(_cfg);
         var ratio = MapControlId == null && StretchMode == ScalingViewportStretchMode.Bilinear && !_smoothRotate ? 1f : MapScale(ourSize);
         var renderScale = 1;
         switch (_renderScaleMode) {
@@ -335,6 +344,10 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
                 renderScale = _fixedRenderScale;
                 break;
         }
+
+        // Smooth rotations draw the map at this scale: not above the cap (MISC-54: 5x at 4K, 25x the pixels)
+        if (_smoothRotate && MapControlId == null)
+            renderScale = Math.Min(renderScale, _smoothMaxScale);
 
         // Always has to be at least one to avoid passing 0,0 to the viewport constructor
         renderScale = Math.Max(1, renderScale);

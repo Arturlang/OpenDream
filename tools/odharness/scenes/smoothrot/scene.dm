@@ -37,6 +37,10 @@
 /mob/verb/tosprites()
 	loc = locate(12, 12, 1)
 
+// Nothing turned in view (MISC-54: the option draws as off there)
+/mob/verb/toplain()
+	loc = locate(12, 20, 1)
+
 // On board: the host turns. Each host tile gets a grey obj that fills it (as /tg/'s lighting tiles): with a fade
 // on their sides the black floor showed in lines between them.
 /mob/verb/board()

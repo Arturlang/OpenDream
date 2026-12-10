@@ -568,6 +568,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             _sortIndex = 0;
             ClearDrawnTargetOwners();
             CollectScreenObjects(seeVis, worldAABB.BottomLeft, mapControlId);
+            if (mapControlId == null)
+                NoteTurnedSprites();
             _spriteContainer.Sort();
         _perfSprites = _spriteContainer.Count;
             _perfSprites = _spriteContainer.Count;
@@ -615,6 +617,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         CountEdgeGap(eyeTile, eyeBox);
 
         CollectVisibleSprites(tiles, gridUid, grid, eyeTile, seeVis, sight, viewAABB, lookupBox, mapControlId);
+        if (mapControlId == null)
+            NoteTurnedSprites();
         _heldThisFrame = CanHoldFrame(viewportSize, drawBox, mapControlId);
         if (_heldThisFrame) {
             FramesHeld++;
@@ -2152,6 +2156,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             }
         }
 
+        ProbeMapScale = MapScale;
+        ProbeScaledPlanes = MapScale != 1 ? Planes.Count : 0;
         _drawScale = MapScale;
         try {
             DrawPlanes(handle, worldAABB, Planes, _baseRenderTarget, _mouseMapRenderTarget, drawMouseMap: true);
