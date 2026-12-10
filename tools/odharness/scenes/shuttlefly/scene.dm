@@ -186,6 +186,20 @@ var/list/held = list()
 /mob/verb/watch(x as num, y as num)
 	loc = locate(x, y, 1)
 
+// The camera mode, as a game sets it: the OpenDream menu's choice by its id (session only)
+/mob/verb/camera(mode as text)
+	winset(src, "opendream_shuttlecam_[mode]", "is-checked=true")
+
+/mob/verb/camlock(on as num)
+	winset(src, "opendream_shuttlecam_ship", "is-disabled=[on ? "true" : "false"]")
+	winset(src, "opendream_shuttlecam_world", "is-disabled=[on ? "true" : "false"]")
+
+/obj/hostobj/Click(location, control, params)
+	world.log << "click hostobj [params]"
+
+/turf/ship/nose/Click(location, control, params)
+	world.log << "click nose [params]"
+
 // A busy server: each few ticks one is long (tick_usage percent), so states come at uneven times, as in a full game
 var/lag_usage = 0
 var/lag_every = 3

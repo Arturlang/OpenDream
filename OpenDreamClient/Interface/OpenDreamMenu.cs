@@ -255,6 +255,8 @@ public sealed class OpenDreamMenu {
         AddSeparator("opendream_sep1");
         AddToggle("opendream_vsync", "VSync", Robust.Shared.CVars.DisplayVSync);
         AddToggle("opendream_smoothrotate", "Smooth rotations", OpenDreamCVars.SmoothRotate);
+        AddChoice("opendream_shuttlecam", "Shuttle camera", OpenDreamCVars.ShuttleCamera, TopId,
+            ("opendream_shuttlecam_ship", "Ship up", 0), ("opendream_shuttlecam_world", "World up", 1));
         AddChoice(PerfDisplay.MenuId, "Performance display", OpenDreamCVars.PerfDisplay, TopId,
             (PerfDisplay.LevelId(0), "Off", 0), (PerfDisplay.LevelId(1), "Small", 1), (PerfDisplay.LevelId(2), "Full", 2));
         AddChoice("opendream_volume", "Volume", Robust.Shared.CVars.AudioMasterVolume, TopId,
