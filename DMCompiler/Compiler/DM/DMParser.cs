@@ -1692,7 +1692,7 @@ namespace DMCompiler.Compiler.DM {
             DMASTExpression? expression = Expression();
 
             if (Check(TokenType.DM_Semicolon)) {
-                Whitespace();
+                BracketWhitespace(); // The value can be on the next line
                 DMASTExpression? value = Expression();
                 RequireExpression(ref value);
 
