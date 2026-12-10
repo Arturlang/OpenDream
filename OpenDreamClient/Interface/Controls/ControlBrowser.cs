@@ -887,6 +887,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             }
         };
         _panel.AddChild(new FrameWatchControl(this, _webView));
+        SetUpFind();
 
         _webView.AddResourceRequestHandler(RequestHandler);
         _webView.AddBeforeBrowseHandler(BeforeBrowseHandler);
