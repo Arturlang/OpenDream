@@ -716,7 +716,11 @@ internal static class TestProbeHook {
 
                         Write(resources, root, id, new() {
                             ["on"] = DreamIcon.SharedColorFrames.UseAtlas, ["pages_made"] = FrameAtlas.PagesMade,
-                            ["frames"] = DreamIcon.SharedColorFrames.Count
+                            ["frames"] = DreamIcon.SharedColorFrames.Count,
+                            ["dmi_pages"] = OpenDreamClient.Resources.ResourceTypes.DmiAtlas.PagesMade,
+                            ["dmi_sheets"] = OpenDreamClient.Resources.ResourceTypes.DmiAtlas.SheetsPlaced,
+                            ["dmi_texels"] = OpenDreamClient.Resources.ResourceTypes.DmiAtlas.TexelsPlaced, ["dmi_apart"] = OpenDreamClient.Resources.ResourceTypes.DmiAtlas.SheetsApart,
+                            ["dmi_upload_ms"] = OpenDreamClient.Resources.ResourceTypes.DMIResource.UploadTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency
                         });
                         break;
                     }

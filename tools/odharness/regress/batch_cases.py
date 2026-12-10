@@ -17,7 +17,7 @@ SCENES = (("busycrowd", 500, ("-D", "AUTO")), ("spancrowd", 500, ()), ("zholes",
 
 # Batches a full frame, at most (window, UI included). Old (main e5f7b03f): busycrowd 386-428 (keep-together group
 # textures: no change), spancrowd 19-20 (12 of them a change of icon file), zholes 17.
-LIMITS = {"busycrowd": 480, "spancrowd": 25, "zholes": 20}
+LIMITS = {"busycrowd": 480, "spancrowd": 12, "zholes": 20}
 # GL state calls for batches a frame (texture binds, batch uniforms, blend). Old: 12-13 a batch, each time all.
 # A render target pass sets them all again for its first batch.
 STATE_CALLS_MAX = {"busycrowd": 3000, "spancrowd": 150, "zholes": 250}
@@ -69,17 +69,28 @@ def frame_dump(p):
 
 def run_coloratlas(case, golden, odh, Probe, ProbeError):
     """scenes/coloratlas: sprites with colour matrices (32x32, 32x48, 64x64; offset, half alpha, turned, scaled, an
-    overlay). Their frames are drawn once with the matrix; on atlas pages, sprites of one page draw in one batch.
-    The frame must be the same with the atlas off (each frame its own render target, as before) and on, and the
-    texture changes to colour frames fewer."""
+    overlay) and plain ones from four icon files. Colour frames are drawn once with the matrix, on atlas pages now;
+    icon files share atlas textures (opendream.dmi_atlas): sprites of one page draw in one batch. "new": both on.
+    "old": the same objects from copies of the files, loaded with both off (as before: each colour frame and each
+    file its own texture). Same pixels; fewer texture changes to colour frames."""
     p = Probe("odprobe", timeout=20)
     odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
     fails, shots, kinds = [], {}, {}
     try:
         p.wait_ready()
         p.set_cvar("opendream.perf_display", 0)
-        for mode in ("off", "on"):
-            p.send("coloratlas", mode)
+        for mode in ("new", "old"):
+            if mode == "old":
+                p.set_cvar("opendream.dmi_atlas", "false")
+                p.send("coloratlas", "off")
+                sheets = p.send("coloratlas", "get")["dmi_sheets"]
+                p.command("copies")
+                deadline = time.time() + 5
+                while time.time() < deadline:  # The copies drawn
+                    states = [s.get("icon_state") for s in p.screen()["sprites"]]
+                    if states.count("Conqueror Walking") >= 4 and states.count("tall") >= 8:
+                        break
+                    time.sleep(0.05)
             p.framewatch(5)  # Frames made again, all looks in
             p.send("texkinds", "on")
             p.framewatch(10)
@@ -90,26 +101,34 @@ def run_coloratlas(case, golden, odh, Probe, ProbeError):
         state = p.send("coloratlas", "get")
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
-    off, on = shots["off"], shots["on"]
-    if off is None or on is None:
+    finally:
+        try:
+            p.set_cvar("opendream.dmi_atlas", "true")
+            p.send("coloratlas", "on")
+        except ProbeError:
+            pass
+    old, new = shots["old"], shots["new"]
+    if old is None or new is None:
         return [f"{case}: no frame dumped"]
     for mode, img in shots.items():
         Image.fromarray(np.uint8(img)).save(OUT / f"{case}_{mode}.png")
-    diff = np.abs(off - on).max(axis=2)
+    diff = np.abs(old - new).max(axis=2)
     changed = int((diff > 0).sum())
-    sprites = kinds["on"].get("sprites color", 0) + kinds["on"].get("sprites color+smooth", 0)
-    print(f"  {case}: colour sprites {sprites:.0f} a frame; texture changes to colour frames off "
-          f"{kinds['off'].get('change to color', 0):.0f}, on {kinds['on'].get('change to color', 0):.0f}; "
-          f"pixels changed {changed} (max {int(diff.max())}); atlas {state}")
+    sprites = kinds["new"].get("sprites color", 0) + kinds["new"].get("sprites color+smooth", 0)
+    to_color = {m: kinds[m].get("change to color", 0) for m in kinds}
+    print(f"  {case}: colour sprites {sprites:.0f} a frame; texture changes to colour frames old {to_color['old']:.0f}, "
+          f"new {to_color['new']:.0f}; pixels changed {changed} (max {int(diff.max())}); {state}")
     if sprites < 28:
         fails.append(f"{case}: {sprites:.0f} colour sprites a frame, want the scene's 28")
+    if state["dmi_sheets"] != sheets:
+        fails.append(f"{case}: {state['dmi_sheets'] - sheets} icon files went to the atlas with it off")
     if changed:
         Image.fromarray(np.uint8(np.clip(diff * 8, 0, 255))).save(OUT / f"{case}_diff.png")
-        fails.append(f"{case}: {changed} pixels differ with the atlas on (max {int(diff.max())}; out/{case}_diff.png)")
-    # Off: each colour sprite its own texture; on: one a page (a page a frame size), other sprites between
-    if kinds["on"].get("change to color", 0) > 14:
-        fails.append(f"{case}: {kinds['on'].get('change to color', 0):.0f} texture changes to colour frames a frame, "
-                     "want 14 or less (off: about 23)")
+        fails.append(f"{case}: {changed} pixels differ from the old way (max {int(diff.max())}; out/{case}_diff.png)")
+    # Old: each colour sprite its own texture; new: one a page (a page a frame size), other sprites between
+    if to_color["new"] > 17:
+        fails.append(f"{case}: {to_color['new']:.0f} texture changes to colour frames a frame, want 17 or less "
+                     f"(old {to_color['old']:.0f})")
     return fails
 
 
