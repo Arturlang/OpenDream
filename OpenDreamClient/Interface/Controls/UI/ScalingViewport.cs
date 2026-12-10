@@ -40,6 +40,9 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
     private const string SharpScaleShader = "sharp_scale";
     private ShaderInstance? _sharpScale;
 
+    /// <summary>Viewports made and not disposed yet (test probe)</summary>
+    public static int LiveViewports { get; private set; }
+
     public int CurrentRenderScale => _curRenderScale;
     /// <summary>The control as BYOND names it in mouse procs: "window.control"</summary>
     public string ControlName { get; set; } = string.Empty;
@@ -328,6 +331,7 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
             new TextureSampleParameters {
                 Filter = StretchMode != ScalingViewportStretchMode.Nearest,
             });
+        LiveViewports++;
 
         _viewport.RenderScale = new Vector2(renderScale, renderScale);
 
@@ -346,9 +350,26 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         InvalidateViewport();
     }
 
+    // A removed map control (closed window, new skin) kept its render target until the GC found it.
+    // Free it now; it is made again if the control comes back.
+    protected override void ExitedTree() {
+        base.ExitedTree();
+        InvalidateViewport();
+    }
+
+    protected override void Dispose(bool disposing) {
+        base.Dispose(disposing);
+        if (disposing)
+            InvalidateViewport();
+    }
+
     private void InvalidateViewport() {
-        _viewport?.Dispose();
+        if (_viewport == null)
+            return;
+
+        _viewport.Dispose();
         _viewport = null;
+        LiveViewports--;
     }
 
     public MapCoordinates ScreenToMap(Vector2 coords) {

@@ -898,6 +898,10 @@ internal static class TestProbeHook {
                         // keys TEXT: SendKeys syntax, to whatever has keyboard focus (as the OS window's key events)
                         Write(resources, root, id, new() { ["done"] = Prompts.PromptTestHook.SendKeys(parts[2]) });
                         break;
+                    case "viewports":
+                        // Map control viewports (render targets) made and not disposed yet
+                        Write(resources, root, id, new() { ["live"] = OpenDreamClient.Interface.Controls.UI.ScalingViewport.LiveViewports });
+                        break;
                     case "winget":
                         // As DM's winget() gets it (true/false, not 1/0)
                         Write(resources, root, id, new() { ["value"] = interfaceManager.WinGet(parts[2], parts[3], forceSnowflake: true) });
