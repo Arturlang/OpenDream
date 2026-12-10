@@ -1467,7 +1467,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                         } else if (element != null) {
                             element.SetProperty(winSet.Attribute, HandleEmbeddedWinget(elementId, winSet.Value, out _), manualWinset: true);
                         } else {
-                            _sawmill.Error($"Invalid element \"{elementId}\"");
+                            WarnNoElement(elementId);
                         }
                     }
                 }
@@ -1507,12 +1507,20 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                         element.SetProperty(attribute.Key, attribute.Value, manualWinset: true);
                 }
             } else {
-                if (string.IsNullOrEmpty(controlId))
-                    _sawmill.Error($"Invalid element \"{controlId}\"");
-                else
-                    _sawmill.Error($"Invalid element \"{controlId}\"");
+                WarnNoElement(controlId);
             }
         }
+    }
+
+    private readonly HashSet<string> _warnedNoElement = new();
+
+    /// <summary>
+    /// A winset on an element the skin does not have. BYOND ignores it; games do it often (Bubberstation sets
+    /// /tg/'s "info" and "chat", which its skin renamed). One line for each id (LOG-4).
+    /// </summary>
+    private void WarnNoElement(string? id) {
+        if (_warnedNoElement.Add(id ?? string.Empty))
+            _sawmill.Warning($"Invalid element \"{id}\" (winset ignored; more for this id not logged)");
     }
 
     private bool RemoveElement(InterfaceElement element) {
