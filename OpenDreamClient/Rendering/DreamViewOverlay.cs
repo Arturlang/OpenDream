@@ -3263,7 +3263,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         public IRenderTexture? BaseRenderTarget;
         public readonly Dictionary<int, DreamPlane> Planes = new();
         // Frame hold, as the main map's
-        public List<SpriteKey> DrawnKeys = new();
+        public KeyBuffer DrawnKeys = new();
         public ViewKey? DrawnView;
         public TimeSpan LastFullDraw;
     }
