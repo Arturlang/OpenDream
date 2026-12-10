@@ -72,6 +72,19 @@ internal sealed partial class DreamViewOverlay {
     private string _cameraControl = string.Empty;
     private const float HostSnapPx = 0.75f;
 
+    /// <summary>
+    /// A sprite that only draws itself where it stands: an icon of at most two tiles, no transform, no render target
+    /// or source, no plane master, no keep-together group, maptext or particles
+    /// </summary>
+    private bool CameraMayCull(RendererMetaData sprite) {
+        if (sprite.IsPlaneMaster || sprite.HasRenderSource || !string.IsNullOrEmpty(sprite.RenderTarget) ||
+            sprite.KeepTogetherGroup != null || sprite.Maptext != null || sprite.Particles != null || !sprite.TransformToApply.IsIdentity)
+            return false;
+
+        var size = sprite.MainIcon?.DMI?.IconSize;
+        return size is { } s && s.X <= IconSize * 2 && s.Y <= IconSize * 2;
+    }
+
     /// <summary>Turn the map sprites collected so far and the ship footprints by the camera</summary>
     private void ApplyCamera() {
         if (!_cameraTurned) {
@@ -102,9 +115,14 @@ internal sealed partial class DreamViewOverlay {
             break;
         }
 
-        foreach (var sprite in _spriteContainer) {
+        // Collected over the turned screen's bounds (up to twice its area): plain sprites that land off the screen go
+        var shown = _screenAABB.Enlarged(2f);
+        for (var i = _spriteContainer.Count - 1; i >= 0; i--) {
+            var sprite = _spriteContainer[i];
             var toView = sprite.GridToView is { } own ? own * _camera : _camera;
             sprite.GridToView = sprite.GridUid == host && host.IsValid() ? toView * hostShift : toView;
+            if (CameraMayCull(sprite) && !shown.Contains(Vector2.Transform(sprite.Position + new Vector2(0.5f), sprite.GridToView.Value)))
+                _spriteContainer.RemoveAt(i);
         }
 
         for (var i = 0; i < _footprintCount; i++) {
