@@ -331,6 +331,40 @@ internal static class TestProbeHook {
                         Write(resources, root, id, new() { ["done"] = "mouse" });
                         break;
                     }
+                    case "repaint": {
+                        // repaint POPUP: asks the popup's browser for a new frame of the page as it is now
+                        if (interfaceManager is not DreamInterfaceManager repaintManager ||
+                            !repaintManager.TryGetBrowsePopup(parts[2], out var repaintPopup)) {
+                            Write(resources, root, id, Error($"no popup '{parts[2]}'"));
+                            break;
+                        }
+
+                        repaintPopup.Browser.RepaintPage();
+                        Write(resources, root, id, new() { ["paints"] = repaintPopup.Browser.PaintCount });
+                        break;
+                    }
+                    case "hoverat": {
+                        // hoverat POPUP X Y: a mouse move (no button) to a point of a browse() popup's page
+                        if (interfaceManager is not DreamInterfaceManager hoverManager ||
+                            !hoverManager.TryGetBrowsePopup(parts[2], out var hoverPopup) ||
+                            hoverPopup.Browser.UIElement.Root?.Window is not { } hoverWindow) {
+                            Write(resources, root, id, Error($"no shown popup '{parts[2]}'"));
+                            break;
+                        }
+
+                        var hoverPos = new ScreenCoordinates(hoverPopup.Browser.UIElement.GlobalPixelPosition + new Vector2(
+                            float.Parse(parts[3], CultureInfo.InvariantCulture), float.Parse(parts[4], CultureInfo.InvariantCulture)), hoverWindow.Id);
+                        var hoverInput = IoCManager.Resolve<Robust.Client.Input.IInputManager>();
+                        hoverInput.TestMousePosition = hoverPos;
+                        try {
+                            IoCManager.Resolve<Robust.Client.UserInterface.IUserInterfaceManager>().TestMouseMove(hoverPos);
+                        } finally {
+                            hoverInput.TestMousePosition = null;
+                        }
+
+                        Write(resources, root, id, new() { ["done"] = "hoverat" });
+                        break;
+                    }
                     case "mouseat": {
                         // mouseat TARGET X Y left|right [N]: N presses and releases (a double click is 2) at a point
                         // of a control, through the input manager as OS mouse buttons. TARGET: "prompt:<id>"
@@ -1055,6 +1089,8 @@ internal static class TestProbeHook {
                                     ["first_frame"] = popup.Browser.FirstFrame, ["sizes"] = popup.Browser.DrawnSizes,
                                     // Shows after a wait, and those that ended with no page frame at the window's size
                                     ["shows"] = popup.Shows, ["show_timeouts"] = popup.ShowTimeouts,
+                                    // Page frames the browser painted, and if the window is shown
+                                    ["paints"] = popup.Browser.PaintCount, ["visible"] = popup.IsShown,
                                     // Size changes with no page frame at the new size for 250 ms, and the longest wait
                                     ["paint_stalls"] = popup.Browser.PaintStalls, ["paint_lag_max"] = popup.Browser.PaintLagMaxMs,
                                     // Place in pixels in the game window, its size, and if it is over all other windows

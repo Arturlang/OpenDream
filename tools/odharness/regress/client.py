@@ -5225,6 +5225,69 @@ def run_tguifirst(case, golden):
     return fails
 
 
+def white_share(png, pop):
+    """Share of near-white pixels in a popup's rect in a frame dump png"""
+    import numpy as np
+    from PIL import Image
+    a = np.asarray(Image.open(png).convert("RGB"))
+    x, y, w, h = pop["x"], pop["y"], pop["w"], pop["h"]
+    box = a[max(0, y):y + h, max(0, x):x + w]
+    return float((box.min(axis=2) > 235).mean()) if box.size else 0.0
+
+
+def run_tguiwhite(case, golden):
+    """TG-48 (/tg/: TGUI windows white until the mouse moves over them). scenes/tguiwhite opens one pooled window
+    again and again at another size, as tgui does: new content, hidden, then size, pos and is-visible in one go. Link:
+    80 ms latency. No drawn frame may have white in the window, with no mouse event. CEF can give the first frame at
+    a new size with a dirty rect of a part of it (400x120 with 0,0 325x120); the web view's new image got only that
+    part, the rest stayed clear and the white panel showed (here a 75 px strip; a caret blink as the dirty rect: all
+    white). It stayed until the page drew there again (a hover). Not every run hits it on the old build (CEF's timing:
+    2 runs in 14 here, 3 opens in 40 on /tg/); Content.Tests WebViewFrameTests is the sure test."""
+    p = Probe("odprobe")
+    odh("scene", case, 700, 560, "--od-only", "--wait", 0, "--cvar", p.cvar, "--server-cvar", "net.fakelagmin=0.08")
+
+    def pop():
+        return next((x for x in p.popups() if x["name"] == "tgw"), {})
+
+    def wait(cond, secs=5):
+        end, got = time.time() + secs, {}
+        while time.time() < end:
+            if cond(got := pop()):
+                return got
+            time.sleep(0.02)
+        return None
+
+    opens = 24
+    try:
+        p.wait_ready()
+        if not (first := wait(lambda x: x.get("visible"), 10)):
+            return [f"{case}: the window did not show"]
+        shows = first.get("shows", 0)
+        area = {"x": first["x"], "y": first["y"], "w": 400, "h": 331}
+        # The verb opens the window 24 times, 0.5 s apart: 400x120 (/tg/'s alert) after 325x331 (its list input)
+        # and back; is-visible 0-30 ms after the size (winsets of one batch can come in two frames). Every frame
+        # is looked at, in dumps of 120 frames until the last show (the frame rate is the display's).
+        white, frames, command, end = [], 0, f"cycles {opens}", time.time() + 30
+        while time.time() < end:
+            dump = p.framedump(120, 120, command=command) if command else p.framedump(120, 120)
+            command = None
+            frames += dump.get("frames", 0)
+            for f in sorted((p.dir / "framedump").glob("*.png")):
+                if (s := white_share(f, area)) * 400 * 331 > 1500:
+                    white.append((f"{frames}:{f.stem}", round(s * 400 * 331)))
+            if (done := pop()).get("shows", 0) - shows >= opens:
+                break
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    print(f"  {case}: {done.get('shows', 0) - shows} shows, {frames} frames, {len(white)} with white in the window: {white[:6]}")
+    fails = []
+    if done.get("shows", 0) - shows < opens:
+        fails.append(f"{case}: {done.get('shows', 0) - shows} shows, want {opens}")
+    if white:
+        fails.append(f"{case}: {len(white)} drawn frames had white in the window (frame, white px): {white[:6]}")
+    return fails
+
+
 def run_earlynav(case, golden):
     """T32: a page that calls the game with location.href = "byond://..." while it loads, as TGUI's Byond.call does
     (scenes/earlynav: is-visible from its head). OD cancelled the navigation, but Chromium had stopped loading the
@@ -8398,6 +8461,8 @@ CASES = {"ghostedge": run_ghostedge, "tgwalk": run_tgwalk, "fpscap": run_fpscap,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "bigjoin": run_bigjoin, "slowtick": run_slowtick, "dblclick": run_dblclick,
          "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "visfar": run_visfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload,
+         "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "bigjoin": run_bigjoin, "dblclick": run_dblclick,
+         "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "visfar": run_visfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload, "tguiwhite": run_tguiwhite,
          "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "tabchat": run_tabchat,"loginmob": run_loginmob, "verbusage": run_verbusage, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,

@@ -186,6 +186,9 @@ internal sealed class BrowsePopup {
         return false;
     }
 
+    /// <summary>Test probe: the window is open and shown</summary>
+    public bool IsShown => _window.IsOpen && _window.Visible;
+
     /// <summary>Test probe: the popup is drawn over all other windows</summary>
     public bool IsAtFront => _window.IsOpen && _window.IsAtFront();
 
