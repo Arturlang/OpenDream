@@ -21,11 +21,16 @@ OUT = HERE.parent / "out" / "regress"
 TIMEOUT = 30
 
 
+# Kept from the last run: the json is compiled again only when its fingerprint differs (fingerprint.py)
+KEEP = ("scene.json", "scene.json.fp")
+
+
 def build(case):
     d = OUT / case
-    if d.exists():
-        shutil.rmtree(d)
-    d.mkdir(parents=True)
+    d.mkdir(parents=True, exist_ok=True)
+    for f in d.iterdir():
+        if f.name not in KEEP:
+            shutil.rmtree(f) if f.is_dir() else f.unlink()
     shutil.copy(HERE / "lib.dm", d / "lib.dm")
     for f in (HERE / "cases" / case).iterdir():  # case.dm plus any icons it uses
         shutil.copy(f, d / f.name)
@@ -38,7 +43,14 @@ def run(engine, d):
     res = d / f"regress_{engine}.txt"
     if res.exists():
         res.unlink()
-    (perf.compile_od if engine == "od" else perf.compile_byond)(d, "scene.dme")
+    if engine == "od":
+        fresh, _, record = perf.fingerprint.check(d / "scene.json", d / "scene.dme",
+                                                  perf.odh.od_compile_args([], "scene.dme"))
+        if not fresh:
+            perf.compile_od(d, "scene.dme")
+            record()
+    else:
+        perf.compile_byond(d, "scene.dme")
     target = d / ("scene.json" if engine == "od" else "scene.dmb")
     t0 = time.time()
     try:

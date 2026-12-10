@@ -66,7 +66,8 @@ More guards of the locdiff kind, one folder with a `case.dm` each (`parity/fixtu
 
 ## tgmc
 
-Compiles TGMC when the source or the OD compiler is newer than the build (`--compile yes|no` to force),
+Compiles TGMC when an input changed (OD: the json's fingerprint, ../fingerprint.py; BYOND: a source newer than
+the dmb) (`--compile yes|no` to force),
 with the compiler's peak memory. Then boots each engine with `log-directory=odperf_<engine>`, waits for
 "Initializations complete" in the server output or `data/logs/odperf_<engine>/runtime.log`, and idles for
 `--idle` seconds. It records boot time, memory at init, peak memory, CPU to init and idle CPU.

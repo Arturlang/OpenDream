@@ -37,7 +37,20 @@ Run after every change, before a commit:
     python -I gate.py --all                 # adds render (needs the client)
     python -I gate.py --accept              # the current failures become the baseline
 
-Each check runs again only when its inputs changed (built binaries, its own tool files, TGMC code for smoke).
+Each check runs again only when its inputs changed (built binaries by content hash, its own tool files, TGMC code
+for smoke). A project is built when a file of its source roots is newer than its output and than at its last
+build (out/gate/builds.json); the compiler's roots are DMCompiler and Robust.Shared.Maths (its only reference),
+not OpenDreamShared.
+
+Compiled jsons (odh.py play and scene, client.py, regress, smoke, perf) are compiled again only when their
+fingerprint (`<x>.json.fp`, fingerprint.py) differs: a content hash of the compiler build (DMCompiler assemblies
+and DMStandard), the compiler arguments (defines), and the .dme with its #include tree (size, mtime, content hash
+per file; a file with a new mtime is read, and the same content is no change). So a C# build of other projects,
+a rebuild that gives the same compiler, a touch or a branch switch with the same DM files compiles nothing. A json
+with no fingerprint (the first run after this change) or from another compiler build is compiled again. Not an
+input: resource files (.dmi, .ogg); a file added for a path the last compile could not find needs `play
+--recompile` (or delete the json).
+
 The result is the list of failing cases by name: `+` newly failing, `-` fixed. A count that stays the same can
 hide one fix and one new break, so the gate never compares counts. Exit 1 on any new failure.
 A runner that exits with an error, crashes, leaves no result or runs 0 cases is a FAIL with a `!` line that gives

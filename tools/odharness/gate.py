@@ -13,23 +13,26 @@ bisect copies this harness out of the tree (old commits may not have it), then r
 step per commit: build (exit 125 = skip when it does not build), run the checks, bad when a failing case
 contains TEXT.
 """
-import json, os, re, shutil, subprocess, sys, time
+import hashlib, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import fingerprint  # noqa: E402
 from probe import read_state, write_state  # noqa: E402
 OD =Path(os.environ.get("OD_ROOT", HERE.parents[1]))
 OUT = HERE / "out" / "gate"
 STATE = OUT / "state.json"
 BASELINE = OUT / "baseline.json"
+BUILDS = OUT / "builds.json"
 PARITY_SUITES = ["geometry", "global", "text", "vars", "types"]
 
-# Project -> (build name, output, source roots). Sources newer than the output mean a build is due.
+# Project -> (build name, output, source roots). Sources newer than the output (or than at its last build) mean
+# a build is due. DMCompiler references only Robust.Shared.Maths (not OpenDreamShared).
 PROJECTS = {
-    "compiler": ("DMCompiler", "bin/DMCompiler/DMCompiler.dll", ["DMCompiler", "OpenDreamShared"]),
+    "compiler": ("DMCompiler", "bin/DMCompiler/DMCompiler.dll", ["DMCompiler", "RobustToolbox/Robust.Shared.Maths"]),
     "server": ("OpenDreamServer", "bin/Content.Server/OpenDreamRuntime.dll",
                ["OpenDreamRuntime", "OpenDreamServer", "OpenDreamShared", "RobustToolbox/Robust.Server",
                 "RobustToolbox/Robust.Shared"]),
@@ -59,7 +62,9 @@ def build(names):
     for name in names:
         project, output, roots = PROJECTS[name]
         out = OD / output
-        if out.exists() and out.stat().st_mtime >= newest([OD / r for r in roots], SOURCE_EXT):
+        src = newest([OD / r for r in roots], SOURCE_EXT)
+        built = read_state(BUILDS)
+        if out.exists() and (out.stat().st_mtime >= src or built.get(name) == [str(out), src]):
             continue
         t0 = time.time()
         r = subprocess.run(["dotnet", "build", project, "-c", "Tools", "--nologo", "--no-restore",
@@ -69,14 +74,38 @@ def build(names):
         if r.returncode or errors:
             print(f"build {project} FAILED:\n" + "\n".join(errors[:15]))
             return False
-        # dotnet leaves the dll alone when nothing changed; touch it so the stamp moves on
-        out.touch()
+        # dotnet leaves the dll alone when nothing changed: keep the sources' stamp of this build (no touch; a
+        # touch made every compiled json look stale)
+        built = read_state(BUILDS)
+        built[name] = [str(out), src]
+        OUT.mkdir(parents=True, exist_ok=True)
+        write_state(BUILDS, built, indent=1)
         print(f"built {project} in {time.time() - t0:.0f}s", flush=True)
     return True
 
 
+_hash_memo = {}
+
+
+def bin_id(name):
+    """Content hash of a project's built files: the compiler's (fingerprint.compiler_id), else every dll and exe
+    in the output folder. A build that wrote the same bytes keeps the id, so the checks are not run again."""
+    if name == "compiler":
+        return fingerprint.compiler_id()
+    h = hashlib.blake2b(digest_size=16)
+    for p in sorted((OD / PROJECTS[name][1]).parent.iterdir()):
+        if p.suffix not in (".dll", ".exe") or not p.is_file():
+            continue
+        st = p.stat()
+        key = (str(p), st.st_size, st.st_mtime_ns)
+        if key not in _hash_memo:
+            _hash_memo[key] = fingerprint.read_hash(p)
+        h.update(f"{p.name}:{_hash_memo[key]}\n".encode())
+    return h.hexdigest()
+
+
 def bin_stamp(*names):
-    return max((OD / PROJECTS[n][1]).stat().st_mtime for n in names)
+    return " ".join(bin_id(n) for n in names)
 
 
 def run_py(args, cwd):
@@ -218,7 +247,7 @@ def gate(a):
     t_all = time.time()
     for n in names:
         projects, extra, runner = all_checks[n]
-        stamp = max(bin_stamp(*projects), newest(extra))
+        stamp = f"{bin_stamp(*projects)} {newest(extra)}"
         prev = state.get(n)
         if prev and prev["stamp"] == stamp and "--force" not in a:
             fails, secs, note = set(prev["fails"]), 0.0, " (cached)"
