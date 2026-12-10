@@ -236,6 +236,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         _clyde.OnWindowFocused += OnWindowFocused;
         BugReporter = new BugReporter(this);
         OpenDreamMenu = new OpenDreamMenu(this);
+        _ = new PerfDisplay(this);
     }
 
     private void RunOnMainThread(Action callback) {

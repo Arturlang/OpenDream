@@ -187,6 +187,7 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
     }
 
     protected override void Draw(IRenderHandle handle) {
+        var perfStart = PerfDisplay.Active && MapControlId == null ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         if (_viewport != null && _cfg.GetCVar(OpenDreamShared.OpenDreamCVars.SmoothRotate) != _smoothRotate)
             InvalidateViewport();
         if (!EnsureViewportCreated())
@@ -250,6 +251,8 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         }
 
         _viewport.RenderScreenOverlaysAbove(handle, this, drawBoxGlobal);
+        if (perfStart != 0)
+            PerfDisplay.Instance?.MapDrawn(this, handle.DrawingHandleScreen, drawBox, perfStart);
     }
 
     /// <summary>
