@@ -5,6 +5,24 @@ using DreamValueTypeFlag = OpenDreamRuntime.DreamValue.DreamValueTypeFlag;
 namespace OpenDreamRuntime.Procs.Native;
 
 internal static class DreamProcNativeMatrix {
+    // Runs only from a DM override's ..(): a plain new /matrix(...) takes its args in Initialize()
+    [DreamProc("New")]
+    [DreamProcParameter("a")]
+    [DreamProcParameter("b")]
+    [DreamProcParameter("c")]
+    [DreamProcParameter("d")]
+    [DreamProcParameter("e")]
+    [DreamProcParameter("f")]
+    public static DreamValue NativeProc_New(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        var args = bundle.Arguments;
+        int count = args.Length;
+        while (count > 0 && args[count - 1].IsNull) // ..() can come with empty args at the end
+            count--;
+
+        ((DreamObjectMatrix)src!).SetFromArguments(args[..count]);
+        return DreamValue.Null;
+    }
+
     [DreamProc("Add")]
     [DreamProcParameter("Matrix2", Type = DreamValueTypeFlag.DreamObject)]
     public static DreamValue NativeProc_Add(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {

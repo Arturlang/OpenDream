@@ -193,6 +193,7 @@ internal static class DreamProcNative {
         objectTree.SetNativeProc(objectTree.AssocList, DreamProcNativeList.NativeProc_Splice);
         objectTree.SetNativeProc(objectTree.AssocList, DreamProcNativeList.NativeProc_Swap);
 
+        SetOverridableNativeProc(objectTree, objectTree.Matrix, DreamProcNativeMatrix.NativeProc_New);
         objectTree.SetNativeProc(objectTree.Matrix, DreamProcNativeMatrix.NativeProc_Add);
         objectTree.SetNativeProc(objectTree.Matrix, DreamProcNativeMatrix.NativeProc_Interpolate);
         objectTree.SetNativeProc(objectTree.Matrix, DreamProcNativeMatrix.NativeProc_Invert);
@@ -292,7 +293,17 @@ internal static class DreamProcNative {
         var nativeProc = objectTree.CreateNativeProc(type, func);
         var definition = type.ObjectDefinition;
         if (!definition.Procs.TryGetValue(nativeProc.Name, out var originalId)) {
+            // The type had no proc of its own: overrides in its subtypes call the inherited one with ..()
+            definition.TryGetProc(nativeProc.Name, out var inherited);
             definition.SetProcDefinition(nativeProc.Name, nativeProc.Id, replace: true);
+            if (inherited == null)
+                return;
+
+            foreach (var proc in objectTree.Procs) {
+                if (proc.SuperProc == inherited && proc.OwningType != type && proc.OwningType.ObjectDefinition.IsSubtypeOf(type))
+                    proc.SuperProc = nativeProc;
+            }
+
             return;
         }
 
