@@ -966,8 +966,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // A big movable in a turf's vis_contents keeps its own rows (TGMC tram seen through open space)
         current.FootprintRows = Math.Max(parentIcon?.FootprintRows ?? 1, footprintRows);
 
-        if (parentIcon == null && !isScreen && _interfaceManager.MapFormat != MapFormat.TopDown)
+        current.SortPixelY = parentIcon?.SortPixelY ?? 0;
+        if (parentIcon == null && !isScreen && _interfaceManager.MapFormat != MapFormat.TopDown) {
             current.SortPosition += boundOffset / (float)IconSize;
+            if (uid.IsValid())
+                current.SortPixelY = ownAppearance.PixelOffset.Y / (float)IconSize;
+        }
 
         // Children sort with their root atom, vis_contents too. The order their entities were made in does not matter.
         current.Uid = parentIcon?.Uid ?? uid;
@@ -1117,6 +1121,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             renderTargetPlaceholder.Layer = current.Layer;
             renderTargetPlaceholder.SortPosition = current.SortPosition;
             renderTargetPlaceholder.FootprintRows = current.FootprintRows;
+            renderTargetPlaceholder.SortPixelY = current.SortPixelY;
             renderTargetPlaceholder.MapFormat = current.MapFormat;
             renderTargetPlaceholder.RenderSource = current.RenderTarget;
             // The target holds the atom with its filters: not again (T78: TGMC xenos' outlines were doubled)
@@ -1213,6 +1218,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             maptext.Layer = current.Layer;
             maptext.SortPosition = current.SortPosition;
             maptext.FootprintRows = current.FootprintRows;
+            maptext.SortPixelY = current.SortPixelY;
             maptext.MapFormat = current.MapFormat;
             maptext.RenderSource = null;
             maptext.RenderTarget = null;
@@ -2348,8 +2354,206 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         using (_prof.Group("sort sprites")) {
             _spriteContainer.Sort();
+            if (_interfaceManager.MapFormat == MapFormat.Side)
+                PlaceSpanningSprites(_spriteContainer);
         _perfSprites = _spriteContainer.Count;
         }
+    }
+
+    /// <summary>Since start: sprites of more than one row looked at, and orders changed (test probe)</summary>
+    public static long PlaceSpans, PlaceReorders;
+
+    private static bool InPlaceRun(RendererMetaData a, RendererMetaData b) =>
+        a.Plane == b.Plane && a.GridRank == b.GridRank && !b.IsScreen && !b.IsPlaneMaster &&
+        string.IsNullOrEmpty(b.RenderTarget) && !b.IsBackgroundLayer && b.Layer < RendererMetaData.TopdownLayer;
+
+    /// <summary>Two boxes share more than an edge (half a pixel)</summary>
+    private bool Overlap(in Box2 a, in Box2 b) {
+        var e = 0.5f / IconSize;
+        return a.Left < b.Right - e && b.Left < a.Right - e && a.Bottom < b.Top - e && b.Bottom < a.Top - e;
+    }
+
+    /// <summary>
+    /// SIDE_MAP: where two places overlap, BYOND draws by layer (scenes/sideoverlap). A place of more rows or a part
+    /// row (pixel_y) can not be put in the row sort: TG-31, an item at the edge of a /tg/ table went under the table
+    /// south of it; TG-35, the firelock on the south tile of a 2-tile door was drawn over the door. For each such sprite,
+    /// the sprites that overlap it on the screen are put in place order among their own slots.
+    /// </summary>
+    private void PlaceSpanningSprites(List<RendererMetaData> sprites) {
+        for (var i = 0; i < sprites.Count; i++) {
+            var u = sprites[i];
+            if (u.PlaceSorted || !u.SpansRows || u.MapFormat != MapFormat.Side || !InPlaceRun(u, u))
+                continue;
+
+            u.PlaceSorted = true;
+            PlaceSpans++;
+            var south = u.PlaceSouth;
+            var loRow = (int)MathF.Floor(south) - 3;
+            var hiRow = (int)MathF.Ceiling(south + u.FootprintRows) + 1;
+            var a = i;
+            while (a > 0 && InPlaceRun(u, sprites[a - 1]) && sprites[a - 1].SortRow <= hiRow)
+                a--;
+            var b = i;
+            while (b + 1 < sprites.Count && InPlaceRun(u, sprites[b + 1]) && sprites[b + 1].SortRow >= loRow)
+                b++;
+
+            // The sprites between the first and last that overlap it on the screen, in its columns, keep their slots and
+            // are put in an order that keeps the pair rule of each two that overlap on the screen. Pairs that do not
+            // overlap need no order: a turf south of a table and the table north of it, with the item over both.
+            var box = SpriteBox(u);
+            int lo = i, hi = i;
+            float left = box.Left, right = box.Right;
+            for (var k = a; k <= b; k++) {
+                var other = SpriteBox(sprites[k]);
+                if (k == i || !Overlap(box, other))
+                    continue;
+
+                lo = Math.Min(lo, k);
+                hi = Math.Max(hi, k);
+                left = Math.Min(left, other.Left);
+                right = Math.Max(right, other.Right);
+            }
+
+            if (lo == hi)
+                continue;
+
+            // From the window's start: sprites that must come first can take the slots of those north of it
+            lo = a;
+            _placeSlots.Clear();
+            _placeBoxes.Clear();
+            var self = 0;
+            for (var k = lo; k <= hi; k++) {
+                var other = k == i ? box : SpriteBox(sprites[k]);
+                if (k != i && !(other.Left < right && left < other.Right))
+                    continue;
+                if (k == i)
+                    self = _placeSlots.Count;
+                _placeSlots.Add(k);
+                _placeBoxes.Add(other);
+            }
+
+            if (OrderPlaces(sprites, self)) {
+                PlaceReorders++;
+                i = lo - 1; // A spanning sprite now in an earlier slot is placed in its turn
+            }
+        }
+
+    }
+
+    private readonly List<int> _placeSlots = new();
+    private readonly List<Box2> _placeBoxes = new();
+    private readonly List<RendererMetaData> _placeOrder = new();
+    private bool[] _placeBefore = new bool[64 * 64];
+    private int[] _placeIn = new int[64];
+    private bool[] _placeDone = new bool[64];
+
+    /// <summary>
+    /// Orders the sprites in <see cref="_placeSlots"/> among those slots: the sprite <paramref name="self"/> as early as
+    /// its must-come-first sprites let it (a 2-row door stays with its north row), then the others, each as early in
+    /// slot order as the pair rules let it. Nothing changes when no rule is broken. True when the order changed.
+    /// </summary>
+    private bool OrderPlaces(List<RendererMetaData> sprites, int self) {
+        var c = _placeSlots.Count;
+        if (_placeIn.Length < c) {
+            _placeBefore = new bool[c * c];
+            _placeIn = new int[c];
+            _placeDone = new bool[c];
+        }
+
+        var broken = false;
+        for (var m = 0; m < c; m++) {
+            _placeIn[m] = 0;
+            _placeDone[m] = false;
+        }
+
+        for (var m = 0; m < c; m++) {
+            var x = sprites[_placeSlots[m]];
+            _placeBefore[m * c + m] = false;
+            for (var n = m + 1; n < c; n++) {
+                var mFirst = false;
+                var nFirst = false;
+                if (Overlap(_placeBoxes[m], _placeBoxes[n])) {
+                    mFirst = x.ComparePlace(sprites[_placeSlots[n]]) < 0;
+                    nFirst = !mFirst;
+                    broken |= nFirst;
+                }
+
+                _placeBefore[m * c + n] = mFirst;
+                _placeBefore[n * c + m] = nFirst;
+                if (mFirst)
+                    _placeIn[n]++;
+                if (nFirst)
+                    _placeIn[m]++;
+            }
+        }
+
+        if (!broken)
+            return false;
+
+        // Sprites that must come before self, by way of others too
+        _placeOrder.Clear();
+        MarkBefore(self, c);
+        _placeDone[self] = false;
+        for (var m = 0; m < c; m++) {
+            if (!_placeDone[m])
+                continue;
+            _placeDone[m] = false;
+            _placeIn[m] += c * c; // marked: in the first group
+        }
+
+        PickPlaces(sprites, c, true);
+        PlacePick(sprites, self, c);
+        PickPlaces(sprites, c, false);
+
+        for (var m = 0; m < c; m++)
+            sprites[_placeSlots[m]] = _placeOrder[m];
+        return true;
+    }
+
+    private void MarkBefore(int m, int c) {
+        for (var n = 0; n < c; n++) {
+            if (_placeBefore[n * c + m] && !_placeDone[n]) {
+                _placeDone[n] = true;
+                MarkBefore(n, c);
+            }
+        }
+    }
+
+    // Picks in slot order each sprite with no sprite left that must come before it; in a loop, the first left
+    private void PickPlaces(List<RendererMetaData> sprites, int c, bool marked) {
+        while (true) {
+            var pick = -1;
+            var any = -1;
+            for (var m = 0; m < c; m++) {
+                if (_placeDone[m] || (_placeIn[m] >= c * c) != marked)
+                    continue;
+                if (any < 0)
+                    any = m;
+                if (_placeIn[m] % (c * c) == 0) {
+                    pick = m;
+                    break;
+                }
+            }
+
+            if (any < 0)
+                return;
+            PlacePick(sprites, pick >= 0 ? pick : any, c);
+        }
+    }
+
+    private void PlacePick(List<RendererMetaData> sprites, int m, int c) {
+        _placeDone[m] = true;
+        _placeOrder.Add(sprites[_placeSlots[m]]);
+        for (var n = 0; n < c; n++) {
+            if (_placeBefore[m * c + n])
+                _placeIn[n]--;
+        }
+    }
+
+    /// <summary>Where the icon is drawn, in tiles, without its transform</summary>
+    private Box2 SpriteBox(RendererMetaData s) {
+        var size = s.MainIcon?.DMI?.IconSize ?? new Vector2i(IconSize, IconSize);
+        return Box2.FromDimensions(s.Position, (Vector2)size / IconSize);
     }
 
     // The plane masters ("p" plane) and screen relays ("r" render_source) drawn last frame per map control. A new HUD

@@ -10,6 +10,10 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public Vector2 SortPosition;
     /// <summary>Rows the atom's bounds cover, from SortPosition to the north. Side-map sort uses it.</summary>
     public int FootprintRows = 1;
+    /// <summary>SIDE_MAP: the atom's pixel_y in tiles. BYOND sorts by it as a place; pixel_z is not (scenes/sideoverlap).</summary>
+    public float SortPixelY;
+    /// <summary>Moved by DreamViewOverlay.PlaceSpanningSprites this frame</summary>
+    public bool PlaceSorted;
     public MapFormat MapFormat;
     public int Plane; //true plane value may be different from appearance plane value, due to special flags
     public float Layer; //ditto for layer
@@ -114,6 +118,8 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         Position = Vector2.Zero;
         SortPosition = Vector2.Zero;
         FootprintRows = 1;
+        SortPixelY = 0;
+        PlaceSorted = false;
         MapFormat = MapFormat.TopDown;
         Plane = 0;
         Layer = 0;
@@ -247,10 +253,14 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
             }
         }
 
-        //Finally, tie-breaker - in BYOND, this is order of creation of the sprites
-        //for us, we use the server's entity id, with a tie-breaker (for underlays/overlays).
-        //The client makes its entities in the order the state arrives, which is not creation order.
-        val = NetId.CompareTo(other.NetId);
+        return CompareTie(other);
+    }
+
+    //Finally, tie-breaker - in BYOND, this is order of creation of the sprites
+    //for us, we use the server's entity id, with a tie-breaker (for underlays/overlays).
+    //The client makes its entities in the order the state arrives, which is not creation order.
+    private int CompareTie(RendererMetaData other) {
+        int val = NetId.CompareTo(other.NetId);
         if (val != 0) {
             return val;
         }
@@ -276,5 +286,29 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     /// each other in the physical space" (BYOND reference), and TGMC's tram floor tiles (2.58) draw over the one
     /// tram subfloor (2.57) whose bounds cover them all. A pairwise overlap test is not a total order.
     /// </summary>
-    public int SortRow => (int)MathF.Floor(SortPosition.Y - 0.5f) + FootprintRows - 1;
+    public int SortRow => (int)MathF.Floor(SortPosition.Y + SortPixelY - 0.5f) + FootprintRows - 1;
+
+    /// <summary>South edge of the place in the side-map sort: the tile row and pixel_y</summary>
+    public float PlaceSouth => MathF.Floor(SortPosition.Y - 0.5f) + 1 + SortPixelY;
+
+    /// <summary>The place is not one whole row: rows alone can not sort it against its neighbours</summary>
+    public bool SpansRows => FootprintRows > 1 || SortPixelY != MathF.Floor(SortPixelY);
+
+    /// <summary>
+    /// SIDE_MAP order of two places, BYOND 516 (scenes/sideoverlap): where they overlap, layer decides; else the north
+    /// one is drawn first. The same as <see cref="CompareTo"/> for two places of one whole row each.
+    /// </summary>
+    public int ComparePlace(RendererMetaData other) {
+        var south = PlaceSouth;
+        var otherSouth = other.PlaceSouth;
+        if (south < otherSouth + other.FootprintRows && otherSouth < south + FootprintRows) {
+            var val = Layer.CompareTo(other.Layer);
+            if (val != 0)
+                return val;
+        } else {
+            return otherSouth.CompareTo(south);
+        }
+
+        return CompareTie(other);
+    }
 }
