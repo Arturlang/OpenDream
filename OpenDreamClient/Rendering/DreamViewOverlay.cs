@@ -3188,15 +3188,17 @@ internal sealed partial class DreamViewOverlay : Overlay {
         for (var i = 0; i < _footprintCount; i++) {
             var footprint = _footprints[i];
             handle.SetTransform(ToTarget(GridPixelMatrix(footprint.ToView, positionOffset, IconSize) * CreateRenderTargetFlipMatrix(renderTargetSize, Vector2.Zero)));
-            if (shipFollows && !IsUpright(footprint.ToView)) {
+            // Smooth rotations: the hull fades over a screen pixel; the host stays under that pixel, or it was black
+            if ((shipFollows || SmoothRotate) && !IsUpright(footprint.ToView)) {
+                var inset = shipFollows ? 1f : 1f / _drawScale;
                 foreach (var tile in footprint.Tiles) {
                     if (footprint.ShapedTiles.Contains(tile))
                         continue;
 
-                    var left = footprint.Tiles.Contains(tile + new Vector2i(-1, 0)) ? 0 : 1;
-                    var right = footprint.Tiles.Contains(tile + new Vector2i(1, 0)) ? 0 : 1;
-                    var bottom = footprint.Tiles.Contains(tile + new Vector2i(0, -1)) ? 0 : 1;
-                    var top = footprint.Tiles.Contains(tile + new Vector2i(0, 1)) ? 0 : 1;
+                    var left = footprint.Tiles.Contains(tile + new Vector2i(-1, 0)) ? 0 : inset;
+                    var right = footprint.Tiles.Contains(tile + new Vector2i(1, 0)) ? 0 : inset;
+                    var bottom = footprint.Tiles.Contains(tile + new Vector2i(0, -1)) ? 0 : inset;
+                    var top = footprint.Tiles.Contains(tile + new Vector2i(0, 1)) ? 0 : inset;
                     handle.DrawRect(new Box2((tile.X - 0.5f + positionOffset.X) * IconSize + left, (tile.Y - 0.5f + positionOffset.Y) * IconSize + bottom,
                         (tile.X + 0.5f + positionOffset.X) * IconSize - right, (tile.Y + 0.5f + positionOffset.Y) * IconSize - top), Color.White);
                 }
@@ -3218,9 +3220,23 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 continue;
 
             handle.SetTransform(ToTarget(GridPixelMatrix(footprint.ToView, positionOffset, IconSize) * CreateRenderTargetFlipMatrix(renderTargetSize, Vector2.Zero)));
+            // Smooth rotations: the faded hull side keeps the host under its last screen pixel, as the rects above
+            var inset = SmoothRotate && !IsUpright(footprint.ToView) ? 1f / _drawScale : 0f;
             foreach (var (tile, frame) in footprint.Shaped) {
-                handle.DrawTextureRect(frame, Box2.FromDimensions((tile.X - 0.5f + positionOffset.X) * IconSize,
-                    (tile.Y - 0.5f + positionOffset.Y) * IconSize, IconSize, IconSize));
+                if (inset == 0) {
+                    handle.DrawTextureRect(frame, Box2.FromDimensions((tile.X - 0.5f + positionOffset.X) * IconSize,
+                        (tile.Y - 0.5f + positionOffset.Y) * IconSize, IconSize, IconSize));
+                    continue;
+                }
+
+                var left = footprint.Tiles.Contains(tile + new Vector2i(-1, 0)) ? 0 : inset;
+                var right = footprint.Tiles.Contains(tile + new Vector2i(1, 0)) ? 0 : inset;
+                var bottom = footprint.Tiles.Contains(tile + new Vector2i(0, -1)) ? 0 : inset;
+                var top = footprint.Tiles.Contains(tile + new Vector2i(0, 1)) ? 0 : inset;
+                var x = (tile.X - 0.5f + positionOffset.X) * IconSize;
+                var y = (tile.Y - 0.5f + positionOffset.Y) * IconSize;
+                handle.DrawTextureRectRegion(frame, new Box2(x + left, y + bottom, x + IconSize - right, y + IconSize - top),
+                    null, new UIBox2(left, top, IconSize - right, IconSize - bottom));
             }
         }
 
