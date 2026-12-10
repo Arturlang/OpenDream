@@ -1,0 +1,3 @@
+// TG-11: ripple filter (case "ripple")
+#include "skin.dmf"
+#include "scene.dm"

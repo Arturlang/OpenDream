@@ -1,0 +1,57 @@
+blend_mode none;
+light_mode unshaded;
+
+uniform highp float x;
+uniform highp float y;
+uniform highp float size;
+uniform highp float repeat;
+uniform highp float radius;
+uniform highp float falloff;
+uniform highp int flags; // WAVE_BOUNDED = 2
+uniform highp vec2 pad; // Room added each side, from DreamFilter.CalculateRequiredRenderSpace
+
+// One texel, premultiplied. Transparent outside the texture.
+highp vec4 texel(highp vec2 i, highp vec2 texSize) {
+    if (i.x < 0.0 || i.y < 0.0 || i.x >= texSize.x || i.y >= texSize.y)
+        return vec4(0.0);
+
+    highp vec4 c = zTexture((i + 0.5) / texSize);
+    return vec4(c.rgb * c.a, c.a);
+}
+
+// Matched to DreamSeeker (scenes/ripple, grad.dmi codes each pixel's place): inside radius a pixel at distance r
+// from the centre reads the image at r + size * sin(2pi (radius - r) / repeat) / (1 + 2.5 falloff u^2) along
+// the line out from the centre, u = (radius - r) / repeat. Bilinear. A negative size cuts |size| px off each side.
+void fragment() {
+    highp vec2 texSize = 1.0 / TEXTURE_PIXEL_SIZE;
+    highp vec2 pixel = UV * texSize;
+    highp vec2 centre = texSize / 2.0;
+    highp vec2 iconHalf = max(centre - pad, vec2(0.5));
+    highp vec2 fromIcon = pixel - centre;
+    highp vec2 fromCentre = fromIcon - vec2(x, y);
+    highp float r = length(fromCentre);
+    bool bounded = (flags & 2) == 2;
+
+    highp vec2 source = pixel;
+    if (r < radius && r > 0.0 && repeat != 0.0) {
+        highp float u = (radius - r) / repeat;
+        highp float move = size * sin(6.28318530718 * u) / (1.0 + 2.5 * falloff * u * u);
+        source = pixel + fromCentre / r * move;
+    }
+
+    // WAVE_BOUNDED samples the edge instead of outside, and draws nothing outside the icon
+    if (bounded)
+        source = clamp(source, centre - iconHalf + 0.5, centre + iconHalf - 0.5);
+
+    highp vec2 f = source - 0.5;
+    highp vec2 i = floor(f);
+    highp vec2 t = f - i;
+    highp vec4 c = mix(mix(texel(i, texSize), texel(i + vec2(1.0, 0.0), texSize), t.x),
+                       mix(texel(i + vec2(0.0, 1.0), texSize), texel(i + vec2(1.0, 1.0), texSize), t.x), t.y);
+
+    highp vec2 edge = bounded ? iconHalf : iconHalf + min(size, 0.0);
+    if (abs(fromIcon.x) > edge.x || abs(fromIcon.y) > edge.y)
+        c = (bounded || size < 0.0) ? vec4(0.0) : c;
+
+    COLOR = c.a > 0.0 ? vec4(c.rgb / c.a, c.a) : vec4(0.0);
+}

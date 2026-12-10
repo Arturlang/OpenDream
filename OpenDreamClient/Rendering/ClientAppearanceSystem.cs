@@ -749,6 +749,14 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                 case DreamFilterRays rays:
                     break;
                 case DreamFilterRipple ripple:
+                    instance.SetParameter("x", ripple.X);
+                    instance.SetParameter("y", ripple.Y);
+                    instance.SetParameter("size", ripple.Size);
+                    instance.SetParameter("repeat", ripple.Repeat);
+                    instance.SetParameter("radius", ripple.Radius);
+                    instance.SetParameter("falloff", ripple.Falloff);
+                    instance.SetParameter("flags", (int)ripple.Flags);
+                    instance.SetParameter("pad", (Vector2)ripple.CalculateRequiredRenderSpace(Vector2i.Zero, _ => Vector2i.Zero) / 2);
                     break;
                 case DreamFilterWave wave:
                     instance.SetParameter("x", wave.X);

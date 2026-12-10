@@ -220,7 +220,7 @@
 - type: shader
   id: ripple
   kind: source
-  path: "/Shaders/empty.swsl"
+  path: "/Shaders/ripple.swsl"
   params:
     x: 0
     y: 0   

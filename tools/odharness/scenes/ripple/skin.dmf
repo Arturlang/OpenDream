@@ -1,0 +1,14 @@
+window "mainwindow"
+	elem "mainwindow"
+		type = MAIN
+		pos = 0,0
+		size = 608x384
+		is-default = true
+	elem "map"
+		type = MAP
+		pos = 0,0
+		size = 608x384
+		anchor1 = 0,0
+		anchor2 = 100,100
+		zoom = 1
+		is-default = true

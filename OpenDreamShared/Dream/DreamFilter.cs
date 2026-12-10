@@ -174,6 +174,11 @@ public partial record DreamFilter {
                 requiredSpace.Y += MathF.Ceiling(MathF.Abs(wave.Size * dir.Y)) * 2;
                 break;
             }
+            case DreamFilterRipple ripple:
+                // Room for an outward move. WAVE_BOUNDED (2) keeps the image in its bounds; a negative size cuts it.
+                if (((int)ripple.Flags & 2) == 0 && ripple.Size > 0 && ripple.Radius > 0)
+                    requiredSpace += new Vector2(MathF.Ceiling(ripple.Size)) * 2;
+                break;
         }
 
         return (Vector2i)requiredSpace;
