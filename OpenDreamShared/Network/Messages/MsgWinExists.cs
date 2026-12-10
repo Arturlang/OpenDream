@@ -6,6 +6,7 @@ namespace OpenDreamShared.Network.Messages;
 
 public sealed class MsgWinExists : NetMessage {
     public override MsgGroups MsgGroup => MsgGroups.EntityEvent;
+    public override int SequenceChannel => UiChannel.Channel;
 
     public int PromptId;
     public string ControlId = string.Empty;

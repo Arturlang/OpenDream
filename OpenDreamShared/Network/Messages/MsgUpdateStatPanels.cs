@@ -7,6 +7,7 @@ using Robust.Shared.Serialization;
 namespace OpenDreamShared.Network.Messages {
     public sealed class MsgUpdateStatPanels : NetMessage {
         public override MsgGroups MsgGroup => MsgGroups.EntityEvent;
+        public override int SequenceChannel => UiChannel.Channel;
 
         public readonly Dictionary<string, List<(string Name, string Value, string? AtomRef)>> StatPanels;
 

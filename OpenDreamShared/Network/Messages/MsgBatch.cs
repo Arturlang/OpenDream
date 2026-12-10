@@ -11,6 +11,7 @@ namespace OpenDreamShared.Network.Messages;
 /// </summary>
 public sealed class MsgBatch : NetMessage {
     public override MsgGroups MsgGroup => MsgGroups.EntityEvent;
+    public override int SequenceChannel => UiChannel.Channel;
 
     public NetMessage[] Messages = Array.Empty<NetMessage>();
 

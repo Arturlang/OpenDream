@@ -7,6 +7,7 @@ namespace OpenDreamShared.Network.Messages;
 
 public sealed class MsgPromptList : NetMessage {
     public override MsgGroups MsgGroup => MsgGroups.EntityEvent;
+    public override int SequenceChannel => UiChannel.Channel;
 
     public int PromptId;
     public string Title = String.Empty;

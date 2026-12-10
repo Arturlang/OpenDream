@@ -6,6 +6,7 @@ namespace OpenDreamShared.Network.Messages;
 
 public sealed class MsgSoundQuery : NetMessage {
     public override MsgGroups MsgGroup => MsgGroups.EntityEvent;
+    public override int SequenceChannel => UiChannel.Channel;
 
     public int PromptId;
 
