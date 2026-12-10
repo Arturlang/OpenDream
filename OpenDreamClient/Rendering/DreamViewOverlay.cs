@@ -178,6 +178,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
         BlockColorInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.BlockColor).InstanceUnique();
         _srgbDecodeInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.SrgbDecode).InstanceUnique();
         ColorInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.Color).InstanceUnique();
+        // A uniform an instance does not set keeps the program's last value: an HSL colour filter (TG-50, /tg/
+        // spraycan) left colorSpace 2 for every colour-matrix pass after it
+        ColorInstance.SetParameter("colorSpace", 0);
         _edgeBleedInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.EdgeBleed).InstanceUnique();
         _clearBlackInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.ClearBlack).InstanceUnique();
         _gridEraseInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.GridErase).InstanceUnique();
