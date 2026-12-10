@@ -2,6 +2,7 @@ using System.Linq;
 using System.Text;
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
+using OpenDreamShared.Dream;
 using DreamValueTypeFlag = OpenDreamRuntime.DreamValue.DreamValueTypeFlag;
 
 namespace OpenDreamRuntime.Procs.Native {
@@ -178,8 +179,9 @@ namespace OpenDreamRuntime.Procs.Native {
                     allText = false;
             }
 
+            // BYOND drops \proper and \improper here, as in "[t]"
             if (allText && length <= int.MaxValue) {
-                return string.Create((int)length, (values, glue, start, end), static (span, state) => {
+                return StringFormatDecoder.RemoveNounMarkers(string.Create((int)length, (values, glue, start, end), static (span, state) => {
                     int at = 0;
                     for (int i = state.start; i < state.end; i++) {
                         if (i != state.start) {
@@ -191,7 +193,7 @@ namespace OpenDreamRuntime.Procs.Native {
                         text.CopyTo(span.Slice(at));
                         at += text.Length;
                     }
-                });
+                }));
             }
 
             // One builder is kept: a new one grew by chunks (Ratwood init: 180 MB of char arrays in 12 s)
@@ -203,7 +205,7 @@ namespace OpenDreamRuntime.Procs.Native {
                 result.Append(values[i - 1].Stringify());
             }
 
-            var joined = result.ToString();
+            var joined = StringFormatDecoder.RemoveNounMarkers(result.ToString());
             if (result.Capacity > 1 << 16)
                 _joinBuilder = null;
             return joined;

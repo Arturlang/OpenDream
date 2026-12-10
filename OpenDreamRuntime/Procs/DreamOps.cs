@@ -1271,8 +1271,10 @@ public static class DreamOps {
     }
 
     private static string StringifyForInterpolation(DreamValue value, DMProcState state, bool atTextStart) {
-        if (!value.TryGetValueAsDreamObject<DreamObject>(out var dreamObject))
-            return value.Stringify();
+        if (!value.TryGetValueAsDreamObject<DreamObject>(out var dreamObject)) {
+            // BYOND drops \proper and \improper of embedded text (TG-20: "\improper Traitor" showed a "1")
+            return value.TryGetValueAsString(out var text) ? StringFormatDecoder.RemoveNounMarkers(text) : value.Stringify();
+        }
 
         if (!dreamObject.TryOperatorStringify(state, out var operatorResult))
             return dreamObject.GetTextName(atTextStart);
