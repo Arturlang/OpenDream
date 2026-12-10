@@ -4,6 +4,12 @@
 /datum/bt
 /datum/bt/child
 
+/datum/bt_twice/proc/twice(x)
+	return x * 2
+
+/proc/bt_gtwice(x)
+	return x * 2
+
 var/global/bt_gnum = 5
 var/global/list/bt_glist = list("a")
 
@@ -74,6 +80,16 @@ var/global/list/bt_glist = list("a")
 	ASSERT(copytext(bt("t_globalread", "bt_no_such_global"), 1, 7) == "ERR:1:")
 	ASSERT(bt("t_globalwrite", "bt_gnum", 7) == 1)
 	ASSERT(bt_gnum == 7)
+
+	// NSV-4: Byond_CallProcByStrId on built-in procs (byondapi-rs push_list is list.Add); DM procs as before
+	var/list/LA = list(1)
+	ASSERT(isnull(bt("t_call", LA, "Add", 2)))
+	ASSERT(length(LA) == 2 && LA[2] == 2)
+	ASSERT(bt("t_call", LA, "Find", 2) == 2)
+	ASSERT(bt("t_call", new /datum/bt_twice, "twice", 4) == 8)
+	ASSERT(bt("t_callglobal", "bt_gtwice", 5) == 10)
+	// a built-in global proc by name: null, no error (BYOND 516)
+	ASSERT(isnull(bt("t_callglobal", "max", 5)))
 
 	// The objects the library saw are still there
 	ASSERT(!isnull(C) && istype(C, /datum/bt/child))

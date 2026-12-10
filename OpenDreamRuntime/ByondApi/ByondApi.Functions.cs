@@ -665,6 +665,11 @@ public static unsafe partial class ByondApi {
                 if (!_dreamManager!.TryGetGlobalProc(str, out var proc))
                     return SetLastError($"no global proc named \"{str}\"");
 
+                if (proc is NativeProc) { // BYOND 516: a built-in global proc by name gives null
+                    *cResult = default;
+                    return 1;
+                }
+
                 CallProcShared(null, proc, cArgs, arg_count, cResult, !calledFromMain);
             } catch (Exception e) {
                 return SetLastError(e.Message);
@@ -698,7 +703,12 @@ public static unsafe partial class ByondApi {
                 if (!_dreamManager!.TryGetGlobalProc(procName, out var proc))
                     return SetLastError($"no global proc named \"{procName}\"");
 
-                CallProcShared(null, proc, cArgs, arg_count, cResult, calledFromMain);
+                if (proc is NativeProc) { // BYOND 516: a built-in global proc by name gives null
+                    *cResult = default;
+                    return 1;
+                }
+
+                CallProcShared(null, proc, cArgs, arg_count, cResult, !calledFromMain);
             } catch (Exception e) {
                 return SetLastError(e.Message);
             }

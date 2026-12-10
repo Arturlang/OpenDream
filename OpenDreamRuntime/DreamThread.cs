@@ -77,6 +77,10 @@ namespace OpenDreamRuntime {
         [MustDisposeResource]
         public DreamValue Spawn(DreamObject? src, [HandlesResourceDisposal] DreamProcArguments arguments, DreamObject? usr = null) {
             var context = new DreamThread(ToString());
+            // A built-in proc (list.Add from a Byondapi library) has no state: it runs at once
+            if (this is NativeProc nativeProc)
+                return nativeProc.Call(context, src, usr, arguments);
+
             var state = CreateState(context, src, usr, arguments);
             context.PushProcState(state);
             return context.Resume();
