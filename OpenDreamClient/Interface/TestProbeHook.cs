@@ -706,6 +706,20 @@ internal static class TestProbeHook {
                         });
                         break;
                     }
+                    case "coloratlas": {
+                        // coloratlas on|off|get: colour frames on atlas pages or each in its own target (PERF-14)
+                        if (parts.Length > 2 && parts[2] != "get") {
+                            DreamIcon.SharedColorFrames.UseAtlas = parts[2] == "on";
+                            DreamIcon.SharedColorFrames.Clear();
+                            DreamViewOverlay.RequestRedraw();
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["on"] = DreamIcon.SharedColorFrames.UseAtlas, ["pages_made"] = FrameAtlas.PagesMade,
+                            ["frames"] = DreamIcon.SharedColorFrames.Count
+                        });
+                        break;
+                    }
                     case "texkinds": {
                         // texkinds on|off|get: drawn sprites by texture kind, and changes of texture to each kind
                         if (parts.Length > 2 && parts[2] != "get") {

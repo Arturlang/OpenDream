@@ -1,11 +1,15 @@
 """Client case of draw batching (PERF-14).
 
+coloratlas: colour-matrix frames on atlas pages (run_coloratlas).
 drawbatch: busycrowd (-D AUTO), spancrowd and zholes on one reused client. The engine counts why each draw batch
     ended (probe "batchbreaks"); the case reads sprites, GL draws and batches a frame and the reasons, prints them
     (also out/drawbatch.json) and checks limits on batches a frame and on the reasons that content can avoid.
 """
 import json, time
 from pathlib import Path
+
+import numpy as np
+from PIL import Image
 
 OUT = Path(__file__).resolve().parent.parent / "out"
 
@@ -52,6 +56,61 @@ def wait_crowd(p):
         if states.count("light") >= 60 and states.count(None) >= 61:
             return
         time.sleep(0.1)
+
+
+def frame_dump(p):
+    d = p.dir / "framedump"
+    for f in d.glob("*.png"):
+        f.unlink()
+    p.framedump(1, 1)
+    files = sorted(d.glob("*.png"))
+    return np.asarray(Image.open(files[-1]).convert("RGBA"), dtype=np.int16) if files else None
+
+
+def run_coloratlas(case, golden, odh, Probe, ProbeError):
+    """scenes/coloratlas: sprites with colour matrices (32x32, 32x48, 64x64; offset, half alpha, turned, scaled, an
+    overlay). Their frames are drawn once with the matrix; on atlas pages, sprites of one page draw in one batch.
+    The frame must be the same with the atlas off (each frame its own render target, as before) and on, and the
+    texture changes to colour frames fewer."""
+    p = Probe("odprobe", timeout=20)
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails, shots, kinds = [], {}, {}
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.perf_display", 0)
+        for mode in ("off", "on"):
+            p.send("coloratlas", mode)
+            p.framewatch(5)  # Frames made again, all looks in
+            p.send("texkinds", "on")
+            p.framewatch(10)
+            k = p.send("texkinds", "get")
+            p.send("texkinds", "off")
+            kinds[mode] = {key: v / 10 for key, v in k.items() if key.startswith(("change to", "sprites"))}
+            shots[mode] = frame_dump(p)
+        state = p.send("coloratlas", "get")
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    off, on = shots["off"], shots["on"]
+    if off is None or on is None:
+        return [f"{case}: no frame dumped"]
+    for mode, img in shots.items():
+        Image.fromarray(np.uint8(img)).save(OUT / f"{case}_{mode}.png")
+    diff = np.abs(off - on).max(axis=2)
+    changed = int((diff > 0).sum())
+    sprites = kinds["on"].get("sprites color", 0) + kinds["on"].get("sprites color+smooth", 0)
+    print(f"  {case}: colour sprites {sprites:.0f} a frame; texture changes to colour frames off "
+          f"{kinds['off'].get('change to color', 0):.0f}, on {kinds['on'].get('change to color', 0):.0f}; "
+          f"pixels changed {changed} (max {int(diff.max())}); atlas {state}")
+    if sprites < 28:
+        fails.append(f"{case}: {sprites:.0f} colour sprites a frame, want the scene's 28")
+    if changed:
+        Image.fromarray(np.uint8(np.clip(diff * 8, 0, 255))).save(OUT / f"{case}_diff.png")
+        fails.append(f"{case}: {changed} pixels differ with the atlas on (max {int(diff.max())}; out/{case}_diff.png)")
+    # Off: each colour sprite its own texture; on: one a page (a page a frame size), other sprites between
+    if kinds["on"].get("change to color", 0) > 14:
+        fails.append(f"{case}: {kinds['on'].get('change to color', 0):.0f} texture changes to colour frames a frame, "
+                     "want 14 or less (off: about 23)")
+    return fails
 
 
 def run_drawbatch(case, golden, odh, Probe, ProbeError):

@@ -390,35 +390,63 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(k.Frame), k.Matrix.GetHashCode(), k.Premultiplied);
         }
 
-        private sealed class Entry(IRenderTexture target, Vector2 offset, RenderTargetPool pool) {
-            public readonly IRenderTexture Target = target;
+        // A frame on an atlas page (Slot), or a large one in its own target (Target)
+        private sealed class Entry(IRenderTexture? target, FrameAtlas.Slot? slot, Vector2 offset, RenderTargetPool pool) {
+            public readonly IRenderTexture? Target = target;
+            public readonly FrameAtlas.Slot? Slot = slot;
             public readonly Vector2 Offset = offset;
             public readonly RenderTargetPool Pool = pool;
             public uint LastUsed;
+
+            public Texture Texture => Slot?.Texture ?? Target!.Texture;
+
+            public void Release() {
+                if (Slot != null)
+                    _atlas!.Return(Slot);
+                else
+                    Pool.Return(Target!);
+            }
         }
 
         private static readonly Dictionary<Key, Entry> Entries = new(new KeyComparer());
         private static readonly List<Key> Old = new();
         private static uint _frame;
+        private static FrameAtlas? _atlas;
+
+        /// <summary>Off: each colour frame in its own render target (as before PERF-14), for tests</summary>
+        public static bool UseAtlas = true;
+
+        public static int Count => Entries.Count;
 
         public static Texture Get(DreamIcon icon, DreamViewOverlay overlay, DrawingHandleWorld handle, RendererMetaData meta, Texture frame) {
             var key = new Key(frame, meta.ColorMatrixToApply, meta.IsPlaneMaster || meta.HasRenderSource);
             if (!Entries.TryGetValue(key, out var entry)) {
-                var target = icon.FullRenderTexture(overlay, handle, meta, frame);
-                entry = new Entry(target, icon.TextureRenderOffset, icon.Pool);
+                // No filters here: the image is the frame's size (FullRenderTexture with none gives the same)
+                _atlas ??= new FrameAtlas(IoCManager.Resolve<IClyde>());
+                var slot = UseAtlas && meta.TexelScale == 1 ? _atlas.Rent((Vector2i)frame.Size) : null;
+                if (slot != null) {
+                    icon.DrawColorFrame(handle, meta, frame, slot);
+                    icon.TextureRenderOffset = Vector2.Zero;
+                    entry = new Entry(null, slot, Vector2.Zero, icon.Pool);
+                } else {
+                    var target = icon.FullRenderTexture(overlay, handle, meta, frame);
+                    entry = new Entry(target, null, icon.TextureRenderOffset, icon.Pool);
+                }
+
                 Entries.Add(key, entry);
             }
 
             entry.LastUsed = _frame;
             icon.TextureRenderOffset = entry.Offset;
-            return entry.Target.Texture;
+            return entry.Texture;
         }
 
         /// <summary>All go: an icon file changed in place</summary>
         public static void Clear() {
             foreach (var entry in Entries.Values)
-                entry.Pool.Return(entry.Target);
+                entry.Release();
             Entries.Clear();
+            _atlas?.FreeEmptyPages();
             SharedSmoothFrames.Clear();
         }
 
@@ -434,8 +462,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
             foreach (var key in Old) {
                 Entries.Remove(key, out var entry);
-                SharedSmoothFrames.Drop(entry!.Target.Texture);
-                entry.Pool.Return(entry.Target);
+                SharedSmoothFrames.Drop(entry!.Texture);
+                entry.Release();
             }
 
             Old.Clear();
@@ -1502,6 +1530,27 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     /// <remarks>In a separate method to avoid closure allocations when not executed</remarks>
     /// <returns>The final texture</returns>
     [SuppressMessage("ReSharper", "AccessToModifiedClosure")] // RenderInRenderTarget executes immediately, shouldn't be an issue
+    /// <summary>The colour pass of <see cref="FullRenderTexture"/> (no filters) into an atlas slot</summary>
+    private void DrawColorFrame(DrawingHandleWorld handle, RendererMetaData iconMetaData, Texture frame, FrameAtlas.Slot slot) {
+        DreamViewOverlay.PerfFullRenders++;
+        DreamViewOverlay.FullRenders++;
+        var page = slot.Page;
+        var clear = page.Cleared ? (Color?)null : Color.Black.WithAlpha(0);
+        page.Cleared = true;
+        handle.RenderInRenderTarget(page.Target, () => {
+            var colorMatrix = iconMetaData.ColorMatrixToApply;
+            ShaderInstance colorShader = DreamViewOverlay.ColorInstance.Duplicate();
+            colorShader.SetParameter("colorMatrix", colorMatrix.GetMatrix4());
+            colorShader.SetParameter("offsetVector", colorMatrix.GetOffsetVector());
+            colorShader.SetParameter("isPlaneMaster", iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource);
+            handle.UseShader(colorShader);
+            // The matrix's position counts from the bottom of the target (to the frame's bottom)
+            var bottomLeft = new Vector2(slot.Position.X, page.Target.Size.Y - slot.Position.Y - frame.Size.Y);
+            handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(page.Target.Size, bottomLeft));
+            handle.DrawTextureRect(frame, new Box2(Vector2.Zero, frame.Size));
+        }, clear);
+    }
+
     private IRenderTexture FullRenderTexture(DreamViewOverlay viewOverlay, DrawingHandleWorld handle, RendererMetaData iconMetaData, Texture frame) {
         Vector2 requiredRenderSpace = frame.Size;
         var filters = iconMetaData.NoFilters ? Array.Empty<DreamFilter>() : iconMetaData.MainIcon!.Appearance!.Filters;
