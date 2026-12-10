@@ -4,6 +4,7 @@
 // 7,2: 32x64 door, bound_height 64; 9,2: the same icon, no bounds. Firelocks on both rows of each.
 // 1,6: 64x32 door, bound_width 64, firelocks on 1,6 and 2,6.
 // BYOND 516 (byond.png): pixel_y is a place in the row sort, pixel_z is not; where places overlap, layer decides.
+// 9,6: a wall mount (4.25, py 32) is in the row north of a mob (4, pz 16) on 9,6: the mob is drawn over it.
 
 /world
 	view = 4
@@ -80,5 +81,13 @@
 	so_put(/obj/table, 7, 7)
 	so_put(/obj/fire, 8, 6, 0, 16)
 	so_put(/obj/table, 8, 7)
+	// A wall mount (red, 4.25) at 9,6 py 32 and a mob (yellow, 4) on 9,6 with pz 16: the mob is in the row in front
+	var/obj/item/M = so_put(/obj/item, 9, 6, 0, 32)
+	M.layer = 4.25
+	M.name = "mount 9,6"
+	M = so_put(/obj/item, 9, 6, 0, 0, 16)
+	M.icon_state = "mob"
+	M.layer = 4
+	M.name = "mob 9,6"
 	for(var/turf/T in list(locate(7, 2, 1), locate(7, 3, 1), locate(9, 2, 1), locate(9, 3, 1), locate(1, 6, 1), locate(2, 6, 1)))
 		new /obj/fire(T)
