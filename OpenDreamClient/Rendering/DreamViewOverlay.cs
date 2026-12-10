@@ -1779,6 +1779,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // PIXEL_SCALE keeps the nearest sampling, so pixels stay sharp.
         // Smooth rotations (option): the pixel-art filter reads the bilinear copy too.
         var pixelArt = PixelArtFor(iconMetaData, gridPixels);
+        var unsmoothed = frame;
         if (pixelArt.On ||
             ((IsScalingOrRotating(iconMetaData.TransformToApply) || HasSubPixelTranslation(iconMetaData.TransformToApply)) &&
             (iconMetaData.AppearanceFlags & AppearanceFlags.PixelScale) == 0)) {
@@ -1786,6 +1787,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 ? DreamIcon.SharedSmoothFrames.Get(this, _renderTargetPool, handle, frame)
                 : SmoothForTransform(handle, frame);
         }
+
+        if (TexKindWanted)
+            CountTexKind(iconMetaData, frame, unsmoothed, keepTogether);
 
         handle.UseShader(GetBlendAndColorShader(iconMetaData, ignoreColor: true, pixelArt: pixelArt));
 

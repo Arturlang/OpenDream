@@ -683,6 +683,43 @@ internal static class TestProbeHook {
                         Write(resources, root, id, perf.ProbeInfo());
                         break;
                     }
+                    case "batchbreaks": {
+                        // batchbreaks on|detail|off|get: engine draw batches ended by reason, since start (PERF-14)
+                        var clyde = IoCManager.Resolve<IClyde>();
+                        if (parts.Length > 2 && parts[2] != "get") {
+                            clyde.BatchBreakStats = parts[2] != "off";
+                            clyde.BatchBreakDetail = parts[2] == "detail";
+                        }
+
+                        var counts = new long[(int)BatchBreakReason.Count];
+                        clyde.GetBatchBreaks(counts);
+                        var reasons = new Dictionary<string, object?>();
+                        for (var i = 0; i < counts.Length; i++)
+                            reasons[((BatchBreakReason)i).ToString()] = counts[i];
+                        var fs = clyde.GetFrameStats(false);
+                        Write(resources, root, id, new() {
+                            ["on"] = clyde.BatchBreakStats, ["reasons"] = reasons, ["clyde_frames"] = fs.Frames,
+                            ["gl_draws"] = fs.TotalGLDrawCalls, ["batches"] = fs.TotalBatches, ["clyde_draws"] = fs.TotalClydeDrawCalls, ["state_calls"] = fs.TotalBatchStateCalls,
+                            ["submit_ms"] = fs.SubmitTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency,
+                            ["sprites_drawn"] = DreamViewOverlay.SpritesDrawn, ["frames_rendered"] = DreamViewOverlay.FramesRendered,
+                            ["frames_held"] = DreamViewOverlay.FramesHeld
+                        });
+                        break;
+                    }
+                    case "texkinds": {
+                        // texkinds on|off|get: drawn sprites by texture kind, and changes of texture to each kind
+                        if (parts.Length > 2 && parts[2] != "get") {
+                            DreamViewOverlay.TexKindWanted = parts[2] == "on";
+                            DreamViewOverlay.ResetTexKinds();
+                        }
+
+                        var kinds = new Dictionary<string, object?>();
+                        foreach (var (key, value) in DreamViewOverlay.TexKinds)
+                            kinds[key] = value;
+                        kinds["frames_rendered"] = DreamViewOverlay.FramesRendered;
+                        Write(resources, root, id, kinds);
+                        break;
+                    }
                     case "holdmiss": {
                         // holdmiss on|off|get: count why map frames were not held (first changed sprite key)
                         if (parts.Length > 2 && parts[2] != "get") {
