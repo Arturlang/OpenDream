@@ -6019,6 +6019,30 @@ def run_twoclients(case, golden):
     return fails
 
 
+def run_slowtick(case, golden):
+    """PERF-12: a tick of ~0.6 s of DM work (scenes/slowtick) gives one "Slow tick" warning on the server (engine,
+    server.slow_tick_ms, on by default) with the tick's parts, GC, memory load, and the DM procs sampled while it ran:
+    the spinning proc and its caller. A hosted round's log had only "Cannot keep up!" (at most one per 15 s)."""
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0)
+    log = server_log()
+    end = time.time() + 15
+    line = None
+    while time.time() < end and line is None:
+        text = log.read_text("utf-8", "replace")
+        if "SLOWTICK end" in text:
+            time.sleep(1)  # the line comes after the tick
+            line = next((l for l in log.read_text("utf-8", "replace").splitlines() if "Slow tick" in l), "")
+        time.sleep(0.2)
+    print(f"  {case}: {line}")
+    fails = []
+    if not line:
+        return [f"{case}: no Slow tick line after the slow tick"]
+    for want in ("work ", "content ", "GC +", "memory load", "DM tick", "/proc/slowtick_spin", "/proc/slowtick_outer"):
+        if want not in line:
+            fails.append(f"{case}: the slow tick line lacks {want!r}")
+    return fails
+
+
 def run_bigjoin(case, golden):
     """PERF-12: a join in a world of 90,000 appearances (scenes/bigjoin; /tg/ has 75,000). The server made the table
     of all appearances for the new client on the game thread (/tg/: 130-550 ms, ~50 MB, and the first join read every
@@ -8372,7 +8396,7 @@ CASES = {"ghostedge": run_ghostedge, "tgwalk": run_tgwalk, "fpscap": run_fpscap,
          "particlecolor": run_particlecolor, "xenofx": run_xenofx, "conqueror": run_conqueror, "debris": run_debris, "screech": run_screech, "radialblur": run_radialblur, "turfshake": run_turfshake, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim,
          "zoomnormal": run_zoomnormal, "popupplanes": run_popupplanes, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
-         "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "bigjoin": run_bigjoin, "dblclick": run_dblclick,
+         "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "bigjoin": run_bigjoin, "slowtick": run_slowtick, "dblclick": run_dblclick,
          "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "visfar": run_visfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload,
          "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "tabchat": run_tabchat,"loginmob": run_loginmob, "verbusage": run_verbusage, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,

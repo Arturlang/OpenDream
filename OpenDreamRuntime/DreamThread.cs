@@ -226,6 +226,22 @@ namespace OpenDreamRuntime {
         /// <summary>The proc that runs now. In a synchronous native proc, this is its caller.</summary>
         public ProcState? Current => _current;
 
+        /// <summary>The threads running on the calling OS thread, innermost on top (StallSampler keeps the game thread's)</summary>
+        public static Stack<DreamThread> ExecutingHere => CurrentlyExecuting.Value!;
+
+        /// <summary>
+        /// From another OS thread while this one runs: its procs, innermost first. Racy (StallSampler): it can see a
+        /// stack in change and throw; the caller drops that sample.
+        /// </summary>
+        public void CopyProcsRacy(List<DreamProc> into) {
+            if (_current?.Proc is { } current)
+                into.Add(current);
+            foreach (var state in _stack) {
+                if (state.Proc is { } proc)
+                    into.Add(proc);
+            }
+        }
+
         // The amount of stack frames containing `WaitFor = false`
         private int _syncCount;
 
