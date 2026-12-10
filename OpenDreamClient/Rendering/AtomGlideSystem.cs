@@ -71,14 +71,14 @@ public sealed partial class AtomGlideSystem : EntitySystem {
             var glide = _currentGlides[i];
 
             if (_entityManager.Deleted(glide.Uid) || glide.Sprite.Icon.GlideSize is not { } glideSize) {
-                _currentGlides.RemoveSwap(i--);
+                RemoveGlideAt(i--);
                 continue;
             }
 
             // An ended glide stays a tick: a step that comes then glides on (see OnTransformMove)
             if (glide.EndedAt is { } endedAt) {
                 if (_gameTiming.RealTime - endedAt > _gameTiming.TickPeriod)
-                    _currentGlides.RemoveSwap(i--);
+                    RemoveGlideAt(i--);
                 continue;
             }
 
@@ -124,7 +124,7 @@ public sealed partial class AtomGlideSystem : EntitySystem {
             // A move to another z: a glide that runs on would pull the atom (and the eye) back to the old tile
             for (var i = _currentGlides.Count - 1; i >= 0; i--)
                 if (_currentGlides[i].Transform == e.Component)
-                    _currentGlides.RemoveSwap(i);
+                    RemoveGlideAt(i);
             return;
         }
         // A look that waits for its icon files glides too (DreamIcon.GlideSize)
@@ -136,7 +136,7 @@ public sealed partial class AtomGlideSystem : EntitySystem {
         if (!sprite.Icon.Glides) {
             for (var i = _currentGlides.Count - 1; i >= 0; i--)
                 if (_currentGlides[i].Transform == e.Component)
-                    _currentGlides.RemoveSwap(i);
+                    RemoveGlideAt(i);
             return;
         }
 
@@ -160,7 +160,7 @@ public sealed partial class AtomGlideSystem : EntitySystem {
         if ((glidingTo - lastEnd).Length() > 2f) {
             // Stop the current glide if there is one
             if (glide != null)
-                _currentGlides.Remove(glide);
+                RemoveGlideAt(_currentGlides.IndexOf(glide));
 
             _ignoreMoveEvent = false;
             return;
@@ -201,7 +201,18 @@ public sealed partial class AtomGlideSystem : EntitySystem {
         glide.EndPos = glidingTo;
         glide.SpeedScale = speedScale;
         glide.EndedAt = null;
+        sprite.Icon.Moving = true;
         _ignoreMoveEvent = false;
+    }
+
+    /// <summary>The glide ends: the icon goes back from its movement states (TG-15)</summary>
+    private void RemoveGlideAt(int i) {
+        if (i < 0)
+            return;
+
+        if (_currentGlides[i].Sprite.Icon is { } icon)
+            icon.Moving = false;
+        _currentGlides.RemoveSwap(i);
     }
 
     // The glide moves each axis at the same speed: its time is that of the longer axis

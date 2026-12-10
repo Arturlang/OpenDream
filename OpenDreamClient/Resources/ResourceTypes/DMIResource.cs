@@ -21,6 +21,7 @@ public sealed class DMIResource : DreamResource {
     private readonly ITaskManager _taskManager;
     private readonly int _mainThreadId;
     private Dictionary<string, State> _states;
+    private Dictionary<string, State> _movementStates;
 
     public DMIResource(int id, byte[] data, IClyde clyde, ITaskManager taskManager, int mainThreadId) : base(id, data) {
         _clyde = clyde;
@@ -31,6 +32,7 @@ public sealed class DMIResource : DreamResource {
         IconSize = processedData.IconSize;
         Description = processedData.Description;
         _states = processedData.States;
+        _movementStates = processedData.MovementStates;
     }
 
     public override void UpdateData(byte[] data) {
@@ -61,7 +63,11 @@ public sealed class DMIResource : DreamResource {
             states.Add(parsedState.Name, state);
         }
 
-        return new ProcessedDMIData(texture, iconSize, description, states);
+        var movementStates = new Dictionary<string, State>();
+        foreach (var (name, parsedState) in description.MovementStates)
+            movementStates.Add(name, new State(texture, parsedState, description.Width, description.Height));
+
+        return new ProcessedDMIData(texture, iconSize, description, states, movementStates);
     }
 
     private ProcessedDMIData LoadTextureOnMainThread(Image<Rgba32> image, DMIParser.ParsedDMIDescription description) {
@@ -87,9 +93,14 @@ public sealed class DMIResource : DreamResource {
         IconSize = data.IconSize;
         Description = data.Description;
         _states = data.States;
+        _movementStates = data.MovementStates;
     }
 
-    private sealed record ProcessedDMIData(Texture Texture, Vector2i IconSize, DMIParser.ParsedDMIDescription Description, Dictionary<string, State> States);
+    private sealed record ProcessedDMIData(Texture Texture, Vector2i IconSize, DMIParser.ParsedDMIDescription Description, Dictionary<string, State> States, Dictionary<string, State> MovementStates);
+
+    /// <summary>The movement version of a state (drawn while the atom glides), or null</summary>
+    public State? GetMovementState(string? stateName) =>
+        stateName != null && _movementStates.TryGetValue(stateName, out var state) ? state : null;
 
     public State? GetState(string? stateName) {
         if (stateName == null || !_states.ContainsKey(stateName))
@@ -120,14 +131,14 @@ public sealed class DMIResource : DreamResource {
         return cursor;
     }
 
-    public byte[]? GetStateAsPng(string? stateName, AtomDirection direction = AtomDirection.South, int frame = 0) {
+    public byte[]? GetStateAsPng(string? stateName, AtomDirection direction = AtomDirection.South, int frame = 0, bool movement = false) {
         using var dmiStream = new MemoryStream(Data);
         var description = DMIParser.ParseDMI(dmiStream);
 
         dmiStream.Seek(0, SeekOrigin.Begin);
 
         using var image = Image.Load<Rgba32>(dmiStream);
-        var state = description.GetStateOrDefault(stateName);
+        var state = (movement ? description.GetMovementState(stateName) : null) ?? description.GetStateOrDefault(stateName);
         if (state == null)
             return null;
 

@@ -29,6 +29,16 @@ public static class DMIParser {
         public Dictionary<string, ParsedDMIState> States = new();
 
         /// <summary>
+        /// States with "movement = 1": the moving version of the state of the same name, drawn while the atom glides
+        /// (BYOND). Not in <see cref="States"/>, so a movement state listed first is not the normal one.
+        /// </summary>
+        public Dictionary<string, ParsedDMIState> MovementStates = new();
+
+        /// <summary>The movement version of a state, or null</summary>
+        public ParsedDMIState? GetMovementState(string? stateName) =>
+            stateName != null && MovementStates.TryGetValue(stateName, out var state) ? state : null;
+
+        /// <summary>
         /// Gets the requested state, or the default if it doesn't exist
         /// </summary>
         /// <remarks>The default state could also not exist</remarks>
@@ -456,7 +466,13 @@ public static class DMIParser {
                         currentState.Rewind = (rewindValue == 1);
                         break;
                     case "movement":
-                        //TODO
+                        if (currentState is null || int.Parse(value, CultureInfo.InvariantCulture) == 0)
+                            break;
+
+                        // Kept apart: the normal state of this name, before or after it, is the one in States
+                        if (description.States.TryGetValue(currentState.Name, out var named) && named == currentState)
+                            description.States.Remove(currentState.Name);
+                        description.MovementStates.TryAdd(currentState.Name, currentState);
                         break;
                     case "hotspot":
                         if (currentState is null) break;
@@ -508,6 +524,10 @@ public static class DMIParser {
                 }
             }
         }
+
+        // A movement state with no normal state of its name is also used at rest, as before
+        foreach (var (name, state) in description.MovementStates)
+            description.States.TryAdd(name, state);
 
         return description;
     }
