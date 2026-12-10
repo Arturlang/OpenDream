@@ -110,6 +110,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     private readonly Dictionary<BlendMode, ShaderInstance> _blendModeInstances;
     private readonly ShaderInstance _gridEraseInstance;
+    private readonly ShaderInstance _gridEraseShapeInstance;
 
     /// <summary>Keep-together groups being drawn into their texture now (they can nest)</summary>
     private int _keepTogetherDepth;
@@ -151,7 +152,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             BlendSubtract = "blend_subtract",
             BlendMultiply = "blend_multiply",
             BlendInsetOverlay = "blend_inset_overlay",
-            GridErase = "grid_erase";
+            GridErase = "grid_erase",
+            GridEraseShape = "grid_erase_shape";
     }
 
     public DreamViewOverlay(RenderTargetPool renderTargetPool) {
@@ -177,6 +179,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _edgeBleedInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.EdgeBleed).InstanceUnique();
         _clearBlackInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.ClearBlack).InstanceUnique();
         _gridEraseInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.GridErase).InstanceUnique();
+        _gridEraseShapeInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.GridEraseShape).InstanceUnique();
         _blendModeInstances = new(6) {
             {BlendMode.Default, _protoManager.Index<ShaderPrototype>(OdShaderId.BlendOverlay).InstanceUnique()}, //BLEND_DEFAULT (Same as BLEND_OVERLAY when there's no parent)
             {BlendMode.Overlay, _protoManager.Index<ShaderPrototype>(OdShaderId.BlendOverlay).InstanceUnique()}, //BLEND_OVERLAY
@@ -2965,6 +2968,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
         public Matrix3x2 FromView;
         public readonly HashSet<Vector2i> Tiles = new();
         public readonly List<(int Y, int X0, int X1)> Rows = new();
+        /// <summary>Hull tiles whose erase follows the turf's frame (ShapeFrame), not the whole tile</summary>
+        public readonly List<(Vector2i Tile, AtlasTexture Frame)> Shaped = new();
+        public readonly HashSet<Vector2i> ShapedTiles = new();
+        public readonly Dictionary<Vector2i, int> TileTypes = new();
     }
 
     private readonly List<GridFootprint> _footprints = new();
@@ -2984,19 +2991,60 @@ internal sealed partial class DreamViewOverlay : Overlay {
         footprint.FromView = fromView;
         footprint.Tiles.Clear();
         footprint.Rows.Clear();
+        footprint.Shaped.Clear();
+        footprint.ShapedTiles.Clear();
+        footprint.TileTypes.Clear();
         var tiles = _mapSystem.GetAllTilesEnumerator(uid, grid);
-        while (tiles.MoveNext(out var tileRef))
+        while (tiles.MoveNext(out var tileRef)) {
             footprint.Tiles.Add(tileRef.Value.GridIndices);
+            footprint.TileTypes[tileRef.Value.GridIndices] = tileRef.Value.Tile.TypeId;
+        }
+
+        // Only hull tiles: an open part of a tile inside the ship shows the ship's own floor (its underlay)
+        foreach (var (tile, type) in footprint.TileTypes) {
+            if (!OnHull(footprint.Tiles, tile) || ShapeFrame((uint)type) is not { } frame)
+                continue;
+
+            footprint.Shaped.Add((tile, frame));
+            footprint.ShapedTiles.Add(tile);
+        }
 
         foreach (var tile in footprint.Tiles) {
-            if (footprint.Tiles.Contains(tile - new Vector2i(1, 0)))
+            if (footprint.ShapedTiles.Contains(tile) || (footprint.Tiles.Contains(tile - new Vector2i(1, 0)) && !footprint.ShapedTiles.Contains(tile - new Vector2i(1, 0))))
                 continue;
 
             var end = tile.X;
-            while (footprint.Tiles.Contains(new Vector2i(end + 1, tile.Y)))
+            while (footprint.Tiles.Contains(new Vector2i(end + 1, tile.Y)) && !footprint.ShapedTiles.Contains(new Vector2i(end + 1, tile.Y)))
                 end++;
             footprint.Rows.Add((tile.Y, tile.X, end));
         }
+    }
+
+    private static bool OnHull(HashSet<Vector2i> tiles, Vector2i tile) {
+        for (var dy = -1; dy <= 1; dy++) {
+            for (var dx = -1; dx <= 1; dx++) {
+                if (!tiles.Contains(tile + new Vector2i(dx, dy)))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The frame of a turf look that is all the turf draws on its tile (no underlay, no offset or transform), or null.
+    /// The host under such a ship tile is erased only where the frame is drawn: a diagonal hull wall shows the host
+    /// in its open corner. A frame with no clear part erases the whole tile, as a plain rect.
+    /// </summary>
+    private AtlasTexture? ShapeFrame(uint appearanceId) {
+        var icon = _appearanceSystem.GetTurfIcon(appearanceId);
+        if (icon.Appearance is not { } look || look.Underlays.Length > 0 || look.PixelOffset != Vector2i.Zero ||
+            look.PixelOffset2 != Vector2i.Zero || !look.Transform.SequenceEqual(MutableAppearance.Default.Transform))
+            return null;
+        if (icon.DMI is not { } dmi || dmi.IconSize != new Vector2i(IconSize, IconSize))
+            return null;
+
+        return icon.CurrentFrame();
     }
 
     /// <summary>
@@ -3013,6 +3061,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
             handle.SetTransform(GridPixelMatrix(footprint.ToView, positionOffset, IconSize) * CreateRenderTargetFlipMatrix(renderTargetSize, Vector2.Zero));
             if (shipFollows && !IsUpright(footprint.ToView)) {
                 foreach (var tile in footprint.Tiles) {
+                    if (footprint.ShapedTiles.Contains(tile))
+                        continue;
+
                     var left = footprint.Tiles.Contains(tile + new Vector2i(-1, 0)) ? 0 : 1;
                     var right = footprint.Tiles.Contains(tile + new Vector2i(1, 0)) ? 0 : 1;
                     var bottom = footprint.Tiles.Contains(tile + new Vector2i(0, -1)) ? 0 : 1;
@@ -3027,6 +3078,20 @@ internal sealed partial class DreamViewOverlay : Overlay {
             foreach (var (y, x0, x1) in footprint.Rows) {
                 handle.DrawRect(new Box2((x0 - 0.5f + positionOffset.X) * IconSize, (y - 0.5f + positionOffset.Y) * IconSize,
                     (x1 + 0.5f + positionOffset.X) * IconSize, (y + 0.5f + positionOffset.Y) * IconSize), Color.White);
+            }
+        }
+
+        // Same quad and sampling as the turf's own draw: the erase covers the pixels the ship then draws, no more
+        handle.UseShader(_gridEraseShapeInstance);
+        for (var i = 0; i < _footprintCount; i++) {
+            var footprint = _footprints[i];
+            if (footprint.Shaped.Count == 0)
+                continue;
+
+            handle.SetTransform(GridPixelMatrix(footprint.ToView, positionOffset, IconSize) * CreateRenderTargetFlipMatrix(renderTargetSize, Vector2.Zero));
+            foreach (var (tile, frame) in footprint.Shaped) {
+                handle.DrawTextureRect(frame, Box2.FromDimensions((tile.X - 0.5f + positionOffset.X) * IconSize,
+                    (tile.Y - 0.5f + positionOffset.Y) * IconSize, IconSize, IconSize));
             }
         }
 

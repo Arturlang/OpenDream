@@ -1659,6 +1659,20 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
     /// <summary>A movement state is drawn now (the map's frame hold compares it)</summary>
     public bool ShowsMovementState => IsMoving && DMI?.GetMovementState(_iconState) != null;
+
+    /// <summary>The main icon's frame now (no flick, colour or filter), or null if not loaded</summary>
+    public AtlasTexture? CurrentFrame() {
+        if (Appearance == null || DMI == null)
+            return null;
+
+        var frames = DMI.GetState(_iconState)?.GetFrames(_direction);
+        if (frames is not { Length: > 0 })
+            return null;
+
+        var i = AnimationFrame;
+        return frames[i >= 0 && i < frames.Length ? i : 0];
+    }
+
     private TimeSpan MovementClockStart => _moving || _clockParent == null ? _movementStart : _clockParent.MovementClockStart;
 
     private void MovementChanged() {

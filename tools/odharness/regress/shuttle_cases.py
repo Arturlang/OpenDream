@@ -960,3 +960,64 @@ def check_hull_edge(case, p):
     if black:
         return [f"{case}: {black} black pixels on the floor along the turned hull ({CRASH_OUT})"]
     return []
+
+
+# scenes/shuttlecorner (SHUTTLE-8)
+CORNER_COLOURS = {"mob": (255, 255, 255), "hostfloor": (0x20, 0xC0, 0x40), "shipfloor": (0x30, 0x50, 0xC0),
+                  "wall": (0x90, 0x90, 0x90)}
+CORNER_CENTRE = (3.5, 3)  # Pivot of the ship's turfs 2,2 to 5,4
+CORNER_MOB_HOST = (12, 3)
+CORNER_MOB_SHIP = (3, 3)
+# Ship tile, the offset of a point in its clear half, and what shows there: the host floor, or the ship floor under NE
+CORNER_POINTS = {"sw": ((2, 2), (-0.25, -0.25), "hostfloor"), "se": ((5, 2), (0.25, -0.25), "hostfloor"),
+                 "nw": ((2, 4), (-0.25, 0.25), "hostfloor"), "ne": ((5, 4), (0.25, 0.25), "shipfloor")}
+CORNER_OUT = Path(__file__).resolve().parent.parent / "out" / "shuttlecorner"
+
+
+def corner_check(pose_, board):
+    def ship_point(v):
+        return v if board else (
+            pose_[0] + rot(pose_[2], (v[0] - CORNER_CENTRE[0], v[1] - CORNER_CENTRE[1]))[0],
+            pose_[1] + rot(pose_[2], (v[0] - CORNER_CENTRE[0], v[1] - CORNER_CENTRE[1]))[1])
+
+    def check(shot):
+        eye = CORNER_MOB_SHIP if board else CORNER_MOB_HOST
+        fails = []
+        for name, (tile, off, want) in CORNER_POINTS.items():
+            for part, (dx, dy), colour in (("clear half", off, want), ("wall half", (-off[0], -off[1]), "wall")):
+                x, y = shot.expect(eye, ship_point((tile[0] + dx, tile[1] + dy)))
+                got = shot.px[int(round(x)), int(round(y))]
+                if got != CORNER_COLOURS[colour]:
+                    fails.append(f"{name} corner {part}: {got}, want {colour} {CORNER_COLOURS[colour]}")
+        return fails
+    return check
+
+
+def run_shuttlecorner(case, golden, odh, Probe, ProbeError):
+    """SHUTTLE-8: diagonal hull corners of a ship flying over a floor show that floor in their clear half (no
+    underlay), from the host at 0 and 30 degrees and on board at 30; a corner with an underlay shows the underlay."""
+    global COLOURS
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "shuttlecorner", 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    old, COLOURS = COLOURS, CORNER_COLOURS
+    try:
+        p.wait_ready()
+        CORNER_OUT.mkdir(parents=True, exist_ok=True)
+        for board, a in ((False, 0), (False, 30), (True, 30)):
+            if board:
+                p.command("board")
+            pose_ = (12, 6.5, a)
+            p.command(f"pose {pose_[0]} {pose_[1]} {pose_[2]}")
+            shot, f = wait_shot(p, corner_check(pose_, board), timeout=3)
+            where = "on board" if board else "from the host"
+            fails += [f"{case}: {where}, {a} degrees: {x}" for x in f]
+            files = sorted((p.dir / "framedump").glob("*.png"))
+            if files:
+                (CORNER_OUT / f"{'board' if board else 'host'}_{a}.png").write_bytes(files[-1].read_bytes())
+        p.command("leave")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        COLOURS = old
+    return fails

@@ -8050,6 +8050,7 @@ CASES["shuttleboard"] = lambda case, golden: shuttle_cases.run_shuttleboard(case
 CASES["shuttlefly"] = lambda case, golden: shuttle_cases.run_shuttlefly(case, golden, odh, Probe, ProbeError)
 CASES["shuttledock"] = lambda case, golden: shuttle_cases.run_shuttledock(case, golden, odh, Probe, ProbeError)
 CASES["shuttlebounce"] = lambda case, golden: shuttle_cases.run_shuttlebounce(case, golden, odh, Probe, ProbeError)
+CASES["shuttlecorner"] = lambda case, golden: shuttle_cases.run_shuttlecorner(case, golden, odh, Probe, ProbeError)
 
 
 def main(a):

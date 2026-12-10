@@ -1,0 +1,3 @@
+// SHUTTLE-8: diagonal hull corners of a flying ship show the host under their clear half (OD only)
+#include "skin.dmf"
+#include "scene.dm"
