@@ -25,6 +25,7 @@ public sealed class DMProc : DreamProc {
     public static long ProfileNested;
     public static readonly List<DMProc> ProfiledProcs = new();
     public long ProfileTicks;
+    public long ProfileResumes;
 
     public readonly byte[] Bytecode;
 
@@ -578,6 +579,7 @@ public sealed class DMProcState : ProcState {
                 if (_proc.ProfileTicks == 0)
                     DMProc.ProfiledProcs.Add(_proc);
                 _proc.ProfileTicks += Math.Max(1, elapsed - DMProc.ProfileNested);
+                _proc.ProfileResumes++;
                 DMProc.ProfileNested = outerNested + elapsed;
             }
 

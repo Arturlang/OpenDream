@@ -293,6 +293,11 @@
 	PERF("mutable_appearance var read", x = MA.icon_state; x = MA.layer)
 	PERF("new image", x = image('test.dmi', "solid"))
 	PERF("color change", O.color = (O.color == "#ff0000" ? "#00ff00" : "#ff0000"))
+	// tg lighting: lighting_object/update() sets a 20-number color matrix, light_source turns turf luminosity up and back
+	PERF("color matrix set (tg lighting)", y++; O.color = list(y % 7 / 7, 0.1, 0.2, 0, 0.3, 0.4, 0.5, 0, 0.6, 0.7, 0.8, 0, 0.9, 1, 0.1, 0, 0, 0, 0, 1))
+	var/turf/LumT = VC.loc
+	PERF("turf luminosity up and back", LumT.luminosity = 5; LumT.luminosity = 0)
+	PERF("for turf in view(5, turf) (tg lighting)", for(var/turf/LT in view(5, LumT)) x = LT)
 	PERF("overlay add/remove", O.overlays += "grad"; O.overlays.Cut())
 	PERF("transform set", O.transform = turn(M, y++ % 360))
 	PERF("animate pixel_x", animate(O, pixel_x = (y++ % 2) * 4, time = 2))
