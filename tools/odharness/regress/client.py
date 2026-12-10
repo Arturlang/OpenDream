@@ -313,6 +313,44 @@ def run_loginmob(case, golden):
     return fails
 
 
+def run_verbusage(case, golden):
+    """TG-44: world.tick_usage as a verb and Click() read it on an idle 20 fps server. BYOND 516 read 10-50 (the
+    place in the tick where the command came). OD ran input just before the next tick and read the time since the
+    last tick's start: 94-139. /tg/ queues a map click at 95 or more and a Topic at 85 or more to the next MC run (a
+    tick; up to seconds while the MC fails). Want under 50."""
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    p = Probe("odprobe", timeout=10)
+    odh("scene", case, 640, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+
+    def lines():
+        return events.read_text("utf-8", "replace").splitlines() if events.exists() else []
+
+    def ask(action, kind, tries=5):
+        """Run the action until a new line of that kind comes (input sent before the client knows its verbs is lost)"""
+        n = sum(x.startswith(kind) for x in lines())
+        for _ in range(tries):
+            action()
+            deadline = time.time() + 1
+            while time.time() < deadline:
+                if sum(x.startswith(kind) for x in lines()) > n:
+                    return
+                time.sleep(0.02)
+        raise RuntimeError(f"{case}: no {kind} line: {lines()}")
+
+    p.wait_ready()
+    for i in range(4):
+        ask(lambda: p.mouse(40 + 30 * i, 40), "click")
+    deadline = time.time() + 5
+    while time.time() < deadline and sum(x.startswith("verb") for x in lines()) < 6:
+        time.sleep(0.05)
+    got = [x for x in lines() if x != "login"]
+    if sum(x.startswith("verb") for x in got) < 6:
+        return [f"{case}: want 6 verb lines from Login, got {got}"]
+    print(f"  {case}: {' | '.join(got)}")
+    bad = [x for x in got if int(x.split()[1]) >= 50]
+    return [f"{case}: tick_usage 50 or more in player input: {bad} (all: {got})"] if bad else []
+
+
 def run_viewsight(case, golden):
     """view()/oview()/range() with a client center, usr as the default center, client.eye on an obj (both
     perspectives) and mob.sight (PARITY-6). Lines must equal golden/client_viewsight.txt (BYOND 516, from
@@ -8182,7 +8220,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "bigjoin": run_bigjoin, "dblclick": run_dblclick,
          "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "visfar": run_visfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload,
-         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
+         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "verbusage": run_verbusage, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "spancrowd": run_spancrowd, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,

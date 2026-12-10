@@ -47,9 +47,19 @@ public sealed partial class DreamManager {
     public bool IsShutDown { get; private set; }
 
     /// <summary>
-    /// Stopwatch timestamp of when the current tick started. Backs world.tick_usage.
+    /// Stopwatch timestamp of when the current tick started (the engine tick, before player input runs). Backs
+    /// world.tick_usage.
     /// </summary>
     public long CurrentTickStart { get; private set; }
+
+    /// <summary>Stopwatch timestamp of the end of the last tick; 0 while a tick runs</summary>
+    public long LastTickEnd { get; private set; }
+
+    /// <summary>Start of the engine tick. Verbs and clicks run in it before <see cref="Update"/>.</summary>
+    public void BeginTick() {
+        CurrentTickStart = System.Diagnostics.Stopwatch.GetTimestamp();
+        LastTickEnd = 0;
+    }
 
     private ISawmill _sawmill = default!;
 
@@ -298,7 +308,9 @@ public sealed partial class DreamManager {
         _tickLog.Part("preload");
 
         using (Profiler.BeginZone("Tick", color: (uint)Color.OrangeRed.ToArgb())) {
-            CurrentTickStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            // No engine tick start since the last tick (unit tests call Update alone)
+            if (LastTickEnd != 0)
+                BeginTick();
 
             using (Profiler.BeginZone("DM Execution", color: (uint)Color.LightPink.ToArgb()))
                 _procScheduler.Process();
@@ -344,6 +356,7 @@ public sealed partial class DreamManager {
             _tickLog.Part("flush");
 
             WorldInstance.RecordTickUsage(WorldInstance.TickUsage);
+            LastTickEnd = System.Diagnostics.Stopwatch.GetTimestamp();
         }
 
         if (_tickLog.On) {
