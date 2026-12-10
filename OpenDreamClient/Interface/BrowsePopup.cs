@@ -120,8 +120,12 @@ internal sealed class BrowsePopup {
     }
 
     private void EndNativeDrag() {
-        if (_nativeDragging)
+        if (_nativeDragging) {
             Logger.GetSawmill("opendream.popup").Debug("native drag end");
+            // The page's place is the window's last one before TGUI reads it
+            UpdateBrowserGeometry();
+            Browser.StoreTguiGeometry();
+        }
 
         _nativeDragging = false;
     }

@@ -372,8 +372,26 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                 odDragBeacon("end");
             }
 
+            // After a native drag, TGUI stores the window's place (it opens there next time) as at the end of its
+            // own drag: a press and release on its title bar at one point. The client calls this after the last
+            // geometry, so the place TGUI computes is the window's own.
+            var odReplaying = false;
+            window.__odStoreGeometry = function() {
+                var zone = document.querySelector(".TitleBar__dragZone");
+                if (!zone)
+                    return;
+                odReplaying = true;
+                try {
+                    var at = { bubbles: true, cancelable: true, button: 0, clientX: 4, clientY: 4 };
+                    zone.dispatchEvent(new MouseEvent("mousedown", at));
+                    document.dispatchEvent(new MouseEvent("mouseup", at));
+                } finally {
+                    odReplaying = false;
+                }
+            };
+
             window.addEventListener("mousedown", function(ev) {
-                if (!ev.target || !ev.target.closest)
+                if (odReplaying || !ev.target || !ev.target.closest)
                     return;
 
                 // A stray mousedown while we think a drag is active means the release was
@@ -1071,6 +1089,9 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         _webView.Url = "about:blank";
         _webView.AlwaysActive = false;
     }
+
+    /// <summary>After a native drag: TGUI stores the window's place, as at the end of its own drag</summary>
+    public void StoreTguiGeometry() => InjectScript("window.__odStoreGeometry && window.__odStoreGeometry();", "store-geometry");
 
     public void SetGeometryOrigin(Vector2i position, bool onlyIfChanged = false) {
         if (onlyIfChanged && position == _geometryOrigin)
