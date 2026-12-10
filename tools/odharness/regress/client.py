@@ -8220,6 +8220,8 @@ import smooth_cases  # noqa: E402
 CASES["smoothrot"] = lambda case, golden: smooth_cases.run_smoothrot(case, golden, odh, Probe, ProbeError)
 import perf_cases  # noqa: E402
 CASES["perfdisplay"] = lambda case, golden: perf_cases.run_perfdisplay(case, golden, odh, Probe, ProbeError)
+import sight_cases  # noqa: E402
+CASES["shuttlesight"] = lambda case, golden: sight_cases.run_shuttlesight(case, golden, odh, Probe, ProbeError)
 
 
 def main(a):
@@ -8249,7 +8251,11 @@ def main(a):
                     odh("stop", "scene")
                 fails = CASES[name](name, golden) or []  # a case with no return passed
             except Exception as e:  # noqa: BLE001 - report and go on with the next case
-                fails = [f"{name}: {type(e).__name__}: {str(e)[:300]}"]
+                tb = e.__traceback__
+                while tb and tb.tb_next:
+                    tb = tb.tb_next
+                at = f" at {Path(tb.tb_frame.f_code.co_filename).name}:{tb.tb_lineno}" if tb else ""
+                fails = [f"{name}: {type(e).__name__}: {str(e)[:300]}{at}"]
             dt = time.time() - t0
             print(f"{'FAIL' if fails else 'PASS'} {name} ({dt:.0f}s)")
             for f in fails:

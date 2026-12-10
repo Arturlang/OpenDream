@@ -151,13 +151,7 @@ def check_board(pose):
         x, y = shot.expect(MOB_SHIP, (6, 4))
         if shot.px[int(x), int(y)] == COLOURS["shipfloor"]:
             fails.append("tile 6,4 behind the wall is drawn")
-        # A ship on whole host tiles at a quarter turn is one level with the host for sight (as when docked, stage 4):
-        # its walls then shade the outside. Else they do not.
-        o = origin(*pose)
-        lined_up = pose[2] % 90 == 0 and abs(o[0] - round(o[0])) < 1e-3 and abs(o[1] - round(o[1])) < 1e-3
-        black = 0 if lined_up else black_outside(shot, MOB_SHIP, (1.5, 1.5, 6.5, 5.5), 5)
-        if black:
-            fails.append(f"{black} black pixels outside the ship within 5 tiles (shadow of its own walls)")
+        # SHUTTLE-7: the ship's walls shade the outside in any pose (sight in world space); case shuttlesight
         return fails
     return check
 
@@ -623,9 +617,6 @@ def run_shuttlefly(case, golden, odh, Probe, ProbeError):
                 near = min(blobs, key=lambda c: dist(c, w)) if blobs else None
                 if near is None or dist(near, w) > TOL_PX:
                     f.append(f"beacon {b} at {near}, want {w[0]:.1f},{w[1]:.1f}")
-            black = black_outside(shot, FLY_SEAT, (19.5, 19.5, 26.5, 24.5), 6)
-            if black:
-                f.append(f"{black} black pixels outside the ship")
             return f
 
         shot, f = wait_fly(p, board_check)
@@ -1069,6 +1060,7 @@ def check_hull_edge(case, p):
     The erase under the ship reached the hull's outer edge pixels, where the turned tiles (nearest sampling) can take
     a clear texel: a broken black line along the hull and black corner pixels."""
     mark = len(fly_log(0))
+    p.command("seeturfs 1")  # SHUTTLE-7: the hull shades the floor behind it; this looks at the erase only
     p.command("crash 9 21 17 0 0")
     wait_log("crash", mark, 5)
     end = time.time() + 4
@@ -1090,6 +1082,7 @@ def check_hull_edge(case, p):
         if ship > 0:  # The placed ship is drawn there
             break
         time.sleep(0.1)
+    p.command("seeturfs 0")
     if shot is not None:
         CRASH_OUT.mkdir(parents=True, exist_ok=True)
         (CRASH_OUT / "hull_edge_17.png").write_bytes(shot.read_bytes())

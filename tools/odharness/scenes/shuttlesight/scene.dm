@@ -1,0 +1,127 @@
+// SHUTTLE-7 (OD only): sight across a flying ship's hull. Station walls hide what is behind them from on board, the
+// ship's hull hides its inside from the station, and view() / hearers() on the server give the same as the client draws.
+// Station: floor x 5-15, y 14-26; an opaque wall column at x 13 with an open gap at 13,23. Ship: turfs 20,17 to 26,23
+// of level 1 made a /datum/od_grid and flown (ship_z 2): walls round, an open hole in the west wall at 20,20, a shut
+// opaque airlock at 26,20. Pivot (23,20); place(19, 20, 0) puts the hole at host 16,20.
+// Targets (mobs, named): "front" at 15,20 (between the hole and the wall), "behind" at 10,20 (behind the wall),
+// "gap" at 10,23 (behind the gap), "aboard" at ship 24,21.
+// Verbs: put x y z, pose x y angle, seen (world.log "seen view=... oview=... hearers=... viewers=... range=...").
+/world
+	maxx = 40
+	maxy = 40
+	maxz = 1
+	fps = 20
+	view = 7
+	turf = /turf/space
+	mob = /mob/walker
+
+/turf
+	icon = 'tiles.dmi'
+
+/turf/space
+	icon_state = "space"
+
+/turf/station
+	icon_state = "stationfloor"
+
+/turf/station/wall
+	icon_state = "stationwall"
+	density = 1
+	opacity = 1
+
+/turf/ship
+	icon_state = "floor"
+
+/turf/ship/wall
+	icon_state = "wall"
+	density = 1
+	opacity = 1
+
+/obj/airlock
+	icon = 'tiles.dmi'
+	icon_state = "airlock"
+	density = 1
+	opacity = 1
+	anchored = 1
+	layer = 3
+
+/mob/walker
+	icon = 'tiles.dmi'
+	icon_state = "mob"
+	layer = 5
+
+/mob/target
+	icon = 'tiles.dmi'
+	icon_state = "bystander"
+	layer = 4
+
+var/datum/od_grid/ship
+var/mob/walker/walker
+var/list/targets = list()
+
+/proc/build()
+	for(var/turf/T in block(locate(5, 14, 1), locate(15, 26, 1)))
+		if(T.x == 13 && T.y != 23)
+			new /turf/station/wall(T)
+		else
+			new /turf/station(T)
+
+	for(var/turf/T in block(locate(20, 17, 1), locate(26, 23, 1)))
+		if(T.x == 20 || T.x == 26 || T.y == 17 || T.y == 23)
+			new /turf/ship/wall(T)
+		else
+			new /turf/ship(T)
+	new /turf/ship(locate(20, 20, 1))
+	new /turf/ship(locate(26, 20, 1))
+	new /obj/airlock(locate(26, 20, 1))
+	target("aboard", 24, 21)
+	ship = new /datum/od_grid(locate(20, 17, 1), locate(26, 23, 1))
+	ship.undock()
+	ship.place(19, 20, 0)
+	target("front", 15, 20)
+	target("behind", 10, 20)
+	target("gap", 10, 23)
+
+/proc/target(name, x, y)
+	var/mob/target/M = new(locate(x, y, 1))
+	M.name = name
+	targets += M
+
+/world/New()
+	..()
+	build()
+
+/mob/walker/Login()
+	..()
+	walker = src
+	loc = locate(21, 20, ship.ship_z)
+
+/mob/verb/put(x as num, y as num, z as num)
+	loc = locate(x, y, z)
+	world.log << "put [src.x] [src.y] [src.z]"
+
+/mob/verb/pose(x as num, y as num, a as num)
+	ship.set_input()
+	ship.place(x, y, a)
+	world.log << "pose [ship.x] [ship.y] [ship.angle] [ship.ship_z]"
+
+/proc/names(list/L)
+	var/list/out = list()
+	for(var/mob/target/M in L)
+		out += M.name
+	return out.len ? jointext(sortList(out), ",") : "-"
+
+/proc/sortList(list/L)
+	var/list/out = L.Copy()
+	for(var/i in 1 to out.len)
+		for(var/j in 1 to out.len - i)
+			if(sorttext(out[j], out[j + 1]) < 0)
+				out.Swap(j, j + 1)
+	return out
+
+/mob/verb/seen()
+	var/list/inview = list()
+	for(var/mob/target/M in targets)
+		if(M in view(src))
+			inview += M
+	world.log << "seen view=[names(view(src))] oview=[names(oview(src))] hearers=[names(hearers(src))] viewers=[names(viewers(src))] range=[names(range(src))] in=[names(inview)] at=[x],[y],[z]"
