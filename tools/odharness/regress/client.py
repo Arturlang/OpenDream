@@ -4926,12 +4926,22 @@ def run_tguifirst(case, golden):
             if (focus := p.focus().get("focus")) == "tgtest.browser":
                 break
             time.sleep(0.1)
+        # NSV-5: the page's cef_to_byond("byond://?cefcheck=1") reaches /client/Topic, which calls cefok() back
+        cef_title = None
+        end = time.time() + 3
+        while cef_title != "cef_to_byond ok" and time.time() < end:
+            cef_title = p.js_eval("tgtest.browser", "document.title")
+            if cef_title != "cef_to_byond ok":
+                time.sleep(0.1)
         p.command("reopen")
         time.sleep(0.3)
         second = wait_pop("400x120")
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
     fails = []
+    if cef_title != "cef_to_byond ok":
+        fails.append(f"{case}: page title {cef_title!r}, want 'cef_to_byond ok' (old tgui sends with cef_to_byond: "
+                     "NSV13's chat panel never said ready, the game kicked the player after 2 minutes)")
     if focus != "tgtest.browser":
         fails.append(f"{case}: keyboard focus {focus!r} after the popup was shown, want 'tgtest.browser' (its page)")
     if first.get("first_frame") != "325x330/325x330":

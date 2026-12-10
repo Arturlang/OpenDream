@@ -33,13 +33,24 @@ function reopen(size) {
 	document.body.style.background = "#aa2266";
 	show(size);
 }
-window.addEventListener("DOMContentLoaded", function() { show("325x330"); });
+// NSV-5: tgui before BYOND 516's window.BYOND (BeeStation, NSV13) sends its messages with cef_to_byond(url)
+function cefok() { document.title = "cef_to_byond ok"; }
+window.addEventListener("DOMContentLoaded", function() {
+	show("325x330");
+	if (window.cef_to_byond)
+		cef_to_byond("byond://?cefcheck=1");
+});
 </script></head><body></body></html>"}
 
 /mob/Login()
 	..()
 	loc = locate(5, 5, 1)
 	src << browse(tgui_page, "window=tgtest;can_minimize=0;auto_format=0;titlebar=0;can_resize=0;")
+
+/client/Topic(href, href_list)
+	if(href_list["cefcheck"])
+		src << output("", "tgtest.browser:cefok")
+	return ..()
 
 /mob/verb/reopen()
 	winset(src, "tgtest", "is-visible=false")
