@@ -36,6 +36,9 @@ public sealed class MsgResource : NetMessage {
     /// <summary>Sent by the preload (<see cref="MsgPreloadResources"/>), not asked for: the client only keeps it on disk</summary>
     public bool Preload;
 
+    /// <summary>One buffer of the right size: from 4 bytes it grew to the data, then doubled for the last bit</summary>
+    public override int EstimateBufferSize() => 1 + 4 + 5 + ResourceData.Length + 1;
+
     public override void ReadFromBuffer(NetIncomingMessage buffer, IRobustSerializer serializer) {
         ResourceId = buffer.ReadInt32();
         var dataLen = buffer.ReadVariableInt32();
