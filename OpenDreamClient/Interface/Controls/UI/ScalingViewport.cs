@@ -193,7 +193,10 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         if (!EnsureViewportCreated())
             return;
 
-        _viewport!.Render();
+        // A second map control shows only its screen objects (below), not the world. Its world render was never shown
+        // but cost a full map frame and took the main map's mouse map, frame hold and probe dump (TG-42).
+        if (MapControlId == null)
+            _viewport!.Render();
         // The render can change the map's size (screen objects outside the view): then the viewport is made again.
         // Render the new one at once, so this frame is not lost.
         if (_viewport == null) {
