@@ -13,6 +13,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE.parent / "parity"))
+import fingerprint  # noqa: E402
 import odh  # noqa: E402
 import procmem  # noqa: E402
 import procs  # noqa: E402
@@ -321,25 +322,23 @@ def newest_source(game, dme):
     return newest
 
 
-def od_compiler_mtime():
-    d = odh.OD / "bin/DMCompiler"
-    files = [d / "DMCompiler.dll", d / "DMCompiler.exe", *(d / "DMStandard").rglob("*.dm")]
-    return max(f.stat().st_mtime for f in files if f.exists())
-
-
 def tgmc_compile(game, dme, engines, mode):
     out = {}
     src = newest_source(game, dme) if mode == "auto" else 0
     stem = dme[:-4]
     for e in engines:
         target = game / (f"{stem}.json" if e == "od" else f"{stem}.dmb")
-        # A compiler build changes DMCompiler.dll and DMStandard, not always the exe
-        tool = od_compiler_mtime() if e == "od" else 0
-        fresh = target.exists() and target.stat().st_mtime > max(src, tool)
+        record = None
+        if e == "od":  # by content: fingerprint.py
+            fresh, _, record = fingerprint.check(target, game / dme, odh.od_compile_args([], dme))
+        else:
+            fresh = target.exists() and target.stat().st_mtime > src
         if mode == "no" or (mode == "auto" and fresh):
             continue
         print(f"{e}: compiling {dme}", flush=True)
         secs, peak = (compile_od if e == "od" else compile_byond)(game, dme)
+        if record:
+            record()
         out[e] = {"compile_s": secs, "compile_peak_mb": peak}
         print(f"{e}: compiled in {secs:.0f}s, compiler peak {peak:.0f} MB", flush=True)
     return out
@@ -534,21 +533,28 @@ def load_world(game):
 
 
 def load_compile(engine, game, dme):
-    """Compiles when a source file or the compiler is newer than the build. CBT as TGMC's own build."""
+    """Compiles when an input changed (OD: fingerprint.py, by content; BYOND: a source file newer than the build).
+    CBT as TGMC's own build."""
     target = game / (dme[:-4] + (".json" if engine == "od" else ".dmb"))
-    newest = max(newest_source(game, dme), (game / "odtour_load.dm").stat().st_mtime,
-                 od_compiler_mtime() if engine == "od" else 0)
-    if target.exists() and target.stat().st_mtime > newest:
+    record = None
+    if engine == "od":
+        fresh, _, record = fingerprint.check(target, game / dme, odh.od_compile_args(["CBT"], dme))
+    else:
+        newest = max(newest_source(game, dme), (game / "odtour_load.dm").stat().st_mtime)
+        fresh = target.exists() and target.stat().st_mtime > newest
+    if fresh:
         return 0.0
     t0 = time.time()
     if engine == "od":
-        cmd = [str(odh.OD / "bin/DMCompiler/DMCompiler.exe"), "--suppress-unimplemented", "--define", "CBT", dme]
+        cmd = [str(odh.OD / "bin/DMCompiler/DMCompiler.exe"), *odh.od_compile_args(["CBT"], dme)]
     else:
         cmd = [str(odh.BYOND / "dm.exe"), "-DCBT", dme]
     r = subprocess.run(cmd, cwd=game, capture_output=True, text=True, encoding="utf-8", errors="replace")
     bad = r.returncode if engine == "od" else not re.search(r"\b0 errors", r.stdout)
     if bad:
         raise SystemExit(f"{engine} compile failed:\n" + (r.stdout + r.stderr)[-3000:])
+    if record:
+        record()
     return time.time() - t0
 
 
