@@ -207,6 +207,33 @@ def run_shuttlewalk(case, golden, odh, Probe, ProbeError):
             fails.append(f"{case}: bump: bystander at {w[7:10] if w else None} with the ship at {w[4] if w else None}"
                          f" (least lead over the east wall {worst}): not pushed ahead of the hull")
 
+        # 4. Attach: next to the east wall at rest, hold on; the ship flies east 1 tile/s for 2 s: the player goes
+        # along at the same place by the hull. Not when the hull is fast.
+        p.command("pose 19 20 0")
+        p.command("put 23 21 1")
+        mark = len(fly_log(0))
+        p.command("attach")
+        got = wait_log("attach", mark, 5)
+        if not got or got[0] != "1":
+            fails.append(f"{case}: attach at rest next to the hull: {got}")
+        p.command("vel 1 0")
+        time.sleep(2)  # The ship flies; the player is carried each tick (nothing to wait on but time)
+        p.command("vel 0 0")
+        w = where(p)
+        off = (w[0] - w[4], w[1] - w[5]) if w else None
+        print(f"  {case}: attach: player at {w[:3] if w else None}, ship at {w[4:6] if w else None}, offset {off}")
+        if not w or int(w[2]) != 1 or w[4] < 20.5 or abs(off[0] - 4) > 0.6 or abs(off[1] - 1) > 0.6:
+            fails.append(f"{case}: attach: player at {w[:3] if w else None} with the ship at {w[4:6] if w else None}, "
+                         f"want offset 4,1 from the pivot")
+        p.command("detach")
+        p.command("vel 4 0")
+        time.sleep(0.2)  # A tick for the velocity
+        mark = len(fly_log(0))
+        p.command("attach")
+        got = wait_log("attach", mark, 5)
+        p.command("vel 0 0")
+        if not got or got[0] != "0":
+            fails.append(f"{case}: attach at 4 tiles/s: {got}, want refused")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails

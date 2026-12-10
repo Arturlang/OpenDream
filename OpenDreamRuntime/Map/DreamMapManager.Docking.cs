@@ -406,6 +406,7 @@ public sealed partial class DreamMapManager {
         PlaceLevel(grid.ShipZ, 0, Vector2.Zero, 0); // The ship's grid, now empty, goes back to its own map
 
         grid.Mode = GridMode.Docked;
+        grid.Riders.Clear();
         grid.Stash = stash;
         grid.DockedTo = port;
         grid.Bounds = footprint;
