@@ -125,6 +125,7 @@ public sealed class MapTextRenderer {
         _styleSheetSource = string.Empty;
         _mapFontFamily = null;
         _mapFontSize = FallbackFontSize;
+        DreamViewOverlay.RequestRedraw(); // Drops the laid-out maptext too
     }
 
     /// Counts the resets: an answer for a lookup made before the last one is dropped
