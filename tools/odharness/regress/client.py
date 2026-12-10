@@ -4315,6 +4315,15 @@ def run_busycrowd(case, golden):
     if per["visibility_bounds"] > 200:
         fails.append(f"{case}: bounds of {per['visibility_bounds']:.0f} entities worked out a frame, want 200 or less "
                      "(items in contents are never drawn)")
+    # A new overlay in each group: every group texture is drawn again (the kept texture is not shown)
+    a = p.send("status")
+    p.command("dress")
+    deadline, drawn = time.time() + 3, 0
+    while time.time() < deadline and drawn < 60:
+        time.sleep(0.1)
+        drawn = p.send("status")["kt_draws"] - a["kt_draws"]
+    if drawn < 60:
+        fails.append(f"{case}: {drawn} keep-together textures drawn after an overlay was added to each of 60 groups")
     return fails
 
 
