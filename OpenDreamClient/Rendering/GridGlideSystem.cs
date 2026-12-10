@@ -1,23 +1,29 @@
 using OpenDreamShared.Dream;
 using Robust.Client.GameObjects;
 using Robust.Shared.Map.Components;
+using Robust.Shared.Timing;
 
 namespace OpenDreamClient.Rendering;
 
 /// <summary>
 /// Smooth moves of a grid that sits on another level's map (a shuttle). The client applies each server state at once
-/// and RT's own lerp is off (AtomGlideSystem), so such a grid jumped once a tick. Now each new place and angle is
-/// reached over one tick, from where it was drawn. In steady flight (the last two steps of a tick each are near the
-/// same) the grid goes on at that speed for up to a tick past the state, so it is drawn where the server has it now,
-/// not one tick behind.
+/// and RT's own lerp is off (AtomGlideSystem), so such a grid jumped once a tick. Now it is drawn on a clock of server
+/// ticks (ServerClock): at a state's tick it is at that state; in steady flight it goes on at the last step past the
+/// state until the next one comes, also when that one is late (a busy server), so it is drawn where the server has it
+/// now. A gap between the drawn place and a new state (a place set from DM, a turn of the pilot) closes over a tick.
 /// </summary>
 public sealed partial class GridGlideSystem : EntitySystem {
     private sealed class Glide(EntityUid uid, TransformComponent transform) {
         public readonly EntityUid Uid = uid;
         public readonly TransformComponent Transform = transform;
-        public Vector2 FromPos, ToPos;
-        public Angle FromRot, ToRot;
+        public Vector2 ToPos;
+        public Angle ToRot;
+        /// <summary>Server tick of the state, and the real time it came</summary>
+        public double Tick;
         public TimeSpan Start;
+        /// <summary>Drawn minus the new state's place when it came, at the pivot; closes over a tick</summary>
+        public Vector2 GapPivot;
+        public double GapTurn;
         /// <summary>The point the grid turns about, in its own tiles</summary>
         public Vector2 Pivot;
         /// <summary>The last step of the pivot and turn, a tick each, and if the glide goes on at it past the state</summary>
@@ -31,12 +37,14 @@ public sealed partial class GridGlideSystem : EntitySystem {
 
     [Dependency] private TransformSystem _transformSystem = default!;
     [Dependency] private DreamLevelSystem _levelSystem = default!;
-    [Dependency] private Robust.Shared.Timing.IGameTiming _gameTiming = default!;
+    [Dependency] private Robust.Client.Timing.IClientGameTiming _gameTiming = default!;
 
     private const float MaxGlide = 16f;
     /// <summary>Steady flight: the step changed by no more than this from the last tick (tiles, radians)</summary>
     private const float SteadyMove = 0.05f;
     private const double SteadyTurn = 0.035;
+    /// <summary>Most ticks a steady flight is drawn past its last state when the next is late</summary>
+    private const double MaxAhead = 2.5;
     private readonly List<Glide> _glides = new();
     private bool _ignoreMoveEvent;
 
@@ -49,6 +57,51 @@ public sealed partial class GridGlideSystem : EntitySystem {
         _transformSystem.OnGlobalMoveEvent -= OnMove;
         _glides.Clear();
     }
+
+    #region Server clock
+    // Server ticks against real time. Each applied state gives a sample (its tick less the real time in ticks); the
+    // clock follows the highest sample of the last second (states that came on time), so a late state does not move
+    // it. It changes its rate slowly; a jump of more than two ticks (a hitch, a new server) is taken at once.
+    private GameTick _clockLastTick;
+    private double _clockOffset;
+    private bool _clockSet;
+    private TimeSpan _clockLastFrame;
+    private readonly Queue<(TimeSpan Time, double Sample)> _clockSamples = new();
+
+    private double TickLength => _gameTiming.TickPeriod.TotalSeconds;
+
+    /// <summary>Now, in server ticks</summary>
+    public double ServerClock => _gameTiming.RealTime.TotalSeconds / TickLength + _clockOffset;
+
+    private void UpdateClock() {
+        var now = _gameTiming.RealTime;
+        var tick = _gameTiming.LastRealTick;
+        if (tick != _clockLastTick && tick.Value > 0) {
+            _clockLastTick = tick;
+            _clockSamples.Enqueue((now, tick.Value - now.TotalSeconds / TickLength));
+        }
+
+        while (_clockSamples.Count > 1 && now - _clockSamples.Peek().Time > TimeSpan.FromSeconds(1))
+            _clockSamples.Dequeue();
+        if (_clockSamples.Count == 0)
+            return;
+
+        var target = double.MinValue;
+        foreach (var (_, sample) in _clockSamples)
+            target = Math.Max(target, sample);
+
+        var dt = (now - _clockLastFrame).TotalSeconds;
+        _clockLastFrame = now;
+        if (!_clockSet || Math.Abs(target - _clockOffset) > 2 || dt <= 0 || dt > 0.5) {
+            _clockOffset = target;
+            _clockSet = true;
+            return;
+        }
+
+        // At most 0.3 ticks a second (the clock runs 30% fast or slow), half the way in about 0.35 s
+        _clockOffset += Math.Clamp((target - _clockOffset) * 2 * dt, -0.3 * dt, 0.3 * dt);
+    }
+    #endregion
 
     private void OnMove(ref MoveEvent e) {
         // Only server states start a glide; other moves (RT's lerp) are put right in FrameUpdate
@@ -96,46 +149,58 @@ public sealed partial class GridGlideSystem : EntitySystem {
             _glides.Add(glide);
         }
 
-        // The step of the pivot and the turn from the last state. The server moves the pivot in a line and turns
-        // about it. A step near the one before is steady flight; a sudden one (a place set from DM) is not carried on.
+        // The step of the pivot and the turn from the last state, a tick each. The server moves the pivot in a line
+        // and turns about it. A step near the one before is steady flight; a sudden one (a place set from DM) is not
+        // carried on.
+        var tick = (double)_gameTiming.LastRealTick.Value;
+        var ticks = glide.HasStep ? Math.Max(1, tick - glide.Tick) : 1;
         var lastTo = glide.HasStep ? glide.ToPos : e.OldPosition.Position;
         var lastToRot = glide.HasStep ? glide.ToRot : e.OldRotation;
-        var step = PivotAt(glide, e.NewPosition.Position, e.NewRotation) - PivotAt(glide, lastTo, lastToRot);
-        var turnStep = Angle.ShortestDistance(lastToRot, e.NewRotation).Theta;
+        var step = (PivotAt(glide, e.NewPosition.Position, e.NewRotation) - PivotAt(glide, lastTo, lastToRot)) / (float)ticks;
+        var turnStep = Angle.ShortestDistance(lastToRot, e.NewRotation).Theta / ticks;
         var steady = glide.HasStep
                      && (step - glide.Step).Length() <= SteadyMove
                      && Math.Abs(turnStep - glide.TurnStep) <= SteadyTurn;
 
-        glide.FromPos = fromPos;
-        glide.FromRot = fromRot;
         glide.ToPos = e.NewPosition.Position;
         glide.ToRot = e.NewRotation;
+        glide.Tick = tick;
         glide.Start = _gameTiming.RealTime;
         glide.Step = step;
         glide.TurnStep = turnStep;
         glide.HasStep = true;
         glide.Extrapolate = steady;
+        SetGap(glide, fromPos, fromRot);
 
         _ignoreMoveEvent = true;
         _transformSystem.SetLocalPositionRotation(e.Sender, fromPos, fromRot, e.Component);
         _ignoreMoveEvent = false;
     }
 
+    /// <summary>The gap from the drawn place to where the glide puts it now; it closes over a tick</summary>
+    private void SetGap(Glide glide, Vector2 drawnPos, Angle drawnRot) {
+        glide.GapPivot = Vector2.Zero;
+        glide.GapTurn = 0;
+        var (pos, rot) = Current(glide);
+        glide.GapTurn = Angle.ShortestDistance(rot, drawnRot).Theta;
+        glide.GapPivot = PivotAt(glide, drawnPos, drawnRot) - PivotAt(glide, pos, rot);
+        glide.Start = _gameTiming.RealTime;
+    }
+
     /// <summary>
-    /// The drawn place: the state, plus the step for the time since it came when the flight is steady, plus what is
-    /// left of the gap from the place it was drawn at, which closes over a tick.
+    /// The drawn place: the state, plus the step for the server ticks since it when the flight is steady, plus what
+    /// is left of the gap from the place it was drawn at.
     /// </summary>
     private (Vector2, Angle) Current(Glide glide) {
-        var age = (float)((_gameTiming.RealTime - glide.Start).TotalSeconds / _gameTiming.TickPeriod.TotalSeconds);
-        var t = Math.Clamp(age, 0, 1);
-        // Ahead of the state by up to a step; when no next state comes (the grid stopped), back to it
-        var ahead = !glide.Extrapolate ? 0 : age <= 1.5f ? t : Math.Max(0, 2.5f - age);
+        var age = (float)((_gameTiming.RealTime - glide.Start).TotalSeconds / TickLength);
+        var close = 1 - Math.Clamp(age, 0, 1);
+        var ahead = !glide.Extrapolate ? 0 : Math.Clamp(ServerClock - glide.Tick, 0, MaxAhead);
         // Not into what it will hit: the bounce comes in the next state
-        ahead = Math.Min(ahead, glide.FreeAhead);
-        var rot = glide.ToRot + new Angle(glide.TurnStep * ahead);
-        var pivot = PivotAt(glide, glide.ToPos, glide.ToRot) + glide.Step * ahead;
-        var pos = pivot - rot.RotateVec(glide.Pivot);
-        return (pos + (glide.FromPos - glide.ToPos) * (1 - t), rot + Angle.ShortestDistance(glide.ToRot, glide.FromRot) * (1 - t));
+        if (glide.FreeAhead < 1)
+            ahead = Math.Min(ahead, glide.FreeAhead);
+        var rot = glide.ToRot + new Angle(glide.TurnStep * ahead + glide.GapTurn * close);
+        var pivot = PivotAt(glide, glide.ToPos, glide.ToRot) + glide.Step * (float)ahead + glide.GapPivot * close;
+        return (pivot - rot.RotateVec(glide.Pivot), rot);
     }
 
     /// <summary>The point the server turns the grid about: the centre of its tiles (a drawn tile (x, y) is centred
@@ -147,6 +212,8 @@ public sealed partial class GridGlideSystem : EntitySystem {
     private static Vector2 PivotAt(Glide glide, Vector2 position, Angle rotation) => position + rotation.RotateVec(glide.Pivot);
 
     public override void FrameUpdate(float frameTime) {
+        UpdateClock();
+        var lastTick = (double)_gameTiming.LastRealTick.Value;
         for (var i = _glides.Count - 1; i >= 0; i--) {
             var glide = _glides[i];
             if (glide.Transform.Deleted) {
@@ -155,19 +222,28 @@ public sealed partial class GridGlideSystem : EntitySystem {
             }
 
             // A collision changed the velocity: the old step is not carried on (it would go into the wall and back)
+            var stop = false;
             if (_levelSystem.TryGetLevel(glide.Uid, out var level)) {
                 glide.FreeAhead = level.FreeAhead / 255f;
                 if (level.ImpactSeq != glide.ImpactSeq) {
                     glide.ImpactSeq = level.ImpactSeq;
-                    glide.Extrapolate = false;
+                    stop = true;
                 }
+            }
+
+            // A newer state did not move it: it stopped at the state
+            if (glide.Extrapolate && lastTick > glide.Tick)
+                stop = true;
+            if (stop && glide.Extrapolate) {
+                var (drawnPos, drawnRot) = Current(glide);
+                glide.Extrapolate = false;
+                SetGap(glide, drawnPos, drawnRot);
             }
 
             var (pos, rot) = Current(glide);
             // The glide is kept a while after its end: the step of the next state is from this one. Then it is
-            // put on its state, so a grid that stopped is not left a step ahead.
-            var age = _gameTiming.RealTime - glide.Start;
-            if (age >= _gameTiming.TickPeriod * 3) {
+            // put on its state.
+            if (!glide.Extrapolate && _gameTiming.RealTime - glide.Start >= _gameTiming.TickPeriod * 3) {
                 (pos, rot) = (glide.ToPos, glide.ToRot);
                 _glides.RemoveAt(i);
             }
