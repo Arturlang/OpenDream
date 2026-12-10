@@ -18,3 +18,15 @@
 	src << browse("<html><body><p>No title tag.</p></body></html>", "window=poptwo;size=220x120;can_close=0")
 	// TGMC View Variables: a title wider than the bar (BYOND, as Windows: cut, ending with "...")
 	src << browse("<html><head><title>Captain Longname (\[mob_5019]) = /mob/living/carbon/human/species/robot</title></head><body><p>Long title.</p></body></html>", "window=popthree;size=260x160")
+
+// TG-34: two popups by browse() in one go; the first page loads slower (a busy script before its load event).
+// BYOND shows each popup at its browse() and puts it in front: the second is on top and has the keys.
+// OD showed a popup when its page loaded, so the slow first page came over the second.
+/mob/verb/zorder(n as num)
+	var/busy = "<script>var t = Date.now(); while (Date.now() - t < 150) {}</script>"
+	src << browse("<html><body style='background:#202020;color:#fff'>[busy]Slow first page [n].</body></html>", "window=zslow;size=240x140")
+	src << browse("<html><body>Fast second page [n].</body></html>", "window=zfast;size=240x140")
+
+/mob/verb/zclose()
+	src << browse(null, "window=zslow")
+	src << browse(null, "window=zfast")
