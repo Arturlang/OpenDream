@@ -2852,6 +2852,20 @@ def run_podmenu(case, golden):
         if blue_before < 500 or blue_after > blue_before // 10:
             errors.append(f"{case}: the bay in the control: {blue_before} blue pixels open, {blue_after} after the "
                           f"turfs went black; want 500 or more, then a tenth or less")
+        # No frame cap: the held maps are drawn in full once a second, hundreds of frames apart. The render target
+        # pool freed targets idle for 600 frames, so each full draw made its targets again (/tg/: 46-51 a second).
+        p.set_cvar("display.vsync", "false")
+        p.command("podfast")
+        a, t0 = p.send("status"), time.time()
+        while time.time() - t0 < 2.5:  # a fixed span: two full draws of each held map at least
+            time.sleep(0.1)
+        b = p.send("status")
+        fast, made = b["clyde_frames"] - a["clyde_frames"], b["rt_made"] - a["rt_made"]
+        print(f"  {case}: no cap: {fast} frames in 2.5 s, {made} render targets made")
+        if fast < 1500 or made > 2:
+            errors.append(f"{case}: no cap: {made} render targets made in {fast} frames (2.5 s), want 2 or less in "
+                          f"1500 or more")
+        p.set_cvar("display.vsync", "true")
         p.command("podclose")
         window("closed again")
     except ProbeError as e:
