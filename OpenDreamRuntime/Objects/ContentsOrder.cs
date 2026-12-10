@@ -10,7 +10,13 @@ public sealed class ContentsOrder : List<DreamObjectMovable> {
     /// <summary>Count of non-mobs. They are at the start, so this is also the index of the first mob.</summary>
     public int ObjCount { get; private set; }
 
+    /// <summary>The list of a cell that has had no movable (Cell.Movables). Never entered.</summary>
+    public static readonly ContentsOrder Empty = new();
+
     public void Enter(DreamObjectMovable movable) {
+        if (ReferenceEquals(this, Empty))
+            throw new InvalidOperationException("Enter into the shared empty contents (use Cell.MovablesToChange)");
+
         if (movable is DreamObjectMob) {
             base.Add(movable);
         } else {

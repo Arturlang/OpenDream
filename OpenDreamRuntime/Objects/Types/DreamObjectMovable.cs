@@ -324,7 +324,7 @@ public class DreamObjectMovable : DreamObjectAtom {
         if (_transformComponent.Deleted) {
             if (loc is DreamObjectTurf or DreamObjectMovable) {
                 if (loc is DreamObjectTurf deadTurf) {
-                    deadTurf.Cell.Movables.Enter(this);
+                    deadTurf.Cell.MovablesToChange.Enter(this);
                     if (opaque)
                         ViewCache.OpacityChanged();
                 }
@@ -348,7 +348,7 @@ public class DreamObjectMovable : DreamObjectAtom {
                     TransformSystem.SetCoordinates((Entity, _transformComponent, _metaDataComponent), new EntityCoordinates(zLevelEntity, new Vector2(turf.X, turf.Y)));
                 }
 
-                turf.Cell.Movables.Enter(this);
+                turf.Cell.MovablesToChange.Enter(this);
                 if (opaque)
                     ViewCache.OpacityChanged();
                 if (!_hasLocRef) {
