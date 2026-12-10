@@ -219,6 +219,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
     internal static bool GpuTags;
     /// <summary>Since start, for the test probe: sprites of drawn map frames, bilinear copies made, full renders</summary>
     public static long SpritesDrawn, SmoothPasses, FullRenders, FloatOrderLists;
+    /// <summary>Since start, for the test probe: keep-together group textures drawn, maptext texts laid out and drawn</summary>
+    public static long KeepTogetherDraws, MaptextDraws;
     internal static IClyde? GpuClyde;
     /// <summary>Counts for RENDERPERF, summed over its frames</summary>
     internal static long PerfFilterPasses, PerfParticleSystems, PerfParticles, PerfKeepTogether, PerfPlanesDrawn, PerfMouseMapSprites, PerfMaptext, PerfFullRenders, PerfEmptyPlanes, PerfEmptyPlanesFx, PerfParticleDrawTicks, PerfDirectPlanes;
@@ -1672,6 +1674,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
             GpuTag("maptext");
             PerfMaptext++;
+            MaptextDraws++;
             _mapTextRenderer.RenderToTarget(handle, renderTarget, iconMetaData.Maptext);
             GpuTag(null);
             _renderTargetPool.ReturnAtEndOfFrame(renderTarget);
@@ -3339,6 +3342,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         iconMetaData.NoFilters = true;
         _keepTogetherDepth++;
         PerfKeepTogether++;
+        KeepTogetherDraws++;
         GpuTag("kt");
         handle.RenderInRenderTarget(tempTexture, () => {
             foreach (RendererMetaData ktItem in ktItems) {

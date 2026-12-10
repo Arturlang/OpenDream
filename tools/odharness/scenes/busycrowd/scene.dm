@@ -28,10 +28,38 @@
 		crowd(60)
 		burn(60)
 		bonfire(6)
+		chat(20)
 #endif
 
 var/list/humans = list()
 var/list/fires = list()
+var/chatting = 0
+
+// /tg/ runechat: a maptext image over the speaker in client.images, fades in, rises, goes after a time
+/mob/verb/chat(n as num)
+	chatting = n
+	spawn()
+		while(chatting)
+			var/i = 0
+			for(var/mob/human/H in humans)
+				if(i++ >= chatting)
+					break
+				var/image/I = image(loc = H, layer = 100)
+				I.plane = 20
+				I.appearance_flags = KEEP_APART | RESET_COLOR | RESET_ALPHA | RESET_TRANSFORM
+				I.maptext_width = 96
+				I.maptext_height = 48
+				I.maptext_x = -32
+				I.pixel_y = 24
+				I.maptext = "<span style='text-align:center;color:#ffd0a0;-dm-text-outline:1px black'>[pick("screams!", "AAAAH!", "Help, I'm on fire!")]</span>"
+				I.alpha = 0
+				if(client)
+					client.images += I
+				animate(I, alpha = 255, pixel_y = 30, time = 3)
+				spawn(25)
+					if(client)
+						client.images -= I
+			sleep(10)
 
 /mob/verb/crowd(n as num)
 	for(var/mob/human/H in humans)

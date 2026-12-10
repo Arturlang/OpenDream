@@ -4274,24 +4274,34 @@ def run_busycrowd(case, golden):
     p = Probe("odprobe", timeout=20)
     odh("scene", "busycrowd", 500, 500, "--od-only", "--wait", 0, "-D", "AUTO", "--cvar", p.cvar)
     p.wait_ready()
-    deadline, lights, humans = time.time() + 10, 0, 0
+    deadline, lights, humans, chats = time.time() + 10, 0, 0, 0
     while time.time() < deadline:
-        states = [s.get("icon_state") for s in p.screen()["sprites"]]
+        sprites = p.screen()["sprites"]
+        states = [s.get("icon_state") for s in sprites if not s.get("maptext")]
         lights, humans = states.count("light"), states.count(None)
-        if lights >= 60 and humans >= 61:
+        chats = sum(1 for s in sprites if s.get("maptext"))
+        if lights >= 60 and humans >= 61 and chats >= 20:
             break
         time.sleep(0.1)
     a = p.send("status")
     p.framewatch(10)
     b = p.send("status")
     frames = max(1, b["frames_rendered"] - a["frames_rendered"])
-    keys = ("float_order_lists", "kt_lists", "hold_keys", "visibility_bounds", "icon_updates", "overlay_icons_made")
+    keys = ("float_order_lists", "kt_lists", "hold_keys", "visibility_bounds", "icon_updates", "overlay_icons_made",
+            "kt_draws", "maptext_draws")
     per = {k: (b.get(k, 0) - a.get(k, 0)) / frames for k in keys}
-    print(f"  {case}: {humans - 1} humans, {lights} lights; per drawn frame ({frames}): " +
+    print(f"  {case}: {humans - 1} humans, {lights} lights, {chats} chat texts; per drawn frame ({frames}): " +
           ", ".join(f"{k} {v:.1f}" for k, v in per.items()))
     fails = []
-    if lights < 60 or humans < 61:
-        fails.append(f"{case}: {humans - 1} humans and {lights} lights drawn, want 60 each")
+    if lights < 60 or humans < 61 or chats < 20:
+        fails.append(f"{case}: {humans - 1} humans, {lights} lights and {chats} chat texts drawn, want 60, 60, 20")
+    # A group's texture is drawn again only when what is in it changes; the fire and light (KEEP_APART) change the
+    # human's look 10 times a second but not its group (old: each group each frame, 60)
+    if per["kt_draws"] > 10:
+        fails.append(f"{case}: {per['kt_draws']:.0f} keep-together textures drawn a frame, want 10 or less")
+    # A chat text is laid out when it is new (old: each text each frame, 20 or more)
+    if per["maptext_draws"] > 3:
+        fails.append(f"{case}: {per['maptext_draws']:.0f} maptext texts laid out a frame, want 3 or less")
     # Old: 1 a human a frame (its overlays; the one underlay needs none)
     if per["float_order_lists"] > 5:
         fails.append(f"{case}: {per['float_order_lists']:.0f} float-layer order lists made a frame, want 5 or less")
