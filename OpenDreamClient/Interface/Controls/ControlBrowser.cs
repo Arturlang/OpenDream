@@ -146,6 +146,14 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                 });
             }
 
+            // BYOND's Chromium pages before window.BYOND: tgui of BeeStation / NSV13 counts a page as in BYOND only
+            // when it has cef_to_byond (or IE's Trident), and sends its messages with cef_to_byond("byond://?...")
+            if (!window.cef_to_byond) {
+                window.cef_to_byond = function(url) {
+                    (new Image()).src = "byond://odnav?n=" + (++navCount) + "_" + Date.now() + "&url=" + encodeURIComponent(String(url));
+                };
+            }
+
             if (window.BYOND)
                 return;
 
