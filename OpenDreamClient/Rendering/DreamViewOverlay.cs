@@ -244,6 +244,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         public string? FiltersText { get; init; }
         /// <summary>Side-map sort row</summary>
         public int SortRow { get; init; }
+        /// <summary>Side-map place of more than one row (pixel_y or bounds): the spanning-sprite pass looks at it</summary>
+        public bool Spans { get; init; }
     }
 
     /// <summary>Set by the test probe; the next Draw fills <see cref="ProbeSnapshot"/>.</summary>
@@ -300,7 +302,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 Alpha = sprite.AlphaToApply,
                 MaptextText = sprite.Maptext,
                 FiltersText = appearance is { Filters.Length: > 0 } ? string.Join(";", appearance.Filters.Select(f => f.ToString())) : null,
-                SortRow = sprite.SortRow
+                SortRow = sprite.SortRow,
+                Spans = sprite.SpansRows && sprite.MapFormat == MapFormat.Side && InPlaceRun(sprite, sprite)
             });
         }
 
@@ -2405,7 +2408,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     /// <summary>Since start: sprites of more than one row looked at, and orders changed (test probe)</summary>
-    public static long PlaceSpans, PlaceReorders;
+    public static long PlaceSpans, PlaceReorders, PlaceRows, PlacePairs;
 
     private static bool InPlaceRun(RendererMetaData a, RendererMetaData b) =>
         a.Plane == b.Plane && a.GridRank == b.GridRank && !b.IsScreen && !b.IsPlaneMaster &&
@@ -2444,6 +2447,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             // The sprites between the first and last that overlap it on the screen, in its columns, keep their slots and
             // are put in an order that keeps the pair rule of each two that overlap on the screen. Pairs that do not
             // overlap need no order: a turf south of a table and the table north of it, with the item over both.
+            PlaceRows += b - a + 1;
             var box = SpriteBox(u);
             int lo = i, hi = i;
             float left = box.Left, right = box.Right;
@@ -2498,6 +2502,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// </summary>
     private bool OrderPlaces(List<RendererMetaData> sprites, int self) {
         var c = _placeSlots.Count;
+        PlacePairs += c * (c - 1) / 2;
         if (_placeIn.Length < c) {
             _placeBefore = new bool[c * c];
             _placeIn = new int[c];
