@@ -42,6 +42,13 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<float> IconWait =
         CVarDef.Create("opendream.icon_wait", 4f, CVar.CLIENTONLY);
 
+    /// <summary>
+    /// Client: icon files up to 2048x2048 share atlas textures (4096x4096 pages), so sprites of different files draw in one batch
+    /// (PERF-14). Read when an icon file loads. Off: each file its own texture (as before). For tests.
+    /// </summary>
+    public static readonly CVarDef<bool> DmiAtlas =
+        CVarDef.Create("opendream.dmi_atlas", true, CVar.CLIENTONLY);
+
     /// <summary>Client: the folder (in user data, under OpenDream) of the disk cache of resource files. For tests.</summary>
     public static readonly CVarDef<string> RscCacheFolder =
         CVarDef.Create("opendream.rsc_cache", "RscCache", CVar.CLIENTONLY);

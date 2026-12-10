@@ -1,8 +1,10 @@
 ﻿using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using OpenDreamShared;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Resources;
+using Robust.Shared.Configuration;
 using Robust.Client.Graphics;
 using Robust.Shared.Graphics;
 using Robust.Shared.Asynchronous;
@@ -50,22 +52,39 @@ public sealed class DMIResource : DreamResource {
         return LoadTextureOnMainThread(image, description);
     }
 
+    /// <summary>Stopwatch ticks of icon file texture uploads (main thread), for the test probe</summary>
+    public static long UploadTicks;
+
     private ProcessedDMIData FinalizeDMIData(Image<Rgba32> image, DMIParser.ParsedDMIDescription description) {
         // Non-sRGB: the world pipeline does all math and blending on raw sRGB bytes,
         // matching BYOND's byte-space arithmetic (see docs/byond-parity-notes.md).
-        var texture = _clyde.LoadTextureFromImage(image, name: $"DMI Resource #{Id}",
-            loadParams: new TextureLoadParameters { Srgb = false });
+        // A sheet on a shared atlas page (PERF-14), or a texture of its own
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+        Texture texture, source;
+        var offset = Vector2i.Zero;
+        if (IoCManager.Resolve<IConfigurationManager>().GetCVar(OpenDreamCVars.DmiAtlas) &&
+            DmiAtlas.Place(_clyde, image) is { } placed) {
+            source = placed.Page;
+            offset = placed.TopLeft;
+            texture = new AtlasTexture(source, UIBox2.FromDimensions(offset, new Vector2i(image.Width, image.Height)));
+        } else {
+            texture = source = _clyde.LoadTextureFromImage(image, name: $"DMI Resource #{Id}",
+                loadParams: new TextureLoadParameters { Srgb = false });
+        }
+
+        UploadTicks += System.Diagnostics.Stopwatch.GetTimestamp() - start;
+
         var iconSize = new Vector2i(description.Width, description.Height);
         var states = new Dictionary<string, State>();
         foreach (DMIParser.ParsedDMIState parsedState in description.States.Values) {
-            State state = new State(texture, parsedState, description.Width, description.Height);
+            State state = new State(source, offset, parsedState, description.Width, description.Height);
 
             states.Add(parsedState.Name, state);
         }
 
         var movementStates = new Dictionary<string, State>();
         foreach (var (name, parsedState) in description.MovementStates)
-            movementStates.Add(name, new State(texture, parsedState, description.Width, description.Height));
+            movementStates.Add(name, new State(source, offset, parsedState, description.Width, description.Height));
 
         return new ProcessedDMIData(texture, iconSize, description, states, movementStates);
     }
@@ -167,7 +186,8 @@ public sealed class DMIResource : DreamResource {
     public struct State {
         public Dictionary<AtomDirection, AtlasTexture[]> Frames;
 
-        public State(Texture texture, DMIParser.ParsedDMIState parsedState, int width, int height) {
+        /// <param name="offset">The sheet's top left in the texture (an atlas page)</param>
+        public State(Texture texture, Vector2i offset, DMIParser.ParsedDMIState parsedState, int width, int height) {
             Frames = new Dictionary<AtomDirection, AtlasTexture[]>();
 
             foreach (KeyValuePair<AtomDirection, DMIParser.ParsedDMIFrame[]> pair in parsedState.Directions) {
@@ -178,7 +198,9 @@ public sealed class DMIResource : DreamResource {
                 for (int i = 0; i < parsedFrames.Length; i++) {
                     DMIParser.ParsedDMIFrame parsedFrame = parsedFrames[i];
 
-                    frames[i] = new AtlasTexture(texture, new UIBox2(parsedFrame.X, parsedFrame.Y, parsedFrame.X + width, parsedFrame.Y + height));
+                    var x = parsedFrame.X + offset.X;
+                    var y = parsedFrame.Y + offset.Y;
+                    frames[i] = new AtlasTexture(texture, new UIBox2(x, y, x + width, y + height));
                 }
 
                 Frames.Add(dir, frames);
