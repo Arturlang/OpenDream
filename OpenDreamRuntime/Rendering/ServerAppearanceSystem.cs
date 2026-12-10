@@ -200,8 +200,10 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
             var t0 = Stopwatch.GetTimestamp();
             var msg = new MsgAllAppearances();
             if (table.Data.IsCompletedSuccessfully) {
-                _resourceManager.SendPreparedIcons(table.Session.Channel, table.Data.Result.Icons);
-                msg.Compressed = table.Data.Result.Table;
+                // Done (checked above): this does not wait
+                var tableData = table.Data.GetAwaiter().GetResult();
+                _resourceManager.SendPreparedIcons(table.Session.Channel, tableData.Icons);
+                msg.Compressed = tableData.Table;
             } else {
                 Logger.GetSawmill("appearance").Error($"Table of appearances for {table.Session.Name} failed: {table.Data.Exception}");
                 foreach (var proxyWeakRef in _appearanceLookup) {

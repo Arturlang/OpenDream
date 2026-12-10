@@ -516,7 +516,8 @@ public sealed partial class DreamResourceManager {
             return false;
 
         if (_liveHashById == null) {
-            var (ids, _, hashes) = _liveHashes.Result;
+            // Done (checked above): this does not wait
+            var (ids, _, hashes) = _liveHashes.GetAwaiter().GetResult();
             _liveHashById = new(ids.Length);
             for (var i = 0; i < ids.Length; i++)
                 _liveHashById[ids[i]] = hashes.AsSpan(i * MsgResourceHash.HashLength, MsgResourceHash.HashLength).ToArray();
