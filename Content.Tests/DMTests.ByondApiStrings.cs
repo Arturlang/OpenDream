@@ -27,6 +27,7 @@ public sealed partial class DMTests {
         var file = Path.Join(dir, "strid_names.dm");
         File.WriteAllText(file, source);
         var compiledFile = Compile(new DMCompiler.DMCompiler(), file);
+        var oldCwd = Directory.GetCurrentDirectory(); // LoadJson moves it to the world's folder
         try {
             Assert.That(compiledFile, Is.Not.Null, "Failed to compile");
             Assert.That(_dreamMan.LoadJson(compiledFile!), "Failed to load");
@@ -39,6 +40,7 @@ public sealed partial class DMTests {
             Assert.That(refManager.FindStringId("strid_var_never_in_text"), Is.EqualTo(id), "same id the next time");
             Assert.That(refManager.FindStringId("strid name in no code"), Is.Null);
         } finally {
+            Directory.SetCurrentDirectory(oldCwd);
             Cleanup(compiledFile);
             File.Delete(file);
         }
