@@ -608,7 +608,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         LogSpriteCensus(args.MapId, worldAABB, seeVis);
 
         var eyeTile = _mapSystem.GetTileRef(gridUid, grid, ViewTile(gridUid, grid, eyeCoords.Position));
-        var tiles = CalculateTileVisibility(gridUid, grid, eyeTile, seeVis, fillEmpty: _otherGrids.Count > 0);
+        var tiles = CalculateTileVisibility(gridUid, grid, eyeTile, seeVis, viewAABB, fillEmpty: _otherGrids.Count > 0);
+        CountEdgeGap(eyeTile, viewAABB);
 
         CollectVisibleSprites(tiles, gridUid, grid, eyeTile, seeVis, sight, viewAABB, lookupBox, mapControlId);
         _heldThisFrame = CanHoldFrame(viewportSize, drawBox, mapControlId);

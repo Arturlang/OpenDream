@@ -20,6 +20,39 @@ internal partial class DreamViewOverlay {
     /// </summary>
     private Vector2i _tileInfoEyeIndex;
 
+    /// <summary>
+    /// TG-45: tiles more on each side so that the drawn view box is in the tiles taken. The box is round the gliding
+    /// eye, the tiles round its tile. A /tg/ ghost (a tile each tick, glide_size 32) is drawn up to 1.5 tiles behind
+    /// its tile, more after a late tick: the one tile buffer did not cover the edge it left, and that edge was black.
+    /// </summary>
+    private static int GlidePad(int low, int size, float boxLow, float boxHigh) {
+        var past = EdgePast(low, size, boxLow, boxHigh);
+        return past > 0.001f ? (int)MathF.Ceiling(past - 0.001f) : 0;
+    }
+
+    /// <summary>How far a box reaches past tiles low .. low + size - 1 on one axis (a tile is drawn half a tile round
+    /// its place)</summary>
+    private static float EdgePast(int low, int size, float boxLow, float boxHigh) =>
+        MathF.Max(low - 0.5f - boxLow, boxHigh - (low + size - 0.5f));
+
+    /// <summary>For the test probe (TG-45): frames whose view box reached past the tiles taken, the most px past</summary>
+    public static long EdgeGapFrames, GlidePadFrames;
+    public static float EdgeGapMaxPx;
+
+    private void CountEdgeGap(TileRef eyeTile, Box2 viewAABB) {
+        if (_tileInfo == null || _cameraTurned)
+            return;
+
+        var low = eyeTile.GridIndices - _tileInfoEyeIndex;
+        var gap = MathF.Max(EdgePast(low.X, _tileInfo.GetLength(0), viewAABB.Left, viewAABB.Right),
+            EdgePast(low.Y, _tileInfo.GetLength(1), viewAABB.Bottom, viewAABB.Top)) * IconSize;
+        if (gap < 0.5f)
+            return;
+
+        EdgeGapFrames++;
+        EdgeGapMaxPx = MathF.Max(EdgeGapMaxPx, gap);
+    }
+
     public void DirtyTileVisibility() {
         _tileInfoDirty = true;
     }
@@ -48,7 +81,7 @@ internal partial class DreamViewOverlay {
         return rows;
     }
 
-    private ViewAlgorithm.Tile?[,] CalculateTileVisibility(EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, int seeVis, bool fillEmpty = false) {
+    private ViewAlgorithm.Tile?[,] CalculateTileVisibility(EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, int seeVis, Box2 viewBox, bool fillEmpty = false) {
         using var _ = _prof.Group("visible turfs");
 
         var viewRange = _interfaceManager.View;
@@ -58,6 +91,15 @@ internal partial class DreamViewOverlay {
         // World up (SHUTTLE-5): the turned screen's corners reach past the view square
         var padX = (int)MathF.Ceiling(MathF.Abs(pan.X) + MathF.Abs(pixelPan.X)) + _cameraPad.X;
         var padY = (int)MathF.Ceiling(MathF.Abs(pan.Y) + MathF.Abs(pixelPan.Y)) + _cameraPad.Y;
+        if (!_cameraTurned) {
+            var glideX = GlidePad(eyeTile.GridIndices.X - viewRange.CenterX - 1 - padX, viewRange.Width + 2 + padX * 2, viewBox.Left, viewBox.Right);
+            var glideY = GlidePad(eyeTile.GridIndices.Y - viewRange.CenterY - 1 - padY, viewRange.Height + 2 + padY * 2, viewBox.Bottom, viewBox.Top);
+            if (glideX > 0 || glideY > 0)
+                GlidePadFrames++;
+            padX += glideX;
+            padY += glideY;
+        }
+
         var width = viewRange.Width + 2 + padX * 2;
         var height = viewRange.Height + 2 + padY * 2;
 
