@@ -821,6 +821,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         RefreshRenderTargets(handle, viewportSize, renderState.Planes, ref renderState.BaseRenderTarget);
         _spriteContainer.Sort();
         _perfSprites = _spriteContainer.Count;
+        MapControlFramesRendered++;
 
         // Probe: keep-together members and where they sit from their group's main icon, before drawing empties the groups
         if (string.Equals(ProbeMapControlRequest, mapControlId, StringComparison.OrdinalIgnoreCase)) {

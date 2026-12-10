@@ -2750,11 +2750,11 @@ def run_mappreview(case, golden):
 def run_podmenu(case, golden):
     """TG-42 (/tg/: the supply pod launcher drops the FPS). scenes/podmenu: a tgui-like page with a map control that
     shows the pod bay (vis_contents holder, fill, a copy of the plane masters). A second map control shows only its
-    screen objects, but OD also drew the whole world view into it each frame, at its size: the main map's base, mouse
-    map and plane render targets were made again twice a frame (sizes differ), no main frame was held, and the
-    probe screen dump and the mouse map were the second view's. Counts over 1 s with the page closed, open, closed:
-    world view draws a window frame (want 1), render targets made (want 2 or less), main frames drawn in full in the
-    still scene (want 2 or less); a pick on the main map finds the mob; the main window's pixels do not change."""
+    screen objects, but OD also drew the whole world view in its viewport each frame (2 world view draws a frame), and
+    drew its own planes each frame also when nothing changed (no frame hold for it). Counts over 1 s with the page
+    closed, open, closed: world view draws a window frame (want 1), render targets made (want 2 or less), main frames
+    drawn in full in the still scene (want 2 or less), open: map control frames drawn in full (want 2 or less) and
+    shown (want one a frame); a pick on the main map finds the mob; the main map's pixels do not change."""
     p = Probe("odprobe", timeout=20)
     odh("scene", case, 640, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
     errors = []
@@ -2780,6 +2780,14 @@ def run_podmenu(case, golden):
         if drawn > 2:
             errors.append(f"{case}: {label}: {drawn} of {frames} main frames drawn in full in the still scene, want "
                           f"2 or less")
+        if label != "open":
+            return
+        map_drawn = b.get("map_frames_rendered", 0) - a.get("map_frames_rendered", 0)
+        map_shown = map_drawn + b.get("map_frames_held", 0) - a.get("map_frames_held", 0)
+        print(f"  {case}: {label}: map control: {map_drawn} drawn in full, {map_shown} shown")
+        if map_drawn > 2 or map_shown < frames * 0.9:
+            errors.append(f"{case}: {label}: the still map control: {map_drawn} of {map_shown} frames drawn in full "
+                          f"in {frames} window frames, want 2 or less and one shown a frame")
 
     def picture():
         d = p.dir / "framedump"

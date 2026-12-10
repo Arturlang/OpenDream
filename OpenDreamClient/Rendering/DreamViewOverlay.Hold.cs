@@ -145,6 +145,9 @@ internal sealed partial class DreamViewOverlay {
         return false;
     }
 
+    /// <summary>Second map controls drawn in full and held, since start (test probe)</summary>
+    public static int MapControlFramesHeld, MapControlFramesRendered;
+
     private bool NothingMovesByItself() {
         foreach (var sprite in _spriteContainer) {
             if (sprite.Particles != null || sprite.Flick != null)
