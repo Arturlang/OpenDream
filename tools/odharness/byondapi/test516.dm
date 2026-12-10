@@ -4,6 +4,9 @@
 /datum/bt
 /datum/bt/child
 
+var/global/bt_gnum = 5
+var/global/list/bt_glist = list("a")
+
 // OpenDream takes no arglist() in call_ext()
 /proc/bt(name, a1, a2, a3, a4, a5)
 	switch(length(args))
@@ -64,6 +67,13 @@
 	var/le = bt("t_lasterror", "hello")
 	world.log << "lasterror: [le]"
 	ASSERT(le == "1:6:hello|0:6:hel|1:1:")
+
+	// NSV-4: global vars through the global value (World, 1), as byondapi-rs (auxmos) and meowtonin read them
+	ASSERT(bt("t_globalread", "bt_gnum") == 5)
+	ASSERT(bt("t_globalread", "bt_glist") == bt_glist)
+	ASSERT(copytext(bt("t_globalread", "bt_no_such_global"), 1, 7) == "ERR:1:")
+	ASSERT(bt("t_globalwrite", "bt_gnum", 7) == 1)
+	ASSERT(bt_gnum == 7)
 
 	// The objects the library saw are still there
 	ASSERT(!isnull(C) && istype(C, /datum/bt/child))

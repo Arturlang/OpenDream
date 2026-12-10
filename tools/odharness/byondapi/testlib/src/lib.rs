@@ -70,3 +70,33 @@ fn t_lasterror(text: String) -> String {
     let cleared = last_error();
     format!("{}|{}:{}:{}|{}", full, ok as u8, len, String::from_utf8_lossy(&small[..3]), cleared)
 }
+
+// NSV-4: what byondapi-rs and auxmos do. A failed call gives "ERR:" and the last error.
+fn or_err(r: ByondResult<ByondValue>) -> ByondValue {
+    r.unwrap_or_else(|_| ByondValue::new_string(format!("ERR:{}", last_error())))
+}
+
+/// A global var read through the global value (World, 1), as byondapi-rs new_global_ref() and auxmos do
+#[byond_fn]
+fn t_globalread(name: String) -> ByondValue {
+    or_err(ByondValue::global().read_var(name))
+}
+
+/// A global var write through (World, 1)
+#[byond_fn]
+fn t_globalwrite(name: String, value: ByondValue) -> ByondValue {
+    let mut g = ByondValue(ByondValue::global().0);
+    or_err(g.write_var(name, value).map(|_| ByondValue::new_num(1.0)))
+}
+
+/// v.name(a) through Byond_CallProcByStrId: list.Add as byondapi-rs push_list does
+#[byond_fn]
+fn t_call(v: ByondValue, name: String, a: ByondValue) -> ByondValue {
+    or_err(v.call(name, [a]))
+}
+
+/// name(a) through Byond_CallGlobalProcByStrId
+#[byond_fn]
+fn t_callglobal(name: String, a: ByondValue) -> ByondValue {
+    or_err(meowtonin::proc::call_global(name, [a]))
+}
