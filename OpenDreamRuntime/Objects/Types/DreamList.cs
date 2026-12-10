@@ -1488,6 +1488,9 @@ public sealed class DreamVisContentsList : DreamList, DreamObject.IDropsDeleted 
     /// <summary>The atom or image this list is the vis_contents of</summary>
     public DreamObject Owner => _owner;
 
+    /// <summary>The owner's entity if it is a movable: its vis_contents are sent with it (PVS dependents)</summary>
+    private EntityUid? HolderEntity => _owner is DreamObjectMovable { Entity: var e } && e != EntityUid.Invalid ? e : null;
+
     public override DreamValue GetValue(DreamValue key) {
         if (!key.TryGetValueAsInteger(out var visContentsIndex) || visContentsIndex < 1)
             throw new DMException($"Invalid index into vis_contents list: {key}");
@@ -1515,9 +1518,14 @@ public sealed class DreamVisContentsList : DreamList, DreamObject.IDropsDeleted 
             netEntity = EntityManager.GetNetEntity(entity);
             (movable.VisHolders ??= new()).Add(this);
             movable.AddHolder(this);
-            // One override for all holders: it goes when the last holder drops the atom
-            if (movable.VisHolders.Count > 1)
+            // A movable holder: the atom goes to the clients that get the holder. Else to all clients, with one
+            // override for all such holders, gone with the last of them.
+            if (HolderEntity is { } holderEntity) {
+                _pvsOverrideSystem?.AddDependent(holderEntity, entity);
                 entity = EntityUid.Invalid;
+            } else if (movable.VisGlobalHolders++ > 0) {
+                entity = EntityUid.Invalid;
+            }
         } else if (value.TryGetValueAsDreamObject<DreamObjectTurf>(out var turf)) {
             if (_visContents.Contains(turf))
                 return; // vis_contents cannot contain duplicates
@@ -1618,8 +1626,12 @@ public sealed class DreamVisContentsList : DreamList, DreamObject.IDropsDeleted 
         atom.VisHolders?.Remove(this);
         if (atom is DreamObjectMovable movable) {
             movable.RemoveHolder(this);
-            if (movable.VisHolders is not { Count: > 0 })
+            if (HolderEntity is { } holderEntity)
+                _pvsOverrideSystem?.RemoveDependent(holderEntity, movable.Entity);
+            else if (--movable.VisGlobalHolders <= 0) {
+                movable.VisGlobalHolders = 0;
                 _pvsOverrideSystem?.RemoveGlobalOverride(movable.Entity);
+            }
         } else if (atom is DreamObjectTurf turf && _turfLinks != null && _turfLinks.Remove(turf, out var fromZ)) {
             var visTurfView = EntityManager.System<VisTurfViewSystem>();
             visTurfView.RemoveLink(fromZ, turf.Z);

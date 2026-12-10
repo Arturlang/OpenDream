@@ -5336,6 +5336,48 @@ def run_camfar(case, golden):
     return [f"{case}: want the red crate and the blue mob on the cam map (over 100 px each, every 2nd px), got {got}"]
 
 
+def run_visfar(case, golden):
+    """TG-26 (PVS of vis_contents). scenes/visfar: a holder obj 67 tiles from the player has 40 off-map crates in its
+    vis_contents. OD made each of them a global PVS override, so every client got all of them (/tg/: ~1,100 such
+    movables, 6-7 % of the server main thread). Now they go with the holder: far from it the client has none of them,
+    beside it (verb gonear) it gets all 40 and draws them (red)."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 300, "--od-only", "--wait", 0, "--cvar", p.cvar)
+
+    def entities():
+        return p.send("state")["counts"]["entities"]
+
+    def red(im):
+        px = im.load()
+        return sum(1 for x in range(0, im.width, 2) for y in range(0, im.height, 2)
+                   if px[x, y][0] > 180 and px[x, y][1] < 80 and px[x, y][2] < 80)
+
+    try:
+        p.wait_ready()
+        # The client's entity count settles after the join (the map's first states)
+        far, last, end = None, -1, time.time() + 5
+        while time.time() < end:
+            far = entities()
+            if far == last:
+                break
+            last = far
+            time.sleep(0.3)
+        p.command("gonear")
+        from PIL import Image
+        near, px, end = far, 0, time.time() + 6
+        while time.time() < end:
+            near = entities()
+            p.framedump(1, 1)
+            px = red(Image.open(sorted((p.dir / "framedump").glob("*.png"))[-1]).convert("RGB"))
+            if near - far >= 40 and px > 50:
+                return []
+            time.sleep(0.2)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    return [f"{case}: want the 40 vis_contents crates sent only near their holder: entities far {far}, near {near} "
+            f"(want 40 more), red px near {px} (want over 50)"]
+
+
 def run_findpage(case, golden):
     """TG-21 (HTML windows have no Ctrl+F). scenes/findpage: browser "page" with "apple" 3 times. BYOND 516 (WebView2):
     Ctrl+F that the page does not take opens the find bar; typing finds (1/3), Enter goes on (2/3), Shift+Enter back,
@@ -8003,7 +8045,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "zoomnormal": run_zoomnormal, "popupplanes": run_popupplanes, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "bigjoin": run_bigjoin, "dblclick": run_dblclick,
-         "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload,
+         "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "visfar": run_visfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload,
          "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
