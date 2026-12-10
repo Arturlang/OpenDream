@@ -988,7 +988,8 @@ internal static class TestProbeHook {
                         // client images on turfs with that icon_state (in tiles)
                         _trackImg = parts.Length > 4 && parts[4] == "img";
                         // track - MS eye: each frame [ms, game time ms, frames drawn, eye x, eye y, mob x, mob y,
-                        // mob end x, mob end y, glide size, last server tick] (mob: the attached entity; end: its glide end)
+                        // mob end x, mob end y, glide size, last server tick, mob world x, mob world y, eye turn
+                        // degrees] (mob: the attached entity; end: its glide end; x/y local to its grid)
                         _trackEye = parts.Length > 4 && parts[4] == "eye";
                         _trackUids = null;
                         _trackRows.Clear();
@@ -1224,6 +1225,17 @@ internal static class TestProbeHook {
             }
 
             eyeRow.Add(timing.LastRealTick.Value);
+            // The mob as drawn on the engine map (world place: across grids), and the eye's drawn turn
+            if (mob is { } wm && entities.TryGetComponent<TransformComponent>(wm, out var wx)) {
+                var world = entities.System<SharedTransformSystem>().GetWorldPosition(wx);
+                eyeRow.Add(Math.Round(world.X, 4));
+                eyeRow.Add(Math.Round(world.Y, 4));
+            } else {
+                eyeRow.Add(null);
+                eyeRow.Add(null);
+            }
+
+            eyeRow.Add(Math.Round(IoCManager.Resolve<IEyeManager>().CurrentEye.Rotation.Degrees, 3));
             _trackRows.Add(eyeRow);
             if (_trackClock.Elapsed.TotalMilliseconds < _trackMs)
                 return;
