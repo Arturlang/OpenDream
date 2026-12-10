@@ -814,7 +814,10 @@ public sealed class MapTextRenderer {
 
         float IconExtra(int i) => MathF.Max(0, icons![i] - lines[i].Ascent);
 
-        var height = (int)MathF.Ceiling(fromTop[^1] + lines[^1].Descent);
+        // Below the last baseline the descent, or its line's height past the ascent where that is more (BYOND 516,
+        // Spess Font 6pt line-height 1.9: the text 3 px higher, 1.4 the same; /tg/'s xenobio console HUD, TG-30)
+        var height = Math.Max((int)MathF.Ceiling(fromTop[^1] + lines[^1].Descent),
+            (int)MathF.Floor(fromTop[^1] + lines[^1].Height - lines[^1].Ascent + 0.01f));
         // BYOND draws the gap below a last line with a tall icon too, but MeasureText leaves it out (Spess Font,
         // line-height 1.4: a 9 px icon 1 px higher, a 16 px icon 4 px)
         if (drawing && icons != null && lines[^1].Ascent > 0)

@@ -489,6 +489,41 @@ def run_click_golden(case, parts, between=None):
     return fails
 
 
+def run_xenohud(case, golden):
+    """/tg/'s xenobio console HUD maptext (scenes/xenohud: Spess Font 6pt, line-height 1.4 outside, 1.9 and
+    text-align center inside, two lines, bottom of the box). The white text rows in each blue box, px from its top,
+    against BYOND 516's shot (out/scene26300_xenohud_by.png, measured): with the inner 1.9 OD drew the text 3 px lower,
+    so the counts sat under the monkey and slime rows of tg's icon (TG-30)."""
+    from PIL import Image
+    want = {0: [(8, 13), (19, 24)], 1: [(8, 13), (19, 24)], 2: [(14, 19), (22, 27)], 3: [(19, 24)]}
+    odh("scene", case, 700, 600, "--od-only", "--wait", 1, "--shot")
+    im = Image.open(OUT / f"scene_{case}_od.png").convert("RGB")
+    px = im.load()
+    w, h = im.size
+    blue = (0x30, 0x60, 0xa0)
+    lefts = []
+    for y in range(h):
+        row = [x for x in range(w - 1) if px[x, y] == blue and px[x + 1, y] == blue and (x == 0 or px[x - 1, y] != blue)]
+        if len(row) >= 4:
+            lefts = [(x, y) for x in row[:4]]
+            break
+    if not lefts:
+        return [f"{case}: no blue boxes in the shot"]
+    fails = []
+    for i, (x0, y0) in enumerate(lefts):
+        runs, start = [], None
+        for dy in range(-2, 34):
+            lit = any(min(px[x, y0 + dy]) > 200 for x in range(x0, x0 + 32))
+            if lit and start is None:
+                start = dy
+            elif not lit and start is not None:
+                runs.append((start, dy - 1))
+                start = None
+        if runs != want[i]:
+            fails.append(f"{case}: box {i} text rows {runs}, BYOND {want[i]}")
+    return fails
+
+
 def run_floatlayers(case, golden):
     """Overlays on float layers draw in layer order, not list order (scenes/floatlayers, same order as BYOND's
     screenshot). With the body overlay last in the list and a FLOAT_LAYER overlay beside it, OD drew the body over
@@ -7137,7 +7172,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "dblclick": run_dblclick,
          "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload,
-         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt,
+         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
