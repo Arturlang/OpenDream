@@ -175,3 +175,9 @@ var/mob/bystander/bystander
 
 /mob/verb/bystander(x as num, y as num)
 	bystander.loc = locate(x, y, 1)
+
+// get_step() from a turf stays on its level (game code walks turfs: /tg/ lighting corners)
+/mob/verb/turfstep()
+	var/turf/A = get_step(locate(20, 20, ship.ship_z), WEST)
+	var/turf/B = get_step(locate(15, 20, 1), EAST)
+	world.log << "turfstep [A.x],[A.y],[A.z] [B.x],[B.y],[B.z]"
