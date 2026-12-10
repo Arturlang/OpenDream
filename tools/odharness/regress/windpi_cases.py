@@ -121,10 +121,18 @@ def scale_run(p, case, s, fails, table):
     table.append((s, "browse size=400x300", "", f"{sz[0]}x{sz[1]}", "400x300"))
     if not _near(sz, (400, 300)):
         fails.append(f"{case} {s}: browse size=400x300: page area {sz[0]}x{sz[1]} px, want 400x300")
-    p.command('.winset "plain.is-visible=false"')
-    # dpi as the page's devicePixelRatio
-    dpi = p.winget("", "dpi") if False else None
-    table.append((s, "dpr", "", p.js_eval("tgwin", "devicePixelRatio"), str(s)))
+    p.command("plainclose")  # closed: the next browse() takes its size again
+    # winget dpi (tg: window_scaling, sizes of its browse() windows) is the page's devicePixelRatio
+    p.send("js", "tgwin", "(window.__d=null,window.__dc=function(v){window.__d=v.dpi},"
+                          "location.href='byond://winget?property=dpi&callback=__dc')")
+    dpi, end = None, time.time() + 3
+    while dpi in (None, "null") and time.time() < end:
+        dpi = p.js_eval("tgwin", "window.__d")
+        time.sleep(0.05)
+    dpr = p.js_eval("tgwin", "devicePixelRatio")
+    table.append((s, "winget dpi, page dpr", "", f"{dpi} {dpr}", f"{s:g} {s:g}"))
+    if dpi is None or abs(float(dpi) - s) > 0.01 or abs(float(dpr) - s) > 0.01:
+        fails.append(f"{case} {s}: winget dpi {dpi}, page devicePixelRatio {dpr}, want both {s:g}")
 
 
 def run_windpi(case, golden, odh, Probe, ProbeError):
