@@ -116,8 +116,23 @@ def kill(pid):
     k.CloseHandle(h)
 
 
-def spawn(args, log, cwd, env=None):
+def test_config_env(log):
+    """A test client's config file (engine env ROBUST_CONFIG_FILE): new and empty at each start, so the client runs
+    at the defaults and never reads or writes the user's client_config.toml. A case that set ROBUST_CONFIG_FILE
+    itself (its own file, kept over a restart) keeps it."""
+    if os.environ.get("ROBUST_CONFIG_FILE"):
+        return {}
+    path = OUT / f"client_config_test_s{SLOT}_{Path(log).stem}.toml"
+    path.unlink(missing_ok=True)
+    return {"ROBUST_CONFIG_FILE": str(path)}
+
+
+def spawn(args, log, cwd, env=None, user_config=False):
+    """user_config: an OD client of the user's own play session (no test probe) reads the user's config; every other
+    OD client gets a test config (test_config_env)"""
     OUT.mkdir(exist_ok=True)
+    if Path(args[0]).name == "OpenDreamClient.exe" and not user_config:
+        env = {**(env or {}), **test_config_env(log)}
     # ODH_BACKGROUND=1: OD client windows do not take the focus or come to the front (engine env
     # ROBUST_WINDOW_BACKGROUND). For tests that run while the user works; real key or click helpers still
     # bring the window to the front themselves.
@@ -303,7 +318,10 @@ def cmd_od_client(a):
         args += cvars(a)
     if "--skin-dump" in a:
         args += ["--cvar", "opendream.skin_dump_path=/odh_skin_dump.json", "--cvar", "opendream.skin_dump_delay=20"]
-    pid = spawn(args, log, game)
+    # The user's own session (play.cmd / play / od-client with no test probe) keeps the user's config; a client with
+    # the test probe (play --cvar opendream.test_probe_dir=..., tour, regress cases) is a test client
+    user_session = not any(x.startswith("opendream.test_probe_dir=") for x in args)
+    pid = spawn(args, log, game, user_config=user_session)
     s = load(); s.update({key: pid, f"{key}_log": str(log)}); save(s)
     if "--no-wait" in a or plain:
         print(f"od-client pid={pid} started")
