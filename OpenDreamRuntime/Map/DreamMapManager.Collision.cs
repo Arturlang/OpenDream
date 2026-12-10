@@ -155,6 +155,9 @@ public sealed partial class DreamMapManager {
                 StepHost(host, dt);
         }
 
+        for (var i = 0; i < _stepGrids.Count; i++)
+            AfterShipMoved(_stepGrids[i]);
+
         FinishImpacts();
     }
 

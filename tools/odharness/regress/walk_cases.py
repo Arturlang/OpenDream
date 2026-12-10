@@ -184,6 +184,29 @@ def run_shuttlewalk(case, golden, odh, Probe, ProbeError):
         if not w or int(w[2]) != 1:
             fails.append(f"{case}: walk off while drifting: player at {w[:3] if w else None}, want on level 1")
 
+        # 3. Bump: the ship flies east at 2 tiles/s over the bystander in space at 28,20. It is pushed ahead of the
+        # east wall (ship x + 3), never taken on board, never left under the hull.
+        p.command("put 13 20 1")
+        p.command("bystander 28 20")
+        p.command("pose 19 20 0")
+        p.command("vel 2 0")
+        end, w, worst = time.time() + 6, None, None
+        while time.time() < end:
+            w = where(p)
+            if w:
+                lead = w[7] - (w[4] + 3)  # bystander x - east wall x
+                if w[4] + 3.5 >= 27.5 and (worst is None or lead < worst):
+                    worst = lead
+                if w[4] >= 30:
+                    break
+            time.sleep(0.15)
+        p.command("vel 0 0")
+        print(f"  {case}: bump: ship at {w[4] if w else None}, bystander at {w[7:10] if w else None}, "
+              f"least lead over the wall {worst}")
+        if not w or int(w[9]) != 1 or worst is None or worst < 0.5:
+            fails.append(f"{case}: bump: bystander at {w[7:10] if w else None} with the ship at {w[4] if w else None}"
+                         f" (least lead over the east wall {worst}): not pushed ahead of the hull")
+
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
