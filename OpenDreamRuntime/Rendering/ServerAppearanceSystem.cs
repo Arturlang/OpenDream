@@ -142,9 +142,11 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
                         sendData.Add(immutable.MustGetId(), immutable);
                 }
 
-                Logger.GetSawmill("appearance").Debug($"Sending {sendData.Count} appearances to new player {e.Session.Name}");
+                var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 SendIcons(sendData.Values, e.Session);
+                var t1 = System.Diagnostics.Stopwatch.GetTimestamp();
                 e.Session.Channel.SendMessage(new MsgAllAppearances(sendData));
+                Logger.GetSawmill("appearance").Info($"Sent {sendData.Count} appearances to new player {e.Session.Name}: icons {System.Diagnostics.Stopwatch.GetElapsedTime(t0, t1).TotalMilliseconds:0} ms, appearances {System.Diagnostics.Stopwatch.GetElapsedTime(t1).TotalMilliseconds:0} ms");
             }
         }
     }

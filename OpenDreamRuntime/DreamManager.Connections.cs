@@ -283,6 +283,14 @@ public sealed partial class DreamManager {
     }
 
     private void OnPlayerStatusChanged(object? sender, SessionStatusEventArgs e) {
+        var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        PlayerStatusChanged(e);
+        var ms = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+        if (ms > 20)
+            Logger.GetSawmill("opendream").Info($"{e.Session.Name} {e.NewStatus}: {ms:0} ms on the game thread");
+    }
+
+    private void PlayerStatusChanged(SessionStatusEventArgs e) {
         switch (e.NewStatus) {
             case SessionStatus.Connected:
                 var msgLoadInterface = new MsgLoadInterface {
