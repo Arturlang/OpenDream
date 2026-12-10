@@ -1,0 +1,189 @@
+"""Client case shuttlewalk (scenes/shuttlewalk, SHUTTLE-4): walk off and on a flying ship, bump by the hull, attach.
+
+The ship's pivot is ship turf 23,20; place(x, y, a) puts it at host x, y. Its hole is ship 20,20, its airlock 26,20.
+Checked from frame dumps (window pixels), the server's world.log and probe commands. No real input.
+"""
+import math, time
+from pathlib import Path
+
+from PIL import Image
+
+from shuttle_cases import fly_log, wait_log, dist
+
+COLOURS = {"space": (0x10, 0x18, 0x28), "stationfloor": (0x60, 0x60, 0x60), "stationwall": (0x40, 0x40, 0x40),
+           "floor": (0x30, 0x50, 0xC0), "wall": (0x80, 0x88, 0x90), "airlock": (0x30, 0xB0, 0x60),
+           "nose": (0xF0, 0xE0, 0x00), "mob": (0xFF, 0xFF, 0xFF), "bystander": (0xFF, 0x00, 0xFF)}
+OUT = Path(__file__).resolve().parent.parent / "out" / "shuttlewalk"
+PIVOT = (23, 20)
+
+
+class WalkShot:
+    """Pixel counts and centres of the scene's colours in one frame"""
+    def __init__(self, path):
+        im = Image.open(path).convert("RGB")
+        self.path = Path(path)
+        self.size = im.size
+        px = im.load()
+        want = {c: n for n, c in COLOURS.items()}
+        acc = {}
+        w, h = im.size
+        for y in range(0, h, 2):
+            for x in range(0, w, 2):
+                n = want.get(px[x, y])
+                if n is None:
+                    continue
+                a = acc.setdefault(n, [0, 0, 0])
+                a[0] += 1; a[1] += x; a[2] += y
+        self.count = {n: a[0] for n, a in acc.items()}
+        self.centre = {n: (a[1] / a[0], a[2] / a[0]) for n, a in acc.items() if a[0] >= 5}
+
+
+def shot(p, frames=3):
+    p.framedump(frames, frames)
+    files = sorted((p.dir / "framedump").glob("*.png"), key=lambda f: int(f.stem.split("_")[0]))
+    return WalkShot(files[-1]) if files else None
+
+
+def keep(s, name):
+    if s is not None:
+        OUT.mkdir(parents=True, exist_ok=True)
+        (OUT / f"{name}.png").write_bytes(s.path.read_bytes())
+
+
+def where(p):
+    mark = len(fly_log(0))
+    p.command("where")
+    got = wait_log("where", mark, 5)
+    return [float(x) for x in got] if got else None
+
+
+def go(p, d):
+    mark = len(fly_log(0))
+    p.command(f"go {d}")
+    got = wait_log("go", mark, 5)
+    return [float(x) for x in got] if got else None
+
+
+def events(after):
+    return [ln.split("world.log: ev ", 1)[1] for ln in fly_log(after) if "world.log: ev " in ln]
+
+
+def check_ship_seen(case, label, p, timeout=3.0):
+    """The ship's floor and walls are drawn (the player stands off the ship, near it)"""
+    end = time.time() + timeout
+    s = None
+    while time.time() < end:
+        s = shot(p)
+        if s and s.count.get("floor", 0) > 50 and s.count.get("wall", 0) > 50:
+            return []
+        time.sleep(0.1)
+    keep(s, label)
+    got = {} if s is None else {n: s.count.get(n, 0) for n in ("floor", "wall", "stationfloor", "mob")}
+    return [f"{case}: {label}: the ship is not drawn (sampled px {got}; {OUT})"]
+
+
+def check_player_seen(case, label, p, timeout=3.0):
+    end = time.time() + timeout
+    s = None
+    while time.time() < end:
+        s = shot(p)
+        if s and s.count.get("mob", 0) > 50:
+            return []
+        time.sleep(0.1)
+    keep(s, label)
+    return [f"{case}: {label}: the player is not drawn ({OUT})"]
+
+
+def walk(p, case, label, dirs, want, fails):
+    """Steps; the player must end at want (x, y, z). Gives the events of the steps."""
+    mark = len(fly_log(0))
+    for d in dirs:
+        go(p, d)
+    w = where(p)
+    got = tuple(int(v) for v in w[:3]) if w else None
+    print(f"  {case}: {label}: player at {got}")
+    if got != want:
+        fails.append(f"{case}: {label}: player at {got}, want {want}")
+    return events(mark)
+
+
+def has_seq(evs, seq):
+    """seq is in evs in this order (other events may come between)"""
+    i = 0
+    for e in evs:
+        if i < len(seq) and e.startswith(seq[i]):
+            i += 1
+    return i == len(seq)
+
+
+def film_jumps(p, command, frames=12):
+    """Most pixels the nose (yellow) moves on screen from one kept frame to the next, while command runs"""
+    p.framedump(frames, frames, command)
+    files = sorted((p.dir / "framedump").glob("*.png"), key=lambda f: int(f.stem.split("_")[0]))
+    at = [WalkShot(f).centre.get("nose") for f in files]
+    at = [a for a in at if a]
+    jumps = [dist(at[i - 1], at[i]) for i in range(1, len(at))]
+    return (max(jumps) if jumps else None), len(at)
+
+
+def run_shuttlewalk(case, golden, odh, Probe, ProbeError):
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "shuttlewalk", 624, 647, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        # 1. On board, walk west out of the hole: the player is on the host (the station doorway at 15,20, under the
+        # place it left), drawn, and the ship stays drawn
+        p.command("pose 19 20 0")
+        p.command("put 21 20 2")
+        walk(p, case, "west out of the hole", (8, 8), (15, 20, 1), fails)
+        fails += check_player_seen(case, "left_by_hole", p)
+        fails += check_ship_seen(case, "left_by_hole", p)
+
+        # 2. Walk on: from the station east through the doorway into the hole and on board; the procs of Move() on
+        # the real turfs. The ship on whole tiles, then off them. Then back off the same way.
+        for x, y in ((19, 20), (19.3, 20.2)):
+            p.command(f"pose {x} {y} 0")
+            p.command("put 13 20 1")
+            evs = walk(p, case, f"on board, ship at {x},{y}", (4, 4, 4, 4), (21, 20, 2), fails)
+            # Enter() logs after its ..(), which asks Cross() of the mark
+            want = ["Exit 15,20,1", "Cross 20,20,2", "Enter 20,20,2", "Exited 15,20,1", "Entered 20,20,2",
+                    "Crossed 20,20,2", "Exit 20,20,2", "Enter 21,20,2"]
+            if not has_seq(evs, want):
+                fails.append(f"{case}: on board, ship at {x},{y}: events {evs}, want in order {want}")
+            evs = walk(p, case, f"off again, ship at {x},{y}", (8, 8, 8), (14, 20, 1), fails)
+            want = ["Exit 20,20,2", "Cross 15,20,1", "Enter 15,20,1", "Exited 20,20,2", "Entered 15,20,1",
+                    "Crossed 15,20,1"]
+            if not has_seq(evs, want):
+                fails.append(f"{case}: off, ship at {x},{y}: events {evs}, want in order {want}")
+
+        # The airlock: shut, it is bumped; open, the player goes out into space (host 23,20 east of it)
+        p.command("pose 19 20 0")
+        p.command("airlock 0")
+        p.command("put 25 20 2")
+        evs = walk(p, case, "into the shut airlock", (4,), (25, 20, 2), fails)
+        if not any(e.startswith("Bump /obj/airlock") for e in evs):
+            fails.append(f"{case}: shut airlock: no Bump ({evs})")
+        p.command("airlock 1")
+        walk(p, case, "out of the open airlock", (4, 4), (23, 20, 1), fails)
+        fails += check_ship_seen(case, "left_by_airlock", p)
+        p.command("airlock 0")
+
+        # The glide goes on across the hull edge: no jump on screen. The ship off whole tiles and drifting slowly.
+        p.command("pose 19.3 20.2 0")
+        p.command("put 22 20 2")
+        p.command("vel 0.3 0")
+        time.sleep(0.3)  # The velocity reaches the client (a tick); nothing to wait on
+        got = [film_jumps(p, "go 8") for _ in range(3)]
+        p.command("vel 0 0")
+        jumps = [j for j, _ in got if j is not None]
+        print(f"  {case}: walk off while drifting: most nose move in a frame per step {got} px")
+        if len(jumps) < 3 or max(jumps) > 12:
+            fails.append(f"{case}: walk off while drifting: the view jumps {got} px in a frame (a glide is about 3)")
+        w = where(p)
+        if not w or int(w[2]) != 1:
+            fails.append(f"{case}: walk off while drifting: player at {w[:3] if w else None}, want on level 1")
+
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails

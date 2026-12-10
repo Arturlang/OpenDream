@@ -1,0 +1,177 @@
+// SHUTTLE-4 (OD only): walk off and on a flying ship, bump by the hull, attach to the hull.
+// Station: floor x 4-14, y 14-26 in walls, an open doorway at 15,20. Ship: turfs 20,20 to 26,23 of level 1 made a
+// /datum/od_grid and flown (ship_z 2): walls round, an open hole in the west wall at 20,20, an airlock (obj, dense when
+// shut) in the east wall at 26,20, the nose (yellow) at 23,23. At the start the ship sits with its pivot (23,20) at
+// host 19,20: the hole is at host 16,20, one tile east of the station doorway.
+// The player (white) starts on the station at 13,20. A bystander (magenta) waits in space at 30,20.
+// Verbs: go dir (step()), put x y z, pose x y angle, vel vx vy, airlock 0|1, where, attach, detach.
+// world.log lines "ev <proc> <x>,<y>,<z>" list the player's Exit / Enter / Exited / Entered / Cross / Crossed / Bump.
+/world
+	maxx = 40
+	maxy = 40
+	maxz = 1
+	fps = 20
+	view = 7
+	turf = /turf/space
+	mob = /mob/walker
+
+/turf
+	icon = 'tiles.dmi'
+
+/turf/space
+	icon_state = "space"
+
+/turf/station
+	icon_state = "stationfloor"
+
+/turf/station/wall
+	icon_state = "stationwall"
+	density = 1
+	opacity = 1
+
+/turf/ship
+	icon_state = "floor"
+
+/turf/ship/wall
+	icon_state = "wall"
+	density = 1
+	opacity = 1
+
+/turf/ship/nose
+	icon_state = "nose"
+	density = 1
+	opacity = 1
+
+/turf/Exit(atom/movable/M, atom/newloc)
+	. = ..()
+	if(M == walker)
+		world.log << "ev Exit [x],[y],[z] [.]"
+
+/turf/Enter(atom/movable/M, atom/oldloc)
+	. = ..()
+	if(M == walker)
+		world.log << "ev Enter [x],[y],[z] [.]"
+
+/turf/Exited(atom/movable/M, atom/newloc)
+	..()
+	if(M == walker)
+		world.log << "ev Exited [x],[y],[z]"
+
+/turf/Entered(atom/movable/M, atom/oldloc)
+	..()
+	if(M == walker)
+		world.log << "ev Entered [x],[y],[z]"
+
+/obj/airlock
+	icon = 'tiles.dmi'
+	icon_state = "airlock"
+	density = 1
+	opacity = 1
+	anchored = 1
+	layer = 3
+
+// A mark on the floor (not dense): its Crossed() shows the player walked over it
+/obj/mark
+	icon = 'tiles.dmi'
+	icon_state = "marker"
+	layer = 2.1
+	anchored = 1
+	alpha = 0
+	mouse_opacity = 0
+
+/obj/mark/Crossed(atom/movable/M)
+	if(M == walker)
+		world.log << "ev Crossed [x],[y],[z]"
+
+/obj/mark/Cross(atom/movable/M)
+	. = ..()
+	if(M == walker)
+		world.log << "ev Cross [x],[y],[z]"
+
+/mob/walker
+	icon = 'tiles.dmi'
+	icon_state = "mob"
+	layer = 5
+	glide_size = 8
+
+/mob/walker/Bump(atom/A)
+	world.log << "ev Bump [A.type] [A.x],[A.y],[A.z]"
+
+/mob/bystander
+	icon = 'tiles.dmi'
+	icon_state = "bystander"
+	layer = 4
+
+var/datum/od_grid/ship
+var/obj/airlock/airlock
+var/mob/walker/walker
+var/mob/bystander/bystander
+
+/proc/build()
+	for(var/turf/T in block(locate(3, 13, 1), locate(15, 27, 1)))
+		if(T.x == 3 || T.x == 15 || T.y == 13 || T.y == 27)
+			new /turf/station/wall(T)
+		else
+			new /turf/station(T)
+	new /turf/station(locate(15, 20, 1))
+	new /obj/mark(locate(15, 20, 1))
+
+	for(var/turf/T in block(locate(20, 17, 1), locate(26, 23, 1)))
+		if(T.x == 20 || T.x == 26 || T.y == 17 || T.y == 23)
+			new /turf/ship/wall(T)
+		else
+			new /turf/ship(T)
+	new /turf/ship(locate(20, 20, 1))
+	new /obj/mark(locate(20, 20, 1))
+	new /turf/ship(locate(26, 20, 1))
+	airlock = new(locate(26, 20, 1))
+	new /turf/ship/nose(locate(23, 23, 1))
+	ship = new /datum/od_grid(locate(20, 17, 1), locate(26, 23, 1))
+	ship.max_speed = 8
+	ship.undock()
+	ship.place(19, 20, 0)
+	bystander = new(locate(30, 20, 1))
+
+/world/New()
+	..()
+	build()
+
+/mob/walker/Login()
+	..()
+	walker = src
+	client.fps = 60 // Frames between server ticks: the glide is filmed
+	loc = locate(13, 20, 1)
+
+/mob/verb/go(d as num)
+	var/ok = step(src, d)
+	world.log << "go [d] [ok] [x] [y] [z] [world.time]"
+
+/mob/verb/put(x as num, y as num, z as num)
+	loc = locate(x, y, z)
+
+/mob/verb/pose(x as num, y as num, a as num)
+	ship.set_input()
+	ship.place(x, y, a)
+	world.log << "pose [ship.x] [ship.y] [ship.angle] [ship.ship_z]"
+
+/mob/verb/vel(vx as num, vy as num)
+	ship.set_velocity(vx, vy)
+	world.log << "vel [vx] [vy] [world.time]"
+
+/mob/verb/airlock(open as num)
+	airlock.density = !open
+	airlock.opacity = !open
+	airlock.alpha = open ? 60 : 255
+
+/mob/verb/where()
+	world.log << "where [x] [y] [z] [ship.ship_z] [ship.x] [ship.y] [ship.angle] [bystander.x] [bystander.y] [bystander.z] [world.time]"
+
+// By name, so the scene also builds where od_grid has no attach() (a "before" run)
+/mob/verb/attach()
+	world.log << "attach [hascall(ship, "attach") ? call(ship, "attach")(src) : 0]"
+
+/mob/verb/detach()
+	world.log << "detach [hascall(ship, "detach") ? call(ship, "detach")(src) : 0]"
+
+/mob/verb/bystander(x as num, y as num)
+	bystander.loc = locate(x, y, 1)

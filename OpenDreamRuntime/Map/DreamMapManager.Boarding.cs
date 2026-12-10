@@ -1,0 +1,267 @@
+using OpenDreamRuntime.Objects.Types;
+using Robust.Shared.Utility;
+using GridMode = OpenDreamRuntime.Objects.Types.DreamObjectGrid.GridMode;
+
+namespace OpenDreamRuntime.Map;
+
+// SHUTTLE-4: walk off and on a flying ship. A ship's hull is its turfs in its bounds that are not world.turf's type
+// (as for collision). Each place in the world is one turf: the hull turf of a flying ship there, else the host turf.
+public sealed partial class DreamMapManager {
+    public bool HasMovingGrids {
+        get {
+            foreach (var grid in _grids) {
+                if (IsMoving(grid))
+                    return true;
+            }
+
+            return false;
+        }
+    }
+
+    private static bool IsMoving(DreamObjectGrid grid) => grid.Mode is GridMode.Flying or GridMode.Approach;
+
+    private DreamObjectGrid? MovingGridOfShipZ(int z) {
+        foreach (var grid in _grids) {
+            if (grid.ShipZ == z && IsMoving(grid))
+                return grid;
+        }
+
+        return null;
+    }
+
+    /// <summary>The ship turf at pos is part of the hull</summary>
+    private bool IsHull(DreamObjectGrid grid, Vector2i pos, out DreamObjectTurf? turf) {
+        turf = null;
+        return InBounds(grid.Bounds, pos) && TryGetTurfAt(pos, grid.ShipZ, out turf) && !IsSpace(turf);
+    }
+
+    /// <summary>A point of the ship's frame (its tiles) on the host</summary>
+    public static Vector2 ShipToHost(DreamObjectGrid grid, Vector2 p) {
+        var (sin, cos) = Math.SinCos(grid.State.Angle * Math.PI / 180);
+        double dx = p.X - grid.Pivot.X, dy = p.Y - grid.Pivot.Y;
+        return new Vector2((float)(grid.State.Position.X + dx * cos - dy * sin), (float)(grid.State.Position.Y + dx * sin + dy * cos));
+    }
+
+    /// <summary>A host point in the ship's frame</summary>
+    public static Vector2 HostToShip(DreamObjectGrid grid, Vector2 h) {
+        var (sin, cos) = Math.SinCos(grid.State.Angle * Math.PI / 180);
+        double dx = h.X - grid.State.Position.X, dy = h.Y - grid.State.Position.Y;
+        return new Vector2((float)(grid.Pivot.X + dx * cos + dy * sin), (float)(grid.Pivot.Y - dx * sin + dy * cos));
+    }
+
+    /// <summary>Velocity of the ship's frame at a host point (tiles a second): its velocity and its turn</summary>
+    public static Vector2 HullVelocity(DreamObjectGrid grid, Vector2 h) {
+        var w = grid.State.AngularVelocity * MathF.PI / 180;
+        var r = h - grid.State.Position;
+        return grid.State.Velocity + new Vector2(-w * r.Y, w * r.X);
+    }
+
+    private static Vector2i Round(Vector2 p) => new(RoundTile(p.X), RoundTile(p.Y));
+
+    /// <summary>The hull turf of a moving ship (not except) over host point h of level hostZ, or null</summary>
+    private DreamObjectTurf? HullAt(int hostZ, Vector2 h, DreamObjectGrid? except, out DreamObjectGrid? ship) {
+        foreach (var grid in _grids) {
+            if (grid == except || grid.HostZ != hostZ || !IsMoving(grid))
+                continue;
+            if (IsHull(grid, Round(HostToShip(grid, h)), out var turf)) {
+                ship = grid;
+                return turf;
+            }
+        }
+
+        ship = null;
+        return null;
+    }
+
+    /// <summary>
+    /// get_step() with ships in flight. From a ship's level: a step onto its hull stays there; a step off the hull goes
+    /// to the turf at that place in the world (another ship's hull, or the host turf; null off the host). From a host
+    /// level: a step onto a moving ship's hull goes to that hull turf, or is null when the hull moves there faster than
+    /// the ship's board_max_speed. Other steps are not changed.
+    /// </summary>
+    public DreamObjectTurf? StepAcrossHull(int fromZ, Vector2i to) {
+        DreamObjectTurf? turf;
+        if (MovingGridOfShipZ(fromZ) is { } ship) {
+            if (IsHull(ship, to, out turf))
+                return turf;
+
+            var h = ShipToHost(ship, to);
+            return HullAt(ship.HostZ, h, ship, out _) ?? (TryGetTurfAt(Round(h), ship.HostZ, out turf) ? turf : null);
+        }
+
+        var hull = HullAt(fromZ, to, null, out var over);
+        if (hull != null)
+            return HullVelocity(over!, to).Length() <= over!.BoardMaxSpeed ? hull : null;
+
+        return TryGetTurfAt(to, fromZ, out turf) ? turf : null;
+    }
+
+    /// <summary>A turf of a moving ship's level that is not its hull: the turf at that place in the world. A movable
+    /// put there goes there (it is never left off the hull on the ship's level). Else null.</summary>
+    public DreamObjectTurf? OffHullTurf(DreamObjectTurf turf) {
+        if (MovingGridOfShipZ(turf.Z) is not { } ship || IsHull(ship, new Vector2i(turf.X, turf.Y), out _))
+            return null;
+
+        var h = ShipToHost(ship, new Vector2(turf.X, turf.Y));
+        return HullAt(ship.HostZ, h, ship, out _) ?? (TryGetTurfAt(Round(h), ship.HostZ, out var host) ? host : null);
+    }
+
+    /// <summary>After a flight step or a place(): riders go along, host movables under the hull are bumped out</summary>
+    private void AfterShipMoved(DreamObjectGrid grid) {
+        if (grid.Deleted || !IsMoving(grid))
+            return;
+
+        CarryRiders(grid);
+        if (!grid.State.AtRest)
+            BumpUnderHull(grid);
+    }
+
+    private readonly List<(DreamObjectMovable Movable, Vector2i At)> _bumpScratch = new();
+
+    /// <summary>
+    /// Each movable that is not anchored, on a host turf whose centre is under the hull now, goes to the first free
+    /// host turf ahead of the hull at its place (not dense, not under a hull): bump_movable(M, T, speed). It is never
+    /// taken on board.
+    /// </summary>
+    private void BumpUnderHull(DreamObjectGrid grid) {
+        if (!_levels.TryGetValue(grid.HostZ - 1, out var host))
+            return;
+
+        var b = grid.Bounds;
+        var min = new Vector2(float.MaxValue);
+        var max = new Vector2(float.MinValue);
+        foreach (var corner in new[] {
+                     new Vector2(b.Left - 0.5f, b.Bottom - 0.5f), new Vector2(b.Right + 0.5f, b.Bottom - 0.5f),
+                     new Vector2(b.Left - 0.5f, b.Top + 0.5f), new Vector2(b.Right + 0.5f, b.Top + 0.5f)
+                 }) {
+            var h = ShipToHost(grid, corner);
+            min = Vector2.Min(min, h);
+            max = Vector2.Max(max, h);
+        }
+
+        int x0 = Math.Max(1, (int)MathF.Floor(min.X)), x1 = Math.Min(Size.X, (int)MathF.Ceiling(max.X));
+        int y0 = Math.Max(1, (int)MathF.Floor(min.Y)), y1 = Math.Min(Size.Y, (int)MathF.Ceiling(max.Y));
+        _bumpScratch.Clear();
+        for (var y = y0; y <= y1; y++) {
+            for (var x = x0; x <= x1; x++) {
+                var cell = host.Cells[x - 1, y - 1];
+                if (cell.Movables.Count == 0 || !IsHull(grid, Round(HostToShip(grid, new Vector2(x, y))), out _))
+                    continue;
+                foreach (var movable in cell.Movables) {
+                    if (!IsRider(grid, movable) && !IsAnchored(movable))
+                        _bumpScratch.Add((movable, new Vector2i(x, y)));
+                }
+            }
+        }
+
+        if (_bumpScratch.Count == 0)
+            return;
+
+        var bumps = _bumpScratch.ToArray();
+        foreach (var (movable, at) in bumps) {
+            if (grid.Deleted || movable.Deleted || movable.Loc is not DreamObjectTurf now || now.Z != grid.HostZ || now.X != at.X || now.Y != at.Y)
+                continue;
+
+            var p = new Vector2(at.X, at.Y);
+            var v = HullVelocity(grid, p);
+            if (FreeTurfAhead(grid, host.Z, p, v) is not { } to)
+                continue;
+
+            grid.SpawnProc("bump_movable", null, new DreamValue(movable), new DreamValue(to), new DreamValue(v.Length())).Dispose();
+        }
+    }
+
+    private static bool IsAnchored(DreamObjectMovable movable) {
+        if (!movable.TryGetVariable("anchored", out var anchored))
+            return false;
+        using (anchored)
+            return anchored.IsTruthy();
+    }
+
+    private static bool IsRider(DreamObjectGrid grid, DreamObjectMovable movable) {
+        foreach (var rider in grid.Riders) {
+            if (rider.Movable == movable)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>The first host turf along the hull's motion at p (out from the pivot when it only turns) that is not
+    /// dense and not under a hull, within 8 tiles</summary>
+    private DreamObjectTurf? FreeTurfAhead(DreamObjectGrid grid, int hostZ, Vector2 p, Vector2 v) {
+        var dir = v.LengthSquared() > 1e-8f ? Vector2.Normalize(v) : p - grid.State.Position;
+        if (dir.LengthSquared() < 1e-8f)
+            dir = Vector2.UnitY;
+        dir = Vector2.Normalize(dir);
+        var start = Round(p);
+        for (var t = 0.5f; t <= 8f; t += 0.5f) {
+            var q = Round(p + dir * t);
+            if (q == start)
+                continue;
+            if (!TryGetTurfAt(q, hostZ, out var turf))
+                return null;
+            if (turf.IsDense || HullAt(hostZ, new Vector2(q.X, q.Y), null, out _) != null)
+                continue;
+            return turf;
+        }
+
+        return null;
+    }
+
+    /// <summary>Riders go to the host turf at their anchor in the ship's frame: carry_movable(M, T). One that moved
+    /// by itself (its turf is not the one it was carried to) let go.</summary>
+    private void CarryRiders(DreamObjectGrid grid) {
+        for (var i = grid.Riders.Count - 1; i >= 0; i--) {
+            var rider = grid.Riders[i];
+            if (rider.Movable.Deleted || rider.Movable.Loc != rider.Turf) {
+                grid.Riders.RemoveAt(i);
+                continue;
+            }
+
+            var h = ShipToHost(grid, rider.Anchor);
+            if (!TryGetTurfAt(Round(h), grid.HostZ, out var to) || to == rider.Turf || HullAt(grid.HostZ, h, null, out _) != null)
+                continue; // A hull there while it turns: it waits
+
+            rider.Turf = to;
+            grid.SpawnProc("carry_movable", null, new DreamValue(rider.Movable), new DreamValue(to)).Dispose();
+            if (grid.Deleted)
+                return;
+            if (rider.Movable.Loc != to && i < grid.Riders.Count && grid.Riders[i] == rider)
+                grid.Riders.RemoveAt(i); // The game did not move it: it let go
+        }
+    }
+
+    /// <summary>attach(M): M on a host turf next to the hull (or under it) holds on, if the hull moves there no faster
+    /// than attach_max_speed. In flight only.</summary>
+    public bool AttachRider(DreamObjectGrid grid, DreamObjectMovable movable) {
+        if (grid.Mode != GridMode.Flying || movable.Loc is not DreamObjectTurf turf || turf.Z != grid.HostZ)
+            return false;
+        if (IsRider(grid, movable))
+            return true;
+
+        var p = new Vector2(turf.X, turf.Y);
+        var near = false;
+        for (var dy = -1; dy <= 1 && !near; dy++) {
+            for (var dx = -1; dx <= 1 && !near; dx++)
+                near = IsHull(grid, Round(HostToShip(grid, p + new Vector2(dx, dy))), out _);
+        }
+
+        if (!near || HullVelocity(grid, p).Length() > grid.AttachMaxSpeed)
+            return false;
+
+        grid.Riders.Add(new DreamObjectGrid.Rider(movable, HostToShip(grid, p), turf));
+        return true;
+    }
+
+    public bool DetachRider(DreamObjectGrid grid, DreamObjectMovable movable) {
+        for (var i = 0; i < grid.Riders.Count; i++) {
+            if (grid.Riders[i].Movable == movable) {
+                grid.Riders.RemoveAt(i);
+                return true;
+            }
+        }
+
+        return false;
+    }
+}

@@ -87,6 +87,25 @@
 	var/collide_objs = TRUE // Dense anchored host movables block it
 	var/impact_min_speed = 0.1 // Tiles a second: slower new contacts call no on_collide()
 
+	// Boarding (SHUTTLE-4). The hull is the ship's turfs that are not of world.turf's type. In flight each place in
+	// the world is one turf: the hull turf of a ship there, else the host turf.
+	// get_step() (and so step(), walk() and Move(get_step()) in games) goes across the hull edge: a step off the hull
+	// on the ship's level gives the turf at that place in the world (the host turf, or another ship's hull); a step on
+	// a host level onto a hull tile gives that ship turf, or null when the hull moves there faster than
+	// board_max_speed. Move() then calls Exit(), Enter(), Cross(), Bump() and the rest on the real turfs. Walls and shut
+	// airlocks refuse as on any turf.
+	// A movable put on a ship level turf off the hull (loc =, or a step made some other way) goes to the turf at that
+	// place in the world: nothing stays off the hull on the ship's level.
+	var/board_max_speed = 2 // Tiles a second (default, not decided)
+	// Bump: after each flight step, each movable that is not anchored on a host turf whose centre is now under the hull
+	// is bumped out: bump_movable(M, T, speed), T the first host turf ahead of the hull there that is not dense and not
+	// under a hull (within 8 tiles). It is never taken on board.
+	// Attach: attach(M) holds M (on a host turf next to the hull) to the hull while the ship flies: after each step
+	// it goes to the host turf at its place in the ship's frame, by carry_movable(M, T). It lets go when it moves by
+	// itself, at detach(M), at a dock or a release.
+	var/attach_max_speed = 2 // Tiles a second: attach() takes hold only when the hull there is this slow (default, not decided)
+	var/list/attached // Read-only: what holds on now (a new list on each read)
+
 // Pilot input, held until set again. Each -1 to 1. forward: along the ship's own +y (its north); strafe: along its
 // +x; turn > 0 turns counterclockwise; brake 0 to 1 thrusts against all motion and turning.
 /datum/od_grid/proc/set_input(forward = 0, strafe = 0, turn = 0, brake = 0)
@@ -126,6 +145,22 @@
 // What keeps the ship from covering host turf T: null, an atom, or a list of atoms. Default: T if it is not of
 // world.turf's type, and each dense movable on T. Override for a game's own rule.
 /datum/od_grid/proc/dock_blocked(turf/T)
+
+// M (on a host turf, in flight) holds on to the hull. FALSE when the ship does not fly, M is not next to the hull, or
+// the hull moves there faster than attach_max_speed.
+/datum/od_grid/proc/attach(atom/movable/M)
+
+// M lets go. FALSE if it did not hold on.
+/datum/od_grid/proc/detach(atom/movable/M)
+
+// The hull came over M: move it to T. Default: Move(), and if that is refused, put it there. A game hurts or throws it.
+/datum/od_grid/proc/bump_movable(atom/movable/M, turf/T, speed)
+	if(!M.Move(T))
+		M.loc = T
+
+// M holds on to the hull: move it to T. Default: put it there. M lets go if it is not on T after this.
+/datum/od_grid/proc/carry_movable(atom/movable/M, turf/T)
+	M.loc = T
 
 // Called when the ship touches an edge of the host (collide = FALSE: when the pivot reaches it)
 /datum/od_grid/proc/on_out_of_bounds()

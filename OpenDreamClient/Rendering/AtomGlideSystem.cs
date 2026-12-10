@@ -1,6 +1,7 @@
 ﻿using OpenDreamClient.Interface;
 using Robust.Client.GameObjects;
 using Robust.Client.Graphics;
+using Robust.Shared.Map.Components;
 using Robust.Shared.Utility;
 
 namespace OpenDreamClient.Rendering;
@@ -121,6 +122,10 @@ public sealed partial class AtomGlideSystem : EntitySystem {
         if (_ignoreMoveEvent)
             return;
         if (e.ParentChanged) {
+            // A step on or off a ship (two grids on one map) glides on from the drawn place (SHUTTLE-4)
+            if (GlideAcrossGrids(ref e))
+                return;
+
             // A move to another z: a glide that runs on would pull the atom (and the eye) back to the old tile
             for (var i = _currentGlides.Count - 1; i >= 0; i--)
                 if (_currentGlides[i].Transform == e.Component)
@@ -203,6 +208,51 @@ public sealed partial class AtomGlideSystem : EntitySystem {
         glide.EndedAt = null;
         sprite.Icon.Moving = true;
         _ignoreMoveEvent = false;
+    }
+
+    /// <summary>
+    /// A move from one grid to another on the same map, near the drawn place: the old drawn place is put in the new
+    /// grid's frame and the glide starts there. False when it is not such a move.
+    /// </summary>
+    private bool GlideAcrossGrids(ref MoveEvent e) {
+        var oldParent = e.OldPosition.EntityId;
+        var newParent = e.NewPosition.EntityId;
+        if (!oldParent.IsValid() || !newParent.IsValid() || _entityManager.Deleted(oldParent) ||
+            !_entityManager.HasComponent<MapGridComponent>(oldParent) || !_entityManager.HasComponent<MapGridComponent>(newParent))
+            return false;
+        if (!_spriteQuery.TryGetComponent(e.Sender, out var sprite) || sprite.Icon?.GlideSize is null || !sprite.Icon.Glides)
+            return false;
+
+        var from = _transformSystem.ToMapCoordinates(e.OldPosition);
+        if (from.MapId != e.Component.MapID)
+            return false;
+
+        var startingFrom = _transformSystem.ToCoordinates(newParent, from).Position;
+        var glidingTo = e.NewPosition.Position;
+        if ((glidingTo - startingFrom).Length() > 2f)
+            return false;
+
+        Glide? glide = null;
+        foreach (var g in _currentGlides) {
+            if (g.Transform == e.Component) {
+                glide = g;
+                break;
+            }
+        }
+
+        if (glide == null) {
+            glide = new(e.Sender, e.Component, sprite);
+            _currentGlides.Add(glide);
+        }
+
+        _ignoreMoveEvent = true;
+        _transformSystem.SetLocalPositionNoLerp(e.Sender, startingFrom, e.Component);
+        _ignoreMoveEvent = false;
+        glide.EndPos = glidingTo;
+        glide.SpeedScale = 1f;
+        glide.EndedAt = null;
+        sprite.Icon.Moving = true;
+        return true;
     }
 
     /// <summary>The glide ends: the icon goes back from its movement states (TG-15)</summary>

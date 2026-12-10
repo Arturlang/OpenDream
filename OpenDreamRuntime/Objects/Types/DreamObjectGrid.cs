@@ -52,6 +52,20 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
     /// <summary>turn_atoms: a quarter-turn dock turns the ship's atoms (else only on_rotate() is called)</summary>
     public bool TurnAtomsOnDock = true;
 
+    /// <summary>board_max_speed: most speed of the hull, tiles a second, at which a step from the host goes on board</summary>
+    public float BoardMaxSpeed = 2f;
+    /// <summary>attach_max_speed: most speed of the hull, tiles a second, at which attach() takes hold</summary>
+    public float AttachMaxSpeed = 2f;
+
+    /// <summary>A movable on the host that holds on to the hull: it goes along at its place in the ship's frame</summary>
+    public sealed class Rider(DreamObjectMovable movable, Vector2 anchor, DreamObjectTurf turf) {
+        public readonly DreamObjectMovable Movable = movable;
+        public readonly Vector2 Anchor = anchor;
+        public DreamObjectTurf Turf = turf;
+    }
+
+    public readonly List<Rider> Riders = new();
+
     /// <summary>Last can_dock() result, for a console</summary>
     public string DockReason = "";
     public DreamList? DockBlockers;
@@ -79,6 +93,8 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
         Body.CollideObjs = DefinitionFloat("collide_objs", 1) != 0;
         Collide = DefinitionFloat("collide", 1) != 0;
         TurnAtomsOnDock = DefinitionFloat("turn_atoms", 1) != 0;
+        BoardMaxSpeed = DefinitionFloat("board_max_speed", BoardMaxSpeed);
+        AttachMaxSpeed = DefinitionFloat("attach_max_speed", AttachMaxSpeed);
 
         var first = args.GetArgument(0);
         var second = args.GetArgument(1);
@@ -158,6 +174,18 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
             case "collide": value = Collide ? DreamValue.True : DreamValue.False; return true;
             case "collide_objs": value = Body.CollideObjs ? DreamValue.True : DreamValue.False; return true;
             case "turn_atoms": value = TurnAtomsOnDock ? DreamValue.True : DreamValue.False; return true;
+            case "board_max_speed": value = new(BoardMaxSpeed); return true;
+            case "attach_max_speed": value = new(AttachMaxSpeed); return true;
+            case "attached": {
+                var list = ObjectTree.CreateList();
+                foreach (var rider in Riders) {
+                    if (!rider.Movable.Deleted)
+                        list.AddValue(new DreamValue(rider.Movable));
+                }
+
+                value = new(list);
+                return true;
+            }
             default:
                 return base.TryGetVar(varName, out value);
         }
@@ -199,6 +227,10 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
             case "collide": Collide = value.IsTruthy(); break;
             case "collide_objs": Body.CollideObjs = value.IsTruthy(); break;
             case "turn_atoms": TurnAtomsOnDock = value.IsTruthy(); break;
+            case "board_max_speed": BoardMaxSpeed = Math.Max(0, Float(value)); break;
+            case "attach_max_speed": AttachMaxSpeed = Math.Max(0, Float(value)); break;
+            case "attached":
+                throw new DMException("/datum/od_grid: attached is read-only (use attach() and detach())");
             default:
                 base.SetVar(varName, value);
                 break;
