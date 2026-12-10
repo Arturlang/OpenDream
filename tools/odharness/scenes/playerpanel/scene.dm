@@ -53,3 +53,15 @@
 	body += "<br>\[<A href='byond://?x=1'>Heal</A>\]<br><b>Mute:</b> <A class='mute-disabled' href='byond://?x=2'>IC</A>"
 	body += "<br>Some more plain text so the page has text pixels to count.</body></html>"
 	src << browse(body, "window=opts;size=300x200")
+
+// TG-34: /tg/'s Game Panel, a /datum/browser page (code/datums/browser.dm): common.css (html/browser/common.css,
+// here its main rules) by browse_rsc, page #272727, title strip #383838. A verb: it opens over the other two.
+/mob/verb/gamepanel()
+	src << browse_rsc('tgcommon.css', "tgcommon.css")
+	var/game = {"<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "http://www.w3.org/TR/html4/loose.dtd">
+<html><head><meta http-equiv='Content-Type' content='text/html; charset=UTF-8'><meta http-equiv='X-UA-Compatible' content='IE=edge'>
+<link rel='stylesheet' type='text/css' href='tgcommon.css'></head>
+<body scroll=auto><div class='uiWrapper'><div class='uiTitleWrapper'><div class='uiTitle'><tt>Game Panel</tt></div></div>
+<div class='uiContent'><a href='byond://?x=3'>Dynamic Panel</a><BR><hr/><a href='byond://?x=4'>Spawn Panel</a><br>
+</div></div></body></html>"}
+	src << browse(game, "window=admin2;size=240x280")
