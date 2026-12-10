@@ -6,6 +6,7 @@ using OpenDreamShared.Network.Messages;
 using Robust.Shared.Player;
 using System.Diagnostics;
 using System.Threading;
+using System.Threading.Tasks;
 using OpenDreamRuntime.Objects.Types;
 using Robust.Shared.Map;
 using Robust.Shared.Serialization;
@@ -89,6 +90,8 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
             if (_appearanceRemovalQueue.Count > 0) {
                 var removalEvent = new RemoveAppearancesEvent(_appearanceRemovalQueue.ToArray());
                 RaiseNetworkEvent(removalEvent);
+                foreach (var table in _pendingTables)
+                    table.Removed.AddRange(removalEvent.Appearances);
 
                 while (_appearanceRemovalQueue.TryDequeue(out var appearanceId)) {
                     var proxyWeakRef = _idToAppearance[appearanceId];
@@ -104,11 +107,14 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
                     }
                 }
             }
+
+            if (_pendingTables.Count > 0)
+                SendPendingTables();
         }
     }
 
     /// <summary>The icon files of these appearances go to the clients first (see DreamResourceManager.SendIcons)</summary>
-    private void SendIcons(IEnumerable<ImmutableAppearance> appearances, ICommonSession? only = null) {
+    private void SendIcons(IEnumerable<ImmutableAppearance> appearances, ICommonSession? only = null, List<Resources.DreamResource>? later = null) {
         _icons.Clear();
         foreach (var appearance in appearances) {
             if (appearance.Icon is { } icon)
@@ -128,26 +134,89 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
             }
         }
 
-        _resourceManager.SendIcons(channels, _icons);
+        _resourceManager.SendIcons(channels, _icons, later);
     }
 
+    private sealed record TableData(List<(Resources.DreamResource, byte[], byte[]?)> Icons, byte[] Table);
+
+    /// <summary>A new player's table of all appearances and the icons not ready for it, made on another thread;
+    /// sent by <see cref="SendQueued"/></summary>
+    private sealed class PendingTable(ICommonSession session, int count, Task<TableData> data, long started) {
+        public readonly ICommonSession Session = session;
+        public readonly int Count = count;
+        public readonly Task<TableData> Data = data;
+        public readonly long Started = started;
+
+        /// <summary>Removed while the table was made: the client gets them again after it</summary>
+        public readonly List<uint> Removed = new();
+    }
+
+    private readonly List<PendingTable> _pendingTables = new();
+
     private void OnPlayerStatusChanged(object? sender, SessionStatusEventArgs e) {
-        if (e.NewStatus == SessionStatus.InGame) {
-            //todo this is probably stupid slow
-            lock (_lock) {
-                Dictionary<uint, ImmutableAppearance> sendData = new(_appearanceLookup.Count);
+        if (e.NewStatus != SessionStatus.InGame)
+            return;
 
-                foreach(ProxyWeakRef proxyWeakRef in _appearanceLookup){
-                    if(proxyWeakRef.TryGetTarget(out var immutable))
-                        sendData.Add(immutable.MustGetId(), immutable);
-                }
-
-                var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-                SendIcons(sendData.Values, e.Session);
-                var t1 = System.Diagnostics.Stopwatch.GetTimestamp();
-                e.Session.Channel.SendMessage(new MsgAllAppearances(sendData));
-                Logger.GetSawmill("appearance").Info($"Sent {sendData.Count} appearances to new player {e.Session.Name}: icons {System.Diagnostics.Stopwatch.GetElapsedTime(t0, t1).TotalMilliseconds:0} ms, appearances {System.Diagnostics.Stopwatch.GetElapsedTime(t1).TotalMilliseconds:0} ms");
+        lock (_lock) {
+            var t0 = Stopwatch.GetTimestamp();
+            var appearances = new List<ImmutableAppearance>(_appearanceLookup.Count);
+            foreach (var proxyWeakRef in _appearanceLookup) {
+                if (proxyWeakRef.TryGetTarget(out var immutable))
+                    appearances.Add(immutable);
             }
+
+            var tList = Stopwatch.GetTimestamp();
+            _resourceManager.SendIconsStats = default;
+            var later = new List<Resources.DreamResource>();
+            SendIcons(appearances, e.Session, later);
+            var t1 = Stopwatch.GetTimestamp();
+            var icons = _resourceManager.SendIconsStats;
+
+            // On another thread: the icon files to read, make or hash (the first join of a /tg/ round: 90-2,000 ms),
+            // and the table, serialized and compressed (75k appearances: 130-550 ms and ~50 MB; PERF-12).
+            // Registered appearances do not change.
+            var serializer = _serializer;
+            var data = Task.Run(() => new TableData(Resources.DreamResourceManager.PrepareIcons(later),
+                MsgAllAppearances.CompressToArray(appearances, serializer)));
+            _pendingTables.Add(new PendingTable(e.Session, appearances.Count, data, t1));
+            Logger.GetSawmill("appearance").Info($"Table of {appearances.Count} appearances for new player {e.Session.Name}: list {Stopwatch.GetElapsedTime(t0, tList).TotalMilliseconds:0} ms, icons {Stopwatch.GetElapsedTime(tList, t1).TotalMilliseconds:0} ms on the game thread " +
+                                                 $"(hashes from the start {icons.LiveHashes}, hashed {icons.Hashed}, small {icons.Small}, to read or make {later.Count})");
+        }
+    }
+
+    /// <summary>Sends the tables that are made. Under <see cref="_lock"/>, after the new appearances of the tick.</summary>
+    private void SendPendingTables() {
+        for (var i = _pendingTables.Count - 1; i >= 0; i--) {
+            var table = _pendingTables[i];
+            if (table.Session.Status == SessionStatus.Disconnected) {
+                _pendingTables.RemoveAt(i);
+                continue;
+            }
+
+            if (!table.Data.IsCompleted)
+                continue;
+
+            _pendingTables.RemoveAt(i);
+            var t0 = Stopwatch.GetTimestamp();
+            var msg = new MsgAllAppearances();
+            if (table.Data.IsCompletedSuccessfully) {
+                _resourceManager.SendPreparedIcons(table.Session.Channel, table.Data.Result.Icons);
+                msg.Compressed = table.Data.Result.Table;
+            } else {
+                Logger.GetSawmill("appearance").Error($"Table of appearances for {table.Session.Name} failed: {table.Data.Exception}");
+                foreach (var proxyWeakRef in _appearanceLookup) {
+                    if (proxyWeakRef.TryGetTarget(out var immutable))
+                        msg.AllAppearances[immutable.MustGetId()] = immutable;
+                }
+                SendIcons(msg.AllAppearances.Values, table.Session);
+            }
+
+            table.Session.Channel.SendMessage(msg);
+            if (table.Removed.Count > 0)
+                RaiseNetworkEvent(new RemoveAppearancesEvent(table.Removed.ToArray()), table.Session.Channel);
+
+            Logger.GetSawmill("appearance").Info($"Sent {table.Count} appearances to new player {table.Session.Name}: {msg.Compressed?.Length / 1024 ?? -1} KB, " +
+                                                 $"{Stopwatch.GetElapsedTime(table.Started).TotalMilliseconds:0} ms after the join, send {Stopwatch.GetElapsedTime(t0).TotalMilliseconds:0.0} ms; {table.Removed.Count} removed since");
         }
     }
 

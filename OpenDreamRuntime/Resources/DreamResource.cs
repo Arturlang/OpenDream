@@ -16,12 +16,17 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
     public byte[]? ResourceData {
         get {
             if (_resourceDataBacking == null && File.Exists(filePath)) {
-                _resourceDataBacking = ReadFileShared(filePath);
+                // A join reads icons on another thread (ServerAppearanceSystem)
+                lock (_readLock) {
+                    if (_resourceDataBacking == null) {
+                        _resourceDataBacking = ReadFileShared(filePath);
 
-                #if TOOLS
-                _tracyMemoryId?.ReleaseMemory();
-                _tracyMemoryId = Profiler.BeginMemoryZone((ulong)(Unsafe.SizeOf<DreamResource>() + (_resourceDataBacking?.Length ?? 0)), "resource");
-                #endif
+                        #if TOOLS
+                        _tracyMemoryId?.ReleaseMemory();
+                        _tracyMemoryId = Profiler.BeginMemoryZone((ulong)(Unsafe.SizeOf<DreamResource>() + (_resourceDataBacking?.Length ?? 0)), "resource");
+                        #endif
+                    }
+                }
             }
 
             return _resourceDataBacking ?? MakeData();
@@ -37,6 +42,7 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
     }
 
     private byte[]? _resourceDataBacking;
+    private readonly object _readLock = new();
 
     /// <summary>The data, read from the file if not held, and not kept: a preload does not keep all files in memory</summary>
     public byte[]? ReadDataUnheld() {
@@ -66,6 +72,9 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
 
     /// <summary>Data that is made when it is first needed (a made icon's PNG). Null for other resources.</summary>
     protected virtual byte[]? MakeData() => null;
+
+    /// <summary>The data is in memory (read from the file or made)</summary>
+    public bool DataHeld => _resourceDataBacking != null;
 
     /// <summary>True when the resource has data or can make it, without reading or making it</summary>
     public virtual bool HasData => ResourceData != null;

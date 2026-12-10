@@ -5546,6 +5546,48 @@ def run_twoclients(case, golden):
     return fails
 
 
+def run_bigjoin(case, golden):
+    """PERF-12: a join in a world of 90,000 appearances (scenes/bigjoin; /tg/ has 75,000). The server made the table
+    of all appearances for the new client on the game thread (/tg/: 130-550 ms, ~50 MB, and the first join read every
+    icon file to hash it). The game thread time of each table (server log) must stay short; the longest loop (gap +
+    tick, server tick log; 50 ms is an idle tick here, the first join also JITs) is a loose guard.
+    Before the fix: table 72-76 ms and 38-41 ms, loop 150 ms; after: 4-19 ms, loop 96-131 ms."""
+    ticks = OUT / slot_name("bigjoin_ticks.tsv")
+    ticks.unlink(missing_ok=True)
+    p1, p2 = Probe("odprobe"), Probe("odprobeB")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p1.cvar,
+        "--server-cvar", f"opendream.tick_log={ticks}")
+    fails = []
+    try:
+        p1.wait_ready()
+        odh("od-client", ".", "--scene", "--second", "--username", "Player2", "--no-wait", "--cvar", p2.cvar)
+        p2.wait_ready()
+        time.sleep(1.5)  # the tick log is written each second
+        rows = [ln.split("\t") for ln in ticks.read_text("utf-8-sig").splitlines()[1:]]
+        worst = max(((float(r[1]) + float(r[2]), r[0]) for r in rows if len(r) > 2), default=(0, "-"))
+        log = server_log().read_text("utf-8", "replace")
+        # Game thread ms of each table: "icons A ms, appearances B ms" before the fix, "list A ms, icons B ms" after
+        tables = []
+        for m in re.finditer(r"appearances to new player \S+: icons (\d+) ms, appearances (\d+) ms|"
+                             r"Table of \d+ appearances .*?: list (\d+) ms, icons (\d+) ms", log):
+            g = m.groups()
+            tables.append(int(g[0] or g[2]) + int(g[1] or g[3]))
+        tables = tables[-2:]
+        print(f"  {case}: table ms on the game thread {tables}; {len(rows)} ticks, longest loop {worst[0]:.0f} ms at {worst[1]} s")
+        if len(tables) < 2 or max(tables) > 40:
+            fails.append(f"{case}: tables took {tables} ms of the game thread (two joins), want at most 40 each")
+        if worst[0] > 250:
+            fails.append(f"{case}: a loop of {worst[0]:.0f} ms (gap + tick) at {worst[1]} s, want at most 250")
+    except (ProbeError, OSError) as e:
+        fails.append(f"{case}: {e}")
+    finally:
+        try:
+            odh("stop", "od-client2")
+        except RuntimeError:
+            pass
+    return fails
+
+
 def run_relaunch(case, golden):
     """tgchat's relaunch button (scenes/relaunch, G16): the page goes to byond://<server> and then sends .quit.
     BYOND starts a new client on that server and the old one quits; OD only quit, so the button closed the game.
@@ -7809,7 +7851,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "particlecolor": run_particlecolor, "xenofx": run_xenofx, "conqueror": run_conqueror, "debris": run_debris, "screech": run_screech, "radialblur": run_radialblur, "turfshake": run_turfshake, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim,
          "zoomnormal": run_zoomnormal, "popupplanes": run_popupplanes, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
-         "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "dblclick": run_dblclick,
+         "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "bigjoin": run_bigjoin, "dblclick": run_dblclick,
          "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload,
          "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
