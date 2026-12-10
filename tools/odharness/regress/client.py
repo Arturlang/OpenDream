@@ -2660,16 +2660,24 @@ def run_mappreview(case, golden):
     # T62: browse(null) closes the window and the map control in it; the next page in the same window has none.
     # OD kept the control: TGMC's camera tablet map drew a black box over the next TGUI window.
     try:
+        live_before = p.send("viewports").get("live")
         p.command("reopen")
         left = None
         for _ in range(30):
             left = p.winget("prefmap", "type")
             if not left:
-                return []
+                break
             time.sleep(0.1)
+        if left:
+            return [f"{case}: after browse(null) and a new page in prefwin, the map control prefmap is still there "
+                    f"({left!r})"]
+        # LOG-5: the removed control kept its viewport (render target) until the GC found it: "Viewport N got leaked"
+        live = p.send("viewports").get("live")
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
-    return [f"{case}: after browse(null) and a new page in prefwin, the map control prefmap is still there ({left!r})"]
+    if live != live_before - 1:
+        return [f"{case}: map viewports {live_before} before the close, {live} after; want {live_before - 1}"]
+    return []
 
 
 def run_planescale(case, golden):
