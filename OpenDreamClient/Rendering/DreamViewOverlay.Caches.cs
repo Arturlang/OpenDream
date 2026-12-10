@@ -46,7 +46,10 @@ internal sealed partial class DreamViewOverlay {
 
     private sealed class GroupTexture {
         public IRenderTexture? Target;
-        public readonly List<SpriteKey> Keys = new();
+        /// <summary>The members' keys now; the texture is of them when <see cref="Same"/></summary>
+        public SpriteKey[] Keys = new SpriteKey[32];
+        public int Count;
+        public bool Valid, Same;
         public Vector2 Offset;
         public int Epoch;
         public uint LastUsed;
@@ -55,23 +58,15 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>The last texture of each KEEP_TOGETHER group, by the group's main icon</summary>
     private readonly Dictionary<DreamIcon, GroupTexture> _groupCache = new(ReferenceEqualityComparer.Instance);
     private readonly List<DreamIcon> _oldGroups = new();
-    private readonly List<SpriteKey> _groupKeys = new();
 
     /// <summary>
-    /// The cache entry of the group and the keys of its members now (in _groupKeys), or null when the group changes by
-    /// itself (particles, a flick) or shows a render target whose content is not known.
+    /// The cache entry of the group, its keys made current (Same: as when its texture was drawn), or null when the
+    /// group changes by itself (particles, a flick) or shows a render target whose content is not known.
+    /// Keys are compared in place: a key is large, and copies of 2600 a frame were 5% of /tg/'s main thread.
     /// </summary>
     private GroupTexture? GetGroupTexture(RendererMetaData main, List<RendererMetaData> items) {
         if (_keepTogetherDepth > 0 || main.MainIcon is not { } mainIcon)
             return null;
-
-        _groupKeys.Clear();
-        foreach (var item in items) {
-            // The main icon is drawn with no colour, transform, filters or blend: those go on the group texture. Its
-            // look is not compared: overlays apart from the group (fire, light) change it and not the group.
-            if (!TryAddKey(_groupKeys, item, main, item == main))
-                return null;
-        }
 
         if (!_groupCache.TryGetValue(mainIcon, out var cache)) {
             cache = new GroupTexture();
@@ -79,18 +74,53 @@ internal sealed partial class DreamViewOverlay {
         }
 
         cache.LastUsed = _cacheFrame;
+        if (cache.Keys.Length < items.Count)
+            Array.Resize(ref cache.Keys, Math.Max(items.Count, cache.Keys.Length * 2));
+
+        var same = cache.Valid && cache.Count == items.Count;
+        for (var i = 0; i < items.Count; i++) {
+            var item = items[i];
+            // The main icon is drawn with no colour, transform, filters or blend: those go on the group texture. Its
+            // look is not compared: overlays apart from the group (fire, light) change it and not the group.
+            var bare = item == main;
+            if (!TrySources(item, bare, out var sources)) {
+                cache.Valid = false;
+                return null;
+            }
+
+            ref var kept = ref cache.Keys[i];
+            if (same && Matches(in kept, item, main, bare, true, sources))
+                continue;
+
+            same = false;
+            Fill(ref kept, item, main, bare, true, sources);
+        }
+
+        cache.Count = items.Count;
+        cache.Valid = true;
+        cache.Same = same;
         return cache;
     }
 
+    private bool TryAddKey(List<SpriteKey> keys, RendererMetaData item, RendererMetaData origin, bool bare, bool byLook) {
+        if (!TrySources(item, bare, out var sources))
+            return false;
+
+        var key = new SpriteKey();
+        Fill(ref key, item, origin, bare, byLook, sources);
+        keys.Add(key);
+        return true;
+    }
+
     /// <summary>
-    /// Adds what the sprite draws, its place from the origin sprite's; false when it changes by itself (particles, a
-    /// flick) or shows a render target whose content is not known to stay the same.
+    /// The versions of the render targets the sprite shows; false when it changes by itself (particles, a flick) or
+    /// shows a render target whose content is not known to stay the same.
     /// </summary>
-    private bool TryAddKey(List<SpriteKey> keys, RendererMetaData item, RendererMetaData origin, bool bare, bool byLook = true) {
+    private bool TrySources(RendererMetaData item, bool bare, out int sources) {
+        sources = 0;
         if (item.Particles != null || item.Flick != null)
             return false;
 
-        var sources = 0;
         if (item.HasRenderSource) {
             if (SourceVersion(item.RenderSource!) is not { } version)
                 return false;
@@ -110,33 +140,57 @@ internal sealed partial class DreamViewOverlay {
             }
         }
 
-        keys.Add(new SpriteKey {
-            Appearance = bare || !byLook ? null : icon?.Appearance,
-            Filters = byLook || bare || item.NoFilters ? null : icon?.Appearance?.Filters,
-            Dmi = icon?.DMI,
-            Frame = icon?.AnimationFrame ?? 0,
-            IconState = icon?.IconState,
-            Dir = icon?.Direction ?? default,
-            Position = item.Position - origin.Position,
-            Plane = item.Plane,
-            Layer = item.Layer,
-            NoFilters = bare || item.NoFilters,
-            Color = bare ? Color.White : item.ColorToApply,
-            Matrix = item.ColorMatrixToApply,
-            Alpha = bare ? 1f : item.AlphaToApply,
-            Transform = bare ? Matrix3x2.Identity : item.TransformToApply,
-            GridToView = bare ? null : item.GridToView,
-            RenderSource = item.RenderSource,
-            Maptext = item.Maptext,
-            MaptextSize = item.MaptextSize,
-            Flags = item.AppearanceFlags,
-            Blend = bare ? BlendMode.Default : item.BlendMode,
-            RepeatX = item.RepeatX,
-            RepeatY = item.RepeatY,
-            Moving = icon?.ShowsMovementState ?? false,
-            Sources = sources
-        });
         return true;
+    }
+
+    // Matches and Fill read the sprite in place: a key is large, and making and copying 2600 a frame was 5-10% of
+    // /tg/'s main thread. The other key fields stay default.
+
+    /// <summary>The key is what the sprite draws now, its place from the origin sprite's</summary>
+    private static bool Matches(in SpriteKey k, RendererMetaData item, RendererMetaData origin, bool bare, bool byLook, int sources) {
+        var icon = item.MainIcon;
+        return k.Sources == sources &&
+               ReferenceEquals(k.Appearance, bare || !byLook ? null : icon?.Appearance) &&
+               SpriteKey.SameFilters(k.Filters, byLook || bare || item.NoFilters ? null : icon?.Appearance?.Filters) &&
+               ReferenceEquals(k.Dmi, icon?.DMI) && k.Frame == (icon?.AnimationFrame ?? 0) &&
+               k.IconState == icon?.IconState && k.Dir == (icon?.Direction ?? default) &&
+               k.Position == item.Position - origin.Position && k.Plane == item.Plane && k.Layer.Equals(item.Layer) &&
+               k.NoFilters == (bare || item.NoFilters) &&
+               k.Color == (bare ? Color.White : item.ColorToApply) && k.Matrix.Equals(in item.ColorMatrixToApply) &&
+               k.Alpha.Equals(bare ? 1f : item.AlphaToApply) &&
+               k.Transform == (bare ? Matrix3x2.Identity : item.TransformToApply) &&
+               k.GridToView == (bare ? null : item.GridToView) && k.RenderSource == item.RenderSource &&
+               k.Maptext == item.Maptext && k.MaptextSize == item.MaptextSize && k.Flags == item.AppearanceFlags &&
+               k.Blend == (bare ? BlendMode.Default : item.BlendMode) && k.RepeatX == item.RepeatX &&
+               k.RepeatY == item.RepeatY && k.Moving == (icon?.ShowsMovementState ?? false);
+    }
+
+    private static void Fill(ref SpriteKey k, RendererMetaData item, RendererMetaData origin, bool bare, bool byLook, int sources) {
+        var icon = item.MainIcon;
+        k.Appearance = bare || !byLook ? null : icon?.Appearance;
+        k.Filters = byLook || bare || item.NoFilters ? null : icon?.Appearance?.Filters;
+        k.Dmi = icon?.DMI;
+        k.Frame = icon?.AnimationFrame ?? 0;
+        k.IconState = icon?.IconState;
+        k.Dir = icon?.Direction ?? default;
+        k.Position = item.Position - origin.Position;
+        k.Plane = item.Plane;
+        k.Layer = item.Layer;
+        k.NoFilters = bare || item.NoFilters;
+        k.Color = bare ? Color.White : item.ColorToApply;
+        k.Matrix = item.ColorMatrixToApply;
+        k.Alpha = bare ? 1f : item.AlphaToApply;
+        k.Transform = bare ? Matrix3x2.Identity : item.TransformToApply;
+        k.GridToView = bare ? null : item.GridToView;
+        k.RenderSource = item.RenderSource;
+        k.Maptext = item.Maptext;
+        k.MaptextSize = item.MaptextSize;
+        k.Flags = item.AppearanceFlags;
+        k.Blend = bare ? BlendMode.Default : item.BlendMode;
+        k.RepeatX = item.RepeatX;
+        k.RepeatY = item.RepeatY;
+        k.Moving = icon?.ShowsMovementState ?? false;
+        k.Sources = sources;
     }
 
     /// <summary>What was drawn into a render target this frame and the last frame</summary>
@@ -208,7 +262,6 @@ internal sealed partial class DreamViewOverlay {
         return true;
     }
 
-    private bool SameGroupKeys(List<SpriteKey> keys) => SameKeyLists(keys, _groupKeys);
 
     /// <summary>End of a drawn map frame: textures unused for 2 s (at 60 fps) go back to the pool</summary>
     private void EndFrameCaches() {
