@@ -295,6 +295,60 @@ def run_tgmacros(case, golden):
     return fails
 
 
+def run_tabchat(case, golden):
+    """TG-46: /tg/'s Tab macro ".output output_browser.browseroutput:update <verbs/focus>" and ".winset
+    "output_browser.browseroutput.focus=true?map.focus=true:output_browser.browseroutput.focus=true"" gives the chat
+    bar (an <input> in the tgui panel) the keyboard; Tab in the bar gives it back to the map (the page's
+    winset map.focus=true). OD's winget of a browser's focus gave the last winset value, so after the first round
+    the browser still said true and each next Tab went to the map. Keys go in through the probe."""
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    p = Probe("odprobe")
+    odh("scene", case, 640, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+
+    def text():
+        return events.read_text("utf-8", "replace") if events.exists() else ""
+
+    def wait_for(cond, timeout=3):
+        end = time.time() + timeout
+        while not (got := cond()) and time.time() < end:
+            time.sleep(0.05)
+        return got
+
+    fails = []
+    try:
+        p.wait_ready()
+        if not wait_for(lambda: "page loaded" in text() and "macros" in text(), 10):
+            return [f"{case}: the page or the macros did not load: {text()[-300:]}"]
+
+        def page():
+            return p.js_eval("output_browser.browseroutput", "(document.activeElement||{}).id+'|'+document.getElementById('cb').value")
+
+        def focus():
+            return p.winget("map", "focus"), p.winget("output_browser.browseroutput", "focus")
+
+        for n in range(1, 3):
+            # The macro's ".output ...:update" focuses the bar in the page; the winset gives the browser the keys
+            p.send("keycombo", "Tab")
+            got = wait_for(lambda: focus() == ("false", "true") and page().startswith("cb|") and focus())
+            if not got:
+                fails.append(f"{case}: Tab {2 * n - 1} (map to chat): map, browser focus {focus()}, page {page()!r}")
+                break
+            p.keys("hi")
+            if not wait_for(lambda: page() == f"cb|{'hi' * n}"):
+                fails.append(f"{case}: typed text after Tab {2 * n - 1}: page (focus|text) {page()!r}")
+            # Tab in the bar: the page does winset map.focus=true
+            p.send("keycombo", "Tab")
+            if not wait_for(lambda: focus() == ("true", "false")):
+                fails.append(f"{case}: Tab {2 * n} (chat to map): map, browser focus {focus()}, want true, false")
+                break
+            p.keys("w")
+            if not wait_for(lambda: "down W" in text()):
+                fails.append(f"{case}: W after Tab {2 * n} did not reach the map's macros")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def run_loginmob(case, golden):
     """The mob made for a new player takes the key as its name before Login(), over the type's name (BYOND).
     A mob made by the game keeps its name. OD kept the type's name."""
@@ -8274,7 +8328,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "bigjoin": run_bigjoin, "dblclick": run_dblclick,
          "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "visfar": run_visfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload,
-         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "verbusage": run_verbusage, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
+         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "tabchat": run_tabchat,"loginmob": run_loginmob, "verbusage": run_verbusage, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "spancrowd": run_spancrowd, "zholes": run_zholes, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
