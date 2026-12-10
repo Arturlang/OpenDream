@@ -8043,6 +8043,45 @@ def run_movestate(case, golden):
 CASES["movestate"] = run_movestate
 SOLO.add("movestate")
 
+
+WINSIZE_WANT = [
+    # BYOND 516 (scene linuxscale -D WINSIZE, map-only DreamSeeker): winset size moves and stretches the anchored
+    # controls from their DMF places (mainwindow DMF 640x480).
+    ("mainwindow", "800x600", "mainwindow 800x600 inner 800x600 map 0,0 480x480 out 480,0 320x480 input 0,480 800x120"),
+    ("mainwindow", "700x500", "mainwindow 700x500 inner 700x500 map 0,0 420x400 out 420,0 280x400 input 0,400 700x100"),
+    # Child window (DMF 320x200): not recorded on BYOND (a new skin window there takes the user's focus); same rule.
+    ("child", "400x260", "child 400x260 inner 400x260 cout 0,0 400x130 cbrowser 0,130 400x130"),
+]
+
+
+def run_winsize(case, golden):
+    """MISC-49: a winset of a window's size did not stretch its anchored controls. scenes/linuxscale, verb wsize
+    winsets the size, then wingets the window and its controls. OD measured the anchors from the new size: the
+    controls kept their DMF size (child 400x260: cout 320x100); the main window did not change size at all."""
+    p = Probe("odprobe")
+    odh("scene", "linuxscale", 640, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    events = SCENES / "linuxscale" / "events_od.txt"
+    fails = []
+    try:
+        p.wait_ready()
+        p.command("child")
+        for win, size, want in WINSIZE_WANT:
+            p.command(f"wsize {win} {size}")
+            got, end = None, time.time() + 6
+            while got is None and time.time() < end:
+                for line in (events.read_text("utf-8") if events.exists() else "").splitlines():
+                    if line.startswith(f"wsize {win} {size}: "):
+                        got = line.split(": ", 1)[1].strip()
+                time.sleep(0.1)
+            if got != want:
+                fails.append(f"{case}: {win} size {size}: got {got!r}, want {want!r}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+CASES["winsize"] = run_winsize
+
 sys.path.insert(0, str(HERE))
 import shuttle_cases  # noqa: E402
 CASES["shuttleout"] = lambda case, golden: shuttle_cases.run_shuttleout(case, golden, odh, Probe, ProbeError)

@@ -43,6 +43,9 @@ public sealed partial class ControlWindow : InterfaceControl {
 
     private (OSWindow? osWindow, IClydeWindow? clydeWindow) _myWindow;
 
+    /// <summary>The size the controls' pos and size are measured from, kept when a winset changes the size</summary>
+    private Vector2i? _anchorBase;
+
     /// The skin size last pushed to the OS window, so a size the user dragged to is not
     /// snapped back on every unrelated descriptor update.
     private Vector2i? _appliedSize;
@@ -202,10 +205,11 @@ public sealed partial class ControlWindow : InterfaceControl {
                 var anchorTo = control.AnchorPosition;
 
                 // Defaults to anchoring relative to the DMF-defined size
+                var baseSize = _anchorBase ?? (Vector2i)Size.Vector;
                 if (anchorTo.X == 0)
-                    anchorTo.X = Size.X;
+                    anchorTo.X = baseSize.X;
                 if (anchorTo.Y == 0)
-                    anchorTo.Y = Size.Y;
+                    anchorTo.Y = baseSize.Y;
 
                 var offset1X = elementPos.X - (anchorTo.X * anchor1.Value.X / 100f);
                 var offset1Y = elementPos.Y - (anchorTo.Y * anchor1.Value.Y / 100f);
@@ -469,11 +473,21 @@ public sealed partial class ControlWindow : InterfaceControl {
         switch (property) {
             case "size":
                 var size = new DMFPropertySize(value);
+                // MISC-49: the controls' pos and size stay measured from the size they were made for
+                if (manualWinset && _anchorBase == null && Size is { X: > 0, Y: > 0 })
+                    _anchorBase = (Vector2i)Size.Vector;
                 ControlDescriptor.Size = size;
                 UpdateAnchors();
 
                 if (_myWindow.osWindow == null && _myWindow.clydeWindow == null)
                     UIElement.SetSize = size.Vector;
+
+                // MISC-49: BYOND resizes the main window too
+                if (manualWinset && _myWindow.clydeWindow != null && size is { X: > 0, Y: > 0 }) {
+                    var mainSize = (Vector2i)size.Vector;
+                    _appliedSize = mainSize;
+                    _myWindow.clydeWindow.Size = mainSize;
+                }
 
                 if (_myWindow.osWindow is {ClydeWindow: not null}) {
                     // The window's contents take the new size too. Before, only the OS window grew: the contents
