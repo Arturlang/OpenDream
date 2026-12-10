@@ -7875,6 +7875,70 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
 FRESH_CLIENT = {"mapzoom"}
 
 
+def run_soundstarve(case, golden):
+    """TG-24 (/tg/ sound in space and muting not as BYOND). /tg/ keeps many sounds playing that are not heard:
+    looping sound tokens out of range (SOUND_MUTE, each on its own numbered channel) and, in space, every sound at
+    volume 0. OD gave each an OpenAL source and, past 224, dropped every new sound (Bubberstation release session:
+    8500 dropped from 22:43 on). FMOD (BYOND) gives its voices to the sounds that are heard. scenes/soundstarve:
+    230 looping silent sounds (muted, then volume 0 with x/z and environment 22), then a loud sound: it must play;
+    then SOUND_UPDATE to volume 50 on channel 200 (with the file), 201 (no file) and 228 (with the file): each must
+    play at gain 0.5. The probe log "sounds" (test clients are silent)."""
+    p = Probe("odprobe")
+    odh("scene", case, 320, 320, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        if p.send("sounds", "clear")["listener"].get("master_volume") != 0:
+            return [f"{case}: the client is not silent (audio.mastervolume): not run"]
+
+        def wait_log(test, secs=8):
+            end = time.time() + secs
+            while True:
+                log = p.send("sounds")
+                if test(log["sounds"]) or time.time() > end:
+                    return log
+                time.sleep(0.1)
+
+        def last_play(sounds, ch):
+            rows = [s for s in sounds if s["channel"] == ch and s["kind"] == "play"]
+            return rows[-1] if rows else None
+
+        for kind in ("mute", "zero"):
+            p.command(f"fill 230 {kind}")
+            wait_log(lambda s: sum(1 for x in s if x["kind"] == "play" and x["channel"] <= 230) >= 230)
+            p.command("loud")
+            log = wait_log(lambda s: last_play(s, 900) is not None)
+            loud = last_play(log["sounds"], 900)
+            gain = ((loud or {}).get("al") or {}).get("gain")
+            if not loud or loud["mode"] == "no_voice" or not gain:
+                fails.append(f"{case} {kind}: the loud sound after 230 silent ones: mode {loud and loud['mode']}, "
+                             f"gain {gain} (want it played)")
+            p.command("unmute 200")
+            p.command("unmutebare 201")
+            p.command("unmute 228")
+            time.sleep(0.3)  # the updates come in the next server tick; no log row marks the end of all three
+            log = wait_log(lambda s: all(last_play(s, c) and (last_play(s, c).get("al") or {}).get("gain")
+                                         for c in (200, 201, 228)), 3)
+            for ch in (200, 201, 228):
+                row = last_play(log["sounds"], ch)
+                g = ((row or {}).get("al") or {}).get("gain")
+                alive = bool(row and row.get("alive"))
+                if not alive or g is None or abs(g - 0.5) > 0.01:
+                    fails.append(f"{case} {kind}: channel {ch} after SOUND_UPDATE volume 50: alive {alive}, gain {g} "
+                                 f"(mode {row and row['mode']})")
+            print(f"  {case} {kind}: loud {loud and loud['mode']} gain {gain}; live {log.get('live_sources')} "
+                  f"virtual {log.get('virtual_sounds')}")
+            p.command("stopall")
+            time.sleep(0.3)  # the stop reaches the client in the next tick; sources free a frame or two later
+            p.send("sounds", "clear")
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    return fails
+
+
+CASES["soundstarve"] = run_soundstarve
+
+
 def run_movestate(case, golden):
     """TG-15 (Bubberstation drake borg: no walk animation). scenes/movestate: a mob with a body state and an overlay
     state, each with a movement version (movement = 1), steps each 0.6 s (0.2 s glide); an obj of a DMI whose

@@ -21,6 +21,16 @@ public sealed class DreamSoundChannel(AudioSystem audioSystem, (EntityUid Entity
     /// <summary>The file's sample rate, for sound.frequency in Hz</summary>
     public int SampleRate;
 
+    /// <summary>The file and its format: a sound that gives up its source can start again from them</summary>
+    public OpenDreamClient.Resources.ResourceTypes.ResourceSound? Resource;
+    public MsgSound.FormatType Format;
+
+    /// <summary>Length of the file in seconds</summary>
+    public float Length;
+
+    /// <summary>The settings now, without a read of the source</summary>
+    public SoundData Data => _soundData;
+
     /// <summary>A SOUND_UPDATE: keep its settings for SoundQuery()</summary>
     public void Update(SoundData data) {
         _soundData.Volume = data.Volume;

@@ -109,4 +109,25 @@ public sealed class SoundSettingsTests {
 
         Assert.That(SoundSettings.ReadSampleRate(new byte[10]), Is.EqualTo(0));
     }
+
+    /// <summary>TG-24: sources go to the sounds heard; muted, paused and volume 0 ones are not heard</summary>
+    [Test]
+    public void AudibilityOfMutedAndFarSounds() {
+        var d = new OpenDreamShared.Network.Messages.SoundData { Volume = 50 };
+        Assert.That(SoundSettings.Audibility(d), Is.EqualTo(0.5f).Within(1e-5));
+        d.Status = OpenDreamShared.Network.Messages.SoundData.StatusMute;
+        Assert.That(SoundSettings.Audibility(d), Is.EqualTo(0f));
+        d.Status = 0;
+        d.Volume = 0;
+        Assert.That(SoundSettings.Audibility(d), Is.EqualTo(0f), "/tg/ in space: volume 0");
+        d.Volume = 100;
+        d.OffsetPosition = new Vector3(8, 0, 0);
+        d.Falloff = 2;
+        Assert.That(SoundSettings.Audibility(d), Is.EqualTo(0.25f).Within(1e-5), "past falloff: falloff / distance");
+
+        var update = new OpenDreamShared.Network.Messages.SoundData { Volume = 30, Status = 0 };
+        var merged = SoundSettings.MergeUpdate(d, update);
+        Assert.That(merged.Volume, Is.EqualTo(30));
+        Assert.That(merged.OffsetPosition, Is.EqualTo(d.OffsetPosition), "no x/y/z in the update: kept");
+    }
 }

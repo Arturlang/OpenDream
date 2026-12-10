@@ -94,6 +94,8 @@ public sealed partial class DreamSoundEngine {
 
         return new Dictionary<string, object?> {
             ["ms"] = (float)_logClock.Elapsed.TotalMilliseconds,
+            ["live_sources"] = LiveSources(),
+            ["virtual_sounds"] = _virtual.Count,
             ["listener"] = new Dictionary<string, object?> {
                 ["x"] = listener.Position.X, ["y"] = listener.Position.Y, ["z"] = listener.Position.Z,
                 ["hrtf"] = listener.Hrtf, ["distance_model"] = listener.DistanceModel,
