@@ -1,0 +1,3 @@
+// Shuttle grids, SHUTTLE-10 (OD only): lines, projectiles, throws and walk_to across a flying ship's hull. See scene.dm.
+#include "skin.dmf"
+#include "scene.dm"
