@@ -1803,7 +1803,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 "menus" => string.Join(';', Menus.Keys),
                 "macros" => string.Join(';', MacroSets.Keys),
                 "url" => _netManager.ServerChannel?.RemoteEndPoint.ToString() ?? string.Empty, // TODO: Port should be 0 "if connected to a local .dmb file"
-                "dpi" => (_clyde.DefaultWindowScale.X.ToString(CultureInfo.InvariantCulture)),
+                // The scale pages get as devicePixelRatio: the UI scale (display scale, or the display.uiScale cvar)
+                "dpi" => _uiManager.RootControl.UIScale.ToString(CultureInfo.InvariantCulture),
                 _ => null
             };
 
