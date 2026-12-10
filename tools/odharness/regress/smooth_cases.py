@@ -5,7 +5,8 @@ smoothrot: scenes/smoothrot, 3 screen pixels for each map pixel. Frame dumps wit
     4x4 samples a pixel), and from it
       steps: pixels more than half off the ideal (a stair-step of the edge shows as a run of these),
       band:  pixels between 0.1 and 0.9 for each screen pixel of the outline (width of the edge blend in pixels).
-    The ship (3x2 white tiles at 30 degrees): seam pixels (inside the hull by 2 px or more, not white) and its outline.
+    The ship (3x2 white tiles at 30 degrees): seam pixels (inside the hull by 2 px or more, not white) and its outline
+    (steps and band as for the squares).
     Option on: untransformed squares as with the option off; outline and blur as with it off.
 Numbers of each run: out/smoothrot/metrics.txt; pictures out/smoothrot/{off,on}_{sprites,ship}.png.
 """
@@ -220,6 +221,10 @@ def run_smoothrot(case, golden, odh, Probe, ProbeError):
     for state in ("on", "off"):
         if m[state].get("ship", {}).get("seams", 1) != 0:
             fails.append(f"{case}: ship at 30 degrees, option {state}: {m[state].get('ship')}")
+    # The hull is smooth too: ship tiles fade on their sides with no ship tile next to them (off: nearest, 956 steps)
+    ship = on.get("ship", {})
+    if ship.get("steps", 999) > 5 or not 0.3 <= ship.get("band", 0) <= 1.5:
+        fails.append(f"{case}: ship hull with the option on: {ship}; off: {off.get('ship')}")
     # Untransformed squares: as with the option off
     for name in ("sq0", "sq0p"):
         cx, cy = on[name]["centre"] if on[name] else (0, 0)

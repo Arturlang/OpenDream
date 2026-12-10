@@ -1587,7 +1587,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     public ShaderInstance GetBlendAndColorShader(RendererMetaData iconMetaData, bool ignoreColor = false, bool useOverlayMode = false,
-        PixelArtMode pixelArt = PixelArtMode.None) {
+        PixelArt pixelArt = default) {
         BlendMode blendMode = useOverlayMode ? BlendMode.Overlay : iconMetaData.BlendMode;
         // BLEND_INSET_OVERLAY works in a keep-together group; elsewhere it is BLEND_OVERLAY
         if (blendMode == BlendMode.InsertOverlay && _keepTogetherDepth == 0)
@@ -1636,7 +1636,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         blendAndColor.SetParameter("offsetVector", colorMatrix.GetOffsetVector());
         blendAndColor.SetParameter("isPlaneMaster", premultipliedSource);
         blendAndColor.SetParameter("premultAlpha", premultAlpha);
-        if (pixelArt != PixelArtMode.None)
+        if (pixelArt.On)
             blendAndColor.SetParameter("pixelArtPremult", premultipliedSource);
         return blendAndColor;
     }
@@ -1723,7 +1723,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // PIXEL_SCALE keeps the nearest sampling, so pixels stay sharp.
         // Smooth rotations (option): the pixel-art filter reads the bilinear copy too.
         var pixelArt = PixelArtFor(iconMetaData, gridPixels);
-        if (pixelArt != PixelArtMode.None ||
+        if (pixelArt.On ||
             ((IsScalingOrRotating(iconMetaData.TransformToApply) || HasSubPixelTranslation(iconMetaData.TransformToApply)) &&
             (iconMetaData.AppearanceFlags & AppearanceFlags.PixelScale) == 0)) {
             frame = iconMetaData.FrameIsShared && !keepTogether && iconMetaData.Maptext == null
@@ -3005,6 +3005,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     /// <summary>The tiles of a grid on another level's map (a shuttle), in rows, and its frame</summary>
     private sealed class GridFootprint {
+        public EntityUid Uid;
         public Matrix3x2 ToView;
         public Matrix3x2 FromView;
         public readonly HashSet<Vector2i> Tiles = new();
@@ -3115,6 +3116,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             _footprints.Add(new GridFootprint());
 
         var footprint = _footprints[_footprintCount++];
+        footprint.Uid = uid;
         footprint.ToView = toView;
         footprint.FromView = fromView;
         footprint.Tiles.Clear();
