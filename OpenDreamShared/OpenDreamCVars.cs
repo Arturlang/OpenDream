@@ -49,6 +49,10 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> DmiAtlas =
         CVarDef.Create("opendream.dmi_atlas", true, CVar.CLIENTONLY);
 
+    /// <summary>Client: draw each area's appearance on its turfs (TG-47, TG-51). Off: no area drawn (as before). For tests.</summary>
+    public static readonly CVarDef<bool> DrawAreas =
+        CVarDef.Create("opendream.draw_areas", true, CVar.CLIENTONLY);
+
     /// <summary>Client: the folder (in user data, under OpenDream) of the disk cache of resource files. For tests.</summary>
     public static readonly CVarDef<string> RscCacheFolder =
         CVarDef.Create("opendream.rsc_cache", "RscCache", CVar.CLIENTONLY);

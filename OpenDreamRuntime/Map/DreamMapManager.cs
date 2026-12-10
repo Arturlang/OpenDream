@@ -205,6 +205,19 @@ public sealed partial class DreamMapManager : IDreamMapManager {
     public void SetAreaAppearance(DreamObjectArea area, MutableAppearance appearance) {
         appearance.AppearanceFlags |= AppearanceFlags.ResetColor | AppearanceFlags.ResetAlpha | AppearanceFlags.ResetTransform;
         area.Appearance  = _appearanceSystem.AddAppearance(appearance);
+        AreaSystem?.AppearanceChanged(area);
+    }
+
+    public void TileAreaChanged(DreamObjectTurf turf) {
+        AreaSystem?.TileChanged(turf);
+    }
+
+    private ServerAreaSystem? AreaSystem {
+        get {
+            if (field is null)
+                _entitySystemManager.TryGetEntitySystem(out field);
+            return field;
+        }
     }
 
     public bool TryGetCellAt(Vector2i pos, int z, [NotNullWhen(true)] out Cell? cell) {
@@ -575,6 +588,7 @@ public interface IDreamMapManager {
     public void SetTurfAppearance(DreamObjectTurf turf, ImmutableAppearance appearance);
     public void SetTurfAppearance(DreamObjectTurf turf, MutableAppearance appearance);
     public void SetAreaAppearance(DreamObjectArea area, MutableAppearance appearance);
+    public void TileAreaChanged(DreamObjectTurf turf);
     public bool TryGetCellAt(Vector2i pos, int z, [NotNullWhen(true)] out Cell? cell);
     public bool TryGetTurfAt(Vector2i pos, int z, [NotNullWhen(true)] out DreamObjectTurf? turf);
     public DreamList CreateTurfsBlock(int startX, int startY, int startZ, int endX, int endY, int endZ);

@@ -28,6 +28,9 @@ public sealed class DreamObjectArea : DreamObjectAtom {
     }
 
     public ImmutableAppearance Appearance;
+
+    /// <summary>Its number for the clients (ServerAreaSystem); 0 until a client needs it</summary>
+    public int AreaId;
     public readonly HashSet<DreamObjectTurf> Turfs;
 
     private readonly AreaContentsList _contents;

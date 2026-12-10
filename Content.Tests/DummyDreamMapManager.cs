@@ -68,6 +68,8 @@ public sealed partial class DummyDreamMapManager : IDreamMapManager {
 
     public void SetAreaAppearance(DreamObjectArea area, MutableAppearance appearance) { }
 
+    public void TileAreaChanged(DreamObjectTurf turf) { }
+
     public bool TryGetCellAt(Vector2i pos, int z, [NotNullWhen(true)] out IDreamMapManager.Cell? cell) {
         if (pos.X < 1 || pos.X > Size.X || pos.Y < 1 || pos.Y > Size.Y || z < 1 || z > Levels) {
             cell = null;

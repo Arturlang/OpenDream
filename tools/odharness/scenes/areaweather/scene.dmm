@@ -1,0 +1,30 @@
+"a" = (/turf/floor,/area/under)
+"b" = (/turf/hole,/area/under)
+"c" = (/turf/floor,/area/storm)
+"d" = (/obj/crate,/turf/floor,/area/storm)
+"e" = (/turf/floor,/area/above)
+"f" = (/obj/crate,/turf/floor,/area/above)
+"g" = (/turf/open,/area/above)
+
+(1,1,1) = {"
+abaccceee
+abacccege
+abaccceee
+abaccceee
+abacccefe
+abacccfee
+abadcceee
+abacccefe
+abacccfee
+"}
+(1,1,2) = {"
+ccccccccc
+ccccccccc
+ccccccccc
+ccccccccc
+ccccccccc
+ccccccccc
+ccccccccc
+ccccccccc
+ccccccccc
+"}

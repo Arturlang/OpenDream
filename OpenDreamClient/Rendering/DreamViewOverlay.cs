@@ -99,6 +99,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private readonly ClientAppearanceSystem _appearanceSystem;
     private readonly ClientScreenOverlaySystem _screenOverlaySystem;
     private readonly ClientImagesSystem _imagesSystem;
+    private readonly ClientAreaSystem _areaSystem;
     private readonly DMISpriteSystem _spriteSystem;
     private readonly AtomGlideSystem _atomGlideSystem;
     private readonly DreamLevelSystem _levelSystem;
@@ -165,6 +166,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _appearanceSystem = _entitySystemManager.GetEntitySystem<ClientAppearanceSystem>();
         _screenOverlaySystem = _entitySystemManager.GetEntitySystem<ClientScreenOverlaySystem>();
         _imagesSystem = _entitySystemManager.GetEntitySystem<ClientImagesSystem>();
+        _areaSystem = _entitySystemManager.GetEntitySystem<ClientAreaSystem>();
         _spriteSystem = _entitySystemManager.GetEntitySystem<DMISpriteSystem>();
         _atomGlideSystem = _entitySystemManager.GetEntitySystem<AtomGlideSystem>();
         _levelSystem = _entitySystemManager.GetEntitySystem<DreamLevelSystem>();
@@ -2348,6 +2350,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     private void CollectVisibleSprites(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, sbyte seeVis, SightFlags sight, Box2 worldAABB, Box2 lookupBox, string? mapControlId) {
+        ProbeAreaSprites = 0;
         _spriteContainer.Clear();
         _sortIndex = 0;
         ClearDrawnTargetOwners();
@@ -2378,6 +2381,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             _turfSortId = TurfSortId(tileRef.X, tileRef.Y, turfIcon.Appearance?.Layer ?? 0);
             var first = _spriteContainer.Count;
             ProcessIconComponents(turfIcon, ToView(worldPos.Position) - Vector2.One, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis, turfCoords: turfCoords, flick: flick);
+            AddAreaSprites(tilePos, eyeZ, ToView(worldPos.Position) - Vector2.One, seeVis);
             TagGrid(first, gridUid, null, _viewGridRank);
         }
 
@@ -3712,9 +3716,31 @@ internal sealed partial class DreamViewOverlay : Overlay {
             ProcessIconComponents(turfIcon, (Vector2)tilePos - new Vector2(0.5f), EntityUid.Invalid, false,
                 ref tValue, _spriteContainer, seeVis, turfCoords: new Vector3(tilePos.X, tilePos.Y, z),
                 flick: _appearanceSystem.GetTurfFlick(tilePos.X, tilePos.Y, z));
+            AddAreaSprites(tilePos, z, (Vector2)tilePos - new Vector2(0.5f), seeVis);
             TagGrid(first, other.Owner, toView, rank);
         }
     }
+
+    /// <summary>
+    /// BYOND draws the area's appearance (icon, overlays) on each turf of the area, at its own plane and layer.
+    /// /tg/ weather (TG-47) and base lighting of space and fullbright areas (TG-51) are overlays on areas.
+    /// Only on the turf's own tile: not for a turf in vis_contents (BYOND, scenes/areaweather).
+    /// </summary>
+    private void AddAreaSprites(Vector2i tile, int z, Vector2 position, sbyte seeVis) {
+        if (_areaSystem.GetAreaIcon(tile.X, tile.Y, z) is not { } areaIcon || areaIcon.Appearance!.Invisibility > seeVis)
+            return;
+
+        var tValue = 0;
+        var first = _spriteContainer.Count;
+        ProcessIconComponents(areaIcon, position, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis);
+        // Clicks go to the turf: an area's sprites take none
+        for (var i = first; i < _spriteContainer.Count; i++)
+            _spriteContainer[i].MouseOpacity = MouseOpacity.Transparent;
+        ProbeAreaSprites += _spriteContainer.Count - first;
+    }
+
+    /// <summary>Sprites of areas in the last frame (test probe)</summary>
+    public static int ProbeAreaSprites;
 
     // Only mobs have a sight component
     private SightFlags SeeFlagFor(EntityUid entity) =>
