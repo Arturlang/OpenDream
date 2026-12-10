@@ -631,7 +631,7 @@ internal static class TestProbeHook {
                             ["icon_updates"] = DreamIcon.IconUpdates, ["overlay_icons_made"] = DreamIcon.OverlayIconsMade,
                             ["kt_lists"] = RendererMetaData.GroupListsMade, ["hold_keys"] = DreamViewOverlay.HoldKeysMade,
                             ["kt_draws"] = DreamViewOverlay.KeepTogetherDraws, ["maptext_draws"] = DreamViewOverlay.MaptextDraws,
-                            ["visibility_bounds"] = DMISpriteSystem.VisibilityBounds, ["place_spans"] = DreamViewOverlay.PlaceSpans, ["place_reorders"] = DreamViewOverlay.PlaceReorders,
+                            ["visibility_bounds"] = DMISpriteSystem.VisibilityBounds, ["place_spans"] = DreamViewOverlay.PlaceSpans, ["place_reorders"] = DreamViewOverlay.PlaceReorders, ["place_rows"] = DreamViewOverlay.PlaceRows, ["place_pairs"] = DreamViewOverlay.PlacePairs,
                             ["resource_callbacks"] = IoCManager.Resolve<OpenDreamClient.Resources.IDreamResourceManager>().CountUpdateCallbacks(),
                             ["view_overlays"] = CountViewOverlays(),
                             ["frames_waiting_appearance"] = FramesWaitingAppearance,
@@ -1312,7 +1312,8 @@ internal static class TestProbeHook {
                 ["transform"] = s.Transform,
                 ["color"] = s.Color,
                 ["alpha"] = s.Alpha,
-                ["sort_row"] = s.SortRow
+                ["sort_row"] = s.SortRow,
+                ["spans"] = s.Spans
             });
         }
 

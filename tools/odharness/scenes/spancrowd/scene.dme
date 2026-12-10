@@ -1,0 +1,3 @@
+// TG-40: spanning-sprite reorder work in SIDE_MAP when no rule is broken (case "spancrowd")
+#include "skin.dmf"
+#include "scene.dm"

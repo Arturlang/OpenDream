@@ -598,6 +598,39 @@ def run_sideoverlap(case, golden):
     return [f"{case}: {len(fails)} of {len(pairs)} pairs in the wrong order (BYOND: none): {fails}"] if fails else []
 
 
+def run_spancrowd(case, golden):
+    """TG-40 (/tg/: the SIDE_MAP spanning-sprite pass of TG-31 was 28-31% of the client main thread). scenes/spancrowd:
+    105 items at pixel_y -6 (places over two rows), mobs and 96x96 icons, no place rule broken. Work of the pass per
+    drawn frame from the probe status: sprites scanned (place_rows) and pairs compared (place_pairs). Old: each item
+    scanned the sprites of 5 rows of the view and compared every pair in the columns of all that overlap it."""
+    p = Probe("odprobe", timeout=20)
+    odh("scene", case, 500, 500, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        a = p.send("status")
+        p.framewatch(30)
+        b = p.send("status")
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    frames = max(1, b["frames_rendered"] - a["frames_rendered"])
+    per = {k: (b.get(k, 0) - a.get(k, 0)) / frames for k in ("place_spans", "place_reorders", "place_rows", "place_pairs")}
+    print(f"  {case}: per drawn frame ({frames}): " + ", ".join(f"{k} {v:.1f}" for k, v in per.items()))
+    fails = []
+    if per["place_spans"] < 100:
+        fails.append(f"{case}: {per['place_spans']:.0f} spanning sprites a frame, want the 105 items")
+    if per["place_reorders"] > 0:
+        fails.append(f"{case}: {per['place_reorders']:.1f} reorders a frame, want 0 (no rule is broken)")
+    if per["place_rows"] > PLACE_ROWS_MAX:
+        fails.append(f"{case}: {per['place_rows']:.0f} sprites scanned a frame, want {PLACE_ROWS_MAX} or less")
+    if per["place_pairs"] > PLACE_PAIRS_MAX:
+        fails.append(f"{case}: {per['place_pairs']:.0f} pairs compared a frame, want {PLACE_PAIRS_MAX} or less")
+    return fails
+
+
+# Old (main ccda5740): about 7900 scanned and 5600 compared a frame
+PLACE_ROWS_MAX, PLACE_PAIRS_MAX = 2000, 1000
+
+
 def run_reconnect(case, golden):
     """A client that leaves a server and joins a new one (a server restart; here odh.py scene --reuse) loads the new
     skin and draws the map. OD kept the old main window id: the skin load threw (key "Window 1") and the map
@@ -7974,7 +8007,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
-         "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
+         "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "spancrowd": run_spancrowd, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
          "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus,
          "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
          "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax, "tgnightvis": run_tgnightvis, "visinherit": run_visinherit, "visshared": run_visshared, "thermals": run_thermals, "overrideimg": run_overrideimg, "eyesight": run_eyesight, "invisimage": run_invisimage,
