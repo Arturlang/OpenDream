@@ -28,6 +28,9 @@
 /mob/verb/plainpop(s as text)
 	src << browse(page_for("plain"), "window=plain;size=[s]")
 
+/mob/verb/plainclose()
+	src << browse(null, "window=plain")
+
 // The skin window, with tgui's page in its browser
 /mob/verb/skinshow()
 	winset(src, "skinwin", "is-visible=true")
