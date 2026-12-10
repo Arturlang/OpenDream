@@ -26,6 +26,8 @@ public sealed partial class DreamObjectTree {
     public TreeEntry[] Types { get; private set; } = Array.Empty<TreeEntry>();
     public List<DreamProc> Procs { get; } = new();
     public List<string> Strings { get; private set; } = new(); //TODO: Store this somewhere else
+    /// <summary>Var and proc names of the code; BYOND has them in its string table</summary>
+    public HashSet<string> CodeNames { get; private set; } = new();
     public DreamProc? GlobalInitProc { get; private set; }
 
     public TreeEntry Root { get; private set; } = default!;
@@ -95,6 +97,20 @@ public sealed partial class DreamObjectTree {
         _entitySystemManager.TryGetEntitySystem(out _particlesSystem);
 
         Strings = json.Strings;
+
+        // BYOND keeps var and proc names in the string table: Byond_GetStrId("varname") finds them (auxmos needs it)
+        CodeNames = new();
+        foreach (var type in types) {
+            if (type.Variables != null)
+                CodeNames.UnionWith(type.Variables.Keys);
+            if (type.GlobalVariables != null)
+                CodeNames.UnionWith(type.GlobalVariables.Keys);
+        }
+
+        if (json.Procs != null) {
+            foreach (var proc in json.Procs)
+                CodeNames.Add(proc.Name);
+        }
 
         if (json.GlobalInitProc is { } initProcDef) {
             GlobalInitProc = new DMProc(0, Root, initProcDef, "<global init>", _dreamManager, _refManager, _atomManager, _dreamMapManager, _dreamDebugManager, _dreamResourceManager, this, _procScheduler, _verbSystem);
