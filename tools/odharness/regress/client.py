@@ -8566,6 +8566,7 @@ import area_cases  # noqa: E402
 CASES["areaweather"] = lambda case, golden: area_cases.run_areaweather(case, golden, odh, Probe, ProbeError)
 import windpi_cases  # noqa: E402
 CASES["windpi"] = lambda case, golden: windpi_cases.run_windpi(case, golden, odh, Probe, ProbeError)
+CASES["listresize"] = lambda case, golden: windpi_cases.run_listresize(case, golden, odh, Probe, ProbeError)
 
 
 def main(a):

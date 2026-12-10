@@ -33,6 +33,7 @@ internal sealed class ListPrompt : InputWindow {
         _itemList.ItemActivated += () => ButtonClicked("OK");
         // The list takes the keyboard, so Enter, Esc, arrows and typed letters work at once (BYOND)
         // BYOND: a 318x271 window for short and long lists alike
+        StretchHeight = true;
         SetPromptControl(_itemList, null, 302, 232, 9, 32, 158);
     }
 
