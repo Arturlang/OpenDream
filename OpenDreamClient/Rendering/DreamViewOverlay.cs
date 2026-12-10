@@ -468,6 +468,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             _appearanceSystem.ResetFilterUsageFlags();
             DreamIcon.SharedColorFrames.EndFrame();
             DreamIcon.SharedSmoothFrames.EndFrame();
+            EndFrameCaches();
         }
 
         CleanUpVisVariants();
@@ -1662,8 +1663,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
             if (maptextSize.Y == 0)
                 maptextSize.Y = 32;
 
-            var renderTarget = _renderTargetPool.Rent(maptextSize);
-
             // Maptext inherits its face, size and class styling from the map control the
             // way BYOND resolves it. Re-stating it here rather than at interface load
             // keeps it correct across a winset that swaps the skin's style out.
@@ -1672,13 +1671,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     map.MapDescriptor.FontFamily.Value, (int)map.MapDescriptor.FontSize.Value);
             }
 
-            GpuTag("maptext");
-            PerfMaptext++;
-            MaptextDraws++;
-            _mapTextRenderer.RenderToTarget(handle, renderTarget, iconMetaData.Maptext);
-            GpuTag(null);
-            _renderTargetPool.ReturnAtEndOfFrame(renderTarget);
-            iconMetaData.TextureOverride = renderTarget.Texture;
+            iconMetaData.TextureOverride = GetMaptextTexture(handle, iconMetaData.Maptext, maptextSize);
             // Text drawn into a transparent target comes out premultiplied. Without
             // this the composite applied alpha a second time, so a fading balloon
             // alert followed alpha-squared instead of alpha and did not match the
