@@ -624,6 +624,8 @@ internal static class TestProbeHook {
                             ["connects"] = Connects,
                             // Map frames drawn in full and frames that showed the last image again (since start)
                             ["frames_rendered"] = DreamViewOverlay.FramesRendered, ["frames_held"] = DreamViewOverlay.FramesHeld,
+                            // The same for second map controls (all of them)
+                            ["map_frames_rendered"] = DreamViewOverlay.MapControlFramesRendered, ["map_frames_held"] = DreamViewOverlay.MapControlFramesHeld,
                             // Draw work of map frames (since start): sprites, render target rents, bilinear copies, full renders
                             ["sprites_drawn"] = DreamViewOverlay.SpritesDrawn, ["rt_rents"] = RenderTargetPool.Rents,
                             ["smooth_passes"] = DreamViewOverlay.SmoothPasses, ["full_renders"] = DreamViewOverlay.FullRenders, ["float_order_lists"] = DreamViewOverlay.FloatOrderLists,
