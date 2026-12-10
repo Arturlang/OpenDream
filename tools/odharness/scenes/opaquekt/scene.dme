@@ -1,0 +1,3 @@
+// KEEP_TOGETHER screen object with mouse_opacity 2 (TG-33)
+#include "skin.dmf"
+#include "scene.dm"
