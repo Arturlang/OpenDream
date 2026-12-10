@@ -4,6 +4,13 @@ Everything runs from this folder with `python -I odh.py <command>`; `python -I o
 commands. State (PIDs, logs) lives in `state.json`, output (logs, screenshots, traces) in `out/`.
 Both are git-ignored.
 
+Client config: every OD client the harness starts as a test (scene clients, a client with the test probe cvar,
+perf load clients, parity live clients) gets engine env `ROBUST_CONFIG_FILE` = a new, empty
+`out/client_config_test_s<slot>_<log>.toml`, so it runs at the defaults and never reads or writes the user's
+`client_config.toml`. A case that sets `ROBUST_CONFIG_FILE` itself (odmenu, perfdisplay) keeps its own file. The
+user's own session (`play.cmd`, `odh.py play` / `od-client` with no `opendream.test_probe_dir` cvar) keeps the
+user's config. `harness_check.py userconfig` checks it.
+
 ## Setup
 
 - Windows, Python 3, PowerShell 7 (`pwsh`), BYOND installed (`BYOND_BIN` overrides
