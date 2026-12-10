@@ -81,8 +81,23 @@ internal sealed partial class DreamViewOverlay {
             GridToView == o.GridToView && Moving == o.Moving && Sources == o.Sources && SameFilters(Filters, o.Filters);
     }
 
-    private List<SpriteKey> _drawnKeys = new();
-    private List<SpriteKey> _frameKeys = new();
+    /// <summary>
+    /// Keys in an array, written in place: a List of these big structs copied each key twice on add and on compare
+    /// (TG-43: 12% of the /tg/ main thread at a multi-z hole, 3200 sprites). Entries past Count are old, not cleared.
+    /// </summary>
+    private sealed class KeyBuffer {
+        public SpriteKey[] Items = new SpriteKey[256];
+        public int Count;
+
+        public ref SpriteKey Add() {
+            if (Count == Items.Length)
+                Array.Resize(ref Items, Count * 2);
+            return ref Items[Count++];
+        }
+    }
+
+    private KeyBuffer _drawnKeys = new();
+    private KeyBuffer _frameKeys = new();
     private ViewKey? _drawnView;
     private TimeSpan _lastFullDraw;
 
@@ -107,7 +122,7 @@ internal sealed partial class DreamViewOverlay {
             ScreenOverlayEnabled, _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugPlane),
             _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugPlaneAlpha), IconSize, _worldFromView);
 
-        _frameKeys.Clear();
+        _frameKeys.Count = 0;
         // The probe's framewatch and screen read the sprites as drawn: those frames are drawn
         var holdable = !ProbeSnapshotRequested && ProbeWatchFramesLeft == 0 && _baseRenderTarget != null &&
                        _baseRenderTarget.Size == viewportSize * MapScale &&_gameTiming.RealTime - _lastFullDraw < MaxHold;
@@ -160,7 +175,7 @@ internal sealed partial class DreamViewOverlay {
             _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugPlane),
             _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugPlaneAlpha), IconSize, Matrix3x2.Identity);
 
-        _frameKeys.Clear();
+        _frameKeys.Count = 0;
         var holdable = sameSize && ProbeMapControlRequest == null && _gameTiming.RealTime - state.LastFullDraw < MaxHold;
         if (!NothingMovesByItself()) {
             state.DrawnView = null;
@@ -224,10 +239,10 @@ internal sealed partial class DreamViewOverlay {
             why = $"count {_drawnKeys.Count}->{_frameKeys.Count}";
         } else {
             var i = 0;
-            while (i < _frameKeys.Count && _frameKeys[i].Same(_drawnKeys[i]))
+            while (i < _frameKeys.Count && _frameKeys.Items[i].Same(in _drawnKeys.Items[i]))
                 i++;
-            var a = _drawnKeys[i];
-            var b = _frameKeys[i];
+            var a = _drawnKeys.Items[i];
+            var b = _frameKeys.Items[i];
             var field = !ReferenceEquals(a.Icon, b.Icon) ? "icon" : !ReferenceEquals(a.Appearance, b.Appearance) ? "look"
                 : a.Frame != b.Frame ? "frame" : a.Position != b.Position ? "pos" : a.Plane != b.Plane ? "plane"
                 : !a.Layer.Equals(b.Layer) ? "layer" : a.Color != b.Color ? "color" : !a.Alpha.Equals(b.Alpha) ? "alpha"
@@ -256,12 +271,14 @@ internal sealed partial class DreamViewOverlay {
 
     private bool SameKeys() => SameKeys(_frameKeys, _drawnKeys);
 
-    private static bool SameKeys(List<SpriteKey> a, List<SpriteKey> b) {
+    private static bool SameKeys(KeyBuffer a, KeyBuffer b) {
         if (a.Count != b.Count)
             return false;
 
+        var x = a.Items;
+        var y = b.Items;
         for (var i = 0; i < a.Count; i++) {
-            if (!a[i].Same(b[i]))
+            if (!x[i].Same(in y[i]))
                 return false;
         }
 
@@ -272,38 +289,39 @@ internal sealed partial class DreamViewOverlay {
     private bool AddKey(RendererMetaData sprite, bool groupMember) {
         HoldKeysMade++;
         var icon = sprite.MainIcon;
-        _frameKeys.Add(new SpriteKey {
-            Icon = icon,
-            Appearance = icon?.Appearance,
-            Dmi = icon?.DMI,
-            TextureOverride = sprite.TextureOverride,
-            Frame = icon?.AnimationFrame ?? 0,
-            IconState = icon?.IconState,
-            Dir = icon?.Direction ?? default,
-            Position = sprite.Position,
-            Plane = sprite.Plane,
-            Layer = sprite.Layer,
-            IsScreen = sprite.IsScreen,
-            NoFilters = sprite.NoFilters,
-            Background = sprite.IsBackgroundLayer,
-            GroupMember = groupMember,
-            Color = sprite.ColorToApply,
-            Matrix = sprite.ColorMatrixToApply,
-            Alpha = sprite.AlphaToApply,
-            Transform = sprite.TransformToApply,
-            GridToView = sprite.GridToView,
-            RenderSource = sprite.RenderSource,
-            RenderTarget = sprite.RenderTarget,
-            Maptext = sprite.Maptext,
-            MaptextSize = sprite.MaptextSize,
-            Flags = sprite.AppearanceFlags,
-            Blend = sprite.BlendMode,
-            MouseOpacity = sprite.MouseOpacity,
-            ClickUid = sprite.ClickUid,
-            RepeatX = sprite.RepeatX,
-            RepeatY = sprite.RepeatY,
-            Moving = icon?.ShowsMovementState ?? false
-        });
+        ref var key = ref _frameKeys.Add();
+        key.Icon = icon;
+        key.Appearance = icon?.Appearance;
+        key.Dmi = icon?.DMI;
+        key.TextureOverride = sprite.TextureOverride;
+        key.Frame = icon?.AnimationFrame ?? 0;
+        key.IconState = icon?.IconState;
+        key.Dir = icon?.Direction ?? default;
+        key.Position = sprite.Position;
+        key.Plane = sprite.Plane;
+        key.Layer = sprite.Layer;
+        key.IsScreen = sprite.IsScreen;
+        key.NoFilters = sprite.NoFilters;
+        key.Background = sprite.IsBackgroundLayer;
+        key.GroupMember = groupMember;
+        key.Color = sprite.ColorToApply;
+        key.Matrix = sprite.ColorMatrixToApply;
+        key.Alpha = sprite.AlphaToApply;
+        key.Transform = sprite.TransformToApply;
+        key.GridToView = sprite.GridToView;
+        key.RenderSource = sprite.RenderSource;
+        key.RenderTarget = sprite.RenderTarget;
+        key.Maptext = sprite.Maptext;
+        key.MaptextSize = sprite.MaptextSize;
+        key.Flags = sprite.AppearanceFlags;
+        key.Blend = sprite.BlendMode;
+        key.MouseOpacity = sprite.MouseOpacity;
+        key.ClickUid = sprite.ClickUid;
+        key.RepeatX = sprite.RepeatX;
+        key.RepeatY = sprite.RepeatY;
+        key.Moving = icon?.ShowsMovementState ?? false;
+        key.Sources = 0;
+        key.Filters = null;
 
         return sprite.Particles == null && sprite.Flick == null;
     }
