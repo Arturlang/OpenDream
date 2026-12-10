@@ -484,7 +484,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _clearRenderTargets.Clear();
         _foreignSourceThisFrame = false;
 
-        _renderTargetPool.HandleEndOfFrame();
+        _renderTargetPool.HandleEndOfFrame(_gameTiming.RealTime);
 
         //RendererMetaData objects get reused instead of garbage collected
         ReturnMetaData();

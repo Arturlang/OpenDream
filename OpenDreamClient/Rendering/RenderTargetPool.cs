@@ -10,12 +10,14 @@ public sealed class RenderTargetPool(IClyde clyde) {
     private readonly HashSet<IRenderTexture> _filteredSet = new();
     private readonly Stack<IRenderTexture> _renderTargetsToReturn = new();
 
-    // Pooled targets of a size nobody has rented for this many frames get freed, or every size ever rented
-    // (maptext, filters, keep-together groups) would hold its VRAM for the rest of the session
-    private const int IdleFramesBeforeFree = 600;
-    private readonly Dictionary<Vector2i, int> _lastRented = new();
-    private readonly Dictionary<Vector2i, int> _lastRentedFiltered = new();
+    // Pooled targets of a size nobody has rented for this long get freed, or every size ever rented
+    // (maptext, filters, keep-together groups) would hold its VRAM for the rest of the session. Time, not frames:
+    // a held map is drawn once a second, hundreds of frames apart when the frame rate is high (TG-42).
+    private static readonly TimeSpan IdleBeforeFree = TimeSpan.FromSeconds(10);
+    private readonly Dictionary<Vector2i, TimeSpan> _lastRented = new();
+    private readonly Dictionary<Vector2i, TimeSpan> _lastRentedFiltered = new();
     private int _frame;
+    private TimeSpan _now;
 
     /// <summary>Targets rented since start (test probe)</summary>
     public static long Rents;
@@ -23,7 +25,7 @@ public sealed class RenderTargetPool(IClyde clyde) {
     public IRenderTexture Rent(Vector2i size) {
         IRenderTexture result;
         Rents++;
-        _lastRented[size] = _frame;
+        _lastRented[size] = _now;
 
         if (!_renderTargets.TryGetValue(size, out var listResult)) {
             result = clyde.CreateRenderTarget(size, new(RenderTargetColorFormat.Rgba8));
@@ -44,7 +46,7 @@ public sealed class RenderTargetPool(IClyde clyde) {
     public IRenderTexture RentFiltered(Vector2i size) {
         IRenderTexture result;
         Rents++;
-        _lastRentedFiltered[size] = _frame;
+        _lastRentedFiltered[size] = _now;
 
         if (_filteredRenderTargets.TryGetValue(size, out var listResult) && listResult.Count > 0) {
             result = listResult.Pop();
@@ -72,21 +74,22 @@ public sealed class RenderTargetPool(IClyde clyde) {
     }
 
     [Access(typeof(DreamViewOverlay))]
-    public void HandleEndOfFrame() {
+    public void HandleEndOfFrame(TimeSpan now) {
         //some render targets need to be kept until the end of the render cycle, so return them here.
         while (_renderTargetsToReturn.TryPop(out var toReturn))
             Return(toReturn);
 
+        _now = now;
         if (++_frame % 60 == 0) {
             FreeIdle(_renderTargets, _lastRented);
             FreeIdle(_filteredRenderTargets, _lastRentedFiltered);
         }
     }
 
-    private void FreeIdle(Dictionary<Vector2i, List<IRenderTexture>> store, Dictionary<Vector2i, int> lastRented) {
+    private void FreeIdle(Dictionary<Vector2i, List<IRenderTexture>> store, Dictionary<Vector2i, TimeSpan> lastRented) {
         List<Vector2i>? idle = null;
-        foreach (var (size, lastFrame) in lastRented) {
-            if (_frame - lastFrame > IdleFramesBeforeFree)
+        foreach (var (size, last) in lastRented) {
+            if (_now - last > IdleBeforeFree)
                 (idle ??= new()).Add(size);
         }
 
