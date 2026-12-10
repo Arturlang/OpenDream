@@ -145,6 +145,10 @@ namespace OpenDreamRuntime {
         }
 
         public override void Update(ModUpdateLevel level, FrameEventArgs frameEventArgs) {
+            // Verbs and clicks run in the engine's tick, before PostEngine: the tick starts here for them (TG-44)
+            if (level == ModUpdateLevel.PreEngine)
+                _dreamManager.BeginTick();
+
             if (level == ModUpdateLevel.PostEngine) {
                 if (_testStartFile != null && !_dreamManager.Initialized && File.Exists(_testStartFile)) {
                     _testStartFile = null;

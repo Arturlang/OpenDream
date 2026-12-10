@@ -32,7 +32,16 @@ public sealed partial class DreamObjectWorld : DreamObject {
                 _tickUsageRate = tickRate;
             }
 
-            return (float)((System.Diagnostics.Stopwatch.GetTimestamp() - DreamManager.CurrentTickStart) * _tickUsageScale);
+            var now = System.Diagnostics.Stopwatch.GetTimestamp();
+            var start = DreamManager.CurrentTickStart;
+            // Between ticks (input read before the next tick): count from when the next tick was due, not from
+            // the start of the last one, so player input does not read a full tick.
+            if (DreamManager.LastTickEnd != 0) {
+                var due = start + (long)(100 / _tickUsageScale);
+                start = Math.Min(now, Math.Max(DreamManager.LastTickEnd, due));
+            }
+
+            return (float)((now - start) * _tickUsageScale);
         }
     }
 
