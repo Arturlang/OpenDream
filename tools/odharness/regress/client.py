@@ -575,7 +575,7 @@ def run_sideoverlap(case, golden):
              ("table 3,3", "item 3,2"), ("table 4,2", "item 4,3"), ("table 5,2", "item 4,3"),
              ("table 5,3", "item 4,3"), ("fire 7,2", "door 7,2"), ("fire 7,3", "door 7,2"),
              ("fire 9,2", "door 9,2"), ("fire 9,3", "door 9,2"), ("fire 1,6", "door 1,6"), ("fire 2,6", "door 1,6"),
-             ("fire 7,6", "table 7,7"), ("fire 8,6", "table 8,7")]
+             ("fire 7,6", "table 7,7"), ("fire 8,6", "table 8,7"), ("mount 9,6", "mob 9,6")]
     fails = []
     for first, second in pairs:
         if first not in order or second not in order:
