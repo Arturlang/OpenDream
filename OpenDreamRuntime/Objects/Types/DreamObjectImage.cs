@@ -343,6 +343,12 @@ public sealed class DreamObjectImage : DreamObject {
     /// </summary>
     public ImmutableAppearance? Appearance => SpriteComponent?.Appearance ?? _entitylessAppearance;
 
+    /// <summary>A mutable_appearance used as an appearance: texts in its overlays and underlays become appearances</summary>
+    public void MaterializeOverlayTexts() {
+        (_overlays as DreamMutableAppearanceList)?.MaterializeText();
+        (_underlays as DreamMutableAppearanceList)?.MaterializeText();
+    }
+
     public void SetEntitylessAppearance(ImmutableAppearance appearance) {
         _entitylessAppearance = appearance;
     }
@@ -462,6 +468,30 @@ public sealed class DreamMutableAppearanceList(DreamObjectDefinition listDef, Dr
         }
 
         RebuildAppearanceList();
+    }
+
+    /// <summary>
+    /// BYOND 516: a text in a mutable_appearance's overlays stays text until the mutable_appearance is used as an
+    /// appearance; then the list holds the appearance made from it. tg reads appearance.overlays after
+    /// new_appearance.appearance = appearance (build_planeed_apperance_queue).
+    /// </summary>
+    public void MaterializeText() {
+        if (owner.MutableAppearance == null)
+            return;
+
+        var index = 0;
+        foreach (var value in new List<DreamValue>(EnumerateValues())) {
+            index++;
+            if (!value.TryGetValueAsString(out _))
+                continue;
+
+            var overlay = DreamOverlaysList.CreateOverlayAppearance(AtomManager, value, owner.MutableAppearance.Icon);
+            if (overlay == null)
+                continue;
+
+            // The list keeps the appearance: it does not go back to the pool
+            base.SetValue(new DreamValue(index), new DreamValue(overlay));
+        }
     }
 
     private void RebuildAppearanceList() {
