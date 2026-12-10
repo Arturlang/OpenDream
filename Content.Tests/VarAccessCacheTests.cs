@@ -34,12 +34,16 @@ public sealed class VarAccessCacheTests {
         throw new DirectoryNotFoundException("OpenDreamRuntime source not found");
     }
 
+    // The bodies of TryGetVar and SetVar: from the signature to the next method at the same indent
+    private static readonly Regex MethodBody =
+        new(@"(bool TryGetVar|void SetVar)\(string varName[^)]*\) \{(.*?)\n    \}", RegexOptions.Singleline);
+
+    private static readonly Regex CaseName = new(@"(case|==) ""([A-Za-z0-9_]+)""");
+
     private static string[] SwitchNames(string source) {
-        // The bodies of TryGetVar and SetVar: from the signature to the next method at the same indent
         var names = new System.Collections.Generic.List<string>();
-        foreach (Match method in Regex.Matches(source,
-                     @"(bool TryGetVar|void SetVar)\(string varName[^)]*\) \{(.*?)\n    \}", RegexOptions.Singleline)) {
-            foreach (Match name in Regex.Matches(method.Groups[2].Value, @"(case|==) ""([A-Za-z0-9_]+)"""))
+        foreach (Match method in MethodBody.Matches(source)) {
+            foreach (Match name in CaseName.Matches(method.Groups[2].Value))
                 names.Add(name.Groups[2].Value);
         }
 
