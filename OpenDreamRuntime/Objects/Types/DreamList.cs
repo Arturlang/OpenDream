@@ -1951,6 +1951,9 @@ public sealed class ClientScreenList(DreamObjectTree objectTree, ServerScreenOve
     : DreamList(objectTree.List.ObjectDefinition, 0), DreamObject.IDropsDeleted {
     private readonly List<DreamValue> _screenObjects = new();
 
+    /// <summary>The objects in the screen, in order. Read only.</summary>
+    public IReadOnlyList<DreamValue> ScreenObjects => _screenObjects;
+
     protected override void HandleDeletion() {
         Cut();
         base.HandleDeletion();

@@ -31,8 +31,15 @@
 /obj/screen
 	icon = 'icons.dmi'
 
+var/global/list/extra_holders = list()
+
 /world/New()
 	..()
+	// More turf holders than screen objects, as on /tg/ (the server walks the screen then, not the holders)
+	for(var/i in 1 to 4)
+		var/obj/holder = new
+		holder.vis_contents += locate(10 + i, 15, 1)
+		extra_holders += holder
 #ifdef NEAR
 	new /obj/crate(locate(2, 3, 1))
 	new /mob/monkey(locate(4, 3, 1))

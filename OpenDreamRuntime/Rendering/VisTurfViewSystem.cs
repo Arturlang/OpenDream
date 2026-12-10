@@ -164,17 +164,29 @@ public sealed class VisTurfViewSystem : EntitySystem {
     }
 
     /// <summary>View points on the turfs that the client's screen objects show in their vis_contents</summary>
+    private void AddWantedChunks(Dictionary<DreamObjectTurf, int> turfs) {
+        foreach (var turf in turfs.Keys) {
+            _wantedChunks.Add((turf.Z, turf.X / ChunkSize * ChunkSize + ChunkSize / 2,
+                turf.Y / ChunkSize * ChunkSize + ChunkSize / 2));
+        }
+    }
+
     private void PlaceScreenPoints(DreamConnection connection, ICommonSession session) {
         _wantedChunks.Clear();
         var screen = connection.Client?.Screen;
         if (screen != null && _holders.Count > 0) {
-            foreach (var (holder, turfs) in _holders) {
-                if (!screen.ContainsValue(new(holder)))
-                    continue;
-
-                foreach (var turf in turfs.Keys) {
-                    _wantedChunks.Add((turf.Z, turf.X / ChunkSize * ChunkSize + ChunkSize / 2,
-                        turf.Y / ChunkSize * ChunkSize + ChunkSize / 2));
+            // Walk the shorter side: /tg/ has many holders and a screen of some tens of objects
+            var screenObjects = screen.ScreenObjects;
+            if (screenObjects.Count < _holders.Count) {
+                for (int i = 0; i < screenObjects.Count; i++) {
+                    if (screenObjects[i].TryGetValueAsDreamObject<DreamObjectMovable>(out var movable) &&
+                        _holders.TryGetValue(movable, out var turfs))
+                        AddWantedChunks(turfs);
+                }
+            } else {
+                foreach (var (holder, turfs) in _holders) {
+                    if (screen.ContainsValue(new(holder)))
+                        AddWantedChunks(turfs);
                 }
             }
         }
