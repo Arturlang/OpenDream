@@ -590,7 +590,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             // z change the viewport's map is still the old one.
             EntitiesInView.Clear();
             _lookupSystem.GetEntitiesIntersecting(eyeCoords.MapId, lookupBox.Scale(1.2f), EntitiesInView, MapLookupFlags);
-            _visTurfContents.Clear();
+            ClearVisTurfContents();
             _visTurfAdded.Clear();
             _visTurfChunks.Clear();
             _visTurfArea = lookupBox.Scale(1.2f);
@@ -1494,9 +1494,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// <summary>The movables on a tile of another level (on the level's grid itself, not screen objects); one lookup per level and frame</summary>
     private List<EntityUid> VisTurfContents(EntityUid gridUid, Vector2i tile) {
         var map = _xformQuery.GetComponent(gridUid).MapID;
-        if (!_visTurfContents.TryGetValue(gridUid, out var byTile)) {
-            byTile = new();
-            _visTurfContents[gridUid] = byTile;
+        if (!_visTurfContents.TryGetValue(gridUid, out var byTile) || !_visTurfGridsLooked.Contains(gridUid)) {
+            if (byTile == null) {
+                byTile = new();
+                _visTurfContents[gridUid] = byTile;
+            }
+
+            _visTurfGridsLooked.Add(gridUid);
             AddVisTurfContents(map, gridUid, _visTurfArea, byTile);
         }
 
@@ -1529,16 +1533,46 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var pos = xform.LocalPosition; // In the grid's tiles
             var on = new Vector2i((int)MathF.Floor(pos.X + 0.5f), (int)MathF.Floor(pos.Y + 0.5f));
             if (!byTile.TryGetValue(on, out var list)) {
-                byTile[on] = list = new();
-                VisTurfListsMade++;
+                if (!_visTurfListPool.TryPop(out list)) {
+                    list = new();
+                    VisTurfListsMade++;
+                }
+
+                byTile[on] = list;
             }
 
             list.Add(entity);
         }
     }
 
-    /// <summary>Since start, for the test probe: lists of vis_contents turf contents made</summary>
+    /// <summary>
+    /// A new frame: the lists of entities by tile go back to a pool. Each frame made them new, one for each tile of
+    /// the level below in view (TG-43: a /tg/ hole, 300 lists and their arrays a frame).
+    /// </summary>
+    private void ClearVisTurfContents() {
+        _visTurfGridsLooked.Clear();
+        _visTurfGridsGone.Clear();
+        foreach (var (grid, byTile) in _visTurfContents) {
+            if (byTile.Count == 0)
+                _visTurfGridsGone.Add(grid);
+            foreach (var list in byTile.Values) {
+                list.Clear();
+                _visTurfListPool.Push(list);
+            }
+
+            byTile.Clear();
+        }
+
+        // A grid with nothing for a whole frame (gone, or no turf of it shown): its table goes
+        foreach (var grid in _visTurfGridsGone)
+            _visTurfContents.Remove(grid);
+    }
+
+    /// <summary>Since start, for the test probe: lists of vis_contents turf contents made (not from the pool)</summary>
     public static long VisTurfListsMade;
+    private readonly Stack<List<EntityUid>> _visTurfListPool = new();
+    private readonly HashSet<EntityUid> _visTurfGridsLooked = new();
+    private readonly List<EntityUid> _visTurfGridsGone = new();
 
     private static readonly List<EntityUid> NoEntities = new();
     private const int VisTurfChunk = 16;
