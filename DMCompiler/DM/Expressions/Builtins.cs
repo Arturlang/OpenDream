@@ -689,6 +689,14 @@ internal class Initial(Location location, DMExpression expr) : DMExpression(loca
         ctx.Compiler.Emit(WarningCode.BadArgument, Expression.Location, $"can't get initial value of {Expression}");
         ctx.Proc.PushNullAndError();
     }
+
+    // BYOND: initial(v) op= x and initial(v)++ change v itself. Assignment refuses initial(v) = x.
+    public override DMReference EmitReference(ExpressionContext ctx, string endLabel, ShortCircuitMode shortCircuitMode = ShortCircuitMode.KeepNull) {
+        if (Expression is LValue)
+            return Expression.EmitReference(ctx, endLabel, shortCircuitMode);
+
+        return base.EmitReference(ctx, endLabel, shortCircuitMode);
+    }
 }
 
 // call(...)(...)
