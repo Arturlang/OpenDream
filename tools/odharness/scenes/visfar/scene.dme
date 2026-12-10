@@ -1,0 +1,2 @@
+// TG-26: vis_contents of a far holder are not sent to a client that does not see the holder
+#include "scene.dm"

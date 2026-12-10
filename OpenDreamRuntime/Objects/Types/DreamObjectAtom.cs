@@ -22,6 +22,9 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
     /// </summary>
     public List<DreamVisContentsList>? VisHolders;
 
+    /// <summary>Holders that are not movables (turfs, images): for them the atom is sent to every client</summary>
+    public int VisGlobalHolders;
+
     protected string GetRTEntityDesc() {
         if (AtomManager.TryGetAppearance(this, out var appearance) && appearance.Desc != null)
             return appearance.Desc;
