@@ -808,6 +808,23 @@ internal static class TestProbeHook {
                         }
 
                         break;
+                    case "findbar": {
+                        // findbar CONTROL: the find in page bar of a browser (or browse() popup): open, matches, active
+                        Controls.ControlBrowser? findBrowser = interfaceManager.FindElementWithId(parts[2]) as Controls.ControlBrowser;
+                        if (findBrowser == null && interfaceManager is DreamInterfaceManager findManager &&
+                            findManager.TryGetBrowsePopup(parts[2], out var findPopup))
+                            findBrowser = findPopup.Browser;
+                        if (findBrowser == null) {
+                            Write(resources, root, id, Error($"no browser '{parts[2]}'"));
+                            break;
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["open"] = findBrowser.FindBarOpen, ["count"] = findBrowser.LastFindResult.Count,
+                            ["active"] = findBrowser.LastFindResult.ActiveMatch, ["final"] = findBrowser.LastFindResult.Final
+                        });
+                        break;
+                    }
                     case "jsreplies": {
                         var replies = new List<object?>();
                         while (JsReplies.TryDequeue(out var reply))

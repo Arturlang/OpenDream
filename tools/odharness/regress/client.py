@@ -5187,6 +5187,61 @@ def run_camfar(case, golden):
     return [f"{case}: want the red crate and the blue mob on the cam map (over 100 px each, every 2nd px), got {got}"]
 
 
+def run_findpage(case, golden):
+    """TG-21 (HTML windows have no Ctrl+F). scenes/findpage: browser "page" with "apple" 3 times. BYOND 516 (WebView2):
+    Ctrl+F that the page does not take opens the find bar; typing finds (1/3), Enter goes on (2/3), Shift+Enter back,
+    Esc closes it and the page has the keys again. Keys typed in the bar do not reach the page. A page that takes
+    Ctrl+F itself (preventDefault) keeps it: no bar. OD sent Ctrl+F to the page and nothing more."""
+    p = Probe("odprobe")
+    odh("scene", case, 400, 300, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+
+    def bar():
+        return p.send("findbar", "page")
+
+    def wait_bar(test, what, timeout=4):
+        end = time.time() + timeout
+        b = bar()
+        while not test(b) and time.time() < end:
+            time.sleep(0.05)
+            b = bar()
+        if not test(b):
+            fails.append(f"{case}: {what}: bar {b}")
+        return test(b)
+
+    try:
+        p.wait_ready()
+        end = time.time() + 10
+        while time.time() < end and p.focus().get("focus") != "mainwindow.page":
+            time.sleep(0.1)
+        p.js_eval("page", "keys", timeout=10)  # the page is up
+        p.send("keycombo", "F", "ctrl")
+        if not wait_bar(lambda b: b["open"], "Ctrl+F"):
+            return fails
+        keys0 = p.js_eval("page", "keys")
+        p.keys("apple")
+        if wait_bar(lambda b: b["count"] == 3 and b["active"] == 1, "typed apple, want 1/3"):
+            p.keys("{ENTER}")
+            wait_bar(lambda b: b["active"] == 2, "Enter, want 2/3")
+            p.send("keycombo", "Return", "shift")
+            wait_bar(lambda b: b["active"] == 1, "Shift+Enter, want 1/3")
+        if (keys1 := p.js_eval("page", "keys")) != keys0:
+            fails.append(f"{case}: the page got the keys typed in the bar ({keys0} -> {keys1} keydowns)")
+        p.keys("{ESC}")
+        wait_bar(lambda b: not b["open"], "Esc")
+        if (f := p.focus().get("focus")) != "mainwindow.page":
+            fails.append(f"{case}: focus after Esc {f}, want the page")
+        # The page takes Ctrl+F: its keydown answer comes back before the script's, so the bar would be open by then
+        p.js_eval("page", "block = true")
+        p.send("keycombo", "F", "ctrl")
+        p.js_eval("page", "keys")
+        if bar()["open"]:
+            fails.append(f"{case}: the page took Ctrl+F (preventDefault), but the find bar opened")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def run_browserclear(case, golden):
     """TG-1 (/tg/ escape menu not see-through). scenes/browserclear: floor #C83C14 under three browser controls.
     "menu" has inner-background-color transparent (as tg's mapwindow.escape_menu): its page's top half is
@@ -7705,7 +7760,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "dblclick": run_dblclick,
          "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload,
-         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "rays": run_rays, "raysanim": run_raysanim,
+         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
