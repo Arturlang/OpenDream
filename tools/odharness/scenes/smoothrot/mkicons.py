@@ -14,6 +14,7 @@ STATES = {
     "floor": lambda x, y: (0, 0, 0, 255),
     "sq": lambda x, y: (255, 255, 255, 255) if square(x, y) else (0, 0, 0, 0),
     "ship": lambda x, y: (255, 255, 255, 255),
+    "grey": lambda x, y: (128, 128, 128, 255),
 }
 
 

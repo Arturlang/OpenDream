@@ -5,7 +5,7 @@
 //   row y=12: no PIXEL_SCALE, same x
 //   row y=10: x=9 outline filter (size 2, green), x=12 scaled 2 and turned 30 with PIXEL_SCALE, x=15 blur (size 1)
 // A ship (level 2, 3x2 white tiles) flies over level 1 at 12,4 turned 30 degrees. Verbs: toship, tosprites,
-// cfps N (client.fps), spin (the ship turns for 18 s).
+// cfps N (client.fps), spin (the ship turns for 18 s), board (grey tiles on the host, player on the ship).
 /world
 	view = "9x7"
 	maxx = 24
@@ -36,6 +36,17 @@
 
 /mob/verb/tosprites()
 	loc = locate(12, 12, 1)
+
+// On board: the host turns. Each host tile gets a grey obj that fills it (as /tg/'s lighting tiles): with a fade
+// on their sides the black floor showed in lines between them.
+/mob/verb/board()
+	for(var/turf/T in block(locate(1, 1, 1), locate(world.maxx, 9, 1)))
+		new /obj/greytile(T)
+	loc = locate(3, 3, 2)
+
+/obj/greytile
+	icon = 'tiles.dmi'
+	icon_state = "grey"
 
 /mob/verb/cfps(n as num)
 	usr.client.fps = n
