@@ -645,6 +645,24 @@ internal static class TestProbeHook {
                         Write(resources, root, id, status);
                         break;
                     }
+                    case "resetclient": {
+                        // A reused scene client between cases: OpenDream menu options back to their start values
+                        // (not saved), no bug report note or 10 s wait, no OpenDream dropdown
+                        var odManager = (DreamInterfaceManager)interfaceManager;
+                        var changed = odManager.OpenDreamMenu.TestResetOptions();
+                        var hadNote = odManager.BugReporter.NoteShown;
+                        odManager.BugReporter.TestReset();
+                        Write(resources, root, id, new() { ["changed"] = changed, ["note_closed"] = hadNote });
+                        break;
+                    }
+                    case "clientoptions": {
+                        // The OpenDream menu options now, and the bug report note
+                        var odManager = (DreamInterfaceManager)interfaceManager;
+                        var options = odManager.OpenDreamMenu.TestOptionValues();
+                        options["note"] = odManager.BugReporter.NoteShown;
+                        Write(resources, root, id, options);
+                        break;
+                    }
                     case "perf": {
                         // perf [resetcost]: the performance display (MISC-51): numbers, text, box, its own cost
                         if (PerfDisplay.Instance is not { } perf) {
