@@ -303,6 +303,12 @@ public struct DreamValue : IDisposable, IEquatable<DreamValue> {
         return Unsafe.As<DreamObject?>(_refValue);
     }
 
+    /// <summary>True if this is a reference to obj. Does not read obj: for fast scans of long lists.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool IsReferenceTo(DreamObject obj) {
+        return ReferenceEquals(_refValue, obj) && Type == DreamValueType.DreamObject;
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void ThrowInvalidCastDreamObject() {
         throw new InvalidCastException($"Value {this} was not the expected type of DreamObject");
