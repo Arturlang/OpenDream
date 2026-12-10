@@ -191,8 +191,19 @@ public sealed class NullProcState : ProcState {
         return ProcStatus.Returned; // do nothing heehoo
     }
 
+    // A stack trace with this frame must not throw: the error being reported would be lost and the tick stopped
     public override void AppendStackFrame(StringBuilder builder) {
-        throw new NotImplementedException();
+        if (_proc == null) {
+            builder.Append("<empty proc>");
+            return;
+        }
+
+        if (_proc.OwningType.Path != "/") {
+            builder.Append(_proc.OwningType);
+            builder.Append('/');
+        }
+
+        builder.Append(_proc.Name);
     }
 
     public void Initialize(DMProc proc) {
