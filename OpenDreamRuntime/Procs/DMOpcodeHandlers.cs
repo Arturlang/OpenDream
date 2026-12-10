@@ -2065,8 +2065,20 @@ namespace OpenDreamRuntime.Procs {
 
                 List<DreamValue> values;
                 if (value.TryGetValueAsIDreamList(out var list)) {
-                    if (list is not DreamList)
+                    if (list is not DreamList dreamList)
                         throw new DMException("cannot read from list");
+
+                    // A plain list: no copy of it for each pick (PERF-12: 61 MB in 140 s of a /tg/ round)
+                    if (list.GetType() == typeof(DreamList)) {
+                        var length = dreamList.GetLength();
+                        if (length == 0)
+                            throw new DMException("pick() from empty list");
+
+                        using var picked = dreamList.GetValue(new DreamValue(state.DreamManager.Random.Next(0, length) + 1));
+                        state.Push(picked);
+                        return ProcStatus.Continue;
+                    }
+
                     values = list.EnumerateValues().ToList();
                 } else {
                     state.Push(value);
