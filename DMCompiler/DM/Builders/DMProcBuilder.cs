@@ -263,8 +263,11 @@ internal sealed class DMProcBuilder(DMCompiler compiler, DMObject dmObject, DMPr
                 var valueVar = statementFor.Expression2 != null ? _exprBuilder.CreateIgnoreUnknownReference(statementFor.Expression2) : null;
                 var list = _exprBuilder.Create(dmastIn.RHS);
 
-                // TODO: Wow this sucks
-                if (valueVar is UnknownReference unknownRef) { // j in var/i,j isn't already a var
+                // BYOND 516: in for(var/i,j in L), j is a new local too, also when a var of that name exists.
+                // tg's for(var/job_title, priority in L) in a subsystem proc wrote src.priority (TG-41).
+                if (statementFor.Expression1 is DMASTVarDeclExpression && dmastIn.LHS is DMASTIdentifier valueIdent) {
+                    ProcessStatementVarDeclaration(new DMASTProcStatementVarDeclaration(statementFor.Location, new DMASTPath(statementFor.Location, new DreamPath(valueIdent.Identifier)), null, DMValueType.Anything));
+                } else if (valueVar is UnknownReference unknownRef) { // j in i,j isn't already a var
                     if(dmastIn.LHS is not DMASTIdentifier ident)
                         unknownRef.EmitCompilerError(compiler);
                     else
