@@ -172,6 +172,37 @@ var/list/held = list()
 	ship.place(x, y, a)
 	world.log << "pose [x] [y] [a]"
 
+// SHUTTLE-5 camera films: a set drift (tiles/s, deg/s), or an input for some ticks
+/mob/verb/drift(vx as num, vy as num, w as num)
+	ship.set_input()
+	ship.set_velocity(vx, vy, w)
+	world.log << "drift [vx] [vy] [w]"
+
+/mob/verb/thrust(forward as num, strafe as num, turn as num, ticks as num)
+	ship.set_input(forward, strafe, turn)
+	spawn(ticks * world.tick_lag)
+		ship.set_input()
+
+/mob/verb/watch(x as num, y as num)
+	loc = locate(x, y, 1)
+
+// A busy server: each few ticks one is long (tick_usage percent), so states come at uneven times, as in a full game
+var/lag_usage = 0
+var/lag_every = 3
+/mob/verb/lag(usage as num, every as num)
+	var/start = !lag_usage
+	lag_usage = usage
+	lag_every = max(1, every)
+	if(!start || !usage)
+		return
+	spawn(0)
+		var/n = 0
+		while(lag_usage)
+			if(++n % lag_every == 0)
+				while(world.tick_usage < lag_usage)
+					n += 0
+			sleep(world.tick_lag)
+
 // Key to pixel: a turn as a key starts it (the test runs it from the probe as the frame clock starts)
 /mob/verb/turnpulse()
 	world.log << "turnpulse [world.time]"

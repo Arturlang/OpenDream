@@ -8224,6 +8224,9 @@ CASES["shuttlefly"] = lambda case, golden: shuttle_cases.run_shuttlefly(case, go
 CASES["shuttledock"] = lambda case, golden: shuttle_cases.run_shuttledock(case, golden, odh, Probe, ProbeError)
 CASES["shuttlebounce"] = lambda case, golden: shuttle_cases.run_shuttlebounce(case, golden, odh, Probe, ProbeError)
 CASES["shuttlecorner"] = lambda case, golden: shuttle_cases.run_shuttlecorner(case, golden, odh, Probe, ProbeError)
+import camera_cases  # noqa: E402
+CASES["shuttlecam"] = lambda case, golden: camera_cases.run_shuttlecam(case, golden, odh, Probe, ProbeError)
+SOLO.add("shuttlecam")
 import walk_cases  # noqa: E402
 CASES["shuttlewalk"] = lambda case, golden: walk_cases.run_shuttlewalk(case, golden, odh, Probe, ProbeError)
 import smooth_cases  # noqa: E402
