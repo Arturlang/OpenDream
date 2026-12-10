@@ -728,10 +728,25 @@ DOCK_MAX_PX = 40  # Most differing pixels in a frame (of 608 x 576)
 
 
 def dock_frames(p, command, frames=40):
-    """The kept frames of a dump that runs the command as its clock starts, as RGB images, and their files"""
+    """The kept frames of a dump that runs the command as its clock starts, as RGB images, and their files. The
+    first is a frame drawn before the command: a client that stalls at the dump's start (a frame of 100 ms or more)
+    can draw the new state in the dump's first frame, and the dump then had no change in it (1 in 15 runs)."""
+    p.framedump(1, 1)
+    DOCK_OUT.mkdir(parents=True, exist_ok=True)
+    before = DOCK_OUT / "_before.png"
+    shot = sorted((p.dir / "framedump").glob("*.png"))
+    out = []
+    if shot:
+        before.write_bytes(shot[-1].read_bytes())
+        out.append((before, Image.open(before).convert("RGB")))
     p.framedump(frames, frames, command)
     files = sorted((p.dir / "framedump").glob("*.png"))
-    return [(f, Image.open(f).convert("RGB")) for f in files]
+    for f in files:
+        im = Image.open(f).convert("RGB")
+        if len(out) == 1 and out[0][1].tobytes() == im.tobytes():
+            continue  # The dump's first frame, the same as before
+        out.append((f, im))
+    return out
 
 
 def frame_diff(a, b, mask=None):
@@ -774,6 +789,16 @@ def turned(im, quarter):
     return out, mask
 
 
+def dump_ms(frames):
+    """The length of the dump the frames came from (its index.txt), in ms"""
+    if not frames:
+        return None
+    index = frames[-1][0].parent / "index.txt"
+    lines = index.read_text("utf-8").split("\n") if index.exists() else []
+    last = [ln for ln in lines if ln.strip()]
+    return last[-1].split()[1] if last else None
+
+
 def keep_frames(label, frames):
     DOCK_OUT.mkdir(parents=True, exist_ok=True)
     if frames:
@@ -786,7 +811,14 @@ def check_same(case, label, frames, quarter=0):
     either the first or the first turned quarter times; the last must be the turned one"""
     keep_frames(label, frames)
     if len(frames) < 2:  # The status text changes at a dock and an undock: a dump with one frame has none
-        return [f"{case}: {label}: {len(frames)} kept frames: the dump did not see the dock or undock"]
+        # What the server did (dock, undock, place results with world.time): for a failure seen 1 in 2 on one
+        # machine and never in 9 runs here (SHUTTLE-7 follow-up)
+        if frames:
+            (DOCK_OUT / f"{label}_fail.png").write_bytes(frames[0][0].read_bytes())
+        server = [ln.split("world.log: ", 1)[1] for ln in fly_log(0) if "world.log: " in ln
+                  and ln.split("world.log: ", 1)[1].split(" ")[0] in ("docking", "undock", "dockpose", "forcedock")]
+        return [f"{case}: {label}: {len(frames)} kept frames in {dump_ms(frames)} ms: the dump did not see the dock "
+                f"or undock (server: {' | '.join(server[-4:])})"]
     first = frames[0][1]
     want_end, mask = turned(first, quarter) if quarter else (first, None)
     fails, worst = [], 0
@@ -802,7 +834,8 @@ def check_same(case, label, frames, quarter=0):
     last = frames[-1][1]
     if quarter and frame_diff(want_end, last, mask) > DOCK_MAX_PX:
         fails.append(f"{case}: {label}: the last frame is not the first turned {quarter * 90} degrees")
-    print(f"  {case}: {label}: {len(frames)} kept frames, most differing pixels {worst}")
+    print(f"  {case}: {label}: {len(frames)} kept frames, most differing pixels {worst}, first change at "
+          f"{frames[1][0].stem.split('_')[1]} ms of {dump_ms(frames)} ms")
     return fails
 
 
