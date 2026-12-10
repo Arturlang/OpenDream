@@ -24,6 +24,7 @@ internal sealed partial class DreamViewOverlay {
     private void ResetCamera() {
         _camera = _cameraInverse = Matrix3x2.Identity;
         _cameraTurned = false;
+        _cameraPad = Vector2i.Zero;
     }
 
     /// <summary>The box the sprites are drawn in: the view box, or the turned camera's box</summary>
@@ -60,8 +61,16 @@ internal sealed partial class DreamViewOverlay {
         var screen = Box2.CenteredAround(eye + offset, exactView.Size);
         var corner = screen.BottomLeft;
         _screenAABB = screen.Translated(new Vector2(MathF.Round(corner.X * IconSize), MathF.Round(corner.Y * IconSize)) / IconSize - corner);
+        // Sight round the eye reaches the screen's corners at any turn: the half diagonal (the same at all angles, so
+        // the sight array keeps its size while the ship turns)
+        var half = exactView.Size / 2;
+        var reach = half.Length() + MathF.Abs(offset.X) + MathF.Abs(offset.Y);
+        _cameraPad = new Vector2i((int)MathF.Ceiling(reach - half.X), (int)MathF.Ceiling(reach - half.Y));
         return true;
     }
+
+    /// <summary>More tiles round the eye for sight while the camera is turned (CalculateTileVisibility)</summary>
+    private Vector2i _cameraPad;
 
     /// <summary>
     /// The host's place on the screen in screen pixels, per map control: the host is drawn upright on whole pixels.

@@ -198,6 +198,18 @@ def calibrate(p, frame):
     return float(mob["x"]) + float(mob["w"]) / 2 - c[0], float(mob["y"]) + float(mob["h"]) / 2 - c[1]
 
 
+def wait_winget(p, elem, prop, timeout=3.0):
+    """True when the property reads true (a verb's winset comes back from the server), else the last value"""
+    end = time.time() + timeout
+    while True:
+        got = p.winget(elem, prop)
+        if str(got.get("value", got) if isinstance(got, dict) else got).lower() in ("true", "1"):
+            return True
+        if time.time() > end:
+            return got
+        time.sleep(0.1)
+
+
 def world_up(case, p):
     """World up (set by the game's winset on the menu id): north up, the ship turns on the screen about the player;
     the host stays still in a turn and is where the world puts it; the HUD does not turn; the mouse finds what is
@@ -211,8 +223,8 @@ def world_up(case, p):
     off = calibrate(p, frame)
     p.command("camera world")
     p.command("pose 25.3 20.2 30")
-    got = p.winget("opendream_shuttlecam_world", "is-checked")
-    if str(got.get("value", got) if isinstance(got, dict) else got).lower() not in ("true", "1"):
+    got = wait_winget(p, "opendream_shuttlecam_world", "is-checked")
+    if got is not True:
         fails.append(f"{case}: winset of opendream_shuttlecam_world: is-checked {got}")
     time.sleep(0.4)
     frame, f = last_frame(p)
@@ -271,6 +283,27 @@ def world_up(case, p):
     if "hostobj" not in items:
         fails.append(f"{case}: world up: right-click menu on the host obj: {items}")
 
+    # At 45 degrees the turned screen's corners reach past the eye's sight square (view 9: 10.5 tiles; corners 13.4):
+    # with the ship's walls see-through the host is seen all round, so no black anywhere on the map
+    # The beacon at 36,44 is then 8.5,8.5 tiles from the player: in the screen's corner, past the square
+    p.command("clearwalls 1")
+    p.command("plainsight 1")
+    p.command("pose 27.5 35.5 45")
+    time.sleep(0.4)
+    frame, f = last_frame(p)
+    (OUT / "world_up_45.png").write_bytes(f.read_bytes())
+    mob = centre(frame, C["mob"])
+    corner = (round(mob[0] + 8.5 * 32), round(mob[1] - 8.5 * 32))
+    a = frame[0]
+    patch = a[max(0, corner[1] - 8):corner[1] + 8, max(0, corner[0] - 8):min(a.shape[1], corner[0] + 8)]
+    green = int(((patch[:, :, 0] < 30) & (patch[:, :, 1] > 140) & (patch[:, :, 2] < 30)).sum())
+    print(f"  {case}: world up at 45 degrees: beacon in the screen's corner {green} of {patch.shape[0] * patch.shape[1]} px green")
+    if green < patch.shape[0] * patch.shape[1] // 2:
+        fails.append(f"{case}: world up at 45 degrees: the beacon in the screen's corner (past the sight square) is not "
+                     f"drawn ({green} green px at {corner})")
+    p.command("clearwalls 0")
+    p.command("plainsight 0")
+
     # Films: a turn (the host still, the ship turns about the player) and a drift (the ship still, the host moves)
     p.command("lag 160 3")
     fails += run_film(case, p, "world_turn", ["pose 25.3 21.2 10"], "drift 0 0 12", "hostobj", None,
@@ -281,8 +314,8 @@ def world_up(case, p):
 
     # Locked by the game: its choices are off (a pick of a disabled entry does nothing); back to ship up
     p.command("camlock 1")
-    got = p.winget("opendream_shuttlecam_ship", "is-disabled")
-    if str(got.get("value", got) if isinstance(got, dict) else got).lower() not in ("true", "1"):
+    got = wait_winget(p, "opendream_shuttlecam_ship", "is-disabled")
+    if got is not True:
         fails.append(f"{case}: camlock: is-disabled {got}")
     p.command("camlock 0")
     p.command("camera ship")

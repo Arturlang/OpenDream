@@ -194,6 +194,15 @@ var/list/held = list()
 	winset(src, "opendream_shuttlecam_ship", "is-disabled=[on ? "true" : "false"]")
 	winset(src, "opendream_shuttlecam_world", "is-disabled=[on ? "true" : "false"]")
 
+// The ship's walls see-through (1) or not (0): the outside is then seen all round from on board
+/mob/verb/clearwalls(on as num)
+	for(var/turf/ship/wall/W in block(locate(20, 20, ship.ship_z), locate(26, 24, ship.ship_z)))
+		W.opacity = !on
+
+// Plain sight (1): no SEE_TURFS|SEE_OBJS|SEE_MOBS, so what is drawn follows the sight rule
+/mob/verb/plainsight(on as num)
+	sight = on ? 0 : (SEE_TURFS | SEE_OBJS | SEE_MOBS)
+
 /obj/hostobj/Click(location, control, params)
 	world.log << "click hostobj [params]"
 
