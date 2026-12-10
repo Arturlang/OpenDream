@@ -19,7 +19,7 @@ docked	0 1 13 16 0 1 1
 litter	14,15,1 1 1
 docked input	13 16 1
 litter left	1 /turf/ship
-q0 view before	1 1 1
+q0 view before	0 0 0 ship 1 1 -
 q0 dock	1
 q0 state	1 1 13 16 0 0 1
 q0 hooks	1 
@@ -37,7 +37,7 @@ q0 oview	1 0
 q0 undock	1
 q0 after undock	0 13 16 0 0 1 1 under0 13,16,1
 q0 ship frame	11,15,2 8 1
-q1 view before	1 1 1
+q1 view before	0 0 0 ship 1 1 -
 q1 dock	1
 q1 state	1 1 13 16 0 0 1
 q1 hooks	1 1
@@ -55,7 +55,7 @@ q1 oview	1 0
 q1 undock	1
 q1 after undock	0 13 16 0 0 1 1 under1 13,16,1
 q1 ship frame	11,15,2 8 1
-q2 view before	1 1 1
+q2 view before	0 0 0 ship 1 1 -
 q2 dock	1
 q2 state	1 1 13 16 0 0 1
 q2 hooks	1 2
@@ -73,7 +73,7 @@ q2 oview	1 0
 q2 undock	1
 q2 after undock	0 13 16 0 0 1 1 under2 13,16,1
 q2 ship frame	11,15,2 8 1
-q3 view before	1 1 1
+q3 view before	0 0 0 ship 1 1 -
 q3 dock	1
 q3 state	1 1 13 16 0 0 1
 q3 hooks	1 3
