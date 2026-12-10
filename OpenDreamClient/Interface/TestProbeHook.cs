@@ -639,6 +639,10 @@ internal static class TestProbeHook {
                             ["early_source_reads"] = EarlySourceReads, ["foreign_source_reads"] = ForeignSourceReads,
                             ["frames_foreign_source"] = FramesForeignSource, ["last_foreign_source"] = LastForeignSource,
                         };
+                        // Frames of the whole window and render targets made (since start), from the engine
+                        var clydeStats = IoCManager.Resolve<IClyde>().GetFrameStats(false);
+                        status["clyde_frames"] = clydeStats.Frames;
+                        status["rt_made"] = clydeStats.RenderTargetsMade;
                         foreach (var (key, value) in ClientStateDump.HeldAnimations(systems))
                             status[key] = value;
                         status["preload"] = PreloadInfo();

@@ -2747,6 +2747,93 @@ def run_mappreview(case, golden):
     return []
 
 
+def run_podmenu(case, golden):
+    """TG-42 (/tg/: the supply pod launcher drops the FPS). scenes/podmenu: a tgui-like page with a map control that
+    shows the pod bay (vis_contents holder, fill, a copy of the plane masters). A second map control shows only its
+    screen objects, but OD also drew the whole world view into it each frame, at its size: the main map's base, mouse
+    map and plane render targets were made again twice a frame (sizes differ), no main frame was held, and the
+    probe screen dump and the mouse map were the second view's. Counts over 1 s with the page closed, open, closed:
+    world view draws a window frame (want 1), render targets made (want 2 or less), main frames drawn in full in the
+    still scene (want 2 or less); a pick on the main map finds the mob; the main window's pixels do not change."""
+    p = Probe("odprobe", timeout=20)
+    odh("scene", case, 640, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    errors = []
+
+    def window(label):
+        a = p.send("status")
+        deadline = time.time() + 2
+        while time.time() < deadline and p.send("status")["frames_held"] == a["frames_held"]:
+            time.sleep(0.05)  # the first held frame: the views are settled
+        a, t0 = p.send("status"), time.time()
+        while time.time() - t0 < 1:  # a fixed span: the counts in it are the measure
+            time.sleep(0.1)
+        b = p.send("status")
+        frames = max(b["clyde_frames"] - a["clyde_frames"], 1)
+        views = (b["frames_rendered"] + b["frames_held"]) - (a["frames_rendered"] + a["frames_held"])
+        made, drawn = b["rt_made"] - a["rt_made"], b["frames_rendered"] - a["frames_rendered"]
+        print(f"  {case}: {label}: {frames} frames, {views} world view draws, {drawn} drawn in full, {made} render "
+              f"targets made")
+        if views > frames * 1.1 + 1:
+            errors.append(f"{case}: {label}: {views} world view draws in {frames} frames, want 1 a frame")
+        if made > 2:
+            errors.append(f"{case}: {label}: {made} render targets made in 1 s, want 2 or less")
+        if drawn > 2:
+            errors.append(f"{case}: {label}: {drawn} of {frames} main frames drawn in full in the still scene, want "
+                          f"2 or less")
+
+    def picture():
+        d = p.dir / "framedump"
+        for f in d.glob("*.png"):
+            f.unlink()
+        p.framedump(1, 1)
+        return next(d.glob("*.png")).read_bytes()
+
+    def same_map(a, b):
+        # The page's popup sits at the window's right edge (x 560 on): the map is left of it
+        from PIL import Image
+        import io
+        ia, ib = (Image.open(io.BytesIO(x)).convert("RGB") for x in (a, b))
+        box = (0, 0, 540, 400)
+        return ia.crop(box).tobytes() == ib.crop(box).tobytes()
+
+    try:
+        s = p.wait_ready()
+        mob = p.find(s, name="player")
+        if not mob:
+            return [f"{case}: the mob is not in the probe screen dump"]
+        mob = mob[0]
+        p.set_cvar("opendream.perf_display", 0)  # a saved full display changes its text 4 times a second
+        window("closed")
+        before = picture()
+        p.command("podopen")
+        got = {}
+        for _ in range(50):
+            got = p.mapscreen("podmap")
+            if len(got.get("sprites", [])) >= 3:
+                break
+            time.sleep(0.1)
+        if len(got.get("sprites", [])) < 3:
+            return [f"{case}: {len(got.get('sprites', []))} sprites on podmap, want the fill, camera and relay"]
+        window("open")
+        picked = p.pick(mob["x"] + mob["w"] / 2, mob["y"] + mob["h"] / 2)
+        hit = picked.get("name") or picked.get("why")
+        if hit != "player":
+            errors.append(f"{case}: open: a pick on the mob gave {hit!r}, want player")
+        n = len(p.screen()["sprites"])
+        if n != len(s["sprites"]):
+            errors.append(f"{case}: open: the probe screen dump has {n} sprites, {len(s['sprites'])} closed")
+        after = picture()
+        if not same_map(before, after):
+            (OUT / f"{case}_closed.png").write_bytes(before)
+            (OUT / f"{case}_open.png").write_bytes(after)
+            errors.append(f"{case}: open: the main map's pixels changed (out/{case}_closed.png, {case}_open.png)")
+        p.command("podclose")
+        window("closed again")
+    except ProbeError as e:
+        return errors + [f"{case}: probe: {e}"]
+    return errors
+
+
 def run_planescale(case, golden):
     """A plane master's transform scales its render target image, so the relay shows the plane scaled about the view
     centre (scenes/planescale; TGMC scales lower z-levels 0.965 a level). The BYOND tour captures of multiz_debug show
@@ -8062,7 +8149,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "spancrowd": run_spancrowd, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
          "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus,
          "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
-         "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax, "tgnightvis": run_tgnightvis, "visinherit": run_visinherit, "visshared": run_visshared, "thermals": run_thermals, "overrideimg": run_overrideimg, "eyesight": run_eyesight, "invisimage": run_invisimage,
+         "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "podmenu": run_podmenu, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax, "tgnightvis": run_tgnightvis, "visinherit": run_visinherit, "visshared": run_visshared, "thermals": run_thermals, "overrideimg": run_overrideimg, "eyesight": run_eyesight, "invisimage": run_invisimage,
          "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "bubberchat": run_bubberchat, "maptexticon": run_maptexticon, "fontcache": run_fontcache, "heightfx": run_heightfx, "ktshadow": run_ktshadow, "mugshot": run_mugshot,
          "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar,
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
@@ -8227,6 +8314,7 @@ CASES["shuttlecorner"] = lambda case, golden: shuttle_cases.run_shuttlecorner(ca
 import camera_cases  # noqa: E402
 CASES["shuttlecam"] = lambda case, golden: camera_cases.run_shuttlecam(case, golden, odh, Probe, ProbeError)
 SOLO.add("shuttlecam")
+SOLO.add("podmenu")
 import walk_cases  # noqa: E402
 CASES["shuttlewalk"] = lambda case, golden: walk_cases.run_shuttlewalk(case, golden, odh, Probe, ProbeError)
 import smooth_cases  # noqa: E402
