@@ -94,4 +94,18 @@ async function tgResize(dx, dy) {
 	await sleep(400);
 	R = "asked=" + size[0] + "x" + size[1] + ";" + now();
 }
-</script></head><body></body></html>
+// tgui's title bar drag: on its end it stores the window's place (storeWindowGeometry), where the window opens next
+var STORED = "";
+window.addEventListener("load", function() {
+	var zone = document.querySelector(".TitleBar__dragZone");
+	zone.addEventListener("mousedown", function(e) {
+		var off = [e.screenX * pixelRatio - winPos()[0], e.screenY * pixelRatio - winPos()[1]];
+		document.addEventListener("mouseup", function up(ev) {
+			document.removeEventListener("mouseup", up);
+			var pos = [Math.round(ev.screenX * pixelRatio - off[0]), Math.round(ev.screenY * pixelRatio - off[1])];
+			winset({pos: pos[0] + "," + pos[1]});
+			STORED = Math.round(winPos()[0]) + "," + Math.round(winPos()[1]);
+		});
+	});
+});
+</script></head><body><div class="TitleBar__dragZone" style="position:absolute;left:0;top:0;width:100%;height:20px"></div></body></html>

@@ -127,6 +127,14 @@ def scale_run(p, case, s, fails, table):
     table.append((s, "native drag -90,+50", "", f"{pop['x']},{pop['y']}", f"{x0 - 90},{y0 + 50}"))
     if not _near((pop["x"], pop["y"]), (x0 - 90, y0 + 50)):
         fails.append(f"{case} {s}: native drag by -90,50 from {x0},{y0}: at {pop['x']},{pop['y']}")
+    # tgui stores the place at the end of a drag; it opens there next time
+    stored, end = "", time.time() + 2
+    while not stored and time.time() < end:
+        stored = p.js_eval("tgwin", "STORED")
+        time.sleep(0.05)
+    table.append((s, "place tgui stored after the drag", "", stored, f"{pop['x']},{pop['y']}"))
+    if not stored or not _near([int(v) for v in stored.split(",")], (pop["x"], pop["y"])):
+        fails.append(f"{case} {s}: after the native drag tgui stored the place {stored!r}, want {pop['x']},{pop['y']}")
     # Open again at a remembered place (tgui's stored geometry, display px)
     p.send("js", "tgwin", "tgOpen(200,150,[60,70])")
     r = _wait_r(p, "tgwin")
