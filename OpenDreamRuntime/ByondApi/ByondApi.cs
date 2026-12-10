@@ -81,6 +81,13 @@ public static partial class ByondApi {
             case ByondValueType.Null:
                 return DreamValue.Null;
 
+            // BYOND's world is (World, 0); libraries make it themselves (meowtonin's ByondValue::world())
+            case ByondValueType.World when cdata.@ref == 0: {
+                var world = _dreamManager!.WorldInstance;
+                world.IncRef();
+                return new DreamValue(world);
+            }
+
             case ByondValueType.Turf:
             case ByondValueType.Obj:
             case ByondValueType.Mob:

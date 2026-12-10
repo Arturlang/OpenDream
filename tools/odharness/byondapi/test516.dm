@@ -1,0 +1,70 @@
+// The BYOND 516.1674 Byondapi functions through testlib (run.py puts BT_LIB, the library's path, in front).
+// The same results on BYOND 516 (32-bit testlib) and on OpenDream.
+
+/datum/bt
+/datum/bt/child
+
+// OpenDream takes no arglist() in call_ext()
+/proc/bt(name, a1, a2, a3, a4, a5)
+	switch(length(args))
+		if(1)
+			return call_ext(BT_LIB, "byond:[name]")()
+		if(2)
+			return call_ext(BT_LIB, "byond:[name]")(a1)
+		if(3)
+			return call_ext(BT_LIB, "byond:[name]")(a1, a2)
+		if(5)
+			return call_ext(BT_LIB, "byond:[name]")(a1, a2, a3, a4)
+		if(6)
+			return call_ext(BT_LIB, "byond:[name]")(a1, a2, a3, a4, a5)
+
+/proc/RunTest()
+	// The world value a library makes itself (World, 0): tg's navmap reads world.maxx/maxy/maxz so
+	ASSERT(bt("t_worldmaxx") == world.maxx)
+
+	// ByondValue_Equiv: a ~= b
+	ASSERT(bt("t_equiv", list(1, 2), list(1, 2)) == 1)
+	ASSERT(bt("t_equiv", list(1, 2), list(2, 1)) == 0)
+	ASSERT(bt("t_equiv", "a", "a") == 1)
+	ASSERT(bt("t_equiv", 1, 2) == 0)
+
+	// ByondValue_IsType: istype(v, text2path(t))
+	var/datum/bt/child/C = new
+	ASSERT(bt("t_istype", C, "/datum/bt") == 1)
+	ASSERT(bt("t_istype", C, "/datum/bt/child") == 1)
+	ASSERT(bt("t_istype", C, "/obj") == 0)
+	ASSERT(bt("t_istype", C, "/no/such/type") == 0)
+	ASSERT(bt("t_istype", 5, "/datum") == 0)
+
+	// Byond_CreateListLen: new /list(n)
+	var/list/L3 = bt("t_listlen", 3)
+	ASSERT(islist(L3) && length(L3) == 3 && isnull(L3[1]) && isnull(L3[3]))
+	L3[2] = "kept"
+	ASSERT(L3[2] == "kept")
+
+	// Byond_CreateDimensionalList: new /list(2, 3)
+	var/list/D = bt("t_dimlist", 2, 3)
+	ASSERT(islist(D) && length(D) == 2)
+	var/list/D1 = D[1]
+	var/list/D2 = D[2]
+	ASSERT(islist(D1) && islist(D2) && length(D1) == 3 && length(D2) == 3 && D1 != D2)
+
+	// Byond_ListRemove: items as items (a list too), count of removed
+	var/list/sub = list(9)
+	var/list/R = list(1, 2, 3, 2, C, sub, 9)
+	ASSERT(bt("t_listremove", R, 2, C, sub, 7) == 3)
+	ASSERT(length(R) == 4 && R[1] == 1 && R[2] == 2 && R[3] == 3 && R[4] == 9)
+	ASSERT(bt("t_listremove", R) == 0)
+
+	// Byond_Return with no waiting proc: false
+	var/ret = bt("t_return")
+	ASSERT(copytext(ret, 1, 3) == "0|")
+
+	// Byond_SetLastError / Byond_LastError(buf, buflen)
+	var/le = bt("t_lasterror", "hello")
+	world.log << "lasterror: [le]"
+	ASSERT(le == "1:6:hello|0:6:hel|1:1:")
+
+	// The objects the library saw are still there
+	ASSERT(!isnull(C) && istype(C, /datum/bt/child))
+	ASSERT(length(sub) == 1)

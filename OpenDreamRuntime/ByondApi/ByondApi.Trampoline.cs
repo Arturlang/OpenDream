@@ -10,7 +10,7 @@ public static unsafe partial class ByondApi {
         var trampolines = new Trampolines {
             ByondValue_IsTrue = &ByondValue_IsTrue,
             ByondValue_Equals = &ByondValue_Equals,
-            Byond_LastError = &Byond_LastError,
+            Byond_LastErrorLegacy = &Byond_LastErrorLegacy,
             Byond_GetVersion = &Byond_GetVersion,
             Byond_GetDMBVersion = &Byond_GetDMBVersion,
             Byond_ThreadSync = &Byond_ThreadSync,
@@ -48,6 +48,14 @@ public static unsafe partial class ByondApi {
             ByondValue_DecTempRef = &ByondValue_DecTempRef,
             Byond_TestRef = &Byond_TestRef,
             OpenDream_Internal_SetCrash = &OpenDream_Internal_SetCrash,
+            ByondValue_Equiv = &ByondValue_Equiv,
+            ByondValue_IsType = &ByondValue_IsType,
+            Byond_LastErrorBuf = &Byond_LastErrorBuf,
+            Byond_SetLastError = &Byond_SetLastError,
+            Byond_CreateListLen = &Byond_CreateListLen,
+            Byond_CreateDimensionalList = &Byond_CreateDimensionalList,
+            Byond_ListRemove = &Byond_ListRemove,
+            Byond_Return = &Byond_Return,
         };
 
         NativeLibrary.SetDllImportResolver(Assembly.GetExecutingAssembly(), DllImportResolver);
@@ -93,7 +101,7 @@ public static unsafe partial class ByondApi {
     private struct Trampolines {
         public delegate* unmanaged[Cdecl]<CByondValue*, byte> ByondValue_IsTrue;
         public delegate* unmanaged[Cdecl]<CByondValue*, CByondValue*, byte> ByondValue_Equals;
-        public delegate* unmanaged[Cdecl]<byte*> Byond_LastError;
+        public delegate* unmanaged[Cdecl]<byte*> Byond_LastErrorLegacy;
         public delegate* unmanaged[Cdecl]<uint*, uint*, void> Byond_GetVersion;
         public delegate* unmanaged[Cdecl]<uint> Byond_GetDMBVersion;
         public delegate* unmanaged[Cdecl]<delegate* unmanaged[Cdecl]<void*, CByondValue>, void*, byte, CByondValue> Byond_ThreadSync;
@@ -131,5 +139,15 @@ public static unsafe partial class ByondApi {
         public delegate* unmanaged[Cdecl]<CByondValue*, void> ByondValue_DecTempRef;
         public delegate* unmanaged[Cdecl]<CByondValue*, byte> Byond_TestRef;
         public delegate* unmanaged[Cdecl]<byte*, void> OpenDream_Internal_SetCrash;
+
+        // BYOND 516.1674. Last, in the shim's order: an older shim reads only the fields above.
+        public delegate* unmanaged[Cdecl]<CByondValue*, CByondValue*, byte> ByondValue_Equiv;
+        public delegate* unmanaged[Cdecl]<CByondValue*, byte*, byte> ByondValue_IsType;
+        public delegate* unmanaged[Cdecl]<byte*, uint*, byte> Byond_LastErrorBuf;
+        public delegate* unmanaged[Cdecl]<byte*, void> Byond_SetLastError;
+        public delegate* unmanaged[Cdecl]<CByondValue*, uint, byte> Byond_CreateListLen;
+        public delegate* unmanaged[Cdecl]<CByondValue*, uint*, uint, byte> Byond_CreateDimensionalList;
+        public delegate* unmanaged[Cdecl]<CByondValue*, CByondValue*, uint, uint> Byond_ListRemove;
+        public delegate* unmanaged[Cdecl]<CByondValue*, CByondValue*, byte> Byond_Return;
     }
 }

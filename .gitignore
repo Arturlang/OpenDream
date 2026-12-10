@@ -333,3 +333,6 @@ ehthumbs.db
 TestGame/preprocessor_dump.dm
 TestGame/environment.dmd
 /.tmp-build
+
+# Local OpenDreamByondApi builds (tools/odharness/byondapi)
+!nuget-local/*.nupkg

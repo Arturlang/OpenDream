@@ -1,0 +1,15 @@
+[package]
+name = "byondapi516test"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# A test library for the BYOND 516.1674 Byondapi functions (see ../README.md). The meowtonin crate is the one tg's
+# navmap_pathfinder uses: it loads only if byondcore has every function of that header.
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+meowtonin = "=0.3.5"
+
+[workspace]

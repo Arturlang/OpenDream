@@ -41,13 +41,14 @@ public static unsafe partial class ByondApi {
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static byte* Byond_LastError() {
+    private static byte* Byond_LastErrorLegacy() {
+        // Before 516.1674. The shim from that version exports Byond_LastError as Byond_LastErrorBuf
         try {
             var utf8 = Encoding.UTF8.GetBytes(_lastError);
             var buf = (byte*)_lastErrorPtr;
             var copyLen = Math.Min(utf8.Length, LastErrorMaxLength - 1);
 
-            Marshal.Copy(utf8, 0, (nint)buf, utf8.Length);
+            Marshal.Copy(utf8, 0, (nint)buf, copyLen);
             buf[copyLen] = 0;
 
             // This does return a string that could be overwritten later by another call to Byond_LastError()
@@ -1065,8 +1066,8 @@ public static unsafe partial class ByondApi {
 
         RunOnMainThread(_ => {
             using var srcValue = ValueFromDreamApi(*src);
-            if (srcValue.TryGetValueAsDreamObject<DreamObject>(out var dreamObject))
-                dreamObject.IncRef();
+            if (srcValue.TryGetValueAsDreamObject<DreamObject>(out var dreamObject) && dreamObject != null)
+                ApiIncRef(dreamObject);
 
             return 0;
         });
@@ -1086,8 +1087,9 @@ public static unsafe partial class ByondApi {
 
         RunOnMainThread(_ => {
             using var srcValue = ValueFromDreamApi(*src);
-            if (srcValue.TryGetValueAsDreamObject<DreamObject>(out var dreamObject))
-                dreamObject.DecRef();
+            // Only a reference the library was given goes back (BYOND keeps Byondapi's count apart)
+            if (srcValue.TryGetValueAsDreamObject<DreamObject>(out var dreamObject) && dreamObject != null)
+                ApiDecRef(dreamObject);
 
             return 0;
         });
