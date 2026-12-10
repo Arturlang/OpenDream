@@ -915,6 +915,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 if (control is ControlMap { Viewport.Visible: true } controlMap)
                     controlMap.Viewport.Eye = currentEye;
             }
+
+            window.UpdatePageGeometry();
         }
 
         foreach (var popup in _browsePopups.Values) {

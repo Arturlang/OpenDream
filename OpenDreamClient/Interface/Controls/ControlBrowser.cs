@@ -1072,7 +1072,10 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         _webView.AlwaysActive = false;
     }
 
-    public void SetGeometryOrigin(Vector2i position) {
+    public void SetGeometryOrigin(Vector2i position, bool onlyIfChanged = false) {
+        if (onlyIfChanged && position == _geometryOrigin)
+            return;
+
         _geometryOrigin = position;
         var screenSize = GetScreenSize();
 
@@ -1389,6 +1392,10 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         var target = key == "size" ? element : key.Substring(0, key.Length - 5);
         if (string.IsNullOrEmpty(target) ||
             (InterfaceManager is DreamInterfaceManager manager && manager.TryGetBrowsePopup(target.Split('.')[0], out _)))
+            return value;
+
+        // MISC-52: an OS window takes display pixels itself
+        if (InterfaceManager.FindElementWithId(target) is ControlWindow { WindowDescriptor.IsPane.Value: false })
             return value;
 
         var parts = value.Split('x');

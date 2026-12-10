@@ -51,6 +51,9 @@ public sealed partial class ControlWindow : InterfaceControl {
     private Vector2i? _appliedSize;
     private bool _wasVisible;
 
+    /// <summary>The OS window was shown or a winset gave it a place</summary>
+    private bool _placed;
+
     private string _currentStatus = string.Empty;
 
     /// <summary>The window whose child or tab control shows this pane, if any. Status text goes up to it.</summary>
@@ -107,14 +110,16 @@ public sealed partial class ControlWindow : InterfaceControl {
         // grew (TGMC's say box going to 2 lines) the contents kept the old size in its middle.
         LetParentControlSizeWindow();
 
+        // MISC-52: the skin size is display pixels (BYOND); the OS window takes UI units times the scale
+        var scale = _uiMgr.RootControl.UIScale;
         if (ControlDescriptor.Size.X == 0)
             window.SetWidth = window.MaxWidth;
         else
-            window.SetWidth = ControlDescriptor.Size.X;
+            window.SetWidth = ControlDescriptor.Size.X / scale;
         if (ControlDescriptor.Size.Y == 0)
             window.SetHeight = window.MaxHeight;
         else
-            window.SetHeight = ControlDescriptor.Size.Y;
+            window.SetHeight = ControlDescriptor.Size.Y / scale;
 
         window.Closing += _ => {
             // A window can have a command set to be run when it's closed
@@ -129,6 +134,7 @@ public sealed partial class ControlWindow : InterfaceControl {
         window.Owner = useMainWindowOwner ? owner ?? _clyde.MainWindow : owner;
 
         _myWindow = (window, _myWindow.clydeWindow);
+        _placed = false;
         window.Create();
         UpdateWindowAttributes(_myWindow);
         return window;
@@ -302,6 +308,16 @@ public sealed partial class ControlWindow : InterfaceControl {
         }
 
         if (osWindow != null && osWindow.ClydeWindow != null) {
+            // MISC-52: the window was centred on the main window when it was made (skin load, hidden); the main
+            // window may have moved or grown since. Centre it when it first shows, unless a winset placed it.
+            if (WindowDescriptor.IsVisible.Value && !_placed) {
+                _placed = true;
+                var main = _clyde.MainWindow;
+                var shownSize = (Vector2i)ControlDescriptor.Size.Vector;
+                if (shownSize is { X: > 0, Y: > 0 })
+                    osWindow.ClydeWindow.Position = main.Position + (main.Size - shownSize) / 2;
+            }
+
             osWindow.ClydeWindow.IsVisible = WindowDescriptor.IsVisible.Value;
         } else if (clydeWindow != null) {
             clydeWindow.IsVisible = WindowDescriptor.IsVisible.Value;
@@ -324,11 +340,49 @@ public sealed partial class ControlWindow : InterfaceControl {
             _appliedSize = size;
 
             if (osWindow != null)
-                (osWindow.SetWidth, osWindow.SetHeight) = (size.X, size.Y);
+                SetOsWindowSize(osWindow, size);
             else if (clydeWindow != null)
                 clydeWindow.Size = size;
         }
     }
+
+    /// <summary>
+    /// MISC-52: pages in a child OS window see its place on the desktop as screenLeft/screenTop and in their mouse
+    /// events' screenX/Y (tgui-say drags its window by these). They saw 0,0: a drag put the window at the pointer's
+    /// move in the page. Each frame; a page gets the new place only when it changed.
+    /// </summary>
+    public void UpdatePageGeometry() {
+        if (_myWindow.osWindow?.ClydeWindow is not { IsVisible: true } window)
+            return;
+
+        foreach (var control in ChildControls) {
+            if (control is ControlBrowser browser && browser.UIElement.IsInsideTree)
+                browser.SetGeometryOrigin(window.Position + browser.UIElement.GlobalPixelPosition, onlyIfChanged: true);
+        }
+    }
+
+    /// <summary>Display pixels per UI unit of this window (the main window's before it has its own)</summary>
+    private float WindowScale {
+        get {
+            var window = GetClydeWindow();
+            var root = window == null ? null : _uiMgr.GetWindowRoot(window);
+            return root?.UIScale ?? _uiMgr.RootControl.UIScale;
+        }
+    }
+
+    /// <summary>Whether this is an OS window (the main one or a child), not a pane</summary>
+    private bool IsOsWindow => _myWindow.osWindow != null || _myWindow.clydeWindow != null;
+
+    /// <summary>Sizes an OS window to a skin size in display pixels; its contents get the size in UI units</summary>
+    private void SetOsWindowSize(OSWindow osWindow, Vector2i pixels) {
+        var scale = WindowScale;
+        (osWindow.SetWidth, osWindow.SetHeight) = (pixels.X / scale, pixels.Y / scale);
+        if (osWindow.ClydeWindow != null)
+            osWindow.ClydeWindow.Size = pixels;
+    }
+
+    private static DMFPropertySize ToPixels(Vector2 units, float scale) =>
+        new((int)MathF.Round(units.X * scale), (int)MathF.Round(units.Y * scale));
 
     private void FocusFirstControl() {
         foreach (var child in ChildControls) {
@@ -435,14 +489,21 @@ public sealed partial class ControlWindow : InterfaceControl {
 
     public override bool TryGetProperty(string property, [NotNullWhen(true)] out IDMFProperty? value) {
         switch (property) {
+            // MISC-52: an OS window gives its geometry in display pixels, as BYOND; a pane in UI units, as controls
             case "size": // ControlWindow has its own getter for this because it doesn't use SetSize
-                value = new DMFPropertySize(UIElement.Size);
+                value = IsOsWindow ? ToPixels(UIElement.Size, WindowScale) : new DMFPropertySize(UIElement.Size);
                 return true;
             case "inner-size":
-                value = new DMFPropertySize((int)_canvas.Width, (int)_canvas.Height);
+                value = IsOsWindow ? ToPixels(_canvas.Size, WindowScale) : new DMFPropertySize((int)_canvas.Width, (int)_canvas.Height);
+                return true;
+            case "pos" when GetClydeWindow() is { } posWindow:
+                value = new DMFPropertyPos(posWindow.Position);
                 return true;
             case "outer-size":
-                if (_myWindow.osWindow is not null) {
+                if (_myWindow.osWindow?.ClydeWindow is { } outerWindow) {
+                    value = new DMFPropertySize(outerWindow.Size);
+                    return true;
+                } else if (_myWindow.osWindow is not null) {
                     value = new DMFPropertySize((int)_myWindow.osWindow.Width, (int)_myWindow.osWindow.Height);
                     return true;
                 } else if (_myWindow.clydeWindow is not null) {
@@ -492,18 +553,18 @@ public sealed partial class ControlWindow : InterfaceControl {
                 if (_myWindow.osWindow is {ClydeWindow: not null}) {
                     // The window's contents take the new size too. Before, only the OS window grew: the contents
                     // kept the old size in its middle (TGMC's say box going to 2 lines: text 20 px down, cut off).
-                    (_myWindow.osWindow.SetWidth, _myWindow.osWindow.SetHeight) = (size.X, size.Y);
                     _appliedSize = (Vector2i)size.Vector;
-                    var osSize = new DMFPropertySize(value);
-                    var uiScale = _myWindow.osWindow.UIScale;
-                    osSize.X = (int)(osSize.X * uiScale); // TODO: RT should probably do this itself
-                    osSize.Y = (int)(osSize.Y * uiScale);
-                    _myWindow.osWindow.ClydeWindow.Size = osSize.Vector;
+                    SetOsWindowSize(_myWindow.osWindow, _appliedSize.Value);
                 }
 
                 return;
             case "pos":
-                // TODO: RT offers no ability to position windows
+                // Display pixels on the desktop. The skin's pos is not used: a new window is centred on the main one.
+                ControlDescriptor.Pos = new DMFPropertyPos(value);
+                if (manualWinset && _myWindow.osWindow?.ClydeWindow is { } movedWindow) {
+                    movedWindow.Position = (Vector2i)ControlDescriptor.Pos.Vector;
+                    _placed = true;
+                }
                 return;
         }
 
