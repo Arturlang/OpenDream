@@ -117,7 +117,7 @@ any Content.Client.zip in bin/Content.Server>.
 
 Each OD server the harness starts gets a guard process (`odh.py logguard`): when the server's log passes
 `ODH_LOG_CAP_MB` (default 1024; 0 turns the guard off) it stops the server and writes a last line in the log.
-`python -I harness_check.py [failed_play] [logcap] [slots] [badjson] [oldjson] [zerostate] [gatecrash] [noserver] [blackshot] [storedzoom]`
+`python -I harness_check.py [failed_play] [logcap] [slots] [badjson] [oldjson] [zerostate] [gatecrash] [noserver] [blackshot] [storedzoom] [sceneimports]`
 (ODH_SLOT, about 9 s) checks the harness itself (zerostate, gatecrash, noserver: HARNESS-9, see the docstring): a failed
 `play` start stops its server (HARNESS-2); the guard stops scenes/logflood at 4 MB (HARNESS-6); `stop all` on
 one slot stops its scene client and not another slot's server (HARNESS-8, no game needed). badjson checks the
@@ -126,7 +126,8 @@ another DMCompiler (opcode hash changed, or a native proc of this runtime missin
 to compile again, and exit code 1 (LOG-3). blackshot (HARNESS-11, about 15 s, a client): an OD `shot` whose client
 area is all black (PrintWindow gave that for minutes in a suite run while the client drew) is taken again after 2
 drawn frames, then filled from the client's own frame (probe framedump); odh prints a `shot:` line each time.
-storedzoom (read only): no `cef_cache/<N>` profile keeps a per-host page zoom.
+storedzoom (read only): no `cef_cache/<N>` profile keeps a per-host page zoom. sceneimports: scene helper modules
+of one name (scenes/*/measure.py) load apart; cases load them with client.py `scene_module(scene, name)`.
 
 ## Things that bite
 

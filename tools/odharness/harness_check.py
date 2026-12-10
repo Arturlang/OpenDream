@@ -8,7 +8,8 @@
   gatecrash    gate.py: a runner that crashes or runs 0 cases is a FAIL with its reason (HARNESS-9)
   noserver     a regress run that crashes after the server start leaves no server (HARNESS-9)
   blackshot    an all-black OD shot is taken again, then filled from the client's own frame (HARNESS-11)
-  storedzoom   no CEF cache folder keeps a per-host page zoom (read only) (HARNESS-11)"""
+  storedzoom   no CEF cache folder keeps a per-host page zoom (read only) (HARNESS-11)
+  sceneimports scene helper modules of the same name load apart in one client.py run (movestate after kingbeam)"""
 import json, os, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -378,9 +379,34 @@ def case_storedzoom():
     return ("stored page zoom: " + "; ".join(found)) if found else None
 
 
+def case_sceneimports():
+    """Scene helper modules of the same name (scenes/*/measure.py) in one client.py run: each case gets its own
+    (movestate after kingbeam got kingbeam's measure: no attribute 'summary'). No regress file puts a scene folder
+    on sys.path for a bare import."""
+    import re
+    errs = []
+    for f in sorted((HERE / "regress").glob("*.py")):
+        for n, line in enumerate(f.read_text("utf-8").splitlines(), 1):
+            if re.search(r"sys\.path\.insert\(.*(SCENES|[\"']scenes[\"'])", line):
+                errs.append(f"{f.name}:{n} puts a scene folder on sys.path")
+    import client
+    names = {}
+    for py in sorted((HERE / "scenes").glob("*/measure.py")):
+        names.setdefault(py.stem, []).append(py.parent.name)
+    for stem, scenes in names.items():
+        for s in scenes:
+            m = client.scene_module(s, stem)
+            if Path(m.__file__).parent.name != s:
+                errs.append(f"scene_module({s!r}, {stem!r}) gave {m.__file__}")
+    if not hasattr(client.scene_module("movestate", "measure"), "summary"):
+        errs.append("movestate's measure has no summary after the others were loaded")
+    return "; ".join(errs) or None
+
+
 CASES = {"failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots, "badjson": case_badjson,
          "oldjson": case_oldjson, "zerostate": case_zerostate, "gatecrash": case_gatecrash,
-         "noserver": case_noserver, "blackshot": case_blackshot, "storedzoom": case_storedzoom}
+         "noserver": case_noserver, "blackshot": case_blackshot, "storedzoom": case_storedzoom,
+         "sceneimports": case_sceneimports}
 NEED_SCENE = {"failed_play", "logcap", "oldjson"}
 
 if __name__ == "__main__":

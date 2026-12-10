@@ -21,6 +21,19 @@ from probe import Probe, ProbeError, slot_name, state_file  # noqa: E402
 TOLERANCE = 0.1  # tiles
 
 
+def scene_module(scene, name):
+    """A helper module of a scene (scenes/<scene>/<name>.py), loaded by its path under its own module name: a bare
+    `import measure` after a sys.path insert gave the module another scene had loaded first (HARNESS-11)."""
+    import importlib.util
+    key = f"scene_{scene}_{name}"
+    if key not in sys.modules:
+        spec = importlib.util.spec_from_file_location(key, SCENES / scene / f"{name}.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[key] = mod
+        spec.loader.exec_module(mod)
+    return sys.modules[key]
+
+
 # One OD client for all OD-only scenes (odh.py scene --reuse): each case gets the same cvars, so the client of the
 # last case can join the next scene's server. A client start costs about 4 s a case.
 SCENE_CVARS = ["--cvar", f"opendream.test_probe_dir={slot_name('odprobe')}",
@@ -2252,8 +2265,7 @@ def run_projectile(case, golden):
     the step that ended last at its end: the first call's end, which has the offsets of the tile before, so the bullet
     stood 28-30 px off its line for the rest of the tick. It shows only in some frames: probe screen samples caught
     it in about half the runs. Probe "track ... xy" gives each drawn frame: before the fix every 2 s film had it."""
-    sys.path.insert(0, str(HERE.parent / "scenes" / "projectile"))
-    from probe_paths import stats
+    stats = scene_module("projectile", "probe_paths").stats
     p = Probe("odprobe")
     odh("scene", case, 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
     try:
@@ -2453,10 +2465,7 @@ def run_easing(case, golden):
     """Each easing curve with no flag, EASE_IN, EASE_OUT and both (scenes/easing), against BYOND's curves filmed with
     odh.py film (golden: progress at each tenth of the move). OD clients kept the default tick rate, so animations
     ran 1.5 times too long at world.fps 20; BACK and JUMP had the wrong shape, and no flag meant EASE_OUT for all."""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("measure", HERE.parent / "scenes" / "easing" / "measure.py")
-    measure = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(measure)
+    measure = scene_module("easing", "measure")
     golden_file = HERE / "golden" / f"client_{case}.json"
     if golden:
         odh("scene", case, 700, 700, "--wait", 3)
@@ -6792,8 +6801,7 @@ def run_kingbeam(case, golden):
     client films about 0.3 s, then one frame after the fade. Levels of the last early frame (at most 0.4 s after
     the first beam frame) as a part of the end level: BYOND at 0.3 s row 1 about 0.02, rows 2 and 3 about 0.15.
     Passed on main when written (no OD fault found for T54)."""
-    sys.path.insert(0, str(SCENES / "kingbeam"))
-    import measure as kb_measure
+    kb_measure = scene_module("kingbeam", "measure")
     from PIL import Image
     p = Probe("odprobe")
     odh("scene", case, 496, 340, "--od-only", "--wait", 0, "--cvar", p.cvar)
@@ -8008,8 +8016,7 @@ def run_movestate(case, golden):
     OD dropped movement states (the first state of a name won): never the walk cycle, the obj in its movement state.
     240 frames dumped (about 1.5 s; the dump keeps changed frames, the measure weighs each by its time); BYOND
     shows the movement states 47 % of the time."""
-    sys.path.insert(0, str(SCENES / "movestate"))
-    import measure  # noqa: E402
+    measure = scene_module("movestate", "measure")
     p = Probe("odprobe")
     odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
     try:
