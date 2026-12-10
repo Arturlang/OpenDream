@@ -12,8 +12,9 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public int FootprintRows = 1;
     /// <summary>SIDE_MAP: the atom's pixel_y in tiles. BYOND sorts by it as a place; pixel_z is not (scenes/sideoverlap).</summary>
     public float SortPixelY;
-    /// <summary>Moved by DreamViewOverlay.PlaceSpanningSprites this frame</summary>
-    public bool PlaceSorted;
+    /// <summary>DreamViewOverlay.PlaceSpanningSprites, this frame: where it is drawn (tiles), its index in the sprite list, a query mark</summary>
+    public Box2 PlaceBox;
+    public int PlaceIndex, PlaceStamp, PlaceMark;
     public MapFormat MapFormat;
     public int Plane; //true plane value may be different from appearance plane value, due to special flags
     public float Layer; //ditto for layer
@@ -121,7 +122,8 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         SortPosition = Vector2.Zero;
         FootprintRows = 1;
         SortPixelY = 0;
-        PlaceSorted = false;
+        PlaceStamp = 0;
+        PlaceMark = 0;
         MapFormat = MapFormat.TopDown;
         Plane = 0;
         Layer = 0;
@@ -288,8 +290,10 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     /// Side-map row. Bounds of more rows sort in their north row: "the layer var only matters when icons overlap
     /// each other in the physical space" (BYOND reference), and TGMC's tram floor tiles (2.58) draw over the one
     /// tram subfloor (2.57) whose bounds cover them all. A pairwise overlap test is not a total order.
+    /// pixel_y counts to the nearest row: an item at pixel_y -6 sorts with the mob on its tile, and only the rare pair
+    /// over the row edge is left to DreamViewOverlay.PlaceSpanningSprites (TG-40).
     /// </summary>
-    public int SortRow => (int)MathF.Floor(SortPosition.Y + SortPixelY - 0.5f) + FootprintRows - 1;
+    public int SortRow => (int)MathF.Floor(SortPosition.Y - 0.5f) + (int)MathF.Floor(SortPixelY + 0.5f) + FootprintRows - 1;
 
     /// <summary>South edge of the place in the side-map sort: the tile row and pixel_y</summary>
     public float PlaceSouth => MathF.Floor(SortPosition.Y - 0.5f) + 1 + SortPixelY;
