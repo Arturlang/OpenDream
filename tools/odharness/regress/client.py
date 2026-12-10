@@ -6972,6 +6972,123 @@ def run_filterremove(case, golden):
             f"(want none, one blue outline)"]
 
 
+def grad_origin(im):
+    """Top left of cell 0 of a filter scene (scenes/ripple, scenes/rays): an unfiltered grad.dmi icon whose top
+    left pixel is R = G = 32, B = 128. Cells are 64 px boxes 96 px apart, 6 a row."""
+    px = im.load()
+    for y in range(im.height):
+        for x in range(im.width):
+            r, g, b = px[x, y][:3]
+            if 126 <= b <= 130 and abs(r - 32) <= 1 and abs(g - 32) <= 1:
+                return x, y
+    return None
+
+
+def grad_cell_diffs(a, b, cells, margin=16, off=4):
+    """{cell: (mean abs difference per channel, % of pixels off by more than off)} of two shots of a filter scene,
+    cells aligned on cell 0"""
+    from PIL import ImageChops, ImageStat
+    oa, ob = grad_origin(a), grad_origin(b)
+    if oa is None or ob is None:
+        return None
+    res = {}
+    for i in cells:
+        dx, dy = 96 * (i % 6) - margin, 96 * (i // 6) - margin
+        box = lambda o: (o[0] + dx, o[1] + dy, o[0] + dx + 64 + 2 * margin, o[1] + dy + 64 + 2 * margin)
+        diff = ImageChops.difference(a.crop(box(oa)), b.crop(box(ob)))
+        worst = [max(p) for p in diff.getdata()]
+        res[i] = (sum(ImageStat.Stat(diff).mean) / 3, 100 * sum(w > off for w in worst) / len(worst))
+    return res
+
+
+def grab_frames(p, count, gap):
+    """count frames of the map (probe framedump), gap s apart, as RGB images"""
+    from PIL import Image
+    dump_dir = p.dir / "framedump"
+    frames = []
+    for _ in range(count):
+        for f in dump_dir.glob("*.png"):
+            f.unlink()
+        p.framedump(1, 1)
+        got = sorted(dump_dir.glob("*.png"))
+        if got:
+            frames.append(Image.open(got[-1]).convert("RGB"))
+        time.sleep(gap)
+    return frames
+
+
+def run_ripple(case, golden):
+    """TG-11 (/tg/ stasis patient: the ripple filter was not drawn, empty shader). scenes/ripple: 18 cells, each a
+    64 px icon that codes its own pixel places, with ripple parameters varied (and two ripples on one atom); BYOND
+    shot byond.png. BYOND reads the image at r + size sin(2pi (radius - r) / repeat) / (1 + 2.5 falloff u^2),
+    u = (radius - r) / repeat, bilinear: OD is within 1 of 255 per channel on cells 0-17. Cell 18, two ripples:
+    BYOND adds the moves in one pass, OD runs one after the other (0.4% of pixels off by 5 to 10). Before: no move."""
+    from PIL import Image
+    p = Probe("odprobe", timeout=30)
+    odh("scene", case, 640, 500, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    p.wait_ready()
+    frames = grab_frames(p, 1, 0)
+    if not frames:
+        return [f"{case}: no frame filmed"]
+    diffs = grad_cell_diffs(frames[0], Image.open(SCENES / case / "byond.png").convert("RGB"), range(19))
+    if diffs is None:
+        return [f"{case}: cell 0 not found"]
+    print(f"  {case}: " + " ".join(f"{i}:{d:.2f}/{o:.1f}%" for i, (d, o) in diffs.items()))
+    return [f"{case}: cell {i} differs from BYOND by {d:.2f} (mean per channel), {o:.1f}% of pixels by more than 4 "
+            f"(want < 1 and < {1 if i == 18 else 0.2}%)" for i, (d, o) in diffs.items()
+            if d >= 1 or o >= (1 if i == 18 else 0.2)]
+
+
+def ripple_fit(im, repeat=8, falloff=1):
+    """scenes/ripple -D ANIM, cell 1: (t, mean error px, pixels moved) of the best t in 0..1 for tg's stasis step
+    (radius 32t, size 2(1 - t)), from the coded offsets on a 2 px grid"""
+    import math
+    o = grad_origin(im)
+    if o is None:
+        return None
+    px = im.load()
+    bx, by = o[0] + 96, o[1]
+    pts = []
+    for y in range(by + 2, by + 62, 2):
+        for x in range(bx + 2, bx + 62, 2):
+            r, g, b = px[x, y]
+            if not 126 <= b <= 130:
+                continue
+            qx, qy = x - bx + 0.5, y - by + 0.5
+            dx, dy = qx - 32, qy - 32
+            d = math.hypot(dx, dy)
+            if d >= 1:
+                pts.append((d, ((r - 32) / 3 + 0.5 - qx) * dx / d + ((g - 32) / 3 + 0.5 - qy) * dy / d))
+
+    def model(d, t):
+        rad, size = 32 * t, 2 * (1 - t)
+        if d >= rad:
+            return 0.0
+        u = (rad - d) / repeat
+        return size * math.sin(2 * math.pi * u) / (1 + 2.5 * falloff * u * u)
+
+    err, t = min((sum(abs(off - model(d, t / 100)) for d, off in pts) / len(pts), t / 100) for t in range(101))
+    return t, err, sum(abs(off) > 0.4 for _, off in pts)
+
+
+def run_rippleanim(case, golden):
+    """TG-11/TG-13: tg's stasis ripple loop (animate(F, radius = 0, size = 2, JUMP_EASING, loop = -1), then radius 32
+    and size 0 in 1.5 s) on scenes/ripple -D ANIM. Frames 0.25 s apart: each fits the step at some t (mean error
+    under 0.1 px; BYOND frames 0.00 to 0.04) and the rings move (t spread over 0.3). Before: no ripple drawn, and the
+    loop stood at its end (a first step with no change had no vars)."""
+    p = Probe("odprobe", timeout=30)
+    odh("scene", "ripple", 640, 500, "--od-only", "--wait", 0, "-D", "ANIM", "--cvar", p.cvar)
+    p.wait_ready()
+    fits = [ripple_fit(f) for f in grab_frames(p, 6, 0.25)]
+    fits = [f for f in fits if f]
+    print(f"  {case}: " + " ".join(f"t{t:.2f}/e{e:.3f}/m{m}" for t, e, m in fits))
+    fails = [f"{case}: frame fits t {t:.2f} with error {e:.3f} px (want < 0.1)" for t, e, m in fits if e >= 0.1]
+    moving = [t for t, e, m in fits if m >= 10]
+    if len(moving) < 3 or max(moving) - min(moving) < 0.3:
+        fails.append(f"{case}: rings in {len(moving)} of {len(fits)} frames, t {[round(t, 2) for t in moving]} (want 3+, spread 0.3+)")
+    return fails
+
+
 SOUND_START_FRAMES = 6  # message to sound start, 3-4 on a quiet machine; 100 ms at 60 fps
 
 
@@ -7466,7 +7583,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "dblclick": run_dblclick,
          "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload,
-         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed,
+         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,

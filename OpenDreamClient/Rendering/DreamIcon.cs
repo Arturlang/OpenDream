@@ -902,6 +902,10 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         // The step changes the vars its animate() gave, not every var that differs from the base: a turn started
         // at pixel_x 0 held pixel_x there while a parallel slide moved it
         var vars = DiffVars(from, endingAppearance);
+        // A filter's step sets its filter even with no change: tg's stasis ripple loop starts with a step to the
+        // values it has. With no vars, the loop's next pass started from the last step's end and stood still.
+        if (FilterKey(tag) != null)
+            vars |= AnimatedVars.Filters;
         // A chained step's new vars also start at the animate() call (a fade after a grow: alpha 255 there)
         var added = vars & ~sequence.Vars;
         if (chained && sequence.StartLook != null && added != AnimatedVars.None && _appearance != null)
