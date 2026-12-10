@@ -3303,6 +3303,20 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     private Texture ProcessKeepTogether(DrawingHandleWorld handle, RendererMetaData iconMetaData, Vector2i size, Vector2 ktOffset) {
+        var ktItems = RendererMetaData.RentGroup();
+        ktItems.Add(iconMetaData);
+        ktItems.AddRange(iconMetaData.KeepTogetherGroup!);
+        iconMetaData.KeepTogetherGroup.Clear();
+        ktItems.Sort();
+
+        // The members are as when the group was last drawn: its texture is used again
+        var cache = GetGroupTexture(iconMetaData, ktItems);
+        if (cache is { Target: { } kept } && kept.Size == size && cache.Offset == ktOffset && cache.Epoch == _redrawEpoch &&
+            SameGroupKeys(cache.Keys)) {
+            RendererMetaData.ReturnGroup(ktItems);
+            return kept.Texture;
+        }
+
         //store the parent's transform, color, blend, and alpha - then clear them for drawing to the render target
         Matrix3x2 ktParentTransform = iconMetaData.TransformToApply;
         Matrix3x2? ktParentGrid = iconMetaData.GridToView;
@@ -3316,12 +3330,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
         iconMetaData.AlphaToApply = 1f;
         iconMetaData.BlendMode = BlendMode.Default;
 
-        var ktItems = RendererMetaData.RentGroup();
-        ktItems.Add(iconMetaData);
-        ktItems.AddRange(iconMetaData.KeepTogetherGroup!);
-        iconMetaData.KeepTogetherGroup.Clear();
-
-        ktItems.Sort();
         //draw it onto an additional render target that we can return immediately for correction of transform
         IRenderTexture tempTexture = _renderTargetPool.Rent(size);
 
@@ -3377,7 +3385,19 @@ internal sealed partial class DreamViewOverlay : Overlay {
         iconMetaData.BlendMode = ktParentBlendMode;
         iconMetaData.GridToView = ktParentGrid;
 
-        _renderTargetPool.ReturnAtEndOfFrame(ktTexture);
+        if (cache != null) {
+            // A new target each time: the old one can still be read in this frame (mouse map, another view)
+            if (cache.Target != null)
+                _renderTargetPool.ReturnAtEndOfFrame(cache.Target);
+            cache.Target = ktTexture;
+            cache.Offset = ktOffset;
+            cache.Epoch = _redrawEpoch;
+            cache.Keys.Clear();
+            cache.Keys.AddRange(_groupKeys);
+        } else {
+            _renderTargetPool.ReturnAtEndOfFrame(ktTexture);
+        }
+
         return ktTexture.Texture;
     }
 

@@ -90,6 +90,11 @@ var/chatting = 0
 	for(var/i in 1 to n)
 		fires += new /obj/bonfire(locate(3 + (i * 5) % 11, 3 + (i * 3) % 10, 1))
 
+// An overlay in each human's group: each group texture must be drawn again
+/mob/verb/dress()
+	for(var/mob/human/H in humans)
+		H.overlays += image('body.dmi', icon_state = "p5", layer = -0.5)
+
 /mob/verb/cfps(n as num)
 	usr.client.fps = n
 
