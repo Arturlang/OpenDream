@@ -73,7 +73,7 @@ internal static class TestProbeHook {
 
         return false;
     }
-    private static bool _trackXY, _trackImg, _trackEye;
+    private static bool _trackXY, _trackImg, _trackEye, _trackState6;
     private static List<EntityUid>? _trackUids;
     private static readonly List<object?> _trackRows = new();
     private static readonly List<object?> _trackTimes = new();
@@ -844,7 +844,9 @@ internal static class TestProbeHook {
                         // (xy: ICON_STATE may be "a|b|pre*": more states in one film)
                         _trackState = parts[2];
                         _trackMs = double.Parse(parts[3], CultureInfo.InvariantCulture);
-                        _trackXY = parts.Length > 4 && parts[4] == "xy";
+                        // xys: as xy, and the icon_state as a sixth value of each entity
+                        _trackXY = parts.Length > 4 && parts[4] is "xy" or "xys";
+                        _trackState6 = parts.Length > 4 && parts[4] == "xys";
                         // track ICON_STATE MS img: each frame [ms, eye x, eye y, mean x, mean y, count] of the
                         // client images on turfs with that icon_state (in tiles)
                         _trackImg = parts.Length > 4 && parts[4] == "img";
@@ -1133,8 +1135,11 @@ internal static class TestProbeHook {
                     continue;
                 var (px, py) = (look.PixelOffset.X, look.PixelOffset.Y);
                 var world = xformSystem.GetWorldPosition(xform);
-                xyRow.Add(new List<object?> { entities.GetNetEntity(uid).Id, (float)Math.Round(world.X, 3),
-                    (float)Math.Round(world.Y, 3), px, py });
+                var entry = new List<object?> { entities.GetNetEntity(uid).Id, (float)Math.Round(world.X, 3),
+                    (float)Math.Round(world.Y, 3), px, py };
+                if (_trackState6)
+                    entry.Add(look.IconState);
+                xyRow.Add(entry);
             }
 
             _trackRows.Add(xyRow);
