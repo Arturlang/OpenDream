@@ -5,12 +5,13 @@ uniform lowp mat4 colorMatrix;
 uniform lowp vec4 offsetVector; // The final row of the 4x5 matrix it kinda is
 uniform bool isPlaneMaster;
 uniform lowp float premultAlpha; // Group alpha for premultiplied sources (keep-together)
+#include "/Shaders/pixelart.swsl"
 
 // BLEND_INSET_OVERLAY: drawn only where the keep-together group under it has alpha, and the group's alpha is kept.
 // The blend (DstAlpha, 1-SrcAlpha; alpha Zero, One) wants a premultiplied source.
 void fragment() {
     // The world pipeline stores raw sRGB bytes: no conversion on sample or write.
-    highp vec4 oldColor = zTexture(UV);
+    highp vec4 oldColor = blendSample(UV);
     COLOR[0] =  oldColor[0] * colorMatrix[0][0] +
                 oldColor[1] * colorMatrix[0][1] +
                 oldColor[2] * colorMatrix[0][2] +

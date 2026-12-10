@@ -5,10 +5,11 @@ uniform lowp mat4 colorMatrix;
 uniform lowp vec4 offsetVector; // The final row of the 4x5 matrix it kinda is
 uniform bool isPlaneMaster;
 uniform lowp float premultAlpha; // Group alpha for premultiplied sources (keep-together) // True when the source is an already-premultiplied render target
+#include "/Shaders/pixelart.swsl"
 
 void fragment() {
     // The world pipeline stores raw sRGB bytes: no conversion on sample or write.
-    highp vec4 oldColor = zTexture(UV);
+    highp vec4 oldColor = blendSample(UV);
     // A premultiplied texel has no colour above its alpha. The copy of a keep-together group bleeds colour into
     // its clear edge texels; that colour is not part of the image.
     if (isPlaneMaster)

@@ -204,6 +204,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         _debugBlitInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.DebugBlit).InstanceUnique();
         _debugBlitInstance.SetParameter("showAlpha", false);
+        InitPixelArtShaders();
     }
 
     // TEMP perf diagnostic for the input-lag investigation.
@@ -1575,7 +1576,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         public uint LastUsedFrame;
     }
 
-    public ShaderInstance GetBlendAndColorShader(RendererMetaData iconMetaData, bool ignoreColor = false, bool useOverlayMode = false) {
+    public ShaderInstance GetBlendAndColorShader(RendererMetaData iconMetaData, bool ignoreColor = false, bool useOverlayMode = false,
+        PixelArtMode pixelArt = PixelArtMode.None) {
         BlendMode blendMode = useOverlayMode ? BlendMode.Overlay : iconMetaData.BlendMode;
         // BLEND_INSET_OVERLAY works in a keep-together group; elsewhere it is BLEND_OVERLAY
         if (blendMode == BlendMode.InsertOverlay && _keepTogetherDepth == 0)
@@ -1604,17 +1606,17 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         if (premultipliedSource && blendMode is BlendMode.Default or BlendMode.Overlay) {
             if (colorMatrix.Equals(ColorMatrix.Identity) && premultAlpha == 1f)
-                return _blendOverlayPremultInstance;
+                return PremultInstance(pixelArt);
 
             // RT's batching is a little broken and so we must duplicate the shader if we modify its parameters
-            var premult = _blendOverlayPremultInstance.Duplicate();
+            var premult = PremultInstance(pixelArt).Duplicate();
             premult.SetParameter("colorMatrix", colorMatrix.GetMatrix4());
             premult.SetParameter("offsetVector", colorMatrix.GetOffsetVector());
             premult.SetParameter("premultAlpha", premultAlpha);
             return premult;
         }
 
-        var blendAndColor = _blendModeInstances[blendMode];
+        var blendAndColor = BlendInstance(blendMode, pixelArt);
         if (!premultipliedSource && colorMatrix.Equals(ColorMatrix.Identity)) // We can get away with no duplication
             return blendAndColor;
 
@@ -1624,6 +1626,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         blendAndColor.SetParameter("offsetVector", colorMatrix.GetOffsetVector());
         blendAndColor.SetParameter("isPlaneMaster", premultipliedSource);
         blendAndColor.SetParameter("premultAlpha", premultAlpha);
+        if (pixelArt != PixelArtMode.None)
+            blendAndColor.SetParameter("pixelArtPremult", premultipliedSource);
         return blendAndColor;
     }
 
@@ -1705,14 +1709,17 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // DMI atlas textures must stay nearest-sampled, so blit the frame into a
         // bilinear render target at native size and draw that through the transform.
         // PIXEL_SCALE keeps the nearest sampling, so pixels stay sharp.
-        if ((IsScalingOrRotating(iconMetaData.TransformToApply) || HasSubPixelTranslation(iconMetaData.TransformToApply)) &&
-            (iconMetaData.AppearanceFlags & AppearanceFlags.PixelScale) == 0) {
+        // Smooth rotations (option): the pixel-art filter reads the bilinear copy too.
+        var pixelArt = PixelArtFor(iconMetaData, gridPixels);
+        if (pixelArt != PixelArtMode.None ||
+            ((IsScalingOrRotating(iconMetaData.TransformToApply) || HasSubPixelTranslation(iconMetaData.TransformToApply)) &&
+            (iconMetaData.AppearanceFlags & AppearanceFlags.PixelScale) == 0)) {
             frame = iconMetaData.FrameIsShared && !keepTogether && iconMetaData.Maptext == null
                 ? DreamIcon.SharedSmoothFrames.Get(this, _renderTargetPool, handle, frame)
                 : SmoothForTransform(handle, frame);
         }
 
-        handle.UseShader(GetBlendAndColorShader(iconMetaData, ignoreColor: true));
+        handle.UseShader(GetBlendAndColorShader(iconMetaData, ignoreColor: true, pixelArt: pixelArt));
 
         Color colorToApply = iconMetaData.ColorToApply;
         // Premultiplied sources get their alpha in-shader (the premultAlpha uniform
@@ -1741,7 +1748,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 var tilePosition = pixelPosition + new Vector2(tileStep.X * tileX, tileStep.Y * tileY);
 
                 handle.SetTransform(CalculateDrawingMatrix(iconMetaData.TransformToApply, tilePosition, frame.Size, renderTargetSize, pivot, gridPixels));
-                handle.DrawTextureRect(frame, Box2.FromDimensions(Vector2.Zero, frame.Size), srgbColor);
+                DrawFrame(handle, frame, srgbColor, pixelArt);
             }
         }
 
