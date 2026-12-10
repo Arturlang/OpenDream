@@ -63,6 +63,27 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
         return buffer.Length == data.Length ? buffer : data.ToArray();
     }
 
+    /// <summary>
+    /// <see cref="ReadFileShared"/> into a buffer of ArrayPool&lt;byte&gt;.Shared, at least length long; the caller returns
+    /// it. Null if the file grew while read (read it again whole).
+    /// </summary>
+    public static byte[]? ReadFileRented(string path, out int length) {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 1);
+        var size = (int)Math.Min(stream.Length, int.MaxValue - 1);
+        var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(size + 1);
+        length = 0;
+        int read;
+        while ((read = stream.Read(buffer, length, buffer.Length - length)) > 0) {
+            length += read;
+            if (length == buffer.Length) {
+                System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+                return null;
+            }
+        }
+
+        return buffer;
+    }
+
     /// <summary>Copies a file while other processes can still write it (see <see cref="ReadFileShared"/>)</summary>
     public static void CopyFileShared(string source, string destination) {
         using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);

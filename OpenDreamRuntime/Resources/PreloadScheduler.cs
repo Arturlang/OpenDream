@@ -68,10 +68,12 @@ public sealed class PreloadScheduler<TClient> where TClient : notnull {
     /// <summary>
     /// Sends each client the files its share of the rate allows since the last update. read(id) gives a file's
     /// data (null if it is gone); send(client, id, data) is false if the client cannot take it now: it stays first.
-    /// Gives the preloads that are done.
+    /// Gives the preloads that are done. release(data), if given, gets each read's data once the preload is done with
+    /// it (sent or no longer wanted); lengthOf(data) is its length (a pooled buffer is longer than the file).
     /// </summary>
     public List<(TClient Client, Preload Preload)>? Update(double seconds, double rate, double total,
-        Func<int, Task<byte[]?>> read, Func<TClient, int, byte[], bool> send) {
+        Func<int, Task<byte[]?>> read, Func<TClient, int, byte[], bool> send, Action<byte[]>? release = null,
+        Func<byte[], int>? lengthOf = null) {
         if (_preloads.Count == 0)
             return null;
 
@@ -92,12 +94,15 @@ public sealed class PreloadScheduler<TClient> where TClient : notnull {
                         if (!send(client, file.Id, data))
                             break;
 
-                        preload.Budget -= data.Length;
-                        preload.BytesSent += data.Length;
+                        var length = lengthOf?.Invoke(data) ?? data.Length;
+                        preload.Budget -= length;
+                        preload.BytesSent += length;
                         preload.FilesSent++;
                     }
                 }
 
+                if (release != null && file.Data.IsCompletedSuccessfully && file.Data.GetAwaiter().GetResult() is { } done1)
+                    release(done1);
                 preload.Reads.Dequeue();
                 preload.ReadBytes -= file.Size;
                 preload.Queued.Remove(file.Id);
