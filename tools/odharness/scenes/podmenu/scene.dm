@@ -84,6 +84,11 @@ call("?podready=1");
 	screen -= podscreen
 	podscreen = null
 
+// A change in the bay: the map control shows it (a held frame must not hide it)
+/client/verb/podchange()
+	for(var/turf/T in block(locate(20, 2, 1), locate(24, 6, 1)))
+		T.color = "#000000"
+
 /client/Topic(href, list/href_list)
 	if(href_list["podready"])
 		var/atom/movable/screen/plane_master/pm = new

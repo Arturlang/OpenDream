@@ -2835,6 +2835,23 @@ def run_podmenu(case, golden):
             (OUT / f"{case}_closed.png").write_bytes(before)
             (OUT / f"{case}_open.png").write_bytes(after)
             errors.append(f"{case}: open: the main map's pixels changed (out/{case}_closed.png, {case}_open.png)")
+        # A change in the bay shows in the control (its popup is at the window's right edge, x 560 on)
+        def blue(png):
+            from PIL import Image
+            import io
+            im = Image.open(io.BytesIO(png)).convert("RGB").crop((560, 0, 640, 400))
+            return sum(1 for r, g, b in im.getdata() if b > 150 and r < 100 and g < 100)
+
+        blue_before = blue(after)
+        p.command("podchange")
+        blue_after = blue_before
+        deadline = time.time() + 3
+        while time.time() < deadline and blue_after > blue_before // 10:
+            blue_after = blue(picture())
+        print(f"  {case}: bay blue pixels in the control {blue_before} -> {blue_after} after podchange")
+        if blue_before < 500 or blue_after > blue_before // 10:
+            errors.append(f"{case}: the bay in the control: {blue_before} blue pixels open, {blue_after} after the "
+                          f"turfs went black; want 500 or more, then a tenth or less")
         p.command("podclose")
         window("closed again")
     except ProbeError as e:
