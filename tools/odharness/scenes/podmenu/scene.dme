@@ -1,0 +1,3 @@
+// TG-42: /tg/'s supply pod launcher, a tgui page with a map control that shows another place (case "podmenu")
+#include "skin.dmf"
+#include "scene.dm"
