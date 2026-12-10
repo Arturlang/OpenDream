@@ -25,7 +25,7 @@ Both are git-ignored.
 | `perf/` | quick speed and memory comparison: micro cases and a TGMC boot (see its README) |
 | `regress/` | one small world per bug found in a real game, OD output compared with BYOND (see its README) |
 | `smoke/` | TGMC's unit tests plus our TGMC checks, headless on both engines (see its README) |
-| `gate.py` | build what changed, run the checks, compare failing cases with the baseline; bisect |
+| `gate.py` | build what changed, run the checks, compare failing cases with the committed known failures (gate_known.json); bisect |
 | `scripts/` | one-off loops kept for reference (helmet capture, soak, jump tracking) |
 
 ## Gate
@@ -35,7 +35,7 @@ Run after every change, before a commit:
     python -I gate.py                       # regress, client, smoke, parity; about 4 min, cached parts 0 s
     python -I gate.py --checks regress,parity:geometry    # only what the change can break
     python -I gate.py --all                 # adds render (needs the client)
-    python -I gate.py --accept              # the current failures become the baseline
+    python -I gate.py --accept              # the current failures go into gate_known.json (commit it)
 
 Each check runs again only when its inputs changed (built binaries by content hash, its own tool files, TGMC code
 for smoke). A project is built when a file of its source roots is newer than its output and than at its last
@@ -53,8 +53,12 @@ input: resource files (.dmi, .ogg); a file added for a path the last compile cou
 
 The result is the list of failing cases by name: `+` newly failing, `-` fixed. A count that stays the same can
 hide one fix and one new break, so the gate never compares counts. Exit 1 on any new failure.
+A failing case is "known" (ok) only when it is in `gate_known.json` (committed, one list for all worktrees: names
+have no worktree path). A check with no entry there has no known failures. Until 2026-12-10 the gate compared with
+an uncommitted out/gate/baseline.json, and with none it took every failing case as known (od_dock failed under
+"gate: ok"; harness_check gateknown).
 A runner that exits with an error, crashes, leaves no result or runs 0 cases is a FAIL with a `!` line that gives
-the reason, baseline or not; it is never accepted into the baseline (HARNESS-9).
+the reason, known or not; it is never written into gate_known.json (HARNESS-9).
 State files (odh.py, parity/procs.py, gate) are written atomically; an empty or bad one is read as empty with a
 warning.
 
