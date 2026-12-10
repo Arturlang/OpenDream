@@ -63,23 +63,21 @@ function eventAt(px, py) {
 	var p = [window.screenLeft * dpr, window.screenTop * dpr];
 	return new MouseEvent("mousemove", {clientX: (px - p[0]) / dpr, clientY: (py - p[1]) / dpr});
 }
-// tgui's drag (dragStartHandler / dragMoveHandler / dragEndHandler): the pointer from (sx,sy) by (dx,dy) display px
-async function tgDrag(sx, sy, dx, dy, steps) {
+// tgui's drag (dragStartHandler / dragMoveHandler): the probe gives the pointer in page CSS px (clientX/Y), as
+// CEF does, from the window's real place; screenX/Y come from what the page knows of its place.
+var dragPointOffset = [0, 0];
+async function tgDragStart(cx, cy) {
 	R = "busy";
 	await setupDrag();
-	var e = eventAt(sx, sy);
-	var dragPointOffset = [e.screenX * pixelRatio - winPos()[0], e.screenY * pixelRatio - winPos()[1]];
-	var trail = [];
-	for (var i = 1; i <= steps; i++) {
-		var px = sx + dx * i / steps, py = sy + dy * i / steps;
-		e = eventAt(px, py);
-		var pos = [e.screenX * pixelRatio - dragPointOffset[0] + screenOffset[0], e.screenY * pixelRatio - dragPointOffset[1] + screenOffset[1]];
-		winset({pos: Math.round(pos[0]) + "," + Math.round(pos[1])});
-		await sleep(60);
-		trail.push(Math.round(winPos()[0]) + "," + Math.round(winPos()[1]));
-	}
-	await sleep(200);
-	R = "trail=" + trail.join(" ") + ";" + now();
+	var e = new MouseEvent("mousedown", {clientX: cx, clientY: cy});
+	dragPointOffset = [e.screenX * pixelRatio - winPos()[0], e.screenY * pixelRatio - winPos()[1]];
+	R = "started";
+}
+function tgDragMove(cx, cy) {
+	var e = new MouseEvent("mousemove", {clientX: cx, clientY: cy});
+	var pos = [e.screenX * pixelRatio - dragPointOffset[0] + screenOffset[0], e.screenY * pixelRatio - dragPointOffset[1] + screenOffset[1]];
+	winset({pos: Math.round(pos[0]) + "," + Math.round(pos[1])});
+	return Math.round(pos[0]) + "," + Math.round(pos[1]);
 }
 // tgui's resize from the bottom right corner (resizeStartHandler(1, 1)): the pointer moves by (dx,dy) display px
 async function tgResize(dx, dy) {

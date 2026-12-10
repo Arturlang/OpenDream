@@ -26,7 +26,7 @@ internal static class ClientStateDump {
         foreach (var w in IoCManager.Resolve<IClyde>().AllWindows) {
             var wroot = uiMgr.GetWindowRoot(w);
             var window = new Dictionary<string, object?> {
-                ["id"] = w.Id.Value, ["title"] = w.Title, ["size"] = $"{w.Size.X}x{w.Size.Y}",
+                ["id"] = w.Id.Value, ["title"] = w.Title, ["size"] = $"{w.Size.X}x{w.Size.Y}", ["pos"] = $"{w.Position.X},{w.Position.Y}",
                 ["visible"] = w.IsVisible, ["root"] = wroot == null ? null : $"{wroot.Size}"
             };
 

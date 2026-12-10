@@ -42,6 +42,26 @@ def _near(a, b, tol=2):
     return all(abs(x - y) <= tol for x, y in zip(a, b))
 
 
+def _tg_drag(p, ctl, place, s, start, move, steps=4):
+    """tgui's drag of its own window: the pointer goes from start by move (px). Each mouse event's clientX/Y comes
+    from the window's real place (place(): its page's top left, px), as CEF gives it; the page sends winset pos.
+    Gives (trail of places, last place)."""
+    p.send("js", ctl, "tgDragStart({:.3f},{:.3f})".format(*[(a - b) / s for a, b in zip(start, place())]))
+    end = time.time() + 3
+    while p.js_eval(ctl, "R") != "started" and time.time() < end:
+        time.sleep(0.05)
+    trail = []
+    for i in range(1, steps + 1):
+        pointer = (start[0] + move[0] * i / steps, start[1] + move[1] * i / steps)
+        before = place()
+        p.js_eval(ctl, "tgDragMove({:.3f},{:.3f})".format(*[(a - b) / s for a, b in zip(pointer, before)]))
+        end = time.time() + 0.5
+        while place() == before and time.time() < end:  # the move lands in a frame or two
+            time.sleep(0.03)
+        trail.append(place())
+    return trail, place()
+
+
 def scale_run(p, case, s, fails, table):
     p.set_cvar("display.uiScale", s)
     time.sleep(0.2)
@@ -73,14 +93,14 @@ def scale_run(p, case, s, fails, table):
     if wg != (f"{got[0]},{got[1]}", f"{got[2]}x{got[3]}"):
         fails.append(f"{case} {s}: winget tgwin pos/size {wg}, want the window's {got}")
     # tgui's own drag (as tgui-say does): the pointer moves 120,60 px from a point on the window
-    sx, sy = got[0] + 50, got[1] + 10
-    p.send("js", "tgwin", f"tgDrag({sx},{sy},120,60,4)")
-    r = _wait_r(p, "tgwin")
-    pop = _popup(p, "tgwin")
-    dragged = (pop["x"], pop["y"])
-    table.append((s, "tgui drag +120,+60", r.get("trail", ""), f"{dragged[0]},{dragged[1]}", f"{got[0] + 120},{got[1] + 60}"))
+    def pop_place():
+        pp = _popup(p, "tgwin")
+        return pp["x"], pp["y"]
+    trail, dragged = _tg_drag(p, "tgwin", pop_place, s, (got[0] + 50, got[1] + 10), (120, 60))
+    table.append((s, "tgui drag +120,+60", "", f"{dragged[0]},{dragged[1]}", f"{got[0] + 120},{got[1] + 60}"))
     if not _near(dragged, (got[0] + 120, got[1] + 60)):
-        fails.append(f"{case} {s}: tgui drag by 120,60 from {got[:2]}: window at {dragged} (trail {r.get('trail')})")
+        fails.append(f"{case} {s}: tgui drag by 120,60 from {got[:2]}: window at {dragged} (trail {trail})")
+    pop = _popup(p, "tgwin")
     # tgui's resize from the corner: +60,+40 px
     base = (pop["w"], pop["h"])
     p.send("js", "tgwin", "tgResize(60,40)")
@@ -135,15 +155,92 @@ def scale_run(p, case, s, fails, table):
         fails.append(f"{case} {s}: winget dpi {dpi}, page devicePixelRatio {dpr}, want both {s:g}")
 
 
+def _skin_os(p):
+    """OS size (px) of the shown OS window that is not the main one"""
+    shown = [w for w in p.send("oswindows")["windows"] if w["id"] != 1 and w["visible"]]
+    return shown[0]["size"] if len(shown) == 1 else None
+
+
+def _wait_os(p, want, timeout=3.0):
+    got, end = None, time.time() + timeout
+    while time.time() < end:
+        got = _skin_os(p)
+        if got == want:
+            break
+        time.sleep(0.05)
+    return got
+
+
+def skin_run(p, case, s, fails, table, first):
+    """A skin window (an OS window): its size in display px as BYOND (skin 300x200, DM and page winsets), winget"""
+    p.set_cvar("display.uiScale", s)
+    p.command("skinshow")
+    if not _wait_page(p, "skinwin.sbrowser"):
+        fails.append(f"{case} {s}: skinwin page did not load")
+        return
+    # The skin's size only at the first show: a window shown again keeps its size
+    checks = [("skin size 300x200", None, "300x200")] if first else []
+    checks += [("DM winset size=360x240", lambda: p.command('dmset "skinwin" "size=360x240"'), "360x240"),
+              ("page winset size 231x30 * dpr", lambda: p.send("js", "skinwin.sbrowser",
+                  "winset({size: Math.round(231*devicePixelRatio)+'x'+Math.round(30*devicePixelRatio)})"),
+               f"{int(231 * s + 0.5)}x{int(30 * s + 0.5)}")]  # JS Math.round
+    for label, act, want in checks:
+        if act:
+            act()
+        got = _wait_os(p, want)
+        wg, end = None, time.time() + 1  # the contents are laid out at the new size in the next frame
+        while wg != want and time.time() < end:
+            wg = p.winget("skinwin", "size")
+            time.sleep(0.05)
+        table.append((s, label, "", f"OS {got}, winget {wg}", f"{want}"))
+        if got != want or wg != want:
+            fails.append(f"{case} {s}: skin window {label}: OS window {got} px, winget size {wg}, want {want}")
+    # Place: DM winset pos (desktop px), winget pos, then tgui's drag (tgui-say drags its window so) by 120,60
+    main_w = [w for w in p.send("oswindows")["windows"] if w["id"] == 1][0]
+    main_pos = [int(v) for v in main_w["pos"].split(",")]
+    if first:  # a new window opens centred on the main window
+        ms = [int(v) for v in main_w["size"].split("x")]
+        sw = [w for w in p.send("oswindows")["windows"] if w["id"] != 1 and w["visible"]][0]
+        got = tuple(int(v) for v in sw["pos"].split(","))
+        want = (main_pos[0] + (ms[0] - 300) // 2, main_pos[1] + (ms[1] - 200) // 2)
+        table.append((s, "skin window opens at", "", f"{got}", f"{want} (centre of main)"))
+        if not _near(got, want, 3):
+            fails.append(f"{case} {s}: skin window opened at {got}, want the main window's centre {want}")
+    want = (main_pos[0] + 40, main_pos[1] + 30)
+    p.command(f'dmset "skinwin" "pos={want[0]},{want[1]}"')
+    got, end = None, time.time() + 2
+    while got != want and time.time() < end:
+        got = tuple(int(v) for v in [w for w in p.send("oswindows")["windows"] if w["id"] != 1 and w["visible"]][0]["pos"].split(","))
+        time.sleep(0.05)
+    wg = p.winget("skinwin", "pos")
+    table.append((s, "DM winset pos", "", f"OS {got}, winget {wg}", f"{want}"))
+    if got != want or wg != f"{want[0]},{want[1]}":
+        fails.append(f"{case} {s}: skin window pos={want}: OS window at {got}, winget pos {wg}")
+    def os_place():
+        w = [w for w in p.send("oswindows")["windows"] if w["id"] != 1 and w["visible"]][0]
+        return tuple(int(v) for v in w["pos"].split(","))
+    trail, got = _tg_drag(p, "skinwin.sbrowser", os_place, s, (want[0] + 20, want[1] + 10), (120, 60))
+    table.append((s, "tgui drag skin window +120,+60", "", f"{got}", f"{(want[0] + 120, want[1] + 60)}"))
+    if not _near(got, (want[0] + 120, want[1] + 60)):
+        fails.append(f"{case} {s}: tgui drag of the skin window by 120,60 from {want}: at {got} (trail {trail})")
+    p.command('dmset "skinwin" "is-visible=false"')
+    main = [w for w in p.send("oswindows")["windows"] if w["id"] == 1][0]["size"]
+    wg = p.winget("mainwindow", "size")
+    table.append((s, "winget mainwindow size", "", wg, main))
+    if wg != main:
+        fails.append(f"{case} {s}: winget mainwindow size {wg}, want the window's {main} px")
+
+
 def run_windpi(case, golden, odh, Probe, ProbeError):
     p = Probe("odprobe")
     odh("scene", case, 700, 500, "--od-only", "--wait", 0, "--cvar", p.cvar)
     fails, table = [], []
-    scales = [float(x) for x in os.environ.get("WINDPI_SCALES", "1,1.5").split(",")]
+    scales = [float(x) for x in os.environ.get("WINDPI_SCALES", "1.5,1").split(",")]
     try:
         p.wait_ready()
         for s in scales:
             scale_run(p, case, s, fails, table)
+            skin_run(p, case, s, fails, table, s == scales[0])
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     finally:
