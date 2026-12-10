@@ -11,6 +11,7 @@ namespace OpenDreamShared.Network.Messages;
 /// </summary>
 public sealed class MsgMeasureText : NetMessage {
     public override MsgGroups MsgGroup => MsgGroups.EntityEvent;
+    public override int SequenceChannel => UiChannel.Channel;
 
     public int PromptId;
     public string Text = string.Empty;

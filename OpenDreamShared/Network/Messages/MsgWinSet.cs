@@ -6,6 +6,7 @@ using Robust.Shared.Serialization;
 namespace OpenDreamShared.Network.Messages {
     public sealed class MsgWinSet : NetMessage {
         public override MsgGroups MsgGroup => MsgGroups.EntityEvent;
+        public override int SequenceChannel => UiChannel.Channel;
 
         public string ControlId = String.Empty;
         public string Params = String.Empty;

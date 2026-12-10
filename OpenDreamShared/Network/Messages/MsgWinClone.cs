@@ -7,6 +7,7 @@ namespace OpenDreamShared.Network.Messages;
 
 public sealed class MsgWinClone : NetMessage {
     public override MsgGroups MsgGroup => MsgGroups.EntityEvent;
+    public override int SequenceChannel => UiChannel.Channel;
 
     public string ControlId = String.Empty;
     public string CloneId = String.Empty;

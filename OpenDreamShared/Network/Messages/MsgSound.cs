@@ -13,6 +13,7 @@ namespace OpenDreamShared.Network.Messages {
         }
 
         public override MsgGroups MsgGroup => MsgGroups.EntityEvent;
+        public override int SequenceChannel => UiChannel.Channel;
 
         public SoundData SoundData;
         public int? ResourceId;

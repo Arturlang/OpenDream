@@ -6,6 +6,7 @@ namespace OpenDreamShared.Network.Messages;
 public sealed class MsgBrowseResource : NetMessage {
     // TODO: Browse should be on its own channel or something.
     public override MsgGroups MsgGroup => MsgGroups.EntityEvent;
+    public override int SequenceChannel => UiChannel.Channel;
 
     public string Filename = string.Empty;
     public byte[] DataHash = [];

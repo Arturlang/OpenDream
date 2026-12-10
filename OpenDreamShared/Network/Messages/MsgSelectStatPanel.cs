@@ -8,6 +8,7 @@ namespace OpenDreamShared.Network.Messages {
     //Server -> Client: Tell the client to switch stat panels
     public sealed class MsgSelectStatPanel : NetMessage {
         public override MsgGroups MsgGroup => MsgGroups.EntityEvent;
+        public override int SequenceChannel => UiChannel.Channel;
 
         public string StatPanel = String.Empty;
 
