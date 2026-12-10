@@ -27,10 +27,36 @@ public sealed class MsgAllAppearances(Dictionary<uint, ImmutableAppearance> allA
         }
     }
 
+    /// <summary>Server: the table made before (<see cref="CompressToArray"/>), on another thread</summary>
+    public byte[]? Compressed;
+
+    public override int EstimateBufferSize() => Compressed != null ? Compressed.Length + 2 : base.EstimateBufferSize();
+
     public override void WriteToBuffer(NetOutgoingMessage buffer, IRobustSerializer serializer) {
+        if (Compressed != null) {
+            buffer.Write(Compressed);
+            return;
+        }
+
         using var compressed = CompressAppearances(AllAppearances.Values, AllAppearances.Count, serializer);
 
         buffer.Write(compressed.GetBuffer(), 0, (int)compressed.Position);
+    }
+
+    /// <summary>The data of the message, as <see cref="CompressAppearances"/> with fewer copies of the large buffers</summary>
+    public static byte[] CompressToArray(IReadOnlyCollection<ImmutableAppearance> appearances, IRobustSerializer serializer) {
+        var raw = new NetBuffer();
+        raw.Write(appearances.Count);
+        foreach (var appearance in appearances) {
+            appearance.WriteToBuffer(raw, serializer);
+        }
+
+        using var output = new MemoryStream(raw.LengthBytes / 4 + 256);
+        using (var deflate = new DeflateStream(output, CompressionMode.Compress, leaveOpen: true)) {
+            deflate.Write(raw.Data, 0, raw.LengthBytes);
+        }
+
+        return output.ToArray();
     }
 
     public static NetBuffer DecompressAppearances(MemoryStream data) {

@@ -504,6 +504,27 @@ public sealed partial class DreamResourceManager {
     // Hashes of large resources, with the data they were made from
     private readonly Dictionary<int, (byte[] Data, byte[] Hash)> _hashes = new();
 
+    private Dictionary<int, byte[]>? _liveHashById;
+
+    /// <summary>
+    /// The hash made at start from the file of a large resource whose data is not in memory. The first join sent
+    /// the hash of every icon in use: it read all of their files into memory (~250 MB in one tick on /tg/, PERF-12).
+    /// </summary>
+    private bool TryGetLiveHash(DreamResource resource, [NotNullWhen(true)] out byte[]? hash) {
+        hash = null;
+        if (resource.DataHeld || resource.FilePath == null || !_liveHashes.IsCompletedSuccessfully)
+            return false;
+
+        if (_liveHashById == null) {
+            var (ids, _, hashes) = _liveHashes.Result;
+            _liveHashById = new(ids.Length);
+            for (var i = 0; i < ids.Length; i++)
+                _liveHashById[ids[i]] = hashes.AsSpan(i * MsgResourceHash.HashLength, MsgResourceHash.HashLength).ToArray();
+        }
+
+        return _liveHashById.TryGetValue(resource.Id, out hash);
+    }
+
     private byte[] ResourceHash(DreamResource resource, byte[] data) {
         if (_hashes.TryGetValue(resource.Id, out var known) && ReferenceEquals(known.Data, data))
             return known.Hash;
@@ -518,22 +539,90 @@ public sealed partial class DreamResourceManager {
     /// its disk cache) or a small file's data. Asked for when first drawn, each cost a round trip: a new body drew
     /// its first frames without the icons not loaded yet.
     /// </summary>
-    public void SendIcons(IEnumerable<INetChannel> channels, HashSet<int> resourceIds) {
+    /// <param name="later">If given: the icons whose file must be read, made or hashed go here and are not sent
+    /// (<see cref="PrepareIcons"/> on another thread, then <see cref="SendPreparedIcons"/>)</param>
+    public void SendIcons(IEnumerable<INetChannel> channels, HashSet<int> resourceIds, List<DreamResource>? later = null) {
         foreach (var channel in channels) {
             if (!_sentUnasked.TryGetValue(channel, out var sent))
                 _sentUnasked[channel] = sent = new();
 
             foreach (var id in resourceIds) {
-                if (!sent.Add(id) || !TryLoadResource(id, out var resource) || resource.ResourceData is not { } data)
+                if (sent.Contains(id) || !TryLoadResource(id, out var resource))
                     continue;
 
-                if (data.Length >= MsgResourceHash.MinCachedSize)
+                if (TryGetLiveHash(resource, out var liveHash)) {
+                    sent.Add(id);
+                    SendIconsStats.LiveHashes++;
+                    channel.SendMessage(new MsgResourceHash { ResourceId = id, Hash = liveHash });
+                    continue;
+                }
+
+                if (later != null && !IsQuickToSend(resource)) {
+                    later.Add(resource);
+                    continue;
+                }
+
+                sent.Add(id);
+                if (resource.ResourceData is not { } data)
+                    continue;
+
+                if (data.Length >= MsgResourceHash.MinCachedSize) {
+                    SendIconsStats.Hashed++;
                     channel.SendMessage(new MsgResourceHash { ResourceId = id, Hash = ResourceHash(resource, data) });
-                else
+                } else {
+                    SendIconsStats.Small++;
                     channel.SendMessage(new MsgResource { ResourceId = id, ResourceData = data });
+                }
             }
         }
     }
+
+    /// <summary>Data in memory, and a small file or a large one hashed before</summary>
+    private bool IsQuickToSend(DreamResource resource) {
+        if (!resource.DataHeld || resource.ResourceData is not { } data)
+            return false;
+
+        return data.Length < MsgResourceHash.MinCachedSize ||
+               (_hashes.TryGetValue(resource.Id, out var known) && ReferenceEquals(known.Data, data));
+    }
+
+    /// <summary>Any thread: reads or makes the data of these icons, and hashes the large ones</summary>
+    public static List<(DreamResource Resource, byte[] Data, byte[]? Hash)> PrepareIcons(List<DreamResource> resources) {
+        var prepared = new List<(DreamResource, byte[], byte[]?)>(resources.Count);
+        foreach (var resource in resources) {
+            if (resource.ResourceData is not { } data)
+                continue;
+
+            var hash = data.Length >= MsgResourceHash.MinCachedSize
+                ? CryptoGenericHashBlake2B.Hash(MsgResourceHash.HashLength, data, ReadOnlySpan<byte>.Empty)
+                : null;
+            prepared.Add((resource, data, hash));
+        }
+
+        return prepared;
+    }
+
+    /// <summary>Game thread: sends the icons of <see cref="PrepareIcons"/> that the client did not get meanwhile</summary>
+    public void SendPreparedIcons(INetChannel channel, List<(DreamResource Resource, byte[] Data, byte[]? Hash)> prepared) {
+        if (!_sentUnasked.TryGetValue(channel, out var sent))
+            _sentUnasked[channel] = sent = new();
+
+        foreach (var (resource, data, hash) in prepared) {
+            if (!sent.Add(resource.Id))
+                continue;
+
+            if (hash != null) {
+                _hashes[resource.Id] = (data, hash);
+                channel.SendMessage(new MsgResourceHash { ResourceId = resource.Id, Hash = hash });
+            } else {
+                channel.SendMessage(new MsgResource { ResourceId = resource.Id, ResourceData = data });
+            }
+        }
+    }
+
+    /// <summary>Counts of <see cref="SendIcons"/> for the join log line: hashes from the start, large icons hashed
+    /// and small ones sent on the game thread</summary>
+    public (int LiveHashes, int Hashed, int Small) SendIconsStats;
 
     public void ForgetChannel(INetChannel channel) {
         _sentUnasked.Remove(channel);
@@ -544,6 +633,11 @@ public sealed partial class DreamResourceManager {
 
     public void RxRequestResource(MsgRequestResource pRequestResource) {
         if (TryLoadResource(pRequestResource.ResourceId, out var resource)) {
+            if (!pRequestResource.Download && TryGetLiveHash(resource, out var liveHash)) {
+                pRequestResource.MsgChannel.SendMessage(new MsgResourceHash { ResourceId = resource.Id, Hash = liveHash });
+                return;
+            }
+
             if(resource.ResourceData is null) {
                 throw new Exception($"Attempted to send a bad resource {resource.ResourcePath} with ID {resource.Id}");
             }
