@@ -1,5 +1,5 @@
-"""Gate: build what changed, run the checks the change can break, and compare failing cases with the accepted
-baseline by name (not by count). See README.md "Gate".
+"""Gate: build what changed, run the checks the change can break, and compare failing cases with the
+known failures by name (not by count): the committed gate_known.json. See README.md "Gate".
 
     python -I gate.py [--checks a,b] [--all] [--accept] [--no-build] [--force]
     python -I gate.py bisect <good> [<bad>] --checks a,b --case TEXT
@@ -7,7 +7,8 @@ baseline by name (not by count). See README.md "Gate".
 Checks: regress, client, smoke, render, parity:<suite> (default suites: geometry global text vars types).
 A check runs again only when one of its inputs (built binaries, its own tool files) is newer than at its last
 run; otherwise its last result is reused. --force runs every selected check. Exit 1 when a case fails that
-passed in the baseline. --accept stores the current results as the baseline.
+is not in gate_known.json (no entry for a check: every failing case is new). --accept writes the current
+failures there (commit it).
 
 bisect copies this harness out of the tree (old commits may not have it), then runs `git bisect run` with one
 step per commit: build (exit 125 = skip when it does not build), run the checks, bad when a failing case
@@ -25,7 +26,8 @@ from probe import read_state, write_state  # noqa: E402
 OD =Path(os.environ.get("OD_ROOT", HERE.parents[1]))
 OUT = HERE / "out" / "gate"
 STATE = OUT / "state.json"
-BASELINE = OUT / "baseline.json"
+# The known failures, by check: committed. A failing case not in it fails the gate (with no list, every one).
+KNOWN = HERE / "gate_known.json"
 BUILDS = OUT / "builds.json"
 PARITY_SUITES = ["geometry", "global", "text", "vars", "types"]
 
@@ -114,7 +116,7 @@ def run_py(args, cwd):
 
 
 # A failing "case" that says the runner itself failed (exit code, crash, no result, 0 cases). It always fails the
-# gate, baseline or not, and is never accepted (HARNESS-9).
+# gate, known or not, and is never accepted (HARNESS-9).
 RUNNER = "(runner) "
 
 
@@ -227,6 +229,14 @@ def load(p):
     return json.loads(p.read_text("utf-8")) if p.exists() else {}
 
 
+def case_name(x):
+    """A failing case's name with no worktree path: regress adds its server log path"""
+    x = re.sub(r" \(server log: [^)]*\)$", "", x)
+    for root in {str(OD), str(OD).replace("\\", "/")}:
+        x = x.replace(root, "<OD>")
+    return x
+
+
 def opt(a, name, default=None):
     return a[a.index(name) + 1] if name in a else default
 
@@ -242,7 +252,7 @@ def gate(a):
     if "--no-build" not in a and not build(need):
         return 125
     OUT.mkdir(parents=True, exist_ok=True)
-    state, base = read_state(STATE), load(BASELINE)
+    state, known = read_state(STATE), load(KNOWN)
     worse = False
     t_all = time.time()
     for n in names:
@@ -258,8 +268,8 @@ def gate(a):
             state[n] = {"stamp": stamp, "fails": sorted(fails), "secs": secs}
             write_state(STATE, state, indent=1)
         broken = sorted(x for x in fails if x.startswith(RUNNER))
-        fails -= set(broken)
-        old = set(base.get(n, {}).get("fails", fails))
+        fails = {case_name(x) for x in fails - set(broken)}
+        old = set(known.get(n, []))
         new_fail, new_pass = sorted(fails - old), sorted(old - fails)
         worse |= bool(new_fail or broken)
         print(f"{'FAIL' if new_fail or broken else 'ok  '} {n:18} {len(fails):5} failing, {len(new_fail)} new, "
@@ -272,9 +282,9 @@ def gate(a):
             print(f"       - {x[:160]}")
     if "--accept" in a:
         for n in names:
-            base[n] = {"fails": [x for x in state[n]["fails"] if not x.startswith(RUNNER)]}
-        write_state(BASELINE, base, indent=1)
-        print("baseline accepted")
+            known[n] = sorted({case_name(x) for x in state[n]["fails"] if not x.startswith(RUNNER)})
+        write_state(KNOWN, known, indent=1)
+        print(f"known failures written to {KNOWN.name}: commit it")
     print(f"gate: {'NEW FAILURES' if worse else 'ok'} in {time.time() - t_all:.0f}s")
     if "--case" in a:
         text = opt(a, "--case")

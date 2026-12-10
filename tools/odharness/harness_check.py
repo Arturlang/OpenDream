@@ -6,6 +6,7 @@
   oldjson      a json from another DMCompiler: one fatal line (compile again), exit code 1 (LOG-3)
   zerostate    an empty or bad state file is taken as empty; a killed write keeps the old file (HARNESS-9)
   gatecrash    gate.py: a runner that crashes or runs 0 cases is a FAIL with its reason (HARNESS-9)
+  gateknown    gate.py: a failing case is ok only when it is in the committed gate_known.json (SHUTTLE-7 od_dock)
   noserver     a regress run that crashes after the server start leaves no server (HARNESS-9)
   blackshot    an all-black OD shot is taken again, then filled from the client's own frame (HARNESS-11)
   storedzoom   no CEF cache folder keeps a per-host page zoom (read only) (HARNESS-11)
@@ -255,24 +256,64 @@ def case_zerostate():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def case_gateknown():
+    """A failing case is ok in gate.py only when it is in the committed known-failures list (gate_known.json). With no
+    list (no baseline) a failing regress case was taken as known: od_dock failed for a day under "gate: ok". The
+    name has no worktree path in it, so one list serves every worktree."""
+    import contextlib, io
+    import gate
+    tmp = Path(tempfile.mkdtemp(prefix="odh_gateknown_"))
+    keys = ("OUT", "STATE", "KNOWN", "run_py")
+    saved = {k: getattr(gate, k) for k in keys if hasattr(gate, k)}
+    log = str(gate.OD / "tools" / "odharness" / "out" / "regress" / "od_x" / "server_od.log")
+    code = f"print('FAIL od_x (server log: ' + {log!r} + ')'); print('PASS od_y'); print('1/2 pass'); raise SystemExit(1)"
+    errs = []
+    try:
+        gate.OUT, gate.STATE = tmp, tmp / "state.json"
+        gate.KNOWN = tmp / "known.json"
+        gate.run_py = lambda args, cwd: subprocess.run([sys.executable, "-I", "-c", code], cwd=cwd,
+                                                       capture_output=True, text=True)
+        for known, want in ((None, 1), ({"regress": ["od_z"]}, 1), ({"regress": ["od_x"]}, 0)):
+            gate.KNOWN.unlink(missing_ok=True)
+            if known is not None:
+                gate.KNOWN.write_text(json.dumps(known))
+            out = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(out):
+                    rc = gate.gate(["--checks", "regress", "--no-build", "--force"])
+            except Exception as e:  # noqa: BLE001
+                errs.append(f"known {known}: gate raised {type(e).__name__}: {e}")
+                continue
+            if rc != want:
+                errs.append(f"known {known}: rc {rc}, want {want}: {out.getvalue().strip()[:200]}")
+        return "; ".join(errs) or None
+    finally:
+        for k in keys:
+            if k in saved:
+                setattr(gate, k, saved[k])
+            elif hasattr(gate, k):
+                delattr(gate, k)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def case_gatecrash():
     """HARNESS-9: a check whose runner crashes or runs no case is a FAIL in gate.py with the reason, with or without
     a baseline. The runners are a python that raises and one that runs 0 cases."""
     import contextlib, io
     import gate
     tmp = Path(tempfile.mkdtemp(prefix="odh_gatecrash_"))
-    saved = {k: getattr(gate, k) for k in ("OUT", "STATE", "BASELINE", "run_py", "SMOKE_OUT") if hasattr(gate, k)}
+    saved = {k: getattr(gate, k) for k in ("OUT", "STATE", "KNOWN", "run_py", "SMOKE_OUT") if hasattr(gate, k)}
     fakes = {"crash": "print('starting'); raise RuntimeError('boom')", "none": "print('0/0 pass (0s)')"}
     errs = []
     try:
-        gate.OUT, gate.STATE, gate.BASELINE = tmp, tmp / "state.json", tmp / "baseline.json"
+        gate.OUT, gate.STATE, gate.KNOWN = tmp, tmp / "state.json", tmp / "known.json"
         gate.SMOKE_OUT = tmp / "smoke"
         for fake, code in fakes.items():
             gate.run_py = lambda args, cwd, code=code: subprocess.run(
                 [sys.executable, "-I", "-c", code], cwd=cwd, capture_output=True, text=True)
             for base in (False, True):
                 if base:  # a baseline with no failing case
-                    gate.BASELINE.write_text(json.dumps({n: {"fails": []} for n in gate.checks()}))
+                    gate.KNOWN.write_text(json.dumps({n: [] for n in gate.checks()}))
                 out = io.StringIO()
                 try:
                     with contextlib.redirect_stdout(out):
@@ -287,10 +328,10 @@ def case_gatecrash():
                     errs.append(f"{fake} (baseline {base}): rc {rc}, ok {ok_lines}")
                 elif "(runner)" not in text:
                     errs.append(f"{fake} (baseline {base}): no reason shown")
-                gate.BASELINE.unlink(missing_ok=True)
+                gate.KNOWN.unlink(missing_ok=True)
         return "; ".join(errs) or None
     finally:
-        for k in ("OUT", "STATE", "BASELINE", "run_py", "SMOKE_OUT"):
+        for k in ("OUT", "STATE", "KNOWN", "run_py", "SMOKE_OUT"):
             if k in saved:
                 setattr(gate, k, saved[k])
             elif hasattr(gate, k):
@@ -599,7 +640,7 @@ def gate_build_checks():
 
 
 CASES = {"resetclient": case_resetclient, "failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots, "badjson": case_badjson,
-         "oldjson": case_oldjson, "zerostate": case_zerostate, "gatecrash": case_gatecrash,
+         "oldjson": case_oldjson, "zerostate": case_zerostate, "gatecrash": case_gatecrash, "gateknown": case_gateknown,
          "noserver": case_noserver, "blackshot": case_blackshot, "storedzoom": case_storedzoom,
          "sceneimports": case_sceneimports, "stalecheck": case_stalecheck}
 NEED_SCENE = {"failed_play", "logcap", "oldjson"}
