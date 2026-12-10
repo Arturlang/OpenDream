@@ -690,6 +690,7 @@ internal abstract class AssignmentBinaryOp(Location location, DMExpression lhs, 
     public override bool HasSideEffects => true;
     public override bool ReadsOnlyLocals => false;
     public override bool WritesLocals => LHS is not (Field or GlobalField or Dereference) || LHS.WritesLocals || RHS.WritesLocals;
+    public DMExpression Target => LHS;
 
     /// <summary>False for an op that evaluates its right side only on some condition (&amp;&amp;=, ||=)</summary>
     protected virtual bool CanEvaluateRhsFirst => true;
@@ -698,8 +699,8 @@ internal abstract class AssignmentBinaryOp(Location location, DMExpression lhs, 
     private bool _rhsPushed;
 
     public override void EmitPushValue(ExpressionContext ctx) {
-        // initial(v) is a reference only for the ops that read v first (BYOND: "bad assignment")
-        if (LHS is Initial && this is Assignment or AssignmentInto) {
+        // initial(v) and (v op= x) are references only for the ops that read v first (BYOND: "bad assignment")
+        if (LHS is Initial or AssignmentBinaryOp && this is Assignment or AssignmentInto) {
             ctx.Compiler.Emit(WarningCode.BadExpression, Location, "attempt to reference r-value");
             ctx.Proc.PushNullAndError();
             return;
@@ -733,6 +734,18 @@ internal abstract class AssignmentBinaryOp(Location location, DMExpression lhs, 
         }
 
         ctx.Proc.AddLabel(endLabel);
+    }
+
+    // BYOND: (v op= x) op= y does the inner op, then the outer op on v. v is evaluated again.
+    public override DMReference EmitReference(ExpressionContext ctx, string endLabel, ShortCircuitMode shortCircuitMode = ShortCircuitMode.KeepNull) {
+        EmitPushValue(ctx);
+        ctx.Proc.Pop();
+
+        var target = LHS;
+        while (target is AssignmentBinaryOp assign)
+            target = assign.LHS;
+
+        return target.EmitReference(ctx, endLabel, shortCircuitMode);
     }
 
     /// <summary>Pushes the right side, unless it is on the stack already</summary>
