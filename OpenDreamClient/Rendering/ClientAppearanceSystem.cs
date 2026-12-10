@@ -659,7 +659,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     /// then scale its colour too: TGMC's lighting plate, masked by emissives, brightened lit machines 1.5x.</param>
     public ShaderInstance GetFilterShader(DreamFilter filter, Dictionary<string, IRenderTexture> renderSourceLookup, bool premultiplied) {
         var shader = GetFilterShader(filter, renderSourceLookup);
-        if (!premultiplied || filter is not (DreamFilterAlpha or DreamFilterDropShadow or DreamFilterOutline))
+        if (!premultiplied || filter is not (DreamFilterAlpha or DreamFilterDropShadow or DreamFilterOutline or DreamFilterRays))
             return shader;
 
         shader = shader.Duplicate();
@@ -747,6 +747,15 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                     instance.SetParameter("offset", radialBlur.Offset);
                     break;
                 case DreamFilterRays rays:
+                    instance.SetParameter("x", rays.X);
+                    instance.SetParameter("y", rays.Y);
+                    instance.SetParameter("size", rays.Size);
+                    instance.SetParameter("color", AsVector(rays.Color));
+                    instance.SetParameter("offset", rays.Offset);
+                    instance.SetParameter("density", rays.Density);
+                    instance.SetParameter("threshold", rays.Threshold);
+                    instance.SetParameter("factor", rays.Factor);
+                    instance.SetParameter("flags", (int)rays.Flags);
                     break;
                 case DreamFilterRipple ripple:
                     instance.SetParameter("x", ripple.X);
@@ -830,7 +839,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         }
 
         // Set even when false: a uniform not set keeps the last draw's value (a plane master's true)
-        if (filter.FilterType is "alpha" or "drop_shadow" or "outline")
+        if (filter.FilterType is "alpha" or "drop_shadow" or "outline" or "rays")
             instance.SetParameter("premultiplied", false);
 
         _usedFilters.Add(filter);

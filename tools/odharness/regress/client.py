@@ -7089,6 +7089,103 @@ def run_rippleanim(case, golden):
     return fails
 
 
+def rays_stats(im, cell, rr=12):
+    """scenes/rays: (share of angles lit, mean brightness at r rr, radius where the brightest ray ends, the angular
+    profile) of a cell, its centre the middle of the 64 px box"""
+    import math
+    o = grad_origin(im)
+    px = im.load()
+    mx, my = o[0] + 96 * (cell % 6) + 32, o[1] + 96 * (cell // 6) + 32
+
+    def val(x, y):
+        p = px[min(max(int(x), 0), im.width - 1), min(max(int(y), 0), im.height - 1)]
+        return max(p)
+
+    prof = [val(mx + rr * math.cos(math.radians(t)), my - rr * math.sin(math.radians(t))) for t in range(360)]
+    k = max(range(360), key=lambda i: prof[i])
+    dx, dy = math.cos(math.radians(k)), -math.sin(math.radians(k))
+    zero = next((r for r in range(8, 64) if val(mx + r * dx, my + r * dy) < 3), 64)
+    return sum(v > 2 for v in prof) / 360, sum(prof) / 360, zero, prof
+
+
+def run_rays(case, golden):
+    """TG-11 ("rays filter not implemented": the client used empty.swsl). scenes/rays: 29 cells, parameters varied,
+    BYOND shot byond.png. BYOND: strength n = 0.5 + gradient noise of (angle * floor(density), offset), A = (n -
+    threshold) / (1 - threshold), linear fade to 0 at size * (1 - factor + factor A) (factor cut to 0..1), density 20
+    when not given; FILTER_UNDERLAY draws the image over the rays, FILTER_OVERLAY alone the rays over it, no flag the
+    rays alone. The noise is not BYOND's, so each cell is compared by its numbers at r 12: share of angles lit within
+    0.25, mean brightness within 0.2x to 5x, the brightest ray's end within 5 px; colour, flags and a 32 px icon
+    (rays past it) as BYOND. Before: no rays."""
+    from PIL import Image, ImageStat
+    p = Probe("odprobe", timeout=30)
+    odh("scene", case, 640, 600, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    p.wait_ready()
+    frames = grab_frames(p, 1, 0)
+    if not frames or grad_origin(frames[0]) is None:
+        return [f"{case}: no frame with cell 0"]
+    od, by = frames[0], Image.open(SCENES / case / "byond.png").convert("RGB")
+    fails, line = [], []
+    for c in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 18, 19, 20, 21, 22, 23, 24, 25, 26, 28):
+        lo, mo, zo, _ = rays_stats(od, c)
+        lb, mb, zb, _ = rays_stats(by, c)
+        line.append(f"{c}:{lo:.2f}/{mo:.0f}/{zo}~{lb:.2f}/{mb:.0f}/{zb}")
+        if mb < 1:
+            if mo >= 1:
+                fails.append(f"{case}: cell {c} has rays (mean {mo:.1f}), BYOND none")
+        elif mb < 5:  # a few faint rays (threshold 0.8): which ones is the noise's choice
+            if mo < 0.3:
+                fails.append(f"{case}: cell {c} has no rays (mean {mo:.1f}), BYOND a few ({mb:.1f})")
+        elif abs(lo - lb) > 0.25 or not 0.2 <= mo / mb <= 5 or abs(zo - zb) > 5:
+            fails.append(f"{case}: cell {c} lit {lo:.2f} mean {mo:.1f} end {zo} px, BYOND {lb:.2f} {mb:.1f} {zb}")
+    print(f"  {case}: " + " ".join(line))
+
+    def box(im, c, inset=0):
+        o = grad_origin(im)
+        x, y = o[0] + 96 * (c % 6), o[1] + 96 * (c // 6)
+        return im.crop((x + inset, y + inset, x + 64 - inset, y + 64 - inset))
+
+    # Colour: red rays have no green or blue; green ones no red
+    for c, main, other in ((11, 0, 1), (12, 1, 0)):
+        m = ImageStat.Stat(box(od, c)).mean
+        if m[main] < 5 or m[other] > m[main] / 5:
+            fails.append(f"{case}: cell {c} channel means {[round(v, 1) for v in m]}, want only channel {main}")
+    # Flags on the code icon: UNDERLAY and both hide the rays, OVERLAY shows them, none draws the rays alone
+    base = ImageStat.Stat(box(od, 0)).mean
+    for c in (15, 16):
+        m = ImageStat.Stat(box(od, c)).mean
+        if max(abs(a - b) for a, b in zip(m, base)) > 1:
+            fails.append(f"{case}: cell {c} (rays under the icon) differs from the icon: {m} / {base}")
+    if sum(ImageStat.Stat(box(od, 14)).mean) - sum(base) < 12:
+        fails.append(f"{case}: cell 14 (FILTER_OVERLAY) shows no rays over the icon")
+    corners = [box(od, 29).getpixel(q) for q in ((1, 1), (62, 1), (1, 62), (62, 62))]
+    if max(max(q) for q in corners) > 5:
+        fails.append(f"{case}: cell 29 (flags 0) still draws the icon: corners {corners}")
+    return fails
+
+
+def run_raysanim(case, golden):
+    """TG-11: tg's supermatter animates a rays filter's offset (animate(offset = 10, 10 s, loop)). scenes/rays
+    -D ANIM: frames 0.3 s apart each have rays (cell 2 at r 12: a fifth of the angles lit or more) and the rays move
+    (BYOND: profile correlation of frames 0.25 s apart -0.2 to 0.7). Before: no rays."""
+    import math
+    p = Probe("odprobe", timeout=30)
+    odh("scene", "rays", 640, 600, "--od-only", "--wait", 0, "-D", "ANIM", "--cvar", p.cvar)
+    p.wait_ready()
+    stats = [rays_stats(f, 2) for f in grab_frames(p, 5, 0.3) if grad_origin(f) is not None]
+
+    def corr(a, b):
+        ma, mb = sum(a) / len(a), sum(b) / len(b)
+        den = math.sqrt(sum((x - ma) ** 2 for x in a) * sum((y - mb) ** 2 for y in b)) or 1
+        return sum((x - ma) * (y - mb) for x, y in zip(a, b)) / den
+
+    cors = [corr(a[3], b[3]) for a, b in zip(stats, stats[1:])]
+    print(f"  {case}: lit {[round(s[0], 2) for s in stats]} corr {[round(c, 2) for c in cors]}")
+    fails = [f"{case}: frame {i} lit {s[0]:.2f} (want 0.2+)" for i, s in enumerate(stats) if s[0] < 0.2]
+    if len(stats) < 4 or sum(c < 0.8 for c in cors) < 2:
+        fails.append(f"{case}: rays do not move: correlations {[round(c, 2) for c in cors]}")
+    return fails
+
+
 SOUND_START_FRAMES = 6  # message to sound start, 3-4 on a quiet machine; 100 ms at 60 fps
 
 
@@ -7583,7 +7680,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "dblclick": run_dblclick,
          "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload,
-         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim,
+         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "rays": run_rays, "raysanim": run_raysanim,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,

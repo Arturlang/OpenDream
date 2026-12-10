@@ -174,6 +174,11 @@ public partial record DreamFilter {
                 requiredSpace.Y += MathF.Ceiling(MathF.Abs(wave.Size * dir.Y)) * 2;
                 break;
             }
+            case DreamFilterRays rays:
+                // The rays reach size from their centre, past the icon (BYOND: a 32 px icon with size 32 has 64 px of rays)
+                requiredSpace = Vector2.Max(requiredSpace,
+                    new Vector2(MathF.Ceiling(rays.Size + MathF.Abs(rays.X)), MathF.Ceiling(rays.Size + MathF.Abs(rays.Y))) * 2);
+                break;
             case DreamFilterRipple ripple:
                 // Room for an outward move. WAVE_BOUNDED (2) keeps the image in its bounds; a negative size cuts it.
                 if (((int)ripple.Flags & 2) == 0 && ripple.Size > 0 && ripple.Radius > 0)
@@ -281,7 +286,7 @@ public sealed partial record DreamFilterRays : DreamFilter {
     [ViewVariables, DataField("size")] public float Size = 16f; // Defaults to half tile width
     [ViewVariables, DataField("color")] public Color Color = Color.White;
     [ViewVariables, DataField("offset")] public float Offset;
-    [ViewVariables, DataField("density")] public float Density = 10f;
+    [ViewVariables, DataField("density")] public float Density = 20f; // BYOND draws 20 when not given (scenes/rays), as it reads
     [ViewVariables, DataField("threshold")] public float Threshold = 0.5f;
     [ViewVariables, DataField("factor")] public float Factor;
     [ViewVariables, DataField("flags")] public float Flags = 3f; // Defaults to FILTER_OVERLAY | FILTER_UNDERLAY
