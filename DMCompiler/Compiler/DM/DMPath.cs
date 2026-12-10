@@ -37,6 +37,9 @@ internal sealed class ProcVarDeclInfo : VarDeclInfo {
                 case "list":
                     IsList = true;
                     break;
+                case "var":
+                    currentPath.Clear();
+                    break;
                 default:
                     currentPath.Add(elem);
                     break;
@@ -93,6 +96,9 @@ internal sealed class ObjVarDeclInfo : VarDeclInfo {
                     break;
                 case "tmp":
                     IsTmp = true;
+                    break;
+                case "var": // BYOND: the type starts again after a second var/
+                    currentPath.Clear();
                     break;
                 default:
                     currentPath.Add(elem);
