@@ -1,0 +1,3 @@
+// TG-11: rays filter (cases "rays", "raysanim")
+#include "skin.dmf"
+#include "scene.dm"

@@ -25,7 +25,6 @@ public static class DreamFilterHelpers {
         [("bloom", "alpha")] = 0f,
         [("displace", "size")] = 0f,
         [("drop_shadow", "size")] = 0f,
-        [("rays", "density")] = 20f,
         [("rays", "factor")] = 0.5f
     };
 
