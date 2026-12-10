@@ -296,6 +296,9 @@ public class DreamObjectMovable : DreamObjectAtom {
         // An area as a loc is the first turf of the area, by z, then y, then x. Nullspace if it has none.
         if (loc is DreamObjectArea area)
             loc = FirstTurfOf(area);
+        // Off a flying ship's hull on its level is the place in the world there (SHUTTLE-4)
+        if (loc is DreamObjectTurf toTurf && DreamMapManager.HasMovingGrids && DreamMapManager.OffHullTurf(toTurf) is { } worldTurf)
+            loc = worldTurf;
 
         var oldLoc = Loc;
         var oldMapCell = oldLoc is DreamObjectTurf oldTurf ? oldTurf.Cell : null;

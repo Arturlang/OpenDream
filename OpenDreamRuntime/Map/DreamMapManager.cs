@@ -587,6 +587,13 @@ public interface IDreamMapManager {
     /// <summary>A point of a level (in its tiles) on the engine map its grid is on</summary>
     public MapCoordinates LevelToMap(int z, Vector2 position);
 
+    /// <summary>A ship flies (or makes its final dock approach): get_step() and loc changes ask about its hull</summary>
+    public bool HasMovingGrids => false;
+    /// <summary>get_step() from level fromZ to place to, across the hull of a flying ship (see DreamMapManager.Boarding)</summary>
+    public DreamObjectTurf? StepAcrossHull(int fromZ, Vector2i to) => TryGetTurfAt(to, fromZ, out var turf) ? turf : null;
+    /// <summary>A turf of a flying ship's level that is not its hull: the turf at that place in the world. Else null.</summary>
+    public DreamObjectTurf? OffHullTurf(DreamObjectTurf turf) => null;
+
     public IEnumerable<DreamObjectMob> GetMobsInRange((int X, int Y, int Z) loc, int distance);
 
     public IEnumerable<AtomDirection> CalculateSteps((int X, int Y, int Z) loc, (int X, int Y, int Z) dest, int targetDistance, int maxSteps, DreamObjectAtom? mover = null);
