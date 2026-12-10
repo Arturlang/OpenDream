@@ -297,7 +297,8 @@ switch ($Command) {
         $g = [System.Drawing.Graphics]::FromImage($bmp); $dc = $g.GetHdc()
         [OdhWin]::PrintWindow($main, $dc, 2) | Out-Null
         $g.ReleaseHdc($dc); $bmp.Save($Out); $g.Dispose(); $bmp.Dispose()
-        "$($r.R - $r.L)x$($r.B - $r.T) -> $Out"
+        $o = Get-ClientOrigin $main; $c = New-Object OdhWin+RECT; [OdhWin]::GetClientRect($main, [ref]$c) | Out-Null
+        "$($r.R - $r.L)x$($r.B - $r.T) -> $Out client=$($o.X - $r.L),$($o.Y - $r.T),$($c.R)x$($c.B)"
     }
     'menus' {
         # The open native popup menus of the process (BYOND's right-click menu and its submenus) as JSON: place,
