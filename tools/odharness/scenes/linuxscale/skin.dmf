@@ -1,0 +1,51 @@
+macro "default"
+
+window "mainwindow"
+	elem "mainwindow"
+		type = MAIN
+		pos = 0,0
+		size = 640x480
+		is-default = true
+		macro = "default"
+	elem "map"
+		type = MAP
+		pos = 0,0
+		size = 384x384
+		anchor1 = 0,0
+		anchor2 = 60,80
+		is-default = true
+	elem "out"
+		type = OUTPUT
+		pos = 384,0
+		size = 256x384
+		anchor1 = 60,0
+		anchor2 = 100,80
+		font-size = 10
+		is-default = true
+	elem "input"
+		type = INPUT
+		pos = 0,384
+		size = 640x96
+		anchor1 = 0,80
+		anchor2 = 100,100
+		is-default = true
+
+window "child"
+	elem "child"
+		type = MAIN
+		pos = 0,0
+		size = 320x200
+		is-visible = false
+		title = "child"
+	elem "cout"
+		type = OUTPUT
+		pos = 0,0
+		size = 320x100
+		anchor1 = 0,0
+		anchor2 = 100,50
+	elem "cbrowser"
+		type = BROWSER
+		pos = 0,100
+		size = 320x100
+		anchor1 = 0,50
+		anchor2 = 100,100
