@@ -218,6 +218,16 @@ namespace DMCompiler.Compiler.DM {
             Whitespace();
             CurrentPath = CurrentPath.Combine(path.Path);
 
+            // BYOND: "full name = x" is the path full/name ("var foo" is done below)
+            while (Current().Type == TokenType.DM_Identifier && CurrentPath.FindElement("var") == -1 &&
+                   CurrentPath.LastElement is not ("proc" or "verb")) {
+                DMASTPath? nextPath = Path();
+                if (nextPath is null)
+                    break;
+                Whitespace();
+                CurrentPath = CurrentPath.AddToPath(nextPath.Path.PathString);
+            }
+
             //Object definition
             if (Block() is { } block) {
                 Compiler.VerbosePrint($"Parsed object {CurrentPath}");
