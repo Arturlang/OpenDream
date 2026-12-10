@@ -2408,7 +2408,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     /// <summary>Since start: sprites of more than one row looked at, and orders changed (test probe)</summary>
-    public static long PlaceSpans, PlaceReorders, PlaceRows, PlacePairs;
+    public static long PlaceSpans, PlaceReorders, PlaceRows, PlacePairs, PlaceWindows, PlaceBigs, PlaceQueries, PlaceCalls, PlaceSprites;
 
     private static bool InPlaceRun(RendererMetaData a, RendererMetaData b) =>
         a.Plane == b.Plane && a.GridRank == b.GridRank && !b.IsScreen && !b.IsPlaneMaster &&
@@ -2424,68 +2424,385 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// SIDE_MAP: where two places overlap, BYOND draws by layer (scenes/sideoverlap). A place of more rows or a part
     /// row (pixel_y) can not be put in the row sort: TG-31, an item at the edge of a /tg/ table went under the table
     /// south of it; TG-35, the firelock on the south tile of a 2-tile door was drawn over the door. For each such sprite,
-    /// the sprites that overlap it on the screen are put in place order among their own slots.
+    /// the sprites that overlap it on the screen are put in place order.
+    /// Pairs of two one-row places are in the right order after the sort (ComparePlace is CompareTo for them), so
+    /// only a spanning sprite can break the rule, and only with a sprite that overlaps it on the screen. Those are
+    /// found in a grid of screen cells, not by a scan of the view (TG-40: the scan and a pair matrix over its columns
+    /// were 28% of the main thread in /tg/). Nothing is done for a spanning sprite in order with all of them.
     /// </summary>
     private void PlaceSpanningSprites(List<RendererMetaData> sprites) {
-        for (var i = 0; i < sprites.Count; i++) {
-            var u = sprites[i];
-            if (u.PlaceSorted || !u.SpansRows || u.MapFormat != MapFormat.Side || !InPlaceRun(u, u))
-                continue;
+        PlaceCalls++;
+        PlaceSprites += sprites.Count;
+        _placeSpans.Clear();
+        foreach (var s in sprites) {
+            if (s.SpansRows && s.MapFormat == MapFormat.Side && InPlaceRun(s, s))
+                _placeSpans.Add(s);
+        }
 
-            u.PlaceSorted = true;
+        if (_placeSpans.Count == 0)
+            return;
+
+        PlaceIndexSprites(sprites);
+
+        foreach (var u in _placeSpans) {
             PlaceSpans++;
-            var south = u.PlaceSouth;
-            var loRow = (int)MathF.Floor(south) - 3;
-            var hiRow = (int)MathF.Ceiling(south + u.FootprintRows) + 1;
-            var a = i;
-            while (a > 0 && InPlaceRun(u, sprites[a - 1]) && sprites[a - 1].SortRow <= hiRow)
-                a--;
-            var b = i;
-            while (b + 1 < sprites.Count && InPlaceRun(u, sprites[b + 1]) && sprites[b + 1].SortRow >= loRow)
-                b++;
-
-            // The sprites between the first and last that overlap it on the screen, in its columns, keep their slots and
-            // are put in an order that keeps the pair rule of each two that overlap on the screen. Pairs that do not
-            // overlap need no order: a turf south of a table and the table north of it, with the item over both.
-            PlaceRows += b - a + 1;
-            var box = SpriteBox(u);
-            int lo = i, hi = i;
-            float left = box.Left, right = box.Right;
-            for (var k = a; k <= b; k++) {
-                var other = SpriteBox(sprites[k]);
-                if (k == i || !Overlap(box, other))
-                    continue;
-
-                lo = Math.Min(lo, k);
-                hi = Math.Max(hi, k);
-                left = Math.Min(left, other.Left);
-                right = Math.Max(right, other.Right);
-            }
-
-            if (lo == hi)
+            if (InPlace(u, out var before, out var after))
                 continue;
 
-            // From the window's start: sprites that must come first can take the slots of those north of it
-            lo = a;
-            _placeSlots.Clear();
-            _placeBoxes.Clear();
-            var self = 0;
-            for (var k = lo; k <= hi; k++) {
-                var other = k == i ? box : SpriteBox(sprites[k]);
-                if (k != i && !(other.Left < right && left < other.Right))
-                    continue;
-                if (k == i)
-                    self = _placeSlots.Count;
-                _placeSlots.Add(k);
-                _placeBoxes.Add(other);
+            PlaceReorders++;
+            // A place of more rows keeps its slot where it can (a 2-row door stays with its north row): a sprite that
+            // must come before it moves up to it, one that must come after it moves down, if that breaks no rule of
+            // their own. A part-row place moves itself.
+            if (u.FootprintRows > 1 && MoveNearToPlace(sprites, u) && InPlace(u, out before, out after))
+                continue;
+
+            // Only the sprites that overlap it have an order with it: it can move past all others
+            if (before < after) {
+                MovePlace(sprites, u.PlaceIndex, before > u.PlaceIndex ? before : after);
+                continue;
             }
 
-            if (OrderPlaces(sprites, self)) {
-                PlaceReorders++;
-                i = lo - 1; // A spanning sprite now in an earlier slot is placed in its turn
+            if (u.FootprintRows == 1 && MoveNearToPlace(sprites, u)) {
+                if (InPlace(u, out before, out after))
+                    continue;
+                if (before < after) {
+                    MovePlace(sprites, u.PlaceIndex, before > u.PlaceIndex ? before : after);
+                    continue;
+                }
+            }
+
+            PlaceByWindow(sprites, u);
+        }
+    }
+
+    /// <summary>Whether all sprites that overlap <paramref name="u"/> are on their side of it. Also the last that must
+    /// come before it and the first that must come after it.</summary>
+    private bool InPlace(RendererMetaData u, out int before, out int after) {
+        PlaceNear(u, _placeNear);
+        before = -1;
+        after = int.MaxValue;
+        foreach (var m in _placeNear) {
+            PlacePairs++;
+            if (u.ComparePlace(m) > 0)
+                before = Math.Max(before, m.PlaceIndex);
+            else
+                after = Math.Min(after, m.PlaceIndex);
+        }
+
+        return before < u.PlaceIndex && u.PlaceIndex < after;
+    }
+
+    private readonly List<RendererMetaData> _placeMove = new();
+    private readonly List<RendererMetaData> _placeNearOther = new();
+
+    /// <summary>Moves the sprites that are on the wrong side of <paramref name="u"/> next to it, while each can go
+    /// there with no other rule broken. False when none moved.</summary>
+    private bool MoveNearToPlace(List<RendererMetaData> sprites, RendererMetaData u) {
+        _placeMove.Clear();
+        foreach (var m in _placeNear) {
+            if ((m.PlaceIndex > u.PlaceIndex) == (u.ComparePlace(m) > 0))
+                _placeMove.Add(m);
+        }
+
+        // Those after it nearest first, then those before it nearest first
+        var at = u.PlaceIndex;
+        _placeMove.Sort((x, y) => {
+            var xAfter = x.PlaceIndex > at;
+            if (xAfter != (y.PlaceIndex > at))
+                return xAfter ? -1 : 1;
+            return xAfter ? x.PlaceIndex.CompareTo(y.PlaceIndex) : y.PlaceIndex.CompareTo(x.PlaceIndex);
+        });
+
+        var moved = false;
+        foreach (var m in _placeMove) {
+            if ((m.PlaceIndex > u.PlaceIndex) != (u.ComparePlace(m) > 0))
+                continue; // moved with another
+            if (!MoveChain(sprites, m, u))
+                return moved;
+            moved = true;
+        }
+
+        return moved;
+    }
+
+    private readonly List<RendererMetaData> _placeChain = new();
+    private int _placeMark;
+
+    /// <summary>Most sprites moved with one (a mob, its overlays that must stay over it, what is on its tile)</summary>
+    private const int PlaceChainMax = 48;
+
+    /// <summary>
+    /// Moves <paramref name="m"/> to the other side of <paramref name="u"/>, with each sprite it passes that must stay on
+    /// its side of it (its own overlays over a mob), and of those. False, and no change, when <paramref name="u"/> would
+    /// have to go too or the chain is long.
+    /// </summary>
+    private bool MoveChain(List<RendererMetaData> sprites, RendererMetaData m, RendererMetaData u) {
+        var down = m.PlaceIndex < u.PlaceIndex;
+        int lo = Math.Min(m.PlaceIndex, u.PlaceIndex), hi = Math.Max(m.PlaceIndex, u.PlaceIndex);
+        var mark = ++_placeMark;
+        _placeChain.Clear();
+        _placeChain.Add(m);
+        m.PlaceMark = mark;
+        // Parts of one atom drawn at one place have the same sprites near them: one query for them all
+        var lastUid = EntityUid.Invalid;
+        var lastBox = default(Box2);
+        for (var k = 0; k < _placeChain.Count; k++) {
+            var c = _placeChain[k];
+            if (k == 0 || c.Uid != lastUid || c.PlaceBox != lastBox) {
+                PlaceNear(c, _placeNearOther);
+                lastUid = c.Uid;
+                lastBox = c.PlaceBox;
+            }
+
+            foreach (var s in _placeNearOther) {
+                PlacePairs++;
+                if (s.PlaceMark == mark || s.PlaceIndex < lo || s.PlaceIndex > hi)
+                    continue;
+                // Passed by the move and must stay on its side of c
+                var cmp = c.ComparePlace(s);
+                if (down ? s.PlaceIndex <= c.PlaceIndex || cmp > 0 : s.PlaceIndex >= c.PlaceIndex || cmp < 0)
+                    continue;
+                if (s == u || _placeChain.Count >= PlaceChainMax)
+                    return false;
+                // It goes to the other side of u too
+                if (Overlap(s.PlaceBox, u.PlaceBox) && (down ? s.ComparePlace(u) < 0 : s.ComparePlace(u) > 0))
+                    return false;
+                s.PlaceMark = mark;
+                _placeChain.Add(s);
             }
         }
 
+        // The chain keeps its order and goes past the others, which keep theirs
+        _placeChain.Sort(static (x, y) => x.PlaceIndex.CompareTo(y.PlaceIndex));
+        if (down) {
+            var w = lo;
+            for (var k = lo; k <= hi; k++) {
+                var s = sprites[k];
+                if (s.PlaceMark == mark)
+                    continue;
+                sprites[w] = s;
+                s.PlaceIndex = w++;
+            }
+
+            foreach (var s in _placeChain) {
+                sprites[w] = s;
+                s.PlaceIndex = w++;
+            }
+        } else {
+            var w = hi;
+            for (var k = hi; k >= lo; k--) {
+                var s = sprites[k];
+                if (s.PlaceMark == mark)
+                    continue;
+                sprites[w] = s;
+                s.PlaceIndex = w--;
+            }
+
+            for (var k = _placeChain.Count - 1; k >= 0; k--) {
+                sprites[w] = _placeChain[k];
+                _placeChain[k].PlaceIndex = w--;
+            }
+        }
+
+        return true;
+    }
+
+    private static void MovePlace(List<RendererMetaData> sprites, int from, int to) {
+        var u = sprites[from];
+        var step = to > from ? 1 : -1;
+        for (var k = from; k != to; k += step) {
+            sprites[k] = sprites[k + step];
+            sprites[k].PlaceIndex = k;
+        }
+
+        sprites[to] = u;
+        u.PlaceIndex = to;
+    }
+
+    /// <summary>
+    /// A spanning sprite that must go after a sprite that is after one that must come after it: the sprites in its
+    /// window rows and columns are put in place order among their own slots (TG-31's first form).
+    /// </summary>
+    private void PlaceByWindow(List<RendererMetaData> sprites, RendererMetaData u) {
+        PlaceWindows++;
+        var i = u.PlaceIndex;
+        var south = u.PlaceSouth;
+        var loRow = (int)MathF.Floor(south) - 3;
+        var hiRow = (int)MathF.Ceiling(south + u.FootprintRows) + 1;
+        var a = i;
+        while (a > 0 && InPlaceRun(u, sprites[a - 1]) && sprites[a - 1].SortRow <= hiRow)
+            a--;
+        var b = i;
+        while (b + 1 < sprites.Count && InPlaceRun(u, sprites[b + 1]) && sprites[b + 1].SortRow >= loRow)
+            b++;
+
+        PlaceRows += b - a + 1;
+        var box = u.PlaceBox;
+        var hi = i;
+        float left = box.Left, right = box.Right;
+        for (var k = a; k <= b; k++) {
+            var other = sprites[k].PlaceBox;
+            if (k == i || !Overlap(box, other))
+                continue;
+
+            hi = Math.Max(hi, k);
+            left = Math.Min(left, other.Left);
+            right = Math.Max(right, other.Right);
+        }
+
+        _placeSlots.Clear();
+        _placeBoxes.Clear();
+        var self = 0;
+        for (var k = a; k <= hi; k++) {
+            var other = sprites[k].PlaceBox;
+            if (k != i && !(other.Left < right && left < other.Right))
+                continue;
+            if (k == i)
+                self = _placeSlots.Count;
+            _placeSlots.Add(k);
+            _placeBoxes.Add(other);
+        }
+
+        if (!OrderPlaces(sprites, self))
+            return;
+
+        for (var m = 0; m < _placeSlots.Count; m++) {
+            sprites[_placeSlots[m]] = _placeOrder[m];
+            _placeOrder[m].PlaceIndex = _placeSlots[m];
+        }
+    }
+
+    private readonly List<RendererMetaData> _placeSpans = new();
+    private readonly List<RendererMetaData> _placeNear = new();
+    private readonly List<RendererMetaData> _placeBig = new();
+    private readonly List<RendererMetaData> _placeIndexed = new();
+    private readonly List<int> _placePlaneList = new();
+    private readonly List<int> _placeUsed = new();
+    private List<RendererMetaData>?[] _placeGrid = new List<RendererMetaData>?[256];
+    private int _placeX0, _placeY0, _placeW, _placeH, _placeStamp;
+
+    /// <summary>A box over more cells than this is looked at by every query, not put in each cell</summary>
+    private const int PlaceBigCells = 16;
+
+    private (int x0, int y0, int x1, int y1) PlaceCellRange(in Box2 box) {
+        var e = 0.5f / IconSize;
+        return ((int)MathF.Floor(box.Left + e), (int)MathF.Floor(box.Bottom + e),
+            (int)MathF.Floor(box.Right - e), (int)MathF.Floor(box.Top - e));
+    }
+
+    /// <summary>
+    /// Sets each sprite's index; puts the sprites of the planes with a spanning sprite (the others have no pair to
+    /// look at) in a grid of screen cells, one grid a plane.
+    /// </summary>
+    private void PlaceIndexSprites(List<RendererMetaData> sprites) {
+        foreach (var k in _placeUsed)
+            _placeGrid[k]!.Clear();
+        _placeUsed.Clear();
+        _placeBig.Clear();
+        _placeIndexed.Clear();
+        _placePlaneList.Clear();
+        foreach (var s in _placeSpans) {
+            if (!_placePlaneList.Contains(s.Plane))
+                _placePlaneList.Add(s.Plane);
+        }
+
+        int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
+        for (var i = 0; i < sprites.Count; i++) {
+            var s = sprites[i];
+            s.PlaceIndex = i;
+            if (!_placePlaneList.Contains(s.Plane) || s.MapFormat != MapFormat.Side || !InPlaceRun(s, s))
+                continue;
+
+            s.PlaceBox = SpriteBox(s);
+            var (x0, y0, x1, y1) = PlaceCellRange(s.PlaceBox);
+            if ((x1 - x0 + 1) * (y1 - y0 + 1) > PlaceBigCells) {
+                _placeBig.Add(s);
+                PlaceBigs++;
+                continue;
+            }
+
+            _placeIndexed.Add(s);
+            minX = Math.Min(minX, x0);
+            minY = Math.Min(minY, y0);
+            maxX = Math.Max(maxX, x1);
+            maxY = Math.Max(maxY, y1);
+        }
+
+        if (_placeIndexed.Count == 0) {
+            _placeW = _placeH = 0;
+            return;
+        }
+
+        _placeX0 = minX;
+        _placeY0 = minY;
+        _placeW = maxX - minX + 1;
+        _placeH = maxY - minY + 1;
+        var size = _placeW * _placeH * _placePlaneList.Count;
+        if (size > 1 << 18) { // sprites far apart: all looked at by every query
+            _placeBig.AddRange(_placeIndexed);
+            _placeW = _placeH = 0;
+            return;
+        }
+
+        if (_placeGrid.Length < size)
+            Array.Resize(ref _placeGrid, size);
+
+        foreach (var s in _placeIndexed) {
+            var (x0, y0, x1, y1) = PlaceCellRange(s.PlaceBox);
+            var plane = _placePlaneList.IndexOf(s.Plane) * _placeH;
+            for (var y = y0; y <= y1; y++) {
+                var row = (plane + y - _placeY0) * _placeW - _placeX0;
+                for (var x = x0; x <= x1; x++) {
+                    var list = _placeGrid[row + x];
+                    if (list == null) {
+                        list = new List<RendererMetaData>();
+                        _placeGrid[row + x] = list;
+                    }
+
+                    if (list.Count == 0)
+                        _placeUsed.Add(row + x);
+                    list.Add(s);
+                }
+            }
+        }
+    }
+
+    /// <summary>The sprites of <paramref name="u"/>'s run that overlap it on the screen, in no set order</summary>
+    private void PlaceNear(RendererMetaData u, List<RendererMetaData> result) {
+        result.Clear();
+        var stamp = ++_placeStamp;
+        u.PlaceStamp = stamp;
+        PlaceQueries++;
+        var (x0, y0, x1, y1) = PlaceCellRange(u.PlaceBox);
+        var plane = _placePlaneList.IndexOf(u.Plane);
+        if (plane >= 0 && _placeW > 0) {
+            x0 = Math.Max(x0, _placeX0);
+            y0 = Math.Max(y0, _placeY0);
+            x1 = Math.Min(x1, _placeX0 + _placeW - 1);
+            y1 = Math.Min(y1, _placeY0 + _placeH - 1);
+            for (var y = y0; y <= y1; y++) {
+                var row = (plane * _placeH + y - _placeY0) * _placeW - _placeX0;
+                for (var x = x0; x <= x1; x++) {
+                    if (_placeGrid[row + x] is { Count: > 0 } list)
+                        PlaceNearIn(u, list, stamp, result);
+                }
+            }
+        }
+
+        PlaceNearIn(u, _placeBig, stamp, result);
+    }
+
+    private void PlaceNearIn(RendererMetaData u, List<RendererMetaData> list, int stamp, List<RendererMetaData> result) {
+        foreach (var s in list) {
+            if (s.Plane != u.Plane)
+                continue;
+            PlaceRows++;
+            if (s.PlaceStamp == stamp)
+                continue;
+            s.PlaceStamp = stamp;
+            if (InPlaceRun(u, s) && Overlap(u.PlaceBox, s.PlaceBox))
+                result.Add(s);
+        }
     }
 
     private readonly List<int> _placeSlots = new();
@@ -2496,9 +2813,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private bool[] _placeDone = new bool[64];
 
     /// <summary>
-    /// Orders the sprites in <see cref="_placeSlots"/> among those slots: the sprite <paramref name="self"/> as early as
+    /// Puts the sprites in <see cref="_placeSlots"/> (slot order) in <see cref="_placeOrder"/>: <paramref name="self"/> as early as
     /// its must-come-first sprites let it (a 2-row door stays with its north row), then the others, each as early in
-    /// slot order as the pair rules let it. Nothing changes when no rule is broken. True when the order changed.
+    /// slot order as the pair rules let it. False when no rule is broken (no order made).
     /// </summary>
     private bool OrderPlaces(List<RendererMetaData> sprites, int self) {
         var c = _placeSlots.Count;
@@ -2554,8 +2871,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
         PlacePick(sprites, self, c);
         PickPlaces(sprites, c, false);
 
-        for (var m = 0; m < c; m++)
-            sprites[_placeSlots[m]] = _placeOrder[m];
         return true;
     }
 
