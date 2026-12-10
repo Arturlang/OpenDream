@@ -613,6 +613,10 @@ public interface IDreamMapManager {
     public DreamObjectTurf? StepAcrossHull(int fromZ, Vector2i to) => TryGetTurfAt(to, fromZ, out var turf) ? turf : null;
     /// <summary>A turf of a flying ship's level that is not its hull: the turf at that place in the world. Else null.</summary>
     public DreamObjectTurf? OffHullTurf(DreamObjectTurf turf) => null;
+    /// <summary>get_step(movable, dir) of the code: the dir it steps in, after a held key's latch (SHUTTLE-12)</summary>
+    public int KeyStepDir(DreamObjectMovable movable, int dir, bool use) => dir;
+    /// <summary>A movable went from a turf of fromZ to a turf of toZ: dir turns with the frame (SHUTTLE-12)</summary>
+    public void AfterTurfMove(DreamObjectMovable movable, int fromZ, int toZ) { }
     /// <summary>Two places on different levels in one world (a flying ship's level and its host, or two such ships)
     /// become their host tiles: true then, or when on one level. Else false, and they stay as they are.</summary>
     public bool SameWorld(ref (int X, int Y, int Z) a, ref (int X, int Y, int Z) b) => a.Z == b.Z;

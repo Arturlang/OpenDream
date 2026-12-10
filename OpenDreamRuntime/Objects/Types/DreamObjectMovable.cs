@@ -12,6 +12,11 @@ public class DreamObjectMovable : DreamObjectAtom {
     public readonly DMISpriteComponent SpriteComponent;
     public DreamObjectAtom? Loc;
 
+    // SHUTTLE-12 held-key latch (DreamMapManager.KeyStepDir): the dir of the last get_step(src, dir) and its tick; a
+    // key held through a frame change, the level it was pressed in, and the tick it was last used
+    internal int StepKey, KeyLatch, KeyLatchFromZ;
+    internal uint StepKeyTick, KeyLatchTick;
+
     // In a container: the turf of the outermost one. The world position was the same while each level was at its
     // map's origin; a level on another level's map is not.
     public Vector2i Position => OuterTurf() is { } turf
@@ -310,6 +315,9 @@ public class DreamObjectMovable : DreamObjectAtom {
             oldHolder.Inside?.Leave(this);
         if (loc is DreamObjectMovable newHolder)
             (newHolder.Inside ??= new()).Enter(this);
+        // A frame change turns dir; a held step key keeps its world direction (SHUTTLE-12)
+        if (oldLoc is DreamObjectTurf fromTurf && loc is DreamObjectTurf intoTurf && (fromTurf.Z != intoTurf.Z || KeyLatch != 0))
+            DreamMapManager.AfterTurfMove(this, fromTurf.Z, intoTurf.Z);
         if (_coveredTurfs is { Count: > 0 } || _boundWidth != null || _boundHeight != null || _boundX is not (null or 0d) || _boundY is not (null or 0d))
             UpdateCovering();
         if (TransformSystem == null)

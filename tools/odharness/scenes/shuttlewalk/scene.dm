@@ -146,6 +146,15 @@ var/mob/bystander/bystander
 	var/ok = step(src, d)
 	world.log << "go [d] [ok] [x] [y] [z] [world.time]"
 
+// A held key: a step each tick, as /tg/'s keyLoop does (SHUTTLE-12)
+/mob/verb/hold(d as num, n as num)
+	var/list/path = list()
+	for(var/i in 1 to n)
+		step(src, d)
+		path += "[x],[y],[z]:[dir]"
+		sleep(world.tick_lag)
+	world.log << "hold [jointext(path, " ")]"
+
 /mob/verb/put(x as num, y as num, z as num)
 	loc = locate(x, y, z)
 
