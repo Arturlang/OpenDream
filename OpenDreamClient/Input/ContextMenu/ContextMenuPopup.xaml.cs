@@ -269,8 +269,13 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
         var entities = new HashSet<EntityUid>();
         var drawBox = viewport.GetDrawBox();
         var mousePos = (relativePos - drawBox.TopLeft) / drawBox.Size * viewport.ViewportSize;
+        // A shuttle over the host hides the host's atoms there
+        var hostHidden = overlay.HostHiddenAt(overlay.EngineToView(viewport.ScreenToMap(pointerLocation.Position).Position),
+            new Vector2i((int)mousePos.X, (int)mousePos.Y), out _, out _, out _);
         foreach (var box in overlay.MouseMapBoxes) {
             if (box.IsScreen || !box.ClickUid.IsValid() || entities.Contains(box.ClickUid))
+                continue;
+            if (hostHidden && box.Sprite.GridRank == 0)
                 continue;
 
             var local = Vector2.Transform(mousePos, box.FromMouseMap);
