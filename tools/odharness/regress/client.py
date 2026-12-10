@@ -317,7 +317,8 @@ def run_verbusage(case, golden):
     """TG-44: world.tick_usage as a verb and Click() read it on an idle 20 fps server. BYOND 516 read 10-50 (the
     place in the tick where the command came). OD ran input just before the next tick and read the time since the
     last tick's start: 94-139. /tg/ queues a map click at 95 or more and a Topic at 85 or more to the next MC run (a
-    tick; up to seconds while the MC fails). Want under 50."""
+    tick; up to seconds while the MC fails). Want under 50. The scene starts twice: the second time the client joins
+    again, and its map must be centred as on a first join (the client kept the old entity systems after a reconnect)."""
     events = HERE.parent / "scenes" / case / "events_od.txt"
     p = Probe("odprobe", timeout=10)
     odh("scene", case, 640, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
@@ -338,8 +339,18 @@ def run_verbusage(case, golden):
         raise RuntimeError(f"{case}: no {kind} line: {lines()}")
 
     p.wait_ready()
-    for i in range(4):
-        ask(lambda: p.mouse(40 + 30 * i, 40), "click")
+    # A client that joins again (the harness reuses scene clients) must centre the 7x7 map like a new one: the old
+    # client kept the entity systems of its first connection and found no grid, so the eye sat on the mob at 1,1
+    # and the map moved 3 tiles up and right (clicks at fixed pixels then hit nothing). The middle is turf 4,4.
+    odh("scene", case, 640, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    p.wait_ready()
+    # Probe points are map pixels (7 tiles of 32), whatever the window's size and letterbox
+    cx, cy, tile = 112, 112, 32
+    mid = p.pick(cx, cy).get("atom")
+    if mid != "turf:4,4,1":
+        return [f"{case}: after a reconnect the map middle is {mid}, want turf:4,4,1 (map not centred)"]
+    for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        ask(lambda: p.mouse(cx + dx * tile, cy + dy * tile), "click")
     deadline = time.time() + 5
     while time.time() < deadline and sum(x.startswith("verb") for x in lines()) < 6:
         time.sleep(0.05)

@@ -789,9 +789,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         // Entity systems do not exist until a game is entered, and this runs from the
         // very first frame - so resolve them tentatively rather than throwing the whole
         // frame update away, which would leave the viewport with no eye at all.
-        if (_transformSystem == null && !_entitySystemManager.TryGetEntitySystem(out _transformSystem))
+        // Not kept: a reconnect makes new systems, and the old ones found no grid (no centring after a reconnect).
+        if (!_entitySystemManager.TryGetEntitySystem(out _transformSystem))
             return;
-        if (_mapSystem == null && !_entitySystemManager.TryGetEntitySystem(out _mapSystem))
+        if (!_entitySystemManager.TryGetEntitySystem(out _mapSystem))
             return;
 
         var attached = _playerManager.LocalSession?.AttachedEntity;
