@@ -325,6 +325,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _perfWatch.Restart();
         GpuClyde = _clyde;
         GpuTags = _configManager.GetCVar(Robust.Shared.CVars.DisplayGpuStats) > 0;
+        ReadSmoothRotate();
 
         // The map's style each frame, not only at the first maptext: its fonts are fetched before a maptext needs them
         if (_interfaceManager.DefaultMap is {} styleMap) {

@@ -290,4 +290,11 @@ public abstract class OpenDreamCVars {
     /// </summary>
     public static readonly CVarDef<bool> ApplyStatesOnArrival =
         CVarDef.Create("opendream.apply_states_on_arrival", true, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// Smooth rotations (MISC-50): turned and scaled sprites and flying ships get smooth edges, and their pixels
+    /// stay sharp. Not as BYOND: off by default. Menu entry opendream_smoothrotate.
+    /// </summary>
+    public static readonly CVarDef<bool> SmoothRotate =
+        CVarDef.Create("opendream.smooth_rotate", false, CVar.CLIENTONLY | CVar.ARCHIVE);
 }
