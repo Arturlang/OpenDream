@@ -370,6 +370,23 @@ public class DreamList : DreamObject, IDreamList {
         UpdateTracyContentsMemory();
     }
 
+    /// <summary>
+    /// As values.LastIndexOf(value). A live object equals only a reference to itself, so it is found by
+    /// reference and the items' objects are not read (List.LastIndexOf reads each one to see if it is deleted).
+    /// </summary>
+    private static int LastIndexOfValue(List<DreamValue> values, DreamValue value) {
+        if (value.Type != DreamValue.DreamValueType.DreamObject || value.GetRawDreamObject() is not { Deleted: false } obj)
+            return values.LastIndexOf(value);
+
+        var span = CollectionsMarshal.AsSpan(values);
+        for (int i = span.Length - 1; i >= 0; i--) {
+            if (span[i].IsReferenceTo(obj))
+                return i;
+        }
+
+        return -1;
+    }
+
     public virtual void RemoveValue(DreamValue value) {
         // The counts, when there are some, tell at once that the value is not in the list
         ref var count = ref Unsafe.NullRef<int>();
@@ -382,7 +399,7 @@ public class DreamList : DreamObject, IDreamList {
             }
         }
 
-        int valueIndex = _values?.LastIndexOf(value) ?? -1;
+        int valueIndex = _values != null ? LastIndexOfValue(_values, value) : -1;
         if (valueIndex != -1) {
             if (_associativeValues?.TryGetValue(value, out var associatedValue) is true)  {
                 associatedValue.DecRef();

@@ -138,6 +138,11 @@
 	for(var/i in 1 to 100)
 		things += new /datum/perf_thing
 	var/datum/perf_thing/D2 = things[50]
+	var/list/bigthings = list()
+	for(var/i in 1 to 20000)
+		bigthings += new /datum/perf_thing
+	var/datum/perf_thing/BigFirst = bigthings[1]
+	var/datum/perf_thing/Missing = new
 	var/obj/perf_obj/Box = new
 	var/turf/BoxT = locate(15, 15, 1)
 	for(var/i in 1 to 20)
@@ -193,6 +198,9 @@
 	PERF("timeofday read", x = world.timeofday)
 	PERF("list remove mid (1000)", L -= "item500"; L += "item500")
 	PERF("list remove obj (100)", things -= D2; things += D2)
+	// tg: GLOB.starlight -= src, turfs_by_zlevel[z] -= T on lists of many turfs
+	PERF("list -= missing obj (20000)", bigthings -= Missing)
+	PERF("list -= first obj (20000)", bigthings -= BigFirst; bigthings.Insert(1, BigFirst))
 	PERF("list append obj", things += D2; things.len--)
 
 	// Objects
