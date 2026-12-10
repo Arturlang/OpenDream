@@ -559,6 +559,32 @@ def run_sidebounds(case, golden):
     return fails
 
 
+def run_sideoverlap(case, golden):
+    """TG-31 (/tg/: an item put at a table's edge goes under the next table), TG-35 (the firelock on the south tile
+    of a 2-tile door is drawn over the door). BYOND 516 (scenes/sideoverlap/byond.png): in SIDE_MAP pixel_y is a
+    place (pixel_z is not), and where two places overlap, layer decides. OD sorted by the tile row only, and a
+    place of 2 rows in its north row. Each pair: the first is drawn before the second."""
+    p = Probe("odprobe")
+    odh("scene", case, 304, 330, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    try:
+        s = p.wait_ready()
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    order = [x["name"] for x in s["sprites"]]
+    pairs = [("table 1,2", "item 1,3"), ("table 1,3", "item 1,3"), ("itemz 2,3", "table 2,2"),
+             ("table 3,3", "item 3,2"), ("table 4,2", "item 4,3"), ("table 5,2", "item 4,3"),
+             ("table 5,3", "item 4,3"), ("fire 7,2", "door 7,2"), ("fire 7,3", "door 7,2"),
+             ("fire 9,2", "door 9,2"), ("fire 9,3", "door 9,2"), ("fire 1,6", "door 1,6"), ("fire 2,6", "door 1,6"),
+             ("fire 7,6", "table 7,7"), ("fire 8,6", "table 8,7")]
+    fails = []
+    for first, second in pairs:
+        if first not in order or second not in order:
+            fails.append(f"{first} or {second} not drawn")
+        elif order.index(first) > order.index(second):
+            fails.append(f"{second} under {first}")
+    return [f"{case}: {len(fails)} of {len(pairs)} pairs in the wrong order (BYOND: none): {fails}"] if fails else []
+
+
 def run_reconnect(case, golden):
     """A client that leaves a server and joins a new one (a server restart; here odh.py scene --reuse) loads the new
     skin and draws the map. OD kept the old main window id: the skin load threw (key "Window 1") and the map
@@ -7856,7 +7882,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
-         "turfflip": run_turfflip, "sidebounds": run_sidebounds, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
+         "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
          "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus,
          "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
          "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax, "tgnightvis": run_tgnightvis, "visinherit": run_visinherit, "visshared": run_visshared, "thermals": run_thermals, "overrideimg": run_overrideimg, "eyesight": run_eyesight, "invisimage": run_invisimage,
