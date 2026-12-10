@@ -4,7 +4,8 @@ known failures by name (not by count): the committed gate_known.json. See README
     python -I gate.py [--checks a,b] [--all] [--accept] [--no-build] [--force]
     python -I gate.py bisect <good> [<bad>] --checks a,b --case TEXT
 
-Checks: regress, client, smoke, render, parity:<suite> (default suites: geometry global text vars types).
+Checks: regress, client, smoke, render, parity:<suite> (default suites: geometry global text vars types), tground
+(opt-in only: /tg/ round start with a readied player, MC health; env TGROUND_GAME for the tg copy).
 A check runs again only when one of its inputs (built binaries, its own tool files) is newer than at its last
 run; otherwise its last result is reused. --force runs every selected check. Exit 1 when a case fails that
 is not in gate_known.json (no entry for a check: every failing case is new). --accept writes the current
@@ -210,6 +211,22 @@ def check_render():
     return fails | runner_error(r, summary(r, r"^\S+: (\d+)/(\d+) cells pass")[1], fails, codes=(0,))
 
 
+# Checks that run only when named in --checks
+OPT_IN = {"tground"}
+TGROUND_GAME = Path(os.environ.get("TGROUND_GAME", r"E:\GithubRepos\_agent-copies\tg-mcqueue"))
+
+
+def check_tground():
+    """tground/tground.py: a /tg/ round with a readied player, the MC watched for 60 s (TG-41). Opt-in: minutes."""
+    r = run_py([HERE / "tground" / "tground.py", "--game", TGROUND_GAME], HERE / "tground")
+    out = (r.stdout or "").splitlines()
+    fails = {ln.strip()[2:] for ln in out if ln.startswith("  ! ")}
+    fails |= {"runtime " + ln.strip()[4:].split(None, 1)[-1] for ln in out if ln.startswith("  NEW ")}
+    if not any(ln.startswith("tground: ") for ln in out):
+        return {f"{RUNNER}exit code {r.returncode}, no result line: {tail(r)}"}
+    return fails | runner_error(r, 1, fails)
+
+
 def checks():
     c = {
         "regress": (["compiler", "server"], [HERE / "regress"], check_regress),
@@ -218,6 +235,9 @@ def checks():
         "client": (["compiler", "server", "client"], [HERE / "regress" / "client.py", HERE / "probe.py",
                                                      HERE / "scenes"], check_client),
         "render": (["compiler", "server", "client"], [HERE / "parity" / "specs" / "render"], check_render),
+        # Opt-in (not in the default set): a tg compile and init take minutes
+        "tground": (["compiler", "server", "client"], [HERE / "tground", TGROUND_GAME / "code",
+                                                       TGROUND_GAME / "tgstation.dme"], check_tground),
     }
     for s in PARITY_SUITES:
         c[f"parity:{s}"] = (["compiler", "server"], [HERE / "parity" / "specs" / s, HERE / "parity" / "golden"],
@@ -244,7 +264,7 @@ def opt(a, name, default=None):
 def gate(a):
     all_checks = checks()
     names = opt(a, "--checks", "").split(",") if "--checks" in a else (
-        list(all_checks) if "--all" in a else ["regress", "client", "smoke", *[f"parity:{s}" for s in PARITY_SUITES]])
+        [n for n in all_checks if n not in OPT_IN] if "--all" in a else ["regress", "client", "smoke", *[f"parity:{s}" for s in PARITY_SUITES]])
     unknown = [n for n in names if n not in all_checks]
     if unknown:
         raise SystemExit(f"unknown checks {unknown}; known: {', '.join(all_checks)}")

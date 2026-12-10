@@ -1,0 +1,11 @@
+{
+ "any": [
+  {"cause": "^confetti spawned in a bad turf \\(the (deep )?water\\) at Swimming Pool",
+   "reason": "game content: a round event drops confetti decals over NebulaStation's pool; water is a groundless turf with no turf below, so decal.dm:16 stack_traces (tg code, not OD)"},
+  {"cause": "^Cannot dereference proc \"Copy\" from null$",
+   "reason": "game init order: a player with no saved prefs joins during init; client/New -> new /datum/preferences -> randomise_appearance_prefs -> SSpersonalities.select_random_personalities (personality.dm:70) before that subsystem's Initialize set personalities_by_type (tg code; same on BYOND for a join that early)"},
+  {"cause": "^Spritesheet \\w+ UNKNOWN ERROR: NO SUCH JOB$",
+   "reason": "game race: batched_spritesheet.dm realize_spritesheets polls one rust_g iconforge job from two callers (queued_generation's async call and ensure_ready for a joining client); the first takes the result, the second gets NO SUCH JOB (tg code)"}
+ ],
+ "64baa8f47951bc032e18b7aa4aa116d0fd5ed46b": []
+}

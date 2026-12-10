@@ -1,0 +1,57 @@
+# tground: a /tg/station round on OpenDream (TG-41)
+
+TG-41 (2026-12-10): for a week /tg/ master's master controller failed at each round start on OD ("MC: tick_budget
+sync error ... Ticker, null", "RunQueue failed" every 2 s). No harness check started /tg/ with a player who readies
+up, so nothing saw it. This check does that.
+
+    python -I tground.py [--game DIR] [--max-dilation PCT] [--timeout SECS] [--keep]
+    python -I ../gate.py --checks tground          # the same as a gate check (opt-in: not in the default set, not in --all)
+
+Set ODH_SLOT and ODH_BACKGROUND=1 as for every harness command. It takes 5-8 minutes: a tg compile (about 2.5 min;
+only when the fingerprint changed: compiler build, defines or a DM file) and a tg init (2-4 min).
+
+## What it does
+1. Makes out/tground<slot>/world: junctions to the tg copy's folders (data/ too, so the copy's prefs and config
+   load), its .dll files copied, and odround.dme = the copy's tgstation.dme + `odround_probe.dm` (this folder).
+   Nothing is written to the copy's root. tg writes its logs and saves into the copy's data/.
+2. Compiles odround.dme with `-D CBT` when the fingerprint says it is stale (odh.od_fresh).
+3. Starts the OD server and a background client (odh.py od-server / od-client on the slot's ports).
+4. The probe (world.log lines "ODROUND ..."): it waits for the lobby and the player. Then it calls the procs of the
+   lobby's Ready button (lobby_menu.dm "ready_toggle": auto_deadmin_on_ready_or_latejoin(), ready()). ready()
+   calls update_ready_report() and SSticker.update_aggregate_ready_report(), which is where TG-41 broke. Then it
+   sets SSticker.start_immediately as the admin Start Now verb does, waits for the round to start and for the
+   player's living mob, and watches 600 ds (60 s) of game time.
+5. Pass rule:
+   - no "MC: tick_budget sync error", "MC: RunQueue failed", "MC: CheckQueue failed", "SoftReset", "MC crashed" or
+     "MC restarted" line;
+   - SSticker.priority equal to initial() in every 1 s sample;
+   - Master.iteration advanced by 100 or more;
+   - time dilation over the watch no more than --max-dilation (default 50%; 4% measured on a quiet machine);
+   - the player spawned as a living mob;
+   - every runtime of the round (tg's data/logs/.../round-*/runtime.log, "runtime error:" lines; numbers masked
+     to make a cause) matches `known.json`: the "any" entries plus the entries for the copy's git revision. A new
+     cause fails. Each entry has a regex and its reason.
+   It prints the init time, the runtime count by cause (known / NEW) and "tground: OK|FAIL ...".
+
+Careful: out/tground<slot>/world_<copy>/ holds junctions into the copy. Do not delete it with `rm -rf` or a
+recursive delete that follows junctions (it would empty the copy's folders): `cmd /c rmdir <junction>` each one.
+
+## The tg copy
+Default: E:/GithubRepos/_agent-copies/tg-mcqueue (env TGROUND_GAME or --game for another). Never the user's own
+checkout (E:/GithubRepos/tgstation): they play from it, and the check refuses it.
+
+The default copy has the user's data/ and cfg/ (player_saves with their character and job preferences). It stays
+on this PC: it is outside the repositories; commit nothing from it.
+
+A copy from a clean tg clone (default preferences: the player is an Assistant through the overflow role):
+
+    git clone https://github.com/tgstation/tgstation <dir>      (or git clone --shared <a local tg clone> <dir>)
+    copy rust_g64.dll and navmap_pathfinder64.dll (64-bit builds) into <dir>
+    build tgui once (tgui-build.cmd in bin/, or copy tgui/public/*.bundle.* from a built copy)
+
+Nothing else is needed: config/ is in the repository; with no data/next_map.json tg loads its default map. Tested
+2026-12-10 with such a copy (E:/GithubRepos/_agent-copies/tg-roundclean): see the TG-41 issue file.
+
+## Failing-first (2026-12-10)
+With the TG-41 compiler fix (main a7303e1c) reverted: FAIL (the MC error lines, SSticker.priority null).
+With it: OK (tg 64baa8f4795, init 150 s, 0 runtimes, dilation 4%, 1136 MC iterations).
