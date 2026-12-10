@@ -4953,8 +4953,10 @@ def run_tguiload(case, golden):
     return fails
 
 
-def tguiscale_run(p, scale):
-    """scenes/tguiscale at a UI scale: the page's report as a dict"""
+def tguiscale_run(p, scale, zoom=None):
+    """scenes/tguiscale at a UI scale: the page's report as a dict. zoom: page zoom level to set before the window
+    hides, or "wheel" for Ctrl + 3 wheel notches (150 px: Chromium zooms a step per 120); the level after goes in
+    the dict as 'zoom'."""
     events = HERE.parent / "scenes" / "tguiscale" / "events_od.txt"
     events.unlink(missing_ok=True)
     p.set_cvar("display.uiScale", scale)
@@ -4963,7 +4965,23 @@ def tguiscale_run(p, scale):
     while time.time() < deadline and "place=" not in text:
         text = events.read_text("utf-8", "replace") if events.exists() else ""
         time.sleep(0.1)
+    zoomed = None
+    if zoom == "wheel":
+        for _ in range(3):
+            wheel = p.zoom_wheel("tgscale", 1)
+        text = text.strip() + f";under={wheel.get('under')}"
+        zoomed, deadline = wheel["level"], time.time() + 2
+        while not zoomed and time.time() < deadline:  # Chromium zooms after the page let the wheel event go
+            time.sleep(0.05)
+            zoomed = p.zoom("tgscale")
+    elif zoom == "read":  # then back to 100%: no zoom stays in the shared CEF profile
+        zoomed = p.zoom("tgscale")
+        p.zoom("tgscale", 0)
+    elif zoom is not None:
+        zoomed = p.zoom("tgscale", zoom)
     p.command('.winset "tgscale.is-visible=false"')
+    if zoomed is not None:
+        text = text.strip() + f";zoom={zoomed:.2f}"
     print(f"  tguiscale {scale}: {text.strip()}")
     return dict(x.split("=", 1) for x in text.strip().split(";") if "=" in x)
 
@@ -4990,6 +5008,15 @@ def run_tguiscale(case, golden):
             want_place = f"{round(100 * scale)},{round(80 * scale)}"
             if got.get("place") != want_place:
                 fails.append(f"{case} {scale}: screenLeft/Top * dpr {got.get('place')}, want the pos set: {want_place}")
+        # HARNESS-11: a page zoom (Ctrl+wheel: 1.1x) must not stay for the next page. CEF kept it per host in the
+        # shared cache's Preferences; later clients got 1.1x pages. WebView2 (BYOND 516) resets it on navigation.
+        zoomed = tguiscale_run(p, 1.0, zoom="wheel")
+        if zoomed.get("zoom") != "0.52":
+            fails.append(f"{case} zoom: Ctrl+wheel up gave page zoom {zoomed.get('zoom')}, want 0.52 (1.1x)")
+        again = tguiscale_run(p, 1.0, zoom="read")
+        if again.get("inner") != "300x200" or again.get("dpr") != "1" or again.get("zoom") != "0.00":
+            fails.append(f"{case} zoom: next page {again.get('inner')} CSS px, dpr {again.get('dpr')}, zoom level "
+                         f"{again.get('zoom')} after a zoom of 1.1, want 300x200, dpr 1, 0.00")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     finally:

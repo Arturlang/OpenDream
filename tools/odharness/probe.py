@@ -242,6 +242,16 @@ class Probe:
             time.sleep(0.05)
         raise ProbeError(f"no answer from the page of {control} in {timeout}s")
 
+    def zoom(self, control, level=None):
+        """A browser's page zoom level (CEF scale: 0 is 100%, a step is 1.2x); level sets it first"""
+        args = (control,) if level is None else (control, level)
+        return self.send("zoom", *args)["level"]
+
+    def zoom_wheel(self, control, notches):
+        """Ctrl + wheel turn (+ up) in the middle of a browser's page, as a player zooms it:
+        {level: zoom level just after, under: the control the wheel went to}"""
+        return self.send("zoom", control, "wheel", notches)
+
     def winget(self, control, prop):
         """The client's winget value, as text"""
         return self.send("winget", control, prop).get("value")

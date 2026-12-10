@@ -966,6 +966,21 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     /// <summary>Test probe "js": runs a script in the page</summary>
     public void TestRunScript(string script) => InjectScript(script, "test");
 
+    /// <summary>Test probe "zoom wheel": the middle of the page, in window pixels</summary>
+    public Robust.Shared.Map.ScreenCoordinates? TestPageMiddle =>
+        _webView.Disposed || _webView.Root?.Window is not { } window
+            ? null
+            : new(_webView.GlobalPixelPosition + _webView.PixelSize / 2, window.Id);
+
+    /// <summary>Test probe "zoom": the page zoom level (CEF scale, 0 is 100%)</summary>
+    public double TestZoomLevel {
+        get => _webView.Disposed ? 0 : _webView.ZoomLevel;
+        set {
+            if (!_webView.Disposed)
+                _webView.ZoomLevel = value;
+        }
+    }
+
     /// <summary>
     /// Central funnel for every script we inject into this browser.
     ///
