@@ -106,13 +106,11 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// A turf look of a grid (no entity) that fills its tile: the sides with no tile of the ship next to them (only a
-    /// shuttle's own tiles are known; none for the host seen from on board). Other sprites on a grid: all sides.
+    /// A sprite of a grid that fills its tile (a turf, tg's lighting object, a decal): the sides with no tile of the
+    /// ship next to them (only a shuttle's own tiles are known; none for the host seen from on board: its lighting
+    /// tiles showed light lines between them). Other sprites on a grid: all sides.
     /// </summary>
     private byte GridSpriteSides(RendererMetaData sprite) {
-        if (sprite.Uid.IsValid())
-            return PixelArt.All;
-
         var place = sprite.Position + new Vector2(0.5f);
         var tile = new Vector2i((int)MathF.Round(place.X), (int)MathF.Round(place.Y));
         if (sprite.MainIcon?.DMI?.IconSize != new Vector2i(IconSize, IconSize) || (place - tile).Length() > 0.01f)

@@ -6,7 +6,8 @@ smoothrot: scenes/smoothrot, 3 screen pixels for each map pixel. Frame dumps wit
       steps: pixels more than half off the ideal (a stair-step of the edge shows as a run of these),
       band:  pixels between 0.1 and 0.9 for each screen pixel of the outline (width of the edge blend in pixels).
     The ship (3x2 white tiles at 30 degrees): seam pixels (inside the hull by 2 px or more, not white) and its outline
-    (steps and band as for the squares).
+    (steps and band as for the squares). On board (the host turns, grey tile-filling objs on it): no dark line
+    pixels between host tiles.
     Option on: untransformed squares as with the option off; outline and blur as with it off.
 Numbers of each run: out/smoothrot/metrics.txt; pictures out/smoothrot/{off,on}_{sprites,ship}.png.
 """
@@ -120,6 +121,24 @@ def seam_metrics(img, angle, hw, hh, inset=2):
     return {"seams": best[0], **(edges or {})}
 
 
+def line_seams(img, d=3):
+    """On board (scene verb board): pixels darker than the grey host tiles with grey 3 px away on both sides (a thin
+    dark line between tiles)"""
+    v = img.mean(axis=2)
+    grey = (v > 0.47) & (v < 0.53)
+    dark = v < 0.45
+    h = np.zeros_like(dark)
+    h[:, d:-d] = dark[:, d:-d] & grey[:, :-2 * d] & grey[:, 2 * d:]
+    w = np.zeros_like(dark)
+    w[d:-d, :] = dark[d:-d, :] & grey[:-2 * d, :] & grey[2 * d:, :]
+    return int((h | w).sum())
+
+
+def board_ready(img):
+    v = img.mean(axis=2)
+    return ((v > 0.47) & (v < 0.53)).mean() > 0.3
+
+
 def sprite_metrics(img):
     m = {}
     for row, ps in ((14, "p"), (12, "")):
@@ -191,6 +210,11 @@ def run_smoothrot(case, golden, odh, Probe, ProbeError):
         take("on_ship", ship_ready)
         set_option(False)
         take("off_ship", ship_ready)
+        p.command("board")
+        take("off_board", board_ready)
+        set_option(True)
+        take("on_board", board_ready)
+        set_option(False)
         p.command("tosprites")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
@@ -204,6 +228,8 @@ def run_smoothrot(case, golden, odh, Probe, ProbeError):
             m[state]["blur"] = blur_band(shots[f"{state}_sprites"])
         if shots.get(f"{state}_ship") is not None:
             m.setdefault(state, {})["ship"] = seam_metrics(shots[f"{state}_ship"], 30, 48 * SCALE, 32 * SCALE)
+        if shots.get(f"{state}_board") is not None:
+            m.setdefault(state, {})["board_seams"] = line_seams(shots[f"{state}_board"])
     for state, ms in m.items():
         for k, v in ms.items():
             lines.append(f"{state} {k} {v}")
@@ -221,6 +247,9 @@ def run_smoothrot(case, golden, odh, Probe, ProbeError):
     for state in ("on", "off"):
         if m[state].get("ship", {}).get("seams", 1) != 0:
             fails.append(f"{case}: ship at 30 degrees, option {state}: {m[state].get('ship')}")
+    # On board the host turns: its tile-filling sprites meet with no line between them
+    if on.get("board_seams", 1) > 0 or off.get("board_seams", 1) > 0:
+        fails.append(f"{case}: on board, host tile seam pixels: option on {on.get('board_seams')}, off {off.get('board_seams')}")
     # The hull is smooth too: ship tiles fade on their sides with no ship tile next to them (off: nearest, 956 steps)
     ship = on.get("ship", {})
     if ship.get("steps", 999) > 5 or not 0.3 <= ship.get("band", 0) <= 1.5:
