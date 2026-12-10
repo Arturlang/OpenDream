@@ -60,6 +60,45 @@ public static class SoundSettings {
     public static float Gain(float volume, float[]? echo) =>
         Math.Clamp(volume, 0f, 100f) / 100f * MillibelToGain(ListValue(echo, 0, 0f));
 
+    /// <summary>
+    /// How loud a sound is heard, about: its gain, 0 when muted or paused, less past its falloff distance for a 3D
+    /// sound placed from the listener. Sources go to the loudest sounds (FMOD's virtual voices, TG-24).
+    /// </summary>
+    public static float Audibility(OpenDreamShared.Network.Messages.SoundData d) {
+        if ((d.Status & (OpenDreamShared.Network.Messages.SoundData.StatusMute |
+                         OpenDreamShared.Network.Messages.SoundData.StatusPaused)) != 0)
+            return 0f;
+
+        var gain = Gain(d.Volume, d.Echo);
+        if (gain <= 0f || d.Atom.IsValid() || d.OffsetPosition == Vector3.Zero)
+            return gain;
+
+        var distance = ListenerOffset(d.OffsetPosition).Length();
+        var full = FullVolumeDistance(d.Falloff);
+        return distance > full ? gain * full / distance : gain;
+    }
+
+    /// <summary>A SOUND_UPDATE on a sound: the settings it takes (as DreamSoundEngine.UpdateChannel)</summary>
+    public static OpenDreamShared.Network.Messages.SoundData MergeUpdate(OpenDreamShared.Network.Messages.SoundData old,
+        OpenDreamShared.Network.Messages.SoundData update) {
+        old.Volume = update.Volume;
+        old.Repeat = update.Repeat;
+        old.Frequency = update.Frequency;
+        old.Status = update.Status;
+        old.Echo = update.Echo;
+        if (update.Environment != -1 || update.EnvironmentList != null) {
+            old.Environment = update.Environment;
+            old.EnvironmentList = update.EnvironmentList;
+        }
+
+        if (old.OffsetPosition != Vector3.Zero && update.OffsetPosition != Vector3.Zero) {
+            old.OffsetPosition = update.OffsetPosition;
+            old.Falloff = update.Falloff;
+        }
+
+        return old;
+    }
+
     /// <summary>EAX levels are in millibels; -10000 is silence</summary>
     public static float MillibelToGain(float mb) => mb <= -10000f ? 0f : MathF.Pow(10f, mb / 2000f);
 

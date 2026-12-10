@@ -71,17 +71,20 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
         logEntry.Replaced = ChannelPlaying(channel);
         StopChannel(channel);
 
-        // OpenAL has a fixed number of sources (OpenAL Soft: 256). In an explosion storm every sound past that
-        // failed and logged an error with a stack trace: the client drew 5 frames a second (MISC-29). As FMOD
-        // (BYOND) gives a voice to new sounds, the oldest auto channel sound stops.
-        if (!MakeRoomForSound()) {
-            logEntry.Mode = "no_voice";
-            return;
-        }
-
         var stream = sound.GetStream(format, _audioManager);
         if (stream == null) {
             _sawmill.Error($"Failed to load audio ${sound}");
+            return;
+        }
+
+        // OpenAL has a fixed number of sources (OpenAL Soft: 256). In an explosion storm every sound past that
+        // failed and logged an error with a stack trace: the client drew 5 frames a second (MISC-29). As FMOD
+        // (BYOND) gives its voices to the sounds heard, a sound not heard waits with no source (TG-24).
+        var length = (float)stream.Length.TotalSeconds;
+        if (!MakeRoomForSound(SoundSettings.Audibility(soundData))) {
+            logEntry.Mode = channel <= SoundChannelLimit ? "virtual" : "no_voice";
+            if (channel <= SoundChannelLimit)
+                MakeVirtual(channel, soundData, format, sound, length, soundData.Offset);
             return;
         }
 
@@ -138,7 +141,10 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
             Is3D = is3D,
             RoomSend = SoundSettings.RoomSend(soundData.Echo),
             Relative3D = logEntry.Mode == "listener_relative",
-            SampleRate = sound.SampleRate
+            SampleRate = sound.SampleRate,
+            Resource = sound,
+            Format = format,
+            Length = length
         };
 
         // SOUND_MUTE: plays with no sound, so a SOUND_UPDATE can unmute it. SOUND_PAUSED: waits for an update.
@@ -225,25 +231,32 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
     private uint _stopsFrame;
     private int _stopsNow, _stopsBefore;
 
-    /// <summary>False if there is no free source for a new sound</summary>
-    private bool MakeRoomForSound() {
+    /// <summary>
+    /// False if the new sound gets no source. From <see cref="SoftLiveSounds"/> on, a sound not heard (muted, volume 0)
+    /// gets none, and a heard one takes the source of the quietest sound quieter than it (that one waits with no
+    /// source), else of the oldest auto channel sound. /tg/ keeps hundreds of sounds that are not heard: sound tokens
+    /// out of range (SOUND_MUTE), and in space every sound at volume 0. They took all sources and each new sound was
+    /// dropped (TG-24: 8500 in a Bubberstation session).
+    /// </summary>
+    private bool MakeRoomForSound(float audibility) {
         // A stopped sound keeps its OpenAL source until its entity is deleted and the engine frees the source, a
         // frame or two later: count the stops of this frame and the one before too
         UpdateStopFrame();
-        var live = _stopsNow + _stopsBefore;
-        foreach (var ch in _channels) {
-            if (ch != null && !_entityManager.Deleted(ch.Source.Entity))
-                live++;
-        }
+        var live = _stopsNow + _stopsBefore + LiveSources();
 
         if (live >= SoftLiveSounds) {
-            while (_autoStarted.TryDequeue(out var oldest)) {
-                var ch = _channels[oldest.Channel - 1];
-                if (ch == null || ch.Source.Entity != oldest.Source || _entityManager.Deleted(ch.Source.Entity))
-                    continue; // Ended or replaced already
+            if (audibility <= 0f)
+                return false;
 
-                StopChannel(oldest.Channel); // Its source is free a frame or two later
-                break;
+            if (!GiveUpQuietest(audibility)) {
+                while (_autoStarted.TryDequeue(out var oldest)) {
+                    var ch = _channels[oldest.Channel - 1];
+                    if (ch == null || ch.Source.Entity != oldest.Source || _entityManager.Deleted(ch.Source.Entity))
+                        continue; // Ended or replaced already
+
+                    StopChannel(oldest.Channel); // Its source is free a frame or two later
+                    break;
+                }
             }
         }
 
@@ -251,8 +264,91 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
             return true;
 
         if (_droppedSounds++ % 100 == 0)
-            _sawmill.Warning($"{live} sound sources in use: no source for a new sound ({_droppedSounds} dropped so far)");
+            _sawmill.Warning($"{live} sound sources in use: a new sound gets none ({_droppedSounds} so far)");
         return false;
+    }
+
+    private int LiveSources() {
+        var live = 0;
+        foreach (var ch in _channels) {
+            if (ch != null && !_entityManager.Deleted(ch.Source.Entity))
+                live++;
+        }
+
+        return live;
+    }
+
+    /// <summary>The quietest sound quieter than <paramref name="audibility"/> gives up its source; false if none</summary>
+    private bool GiveUpQuietest(float audibility) {
+        var quietest = -1;
+        var least = audibility;
+        for (var i = 0; i < _channels.Length; i++) {
+            var ch = _channels[i];
+            if (ch == null || _entityManager.Deleted(ch.Source.Entity))
+                continue;
+
+            var a = SoundSettings.Audibility(ch.Data);
+            if (a >= least)
+                continue;
+
+            quietest = i;
+            least = a;
+            if (a <= 0f)
+                break;
+        }
+
+        if (quietest < 0)
+            return false;
+
+        var channel = quietest + 1;
+        var old = _channels[quietest]!;
+        var position = old.Source.Component.PlaybackPosition;
+        StopChannel(channel); // Its source is free a frame or two later
+        if (channel <= SoundChannelLimit && old.Resource != null)
+            MakeVirtual(channel, old.Data, old.Format, old.Resource, old.Length, position);
+        return true;
+    }
+
+    /// <summary>
+    /// A sound with no source (FMOD: a virtual voice). It keeps its place in time; a SOUND_UPDATE that makes it heard
+    /// starts it again there.
+    /// </summary>
+    private sealed class VirtualSound {
+        public SoundData Data;
+        public MsgSound.FormatType Format;
+        public ResourceSound Sound = default!;
+        public TimeSpan Start;
+        public float Length;
+    }
+
+    // Numbered channels only: an auto channel sound gets no update of its own
+    private readonly Dictionary<int, VirtualSound> _virtual = new();
+
+    private void MakeVirtual(int channel, SoundData data, MsgSound.FormatType format, ResourceSound sound, float length, float offset) {
+        _virtual[channel] = new VirtualSound {
+            Data = data, Format = format, Sound = sound, Length = length,
+            Start = _timing.RealTime - TimeSpan.FromSeconds(Math.Max(0f, offset))
+        };
+    }
+
+    /// <summary>A sound with no source is heard again: it starts where it would be now; a play-once sound that ended in the meantime is gone</summary>
+    private void Revive(int channel, VirtualSound v) {
+        _virtual.Remove(channel);
+        var elapsed = (float)(_timing.RealTime - v.Start).TotalSeconds;
+        if (v.Data.Repeat == 0 && elapsed >= v.Length)
+            return;
+
+        var data = v.Data;
+        data.Offset = data.Repeat != 0 && v.Length > 0 ? elapsed % v.Length : elapsed;
+        data.Status = (byte)(data.Status & ~SoundData.StatusUpdate);
+        PlaySound(data, v.Format, v.Sound);
+    }
+
+    /// <summary>A SOUND_UPDATE for a sound with no source</summary>
+    private void UpdateVirtual(int channel, VirtualSound v, SoundData update) {
+        v.Data = SoundSettings.MergeUpdate(v.Data, update);
+        if (SoundSettings.Audibility(v.Data) > 0f)
+            Revive(channel, v);
     }
 
     private void UpdateStopFrame() {
@@ -280,6 +376,7 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
     }
 
     public void StopChannel(int channel) {
+        _virtual.Remove(channel);
         ref DreamSoundChannel? ch = ref _channels[channel - 1];
 
         if (ch != null && !_entityManager.Deleted(ch.Source.Entity)) {
@@ -341,12 +438,20 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
                         UpdateChannel(each, data);
                 }
 
+                foreach (var (ch, v) in new List<KeyValuePair<int, VirtualSound>>(_virtual))
+                    UpdateVirtual(ch, v, data);
                 return;
             }
 
             if (data.Channel != 0 && LiveChannel(data.Channel) is { } live) {
                 AddLog("update", data);
                 UpdateChannel(live, data);
+                return;
+            }
+
+            if (_virtual.TryGetValue(data.Channel, out var waiting)) {
+                AddLog("update_virtual", data);
+                UpdateVirtual(data.Channel, waiting, data);
                 return;
             }
 
@@ -400,6 +505,14 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
         foreach (var channel in _channels) {
             if(channel is null) continue;
             result.Add(channel.SoundData);
+        }
+
+        // BYOND lists a sound with no voice too
+        foreach (var v in _virtual.Values) {
+            var data = v.Data;
+            data.Offset = (float)(_timing.RealTime - v.Start).TotalSeconds;
+            data.Length = v.Length;
+            result.Add(data);
         }
 
         return result;
