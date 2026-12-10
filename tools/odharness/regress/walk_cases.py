@@ -3,7 +3,7 @@
 The ship's pivot is ship turf 23,20; place(x, y, a) puts it at host x, y. Its hole is ship 20,20, its airlock 26,20.
 Checked from frame dumps (window pixels), the server's world.log and probe commands. No real input.
 """
-import math, time
+import math, os, time
 from pathlib import Path
 
 from PIL import Image
@@ -157,12 +157,128 @@ def check_hold(p, case, fails):
             fails.append(f"{case}: key held out of the hole at {a} deg: path {path}, want straight out to {out},1 facing {out_dir}")
 
 
+def film_desync(p, hold_cmd, ticks=16):
+    """SHUTTLE-14: the player's drawn place (probe track eye: world place each frame) against the server's place
+    each tick (scene verb trace), while hold_cmd runs. Gives px: most off the server's path, most back along the
+    walk, largest move in a frame, drawn end to server end; or None."""
+    import threading
+    mark = len(fly_log(0))
+    out = {}
+
+    def track():
+        try:
+            old, p.timeout = p.timeout, 15
+            out["reply"] = p.send("track", "-", ticks * 50 + 400, "eye")
+            p.timeout = old
+        except Exception as e:  # noqa: BLE001
+            out["error"] = e
+
+    t = threading.Thread(target=track)
+    t.start()
+    time.sleep(0.1)  # the track starts at the client's next frame; nothing to wait on
+    p.command(f"trace {ticks + 8}")
+    p.command(hold_cmd)
+    t.join(20)
+    if "reply" not in out:
+        return None
+    wait_log("hold", mark, 5)
+    srv = {}
+    for ln in fly_log(mark):
+        if "world.log: tr " in ln:
+            v = ln.split("world.log: tr ", 1)[1].split()
+            srv[int(v[0])] = (float(v[1]), float(v[2]))
+    rows = [r for r in out["reply"]["rows"] if len(r) > 12 and r[11] is not None]
+    if not srv or not rows:
+        return None
+
+    def seg(pt, a, b):
+        ax, ay = a; bx, by = b
+        dx, dy = bx - ax, by - ay
+        L = dx * dx + dy * dy
+        u = 0 if L == 0 else max(0, min(1, ((pt[0] - ax) * dx + (pt[1] - ay) * dy) / L))
+        return math.hypot(pt[0] - ax - u * dx, pt[1] - ay - u * dy)
+
+    # The server's path in the world (its places in tick order); the drawn place must stay on it, go only forward
+    # along the walk, and end where the server ends. Time is not compared: the glide trails the server by design.
+    path = [srv[k] for k in sorted(srv)]
+    path = [q for i, q in enumerate(path) if i == 0 or q != path[i - 1]]
+    drawn = [(r[11], r[12]) for r in rows]
+    # From the first frame at the start place: the put before the film may still glide
+    start = next((i for i, pt in enumerate(drawn) if math.hypot(pt[0] - path[0][0], pt[1] - path[0][1]) < 0.1), 0)
+    drawn = drawn[start:]
+    ms = [r[0] for r in rows][start:]
+    off_path = max(min([math.hypot(pt[0] - q[0], pt[1] - q[1]) for q in path] +
+                       [seg(pt, a, b) for a, b in zip(path, path[1:])]) for pt in drawn)
+    ux, uy = path[-1][0] - path[0][0], path[-1][1] - path[0][1]
+    n = math.hypot(ux, uy) or 1
+    ux, uy = ux / n, uy / n
+    back, top = 0.0, None
+    for pt in drawn:
+        s = pt[0] * ux + pt[1] * uy
+        top = s if top is None else max(top, s)
+        back = max(back, top - s)
+    # A frame's move past the glide's own (a tile a tick: 0.64 px a ms; a slow frame moves more)
+    jump = max([math.hypot(b[0] - a[0], b[1] - a[1]) - 0.02 * (t1 - t0)
+                for a, b, t0, t1 in zip(drawn, drawn[1:], ms, ms[1:])] or [0])
+    end = math.hypot(drawn[-1][0] - path[-1][0], drawn[-1][1] - path[-1][1])
+    import json
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / f"desync_{hold_cmd.replace(' ', '_')}.json").write_text(
+        json.dumps({"srv": srv, "rows": rows}))
+    return {"off": round(off_path * 32, 1), "back": round(back * 32, 1), "jump": round(jump * 32, 1),
+            "end": round(end * 32, 1), "frames": len(drawn)}
+
+
+# Crossings filmed for SHUTTLE-14: (label, pose, velocity, start put, held key, steps)
+DESYNC_FILMS = (
+    ("in 180", "30 30 180", None, "36 30 1", 8, 6), ("out 180", "30 30 180", None, "23 20 2", 8, 6),
+    ("in 33 drift", "30 30 33", "0.3 0.2", None, None, 6), ("out 33 drift", "30 30 33", "0.3 0.2", "23 20 2", 8, 6),
+)
+
+
+def run_desync(p, case, fails, films=DESYNC_FILMS, limit=8):
+    """Film each crossing; fail when the drawn player leaves the server's path, goes back, moves in a frame more than
+    the glide does, or ends elsewhere, by more than limit px"""
+    rows = []
+    for label, pose, vel, put, key, n in films:
+        p.command(f"pose {pose}")
+        if vel:
+            p.command(f"vel {vel}")
+        if put is None:  # 2 tiles outside the hole (ship 20,20) and the key toward it, at this pose
+            x, y, a = (float(v) for v in pose.split())
+            c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+            hx, hy = round(x - 5.2 * c), round(y - 5.2 * s)
+            put = f"{hx} {hy} 1"
+            k = math.degrees(math.atan2(y - 3 * s - hy, x - 3 * c - hx))
+            key = (4, 5, 1, 9, 8, 10, 2, 6)[round(k / 45) % 8]
+        p.command(f"put {put}")
+        where(p)  # The put is done before the film starts
+        got = film_desync(p, f"hold {key} {n}")
+        p.command("vel 0 0")
+        rows.append((label, got))
+        print(f"  {case}: desync {label}: {got} px")
+        if limit is not None and (got is None or max(got["off"], got["back"], got["jump"], got["end"]) > limit):
+            fails.append(f"{case}: desync {label}: the drawn player {got} px (off the server's path, back along the "
+                         f"walk, most in a frame past the glide, end), want each at most {limit}")
+    return rows
+
+
 def run_shuttlewalk(case, golden, odh, Probe, ProbeError):
     p = Probe("odprobe", timeout=10)
     odh("scene", "shuttlewalk", 624, 647, "--od-only", "--wait", 0, "--cvar", p.cvar)
     fails = []
     try:
         p.wait_ready()
+        if os.environ.get("SHUTTLEWALK_DESYNC") == "full":  # the whole table of SHUTTLE-14 (about 40 s more)
+            films = [("station walk", "30 30 0", None, "5 20 1", 4, 6)]
+            for a in (0, 90, 180, 33):
+                for vel in (None, "0.3 0.2"):
+                    tag = f"{a}{' drift' if vel else ''}"
+                    films += [(f"in {tag}", f"30 30 {a}", vel, None, None, 6),
+                              (f"out {tag}", f"30 30 {a}", vel, "23 20 2", 8, 6)]
+            run_desync(p, case, fails, films)
+        else:
+            run_desync(p, case, fails)
         check_hold(p, case, fails)
         # 1. On board, walk west out of the hole: the player is on the host (the station doorway at 15,20, under the
         # place it left), drawn, and the ship stays drawn

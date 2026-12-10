@@ -20,6 +20,10 @@ public sealed partial class DreamLevelSystem : EntitySystem {
 
     public override void Initialize() {
         _levelQuery = GetEntityQuery<DreamLevelComponent>();
+        // An atom is on the level grid of its loc, always. The engine moved an entity to the grid under it when it
+        // left its own grid's tiles: a glide over a ship's hull edge put the mob on the other grid with the same
+        // local numbers (SHUTTLE-14: drawn tiles away from its place).
+        EntityManager.System<SharedGridTraversalSystem>().Enabled = false;
         SubscribeLocalEvent<DreamLevelComponent, ComponentGetState>(OnGetState);
         SubscribeLocalEvent<DreamLevelComponent, ComponentHandleState>(OnHandleState);
         SubscribeLocalEvent<DreamLevelComponent, ComponentStartup>(OnStartup);

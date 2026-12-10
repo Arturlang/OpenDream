@@ -146,13 +146,29 @@ var/mob/bystander/bystander
 	var/ok = step(src, d)
 	world.log << "go [d] [ok] [x] [y] [z] [world.time]"
 
+// The player's place in the world (host tiles) each tick for n ticks: "tr <tick> <x> <y> <z>" (SHUTTLE-14)
+/mob/verb/trace(n as num)
+	set waitfor = FALSE
+	for(var/i in 1 to n)
+		var/wx = x
+		var/wy = y
+		if(z == ship.ship_z)
+			var/c = cos(ship.angle)
+			var/s = sin(ship.angle)
+			wx = ship.x + (x - 23) * c - (y - 20) * s
+			wy = ship.y + (x - 23) * s + (y - 20) * c
+		world.log << "tr [round(world.time / world.tick_lag)] [wx] [wy] [z]"
+		sleep(world.tick_lag)
+
 // A held key: a step each tick, as /tg/'s keyLoop does (SHUTTLE-12)
 /mob/verb/hold(d as num, n as num)
 	var/list/path = list()
+	glide_size = 32 // A tile a tick, as /tg/ sets it from the move delay
 	for(var/i in 1 to n)
 		step(src, d)
 		path += "[x],[y],[z]:[dir]"
 		sleep(world.tick_lag)
+	glide_size = 8
 	world.log << "hold [jointext(path, " ")]"
 
 /mob/verb/put(x as num, y as num, z as num)
