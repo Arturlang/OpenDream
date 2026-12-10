@@ -2413,6 +2413,31 @@ def browsepopup_places(case, p):
                              f"({got.get('w')}x{got.get('h')}) in a {room_w}x{room_h} game window: not reachable")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
+    return fails + browsepopup_order(case, p)
+
+
+def browsepopup_order(case, p, rounds=4):
+    """TG-34: verb zorder opens two popups in one go, the first with a slower page. BYOND puts each popup in front
+    at its browse(): the second must be on top. OD showed a popup when its page had loaded, so the slow one came
+    over (playerpanel: the white players page over the dark opts page, now and then)."""
+    fails = []
+    try:
+        for n in range(rounds):
+            shows = {x["name"]: x.get("shows", 0) for x in p.popups()}
+            p.command(f"zorder {n}")
+            end = time.time() + 5
+            pops = {}
+            while time.time() < end:
+                pops = {x["name"]: x for x in p.popups()}
+                if all(pops.get(k, {}).get("shows", 0) > shows.get(k, 0) for k in ("zslow", "zfast")):
+                    break
+                time.sleep(0.05)
+            front = [k for k in ("zslow", "zfast") if pops.get(k, {}).get("front")]
+            if front != ["zfast"]:
+                fails.append(f"{case}: TG-34 round {n}: in front {front}, want zfast (browse() order)")
+            p.command("zclose")
+    except ProbeError as e:
+        fails.append(f"{case}: TG-34 order: probe: {e}")
     return fails
 
 
@@ -5867,6 +5892,8 @@ def run_playerpanel(case, golden):
     rgb = [int(v) for v in re.findall(r"\d+", text)[:3]]
     lum = (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) // 1000 if len(rgb) == 3 else -1
     print(f"  {case}: opts text {text} (lum {lum}), page background shade {bg}, dark theme {st['dark']}")
+    print(f"  {case}: popups " + "; ".join(f"{q['name']} front={q.get('front')} shows={q.get('shows')} "
+                                         f"drawn={q.get('drawn')} at {q.get('x')},{q.get('y')}" for q in p.popups()))
     if abs(lum - bg) < 100:
         fails.append(f"{case}: Show Player Panel text {text} on a page of shade {bg}: no contrast")
     return fails + playerpanel_gamepanel(case, p, dump)

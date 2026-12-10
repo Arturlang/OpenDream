@@ -61,6 +61,23 @@ internal sealed class BrowsePopup {
     /// <summary>Call before sending a new page to this popup.</summary>
     public void PageSent() {
         _visibilitySet = false;
+        if (!(_window.Visible && _window.IsOpen))
+            _openOrder = ++_openCount;
+    }
+
+    // Open popups, and the order of the browse() calls that open them. BYOND shows a popup at its browse() and
+    // puts it in front; here a popup shows when its page has loaded, which can be in another order (TG-34).
+    private static readonly List<BrowsePopup> OpenPopups = new();
+    private static long _openCount;
+    private long _openOrder;
+
+    /// <summary>Puts the popups that browse() opened after this one back over it. True if there is one.</summary>
+    private bool KeepLaterOnTop() {
+        var later = OpenPopups.FindAll(p => p != this && p._openOrder > _openOrder && p._window.IsOpen && p._window.Visible);
+        later.Sort((a, b) => a._openOrder.CompareTo(b._openOrder));
+        foreach (var popup in later)
+            popup._window.MoveToFront();
+        return later.Count > 0;
     }
 
     private void OnPageLoaded() {
@@ -200,6 +217,7 @@ internal sealed class BrowsePopup {
     }
 
     public void Open() {
+        OpenPopups.Add(this);
         _window.OpenHiddenCentered();
         UpdateBrowserGeometry();
     }
@@ -420,7 +438,9 @@ internal sealed class BrowsePopup {
         _window.Visible = true;
         Browser.MarkShown();
         UpdateBrowserGeometry();
-        FocusBrowser();
+        _window.MoveToFront();
+        if (!KeepLaterOnTop())
+            FocusBrowser();
     }
 
     /// <summary>
@@ -463,6 +483,7 @@ internal sealed class BrowsePopup {
             return;
 
         _closed = true;
+        OpenPopups.Remove(this);
         Browser.ShutdownBrowser();
         Closed?.Invoke();
     }
