@@ -635,6 +635,9 @@ internal static class TestProbeHook {
                             ["kt_draws"] = DreamViewOverlay.KeepTogetherDraws, ["maptext_draws"] = DreamViewOverlay.MaptextDraws,
                             ["vis_turfs"] = DreamViewOverlay.VisTurfsDrawn, ["vis_turf_lists_made"] = DreamViewOverlay.VisTurfListsMade,
                             ["planes_made"] = DreamViewOverlay.PlanesMade,
+                            // TG-45: frames whose drawn view reached past the tiles taken for sight, and the most px
+                            ["edge_gap_frames"] = DreamViewOverlay.EdgeGapFrames, ["edge_gap_max_px"] = DreamViewOverlay.EdgeGapMaxPx,
+                            ["glide_pad_frames"] = DreamViewOverlay.GlidePadFrames,
                             ["visibility_bounds"] = DMISpriteSystem.VisibilityBounds, ["place_spans"] = DreamViewOverlay.PlaceSpans, ["place_reorders"] = DreamViewOverlay.PlaceReorders, ["place_rows"] = DreamViewOverlay.PlaceRows, ["place_pairs"] = DreamViewOverlay.PlacePairs, ["place_windows"] = DreamViewOverlay.PlaceWindows, ["place_bigs"] = DreamViewOverlay.PlaceBigs, ["place_queries"] = DreamViewOverlay.PlaceQueries, ["place_calls"] = DreamViewOverlay.PlaceCalls, ["place_sprites"] = DreamViewOverlay.PlaceSprites,
                             ["resource_callbacks"] = IoCManager.Resolve<OpenDreamClient.Resources.IDreamResourceManager>().CountUpdateCallbacks(),
                             ["view_overlays"] = CountViewOverlays(),
@@ -651,6 +654,8 @@ internal static class TestProbeHook {
                             status[key] = value;
                         status["preload"] = PreloadInfo();
                         Write(resources, root, id, status);
+                        if (parts.Length > 2 && parts[2] == "reset")
+                            DreamViewOverlay.EdgeGapMaxPx = 0; // status reset: the max starts again
                         break;
                     }
                     case "resetclient": {

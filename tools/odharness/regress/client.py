@@ -113,7 +113,7 @@ def server_log():
 # the next case's server starts beside it (odh.py scene-prestart): it loads its json and runs no DM code until that
 # case asks for it, so the scene starts as before, less the 0.8 s of a server start. Not while a SOLO case runs:
 # those measure frames or times, and a server start takes CPU.
-SOLO = {"tgwalk", "fpscap", "mobdraw", "holdframes", "movelag", "slowball", "animstart", "parallax", "planeswap", "relayswap", "parallelstart",
+SOLO = {"tgwalk", "ghostedge","fpscap", "mobdraw", "holdframes", "movelag", "slowball", "animstart", "parallax", "planeswap", "relayswap", "parallelstart",
         "browsersc", "tguiload", "tguiloadslow", "soundcheck", "statusbubble", "newlookanim", "inputkeys", "animloop", "preloadslow",
         "floatlayers", "easing", "tgmacros", "playonce"}
 PLAN_FILE = OUT / "scene_plan.json"
@@ -8322,7 +8322,53 @@ def run_tgwalk(case, golden):
     return []
 
 
-CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": run_sharedparticles, "hiddenbrowser": run_hiddenbrowser, "outlinelag": run_outlinelag, "holoscan": run_holoscan,
+def run_ghostedge(case, golden):
+    """TG-45 (/tg/: a ghost that moves fast sees black at the screen edge it just left; scenes/ghostedge). The eye
+    mob steps a tile each tick with glide_size 32, as a /tg/ observer; the map is lit as /tg/ does (black backdrop
+    on a multiply lighting plane, a white lighting object on each turf). The drawn eye glides up to 1.5 tiles
+    behind its tile (more on a late tick), but the client took the tiles and their atoms for the eye's tile and one
+    more tile: the trailing edge was black. It moves a square, all four ways in 2 s. Film: per frame the black
+    columns and rows at the map's edges; probe status: frames whose view box reached past the tiles taken."""
+    import numpy as np
+    from PIL import Image
+    p = Probe("odprobe")
+    odh("scene", case, 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        s0 = p.send("status")
+        r = p.framedump(120, 120)
+        s1 = p.send("status")
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+
+    def edge(v):
+        return next((i for i in range(len(v)) if not v[i]), len(v))
+    widths, frames = [], 0
+    for f in sorted((p.dir / "framedump").glob("*.png")):
+        im = np.asarray(Image.open(f).convert("RGB"), dtype=np.int16)
+        side = min(im.shape[:2])  # the square map, letterboxed in the window
+        x0, y0 = (im.shape[1] - side) // 2, (im.shape[0] - side) // 2
+        black = im[y0:y0 + side, x0:x0 + side].max(axis=2) < 12
+        cols, rows = black.mean(axis=0) > 0.9, black.mean(axis=1) > 0.9  # all black
+        frames += 1
+        widths.append(max(edge(cols), edge(cols[::-1]), edge(rows), edge(rows[::-1])))
+    if frames < 30:
+        return [f"{case}: {frames} frames kept of 120 ({r}): the mover did not move?"]
+    strips = [w for w in widths if w > 2]
+    gaps = s1["edge_gap_frames"] - s0["edge_gap_frames"]
+    print(f"  {case}: {frames} frames, {len(strips)} with a black edge strip, widest {max(widths)} px; view box past "
+          f"the tiles in {gaps} of {s1['frames'] - s0['frames']} frames")
+    fails = []
+    if strips:
+        fails.append(f"{case}: TG-45 {len(strips)} of {frames} frames had a black strip at an edge (widest "
+                     f"{max(widths)} px, first {strips[:10]}); want none")
+    if gaps:
+        fails.append(f"{case}: TG-45 the view box reached past the tiles taken in {gaps} frames "
+                     f"(most {s1['edge_gap_max_px']:.1f} px); want none")
+    return fails
+
+
+CASES = {"ghostedge": run_ghostedge, "tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": run_sharedparticles, "hiddenbrowser": run_hiddenbrowser, "outlinelag": run_outlinelag, "holoscan": run_holoscan,
          "particlecolor": run_particlecolor, "xenofx": run_xenofx, "conqueror": run_conqueror, "debris": run_debris, "screech": run_screech, "radialblur": run_radialblur, "turfshake": run_turfshake, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim,
          "zoomnormal": run_zoomnormal, "popupplanes": run_popupplanes, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,

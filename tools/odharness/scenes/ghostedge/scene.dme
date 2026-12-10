@@ -1,0 +1,3 @@
+// TG-45: a ghost-speed mover on a lit map (see scene.dm)
+#include "skin.dmf"
+#include "scene.dm"
