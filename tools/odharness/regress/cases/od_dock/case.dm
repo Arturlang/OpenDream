@@ -172,9 +172,15 @@ var/obj/stepper/stepper
 	var/turf/under = locate(13, 16, 1)
 	under.name = "under[q]"
 
-	// Before the dock the station sees through its door far into space
+	// Before the dock the ship floats undocked at the door, lined up (SHUTTLE-7, sight in world space): the station
+	// sees the ship's turfs there, not the host turfs under them (covered), and not past the ship's far wall
 	var/mob/watcher/S0 = new(locate(9, 15, 1))
-	regress_log("q[q] view before", view_line(S0, list(list(12, 15), list(15, 15), list(16, 15))))
+	var/list/seen0 = view(7, S0)
+	var/list/ship_seen = list()
+	for(var/list/P0 in list(list(12, 15), list(15, 15), list(16, 15)))
+		var/turf/ST = G.get_ship_turf(locate(P0[1], P0[2], 1))
+		ship_seen += ST ? ((ST in seen0) ? "1" : "0") : "-"
+	regress_log("q[q] view before", "[view_line(S0, list(list(12, 15), list(15, 15), list(16, 15)))] ship [jointext(ship_seen, " ")]")
 	del S0
 
 	// From far away, turned, at speed
