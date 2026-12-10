@@ -954,6 +954,14 @@ def reuse_client(a):
         p.send("disconnect")
     except ProbeError:
         return None
+    # The last case's client options (performance display, smooth rotations, volume ...) and bug report note go:
+    # each case starts as with a new client (MISC-51 follow-up)
+    try:
+        r = p.send("resetclient")
+        if r.get("changed") or r.get("note_closed"):
+            SUB["reuse_reset"] = 1
+    except ProbeError:
+        pass  # an older client: no such verb
     return p
 
 
