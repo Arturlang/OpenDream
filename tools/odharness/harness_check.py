@@ -451,6 +451,53 @@ def case_sceneimports():
     return "; ".join(errs) or None
 
 
+def case_userconfig():
+    """A harness-started test client does not read the user's client_config.toml and starts at the defaults.
+    The engine finds the user's file through the OS's known folder (not the APPDATA variable), so a temp user folder
+    cannot stand in for it; the check only reads the real file (read only, never written by the check):
+      (a) a scene client (test probe) runs at the defaults although the user's file sets perf_display / smooth_rotate;
+      (b) the user's file has the same bytes and time after;
+      (c) a test config left from an earlier start (perf_display = 2) is made new at the next start.
+    (a) shows something only while the user's file sets one of them: the check says so."""
+    from probe import Probe, ProbeError, USER_DATA
+    import hashlib
+    errs = []
+    user_file = USER_DATA / "client_config.toml"
+
+    def stamp():
+        return (hashlib.sha256(user_file.read_bytes()).hexdigest(), user_file.stat().st_mtime) if user_file.exists() else None
+
+    before = stamp()
+    user_text = user_file.read_text("utf-8", "replace") if user_file.exists() else ""
+    user_set = any(s in user_text for s in ("perf_display = 1", "perf_display = 2", "smooth_rotate = true"))
+    stale = odh.OUT / f"client_config_test_s{odh.SLOT}_scene_od_client.toml"
+    stale.write_text("[opendream]\nperf_display = 2\nsmooth_rotate = true\n", "utf-8")
+    p = Probe("oduserconfig")
+    env = dict(os.environ)
+    env.pop("ROBUST_CONFIG_FILE", None)
+    try:
+        subprocess.run([sys.executable, "-I", str(HERE / "odh.py"), "stop", "scene"], env=env, capture_output=True)
+        r = subprocess.run([sys.executable, "-I", str(HERE / "odh.py"), "scene", "perfdisplay", "480", "480",
+                            "--od-only", "--wait", "0", "--no-shot", "--cvar", p.cvar], env=env,
+                           capture_output=True, text=True)
+        if r.returncode:
+            return "odh.py scene failed: " + (r.stdout + r.stderr)[-500:]
+        p.wait_ready()
+        options = p.send("clientoptions")
+        if options.get("opendream_perf") != "0" or options.get("opendream_smoothrotate") != "False":
+            errs.append(f"the test client did not start at the defaults: perf {options.get('opendream_perf')}, "
+                        f"smooth rotations {options.get('opendream_smoothrotate')} (the user's file sets them: {user_set})")
+    except ProbeError as e:
+        errs.append(f"probe: {e}")
+    finally:
+        subprocess.run([sys.executable, "-I", str(HERE / "odh.py"), "stop", "scene"], env=env, capture_output=True)
+    if stamp() != before:
+        errs.append("the user's client_config.toml changed")
+    if not user_set:
+        print("  userconfig: the user's file sets neither perf_display nor smooth_rotate: (a) is a weak check now")
+    return "; ".join(errs) or None
+
+
 def case_resetclient():
     """MISC-51 follow-up: a reused scene client (--reuse) starts the next case with the OpenDream menu options at
     their start values and no bug report note (bugreport's 15 s note showed in holdframes and smoothrot)."""
@@ -639,7 +686,7 @@ def gate_build_checks():
     return errs
 
 
-CASES = {"resetclient": case_resetclient, "failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots, "badjson": case_badjson,
+CASES = {"userconfig": case_userconfig, "resetclient": case_resetclient, "failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots, "badjson": case_badjson,
          "oldjson": case_oldjson, "zerostate": case_zerostate, "gatecrash": case_gatecrash, "gateknown": case_gateknown,
          "noserver": case_noserver, "blackshot": case_blackshot, "storedzoom": case_storedzoom,
          "sceneimports": case_sceneimports, "stalecheck": case_stalecheck}
