@@ -9,7 +9,10 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
     public int X { get; private set; }
     public int Y { get; private set; }
     public int Z { get; private set; }
-    public readonly TurfContentsList Contents;
+    /// <summary>Made on first read: a /tg/ map has 780,000 turfs and few lists of them are read (PERF-12, 71 MB)</summary>
+    public TurfContentsList Contents => _contents ??= new TurfContentsList(ObjectTree.List.ObjectDefinition, this);
+
+    private TurfContentsList? _contents;
     public ImmutableAppearance Appearance;
     public IDreamMapManager.Cell Cell;
     public bool IsDense;
@@ -21,7 +24,6 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
 
         Cell = default!; // NEEDS to be set by DreamMapManager after creation
         Appearance = default!; // This will be set by DreamMapManager
-        Contents = new TurfContentsList(ObjectTree.List.ObjectDefinition, this);
     }
 
     /// <summary>Only for DreamMapManager, which puts the turf's cell there</summary>
@@ -62,8 +64,10 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
     }
 
     protected override void HandleDeletion() {
-        Contents.DecRef();
-        Contents.Delete();
+        if (_contents != null) {
+            _contents.DecRef();
+            _contents.Delete();
+        }
         base.HandleDeletion();
     }
 

@@ -557,7 +557,13 @@ public interface IDreamMapManager {
         }
 
         public readonly DreamObjectTurf Turf;
-        public readonly ContentsOrder Movables = new();
+        /// <summary>The movables on the turf; a shared empty one until the first comes (most cells never get one)</summary>
+        public ContentsOrder Movables => _movables ?? ContentsOrder.Empty;
+
+        /// <summary>For Enter(): the cell's own list, made now if needed</summary>
+        public ContentsOrder MovablesToChange => _movables ??= new();
+
+        private ContentsOrder? _movables;
 
         /// <summary>Movables on another turf whose bounds cover this one. turf.contents lists them after Movables.</summary>
         public List<DreamObjectMovable>? Covering;
