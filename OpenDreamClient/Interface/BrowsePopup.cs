@@ -30,7 +30,9 @@ internal sealed class BrowsePopup {
     private bool _nativeDragging;
     private Vector2i _nativeDragOffset;
 
+    /// <param name="size">browse()'s size: display pixels, as BYOND (tg: width * dpi)</param>
     public BrowsePopup(string name, Vector2i size, bool titlebar, bool canClose) {
+        size = PixelsToUnits(size, IoCManager.Resolve<IUserInterfaceManager>().RootControl.UIScale);
         WindowDescriptor popupWindowDescriptor = new WindowDescriptor(name,
             new() {
                 new ControlDescriptorBrowser {
@@ -297,8 +299,11 @@ internal sealed class BrowsePopup {
 
         _hiddenByClose = false;
         if (size.X > 0 && size.Y > 0)
-            SetSize(size);
+            SetSize(PixelsToUnits(size, UIScale));
     }
+
+    private static Vector2i PixelsToUnits(Vector2i pixels, float scale) =>
+        new((int)MathF.Round(pixels.X / scale), (int)MathF.Round(pixels.Y / scale));
 
     private bool _hiddenByClose;
 
@@ -325,9 +330,7 @@ internal sealed class BrowsePopup {
                 break;
             case "size": {
                 // Display pixels, as pos (TGUI: CSS pixels times devicePixelRatio, which is the UI scale)
-                var pixels = new DMFPropertySize(value).Vector;
-                var scale = UIScale;
-                SetSize(new Vector2i((int)MathF.Round(pixels.X / scale), (int)MathF.Round(pixels.Y / scale)));
+                SetSize(PixelsToUnits((Vector2i)new DMFPropertySize(value).Vector, UIScale));
                 break;
             }
             case "is-visible":
