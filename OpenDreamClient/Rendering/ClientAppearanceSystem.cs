@@ -739,6 +739,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                     instance.SetParameter("size", outline.Size);
                     instance.SetParameter("color", AsVector(outline.Color));
                     instance.SetParameter("flags", outline.Flags);
+                    instance.SetParameter("texelStep", 1f); // A plane image at screen resolution: DreamIcon sets more
                     break;
                 case DreamFilterRadialBlur radialBlur:
                     instance.SetParameter("x", radialBlur.X);

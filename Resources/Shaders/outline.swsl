@@ -6,6 +6,7 @@ light_mode unshaded;
 uniform highp float size; // unused: one pass is one pixel
 uniform highp vec4 color;
 uniform bool premultiplied; // The image is a render target (a plane master's): in and out are premultiplied
+uniform highp float texelStep; // Texels of one map pixel: more than 1 on a plane image drawn at screen resolution
 
 highp float alphaAt(highp vec2 ps, highp float x, highp float y) {
 	return texture2D(TEXTURE, UV + vec2(x, y) * ps).a;
@@ -18,7 +19,7 @@ highp float diagonal(highp vec2 ps, highp float x, highp float y) {
 
 void fragment() {
 	highp vec4 col = zTexture(UV);
-	highp vec2 ps = TEXTURE_PIXEL_SIZE;
+	highp vec2 ps = TEXTURE_PIXEL_SIZE * texelStep;
 
 	// The outline's cover is the sum of the alpha here and one pixel away in eight directions, not more than 1.
 	// BYOND (scenes/outlines): a pixel next to an edge is full, one diagonal to a corner is half, and next to

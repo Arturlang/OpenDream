@@ -29,6 +29,8 @@ internal sealed class MouseMapStats {
 
 internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable {
     public IRenderTexture RenderTarget => _temporaryRenderTarget ?? mainRenderTarget;
+    /// <summary>The plane's own image (with the margin)</summary>
+    public Texture MainTexture => mainRenderTarget.Texture;
     public RendererMetaData? Master;
     public bool Enabled = true;
 
@@ -162,6 +164,8 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
 
             // The image starts one tile left of and below the view (the margin)
             var positionOffset = -worldAABB.BottomLeft + (direct ? Vector2.Zero : Vector2.One);
+            // Map pixels (smooth rotations: the image can hold more pixels for each)
+            var targetSize = overlay.NativeSize(target.Size);
             // Shuttles hide the host under them on every plane: the host's world sprites sort first, then erase
             var erase = overlay.HasGridFootprints;
             var hostDrawn = false;
@@ -169,7 +173,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 if (erase) {
                     if (sprite.IsScreen || sprite.GridRank > 0) {
                         if (hostDrawn)
-                            overlay.EraseUnderGrids(handle, target.Size, positionOffset, shipFollows: sprite.GridRank > 0);
+                            overlay.EraseUnderGrids(handle, targetSize, positionOffset, shipFollows: sprite.GridRank > 0);
                         erase = false;
                     } else {
                         hostDrawn = true;
@@ -185,11 +189,11 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                     sprite.TextureOverride = renderSourceTexture.Texture;
                 }
 
-                overlay.DrawIcon(handle, target.Size, sprite, positionOffset);
+                overlay.DrawIcon(handle, targetSize, sprite, positionOffset);
             }
 
             if (erase && hostDrawn)
-                overlay.EraseUnderGrids(handle, target.Size, positionOffset);
+                overlay.EraseUnderGrids(handle, targetSize, positionOffset);
         }, new Color());
 
         if (direct) {
@@ -201,6 +205,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             var transformed = false;
             if (Master != null && Enabled) {
                 Master.TextureOverride = mainRenderTarget.Texture;
+                Master.TexelScale = overlay.TexelScaleOf(mainRenderTarget.Texture);
                 texture = Master.GetTexture(overlay, handle);
                 Master.TextureOverride = null;
                 // BYOND's plane image carries the master's transform, so relays show it scaled
@@ -214,12 +219,16 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                     return;
 
                 // The render target is the size of the view: the margin falls outside, unless the transform pulls it in
-                var offset = (Master.MainIcon?.TextureRenderOffset ?? Vector2.Zero) - new Vector2(overlay.IconSize);
+                // Map pixels; smooth rotations: the images hold TexelScale pixels for each
+                var scale = Master.TexelScale;
+                var size = (Vector2)texture.Size / scale;
+                var targetSize = overlay.NativeSize(_temporaryRenderTarget.Size);
+                var offset = (Master.MainIcon?.TextureRenderOffset ?? Vector2.Zero) / scale - new Vector2(overlay.IconSize);
                 handle.UseShader(overlay.GetBlendAndColorShader(Master, useOverlayMode: true));
-                handle.SetTransform(transformed
-                    ? DreamViewOverlay.CalculateDrawingMatrix(Master.TransformToApply, offset, texture.Size, _temporaryRenderTarget.Size)
-                    : DreamViewOverlay.CreateRenderTargetFlipMatrix(_temporaryRenderTarget.Size, offset));
-                handle.DrawTextureRect(texture, new Box2(Vector2.Zero, texture.Size), Color.ToSrgb(Master.ColorToApply));
+                handle.SetTransform(overlay.ToTargetMatrix(transformed
+                    ? DreamViewOverlay.CalculateDrawingMatrix(Master.TransformToApply, offset, texture.Size, targetSize, scale != 1 ? size / 2 : null)
+                    : DreamViewOverlay.CreateRenderTargetFlipMatrix(targetSize, offset)));
+                handle.DrawTextureRect(texture, new Box2(Vector2.Zero, size), Color.ToSrgb(Master.ColorToApply));
             }, new Color());
             if (Master?.RenderTarget != null)
                 overlay.NoteRenderTargetFilled(Master.RenderTarget, _temporaryRenderTarget);
@@ -280,14 +289,16 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             }
 
             // For mouse_opacity = 2, discard transparency but keep the size.
-            var textureSize = texture.Size;
+            // Map pixels (smooth rotations: a plane image holds more texels for each)
+            var texturePixels = texture.Size;
+            var textureSize = (Vector2)texturePixels / sprite.TexelScale;
             if (sprite.MouseOpacity == MouseOpacity.Opaque) {
                 texture = Texture.White;
             }
 
             var pos = (sprite.Position - worldAABB.BottomLeft) * overlay.IconSize;
             if (sprite.MainIcon != null)
-                pos += sprite.MainIcon.TextureRenderOffset;
+                pos += sprite.MainIcon.TextureRenderOffset / sprite.TexelScale;
 
             // Match DrawIcon: a keep-together group is drawn into an oversized buffer
             // and shifted to centre it. Without the same shift the clickable area
@@ -303,6 +314,8 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 area = sprite.KeepTogetherContent;
                 Vector2 mainSize = sprite.MainIcon?.DMI?.IconSize ?? new Vector2i(overlay.IconSize, overlay.IconSize);
                 pivot = sprite.KeepTogetherPixelOffset + mainSize / 2;
+            } else if (sprite.TexelScale != 1) {
+                pivot = textureSize / 2;
             }
 
             int hash = sprite.GetHashCode();
@@ -312,7 +325,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             Color targetColor = new Color(colorR, colorG, colorB); //TODO - this could result in mis-clicks due to hash-collision since we ditch a whole byte.
             overlay.MouseMapLookup[targetColor] = sprite;
             var frameSize = sprite.MainIcon?.DMI?.IconSize ?? new Vector2i(overlay.IconSize, overlay.IconSize);
-            var frame = Box2.FromDimensions(sprite.KeepTogetherPixelOffset - (sprite.MainIcon?.TextureRenderOffset ?? Vector2.Zero),
+            var frame = Box2.FromDimensions(sprite.KeepTogetherPixelOffset - (sprite.MainIcon?.TextureRenderOffset ?? Vector2.Zero) / sprite.TexelScale,
                 frameSize);
             Matrix3x2? gridPixels = sprite.GridToView is { } toView
                 ? DreamViewOverlay.GridPixelMatrix(toView, -worldAABB.BottomLeft, overlay.IconSize)
@@ -322,7 +335,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             for (int tileX = 0; tileX < sprite.RepeatX; tileX++) {
                 for (int tileY = 0; tileY < sprite.RepeatY; tileY++) {
                     var tilePos = pos + new Vector2(textureSize.X * tileX, textureSize.Y * tileY);
-                    var drawMatrix = DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, tilePos, textureSize, renderTargetSize, pivot, gridPixels);
+                    var drawMatrix = DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, tilePos, texturePixels, renderTargetSize, pivot, gridPixels);
                     handle.SetTransform(drawMatrix);
                     if (!shipOnly && Matrix3x2.Invert(drawMatrix, out var fromMouseMap))
                         overlay.MouseMapBoxes.Add(new(sprite.ClickUid, sprite.IsScreen, fromMouseMap, area, sprite, frame));

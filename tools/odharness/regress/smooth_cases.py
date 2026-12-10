@@ -211,13 +211,15 @@ def run_smoothrot(case, golden, odh, Probe, ProbeError):
         return fails
 
     on, off = m["on"], m["off"]
-    # Pixel-art filter: turned PIXEL_SCALE squares get a blended edge (off: nearest, band 0) and fewer stair-step pixels
-    for a in ANGLES[1:]:
-        got, was = on[f"sq{a}p"], off[f"sq{a}p"]
-        if not got or got["band"] < 1.0 or got["steps"] > 0.85 * was["steps"]:
-            fails.append(f"{case}: sq{a}p with the option on: {got}; off: {was}")
-    if not on["sq2x30p"] or on["sq2x30p"]["band"] < 1.0:
-        fails.append(f"{case}: sq2x30p with the option on: {on['sq2x30p']}")
+    # Pixel-art filter at screen resolution: each turned square's edge is blended over about one screen pixel
+    # (off: PIXEL_SCALE nearest, band 0; others bilinear in map pixels, band 2-4 px) with no stair-step pixels
+    for name in [f"sq{a}{ps}" for a in ANGLES[1:] for ps in ("p", "")] + ["sq2x30p"]:
+        got, was = on[name], off[name]
+        if not got or not 0.3 <= got["band"] <= 1.5 or got["steps"] > max(5, 0.1 * was["steps"]):
+            fails.append(f"{case}: {name} with the option on: {got}; off: {was}")
+    for state in ("on", "off"):
+        if m[state].get("ship", {}).get("seams", 1) != 0:
+            fails.append(f"{case}: ship at 30 degrees, option {state}: {m[state].get('ship')}")
     # Untransformed squares: as with the option off
     for name in ("sq0", "sq0p"):
         cx, cy = on[name]["centre"] if on[name] else (0, 0)
