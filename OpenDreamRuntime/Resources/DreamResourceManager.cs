@@ -458,7 +458,7 @@ public sealed partial class DreamResourceManager {
 
         var rate = _cfg.GetCVar(OpenDreamCVars.PreloadRate) * 1024.0;
         var total = _cfg.GetCVar(OpenDreamCVars.PreloadRateTotal) * 1024.0;
-        var done = _preloads.Update(seconds, rate, total, ReadPreloadFile, SendPreloadFile);
+        var done = _preloads.Update(seconds, rate, total, ReadPreloadFile, SendPreloadFile, ReleasePreloadData, PreloadDataLength);
 
         if (done == null)
             return;
@@ -467,9 +467,32 @@ public sealed partial class DreamResourceManager {
             _sawmill.Info($"Preload for {channel} done: {preload.FilesSent} files, {preload.BytesSent / 1024} KB in {preload.Clock.Elapsed.TotalSeconds:0.0} s; game thread {preload.GameMs:0} ms, at most {preload.MaxMs:0.0} ms in a tick");
     }
 
+    /// <summary>Preload reads in pooled buffers, with the file's length (a buffer is longer). A join's preload read
+    /// all files into new arrays: 135 MB of large object heap garbage on /tg/ (PERF-12).</summary>
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<byte[], System.Runtime.CompilerServices.StrongBox<int>> _pooledLengths = new();
+
     private Task<byte[]?> ReadPreloadFile(int id) {
         var resource = _resourceCache[id];
-        return Task.Run(resource.ReadDataUnheld);
+        if (resource.DataHeld || resource.FilePath is not { } path)
+            return Task.Run(resource.ReadDataUnheld);
+
+        return Task.Run(() => {
+            if (!File.Exists(path))
+                return resource.ReadDataUnheld();
+
+            var buffer = DreamResource.ReadFileRented(path, out var length);
+            if (buffer != null)
+                _pooledLengths.AddOrUpdate(buffer, new(length));
+            return buffer ?? resource.ReadDataUnheld();
+        });
+    }
+
+    private int PreloadDataLength(byte[] data) =>
+        _pooledLengths.TryGetValue(data, out var length) ? length.Value : data.Length;
+
+    private void ReleasePreloadData(byte[] data) {
+        if (_pooledLengths.Remove(data))
+            System.Buffers.ArrayPool<byte>.Shared.Return(data);
     }
 
     /// <summary>
@@ -479,7 +502,7 @@ public sealed partial class DreamResourceManager {
     private bool SendPreloadFile(INetChannel channel, int id, byte[] data) {
         for (var i = 0; i < MsgResource.PreloadChannels; i++) {
             var msg = new MsgResource {
-                ResourceId = id, ResourceData = data, Preload = true,
+                ResourceId = id, ResourceData = data, DataLength = PreloadDataLength(data), Preload = true,
                 Channel = MsgResource.PreloadChannel + (int)((_nextPreloadChannel + i) % MsgResource.PreloadChannels)
             };
 

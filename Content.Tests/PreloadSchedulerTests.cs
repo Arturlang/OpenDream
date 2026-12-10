@@ -80,6 +80,34 @@ public sealed class PreloadSchedulerTests {
         Assert.That(scheduler.Count, Is.EqualTo(0));
     }
 
+    /// <summary>PERF-12: each read's buffer is given back once (sent or forgotten), not while it waits to be sent,
+    /// and the rate counts the file's length, not the pooled buffer's</summary>
+    [Test]
+    public void ReadsAreReleasedOnce() {
+        var scheduler = new PreloadScheduler<string>();
+        scheduler.Start("a", Files(3));
+        scheduler.Forget("a", 2);
+        var buffers = new Dictionary<int, byte[]>();
+        Task<byte[]?> ReadOwn(int id) => Task.FromResult<byte[]?>(buffers[id] = new byte[FileSize * 2]);
+        var released = new List<byte[]>();
+        var blocked = true;
+        var sent = new List<int>();
+        bool Send(string _, int id, byte[] data) {
+            if (blocked)
+                return false;
+            sent.Add(id);
+            return true;
+        }
+
+        scheduler.Update(1, 1024 * 1024, 0, ReadOwn, Send, released.Add, _ => FileSize);
+        Assert.That(released, Is.Empty, "released while waiting to be sent");
+        blocked = false;
+        var done = scheduler.Update(1, 1024 * 1024, 0, ReadOwn, Send, released.Add, _ => FileSize);
+        Assert.That(sent, Is.EqualTo(new[] { 1, 3 }));
+        Assert.That(released, Is.EquivalentTo(buffers.Values));
+        Assert.That(done![0].Preload.BytesSent, Is.EqualTo(2 * FileSize));
+    }
+
     [Test]
     public void BlockedFileStaysFirst() {
         var scheduler = new PreloadScheduler<string>();

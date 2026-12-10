@@ -33,11 +33,16 @@ public sealed class MsgResource : NetMessage {
     public int ResourceId;
     public byte[] ResourceData = Array.Empty<byte>();
 
+    /// <summary>Sender: the bytes of ResourceData to send, if fewer (a pooled buffer); -1 for all of it</summary>
+    public int DataLength = -1;
+
+    private int SendLength => DataLength >= 0 ? DataLength : ResourceData.Length;
+
     /// <summary>Sent by the preload (<see cref="MsgPreloadResources"/>), not asked for: the client only keeps it on disk</summary>
     public bool Preload;
 
     /// <summary>One buffer of the right size: from 4 bytes it grew to the data, then doubled for the last bit</summary>
-    public override int EstimateBufferSize() => 1 + 4 + 5 + ResourceData.Length + 1;
+    public override int EstimateBufferSize() => 1 + 4 + 5 + SendLength + 1;
 
     public override void ReadFromBuffer(NetIncomingMessage buffer, IRobustSerializer serializer) {
         ResourceId = buffer.ReadInt32();
@@ -48,8 +53,8 @@ public sealed class MsgResource : NetMessage {
 
     public override void WriteToBuffer(NetOutgoingMessage buffer, IRobustSerializer serializer) {
         buffer.Write(ResourceId);
-        buffer.WriteVariableInt32(ResourceData.Length);
-        buffer.Write(ResourceData);
+        buffer.WriteVariableInt32(SendLength);
+        buffer.Write(ResourceData, 0, SendLength);
         buffer.Write(Preload);
     }
 }
