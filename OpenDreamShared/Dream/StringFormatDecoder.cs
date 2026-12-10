@@ -29,4 +29,20 @@ public static class StringFormatDecoder {
 
         return UnformattedStringBuilder.ToString();
     }
+
+    // StringFormatEncoder.FormatSuffix.Proper and Improper
+    private const char ProperMarker = (char)0xFF10;
+    private const char ImproperMarker = (char)0xFF11;
+    private static readonly char[] NounMarkers = { ProperMarker, ImproperMarker };
+
+    /// <summary>
+    /// The string with no \proper and \improper markers (the same string when it has none).
+    /// BYOND removes them when text is put in text ("[t]", jointext()); other macros stay.
+    /// </summary>
+    public static string RemoveNounMarkers(string input) {
+        if (input.IndexOfAny(NounMarkers) < 0)
+            return input;
+
+        return input.Replace(ProperMarker.ToString(), string.Empty).Replace(ImproperMarker.ToString(), string.Empty);
+    }
 }
