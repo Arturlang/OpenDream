@@ -49,5 +49,23 @@ var/global/fs = 0
 	src << output("Child window text, 320x200 skin size.", "cout")
 	src << browse("<html><body style='margin:2px;font:13px sans-serif;background:#fff'>Browser text: The quick brown fox jumps over the lazy dog 0123456789.</body></html>", "window=cbrowser")
 
+// MISC-49: winset a window's size, then winget its anchored controls. Writes "wsize WIN SIZE: id pos size ...".
+/mob/verb/wsize(w as text, s as text)
+	winset(src, w, "size=[s]")
+	sleep(5)
+	var/list/ids = w == "child" ? list("cout", "cbrowser") : list("map", "out", "input")
+	var/t = "wsize [w] [s]: [w] [winget(src, w, "size")] inner [winget(src, w, "inner-size")]"
+	for(var/id in ids)
+		t += " [id] [winget(src, id, "pos")] [winget(src, id, "size")]"
+	ev(t)
+
+#ifdef WINSIZE
+/mob/Login()
+	..()
+	spawn(20)
+		wsize("mainwindow", "800x600")
+		wsize("mainwindow", "700x500")
+#endif
+
 /mob/verb/fullscreen(v as num)
 	winset(src, "mainwindow", "is-fullscreen=[v ? "true" : "false"]")
