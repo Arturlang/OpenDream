@@ -7798,7 +7798,8 @@ def run_odmenu(case, golden):
         start()
         shown, menus = bar()
         od = menus.get("OpenDream", [])
-        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Volume>", "Bug reports>", "Debug>"]
+        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Performance display>", "Volume>",
+                "Bug reports>", "Debug>"]
         if not shown or list(menus) != ["File", "OpenDream"] or \
                 [e.replace(" ☑", "") for e in od if not e.startswith("  ")] != want:
             fails.append(f"{case}: menu bar shown={shown} {menus}, want File then OpenDream with {want}")
@@ -8142,6 +8143,8 @@ import walk_cases  # noqa: E402
 CASES["shuttlewalk"] = lambda case, golden: walk_cases.run_shuttlewalk(case, golden, odh, Probe, ProbeError)
 import smooth_cases  # noqa: E402
 CASES["smoothrot"] = lambda case, golden: smooth_cases.run_smoothrot(case, golden, odh, Probe, ProbeError)
+import perf_cases  # noqa: E402
+CASES["perfdisplay"] = lambda case, golden: perf_cases.run_perfdisplay(case, golden, odh, Probe, ProbeError)
 
 
 def main(a):

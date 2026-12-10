@@ -645,6 +645,18 @@ internal static class TestProbeHook {
                         Write(resources, root, id, status);
                         break;
                     }
+                    case "perf": {
+                        // perf [resetcost]: the performance display (MISC-51): numbers, text, box, its own cost
+                        if (PerfDisplay.Instance is not { } perf) {
+                            Write(resources, root, id, Error("no performance display"));
+                            break;
+                        }
+
+                        if (parts.Length > 2 && parts[2] == "resetcost")
+                            perf.ProbeResetCost();
+                        Write(resources, root, id, perf.ProbeInfo());
+                        break;
+                    }
                     case "particles": {
                         // Each particle system: live particles, mean and highest y (pixels, y up, from the atom centre)
                         Write(resources, root, id, ClientStateDump.Particles());

@@ -81,6 +81,9 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     /// <summary>Appearances that states use but that have not come yet (test probe)</summary>
     public int WaitingAppearances => _appearanceLoadCallbacks.Count;
 
+    /// <summary>Appearances the client has (performance display)</summary>
+    public int AppearanceCount => _appearances.Count;
+
     /// <summary>Animation events held back (test probe): count, and the appearance the first one waits for</summary>
     public string WaitingAnimationsInfo {
         get {

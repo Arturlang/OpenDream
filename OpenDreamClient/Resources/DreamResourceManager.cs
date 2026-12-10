@@ -58,6 +58,9 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     private readonly Dictionary<int, LoadingResourceEntry> _loadingResources = new();
     private readonly Dictionary<int, DreamResource> _resourceCache = new();
 
+    /// <summary>Resources asked of the server and not here yet (performance display)</summary>
+    public int LoadingCount => _loadingResources.Count;
+
     public int CountUpdateCallbacks() {
         var n = 0;
         foreach (var resource in _resourceCache.Values)
