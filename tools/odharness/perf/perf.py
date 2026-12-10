@@ -756,8 +756,9 @@ def load_procs_report(phases, top=40):
         rows = {}
         if f.exists():
             for line in f.read_text("utf-8", "replace").splitlines():
-                name, _, ms = line.rpartition("\t")
-                if name:
+                f2 = line.split("\t")  # name, self ms, and on OD resumes
+                name, ms = f2[0], (f2[1] if len(f2) > 1 else "")
+                if name and ms:
                     name = name.replace("/proc/", "/").replace("/verb/", "/")
                     rows[name] = rows.get(name, 0.0) + float(ms or 0)
         return rows

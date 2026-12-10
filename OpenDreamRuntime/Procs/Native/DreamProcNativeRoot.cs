@@ -2954,15 +2954,18 @@ internal static class DreamProcNativeRoot {
 
     /// <summary>
     /// DM proc self time, for tools/odharness/perf load. No file: clear and start. A file: write
-    /// "proc TAB self ms" lines, most first, and stop. Self time is the time of each resume of the proc,
+    /// "proc TAB self ms TAB resumes" lines, most first, and stop. Self time is the time of each resume of the proc,
     /// with the built-in procs it calls, without the DM procs it calls.
     /// </summary>
     [DreamProc("__od_proc_profile")]
     [DreamProcParameter("file", Type = DreamValueTypeFlag.String)]
     public static DreamValue NativeProc___od_proc_profile(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         if (!bundle.GetArgument(0, "file").TryGetValueAsString(out var file)) {
-            foreach (var p in DMProc.ProfiledProcs)
+            foreach (var p in DMProc.ProfiledProcs) {
                 p.ProfileTicks = 0;
+                p.ProfileResumes = 0;
+            }
+
             DMProc.ProfiledProcs.Clear();
             DMProc.ProfileOn = true;
             return DreamValue.Null;
@@ -2972,7 +2975,8 @@ internal static class DreamProcNativeRoot {
         var text = new StringBuilder();
         foreach (var p in DMProc.ProfiledProcs.OrderByDescending(p => p.ProfileTicks)) {
             text.Append(p.OwningType.Path == "/" ? "" : p.OwningType.Path).Append("/proc/").Append(p.Name).Append('\t')
-                .Append((p.ProfileTicks * 1000.0 / Stopwatch.Frequency).ToString("0.000", CultureInfo.InvariantCulture)).Append('\n');
+                .Append((p.ProfileTicks * 1000.0 / Stopwatch.Frequency).ToString("0.000", CultureInfo.InvariantCulture))
+                .Append('\t').Append(p.ProfileResumes).Append('\n');
         }
 
         File.WriteAllText(Path.Combine(bundle.ResourceManager.RootPath, file), text.ToString());
