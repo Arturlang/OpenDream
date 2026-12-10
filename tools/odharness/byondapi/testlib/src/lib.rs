@@ -100,3 +100,25 @@ fn t_call(v: ByondValue, name: String, a: ByondValue) -> ByondValue {
 fn t_callglobal(name: String, a: ByondValue) -> ByondValue {
     or_err(meowtonin::proc::call_global(name, [a]))
 }
+
+/// Byond_LocateIn(needle, list): locate(needle) in list (auxmos katmos: a turf in high_pressure_delta)
+#[byond_fn]
+fn t_locatein(needle: ByondValue, list: ByondValue) -> ByondValue {
+    let mut out = ByondValue::NULL.0;
+    if unsafe { byond().Byond_LocateIn(&needle.0, &list.0, &mut out) } {
+        ByondValue(out)
+    } else {
+        ByondValue::new_string(format!("ERR:{}", last_error()))
+    }
+}
+
+/// Byond_LocateIn(needle, null): locate(needle) (a ref text, a tag or a type in the world)
+#[byond_fn]
+fn t_locate(needle: ByondValue) -> ByondValue {
+    let mut out = ByondValue::NULL.0;
+    if unsafe { byond().Byond_LocateIn(&needle.0, std::ptr::null(), &mut out) } {
+        ByondValue(out)
+    } else {
+        ByondValue::new_string(format!("ERR:{}", last_error()))
+    }
+}

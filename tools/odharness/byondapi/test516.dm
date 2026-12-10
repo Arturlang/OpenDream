@@ -12,6 +12,7 @@
 
 var/global/bt_gnum = 5
 var/global/list/bt_glist = list("a")
+var/global/datum/bt/bt_gdatum
 
 // OpenDream takes no arglist() in call_ext()
 /proc/bt(name, a1, a2, a3, a4, a5)
@@ -78,6 +79,11 @@ var/global/list/bt_glist = list("a")
 	ASSERT(bt("t_globalread", "bt_gnum") == 5)
 	ASSERT(bt("t_globalread", "bt_glist") == bt_glist)
 	ASSERT(copytext(bt("t_globalread", "bt_no_such_global"), 1, 7) == "ERR:1:")
+	// each read gives the object back with a ref of its own: reads must not use up the global's
+	bt_gdatum = new /datum/bt
+	for(var/i in 1 to 5)
+		ASSERT(bt("t_globalread", "bt_gdatum") == bt_gdatum)
+	bt_gdatum.tag = "bt_still_here"
 	ASSERT(bt("t_globalwrite", "bt_gnum", 7) == 1)
 	ASSERT(bt_gnum == 7)
 
@@ -90,6 +96,24 @@ var/global/list/bt_glist = list("a")
 	ASSERT(bt("t_callglobal", "bt_gtwice", 5) == 10)
 	// a built-in global proc by name: null, no error (BYOND 516)
 	ASSERT(isnull(bt("t_callglobal", "max", 5)))
+
+	// NSV-4: Byond_LocateIn (auxmos katmos: locate(turf) in a list). OD threw NotImplementedException through
+	// the library's frames and the server hung.
+	var/datum/bt/child/C2 = new
+	var/list/LL = list(1, C2, "x")
+	ASSERT(bt("t_locatein", C2, LL) == C2)
+	// an object stands for its type on BYOND 516: C is not in LL, C2 of its type is
+	ASSERT(bt("t_locatein", C, LL) == C2)
+	ASSERT(isnull(bt("t_locatein", new /datum/bt_twice, LL)))
+	ASSERT(bt("t_locatein", 1, LL) == 1)
+	ASSERT(isnull(bt("t_locate", C)))
+	ASSERT(bt("t_locatein", /datum/bt, LL) == C2)
+	ASSERT(isnull(bt("t_locatein", /obj, LL)))
+	ASSERT(bt("t_locatein", ref(C2), LL) == C2)
+	ASSERT(bt("t_locate", ref(C2)) == C2)
+	C2.tag = "bt_tagged"
+	ASSERT(bt("t_locate", "bt_tagged") == C2)
+	ASSERT(bt("t_locate", /turf) == locate(/turf))
 
 	// The objects the library saw are still there
 	ASSERT(!isnull(C) && istype(C, /datum/bt/child))
