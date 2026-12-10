@@ -6822,6 +6822,31 @@ def run_filteranim(case, golden):
     return fails
 
 
+def run_stasisbed(case, golden):
+    """TG-13 (/tg/ stasis bed "on" glow; scenes/stasisbed, BYOND shot byond.png). The glow is an alpha-animated
+    vis_contents obj with VIS_INHERIT_DIR and its own dir south. Once the 5 s fades end, each bed tile must match its
+    reference tile (a bed with a plain "stasis_on" overlay): the east bed and the bed turned east at 2 s as the east
+    reference, south and churned (out of vis_contents and back every 0.5 s) as the south one, the bed turned off as
+    the plain bed. Release 48575182 drew an animated vis item with its own dir (fixed by TG-25, 62c18eee)."""
+    from PIL import Image, ImageChops, ImageStat
+    odh("scene", case, 400, 400, "--od-only", "--wait", 8, "--shot")
+    im = Image.open(OUT / f"scene_{case}_od.png").convert("RGB")
+    tile = 361 / 7
+
+    def crop(x, y):
+        return im.crop((round(19 + (x - 1) * tile), round(31 + 361 - y * tile),
+                        round(19 + x * tile), round(31 + 361 - (y - 1) * tile)))
+
+    want = {"east 4,5": ((4, 5), (4, 3)), "turned 4,1": ((4, 1), (4, 3)), "south 2,5": ((2, 5), (2, 3)),
+            "churned 2,1": ((2, 1), (2, 3)), "off 6,5": ((6, 5), (6, 3))}
+    fails = []
+    for name, (bed, ref) in want.items():
+        diff = sum(ImageStat.Stat(ImageChops.difference(crop(*bed), crop(*ref))).mean) / 3
+        if diff > 2:
+            fails.append(f"{case}: {name} differs from its reference by {diff:.1f} (mean per channel)")
+    return fails
+
+
 def run_filterremove(case, golden):
     """TG-10 (/tg/ grav gen filter stays; scenes/filterremove). A filter with a loop = -1 animate() is taken out by
     filters = a list without it (tg remove_filter) at 3 s: "grav" must have no filter, "keep" only its green outline;
@@ -7194,7 +7219,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "dblclick": run_dblclick,
          "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload,
-         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove,
+         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,

@@ -1,0 +1,3 @@
+// TG-13: /tg/ stasis bed "on" glow (case "stasisbed")
+#include "skin.dmf"
+#include "scene.dm"
