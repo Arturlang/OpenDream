@@ -81,6 +81,22 @@ internal static class DreamProcNativeGrid {
         return Maps(bundle).ReleaseGrid((DreamObjectGrid)src!, land: true) ? DreamValue.True : DreamValue.False;
     }
 
+    [DreamProc("attach")]
+    [DreamProcParameter("M", Type = DreamValueTypeFlag.DreamObject)]
+    public static DreamValue NativeProc_attach(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "M").TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
+            return DreamValue.False;
+        return Maps(bundle).AttachRider((DreamObjectGrid)src!, movable) ? DreamValue.True : DreamValue.False;
+    }
+
+    [DreamProc("detach")]
+    [DreamProcParameter("M", Type = DreamValueTypeFlag.DreamObject)]
+    public static DreamValue NativeProc_detach(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "M").TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
+            return DreamValue.False;
+        return Maps(bundle).DetachRider((DreamObjectGrid)src!, movable) ? DreamValue.True : DreamValue.False;
+    }
+
     [DreamProc("can_dock")]
     [DreamProcParameter("ship_port", Type = DreamValueTypeFlag.DreamObject)]
     [DreamProcParameter("ship_dir", Type = DreamValueTypeFlag.Float)]

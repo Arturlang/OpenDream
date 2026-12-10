@@ -262,6 +262,7 @@ public sealed partial class DreamMapManager {
 
         KeepInHost(grid);
         PlaceGrid(grid);
+        CarryRiders(grid);
     }
 
     /// <summary>The host turf under the centre of a ship turf now, or null. In flight any turf of the ship's level
@@ -327,6 +328,7 @@ public sealed partial class DreamMapManager {
         }
 
         grid.Mode = DreamObjectGrid.GridMode.None;
+        grid.Riders.Clear();
         grid.ShipZ = 0;
         grid.State = default;
         grid.Input = default;
