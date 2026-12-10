@@ -1988,6 +1988,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 } else { //if not a plane master, draw the sprite to the render target
                     //note we don't draw this to the mouse-map because that's handled when the RenderTarget is used as a source later
                     clearedRenderTargets ??= new();
+                    NoteTargetContent(sprite);
                     DrawOnRenderTarget(handle, tmpRenderTarget, sprite, clearedRenderTargets.Add(sprite.RenderTarget));
                 }
             } else { //We are no longer dealing with RenderTargets, just regular old planes, so we collect the draw actions for batching

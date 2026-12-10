@@ -50,6 +50,24 @@ internal sealed partial class DreamViewOverlay {
         public EntityUid ClickUid;
         public int RepeatX, RepeatY;
         public bool Moving;
+        /// <summary>Versions of the render targets it shows (keep-together cache)</summary>
+        public int Sources;
+        /// <summary>The filters, when the look is not compared (an animated look is new each frame)</summary>
+        public DreamFilter[]? Filters;
+
+        private static bool SameFilters(DreamFilter[]? a, DreamFilter[]? b) {
+            if (ReferenceEquals(a, b))
+                return true;
+            if (a == null || b == null || a.Length != b.Length)
+                return false;
+
+            for (var i = 0; i < a.Length; i++) {
+                if (!DreamFilter.SameValues(a[i], b[i]))
+                    return false;
+            }
+
+            return true;
+        }
 
         public readonly bool Same(in SpriteKey o) =>
             ReferenceEquals(Icon, o.Icon) && ReferenceEquals(Appearance, o.Appearance) && ReferenceEquals(Dmi, o.Dmi) &&
@@ -60,7 +78,7 @@ internal sealed partial class DreamViewOverlay {
             Transform == o.Transform && RenderSource == o.RenderSource && RenderTarget == o.RenderTarget &&
             Maptext == o.Maptext && MaptextSize == o.MaptextSize && Flags == o.Flags && Blend == o.Blend &&
             MouseOpacity == o.MouseOpacity && ClickUid == o.ClickUid && RepeatX == o.RepeatX && RepeatY == o.RepeatY &&
-            GridToView == o.GridToView && Moving == o.Moving;
+            GridToView == o.GridToView && Moving == o.Moving && Sources == o.Sources && SameFilters(Filters, o.Filters);
     }
 
     private List<SpriteKey> _drawnKeys = new();
