@@ -20,7 +20,7 @@ internal sealed partial class DreamViewOverlay {
             kind = "plane";
         else if (meta.HasRenderSource)
             kind = "relay";
-        else if (unsmoothed is AtlasTexture)
+        else if (unsmoothed is AtlasTexture dmiFrame && !FrameAtlas.PageTextures.Contains(dmiFrame.SourceTexture))
             kind = "dmi";
         else if (meta.FrameIsShared)
             kind = "color";
