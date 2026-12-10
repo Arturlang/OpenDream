@@ -960,8 +960,9 @@ internal static partial class DreamProcNativeHelpers {
         if ((dirInt & (int) AtomDirection.Down) != 0) // A dir of UP | DOWN will cancel out
             locPos.Z -= 1;
 
-        // A step on or off a flying ship's hull (SHUTTLE-4)
-        if ((dirInt & (int)(AtomDirection.Up | AtomDirection.Down)) == 0 && mapManager.HasMovingGrids)
+        // A movable's step on or off a flying ship's hull (SHUTTLE-4). From a turf it stays on the level: game code
+        // that walks turfs (lighting corners, atmos) expects get_step(turf) on the same z.
+        if (loc is DreamObjectMovable && (dirInt & (int)(AtomDirection.Up | AtomDirection.Down)) == 0 && mapManager.HasMovingGrids)
             return mapManager.StepAcrossHull(locPos.Z, (locPos.X, locPos.Y));
 
         mapManager.TryGetTurfAt((locPos.X, locPos.Y), locPos.Z, out var turf);

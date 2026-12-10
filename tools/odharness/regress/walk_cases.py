@@ -169,6 +169,14 @@ def run_shuttlewalk(case, golden, odh, Probe, ProbeError):
         fails += check_ship_seen(case, "left_by_airlock", p)
         p.command("airlock 0")
 
+        # get_step() from a turf stays on its level: only a movable's step goes across the hull. /tg/'s lighting
+        # corners walk turfs with get_step(); across the hull they took station turfs (37 runtimes at a launch).
+        mark = len(fly_log(0))
+        p.command("turfstep")
+        got = wait_log("turfstep", mark, 5)
+        if got != ["19,20,2", "16,20,1"]:
+            fails.append(f"{case}: get_step() from turfs at the hull edge gives {got}, want 19,20,2 and 16,20,1")
+
         # The glide goes on across the hull edge: no jump on screen. The ship off whole tiles and drifting slowly.
         p.command("pose 19.3 20.2 0")
         p.command("put 22 20 2")
