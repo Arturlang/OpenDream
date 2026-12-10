@@ -439,10 +439,23 @@ def run_visxy(case, golden):
     """Click params icon-x/y and vis-x/y against BYOND (golden/client_visxy.json, scenes/visxy). BYOND maps icon-x/y
     back through the transform and sends vis-x/y (from the drawn box's corner) when they differ. OD sent no vis-x and
     an icon-x with no transform: /tg/'s kinesis took the turf 2 tiles west of the mouse on a 19x15 view (TG-19)."""
-    want = json.loads((HERE / "golden" / "client_visxy.json").read_text("utf-8"))
+    return run_click_golden(case, ["points", "kinesis"], lambda p: (p.command("kinesis"), time.sleep(0.3)))
+
+
+def run_opaquekt(case, golden):
+    """A KEEP_TOGETHER screen object with mouse_opacity 2 takes clicks on its group's box only (scenes/opaquekt,
+    golden/client_opaquekt.json from BYOND). OD's mouse map filled the whole group texture (128 px margin round it):
+    /tg/'s C-20r in a backpack took clicks over 12 x 12 tiles (TG-33)."""
+    return run_click_golden(case, ["points"])
+
+
+def run_click_golden(case, parts, between=None):
+    """Click each point of golden/client_<case>.json (1-based view pixels from the bottom-left) through the probe and
+    compare the Click() line ("name params") the scene writes to events_od.txt; between(probe) runs after each part."""
+    want = json.loads((HERE / "golden" / f"client_{case}.json").read_text("utf-8"))
     p = Probe("odprobe")
-    events = SCENES / "visxy" / "events_od.txt"
-    odh("scene", "visxy", 640, 520, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    events = SCENES / case / "events_od.txt"
+    odh("scene", case, 640, 520, "--od-only", "--wait", 1, "--cvar", p.cvar)
     fails = []
     try:
         h = p.wait_ready()["height"]
@@ -459,8 +472,8 @@ def run_visxy(case, golden):
                 time.sleep(0.05)
             return None
 
-        def check(points):
-            for px, py, line in points:
+        for part in parts:
+            for px, py, line in want[part]:
                 got = click(px, py)
                 same = got == line
                 if got is not None and line is not None:
@@ -469,11 +482,8 @@ def run_visxy(case, golden):
                     same = gname == wname and sorted(gparams.split(";")) == sorted(wparams.split(";"))
                 if not same:
                     fails.append(f"{case}: at {px},{py} got '{got}', BYOND '{line}'")
-
-        check(want["points"])
-        p.command("kinesis")
-        time.sleep(0.3)
-        check(want["kinesis"])
+            if between:
+                between(p)
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
@@ -7127,7 +7137,7 @@ CASES = {"tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframe
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "dblclick": run_dblclick,
          "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload,
-         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy,
+         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "loginmob": run_loginmob, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,

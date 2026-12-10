@@ -326,7 +326,9 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                     if (Matrix3x2.Invert(drawMatrix, out var fromMouseMap))
                         overlay.MouseMapBoxes.Add(new(sprite.ClickUid, sprite.IsScreen, fromMouseMap, area, sprite, frame));
                     // Pre-encode: the readback compares raw bytes against MouseMapLookup keys
-                    handle.DrawTextureRect(texture, new Box2(Vector2.Zero, textureSize), Color.ToSrgb(targetColor));
+                    // mouse_opacity 2 fills the group's box, not the empty margin of a keep-together texture (TG-33)
+                    var rect = sprite.MouseOpacity == MouseOpacity.Opaque ? area : new Box2(Vector2.Zero, textureSize);
+                    handle.DrawTextureRect(texture, rect, Color.ToSrgb(targetColor));
                 }
             }
         }
