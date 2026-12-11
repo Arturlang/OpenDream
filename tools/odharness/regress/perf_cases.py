@@ -193,3 +193,33 @@ def run_perfdisplay(case, golden, odh, Probe, ProbeError):
         odh("stop", "scene")  # the next case gets a client with the user's config again
         config.unlink(missing_ok=True)
     return fails
+
+
+def run_vsyncswap(case, golden, odh, Probe, ProbeError):
+    """PERF-17: with vsync on (Windows, windowed) the swap waits on DwmFlush with the driver's swap interval at 0.
+    The engine set the interval to 0 and back to 1 round each swap: two driver calls of about 0.45 ms each on
+    NVIDIA, about 0.9 ms of main thread a frame. Now set only when it changes. scenes/perfdisplay, vsync on, cap
+    100: interval changes over about 100 frames (probe framering), want 1 or less (before: 2 a frame)."""
+    p = Probe("odprobe")
+    fails = []
+    odh("scene", "perfdisplay", 480, 480, "--od-only", "--wait", 0)
+    p.wait_ready()
+    try:
+        p.set_cvar("display.vsync", "true")
+        p.send("framering", "cap", 100)
+        time.sleep(0.5)
+        a = p.send("framering")
+        end = time.time() + 5
+        b = a
+        while time.time() < end and b["frames"] - a["frames"] < 100:
+            time.sleep(0.1)
+            b = p.send("framering")
+        frames, sets = b["frames"] - a["frames"], b["interval_sets"] - a["interval_sets"]
+        print(f"  {case}: {frames} frames, {sets} swap interval changes")
+        if frames < 50:
+            fails.append(f"{case}: {frames} frames drawn in 5 s with vsync on, want 50 or more")
+        if sets > 1:
+            fails.append(f"{case}: {sets} swap interval changes in {frames} frames, want 1 or less")
+    finally:
+        p.set_cvar("display.vsync", "false")
+    return fails

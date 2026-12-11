@@ -177,6 +177,7 @@ internal sealed class PerfDisplay {
         var now = System.Diagnostics.Stopwatch.GetTimestamp();
         var bytesBefore = LoopStats.ThreadAllocatedBytes;
         _mapTicksTotal += now - start;
+        LoopStats.FrameMapTicks += now - start;
         if (_lastFrameAt != 0) {
             _frameAt[_head] = now;
             _frameMs[_head] = (float)((now - _lastFrameAt) * 1000 / _freq);

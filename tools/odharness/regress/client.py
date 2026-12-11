@@ -8907,6 +8907,7 @@ import smooth_cases  # noqa: E402
 CASES["smoothrot"] = lambda case, golden: smooth_cases.run_smoothrot(case, golden, odh, Probe, ProbeError)
 import perf_cases  # noqa: E402
 CASES["perfdisplay"] = lambda case, golden: perf_cases.run_perfdisplay(case, golden, odh, Probe, ProbeError)
+CASES["vsyncswap"] = lambda case, golden: perf_cases.run_vsyncswap(case, golden, odh, Probe, ProbeError)
 import batch_cases  # noqa: E402
 CASES["drawbatch"] = lambda case, golden: batch_cases.run_drawbatch(case, golden, odh, Probe, ProbeError)
 CASES["coloratlas"] = lambda case, golden: batch_cases.run_coloratlas(case, golden, odh, Probe, ProbeError)

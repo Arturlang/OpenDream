@@ -1273,6 +1273,52 @@ internal static partial class TestProbeHook {
                         Write(resources, root, id, new() { ["replies"] = replies });
                         break;
                     }
+                    case "framering": {
+                        // framering get FROM | finish on|off | spin MS (-1: spin all; 0: off) | cap FPS: drawn frames since index
+                        // FROM as rows [render start, map, swap start, swap end, GL finish, compositor wait] (ms;
+                        // needs perf display 2), PERF-17
+                        var freqMs = System.Diagnostics.Stopwatch.Frequency / 1000.0;
+                        var what = parts.Length > 2 ? parts[2] : "get";
+                        if (what == "finish")
+                            Robust.Shared.Timing.LoopStats.FinishBeforeFrame = parts.Length > 3 && parts[3] == "on";
+                        else if (what == "calibrate")
+                            Robust.Shared.Timing.LoopStats.Calibrate = parts.Length > 3 && parts[3] == "on";
+                        else if (what == "spin") {
+                            var spinMs = parts.Length > 3 ? double.Parse(parts[3], CultureInfo.InvariantCulture) : 0;
+                            Robust.Shared.Timing.LoopStats.LimitSpinTicks = spinMs < 0 ? long.MaxValue / 4 : (long)(spinMs * freqMs);
+                        } else if (what == "cap") // as client.fps, till the next client info
+                            IoCManager.Resolve<IGameController>().ContentMaxFps = int.Parse(parts[3], CultureInfo.InvariantCulture);
+
+                        var count = Robust.Shared.Timing.LoopStats.FramesInRing;
+                        var from = what == "get" && parts.Length > 3 ? long.Parse(parts[3], CultureInfo.InvariantCulture) : count;
+                        from = Math.Max(from, count - Robust.Shared.Timing.LoopStats.FrameRing + 1);
+                        var rows = new List<object?>();
+                        for (var f = from; f < count; f++) {
+                            var i = (int)(f % Robust.Shared.Timing.LoopStats.FrameRing);
+                            rows.Add(new List<object?> {
+                                Math.Round(Robust.Shared.Timing.LoopStats.FrameRenderStart[i] / freqMs, 4),
+                                Math.Round(Robust.Shared.Timing.LoopStats.FrameMap[i] / freqMs, 4),
+                                Math.Round(Robust.Shared.Timing.LoopStats.FrameSwapStart[i] / freqMs, 4),
+                                Math.Round(Robust.Shared.Timing.LoopStats.FrameSwapEnd[i] / freqMs, 4),
+                                Math.Round(Robust.Shared.Timing.LoopStats.FrameFinish[i] / freqMs, 4),
+                                Math.Round(Robust.Shared.Timing.LoopStats.FrameFlush[i] / freqMs, 4),
+                                Robust.Shared.Timing.LoopStats.FrameCpu[i],
+                                Math.Round(Robust.Shared.Timing.LoopStats.FrameCalAlu[i] / freqMs, 4),
+                                Math.Round(Robust.Shared.Timing.LoopStats.FrameCalMem[i] / freqMs, 4),
+                                Math.Round(Robust.Shared.Timing.LoopStats.FrameSetInterval[i] / freqMs, 4),
+                                Math.Round(Robust.Shared.Timing.LoopStats.FrameSwapWindow[i] / freqMs, 4)
+                            });
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["next"] = count, ["rows"] = rows, ["finish"] = Robust.Shared.Timing.LoopStats.FinishBeforeFrame,
+                            ["spin_ms"] = Robust.Shared.Timing.LoopStats.LimitSpinTicks / freqMs,
+                            ["interval_sets"] = Robust.Shared.Timing.LoopStats.SwapIntervalSets,
+                            ["frames"] = IoCManager.Resolve<IClyde>().GetFrameStats(false).Frames,
+                            ["now_ms"] = System.Diagnostics.Stopwatch.GetTimestamp() / freqMs
+                        });
+                        break;
+                    }
                     case "loopstats": {
                         // loopstats: the main loop's parts since start, cumulative (Stopwatch ms; needs the perf
                         // display on: LoopStats.On), GC counts and pause, main thread bytes allocated (PERF-16 part 3)
