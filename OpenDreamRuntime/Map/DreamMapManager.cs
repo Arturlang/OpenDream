@@ -196,7 +196,7 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         var turfId = appearance.MustGetId();
         var turfPos = new Vector2i(turf.X, turf.Y);
         if (level.TileBounds is not { } bounds || InBounds(bounds, turfPos))
-            level.QueuedTileUpdates.Add( (turfPos, new Tile((int)turfId)) );
+            level.QueuedTileUpdates.Add( (turfPos, SeenThrough(level, turf) ? Tile.Empty : new Tile((int)turfId)) );
         if ((turf.Appearance?.Opacity ?? false) != appearance.Opacity)
             ViewCache.OpacityChanged();
         turf.Appearance = appearance;

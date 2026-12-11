@@ -8906,6 +8906,7 @@ CASES["winsize"] = run_winsize
 sys.path.insert(0, str(HERE))
 import shuttle_cases  # noqa: E402
 CASES["shuttleout"] = lambda case, golden: shuttle_cases.run_shuttleout(case, golden, odh, Probe, ProbeError)
+CASES["shuttlehole"] = lambda case, golden: shuttle_cases.run_shuttlehole(case, golden, odh, Probe, ProbeError)
 CASES["shuttleboard"] = lambda case, golden: shuttle_cases.run_shuttleboard(case, golden, odh, Probe, ProbeError)
 CASES["shuttlefly"] = lambda case, golden: shuttle_cases.run_shuttlefly(case, golden, odh, Probe, ProbeError)
 CASES["shuttledock"] = lambda case, golden: shuttle_cases.run_shuttledock(case, golden, odh, Probe, ProbeError)

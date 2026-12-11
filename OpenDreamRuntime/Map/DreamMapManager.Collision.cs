@@ -86,6 +86,12 @@ public sealed partial class DreamMapManager {
     /// <summary>A turf of world.turf's type: no ship tile there</summary>
     private bool IsSpace(DreamObjectTurf turf) => turf.ObjectDefinition.TreeEntry == _objectTree.GetTreeEntry(_defaultTurf.Type);
 
+    /// <summary>
+    /// On a ship's level a turf of world.turf's type (a hole, a destroyed floor) is plain space, not part of the ship:
+    /// it gets no grid tile, so the host level shows through it, as it is also not solid and has no mass.
+    /// </summary>
+    private bool SeenThrough(Level level, DreamObjectTurf turf) => level.TileBounds != null && IsSpace(turf);
+
     /// <summary>The body's tiles: the ship's turfs in its bounds that are not world.turf's type</summary>
     private void RefreshBody(DreamObjectGrid grid) {
         var body = grid.Body;

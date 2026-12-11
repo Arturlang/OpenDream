@@ -113,8 +113,8 @@ public sealed partial class DreamMapManager {
     }
 
     /// <summary>The grid tile of a turf: its look, or none outside the level's tile bounds</summary>
-    private static void QueueTile(Level level, Vector2i pos, DreamObjectTurf turf) {
-        var shown = level.TileBounds is not { } bounds || InBounds(bounds, pos);
+    private void QueueTile(Level level, Vector2i pos, DreamObjectTurf turf) {
+        var shown = (level.TileBounds is not { } bounds || InBounds(bounds, pos)) && !SeenThrough(level, turf);
         level.QueuedTileUpdates.Add((pos, shown && turf.Appearance is { } look ? new Tile((int)look.MustGetId()) : Tile.Empty));
     }
 
