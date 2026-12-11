@@ -24,11 +24,14 @@ public sealed class ServerEngineLightSystem : EntitySystem {
 
     private const int ChunkSize = 16;
 
-    public record struct Spec(float Range, float Power, Color Color, float Height, Vector2 Offset, float Angle, float DirAngle);
+    public record struct Spec(float Range, float Power, Color Color, float Height, Vector2 Offset, float Angle, float DirAngle,
+        bool Dynamic = false, float Cast = 0, bool Beam = false, bool Walls = true);
 
     private sealed class Source {
         public Spec Spec;
         public DreamObjectTurf? FixedTurf;
+        /// <summary>The movable the game says holds the light (tg's overlay light current_holder), or null</summary>
+        public DreamObjectMovable? FixedHolder;
         /// <summary>The source's turf, from the last refresh; Z 0 when it is not on the map</summary>
         public int X, Y, Z;
         /// <summary>The atom the light entity is placed by now (a turf or a movable on a turf)</summary>
@@ -51,7 +54,7 @@ public sealed class ServerEngineLightSystem : EntitySystem {
     public int SourceCount => _sources.Count;
 
     /// <summary>od_set_light(): range 0 or power 0 removes the light</summary>
-    public void SetLight(DreamObjectAtom atom, Spec spec, DreamObjectTurf? turf) {
+    public void SetLight(DreamObjectAtom atom, Spec spec, DreamObjectTurf? turf, DreamObjectMovable? holder = null) {
         _sourcesChanged = true;
         if (spec.Range <= 0 || spec.Power == 0) {
             Forget(atom);
@@ -62,6 +65,7 @@ public sealed class ServerEngineLightSystem : EntitySystem {
             _sources[atom] = source = new Source();
         source.Spec = spec;
         source.FixedTurf = turf;
+        source.FixedHolder = holder;
 
         var light = atom.EngineLight;
         if (!light.IsValid() || Deleted(light)) {
@@ -79,6 +83,10 @@ public sealed class ServerEngineLightSystem : EntitySystem {
         comp.Offset = spec.Offset;
         comp.Angle = spec.Angle;
         comp.DirAngle = spec.DirAngle;
+        comp.Dynamic = spec.Dynamic;
+        comp.Cast = spec.Cast;
+        comp.Beam = spec.Beam;
+        comp.Walls = spec.Walls;
         Dirty(light, comp);
         Place(atom, source, true);
     }
@@ -98,6 +106,25 @@ public sealed class ServerEngineLightSystem : EntitySystem {
         _cfg.SetCVar(OpenDreamCVars.EngineLightLayer, layer);
         _cfg.SetCVar(OpenDreamCVars.EngineLightInvisibility, invisibility);
         _cfg.SetCVar(OpenDreamCVars.EngineLightOn, plane != null);
+    }
+
+    /// <summary>od_light_plane() with Dynamic: the plane moving lights are drawn on; null turns them off</summary>
+    public void SetDynamicPlane(int? plane) {
+        _cfg.SetCVar(OpenDreamCVars.EngineDynamicLightPlane, plane ?? 0);
+        _cfg.SetCVar(OpenDreamCVars.EngineDynamicLightOn, plane != null);
+    }
+
+    /// <summary>od_light_plane() with Z and Dynamic: the plane of level z's moving lights</summary>
+    public void SetLevelDynamicPlane(int z, int plane) {
+        if (z < 1 || z > _mapManager.Levels)
+            return;
+        var level = _mapManager.GetZLevelEntity(z);
+        var mask = EnsureComp<DreamLightMaskComponent>(level);
+        if (mask.HasDynamicPlane && mask.DynamicPlane == plane)
+            return;
+        mask.HasDynamicPlane = true;
+        mask.DynamicPlane = plane;
+        Dirty(level, mask);
     }
 
     /// <summary>od_light_tile(): the light is drawn on the turf or not. The first call on a level makes its mask (all off).</summary>
@@ -158,6 +185,9 @@ public sealed class ServerEngineLightSystem : EntitySystem {
         DreamObjectTurf? turf;
         if (source.FixedTurf != null) {
             holder = turf = source.FixedTurf;
+        } else if (source.FixedHolder != null) {
+            holder = source.FixedHolder.Loc is DreamObjectTurf ? source.FixedHolder : null;
+            turf = source.FixedHolder.Loc as DreamObjectTurf;
         } else if (atom is DreamObjectTurf t) {
             holder = turf = t;
         } else if (atom is DreamObjectMovable { Loc: DreamObjectTurf onTurf }) {
@@ -176,7 +206,8 @@ public sealed class ServerEngineLightSystem : EntitySystem {
             source.X = x;
             source.Y = y;
             source.Z = z;
-            _sourcesChanged = true;
+            if (!source.Spec.Dynamic)
+                _sourcesChanged = true;
         }
 
         if (!force && holder == source.Holder)
@@ -252,7 +283,8 @@ public sealed class ServerEngineLightSystem : EntitySystem {
             foreach (var list in _chunks.Values)
                 list.Clear();
             foreach (var source in _sources.Values) {
-                if (source.Z == 0)
+                // Moving lights are not in the static light level (tg: get_dynamic_lumcount counts them in DM)
+                if (source.Z == 0 || source.Spec.Dynamic)
                     continue;
                 var reach = DreamLightComponent.Reach(source.Spec.Range, source.Spec.Offset) + 1;
                 for (var cx = Chunk(source.X - reach); cx <= Chunk(source.X + reach); cx++) {

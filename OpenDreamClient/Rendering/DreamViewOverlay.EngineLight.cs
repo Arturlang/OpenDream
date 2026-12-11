@@ -35,6 +35,10 @@ internal sealed partial class DreamViewOverlay {
         public Rgba32[] PosPixels = Array.Empty<Rgba32>(), NegPixels = Array.Empty<Rgba32>(), MaskPixels = Array.Empty<Rgba32>();
         public readonly List<LightInput> Sources = new(), LastSources = new();
         public byte[] Tiles = Array.Empty<byte>(), LastTiles = Array.Empty<byte>();
+        /// <summary>The grid's own opaque tiles (no other grid's), for moving lights' shadows</summary>
+        public byte[] OwnTiles = Array.Empty<byte>();
+        public OwnedTexture? Occ;
+        public Rgba32[] OccPixels = Array.Empty<Rgba32>();
         public byte[] MaskBits = Array.Empty<byte>(), LastMaskBits = Array.Empty<byte>();
         public bool UseMask, LastUseMask;
         public Box2i FieldBox, TileBox, LastFieldBox, LastTileBox;
@@ -71,8 +75,9 @@ internal sealed partial class DreamViewOverlay {
     /// full draw (no held frame). After the sprites are collected (the levels seen below are known then).
     /// </summary>
     private void UpdateEngineLight(EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, MapId mapId) {
-        if (!EngineLightOn || _tileInfo == null) {
+        if ((!EngineLightOn && !DynamicLightOn) || _tileInfo == null) {
             _lightVisLevels.Clear();
+            _dynamicLights.Clear();
             return;
         }
 
@@ -127,6 +132,7 @@ internal sealed partial class DreamViewOverlay {
             layer.Pos?.Dispose();
             layer.Neg?.Dispose();
             layer.Mask?.Dispose();
+            layer.Occ?.Dispose();
             _lightLayers.Remove(uid);
             RequestRedraw();
         }
@@ -138,6 +144,7 @@ internal sealed partial class DreamViewOverlay {
         }
 
         _lightOpaqueMovables.Clear();
+        CollectDynamicLights(mapId);
         EngineLightCheckMs = _lightWatch.Elapsed.TotalMilliseconds;
     }
 
@@ -197,7 +204,7 @@ internal sealed partial class DreamViewOverlay {
         var maxRange = 0;
         var query = _entityManager.EntityQueryEnumerator<DreamLightComponent, TransformComponent>();
         while (query.MoveNext(out _, out var light, out var xform)) {
-            if (xform.MapID != mapId || xform.GridUid is not { } lightGrid)
+            if (light.Dynamic || xform.MapID != mapId || xform.GridUid is not { } lightGrid)
                 continue;
 
             // On a movable: the movable's place on its grid (its tile, not its glide)
@@ -241,17 +248,23 @@ internal sealed partial class DreamViewOverlay {
         // Opacity of the tiles a source can see: the field and the reach round it. A tile of this grid keeps its own
         // and takes a wall of a grid drawn over it (a ship over the host); a place with no tile of this grid takes the
         // tile of another grid at its centre.
+        // At least 8 tiles round the field: moving lights' shadows read the same tiles
+        maxRange = Math.Max(maxRange, 8);
         var tileBox = new Box2i(fieldBox.BottomLeft - new Vector2i(maxRange, maxRange), fieldBox.TopRight + new Vector2i(maxRange, maxRange));
         layer.TileBox = tileBox;
         var w = tileBox.Width + 1;
         var h = tileBox.Height + 1;
-        if (layer.Tiles.Length != w * h)
+        if (layer.Tiles.Length != w * h) {
             layer.Tiles = new byte[w * h];
+            layer.OwnTiles = new byte[w * h];
+        }
+
         var others = mapId == _currentLightEyeMap;
         for (var x = 0; x < w; x++) {
             for (var y = 0; y < h; y++) {
                 var pos = new Vector2i(tileBox.Left + x, tileBox.Bottom + y);
                 var kind = OwnTileKind(gridUid, grid, z, pos);
+                layer.OwnTiles[x * h + y] = kind;
                 if (others && kind != 2 && (_otherGrids.Count > 0 || gridUid != _currentLightEyeGrid))
                     kind = OtherGridsKind(gridUid, pos, toView, rank, kind);
                 layer.Tiles[x * h + y] = kind;
@@ -429,6 +442,23 @@ internal sealed partial class DreamViewOverlay {
         }
 
         layer.Mask.SetSubImage<Rgba32>(Vector2i.Zero, maskSize, layer.MaskPixels);
+
+        // The grid's own opaque tiles over the tile box, rows from the north (white: opaque)
+        var occSize = new Vector2i(w, h);
+        if (layer.OccPixels.Length != w * h)
+            layer.OccPixels = new Rgba32[w * h];
+        for (var y = 0; y < h; y++) {
+            var row = (h - 1 - y) * w;
+            for (var x = 0; x < w; x++)
+                layer.OccPixels[row + x] = layer.OwnTiles[x * h + y] == 2 ? new Rgba32(255, 255, 255, 255) : new Rgba32(0, 0, 0, 255);
+        }
+
+        if (layer.Occ == null || layer.Occ.Size != occSize) {
+            layer.Occ?.Dispose();
+            layer.Occ = _clyde.CreateBlankTexture<Rgba32>(occSize, "Engine light walls", parameters);
+        }
+
+        layer.Occ.SetSubImage<Rgba32>(Vector2i.Zero, occSize, layer.OccPixels);
         EngineLightBuilds++;
         EngineLightSources = layer.Sources.Count;
         EngineLightBuildMs = _lightWatch.Elapsed.TotalMilliseconds - start;
@@ -440,7 +470,11 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>Puts each layer's light into its plane's sprites, after the sprites of lower layers and ranks</summary>
     private void AddEngineLightSprite(Dictionary<int, DreamPlane> planes, Vector2i viewportSize) {
         EngineLightLayers = 0;
-        if (!EngineLightOn || _lightSeeVis < _configManager.GetCVar(OpenDreamCVars.EngineLightInvisibility))
+        if (_lightSeeVis < _configManager.GetCVar(OpenDreamCVars.EngineLightInvisibility))
+            return;
+
+        AddDynamicLightSprite(planes, viewportSize);
+        if (!EngineLightOn)
             return;
 
         var layerValue = _configManager.GetCVar(OpenDreamCVars.EngineLightLayer);
@@ -472,6 +506,11 @@ internal sealed partial class DreamViewOverlay {
 
     /// <summary>A layer's light over its field's tiles, in its grid's frame, into a plane's image (DreamPlane.Draw)</summary>
     public void DrawEngineLight(DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset, RendererMetaData sprite) {
+        if (sprite == _dynamicLightSprite) {
+            DrawDynamicLights(handle, targetSize, positionOffset);
+            return;
+        }
+
         if (!_lightLayers.TryGetValue(sprite.GridUid, out var layer) || layer.Pos == null || layer.Neg == null || layer.Mask == null)
             return;
 

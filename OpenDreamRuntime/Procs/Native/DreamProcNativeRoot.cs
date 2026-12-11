@@ -3098,6 +3098,11 @@ internal static class DreamProcNativeRoot {
     [DreamProcParameter("OffsetX", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
     [DreamProcParameter("OffsetY", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
     [DreamProcParameter("Turf", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("Holder", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("Dynamic", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    [DreamProcParameter("Cast", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    [DreamProcParameter("Beam", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    [DreamProcParameter("Walls", Type = DreamValueTypeFlag.Float, DefaultValue = 1)]
     public static DreamValue NativeProc_od_set_light(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         if (!bundle.GetArgument(0, "Atom").TryGetValueAsDreamObject<DreamObjectAtom>(out var atom) || atom is DreamObjectArea)
             return DreamValue.Null;
@@ -3120,8 +3125,15 @@ internal static class DreamProcNativeRoot {
         var dirAngle = (dir & 15) switch {
             1 => 0f, 5 => 45f, 4 => 90f, 6 => 135f, 2 => 180f, 10 => 225f, 8 => 270f, 9 => 315f, _ => 0f
         };
-        var spec = new ServerEngineLightSystem.Spec(range, power, color, height, new Vector2(offsetX, offsetY), angle, dirAngle);
-        IoCManager.Resolve<IEntityManager>().System<ServerEngineLightSystem>().SetLight(atom, spec, turf);
+        bundle.GetArgument(10, "Holder").TryGetValueAsDreamObject<DreamObjectMovable>(out var holder);
+        var dynamic = bundle.GetArgument(11, "Dynamic").IsTruthy();
+        bundle.GetArgument(12, "Cast").TryGetValueAsFloat(out var cast);
+        var beam = bundle.GetArgument(13, "Beam").IsTruthy();
+        var wallsArg = bundle.GetArgument(14, "Walls");
+        var walls = wallsArg.IsNull || wallsArg.IsTruthy();
+        var spec = new ServerEngineLightSystem.Spec(range, power, color, height, new Vector2(offsetX, offsetY), angle, dirAngle,
+            dynamic, cast, beam, walls);
+        IoCManager.Resolve<IEntityManager>().System<ServerEngineLightSystem>().SetLight(atom, spec, turf, holder);
         return DreamValue.Null;
     }
 
@@ -3160,19 +3172,29 @@ internal static class DreamProcNativeRoot {
     [DreamProcParameter("Layer", Type = DreamValueTypeFlag.Float)]
     [DreamProcParameter("Invisibility", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
     [DreamProcParameter("Z", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("Dynamic", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
     public static DreamValue NativeProc_od_light_plane(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         int? plane = bundle.GetArgument(0, "Plane").TryGetValueAsInteger(out var p) ? p : null;
         bundle.GetArgument(1, "Layer").TryGetValueAsFloat(out var layer);
         bundle.GetArgument(2, "Invisibility").TryGetValueAsInteger(out var invisibility);
+        var dynamic = bundle.GetArgument(4, "Dynamic").IsTruthy();
         var system = IoCManager.Resolve<IEntityManager>().System<ServerEngineLightSystem>();
         // With Z: only that level's plane (the layer and the on switch stay)
         if (bundle.GetArgument(3, "Z").TryGetValueAsInteger(out var z)) {
-            if (plane != null)
-                system.SetLevelPlane(z, plane.Value);
+            if (plane != null) {
+                if (dynamic)
+                    system.SetLevelDynamicPlane(z, plane.Value);
+                else
+                    system.SetLevelPlane(z, plane.Value);
+            }
+
             return DreamValue.Null;
         }
 
-        system.SetPlane(plane, layer, invisibility);
+        if (dynamic)
+            system.SetDynamicPlane(plane);
+        else
+            system.SetPlane(plane, layer, invisibility);
         return DreamValue.Null;
     }
 
