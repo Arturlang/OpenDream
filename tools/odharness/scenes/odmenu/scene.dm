@@ -73,3 +73,9 @@
 	..()
 	fdel("events_[ENGINE].txt")
 	note("login")
+
+// PERF-11: the round's engine lighting for every player (od_light_force): the menu entry shows checked and disabled
+/client/verb/lightforce(on as num)
+	set hidden = TRUE
+	od_light_force(on)
+	note("lightforce [on]")

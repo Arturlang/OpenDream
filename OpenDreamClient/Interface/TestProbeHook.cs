@@ -691,6 +691,10 @@ internal static partial class TestProbeHook {
                             : cvarType == typeof(bool) ? bool.Parse(parts[3]) : parts[3]);
                         Write(resources, root, id, new() { ["done"] = "cvar" });
                         break;
+                    case "getcvar":
+                        // getcvar NAME: a client cvar's value as text
+                        Write(resources, root, id, new() { ["value"] = cfg.GetCVar<object>(parts[2])?.ToString() });
+                        break;
                     case "tiles":
                         // Tile visibility around the eye, north row first: @ eye, . seen, # seen opaque,
                         // % hidden opaque, space hidden, ? no tile

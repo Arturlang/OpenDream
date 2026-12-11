@@ -164,6 +164,10 @@ class Probe:
         """Set a client cvar, e.g. set_cvar("opendream.debug_plane", -206) shows only that plane"""
         return self.send("cvar", name, value)
 
+    def get_cvar(self, name):
+        """A client cvar's value as text ("True"/"False" for a bool)"""
+        return self.send("getcvar", name).get("value")
+
     def focus(self):
         """{focus: "window.control"} that has keyboard focus (a UI type name if not a skin control, or None)"""
         return self.send("focus")

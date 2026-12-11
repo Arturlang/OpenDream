@@ -8416,8 +8416,8 @@ def run_odmenu(case, golden):
         start()
         shown, menus = bar()
         od = menus.get("OpenDream", [])
-        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Shuttle camera>", "Performance display>", "Volume>",
-                "Bug reports>", "Debug>"]
+        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Engine lighting", "Shuttle camera>",
+                "Performance display>", "Volume>", "Bug reports>", "Debug>"]
         if not shown or list(menus) != ["File", "OpenDream"] or \
                 [e.replace(" ☑", "") for e in od if not e.startswith("  ")] != want:
             fails.append(f"{case}: menu bar shown={shown} {menus}, want File then OpenDream with {want}")
@@ -8427,6 +8427,27 @@ def run_odmenu(case, golden):
             fails.append(f"{case}: bug report options as the defaults: {od}")
         if "Report a bug..." in p.send("sysmenu")["items"]:
             fails.append(f"{case}: Report a bug... still in the title bar menu")
+
+        # PERF-11: Engine lighting, off by default; the user's pick sets the cvar (saved below); the server's
+        # od_light_force shows it checked and disabled, and back to the pick when it lets go
+        def light_entry():
+            return [e for e in bar()[1].get("OpenDream", []) if e.endswith("Engine lighting") or e.endswith("Engine lighting ☑")]
+
+        if light_entry() != ["Engine lighting"]:
+            fails.append(f"{case}: Engine lighting at start {light_entry()}, want off")
+        p.send("menupress", "opendream_enginelight")
+        if wait_for(lambda: light_entry() == ["Engine lighting ☑"], f"Engine lighting not checked by a press: {light_entry()}") \
+                and p.get_cvar("opendream.engine_lighting") not in ("true", "True", True):
+            fails.append(f"{case}: Engine lighting pressed, cvar {p.get_cvar('opendream.engine_lighting')!r}")
+        p.send("menupress", "opendream_enginelight")
+        wait_for(lambda: light_entry() == ["Engine lighting"], f"Engine lighting not cleared by a second press: {light_entry()}")
+        verb("lightforce", "lightforce 1", 1)
+        wait_for(lambda: light_entry() == ["(off) Engine lighting ☑"], f"forced: entry {light_entry()}, want checked and off")
+        verb("lightforce", "lightforce 0", 0)
+        wait_for(lambda: light_entry() == ["Engine lighting"], f"unforced: entry {light_entry()}, want the pick (off)")
+        # On for the restart below: the pick is saved
+        p.send("menupress", "opendream_enginelight")
+        wait_for(lambda: light_entry() == ["Engine lighting ☑"], "Engine lighting not checked again")
 
         m = got_menu()
         for key, want_value in (("bugreport.name", "Report a bug..."), ("bugreport.type", "MENU"),
@@ -8496,6 +8517,10 @@ def run_odmenu(case, golden):
                          f"false), chat {m.get('chat.is-checked')} (the game's, for the session: want false)")
         if not config.exists() or "bug_report_clipboard = false" not in config.read_text("utf-8"):
             fails.append(f"{case}: the test config file {config.name} does not have the user's pick")
+        if not config.exists() or "engine_lighting = true" not in config.read_text("utf-8"):
+            fails.append(f"{case}: the test config file {config.name} does not keep Engine lighting on")
+        if p.get_cvar("opendream.engine_lighting") not in ("true", "True", True):
+            fails.append(f"{case}: Engine lighting after a restart: {p.get_cvar('opendream.engine_lighting')!r}, want on")
 
         # MISC-48 follow-up: no bar, so the title bar menu (BYOND: the window icon) has an OpenDream submenu with the
         # same elements: submenus, check marks as the cvars, handlers, the game's winset
