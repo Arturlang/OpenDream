@@ -54,14 +54,6 @@ public sealed partial class DreamLevelSystem : EntitySystem {
         Dirty(grid, comp);
     }
 
-    /// <summary>Sets <see cref="DreamLevelComponent.InMotion"/> (server)</summary>
-    public void SetInMotion(EntityUid grid, bool inMotion) {
-        if (!_levelQuery.TryGetComponent(grid, out var comp) || comp.InMotion == inMotion)
-            return;
-        comp.InMotion = inMotion;
-        Dirty(grid, comp);
-    }
-
     /// <summary>Sets the pose its sight is worked out with (server; PERF-11 B)</summary>
     public void SetSightPose(EntityUid grid, float x, float y, float angle, float pivotX, float pivotY) {
         if (!_levelQuery.TryGetComponent(grid, out var comp) || (comp.SightX == x && comp.SightY == y &&
@@ -78,11 +70,6 @@ public sealed partial class DreamLevelSystem : EntitySystem {
     /// <summary>The pose its sight is worked out with (PERF-11 B): x, y, angle, pivot x, pivot y</summary>
     public (float X, float Y, float Angle, float PivotX, float PivotY) GetSightPose(EntityUid grid) {
         return _levelQuery.TryGetComponent(grid, out var c) ? (c.SightX, c.SightY, c.SightAngle, c.SightPivotX, c.SightPivotY) : default;
-    }
-
-    /// <summary>The grid moves or turns now: no sight blocking by it or for an eye on it (SHUTTLE-19)</summary>
-    public bool IsInMotion(EntityUid grid) {
-        return _levelQuery.TryGetComponent(grid, out var level) && level.InMotion;
     }
 
     public bool TryGetGrid(int z, out EntityUid grid) {
@@ -114,7 +101,7 @@ public sealed partial class DreamLevelSystem : EntitySystem {
     }
 
     private void OnGetState(EntityUid uid, DreamLevelComponent comp, ref ComponentGetState args) {
-        args.State = new DreamLevelComponentState(comp.Z, comp.HostZ, comp.FreeAhead, comp.ImpactSeq, comp.InMotion,
+        args.State = new DreamLevelComponentState(comp.Z, comp.HostZ, comp.FreeAhead, comp.ImpactSeq,
             comp.SightX, comp.SightY, comp.SightAngle, comp.SightPivotX, comp.SightPivotY);
     }
 
@@ -128,7 +115,6 @@ public sealed partial class DreamLevelSystem : EntitySystem {
         comp.HostZ = state.HostZ;
         comp.FreeAhead = state.FreeAhead;
         comp.ImpactSeq = state.ImpactSeq;
-        comp.InMotion = state.InMotion;
         comp.SightX = state.SightX;
         comp.SightY = state.SightY;
         comp.SightAngle = state.SightAngle;

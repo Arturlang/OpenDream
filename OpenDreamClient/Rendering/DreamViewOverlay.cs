@@ -3823,27 +3823,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     /// <summary>
-    /// If a tile of another grid (its centre local, in its grid's frame) is seen. SHUTTLE-7, as the server's
-    /// DreamMapManager.Sight: the cells have the opacity of all grids there (AddOtherGridOpacity); the tile is seen when
-    /// the cell under its centre or under one of 4 points at (+-0.3, +-0.3) of its frame is seen.
+    /// If a tile of another grid (its centre local, in its grid's frame) is seen: lines past every grid's walls, as the
+    /// server's DreamMapManager.WorldSightRule.
     /// </summary>
     private bool ViewPointSeen(EntityUid grid, Vector2 local, Matrix3x2 toView, ViewAlgorithm.Tile?[,] tiles, TileRef eyeTile) {
-        // PERF-11 B, the SS14 vision mode: the shared rule, the tile itself
-        if (_tileInfoRays)
-            return RayTileSeen(grid, local);
-        return CellSeen(Vector2.Transform(local, toView), tiles, eyeTile)
-               || CellSeen(Vector2.Transform(local + new Vector2(-0.3f, -0.3f), toView), tiles, eyeTile)
-               || CellSeen(Vector2.Transform(local + new Vector2(0.3f, -0.3f), toView), tiles, eyeTile)
-               || CellSeen(Vector2.Transform(local + new Vector2(-0.3f, 0.3f), toView), tiles, eyeTile)
-               || CellSeen(Vector2.Transform(local + new Vector2(0.3f, 0.3f), toView), tiles, eyeTile);
-    }
-
-    private bool CellSeen(Vector2 viewPos, ViewAlgorithm.Tile?[,] tiles, TileRef eyeTile) {
-        var index = new Vector2i(RoundTile(viewPos.X), RoundTile(viewPos.Y)) - eyeTile.GridIndices + _tileInfoEyeIndex;
-        if (index.X < 0 || index.Y < 0 || index.X >= tiles.GetLength(0) || index.Y >= tiles.GetLength(1))
-            return false;
-
-        return tiles[index.X, index.Y]?.IsVisible is true;
+        return RayTileSeen(grid, local);
     }
 
     private void CollectOtherGridTurfs(Entity<MapGridComponent> other, ViewAlgorithm.Tile?[,] tiles, TileRef eyeTile, sbyte seeVis, SightFlags sight, Box2 viewAABB) {

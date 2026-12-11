@@ -8938,6 +8938,8 @@ CASES["mapgarbage"] = lambda case, golden: batch_cases.run_mapgarbage(case, gold
 import sight_cases  # noqa: E402
 CASES["shuttlesight"] = lambda case, golden: sight_cases.run_shuttlesight(case, golden, odh, Probe, ProbeError)
 CASES["raysight"] = lambda case, golden: sight_cases.run_raysight(case, golden, odh, Probe, ProbeError)
+CASES["sightwobble"] = lambda case, golden: sight_cases.run_sightwobble(
+    case, golden, odh, Probe, ProbeError, tuple(c for c in os.environ.get("ODH_SIGHT_CVARS", "").split() if c))[0]
 import lines_cases  # noqa: E402
 CASES["shuttlelines"] = lambda case, golden: lines_cases.run_shuttlelines(case, golden, odh, Probe, ProbeError)
 import remote_cases  # noqa: E402

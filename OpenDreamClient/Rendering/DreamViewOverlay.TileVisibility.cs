@@ -254,7 +254,7 @@ internal partial class DreamViewOverlay {
         }
 
         var rays = _configManager.GetCVar(OpenDreamCVars.SightRays);
-        // Other grids on the map: a place with no tile of this grid takes their opacity
+        // Other grids on the map: places with no tile of this grid are clear; other grids' walls are lines (RaySight)
         if (fillEmpty) {
             for (var x = 0; x < width; x++) {
                 for (var y = 0; y < height; y++) {
@@ -267,24 +267,13 @@ internal partial class DreamViewOverlay {
                     newTileInfo[x, y] = noTile;
                 }
             }
-
-            if (!rays)
-                AddOtherGridOpacity(newTileInfo, eyeTile, seeVis);
-        }
-
-        // SHUTTLE-19: on a ship in motion nothing blocks sight (the rule: DreamMapManager.UpdateInMotion)
-        if (_levelSystem.IsInMotion(gridUid)) {
-            foreach (var tile in newTileInfo) {
-                if (tile != null)
-                    tile.Opaque = false;
-            }
         }
 
         _raySightReady = false;
-        if (rays)
-            RayTileVisibility(newTileInfo, gridUid, eyeTile, seeVis);
-        else
+        if (!rays)
             ViewAlgorithm.CalculateVisibility(newTileInfo);
+        if (rays || fillEmpty)
+            RayTileVisibility(newTileInfo, gridUid, eyeTile, seeVis, rays);
 
         _tileInfo = newTileInfo;
         if (oldTileInfo != null && oldTileInfo != newTileInfo)
@@ -296,7 +285,7 @@ internal partial class DreamViewOverlay {
 
     private readonly HashSet<Vector2i> _opaqueOnGrid = new();
 
-    // PERF-11 B, the SS14 vision mode (opendream.sight_rays): the shared rule (RaySight) with every grid of the map
+    // The shared lines (RaySight) with every grid of the map, as the server's DreamMapManager.WorldSightRule
     private readonly RaySight _raySight = new();
     private readonly Dictionary<EntityUid, int> _rayGridIndex = new();
     private readonly Dictionary<EntityUid, Dictionary<Vector2i, bool>> _rayOpaque = new();
@@ -307,11 +296,12 @@ internal partial class DreamViewOverlay {
     public static int RaySightGrids;
 
     /// <summary>
-    /// The SS14 vision mode: each tile of the eye's grid seen or not by RaySight, with the eye's grid and the other grids
-    /// of the map in the poses the server uses (DreamLevelComponent.Sight*; a level that does not move: none). Tiles of
-    /// other grids: ViewPointSeen asks the same RaySight.
+    /// The eye grid and the other grids of the map in the poses the server uses (DreamLevelComponent.Sight*; a level
+    /// that does not move: none). The SS14 vision mode: each tile of the eye's grid seen or not by RaySight. BYOND's
+    /// mode: a tile BYOND's view algorithm saw (on this grid's walls) stays seen when a line reaches it past the other
+    /// grids' walls. Tiles of other grids: ViewPointSeen asks the same RaySight.
     /// </summary>
-    private void RayTileVisibility(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, TileRef eyeTile, int seeVis) {
+    private void RayTileVisibility(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, TileRef eyeTile, int seeVis, bool rays) {
         _raySight.Clear();
         _rayGridIndex.Clear();
         foreach (var set in _rayOpaque.Values) {
@@ -363,6 +353,12 @@ internal partial class DreamViewOverlay {
             for (var j = 0; j < height; j++) {
                 if (tiles[i, j] is not { } tile)
                     continue;
+                if (!rays) {
+                    if (!tile.NoTile && tile.IsVisible && !_raySight.OtherGridsClear(origin.X + i, origin.Y + j))
+                        tile.Visibility = 0;
+                    continue;
+                }
+
                 tile.Visibility = tile.NoTile || _raySight.Seen(eyeIndex, origin.X + i, origin.Y + j)
                     ? ViewAlgorithm.VisibilityFlags.LineOfSight | ViewAlgorithm.VisibilityFlags.Normal
                     : 0;
@@ -385,47 +381,6 @@ internal partial class DreamViewOverlay {
         if (!_raySightReady || !_rayGridIndex.TryGetValue(grid, out var index))
             return false;
         return _raySight.Seen(index, RoundTile(pos.X), RoundTile(pos.Y));
-    }
-
-    /// <summary>
-    /// SHUTTLE-7, sight in world space (the server does the same: DreamMapManager.Sight.cs). The cells are the eye
-    /// grid's tiles. A cell with a tile of the eye's ship keeps its own opacity. Any other cell is opaque when a tile
-    /// of another grid at the cell's centre is opaque (its turf or an atom on it): the host there, or a ship over it.
-    /// A point between tiles goes to the nearest tile. Then the normal view algorithm runs on the cells.
-    /// </summary>
-    private void AddOtherGridOpacity(ViewAlgorithm.Tile?[,] tiles, TileRef eyeTile, int seeVis) {
-        var width = tiles.GetLength(0);
-        var height = tiles.GetLength(1);
-        foreach (var other in _otherGrids) {
-            if (_levelSystem.IsInMotion(other.Owner))
-                continue; // A ship in motion blocks no sight (SHUTTLE-19)
-            var (toView, z, _) = _otherGridFrames[other.Owner];
-            if (!Matrix3x2.Invert(toView, out var fromView))
-                continue;
-
-            CollectOpaqueOnGrid(other.Owner, seeVis);
-            for (var x = 0; x < width; x++) {
-                for (var y = 0; y < height; y++) {
-                    var tile = tiles[x, y];
-                    if (tile == null || (_viewGridRank > 0 && !tile.NoTile) || tile.Opaque)
-                        continue; // On board, the ship's own tile decides
-
-                    // A drawn tile (x, y) of a grid has its centre at grid point (x, y)
-                    var viewTile = eyeTile.GridIndices + new Vector2i(x, y) - _tileInfoEyeIndex;
-                    var local = Vector2.Transform((Vector2)viewTile, fromView);
-                    var otherTile = new Vector2i(RoundTile(local.X), RoundTile(local.Y));
-                    if (_opaqueOnGrid.Contains(otherTile)) {
-                        tile.Opaque = true;
-                        continue;
-                    }
-
-                    if (!_mapSystem.TryGetTileRef(other.Owner, other.Comp, otherTile, out var tileRef) || tileRef.Tile.IsEmpty)
-                        continue;
-
-                    tile.Opaque = TurfIconToDraw(otherTile, z, (uint)tileRef.Tile.TypeId).Appearance?.Opacity ?? false;
-                }
-            }
-        }
     }
 
     /// <summary>Nearest whole tile, as the server's DreamMapManager.RoundTile</summary>
