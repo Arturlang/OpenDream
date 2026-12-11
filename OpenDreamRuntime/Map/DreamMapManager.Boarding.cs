@@ -90,7 +90,7 @@ public sealed partial class DreamMapManager {
                 return turf;
 
             var h = ShipToHost(ship, to);
-            return HullAt(ship.HostZ, h, ship, out _) ?? (TryGetTurfAt(Round(h), ship.HostZ, out turf) ? turf : null);
+            return HullAt(ship.HostZ, h, ship, out _) ?? HostTurfOffHull(ship.HostZ, h);
         }
 
         var hull = HullAt(z, to, null, out var over);
@@ -107,7 +107,33 @@ public sealed partial class DreamMapManager {
             return null;
 
         var h = ShipToHost(ship, new Vector2(turf.X, turf.Y));
-        return HullAt(ship.HostZ, h, ship, out _) ?? (TryGetTurfAt(Round(h), ship.HostZ, out var host) ? host : null);
+        return HullAt(ship.HostZ, h, ship, out _) ?? HostTurfOffHull(ship.HostZ, h);
+    }
+
+    /// <summary>
+    /// The host turf whose centre is nearest point h and not under a moving hull (SHUTTLE-12: at a turned pose the
+    /// host tile under a point just off the hull could have its centre under the hull: the mob went under the ship).
+    /// Null when none is within a tile.
+    /// </summary>
+    private DreamObjectTurf? HostTurfOffHull(int hostZ, Vector2 h) {
+        var at = Round(h);
+        if (TryGetTurfAt(at, hostZ, out var turf) && HullAt(hostZ, new Vector2(at.X, at.Y), null, out _) == null)
+            return turf;
+
+        DreamObjectTurf? best = null;
+        var bestD = 1.0001f;
+        for (var dy = -1; dy <= 1; dy++) {
+            for (var dx = -1; dx <= 1; dx++) {
+                var c = at + new Vector2i(dx, dy);
+                var d = (new Vector2(c.X, c.Y) - h).Length();
+                if (d >= bestD || !TryGetTurfAt(c, hostZ, out var t) || HullAt(hostZ, new Vector2(c.X, c.Y), null, out _) != null)
+                    continue;
+                best = t;
+                bestD = d;
+            }
+        }
+
+        return best;
     }
 
     /// <summary>A place of a moving ship's level as the host tile under its centre and the host's z (SHUTTLE-6: get_dist()
