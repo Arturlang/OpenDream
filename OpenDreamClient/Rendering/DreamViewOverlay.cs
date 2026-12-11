@@ -1723,27 +1723,17 @@ internal sealed partial class DreamViewOverlay : Overlay {
             if (colorMatrix.Equals(ColorMatrix.Identity) && premultAlpha == 1f)
                 return PremultInstance(pixelArt);
 
-            // RT's batching is a little broken and so we must duplicate the shader if we modify its parameters
-            var premult = PremultInstance(pixelArt).Duplicate();
-            premult.SetParameter("colorMatrix", colorMatrix.GetMatrix4());
-            premult.SetParameter("offsetVector", colorMatrix.GetOffsetVector());
-            premult.SetParameter("premultAlpha", premultAlpha);
-            return premult;
+            // RT's batching is a little broken: a shader with other parameters is a copy (kept for its values)
+            return ParamShader(PremultInstance(pixelArt), ParamShaderKind.Premult, colorMatrix, premultAlpha, false);
         }
 
         var blendAndColor = BlendInstance(blendMode, pixelArt);
         if (!premultipliedSource && colorMatrix.Equals(ColorMatrix.Identity)) // We can get away with no duplication
             return blendAndColor;
 
-        // RT's batching is a little broken and so we must duplicate the shader if we modify its parameters
-        blendAndColor = blendAndColor.Duplicate();
-        blendAndColor.SetParameter("colorMatrix", colorMatrix.GetMatrix4());
-        blendAndColor.SetParameter("offsetVector", colorMatrix.GetOffsetVector());
-        blendAndColor.SetParameter("isPlaneMaster", premultipliedSource);
-        blendAndColor.SetParameter("premultAlpha", premultAlpha);
-        if (pixelArt.On)
-            blendAndColor.SetParameter("pixelArtPremult", premultipliedSource);
-        return blendAndColor;
+        // RT's batching is a little broken: a shader with other parameters is a copy (kept for its values)
+        return ParamShader(blendAndColor, ParamShaderKind.Blend, colorMatrix, premultAlpha, premultipliedSource,
+            pixelArt.On);
     }
 
     public void DrawIcon(DrawingHandleWorld handle, Vector2i renderTargetSize, RendererMetaData iconMetaData, Vector2 positionOffset) {

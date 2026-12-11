@@ -90,6 +90,13 @@ var/chatting = 0
 	for(var/i in 1 to n)
 		fires += new /obj/bonfire(locate(3 + (i * 5) % 11, 3 + (i * 3) % 10, 1))
 
+// PERF-16: translucent humans (a group's alpha is a shader parameter: each draw of a group needs its own values)
+/mob/verb/tint(n as num)
+	var/i = 0
+	for(var/mob/human/H in humans)
+		H.alpha = n ? 180 + (i % 3) * 20 : 255
+		i++
+
 // An overlay in each human's group: each group texture must be drawn again
 /mob/verb/dress()
 	for(var/mob/human/H in humans)
