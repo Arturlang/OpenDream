@@ -733,6 +733,7 @@ internal static class TestProbeHook {
                             // PERF-11: engine light field builds (since start), sources and ms of the last build
                             ["light_builds"] = DreamViewOverlay.EngineLightBuilds, ["light_sources"] = DreamViewOverlay.EngineLightSources,
                             ["light_build_ms"] = DreamViewOverlay.EngineLightBuildMs, ["light_check_ms"] = DreamViewOverlay.EngineLightCheckMs,
+                            ["light_layers"] = DreamViewOverlay.EngineLightLayers,
                             // TG-45: frames whose drawn view reached past the tiles taken for sight, and the most px
                             ["edge_gap_frames"] = DreamViewOverlay.EdgeGapFrames, ["edge_gap_max_px"] = DreamViewOverlay.EdgeGapMaxPx,
                             ["glide_pad_frames"] = DreamViewOverlay.GlidePadFrames,

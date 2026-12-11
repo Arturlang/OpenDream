@@ -186,7 +186,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 }
 
                 if (sprite.EngineLight) {
-                    overlay.DrawEngineLight(handle, targetSize, positionOffset);
+                    overlay.DrawEngineLight(handle, targetSize, positionOffset, sprite);
                     continue;
                 }
 
