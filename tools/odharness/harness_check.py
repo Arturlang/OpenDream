@@ -13,7 +13,8 @@
   lockedshot   OD shot / film use the client's own frames (no OS capture): right with the screen locked (HARNESS-12)
   storedzoom   no CEF cache folder keeps a per-host page zoom (read only) (HARNESS-11)
   sceneimports scene helper modules of the same name load apart in one client.py run (movestate after kingbeam)
-  resetclient  a reused scene client starts a case with the OpenDream options at start values, no bug report note
+  resetclient  a reused scene client starts a case with the OpenDream options and probe-set cvars at start values, no
+               bug report note
   smokegame    smoke world junctions follow --game: one left from another game is made again
   stalecheck   a compiled json is stale only when its inputs changed by content; gate.build builds DMCompiler only
                for its own sources and does not touch the dll (PERF-13)"""
@@ -583,6 +584,12 @@ def case_resetclient():
         p.wait_ready()
         first = odh.load().get("scene_od_client")
         start = p.send("clientoptions")
+        # Test switches set through the probe (mapgarbage left engine_light_pixel_sources off for lightship)
+        switches = {"opendream.engine_light_pixel_sources": "false", "opendream.engine_light_grids": "false",
+                    "opendream.icon_wait": "0.3"}
+        switch_start = {k: p.get_cvar(k) for k in switches}
+        for k, v in switches.items():
+            p.set_cvar(k, v)
         p.set_cvar("opendream.perf_display", 1)
         p.set_cvar("opendream.smooth_rotate", "true")
         p.set_cvar("opendream.bug_report_test", "true")
@@ -602,6 +609,9 @@ def case_resetclient():
         after = p.send("clientoptions")
         if after != start:
             errs.append(f"reused client: {after}, want the start values {start}")
+        switch_after = {k: p.get_cvar(k) for k in switches}
+        if switch_after != switch_start:
+            errs.append(f"reused client cvars: {switch_after}, want the start values {switch_start}")
     except (ProbeError, RuntimeError) as e:
         errs.append(f"probe: {e}")
     finally:
