@@ -11,6 +11,8 @@ blend_mode none;
 
 uniform sampler2D negTex;
 uniform sampler2D maskTex;
+uniform highp vec2 maskSize; // maskTex's size: the tiles at its south-west
+uniform highp vec2 cornerSize; // TEXTURE's size (negTex, rawHi, rawLo the same): the corners at its south-west
 uniform highp vec2 tiles; // the quad's size in tiles
 uniform highp float iconSize;
 uniform highp vec2 fieldMin; // the field's first tile (south-west), this grid's tiles
@@ -66,10 +68,10 @@ highp vec3 finish(highp vec3 c) {
 void fragment() {
     highp vec2 t = UV * tiles;
     highp vec2 cell = min(floor(t), tiles - 1.0);
-    if (texture(maskTex, (cell + 0.5) / tiles).r < 0.5)
+    if (texture(maskTex, (cell + 0.5) / maskSize).r < 0.5)
         discard;
     highp vec2 w = min(floor((t - cell) * iconSize), iconSize - 1.0) / (iconSize - 1.0);
-    highp vec2 corners = tiles + 1.0;
+    highp vec2 corners = cornerSize;
     // UV.y goes up the map (the quad is drawn into a flipped render target): cell counts from the south-west, and
     // c01 is the corner north of c00
     highp vec3 c00;
