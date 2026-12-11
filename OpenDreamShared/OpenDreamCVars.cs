@@ -49,6 +49,17 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> DmiAtlas =
         CVarDef.Create("opendream.dmi_atlas", true, CVar.CLIENTONLY);
 
+    /// <summary>
+    /// Client: an entity's sprite list is kept from frame to frame while its icon tree is the same (PERF-16); a place
+    /// change moves it. Off: made again each frame (as before).
+    /// </summary>
+    public static readonly CVarDef<bool> SpriteCache =
+        CVarDef.Create("opendream.sprite_cache", false, CVar.CLIENTONLY);
+
+    /// <summary>Client, tests: each kept sprite list is compared with one made again; a difference is logged (slow)</summary>
+    public static readonly CVarDef<bool> SpriteCacheVerify =
+        CVarDef.Create("opendream.sprite_cache_verify", false, CVar.CLIENTONLY);
+
     /// <summary>Client: draw each area's appearance on its turfs (TG-47, TG-51). Off: no area drawn (as before). For tests.</summary>
     public static readonly CVarDef<bool> DrawAreas =
         CVarDef.Create("opendream.draw_areas", true, CVar.CLIENTONLY);

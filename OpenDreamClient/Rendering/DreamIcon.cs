@@ -1025,15 +1025,27 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     /// PERF-16 count (probe "keepcount"): the base look, and whether the icon changes by itself (an animate() runs,
     /// the movement state shows, the icon state has more than one frame)
     /// </summary>
-    internal (ImmutableAppearance? Look, bool Animating, bool Moving, bool AnimatedState) KeepInfo() {
+    internal (ImmutableAppearance? Look, bool Animating, bool StructureAnimates, bool Moving, bool AnimatedState) KeepInfo() {
         var animating = _appearanceAnimations is { Count: > 0 };
+        // Vars that change which sprites there are or what they show beyond a frame index: icon, icon_state,
+        // invisibility, maptext, filters. The others (offsets, colour, alpha, transform, dir, layer) are values.
+        var structure = false;
+        if (animating) {
+            const AnimatedVars structureVars = AnimatedVars.Icon | AnimatedVars.IconState | AnimatedVars.Invisibility |
+                                               AnimatedVars.Maptext | AnimatedVars.MaptextSize | AnimatedVars.Filters;
+            foreach (var animation in _appearanceAnimations!) {
+                if ((animation.Vars & structureVars) != 0)
+                    structure = true;
+            }
+        }
+
         var animatedState = false;
         if (DMI != null && _appearance != null && !_animationComplete) {
             var state = CurrentParsedState(out _);
             animatedState = state != null && state.GetFrames(_direction).Length > 1;
         }
 
-        return (_appearance, animating, IsMoving, animatedState);
+        return (_appearance, animating, structure, IsMoving, animatedState);
     }
 
     /// <summary>

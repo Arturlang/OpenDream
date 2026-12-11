@@ -169,7 +169,15 @@ def spritecache_want(n):
     odd = n % 2 == 1
     return {(8, 11): "floor" if odd else "white", (14, 13): "white" if odd else "floor", (16, 16): "cyan",
             (10, 11): ("blue", "red", "green", "red")[n], (12, 11): "purple" if odd else "yellow",
-            (12, 9): "blue" if odd else "red", (10, 9): "cyan" if odd else "green"}
+            (12, 9): "blue" if odd else "red", (10, 9): "cyan" if odd else "green",
+            # PERF-16 sprite list cache paths (scene.dm lists them)
+            (6, 6): "red" if odd else "white", (8, 6): "floor" if odd else "white",
+            (10, 6): "floor" if odd else "white", (11, 6): "white" if odd else "floor",
+            (12, 6): "blue" if odd else "green", (14, 6): "blue" if odd else "white",
+            (16, 6): "cyan" if odd else "yellow", (6, 14): "floor" if odd else "white",
+            (7, 14): "white" if odd else "floor", (8, 14): "green" if odd else "floor",
+            (10, 14): "purple" if odd else "yellow", (12, 14): "purple" if odd else "white",
+            (12, 13): "blue" if odd else "red", (6, 9): "floor", (6, 11): "red" if odd else "white"}
 
 
 def run_spritecache(case, golden, odh, Probe, ProbeError, server_log):
@@ -177,12 +185,22 @@ def run_spritecache(case, golden, odh, Probe, ProbeError, server_log):
     vis_contents member's look and a member overlay's own overlay (steps 0-3, then 0-3 again). After each step the
     frame must show each tile's colour now: work kept from frame to frame (visibility test, float layer order, group
     textures) must not show the step before. Eye at 11,11, view 5 (tiles 6..16), 32 px tiles."""
+    fails = []
+    for label, extra in ((case, ()), (case + "-side", ("-D", "SIDE"))):
+        fails += _spritecache_once(case, label, extra, odh, Probe, ProbeError, server_log)
+    return fails
+
+
+def _spritecache_once(case, label, extra, odh, Probe, ProbeError, server_log):
     p = Probe("odprobe", timeout=20)
-    odh("scene", case, 368, 391, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    odh("scene", case, 368, 391, "--od-only", "--wait", 0, *extra, "--cvar", p.cvar)
     fails = []
     try:
         p.wait_ready()
         p.set_cvar("opendream.perf_display", 0)
+        p.set_cvar("opendream.sprite_cache", "true")  # the cache is what this guards
+        # Each kept list is also compared with the list made again in the same frame
+        p.send("spritecache", "verify", "on")
         for rnd, n in enumerate((0, 1, 2, 3, 0, 1, 2, 3)):
             if rnd:
                 log = server_log()
@@ -203,25 +221,86 @@ def run_spritecache(case, golden, odh, Probe, ProbeError, server_log):
                 img = frame_dump(p)
                 bad = []
                 for (x, y), name in want.items():
-                    px, py = (x - 6) * 32 + 16, (16 - y) * 32 + 16
-                    got = tuple(int(v) for v in img[py, px, :3]) if img is not None else None
-                    if got is None or max(abs(a - b) for a, b in zip(got, SC_COLOURS[name])) > 8:
-                        bad.append(f"{x},{y} want {name} got {got}")
+                    # Each pixel of the tile: a glide still on the way fails
+                    px, py = (x - 6) * 32, (16 - y) * 32
+                    if img is None:
+                        bad.append(f"{x},{y} no frame")
+                        continue
+                    tile = img[py:py + 32, px:px + 32, :3]
+                    off = np.abs(tile - np.array(SC_COLOURS[name], dtype=np.int16)).max(axis=2)
+                    if off.max() > 8:
+                        oy, ox = np.unravel_index(int(off.argmax()), off.shape)
+                        got = tuple(int(v) for v in tile[oy, ox])
+                        bad.append(f"{x},{y} want {name} got {got} at {ox},{oy} ({int((off > 8).sum())} px)")
                 if not bad:
                     break
             if bad:
                 if img is not None:
-                    Image.fromarray(np.uint8(img)).save(OUT / f"{case}_step{rnd}.png")
-                fails.append(f"{case}: step {n} (round {rnd}): {'; '.join(bad)} (out/{case}_step{rnd}.png)")
+                    Image.fromarray(np.uint8(img)).save(OUT / f"{label}_step{rnd}.png")
+                fails.append(f"{label}: step {n} (round {rnd}): {'; '.join(bad)} (out/{label}_step{rnd}.png)")
                 break
             # Kept frames after the change: the same picture for 20 more frames
             p.framewatch(20)
             again = frame_dump(p)
             if again is not None and img is not None and np.abs(again - img).max() > 8:
-                Image.fromarray(np.uint8(again)).save(OUT / f"{case}_late{rnd}.png")
-                fails.append(f"{case}: step {n} (round {rnd}): the picture changed again 20 frames later "
-                             f"(out/{case}_late{rnd}.png)")
+                Image.fromarray(np.uint8(again)).save(OUT / f"{label}_late{rnd}.png")
+                Image.fromarray(np.uint8(img)).save(OUT / f"{label}_early{rnd}.png")
+                fails.append(f"{label}: step {n} (round {rnd}): the picture changed again 20 frames later "
+                             f"(out/{label}_late{rnd}.png)")
                 break
+        v = p.send("spritecache", "verify", "get")
+        p.send("spritecache", "verify", "off")
+        print(f"  {label}: kept lists compared {v['compared']}, differ {v['mismatches']}; hits {v['hits']}, "
+              f"made again from animated looks {v['refreshes']}, made {v['misses']}")
+        if v["mismatches"]:
+            fails.append(f"{label}: {v['mismatches']} of {v['compared']} kept sprite lists differ from lists made "
+                         f"again (last: {v['last']})")
+        if v["compared"] < 100:
+            fails.append(f"{label}: {v['compared']} kept lists compared, want 100 or more")
     except ProbeError as e:
-        return fails + [f"{case}: probe: {e}"]
+        return fails + [f"{label}: probe: {e}"]
+    return fails
+
+
+def run_animcache(case, golden, odh, Probe, ProbeError):
+    """scenes/animcache (PERF-16): 81 objects animating colour, alpha, turn, pixel_x, a keep-together group's colour, a
+    vis_contents item's pixel_y (4 s loops), the eye walking over them. With opendream.sprite_cache on and probe
+    "spritecache verify on" each kept sprite list is compared, in the same frame, with the list made again: all
+    values (place, colour, alpha, transform, plane, layer, order, ids) must be equal. A film of frames off against on
+    cannot do it: the animations move between two frames more than any tolerance. Also: the picture moves with the
+    cache on, and kept lists with animated values are used."""
+    p = Probe("odprobe", timeout=20)
+    odh("scene", case, 368, 391, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.perf_display", 0)
+        deadline = time.time() + 10
+        while len([s for s in p.screen()["sprites"] if s.get("icon_state") == "white"]) < 81 and time.time() < deadline:
+            time.sleep(0.1)
+        p.set_cvar("opendream.sprite_cache", "true")
+        p.framewatch(5)
+        p.send("spritecache", "verify", "on")
+        first = frame_dump(p)
+        p.command("walk 1")
+        p.framewatch(120)
+        p.command("walk 0")
+        p.framewatch(60)
+        v = p.send("spritecache", "verify", "get")
+        p.send("spritecache", "verify", "off")
+        last = frame_dump(p)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    moved = float(np.abs(first[:, :, :3] - last[:, :, :3]).mean()) if first is not None and last is not None else 0
+    print(f"  {case}: kept lists compared {v['compared']}, differ {v['mismatches']} ({v['last']}); hits {v['hits']}, "
+          f"made again from animated looks {v['refreshes']}, made {v['misses']}; picture moved {moved:.1f}")
+    fails = []
+    if v["mismatches"]:
+        fails.append(f"{case}: {v['mismatches']} of {v['compared']} kept sprite lists differ from lists made again "
+                     f"(last: {v['last']})")
+    if v["compared"] < 2000:
+        fails.append(f"{case}: {v['compared']} kept lists compared, want 2000 or more (the cache was not used)")
+    if v["refreshes"] < 1000:
+        fails.append(f"{case}: {v['refreshes']} kept lists with animated values, want 1000 or more")
+    if moved < 2:
+        fails.append(f"{case}: the picture did not move with the cache on ({moved:.1f})")
     return fails
