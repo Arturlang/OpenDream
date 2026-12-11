@@ -1,0 +1,158 @@
+// PERF-11: the walls of up to 4 grids, each in its own frame (occ: a texel a tile, white opaque; lin / tr: view tiles
+// to the grid's tiles; box: the texture's first tile and size), and the walk of a line through them.
+uniform highp float occCount;
+uniform sampler2D occ0;
+uniform sampler2D occ1;
+uniform sampler2D occ2;
+uniform sampler2D occ3;
+uniform highp vec4 lin0;
+uniform highp vec4 lin1;
+uniform highp vec4 lin2;
+uniform highp vec4 lin3;
+uniform highp vec2 tr0;
+uniform highp vec2 tr1;
+uniform highp vec2 tr2;
+uniform highp vec2 tr3;
+uniform highp vec4 box0;
+uniform highp vec4 box1;
+uniform highp vec4 box2;
+uniform highp vec4 box3;
+// The box round a grid's opaque tiles, in walk tiles (lo.xy, hi.zw); lo over hi when it has none
+uniform highp vec4 wall0;
+uniform highp vec4 wall1;
+uniform highp vec4 wall2;
+uniform highp vec4 wall3;
+
+highp vec4 wallBox(highp float k) {
+    return k < 0.5 ? wall0 : (k < 1.5 ? wall1 : (k < 2.5 ? wall2 : wall3));
+}
+
+// The part (t0, t1) of the segment a -> b (walk tiles) in grid k's wall box grown by grow; t0 > t1 when none
+highp vec2 wallSpan(highp float k, highp vec2 a, highp vec2 b, highp float grow) {
+    highp vec4 w = wallBox(k);
+    highp vec2 lo = w.xy - grow;
+    highp vec2 hi = w.zw + grow;
+    if (lo.x > hi.x || lo.y > hi.y)
+        return vec2(1.0, 0.0);
+    highp vec2 d = b - a;
+    highp float t0 = 0.0;
+    highp float t1 = 1.0;
+    for (int i = 0; i < 2; i++) {
+        highp float da = i == 0 ? d.x : d.y;
+        highp float pa = i == 0 ? a.x : a.y;
+        highp float l = i == 0 ? lo.x : lo.y;
+        highp float h = i == 0 ? hi.x : hi.y;
+        if (abs(da) < 0.000001) {
+            if (pa < l || pa > h)
+                return vec2(1.0, 0.0);
+        } else {
+            highp float ta = (l - pa) / da;
+            highp float tb = (h - pa) / da;
+            t0 = max(t0, min(ta, tb));
+            t1 = min(t1, max(ta, tb));
+        }
+    }
+    return vec2(t0, t1);
+}
+
+// The segment a -> b (walk tiles) meets grid k's wall box grown by grow
+bool nearWalls(highp float k, highp vec2 a, highp vec2 b, highp float grow) {
+    highp vec2 span = wallSpan(k, a, b, grow);
+    return span.x <= span.y;
+}
+
+// q in a grid's tiles, moved by half a tile: tile t covers [t, t + 1)
+highp vec2 gridAt(highp vec4 lin, highp vec2 tr, highp vec2 q) {
+    return vec2(lin.x * q.x + lin.z * q.y + tr.x, lin.y * q.x + lin.w * q.y + tr.y) + 0.5;
+}
+
+// Tile t of grid k is opaque. The texture's rows are from the north; its v grows to the north (the image is upside
+// down in GL).
+bool opaqueTile(highp float k, highp vec2 t) {
+    highp vec4 box = k < 0.5 ? box0 : (k < 1.5 ? box1 : (k < 2.5 ? box2 : box3));
+    highp vec2 c = t - box.xy;
+    if (c.x < 0.0 || c.y < 0.0 || c.x >= box.z || c.y >= box.w)
+        return false;
+    highp vec2 uv = vec2((c.x + 0.5) / box.z, (c.y + 0.5) / box.w);
+    if (k < 0.5) return texture(occ0, uv).r > 0.5;
+    if (k < 1.5) return texture(occ1, uv).r > 0.5;
+    if (k < 2.5) return texture(occ2, uv).r > 0.5;
+    return texture(occ3, uv).r > 0.5;
+}
+
+// Walks each tile the segment a -> b crosses in grid k (Amanatides-Woo), not the first and not the last (the light's
+// own tile and the end's own tile). Through a corner it is stopped only when the tiles on both sides are opaque.
+// True at an opaque tile.
+bool walkBlocked(highp float k, highp vec2 a, highp vec2 b) {
+    highp vec2 cell = floor(a);
+    highp vec2 last = floor(b);
+    highp vec2 d = b - a;
+    highp vec2 stp = vec2(d.x > 0.0 ? 1.0 : -1.0, d.y > 0.0 ? 1.0 : -1.0);
+    highp vec2 inv = vec2(abs(d.x) > 0.00001 ? 1.0 / abs(d.x) : 100000.0, abs(d.y) > 0.00001 ? 1.0 / abs(d.y) : 100000.0);
+    highp vec2 tMax = vec2((d.x > 0.0 ? cell.x + 1.0 - a.x : a.x - cell.x) * inv.x,
+        (d.y > 0.0 ? cell.y + 1.0 - a.y : a.y - cell.y) * inv.y);
+    for (int i = 0; i < 64; i++) {
+        if (cell == last)
+            return false;
+        if (abs(tMax.x - tMax.y) < 0.0001) {
+            highp vec2 sideX = vec2(cell.x + stp.x, cell.y);
+            highp vec2 sideY = vec2(cell.x, cell.y + stp.y);
+            if (sideX == last || sideY == last)
+                return false;
+            if (opaqueTile(k, sideX) && opaqueTile(k, sideY))
+                return true;
+            cell += stp;
+            tMax += inv;
+        } else if (tMax.x < tMax.y) {
+            cell.x += stp.x;
+            tMax.x += inv.x;
+        } else {
+            cell.y += stp.y;
+            tMax.y += inv.y;
+        }
+        if (cell == last)
+            return false;
+        if (opaqueTile(k, cell))
+            return true;
+    }
+    return false;
+}
+
+// walkBlocked on the part of a -> b in grid k's wall box only. An end out of the box is moved to just out of it: the
+// tile it is in then has no wall, so leaving it out of the walk changes nothing.
+bool walkClipped(highp float k, highp vec2 a, highp vec2 b) {
+    highp vec2 span = wallSpan(k, a, b, 0.01);
+    if (span.x > span.y)
+        return false;
+    highp vec2 d = b - a;
+    highp float len = length(d);
+    if (len < 0.00001)
+        return false;
+    highp float edge = 0.005 / len;
+    highp vec2 a2 = span.x > 0.0 ? a + d * (span.x - edge) : a;
+    highp vec2 b2 = span.y < 1.0 ? a + d * (span.y + edge) : b;
+    return walkBlocked(k, a2, b2);
+}
+
+// 1 if the light reaches tile corner c from a: the line stops just short of c, on the light's side
+highp float cornerSeen(highp float k, highp vec2 a, highp vec2 c) {
+    highp vec2 back = a - c;
+    highp float len = length(back);
+    highp vec2 b = len > 0.0001 ? c + back / len * 0.002 : c;
+    return walkClipped(k, a, b) ? 0.0 : 1.0;
+}
+
+// How much of the light reaches b in grid k (0 to 1). A pixel of an opaque tile (a wall's face): the bilinear mix of
+// what reaches the tile's 4 corners (as tg's corners light a wall), so faces have no wedges and change smoothly from
+// one wall to the next.
+highp float seenIn(highp float k, highp vec2 a, highp vec2 b) {
+    highp vec2 last = floor(b);
+    if (!opaqueTile(k, last))
+        return walkClipped(k, a, b) ? 0.0 : 1.0;
+    highp vec2 f = b - last;
+    highp float sw = cornerSeen(k, a, last);
+    highp float se = cornerSeen(k, a, last + vec2(1.0, 0.0));
+    highp float nw = cornerSeen(k, a, last + vec2(0.0, 1.0));
+    highp float ne = cornerSeen(k, a, last + vec2(1.0, 1.0));
+    return mix(mix(sw, se, f.x), mix(nw, ne, f.x), f.y);
+}

@@ -14,8 +14,11 @@ namespace OpenDreamClient.Rendering;
 // (od_light_plane), in /tg/'s look: corner sums as tg's lighting objects (TgLightField), each tile the bilinear mix of
 // its corners at px / 31 (engine_light.swsl). One layer a grid: the eye's grid, the other grids on its map (ships, or
 // the host seen from a ship), drawn in their own frame; and levels seen below through open space (vis_contents turfs),
-// drawn on their own plane. A layer's sources come from every grid of its map, its opacity is sampled in the world at
-// its own tile centres (as SHUTTLE-7 sight): light crosses a ship's hull and walls of any grid stop it.
+// drawn on their own plane. A layer's sources come from every grid of its map; a ship's layer is drawn only on its own
+// tiles. Pixel sources (a source of another grid, or one near another grid's walls): tg's light with the layer's own
+// walls, and the other grids' walls walked per pixel in their own frames (engine_light.swsl), so the shadows of a moving
+// or turned ship are exact and do not step per tile. Past MaxPixelSources: other walls sampled at the layer's tile
+// centres (as SHUTTLE-7 sight).
 internal sealed partial class DreamViewOverlay {
     /// <summary>Light field builds since start; sources and ms of the last build; ms of the last frame's check</summary>
     public static int EngineLightBuilds, EngineLightSources;
@@ -26,7 +29,13 @@ internal sealed partial class DreamViewOverlay {
 
     /// <summary>A source in a layer's tiles. Dz: the layer's level less the source's (multi-z; 0 the same level)</summary>
     private readonly record struct LightInput(Vector2i Tile, float Range, float Power, Color Color, float Height,
-        Vector2 Offset, float Angle, float DirAngle, int Dz = 0);
+        Vector2 Offset, float Angle, float DirAngle, int Dz = 0, bool Cross = false);
+
+    /// <summary>A source for a layer and its place in the view</summary>
+    private readonly record struct LightCandidate(LightInput Input, Vector2 View);
+
+    /// <summary>Most pixel sources a layer draws (engine_light.swsl pixA / pixB)</summary>
+    private const int MaxPixelSources = 16;
 
     /// <summary>The light of one grid</summary>
     private sealed class LightLayer {
@@ -56,6 +65,27 @@ internal sealed partial class DreamViewOverlay {
         public int OpenKey, LastOpenKey;
         public Matrix3x2 ToView = Matrix3x2.Identity;
         public bool Ready, UsedThisFrame;
+        public MapId Map;
+        public int LastRank = int.MinValue;
+
+        // Pixel sources (engine_light.swsl): their corners alone, drawn per pixel with every grid's walls
+        public readonly List<LightCandidate> Candidates = new();
+        public readonly List<LightCandidate> Pixel = new(), LastPixel = new();
+        public readonly Dictionary<LightInput, SourceLight> PixelCache = new();
+        /// <summary>Other grids' walls over the tile box, summed (a box query in O(1))</summary>
+        public int[] OtherSum = Array.Empty<int>();
+        /// <summary>The field's corners before scale and round (Field is after)</summary>
+        public float[] RawR = Array.Empty<float>(), RawG = Array.Empty<float>(), RawB = Array.Empty<float>();
+        public bool RawDirty;
+        public OwnedTexture? RawHi, RawLo, AtlasHi, AtlasLo;
+        public Rgba32[] RawHiPixels = Array.Empty<Rgba32>(), RawLoPixels = Array.Empty<Rgba32>();
+        public Rgba32[] AtlasHiPixels = Array.Empty<Rgba32>(), AtlasLoPixels = Array.Empty<Rgba32>();
+        public readonly Vector2[] PixView = new Vector2[MaxPixelSources], PixInfo = new Vector2[MaxPixelSources], PixWin = new Vector2[MaxPixelSources];
+        public readonly float[] PixRow = new float[MaxPixelSources];
+        public int PixCount;
+        public ShaderInstance? Shader;
+        /// <summary>The box round the grid's opaque tiles, walk tiles (engine_walls.swsl wall0..3)</summary>
+        public Vector4 WallBox = new(1e6f, 1e6f, -1e6f, -1e6f);
     }
 
     /// <summary>One source's corners, and the tiles it saw when they were worked out</summary>
@@ -70,7 +100,6 @@ internal sealed partial class DreamViewOverlay {
     private readonly HashSet<int> _lightVisLevels = new();
     private readonly Dictionary<EntityUid, HashSet<Vector2i>> _lightOpaqueMovables = new();
     private readonly Stack<HashSet<Vector2i>> _lightOpaqueSets = new();
-    private ShaderInstance? _engineLightShader;
     private sbyte _lightSeeVis;
     private readonly Stopwatch _lightWatch = new();
 
@@ -137,6 +166,7 @@ internal sealed partial class DreamViewOverlay {
         }
 
         _lightWatch.Restart();
+        LightPixelSources = 0;
         _lightLevels.Clear();
         foreach (var list in _lightCandidatesByMap.Values) {
             list.Clear();
@@ -197,6 +227,11 @@ internal sealed partial class DreamViewOverlay {
             layer.Neg?.Dispose();
             layer.Mask?.Dispose();
             layer.Occ?.Dispose();
+            layer.RawHi?.Dispose();
+            layer.RawLo?.Dispose();
+            layer.AtlasHi?.Dispose();
+            layer.AtlasLo?.Dispose();
+            layer.Shader?.Dispose();
             _lightLayers.Remove(uid);
             RequestRedraw();
         }
@@ -208,6 +243,7 @@ internal sealed partial class DreamViewOverlay {
         }
 
         _lightOpaqueMovables.Clear();
+        CollectWallLayers();
         CollectDynamicLights(mapId);
         EngineLightCheckMs = _lightWatch.Elapsed.TotalMilliseconds;
     }
@@ -260,11 +296,13 @@ internal sealed partial class DreamViewOverlay {
         layer.ToView = toView;
         layer.Rank = rank;
         layer.FieldBox = fieldBox;
+        layer.Map = mapId;
         Matrix3x2.Invert(toView, out var fromView);
         var z = _levelSystem.GetZ(gridUid);
 
         // Sources of this map that can reach the field, in this grid's tiles
         layer.Sources.Clear();
+        layer.Candidates.Clear();
         var maxRange = 0;
         foreach (var (light, xform) in LightCandidates(mapId)) {
             if (light.Dynamic || xform.GridUid is not { } lightGrid)
@@ -279,10 +317,16 @@ internal sealed partial class DreamViewOverlay {
                 local = LogicalLocal(parent, movableXform);
             var tileOnGrid = new Vector2(MathF.Floor(local.X + 0.001f), MathF.Floor(local.Y + 0.001f));
 
-            // Into this layer's tiles (lined up: the same tile, no offset)
-            Vector2 place;
-            if (lightGrid == gridUid) {
-                place = tileOnGrid;
+            // Into this layer's tiles: its own grid's lined up (the same tile); another grid's at the nearest tile, the
+            // rest in the offset, its dir turned into this grid's frame
+            Vector2i tile;
+            Vector2 offset, view;
+            var dirAngle = light.DirAngle;
+            var cross = lightGrid != gridUid;
+            if (!cross) {
+                tile = new Vector2i((int)tileOnGrid.X, (int)tileOnGrid.Y);
+                offset = light.Offset;
+                view = Vector2.Transform(tileOnGrid + light.Offset, toView);
             } else if (!_lightGrids) {
                 continue;
             } else {
@@ -291,19 +335,24 @@ internal sealed partial class DreamViewOverlay {
                     : Matrix3x2.Identity;
                 if (lightGrid != _currentLightEyeGrid && !_otherGridFrames.ContainsKey(lightGrid) && mapId == _currentLightEyeMap)
                     continue; // a grid not near the view
-                place = Vector2.Transform(Vector2.Transform(tileOnGrid, lightToView), fromView);
+                view = Vector2.Transform(tileOnGrid + light.Offset, lightToView);
+                var place = Vector2.Transform(view, fromView);
+                tile = new Vector2i((int)MathF.Round(place.X), (int)MathF.Round(place.Y));
+                offset = place - (Vector2)tile;
+                var rel = lightToView * fromView;
+                // Counterclockwise turn of the frame; DirAngle is clockwise from north
+                dirAngle -= MathF.Atan2(rel.M12, rel.M11) * 180 / MathF.PI;
+                dirAngle = (dirAngle % 360 + 360) % 360;
             }
 
-            var tile = new Vector2i((int)MathF.Round(place.X), (int)MathF.Round(place.Y));
-            var offset = light.Offset + (place - (Vector2)tile);
             var reach = DreamLightComponent.Reach(light.Range, offset);
             if (tile.X + reach < fieldBox.Left || tile.X - reach > fieldBox.Right ||
                 tile.Y + reach < fieldBox.Bottom || tile.Y - reach > fieldBox.Top)
                 continue;
 
             maxRange = Math.Max(maxRange, reach);
-            layer.Sources.Add(new LightInput(tile, light.Range, light.Power, light.Color, light.Height, offset,
-                light.Angle, light.DirAngle));
+            layer.Candidates.Add(new LightCandidate(new LightInput(tile, light.Range, light.Power, light.Color, light.Height,
+                offset, light.Angle, dirAngle, 0, cross), view));
         }
 
         // Multi-z: a level's light takes the sources of the linked levels above and below (tg's multiz sheet)
@@ -320,8 +369,12 @@ internal sealed partial class DreamViewOverlay {
             }
         }
 
-        layer.Sources.Sort(static (a, b) => a.Tile.X != b.Tile.X ? a.Tile.X.CompareTo(b.Tile.X) : a.Tile.Y != b.Tile.Y ? a.Tile.Y.CompareTo(b.Tile.Y) :
-            a.Dz != b.Dz ? a.Dz.CompareTo(b.Dz) : a.Power.CompareTo(b.Power));
+        layer.Candidates.Sort(static (ca, cb) => {
+            var a = ca.Input;
+            var b = cb.Input;
+            return a.Tile.X != b.Tile.X ? a.Tile.X.CompareTo(b.Tile.X) : a.Tile.Y != b.Tile.Y ? a.Tile.Y.CompareTo(b.Tile.Y) :
+                a.Dz != b.Dz ? a.Dz.CompareTo(b.Dz) : a.Power.CompareTo(b.Power);
+        });
 
         // Opacity of the tiles a source can see: the field and the reach round it. A tile of this grid keeps its own
         // and takes a wall of a grid drawn over it (a ship over the host); a place with no tile of this grid takes the
@@ -388,7 +441,10 @@ internal sealed partial class DreamViewOverlay {
 
             tilesChanged = tileBox != layer.LastTileBox || !layer.Tiles.AsSpan().SequenceEqual(layer.LastTiles);
             LightScans++;
+            SumOtherWalls(layer, w, h);
         }
+
+        SplitPixelSources(layer, others && _lightGrids && (_otherGrids.Count > 0 || gridUid != _currentLightEyeGrid), w, h);
 
         // The tiles the light is drawn on (od_light_tile) and the plane
         _entityManager.TryGetComponent<DreamLightMaskComponent>(gridUid, out var mask);
@@ -400,7 +456,7 @@ internal sealed partial class DreamViewOverlay {
         // checked again
         var levelsChanged = layer.OpenKey != layer.LastOpenKey || ((fullScan || partScan) && HasLevelSources(layer));
         var same = !tilesChanged && !levelsChanged && fieldBox == layer.LastFieldBox && layer.Pos != null && SameSources(layer) &&
-                   maskVersion == layer.LastMaskVersion && layer.Plane == layer.Sprite.Plane;
+                   maskVersion == layer.LastMaskVersion && layer.Plane == layer.Sprite.Plane && rank == layer.LastRank;
         if (!same) {
             var fw = fieldBox.Width;
             var fh = fieldBox.Height;
@@ -421,9 +477,12 @@ internal sealed partial class DreamViewOverlay {
             layer.LastSources.AddRange(layer.Sources);
             Copy(layer.Tiles, ref layer.LastTiles);
             layer.LastMaskVersion = maskVersion;
+            layer.LastRank = rank;
             layer.Sprite.Plane = layer.Plane;
             RequestRedraw();
         }
+
+        UpdatePixelSources(layer, w, h, tilesChanged);
 
         layer.Ready = true;
         return;
@@ -435,6 +494,276 @@ internal sealed partial class DreamViewOverlay {
         }
 
         static int Snap(int v, bool up) => up ? (int)MathF.Ceiling(v / 8f) * 8 : (int)MathF.Floor(v / 8f) * 8;
+    }
+
+    /// <summary>Pixel sources drawn in the last frame, all layers (test probe)</summary>
+    public static int LightPixelSources;
+
+    private static void CopyArray(float[] from, ref float[] to) {
+        if (to.Length != from.Length)
+            to = new float[from.Length];
+        from.CopyTo(to, 0);
+    }
+
+    /// <summary>Walls of other grids (in Tiles, not in OwnTiles), summed from the tile box's south-west</summary>
+    private static void SumOtherWalls(LightLayer layer, int w, int h) {
+        var sw = w + 1;
+        if (layer.OtherSum.Length != sw * (h + 1))
+            layer.OtherSum = new int[sw * (h + 1)];
+        for (var y = 0; y < h; y++) {
+            var rowSum = 0;
+            for (var x = 0; x < w; x++) {
+                var i = x * h + y;
+                if (layer.Tiles[i] == 2 && layer.OwnTiles[i] != 2)
+                    rowSum++;
+                layer.OtherSum[(y + 1) * sw + x + 1] = layer.OtherSum[y * sw + x + 1] + rowSum;
+            }
+        }
+    }
+
+    /// <summary>Walls of other grids in a box of tiles (inclusive), as far as the tile box goes</summary>
+    private static bool OtherWallsIn(LightLayer layer, int w, int h, Box2i box) {
+        if (layer.OtherSum.Length != (w + 1) * (h + 1))
+            return false;
+        var x0 = Math.Max(box.Left - layer.TileBox.Left, 0);
+        var y0 = Math.Max(box.Bottom - layer.TileBox.Bottom, 0);
+        var x1 = Math.Min(box.Right - layer.TileBox.Left, w - 1);
+        var y1 = Math.Min(box.Top - layer.TileBox.Bottom, h - 1);
+        if (x0 > x1 || y0 > y1)
+            return false;
+        var sw = w + 1;
+        var s = layer.OtherSum;
+        return s[(y1 + 1) * sw + x1 + 1] - s[y0 * sw + x1 + 1] - s[(y1 + 1) * sw + x0] + s[y0 * sw + x0] > 0;
+    }
+
+    /// <summary>
+    /// The layer's sources: those of another grid and those near another grid's walls are drawn per pixel (Pixel), the
+    /// rest go into the corner field (Sources). Past MaxPixelSources the farthest from the field's centre stay in the
+    /// field (tile-centre walls, as before).
+    /// </summary>
+    private void SplitPixelSources(LightLayer layer, bool withOthers, int w, int h) {
+        layer.Sources.Clear();
+        layer.Pixel.Clear();
+        var pixelOn = withOthers && _configManager.GetCVar(OpenDreamCVars.EngineLightPixelSources);
+        foreach (var candidate in layer.Candidates) {
+            var s = candidate.Input;
+            var pixel = false;
+            if (pixelOn && s.Dz == 0) {
+                var n = PixelReach(s) + 1;
+                pixel = s.Cross || OtherWallsIn(layer, w, h, new Box2i(s.Tile.X - n, s.Tile.Y - n, s.Tile.X + n, s.Tile.Y + n));
+            }
+
+            if (pixel)
+                layer.Pixel.Add(candidate);
+            else
+                layer.Sources.Add(s);
+        }
+
+        if (layer.Pixel.Count <= MaxPixelSources)
+            return;
+
+        var centre = layer.FieldBox.Center;
+        layer.Pixel.Sort((a, b) => ((Vector2)a.Input.Tile - centre).LengthSquared().CompareTo(((Vector2)b.Input.Tile - centre).LengthSquared()));
+        for (var i = MaxPixelSources; i < layer.Pixel.Count; i++)
+            layer.Sources.Add(layer.Pixel[i].Input);
+        layer.Pixel.RemoveRange(MaxPixelSources, layer.Pixel.Count - MaxPixelSources);
+        layer.Sources.Sort(static (a, b) => a.Tile.X != b.Tile.X ? a.Tile.X.CompareTo(b.Tile.X) : a.Tile.Y != b.Tile.Y ? a.Tile.Y.CompareTo(b.Tile.Y) :
+            a.Dz != b.Dz ? a.Dz.CompareTo(b.Dz) : a.Power.CompareTo(b.Power));
+    }
+
+    /// <summary>
+    /// The pixel sources' corners (each alone: its own grid's walls for a source of this grid, none for another grid's;
+    /// other walls are walked per pixel) into the atlas, and their places for the shader. The raw field when it changed.
+    /// </summary>
+    private void UpdatePixelSources(LightLayer layer, int w, int h, bool tilesChanged) {
+        layer.PixCount = layer.Pixel.Count;
+        LightPixelSources += layer.PixCount;
+        if (layer.PixCount == 0) {
+            if (layer.LastPixel.Count > 0) {
+                layer.LastPixel.Clear();
+                RequestRedraw();
+            }
+
+            return;
+        }
+
+        var parameters = new TextureLoadParameters { Srgb = false, SampleParameters = new TextureSampleParameters { Filter = false } };
+        if (layer.RawDirty || layer.RawHi == null) {
+            var field = layer.Field;
+            int cx = field.CornersX, cy = field.CornersY;
+            if (layer.RawHiPixels.Length != cx * cy) {
+                layer.RawHiPixels = new Rgba32[cx * cy];
+                layer.RawLoPixels = new Rgba32[cx * cy];
+            }
+
+            // Rows from the north, as Pos
+            for (var j = 0; j < cy; j++) {
+                var row = (cy - 1 - j) * cx;
+                for (var i = 0; i < cx; i++) {
+                    var k = j * cx + i;
+                    Encode16(layer.RawR[k], layer.RawG[k], layer.RawB[k], out layer.RawHiPixels[row + i], out layer.RawLoPixels[row + i]);
+                }
+            }
+
+            var size = new Vector2i(cx, cy);
+            if (layer.RawHi == null || layer.RawHi.Size != size) {
+                layer.RawHi?.Dispose();
+                layer.RawLo?.Dispose();
+                layer.RawHi = _clyde.CreateBlankTexture<Rgba32>(size, "Engine light raw", parameters);
+                layer.RawLo = _clyde.CreateBlankTexture<Rgba32>(size, "Engine light raw low", parameters);
+            }
+
+            layer.RawHi.SetSubImage<Rgba32>(Vector2i.Zero, size, layer.RawHiPixels);
+            layer.RawLo!.SetSubImage<Rgba32>(Vector2i.Zero, size, layer.RawLoPixels);
+            layer.RawDirty = false;
+        }
+
+        // Each source's corners, again only when it or a tile it sees changed
+        var tileBox = layer.TileBox;
+        var own = layer.OwnTiles;
+        TgLightField.TileAt ownAt = (x, y) => {
+            x -= tileBox.Left;
+            y -= tileBox.Bottom;
+            // No tile of this grid (space round a ship) passes the light; other grids' walls are walked per pixel
+            return x < 0 || y < 0 || x >= w || y >= h || own[x * h + y] == 0 ? (byte)1 : own[x * h + y];
+        };
+        foreach (var cached in layer.PixelCache.Values)
+            cached.Used = false;
+
+        var fieldsChanged = layer.Pixel.Count != layer.LastPixel.Count;
+        var atlasW = 0;
+        var atlasH = 0;
+        for (var i = 0; i < layer.Pixel.Count; i++) {
+            var s = layer.Pixel[i].Input;
+            var n = PixelReach(s);
+            var side = 2 * n + 1;
+            var tileAt = ownAt;
+            if (!layer.PixelCache.TryGetValue(s, out var light)) {
+                light = new SourceLight();
+                layer.PixelCache[s] = light;
+                fieldsChanged = true;
+            } else if (tilesChanged && !SameWindow(light.Window, s.Tile, n, tileAt)) {
+                fieldsChanged = true;
+            } else {
+                light.Used = true;
+                fieldsChanged |= i >= layer.LastPixel.Count || layer.LastPixel[i].Input != s;
+                atlasW = Math.Max(atlasW, side + 1);
+                atlasH += side + 1;
+                continue;
+            }
+
+            light.Used = true;
+            if (light.Window.Length != side * side)
+                light.Window = new byte[side * side];
+            for (var a = 0; a < side; a++)
+                for (var b = 0; b < side; b++)
+                    light.Window[a * side + b] = tileAt(s.Tile.X - n + a, s.Tile.Y - n + b);
+            light.Field.Reset(s.Tile.X - n, s.Tile.Y - n, side, side);
+            if (!s.Cross) {
+                light.Field.AddSource(s.Tile.X, s.Tile.Y, s.Range, s.Power, s.Color.R, s.Color.G, s.Color.B, tileAt,
+                    s.Height, s.Offset.X, s.Offset.Y, s.Angle, s.DirAngle);
+            } else {
+                // Another grid's source is between this grid's tiles: tg's light (this grid's walls) from each of the
+                // 4 tiles round its place, mixed by nearness. It changes smoothly as the grids move.
+                var place = (Vector2)s.Tile + s.Offset;
+                var fx = (int)MathF.Floor(place.X);
+                var fy = (int)MathF.Floor(place.Y);
+                for (var k = 0; k < 4; k++) {
+                    var tx = fx + (k & 1);
+                    var ty = fy + (k >> 1);
+                    var weight = (1 - MathF.Abs(place.X - tx)) * (1 - MathF.Abs(place.Y - ty));
+                    if (weight <= 0.0001f)
+                        continue;
+                    light.Field.AddSource(tx, ty, s.Range, s.Power * weight, s.Color.R, s.Color.G, s.Color.B, tileAt,
+                        s.Height, place.X - tx, place.Y - ty, s.Angle, s.DirAngle);
+                }
+            }
+
+            LightSourceBuilds++;
+            atlasW = Math.Max(atlasW, side + 1);
+            atlasH += side + 1;
+        }
+
+        _sourceCacheGone.Clear();
+        foreach (var (key, cached) in layer.PixelCache) {
+            if (!cached.Used)
+                _sourceCacheGone.Add(key);
+        }
+
+        foreach (var key in _sourceCacheGone)
+            layer.PixelCache.Remove(key);
+
+        // Places in the view (they move with a ship each frame)
+        var placesChanged = fieldsChanged;
+        var atlasRow = 0;
+        for (var i = 0; i < layer.Pixel.Count; i++) {
+            var (s, view) = layer.Pixel[i];
+            var n = PixelReach(s);
+            // PixInfo.X: the grid whose walls are not walked, set when drawn (the walls' order is known then)
+            layer.PixView[i] = view;
+            layer.PixInfo[i] = new Vector2(-1, n);
+            layer.PixWin[i] = new Vector2(s.Tile.X - n, s.Tile.Y - n);
+            layer.PixRow[i] = atlasRow;
+            atlasRow += 2 * n + 2;
+            placesChanged |= i >= layer.LastPixel.Count || layer.LastPixel[i].View != view;
+        }
+
+        layer.LastPixel.Clear();
+        layer.LastPixel.AddRange(layer.Pixel);
+        if (placesChanged)
+            RequestRedraw();
+        if (!fieldsChanged && layer.AtlasHi != null)
+            return;
+
+        if (layer.AtlasHiPixels.Length < atlasW * atlasH) {
+            layer.AtlasHiPixels = new Rgba32[atlasW * atlasH];
+            layer.AtlasLoPixels = new Rgba32[atlasW * atlasH];
+        }
+
+        // Rows from the north, as Pos: corner row j of a source is v row atlasRow + j from the south
+        atlasRow = 0;
+        foreach (var candidate in layer.Pixel) {
+            var field = layer.PixelCache[candidate.Input].Field;
+            int cx = field.CornersX, cy = field.CornersY;
+            for (var j = 0; j < cy; j++) {
+                for (var i = 0; i < atlasW; i++) {
+                    var at = (atlasH - 1 - atlasRow - j) * atlasW + i;
+                    if (i < cx) {
+                        var k = j * cx + i;
+                        Encode16(field.R[k], field.G[k], field.B[k], out layer.AtlasHiPixels[at], out layer.AtlasLoPixels[at]);
+                    } else {
+                        Encode16(0, 0, 0, out layer.AtlasHiPixels[at], out layer.AtlasLoPixels[at]);
+                    }
+                }
+            }
+
+            atlasRow += cy;
+        }
+
+        var atlasSize = new Vector2i(atlasW, atlasH);
+        if (layer.AtlasHi == null || layer.AtlasHi.Size != atlasSize) {
+            layer.AtlasHi?.Dispose();
+            layer.AtlasLo?.Dispose();
+            layer.AtlasHi = _clyde.CreateBlankTexture<Rgba32>(atlasSize, "Engine light sources", parameters);
+            layer.AtlasLo = _clyde.CreateBlankTexture<Rgba32>(atlasSize, "Engine light sources low", parameters);
+        }
+
+        layer.AtlasHi.SetSubImage<Rgba32>(Vector2i.Zero, atlasSize, layer.AtlasHiPixels.AsSpan(0, atlasW * atlasH));
+        layer.AtlasLo!.SetSubImage<Rgba32>(Vector2i.Zero, atlasSize, layer.AtlasLoPixels.AsSpan(0, atlasW * atlasH));
+        RequestRedraw();
+    }
+
+    /// <summary>Tiles from a pixel source's tile to the edge of its corners (another grid's: mixed from 4 tiles round it)</summary>
+    private static int PixelReach(in LightInput s) => DreamLightComponent.Reach(s.Range, s.Offset) + (s.Cross ? 1 : 0);
+
+    /// <summary>-8 to 8 in 16 bits: the high bytes in one texel, the low in the other (engine_light.swsl decode)</summary>
+    private static void Encode16(float r, float g, float b, out Rgba32 hi, out Rgba32 lo) {
+        int R = Q(r), G = Q(g), B = Q(b);
+        hi = new Rgba32((byte)(R >> 8), (byte)(G >> 8), (byte)(B >> 8), 255);
+        lo = new Rgba32((byte)(R & 255), (byte)(G & 255), (byte)(B & 255), 255);
+        return;
+
+        static int Q(float v) => (int)Math.Clamp(MathF.Round((v + 8f) / 16f * 65535f), 0f, 65535f);
     }
 
     /// <summary>Scans of only the tiles a moving grid was or is over (test probe)</summary>
@@ -601,8 +930,8 @@ internal sealed partial class DreamViewOverlay {
                 continue;
 
             maxRange = Math.Max(maxRange, reach);
-            layer.Sources.Add(new LightInput(tile, light.Range, light.Power, light.Color, light.Height, light.Offset,
-                light.Angle, light.DirAngle, layer.Z - sourceZ));
+            layer.Candidates.Add(new LightCandidate(new LightInput(tile, light.Range, light.Power, light.Color, light.Height,
+                light.Offset, light.Angle, light.DirAngle, layer.Z - sourceZ), Vector2.Zero));
         }
     }
 
@@ -795,6 +1124,11 @@ internal sealed partial class DreamViewOverlay {
         foreach (var key in _sourceCacheGone)
             layer.SourceCache.Remove(key);
 
+        // Pixel sources add to the corners before they are scaled and rounded
+        CopyArray(field.R, ref layer.RawR);
+        CopyArray(field.G, ref layer.RawG);
+        CopyArray(field.B, ref layer.RawB);
+        layer.RawDirty = true;
         field.Finish();
 
         // Two textures, the light and the light taken away; rows from the north
@@ -833,10 +1167,18 @@ internal sealed partial class DreamViewOverlay {
         var maskSize = new Vector2i(fw, fh);
         if (layer.MaskPixels.Length != fw * fh)
             layer.MaskPixels = new Rgba32[fw * fh];
+        // A ship's light is drawn only on its own tiles; the light of the grid under it shows round them
+        var ownTilesOnly = layer.Rank > 0;
         for (var y = 0; y < fh; y++) {
             var row = (fh - 1 - y) * fw;
             for (var x = 0; x < fw; x++) {
                 var on = !layer.UseMask || layer.MaskBits[y * fw + x] != 0;
+                if (on && ownTilesOnly) {
+                    var tx = fieldBox.Left + x - tileBox.Left;
+                    var ty = fieldBox.Bottom + y - tileBox.Bottom;
+                    on = tx >= 0 && ty >= 0 && tx < w && ty < h && layer.OwnTiles[tx * h + ty] != 0;
+                }
+
                 layer.MaskPixels[row + x] = on ? new Rgba32(255, 255, 255, 255) : new Rgba32(0, 0, 0, 255);
             }
         }
@@ -852,11 +1194,24 @@ internal sealed partial class DreamViewOverlay {
         var occSize = new Vector2i(w, h);
         if (layer.OccPixels.Length != w * h)
             layer.OccPixels = new Rgba32[w * h];
+        int wx0 = int.MaxValue, wy0 = int.MaxValue, wx1 = int.MinValue, wy1 = int.MinValue;
         for (var y = 0; y < h; y++) {
             var row = (h - 1 - y) * w;
-            for (var x = 0; x < w; x++)
-                layer.OccPixels[row + x] = layer.OwnTiles[x * h + y] == 2 ? new Rgba32(255, 255, 255, 255) : new Rgba32(0, 0, 0, 255);
+            for (var x = 0; x < w; x++) {
+                var opaque = layer.OwnTiles[x * h + y] == 2;
+                layer.OccPixels[row + x] = opaque ? new Rgba32(255, 255, 255, 255) : new Rgba32(0, 0, 0, 255);
+                if (!opaque)
+                    continue;
+                wx0 = Math.Min(wx0, x);
+                wy0 = Math.Min(wy0, y);
+                wx1 = Math.Max(wx1, x);
+                wy1 = Math.Max(wy1, y);
+            }
         }
+
+        // Walk tiles: tile t covers t to t + 1 (engine_walls.swsl)
+        layer.WallBox = wx0 > wx1 ? new Vector4(1e6f, 1e6f, -1e6f, -1e6f)
+            : new Vector4(tileBox.Left + wx0, tileBox.Bottom + wy0, tileBox.Left + wx1 + 1, tileBox.Bottom + wy1 + 1);
 
         if (layer.Occ == null || layer.Occ.Size != occSize) {
             layer.Occ?.Dispose();
@@ -909,6 +1264,33 @@ internal sealed partial class DreamViewOverlay {
         }
     }
 
+    /// <summary>engine_light.swsl's pixel sources and the walls they are walked through</summary>
+    private void SetPixelSources(ShaderInstance shader, LightLayer layer) {
+        var count = layer.RawHi != null && layer.AtlasHi != null ? layer.PixCount : 0;
+        shader.SetParameter("pixCount", (float)count);
+        shader.SetParameter("softSamples", _configManager.GetCVar(OpenDreamCVars.EngineLightSoftEdge) ? 1f : 0f);
+        shader.SetParameter("fieldMin", new Vector2(layer.Field.MinX, layer.Field.MinY));
+        var m = layer.ToView;
+        shader.SetParameter("toViewLin", new Vector4(m.M11, m.M12, m.M21, m.M22));
+        shader.SetParameter("toViewTr", new Vector2(m.M31, m.M32));
+        SetDynamicWalls(shader);
+        shader.SetParameter("rawHi", layer.RawHi ?? (Texture)Texture.White);
+        shader.SetParameter("rawLo", layer.RawLo ?? (Texture)Texture.White);
+        shader.SetParameter("atlasHi", layer.AtlasHi ?? (Texture)Texture.White);
+        shader.SetParameter("atlasLo", layer.AtlasLo ?? (Texture)Texture.White);
+        shader.SetParameter("atlasSize", layer.AtlasHi is { } atlas ? (Vector2)atlas.Size : Vector2.One);
+        // No source walks this grid's walls: its corners have them (tg's view)
+        var own = (float)_wallLayers.IndexOf(layer);
+        for (var i = 0; i < count; i++)
+            layer.PixInfo[i] = new Vector2(own, layer.PixInfo[i].Y);
+
+        // The shader keeps the arrays, not copies: arrays of the layer. Not Color[]: those are taken as sRGB.
+        shader.SetParameter("pixView", layer.PixView);
+        shader.SetParameter("pixInfo", layer.PixInfo);
+        shader.SetParameter("pixWin", layer.PixWin);
+        shader.SetParameter("pixRow", layer.PixRow);
+    }
+
     /// <summary>A layer's light over its field's tiles, in its grid's frame, into a plane's image (DreamPlane.Draw)</summary>
     public void DrawEngineLight(DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset, RendererMetaData sprite) {
         if (sprite == _dynamicLightSprite) {
@@ -919,14 +1301,16 @@ internal sealed partial class DreamViewOverlay {
         if (!_lightLayers.TryGetValue(sprite.GridUid, out var layer) || layer.Pos == null || layer.Neg == null || layer.Mask == null)
             return;
 
-        _engineLightShader ??= _protoManager.Index<ShaderPrototype>("engine_light").InstanceUnique();
+        // A shader instance a layer: draws with one instance are batched with its last uniforms
+        var shader = layer.Shader ??= _protoManager.Index<ShaderPrototype>("engine_light").InstanceUnique();
         var field = layer.Field;
         var tiles = new Vector2(field.Width, field.Height);
-        _engineLightShader.SetParameter("negTex", layer.Neg);
-        _engineLightShader.SetParameter("maskTex", layer.Mask);
-        _engineLightShader.SetParameter("tiles", tiles);
-        _engineLightShader.SetParameter("iconSize", (float)IconSize);
-        handle.UseShader(_engineLightShader);
+        shader.SetParameter("negTex", layer.Neg);
+        shader.SetParameter("maskTex", layer.Mask);
+        shader.SetParameter("tiles", tiles);
+        shader.SetParameter("iconSize", (float)IconSize);
+        SetPixelSources(shader, layer);
+        handle.UseShader(shader);
         // As a grid's tiles are drawn: tile (x, y) covers x - 0.5 to x + 0.5 in the grid's frame
         handle.SetTransform(ToTarget(GridPixelMatrix(layer.ToView, positionOffset, IconSize) * CreateRenderTargetFlipMatrix(targetSize, Vector2.Zero)));
         handle.DrawTextureRect(layer.Pos, Box2.FromDimensions((new Vector2(field.MinX - 0.5f, field.MinY - 0.5f) + positionOffset) * IconSize, tiles * IconSize));

@@ -193,6 +193,15 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> EngineLightVerifyScan =
         CVarDef.Create("opendream.engine_light_verify_scan", false, CVar.CLIENTONLY);
 
+    /// <summary>Test switch: sources of other grids and sources near other grids' walls are drawn per pixel (exact
+    /// shadows of moving and turned ships). False: walls sampled at tile centres (before)</summary>
+    public static readonly CVarDef<bool> EngineLightPixelSources =
+        CVarDef.Create("opendream.engine_light_pixel_sources", true, CVar.CLIENTONLY);
+
+    /// <summary>Test switch: other grids' shadow edges from 5 to 9 points round each pixel (soft); false: one (hard)</summary>
+    public static readonly CVarDef<bool> EngineLightSoftEdge =
+        CVarDef.Create("opendream.engine_light_soft_edge", true, CVar.CLIENTONLY);
+
     /// <summary>Test switch: false draws only the eye grid's light from its own sources (as before step 6)</summary>
     public static readonly CVarDef<bool> EngineLightGrids =
         CVarDef.Create("opendream.engine_light_grids", true, CVar.CLIENTONLY);

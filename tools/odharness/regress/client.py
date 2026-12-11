@@ -8944,6 +8944,7 @@ import flash_cases  # noqa: E402
 CASES["shuttleflash"] = lambda case, golden: flash_cases.run_shuttleflash(case, golden, odh, Probe, ProbeError)
 import drift_cases  # noqa: E402
 CASES["driftfilm"] = lambda case, golden: drift_cases.run_driftfilm(case, golden, odh, Probe, ProbeError)
+CASES["lightseam"] = lambda case, golden: light_cases.run_lightseam(case, golden, odh, Probe, ProbeError)
 
 
 def main(a):
