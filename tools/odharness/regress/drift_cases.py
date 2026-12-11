@@ -10,6 +10,7 @@ driftfilm: the user: "ensure that stepping off non-drift surfaces is smooth and 
 Numbers: out/driftfilm/metrics.txt.
 """
 import os
+import time
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "out" / "driftfilm"
@@ -114,6 +115,111 @@ def check(case, label, res, fails):
             fails.append(f"{case}: {label}: {name}: a frame at {spike:.2f} x the top speed (plain walk {ref_spike:.2f}): a jump")
         if stalls > ref_stalls + MAX_EXTRA_STALLS:
             fails.append(f"{case}: {label}: {name}: {stalls} frames stood still while moving (plain walk {ref_stalls})")
+
+
+SHIP_OUT = Path(__file__).resolve().parent.parent / "out" / "driftship"
+
+
+def path_metrics(pts, top, stops=False):
+    """pts [(ms, x, y)] in world tiles: (step back px against the way it goes, top frame speed / top, stalls)"""
+    gaps = sorted(b[0] - a[0] for a, b in zip(pts, pts[1:]) if b[0] > a[0])
+    frame = gaps[len(gaps) // 2] / 1000 if gaps else 0
+    back = spike = 0.0
+    stalls = 0
+    for i in range(1, len(pts)):
+        dx, dy = pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]
+        # The way it goes: over three frames before and after
+        a, b = pts[max(0, i - 4)], pts[min(len(pts) - 1, i + 3)]
+        wx, wy = b[1] - a[1], b[2] - a[2]
+        wl = (wx * wx + wy * wy) ** 0.5
+        if wl > 1e-3:
+            along = (dx * wx + dy * wy) / wl
+            back = max(back, -along * 32)
+        dt = max((pts[i][0] - pts[i - 1][0]) / 1000, frame / 2)
+        if dt > 0 and top > 0:
+            spike = max(spike, (dx * dx + dy * dy) ** 0.5 / dt / top)
+    i = 1
+    while i < len(pts) - 1:
+        still = lambda k: abs(pts[k][1] - pts[k - 1][1]) < 1e-4 and abs(pts[k][2] - pts[k - 1][2]) < 1e-4
+        if still(i):
+            j = i
+            while j < len(pts) and still(j):
+                j += 1
+            # Stop-and-go: it goes on (more than a hundredth of a tile within 100 ms), not a settle at a stop
+            k = j
+            while k < len(pts) and pts[k][0] - pts[j - 1][0] < 100:
+                k += 1
+            far = j < len(pts) and ((pts[k - 1][1] - pts[j - 1][1]) ** 2 + (pts[k - 1][2] - pts[j - 1][2]) ** 2) ** 0.5 > 0.01
+            if i >= 2 and not still(i - 1) and far and pts[j - 1][0] - pts[i - 1][0] < 100:
+                stalls += j - i
+            i = j
+        else:
+            i += 1
+    return back, spike, stalls
+
+
+def run_driftship(case, golden, odh, Probe, ProbeError):
+    """Stepping off a moving ship's deck into a drift (scenes/shuttlewalk, verb stepoff): the rider walks west on
+    the deck and off through the hole in the west wall, then drifts at 2 t/s the way it stepped (the hull's velocity
+    added by the engine). Ship at 0 / 90 / 180 / 33 degrees, still / drifting (0.4, 0.2 t/s) / turning (8 deg/s),
+    camera Ship up and World up, client fps 60; at 33 degrees turning also fps 20 and 240. The rider's drawn place in
+    the world each drawn frame (probe track eye). The walk on the deck is the reference: the step off and the drift
+    must be as good as it (as driftfilm)."""
+    SHIP_OUT.mkdir(parents=True, exist_ok=True)
+    p = Probe("odprobe", timeout=15)
+    odh("scene", "shuttlewalk", 624, 647, "--od-only", "--wait", 0, "--cvar", p.cvar, "--cvar", "display.vsync=false")
+    fails, lines = [], []
+    films = [(cam, ship, a, 60) for cam in (0, 1) for ship in ("still", "drifting", "turning") for a in (0, 90, 180, 33)]
+    films += [(0, "turning", 33, 20), (0, "turning", 33, 240)]
+    spins = {"still": "0 0 0", "drifting": "0.4 0.2 0", "turning": "0 0 8"}
+    try:
+        p.wait_ready()
+        for cam, ship, a, fps in films:
+            label = f"{'ship up' if cam == 0 else 'world up'}, {ship}, {a} deg, {fps} fps"
+            p.set_cvar("opendream.shuttle_camera", str(cam))
+            p.command(f"setfps {fps}")
+            p.command("spin 0 0 0")
+            p.command(f"pose 30 30 {a}")
+            p.command("put 22 20 2")
+            time.sleep(0.4)
+            p.command(f"spin {spins[ship]}")
+            p.command("stepoff 4 40")
+            reply = p.send("track", "-", 3400, "eye")
+            rows = reply["rows"]
+            rows = [r for i, r in enumerate(rows) if i + 1 < len(rows) and rows[i + 1][2] > r[2]]
+            pts = [(r[0], r[11], r[12], abs(r[5] - r[11]) + abs(r[6] - r[12]) > 0.5) for r in rows]
+            on_ship = [(t, x, y) for t, x, y, s in pts if s]
+            off = [k for k, q in enumerate(pts) if not q[3]]
+            if len(on_ship) < 5 or not off:
+                fails.append(f"{case}: {label}: no step off filmed ({len(on_ship)} frames on the deck, {len(off)} off)")
+                continue
+            first_off = off[0]
+            ref_pts = on_ship[2:]
+            drift_pts = [(t, x, y) for t, x, y, _s in pts[max(0, first_off - 4):]]
+            speeds = lambda q: sorted(((b[1] - a_[1]) ** 2 + (b[2] - a_[2]) ** 2) ** 0.5 / max((b[0] - a_[0]) / 1000, 1e-3)
+                                      for a_, b in zip(q, q[1:]))
+            med = lambda s: s[len(s) // 2] if s else 0
+            top = max(med(speeds(ref_pts)), med([v for v in speeds(drift_pts) if v > 0.05]))
+            ref = path_metrics(ref_pts, top)
+            got = path_metrics(drift_pts, top)
+            line = (f"{label}: deck walk: back {ref[0]:.2f} px, top {ref[1]:.2f} x, stalls {ref[2]}; "
+                    f"step off and drift: back {got[0]:.2f} px, top {got[1]:.2f} x, stalls {got[2]}")
+            lines.append(line)
+            print(f"  {case}: {line}")
+            with open(SHIP_OUT / f"path_{label.replace(' ', '_').replace(',', '')}.txt", "w", encoding="utf-8") as f:
+                f.write("\n".join(f"{t} {x:.4f} {y:.4f} {int(s)}" for t, x, y, s in pts))
+            if got[0] > max(MAX_BACK, ref[0] + 0.5):
+                fails.append(f"{case}: {label}: steps back {got[0]:.2f} px (deck walk {ref[0]:.2f})")
+            if got[1] > max(MAX_SPIKE, ref[1] * 1.2):
+                fails.append(f"{case}: {label}: a frame at {got[1]:.2f} x (deck walk {ref[1]:.2f}): a jump")
+            if got[2] > ref[2] + MAX_EXTRA_STALLS:
+                fails.append(f"{case}: {label}: {got[2]} still frames (deck walk {ref[2]})")
+            time.sleep(1.2)
+        p.command("spin 0 0 0")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    (SHIP_OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
+    return fails
 
 
 def run_driftfilm(case, golden, odh, Probe, ProbeError):

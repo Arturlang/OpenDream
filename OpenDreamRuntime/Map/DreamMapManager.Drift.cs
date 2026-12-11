@@ -28,6 +28,8 @@ public sealed class DriftBody(DreamObjectMovable movable) {
     /// <summary>A step by other code while drifting: the way still to glide (tiles), at ShiftSpeed, on top of the drift</summary>
     public Vector2 ShiftLeft;
     public float ShiftSpeed;
+    /// <summary>The frame's velocity during the glide (a step off a moving ship's deck)</summary>
+    public Vector2 ShiftCarry;
     /// <summary>Stopped while on a step's glide: it halts at the glide's end</summary>
     public bool HaltAfterGlide;
     /// <summary>Made this tick from a step's glide: the glide's place is drawn this tick, it moves from the next</summary>
@@ -135,10 +137,21 @@ public sealed partial class DreamMapManager {
             return;
         }
 
-        body.Halted = true;
-        body.Vel = Vector2.Zero;
         body.CatchUp = 0;
         body.Fresh = false;
+        // The client draws a moving body a little ahead of the last state it has: it goes on for two more ticks
+        // before it halts, so the drawn place need not go back
+        var speed = body.Vel.Length();
+        if (speed > DriftEpsilon) {
+            body.Stopping = true;
+            body.StopSpeed = speed;
+            body.StopAt = body.Pos + body.Vel * 2 / TickRate;
+            body.Vel = Vector2.Zero;
+            return;
+        }
+
+        body.Halted = true;
+        body.Vel = Vector2.Zero;
     }
 
     /// <summary>A step's glide of this movable is drawn from its rest place: the offset ends</summary>
@@ -149,11 +162,15 @@ public sealed partial class DreamMapManager {
     /// goes on at the glide's speed to the turf's centre (as the client draws that step), then at its velocity. No
     /// jump or stop between the walk and the drift (the user: stepping off must be smooth).
     /// </summary>
-    private static void FromGlide(DriftBody body, DreamObjectTurf turf, Vector2 velocity) {
+    private void FromGlide(DriftBody body, DreamObjectTurf turf, Vector2 velocity) {
         var movable = body.Movable;
         var from = movable.MoveFrom;
-        if (from.Z != turf.Z || movable.MoveTick == long.MinValue)
+        if (movable.MoveTick == long.MinValue)
             return;
+        if (from.Z != turf.Z) {
+            FromShipStep(body, turf);
+            return;
+        }
 
         var path = new Vector2(turf.X - from.X, turf.Y - from.Y);
         var tiles = Math.Max(Math.Abs(path.X), Math.Abs(path.Y));
@@ -172,6 +189,31 @@ public sealed partial class DreamMapManager {
         // The glide moves each axis at glide_size: its time is that of the longer axis
         body.CatchUp = glide / iconSize * TickRate * path.Length() / tiles;
         body.Fresh = true;
+    }
+
+    /// <summary>
+    /// A step off a moving ship's deck: the body starts where the ship had it and glides the step in the ship's frame
+    /// (the step turned with the ship, the hull's velocity added) before the drift, as the client draws a step on
+    /// the deck, so leaving the ship has no jump.
+    /// </summary>
+    private void FromShipStep(DriftBody body, DreamObjectTurf turf) {
+        var movable = body.Movable;
+        var from = movable.MoveFrom;
+        if (DriftClock - movable.MoveTick > 1 || MovingGridOfShipZ(from.Z) is not { } ship || ship.HostZ != turf.Z)
+            return;
+
+        var local = new Vector2(from.X, from.Y);
+        var to = HostToShip(ship, new Vector2(turf.X, turf.Y)) - local;
+        var step = new Vector2(Math.Clamp(MathF.Round(to.X), -1, 1), Math.Clamp(MathF.Round(to.Y), -1, 1));
+        if (step == Vector2.Zero)
+            return;
+
+        var start = ShipToHost(ship, local);
+        body.Pos = start;
+        body.ShiftLeft = ShipToHost(ship, local + step) - start;
+        var glide = movable.GetVariable("glide_size").TryGetValueAsFloat(out var g) && g > 0 ? g : 4f;
+        body.ShiftSpeed = glide / 32f * TickRate * body.ShiftLeft.Length() / Math.Max(Math.Abs(step.X), Math.Abs(step.Y));
+        body.ShiftCarry = HullVelocity(ship, start);
     }
 
     private static float TickRate => (float)IoCManager.Resolve<Robust.Shared.Timing.IGameTiming>().TickRate;
@@ -268,13 +310,14 @@ public sealed partial class DreamMapManager {
                 var left = body.ShiftLeft.Length();
                 var along = body.ShiftLeft / left;
                 if (left > body.ShiftSpeed * dt) {
-                    motion = along * body.ShiftSpeed;
+                    body.ShiftLeft -= along * body.ShiftSpeed * dt;
+                    motion = along * body.ShiftSpeed + body.ShiftCarry;
                     time = 0;
                     body.Pos += motion * dt;
-                    body.ShiftLeft -= motion * dt;
                 } else {
-                    body.Pos += body.ShiftLeft;
+                    body.Pos += body.ShiftLeft + body.ShiftCarry * (left / body.ShiftSpeed);
                     body.ShiftLeft = Vector2.Zero;
+                    body.ShiftCarry = Vector2.Zero;
                     time = dt - left / body.ShiftSpeed;
                 }
             }
@@ -291,7 +334,8 @@ public sealed partial class DreamMapManager {
 
             body.Pos += body.Vel * time;
             if (body.ShiftLeft != Vector2.Zero) {
-                SendDrift(body, motion, GoalOf(body, turf), body.Pos + body.ShiftLeft);
+                var bend = body.Pos + body.ShiftLeft + body.ShiftCarry * (body.ShiftLeft.Length() / body.ShiftSpeed);
+                SendDrift(body, motion, GoalOf(body, turf), bend);
                 return true;
             }
 
@@ -386,9 +430,47 @@ public sealed partial class DreamMapManager {
         SendDrift(body, to.LengthSquared() > DriftEpsilon * DriftEpsilon ? Vector2.Normalize(to) * body.StopSpeed : Vector2.Zero, body.StopAt);
     }
 
+    /// <summary>
+    /// Over a moving ship's deck and slow against it: od_drift_step() onto the deck turf there, and the body goes on
+    /// in the ship's frame from the same place, so a landing has no jump. True: it landed.
+    /// </summary>
+    private bool Land(DriftBody body) {
+        if (MovingGridOfShipZ(body.Z) != null || HullAt(body.Z, body.Pos, null, out var ship) is not { } hull || ship == null)
+            return false;
+
+        var hullVelocity = HullVelocity(ship, body.Pos);
+        if ((body.Vel - hullVelocity).Length() > ship.BoardMaxSpeed)
+            return false; // Too fast: the hull hits it
+
+        var movable = body.Movable;
+        var local = HostToShip(ship, body.Pos);
+        var turn = -ship.State.Angle * MathF.PI / 180;
+        var (sin, cos) = MathF.SinCos(turn);
+        Vector2 ToShip(Vector2 v) => new(v.X * cos - v.Y * sin, v.X * sin + v.Y * cos);
+        movable.SpawnProc("od_drift_step", null, new DreamValue(hull), new DreamValue(0)).Dispose();
+        if (movable.Deleted || movable.Drift != body || movable.Loc != hull)
+            return false;
+
+        body.Pos = local;
+        body.Vel = ToShip(body.Vel - hullVelocity);
+        body.Carry = Vector2.Zero;
+        body.ShiftLeft = body.ShiftCarry = Vector2.Zero;
+        body.Tile = body.Open = new Vector2i(hull.X, hull.Y);
+        body.Z = hull.Z;
+        body.CatchUp = 0;
+        return true;
+    }
+
     /// <summary>The centre crossed a tile edge: od_drift_step() to the tile it is in. False: it stopped or ended.</summary>
     private bool Cross(DriftBody body, ref DreamObjectTurf turf) {
         var movable = body.Movable;
+        if (HasMovingGrids && Land(body)) {
+            if (movable.Deleted || movable.Drift != body || movable.Loc is not DreamObjectTurf landed)
+                return false;
+            turf = landed;
+            return true;
+        }
+
         var tx = Math.Clamp((int)MathF.Round(body.Pos.X), Math.Max(1, turf.X - 1), Math.Min(Size.X, turf.X + 1));
         var ty = Math.Clamp((int)MathF.Round(body.Pos.Y), Math.Max(1, turf.Y - 1), Math.Min(Size.Y, turf.Y + 1));
         if ((tx == turf.X && ty == turf.Y) || !TryGetTurfAt(new Vector2i(tx, ty), turf.Z, out var next))

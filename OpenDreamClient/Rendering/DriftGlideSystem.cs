@@ -154,8 +154,16 @@ public sealed partial class DriftGlideSystem : EntitySystem {
     private void OnMove(ref MoveEvent e) {
         if (_ignoreMoveEvent || !On || !_gameTiming.ApplyingState)
             return;
-        if (!e.ParentChanged && _spriteQuery.HasComponent(e.Sender))
-            _drawnBefore.TryAdd(e.Sender, e.OldPosition.Position);
+        if (_spriteQuery.HasComponent(e.Sender)) {
+            if (!e.ParentChanged) {
+                _drawnBefore.TryAdd(e.Sender, e.OldPosition.Position);
+            } else if (e.OldPosition.EntityId.IsValid() && !Deleted(e.OldPosition.EntityId) && e.NewPosition.EntityId.IsValid()) {
+                // Onto another grid (off a ship's deck): the drawn place in the new grid's frame
+                var map = _transformSystem.ToMapCoordinates(e.OldPosition);
+                if (map.MapId == e.Component.MapID)
+                    _drawnBefore.TryAdd(e.Sender, _transformSystem.ToCoordinates(e.NewPosition.EntityId, map).Position);
+            }
+        }
         if (Find(e.Sender) is not { } glide)
             return;
 
