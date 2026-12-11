@@ -156,6 +156,16 @@ def check_hold(p, case, fails):
         if not path or path[-1] != (out[0], out[1], 1, out_dir) or 1 not in zs or 2 in zs[zs.index(1):]:
             fails.append(f"{case}: key held out of the hole at {a} deg: path {path}, want straight out to {out},1 facing {out_dir}")
 
+    # A step off at 140 degrees: the host tile under the target point (33,28) has its centre under the hole tile. It
+    # went there (under the ship, hidden); now the nearest host tile off the hull.
+    p.command("pose 30.3 30.2 140")
+    p.command("put 20 20 2")
+    got = go(p, 8)
+    end = tuple(int(v) for v in got[2:5]) if got else None
+    print(f"  {case}: step off at 140 degrees: {end}")
+    if not end or end[2] != 1 or end[:2] == (33, 28):
+        fails.append(f"{case}: step off at 140 degrees: at {end}, want a host tile off the hull (not 33,28 under it)")
+
 
 def film_desync(p, hold_cmd, ticks=16):
     """SHUTTLE-14: the player's drawn place (probe track eye: world place each frame) against the server's place
