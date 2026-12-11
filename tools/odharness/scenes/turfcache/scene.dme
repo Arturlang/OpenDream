@@ -1,0 +1,3 @@
+// PERF-16 part 5: the turf sprite cache must never show an old turf (see scene.dm)
+#include "skin.dmf"
+#include "scene.dm"

@@ -56,6 +56,13 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> SpriteCache =
         CVarDef.Create("opendream.sprite_cache", true, CVar.CLIENTONLY);
 
+    /// <summary>
+    /// Client: each turf's sprite list is kept from frame to frame while its icon tree is the same (PERF-16 part 5),
+    /// as the entity lists of <see cref="SpriteCache"/>. Off: made again each frame.
+    /// </summary>
+    public static readonly CVarDef<bool> TurfCache =
+        CVarDef.Create("opendream.turf_cache", true, CVar.CLIENTONLY);
+
     /// <summary>Client, tests: each kept sprite list is compared with one made again; a difference is logged (slow)</summary>
     public static readonly CVarDef<bool> SpriteCacheVerify =
         CVarDef.Create("opendream.sprite_cache_verify", false, CVar.CLIENTONLY);

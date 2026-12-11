@@ -2403,6 +2403,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _spriteContainer.Clear();
         _sortIndex = 0;
         ClearDrawnTargetOwners();
+        SpriteCacheFrameStart();
 
         // This exists purely because the tiebreaker var needs to exist somewhere
         // It's set to 0 again before every unique call to ProcessIconComponents
@@ -2429,7 +2430,19 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var turfIcon = TurfIconToDraw(tilePos, eyeZ, (uint)tileRef.Tile.TypeId);
             _turfSortId = TurfSortId(tileRef.X, tileRef.Y, turfIcon.Appearance?.Layer ?? 0);
             var first = _spriteContainer.Count;
-            ProcessIconComponents(turfIcon, ToView(worldPos.Position) - Vector2.One, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis, turfCoords: turfCoords, flick: flick);
+            var turfPosition = ToView(worldPos.Position) - Vector2.One;
+            // PERF-16 part 5: the turf's sprites of the last frame while its icon tree is the same
+            var turfKey = (gridUid, tilePos, eyeZ);
+            var firstSortIndex = _sortIndex;
+            var turfCacheable = false;
+            if (flick != null || !TryKeptTurf(turfIcon, turfKey, turfCoords, turfPosition, seeVis, out turfCacheable)) {
+                ProcessIconComponents(turfIcon, turfPosition, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis, turfCoords: turfCoords, flick: flick);
+                if (turfCacheable)
+                    StoreKeptTurf(turfKey, first, firstSortIndex, turfPosition, seeVis);
+            } else if (SpriteCacheVerify) {
+                VerifyKeptTurf(turfIcon, first, turfPosition, turfCoords, seeVis);
+            }
+
             AddAreaSprites(tilePos, eyeZ, ToView(worldPos.Position) - Vector2.One, seeVis);
             TagGrid(first, gridUid, null, _viewGridRank);
         }
@@ -2442,7 +2455,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
         SplitMark(2);
         if (mapControlId == null)
             KeepFrameStart();
-        SpriteCacheFrameStart();
 
         // Visible entities
         using (var _ = _prof.Group("process entities")) {
@@ -2505,7 +2517,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                         StartRecording();
                     ProcessIconComponents(sprite.Icon, drawPos - new Vector2(0.5f), entity, false, ref tValue, _spriteContainer, seeVis, flick: flick, boundOffset: sprite.BoundOffset, sortPosition: sortPos - new Vector2(0.5f), footprintRows: BoundRows(sprite.BoundSize), imagesOnly: imagesOnly);
                     if (cacheable)
-                        StoreKeptSprites(entity, sprite, firstSprite, firstSortIndex, drawPos, sortPos);
+                        StoreKeptSprites(entity, sprite, firstSprite, firstSortIndex, drawPos, sortPos, seeVis);
                 } else if (SpriteCacheVerify) {
                     VerifyKept(entity, sprite, firstSprite, drawPos, sortPos, seeVis);
                 }
