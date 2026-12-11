@@ -8915,6 +8915,9 @@ CASES["spritecache"] = lambda case, golden: batch_cases.run_spritecache(case, go
                                                                          server_log)
 CASES["animcache"] = lambda case, golden: batch_cases.run_animcache(case, golden, odh, Probe, ProbeError)
 CASES["turfcache"] = lambda case, golden: batch_cases.run_turfcache(case, golden, odh, Probe, ProbeError, server_log)
+CASES["keptsort"] = lambda case, golden: batch_cases.run_keptsort(case, golden, odh, Probe, ProbeError, server_log)
+CASES["cachejumps"] = lambda case, golden: batch_cases.run_cachejumps(
+    case, golden, odh, Probe, ProbeError, server_log, lambda: scene_state().get("scene_od_port"))
 CASES["idlebrowser"] = lambda case, golden: batch_cases.run_idlebrowser(case, golden, odh, Probe, ProbeError)
 CASES["mapgarbage"] = lambda case, golden: batch_cases.run_mapgarbage(case, golden, odh, Probe, ProbeError)
 import sight_cases  # noqa: E402

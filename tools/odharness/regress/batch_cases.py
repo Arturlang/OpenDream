@@ -374,7 +374,8 @@ def run_idlebrowser(case, golden, odh, Probe, ProbeError):
 # look each frame for each blinking eyelid, its values the same for 20 s), sprites 10584 and planes 4360 (a closure
 # and a delegate for each render target pass and each plane).
 GARBAGE_LIMITS = {
-    "busycrowd walk": {"tiles": 2000, "entities": 5000, "sprites": 2000, "planes": 2000},
+    # sort: the kept sort's arrays are kept (0 bytes a frame measured)
+    "busycrowd walk": {"tiles": 2000, "entities": 5000, "sprites": 2000, "planes": 2000, "sort": 200},
     # Translucent humans: a shader copy for each group drawn (99391 bytes a frame in planes before; 12139 with
     # the shader copies kept, before the closures went)
     "busycrowd tint": {"planes": 2000},
@@ -419,6 +420,283 @@ def run_mapgarbage(case, golden, odh, Probe, ProbeError):
             if parts.get(part, 0) > limit:
                 fails.append(f"{case}: {label}: {parts[part]} bytes a frame allocated in the map draw's {part}, "
                              f"want {limit} or less")
+    return fails
+
+
+KS_COLOURS = dict(SC_COLOURS, redblue=(127, 0, 128), tealblue=(0, 127, 128))
+
+
+def keptsort_want(n, side):
+    odd = n % 2 == 1
+    want = {(2, 4): "red" if odd else "blue", (3, 4): "red" if odd else "blue",
+            (4, 4): ("redblue", "tealblue", "redblue", "green")[n], (5, 4): "cyan" if odd else "white",
+            (7, 4): "purple" if odd else "white", (8, 4): "white" if odd else "green",
+            (3, 6): "white" if odd else "red"}
+    if odd:
+        want.update({(9, 7): "blue", (9, 8): "blue", (9, 9): "red"})
+    else:
+        want.update({(9, 6): "red", (9, 7): "red" if side else "blue", (9, 8): "blue"})
+    return want
+
+
+def _tiles_bad(img, want, colours=KS_COLOURS, tol=10):
+    bad = []
+    for (x, y), name in want.items():
+        if img is None:
+            return ["no frame"]
+        x0, y0, x1, y1 = _turfcache_box(img, x, y)
+        tile = img[y0:y1, x0:x1, :3]
+        off = np.abs(tile - np.array(colours[name], dtype=np.int16)).max(axis=2)
+        if off.max() > tol:
+            oy, ox = np.unravel_index(int(off.argmax()), off.shape)
+            bad.append(f"{x},{y} want {name} got {tuple(int(v) for v in tile[oy, ox])}")
+    return bad
+
+
+def _wait_log(server_log, start, text, secs=5):
+    log = server_log()
+    deadline = time.time() + secs
+    while time.time() < deadline:
+        if log.exists():
+            with open(log, "rb") as f:
+                f.seek(start)
+                if text in f.read().decode("utf-8", "replace"):
+                    return True
+        time.sleep(0.05)
+    return False
+
+
+def _log_size(server_log):
+    log = server_log()
+    return log.stat().st_size if log.exists() else 0
+
+
+def run_keptsort(case, golden, odh, Probe, ProbeError, server_log):
+    """scenes/keptsort (PERF-16): the map's sprite order is kept from frame to frame (opendream.kept_sort) and must
+    never draw an old order: a layer change, a plane change, an overlay added between two other objects and over
+    them, a new object, one that enters the view, one deleted, an object over a turf's overlay, a tall object that
+    moves behind another on a SIDE_MAP map. Steps 0-3 twice, topdown and SIDE_MAP; after each, each tile's colour,
+    and the same 20 frames later. Each kept sort is compared with a full sort of the same list (probe keptsort
+    verify): 0 differ; the kept order must be used."""
+    fails = []
+    for label, extra in ((case, ()), (case + "-side", ("-D", "SIDE"))):
+        fails += _keptsort_once(label, extra, odh, Probe, ProbeError, server_log)
+    return fails
+
+
+def _keptsort_once(label, extra, odh, Probe, ProbeError, server_log):
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "keptsort", 352, 352, "--od-only", "--wait", 0, *extra, "--cvar", p.cvar)
+    side = bool(extra)
+    fails = []
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.perf_display", 0)
+        for c in ("sprite_cache", "turf_cache", "kept_sort"):
+            p.set_cvar(f"opendream.{c}", "true")
+        p.send("keptsort", "verify", "on")
+        p.send("spritecache", "verify", "on")
+        k0 = p.send("keptsort", "verify", "get")
+        for rnd, n in enumerate((0, 1, 2, 3, 0, 1, 2, 3)):
+            if rnd:
+                start = _log_size(server_log)
+                p.command(f"ksort-step {n}")
+                _wait_log(server_log, start, f"KEPTSORT step {n}")
+            want = keptsort_want(n, side)
+            deadline, img, bad = time.time() + 1.5, None, []
+            while time.time() < deadline:
+                p.framewatch(3)
+                img = frame_dump(p)
+                bad = _tiles_bad(img, want)
+                if not bad:
+                    break
+            if bad:
+                if img is not None:
+                    Image.fromarray(np.uint8(img)).save(OUT / f"{label}_step{rnd}.png")
+                fails.append(f"{label}: step {n} (round {rnd}): {'; '.join(bad)} (out/{label}_step{rnd}.png)")
+                break
+            p.framewatch(20)
+            again = frame_dump(p)
+            bad = _tiles_bad(again, want)
+            if bad:
+                Image.fromarray(np.uint8(again)).save(OUT / f"{label}_late{rnd}.png")
+                fails.append(f"{label}: step {n} (round {rnd}), 20 frames later: {'; '.join(bad)} "
+                             f"(out/{label}_late{rnd}.png)")
+                break
+        k = p.send("keptsort", "verify", "get")
+        v = p.send("spritecache", "verify", "get")
+        p.send("keptsort", "verify", "off")
+        p.send("spritecache", "verify", "off")
+        frames = k["frames"] - k0["frames"]
+        placed = k["placed"] - k0["placed"]
+        full = k["full"] - k0["full"]
+        print(f"  {label}: kept sorts {frames} (full {full}), compared {k['compared']}, differ {k['differ']}; "
+              f"sprites placed from the last order {placed}, merged {k['loose'] - k0['loose']}, "
+              f"moved {k['moved'] - k0['moved']}; kept lists differ {v['mismatches']} of {v['compared']}")
+        if k["differ"]:
+            fails.append(f"{label}: {k['differ']} of {k['compared']} kept sorts differ from a full sort "
+                         f"(last: {k['last']})")
+        if k["compared"] < 100:
+            fails.append(f"{label}: {k['compared']} kept sorts compared, want 100 or more")
+        if placed < 10 * max(1, frames - full):
+            fails.append(f"{label}: {placed} sprites placed from the last order in {frames - full} kept sorts: the "
+                         "kept order was not used")
+        if v["mismatches"]:
+            fails.append(f"{label}: {v['mismatches']} kept sprite lists differ (last: {v['last']})")
+    except ProbeError as e:
+        return fails + [f"{label}: probe: {e}"]
+    return fails
+
+
+CACHE_CVARS = ("sprite_cache", "turf_cache", "kept_sort")
+
+
+def _caches(p, on):
+    for c in CACHE_CVARS:
+        p.set_cvar(f"opendream.{c}", "true" if on else "false")
+
+
+def run_cachejumps(case, golden, odh, Probe, ProbeError, server_log, scene_port):
+    """scenes/keptsort (PERF-16): the sprite cache, the turf cache and the kept sort when the view jumps: an eye
+    teleport (6,6 to 30,30 and back, kept turf lists still there), client.view 5 -> 7 -> 5, a reconnect (the client
+    leaves and joins again). The pictures with the caches off are taken first; with all caches on and both verify
+    modes on, the picture after each jump must be the same (within 1.5 s and 20 frames later) and no kept list or
+    kept sort may differ. Topdown and SIDE_MAP."""
+    fails = []
+    for label, extra in ((case, ()), (case + "-side", ("-D", "SIDE"))):
+        fails += _cachejumps_once(label, extra, odh, Probe, ProbeError, server_log, scene_port)
+    return fails
+
+
+def _cachejumps_once(label, extra, odh, Probe, ProbeError, server_log, scene_port):
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "keptsort", 352, 352, "--od-only", "--wait", 0, *extra, "--cvar", p.cvar)
+    fails = []
+
+    def verb(cmd, mark):
+        start = _log_size(server_log)
+        p.command(cmd)
+        if not _wait_log(server_log, start, mark):
+            fails.append(f"{label}: no '{mark}' in the server log after {cmd}")
+
+    def settled():
+        p.framewatch(10)
+        return frame_dump(p)
+
+    def same(what, ref):
+        deadline, img, n = time.time() + 1.5, None, -1
+        while time.time() < deadline:
+            p.framewatch(2)
+            img = frame_dump(p)
+            n = -1 if img is None or img.shape != ref.shape else int((np.abs(img - ref).max(axis=2) > 8).sum())
+            if n == 0:
+                break
+        if n == 0:
+            p.framewatch(20)
+            img = frame_dump(p)
+            n = -1 if img is None or img.shape != ref.shape else int((np.abs(img - ref).max(axis=2) > 8).sum())
+            if n == 0:
+                return True
+            what += " (20 frames later)"
+        name = f"{label}_{what.split()[0]}"
+        if img is not None:
+            Image.fromarray(np.uint8(img)).save(OUT / f"{name}.png")
+        Image.fromarray(np.uint8(ref)).save(OUT / f"{name}_want.png")
+        fails.append(f"{label}: after {what}: {n} pixels differ from the picture with the caches off "
+                     f"(out/{name}.png, {name}_want.png)")
+        return False
+
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.perf_display", 0)
+        _caches(p, False)
+        refs = {"far": None, "near": None, "home": None, "view7": None}
+        verb("eyeto 30 30", "KEPTSORT eye 30,30")
+        refs["far"] = settled()
+        verb("eyeto 10 8", "KEPTSORT eye 10,8")
+        refs["near"] = settled()
+        verb("eyeto 6 6", "KEPTSORT eye 6,6")
+        refs["home"] = settled()
+        verb("setview 7", "KEPTSORT view 7")
+        refs["view7"] = settled()
+        verb("setview 5", "KEPTSORT view 5")
+        if any(r is None for r in refs.values()):
+            return fails + [f"{label}: no frame dumped"]
+        _caches(p, True)
+        p.send("spritecache", "verify", "on")
+        p.send("keptsort", "verify", "on")
+        p.framewatch(30)  # caches filled at home
+        ok = same("start", refs["home"])
+        if ok:
+            verb("eyeto 30 30", "KEPTSORT eye 30,30")
+            ok = same("teleport far", refs["far"])
+        if ok:
+            verb("eyeto 6 6", "KEPTSORT eye 6,6")
+            ok = same("teleport back", refs["home"])
+        # A jump of 4 and 2 tiles: most kept lists stay in view and move
+        if ok:
+            verb("eyeto 10 8", "KEPTSORT eye 10,8")
+            ok = same("teleport near", refs["near"])
+        if ok:
+            verb("eyeto 6 6", "KEPTSORT eye 6,6")
+            ok = same("teleport home", refs["home"])
+        if ok:
+            verb("setview 7", "KEPTSORT view 7")
+            ok = same("view 7", refs["view7"])
+        if ok:
+            verb("setview 5", "KEPTSORT view 5")
+            ok = same("view 5 again", refs["home"])
+        if ok:
+            start = _log_size(server_log)
+            p.send("disconnect")
+            deadline = time.time() + 15
+            while True:
+                try:
+                    p.send("connect", scene_port())
+                    break
+                except ProbeError:
+                    if time.time() > deadline:
+                        raise
+                    time.sleep(0.1)
+            if not _wait_log(server_log, start, "KEPTSORT login", 15):
+                fails.append(f"{label}: no login after the reconnect")
+            deadline = time.time() + 10
+            while time.time() < deadline and p.send("status").get("runlevel") != "InGame":
+                time.sleep(0.1)
+            # The window can take another size on the join: the picture with the caches off is taken after it
+            time.sleep(1)
+            early = frame_dump(p)
+            p.framewatch(20)
+            late = frame_dump(p)
+            _caches(p, False)
+            ref = settled()
+            _caches(p, True)
+            for what, img in (("reconnect", early), ("reconnect (20 frames later)", late)):
+                n = -1 if img is None or ref is None or img.shape != ref.shape else \
+                    int((np.abs(img - ref).max(axis=2) > 8).sum())
+                if n:
+                    name = f"{label}_{what.split()[0]}"
+                    if img is not None:
+                        Image.fromarray(np.uint8(img)).save(OUT / f"{name}.png")
+                    if ref is not None:
+                        Image.fromarray(np.uint8(ref)).save(OUT / f"{name}_want.png")
+                    fails.append(f"{label}: after {what}: {n} pixels differ from the picture with the caches off "
+                                 f"(out/{name}.png, {name}_want.png)")
+                    break
+        v = p.send("spritecache", "verify", "get")
+        k = p.send("keptsort", "verify", "get")
+        p.send("spritecache", "verify", "off")
+        p.send("keptsort", "verify", "off")
+        print(f"  {label}: kept lists compared {v['compared']}, differ {v['mismatches']}; kept sorts compared "
+              f"{k['compared']}, differ {k['differ']}")
+        if v["mismatches"]:
+            fails.append(f"{label}: {v['mismatches']} of {v['compared']} kept sprite lists differ (last: {v['last']})")
+        if k["differ"]:
+            fails.append(f"{label}: {k['differ']} of {k['compared']} kept sorts differ (last: {k['last']})")
+        if v["compared"] < 100 or k["compared"] < 50:
+            fails.append(f"{label}: too few compared: kept lists {v['compared']}, kept sorts {k['compared']}")
+    except ProbeError as e:
+        return fails + [f"{label}: probe: {e}"]
     return fails
 
 
