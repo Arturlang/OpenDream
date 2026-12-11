@@ -5593,6 +5593,12 @@ def run_hudflash(case, golden):
         thrown = f.read().decode("utf-8", "replace").count("Caught exception while trying to draw")
     from PIL import Image
     frames = sorted((p.dir / "framedump").glob("*.png"))
+    # The left panel is off the view: no turfs there (the grey floor under the frame has green 48). TG-45's glide pad
+    # took the whole grown map for the view and drew turfs there too: on the even floor the film did not change.
+    turfs = [f.name for f in frames if Image.open(f).convert("RGB").getpixel((20, 240))[1] > 24]
+    if turfs:
+        return fails + [f"{case}: turfs drawn in the panel off the view in {len(turfs)} of {len(frames)} kept frames "
+                f"({turfs[:3]}; {p.dir / 'framedump'})"]
     if len(frames) < 10:
         return fails + [f"{case}: {len(frames)} different frames, want 10 or more (the mob must walk; {dump})"]
     if thrown:
