@@ -5576,9 +5576,18 @@ def run_hudflash(case, golden):
         while stop and info1.get("popups") != (stop[2] == "1") and time.time() < end:
             time.sleep(0.05)
             info1 = p.send("clientinfo")
+        # PERF-16: no hold keys while the view moves; once the mob stands the frames are held again
+        time.sleep(0.6)
+        st0 = p.send("status")
+        time.sleep(0.5)
+        st1 = p.send("status")
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
     fails = []
+    held = st1["frames_held"] - st0["frames_held"]
+    shown = held + st1["frames_rendered"] - st0["frames_rendered"]
+    if shown < 5 or held < shown * 0.8:
+        fails.append(f"{case}: standing after the walk {held} of {shown} frames held, want 80% or more")
     if stop is None:
         fails.append(f"{case}: no HUDFLASH stop line in {slog}")
     else:

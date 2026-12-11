@@ -101,6 +101,9 @@ internal sealed partial class DreamViewOverlay {
     private ViewKey? _drawnView;
     private TimeSpan _lastFullDraw;
 
+    /// <summary>The view of the last frame, drawn or held</summary>
+    private ViewKey? _lastView;
+
     /// <summary>The sprites of the last drawn frame: the mouse map points at them, so they are not given out again</summary>
     private readonly List<RendererMetaData> _drawnMetaData = new();
 
@@ -113,6 +116,12 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>Sprite keys made for the hold check, since start (test probe)</summary>
     public static long HoldKeysMade;
 
+    /// <summary>Frames whose hold keys were not made: the view moved (test probe)</summary>
+    public static long HoldKeysSkipped;
+
+    /// <summary>Test probe "holdskip on|off": the keys are skipped while the view moves (default on; off: as before)</summary>
+    public static bool HoldKeysSkipOn = true;
+
     /// <summary>
     /// True when the frame can show the last image: the same sprites and view, nothing that moves by itself (particles,
     /// a flick), no probe request that needs a drawn frame. Call after the sprites are collected and sorted.
@@ -121,6 +130,8 @@ internal sealed partial class DreamViewOverlay {
         var view = new ViewKey(worldAABB, viewportSize, mapControlId, _redrawEpoch, MouseMapRenderEnabled,
             ScreenOverlayEnabled, _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugPlane),
             _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugPlaneAlpha), IconSize, _worldFromView);
+        var lastView = _lastView;
+        _lastView = view;
 
         _frameKeys.Count = 0;
         // The probe's framewatch and screen read the sprites as drawn: those frames are drawn
@@ -129,6 +140,18 @@ internal sealed partial class DreamViewOverlay {
         // Particles or a flick: no frame is held, so no keys. The keys of 4000 /tg/ sprites cost 8% of the frame
         // (TG-17). The next frame is drawn too (no last view to match).
         if (!NothingMovesByItself()) {
+            _drawnView = null;
+            _lastFullDraw = _gameTiming.RealTime;
+            return false;
+        }
+
+        // The view moved (the eye glides): this frame is drawn, and its keys are of no use while the view moves on.
+        // PERF-16: the keys of a walking /tg/ frame cost 0.5-0.65 ms. The next frame with the same view is drawn too
+        // (no keys to match), then frames are held as before.
+        if (HoldKeysSkipOn && lastView != null && lastView != view) {
+            if (HoldMissWanted)
+                HoldMisses["view (no keys)"] = HoldMisses.GetValueOrDefault("view (no keys)") + 1;
+            HoldKeysSkipped++;
             _drawnView = null;
             _lastFullDraw = _gameTiming.RealTime;
             return false;

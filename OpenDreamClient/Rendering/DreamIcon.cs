@@ -1022,6 +1022,21 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     }
 
     /// <summary>
+    /// PERF-16 count (probe "keepcount"): the base look, and whether the icon changes by itself (an animate() runs,
+    /// the movement state shows, the icon state has more than one frame)
+    /// </summary>
+    internal (ImmutableAppearance? Look, bool Animating, bool Moving, bool AnimatedState) KeepInfo() {
+        var animating = _appearanceAnimations is { Count: > 0 };
+        var animatedState = false;
+        if (DMI != null && _appearance != null && !_animationComplete) {
+            var state = CurrentParsedState(out _);
+            animatedState = state != null && state.GetFrames(_direction).Length > 1;
+        }
+
+        return (_appearance, animating, IsMoving, animatedState);
+    }
+
+    /// <summary>
     /// True when the box of this icon or of one of its under/overlays (as <see cref="GetWorldAABB"/> makes them)
     /// meets the view. Stops at the first one: a /tg/ human in view needs one box, not the union of 20-30.
     /// </summary>
