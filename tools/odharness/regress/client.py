@@ -38,6 +38,31 @@ def scene_module(scene, name):
 # last case can join the next scene's server. A client start costs about 4 s a case.
 SCENE_CVARS = ["--cvar", f"opendream.test_probe_dir={slot_name('odprobe')}",
                "--cvar", f"opendream.test_prompt_dir={slot_name('odprompt')}"]
+# CACHE_VERIFY=1: kept sprite lists and kept sorts checked against ones made again; a difference is a client log
+# warning (SPRITECACHE MISMATCH, KEPTSORT DIFFER)
+if os.environ.get("CACHE_VERIFY"):
+    SCENE_CVARS += ["--cvar", "opendream.sprite_cache_verify=true", "--cvar", "opendream.kept_sort_verify=true"]
+
+
+def cache_verify_result(case):
+    """CACHE_VERIFY=1: the differences the scene client found in this case; the counts start again for the next"""
+    try:
+        p = Probe("odprobe", timeout=5)
+        kept = p.send("spritecache", "verify", "get")
+        sort = p.send("keptsort", "verify", "get")
+        p.send("spritecache", "verify", "on")
+        p.send("keptsort", "verify", "on")
+    except ProbeError as e:
+        print(f"  {case}: cache verify not read ({e})")
+        return []
+    print(f"  {case}: cache verify: lists {kept['compared']} compared {kept['mismatches']} differ, "
+          f"sorts {sort['compared']} compared {sort['differ']} differ")
+    fails = []
+    if kept["mismatches"]:
+        fails.append(f"{case}: {kept['mismatches']} kept sprite lists differ, last: {kept['last']}")
+    if sort["differ"]:
+        fails.append(f"{case}: {sort['differ']} kept sorts differ, last: {sort['last']}")
+    return fails
 
 
 # --timing: where each case's time goes (odh phases, sleeps by caller); see timing_line()
@@ -791,29 +816,43 @@ def run_zholes(case, golden):
     in vis_contents of the open turfs and of holder objs around them, offset planes relayed through a filtered plate,
     a render target obj on a plane with no master). Counts per drawn frame (framewatch) from the probe status, and
     the hole's pixels. Old: the plane of the render target obj was freed and made again each frame (a full size
-    render target: /tg/ 1-2 a drawn frame); the lists of what is on each turf below were made new each frame."""
-    p = Probe("odprobe", timeout=20)
-    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
-    try:
-        p.wait_ready()
-        p.set_cvar("opendream.perf_display", 0)  # Over the map in the shot
-        p.framewatch(10)  # Planes and pools settle
-        a = p.send("status")
-        p.framewatch(30)
-        b = p.send("status")
-    except ProbeError as e:
-        return [f"{case}: probe: {e}"]
-    frames = max(1, b["frames_rendered"] - a["frames_rendered"])
-    per = {k: (b.get(k, 0) - a.get(k, 0)) / frames for k in ("planes_made", "vis_turfs", "vis_turf_lists_made")}
-    print(f"  {case}: per drawn frame ({frames}): " + ", ".join(f"{k} {v:.2f}" for k, v in per.items()))
-    fails = []
-    # 9 hole turfs and their 16 neighbours below
-    if per["vis_turfs"] < 24:
-        fails.append(f"{case}: {per['vis_turfs']:.1f} turfs below drawn a frame, want 25")
-    if per["planes_made"] > 0.1:
-        fails.append(f"{case}: {per['planes_made']:.2f} planes (full size render targets) made a frame, want 0")
-    if per["vis_turf_lists_made"] > 0.1:
-        fails.append(f"{case}: {per['vis_turf_lists_made']:.2f} lists of turf contents made a frame, want 0")
+    render target: /tg/ 1-2 a drawn frame); the lists of what is on each turf below were made new each frame.
+    The scene runs twice on one client: a kept turf list counted its below-turfs from a stale start (the counter's
+    total since the client started), so the count grew by orders of magnitude from run to run."""
+    fails, runs = [], []
+    for run in range(2):
+        p = Probe("odprobe", timeout=20)
+        odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+        try:
+            p.wait_ready()
+            p.set_cvar("opendream.perf_display", 0)  # Over the map in the shot
+            p.framewatch(10)  # Planes and pools settle
+            a = p.send("status")
+            p.framewatch(30)
+            b = p.send("status")
+            kept = p.send("spritecache")
+        except ProbeError as e:
+            return fails + [f"{case}: probe: {e}"]
+        frames = max(1, b["frames_rendered"] - a["frames_rendered"])
+        per = {k: (b.get(k, 0) - a.get(k, 0)) / frames
+               for k in ("planes_made", "vis_turfs", "vis_turf_lists_made", "sprites_drawn")}
+        # A held frame (the same picture, not drawn again) has made its sprite list too
+        built = frames + b["frames_held"] - a["frames_held"]
+        per["vis_turfs"] = (b["vis_turfs"] - a["vis_turfs"]) / built
+        sizes = {k: kept.get(k) for k in ("kept_lists", "kept_turf_lists", "kept_items", "kept_spare", "kept_vis_turfs")}
+        runs.append(sizes)
+        print(f"  {case} run {run + 1}: per drawn frame ({frames}): " + ", ".join(f"{k} {v:.2f}" for k, v in per.items())
+              + "; " + ", ".join(f"{k} {v}" for k, v in sizes.items()))
+        # 9 hole turfs and their 16 neighbours below
+        if abs(per["vis_turfs"] - 25) > 0.01:
+            fails.append(f"{case} run {run + 1}: {per['vis_turfs']:.2f} turfs below drawn a frame, want 25")
+        if per["planes_made"] > 0.1:
+            fails.append(f"{case}: {per['planes_made']:.2f} planes (full size render targets) made a frame, want 0")
+        if per["vis_turf_lists_made"] > 0.1:
+            fails.append(f"{case}: {per['vis_turf_lists_made']:.2f} lists of turf contents made a frame, want 0")
+    # The kept lists of a new connection are those of the first: none carried over or grown
+    if runs[1] != runs[0]:
+        fails.append(f"{case}: kept lists after the second run {runs[1]}, after the first {runs[0]}")
 
     odh("shot", case, "od", "--scene")
     # The level below through the plate's 0.8 colour filter; the ring of turfs below the hole's neighbours lies
@@ -9014,6 +9053,8 @@ def main(a):
                     tb = tb.tb_next
                 at = f" at {Path(tb.tb_frame.f_code.co_filename).name}:{tb.tb_lineno}" if tb else ""
                 fails = [f"{name}: {type(e).__name__}: {str(e)[:300]}{at}"]
+            if os.environ.get("CACHE_VERIFY"):
+                fails += cache_verify_result(name)
             dt = time.time() - t0
             print(f"{'FAIL' if fails else 'PASS'} {name} ({dt:.0f}s)")
             for f in fails:
