@@ -56,7 +56,11 @@ public sealed partial class ProcScheduler {
         return task;
     }
 
-    public void Process() {
+    /// <param name="stopAt">
+    /// Stopwatch timestamp; when passed, the procs still waiting stay queued for the next call
+    /// (opendream.tick_carry_over, not BYOND). 0: run until nothing waits, as BYOND.
+    /// </param>
+    public void Process(long stopAt = 0) {
         UpdateDelays();
 
         // Update all asynchronous tasks that have finished waiting and are ready to resume.
@@ -74,6 +78,9 @@ public sealed partial class ProcScheduler {
                 } else if (work.Thread is { } thread) {
                     thread.Resume().Dispose();
                 }
+
+                if (stopAt != 0 && System.Diagnostics.Stopwatch.GetTimestamp() >= stopAt)
+                    return;
             }
 
             while (_deferredTasks.TryDequeue(out var task)) {

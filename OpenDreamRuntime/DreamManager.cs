@@ -332,8 +332,14 @@ public sealed partial class DreamManager {
             if (LastTickEnd != 0)
                 BeginTick();
 
-            using (Profiler.BeginZone("DM Execution", color: (uint)Color.LightPink.ToArgb()))
-                _procScheduler.Process();
+            using (Profiler.BeginZone("DM Execution", color: (uint)Color.LightPink.ToArgb())) {
+                long stopAt = 0;
+                var carryPercent = _config.GetCVar(OpenDreamCVars.TickCarryOver);
+                if (carryPercent > 0 && CurrentTickStart != 0)
+                    stopAt = CurrentTickStart + (long)(_gameTiming.TickPeriod.TotalSeconds * carryPercent / 100.0 *
+                                                       System.Diagnostics.Stopwatch.Frequency);
+                _procScheduler.Process(stopAt);
+            }
             _tickLog.Part("dm");
 
             // As BYOND: after the sleeping procs, before the map goes out; a sleep does not hold the tick
