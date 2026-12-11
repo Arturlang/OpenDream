@@ -7513,6 +7513,9 @@ def run_mirage(case, golden):
     log = server_log()
     try:
         p.wait_ready()
+        # PERF-16: the sprite cache keeps the drawn render targets too; each kept list against one made again
+        p.set_cvar("opendream.sprite_cache", "true")
+        p.send("spritecache", "verify", "on")
         t0 = time.time()
         while time.time() - t0 < 8 and log.read_text("utf-8", "replace").count("COPIED") < 3:
             time.sleep(0.05)
@@ -7522,6 +7525,8 @@ def run_mirage(case, golden):
         for f in dump_dir.glob("*.png"):
             f.unlink()
         p.framedump(3, 3)
+        cache = p.send("status")
+        verify = p.send("spritecache", "verify", "get")
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
     frames = sorted(dump_dir.glob("*.png"), key=lambda f: int(f.stem.split("_")[0]))
@@ -7552,7 +7557,13 @@ def run_mirage(case, golden):
         if counts[own] < 400 or others > 32:
             fails.append(f"{case}: {'T80' if ty == 2 and tx != 5 else 'T50'} tile {tx},{ty}: {seen[(tx, ty)]}, "
                          f"want {own} half only (512 px)")
-    print(f"  {case}: {seen}")
+    kept = cache.get("sprite_cache_drawn_targets", 0)
+    print(f"  {case}: {seen}; drawn targets from the sprite cache {kept}, verify {verify.get('compared')} compared, "
+          f"{verify.get('mismatches')} mismatches")
+    if not kept:
+        fails.append(f"{case}: no drawn render target came from the sprite cache (PERF-16: they were never kept)")
+    if verify.get("mismatches"):
+        fails.append(f"{case}: sprite cache verify: {verify.get('mismatches')} mismatches, last {verify.get('last')}")
     return fails
 
 
