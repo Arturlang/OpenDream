@@ -218,6 +218,14 @@ internal partial class DreamViewOverlay {
             AddOtherGridOpacity(newTileInfo, eyeTile, seeVis);
         }
 
+        // SHUTTLE-19: on a ship in motion nothing blocks sight (the rule: DreamMapManager.UpdateInMotion)
+        if (_levelSystem.IsInMotion(gridUid)) {
+            foreach (var tile in newTileInfo) {
+                if (tile != null)
+                    tile.Opaque = false;
+            }
+        }
+
         ViewAlgorithm.CalculateVisibility(newTileInfo);
 
         _tileInfo = newTileInfo;
@@ -238,6 +246,8 @@ internal partial class DreamViewOverlay {
         var width = tiles.GetLength(0);
         var height = tiles.GetLength(1);
         foreach (var other in _otherGrids) {
+            if (_levelSystem.IsInMotion(other.Owner))
+                continue; // A ship in motion blocks no sight (SHUTTLE-19)
             var (toView, z, _) = _otherGridFrames[other.Owner];
             if (!Matrix3x2.Invert(toView, out var fromView))
                 continue;

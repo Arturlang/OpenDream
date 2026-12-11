@@ -1,8 +1,10 @@
 using System.Runtime.InteropServices;
+using Robust.Shared.Utility;
 using OpenDreamRuntime.Objects.Types;
 using OpenDreamRuntime.Procs.Native;
 using OpenDreamShared.Dream;
 using Cell = OpenDreamRuntime.Map.IDreamMapManager.Cell;
+using GridMode = OpenDreamRuntime.Objects.Types.DreamObjectGrid.GridMode;
 
 namespace OpenDreamRuntime.Map;
 
@@ -19,7 +21,24 @@ namespace OpenDreamRuntime.Map;
 //   in one cell, as for one level.
 // - A host turf under a ship's turf is covered: not in view(), but in range(). Turfs of the eye's ship level off its
 //   bounds are nowhere: in neither.
+// - SHUTTLE-19: a ship in motion (InMotion) blocks no sight, and an eye on it has no sight blocking at all.
 public sealed partial class DreamMapManager {
+    /// <summary>
+    /// SHUTTLE-19 (the user's rule): while a ship moves or turns, its walls hide nothing and an eye on it sees all of
+    /// its view range; docked or still, walls block as normal. The only place of the rule (an SS14-style sight mode
+    /// would keep the blocking). The flag goes to clients once a tick; view() takes the same flag.
+    /// </summary>
+    private void UpdateInMotion() {
+        foreach (var grid in _grids) {
+            var inMotion = IsMoving(grid) && !(grid.Mode == GridMode.Flying && grid.State.AtRest);
+            if (inMotion == grid.InMotion || grid.ShipZ <= 0)
+                continue;
+            grid.InMotion = inMotion;
+            if (_levels.TryGetValue(grid.ShipZ - 1, out var level))
+                _levelSystem.SetInMotion(level.Grid.Owner, inMotion);
+        }
+    }
+
     public struct OtherTurf {
         public Cell Cell;
         public bool Covered;
@@ -202,10 +221,13 @@ public sealed partial class DreamMapManager {
                         if (!InBounds(ship.Bounds, p) || !TryGetCellAt(p, ship.ShipZ, out var shipCell))
                             continue;
                         covered = true;
-                        opaque = opaque || ViewCache.IsOpaque(_atomManager, shipCell);
+                        if (!ship.InMotion)
+                            opaque = opaque || ViewCache.IsOpaque(_atomManager, shipCell);
                     }
                 }
 
+                if (eyeShip is { InMotion: true })
+                    opaque = false;
                 ws.OwnCovered[x, y] = covered && eyeShip == null;
                 var tile = ws.TileObjects[x, y] ??= new ViewAlgorithm.Tile();
                 tile.Opaque = opaque;

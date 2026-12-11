@@ -123,6 +123,7 @@ public sealed partial class DreamMapManager {
 
         if (!anyMoving) {
             FinishImpacts(); // A ship that stopped at a wall
+            UpdateInMotion();
             return;
         }
 
@@ -159,6 +160,7 @@ public sealed partial class DreamMapManager {
             AfterShipMoved(_stepGrids[i]);
 
         FinishImpacts();
+        UpdateInMotion();
     }
 
     private void StepHost(Level host, float dt) {

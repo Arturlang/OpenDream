@@ -22,6 +22,10 @@ public sealed partial class DreamLevelComponent : Component {
 
     /// <summary>Counts the ticks in which a collision changed its velocity: the client does not carry the old motion on</summary>
     public int ImpactSeq;
+
+    /// <summary>A flying grid that moves or turns: its walls block no sight, and an eye on it has no sight blocking
+    /// (SHUTTLE-19). Server and client take the same flag.</summary>
+    public bool InMotion;
 }
 
 [Serializable, NetSerializable]
@@ -30,11 +34,13 @@ public sealed class DreamLevelComponentState : ComponentState {
     public readonly int HostZ;
     public readonly byte FreeAhead;
     public readonly int ImpactSeq;
+    public readonly bool InMotion;
 
-    public DreamLevelComponentState(int z, int hostZ, byte freeAhead, int impactSeq) {
+    public DreamLevelComponentState(int z, int hostZ, byte freeAhead, int impactSeq, bool inMotion) {
         Z = z;
         HostZ = hostZ;
         FreeAhead = freeAhead;
         ImpactSeq = impactSeq;
+        InMotion = inMotion;
     }
 }
