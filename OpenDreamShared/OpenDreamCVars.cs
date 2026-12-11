@@ -193,6 +193,11 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> EngineLightVerifyScan =
         CVarDef.Create("opendream.engine_light_verify_scan", false, CVar.CLIENTONLY);
 
+    /// <summary>When a ship docks or leaves, the light before is mixed into the light after for a short time (false:
+    /// the change is drawn at once)</summary>
+    public static readonly CVarDef<bool> EngineLightDockFade =
+        CVarDef.Create("opendream.engine_light_dock_fade", true, CVar.CLIENTONLY);
+
     /// <summary>Test switch: each kept set of seen turfs (another grid's sources) is checked against a fresh one (probe
     /// light_seen_checks / light_seen_diffs)</summary>
     public static readonly CVarDef<bool> EngineLightVerifyCache =

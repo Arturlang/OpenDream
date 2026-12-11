@@ -502,6 +502,71 @@ def run_lightseam(case, golden, odh, Probe, ProbeError):
     return fails
 
 
+DOCK_OUT = Path(__file__).resolve().parent.parent / "out" / "lightdock"
+DOCK_SHARE = 0.1    # the largest one-frame change with the fade, against the one without (the jump of the dock)
+
+
+def run_lightdock(case, golden, odh, Probe, ProbeError):
+    """scenes/lightship, the light alone (verb lightonly), all 3 lamps, eye on the host, pose 0: the ship docks where it
+    flies and leaves again. Its walls go from another grid's (exact shadows per pixel) to the host's tiles (tg's view)
+    and back, so the hull-corner shadows change at once. With opendream.engine_light_dock_fade the light before is
+    mixed into the light after for a short time: the largest change between two drawn frames must be at most
+    DOCK_SHARE of the change with the fade off (measured in the same run), which must be a real jump."""
+    DOCK_OUT.mkdir(parents=True, exist_ok=True)
+    fails, lines, most = [], [], {}
+    # A scene each: the ship docks again at the same port only from the start
+    for fade in ("false", "true"):
+        p = Probe("odprobe", timeout=10)
+        odh("scene", "lightship", 420, 440, "--od-only", "--wait", 0, "--cvar", p.cvar)
+        try:
+            p.wait_ready()
+            p.set_cvar("opendream.engine_lighting", "true")
+            p.set_cvar("opendream.engine_light_dock_fade", fade)
+            p.command("lightonly 1")
+            p.command("pose 0")
+            p.command("lamps 1 1 1")
+            p.command("eye 0")
+            for step in ("docked 1", "docked 0"):
+                time.sleep(1.0)  # the dock and the ship take some ticks to settle on the server
+                before = settled(p)
+                fades = p.send("status").get("light_fades") or 0
+                # Many frames, few kept (only those that changed): the server's dock comes some ticks later
+                dump = p.dir / "framedump"
+                for f in dump.glob("*.png"):
+                    f.unlink()
+                p.framedump(900, 60, step)
+                files = sorted(dump.glob("*.png"), key=lambda f: int(f.stem.split("_")[0]))
+                frames = [np.asarray(Image.open(f).convert("RGB")).astype(np.int16) for f in files]
+                # The first dumped frame can already be after the change
+                if before is not None and frames and before.shape == frames[0].shape:
+                    frames.insert(0, before)
+                counts = [int((np.abs(a - b).max(axis=2) > SEAM_DIFF).sum()) for a, b in zip(frames, frames[1:])]
+                fades = (p.send("status").get("light_fades") or 0) - fades
+                for i, f in enumerate(frames):
+                    Image.fromarray(f.astype(np.uint8)).save(DOCK_OUT / f"fade{fade}_{step.replace(' ', '')}_{i}.png")
+                label = f"fade {'on' if fade == 'true' else 'off'}, {'dock' if step.endswith('1') else 'leave'}"
+                most[(fade, step)] = max(counts or [0])
+                line = f"{label}: changed px a frame {counts} (most {most[(fade, step)]}), fades started {fades}"
+                lines.append(line)
+                print(f"  {case}: {line}")
+                if len(frames) < 2:
+                    fails.append(f"{case}: {label}: the light did not change")
+                if fade == "true" and fades < 1:
+                    fails.append(f"{case}: {label}: no fade started")
+        except ProbeError as e:
+            fails.append(f"{case}: probe: {e}")
+        odh("stop", "all")
+    for step in ("docked 1", "docked 0"):
+        off, on = most.get(("false", step), 0), most.get(("true", step), 0)
+        if off < 1000:
+            fails.append(f"{case}: {step}: without the fade the dock changes only {off} px at once (no jump to ease)")
+        elif on > DOCK_SHARE * off:
+            fails.append(f"{case}: {step}: with the fade {on} px change in one frame, without {off} (want at most "
+                         f"{DOCK_SHARE:.0%})")
+    (DOCK_OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
+    return fails
+
+
 LOOK_OUT = Path(__file__).resolve().parent.parent / "out" / "lightlook"
 LOOK_CORNER = 6     # of 255: the SS14 look against the tg look at tile corners away from walls
 
