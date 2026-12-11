@@ -1011,7 +1011,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             keepTogether, isVisContent, overridden, ownAppearance, tieBreaker);
         current.Flick = flick;
         if (_spriteRecording)
-            _recordedSprites.Add((current, parentIcon, icon, uid, keepTogether, isVisContent, overridden));
+            _recordedSprites.Add((current, parentIcon, icon, uid, position, footprintRows, keepTogether, isVisContent, overridden));
 
         // An atom over the client's see_invisible: BYOND draws its client images only (TG-29: tg's camera eye marker)
         if (imagesOnly && !overridden) {
