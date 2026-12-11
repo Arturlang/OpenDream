@@ -241,6 +241,10 @@ proc/od_lumcount(atom/Atom)
 // turf; after the first call only turfs set Lit have it (/tg/: the turfs that would have a lighting object), and the
 // plane keeps what the game draws on the others.
 proc/od_light_tile(turf/Turf, Lit = 1)
+// od_light_hide(Icon): a player who turned engine lighting on (menu OpenDream > Engine lighting; off by default) does
+// not see this icon file: the game's own light objects that the engine's light takes the place of (/tg/: the lighting
+// object icon, the overlay light icons). Players with it off see the game's light as before.
+proc/od_light_hide(Icon)
 proc/get_step_towards_world(atom/Ref, atom/Trg)
 	return get_step_world(Ref, get_dir(Ref, Trg))
 

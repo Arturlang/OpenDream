@@ -41,10 +41,20 @@ internal sealed partial class DreamViewOverlay {
         public Rgba32[] OccPixels = Array.Empty<Rgba32>();
         public byte[] MaskBits = Array.Empty<byte>(), LastMaskBits = Array.Empty<byte>();
         public bool UseMask, LastUseMask;
+        public int ScanEpoch = -1, ScanFrames, LastMaskVersion = -2;
+        /// <summary>Each source's corners alone (the light of a source that did not change is not worked out again)</summary>
+        public readonly Dictionary<LightInput, SourceLight> SourceCache = new();
         public Box2i FieldBox, TileBox, LastFieldBox, LastTileBox;
         public int Plane, Rank;
         public Matrix3x2 ToView = Matrix3x2.Identity;
         public bool Ready, UsedThisFrame;
+    }
+
+    /// <summary>One source's corners, and the tiles it saw when they were worked out</summary>
+    private sealed class SourceLight {
+        public readonly TgLightField Field = new();
+        public byte[] Window = Array.Empty<byte>();
+        public bool Used;
     }
 
     private readonly Dictionary<EntityUid, LightLayer> _lightLayers = new();
@@ -56,7 +66,38 @@ internal sealed partial class DreamViewOverlay {
     private sbyte _lightSeeVis;
     private readonly Stopwatch _lightWatch = new();
 
-    private bool EngineLightOn => _configManager.GetCVar(OpenDreamCVars.EngineLightOn);
+    /// <summary>The server gives the light and this client has engine lighting on (menu OpenDream > Engine lighting)</summary>
+    private bool EngineLightOn => _configManager.GetCVar(OpenDreamCVars.EngineLightOn) && _configManager.GetCVar(OpenDreamCVars.EngineLightClient);
+
+    // Icon resource ids not drawn while engine lighting is on (od_light_hide: the game's own light objects)
+    private readonly HashSet<int> _engineLightHidden = new();
+    private string _engineLightHiddenText = "";
+    private bool _engineLightHiding;
+
+    /// <summary>Once a frame: the icons to leave out, when this client has engine lighting on</summary>
+    private void UpdateEngineLightHidden() {
+        var text = _configManager.GetCVar(OpenDreamCVars.EngineLightHide);
+        if (text != _engineLightHiddenText) {
+            _engineLightHiddenText = text;
+            _engineLightHidden.Clear();
+            foreach (var part in text.Split(','))
+                if (int.TryParse(part, out var id))
+                    _engineLightHidden.Add(id);
+        }
+
+        var hiding = _configManager.GetCVar(OpenDreamCVars.EngineLightClient) && _engineLightHidden.Count > 0 &&
+                     (_configManager.GetCVar(OpenDreamCVars.EngineLightOn) || _configManager.GetCVar(OpenDreamCVars.EngineDynamicLightOn));
+        if (hiding != _engineLightHiding) {
+            _engineLightHiding = hiding;
+            // Kept sprite lists were made with the other choice (PERF-16 sprite cache)
+            _keptSprites.Clear();
+            RequestRedraw();
+        }
+    }
+
+    /// <summary>An icon of the game's own light that engine lighting replaces for this client</summary>
+    private bool EngineLightHides(ImmutableAppearance appearance) =>
+        _engineLightHiding && appearance.Icon is { } id && _engineLightHidden.Contains(id);
 
     /// <summary>A level seen through a vis_contents turf this frame (ProcessVisTurf)</summary>
     private void NoteLightVisLevel(int z) {
@@ -74,7 +115,9 @@ internal sealed partial class DreamViewOverlay {
     /// Works out the light of each layer when a source, an opacity, the mask or the plane changed. A change asks for a
     /// full draw (no held frame). After the sprites are collected (the levels seen below are known then).
     /// </summary>
-    private void UpdateEngineLight(EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, MapId mapId) {
+    private void UpdateEngineLight(EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, MapId mapId, Box2 lookupBox) {
+        _lightLookupBox = lookupBox.Enlarged(LightLookupMargin);
+        _lightCandidatesMap = MapId.Nullspace;
         if ((!EngineLightOn && !DynamicLightOn) || _tileInfo == null) {
             _lightVisLevels.Clear();
             _dynamicLights.Clear();
@@ -90,7 +133,13 @@ internal sealed partial class DreamViewOverlay {
         // The eye grid's field: the tiles taken for sight (the view, its margin and pads)
         var min = eyeTile.GridIndices - _tileInfoEyeIndex;
         var viewBox = new Box2i(min, min + new Vector2i(_tileInfo.GetLength(0), _tileInfo.GetLength(1)));
-        CollectOpaqueMovables();
+        _opaqueMovablesReady = false;
+        if (_configManager.GetCVar(OpenDreamCVars.EngineLightAlwaysScan))
+            _lightOpacityEpoch++;
+        var framesKey = _otherGrids.Count;
+        foreach (var frame in _otherGridFrames.Values)
+            framesKey = HashCode.Combine(framesKey, frame.ToView, frame.Rank);
+        _lightFramesKey = HashCode.Combine(framesKey, _viewGridRank);
 
         _lightGrids = _configManager.GetCVar(OpenDreamCVars.EngineLightGrids);
         UpdateLayer(gridUid, grid, mapId, Matrix3x2.Identity, _viewGridRank, viewBox);
@@ -202,9 +251,8 @@ internal sealed partial class DreamViewOverlay {
         // Sources of this map that can reach the field, in this grid's tiles
         layer.Sources.Clear();
         var maxRange = 0;
-        var query = _entityManager.EntityQueryEnumerator<DreamLightComponent, TransformComponent>();
-        while (query.MoveNext(out _, out var light, out var xform)) {
-            if (light.Dynamic || xform.MapID != mapId || xform.GridUid is not { } lightGrid)
+        foreach (var (light, xform) in LightCandidates(mapId)) {
+            if (light.Dynamic || xform.GridUid is not { } lightGrid)
                 continue;
 
             // On a movable: the movable's place on its grid (its tile, not its glide)
@@ -248,58 +296,72 @@ internal sealed partial class DreamViewOverlay {
         // Opacity of the tiles a source can see: the field and the reach round it. A tile of this grid keeps its own
         // and takes a wall of a grid drawn over it (a ship over the host); a place with no tile of this grid takes the
         // tile of another grid at its centre.
-        // At least 8 tiles round the field: moving lights' shadows read the same tiles
+        // At least 8 tiles round the field: moving lights' shadows read the same tiles. The box moves in steps of 8
+        // tiles, so a walk scans the tiles again only at a step's edge.
         maxRange = Math.Max(maxRange, 8);
-        var tileBox = new Box2i(fieldBox.BottomLeft - new Vector2i(maxRange, maxRange), fieldBox.TopRight + new Vector2i(maxRange, maxRange));
-        layer.TileBox = tileBox;
+        var tileBox = new Box2i(Snap(fieldBox.Left - maxRange, false), Snap(fieldBox.Bottom - maxRange, false),
+            Snap(fieldBox.Right + maxRange, true), Snap(fieldBox.Top + maxRange, true));
         var w = tileBox.Width + 1;
         var h = tileBox.Height + 1;
-        if (layer.Tiles.Length != w * h) {
-            layer.Tiles = new byte[w * h];
-            layer.OwnTiles = new byte[w * h];
-        }
 
-        var others = mapId == _currentLightEyeMap;
-        for (var x = 0; x < w; x++) {
-            for (var y = 0; y < h; y++) {
-                var pos = new Vector2i(tileBox.Left + x, tileBox.Bottom + y);
-                var kind = OwnTileKind(gridUid, grid, z, pos);
-                layer.OwnTiles[x * h + y] = kind;
-                if (others && kind != 2 && (_otherGrids.Count > 0 || gridUid != _currentLightEyeGrid))
-                    kind = OtherGridsKind(gridUid, pos, toView, rank, kind);
-                layer.Tiles[x * h + y] = kind;
+        // The tiles are scanned again only when an opacity may have changed (DirtyLightOpacity), the box moved, or a
+        // grid in view moved (other grids' walls are sampled at this grid's tile centres)
+        var scan = tileBox != layer.TileBox || layer.ScanEpoch != _lightOpacityEpoch || layer.ScanFrames != _lightFramesKey ||
+                   layer.Tiles.Length != w * h;
+        var tilesChanged = false;
+        if (scan) {
+            layer.TileBox = tileBox;
+            layer.ScanEpoch = _lightOpacityEpoch;
+            layer.ScanFrames = _lightFramesKey;
+            if (layer.Tiles.Length != w * h) {
+                layer.Tiles = new byte[w * h];
+                layer.OwnTiles = new byte[w * h];
             }
+
+            EnsureOpaqueMovables();
+            var others = mapId == _currentLightEyeMap;
+            for (var x = 0; x < w; x++) {
+                for (var y = 0; y < h; y++) {
+                    var pos = new Vector2i(tileBox.Left + x, tileBox.Bottom + y);
+                    var kind = OwnTileKind(gridUid, grid, z, pos);
+                    layer.OwnTiles[x * h + y] = kind;
+                    if (others && kind != 2 && (_otherGrids.Count > 0 || gridUid != _currentLightEyeGrid))
+                        kind = OtherGridsKind(gridUid, pos, toView, rank, kind);
+                    layer.Tiles[x * h + y] = kind;
+                }
+            }
+
+            tilesChanged = tileBox != layer.LastTileBox || !layer.Tiles.AsSpan().SequenceEqual(layer.LastTiles);
+            LightScans++;
         }
 
         // The tiles the light is drawn on (od_light_tile) and the plane
         _entityManager.TryGetComponent<DreamLightMaskComponent>(gridUid, out var mask);
         layer.UseMask = mask is { HasMask: true };
         layer.Plane = mask is { HasPlane: true } ? mask.Plane : _configManager.GetCVar(OpenDreamCVars.EngineLightPlane);
-        var fw = fieldBox.Width;
-        var fh = fieldBox.Height;
-        if (layer.MaskBits.Length != fw * fh)
-            layer.MaskBits = new byte[fw * fh];
-        if (layer.UseMask) {
-            for (var y = 0; y < fh; y++) {
-                for (var x = 0; x < fw; x++)
-                    layer.MaskBits[y * fw + x] = mask!.Lit(fieldBox.Left + x, fieldBox.Bottom + y) ? (byte)1 : (byte)0;
-            }
-        }
+        var maskVersion = layer.UseMask ? mask!.Version : -1;
 
-        var same = fieldBox == layer.LastFieldBox && tileBox == layer.LastTileBox && layer.Pos != null &&
-                   SameSources(layer) && layer.Tiles.AsSpan().SequenceEqual(layer.LastTiles) &&
-                   layer.UseMask == layer.LastUseMask &&
-                   (!layer.UseMask || layer.MaskBits.AsSpan().SequenceEqual(layer.LastMaskBits)) &&
-                   layer.Plane == layer.Sprite.Plane;
+        var same = !tilesChanged && fieldBox == layer.LastFieldBox && layer.Pos != null && SameSources(layer) &&
+                   maskVersion == layer.LastMaskVersion && layer.Plane == layer.Sprite.Plane;
         if (!same) {
-            BuildLightField(layer, w, h);
+            var fw = fieldBox.Width;
+            var fh = fieldBox.Height;
+            if (layer.MaskBits.Length != fw * fh)
+                layer.MaskBits = new byte[fw * fh];
+            if (layer.UseMask) {
+                for (var y = 0; y < fh; y++) {
+                    for (var x = 0; x < fw; x++)
+                        layer.MaskBits[y * fw + x] = mask!.Lit(fieldBox.Left + x, fieldBox.Bottom + y) ? (byte)1 : (byte)0;
+                }
+            }
+
+            BuildLightField(layer, w, h, tilesChanged);
             layer.LastFieldBox = fieldBox;
             layer.LastTileBox = tileBox;
             layer.LastSources.Clear();
             layer.LastSources.AddRange(layer.Sources);
             Copy(layer.Tiles, ref layer.LastTiles);
-            Copy(layer.MaskBits, ref layer.LastMaskBits);
-            layer.LastUseMask = layer.UseMask;
+            layer.LastMaskVersion = maskVersion;
             layer.Sprite.Plane = layer.Plane;
             RequestRedraw();
         }
@@ -312,6 +374,56 @@ internal sealed partial class DreamViewOverlay {
                 to = new byte[from.Length];
             from.CopyTo(to, 0);
         }
+
+        static int Snap(int v, bool up) => up ? (int)MathF.Ceiling(v / 8f) * 8 : (int)MathF.Floor(v / 8f) * 8;
+    }
+
+    /// <summary>World tiles round the view in which lights are looked for (the longest reach of a /tg/ light and more)</summary>
+    private const float LightLookupMargin = 12;
+
+    private Box2 _lightLookupBox;
+    private MapId _lightCandidatesMap = MapId.Nullspace;
+    private readonly HashSet<Entity<DreamLightComponent>> _lightLookup = new();
+    private readonly List<(DreamLightComponent Light, TransformComponent Xform)> _lightCandidates = new();
+
+    /// <summary>
+    /// The lights of a map round the view (a lookup, once a frame a map), not every light the client has. A level seen
+    /// below is on another map at the same place.
+    /// </summary>
+    private List<(DreamLightComponent Light, TransformComponent Xform)> LightCandidates(MapId mapId) {
+        if (mapId == _lightCandidatesMap)
+            return _lightCandidates;
+
+        _lightCandidatesMap = mapId;
+        _lightCandidates.Clear();
+        _lightLookup.Clear();
+        _lookupSystem.GetEntitiesIntersecting(mapId, _lightLookupBox, _lightLookup, LookupFlags.All);
+        foreach (var (uid, light) in _lightLookup) {
+            if (_xformQuery.TryGetComponent(uid, out var xform) && xform.MapID == mapId)
+                _lightCandidates.Add((light, xform));
+        }
+
+        return _lightCandidates;
+    }
+
+    /// <summary>Counts opacity changes the client saw (a turf, an opaque movable's move or look)</summary>
+    private static int _lightOpacityEpoch;
+
+    /// <summary>Opacity may have changed somewhere: light tiles are scanned again (DMISpriteSystem events)</summary>
+    public static void DirtyLightOpacity() => _lightOpacityEpoch++;
+
+    /// <summary>Tile scans and per-source builds since start (test probe)</summary>
+    public static int LightScans, LightSourceBuilds;
+
+    // The other grids' frames of this frame, as one key: a moving ship asks for scans
+    private int _lightFramesKey;
+    private bool _opaqueMovablesReady;
+
+    private void EnsureOpaqueMovables() {
+        if (_opaqueMovablesReady)
+            return;
+        _opaqueMovablesReady = true;
+        CollectOpaqueMovables();
     }
 
     // The eye's grid and map of this frame (set by UpdateEngineLight's caller)
@@ -362,6 +474,40 @@ internal sealed partial class DreamViewOverlay {
         return kind;
     }
 
+    private readonly List<LightInput> _sourceCacheGone = new();
+
+    private static bool SameWindow(byte[] window, Vector2i tile, int n, TgLightField.TileAt tileAt) {
+        var side = 2 * n + 1;
+        if (window.Length != side * side)
+            return false;
+        for (var i = 0; i < side; i++)
+            for (var j = 0; j < side; j++)
+                if (window[i * side + j] != tileAt(tile.X - n + i, tile.Y - n + j))
+                    return false;
+        return true;
+    }
+
+    /// <summary>Adds a source's raw corner sums into a field where their corners meet</summary>
+    private static void AddInto(TgLightField field, TgLightField source) {
+        int dx = source.MinX - field.MinX, dy = source.MinY - field.MinY;
+        int scx = source.CornersX, fcx = field.CornersX;
+        for (var j = 0; j < source.CornersY; j++) {
+            var fj = j + dy;
+            if (fj < 0 || fj >= field.CornersY)
+                continue;
+            for (var i = 0; i < scx; i++) {
+                var fi = i + dx;
+                if (fi < 0 || fi >= fcx)
+                    continue;
+                var s = j * scx + i;
+                var f = fj * fcx + fi;
+                field.R[f] += source.R[s];
+                field.G[f] += source.G[s];
+                field.B[f] += source.B[s];
+            }
+        }
+    }
+
     private static bool SameSources(LightLayer layer) {
         if (layer.Sources.Count != layer.LastSources.Count)
             return false;
@@ -373,7 +519,7 @@ internal sealed partial class DreamViewOverlay {
         return true;
     }
 
-    private void BuildLightField(LightLayer layer, int w, int h) {
+    private void BuildLightField(LightLayer layer, int w, int h, bool tilesChanged) {
         var start = _lightWatch.Elapsed.TotalMilliseconds;
         var tiles = layer.Tiles;
         var tileBox = layer.TileBox;
@@ -385,10 +531,43 @@ internal sealed partial class DreamViewOverlay {
             y -= tileBox.Bottom;
             return x < 0 || y < 0 || x >= w || y >= h ? (byte)0 : tiles[x * h + y];
         };
+
+        // Each source alone, again only when it changed or a tile it can see did; then the sum
+        foreach (var cached in layer.SourceCache.Values)
+            cached.Used = false;
         foreach (var s in layer.Sources) {
-            field.AddSource(s.Tile.X, s.Tile.Y, s.Range, s.Power, s.Color.R, s.Color.G, s.Color.B, tileAt,
+            var n = DreamLightComponent.Reach(s.Range, s.Offset);
+            var side = 2 * n + 1;
+            if (!layer.SourceCache.TryGetValue(s, out var light)) {
+                light = new SourceLight();
+                layer.SourceCache[s] = light;
+            } else if (!tilesChanged || SameWindow(light.Window, s.Tile, n, tileAt)) {
+                light.Used = true;
+                AddInto(field, light.Field);
+                continue;
+            }
+
+            light.Used = true;
+            if (light.Window.Length != side * side)
+                light.Window = new byte[side * side];
+            for (var i = 0; i < side; i++)
+                for (var j = 0; j < side; j++)
+                    light.Window[i * side + j] = tileAt(s.Tile.X - n + i, s.Tile.Y - n + j);
+            light.Field.Reset(s.Tile.X - n, s.Tile.Y - n, side, side);
+            light.Field.AddSource(s.Tile.X, s.Tile.Y, s.Range, s.Power, s.Color.R, s.Color.G, s.Color.B, tileAt,
                 s.Height, s.Offset.X, s.Offset.Y, s.Angle, s.DirAngle);
+            LightSourceBuilds++;
+            AddInto(field, light.Field);
         }
+
+        _sourceCacheGone.Clear();
+        foreach (var (key, cached) in layer.SourceCache) {
+            if (!cached.Used)
+                _sourceCacheGone.Add(key);
+        }
+
+        foreach (var key in _sourceCacheGone)
+            layer.SourceCache.Remove(key);
 
         field.Finish();
 

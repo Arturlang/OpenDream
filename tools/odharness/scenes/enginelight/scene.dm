@@ -8,6 +8,15 @@
 // Sources: white 4/1, orange 5/1.5 (over 1), blue on a turf 3/1, negative white 3/-1 by the orange, green 2/0.8.
 // Verbs: "nv" (cutoff 10, colours 10,25,10), "plain" (cutoff 0), "lampoff" / "lampon" (the white lamp).
 
+// ENGINE: engine sources only; BOTH: tg's lighting objects and the engine's sources, as /tg/ on OD (each player picks
+// one with the menu OpenDream > Engine lighting); default: lighting objects only
+#if defined(ENGINE) || defined(BOTH)
+#define ENGINE_SOURCES
+#endif
+#ifndef ENGINE
+#define DM_OBJECTS
+#endif
+
 #define FLOOR_PLANE -6
 #define LIGHTING_PLANE 10
 #define RENDER_PLANE_TURF_LIGHTING 12
@@ -88,7 +97,7 @@
 	overlays += em
 
 /atom/movable/lighting_object
-	icon = 'light.dmi'
+	icon = 'lightobj.dmi'
 	icon_state = "lighting_dark"
 	plane = LIGHTING_PLANE
 	appearance_flags = RESET_COLOR | RESET_ALPHA | RESET_TRANSFORM
@@ -264,7 +273,7 @@ var/turf/blue_turf
 	blue_turf = locate(10, 4, 1)
 	// As tg: no lighting objects in an area without static lighting (the base lit corner): the blue light does not
 	// reach into it, the backdrop and the base lighting show there
-#ifdef ENGINE
+#ifdef ENGINE_SOURCES
 	// The plane by level, as tg's offset planes per z: the plain call names a plane with no master, z 1 the real one
 	od_light_plane(LIGHTING_PLANE + 900, 0.01, 20)
 	od_light_plane(LIGHTING_PLANE, 0.01, 20, 1)
@@ -276,11 +285,16 @@ var/turf/blue_turf
 	for(var/obj/lamp/L in lamps)
 		od_set_light(L, L.range, L.power, L.lcolor)
 	od_set_light(blue_turf, 3, 1, "#4060FF")
-#else
+#endif
+#ifdef DM_OBJECTS
 	for(var/turf/T in world)
 		if(!istype(T.loc, /area/full))
 			new /atom/movable/lighting_object(T)
 	relight()
+#endif
+#ifdef BOTH
+	// A player with engine lighting on does not see the lighting objects
+	od_light_hide('lightobj.dmi')
 #endif
 
 /proc/new_lamp(x, y, range, power, lcolor)
@@ -387,18 +401,20 @@ var/list/corner_lum
 /mob/viewer/verb/lampoff()
 	var/obj/lamp/L = lamps[1]
 	L.loc = null
-#ifdef ENGINE
+#ifdef ENGINE_SOURCES
 	od_set_light(L, 0, 0)
-#else
+#endif
+#ifdef DM_OBJECTS
 	relight()
 #endif
 
 /mob/viewer/verb/lampon()
 	var/obj/lamp/L = lamps[1]
 	L.loc = locate(4, 6, 1)
-#ifdef ENGINE
+#ifdef ENGINE_SOURCES
 	od_set_light(L, L.range, L.power, L.lcolor)
-#else
+#endif
+#ifdef DM_OBJECTS
 	relight()
 #endif
 

@@ -117,6 +117,18 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.debug_census", false, CVar.ARCHIVE);
 
     /// <summary>
+    /// PERF-11: this client draws the engine's light (menu OpenDream > Engine lighting), where the game gives it
+    /// (od_light_plane). Off (the default): the game's own light objects only. On: the engine's light, and the icons the
+    /// game names with od_light_hide (/tg/'s lighting objects and overlay light images) are not drawn.
+    /// </summary>
+    public static readonly CVarDef<bool> EngineLightClient =
+        CVarDef.Create("opendream.engine_lighting", false, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>PERF-11: resource ids of the icons a client with engine lighting on does not draw (od_light_hide)</summary>
+    public static readonly CVarDef<string> EngineLightHide =
+        CVarDef.Create("opendream.engine_light_hide", "", CVar.SERVER | CVar.REPLICATED);
+
+    /// <summary>
     /// PERF-11 (engine lighting): the plane the client draws the engine's light on (od_light_plane), at
     /// <see cref="EngineLightLayer"/>. Off when <see cref="EngineLightOn"/> is false (the default).
     /// </summary>
@@ -135,6 +147,10 @@ public abstract class OpenDreamCVars {
 
     public static readonly CVarDef<int> EngineDynamicLightPlane =
         CVarDef.Create("opendream.engine_dynamic_light_plane", 0, CVar.SERVER | CVar.REPLICATED);
+
+    /// <summary>Test switch: true scans the light's tiles every frame (as before the dirty marks), to compare costs</summary>
+    public static readonly CVarDef<bool> EngineLightAlwaysScan =
+        CVarDef.Create("opendream.engine_light_always_scan", false, CVar.CLIENTONLY);
 
     /// <summary>Test switch: false draws only the eye grid's light from its own sources (as before step 6)</summary>
     public static readonly CVarDef<bool> EngineLightGrids =

@@ -125,7 +125,11 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         component.ScreenLocation = state.ScreenLocation;
         component.BoundOffset = state.BoundOffset;
         component.BoundSize = state.BoundSize;
+        var wasOpaque = component.Icon.Appearance?.Opacity;
         component.Icon.SetAppearance(state.AppearanceId);
+        // PERF-11: the engine's light scans tiles again only when an opacity can have changed
+        if (wasOpaque is not false || component.Icon.Appearance?.Opacity is not false)
+            DreamViewOverlay.DirtyLightOpacity();
         _appearanceSystem.SpriteArrived(uid); // animations that came before the atom
     }
 
@@ -135,13 +139,18 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
 
         if (sprite.Icon.Appearance?.Opacity is true || uid == _playerManager.LocalSession?.AttachedEntity)
             _mapOverlay.DirtyTileVisibility(); // A movable with opacity=TRUE, or our eye, has moved
+        if (sprite.Icon.Appearance?.Opacity is true)
+            DreamViewOverlay.DirtyLightOpacity();
     }
 
     private void HandleTileChanged(ref TileChangedEvent ev) {
         _mapOverlay.DirtyTileVisibility();
+        DreamViewOverlay.DirtyLightOpacity();
     }
 
     private void HandleComponentRemove(EntityUid uid, DMISpriteComponent component, ref ComponentRemove args) {
+        if (component.Icon.Appearance?.Opacity is true)
+            DreamViewOverlay.DirtyLightOpacity();
         if (!_screenOverlaySystem.KeepRemoved(uid, component) && !_mapOverlay.KeepRemovedEye(uid, component))
             component.Icon.Dispose();
     }
