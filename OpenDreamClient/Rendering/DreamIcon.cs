@@ -1608,14 +1608,12 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         var page = slot.Page;
         var clear = page.Cleared ? (Color?)null : Color.Black.WithAlpha(0);
         page.Cleared = true;
-        handle.RenderInRenderTarget(page.Target, () => {
-            handle.UseShader(DreamViewOverlay.ColorMatrixShader(iconMetaData.ColorMatrixToApply,
-                iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource));
-            // The matrix's position counts from the bottom of the target (to the frame's bottom)
-            var bottomLeft = new Vector2(slot.Position.X, page.Target.Size.Y - slot.Position.Y - frame.Size.Y);
-            handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(page.Target.Size, bottomLeft));
-            handle.DrawTextureRect(frame, new Box2(Vector2.Zero, frame.Size));
-        }, clear);
+        // The matrix's position counts from the bottom of the target (to the frame's bottom)
+        var bottomLeft = new Vector2(slot.Position.X, page.Target.Size.Y - slot.Position.Y - frame.Size.Y);
+        DreamViewOverlay.BlitInto(handle, page.Target,
+            DreamViewOverlay.ColorMatrixShader(iconMetaData.ColorMatrixToApply, iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource),
+            DreamViewOverlay.CreateRenderTargetFlipMatrix(page.Target.Size, bottomLeft), frame,
+            new Box2(Vector2.Zero, frame.Size), clear);
     }
 
     private IRenderTexture FullRenderTexture(DreamViewOverlay viewOverlay, DrawingHandleWorld handle, RendererMetaData iconMetaData, Texture frame) {
@@ -1635,8 +1633,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             if (skipNoOps && viewOverlay.IsNoOpFilter(filter))
                 continue;
 
-            var requiredSpace = filter.CalculateRequiredRenderSpace(frame.Size,
-                renderSource => viewOverlay.RenderSourceLookup.GetValueOrDefault(renderSource)?.Size ?? new(0, 0));
+            var requiredSpace = filter.CalculateRequiredRenderSpace(frame.Size, viewOverlay.RenderSourceSize);
 
             requiredRenderSpace = Vector2.Max(requiredRenderSpace, requiredSpace);
         }
@@ -1644,17 +1641,13 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         var ping = renderTargetPool.Rent((Vector2i)requiredRenderSpace);
         var pong = renderTargetPool.Rent(ping.Size);
 
-        handle.RenderInRenderTarget(pong, () => {
-            //we can use the color matrix shader here, since we don't need to blend
-            //also because blend mode is none, we don't need to clear
-            // The flag doubles as "source is premultiplied": plane masters and render-source
-            // relays bake their color matrix from render-target content.
-            handle.UseShader(DreamViewOverlay.ColorMatrixShader(iconMetaData.ColorMatrixToApply,
-                iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource));
-
-            handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, (pong.Size/2 - frame.Size/2)));
-            handle.DrawTextureRect(frame, new Box2(Vector2.Zero, frame.Size));
-        }, Color.Black.WithAlpha(0));
+        //we can use the color matrix shader here, since we don't need to blend
+        // The flag doubles as "source is premultiplied": plane masters and render-source
+        // relays bake their color matrix from render-target content.
+        DreamViewOverlay.BlitInto(handle, pong,
+            DreamViewOverlay.ColorMatrixShader(iconMetaData.ColorMatrixToApply, iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource),
+            DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, (pong.Size/2 - frame.Size/2)), frame,
+            new Box2(Vector2.Zero, frame.Size), Color.Black.WithAlpha(0));
 
         foreach (DreamFilter filterId in filters) {
             var filterSource = DreamViewOverlay.FilterRenderSource(filterId);
@@ -1692,11 +1685,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 var h = appearanceSystem.GetFilterShader(filterId with { FilterType = "drop_shadow_h" }, viewOverlay.RenderSourceLookup);
                 var target = renderTargetPool.Rent(pong.Size);
                 shadowH = target;
-                handle.RenderInRenderTarget(target, () => {
-                    handle.UseShader(h);
-                    handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, Vector2.Zero));
-                    handle.DrawTextureRect(pong.Texture, new Box2(Vector2.Zero, pong.Size));
-                }, Color.Black.WithAlpha(0));
+                DreamViewOverlay.BlitInto(handle, target, h, DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, Vector2.Zero),
+                    pong.Texture, new Box2(Vector2.Zero, pong.Size), Color.Black.WithAlpha(0));
                 s.SetParameter("shadow_h", target.Texture);
             }
 
@@ -1704,13 +1694,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 if (pass > 0)
                     (ping, pong) = (pong, ping);
 
-                handle.RenderInRenderTarget(ping, () => {
-                    handle.UseShader(s);
-
-                    // Technically this should be ping.Size, but they are the same size so avoid the extra closure alloc
-                    handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, Vector2.Zero));
-                    handle.DrawTextureRect(pong.Texture, new Box2(Vector2.Zero, pong.Size));
-                }, Color.Black.WithAlpha(0));
+                // ping and pong are the same size
+                DreamViewOverlay.BlitInto(handle, ping, s, DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, Vector2.Zero),
+                    pong.Texture, new Box2(Vector2.Zero, pong.Size), Color.Black.WithAlpha(0));
             }
 
             if (shadowH != null)
@@ -1721,13 +1707,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 s = appearanceSystem.GetFilterShader(filterId with {FilterType = "blur_vertical"}, viewOverlay.RenderSourceLookup);
                 (ping, pong) = (pong, ping);
 
-                handle.RenderInRenderTarget(ping, () => {
-                    handle.UseShader(s);
-
-                    // Technically this should be ping.Size, but they are the same size so avoid the extra closure alloc
-                    handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, Vector2.Zero));
-                    handle.DrawTextureRect(pong.Texture, new Box2(Vector2.Zero, pong.Size));
-                }, Color.Black.WithAlpha(0));
+                // ping and pong are the same size
+                DreamViewOverlay.BlitInto(handle, ping, s, DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, Vector2.Zero),
+                    pong.Texture, new Box2(Vector2.Zero, pong.Size), Color.Black.WithAlpha(0));
             }
 
             (ping, pong) = (pong, ping);

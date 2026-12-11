@@ -201,48 +201,12 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             NoteCopyWhy();
 
         // Draw all icons
-        handle.RenderInRenderTarget(target, () => {
-            if (!Enabled) // Inside the RenderInRenderTarget() to ensure it gets cleared
-                return;
-
-            // The image starts one tile left of and below the view (the margin)
-            var positionOffset = -worldAABB.BottomLeft + (direct ? Vector2.Zero : Vector2.One);
-            // Map pixels (smooth rotations: the image can hold more pixels for each)
-            var targetSize = overlay.NativeSize(target.Size);
-            // Shuttles hide the host under them on every plane: the host's world sprites sort first, then erase
-            var erase = overlay.HasGridFootprints;
-            var hostDrawn = false;
-            foreach (var sprite in Sprites) {
-                if (erase) {
-                    if (sprite.IsScreen || sprite.GridRank > 0) {
-                        if (hostDrawn)
-                            overlay.EraseUnderGrids(handle, targetSize, positionOffset, shipFollows: sprite.GridRank > 0);
-                        erase = false;
-                    } else {
-                        hostDrawn = true;
-                    }
-                }
-
-                if (sprite.EngineLight) {
-                    overlay.DrawEngineLight(handle, targetSize, positionOffset, sprite);
-                    continue;
-                }
-
-                if (sprite.HasRenderSource) {
-                    // A render_source with no render_target to match draws nothing
-                    if (!overlay.RenderSourceLookup.TryGetValue(sprite.RenderSource!, out var renderSourceTexture))
-                        continue;
-
-                    overlay.NoteRenderSourceRead(sprite.RenderSource!);
-                    sprite.TextureOverride = renderSourceTexture.Texture;
-                }
-
-                overlay.DrawIcon(handle, targetSize, sprite, positionOffset);
-            }
-
-            if (erase && hostDrawn)
-                overlay.EraseUnderGrids(handle, targetSize, positionOffset);
-        }, new Color());
+        _drawOverlay = overlay;
+        _drawHandle = handle;
+        _drawWorldAABB = worldAABB;
+        _drawTarget = target;
+        _drawDirect = direct;
+        handle.RenderInRenderTarget(target, _drawSprites ??= DrawSprites, new Color());
 
         if (direct) {
             if (Master?.RenderTarget != null)
@@ -263,25 +227,98 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             }
 
             Passes[3]++;
-            handle.RenderInRenderTarget(_temporaryRenderTarget, () => {
-                if (Master == null || texture == null)
-                    return;
-
-                // The render target is the size of the view: the margin falls outside, unless the transform pulls it in
-                // Map pixels; smooth rotations: the images hold TexelScale pixels for each
-                var scale = Master.TexelScale;
-                var size = (Vector2)texture.Size / scale;
-                var targetSize = overlay.NativeSize(_temporaryRenderTarget.Size);
-                var offset = (Master.MainIcon?.TextureRenderOffset ?? Vector2.Zero) / scale - new Vector2(overlay.IconSize);
-                handle.UseShader(overlay.GetBlendAndColorShader(Master, useOverlayMode: true));
-                handle.SetTransform(overlay.ToTargetMatrix(transformed
-                    ? DreamViewOverlay.CalculateDrawingMatrix(Master.TransformToApply, offset, texture.Size, targetSize, scale != 1 ? size / 2 : null)
-                    : DreamViewOverlay.CreateRenderTargetFlipMatrix(targetSize, offset)));
-                handle.DrawTextureRect(texture, new Box2(Vector2.Zero, size), Color.ToSrgb(Master.ColorToApply));
-            }, new Color());
+            _drawOverlay = overlay;
+            _drawHandle = handle;
+            _copyTexture = texture;
+            _copyTransformed = transformed;
+            handle.RenderInRenderTarget(_temporaryRenderTarget, _drawCopy ??= DrawCopy, new Color());
+            _copyTexture = null;
             if (Master?.RenderTarget != null)
                 overlay.NoteRenderTargetFilled(Master.RenderTarget, _temporaryRenderTarget);
         }
+
+        _drawOverlay = null;
+        _drawHandle = null;
+        _drawTarget = null;
+    }
+
+    // The state of the two passes of Draw: kept delegates, not closures (PERF-16 part 4: a closure and two delegates
+    // for each plane each frame). RenderInRenderTarget runs the action at once; each reads the state first.
+    private DreamViewOverlay? _drawOverlay;
+    private DrawingHandleWorld? _drawHandle;
+    private Box2 _drawWorldAABB;
+    private IRenderTexture? _drawTarget;
+    private bool _drawDirect, _copyTransformed;
+    private Texture? _copyTexture;
+    private Action? _drawSprites, _drawCopy;
+
+    private void DrawSprites() {
+        var overlay = _drawOverlay!;
+        var handle = _drawHandle!;
+        var worldAABB = _drawWorldAABB;
+        var target = _drawTarget!;
+        var direct = _drawDirect;
+        if (!Enabled) // Inside the RenderInRenderTarget() to ensure it gets cleared
+            return;
+
+        // The image starts one tile left of and below the view (the margin)
+        var positionOffset = -worldAABB.BottomLeft + (direct ? Vector2.Zero : Vector2.One);
+        // Map pixels (smooth rotations: the image can hold more pixels for each)
+        var targetSize = overlay.NativeSize(target.Size);
+        // Shuttles hide the host under them on every plane: the host's world sprites sort first, then erase
+        var erase = overlay.HasGridFootprints;
+        var hostDrawn = false;
+        foreach (var sprite in Sprites) {
+            if (erase) {
+                if (sprite.IsScreen || sprite.GridRank > 0) {
+                    if (hostDrawn)
+                        overlay.EraseUnderGrids(handle, targetSize, positionOffset, shipFollows: sprite.GridRank > 0);
+                    erase = false;
+                } else {
+                    hostDrawn = true;
+                }
+            }
+
+            if (sprite.EngineLight) {
+                overlay.DrawEngineLight(handle, targetSize, positionOffset, sprite);
+                continue;
+            }
+
+            if (sprite.HasRenderSource) {
+                // A render_source with no render_target to match draws nothing
+                if (!overlay.RenderSourceLookup.TryGetValue(sprite.RenderSource!, out var renderSourceTexture))
+                    continue;
+
+                overlay.NoteRenderSourceRead(sprite.RenderSource!);
+                sprite.TextureOverride = renderSourceTexture.Texture;
+            }
+
+            overlay.DrawIcon(handle, targetSize, sprite, positionOffset);
+        }
+
+        if (erase && hostDrawn)
+            overlay.EraseUnderGrids(handle, targetSize, positionOffset);
+    }
+
+    private void DrawCopy() {
+        var overlay = _drawOverlay!;
+        var handle = _drawHandle!;
+        var texture = _copyTexture;
+        var transformed = _copyTransformed;
+        if (Master == null || texture == null || _temporaryRenderTarget == null)
+            return;
+
+        // The render target is the size of the view: the margin falls outside, unless the transform pulls it in
+        // Map pixels; smooth rotations: the images hold TexelScale pixels for each
+        var scale = Master.TexelScale;
+        var size = (Vector2)texture.Size / scale;
+        var targetSize = overlay.NativeSize(_temporaryRenderTarget.Size);
+        var offset = (Master.MainIcon?.TextureRenderOffset ?? Vector2.Zero) / scale - new Vector2(overlay.IconSize);
+        handle.UseShader(overlay.GetBlendAndColorShader(Master, useOverlayMode: true));
+        handle.SetTransform(overlay.ToTargetMatrix(transformed
+            ? DreamViewOverlay.CalculateDrawingMatrix(Master.TransformToApply, offset, texture.Size, targetSize, scale != 1 ? size / 2 : null)
+            : DreamViewOverlay.CreateRenderTargetFlipMatrix(targetSize, offset)));
+        handle.DrawTextureRect(texture, new Box2(Vector2.Zero, size), Color.ToSrgb(Master.ColorToApply));
     }
 
     /// <summary>
