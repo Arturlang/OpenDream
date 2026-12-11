@@ -1,0 +1,80 @@
+// OpenDream only (PHYS-2, zero-g walks, golden by hand): what a game needs to move a mob with no gravity by drift
+// bodies. od_drift_stop(M, 1) goes on to its loc's centre and halts there (a walk into gravity goes on as tiles); a
+// slower velocity the same way goes on at the old speed to its loc's centre first (a walk let go into a drift, as a
+// step's glide); a stop against a wall keeps the place across the way of motion (no slide sideways). fps 20 as /tg/.
+
+/world
+	maxx = 40
+	maxy = 40
+	fps = 20
+
+/turf/space
+
+/turf/wall
+	density = 1
+
+/obj/body
+	density = 1
+
+/world/turf = /turf/space
+
+/proc/r2(v)
+	return round(v, 0.01)
+
+/proc/place(atom/movable/M)
+	var/list/i = od_drift_info(M)
+	if(!i)
+		return "[M.x],[M.y] still"
+	return "[r2(M.x + i[3])],[r2(M.y + i[4])] loc [M.x],[M.y] v [r2(i[1])],[r2(i[2])]"
+
+/proc/regress_run()
+	// East at 4 t/s for 4 ticks (5.8, loc 6), then a stop to the centre: on at 4 t/s to 6, halts there (a plain stop
+	// runs on to 6.2)
+	var/obj/body/A = new(locate(5, 5, 1))
+	od_drift(A, 4, 0)
+	sleep(world.tick_lag * 4)
+	regress_log("walk", place(A))
+	od_drift_stop(A, 1)
+	sleep(world.tick_lag)
+	regress_log("centre, a tick", place(A))
+	sleep(world.tick_lag * 6)
+	regress_log("centre, stopped", place(A))
+
+	// The same, then 1 t/s the same way: on at 4 t/s to 6 (2 ticks), then 1 t/s
+	var/obj/body/B = new(locate(5, 10, 1))
+	od_drift(B, 4, 0)
+	sleep(world.tick_lag * 3)
+	od_drift(B, 1, 0)
+	sleep(world.tick_lag * 2)
+	regress_log("slower, 2 ticks", place(B))
+	sleep(world.tick_lag * 2)
+	regress_log("slower, 4 ticks", place(B))
+	od_drift_stop(B)
+
+	// A slower velocity another way turns at once (no carry on)
+	var/obj/body/C = new(locate(5, 15, 1))
+	od_drift(C, 4, 0)
+	sleep(world.tick_lag * 3)
+	od_drift(C, 0, 1)
+	sleep(world.tick_lag * 2)
+	regress_log("turned slower", place(C))
+	od_drift_stop(C)
+
+	// At rest 0.4 north of its centre, then east to a wall at 23: stops at 22 with the 0.4 kept
+	new /turf/wall(locate(23, 20, 1))
+	var/obj/body/D = new(locate(20, 20, 1))
+	od_drift(D, 0, 2)
+	sleep(world.tick_lag * 2)
+	od_drift_stop(D)
+	sleep(world.tick_lag * 4)
+	regress_log("rest north", place(D))
+	od_drift(D, 4, 0)
+	sleep(world.tick_lag * 20)
+	regress_log("wall, across kept", place(D))
+
+	// At an angle the stop is still at the centre of the last free tile
+	new /turf/wall(locate(23, 25, 1))
+	var/obj/body/E = new(locate(20, 25, 1))
+	od_drift(E, 4, 0.2)
+	sleep(world.tick_lag * 20)
+	regress_log("wall, angle", place(E))

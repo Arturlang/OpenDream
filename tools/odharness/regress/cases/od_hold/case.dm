@@ -1,0 +1,83 @@
+// OpenDream only (SHUTTLE-23, golden by hand): with hold_on_grid a mob that takes hold of a flying hull (attach) goes
+// on the ship's level beside the hull: turned and carried with the ship, its moves in the ship's tiles. A move to a
+// tile not beside the hull, detach(), a release (landing) or a dense host turf at its place lets go: it goes to the
+// host at its place in the world with the hull's velocity there. A 5x3 ship (pivot local 7,6) at 30,30.
+
+/world
+	maxx = 60
+	maxy = 60
+	turf = /turf/space
+	fps = 20
+
+/turf/space
+/turf/hull
+/turf/wall
+	density = 1
+
+/mob/holder
+
+var/datum/od_grid/ship
+
+/proc/r1(v)
+	return round(v, 0.1)
+
+/proc/where(mob/M)
+	var/list/i = od_drift_info(M)
+	var/ox = i ? i[3] : 0
+	var/oy = i ? i[4] : 0
+	var/v = i ? " vel [r1(i[1])],[r1(i[2])]" : ""
+	return "[M.z == ship.ship_z ? "ship" : "host"] [r1(M.x + ox)],[r1(M.y + oy)][v] held [(M in ship.attached) ? 1 : 0]"
+
+/proc/regress_run()
+	for(var/turf/T in block(locate(5, 5, 1), locate(9, 7, 1)))
+		new /turf/hull(T)
+	ship = new /datum/od_grid(locate(5, 5, 1), locate(9, 7, 1))
+	ship.undock()
+	ship.damping = 0
+	ship.hold_on_grid = 1
+	ship.place(30, 30, 0)
+
+	// Beside the north edge (host 30,32 = local 7,8): on the ship's level there
+	var/mob/holder/M = new(locate(30, 32, 1))
+	regress_log("attach", "[ship.attach(M)] [where(M)]")
+
+	// The ship turns a quarter: the mob stays at its place in the ship (host 28,30 now)
+	ship.set_velocity(0, 0, 30)
+	sleep(world.tick_lag * 60)
+	ship.set_velocity(0, 0, 0)
+	var/turf/H = ship.get_host_turf(M.loc)
+	regress_log("turned", "[where(M)] host [H.x],[H.y] angle [round(ship.angle)]")
+
+	// A step along the hull keeps the hold; a move two tiles out lets go
+	regress_log("step along", "[step(M, EAST)] [where(M)]")
+	M.Move(locate(8, 10, ship.ship_z))
+	regress_log("move away", where(M))
+
+	// detach() in flight: it drifts off at the hull's velocity
+	ship.place(30, 30, 0)
+	M.loc = locate(30, 32, 1)
+	ship.set_velocity(1, 0)
+	regress_log("attach moving", "[ship.attach(M)] [where(M)]")
+	sleep(world.tick_lag * 20)
+	regress_log("carried 1 s", "[where(M)] ship [r1(ship.x)]")
+	regress_log("detach", "[ship.detach(M)] [where(M)]")
+	sleep(world.tick_lag * 20)
+	regress_log("drifted 1 s", "[where(M)] ship [r1(ship.x)]")
+
+	// Flown at a wall: the holder's place comes over it first: knocked off (bump_movable) beside the wall
+	ship.set_velocity(0, 0)
+	ship.place(30, 45, 0)
+	new /turf/wall(locate(30, 50, 1))
+	M.loc = locate(30, 47, 1)
+	ship.attach(M)
+	ship.set_velocity(0, 1)
+	sleep(world.tick_lag * 50)
+	regress_log("wall", "[M.z == ship.host_z ? "host" : "ship"] dense [M.loc.density] y [M.y] held [(M in ship.attached) ? 1 : 0]")
+
+	// A release (landing) puts the holder on the host where it is
+	ship.set_velocity(0, 0)
+	ship.place(30, 30, 0)
+	M.loc = locate(30, 32, 1)
+	ship.attach(M)
+	ship.release()
+	regress_log("release", "[M.z] [M.x],[M.y] held [(M in ship.attached) ? 1 : 0]")

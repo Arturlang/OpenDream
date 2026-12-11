@@ -94,11 +94,27 @@ public sealed partial class DreamMapManager {
 
         // A new way: tiles let in on the old way are asked again. The ship's velocity it left with stays.
         velocity += body.Carry;
+        CarryOn(body, velocity);
         if (body.Vel != velocity)
             body.Open = body.Tile;
         body.Vel = velocity;
         body.Stopping = body.Halted = body.HaltAfterGlide = body.EndNow = false;
         return true;
+    }
+
+    /// <summary>
+    /// Slower and the same way (a walk let go into a drift): on at the old speed to its loc's centre, as a step's
+    /// glide ends there, then the new velocity
+    /// </summary>
+    private static void CarryOn(DriftBody body, Vector2 velocity) {
+        if (body.Stopping || body.Halted || body.Fresh || body.CatchUp > 0 || body.ShiftLeft != Vector2.Zero)
+            return;
+        var old = body.Vel.Length();
+        var now = velocity.Length();
+        if (now >= old - DriftEpsilon || now < DriftEpsilon || Vector2.Dot(body.Vel, velocity) < 0.999f * old * now)
+            return;
+        if (Vector2.Dot(new Vector2(body.Tile.X, body.Tile.Y) - body.Pos, body.Vel) > DriftEpsilon)
+            body.CatchUp = old;
     }
 
     private DriftBody NewBody(DreamObjectMovable movable, DreamObjectTurf turf) {
@@ -125,11 +141,27 @@ public sealed partial class DreamMapManager {
     }
 
     /// <summary>The body halts where it is (it rests there); blocked bodies go on to their loc's centre first</summary>
-    public void StopDrift(DreamObjectMovable movable) {
+    /// <param name="centre">On at its speed to its loc's centre first (onto the grid: a walk on from there)</param>
+    public void StopDrift(DreamObjectMovable movable, bool centre = false) {
         if (movable.Drift is not { } body)
             return;
         Sync(body);
-        if (body.Stopping || body.Halted)
+        if (body.Halted && !centre || body.Stopping && body.StopAt == new Vector2(body.Tile.X, body.Tile.Y))
+            return;
+
+        if (centre) {
+            var onSpeed = MathF.Max(MathF.Max(body.Vel.Length(), body.CatchUp), MathF.Max(body.Stopping ? body.StopSpeed : 0, SlideSpeed));
+            body.Vel = Vector2.Zero;
+            body.CatchUp = 0;
+            body.ShiftLeft = body.ShiftCarry = Vector2.Zero;
+            body.Fresh = body.Halted = body.HaltAfterGlide = false;
+            body.Stopping = true;
+            body.StopSpeed = onSpeed;
+            body.StopAt = new Vector2(body.Tile.X, body.Tile.Y);
+            return;
+        }
+
+        if (body.Stopping)
             return;
 
         // On a step's glide: the glide ends first (as a step does), then it halts
@@ -346,8 +378,11 @@ public sealed partial class DreamMapManager {
             }
 
             // Still on the step's glide: behind its loc, as the glide is drawn
+            var level = body.Z;
             if (body.CatchUp <= 0 && !Cross(body, ref turf))
                 return !movable.Deleted && movable.Drift == body;
+            if (body.Z != level) // Off a ship's level: the host's frame
+                motion = body.Halted ? Vector2.Zero : body.Vel;
             if (body.CatchUp > 0) {
                 SendDrift(body, motion, GoalOf(body, turf), centre);
                 return true;
@@ -430,6 +465,14 @@ public sealed partial class DreamMapManager {
         body.ShiftLeft = Vector2.Zero;
         body.StopSpeed = MathF.Max(body.Vel.Length(), SlideSpeed);
         body.StopAt = new Vector2(body.Open.X, body.Open.Y);
+        // Across the way of motion it stays where it is (a walk along one axis does not slide sideways)
+        if (body.Vel.LengthSquared() > DriftEpsilon * DriftEpsilon) {
+            if (MathF.Abs(body.Vel.X) < DriftEpsilon)
+                body.StopAt.X = body.Pos.X;
+            if (MathF.Abs(body.Vel.Y) < DriftEpsilon)
+                body.StopAt.Y = body.Pos.Y;
+        }
+
         body.Vel = Vector2.Zero;
         body.CatchUp = 0;
         var to = body.StopAt - body.Pos;
@@ -532,7 +575,7 @@ public sealed partial class DreamMapManager {
     }
 
     /// <summary>A hull pushed it: it moves with the hull there, and the game's own drift is on top of that</summary>
-    private static void PushedByHull(DriftBody body, Vector2 hullVelocity) {
+    private void PushedByHull(DriftBody body, Vector2 hullVelocity) {
         Sync(body);
         body.Vel += hullVelocity - body.Carry;
         body.Carry = hullVelocity;
@@ -541,7 +584,7 @@ public sealed partial class DreamMapManager {
     }
 
     /// <summary>A move by other code since the last tick is taken in now</summary>
-    private static void Sync(DriftBody body) {
+    private void Sync(DriftBody body) {
         if (body.Movable.Loc is DreamObjectTurf turf && (turf.X != body.Tile.X || turf.Y != body.Tile.Y || turf.Z != body.Z))
             Anchor(body, turf);
     }
@@ -551,7 +594,13 @@ public sealed partial class DreamMapManager {
     /// of the drift (no jump); a halted or stopping body glides to the new tile's centre (onto the grid) and halts
     /// there. Farther, or to another level: on from the new loc's centre.
     /// </summary>
-    private static void Anchor(DriftBody body, DreamObjectTurf turf) {
+    private void Anchor(DriftBody body, DreamObjectTurf turf) {
+        // Off a moving ship's level to its host (a holder lets go): the same place in the world
+        if (turf.Z != body.Z && MovingGridOfShipZ(body.Z) is { } ship && ship.HostZ == turf.Z) {
+            ShipBodyToHost(body, ship, turf);
+            return;
+        }
+
         var d = new Vector2(turf.X - body.Tile.X, turf.Y - body.Tile.Y);
         var tiles = Math.Max(Math.Abs(d.X), Math.Abs(d.Y));
         if (turf.Z == body.Z && tiles == 1) {
