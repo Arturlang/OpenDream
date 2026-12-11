@@ -7,8 +7,10 @@
 
 #ifdef OPENDREAM_SPACE_DRIFT
 #define OD_SPACE_DRIFT_ON 1
+#define OD_ENGINE_DRIFT(A) (!!A.drift_handler?.od_engine)
 #else
 #define OD_SPACE_DRIFT_ON 0
+#define OD_ENGINE_DRIFT(A) 0
 #endif
 
 /datum/odround_extra/drift
@@ -102,7 +104,7 @@
 	W.throw_at(locate(x0 + 14, y0, z0), 4, 2, M)
 	sleep(40)
 	var/list/info = od_drift_info(W)
-	log_line("thrown x=[W.x] handler=[!!W.drift_handler] engine=[!!W.drift_handler?.od_engine] info=[json_encode(info)]")
+	log_line("thrown x=[W.x] handler=[!!W.drift_handler] engine=[OD_ENGINE_DRIFT(W)] info=[json_encode(info)]")
 	qdel(W.drift_handler)
 	sleep(2)
 	info = od_drift_info(W)
@@ -119,7 +121,7 @@
 		I.newtonian_move(rand(0, 359), drift_force = rand(1, 5))
 	var/drifting = 0
 	for(var/obj/item/I as anything in items)
-		if(I.drift_handler?.od_engine)
+		if(I.drift_handler)
 			drifting++
 	log_line("items count=[count] drifting=[drifting] t=[world.time]")
 	sleep(60)
@@ -132,3 +134,4 @@
 		qdel(I)
 
 #undef OD_SPACE_DRIFT_ON
+#undef OD_ENGINE_DRIFT
