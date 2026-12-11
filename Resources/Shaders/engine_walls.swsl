@@ -142,13 +142,45 @@ highp float cornerSeen(highp float k, highp vec2 a, highp vec2 c) {
     return walkClipped(k, a, b) ? 0.0 : 1.0;
 }
 
+// 1: a wall's pixel takes the light that reaches its open sides (seenThroughSides); 0: the mix of its corners
+uniform highp float wallSides;
+
+// A pixel b of opaque tile last of grid k: 1 if the light reaches the point of one of the tile's sides nearest b (just
+// out of the tile), on a side that faces the light with a clear tile past it. So a wall is lit as the floor in front of
+// it, all through its square: the lines to its far corners pass the walls beside it in a row, and the corner mix left
+// dark streaks down a lit wall row.
+highp float seenThroughSides(highp float k, highp vec2 a, highp vec2 b, highp vec2 last) {
+    if (floor(a) == last)
+        return 1.0;
+    highp vec2 q0 = clamp(b, last + 0.01, last + 0.99);
+    for (int i = 0; i < 4; i++) {
+        highp vec2 n = i == 0 ? vec2(-1.0, 0.0) : (i == 1 ? vec2(1.0, 0.0) : (i == 2 ? vec2(0.0, -1.0) : vec2(0.0, 1.0)));
+        highp vec2 q = q0;
+        if (i == 0)
+            q.x = last.x - 0.01;
+        else if (i == 1)
+            q.x = last.x + 1.01;
+        else if (i == 2)
+            q.y = last.y - 0.01;
+        else
+            q.y = last.y + 1.01;
+        if (dot(a - q, n) <= 0.0 || opaqueTile(k, last + n))
+            continue;
+        if (!walkClipped(k, a, q))
+            return 1.0;
+    }
+    return 0.0;
+}
+
 // How much of the light reaches b in grid k (0 to 1). A pixel of an opaque tile (a wall's face): the bilinear mix of
 // what reaches the tile's 4 corners (as tg's corners light a wall), so faces have no wedges and change smoothly from
-// one wall to the next.
+// one wall to the next; with wallSides, what reaches its open sides.
 highp float seenIn(highp float k, highp vec2 a, highp vec2 b) {
     highp vec2 last = floor(b);
     if (!opaqueTile(k, last))
         return walkClipped(k, a, b) ? 0.0 : 1.0;
+    if (wallSides > 0.5)
+        return seenThroughSides(k, a, b, last);
     highp vec2 f = b - last;
     highp float sw = cornerSeen(k, a, last);
     highp float se = cornerSeen(k, a, last + vec2(1.0, 0.0));
@@ -216,5 +248,42 @@ highp float seenSoft(highp vec2 a, highp vec2 b, highp float skip) {
     s += seenAround(a, b, vec2(-softEdge, 0.0), walk, c);
     s += seenAround(a, b, vec2(0.0, softEdge), walk, c);
     s += seenAround(a, b, vec2(0.0, -softEdge), walk, c);
+    return s / 9.0;
+}
+
+// A point d from the light a; one in a wall gives no light when a is not in one (the walk leaves out its first tile)
+highp float seenFromPart(highp vec2 a, highp vec2 d, highp vec2 b, highp vec4 walk, bool clear) {
+    highp vec2 p = a + d;
+    return clear && inWall(p, walk) ? 0.0 : seenFrom(p, b, walk);
+}
+
+highp float nearArea(highp float k, highp float n, highp vec4 lin, highp vec2 tr, highp vec2 a, highp vec2 b) {
+    return occCount > n && nearWalls(k, gridAt(lin, tr, a), gridAt(lin, tr, b), 0.5 + softEdge * 1.5) ? 1.0 : 0.0;
+}
+
+// The light as a small square (the SS14 look, the vision shading): the share of 9 points of it (a 3 x 3 grid softEdge
+// tiles apart round a) whose lines reach b. Each line moves on with b, so a shadow's soft edge is straight where the
+// points round the pixel (seenSoft) stepped at each tile a point came into a wall. The 4 side points only where the
+// others differ (an edge).
+highp float seenArea(highp vec2 a, highp vec2 b) {
+    highp vec4 walk = vec4(nearArea(0.0, 0.5, lin0, tr0, a, b), nearArea(1.0, 1.5, lin1, tr1, a, b),
+        nearArea(2.0, 2.5, lin2, tr2, a, b), nearArea(3.0, 3.5, lin3, tr3, a, b));
+    if (dot(walk, vec4(1.0)) < 0.5)
+        return 1.0;
+    highp float c = seenFrom(a, b, walk);
+    if (softSamples < 0.5)
+        return c;
+    bool clear = !inWall(a, walk);
+    highp float s = c;
+    s += seenFromPart(a, vec2(softEdge, softEdge), b, walk, clear);
+    s += seenFromPart(a, vec2(-softEdge, softEdge), b, walk, clear);
+    s += seenFromPart(a, vec2(softEdge, -softEdge), b, walk, clear);
+    s += seenFromPart(a, vec2(-softEdge, -softEdge), b, walk, clear);
+    if (s < 0.001 || s > 4.999)
+        return s / 5.0;
+    s += seenFromPart(a, vec2(softEdge, 0.0), b, walk, clear);
+    s += seenFromPart(a, vec2(-softEdge, 0.0), b, walk, clear);
+    s += seenFromPart(a, vec2(0.0, softEdge), b, walk, clear);
+    s += seenFromPart(a, vec2(0.0, -softEdge), b, walk, clear);
     return s / 9.0;
 }

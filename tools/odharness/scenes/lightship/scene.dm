@@ -167,6 +167,34 @@ var/on_board = 1
 /mob/verb/nudge(dx as num, dy as num, da as num)
 	ship.place(ship.x + dx, ship.y + dy, ship.angle + da)
 
+// A wall column on the host at x 12, y 24 to 36, with an open gap at 12,29; a lamp at 13,27 beside it; the viewer at
+// 14,30 (1) - or all taken away (0). Light along a wall row and through a doorway, away from the ship.
+/turf/floor/wall
+	icon_state = "wall"
+	density = 1
+	opacity = 1
+
+var/obj/lamp/col_lamp
+
+/mob/verb/column(on as num)
+	for(var/y in 24 to 36)
+		var/turf/T = locate(12, y, 1)
+		if(on && y != 29)
+			new /turf/floor/wall(T)
+		else
+			new /turf/floor(T)
+	if(!col_lamp)
+		col_lamp = new(locate(13, 27, 1))
+	od_set_light(col_lamp, on ? 5 : 0, on ? 1 : 0, "#FFFFFF")
+	if(on)
+		loc = locate(14, 30, 1)
+	else
+		place_eye()
+
+// The column's lamp to host x, y
+/mob/verb/colamp(x as num, y as num)
+	col_lamp.loc = locate(x, y, 1)
+
 // A moving light (od_set_light Dynamic, walls stop it) carried by a mob on board at 21,20 (just inside the hole)
 /mob/carrier
 	invisibility = 101

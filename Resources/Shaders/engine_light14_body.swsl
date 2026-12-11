@@ -1,7 +1,8 @@
 // PERF-11 C, the SS14 look: one static light per pixel, added to (or taken from) the light the layers left black. tg's
 // falloff at the pixel's own place (1 - sqrt(d^2 + height) / range, times power; a cone fades 30 degrees past its edge),
-// times the share of points round the pixel that lines from the light reach past the walls of every grid, each in its
-// own frame (engine_walls.swsl): soft shadows that follow turned and moving ships. Same sources as the tg look.
+// times the share of points of the light (a small square) whose lines reach the pixel past the walls of every grid,
+// each in its own frame (engine_walls.swsl seenArea): soft shadows that follow turned and moving ships. A wall takes the
+// light of its open sides. Same sources as the tg look.
 light_mode unshaded;
 
 uniform highp vec2 center; // the light, view tiles
@@ -29,7 +30,7 @@ void fragment() {
     }
     if (f <= 0.0)
         discard;
-    highp float seen = seenSoft(center, p, -1.0);
+    highp float seen = seenArea(center, p);
     if (seen <= 0.0)
         discard;
     COLOR = vec4(lightColor.rgb * f * seen, 1.0);
