@@ -158,6 +158,30 @@ var/list/held = list()
 /mob/verb/leave()
 	loc = locate(23, 15, 1)
 
+// SHUTTLE-11: a parallax-like screen holder (OD_MAP_TURN) with a star in its vis_contents, 3 tiles east of the view
+// centre. In Ship up on a turned ship it turns about the view centre with the world; in World up it does not.
+/obj/starhome
+	screen_loc = "CENTER,CENTER"
+	plane = 30
+	mouse_opacity = 0
+/obj/star
+	icon = 'star.dmi'
+	icon_state = "star"
+	pixel_x = 96
+	plane = 30
+	mouse_opacity = 0
+
+/mob/verb/stars(on as num)
+	var/static/obj/starhome/home
+	if(!home)
+		home = new
+		home.appearance_flags |= OD_MAP_TURN
+		home.vis_contents += new /obj/star
+	if(on)
+		client.screen |= home
+	else
+		client.screen -= home
+
 /mob/verb/board()
 	loc = locate(23, 22, ship.ship_z)
 

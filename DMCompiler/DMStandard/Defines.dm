@@ -139,6 +139,9 @@
 #define PIXEL_SCALE 	(1<<9)
 #define PASS_MOUSE 		(1<<10)
 #define TILE_MOVER		(1<<11)
+// OpenDream only: a screen object turns about the map's centre as the world map turns on the screen (on board a
+// turned shuttle in the Ship up camera): space parallax (SHUTTLE-11). BYOND drops the bit.
+#define OD_MAP_TURN		(1<<15)
 
 //Undocumented matrix defines (see https://www.byond.com/forum/post/1881375)
 #define MATRIX_COPY 0

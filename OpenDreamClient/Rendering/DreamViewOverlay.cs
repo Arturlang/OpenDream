@@ -3139,6 +3139,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 int firstSprite = _spriteContainer.Count;
                 int tValue = 0;
                 ProcessIconComponents(sprite.Icon, position, uid, true, ref tValue, _spriteContainer, seeVis);
+                if (sprite.Icon.Appearance is { } turnLook && (turnLook.AppearanceFlags & AppearanceFlags.OdMapTurn) != 0)
+                    TurnWithMap(firstSprite, viewOffset);
 
                 if (repeat.X > 1 || repeat.Y > 1) {
                     // Overlays and underlays land in here too, and each tiles alongside
@@ -3176,6 +3178,26 @@ internal sealed partial class DreamViewOverlay : Overlay {
             if (mapControlId == null)
                 CountScreenLoss(planeMastersNow.Count, screenObjects, totalScreenObjects, pending, nullSpriteOrLocation,
                     invisibleObjects, wrongMapControl, seeVis);
+        }
+    }
+
+    /// <summary>
+    /// SHUTTLE-11: a screen object with OD_MAP_TURN (space parallax) turns about the view's centre as the world map is
+    /// turned on the screen (on board a turned ship in Ship up camera; not in World up, not off a ship). Drawn the
+    /// same frame as the map, so it never lags the world's turn.
+    /// </summary>
+    private void TurnWithMap(int firstSprite, Vector2 viewOffset) {
+        var toScreen = _cameraTurned ? _viewFromWorld * _camera : _viewFromWorld;
+        var angle = MathF.Atan2(toScreen.M12, toScreen.M11);
+        TestProbeHook.LastMapTurn = angle * 180 / MathF.PI;
+        if (MathF.Abs(angle) < 1e-5f)
+            return;
+
+        var centre = viewOffset + new Vector2(_interfaceManager.View.Width, _interfaceManager.View.Height) / 2;
+        var turn = Matrix3x2.CreateTranslation(-centre) * Matrix3x2.CreateRotation(angle) * Matrix3x2.CreateTranslation(centre);
+        for (var i = firstSprite; i < _spriteContainer.Count; i++) {
+            var sprite = _spriteContainer[i];
+            sprite.GridToView = sprite.GridToView is { } own ? own * turn : turn;
         }
     }
 

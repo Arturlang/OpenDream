@@ -354,8 +354,8 @@ public sealed partial class AtomManager {
                 appearance.BlendMode = (BlendMode)ClampedWhole(value, 0, 255);
                 break;
             case "appearance_flags":
-                // 0 to 65535, then only the 12 flag bits
-                appearance.AppearanceFlags = (AppearanceFlags)(ClampedWhole(value, 0, 65535) & 4095);
+                // 0 to 65535, then only the 12 flag bits and OpenDream's OD_MAP_TURN
+                appearance.AppearanceFlags = (AppearanceFlags)(ClampedWhole(value, 0, 65535) & (4095 | (int)AppearanceFlags.OdMapTurn));
                 break;
             case "alpha":
                 value.TryGetValueAsFloat(out float floatAlpha);

@@ -329,14 +329,56 @@ def world_up(case, p):
     return fails
 
 
+STAR = (0xFF, 0x20, 0x40)
+
+
+def stars(case, p):
+    """SHUTTLE-11: a screen holder with OD_MAP_TURN (as /tg/'s parallax home), a star 96 px east of the view centre in
+    its vis_contents. On board in Ship up it turns about the view centre with the world map (ship at a: the world is
+    turned -a on the screen); in World up it does not turn; off the ship it does not turn."""
+    fails = []
+    p.command("lag 0 1")
+    p.command("stop")
+    p.command("board")
+    p.command("stars 1")
+    for mode, a in (("ship", 0), ("ship", 90), ("ship", 180), ("ship", 33), ("world", 33), ("world", 180)):
+        p.command(f"camera {mode}")
+        p.command(f"pose 25.3 20.2 {a}")
+        if mode == "world":
+            wait_winget(p, "opendream_shuttlecam_world", "is-checked")
+        time.sleep(0.4)  # The placed pose reaches the client; nothing to wait on in the frame
+        frame, f = last_frame(p)
+        mob, star = centre(frame, C["mob"]), centre(frame, STAR, 30)
+        turn = -a if mode == "ship" else 0
+        r = rot(turn, (96, 0))
+        want = (mob[0] + r[0], mob[1] - r[1]) if mob else None
+        print(f"  {case}: stars {mode} up at {a} deg: star at {star}, want {want}")
+        if star is None or want is None or math.hypot(star[0] - want[0], star[1] - want[1]) > 3:
+            (OUT / f"stars_{mode}_{a}.png").write_bytes(f.read_bytes())
+            fails.append(f"{case}: stars ({mode} up, {a} deg): the OD_MAP_TURN star at {star}, want {want}")
+    p.command("camera ship")
+    p.command("leave")
+    p.command("pose 25.3 20.2 90")
+    time.sleep(0.4)
+    frame, _ = last_frame(p)
+    mob, star = centre(frame, C["mob"]), centre(frame, STAR, 30)
+    if not mob or not star or math.hypot(star[0] - mob[0] - 96, star[1] - mob[1]) > 3:
+        fails.append(f"{case}: stars off the ship (ship at 90): star at {star}, player at {mob}, want 96 px east of it")
+    p.command("stars 0")
+    p.command("board")
+    return fails
+
+
 def run_shuttlecam(case, golden, odh, Probe, ProbeError):
     p = Probe("odprobe", timeout=10)
     odh("scene", "shuttlefly", 624, 647, "--od-only", "--wait", 0, "--cvar", p.cvar)
     fails = []
     try:
         p.wait_ready()
-        fails += films(case, p)
-        fails += world_up(case, p)
+        if os.environ.get("SHUTTLECAM_ONLY") != "stars":
+            fails += films(case, p)
+            fails += world_up(case, p)
+        fails += stars(case, p)
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
