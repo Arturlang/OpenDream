@@ -1,0 +1,3 @@
+wall 0	behind 0 in wall 0 under hull 0 pushed 1
+wall 30	behind 0 in wall 0 under hull 0 pushed 1
+wall 45	behind 0 in wall 0 under hull 0 pushed 1
