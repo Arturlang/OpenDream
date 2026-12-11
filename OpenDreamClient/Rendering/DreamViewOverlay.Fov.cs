@@ -64,7 +64,7 @@ internal sealed partial class DreamViewOverlay {
 
     private void DrawFov(DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset) {
         _fovShader ??= _protoManager.Index<ShaderPrototype>("engine_fov").InstanceUnique();
-        SetDynamicWalls(_fovShader);
+        SetDynamicWalls(_fovShader, sides: true);
         _fovShader.SetParameter("softSamples", _configManager.GetCVar(OpenDreamCVars.EngineLightSoftEdge) ? 1f : 0f);
         _fovShader.SetParameter("eye", _fovEye);
         _fovShader.SetParameter("area", new Vector4(_fovArea.Left, _fovArea.Bottom, _fovArea.Width, _fovArea.Height));

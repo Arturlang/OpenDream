@@ -8978,6 +8978,7 @@ CASES["driftfilm"] = lambda case, golden: drift_cases.run_driftfilm(case, golden
 CASES["lightseam"] = lambda case, golden: light_cases.run_lightseam(case, golden, odh, Probe, ProbeError)
 CASES["lightdock"] = lambda case, golden: light_cases.run_lightdock(case, golden, odh, Probe, ProbeError)
 CASES["lightlook"] = lambda case, golden: light_cases.run_lightlook(case, golden, odh, Probe, ProbeError)
+CASES["lightwalls"] = lambda case, golden: light_cases.run_lightwalls(case, golden, odh, Probe, ProbeError)
 CASES["driftship"] = lambda case, golden: drift_cases.run_driftship(case, golden, odh, Probe, ProbeError)
 
 

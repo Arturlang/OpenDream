@@ -696,6 +696,124 @@ def run_lightlook(case, golden, odh, Probe, ProbeError):
     return fails
 
 
+WALLS_OUT = Path(__file__).resolve().parent.parent / "out" / "lightwalls"
+WALL_SIDE_SHARE = 0.75   # a lit wall's far quarter against its near quarter, at least
+
+
+def wall_quarters(img, x, y):
+    """Mean of the west and east quarter (inner rows) of host tile (x, y) in a frame of the 11-tile view round 14,30"""
+    h, w = img.shape[:2]
+    t = min(w, h) / 11
+    x0 = w / 2 + (x - 14 - 0.5) * t
+    y0 = h / 2 - (y - 30 + 0.5) * t
+    q = t / 4
+    g = img.astype(np.float64).max(axis=2)
+    rows = slice(int(y0 + q), int(y0 + 3 * q))
+    west = float(g[rows, int(x0 + 2):int(x0 + q)].mean())
+    east = float(g[rows, int(x0 + 3 * q):int(x0 + t - 2)].mean())
+    return west, east
+
+
+def run_lightwalls(case, golden, odh, Probe, ProbeError):
+    """The SS14 look and the SS14 vision shading on walls, scenes/lightship verb column: a host wall column at x 12
+    (gap at 12,29), a lamp at 13,27 east of it, the light alone (lightonly). A wall tile the lamp lights (tg look: its
+    whole square) is lit through its square in the SS14 look: its west quarter at least WALL_SIDE_SHARE of its east
+    quarter (the side the lamp is on). Before: the lines to the far corners passed the walls beside it in the column,
+    and the west half was dark (streaks down a lit wall row)."""
+    WALLS_OUT.mkdir(parents=True, exist_ok=True)
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "lightship", 420, 440, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails, lines = [], []
+    try:
+        p.wait_ready()
+        verify_start(p)
+        p.set_cvar("opendream.engine_light_grids", "true")
+        p.set_cvar("opendream.engine_lighting", "true")
+        p.command("lightonly 1")
+        p.command("lamps 0 0 0")
+        p.command("column 1")
+        shots = {}
+        for look in ("0", "1"):
+            p.set_cvar("opendream.light_look", look)
+            time.sleep(0.3)
+            img = settled(p)
+            shots[look] = img
+            if img is not None:
+                Image.fromarray(img.astype(np.uint8)).save(WALLS_OUT / f"column_look{look}.png")
+        tg, ss = shots.get("0"), shots.get("1")
+        if tg is None or ss is None:
+            fails.append(f"{case}: no frame")
+        else:
+            for y in (25, 26, 28, 30, 31):
+                tw, te = wall_quarters(tg, 12, y)
+                sw, se = wall_quarters(ss, 12, y)
+                line = f"wall 12,{y}: west / east quarter tg look {tw:.0f} / {te:.0f}, SS14 look {sw:.0f} / {se:.0f}"
+                lines.append(line)
+                print(f"  {case}: {line}")
+                if te > 20 and se > 20 and sw < WALL_SIDE_SHARE * se:
+                    fails.append(f"{case}: the SS14 look leaves a lit wall's far side dark: {line}")
+        # Through the gap: the lamp at 14,29, the wedge of light on the floor west of the column (all drawn: xray)
+        p.command("xray 1")
+        p.command("colamp 14 29")
+        p.set_cvar("opendream.light_look", "1")
+        time.sleep(0.3)
+        img = settled(p)
+        if img is None:
+            fails.append(f"{case}: gap: no frame")
+        else:
+            Image.fromarray(img.astype(np.uint8)).save(WALLS_OUT / "gap_look1.png")
+            # The edge at a quarter, half and three quarters of the light: each a straight line, no step
+            for name, y0, y1, top in (("upper", 29.2, 30.5, True), ("lower", 27.5, 28.8, False)):
+                for level in (0.25, 0.5, 0.75):
+                    rms, n, jump = wedge_edge(img, 9.2, 11.3, y0, y1, top, level)
+                    line = (f"gap wedge {name} edge at {level:.0%} over x 9.2-11.3: {n} columns, off a straight line "
+                            f"{rms:.2f} px rms, largest step {jump} px")
+                    lines.append(line)
+                    print(f"  {case}: {line}")
+                    if n < 20 or rms > EDGE_RMS_MAX or jump > EDGE_STEP_MAX:
+                        fails.append(f"{case}: the shadow edge past the gap is not a straight line: {line}")
+        p.command("xray 0")
+        p.set_cvar("opendream.light_look", "0")
+        p.command("colamp 13 27")
+        p.command("column 0")
+        p.command("lightonly 0")
+        verify_end(p, case, fails, lines)
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    (WALLS_OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
+    return fails
+
+
+EDGE_RMS_MAX = 1.0  # px
+EDGE_STEP_MAX = 3   # px from one pixel column to the next
+
+
+def wedge_edge(img, x0, x1, y0, y1, top, level=0.5):
+    """The light's edge in host tiles x0-x1, y0-y1 (11-tile view round 14,30): per pixel column the first row from the
+    dark side whose level is half the band's brightest; the RMS distance of those rows from the line fitted through
+    them (px), and the columns used"""
+    h, w = img.shape[:2]
+    t = min(w, h) / 11
+    c0, c1 = int(w / 2 + (x0 - 14) * t), int(w / 2 + (x1 - 14) * t)
+    r0, r1 = int(h / 2 - (y1 - 30) * t), int(h / 2 - (y0 - 30) * t)
+    g = img.astype(np.float64).max(axis=2)[r0:r1, c0:c1]
+    xs, ys = [], []
+    for c in range(g.shape[1]):
+        col = g[:, c] if top else g[::-1, c]
+        peak = col.max()
+        if peak < 30:
+            continue
+        hit = np.nonzero(col >= peak * level)[0]
+        if len(hit):
+            xs.append(c)
+            ys.append(hit[0])
+    if len(xs) < 3:
+        return 0.0, len(xs), 0
+    a, b = np.polyfit(xs, ys, 1)
+    r = np.array(ys) - (a * np.array(xs) + b)
+    return float(np.sqrt((r ** 2).mean())), len(xs), int(np.abs(np.diff(ys)).max())
+
+
 DYN_OUT = Path(__file__).resolve().parent.parent / "out" / "dynlight"
 FILMS = Path(r"E:\ToolData\AI-tools\opendream\enginelight\out")
 
