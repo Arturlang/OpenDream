@@ -11,8 +11,9 @@ namespace OpenDreamClient.Rendering;
 //   - Else made again (ProcessIconComponents) and kept.
 // A turf in vis_contents (multi-z open space) is in the tree with the icon drawn there now, its place, and each
 // movable on it that is seen with its place on the turf: a move, a new or a deleted movable there makes the list again.
-// Never kept: a flick, particles, client images (of the entity or a vis_contents item or a movable on such a turf), a
-// drawn render target (no "*": its owner is noted while the sprites are made). cvar opendream.sprite_cache.
+// Never kept: a flick, particles, client images (of the entity or a vis_contents item or a movable on such a turf).
+// A drawn render target (no "*") is kept with its placeholder; its owner is noted again each frame (ShareDrawnTarget).
+// cvar opendream.sprite_cache.
 internal sealed partial class DreamViewOverlay {
     private sealed class KeptSprites {
         public readonly List<RendererMetaData> Items = new();
@@ -29,6 +30,9 @@ internal sealed partial class DreamViewOverlay {
         public int Misses;
         /// <summary>Turfs in vis_contents it draws (the probe counts them as drawn each frame)</summary>
         public long VisTurfs;
+        /// <summary>Drawn render targets (no "*"): the sprite, its placeholder (Member -1: an item, else a member of
+        /// the item's group) and the target's name</summary>
+        public readonly List<(int Item, int Member, int PItem, int PMember, string Name)> DrawnTargets = new();
         private readonly List<RendererMetaData> _spare = new();
         private readonly List<List<RendererMetaData>> _spareGroups = new();
 
@@ -62,6 +66,7 @@ internal sealed partial class DreamViewOverlay {
 
             Items.Clear();
             Records.Clear();
+            DrawnTargets.Clear();
         }
     }
 
@@ -91,6 +96,9 @@ internal sealed partial class DreamViewOverlay {
 
     /// <summary>Looks found changed in kept trees, those of the tree's root, and the sprites made again (test probe)</summary>
     public static long ChangedLooks, ChangedRoots, RefreshedSprites, RefreshTicks;
+
+    /// <summary>Drawn render targets given by kept lists, noted again (test probe)</summary>
+    public static long KeptDrawnTargets;
 
     /// <summary>Entities not kept, since start: client images, particles, vis_contents, render target,
     /// a flick or particles found in the made sprites (test probe)</summary>
@@ -126,13 +134,6 @@ internal sealed partial class DreamViewOverlay {
         tree.Add((icon, look, icon.Underlays.Count, icon.Overlays.Count));
         if (look == null)
             return true;
-
-        // A drawn render target (no "*") registers its owner while the sprites are made (ShareDrawnTarget): not kept.
-        // A "*" target and render sources are only read when drawn.
-        if (look.RenderTarget is { Length: > 0 } target && target[0] != '*') {
-            SpriteCacheSkips[3]++;
-            return false;
-        }
 
         foreach (var underlay in icon.Underlays) {
             if (!ReadTree(underlay, tree, seeVis, depth))
@@ -355,8 +356,55 @@ internal sealed partial class DreamViewOverlay {
             _spriteContainer.Add(copy);
         }
 
+        // Each drawn render target's owner is noted again, with its own name (a copy can have been renamed)
+        foreach (var (itemIndex, member, pItem, pMember, name) in kept.DrawnTargets) {
+            var first = _spriteContainer.Count - kept.Items.Count;
+            var drawn = Slot(first, itemIndex, member);
+            var placeholder = Slot(first, pItem, pMember);
+            drawn.RenderTarget = name;
+            placeholder.RenderSource = name;
+            ShareDrawnTarget(drawn, placeholder);
+            KeptDrawnTargets++;
+        }
+
         _sortIndex += kept.SortSpan;
         VisTurfsDrawn += kept.VisTurfs;
+        return true;
+    }
+
+    private RendererMetaData Slot(int first, int item, int member) =>
+        member < 0 ? _spriteContainer[first + item] : _spriteContainer[first + item].KeepTogetherGroup![member];
+
+    private static bool IsDrawnTarget(RendererMetaData item) =>
+        !string.IsNullOrEmpty(item.RenderTarget) && item.RenderTarget[0] != '*' && !item.IsPlaneMaster;
+
+    /// <summary>The drawn render targets of the kept items and their placeholders; false: a placeholder not found</summary>
+    private static bool FindDrawnTargets(KeptSprites kept) {
+        for (var i = 0; i < kept.Items.Count; i++) {
+            for (var m = -1; m < (kept.Items[i].KeepTogetherGroup?.Count ?? 0); m++) {
+                var drawn = m < 0 ? kept.Items[i] : kept.Items[i].KeepTogetherGroup![m];
+                if (!IsDrawnTarget(drawn))
+                    continue;
+                if (drawn.MainIcon?.Appearance?.RenderTarget is not { Length: > 0 } name)
+                    return false;
+
+                var found = false;
+                for (var j = 0; !found && j < kept.Items.Count; j++) {
+                    for (var n = -1; !found && n < (kept.Items[j].KeepTogetherGroup?.Count ?? 0); n++) {
+                        var p = n < 0 ? kept.Items[j] : kept.Items[j].KeepTogetherGroup![n];
+                        if (ReferenceEquals(p, drawn) || !p.NoFilters || p.RenderSource != drawn.RenderTarget ||
+                            !ReferenceEquals(p.MainIcon, drawn.MainIcon))
+                            continue;
+                        kept.DrawnTargets.Add((i, m, j, n, name));
+                        found = true;
+                    }
+                }
+
+                if (!found)
+                    return false;
+            }
+        }
+
         return true;
     }
 
@@ -445,6 +493,13 @@ internal sealed partial class DreamViewOverlay {
             }
 
             kept.Items.Add(copy);
+        }
+
+        if (!FindDrawnTargets(kept)) {
+            SpriteCacheSkips[3]++;
+            kept.Clear();
+            _keptSprites.Remove(uid);
+            return;
         }
 
         // Values can be made again when each kept sprite is a main sprite noted with its parent (no render target
@@ -542,14 +597,19 @@ internal sealed partial class DreamViewOverlay {
         if (!a.AlphaToApply.Equals(b.AlphaToApply)) return $"alpha {a.AlphaToApply} {b.AlphaToApply}";
         if (a.TransformToApply != b.TransformToApply) return "transform";
         if (a.BlendMode != b.BlendMode || a.AppearanceFlags != b.AppearanceFlags || a.MouseOpacity != b.MouseOpacity) return "flags";
-        if (a.RenderTarget != b.RenderTarget || a.RenderSource != b.RenderSource) return "render target/source";
+        // A drawn target's copy (ShareDrawnTarget): the made sprite, noted after the kept one, has its own name
+        if (OwnName(a.RenderTarget) != OwnName(b.RenderTarget) || OwnName(a.RenderSource) != OwnName(b.RenderSource))
+            return "render target/source";
         if (a.IsScreen != b.IsScreen || a.IsBackgroundLayer != b.IsBackgroundLayer || a.ClickUid != b.ClickUid ||
             a.Uid != b.Uid || a.NetId != b.NetId) return "ids";
         if (a.Maptext != b.Maptext || a.NoFilters != b.NoFilters || a.RepeatX != b.RepeatX || a.RepeatY != b.RepeatY) return "other";
         return null;
     }
 
-    private static bool Keepable(RendererMetaData item) =>
-        item.Flick == null && item.Particles == null &&
-        (string.IsNullOrEmpty(item.RenderTarget) || item.RenderTarget[0] == '*');
+    private static string? OwnName(string? name) {
+        var at = name?.IndexOf('\u0001') ?? -1;
+        return at >= 0 ? name![..at] : name;
+    }
+
+    private static bool Keepable(RendererMetaData item) => item.Flick == null && item.Particles == null;
 }
