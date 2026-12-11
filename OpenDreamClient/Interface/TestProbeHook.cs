@@ -803,6 +803,27 @@ internal static class TestProbeHook {
                         });
                         break;
                     }
+                    case "mapsplit": {
+                        // mapsplit on|off|get: map draw ms by part since "on", and engine batch submit ms in each
+                        if (parts.Length > 2 && parts[2] != "get") {
+                            DreamViewOverlay.SplitOn = parts[2] == "on";
+                            DreamViewOverlay.SplitReset();
+                        }
+
+                        var ms = new Dictionary<string, object?>();
+                        var submit = new Dictionary<string, object?>();
+                        var freq = System.Diagnostics.Stopwatch.Frequency / 1000.0;
+                        for (var i = 0; i < DreamViewOverlay.SplitNames.Length; i++) {
+                            ms[DreamViewOverlay.SplitNames[i]] = DreamViewOverlay.SplitTicks[i] / freq;
+                            submit[DreamViewOverlay.SplitNames[i]] = DreamViewOverlay.SplitSubmit[i] / freq;
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["on"] = DreamViewOverlay.SplitOn, ["ms"] = ms, ["submit_ms"] = submit,
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered, ["frames_held"] = DreamViewOverlay.FramesHeld
+                        });
+                        break;
+                    }
                     case "texkinds": {
                         // texkinds on|off|get: drawn sprites by texture kind, and changes of texture to each kind
                         if (parts.Length > 2 && parts[2] != "get") {
