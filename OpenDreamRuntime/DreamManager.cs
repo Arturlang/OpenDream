@@ -312,9 +312,10 @@ public sealed partial class DreamManager {
             _stallSampler.Start(_gameTiming.TickPeriod);
             if (IoCManager.Instance?.TryResolveType<IBaseServer>(out var server) == true &&
                 IoCManager.Instance.TryResolveType<Robust.Shared.Network.IServerNetManager>(out var net)) {
-                var appearances = _entityManager.EntitySysManager.GetEntitySystem<ServerAppearanceSystem>();
+                // Not in the unit test world
+                _entityManager.EntitySysManager.TryGetEntitySystem<ServerAppearanceSystem>(out var appearances);
                 StallLog = new StallLog(_config, _playerManager, _entityManager, net, _stallSampler, _tickLog.LastParts,
-                    () => appearances.RegisteredCount);
+                    () => appearances?.RegisteredCount ?? -1);
                 server.TickTimes = StallLog.OnTick;
                 server.SlowTickDetail = StallLog.TakeSummary;
                 GcEventLog.Start(_config, StallLog);
