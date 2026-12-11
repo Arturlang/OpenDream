@@ -102,7 +102,15 @@
 	icon_state = "bystander"
 	layer = 4
 
-var/datum/od_grid/ship
+// SHUTTLE-17: with autohold on, the walker takes hold of the moving hull it is next to (as a game does in space)
+/datum/od_grid/walk
+	var/autohold = 0
+
+/datum/od_grid/walk/near_hull(mob/M, speed)
+	if(autohold && M == walker)
+		world.log << "near_hull [M.x],[M.y] [attach(M)]"
+
+var/datum/od_grid/walk/ship
 var/obj/airlock/airlock
 var/mob/walker/walker
 var/mob/bystander/bystander
@@ -126,7 +134,7 @@ var/mob/bystander/bystander
 	new /turf/ship(locate(26, 20, 1))
 	airlock = new(locate(26, 20, 1))
 	new /turf/ship/nose(locate(23, 23, 1))
-	ship = new /datum/od_grid(locate(20, 17, 1), locate(26, 23, 1))
+	ship = new /datum/od_grid/walk(locate(20, 17, 1), locate(26, 23, 1))
 	ship.max_speed = 8
 	ship.undock()
 	ship.place(19, 20, 0)
@@ -197,6 +205,12 @@ var/mob/bystander/bystander
 
 /mob/verb/detach()
 	world.log << "detach [hascall(ship, "detach") ? call(ship, "detach")(src) : 0]"
+
+/mob/verb/autohold(on as num)
+	ship.autohold = on
+
+/mob/verb/held()
+	world.log << "held [(src in ship.attached) ? 1 : 0] [x] [y] [z]"
 
 /mob/verb/bystander(x as num, y as num)
 	bystander.loc = locate(x, y, 1)

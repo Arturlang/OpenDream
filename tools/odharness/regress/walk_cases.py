@@ -400,6 +400,44 @@ def run_shuttlewalk(case, golden, odh, Probe, ProbeError):
         p.command("vel 0 0")
         if not got or got[0] != "0":
             fails.append(f"{case}: attach at 4 tiles/s: {got}, want refused")
+
+        # SHUTTLE-17: no verb. Beside the east side of a drifting ship (0.3 t/s along its own +y) the walker takes
+        # hold by near_hull (the scene's game rule), is carried, crawls along the side (it keeps hold), and lets go
+        # when it steps away from the hull.
+        for a in (0, 33, 180):
+            c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+            p.command(f"pose 30 30 {a}")
+            p.command(f"put {round(30 + 4 * c - s)} {round(30 + 4 * s + c)} 1")  # Ship 27,21: next to the east wall
+            where(p)
+            p.command("autohold 1")
+            mark = len(fly_log(0))
+            p.command(f"vel {-0.3 * s:.3f} {0.3 * c:.3f}")
+            took = wait_log("near_hull", mark, 3)
+            time.sleep(1)  # Carried a few steps (nothing to wait on but time)
+            mark = len(fly_log(0))
+            p.command("held")
+            h1 = wait_log("held", mark, 3)
+            along = (4, 5, 1, 9, 8, 10, 2, 6)[round((a + 90) / 45) % 8]  # The ship's +y, as a world dir
+            away = (4, 5, 1, 9, 8, 10, 2, 6)[round(a / 45) % 8]  # The ship's +x
+            go(p, along)
+            mark = len(fly_log(0))
+            p.command("held")
+            h2 = wait_log("held", mark, 3)
+            go(p, away)
+            go(p, away)
+            mark = len(fly_log(0))
+            p.command("held")
+            h3 = wait_log("held", mark, 3)
+            p.command("autohold 0")
+            p.command("vel 0 0")
+            print(f"  {case}: auto hold at {a} deg: took {took}, held {h1}, after a step along {h2}, after steps away {h3}")
+            if not took or took[1] != "1" or not h1 or h1[0] != "1":
+                fails.append(f"{case}: auto hold at {a} deg: not taken next to the drifting hull ({took}, {h1})")
+            elif not h2 or h2[0] != "1":
+                fails.append(f"{case}: auto hold at {a} deg: let go after a step along the hull ({h2})")
+            elif not h3 or h3[0] != "0":
+                fails.append(f"{case}: auto hold at {a} deg: still held after stepping away ({h3})")
+        p.command("detach")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
