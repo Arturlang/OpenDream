@@ -68,6 +68,50 @@ internal partial class DreamViewOverlay {
         EdgeGapMaxPx = MathF.Max(EdgeGapMaxPx, gap);
     }
 
+    // PERF-16: the tiles of sight were new objects each time sight was worked out (each frame the view moves: 51 KB
+    // a frame in scenes/animcache walking, 9-13 % of a /tg/ crowd's garbage). Now two arrays in turns, and the tiles
+    // of the one not in use go back to a pool.
+    // One spare array of each size: the glide pad makes the array a tile wider and back while the eye walks
+    private readonly Dictionary<(int, int), ViewAlgorithm.Tile?[,]> _spareTileArrays = new();
+    private readonly Stack<ViewAlgorithm.Tile> _tilePool = new();
+
+    /// <summary>An array no longer in use: its tiles go back to the pool, it waits for its size</summary>
+    private void SpareTileArray(ViewAlgorithm.Tile?[,] array) {
+        foreach (var tile in array) {
+            if (tile != null)
+                _tilePool.Push(tile);
+        }
+
+        Array.Clear(array);
+        if (_spareTileArrays.Count > 8)
+            _spareTileArrays.Clear();
+        _spareTileArrays[(array.GetLength(0), array.GetLength(1))] = array;
+    }
+
+    /// <summary>The spare array of the size (cleared), else a new one</summary>
+    private ViewAlgorithm.Tile?[,] TakeTileArray(int width, int height) {
+        if (_spareTileArrays.Remove((width, height), out var spare))
+            return spare;
+
+        return new ViewAlgorithm.Tile[width, height];
+    }
+
+    private ViewAlgorithm.Tile RentTile() {
+        if (!_tilePool.TryPop(out var tile))
+            return new ViewAlgorithm.Tile();
+
+        tile.Opaque = false;
+        tile.Luminosity = 0;
+        tile.InfraredLuminosity = 0;
+        tile.NoTile = false;
+        tile.DeltaX = 0;
+        tile.DeltaY = 0;
+        tile.Vis = 0;
+        tile.Vis2 = 0;
+        tile.Visibility = 0;
+        return tile;
+    }
+
     public void DirtyTileVisibility() {
         _tileInfoDirty = true;
     }
@@ -121,7 +165,9 @@ internal partial class DreamViewOverlay {
         if (_tileInfo == null || _tileInfo.GetLength(0) != width || _tileInfo.GetLength(1) != height) {
             // _tileInfo hasn't been created yet, or the view range or camera pan changed,
             // so create a new array. Leave a 1 tile buffer on each side.
-            _tileInfo = new ViewAlgorithm.Tile[width, height];
+            if (_tileInfo != null)
+                SpareTileArray(_tileInfo);
+            _tileInfo = TakeTileArray(width, height);
             _tileInfoDirty = true;
         }
 
@@ -134,7 +180,7 @@ internal partial class DreamViewOverlay {
             return _tileInfo;
 
         var oldTileInfo = _tileInfo;
-        var newTileInfo = new ViewAlgorithm.Tile[width, height];
+        var newTileInfo = TakeTileArray(width, height);
         var populatedTiles = 0;
 
         var eyeWorldPos = _mapSystem.GridTileToWorld(gridUid, grid, eyeTile.GridIndices);
@@ -156,20 +202,20 @@ internal partial class DreamViewOverlay {
             if (xIndex < 0 || yIndex < 0 || xIndex >= newTileInfo.GetLength(0) || yIndex >= newTileInfo.GetLength(1))
                 continue;
 
-            var tile = new ViewAlgorithm.Tile {
-                Opaque = appearance.Opacity,
-                Luminosity = 0,
-                DeltaX = delta.X,
-                DeltaY = delta.Y
-            };
+            var tile = RentTile();
+            tile.Opaque = appearance.Opacity;
+            tile.DeltaX = delta.X;
+            tile.DeltaY = delta.Y;
 
             newTileInfo[xIndex, yIndex] = tile;
             populatedTiles++;
         }
 
         var centerTile = newTileInfo[_tileInfoEyeIndex.X, _tileInfoEyeIndex.Y];
-        if ((populatedTiles == 0 || centerTile == null) && oldTileInfo != null)
+        if ((populatedTiles == 0 || centerTile == null) && oldTileInfo != null) {
+            SpareTileArray(newTileInfo);
             return oldTileInfo;
+        }
 
         // Apply entities' opacity
         ProbeOpaqueEntities.Clear();
@@ -207,11 +253,11 @@ internal partial class DreamViewOverlay {
                 for (var y = 0; y < height; y++) {
                     if (newTileInfo[x, y] != null)
                         continue;
-                    newTileInfo[x, y] = new ViewAlgorithm.Tile {
-                        NoTile = true,
-                        DeltaX = x - _tileInfoEyeIndex.X,
-                        DeltaY = y - _tileInfoEyeIndex.Y
-                    };
+                    var noTile = RentTile();
+                    noTile.NoTile = true;
+                    noTile.DeltaX = x - _tileInfoEyeIndex.X;
+                    noTile.DeltaY = y - _tileInfoEyeIndex.Y;
+                    newTileInfo[x, y] = noTile;
                 }
             }
 
@@ -229,6 +275,8 @@ internal partial class DreamViewOverlay {
         ViewAlgorithm.CalculateVisibility(newTileInfo);
 
         _tileInfo = newTileInfo;
+        if (oldTileInfo != null && oldTileInfo != newTileInfo)
+            SpareTileArray(oldTileInfo);
         _tileInfoFilled = fillEmpty;
         _tileInfoDirty = false;
         return _tileInfo;

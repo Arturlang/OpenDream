@@ -961,14 +961,16 @@ internal static partial class TestProbeHook {
 
                         var ms = new Dictionary<string, object?>();
                         var submit = new Dictionary<string, object?>();
+                        var alloc = new Dictionary<string, object?>();
                         var freq = System.Diagnostics.Stopwatch.Frequency / 1000.0;
                         for (var i = 0; i < DreamViewOverlay.SplitNames.Length; i++) {
                             ms[DreamViewOverlay.SplitNames[i]] = DreamViewOverlay.SplitTicks[i] / freq;
                             submit[DreamViewOverlay.SplitNames[i]] = DreamViewOverlay.SplitSubmit[i] / freq;
+                            alloc[DreamViewOverlay.SplitNames[i]] = DreamViewOverlay.SplitAlloc[i];
                         }
 
                         Write(resources, root, id, new() {
-                            ["on"] = DreamViewOverlay.SplitOn, ["ms"] = ms, ["submit_ms"] = submit,
+                            ["on"] = DreamViewOverlay.SplitOn, ["ms"] = ms, ["submit_ms"] = submit, ["alloc_bytes"] = alloc,
                             ["frames_rendered"] = DreamViewOverlay.FramesRendered, ["frames_held"] = DreamViewOverlay.FramesHeld
                         });
                         break;

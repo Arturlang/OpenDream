@@ -367,3 +367,48 @@ def run_idlebrowser(case, golden, odh, Probe, ProbeError):
     if again.get("hiddenbrowser", 99) > 12:
         fails.append(f"{case}: hidden again, the browser paints {again.get('hiddenbrowser')} a second, want 12 or less")
     return fails
+
+
+# PERF-16 part 4: bytes the main thread may allocate a frame in each part of the map draw (probe mapsplit
+# alloc_bytes, per frame drawn or held). Before the cuts: busycrowd walking tiles 13681.
+GARBAGE_LIMITS = {
+    "busycrowd walk": {"tiles": 2000},
+}
+
+
+def run_mapgarbage(case, golden, odh, Probe, ProbeError):
+    """The map draw's garbage (PERF-16 part 4): bytes allocated a frame in each part of the map draw, in scenes that
+    work each path: scenes/busycrowd (-D AUTO, fire, bonfires and chat off: no particles), the eye walking (sight
+    worked out each frame the view moves). Limits in GARBAGE_LIMITS."""
+    p = Probe("odprobe", timeout=30)
+    got = {}
+
+    def split(label, secs=2.0):
+        p.send("mapsplit", "on")
+        a = p.send("loopstats")
+        time.sleep(secs)
+        s = p.send("mapsplit", "get")
+        b = p.send("loopstats")
+        n = max(1, b["frames"] - a["frames"])
+        got[label] = {k: round(v / n) for k, v in s["alloc_bytes"].items()}
+
+    odh("scene", "busycrowd", 500, 500, "--od-only", "--wait", 0, "-D", "AUTO", "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.perf_display", 2)  # loopstats count frames with it on
+        wait_crowd(p)
+        for c in ("bonfire 0", "burn 0", "chat 0"):
+            p.command(c)
+        p.command("eyewalk 1")
+        time.sleep(1.5)
+        split("busycrowd walk")
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    fails = []
+    for label, parts in got.items():
+        print(f"  {case}: {label}: bytes a frame by part {({k: v for k, v in parts.items() if v})}")
+        for part, limit in GARBAGE_LIMITS.get(label, {}).items():
+            if parts.get(part, 0) > limit:
+                fails.append(f"{case}: {label}: {parts[part]} bytes a frame allocated in the map draw's {part}, "
+                             f"want {limit} or less")
+    return fails
