@@ -731,6 +731,18 @@ internal static class TestProbeHook {
                         Write(resources, root, id, options);
                         break;
                     }
+                    case "mapzoom": {
+                        // mapzoom N: the main map's zoom now (0 fits). A winset of zoom shows at the next view change.
+                        // MISC-54: a 4K-sized map in a window this PC's screens can hold (the shown part is cut).
+                        if (interfaceManager.DefaultMap is not { } zoomMap) {
+                            Write(resources, root, id, Error("no map"));
+                            break;
+                        }
+
+                        zoomMap.Viewport.MapZoom = float.Parse(parts[2], CultureInfo.InvariantCulture);
+                        Write(resources, root, id, new() { ["done"] = "mapzoom" });
+                        break;
+                    }
                     case "perf": {
                         // perf [resetcost]: the performance display (MISC-51): numbers, text, box, its own cost
                         if (PerfDisplay.Instance is not { } perf) {
@@ -745,6 +757,8 @@ internal static class TestProbeHook {
                         perfInfo["viewport_scale"] = DreamViewOverlay.ProbeViewportScale;
                         perfInfo["map_scale"] = DreamViewOverlay.ProbeMapScale;
                         perfInfo["scaled_planes"] = DreamViewOverlay.ProbeScaledPlanes;
+                        perfInfo["turned_sprites"] = DreamViewOverlay.ProbeTurnedSprites;
+                        perfInfo["turned_example"] = DreamViewOverlay.ProbeTurnedExample;
                         Write(resources, root, id, perfInfo);
                         break;
                     }

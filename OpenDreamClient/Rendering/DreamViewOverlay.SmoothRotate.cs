@@ -114,18 +114,41 @@ internal sealed partial class DreamViewOverlay {
     private static readonly TimeSpan TurnedHold = TimeSpan.FromSeconds(2);
     private TimeSpan _turnedUntil;
 
+    /// <summary>
+    /// Turned or skewed (not a quarter turn) by its transform and its grid's turn. Only these need the map at scale: a
+    /// stretched PIXEL_SCALE sprite gets the filter at any scale (tg's nightvision screen overlay is 1.27 wide, in
+    /// every view: it kept the map at scale all the time).
+    /// </summary>
+    private static bool Turns(RendererMetaData sprite) {
+        var linear = sprite.TransformToApply;
+        linear.M31 = linear.M32 = 0;
+        if (sprite.GridToView is { } grid) {
+            grid.M31 = grid.M32 = 0;
+            linear *= grid;
+        }
+
+        const float epsilon = 0.001f;
+        var axis = MathF.Abs(linear.M12) < epsilon && MathF.Abs(linear.M21) < epsilon;
+        var quarter = MathF.Abs(linear.M11) < epsilon && MathF.Abs(linear.M22) < epsilon;
+        return !axis && !quarter;
+    }
+
     /// <summary>After the sprites are collected: a turned one keeps the map at scale for a while</summary>
     private void NoteTurnedSprites() {
         if (!SmoothRotate)
             return;
 
+        var turned = 0;
         foreach (var sprite in _spriteContainer) {
-            if (!NeedsPixelArt(sprite, sprite.GridToView))
+            if (!Turns(sprite))
                 continue;
 
             _turnedUntil = _gameTiming.RealTime + TurnedHold;
-            return;
+            if (turned++ == 0)
+                ProbeTurnedExample = $"{sprite.MainIcon?.Appearance?.Name}|{sprite.MainIcon?.Appearance?.IconState}|p{sprite.Plane}|{sprite.TransformToApply}|{sprite.AppearanceFlags}|grid {sprite.GridToView != null}";
         }
+
+        ProbeTurnedSprites = turned;
     }
 
     /// <summary>
@@ -206,7 +229,8 @@ internal sealed partial class DreamViewOverlay {
     private readonly HashSet<Texture> _mapScaledTextures = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>Test probe (perf): the main map's last viewport render scale, map scale, plane images at scale</summary>
-    public static int ProbeViewportScale, ProbeMapScale, ProbeScaledPlanes;
+    public static int ProbeViewportScale, ProbeMapScale, ProbeScaledPlanes, ProbeTurnedSprites;
+    public static string? ProbeTurnedExample;
 
     private int MapScaleFor(in OverlayDrawArgs args, string? mapControlId) {
         if (mapControlId != null)
