@@ -53,7 +53,7 @@ public sealed partial class MenuElementDescriptor : ElementDescriptor {
     public DMFPropertyBool IsChecked { get; set; }
 
     [DataField("is-disabled")]
-    public DMFPropertyBool IsDisabled { get; private set; }
+    public DMFPropertyBool IsDisabled { get; set; }
 
     [DataField("group")]
     public DMFPropertyString Group { get; private set; }

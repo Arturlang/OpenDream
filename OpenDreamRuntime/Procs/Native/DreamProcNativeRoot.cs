@@ -3153,6 +3153,14 @@ internal static class DreamProcNativeRoot {
         return new(IoCManager.Resolve<IEntityManager>().System<ServerEngineLightSystem>().Lumcount(turf));
     }
 
+    /// <summary>PERF-11: every client draws the engine's light (On), or each picks (the menu entry; default)</summary>
+    [DreamProc("od_light_force")]
+    [DreamProcParameter("On", Type = DreamValueTypeFlag.Float, DefaultValue = 1)]
+    public static DreamValue NativeProc_od_light_force(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        IoCManager.Resolve<IEntityManager>().System<ServerEngineLightSystem>().Force(bundle.GetArgument(0, "On").IsTruthy());
+        return DreamValue.Null;
+    }
+
     /// <summary>PERF-11: an icon file a client with engine lighting on does not draw (the game's own light objects)</summary>
     [DreamProc("od_light_hide")]
     [DreamProcParameter("Icon", Type = DreamValueTypeFlag.DreamResource)]

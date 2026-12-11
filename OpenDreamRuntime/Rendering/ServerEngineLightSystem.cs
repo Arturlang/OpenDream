@@ -110,6 +110,9 @@ public sealed class ServerEngineLightSystem : EntitySystem {
 
     private readonly HashSet<int> _hiddenIcons = new();
 
+    /// <summary>od_light_force(): every client draws the engine's light, whatever its own choice</summary>
+    public void Force(bool on) => _cfg.SetCVar(OpenDreamCVars.EngineLightForced, on);
+
     /// <summary>od_light_hide(): clients with engine lighting on do not draw this icon file</summary>
     public void HideIcon(int resourceId) {
         if (!_hiddenIcons.Add(resourceId))

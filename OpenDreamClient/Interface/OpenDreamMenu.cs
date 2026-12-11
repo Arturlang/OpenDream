@@ -247,6 +247,9 @@ public sealed class OpenDreamMenu {
         _popupBar?.CloseMenu();
     }
 
+    /// <summary>The engine lighting choice (PERF-11): off by default; fixed on while the server forces it</summary>
+    public const string EngineLightId = "opendream_enginelight";
+
     private void Register() {
         AddSubmenu(TopId, "OpenDream", string.Empty);
         AddCommand("opendream_bugreport", BugReporter.MenuText, ".bugreport");
@@ -255,7 +258,8 @@ public sealed class OpenDreamMenu {
         AddSeparator("opendream_sep1");
         AddToggle("opendream_vsync", "VSync", Robust.Shared.CVars.DisplayVSync);
         AddToggle("opendream_smoothrotate", "Smooth rotations", OpenDreamCVars.SmoothRotate);
-        AddToggle("opendream_enginelight", "Engine lighting", OpenDreamCVars.EngineLightClient);
+        AddToggle(EngineLightId, "Engine lighting", OpenDreamCVars.EngineLightClient);
+        _cfg.OnValueChanged(OpenDreamCVars.EngineLightForced, _ => SyncMarks());
         AddChoice("opendream_shuttlecam", "Shuttle camera", OpenDreamCVars.ShuttleCamera, TopId,
             ("opendream_shuttlecam_ship", "Ship up", 0), ("opendream_shuttlecam_world", "World up", 1));
         AddChoice(PerfDisplay.MenuId, "Performance display", OpenDreamCVars.PerfDisplay, TopId,
@@ -438,8 +442,20 @@ public sealed class OpenDreamMenu {
                 else
                     continue;
 
-                if (!menu.MenuElementsById.TryGetValue(entry.Id, out var element) ||
-                    element.MenuElementDescriptor.IsChecked.Value == value)
+                if (!menu.MenuElementsById.TryGetValue(entry.Id, out var element))
+                    continue;
+
+                // PERF-11: a round with only the engine's light shows Engine lighting fixed on
+                if (entry.Id == EngineLightId) {
+                    var forced = _cfg.GetCVar(OpenDreamCVars.EngineLightForced);
+                    value |= forced;
+                    if (element.MenuElementDescriptor.IsDisabled.Value != forced) {
+                        element.MenuElementDescriptor.IsDisabled = new DMFPropertyBool(forced);
+                        changed.Add(menu);
+                    }
+                }
+
+                if (element.MenuElementDescriptor.IsChecked.Value == value)
                     continue;
 
                 element.MenuElementDescriptor.IsChecked = new DMFPropertyBool(value);
