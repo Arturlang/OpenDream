@@ -551,6 +551,58 @@ def run_mousedown(case, golden):
     return fails
 
 
+def run_mouseflags(case, golden):
+    """MISC-56: objs that look the same, one type with MouseEntered()/MouseDown() (scenes/mouseflags). The server
+    deduped appearances without their mouse event flags, so the obj with procs got the plain obj's appearance and
+    the client sent no events for it: at start, and after a run-time change to the plain obj's look (verb fade)."""
+    p = Probe("odprobe")
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    odh("scene", case, 600, 600, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    fails = []
+
+    def text():
+        return events.read_text("utf-8", "replace") if events.exists() else ""
+
+    def wait_line(line, timeout=3):
+        deadline = time.time() + timeout
+        while time.time() < deadline and line not in text().splitlines():
+            time.sleep(0.05)
+        return line in text().splitlines()
+
+    try:
+        s = p.wait_ready()
+        if not wait_line("ready", 10):
+            return [f"{case}: scene not ready"]
+        boxes_ = sorted(p.find(s, icon_state="box"), key=lambda b: (b["y"], b["x"]))
+        if len(boxes_) != 4:
+            return [f"{case}: {len(boxes_)} box sprites, want 4"]
+        mid = [(b["x"] + b["w"] / 2, b["y"] + b["h"] / 2) for b in boxes_]
+        plain_a, hover_a, plain_b, hover_b = mid  # top row 3,5 and 7,5; bottom row 3,3 and 7,3
+
+        p.hover(*plain_a)
+        time.sleep(0.15)
+        p.hover(*hover_a)
+        if not wait_line("MouseEntered 7,5"):
+            fails.append(f"{case}: no MouseEntered() on the obj with mouse procs (same look as a plain obj)")
+        p.press(*hover_a)
+        time.sleep(0.15)
+        p.release(*hover_a)
+        if not wait_line("MouseDown 7,5"):
+            fails.append(f"{case}: no MouseDown() on the obj with mouse procs (same look as a plain obj)")
+
+        p.hover(*plain_b)
+        p.command("fade")
+        if not wait_line("faded"):
+            return fails + [f"{case}: verb fade did not run"]
+        time.sleep(0.3)
+        p.hover(*hover_b)
+        if not wait_line("MouseEntered 7,3"):
+            fails.append(f"{case}: no MouseEntered() after a run-time look change to that of a plain obj")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def run_visxy(case, golden):
     """Click params icon-x/y and vis-x/y against BYOND (golden/client_visxy.json, scenes/visxy). BYOND maps icon-x/y
     back through the transform and sends vis-x/y (from the drawn box's corner) when they differ. OD sent no vis-x and
@@ -8660,7 +8712,7 @@ CASES = {"ghostedge": run_ghostedge, "tgwalk": run_tgwalk, "fpscap": run_fpscap,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "bigjoin": run_bigjoin, "dblclick": run_dblclick,
          "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "visfar": run_visfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload, "tguiwhite": run_tguiwhite, "slowtick": run_slowtick, "stallfile": run_stallfile, "gclog": run_gclog, "stategap": run_stategap, "healthlog": run_healthlog,
-         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "tabchat": run_tabchat,"loginmob": run_loginmob, "verbusage": run_verbusage, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
+         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "tabchat": run_tabchat,"loginmob": run_loginmob, "verbusage": run_verbusage, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "mouseflags": run_mouseflags,"visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "spancrowd": run_spancrowd, "zholes": run_zholes, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,

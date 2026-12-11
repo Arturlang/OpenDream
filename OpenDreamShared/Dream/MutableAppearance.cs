@@ -67,7 +67,8 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
 
     /// <summary>
     /// Used by atoms to mark what mouse events are enabled. Doesn't mean anything outside the context of atoms.
-    /// Intentionally left out of hash & equality!
+    /// Left out of this class's hash and equality (DM ==). ImmutableAppearance's equality has it: the server
+    /// dedupe must not give an atom with mouse procs the appearance of one without (MISC-56).
     /// </summary>
     [ViewVariables] public AtomMouseEvents EnabledMouseEvents;
 

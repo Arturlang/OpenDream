@@ -1,0 +1,2 @@
+// MISC-56: an obj with mouse procs and a plain obj with the same look; each gets its own mouse events
+#include "scene.dm"

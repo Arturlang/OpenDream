@@ -247,6 +247,8 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         if (immutableAppearance.MouseDropPointer != MouseDropPointer) return false;
         if (immutableAppearance.VisFlags != VisFlags) return false;
         if (immutableAppearance.AnimateMovement != AnimateMovement) return false;
+        // Not in the hash: it must match MutableAppearance's, whose equality (DM ==) leaves this out
+        if (immutableAppearance.EnabledMouseEvents != EnabledMouseEvents) return false;
 
         for (int i = 0; i < Filters.Length; i++) {
             if (immutableAppearance.Filters[i] != Filters[i]) return false;
@@ -318,6 +320,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         if (appearance.MouseDropPointer != MouseDropPointer) return false;
         if (appearance.VisFlags != VisFlags) return false;
         if (appearance.AnimateMovement != AnimateMovement) return false;
+        if (appearance.EnabledMouseEvents != EnabledMouseEvents) return false;
 
         for (int i = 0; i < Filters.Length; i++) {
             if (appearance.Filters[i] != Filters[i]) return false;
