@@ -622,6 +622,8 @@ public interface IDreamMapManager {
     public DreamObjectTurf? StepAcrossHull(int fromZ, Vector2i to) => TryGetTurfAt(to, fromZ, out var turf) ? turf : null;
     /// <summary>A turf of a flying ship's level that is not its hull: the turf at that place in the world. Else null.</summary>
     public DreamObjectTurf? OffHullTurf(DreamObjectTurf turf) => null;
+    /// <summary>PHYS-2: a move from a moving ship's level to its host turf: the hull's velocity there, else zero</summary>
+    public Vector2 HullVelocityOff(int fromZ, DreamObjectTurf to) => Vector2.Zero;
     /// <summary>get_step(movable, dir) of the code: the dir it steps in, after a held key's latch (SHUTTLE-12)</summary>
     public int KeyStepDir(DreamObjectMovable movable, int dir, bool use) => dir;
     /// <summary>A movable went from a turf of fromZ to a turf of toZ: dir turns with the frame (SHUTTLE-12)</summary>

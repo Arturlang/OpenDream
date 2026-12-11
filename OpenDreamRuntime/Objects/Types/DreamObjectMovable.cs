@@ -311,9 +311,12 @@ public class DreamObjectMovable : DreamObjectAtom {
         // the grid); where a drift that starts now takes the step's glide from
         if (loc != oldLoc)
             RestOffset = Vector2.Zero;
-        if (oldLoc is DreamObjectTurf moveFrom && loc is DreamObjectTurf) {
+        if (oldLoc is DreamObjectTurf moveFrom && loc is DreamObjectTurf moveTo) {
             MoveFrom = (moveFrom.X, moveFrom.Y, moveFrom.Z);
             MoveTick = Map.DreamMapManager.DriftClock;
+            // Off a moving ship: a drift that starts now keeps the hull's velocity there
+            CarryVelocity = moveFrom.Z != moveTo.Z && DreamMapManager.HasMovingGrids
+                ? DreamMapManager.HullVelocityOff(moveFrom.Z, moveTo) : Vector2.Zero;
         }
 
         loc?.IncRef();
@@ -414,6 +417,9 @@ public class DreamObjectMovable : DreamObjectAtom {
     /// <summary>PHYS-2: the turf of the last move from one turf to another, and the tick (DreamMapManager.DriftClock)</summary>
     public (int X, int Y, int Z) MoveFrom;
     public long MoveTick = long.MinValue;
+
+    /// <summary>PHYS-2: the last move was off a moving ship: the hull's velocity at the place it came to (tiles a second)</summary>
+    public Vector2 CarryVelocity;
 
     /// <summary>PHYS-2: at rest between tiles after a drift: the place from loc's centre (tiles); a move ends it</summary>
     public Vector2 RestOffset;

@@ -70,8 +70,17 @@ def measure(rows):
 WHERE, PATHS = {}, {}
 
 
+def drawn_rows(rows, drawn):
+    """Only the rows of frames that were drawn: under the loop's 120 a second (display.capped_loop_fps) the client
+    updates more often than client.fps draws; a row is drawn when the count of drawn frames goes up after it"""
+    if len(drawn) != len(rows):
+        return rows
+    return [r for i, r in enumerate(rows) if i + 1 < len(rows) and drawn[i + 1] > drawn[i]]
+
+
 def film(p, label, lines):
-    rows = p.send("track", "bullet", FILM_MS, "xy")["rows"]
+    reply = p.send("track", "bullet", FILM_MS, "xy")
+    rows = drawn_rows(reply["rows"], [t[1] for t in reply.get("times", [])])
     res = measure(rows)
     for y in sorted(res):
         back, spike, stalls, crossings = res[y]
