@@ -732,29 +732,35 @@ def run_lightwalls(case, golden, odh, Probe, ProbeError):
         p.command("lightonly 1")
         p.command("lamps 0 0 0")
         p.command("column 1")
-        shots = {}
-        for look in ("0", "1"):
-            p.set_cvar("opendream.light_look", look)
-            time.sleep(0.3)
-            img = settled(p)
-            shots[look] = img
-            if img is not None:
-                Image.fromarray(img.astype(np.uint8)).save(WALLS_OUT / f"column_look{look}.png")
-        tg, ss = shots.get("0"), shots.get("1")
-        if tg is None or ss is None:
-            fails.append(f"{case}: no frame")
-        else:
+        # The lamp beside the column, then its light moved onto the wall (as tg's wall lights hang)
+        for lamp, ox in (("beside", "0"), ("hung", "-0.6")):
+            p.command(f"colamp 13 27 {ox}")
+            shots = {}
+            for look in ("0", "1"):
+                p.set_cvar("opendream.light_look", look)
+                time.sleep(0.3)
+                img = settled(p)
+                shots[look] = img
+                if img is not None:
+                    Image.fromarray(img.astype(np.uint8)).save(WALLS_OUT / f"column_{lamp}_look{look}.png")
+            tg, ss = shots.get("0"), shots.get("1")
+            if tg is None or ss is None:
+                fails.append(f"{case}: {lamp}: no frame")
+                continue
             for y in (25, 26, 28, 30, 31):
                 tw, te = wall_quarters(tg, 12, y)
                 sw, se = wall_quarters(ss, 12, y)
-                line = f"wall 12,{y}: west / east quarter tg look {tw:.0f} / {te:.0f}, SS14 look {sw:.0f} / {se:.0f}"
+                line = (f"lamp {lamp}, wall 12,{y}: west / east quarter tg look {tw:.0f} / {te:.0f}, SS14 look "
+                        f"{sw:.0f} / {se:.0f}")
                 lines.append(line)
                 print(f"  {case}: {line}")
                 if te > 20 and se > 20 and sw < WALL_SIDE_SHARE * se:
                     fails.append(f"{case}: the SS14 look leaves a lit wall's far side dark: {line}")
+                if te > 20 and se < 0.5 * te:
+                    fails.append(f"{case}: the SS14 look leaves a wall the tg look lights dark: {line}")
         # Through the gap: the lamp at 14,29, the wedge of light on the floor west of the column (all drawn: xray)
         p.command("xray 1")
-        p.command("colamp 14 29")
+        p.command("colamp 14 29 0")
         p.set_cvar("opendream.light_look", "1")
         time.sleep(0.3)
         img = settled(p)
@@ -774,7 +780,7 @@ def run_lightwalls(case, golden, odh, Probe, ProbeError):
                         fails.append(f"{case}: the shadow edge past the gap is not a straight line: {line}")
         p.command("xray 0")
         p.set_cvar("opendream.light_look", "0")
-        p.command("colamp 13 27")
+        p.command("colamp 13 27 0")
         p.command("column 0")
         p.command("lightonly 0")
         verify_end(p, case, fails, lines)

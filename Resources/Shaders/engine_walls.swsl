@@ -251,10 +251,11 @@ highp float seenSoft(highp vec2 a, highp vec2 b, highp float skip) {
     return s / 9.0;
 }
 
-// A point d from the light a; one in a wall gives no light when a is not in one (the walk leaves out its first tile)
-highp float seenFromPart(highp vec2 a, highp vec2 d, highp vec2 b, highp vec4 walk, bool clear) {
+// A point d from the light a; one in a wall when a is not takes a's answer (the walk leaves out its first tile: it
+// would see through that wall)
+highp float seenFromPart(highp vec2 a, highp vec2 d, highp vec2 b, highp vec4 walk, bool clear, highp float centre) {
     highp vec2 p = a + d;
-    return clear && inWall(p, walk) ? 0.0 : seenFrom(p, b, walk);
+    return clear && inWall(p, walk) ? centre : seenFrom(p, b, walk);
 }
 
 highp float nearArea(highp float k, highp float n, highp vec4 lin, highp vec2 tr, highp vec2 a, highp vec2 b) {
@@ -275,15 +276,15 @@ highp float seenArea(highp vec2 a, highp vec2 b) {
         return c;
     bool clear = !inWall(a, walk);
     highp float s = c;
-    s += seenFromPart(a, vec2(softEdge, softEdge), b, walk, clear);
-    s += seenFromPart(a, vec2(-softEdge, softEdge), b, walk, clear);
-    s += seenFromPart(a, vec2(softEdge, -softEdge), b, walk, clear);
-    s += seenFromPart(a, vec2(-softEdge, -softEdge), b, walk, clear);
+    s += seenFromPart(a, vec2(softEdge, softEdge), b, walk, clear, c);
+    s += seenFromPart(a, vec2(-softEdge, softEdge), b, walk, clear, c);
+    s += seenFromPart(a, vec2(softEdge, -softEdge), b, walk, clear, c);
+    s += seenFromPart(a, vec2(-softEdge, -softEdge), b, walk, clear, c);
     if (s < 0.001 || s > 4.999)
         return s / 5.0;
-    s += seenFromPart(a, vec2(softEdge, 0.0), b, walk, clear);
-    s += seenFromPart(a, vec2(-softEdge, 0.0), b, walk, clear);
-    s += seenFromPart(a, vec2(0.0, softEdge), b, walk, clear);
-    s += seenFromPart(a, vec2(0.0, -softEdge), b, walk, clear);
+    s += seenFromPart(a, vec2(softEdge, 0.0), b, walk, clear, c);
+    s += seenFromPart(a, vec2(-softEdge, 0.0), b, walk, clear, c);
+    s += seenFromPart(a, vec2(0.0, softEdge), b, walk, clear, c);
+    s += seenFromPart(a, vec2(0.0, -softEdge), b, walk, clear, c);
     return s / 9.0;
 }

@@ -10,7 +10,7 @@ namespace OpenDreamClient.Rendering;
 // each source is a quad added (or taken away) on the same plane: tg's falloff at the pixel, soft shadows of every
 // grid's walls in their own frames (engine_light14_body.swsl). Levels seen below keep the tg look.
 internal sealed partial class DreamViewOverlay {
-    private readonly record struct Light14(Vector2 Center, float Range, float Height, float Cone, float DirAngle, Color Color, bool Negative);
+    private readonly record struct Light14(Vector2 Center, Vector2 Origin, float Range, float Height, float Cone, float DirAngle, Color Color, bool Negative);
 
     private readonly List<Light14> _lights14 = new(), _lastLights14 = new();
     private readonly RendererMetaData _light14Sprite = new();
@@ -49,11 +49,14 @@ internal sealed partial class DreamViewOverlay {
                 continue;
 
             var center = Vector2.Transform(tileOnGrid + light.Offset, toView);
+            // Shadows are cast from inside the light's own tile: a light moved onto the wall it hangs on (tg's wall
+            // lights) cast the walls of that row over the row itself, dark wedges down a lit wall
+            var origin = Vector2.Transform(tileOnGrid + Vector2.Clamp(light.Offset, new Vector2(-0.45f), new Vector2(0.45f)), toView);
             // The fan's dir turned with its grid (clockwise from north)
             var dirAngle = light.DirAngle - MathF.Atan2(toView.M12, toView.M11) * 180 / MathF.PI;
             dirAngle = (dirAngle % 360 + 360) % 360;
             var power = MathF.Abs(light.Power);
-            _lights14.Add(new Light14(center, light.Range, light.Height, light.Angle, dirAngle,
+            _lights14.Add(new Light14(center, origin, light.Range, light.Height, light.Angle, dirAngle,
                 new Color(light.Color.R * power, light.Color.G * power, light.Color.B * power, 1), light.Power < 0));
         }
 
@@ -109,6 +112,7 @@ internal sealed partial class DreamViewOverlay {
             SetDynamicWalls(shader, sides: true);
             shader.SetParameter("softSamples", soft);
             shader.SetParameter("center", light.Center);
+            shader.SetParameter("origin", light.Origin);
             shader.SetParameter("range", light.Range);
             shader.SetParameter("height", light.Height);
             shader.SetParameter("cone", light.Cone);
