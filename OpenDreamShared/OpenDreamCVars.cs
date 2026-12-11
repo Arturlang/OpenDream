@@ -118,6 +118,10 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<float> EngineLightLayer =
         CVarDef.Create("opendream.engine_light_layer", 0f, CVar.SERVER | CVar.REPLICATED);
 
+    /// <summary>Test switch: false draws only the eye grid's light from its own sources (as before step 6)</summary>
+    public static readonly CVarDef<bool> EngineLightGrids =
+        CVarDef.Create("opendream.engine_light_grids", true, CVar.CLIENTONLY);
+
     /// <summary>A client whose see_invisible is lower does not draw the engine's light (tg's lighting objects: 20)</summary>
     public static readonly CVarDef<int> EngineLightInvisibility =
         CVarDef.Create("opendream.engine_light_invisibility", 0, CVar.SERVER | CVar.REPLICATED);

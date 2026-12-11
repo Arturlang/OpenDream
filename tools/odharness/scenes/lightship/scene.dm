@@ -1,0 +1,120 @@
+// PERF-11 step 6 (OD only): engine light across a flying ship's hull (SHUTTLE-15's light part). The host is plain grey
+// floor; the ship (host turfs 20,17 to 26,23 made a /datum/od_grid) has walls round, an open hole in its west wall at
+// 20,20 and a lamp spot inside. The light plane (10) multiplies the game; the engine draws it (od_light_plane).
+// Verb pose(angle): the ship turned by angle with its hole at host 30,30. Then:
+//  - "out" lamp: on the host 2 tiles out from the hole (along the hole's outward side); "wall" lamp: 2 tiles out from
+//    the hull wall tile 20,18; "in" lamp: on board at 22,20 (2 tiles in from the hole).
+//  - Verbs lamps(out, wall, in) turn each on (1) or off (0); eye(on_board): the viewer at ship 21,20 (just inside the
+//    hole) or on the host 1 tile out from the hole.
+// The case reads the screen: the eye's tile is at the screen centre (the walker has no icon).
+
+#define LIGHTING_PLANE 10
+
+/world
+	maxx = 60
+	maxy = 60
+	maxz = 1
+	fps = 20
+	view = 5
+	turf = /turf/floor
+	mob = /mob/walker
+
+/turf/floor
+	icon = 'light.dmi'
+	icon_state = "floor"
+
+/turf/ship
+	icon = 'light.dmi'
+	icon_state = "floor"
+
+/turf/ship/wall
+	icon_state = "wall"
+	density = 1
+	opacity = 1
+
+/obj/lamp
+	var/on = 0
+
+/mob/walker
+	invisibility = 101
+	see_invisible = 25
+
+/atom/movable/screen
+	appearance_flags = PLANE_MASTER
+	screen_loc = "CENTER"
+
+/atom/movable/screen/lighting
+	plane = LIGHTING_PLANE
+	blend_mode = BLEND_MULTIPLY
+
+var/datum/od_grid/ship
+var/obj/lamp/out_lamp
+var/obj/lamp/wall_lamp
+var/obj/lamp/in_lamp
+var/on_board = 1
+
+/world/New()
+	..()
+	for(var/turf/T in block(locate(20, 17, 1), locate(26, 23, 1)))
+		if(T.x == 20 || T.x == 26 || T.y == 17 || T.y == 23)
+			new /turf/ship/wall(T)
+		else
+			new /turf/ship(T)
+	new /turf/ship(locate(20, 20, 1))
+	in_lamp = new(locate(22, 20, 1))
+	out_lamp = new
+	wall_lamp = new
+	ship = new /datum/od_grid(locate(20, 17, 1), locate(26, 23, 1))
+	ship.undock()
+	od_light_plane(LIGHTING_PLANE, 0.01)
+	pose_ship(0)
+
+/// The host turf the ship turf (x, y) is over, or null
+/proc/host_of(x, y)
+	return ship.get_host_turf(locate(x, y, ship.ship_z))
+
+/proc/pose_ship(angle)
+	ship.set_input()
+	ship.place(40, 40, angle)
+	var/turf/hole = host_of(20, 20)
+	ship.place(40 + 30 - hole.x, 40 + 30 - hole.y, angle)
+	// Outward from the hole: the host turf 2 tiles out, as the ship's own -x turned by angle (counterclockwise)
+	var/dx = -cos(angle)
+	var/dy = -sin(angle)
+	out_lamp.loc = locate(round(30 + 2 * dx + 0.5), round(30 + 2 * dy + 0.5), 1)
+	var/turf/wallt = host_of(20, 18)
+	wall_lamp.loc = locate(round(wallt.x + 2 * dx + 0.5), round(wallt.y + 2 * dy + 0.5), 1)
+	world.log << "pose [angle] hole [hole.x],[hole.y] -> [host_of(20, 20).x],[host_of(20, 20).y] out [out_lamp.x],[out_lamp.y] wall [wall_lamp.x],[wall_lamp.y]"
+	relight()
+
+/proc/relight()
+	for(var/obj/lamp/L in list(out_lamp, wall_lamp, in_lamp))
+		od_set_light(L, L.on ? 5 : 0, L.on ? 1 : 0, "#FFFFFF")
+
+/mob/walker/Login()
+	..()
+	client.screen += new /atom/movable/screen/lighting
+	place_eye()
+
+/proc/place_eye()
+	var/mob/walker/W = locate() in world
+	if(!W)
+		return
+	if(on_board)
+		W.loc = locate(21, 20, ship.ship_z)
+	else
+		W.loc = locate(round(30 - cos(ship.angle) + 0.5), round(30 - sin(ship.angle) + 0.5), 1)
+
+/mob/verb/pose(angle as num)
+	pose_ship(angle)
+	place_eye()
+
+/mob/verb/lamps(o as num, w as num, i as num)
+	out_lamp.on = o
+	wall_lamp.on = w
+	in_lamp.on = i
+	relight()
+
+/mob/verb/eye(b as num)
+	on_board = b
+	place_eye()

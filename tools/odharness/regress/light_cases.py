@@ -100,3 +100,76 @@ def run_enginelight(case, golden, odh, Probe, ProbeError):
         fails.append(f"{case}: lampoff: {by['lampoff'][3]} sources, want 4")
     (OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
     return fails
+
+
+SHIP_OUT = Path(__file__).resolve().parent.parent / "out" / "lightship"
+SHIP_ANGLES = (0, 90, 180, 33)
+LIT_MIN = 25  # a lamp 3 tiles away lights the floor by this much more than no lamp (of 255)
+DARK_MAX = 6  # behind a wall: at most this much over no lamp
+
+
+def run_lightship(case, golden, odh, Probe, ProbeError):
+    """PERF-11 step 6 (SHUTTLE-15's light part), scenes/lightship: engine light across a flying ship's hull at 0, 90,
+    180, 33 degrees. The screen centre is the eye's tile (a 9x9 px box); the view is 11 tiles.
+    on board, eye just inside the hull hole: a host lamp 2 tiles out from the hole lights it (vs no lamp);
+    on board: a host lamp 2 tiles out from a hull wall leaves the tile behind the wall (2 tiles south of the eye in the
+    ship's frame) dark; on the host 1 tile out from the hole: a lamp on board 2 tiles in lights it.
+    Before (client fields of the eye's grid only, sources of the eye's grid only): neither crosses the hull."""
+    SHIP_OUT.mkdir(parents=True, exist_ok=True)
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "lightship", 420, 440, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails, lines = [], []
+
+    def level(dy_tiles=0):
+        img = settled(p)
+        if img is None:
+            return None, None
+        h, w = img.shape[:2]
+        tile = min(w, h) / 11
+        cx, cy = w / 2, h / 2 + dy_tiles * tile
+        box = img[int(cy) - 4:int(cy) + 5, int(cx) - 4:int(cx) + 5]
+        return float(box.mean()), img
+
+    try:
+        p.wait_ready()
+        # LIGHTSHIP_BEFORE=1: the eye grid's light only (as before step 6), to see the case fail by hand. Set either
+        # way: the client is reused between cases.
+        p.set_cvar("opendream.engine_light_grids", "false" if os.environ.get("LIGHTSHIP_BEFORE") else "true")
+        for angle in SHIP_ANGLES:
+            p.command(f"pose {angle}")
+            p.command("eye 1")
+            p.command("lamps 0 0 0")
+            dark, _ = level()
+            dark_south, _ = level(2)
+            p.command("lamps 1 0 0")
+            lit, img = level()
+            if img is not None:
+                Image.fromarray(img.astype(np.uint8)).save(SHIP_OUT / f"a{angle}_board_out.png")
+            p.command("lamps 0 1 0")
+            behind, img = level(2)
+            if img is not None:
+                Image.fromarray(img.astype(np.uint8)).save(SHIP_OUT / f"a{angle}_board_wall.png")
+            p.command("eye 0")
+            p.command("lamps 0 0 0")
+            host_dark, _ = level()
+            p.command("lamps 0 0 1")
+            host_lit, img = level()
+            if img is not None:
+                Image.fromarray(img.astype(np.uint8)).save(SHIP_OUT / f"a{angle}_host_in.png")
+            if None in (dark, dark_south, lit, behind, host_dark, host_lit):
+                fails.append(f"{case}: {angle}: no frame")
+                continue
+            line = (f"{angle} deg: on board, host lamp through the hole {lit:.1f} (none {dark:.1f}); behind the wall "
+                    f"{behind:.1f} (none {dark_south:.1f}); on the host, ship lamp {host_lit:.1f} (none {host_dark:.1f})")
+            lines.append(line)
+            print(f"  {case}: {line}")
+            if lit - dark < LIT_MIN:
+                fails.append(f"{case}: {angle}: a host lamp does not light the ship through the hole: {line}")
+            if behind - dark_south > DARK_MAX:
+                fails.append(f"{case}: {angle}: a host lamp lights through the hull wall: {line}")
+            if host_lit - host_dark < LIT_MIN:
+                fails.append(f"{case}: {angle}: a ship lamp does not light the host through the hole: {line}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    (SHIP_OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
+    return fails

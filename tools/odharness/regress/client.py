@@ -8683,6 +8683,7 @@ import paint_cases  # noqa: E402
 CASES["hslleak"] = lambda case, golden: paint_cases.run_hslleak(case, golden, odh, Probe, ProbeError)
 import light_cases  # noqa: E402
 CASES["enginelight"] = lambda case, golden: light_cases.run_enginelight(case, golden, odh, Probe, ProbeError)
+CASES["lightship"] = lambda case, golden: light_cases.run_lightship(case, golden, odh, Probe, ProbeError)
 
 
 def main(a):

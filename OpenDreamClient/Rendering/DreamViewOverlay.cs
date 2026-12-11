@@ -531,7 +531,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     private void DrawAll(OverlayDrawArgs args, EntityUid eye, Vector2i viewportSize) {
         _currentEye = eye;
-        _engineLightReady = false;
+        ClearEngineLight();
         if (!_xformQuery.TryGetComponent(eye, out var eyeTransform))
             return;
 
@@ -622,13 +622,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var eyeBox = EyeViewBox(viewAABB, mapControlId);
         var tiles = CalculateTileVisibility(gridUid, grid, eyeTile, seeVis, eyeBox, fillEmpty: _otherGrids.Count > 0);
         CountEdgeGap(eyeTile, eyeBox);
-        if (mapControlId == null)
-            UpdateEngineLight(gridUid, grid, eyeTile, eyeCoords.MapId);
         SplitMark(1);
 
         CollectVisibleSprites(tiles, gridUid, grid, eyeTile, seeVis, sight, viewAABB, lookupBox, mapControlId);
-        if (mapControlId == null)
+        if (mapControlId == null) {
             NoteTurnedSprites();
+            UpdateEngineLight(gridUid, grid, eyeTile, eyeCoords.MapId);
+        }
         _heldThisFrame = CanHoldFrame(viewportSize, drawBox, mapControlId);
         SplitMark(6);
         if (_heldThisFrame) {
@@ -1506,6 +1506,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             return;
 
         VisTurfsDrawn++;
+        NoteLightVisLevel(z);
         tieBreaker++;
         ProcessIconComponents(GetVisIcon(turfIcon, icon, visFlags), current.Position + place, EntityUid.Invalid, isScreen, ref tieBreaker, result, seeVis, current, keepTogether, isVisContent: true);
 
