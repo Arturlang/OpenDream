@@ -162,6 +162,11 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> EngineLightAlwaysScan =
         CVarDef.Create("opendream.engine_light_always_scan", false, CVar.CLIENTONLY);
 
+    /// <summary>Test switch: after each part scan (a ship moved) all tiles are scanned again and the tiles that differ
+    /// are counted (probe light_scan_diffs)</summary>
+    public static readonly CVarDef<bool> EngineLightVerifyScan =
+        CVarDef.Create("opendream.engine_light_verify_scan", false, CVar.CLIENTONLY);
+
     /// <summary>Test switch: false draws only the eye grid's light from its own sources (as before step 6)</summary>
     public static readonly CVarDef<bool> EngineLightGrids =
         CVarDef.Create("opendream.engine_light_grids", true, CVar.CLIENTONLY);

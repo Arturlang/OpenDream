@@ -239,6 +239,30 @@ def run_lightship(case, golden, odh, Probe, ProbeError):
                 fails.append(f"{case}: {angle}: a host lamp lights through the hull wall: {line}")
             if host_lit - host_dark < LIT_MIN:
                 fails.append(f"{case}: {angle}: a ship lamp does not light the host through the hole: {line}")
+        # The lit ship drifts, then turns, eye on the host then on board: only the tiles it was and is over are
+        # sampled again (part scans), and they equal a full scan's (opendream.engine_light_verify_scan)
+        if not os.environ.get("LIGHTSHIP_BEFORE"):
+            p.set_cvar("opendream.engine_light_verify_scan", "true")
+            p.command("pose 0")
+            p.command("lamps 1 1 1")
+            s0 = p.send("status")
+            for eye in (0, 1):
+                p.command(f"eye {eye}")
+                p.command("drift 0.5 0 0")
+                time.sleep(1.5)
+                p.command("drift 0 0 15")
+                time.sleep(1.5)
+                p.command("drift 0 0 0")
+            s1 = p.send("status")
+            p.set_cvar("opendream.engine_light_verify_scan", "false")
+            parts = (s1.get("light_part_scans") or 0) - (s0.get("light_part_scans") or 0)
+            diffs = (s1.get("light_scan_diffs") or 0) - (s0.get("light_scan_diffs") or 0)
+            fulls = (s1.get("light_scans") or 0) - (s0.get("light_scans") or 0) - parts
+            line = f"drift and turn: part scans {parts}, full scans {fulls}, tiles a part scan got wrong {diffs}"
+            lines.append(line)
+            print(f"  {case}: {line}")
+            if parts < 20 or diffs != 0 or s1.get("light_part_scans") is None:
+                fails.append(f"{case}: moving ship scans: {line}")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     (SHIP_OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
