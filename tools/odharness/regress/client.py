@@ -8479,8 +8479,8 @@ def run_odmenu(case, golden):
         start()
         shown, menus = bar()
         od = menus.get("OpenDream", [])
-        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Engine lighting", "Shuttle camera>",
-                "Performance display>", "Volume>", "Bug reports>", "Debug>"]
+        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Engine lighting", "(off) SS14 vision", "Light look>",
+                "Shuttle camera>", "Performance display>", "Volume>", "Bug reports>", "Debug>"]
         if not shown or list(menus) != ["File", "OpenDream"] or \
                 [e.replace(" ☑", "") for e in od if not e.startswith("  ")] != want:
             fails.append(f"{case}: menu bar shown={shown} {menus}, want File then OpenDream with {want}")
@@ -8508,6 +8508,20 @@ def run_odmenu(case, golden):
         wait_for(lambda: light_entry() == ["(off) Engine lighting ☑"], f"forced: entry {light_entry()}, want checked and off")
         verb("lightforce", "lightforce 0", 0)
         wait_for(lambda: light_entry() == ["Engine lighting"], f"unforced: entry {light_entry()}, want the pick (off)")
+        # PERF-11 B: SS14 vision is the server's rule (od_sight_rays): shown, never the player's pick
+        def rays_entry():
+            return [e for e in bar()[1].get("OpenDream", []) if "SS14 vision" in e]
+
+        if rays_entry() != ["(off) SS14 vision"]:
+            fails.append(f"{case}: SS14 vision at start {rays_entry()}, want unchecked and off")
+        verb("sightrays", "sightrays 1", 1)
+        wait_for(lambda: rays_entry() == ["(off) SS14 vision ☑"], f"server rays on: entry {rays_entry()}, want checked and off")
+        p.send("menupress", "opendream_sightrays")
+        time.sleep(0.3)
+        if rays_entry() != ["(off) SS14 vision ☑"]:
+            fails.append(f"{case}: SS14 vision changed by a press: {rays_entry()}")
+        verb("sightrays", "sightrays 0", 0)
+        wait_for(lambda: rays_entry() == ["(off) SS14 vision"], f"server rays off: entry {rays_entry()}")
         # On for the restart below: the pick is saved
         p.send("menupress", "opendream_enginelight")
         wait_for(lambda: light_entry() == ["Engine lighting ☑"], "Engine lighting not checked again")
@@ -8922,6 +8936,7 @@ CASES["idlebrowser"] = lambda case, golden: batch_cases.run_idlebrowser(case, go
 CASES["mapgarbage"] = lambda case, golden: batch_cases.run_mapgarbage(case, golden, odh, Probe, ProbeError)
 import sight_cases  # noqa: E402
 CASES["shuttlesight"] = lambda case, golden: sight_cases.run_shuttlesight(case, golden, odh, Probe, ProbeError)
+CASES["raysight"] = lambda case, golden: sight_cases.run_raysight(case, golden, odh, Probe, ProbeError)
 import lines_cases  # noqa: E402
 CASES["shuttlelines"] = lambda case, golden: lines_cases.run_shuttlelines(case, golden, odh, Probe, ProbeError)
 import remote_cases  # noqa: E402
@@ -8945,6 +8960,7 @@ CASES["shuttleflash"] = lambda case, golden: flash_cases.run_shuttleflash(case, 
 import drift_cases  # noqa: E402
 CASES["driftfilm"] = lambda case, golden: drift_cases.run_driftfilm(case, golden, odh, Probe, ProbeError)
 CASES["lightseam"] = lambda case, golden: light_cases.run_lightseam(case, golden, odh, Probe, ProbeError)
+CASES["lightlook"] = lambda case, golden: light_cases.run_lightlook(case, golden, odh, Probe, ProbeError)
 
 
 def main(a):

@@ -22,6 +22,7 @@ public sealed partial class DreamMapManager : IDreamMapManager {
     [Dependency] private AtomManager _atomManager = default!;
     [Dependency] private DreamObjectTree _objectTree = default!;
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
+    [Dependency] private Robust.Shared.Configuration.IConfigurationManager _cfg = default!;
 
     // Set in Initialize
     private ServerAppearanceSystem _appearanceSystem = default!;
@@ -49,6 +50,11 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         _mapSystem = _entitySystemManager.GetEntitySystem<MapSystem>();
         _transformSystem = _entitySystemManager.GetEntitySystem<SharedTransformSystem>();
         _levelSystem = _entitySystemManager.GetEntitySystem<DreamLevelSystem>();
+        // PERF-11 B: the sight rule; a change empties the view cache
+        _cfg.OnValueChanged(OpenDreamShared.OpenDreamCVars.SightRays, on => {
+            SightRays = on;
+            ViewCache.OpacityChanged();
+        }, true);
 
         DreamObjectDefinition worldDefinition = _objectTree.World.ObjectDefinition;
 

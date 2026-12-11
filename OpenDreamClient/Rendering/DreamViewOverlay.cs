@@ -2062,6 +2062,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private void ProcessSprites(DrawingHandleWorld handle, Vector2i viewportSize, Box2 worldAABB) {
         ProcessSprites(handle, viewportSize, worldAABB, Planes);
         AddEngineLightSprite(Planes, viewportSize);
+        AddLight14Sprite(Planes, viewportSize);
+        AddFovSprite(Planes, viewportSize);
     }
 
     private void ProcessSprites(DrawingHandleWorld handle, Vector2i viewportSize, Box2 worldAABB, Dictionary<int, DreamPlane> planes) {
@@ -3814,7 +3816,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// DreamMapManager.Sight: the cells have the opacity of all grids there (AddOtherGridOpacity); the tile is seen when
     /// the cell under its centre or under one of 4 points at (+-0.3, +-0.3) of its frame is seen.
     /// </summary>
-    private bool ViewPointSeen(Vector2 local, Matrix3x2 toView, ViewAlgorithm.Tile?[,] tiles, TileRef eyeTile) {
+    private bool ViewPointSeen(EntityUid grid, Vector2 local, Matrix3x2 toView, ViewAlgorithm.Tile?[,] tiles, TileRef eyeTile) {
+        // PERF-11 B, the SS14 vision mode: the shared rule, the tile itself
+        if (_tileInfoRays)
+            return RayTileSeen(grid, local);
         return CellSeen(Vector2.Transform(local, toView), tiles, eyeTile)
                || CellSeen(Vector2.Transform(local + new Vector2(-0.3f, -0.3f), toView), tiles, eyeTile)
                || CellSeen(Vector2.Transform(local + new Vector2(0.3f, -0.3f), toView), tiles, eyeTile)
@@ -3844,7 +3849,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var viewPos = Vector2.Transform((Vector2)tilePos, toView);
             if (!shown.Contains(viewPos))
                 continue;
-            if ((sight & SightFlags.SeeTurfs) == 0 && !ViewPointSeen(tilePos, toView, tiles, eyeTile))
+            if ((sight & SightFlags.SeeTurfs) == 0 && !ViewPointSeen(other.Owner, tilePos, toView, tiles, eyeTile))
                 continue;
 
             var tValue = 0;
@@ -3890,7 +3895,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         // Parented to its grid (IsVisible): the local place is the place in the grid's tiles
         var local = transform.LocalPosition;
-        if ((sight & SeeFlagFor(entity)) == 0 && !ViewPointSeen(local, frame.ToView, tiles, eyeTile))
+        if ((sight & SeeFlagFor(entity)) == 0 && !ViewPointSeen(other, local, frame.ToView, tiles, eyeTile))
             return;
 
         var tValue = 0;

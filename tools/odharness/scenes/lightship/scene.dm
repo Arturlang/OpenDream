@@ -150,6 +150,10 @@ var/on_board = 1
 	if(on)
 		client.screen += new /obj/white_plate
 
+// The SS14 vision mode on (1) or off (0) (od_sight_rays)
+/mob/verb/rays(on as num)
+	od_sight_rays(on)
+
 // At pose 0: the ship docks where it is, its hole on the host turf west of it (1), or flies again (0)
 /mob/verb/docked(on as num)
 	if(on)

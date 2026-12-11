@@ -109,7 +109,7 @@ public static class ViewCache {
         var buffer = DreamProcNativeHelpers.RentViewBuffer(width, height);
         try {
             DreamProcNativeHelpers.CollectViewData(atomManager, mapManager, eye, buffer);
-            ViewAlgorithm.CalculateVisibility(buffer.Tiles, ignoreLight);
+            SightRule.Calculate(buffer.Tiles, DreamMapManager.SightRays, ignoreLight);
 
             if (entry.Visible.Length < width * height)
                 entry.Visible = new bool[width * height];

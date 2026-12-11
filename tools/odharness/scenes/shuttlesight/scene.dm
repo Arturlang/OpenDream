@@ -6,6 +6,8 @@
 // Targets (mobs, named): "front" at 15,20 (between the hole and the wall), "behind" at 10,20 (behind the wall),
 // "gap" at 10,23 (behind the gap), "near" at 12,20 (just behind the wall), "aboard" at ship 24,21.
 // Verbs: put x y z, pose x y angle, motion vx vy w (SHUTTLE-19), seen (world.log "seen view=... oview=... hearers=... viewers=... range=...").
+// PERF-11 B: turfs are named h<x>_<y> (host) and s<x>_<y> (ship); verbs tiles (world.log "tiles view=... range=..."),
+// rays on (od_sight_rays).
 /world
 	maxx = 40
 	maxy = 40
@@ -91,6 +93,29 @@ var/list/targets = list()
 /world/New()
 	..()
 	build()
+	// PERF-11 B: each turf named by its place (the ship's by its own tile), so the client's drawn turfs can be listed
+	for(var/turf/T in world)
+		T.name = "[T.z == 1 ? "h" : "s"][T.x]_[T.y]"
+
+/proc/turf_names(list/L)
+	var/list/out = list()
+	for(var/turf/T in L)
+		out += T.name
+	return out.len ? jointext(out, ",") : "-"
+
+// PERF-11 B: the turfs in view() and in range() of the player (world.log "tiles view=... range=...")
+/mob/verb/tiles()
+	// Host turfs under the hull: in range(), never in view() (covered); the client keeps them under the ship's sprites
+	var/list/covered = list()
+	for(var/turf/T in range(src))
+		if(T.z == 1 && ship.get_ship_turf(T))
+			covered += T
+	world.log << "tiles view=[turf_names(view(src))] range=[turf_names(range(src))] covered=[turf_names(covered)] at=[x],[y],[z]"
+
+// PERF-11 B: the SS14 vision mode on (1) or off (0)
+/mob/verb/rays(on as num)
+	od_sight_rays(on)
+	world.log << "rays [on]"
 
 /mob/walker/Login()
 	..()

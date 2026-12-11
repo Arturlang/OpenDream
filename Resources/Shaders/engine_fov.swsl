@@ -1,0 +1,17 @@
+// PERF-11 B, the SS14 vision mode's shading: black over the parts of the view that lines from the eye do not reach,
+// past the walls of every grid, each in its own frame (engine_walls.swsl); soft over a part of a tile. Shading only:
+// which tiles are drawn is the shared rule's (RaySight). A wall's face takes the bilinear mix of its corners (seenIn).
+light_mode unshaded;
+
+uniform highp vec2 eye; // the eye's tile centre, view tiles
+uniform highp vec4 area; // the quad: first corner and size, view tiles
+#include "/Shaders/engine_walls.swsl"
+
+void fragment() {
+    // UV.y goes up the map here (the quad is drawn into a flipped render target)
+    highp vec2 p = area.xy + UV * area.zw;
+    highp float seen = seenSoft(eye, p, -1.0);
+    if (seen >= 0.999)
+        discard;
+    COLOR = vec4(0.0, 0.0, 0.0, 1.0 - seen);
+}

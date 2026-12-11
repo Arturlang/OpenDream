@@ -79,3 +79,9 @@
 	set hidden = TRUE
 	od_light_force(on)
 	note("lightforce [on]")
+
+// PERF-11 B: the SS14 vision mode for every player (od_sight_rays): the menu entry shows it, always disabled
+/client/verb/sightrays(on as num)
+	set hidden = TRUE
+	od_sight_rays(on)
+	note("sightrays [on]")

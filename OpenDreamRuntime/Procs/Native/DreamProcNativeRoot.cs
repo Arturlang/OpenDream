@@ -2370,7 +2370,7 @@ internal static class DreamProcNativeRoot {
             bufferHalfH = bufferH / 2;
             viewBuffer = DreamProcNativeHelpers.RentViewBuffer(bufferW, bufferH);
             DreamProcNativeHelpers.CollectViewData(atomManager, mapManager, originPos, viewBuffer);
-            ViewAlgorithm.CalculateVisibility(viewBuffer.Tiles);
+            SightRule.Calculate(viewBuffer.Tiles, DreamMapManager.SightRays);
         }
 
         // Rings out from the origin; in a ring, by x and then by y
@@ -3201,6 +3201,17 @@ internal static class DreamProcNativeRoot {
     public static DreamValue NativeProc_od_light_force(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         IoCManager.Resolve<IEntityManager>().System<ServerEngineLightSystem>().Force(bundle.GetArgument(0, "On").IsTruthy());
         return DreamValue.Null;
+    }
+
+    /// <summary>PERF-11 B: the SS14 vision mode for every view() and every client (On), or BYOND's view (0, the default).
+    /// Returns the mode before.</summary>
+    [DreamProc("od_sight_rays")]
+    [DreamProcParameter("On", Type = DreamValueTypeFlag.Float, DefaultValue = 1)]
+    public static DreamValue NativeProc_od_sight_rays(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        var cfg = IoCManager.Resolve<Robust.Shared.Configuration.IConfigurationManager>();
+        var before = cfg.GetCVar(OpenDreamShared.OpenDreamCVars.SightRays);
+        cfg.SetCVar(OpenDreamShared.OpenDreamCVars.SightRays, bundle.GetArgument(0, "On").IsTruthy());
+        return new DreamValue(before ? 1 : 0);
     }
 
     /// <summary>PERF-11: an icon file a client with engine lighting on does not draw (the game's own light objects)</summary>

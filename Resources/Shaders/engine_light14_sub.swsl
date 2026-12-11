@@ -1,0 +1,3 @@
+// PERF-11 C: a static light with negative power taken from the light plane (the SS14 look).
+blend_mode subtract;
+#include "/Shaders/engine_light14_body.swsl"

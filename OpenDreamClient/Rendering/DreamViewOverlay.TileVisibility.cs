@@ -1,3 +1,4 @@
+using OpenDreamShared;
 using OpenDreamShared.Dream;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
@@ -176,6 +177,11 @@ internal partial class DreamViewOverlay {
         // Another grid came or went: the places with no tile of the eye's grid change. Other grids move.
         if (fillEmpty != _tileInfoFilled || fillEmpty)
             _tileInfoDirty = true;
+        var raysNow = _configManager.GetCVar(OpenDreamCVars.SightRays);
+        if (raysNow != _tileInfoRays) {
+            _tileInfoRays = raysNow;
+            _tileInfoDirty = true;
+        }
         if (!_tileInfoDirty)
             return _tileInfo;
 
@@ -247,6 +253,7 @@ internal partial class DreamViewOverlay {
             }
         }
 
+        var rays = _configManager.GetCVar(OpenDreamCVars.SightRays);
         // Other grids on the map: a place with no tile of this grid takes their opacity
         if (fillEmpty) {
             for (var x = 0; x < width; x++) {
@@ -261,7 +268,8 @@ internal partial class DreamViewOverlay {
                 }
             }
 
-            AddOtherGridOpacity(newTileInfo, eyeTile, seeVis);
+            if (!rays)
+                AddOtherGridOpacity(newTileInfo, eyeTile, seeVis);
         }
 
         // SHUTTLE-19: on a ship in motion nothing blocks sight (the rule: DreamMapManager.UpdateInMotion)
@@ -272,7 +280,11 @@ internal partial class DreamViewOverlay {
             }
         }
 
-        ViewAlgorithm.CalculateVisibility(newTileInfo);
+        _raySightReady = false;
+        if (rays)
+            RayTileVisibility(newTileInfo, gridUid, eyeTile, seeVis);
+        else
+            ViewAlgorithm.CalculateVisibility(newTileInfo);
 
         _tileInfo = newTileInfo;
         if (oldTileInfo != null && oldTileInfo != newTileInfo)
@@ -283,6 +295,97 @@ internal partial class DreamViewOverlay {
     }
 
     private readonly HashSet<Vector2i> _opaqueOnGrid = new();
+
+    // PERF-11 B, the SS14 vision mode (opendream.sight_rays): the shared rule (RaySight) with every grid of the map
+    private readonly RaySight _raySight = new();
+    private readonly Dictionary<EntityUid, int> _rayGridIndex = new();
+    private readonly Dictionary<EntityUid, Dictionary<Vector2i, bool>> _rayOpaque = new();
+    private readonly Stack<Dictionary<Vector2i, bool>> _rayOpaqueFree = new();
+    private bool _raySightReady, _tileInfoRays;
+
+    /// <summary>Grids worked out by the last ray sight (test probe)</summary>
+    public static int RaySightGrids;
+
+    /// <summary>
+    /// The SS14 vision mode: each tile of the eye's grid seen or not by RaySight, with the eye's grid and the other grids
+    /// of the map in the poses the server uses (DreamLevelComponent.Sight*; a level that does not move: none). Tiles of
+    /// other grids: ViewPointSeen asks the same RaySight.
+    /// </summary>
+    private void RayTileVisibility(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, TileRef eyeTile, int seeVis) {
+        _raySight.Clear();
+        _rayGridIndex.Clear();
+        foreach (var set in _rayOpaque.Values) {
+            set.Clear();
+            _rayOpaqueFree.Push(set);
+        }
+
+        _rayOpaque.Clear();
+        var width = tiles.GetLength(0);
+        var height = tiles.GetLength(1);
+        var origin = eyeTile.GridIndices - _tileInfoEyeIndex;
+        // The eye's grid: the opacity just worked out (turfs and opaque atoms on them)
+        var eyeIndex = AddRayGrid(gridUid, (x, y) => {
+            int i = x - origin.X, j = y - origin.Y;
+            return i >= 0 && j >= 0 && i < width && j < height && tiles[i, j] is { Opaque: true, NoTile: false };
+        });
+        _raySight.SetOpaqueBox(eyeIndex, origin.X, origin.Y, origin.X + width - 1, origin.Y + height - 1);
+        foreach (var other in _otherGrids) {
+            var owner = other.Owner;
+            var comp = other.Comp;
+            var z = _otherGridFrames[owner].Z;
+            CollectOpaqueOnGrid(owner, seeVis);
+            if (!_rayOpaque.TryGetValue(owner, out var known)) {
+                known = _rayOpaqueFree.Count > 0 ? _rayOpaqueFree.Pop() : new Dictionary<Vector2i, bool>();
+                _rayOpaque[owner] = known;
+            }
+
+            foreach (var pos in _opaqueOnGrid)
+                known[pos] = true;
+            var index = AddRayGrid(owner, (x, y) => {
+                var pos = new Vector2i(x, y);
+                if (known.TryGetValue(pos, out var opaque))
+                    return opaque;
+                opaque = _mapSystem.TryGetTileRef(owner, comp, pos, out var tileRef) && !tileRef.Tile.IsEmpty &&
+                         TurfIconToDraw(pos, z, (uint)tileRef.Tile.TypeId).Appearance?.Opacity == true;
+                known[pos] = opaque;
+                return opaque;
+            });
+            _rayGridIndex[owner] = index;
+            if (_levelSystem.IsHosted(owner)) {
+                var b = comp.LocalAABB;
+                _raySight.SetOpaqueBox(index, (int)MathF.Floor(b.Left), (int)MathF.Floor(b.Bottom), (int)MathF.Ceiling(b.Right), (int)MathF.Ceiling(b.Top));
+            }
+        }
+
+        _rayGridIndex[gridUid] = eyeIndex;
+        _raySight.SetEye(eyeIndex, eyeTile.GridIndices.X, eyeTile.GridIndices.Y);
+        for (var i = 0; i < width; i++) {
+            for (var j = 0; j < height; j++) {
+                if (tiles[i, j] is not { } tile)
+                    continue;
+                tile.Visibility = tile.NoTile || _raySight.Seen(eyeIndex, origin.X + i, origin.Y + j)
+                    ? ViewAlgorithm.VisibilityFlags.LineOfSight | ViewAlgorithm.VisibilityFlags.Normal
+                    : 0;
+            }
+        }
+
+        RaySightGrids = _raySight.GridCount;
+        _raySightReady = true;
+    }
+
+    private int AddRayGrid(EntityUid uid, RaySight.OpaqueAt opaque) {
+        if (!_levelSystem.IsHosted(uid))
+            return _raySight.AddGrid(0, 0, 0, 0, 0, opaque);
+        var (x, y, angle, px, py) = _levelSystem.GetSightPose(uid);
+        return _raySight.AddGrid(x, y, angle, px, py, opaque);
+    }
+
+    /// <summary>The SS14 vision mode: tile pos of another grid is seen (RaySight of the last tile visibility)</summary>
+    private bool RayTileSeen(EntityUid grid, Vector2 pos) {
+        if (!_raySightReady || !_rayGridIndex.TryGetValue(grid, out var index))
+            return false;
+        return _raySight.Seen(index, RoundTile(pos.X), RoundTile(pos.Y));
+    }
 
     /// <summary>
     /// SHUTTLE-7, sight in world space (the server does the same: DreamMapManager.Sight.cs). The cells are the eye
