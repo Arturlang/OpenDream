@@ -1,0 +1,485 @@
+using OpenDreamShared.Dream;
+
+namespace OpenDreamClient.Rendering;
+
+// PERF-16 item 1: an entity's sprite list (what ProcessIconComponents made) is kept from frame to frame.
+//   - The same icon tree (the same icons, looks by reference, under/overlay lists, vis_contents items and whether
+//     they are seen), map format, client colour: the kept sprites, moved to the place now.
+//   - The same STRUCTURE but other looks (an animate() of offsets, colour, alpha, transform; a new look with only
+//     such vars changed): the kept sprites with their values worked out again from the looks now (SetLookValues,
+//     as ProcessIconComponents does), parents first. Icon frames, dir and filters are read when drawn, as before.
+//   - Else made again (ProcessIconComponents) and kept.
+// Never kept: a flick, particles, client images (of the entity or a vis_contents item), a turf in vis_contents, a
+// drawn render target (no "*": its owner is noted while the sprites are made). cvar opendream.sprite_cache.
+internal sealed partial class DreamViewOverlay {
+    private sealed class KeptSprites {
+        public readonly List<RendererMetaData> Items = new();
+        public readonly List<(DreamIcon Icon, ImmutableAppearance? Look, int Under, int Over)> Tree = new();
+        /// <summary>Each kept sprite with what its values come from, parents first; empty: not refreshable</summary>
+        public readonly List<KeptRecord> Records = new();
+        public Vector2 DrawPos, SortPos;
+        public Vector2i BoundOffset;
+        public int FootprintRows, SortIndexFirst, SortSpan;
+        public MapFormat Format;
+        public ColorMatrix ClientColor;
+        public uint LastUsed;
+        /// <summary>Frames in a row it was made again; its own objects, used again on each store</summary>
+        public int Misses;
+        private readonly List<RendererMetaData> _spare = new();
+        private readonly List<List<RendererMetaData>> _spareGroups = new();
+
+        public RendererMetaData Take() {
+            if (_spare.Count == 0)
+                return new RendererMetaData();
+            var item = _spare[^1];
+            _spare.RemoveAt(_spare.Count - 1);
+            return item;
+        }
+
+        public List<RendererMetaData> TakeGroup() {
+            if (_spareGroups.Count == 0)
+                return new List<RendererMetaData>();
+            var group = _spareGroups[^1];
+            _spareGroups.RemoveAt(_spareGroups.Count - 1);
+            return group;
+        }
+
+        public void Clear() {
+            foreach (var item in Items) {
+                if (item.KeepTogetherGroup != null) {
+                    _spare.AddRange(item.KeepTogetherGroup);
+                    item.KeepTogetherGroup.Clear();
+                    _spareGroups.Add(item.KeepTogetherGroup);
+                    item.KeepTogetherGroup = null;
+                }
+
+                _spare.Add(item);
+            }
+
+            Items.Clear();
+            Records.Clear();
+        }
+    }
+
+    private readonly record struct KeptRecord(RendererMetaData Sprite, int Parent, DreamIcon Icon, EntityUid Uid,
+        bool KeepTogether, bool IsVisContent);
+
+    private readonly Dictionary<EntityUid, KeptSprites> _keptSprites = new();
+    private readonly HashSet<DreamIcon> _changedIcons = new(ReferenceEqualityComparer.Instance);
+    private readonly List<bool> _dirtyRecords = new();
+    private readonly List<(DreamIcon, ImmutableAppearance?, int, int)> _treeScratch = new();
+    private readonly List<EntityUid> _keptOld = new();
+    private readonly Dictionary<RendererMetaData, RendererMetaData> _keptCloneOf = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<RendererMetaData, int> _keptRecordOf = new(ReferenceEqualityComparer.Instance);
+    private bool _spriteCacheOn;
+    private uint _spriteCacheFrame;
+
+    /// <summary>While on, ProcessIconComponents notes each main sprite it makes with what its values come from</summary>
+    private bool _spriteRecording;
+    private readonly List<(RendererMetaData Sprite, RendererMetaData? Parent, DreamIcon Icon, EntityUid Uid,
+        bool KeepTogether, bool IsVisContent, bool Overridden)> _recordedSprites = new();
+
+    /// <summary>Entities whose sprites were kept as they were, kept with values made again, made (test probe)</summary>
+    public static long SpriteCacheHits, SpriteCacheRefreshes, SpriteCacheMisses, SpriteCacheStores;
+
+    /// <summary>Looks found changed in kept trees, those of the tree's root, and the sprites made again (test probe)</summary>
+    public static long ChangedLooks, ChangedRoots, RefreshedSprites, RefreshTicks;
+
+    /// <summary>Entities not kept, since start: client images, particles, vis_contents, render target,
+    /// a flick or particles found in the made sprites (test probe)</summary>
+    public static readonly long[] SpriteCacheSkips = new long[5];
+
+    private void SpriteCacheFrameStart() {
+        var on = _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.SpriteCache);
+        if (_configManager.GetCVar(OpenDreamShared.OpenDreamCVars.SpriteCacheVerify))
+            SpriteCacheVerify = true;
+        if (on != _spriteCacheOn) {
+            _spriteCacheOn = on;
+            _keptSprites.Clear();
+        }
+
+        if (!on || ++_spriteCacheFrame % 120 != 0)
+            return;
+
+        // Entities not drawn for 2 s: their lists go
+        _keptOld.Clear();
+        foreach (var (uid, kept) in _keptSprites) {
+            if (_spriteCacheFrame - kept.LastUsed > 120)
+                _keptOld.Add(uid);
+        }
+
+        foreach (var uid in _keptOld)
+            _keptSprites.Remove(uid);
+    }
+
+    /// <summary>The icon tree as ProcessIconComponents walks it; false when the tree holds what is never kept</summary>
+    private bool ReadTree(DreamIcon icon, List<(DreamIcon, ImmutableAppearance?, int, int)> tree, sbyte seeVis,
+        int depth = 0) {
+        var look = icon.Appearance;
+        tree.Add((icon, look, icon.Underlays.Count, icon.Overlays.Count));
+        if (look == null)
+            return true;
+
+        // A drawn render target (no "*") registers its owner while the sprites are made (ShareDrawnTarget): not kept.
+        // A "*" target and render sources are only read when drawn.
+        if (look.RenderTarget is { Length: > 0 } target && target[0] != '*') {
+            SpriteCacheSkips[3]++;
+            return false;
+        }
+
+        foreach (var underlay in icon.Underlays) {
+            if (!ReadTree(underlay, tree, seeVis, depth))
+                return false;
+        }
+
+        foreach (var overlay in icon.Overlays) {
+            if (!ReadTree(overlay, tree, seeVis, depth))
+                return false;
+        }
+
+        // vis_contents items as ProcessVisContents takes them: each item's icon (the inherited variant), whether it
+        // is seen; not kept: turfs, an item with client images or particles
+        foreach (var net in look.VisContents) {
+            if (depth > 3 || VisTurfRef.TryDecode(net, out _, out _, out _)) {
+                SpriteCacheSkips[2]++;
+                return false;
+            }
+
+            var member = _entityManager.GetEntity(net);
+            if (!_spriteQuery.TryGetComponent(member, out var memberSprite)) {
+                tree.Add((icon, null, -3, 0));
+                continue;
+            }
+
+            if (_imagesSystem.TryGetClientImages(member, null, out _) ||
+                _particlesManager.TryGetParticleSystem(member, out _)) {
+                SpriteCacheSkips[2]++;
+                return false;
+            }
+
+            var visFlags = memberSprite.Icon.Appearance?.VisFlags ?? VisFlags.None;
+            if (!_spriteSystem.IsVisible(memberSprite, null, seeVis, null)) {
+                tree.Add((memberSprite.Icon, memberSprite.Icon.Appearance, -2, (int)visFlags));
+                continue;
+            }
+
+            tree.Add((memberSprite.Icon, null, -1, (int)visFlags));
+            if (!ReadTree(GetVisIcon(memberSprite.Icon, icon, visFlags), tree, seeVis, depth + 1))
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>0: the same tree; 1: the same structure, other values; 2: another tree</summary>
+    private int CompareTree(KeptSprites kept) {
+        _changedIcons.Clear();
+        if (_treeScratch.Count != kept.Tree.Count)
+            return 2;
+
+        var result = 0;
+        for (var i = 0; i < _treeScratch.Count; i++) {
+            var (icon, look, under, over) = _treeScratch[i];
+            var k = kept.Tree[i];
+            if (!ReferenceEquals(icon, k.Icon) || under != k.Under || over != k.Over)
+                return 2;
+            if (ReferenceEquals(look, k.Look))
+                continue;
+            if (look == null || k.Look == null || !SameStructure(look, k.Look))
+                return 2;
+
+            result = 1;
+            _changedIcons.Add(icon);
+            ChangedLooks++;
+            if (i == 0)
+                ChangedRoots++;
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Looks that make the same sprites: they differ at most in what SetLookValues works out (offsets, colour, alpha,
+    /// transform) or what is read when drawn (dir, filters' values, glide)
+    /// </summary>
+    private static bool SameStructure(ImmutableAppearance a, ImmutableAppearance b) {
+        if (a.Icon != b.Icon || a.IconState != b.IconState || a.Plane != b.Plane || !a.Layer.Equals(b.Layer) ||
+            a.AppearanceFlags != b.AppearanceFlags || a.BlendMode != b.BlendMode || a.Invisibility != b.Invisibility ||
+            a.RenderTarget != b.RenderTarget || a.RenderSource != b.RenderSource || a.Maptext != b.Maptext ||
+            a.MaptextSize != b.MaptextSize || a.MaptextOffset != b.MaptextOffset || a.Override != b.Override ||
+            a.MouseOpacity != b.MouseOpacity || a.VisFlags != b.VisFlags || a.Filters.Length != b.Filters.Length ||
+            a.Overlays.Length != b.Overlays.Length || a.Underlays.Length != b.Underlays.Length ||
+            a.VisContents.Length != b.VisContents.Length)
+            return false;
+
+        for (var i = 0; i < a.VisContents.Length; i++) {
+            if (a.VisContents[i] != b.VisContents[i])
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Adds the entity's kept sprites to the sprite list, moved to its place now (and with their values made again
+    /// when looks changed). False: not kept, make them; <paramref name="cacheable"/> says if they may be kept after.
+    /// </summary>
+    private bool TryKeptSprites(EntityUid uid, DMISpriteComponent sprite, Vector2 drawPos, Vector2 sortPos,
+        sbyte seeVis, out bool cacheable) {
+        cacheable = false;
+        if (!_spriteCacheOn)
+            return false;
+        if (_imagesSystem.TryGetClientImages(uid, null, out _)) {
+            SpriteCacheSkips[0]++;
+            return false;
+        }
+
+        if (_particlesManager.TryGetParticleSystem(uid, out _)) {
+            SpriteCacheSkips[1]++;
+            return false;
+        }
+
+        _treeScratch.Clear();
+        if (!ReadTree(sprite.Icon, _treeScratch, seeVis))
+            return false;
+
+        cacheable = true;
+        var same = 2;
+        if (_keptSprites.TryGetValue(uid, out var kept) && kept.BoundOffset == sprite.BoundOffset &&
+            kept.FootprintRows == BoundRows(sprite.BoundSize) && kept.Format == _interfaceManager.MapFormat &&
+            kept.ClientColor.Equals(_interfaceManager.ClientColor))
+            same = CompareTree(kept);
+        if (same == 1 && kept!.Records.Count == 0)
+            same = 2;
+
+        if (same == 2) {
+            SpriteCacheMisses++;
+            // Made again in each of the last frames: stored one frame in 16
+            if (kept != null && ++kept.Misses > 2 && kept.Misses % 16 != 0)
+                cacheable = false;
+            return false;
+        }
+
+        kept!.Misses = 0;
+        kept.LastUsed = _spriteCacheFrame;
+        if (same == 1) {
+            var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            RefreshKept(kept, sprite);
+            RefreshTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
+            SpriteCacheRefreshes++;
+        } else {
+            SpriteCacheHits++;
+        }
+
+        var move = drawPos - kept.DrawPos;
+        var sortMove = sortPos - kept.SortPos;
+        var sortBase = _sortIndex - kept.SortIndexFirst;
+        foreach (var item in kept.Items) {
+            var copy = RentRendererMetaData();
+            copy.CopyFrom(item, move, sortMove, item.SortIndex + sortBase);
+            if (item.KeepTogetherGroup != null) {
+                copy.KeepTogetherGroup = RendererMetaData.RentGroup();
+                foreach (var member in item.KeepTogetherGroup) {
+                    var memberCopy = RentRendererMetaData();
+                    memberCopy.CopyFrom(member, move, sortMove, member.SortIndex + sortBase);
+                    copy.KeepTogetherGroup.Add(memberCopy);
+                }
+            }
+
+            _spriteContainer.Add(copy);
+        }
+
+        _sortIndex += kept.SortSpan;
+        return true;
+    }
+
+    /// <summary>
+    /// The values of the kept sprites whose icon's look changed, and of their children (they take colour, alpha,
+    /// transform and place from it), from the looks now; parents first. At the kept place: the move is added after.
+    /// </summary>
+    private void RefreshKept(KeptSprites kept, DMISpriteComponent sprite) {
+        var rootPosition = kept.DrawPos - new Vector2(0.5f);
+        var rootSort = kept.SortPos - new Vector2(0.5f);
+        var rows = BoundRows(sprite.BoundSize);
+        _dirtyRecords.Clear();
+        for (var i = 0; i < kept.Records.Count; i++) {
+            var record = kept.Records[i];
+            var dirty = _changedIcons.Contains(record.Icon) || (record.Parent >= 0 && _dirtyRecords[record.Parent]);
+            _dirtyRecords.Add(dirty);
+            if (!dirty)
+                continue;
+
+            RefreshedSprites++;
+            var item = record.Sprite;
+            var parent = record.Parent >= 0 ? kept.Records[record.Parent].Sprite : null;
+            var root = parent == null;
+            var position = parent?.Position ?? rootPosition;
+            item.Position = position + LookOffset(record.Icon, root ? sprite.BoundOffset : default, root);
+            SetLookValues(item, record.Icon, parent, position, root ? rootSort : null,
+                root ? sprite.BoundOffset : default, root ? rows : 1, record.Uid, false, record.KeepTogether,
+                record.IsVisContent, false, record.Icon.Appearance!, item.TieBreaker);
+        }
+
+        kept.Tree.Clear();
+        kept.Tree.AddRange(_treeScratch);
+    }
+
+    /// <summary>Starts noting the sprites ProcessIconComponents makes (for <see cref="StoreKeptSprites"/>)</summary>
+    private void StartRecording() {
+        _recordedSprites.Clear();
+        _spriteRecording = true;
+    }
+
+    /// <summary>After ProcessIconComponents made the entity's sprites (from firstSprite): keep a copy of them</summary>
+    private void StoreKeptSprites(EntityUid uid, DMISpriteComponent sprite, int firstSprite, int firstSortIndex,
+        Vector2 drawPos, Vector2 sortPos) {
+        _spriteRecording = false;
+        if (_spriteContainer.Count == firstSprite)
+            return;
+
+        for (var i = firstSprite; i < _spriteContainer.Count; i++) {
+            var keepable = Keepable(_spriteContainer[i]);
+            if (_spriteContainer[i].KeepTogetherGroup is { } group) {
+                foreach (var member in group)
+                    keepable &= Keepable(member);
+            }
+
+            if (!keepable) {
+                SpriteCacheSkips[4]++;
+                return;
+            }
+        }
+
+        if (!_keptSprites.TryGetValue(uid, out var kept)) {
+            kept = new KeptSprites();
+            _keptSprites.Add(uid, kept);
+        }
+
+        kept.Clear();
+        kept.Tree.Clear();
+        kept.Tree.AddRange(_treeScratch);
+        _keptCloneOf.Clear();
+        var clones = 0;
+        for (var i = firstSprite; i < _spriteContainer.Count; i++) {
+            var item = _spriteContainer[i];
+            var copy = kept.Take();
+            copy.CopyFrom(item, Vector2.Zero, Vector2.Zero, item.SortIndex);
+            _keptCloneOf[item] = copy;
+            clones++;
+            if (item.KeepTogetherGroup != null) {
+                copy.KeepTogetherGroup = kept.TakeGroup();
+                foreach (var member in item.KeepTogetherGroup) {
+                    var memberCopy = kept.Take();
+                    memberCopy.CopyFrom(member, Vector2.Zero, Vector2.Zero, member.SortIndex);
+                    _keptCloneOf[member] = memberCopy;
+                    clones++;
+                    copy.KeepTogetherGroup.Add(memberCopy);
+                }
+            }
+
+            kept.Items.Add(copy);
+        }
+
+        // Values can be made again when each kept sprite is a main sprite noted with its parent (no render target
+        // placeholder, no maptext sprite, no override image)
+        _keptRecordOf.Clear();
+        var refreshable = _recordedSprites.Count == clones;
+        foreach (var (made, parent, icon, madeUid, keepTogether, isVisContent, overridden) in _recordedSprites) {
+            if (!refreshable)
+                break;
+            if (overridden || !_keptCloneOf.TryGetValue(made, out var clone)) {
+                refreshable = false;
+                break;
+            }
+
+            var parentIndex = -1;
+            if (parent != null && !_keptRecordOf.TryGetValue(parent, out parentIndex)) {
+                refreshable = false;
+                break;
+            }
+
+            _keptRecordOf[made] = kept.Records.Count;
+            kept.Records.Add(new KeptRecord(clone, parentIndex, icon, madeUid, keepTogether, isVisContent));
+        }
+
+        if (!refreshable)
+            kept.Records.Clear();
+
+        kept.DrawPos = drawPos;
+        kept.SortPos = sortPos;
+        kept.BoundOffset = sprite.BoundOffset;
+        kept.FootprintRows = BoundRows(sprite.BoundSize);
+        kept.Format = _interfaceManager.MapFormat;
+        kept.ClientColor = _interfaceManager.ClientColor;
+        kept.SortIndexFirst = firstSortIndex;
+        kept.SortSpan = _sortIndex - firstSortIndex;
+        kept.LastUsed = _spriteCacheFrame;
+        SpriteCacheStores++;
+    }
+
+    /// <summary>Test probe "spritecache verify": kept sprites are compared with sprites made again in the same frame</summary>
+    public static bool SpriteCacheVerify;
+    public static long VerifyCompared, VerifyMismatches;
+    public static string? VerifyLastMismatch;
+    private readonly List<RendererMetaData> _verifyMade = new();
+
+    /// <summary>
+    /// The sprites the cache gave this entity (from firstSprite) against those ProcessIconComponents makes now; the
+    /// made ones are dropped
+    /// </summary>
+    private void VerifyKept(EntityUid uid, DMISpriteComponent sprite, int firstSprite, Vector2 drawPos, Vector2 sortPos,
+        sbyte seeVis) {
+        _verifyMade.Clear();
+        var sortIndex = _sortIndex;
+        var tieBreaker = 0;
+        ProcessIconComponents(sprite.Icon, drawPos - new Vector2(0.5f), uid, false, ref tieBreaker, _verifyMade, seeVis,
+            boundOffset: sprite.BoundOffset, sortPosition: sortPos - new Vector2(0.5f),
+            footprintRows: BoundRows(sprite.BoundSize));
+        _sortIndex = sortIndex;
+        VerifyCompared++;
+
+        var kept = _spriteContainer.Count - firstSprite;
+        string? why = kept != _verifyMade.Count ? $"count {kept} made {_verifyMade.Count}" : null;
+        for (var i = 0; why == null && i < kept; i++) {
+            var a = _spriteContainer[firstSprite + i];
+            var b = _verifyMade[i];
+            why = Differs(a, b, _spriteContainer[firstSprite].SortIndex, _verifyMade[0].SortIndex);
+            if (why == null && (a.KeepTogetherGroup?.Count ?? 0) != (b.KeepTogetherGroup?.Count ?? 0))
+                why = "group count";
+            for (var j = 0; why == null && j < (a.KeepTogetherGroup?.Count ?? 0); j++)
+                why = Differs(a.KeepTogetherGroup![j], b.KeepTogetherGroup![j], a.SortIndex, b.SortIndex);
+            if (why != null)
+                why = $"sprite {i} ({a.MainIcon?.Appearance?.IconState}): {why}";
+        }
+
+        if (why != null) {
+            VerifyMismatches++;
+            VerifyLastMismatch = $"{_entityManager.GetNetEntity(uid)}: {why}";
+            if (VerifyMismatches % 100 == 1)
+                _sawmill.Warning($"SPRITECACHE MISMATCH {VerifyMismatches}: {VerifyLastMismatch}");
+        }
+    }
+
+    private static string? Differs(RendererMetaData a, RendererMetaData b, int baseA, int baseB) {
+        static bool Near(Vector2 x, Vector2 y) => (x - y).LengthSquared() < 1e-8f;
+        if (!ReferenceEquals(a.MainIcon, b.MainIcon)) return "icon";
+        if (!Near(a.Position, b.Position)) return $"position {a.Position} {b.Position}";
+        if (!Near(a.SortPosition, b.SortPosition)) return $"sort position {a.SortPosition} {b.SortPosition}";
+        if (!a.SortPixelY.Equals(b.SortPixelY) || a.FootprintRows != b.FootprintRows) return "sort rows";
+        if (a.Plane != b.Plane || !a.Layer.Equals(b.Layer) || !a.AppearanceLayer.Equals(b.AppearanceLayer)) return "plane/layer";
+        if (a.SortIndex - baseA != b.SortIndex - baseB || a.TieBreaker != b.TieBreaker) return "order";
+        if (a.ColorToApply != b.ColorToApply || !a.ColorMatrixToApply.Equals(b.ColorMatrixToApply)) return "colour";
+        if (!a.AlphaToApply.Equals(b.AlphaToApply)) return $"alpha {a.AlphaToApply} {b.AlphaToApply}";
+        if (a.TransformToApply != b.TransformToApply) return "transform";
+        if (a.BlendMode != b.BlendMode || a.AppearanceFlags != b.AppearanceFlags || a.MouseOpacity != b.MouseOpacity) return "flags";
+        if (a.RenderTarget != b.RenderTarget || a.RenderSource != b.RenderSource) return "render target/source";
+        if (a.IsScreen != b.IsScreen || a.IsBackgroundLayer != b.IsBackgroundLayer || a.ClickUid != b.ClickUid ||
+            a.Uid != b.Uid || a.NetId != b.NetId) return "ids";
+        if (a.Maptext != b.Maptext || a.NoFilters != b.NoFilters || a.RepeatX != b.RepeatX || a.RepeatY != b.RepeatY) return "other";
+        return null;
+    }
+
+    private static bool Keepable(RendererMetaData item) =>
+        item.Flick == null && item.Particles == null &&
+        (string.IsNullOrEmpty(item.RenderTarget) || item.RenderTarget[0] == '*');
+}

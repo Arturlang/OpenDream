@@ -984,15 +984,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         RendererMetaData current = RentRendererMetaData();
         current.SortIndex = _sortIndex++;
-        Vector2i iconSize = icon.DMI?.IconSize ?? new Vector2i(IconSize, IconSize);
-        Vector2i pixelOffset = AppearancePositioning.GetPixelOffset(
-            icon.Appearance,
-            _interfaceManager.MapFormat,
-            iconSize,
-            boundOffset,
-            parentIcon == null && !isScreen);
-
-        current.Position = position + (pixelOffset / (float)IconSize);
+        current.Position = position + LookOffset(icon, boundOffset, parentIcon == null && !isScreen);
 
         // An override client image takes the place of the whole appearance: its overlays, underlays, colour,
         // alpha, transform, layer, plane and filters. The atom's pixel offset stays and the image's is added.
@@ -1015,126 +1007,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
 
         result.EnsureCapacity(result.Count + icon.Underlays.Count + icon.Overlays.Count + 1);
-        current.MainIcon = icon;
-        current.AppearanceLayer = icon.Appearance!.Layer;
-        current.MapFormat = _interfaceManager.MapFormat;
-        current.SortPosition = parentIcon?.SortPosition ?? sortPosition ?? position;
-        // A big movable in a turf's vis_contents keeps its own rows (TGMC tram seen through open space)
-        current.FootprintRows = Math.Max(parentIcon?.FootprintRows ?? 1, footprintRows);
-
-        current.SortPixelY = parentIcon?.SortPixelY ?? 0;
-        if (parentIcon == null && !isScreen && _interfaceManager.MapFormat != MapFormat.TopDown) {
-            current.SortPosition += boundOffset / (float)IconSize;
-            if (uid.IsValid())
-                current.SortPixelY = ownAppearance.PixelOffset.Y / (float)IconSize;
-        }
-
-        // Children sort with their root atom, vis_contents too. The order their entities were made in does not matter.
-        current.Uid = parentIcon?.Uid ?? uid;
-        current.NetId = parentIcon?.NetId ?? (uid.IsValid() ? _entityManager.GetNetEntity(uid).Id : _turfSortId);
-        current.ClickUid = uid;
-        current.IsScreen = isScreen;
-        current.TieBreaker = tieBreaker;
-        current.RenderSource = icon.Appearance.RenderSource;
-        current.RenderTarget = icon.Appearance.RenderTarget;
-        current.AppearanceFlags = icon.Appearance.AppearanceFlags;
-        // blend_mode can hold any byte, as in BYOND; one with no meaning draws as the default
-        current.BlendMode = icon.Appearance.BlendMode <= BlendMode.InsertOverlay ? icon.Appearance.BlendMode : BlendMode.Default;
+        SetLookValues(current, icon, parentIcon, position, sortPosition, boundOffset, footprintRows, uid, isScreen,
+            keepTogether, isVisContent, overridden, ownAppearance, tieBreaker);
         current.Flick = flick;
-
-        // Transform is [a, d, b, e, c, f]. The draw space is y-up, the same as BYOND.
-        Matrix3x2 iconAppearanceTransformMatrix = new Matrix3x2(
-            icon.Appearance.Transform[0], icon.Appearance.Transform[1],
-            icon.Appearance.Transform[2], icon.Appearance.Transform[3],
-            icon.Appearance.Transform[4], icon.Appearance.Transform[5]
-        );
-
-        if (parentIcon != null) {
-            current.ClickUid = parentIcon.ClickUid;
-            current.MouseOpacity = parentIcon.MouseOpacity;
-            if ((icon.Appearance.AppearanceFlags & AppearanceFlags.ResetColor) != 0 || keepTogether) { //RESET_COLOR
-                current.ColorToApply = icon.Appearance.Color;
-                current.ColorMatrixToApply = icon.Appearance.ColorMatrix;
-            } else {
-                current.ColorToApply = parentIcon.ColorToApply * icon.Appearance.Color;
-                ColorMatrix.Multiply(in parentIcon.ColorMatrixToApply, in icon.Appearance.ColorMatrix, out current.ColorMatrixToApply);
-            }
-
-            if ((icon.Appearance.AppearanceFlags & AppearanceFlags.ResetAlpha) != 0 || keepTogether) //RESET_ALPHA
-                current.AlphaToApply = icon.Appearance.Alpha / 255.0f;
-            else
-                current.AlphaToApply = parentIcon.AlphaToApply * (icon.Appearance.Alpha / 255.0f);
-
-            if ((icon.Appearance.AppearanceFlags & AppearanceFlags.ResetTransform) != 0 || keepTogether) //RESET_TRANSFORM
-                current.TransformToApply = iconAppearanceTransformMatrix;
-            else
-                current.TransformToApply = iconAppearanceTransformMatrix * parentIcon.TransformToApply;
-
-            // PLANE_MASTER works only on an object in client.screen. Goonstation copies a plane master's flags to the
-            // vis_contents item that shows its image (ambient light). BYOND draws that item as a normal icon on the
-            // plane, but at the corner of the view as a plane master (scenes/goonlight).
-            if (isVisContent && (current.AppearanceFlags & AppearanceFlags.PlaneMaster) != 0) {
-                current.AppearanceFlags &= ~AppearanceFlags.PlaneMaster;
-                if (isScreen)
-                    current.Position = _screenOrigin;
-            }
-
-            var visFlags = isVisContent ? icon.Appearance.VisFlags : VisFlags.None;
-            // An override image keeps its own plane: TGMC puts the seethrough image on a mouse-transparent plane
-            // (scenes/seethrough -D HIDE_PLANE, BYOND: hidden with plane -2)
-            if (overridden)
-                visFlags &= ~VisFlags.InheritPlane;
-            // A vis_contents object takes its own clicks unless VIS_INHERIT_ID (TGMC radial slices)
-            if (isVisContent && uid.IsValid() && (visFlags & VisFlags.InheritId) == 0) {
-                current.ClickUid = uid;
-                current.MouseOpacity = icon.Appearance.MouseOpacity;
-            }
-
-            if ((visFlags & VisFlags.InheritPlane) != 0)
-                current.Plane = parentIcon.Plane;
-            else if ((icon.Appearance.Plane < -10000)) //FLOAT_PLANE - Note: yes, this really is how it works. Yes it's dumb as shit.
-                current.Plane = parentIcon.Plane + (icon.Appearance.Plane + 32767);
-            else
-                current.Plane = icon.Appearance.Plane;
-
-            //FLOAT_LAYER - if this icon's layer is negative, it's a float layer so set it's layer equal to the parent object and sort through the float_layer shit later
-            current.Layer = (icon.Appearance.Layer < 0 || (visFlags & VisFlags.InheritLayer) != 0) ? parentIcon.Layer : icon.Appearance.Layer;
-
-            // In a KEEP_TOGETHER group the parent's blend mode applies to the whole group, not to each part
-            if (current.BlendMode == BlendMode.Default && !keepTogether)
-                current.BlendMode = parentIcon.BlendMode;
-        } else {
-            current.ColorToApply = icon.Appearance.Color;
-            // client.color applies after the icon's own color. A plane master draws icons that have it already.
-            var clientColor = _interfaceManager.ClientColor;
-            if ((icon.Appearance.AppearanceFlags & (AppearanceFlags.NoClientColor | AppearanceFlags.PlaneMaster)) == 0 && !clientColor.Equals(ColorMatrix.Identity))
-                ColorMatrix.Multiply(in icon.Appearance.ColorMatrix, in clientColor, out current.ColorMatrixToApply);
-            else
-                current.ColorMatrixToApply = icon.Appearance.ColorMatrix;
-            current.AlphaToApply = icon.Appearance.Alpha / 255.0f;
-            current.TransformToApply = iconAppearanceTransformMatrix;
-            // FLOAT_PLANE with no parent floats on plane 0
-            current.Plane = icon.Appearance.Plane < -10000 ? icon.Appearance.Plane + 32767 : icon.Appearance.Plane;
-            current.Layer = Math.Max(0, icon.Appearance.Layer); //float layers are invalid for icons with no parent
-            // An override image floats on the atom's plane and layer (TG-8: tg's "static" humans went to plane 0)
-            if (overridden) {
-                var ownPlane = ownAppearance.Plane < -10000 ? ownAppearance.Plane + 32767 : ownAppearance.Plane;
-                if (icon.Appearance.Plane < -10000)
-                    current.Plane = ownPlane + (icon.Appearance.Plane + 32767);
-                if (icon.Appearance.Layer < 0)
-                    current.Layer = Math.Max(0, ownAppearance.Layer);
-            }
-            current.MouseOpacity = icon.Appearance.MouseOpacity;
-        }
-
-        //special handling for EFFECTS_LAYER and BACKGROUND_LAYER
-        //SO IT TURNS OUT EFFECTS_LAYER IS JUST A LIE *scream
-        //and BACKGROUND_LAYER is basically the same behaviour as FLOAT_PLANE
-        if (current.Layer >= 20000) {
-            current.Layer -= 40000;
-            current.IsScreen = false; //BACKGROUND_LAYER renders behind everything on that plane
-            current.IsBackgroundLayer = true;
-        }
+        if (_spriteRecording)
+            _recordedSprites.Add((current, parentIcon, icon, uid, keepTogether, isVisContent, overridden));
 
         // An atom over the client's see_invisible: BYOND draws its client images only (TG-29: tg's camera eye marker)
         if (imagesOnly && !overridden) {
@@ -1325,6 +1202,144 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
 
         result.Add(current);
+    }
+
+    /// <summary>The place of an icon's sprite: its pixel offset from the given place (PERF-16: also for kept sprites)</summary>
+    private Vector2 LookOffset(DreamIcon icon, Vector2i boundOffset, bool root) {
+        Vector2i iconSize = icon.DMI?.IconSize ?? new Vector2i(IconSize, IconSize);
+        Vector2i pixelOffset = AppearancePositioning.GetPixelOffset(icon.Appearance, _interfaceManager.MapFormat,
+            iconSize, boundOffset, root);
+        return pixelOffset / (float)IconSize;
+    }
+
+    /// <summary>
+    /// The sprite's values from its icon's look now and its parent sprite: sort place, ids, colour, alpha, transform,
+    /// plane, layer, blend. ProcessIconComponents uses it, and the sprite cache (PERF-16) for kept sprites whose
+    /// looks animate.
+    /// </summary>
+    private void SetLookValues(RendererMetaData current, DreamIcon icon, RendererMetaData? parentIcon, Vector2 position,
+        Vector2? sortPosition, Vector2i boundOffset, int footprintRows, EntityUid uid, bool isScreen, bool keepTogether,
+        bool isVisContent, bool overridden, ImmutableAppearance ownAppearance, int tieBreaker) {
+        current.IsBackgroundLayer = false;
+        current.MainIcon = icon;
+        current.AppearanceLayer = icon.Appearance!.Layer;
+        current.MapFormat = _interfaceManager.MapFormat;
+        current.SortPosition = parentIcon?.SortPosition ?? sortPosition ?? position;
+        // A big movable in a turf's vis_contents keeps its own rows (TGMC tram seen through open space)
+        current.FootprintRows = Math.Max(parentIcon?.FootprintRows ?? 1, footprintRows);
+
+        current.SortPixelY = parentIcon?.SortPixelY ?? 0;
+        if (parentIcon == null && !isScreen && _interfaceManager.MapFormat != MapFormat.TopDown) {
+            current.SortPosition += boundOffset / (float)IconSize;
+            if (uid.IsValid())
+                current.SortPixelY = ownAppearance.PixelOffset.Y / (float)IconSize;
+        }
+
+        // Children sort with their root atom, vis_contents too. The order their entities were made in does not matter.
+        current.Uid = parentIcon?.Uid ?? uid;
+        current.NetId = parentIcon?.NetId ?? (uid.IsValid() ? _entityManager.GetNetEntity(uid).Id : _turfSortId);
+        current.ClickUid = uid;
+        current.IsScreen = isScreen;
+        current.TieBreaker = tieBreaker;
+        current.RenderSource = icon.Appearance.RenderSource;
+        current.RenderTarget = icon.Appearance.RenderTarget;
+        current.AppearanceFlags = icon.Appearance.AppearanceFlags;
+        // blend_mode can hold any byte, as in BYOND; one with no meaning draws as the default
+        current.BlendMode = icon.Appearance.BlendMode <= BlendMode.InsertOverlay ? icon.Appearance.BlendMode : BlendMode.Default;
+
+        // Transform is [a, d, b, e, c, f]. The draw space is y-up, the same as BYOND.
+        Matrix3x2 iconAppearanceTransformMatrix = new Matrix3x2(
+            icon.Appearance.Transform[0], icon.Appearance.Transform[1],
+            icon.Appearance.Transform[2], icon.Appearance.Transform[3],
+            icon.Appearance.Transform[4], icon.Appearance.Transform[5]
+        );
+
+        if (parentIcon != null) {
+            current.ClickUid = parentIcon.ClickUid;
+            current.MouseOpacity = parentIcon.MouseOpacity;
+            if ((icon.Appearance.AppearanceFlags & AppearanceFlags.ResetColor) != 0 || keepTogether) { //RESET_COLOR
+                current.ColorToApply = icon.Appearance.Color;
+                current.ColorMatrixToApply = icon.Appearance.ColorMatrix;
+            } else {
+                current.ColorToApply = parentIcon.ColorToApply * icon.Appearance.Color;
+                ColorMatrix.Multiply(in parentIcon.ColorMatrixToApply, in icon.Appearance.ColorMatrix, out current.ColorMatrixToApply);
+            }
+
+            if ((icon.Appearance.AppearanceFlags & AppearanceFlags.ResetAlpha) != 0 || keepTogether) //RESET_ALPHA
+                current.AlphaToApply = icon.Appearance.Alpha / 255.0f;
+            else
+                current.AlphaToApply = parentIcon.AlphaToApply * (icon.Appearance.Alpha / 255.0f);
+
+            if ((icon.Appearance.AppearanceFlags & AppearanceFlags.ResetTransform) != 0 || keepTogether) //RESET_TRANSFORM
+                current.TransformToApply = iconAppearanceTransformMatrix;
+            else
+                current.TransformToApply = iconAppearanceTransformMatrix * parentIcon.TransformToApply;
+
+            // PLANE_MASTER works only on an object in client.screen. Goonstation copies a plane master's flags to the
+            // vis_contents item that shows its image (ambient light). BYOND draws that item as a normal icon on the
+            // plane, but at the corner of the view as a plane master (scenes/goonlight).
+            if (isVisContent && (current.AppearanceFlags & AppearanceFlags.PlaneMaster) != 0) {
+                current.AppearanceFlags &= ~AppearanceFlags.PlaneMaster;
+                if (isScreen)
+                    current.Position = _screenOrigin;
+            }
+
+            var visFlags = isVisContent ? icon.Appearance.VisFlags : VisFlags.None;
+            // An override image keeps its own plane: TGMC puts the seethrough image on a mouse-transparent plane
+            // (scenes/seethrough -D HIDE_PLANE, BYOND: hidden with plane -2)
+            if (overridden)
+                visFlags &= ~VisFlags.InheritPlane;
+            // A vis_contents object takes its own clicks unless VIS_INHERIT_ID (TGMC radial slices)
+            if (isVisContent && uid.IsValid() && (visFlags & VisFlags.InheritId) == 0) {
+                current.ClickUid = uid;
+                current.MouseOpacity = icon.Appearance.MouseOpacity;
+            }
+
+            if ((visFlags & VisFlags.InheritPlane) != 0)
+                current.Plane = parentIcon.Plane;
+            else if ((icon.Appearance.Plane < -10000)) //FLOAT_PLANE - Note: yes, this really is how it works. Yes it's dumb as shit.
+                current.Plane = parentIcon.Plane + (icon.Appearance.Plane + 32767);
+            else
+                current.Plane = icon.Appearance.Plane;
+
+            //FLOAT_LAYER - if this icon's layer is negative, it's a float layer so set it's layer equal to the parent object and sort through the float_layer shit later
+            current.Layer = (icon.Appearance.Layer < 0 || (visFlags & VisFlags.InheritLayer) != 0) ? parentIcon.Layer : icon.Appearance.Layer;
+
+            // In a KEEP_TOGETHER group the parent's blend mode applies to the whole group, not to each part
+            if (current.BlendMode == BlendMode.Default && !keepTogether)
+                current.BlendMode = parentIcon.BlendMode;
+        } else {
+            current.ColorToApply = icon.Appearance.Color;
+            // client.color applies after the icon's own color. A plane master draws icons that have it already.
+            var clientColor = _interfaceManager.ClientColor;
+            if ((icon.Appearance.AppearanceFlags & (AppearanceFlags.NoClientColor | AppearanceFlags.PlaneMaster)) == 0 && !clientColor.Equals(ColorMatrix.Identity))
+                ColorMatrix.Multiply(in icon.Appearance.ColorMatrix, in clientColor, out current.ColorMatrixToApply);
+            else
+                current.ColorMatrixToApply = icon.Appearance.ColorMatrix;
+            current.AlphaToApply = icon.Appearance.Alpha / 255.0f;
+            current.TransformToApply = iconAppearanceTransformMatrix;
+            // FLOAT_PLANE with no parent floats on plane 0
+            current.Plane = icon.Appearance.Plane < -10000 ? icon.Appearance.Plane + 32767 : icon.Appearance.Plane;
+            current.Layer = Math.Max(0, icon.Appearance.Layer); //float layers are invalid for icons with no parent
+            // An override image floats on the atom's plane and layer (TG-8: tg's "static" humans went to plane 0)
+            if (overridden) {
+                var ownPlane = ownAppearance.Plane < -10000 ? ownAppearance.Plane + 32767 : ownAppearance.Plane;
+                if (icon.Appearance.Plane < -10000)
+                    current.Plane = ownPlane + (icon.Appearance.Plane + 32767);
+                if (icon.Appearance.Layer < 0)
+                    current.Layer = Math.Max(0, ownAppearance.Layer);
+            }
+            current.MouseOpacity = icon.Appearance.MouseOpacity;
+        }
+
+        //special handling for EFFECTS_LAYER and BACKGROUND_LAYER
+        //SO IT TURNS OUT EFFECTS_LAYER IS JUST A LIE *scream
+        //and BACKGROUND_LAYER is basically the same behaviour as FLOAT_PLANE
+        if (current.Layer >= 20000) {
+            current.Layer -= 40000;
+            current.IsScreen = false; //BACKGROUND_LAYER renders behind everything on that plane
+            current.IsBackgroundLayer = true;
+        }
     }
 
     private void ProcessClientImages(List<NetEntity>? images, RendererMetaData parent, EntityUid uid, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis) {
@@ -2425,6 +2440,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         SplitMark(2);
         if (mapControlId == null)
             KeepFrameStart();
+        SpriteCacheFrameStart();
 
         // Visible entities
         using (var _ = _prof.Group("process entities")) {
@@ -2479,7 +2495,19 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 // its own (a turned one sampled bilinear): T73, the Behemoth's pillar shook 1 px against it.
                 // Whole pixels of the view's frame: on board a ship that is the ship's tiles, as for its view corner.
                 var drawPos = new Vector2(MathF.Round(viewPos.X * IconSize), MathF.Round(viewPos.Y * IconSize)) / IconSize;
-                ProcessIconComponents(sprite.Icon, drawPos - new Vector2(0.5f), entity, false, ref tValue, _spriteContainer, seeVis, flick: flick, boundOffset: sprite.BoundOffset, sortPosition: sortPos - new Vector2(0.5f), footprintRows: BoundRows(sprite.BoundSize), imagesOnly: imagesOnly);
+                // PERF-16: the sprites of the last frame, moved, while the icon tree is the same
+                var firstSortIndex = _sortIndex;
+                var cacheable = false;
+                if (imagesOnly || flick != null || !TryKeptSprites(entity, sprite, drawPos, sortPos, seeVis, out cacheable)) {
+                    if (cacheable)
+                        StartRecording();
+                    ProcessIconComponents(sprite.Icon, drawPos - new Vector2(0.5f), entity, false, ref tValue, _spriteContainer, seeVis, flick: flick, boundOffset: sprite.BoundOffset, sortPosition: sortPos - new Vector2(0.5f), footprintRows: BoundRows(sprite.BoundSize), imagesOnly: imagesOnly);
+                    if (cacheable)
+                        StoreKeptSprites(entity, sprite, firstSprite, firstSortIndex, drawPos, sortPos);
+                } else if (SpriteCacheVerify) {
+                    VerifyKept(entity, sprite, firstSprite, drawPos, sortPos, seeVis);
+                }
+
                 TagGrid(firstSprite, gridUid, null, _viewGridRank);
                 if (KeepCountOn && !imagesOnly)
                     KeepCount(entity, sprite, transform, firstSprite, worldPos);

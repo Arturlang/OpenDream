@@ -1,20 +1,26 @@
-using System.Runtime.CompilerServices;
 using Robust.Shared.Map;
 
 namespace OpenDreamClient.Rendering;
 
-// PERF-16 item 1, measure only (probe "keepcount on|get|off"): how many entities in view could keep their sprites
-// from the last frame. Kept: seen last frame with the same looks in its whole tree (icons, under/overlays,
-// vis_contents members), nothing in the tree that changes by itself (an animate(), a movement state, an icon state
-// of more than one frame, a flick, particles), no glide, no client images. A place change alone keeps it.
+// PERF-16 item 1, measure only (probe "keepcount on|get|off"): how many entities in view could keep their sprite list
+// from the last frame. The list's STRUCTURE (which sprites, their icon file, icon_state, plane, flags, render
+// target/source, filters, maptext, invisibility, vis_contents) is compared; VALUES (pixel offsets, colour, alpha,
+// transform, dir, layer, the animation frame, the place) may change: they would be worked out at draw time.
+//   kept            same structure, nothing changes
+//   kept_moved      same structure, the place changed (a glide or a step)
+//   kept_values     same structure, values animate: animate() of value vars, an icon state of more than one frame
+//   new / changed   not in view last frame / another structure
+//   animate_struct  an animate() of icon, icon_state, invisibility, maptext or filters is running
+//   movement_state  the movement state shows (the icon state changes at a glide's start and end)
+//   flick, particles, client_images
 internal sealed partial class DreamViewOverlay {
     public static readonly string[] KeepReasons = {
-        "kept", "kept_moved", "new", "changed", "animate", "movement_state", "animated_state", "flick", "particles",
-        "glide", "client_images"
+        "kept", "kept_moved", "kept_values", "new", "changed", "animate_struct", "movement_state", "flick", "particles",
+        "client_images"
     };
 
     /// <summary>Entities and their sprites (with keep-together members) by reason, since "keepcount on"</summary>
-    public static readonly long[] KeepEntities = new long[11], KeepSprites = new long[11];
+    public static readonly long[] KeepEntities = new long[10], KeepSprites = new long[10];
 
     public static bool KeepCountOn;
 
@@ -55,58 +61,79 @@ internal sealed partial class DreamViewOverlay {
         }
 
         var hash = new HashCode();
-        var why = 0;
-        Sig(sprite.Icon, ref hash, ref why, 0);
+        var info = new TreeInfo();
+        Sig(sprite.Icon, ref hash, ref info, 0);
         var sig = hash.ToHashCode();
         _keepNow[uid] = (sig, place);
 
-        if (why == 0) {
-            if (flick)
-                why = 7;
-            else if (particles)
-                why = 8;
-            else if (_atomGlideSystem.TryGetLogicalPosition(uid, transform, out var logical) &&
-                     logical != transform.LocalPosition)
-                why = 9;
-            else if (_imagesSystem.TryGetClientImages(uid, null, out _))
-                why = 10;
-            else if (!_keepLast.TryGetValue(uid, out var last))
-                why = 2;
-            else if (last.Sig != sig)
-                why = 3;
-            else
-                why = last.Place == place ? 0 : 1;
-        }
+        int why;
+        if (flick)
+            why = 7;
+        else if (particles)
+            why = 8;
+        else if (info.StructureAnimates)
+            why = 5;
+        else if (info.Moving)
+            why = 6;
+        else if (_imagesSystem.TryGetClientImages(uid, null, out _))
+            why = 9;
+        else if (!_keepLast.TryGetValue(uid, out var last))
+            why = 3;
+        else if (last.Sig != sig)
+            why = 4;
+        else if (info.ValuesAnimate)
+            why = 2;
+        else
+            why = last.Place == place ? 0 : 1;
 
         KeepEntities[why]++;
         KeepSprites[why] += sprites;
     }
 
-    /// <summary>The looks of the tree into the hash; why: the first reason it changes by itself (4-6), else 0</summary>
-    private void Sig(DreamIcon icon, ref HashCode hash, ref int why, int depth) {
-        var (look, animating, moving, animatedState) = icon.KeepInfo();
-        if (why == 0)
-            why = animating ? 4 : moving ? 5 : animatedState ? 6 : 0;
+    private struct TreeInfo {
+        public bool StructureAnimates, Moving, ValuesAnimate;
+    }
 
-        hash.Add(look == null ? 0 : RuntimeHelpers.GetHashCode(look));
-        hash.Add(icon.DMI == null ? 0 : RuntimeHelpers.GetHashCode(icon.DMI));
+    /// <summary>The structure of the tree into the hash</summary>
+    private void Sig(DreamIcon icon, ref HashCode hash, ref TreeInfo info, int depth) {
+        var (look, animating, structure, moving, animatedState) = icon.KeepInfo();
+        info.StructureAnimates |= structure;
+        info.Moving |= moving;
+        info.ValuesAnimate |= animating || animatedState;
+
+        hash.Add(icon.DMI);
         hash.Add(icon.IconState);
-        hash.Add((int)icon.Direction);
         hash.Add(icon.Underlays.Count);
         hash.Add(icon.Overlays.Count);
+        if (look != null) {
+            hash.Add(look.Icon);
+            hash.Add(look.IconState);
+            hash.Add(look.Plane);
+            hash.Add(look.Invisibility);
+            hash.Add(look.AppearanceFlags);
+            hash.Add(look.BlendMode);
+            hash.Add(look.RenderTarget);
+            hash.Add(look.RenderSource);
+            hash.Add(look.MouseOpacity);
+            hash.Add(look.Filters.Length);
+            hash.Add(look.Overlays.Length);
+            hash.Add(look.Underlays.Length);
+            hash.Add(look.VisContents.Length);
+        }
+
         foreach (var underlay in icon.Underlays)
-            Sig(underlay, ref hash, ref why, depth);
+            Sig(underlay, ref hash, ref info, depth);
         foreach (var overlay in icon.Overlays)
-            Sig(overlay, ref hash, ref why, depth);
+            Sig(overlay, ref hash, ref info, depth);
 
         if (look == null || depth > 2)
             return;
 
         foreach (var net in look.VisContents) {
             if (_entityManager.TryGetEntity(net, out var member) && _spriteQuery.TryGetComponent(member, out var ms))
-                Sig(ms.Icon, ref hash, ref why, depth + 1);
+                Sig(ms.Icon, ref hash, ref info, depth + 1);
             else
-                hash.Add(net.GetHashCode());
+                hash.Add(net);
         }
     }
 }

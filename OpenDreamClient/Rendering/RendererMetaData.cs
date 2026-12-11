@@ -169,6 +169,61 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         Flick = null;
     }
 
+    /// <summary>
+    /// The fields of another sprite, moved by <paramref name="move"/> and <paramref name="sortMove"/> (PERF-16 sprite
+    /// cache). The keep-together group is not copied: the caller makes its own.
+    /// </summary>
+    public void CopyFrom(RendererMetaData o, Vector2 move, Vector2 sortMove, int sortIndex) {
+        MainIcon = o.MainIcon;
+        Position = o.Position + move;
+        SortPosition = o.SortPosition + sortMove;
+        FootprintRows = o.FootprintRows;
+        SortPixelY = o.SortPixelY;
+        PlaceBox = o.PlaceBox;
+        PlaceIndex = o.PlaceIndex;
+        PlaceStamp = o.PlaceStamp;
+        PlaceMark = o.PlaceMark;
+        MapFormat = o.MapFormat;
+        Plane = o.Plane;
+        Layer = o.Layer;
+        AppearanceLayer = o.AppearanceLayer;
+        Uid = o.Uid;
+        NetId = o.NetId;
+        ClickUid = o.ClickUid;
+        IsScreen = o.IsScreen;
+        TieBreaker = o.TieBreaker;
+        SortIndex = sortIndex;
+        ColorToApply = o.ColorToApply;
+        ColorMatrixToApply = o.ColorMatrixToApply;
+        AlphaToApply = o.AlphaToApply;
+        TransformToApply = o.TransformToApply;
+        RenderSource = o.RenderSource;
+        RenderTarget = o.RenderTarget;
+        AppearanceFlags = o.AppearanceFlags;
+        BlendMode = o.BlendMode;
+        MouseOpacity = o.MouseOpacity;
+        TextureOverride = o.TextureOverride;
+        RenderedTexture = o.RenderedTexture;
+        TextureOverridePremultiplied = o.TextureOverridePremultiplied;
+        TexelScale = o.TexelScale;
+        FrameIsShared = o.FrameIsShared;
+        NoFilters = o.NoFilters;
+        IsBackgroundLayer = o.IsBackgroundLayer;
+        EngineLight = o.EngineLight;
+        RepeatX = o.RepeatX;
+        RepeatY = o.RepeatY;
+        KeepTogetherPixelOffset = o.KeepTogetherPixelOffset;
+        KeepTogetherDrawn = o.KeepTogetherDrawn;
+        KeepTogetherContent = o.KeepTogetherContent;
+        Maptext = o.Maptext;
+        MaptextSize = o.MaptextSize;
+        Particles = o.Particles;
+        Flick = o.Flick;
+        GridToView = o.GridToView;
+        GridUid = o.GridUid;
+        GridRank = o.GridRank;
+    }
+
     public Texture? GetTexture(DreamViewOverlay viewOverlay, DrawingHandleWorld handle) {
         if (MainIcon == null)
             return null;

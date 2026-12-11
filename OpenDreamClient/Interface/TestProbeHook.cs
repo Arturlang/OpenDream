@@ -729,6 +729,11 @@ internal static class TestProbeHook {
                             ["animated_looks"] = DreamIcon.AnimatedLooksMade, ["animated_copies"] = DreamIcon.AnimatedLookCopies,
                             ["icon_updates"] = DreamIcon.IconUpdates, ["overlay_icons_made"] = DreamIcon.OverlayIconsMade,
                             ["kt_lists"] = RendererMetaData.GroupListsMade, ["hold_keys"] = DreamViewOverlay.HoldKeysMade, ["hold_keys_skipped"] = DreamViewOverlay.HoldKeysSkipped,
+                            ["sprite_cache_hits"] = DreamViewOverlay.SpriteCacheHits, ["sprite_cache_misses"] = DreamViewOverlay.SpriteCacheMisses, ["sprite_cache_refreshes"] = DreamViewOverlay.SpriteCacheRefreshes,
+                            ["sprite_cache_changed_looks"] = DreamViewOverlay.ChangedLooks, ["sprite_cache_changed_roots"] = DreamViewOverlay.ChangedRoots, ["sprite_cache_refreshed_sprites"] = DreamViewOverlay.RefreshedSprites, ["sprite_cache_refresh_ms"] = DreamViewOverlay.RefreshTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency, ["sprite_cache_stores"] = DreamViewOverlay.SpriteCacheStores,
+                            ["sprite_cache_skip_images"] = DreamViewOverlay.SpriteCacheSkips[0], ["sprite_cache_skip_particles"] = DreamViewOverlay.SpriteCacheSkips[1],
+                            ["sprite_cache_skip_vis"] = DreamViewOverlay.SpriteCacheSkips[2], ["sprite_cache_skip_rt"] = DreamViewOverlay.SpriteCacheSkips[3],
+                            ["sprite_cache_skip_made"] = DreamViewOverlay.SpriteCacheSkips[4],
                             ["kt_draws"] = DreamViewOverlay.KeepTogetherDraws, ["maptext_draws"] = DreamViewOverlay.MaptextDraws,
                             ["vis_turfs"] = DreamViewOverlay.VisTurfsDrawn, ["vis_turf_lists_made"] = DreamViewOverlay.VisTurfListsMade,
                             ["planes_made"] = DreamViewOverlay.PlanesMade,
@@ -851,6 +856,22 @@ internal static class TestProbeHook {
                             ["dmi_sheets"] = OpenDreamClient.Resources.ResourceTypes.DmiAtlas.SheetsPlaced,
                             ["dmi_texels"] = OpenDreamClient.Resources.ResourceTypes.DmiAtlas.TexelsPlaced, ["dmi_apart"] = OpenDreamClient.Resources.ResourceTypes.DmiAtlas.SheetsApart,
                             ["dmi_upload_ms"] = OpenDreamClient.Resources.ResourceTypes.DMIResource.UploadTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency
+                        });
+                        break;
+                    }
+                    case "spritecache": {
+                        // spritecache verify on|off|get: kept sprite lists compared with lists made again (PERF-16)
+                        if (parts.Length > 3 && parts[2] == "verify" && parts[3] is "on" or "off") {
+                            DreamViewOverlay.SpriteCacheVerify = parts[3] == "on";
+                            DreamViewOverlay.VerifyCompared = DreamViewOverlay.VerifyMismatches = 0;
+                            DreamViewOverlay.VerifyLastMismatch = null;
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["verify"] = DreamViewOverlay.SpriteCacheVerify, ["compared"] = DreamViewOverlay.VerifyCompared,
+                            ["mismatches"] = DreamViewOverlay.VerifyMismatches, ["last"] = DreamViewOverlay.VerifyLastMismatch,
+                            ["hits"] = DreamViewOverlay.SpriteCacheHits, ["refreshes"] = DreamViewOverlay.SpriteCacheRefreshes,
+                            ["misses"] = DreamViewOverlay.SpriteCacheMisses
                         });
                         break;
                     }
