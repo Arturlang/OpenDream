@@ -33,6 +33,8 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
     public bool Collide = true;
     /// <summary>Counts the ticks with a bounce, for clients (they stop drawing it ahead of the state)</summary>
     public int ImpactSeq;
+    /// <summary>Moves for sight (sent to clients with the sight pose)</summary>
+    public SightMotion SightMotion;
 
     /// <summary>Docked: for each host place the ship covers, the ship level slot that holds the host's cell from
     /// there. Null when the ship was made docked (nothing was there before it).</summary>

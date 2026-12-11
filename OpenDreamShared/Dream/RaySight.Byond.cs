@@ -43,7 +43,10 @@ public sealed partial class RaySight {
         _bMaxX = maxX;
         _bMaxY = maxY;
         _bExists = exists;
-        const int k = ByondCells;
+        // With walls on the eye grid alone every cell of a tile gets the tile's answer: whole tiles give the same
+        // result at a 25th of the work
+        var k = OtherGridsHaveWalls() ? ByondCells : 1;
+        _k = k;
         var windowW = maxX - minX + 1;
         var windowH = maxY - minY + 1;
         minX -= pad;
@@ -193,6 +196,21 @@ public sealed partial class RaySight {
         _byondReady = true;
     }
 
+    private int _k = ByondCells;
+
+    /// <summary>Cells a tile on a side in the last <see cref="ByondAcross"/></summary>
+    public int CellsLast => _k;
+
+    private bool OtherGridsHaveWalls() {
+        for (var g = 0; g < _grids.Count; g++) {
+            var grid = _grids[g];
+            if (g != _eyeGrid && !(grid.HasBox && (grid.MinX > grid.MaxX || grid.MinY > grid.MaxY)))
+                return true;
+        }
+
+        return false;
+    }
+
     private void RingCell(int i, int j, int d) {
         var idx = i * _fH + j;
         if (!_bFree[idx])
@@ -233,7 +251,7 @@ public sealed partial class RaySight {
     private int[] _bStack = Array.Empty<int>();
 
     private void StairTile(int a, int b) {
-        const int k = ByondCells;
+        var k = _k;
         if (b < 0 || b >= _fH / k)
             return;
         var top = 0;
@@ -279,8 +297,8 @@ public sealed partial class RaySight {
 
     /// <summary>The cell at a point of the eye grid's tiles was reached by both chains</summary>
     private bool CellReached(double x, double y) {
-        var i = (int)Math.Floor((x - (_fMinX - 0.5)) * ByondCells);
-        var j = (int)Math.Floor((y - (_fMinY - 0.5)) * ByondCells);
+        var i = (int)Math.Floor((x - (_fMinX - 0.5)) * _k);
+        var j = (int)Math.Floor((y - (_fMinY - 0.5)) * _k);
         return i >= 0 && j >= 0 && i < _fW && j < _fH && _bMan[i * _fH + j];
     }
 

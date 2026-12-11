@@ -368,6 +368,49 @@ public sealed class RaySightTests {
         Assert.That(differ, Is.Empty);
     }
 
+    /// <summary>
+    /// A moving ship has no walls for sight: then the rule runs on whole tiles, and must give what the cells give
+    /// (forced here by a far grid with a wall), for the host's tiles and the ship's, at poses off whole tiles.
+    /// </summary>
+    [Test]
+    public void WallessShipGivesWhatCellsGive() {
+        const int radius = 7;
+        var rng = new Random(11);
+        for (var n = 0; n < 200; n++) {
+            var walls = new HashSet<(int, int)>();
+            var density = 0.05 + rng.NextDouble() * 0.25;
+            for (var x = -radius - 3; x <= radius + 3; x++)
+                for (var y = -radius - 3; y <= radius + 3; y++)
+                    if ((x != 0 || y != 0) && rng.NextDouble() < density)
+                        walls.Add((x, y));
+            float px = (float)(rng.NextDouble() * 8 - 4), py = (float)(rng.NextDouble() * 8 - 4), angle = (float)(rng.NextDouble() * 360);
+            var answers = new List<bool>[2];
+            for (var pass = 0; pass < 2; pass++) {
+                var sight = new RaySight();
+                var host = sight.AddGrid(0, 0, 0, 0, 0, (x, y) => walls.Contains((x, y)));
+                var ship = sight.AddGrid(px, py, angle, 2, 2, (x, y) => x is 0 or 4 || y is 0 or 4);
+                sight.SetOpaqueBox(ship, 1, 1, 0, 0);
+                if (pass == 1) {
+                    var far = sight.AddGrid(500, 500, 0, 0, 0, (x, y) => x == 0 && y == 0);
+                    sight.SetOpaqueBox(far, 0, 0, 0, 0);
+                }
+
+                sight.SetEye(host, 0, 0);
+                sight.ByondAcross(-radius, -radius, radius, radius, null, 2);
+                Assert.That(sight.CellsLast, Is.EqualTo(pass == 0 ? 1 : RaySight.ByondCells));
+                var got = answers[pass] = new List<bool>();
+                for (var x = -radius; x <= radius; x++)
+                    for (var y = -radius; y <= radius; y++)
+                        got.Add(sight.ByondSeen(host, x, y));
+                for (var x = 0; x <= 4; x++)
+                    for (var y = 0; y <= 4; y++)
+                        got.Add(sight.ByondSeen(ship, x, y));
+            }
+
+            Assert.That(answers[0], Is.EqualTo(answers[1]), $"layout {n}");
+        }
+    }
+
     /// <summary>One grid alone: the same as ViewAlgorithm (no ship near: the eye grid's own tiles)</summary>
     [Test]
     public void ByondAcrossIsByondOnOneGrid() {

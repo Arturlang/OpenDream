@@ -17,16 +17,31 @@ namespace OpenDreamRuntime.Map;
 // - A turf of another level is listed in the cell under its centre and is seen by lines (RaySight.Seen).
 // - A host turf under a ship's turf is covered: not in view(), but in range(). Turfs of the eye's ship level off its
 //   bounds are nowhere: in neither.
+// - BYOND's mode: a ship that moves (SightMotion) has no walls for sight, and an eye on it sees every place.
 public sealed partial class DreamMapManager {
-    /// <summary>The pose each flying ship's sight is worked out with, sent to clients once a tick</summary>
-    private void UpdateSightPoses() {
+    /// <summary>The pose each flying ship's sight is worked out with and whether it moves, sent to clients once a tick
+    /// together, so that the server and the clients change at the same tick</summary>
+    private void UpdateSightPoses(float dt) {
         foreach (var grid in _grids) {
-            if (grid.ShipZ <= 0 || !_levels.TryGetValue(grid.ShipZ - 1, out var level))
+            if (!IsMoving(grid)) {
+                grid.SightMotion.Reset();
+                if (grid.ShipZ > 0 && _levels.TryGetValue(grid.ShipZ - 1, out var still) && _levelSystem.IsSightMoving(still.Grid.Owner)) {
+                    var (x, y, angle, px, py) = _levelSystem.GetSightPose(still.Grid.Owner);
+                    _levelSystem.SetSightPose(still.Grid.Owner, x, y, angle, px, py, false);
+                }
+
                 continue;
-            if (IsMoving(grid))
-                _levelSystem.SetSightPose(level.Grid.Owner, grid.State.Position.X, grid.State.Position.Y, grid.State.Angle, grid.Pivot.X, grid.Pivot.Y);
+            }
+
+            var moving = grid.SightMotion.Update(grid.State.Position.X, grid.State.Position.Y, grid.State.Angle, dt);
+            if (grid.ShipZ > 0 && _levels.TryGetValue(grid.ShipZ - 1, out var level))
+                _levelSystem.SetSightPose(level.Grid.Owner, grid.State.Position.X, grid.State.Position.Y, grid.State.Angle, grid.Pivot.X, grid.Pivot.Y, moving);
         }
     }
+
+    /// <summary>BYOND's sight mode and the ship moves: its walls hide nothing, and an eye on it sees its whole range
+    /// (the SS14 mode keeps every wall)</summary>
+    private static bool SeesThrough(DreamObjectGrid? grid) => !SightRays && grid is { SightMotion.Moving: true };
 
     /// <summary>The SS14 vision mode (opendream.sight_rays): RaySight in place of BYOND's view algorithm</summary>
     public static bool SightRays { get; private set; }
@@ -252,6 +267,18 @@ public sealed partial class DreamMapManager {
     /// jump back and forth).
     /// </summary>
     private void WorldSightRule(WorldSight ws, (int X, int Y, int Z) eye, DreamObjectGrid? eyeShip, int hostZ, int minX, int minY, bool ignoreLight) {
+        if (SeesThrough(eyeShip)) {
+            foreach (var tile in ws.Tiles) {
+                if (tile != null)
+                    tile.Visibility = ViewAlgorithm.VisibilityFlags.LineOfSight | ViewAlgorithm.VisibilityFlags.Normal;
+            }
+
+            var all = CollectionsMarshal.AsSpan(ws.OtherTurfs);
+            for (var i = 0; i < all.Length; i++)
+                all[i].Seen = true;
+            return;
+        }
+
         var sight = _raySight ??= new RaySight();
         sight.Clear();
         var hostIndex = sight.AddGrid(0, 0, 0, 0, 0, (x, y) =>
@@ -290,7 +317,10 @@ public sealed partial class DreamMapManager {
         var z = ship.ShipZ;
         var index = sight.AddGrid(ship.State.Position.X, ship.State.Position.Y, ship.State.Angle, ship.Pivot.X, ship.Pivot.Y,
             (x, y) => InBounds(b, new Vector2i(x, y)) && TryGetCellAt(new Vector2i(x, y), z, out var cell) && ViewCache.IsOpaque(_atomManager, cell));
-        sight.SetOpaqueBox(index, b.Left, b.Bottom, b.Right, b.Top);
+        if (SeesThrough(ship))
+            sight.SetOpaqueBox(index, 1, 1, 0, 0);
+        else
+            sight.SetOpaqueBox(index, b.Left, b.Bottom, b.Right, b.Top);
         return index;
     }
 
