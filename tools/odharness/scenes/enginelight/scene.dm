@@ -265,7 +265,9 @@ var/turf/blue_turf
 	// As tg: no lighting objects in an area without static lighting (the base lit corner): the blue light does not
 	// reach into it, the backdrop and the base lighting show there
 #ifdef ENGINE
-	od_light_plane(LIGHTING_PLANE, 0.01, 20)
+	// The plane by level, as tg's offset planes per z: the plain call names a plane with no master, z 1 the real one
+	od_light_plane(LIGHTING_PLANE + 900, 0.01, 20)
+	od_light_plane(LIGHTING_PLANE, 0.01, 20, 1)
 #ifndef NOMASK
 	for(var/turf/T in world)
 		if(!istype(T.loc, /area/full))

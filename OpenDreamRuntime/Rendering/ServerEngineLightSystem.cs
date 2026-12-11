@@ -111,6 +111,11 @@ public sealed class ServerEngineLightSystem : EntitySystem {
             mask.Bits = new byte[count];
         }
 
+        if (!mask.HasMask) {
+            mask.HasMask = true;
+            Dirty(level, mask);
+        }
+
         var i = (turf.Y - 1) * width + (turf.X - 1);
         if (i < 0 || (i >> 3) >= count)
             return;
@@ -123,6 +128,19 @@ public sealed class ServerEngineLightSystem : EntitySystem {
         else
             mask.Bits[i >> 3] &= (byte)~bit;
         mask.Version++;
+        Dirty(level, mask);
+    }
+
+    /// <summary>od_light_plane() with Z: the plane the light of level z is drawn on (tg: offset planes per z)</summary>
+    public void SetLevelPlane(int z, int plane) {
+        if (z < 1 || z > _mapManager.Levels)
+            return;
+        var level = _mapManager.GetZLevelEntity(z);
+        var mask = EnsureComp<DreamLightMaskComponent>(level);
+        if (mask.HasPlane && mask.Plane == plane)
+            return;
+        mask.HasPlane = true;
+        mask.Plane = plane;
         Dirty(level, mask);
     }
 

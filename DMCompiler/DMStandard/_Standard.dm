@@ -227,7 +227,8 @@ proc/od_step_dir(atom/Ref, Dir)
 // od_light_plane(null) turns the drawing off; Invisibility: clients with a lower see_invisible do not draw the light
 // (tg's lighting objects have invisibility 20).
 proc/od_set_light(atom/Atom, Range, Power, Color, Height = 1, Angle = 360, Dir = NORTH, OffsetX = 0, OffsetY = 0, turf/Turf)
-proc/od_light_plane(Plane, Layer, Invisibility = 0)
+// With Z: the plane of that level's light only (tg's offset planes per z); a level with none uses the plain call's.
+proc/od_light_plane(Plane, Layer, Invisibility = 0, Z)
 // od_lumcount(Atom): the light level of Atom's turf from those sources, as /tg/'s get_static_lumcount(0, 1) before its
 // clamp (r + g + b of the 4 corners / 12). Moved sources count from the next tick, as tg's SSlighting.
 proc/od_lumcount(atom/Atom)

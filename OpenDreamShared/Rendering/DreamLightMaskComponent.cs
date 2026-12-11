@@ -22,6 +22,14 @@ public sealed partial class DreamLightMaskComponent : Component {
     /// <summary>Changes since start (a client compares it to see a change)</summary>
     [ViewVariables, AutoNetworkedField] public int Version;
 
+    /// <summary>The level has its own plane for the light (od_light_plane with Z; /tg/'s offset planes per z)</summary>
+    [ViewVariables, AutoNetworkedField] public bool HasPlane;
+
+    [ViewVariables, AutoNetworkedField] public int Plane;
+
+    /// <summary>The mask was set by od_light_tile (else every tile is lit)</summary>
+    [ViewVariables, AutoNetworkedField] public bool HasMask;
+
     /// <summary>The light is drawn on tile (x, y) (DM coordinates)</summary>
     public bool Lit(int x, int y) {
         if (x < 1 || y < 1 || x > Width)

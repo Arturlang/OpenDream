@@ -35,6 +35,7 @@ internal sealed partial class DreamViewOverlay {
     private sbyte _lightSeeVis;
     private byte[] _lightMask = Array.Empty<byte>(), _lastLightMask = Array.Empty<byte>();
     private bool _lightUseMask, _lastLightUseMask;
+    private int _lightPlane, _lastLightPlane;
     private OwnedTexture? _lightMaskTexture;
     private Rgba32[] _lightMaskPixels = Array.Empty<Rgba32>();
     private byte[] _lightTiles = Array.Empty<byte>(), _lastLightTiles = Array.Empty<byte>();
@@ -118,7 +119,11 @@ internal sealed partial class DreamViewOverlay {
         }
 
         // The tiles the light is drawn on (od_light_tile), when the level has a mask
-        _lightUseMask = _entityManager.TryGetComponent<DreamLightMaskComponent>(gridUid, out var mask);
+        _entityManager.TryGetComponent<DreamLightMaskComponent>(gridUid, out var mask);
+        _lightUseMask = mask is { HasMask: true };
+        _lightPlane = mask is { HasPlane: true } ? mask.Plane : _configManager.GetCVar(OpenDreamCVars.EngineLightPlane);
+        if (!_lightUseMask)
+            mask = null;
         var fw = fieldBox.Width;
         var fh = fieldBox.Height;
         if (_lightMask.Length != fw * fh)
@@ -132,10 +137,12 @@ internal sealed partial class DreamViewOverlay {
 
         var same = fieldBox == _lastLightFieldBox && tileBox == _lastLightTileBox && LightTextureReady() &&
                    SameSources() && _lightTiles.AsSpan().SequenceEqual(_lastLightTiles) &&
-                   _lightUseMask == _lastLightUseMask && (!_lightUseMask || _lightMask.AsSpan().SequenceEqual(_lastLightMask));
+                   _lightUseMask == _lastLightUseMask && (!_lightUseMask || _lightMask.AsSpan().SequenceEqual(_lastLightMask)) &&
+                   _lightPlane == _lastLightPlane;
         if (!same) {
             BuildLightField(fieldBox, tileBox, w, h);
             _lastLightUseMask = _lightUseMask;
+            _lastLightPlane = _lightPlane;
             if (_lastLightMask.Length != _lightMask.Length)
                 _lastLightMask = new byte[_lightMask.Length];
             _lightMask.CopyTo(_lastLightMask, 0);
@@ -249,11 +256,11 @@ internal sealed partial class DreamViewOverlay {
         if (!_engineLightReady || _lightSeeVis < _configManager.GetCVar(OpenDreamCVars.EngineLightInvisibility))
             return;
 
-        var plane = GetPlane(planes, _configManager.GetCVar(OpenDreamCVars.EngineLightPlane), viewportSize);
+        var plane = GetPlane(planes, _lightPlane, viewportSize);
         var layer = _configManager.GetCVar(OpenDreamCVars.EngineLightLayer);
         _lightSprite.Reset();
         _lightSprite.EngineLight = true;
-        _lightSprite.Plane = _configManager.GetCVar(OpenDreamCVars.EngineLightPlane);
+        _lightSprite.Plane = _lightPlane;
         _lightSprite.Layer = layer;
         var at = plane.Sprites.Count;
         for (var i = 0; i < plane.Sprites.Count; i++) {
