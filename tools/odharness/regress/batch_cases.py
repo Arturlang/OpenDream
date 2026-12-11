@@ -420,3 +420,105 @@ def run_mapgarbage(case, golden, odh, Probe, ProbeError):
                 fails.append(f"{case}: {label}: {parts[part]} bytes a frame allocated in the map draw's {part}, "
                              f"want {limit} or less")
     return fails
+
+
+def turfcache_want(n):
+    odd = n % 2 == 1
+    return {(2, 4): "red" if odd else "floor", (3, 4): "blue" if odd else "floor",
+            (4, 4): "purple" if odd else "yellow", (5, 4): "cyan" if odd else "floor",
+            (6, 4): "red" if odd else "white", (7, 4): None if odd else "white",
+            (9, 4): "green" if n >= 2 else None, (10, 4): "cyan" if odd else "purple",
+            (2, 6): "green" if odd else "floor", (3, 6): "blue" if odd else "red",
+            (4, 6): "green" if odd else "red"}
+
+
+def _turfcache_box(img, x, y):
+    """Pixels of a tile of the 11x11 map (352 px, letterboxed into the frame), less a margin"""
+    h, w = img.shape[:2]
+    s = h / 352
+    ox = (w - 352 * s) / 2
+    x0, y0, m = ox + (x - 1) * 32 * s, (11 - y) * 32 * s, 4 * s
+    return int(x0 + m), int(y0 + m), int(x0 + 32 * s - m), int(y0 + 32 * s - m)
+
+
+def run_turfcache(case, golden, odh, Probe, ProbeError, server_log):
+    """scenes/turfcache (PERF-16 part 5): each turf's sprite list is kept (opendream.turf_cache) and must never show
+    an old turf: a replaced turf, an overlay, an underlay, icon_state, colour, alpha, a fixed icon animation, an
+    invisible overlay and see_invisible, the turf's area, a decal, overlays replaced, an overlay on another plane.
+    Steps 0-3 twice; after each, each tile's colour; kept lists compared with lists made again (verify); turfs must
+    come from the cache. Eye at 6,6, view 5 (tiles 1..11), 32 px tiles."""
+    p = Probe("odprobe", timeout=20)
+    odh("scene", case, 352, 352, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.perf_display", 0)
+        p.set_cvar("opendream.sprite_cache", "true")
+        p.set_cvar("opendream.turf_cache", "true")
+        p.send("spritecache", "verify", "on")
+        st0 = p.send("status")
+        for rnd, n in enumerate((0, 1, 2, 3, 0, 1, 2, 3)):
+            if rnd:
+                log = server_log()
+                start = log.stat().st_size if log.exists() else 0
+                p.command(f"tstep {n}")
+                deadline = time.time() + 5
+                while time.time() < deadline:
+                    with open(log, "rb") as f:
+                        f.seek(start)
+                        if f"TURFCACHE step {n}" in f.read().decode("utf-8", "replace"):
+                            break
+                    time.sleep(0.05)
+            want = turfcache_want(n)
+            deadline, img, bad = time.time() + 1.5, None, []
+            while time.time() < deadline:
+                p.framewatch(3)
+                img = frame_dump(p)
+                bad = []
+                for (x, y), name in want.items():
+                    if name is None:
+                        continue
+                    if img is None:
+                        bad.append(f"{x},{y} no frame")
+                        continue
+                    x0, y0, x1, y1 = _turfcache_box(img, x, y)
+                    tile = img[y0:y1, x0:x1, :3]
+                    off = np.abs(tile - np.array(SC_COLOURS[name], dtype=np.int16)).max(axis=2)
+                    if off.max() > 8:
+                        oy, ox = np.unravel_index(int(off.argmax()), off.shape)
+                        bad.append(f"{x},{y} want {name} got {tuple(int(v) for v in tile[oy, ox])}")
+                if not bad:
+                    break
+            if bad:
+                if img is not None:
+                    Image.fromarray(np.uint8(img)).save(OUT / f"{case}_step{rnd}.png")
+                fails.append(f"{case}: step {n} (round {rnd}): {'; '.join(bad)} (out/{case}_step{rnd}.png)")
+                break
+            # The fixed animation (8,4) keeps going from the kept list: red and blue both in 0.5 s of frames
+            seen = set()
+            t0 = time.time()
+            while time.time() - t0 < 1.0 and len(seen) < 2:
+                frame = frame_dump(p)
+                if frame is None:
+                    continue
+                x0, y0, x1, y1 = _turfcache_box(frame, 8, 4)
+                c = tuple(int(v) for v in frame[(y0 + y1) // 2, (x0 + x1) // 2, :3])
+                seen.add("red" if c == (255, 0, 0) else "blue" if c == (0, 0, 255) else str(c))
+            if not {"red", "blue"} <= seen:
+                fails.append(f"{case}: step {n} (round {rnd}): the animated turf 8,4 showed {sorted(seen)}, want "
+                             "red and blue")
+                break
+        v = p.send("spritecache", "verify", "get")
+        st1 = p.send("status")
+        hits = st1.get("turf_cache_hits", 0) - st0.get("turf_cache_hits", 0)
+        print(f"  {case}: kept lists compared {v['compared']}, differ {v['mismatches']}; turfs from the cache {hits}")
+        if v["mismatches"]:
+            fails.append(f"{case}: {v['mismatches']} of {v['compared']} kept sprite lists differ from lists made "
+                         f"again (last: {v['last']})")
+        if hits < 1000:
+            fails.append(f"{case}: {hits} turfs from the turf cache, want 1000 or more")
+    except ProbeError as e:
+        return fails + [f"{case}: probe: {e}"]
+    finally:
+        odh("stop", "all")
+    return fails

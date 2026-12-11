@@ -103,6 +103,7 @@ internal sealed partial class DreamViewOverlay {
             _engineLightHiding = hiding;
             // Kept sprite lists were made with the other choice (PERF-16 sprite cache)
             _keptSprites.Clear();
+            _keptTurfs.Clear();
             RequestRedraw();
         }
     }

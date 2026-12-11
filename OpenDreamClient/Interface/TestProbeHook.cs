@@ -765,6 +765,8 @@ internal static partial class TestProbeHook {
                             ["sprite_cache_skip_vis"] = DreamViewOverlay.SpriteCacheSkips[2], ["sprite_cache_skip_rt"] = DreamViewOverlay.SpriteCacheSkips[3],
                             ["sprite_cache_skip_made"] = DreamViewOverlay.SpriteCacheSkips[4],
                             ["sprite_cache_drawn_targets"] = DreamViewOverlay.KeptDrawnTargets,
+                            ["turf_cache_hits"] = DreamViewOverlay.TurfCacheHits, ["turf_cache_misses"] = DreamViewOverlay.TurfCacheMisses,
+                            ["turf_cache_stores"] = DreamViewOverlay.TurfCacheStores,
                             ["kt_draws"] = DreamViewOverlay.KeepTogetherDraws, ["maptext_draws"] = DreamViewOverlay.MaptextDraws,
                             ["vis_turfs"] = DreamViewOverlay.VisTurfsDrawn, ["vis_turf_lists_made"] = DreamViewOverlay.VisTurfListsMade,
                             ["planes_made"] = DreamViewOverlay.PlanesMade,

@@ -23,6 +23,7 @@ internal sealed partial class DreamViewOverlay {
         public Vector2 DrawPos, SortPos;
         public Vector2i BoundOffset;
         public int FootprintRows, SortIndexFirst, SortSpan;
+        public sbyte SeeVis;
         public MapFormat Format;
         public ColorMatrix ClientColor;
         public uint LastUsed;
@@ -76,6 +77,13 @@ internal sealed partial class DreamViewOverlay {
         Vector2 Extra, int FootprintRows, bool KeepTogether, bool IsVisContent);
 
     private readonly Dictionary<EntityUid, KeptSprites> _keptSprites = new();
+    // Turfs: grid, tile, level
+    private readonly Dictionary<(EntityUid, Vector2i, int), KeptSprites> _keptTurfs = new();
+    private readonly List<(EntityUid, Vector2i, int)> _keptTurfsOld = new();
+    private bool _turfCacheOn;
+
+    /// <summary>Turfs whose sprites were kept, made, stored (test probe)</summary>
+    public static long TurfCacheHits, TurfCacheMisses, TurfCacheStores;
     private readonly HashSet<DreamIcon> _changedIcons = new(ReferenceEqualityComparer.Instance);
     private readonly List<bool> _dirtyRecords = new();
     private readonly List<(DreamIcon, ImmutableAppearance?, int, int)> _treeScratch = new();
@@ -113,7 +121,25 @@ internal sealed partial class DreamViewOverlay {
             _keptSprites.Clear();
         }
 
-        if (!on || ++_spriteCacheFrame % 120 != 0)
+        var turfs = _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.TurfCache);
+        if (turfs != _turfCacheOn) {
+            _turfCacheOn = turfs;
+            _keptTurfs.Clear();
+        }
+
+        if (++_spriteCacheFrame % 120 != 0)
+            return;
+
+        // Turfs not drawn for 2 s: their lists go
+        _keptTurfsOld.Clear();
+        foreach (var (key, kept) in _keptTurfs) {
+            if (_spriteCacheFrame - kept.LastUsed > 120)
+                _keptTurfsOld.Add(key);
+        }
+
+        foreach (var key in _keptTurfsOld)
+            _keptTurfs.Remove(key);
+        if (!on)
             return;
 
         // Entities not drawn for 2 s: their lists go
@@ -312,7 +338,7 @@ internal sealed partial class DreamViewOverlay {
 
         cacheable = true;
         var same = 2;
-        if (_keptSprites.TryGetValue(uid, out var kept) && kept.BoundOffset == sprite.BoundOffset &&
+        if (_keptSprites.TryGetValue(uid, out var kept) && kept.SeeVis == seeVis && kept.BoundOffset == sprite.BoundOffset &&
             kept.FootprintRows == BoundRows(sprite.BoundSize) && kept.Format == _interfaceManager.MapFormat &&
             kept.ClientColor.Equals(_interfaceManager.ClientColor))
             same = CompareTree(kept);
@@ -338,8 +364,73 @@ internal sealed partial class DreamViewOverlay {
             SpriteCacheHits++;
         }
 
-        var move = drawPos - kept.DrawPos;
-        var sortMove = sortPos - kept.SortPos;
+        AddKept(kept, drawPos - kept.DrawPos, sortPos - kept.SortPos);
+        return true;
+    }
+
+    /// <summary>
+    /// The turf's kept sprites, moved to its place now (PERF-16 part 5). Never with values made again: a changed look
+    /// makes the list again. False: make them; <paramref name="cacheable"/> says if they may be kept after.
+    /// </summary>
+    private bool TryKeptTurf(DreamIcon turfIcon, (EntityUid, Vector2i, int) key, Vector3 turfCoords, Vector2 position,
+        sbyte seeVis, out bool cacheable) {
+        cacheable = false;
+        if (!_turfCacheOn)
+            return false;
+        if (_imagesSystem.TryGetClientImages(EntityUid.Invalid, turfCoords, out _))
+            return false;
+
+        _treeScratch.Clear();
+        if (!ReadTree(turfIcon, _treeScratch, seeVis))
+            return false;
+
+        cacheable = true;
+        if (!_keptTurfs.TryGetValue(key, out var kept) || kept.SeeVis != seeVis ||
+            kept.Format != _interfaceManager.MapFormat || !kept.ClientColor.Equals(_interfaceManager.ClientColor) ||
+            CompareTree(kept) != 0) {
+            TurfCacheMisses++;
+            if (kept != null && ++kept.Misses > 2 && kept.Misses % 16 != 0)
+                cacheable = false;
+            return false;
+        }
+
+        kept.Misses = 0;
+        kept.LastUsed = _spriteCacheFrame;
+        TurfCacheHits++;
+        AddKept(kept, position - kept.DrawPos, position - kept.SortPos);
+        return true;
+    }
+
+    /// <summary>After ProcessIconComponents made the turf's sprites (from firstSprite): keep a copy of them</summary>
+    private void StoreKeptTurf((EntityUid, Vector2i, int) key, int firstSprite, int firstSortIndex, Vector2 position,
+        sbyte seeVis) {
+        if (!_keptTurfs.TryGetValue(key, out var kept)) {
+            kept = new KeptSprites();
+            _keptTurfs.Add(key, kept);
+        }
+
+        _recordedSprites.Clear(); // Not refreshable
+        if (!StoreKept(kept, firstSprite, firstSortIndex, position, position, default, 1, seeVis)) {
+            _keptTurfs.Remove(key);
+            return;
+        }
+
+        TurfCacheStores++;
+    }
+
+    /// <summary>The turf's kept sprites (from firstSprite) against those made now (verify mode)</summary>
+    private void VerifyKeptTurf(DreamIcon turfIcon, int firstSprite, Vector2 position, Vector3 turfCoords, sbyte seeVis) {
+        _verifyMade.Clear();
+        var sortIndex = _sortIndex;
+        var tieBreaker = 0;
+        ProcessIconComponents(turfIcon, position, EntityUid.Invalid, false, ref tieBreaker, _verifyMade, seeVis,
+            turfCoords: turfCoords);
+        _sortIndex = sortIndex;
+        CompareMade(firstSprite, $"turf {turfCoords}");
+    }
+
+    /// <summary>Adds the kept sprites to the sprite list, moved</summary>
+    private void AddKept(KeptSprites kept, Vector2 move, Vector2 sortMove) {
         var sortBase = _sortIndex - kept.SortIndexFirst;
         foreach (var item in kept.Items) {
             var copy = RentRendererMetaData();
@@ -369,7 +460,6 @@ internal sealed partial class DreamViewOverlay {
 
         _sortIndex += kept.SortSpan;
         VisTurfsDrawn += kept.VisTurfs;
-        return true;
     }
 
     private RendererMetaData Slot(int first, int item, int member) =>
@@ -447,10 +537,27 @@ internal sealed partial class DreamViewOverlay {
 
     /// <summary>After ProcessIconComponents made the entity's sprites (from firstSprite): keep a copy of them</summary>
     private void StoreKeptSprites(EntityUid uid, DMISpriteComponent sprite, int firstSprite, int firstSortIndex,
-        Vector2 drawPos, Vector2 sortPos) {
+        Vector2 drawPos, Vector2 sortPos, sbyte seeVis) {
         _spriteRecording = false;
-        if (_spriteContainer.Count == firstSprite)
+        if (!_keptSprites.TryGetValue(uid, out var kept)) {
+            kept = new KeptSprites();
+            _keptSprites.Add(uid, kept);
+        }
+
+        if (!StoreKept(kept, firstSprite, firstSortIndex, drawPos, sortPos, sprite.BoundOffset,
+                BoundRows(sprite.BoundSize), seeVis)) {
+            _keptSprites.Remove(uid);
             return;
+        }
+
+        SpriteCacheStores++;
+    }
+
+    /// <summary>Keeps a copy of the sprites made from firstSprite; false: not keepable</summary>
+    private bool StoreKept(KeptSprites kept, int firstSprite, int firstSortIndex, Vector2 drawPos, Vector2 sortPos,
+        Vector2i boundOffset, int footprintRows, sbyte seeVis) {
+        if (_spriteContainer.Count == firstSprite)
+            return false;
 
         for (var i = firstSprite; i < _spriteContainer.Count; i++) {
             var keepable = Keepable(_spriteContainer[i]);
@@ -461,13 +568,8 @@ internal sealed partial class DreamViewOverlay {
 
             if (!keepable) {
                 SpriteCacheSkips[4]++;
-                return;
+                return false;
             }
-        }
-
-        if (!_keptSprites.TryGetValue(uid, out var kept)) {
-            kept = new KeptSprites();
-            _keptSprites.Add(uid, kept);
         }
 
         kept.Clear();
@@ -498,8 +600,7 @@ internal sealed partial class DreamViewOverlay {
         if (!FindDrawnTargets(kept)) {
             SpriteCacheSkips[3]++;
             kept.Clear();
-            _keptSprites.Remove(uid);
-            return;
+            return false;
         }
 
         // Values can be made again when each kept sprite is a main sprite noted with its parent (no render target
@@ -531,15 +632,16 @@ internal sealed partial class DreamViewOverlay {
 
         kept.DrawPos = drawPos;
         kept.SortPos = sortPos;
-        kept.BoundOffset = sprite.BoundOffset;
-        kept.FootprintRows = BoundRows(sprite.BoundSize);
+        kept.BoundOffset = boundOffset;
+        kept.FootprintRows = footprintRows;
+        kept.SeeVis = seeVis;
         kept.Format = _interfaceManager.MapFormat;
         kept.ClientColor = _interfaceManager.ClientColor;
         kept.SortIndexFirst = firstSortIndex;
         kept.SortSpan = _sortIndex - firstSortIndex;
         kept.VisTurfs = VisTurfsDrawn - _visTurfsAtRecord;
         kept.LastUsed = _spriteCacheFrame;
-        SpriteCacheStores++;
+        return true;
     }
 
     /// <summary>Test probe "spritecache verify": kept sprites are compared with sprites made again in the same frame</summary>
@@ -561,8 +663,12 @@ internal sealed partial class DreamViewOverlay {
             boundOffset: sprite.BoundOffset, sortPosition: sortPos - new Vector2(0.5f),
             footprintRows: BoundRows(sprite.BoundSize));
         _sortIndex = sortIndex;
-        VerifyCompared++;
+        CompareMade(firstSprite, _entityManager.GetNetEntity(uid).ToString());
+    }
 
+    /// <summary>The kept sprites from firstSprite against _verifyMade</summary>
+    private void CompareMade(int firstSprite, string what) {
+        VerifyCompared++;
         var kept = _spriteContainer.Count - firstSprite;
         string? why = kept != _verifyMade.Count ? $"count {kept} made {_verifyMade.Count}" : null;
         for (var i = 0; why == null && i < kept; i++) {
@@ -579,7 +685,7 @@ internal sealed partial class DreamViewOverlay {
 
         if (why != null) {
             VerifyMismatches++;
-            VerifyLastMismatch = $"{_entityManager.GetNetEntity(uid)}: {why}";
+            VerifyLastMismatch = $"{what}: {why}";
             if (VerifyMismatches % 100 == 1)
                 _sawmill.Warning($"SPRITECACHE MISMATCH {VerifyMismatches}: {VerifyLastMismatch}");
         }
