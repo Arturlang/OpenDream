@@ -191,6 +191,22 @@ var/mob/bystander/bystander
 	ship.set_velocity(vx, vy)
 	world.log << "vel [vx] [vy] [world.time]"
 
+// SHUTTLE-22: the ship drifts and turns (w degrees a second)
+/mob/verb/spin(vx as num, vy as num, w as num)
+	ship.set_velocity(vx, vy, w)
+	world.log << "spin [vx] [vy] [w] [world.time]"
+
+// SHUTTLE-22: n steps round the deck (ship 21,20 east 4, north 2, west 4, south 2), a step each delay ticks
+/mob/verb/patrol(n as num, delay as num)
+	set waitfor = FALSE
+	var/list/dirs = list(4, 4, 4, 4, 1, 1, 8, 8, 8, 8, 2, 2)
+	glide_size = 32 / delay
+	for(var/i in 1 to n)
+		step(src, dirs[(i - 1) % 12 + 1])
+		sleep(world.tick_lag * delay)
+	glide_size = 8
+	world.log << "patrol done [x] [y] [z]"
+
 /mob/verb/airlock(open as num)
 	airlock.density = !open
 	airlock.opacity = !open

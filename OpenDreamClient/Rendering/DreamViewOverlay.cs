@@ -3903,17 +3903,24 @@ internal sealed partial class DreamViewOverlay : Overlay {
         TagGrid(first, other, frame.ToView, frame.Rank);
     }
 
+    // A glide's end is local to the parent (the level's grid). On a ship's level the grid is turned and moved on its
+    // map: taken as a map place, the eye was off every grid for the whole glide and the frame was drawn black
+    // (SHUTTLE-22: "flash black" at each step on board).
     private MapCoordinates GetLogicalMapCoordinates(EntityUid uid, TransformComponent transform) {
         var coords = _transformSystem.GetMapCoordinates(uid, transform);
         return _atomGlideSystem.TryGetLogicalPosition(uid, transform, out var logicalPosition)
-            ? new MapCoordinates(logicalPosition, coords.MapId)
+            ? new MapCoordinates(LocalToWorld(transform, logicalPosition), coords.MapId)
             : coords;
     }
 
     private Vector2 GetLogicalWorldPosition(EntityUid uid, TransformComponent transform) {
         return _atomGlideSystem.TryGetLogicalPosition(uid, transform, out var logicalPosition)
-            ? logicalPosition
+            ? LocalToWorld(transform, logicalPosition)
             : _transformSystem.GetWorldPosition(transform);
+    }
+
+    private Vector2 LocalToWorld(TransformComponent transform, Vector2 local) {
+        return transform.ParentUid.IsValid() ? Vector2.Transform(local, _transformSystem.GetWorldMatrix(transform.ParentUid)) : local;
     }
 
     private RendererMetaData RentRendererMetaData() {
