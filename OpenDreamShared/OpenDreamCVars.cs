@@ -361,4 +361,11 @@ public abstract class OpenDreamCVars {
     /// </summary>
     public static readonly CVarDef<int> ShuttleCamera =
         CVarDef.Create("opendream.shuttle_camera", 0, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// MISC-55: the address of the last connect from the connect screen; the screen shows it next time. First run: the
+    /// packed server's port on this machine. A command-line connect does not change it.
+    /// </summary>
+    public static readonly CVarDef<string> LastConnectAddress =
+        CVarDef.Create("opendream.last_connect_address", "127.0.0.1:26400", CVar.CLIENTONLY | CVar.ARCHIVE);
 }

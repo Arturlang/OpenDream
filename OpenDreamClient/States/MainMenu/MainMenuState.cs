@@ -56,6 +56,15 @@ public sealed partial class MainMenuState : State {
         }
     }
 
+    /// <summary>Test probe: the address field</summary>
+    public string TestAddress => _mainMenuControl.AddressBox.Text;
+
+    /// <summary>Test probe: type an address and connect, as the Connect button does</summary>
+    public void TestConnect(string address) {
+        _mainMenuControl.AddressBox.Text = address;
+        TryConnect(address);
+    }
+
     private void QuitButtonPressed(BaseButton.ButtonEventArgs args) {
         _controllerProxy.Shutdown();
     }
@@ -93,6 +102,12 @@ public sealed partial class MainMenuState : State {
         _netManager.ConnectFailed += _onConnectFailed;
         try {
             ParseAddress(address, out var ip, out var port);
+            // MISC-55: the screen shows this address next time
+            var trimmed = address.Trim();
+            if (_configurationManager.GetCVar(OpenDreamShared.OpenDreamCVars.LastConnectAddress) != trimmed) {
+                _configurationManager.SetCVar(OpenDreamShared.OpenDreamCVars.LastConnectAddress, trimmed);
+                _configurationManager.SaveToFile();
+            }
             _client.ConnectToServer(ip, port);
         } catch (ArgumentException e) {
             _userInterfaceManager.Popup($"Unable to connect: {e.Message}", "Connection error.");
