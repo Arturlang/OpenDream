@@ -885,6 +885,7 @@ internal sealed partial class DreamViewOverlay {
         // Rows from the north, as Pos: corner row j of a source is v row atlasRow + j from the south. Only the rows of
         // sources worked out again or moved in the atlas are encoded and sent.
         atlasRow = 0;
+        int sendTop = int.MaxValue, sendEnd = int.MinValue;
         for (var s = 0; s < layer.Pixel.Count; s++) {
             var light = layer.PixelCache[layer.Pixel[s].Input];
             var field = light.Field;
@@ -909,14 +910,10 @@ internal sealed partial class DreamViewOverlay {
                 }
             }
 
-            if (!all) {
-                var top = atlasH - atlasRow - cy;
-                var block = new Vector2i(atlasW, cy);
-                layer.AtlasHi!.SetSubImage<Rgba32>(new Vector2i(0, top), block, layer.AtlasHiPixels.AsSpan(top * atlasW, cy * atlasW));
-                layer.AtlasLo!.SetSubImage<Rgba32>(new Vector2i(0, top), block, layer.AtlasLoPixels.AsSpan(top * atlasW, cy * atlasW));
-                LightAtlasBlocks++;
-            }
-
+            // The changed rows are sent in one piece: one upload a texture, not one a source
+            var top = atlasH - atlasRow - cy;
+            sendTop = Math.Min(sendTop, top);
+            sendEnd = Math.Max(sendEnd, top + cy);
             atlasRow += cy;
         }
 
@@ -924,8 +921,16 @@ internal sealed partial class DreamViewOverlay {
             layer.AtlasLights[s] = null;
 
         if (all) {
-            layer.AtlasHi!.SetSubImage<Rgba32>(Vector2i.Zero, atlasSize, layer.AtlasHiPixels.AsSpan(0, atlasW * atlasH));
-            layer.AtlasLo!.SetSubImage<Rgba32>(Vector2i.Zero, atlasSize, layer.AtlasLoPixels.AsSpan(0, atlasW * atlasH));
+            sendTop = 0;
+            sendEnd = atlasH;
+        }
+
+        if (sendEnd > sendTop) {
+            var rows = new Vector2i(atlasW, sendEnd - sendTop);
+            layer.AtlasHi!.SetSubImage<Rgba32>(new Vector2i(0, sendTop), rows, layer.AtlasHiPixels.AsSpan(sendTop * atlasW, rows.Y * atlasW));
+            layer.AtlasLo!.SetSubImage<Rgba32>(new Vector2i(0, sendTop), rows, layer.AtlasLoPixels.AsSpan(sendTop * atlasW, rows.Y * atlasW));
+            if (!all)
+                LightAtlasBlocks++;
         }
 
         RequestRedraw();
