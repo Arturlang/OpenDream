@@ -120,6 +120,10 @@ public sealed class ServerEngineLightSystem : EntitySystem {
         _cfg.SetCVar(OpenDreamCVars.EngineLightHide, string.Join(",", _hiddenIcons));
     }
 
+    /// <summary>od_light_cone(): the image clients draw round the holder of a moving light that Casts</summary>
+    public void SetCone(int resourceId, string state) =>
+        _cfg.SetCVar(OpenDreamCVars.EngineLightCone, $"{resourceId}:{state}");
+
     /// <summary>od_light_plane() with Dynamic: the plane moving lights are drawn on; null turns them off</summary>
     public void SetDynamicPlane(int? plane) {
         _cfg.SetCVar(OpenDreamCVars.EngineDynamicLightPlane, plane ?? 0);

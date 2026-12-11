@@ -62,6 +62,7 @@
 var/obj/flashlight/torch
 var/mob/carrier/carrier
 var/image/old_light
+var/image/old_cone
 
 /world/New()
 	..()
@@ -72,6 +73,9 @@ var/image/old_light
 	torch = new(carrier)
 #ifndef OLD
 	od_light_plane(LIGHTING_PLANE, 0.01, 0, null, 1)
+#ifndef NOCONE
+	od_light_cone('light_cone.dmi')
+#endif
 #endif
 	relight()
 
@@ -107,6 +111,18 @@ var/image/old_light
 			old_light.pixel_x += dx * 32 * d
 			old_light.pixel_y += dy * 32 * d
 	M.underlays += old_light
+	// tg's directional light also has a cone round the holder (light_overlay.dm: light_cone.dmi, 96 px, centred)
+	if(old_cone)
+		M.underlays -= old_cone
+		old_cone = null
+	if(torch.cast)
+		old_cone = image('light_cone.dmi', icon_state = "light")
+		old_cone.plane = LIGHTING_PLANE
+		old_cone.appearance_flags = RESET_COLOR | RESET_ALPHA | RESET_TRANSFORM
+		old_cone.alpha = min(120, abs(torch.power) * 60 + 15)
+		old_cone.blend_mode = torch.power > 0 ? BLEND_ADD : BLEND_SUBTRACT
+		old_cone.transform = matrix().Translate(-32, -32)
+		M.underlays += old_cone
 #else
 	od_set_light(torch, torch.range, torch.power, "#FFFFFF", 1, 360, NORTH, 0, 0, null, M, 1, torch.cast, 0, torch.walls)
 #endif

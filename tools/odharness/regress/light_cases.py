@@ -392,7 +392,9 @@ def run_dynlight(case, golden, odh, Probe, ProbeError):
         return settled(p)
 
     shots = {}
-    for mode, defs in (("old", ["-D", "OLD"]), ("engine", [])):
+    # DYNLIGHT_DEFINES=NOCONE (comma list): extra defines of the engine run, to see a part fail by hand
+    extra = [x for d in os.environ.get("DYNLIGHT_DEFINES", "").split(",") if d for x in ("-D", d)]
+    for mode, defs in (("old", ["-D", "OLD"]), ("engine", extra)):
         p = Probe("odprobe", timeout=15)
         odh("scene", "dynlight", 520, 540, "--od-only", "--wait", 0, *defs, "--cvar", p.cvar)
         try:
@@ -478,5 +480,17 @@ def run_dynlight(case, golden, odh, Probe, ProbeError):
         print(f"  {case}: {line}")
         if mode == "engine" and not (ee > ew + 5 and ww > we + 5):
             fails.append(f"{case}: the beam does not follow the dir: {line}")
+    # tg's directional light: the cast light and the cone round the holder (od_light_cone) against tg's images
+    for facing in ("east", "west"):
+        a, b = shots.get(f"old_beam_{facing}"), shots.get(f"engine_beam_{facing}")
+        if a is None or b is None or a.shape != b.shape:
+            continue
+        d = np.abs(a - b).max(axis=2)
+        Image.fromarray(np.clip(d * 16, 0, 255).astype(np.uint8)).save(FILMS / f"dynlight_diff_cone_{facing}.png")
+        line = f"cone facing {facing} against tg: max {int(d.max())}, mean {d.mean():.3f}, over 3: {(d > 3).mean() * 100:.3f}%"
+        lines.append(line)
+        print(f"  {case}: {line}")
+        if d.max() > 6 or (d > 3).mean() > 0.01:
+            fails.append(f"{case}: {line}")
     (DYN_OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
     return fails
