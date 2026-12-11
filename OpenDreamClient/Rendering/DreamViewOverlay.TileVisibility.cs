@@ -270,6 +270,13 @@ internal partial class DreamViewOverlay {
         }
 
         _raySightReady = false;
+        _mergedGrids.Clear();
+        _mergedRel.Clear();
+        MergedGrids = 0;
+        if (rays || fillEmpty)
+            PrepareRayOpacity(seeVis);
+        if (!rays && fillEmpty)
+            MergeAlignedGrids(newTileInfo, gridUid, eyeTile);
         if (!rays)
             ViewAlgorithm.CalculateVisibility(newTileInfo);
         if (rays || fillEmpty)
@@ -304,12 +311,6 @@ internal partial class DreamViewOverlay {
     private void RayTileVisibility(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, TileRef eyeTile, int seeVis, bool rays) {
         _raySight.Clear();
         _rayGridIndex.Clear();
-        foreach (var set in _rayOpaque.Values) {
-            set.Clear();
-            _rayOpaqueFree.Push(set);
-        }
-
-        _rayOpaque.Clear();
         var width = tiles.GetLength(0);
         var height = tiles.GetLength(1);
         var origin = eyeTile.GridIndices - _tileInfoEyeIndex;
@@ -320,32 +321,19 @@ internal partial class DreamViewOverlay {
         _rayDrawn = lag > DrawnPoseLag;
         RaySightPoseLag = _rayDrawn ? 0 : lag;
         // The eye's grid: the opacity just worked out (turfs and opaque atoms on them)
+        var merged = _mergedWalls;
         var eyeIndex = AddRayGrid(gridUid, (x, y) => {
             int i = x - origin.X, j = y - origin.Y;
-            return i >= 0 && j >= 0 && i < width && j < height && tiles[i, j] is { Opaque: true, NoTile: false };
+            return i >= 0 && j >= 0 && i < width && j < height && tiles[i, j] is { Opaque: true, NoTile: false } &&
+                   (_mergedGrids.Count == 0 || merged == null || !merged[i, j]);
         });
         _raySight.SetOpaqueBox(eyeIndex, origin.X, origin.Y, origin.X + width - 1, origin.Y + height - 1);
         foreach (var other in _otherGrids) {
             var owner = other.Owner;
             var comp = other.Comp;
-            var z = _otherGridFrames[owner].Z;
-            CollectOpaqueOnGrid(owner, seeVis);
-            if (!_rayOpaque.TryGetValue(owner, out var known)) {
-                known = _rayOpaqueFree.Count > 0 ? _rayOpaqueFree.Pop() : new Dictionary<Vector2i, bool>();
-                _rayOpaque[owner] = known;
-            }
-
-            foreach (var pos in _opaqueOnGrid)
-                known[pos] = true;
-            var index = AddRayGrid(owner, (x, y) => {
-                var pos = new Vector2i(x, y);
-                if (known.TryGetValue(pos, out var opaque))
-                    return opaque;
-                opaque = _mapSystem.TryGetTileRef(owner, comp, pos, out var tileRef) && !tileRef.Tile.IsEmpty &&
-                         TurfIconToDraw(pos, z, (uint)tileRef.Tile.TypeId).Appearance?.Opacity == true;
-                known[pos] = opaque;
-                return opaque;
-            });
+            var index = AddRayGrid(owner, RayOpacity(other));
+            if (_mergedGrids.Contains(owner))
+                _raySight.SetMerged(index);
             _rayGridIndex[owner] = index;
             if (_levelSystem.IsHosted(owner)) {
                 var b = comp.LocalAABB;
@@ -428,7 +416,96 @@ internal partial class DreamViewOverlay {
     private bool RayTileSeen(EntityUid grid, Vector2 pos) {
         if (!_raySightReady || !_rayGridIndex.TryGetValue(grid, out var index))
             return false;
+        if (_mergedRel.TryGetValue(grid, out var rel) && _tileInfo != null) {
+            // Seen as if docked: as the eye grid's cell under it, past the walls of the grids that are not
+            var at = Vector2.Transform(new Vector2(RoundTile(pos.X), RoundTile(pos.Y)), rel);
+            int x = RoundTile(at.X), y = RoundTile(at.Y);
+            int i = x - _mergedOrigin.X, j = y - _mergedOrigin.Y;
+            return i >= 0 && j >= 0 && i < _tileInfo.GetLength(0) && j < _tileInfo.GetLength(1) &&
+                   _tileInfo[i, j] is { IsVisible: true } && _raySight.OtherGridsClear(x, y);
+        }
+
         return _raySight.Seen(index, RoundTile(pos.X), RoundTile(pos.Y));
+    }
+
+    // BYOND's mode: still grids on whole tiles of the eye grid's (SightRule.Aligned), seen as if docked: their walls
+    // in the eye grid's cells (as the server's DreamMapManager.SeenAsDocked)
+    private readonly HashSet<EntityUid> _mergedGrids = new();
+    private readonly Dictionary<EntityUid, Matrix3x2> _mergedRel = new();
+    private bool[,]? _mergedWalls;
+    private Vector2i _mergedOrigin;
+
+    /// <summary>Grids seen as if docked in the last tile visibility (test probe)</summary>
+    public static int MergedGrids;
+
+    private void MergeAlignedGrids(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, TileRef eyeTile) {
+        _mergedRel.Clear();
+        int width = tiles.GetLength(0), height = tiles.GetLength(1);
+        if (_mergedWalls == null || _mergedWalls.GetLength(0) != width || _mergedWalls.GetLength(1) != height)
+            _mergedWalls = new bool[width, height];
+        else
+            Array.Clear(_mergedWalls);
+        _mergedOrigin = eyeTile.GridIndices - _tileInfoEyeIndex;
+        MergedGrids = 0;
+        if (!_levelSystem.IsSightStill(gridUid) || !Matrix3x2.Invert(SightPoseMatrix(gridUid), out var eyeFromMap))
+            return;
+
+        foreach (var other in _otherGrids) {
+            if (!_levelSystem.IsSightStill(other.Owner))
+                continue;
+            var rel = SightPoseMatrix(other.Owner) * eyeFromMap;
+            if (!SightRule.Aligned(rel) || !Matrix3x2.Invert(rel, out var back))
+                continue;
+            _mergedGrids.Add(other.Owner);
+            _mergedRel[other.Owner] = rel;
+            MergedGrids++;
+            var opaque = RayOpacity(other);
+            for (var i = 0; i < width; i++) {
+                for (var j = 0; j < height; j++) {
+                    if (tiles[i, j] is not { Opaque: false } tile)
+                        continue;
+                    var p = Vector2.Transform(new Vector2(_mergedOrigin.X + i, _mergedOrigin.Y + j), back);
+                    if (!opaque(RoundTile(p.X), RoundTile(p.Y)))
+                        continue;
+                    tile.Opaque = true;
+                    _mergedWalls[i, j] = true;
+                }
+            }
+        }
+    }
+
+    /// <summary>Each other grid's opaque atoms for <see cref="RayOpacity"/> (turfs are looked up when asked)</summary>
+    private void PrepareRayOpacity(int seeVis) {
+        foreach (var set in _rayOpaque.Values) {
+            set.Clear();
+            _rayOpaqueFree.Push(set);
+        }
+
+        _rayOpaque.Clear();
+        foreach (var other in _otherGrids) {
+            CollectOpaqueOnGrid(other.Owner, seeVis);
+            var known = _rayOpaqueFree.Count > 0 ? _rayOpaqueFree.Pop() : new Dictionary<Vector2i, bool>();
+            _rayOpaque[other.Owner] = known;
+            foreach (var pos in _opaqueOnGrid)
+                known[pos] = true;
+        }
+    }
+
+    /// <summary>Tile (x, y) of another grid is opaque: its turf, or an opaque atom on it</summary>
+    private RaySight.OpaqueAt RayOpacity(Entity<MapGridComponent> other) {
+        var owner = other.Owner;
+        var comp = other.Comp;
+        var z = _otherGridFrames[owner].Z;
+        var known = _rayOpaque[owner];
+        return (x, y) => {
+            var pos = new Vector2i(x, y);
+            if (known.TryGetValue(pos, out var opaque))
+                return opaque;
+            opaque = _mapSystem.TryGetTileRef(owner, comp, pos, out var tileRef) && !tileRef.Tile.IsEmpty &&
+                     TurfIconToDraw(pos, z, (uint)tileRef.Tile.TypeId).Appearance?.Opacity == true;
+            known[pos] = opaque;
+            return opaque;
+        };
     }
 
     /// <summary>Nearest whole tile, as the server's DreamMapManager.RoundTile</summary>
