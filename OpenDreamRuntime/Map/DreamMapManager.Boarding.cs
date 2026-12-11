@@ -145,6 +145,7 @@ public sealed partial class DreamMapManager {
     }
 
     private readonly List<(DreamObjectMovable Movable, Vector2i At)> _bumpScratch = new();
+    private readonly List<DreamObjectMovable> _runOverScratch = new();
 
     /// <summary>
     /// Each movable that is not anchored, on a host turf whose centre is under the hull now, goes to the first free
@@ -170,15 +171,32 @@ public sealed partial class DreamMapManager {
         int x0 = Math.Max(1, (int)MathF.Floor(min.X)), x1 = Math.Min(Size.X, (int)MathF.Ceiling(max.X));
         int y0 = Math.Max(1, (int)MathF.Floor(min.Y)), y1 = Math.Min(Size.Y, (int)MathF.Ceiling(max.Y));
         _bumpScratch.Clear();
+        _runOverScratch.Clear();
         for (var y = y0; y <= y1; y++) {
             for (var x = x0; x <= x1; x++) {
                 var cell = host.Cells[x - 1, y - 1];
                 if (cell.Movables.Count == 0 || !IsHull(grid, Round(HostToShip(grid, new Vector2(x, y))), out _))
                     continue;
                 foreach (var movable in cell.Movables) {
-                    if (!IsRider(grid, movable) && !IsAnchored(movable))
+                    if (IsRider(grid, movable))
+                        continue;
+                    if (IsAnchored(movable))
+                        _runOverScratch.Add(movable);
+                    else
                         _bumpScratch.Add((movable, new Vector2i(x, y)));
                 }
+            }
+        }
+
+        // Anchored things under the hull (SHUTTLE-16: a game breaks lattices and catwalks): run_over(M, speed)
+        if (_runOverScratch.Count > 0) {
+            foreach (var movable in _runOverScratch.ToArray()) {
+                if (grid.Deleted)
+                    return;
+                if (movable.Deleted || movable.Loc is not DreamObjectTurf on)
+                    continue;
+                var v = HullVelocity(grid, new Vector2(on.X, on.Y));
+                grid.SpawnProc("run_over", null, new DreamValue(movable), new DreamValue(v.Length())).Dispose();
             }
         }
 

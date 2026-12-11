@@ -233,6 +233,10 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
             case "attach_max_speed": AttachMaxSpeed = Math.Max(0, Float(value)); break;
             case "attached":
                 throw new DMException("/datum/od_grid: attached is read-only (use attach() and detach())");
+            case "fly_over":
+                base.SetVar(varName, value);
+                FlyOverCache.Clear();
+                break;
             default:
                 base.SetVar(varName, value);
                 break;
@@ -240,6 +244,30 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
     }
 
     private static float Float(DreamValue value) => value.TryGetValueAsFloat(out var f) ? f : 0;
+
+    /// <summary>Turf types the hull may fly over (SHUTTLE-16), as asked</summary>
+    public readonly Dictionary<TreeEntry, bool> FlyOverCache = new();
+
+    /// <summary>fly_over: a list of turf types (and their subtypes) the hull may be over; else world.turf's type</summary>
+    public bool CanFlyOver(TreeEntry turfType, TreeEntry defaultTurf) {
+        if (FlyOverCache.TryGetValue(turfType, out var free))
+            return free;
+
+        free = false;
+        if (base.TryGetVar("fly_over", out var list) && list.TryGetValueAsDreamList(out var types)) {
+            foreach (var type in types.EnumerateValues()) {
+                if (type.TryGetValueAsType(out var t) && turfType.IsSubtypeOf(t)) {
+                    free = true;
+                    break;
+                }
+            }
+        } else {
+            free = turfType.IsSubtypeOf(defaultTurf);
+        }
+
+        FlyOverCache[turfType] = free;
+        return free;
+    }
 }
 
 /// <summary>When a ship can dock: SS14 SharedDockingSystem's numbers where it has one</summary>

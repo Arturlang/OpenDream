@@ -22,7 +22,8 @@ public sealed partial class DreamMapManager {
         public Level Host = default!;
         public Vector2i Size => maps.Size;
 
-        public bool IsSolid(int x, int y, bool objs) => maps.IsSolidHostTile(Host, x, y, objs, out _, out _);
+        public bool IsSolid(int x, int y, GridBody body) =>
+            maps.IsSolidHostTile(Host, x, y, body.Owner as DreamObjectGrid, body.CollideObjs, out _, out _);
 
         public void OnImpact(GridImpact impact) => maps.OnGridImpact(impact);
 
@@ -32,11 +33,12 @@ public sealed partial class DreamMapManager {
     }
 
     /// <summary>
-    /// If a host tile stops a ship: a dense turf, a dense anchored movable on it (objs), or a turf of a ship docked
+    /// If a host tile stops a ship: a dense turf, a turf it may not fly over (SHUTTLE-16: od_grid.fly_over, default
+    /// world.turf's type: no ship over built floors), a dense anchored movable on it (objs), or a turf of a ship docked
     /// there (all of a docked ship's tiles, as SS14 grids collide with all their tiles). The thing hit and the docked
     /// ship are given out.
     /// </summary>
-    private bool IsSolidHostTile(Level host, int x, int y, bool objs, out DreamObjectAtom? what, out DreamObjectGrid? docked) {
+    private bool IsSolidHostTile(Level host, int x, int y, DreamObjectGrid? ship, bool objs, out DreamObjectAtom? what, out DreamObjectGrid? docked) {
         what = null;
         docked = null;
         var cell = host.Cells[x - 1, y - 1];
@@ -48,7 +50,7 @@ public sealed partial class DreamMapManager {
             }
         }
 
-        if (cell.Turf.IsDense) {
+        if (cell.Turf.IsDense || (ship != null && !ship.CanFlyOver(cell.Turf.ObjectDefinition.TreeEntry, _objectTree.GetTreeEntry(_defaultTurf.Type)))) {
             what = cell.Turf;
             return true;
         }
@@ -267,7 +269,7 @@ public sealed partial class DreamMapManager {
         string kind;
         switch (data.Kind) {
             case GridContactKind.Host:
-                IsSolidHostTile(host, data.OtherTile.X, data.OtherTile.Y, grid.Body.CollideObjs, out other, out otherGrid);
+                IsSolidHostTile(host, data.OtherTile.X, data.OtherTile.Y, grid, grid.Body.CollideObjs, out other, out otherGrid);
                 kind = other is DreamObjectTurf ? "turf" : "obj";
                 TryGetTurfAt(data.OtherTile, host.Z, out otherTurf);
                 other ??= otherTurf;
