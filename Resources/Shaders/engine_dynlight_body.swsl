@@ -2,8 +2,8 @@
 // as tg's light_<n>.dmi: 1 - smoothstep(0.3, 1, r / radius); colour * alpha added (or taken away), alpha = profile.
 // beam: the light narrowed across dir; fan > 0: a cone of that half angle about dir, fading over 30 degrees past it.
 // walls: an opaque tile that the line from origin (the holder) to the pixel crosses stops the light, each grid's tiles
-// in its own frame; the holder's tile and the pixel's own tile do not count (a wall's face is lit). For a pixel of a
-// wall the line ends at the wall tile's point nearest the light.
+// in its own frame; the holder's tile and the pixel's own tile do not count. A wall's pixel takes the bilinear mix of
+// what reaches its tile's 4 corners (seenIn).
 light_mode unshaded;
 
 uniform highp vec2 center;
@@ -53,14 +53,11 @@ bool opaqueTile(highp float k, highp vec2 t) {
 }
 
 // Walks each tile the segment a -> b crosses in grid k (Amanatides-Woo), not the first and not the last (the light's
-// own tile and the pixel's own tile: a wall's face is lit). True at an opaque tile.
-bool blockedIn(highp float k, highp vec2 a, highp vec2 b) {
+// own tile and the end's own tile). Through a corner it is stopped only when the tiles on both sides are opaque.
+// True at an opaque tile.
+bool walkBlocked(highp float k, highp vec2 a, highp vec2 b) {
     highp vec2 cell = floor(a);
     highp vec2 last = floor(b);
-    // A pixel of an opaque tile (a wall's face): the line goes to the tile's point nearest the light, so the whole
-    // face is lit or not (no wedges of the walls beside it)
-    if (opaqueTile(k, last))
-        b = clamp(a, last + 0.001, last + 0.999);
     highp vec2 d = b - a;
     highp vec2 stp = vec2(d.x > 0.0 ? 1.0 : -1.0, d.y > 0.0 ? 1.0 : -1.0);
     highp vec2 inv = vec2(abs(d.x) > 0.00001 ? 1.0 / abs(d.x) : 100000.0, abs(d.y) > 0.00001 ? 1.0 / abs(d.y) : 100000.0);
@@ -70,7 +67,6 @@ bool blockedIn(highp float k, highp vec2 a, highp vec2 b) {
         if (cell == last)
             return false;
         if (abs(tMax.x - tMax.y) < 0.0001) {
-            // Through a corner: blocked only when the tiles on both sides of it are opaque
             highp vec2 sideX = vec2(cell.x + stp.x, cell.y);
             highp vec2 sideY = vec2(cell.x, cell.y + stp.y);
             if (sideX == last || sideY == last)
@@ -92,6 +88,29 @@ bool blockedIn(highp float k, highp vec2 a, highp vec2 b) {
             return true;
     }
     return false;
+}
+
+// 1 if the light reaches tile corner c from a: the line stops just short of c, on the light's side
+highp float cornerSeen(highp float k, highp vec2 a, highp vec2 c) {
+    highp vec2 back = a - c;
+    highp float len = length(back);
+    highp vec2 b = len > 0.0001 ? c + back / len * 0.002 : c;
+    return walkBlocked(k, a, b) ? 0.0 : 1.0;
+}
+
+// How much of the light reaches b in grid k (0 to 1). A pixel of an opaque tile (a wall's face): the bilinear mix of
+// what reaches the tile's 4 corners (as tg's corners light a wall), so faces have no wedges and change smoothly from
+// one wall to the next.
+highp float seenIn(highp float k, highp vec2 a, highp vec2 b) {
+    highp vec2 last = floor(b);
+    if (!opaqueTile(k, last))
+        return walkBlocked(k, a, b) ? 0.0 : 1.0;
+    highp vec2 f = b - last;
+    highp float sw = cornerSeen(k, a, last);
+    highp float se = cornerSeen(k, a, last + vec2(1.0, 0.0));
+    highp float nw = cornerSeen(k, a, last + vec2(0.0, 1.0));
+    highp float ne = cornerSeen(k, a, last + vec2(1.0, 1.0));
+    return mix(mix(sw, se, f.x), mix(nw, ne, f.x), f.y);
 }
 
 void fragment() {
@@ -125,14 +144,18 @@ void fragment() {
         discard;
 
     if (walls > 0.5) {
-        if (occCount > 0.5 && blockedIn(0.0, gridAt(lin0, tr0, origin), gridAt(lin0, tr0, p)))
+        highp float seen = 1.0;
+        if (occCount > 0.5)
+            seen *= seenIn(0.0, gridAt(lin0, tr0, origin), gridAt(lin0, tr0, p));
+        if (occCount > 1.5 && seen > 0.0)
+            seen *= seenIn(1.0, gridAt(lin1, tr1, origin), gridAt(lin1, tr1, p));
+        if (occCount > 2.5 && seen > 0.0)
+            seen *= seenIn(2.0, gridAt(lin2, tr2, origin), gridAt(lin2, tr2, p));
+        if (occCount > 3.5 && seen > 0.0)
+            seen *= seenIn(3.0, gridAt(lin3, tr3, origin), gridAt(lin3, tr3, p));
+        if (seen <= 0.0)
             discard;
-        if (occCount > 1.5 && blockedIn(1.0, gridAt(lin1, tr1, origin), gridAt(lin1, tr1, p)))
-            discard;
-        if (occCount > 2.5 && blockedIn(2.0, gridAt(lin2, tr2, origin), gridAt(lin2, tr2, p)))
-            discard;
-        if (occCount > 3.5 && blockedIn(3.0, gridAt(lin3, tr3, origin), gridAt(lin3, tr3, p)))
-            discard;
+        prof *= seen;
     }
 
     COLOR = vec4(lightColor.rgb * tint * prof * lightColor.a, prof);
