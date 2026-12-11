@@ -254,6 +254,11 @@
   path: "/Shaders/engine_light.swsl"
 
 - type: shader
+  id: engine_light_fade
+  kind: source
+  path: "/Shaders/engine_light_fade.swsl"
+
+- type: shader
   id: engine_dynlight
   kind: source
   path: "/Shaders/engine_dynlight.swsl"

@@ -8976,6 +8976,7 @@ CASES["shuttleflash"] = lambda case, golden: flash_cases.run_shuttleflash(case, 
 import drift_cases  # noqa: E402
 CASES["driftfilm"] = lambda case, golden: drift_cases.run_driftfilm(case, golden, odh, Probe, ProbeError)
 CASES["lightseam"] = lambda case, golden: light_cases.run_lightseam(case, golden, odh, Probe, ProbeError)
+CASES["lightdock"] = lambda case, golden: light_cases.run_lightdock(case, golden, odh, Probe, ProbeError)
 CASES["lightlook"] = lambda case, golden: light_cases.run_lightlook(case, golden, odh, Probe, ProbeError)
 
 

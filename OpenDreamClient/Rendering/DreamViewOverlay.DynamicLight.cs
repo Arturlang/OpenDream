@@ -249,9 +249,9 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>The walls of up to 4 grids in view, each in its own frame</summary>
-    private void SetDynamicWalls(ShaderInstance shader) {
+    private void SetDynamicWalls(ShaderInstance shader, List<LightLayer>? walls = null) {
         var count = 0;
-        foreach (var layer in _wallLayers) {
+        foreach (var layer in walls ?? _wallLayers) {
             Matrix3x2.Invert(layer.ToView, out var fromView);
             shader.SetParameter(OccNames[count], layer.Occ!);
             shader.SetParameter(LinNames[count], new Vector4(fromView.M11, fromView.M12, fromView.M21, fromView.M22));

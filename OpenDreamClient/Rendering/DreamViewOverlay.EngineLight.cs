@@ -90,6 +90,9 @@ internal sealed partial class DreamViewOverlay {
         /// <summary>The box round the grid's opaque tiles, walk tiles (engine_walls.swsl wall0..3)</summary>
         public Vector4 WallBox = new(1e6f, 1e6f, -1e6f, -1e6f);
 
+        /// <summary>Mixed over the other side of a fade (engine_light_fade)</summary>
+        public ShaderInstance? FadeShader;
+        public bool FadeSecond;
         /// <summary>What the mask and wall textures were made from, and the mask version of this build</summary>
         public (Box2i, Box2i, int, int, bool, bool) MaskKey;
         public int BuildMaskVersion;
@@ -297,6 +300,7 @@ internal sealed partial class DreamViewOverlay {
         if ((!EngineLightOn && !DynamicLightOn && !SightRaysOn) || _tileInfo == null) {
             _lightVisLevels.Clear();
             _dynamicLights.Clear();
+            EndLightFade();
             return;
         }
 
@@ -324,6 +328,7 @@ internal sealed partial class DreamViewOverlay {
 
         _lightGrids = _configManager.GetCVar(OpenDreamCVars.EngineLightGrids);
         _lightVerifyCache = _configManager.GetCVar(OpenDreamCVars.EngineLightVerifyCache);
+        StartLightFade(gridUid, mapId, viewBox);
         UpdateLayer(gridUid, grid, mapId, Matrix3x2.Identity, _viewGridRank, viewBox);
         foreach (var other in _otherGrids) {
             if (!_lightGrids)
@@ -359,16 +364,7 @@ internal sealed partial class DreamViewOverlay {
         }
 
         foreach (var uid in _lightLayersGone) {
-            var layer = _lightLayers[uid];
-            layer.Pos?.Dispose();
-            layer.Neg?.Dispose();
-            layer.Mask?.Dispose();
-            layer.Occ?.Dispose();
-            layer.RawHi?.Dispose();
-            layer.RawLo?.Dispose();
-            layer.AtlasHi?.Dispose();
-            layer.AtlasLo?.Dispose();
-            layer.Shader?.Dispose();
+            DisposeLayer(_lightLayers[uid]);
             _lightLayers.Remove(uid);
             RequestRedraw();
         }
@@ -384,6 +380,7 @@ internal sealed partial class DreamViewOverlay {
         UpdateFov(eyeTile);
         CollectDynamicLights(mapId);
         CollectLights14(mapId);
+        UpdateLightFade();
         EngineLightCheckMs = _lightWatch.Elapsed.TotalMilliseconds;
     }
 
@@ -1520,34 +1517,45 @@ internal sealed partial class DreamViewOverlay {
             return;
 
         var layerValue = _configManager.GetCVar(OpenDreamCVars.EngineLightLayer);
+        if (_ghostLayers.Count > 0) {
+            AddFadingLightSprites(planes, viewportSize, layerValue);
+            return;
+        }
+
         foreach (var (gridUid, layer) in _lightLayers) {
             if (!layer.Ready || layer.Pos == null)
                 continue;
 
-            var plane = GetPlane(planes, layer.Plane, viewportSize);
-            var sprite = layer.Sprite;
-            sprite.Reset();
-            sprite.EngineLight = true;
-            sprite.Plane = layer.Plane;
-            sprite.Layer = layerValue;
-            sprite.GridRank = layer.Rank;
-            sprite.GridUid = gridUid;
-            var at = plane.Sprites.Count;
-            for (var i = 0; i < plane.Sprites.Count; i++) {
-                var s = plane.Sprites[i];
-                if (s.IsScreen || s.GridRank > layer.Rank || (s.GridRank == layer.Rank && s.Layer > layerValue)) {
-                    at = i;
-                    break;
-                }
-            }
-
-            plane.Sprites.Insert(at, sprite);
-            EngineLightLayers++;
+            InsertLightSprite(planes, viewportSize, layer, gridUid, layer.Rank, layerValue);
         }
     }
 
+    /// <summary>A layer's sprite into its plane, after the sprites of lower ranks and of its rank below its layer</summary>
+    private void InsertLightSprite(Dictionary<int, DreamPlane> planes, Vector2i viewportSize, LightLayer layer, EntityUid gridUid,
+        int rank, float layerValue) {
+        var plane = GetPlane(planes, layer.Plane, viewportSize);
+        var sprite = layer.Sprite;
+        sprite.Reset();
+        sprite.EngineLight = true;
+        sprite.Plane = layer.Plane;
+        sprite.Layer = layerValue;
+        sprite.GridRank = rank;
+        sprite.GridUid = gridUid;
+        var at = plane.Sprites.Count;
+        for (var i = 0; i < plane.Sprites.Count; i++) {
+            var s = plane.Sprites[i];
+            if (s.IsScreen || s.GridRank > rank || (s.GridRank == rank && s.Layer > layerValue)) {
+                at = i;
+                break;
+            }
+        }
+
+        plane.Sprites.Insert(at, sprite);
+        EngineLightLayers++;
+    }
+
     /// <summary>engine_light.swsl's pixel sources and the walls they are walked through</summary>
-    private void SetPixelSources(ShaderInstance shader, LightLayer layer) {
+    private void SetPixelSources(ShaderInstance shader, LightLayer layer, List<LightLayer> walls) {
         var count = layer.RawHi != null && layer.AtlasHi != null ? layer.PixCount : 0;
         shader.SetParameter("pixCount", (float)count);
         shader.SetParameter("softSamples", _configManager.GetCVar(OpenDreamCVars.EngineLightSoftEdge) ? 1f : 0f);
@@ -1555,14 +1563,14 @@ internal sealed partial class DreamViewOverlay {
         var m = layer.ToView;
         shader.SetParameter("toViewLin", new Vector4(m.M11, m.M12, m.M21, m.M22));
         shader.SetParameter("toViewTr", new Vector2(m.M31, m.M32));
-        SetDynamicWalls(shader);
+        SetDynamicWalls(shader, walls);
         shader.SetParameter("rawHi", layer.RawHi ?? (Texture)Texture.White);
         shader.SetParameter("rawLo", layer.RawLo ?? (Texture)Texture.White);
         shader.SetParameter("atlasHi", layer.AtlasHi ?? (Texture)Texture.White);
         shader.SetParameter("atlasLo", layer.AtlasLo ?? (Texture)Texture.White);
         shader.SetParameter("atlasSize", layer.AtlasHi is { } atlas ? (Vector2)atlas.Size : Vector2.One);
         // No source walks this grid's walls: its corners have them (tg's view)
-        var own = (float)_wallLayers.IndexOf(layer);
+        var own = (float)walls.IndexOf(layer);
         for (var i = 0; i < count; i++)
             layer.PixInfo[i] = new Vector2(own, layer.PixInfo[i].Y);
 
@@ -1597,11 +1605,20 @@ internal sealed partial class DreamViewOverlay {
             return;
         }
 
-        if (!_lightLayers.TryGetValue(sprite.GridUid, out var layer) || layer.Pos == null || layer.Neg == null || layer.Mask == null)
+        var ghost = _ghostLayers.Count > 0 ? GhostOfSprite(sprite) : null;
+        var layer = ghost;
+        if (layer == null && (!_lightLayers.TryGetValue(sprite.GridUid, out layer) || layer.Sprite != sprite))
+            return;
+        if (layer.Pos == null || layer.Neg == null || layer.Mask == null)
             return;
 
-        // A shader instance a layer: draws with one instance are batched with its last uniforms
-        var shader = layer.Shader ??= _protoManager.Index<ShaderPrototype>("engine_light").InstanceUnique();
+        // A shader instance a layer: draws with one instance are batched with its last uniforms. The side of a fade
+        // drawn second is mixed over the first.
+        var mixed = _ghostLayers.Count > 0 && layer.FadeSecond;
+        var shader = mixed
+            ? layer.FadeShader ??= _protoManager.Index<ShaderPrototype>("engine_light_fade").InstanceUnique()
+            : layer.Shader ??= _protoManager.Index<ShaderPrototype>("engine_light").InstanceUnique();
+        shader.SetParameter("fadeAlpha", mixed ? _fadeShare : 1f);
         var field = layer.Field;
         var tiles = new Vector2(field.Width, field.Height);
         shader.SetParameter("negTex", layer.Neg);
@@ -1610,7 +1627,7 @@ internal sealed partial class DreamViewOverlay {
         shader.SetParameter("cornerSize", (Vector2)layer.Pos.Size);
         shader.SetParameter("tiles", tiles);
         shader.SetParameter("iconSize", (float)IconSize);
-        SetPixelSources(shader, layer);
+        SetPixelSources(shader, layer, ghost != null ? _ghostWalls : _wallLayers);
         // The SS14 look: the layer leaves black where the light goes; each light is added per pixel after it
         var blackOut = Look14 && layer.Map == _currentLightEyeMap;
         shader.SetParameter("blackOut", blackOut ? 1f : 0f);

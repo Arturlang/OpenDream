@@ -1,0 +1,4 @@
+// The engine's light mixed over another light by fadeAlpha: the light before and after a ship docks or leaves.
+light_mode unshaded;
+blend_mode mix;
+#include "/Shaders/engine_light_body.swsl"
