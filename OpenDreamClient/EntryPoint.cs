@@ -81,6 +81,9 @@ public sealed partial class EntryPoint : GameClient {
         // in-view objects are starved out of the game state and nothing renders.
         _configurationManager.OverrideDefault(CVars.NetPVSEntityBudget, 4096);
         _configurationManager.OverrideDefault(CVars.NetPVSEntityEnterBudget, 8192);
+        // A movable moved to null (qdel) leaves the client only by the PVS leave message. At Robust's 75 leaves a
+        // tick a /tg/ chunk edge (1642 leaves) held them a second: old beam segments stayed drawn (TG-16).
+        _configurationManager.OverrideDefault(CVars.NetPVSEntityExitBudget, 8192);
 
         IoCManager.Resolve<DreamUserInterfaceStateManager>().Initialize();
 
