@@ -10,6 +10,7 @@ enginelight: the scene twice, /tg/'s lighting plane filled by lighting objects (
 Numbers: out/enginelight/metrics.txt; frames out/enginelight/<mode>_<step>.png, diff_<step>.png.
 """
 import json
+import math
 import os
 import re
 import time
@@ -22,6 +23,24 @@ OUT = Path(__file__).resolve().parent.parent / "out" / "enginelight"
 STEPS = (("plain", None), ("nv", "nv"), ("lampoff", "lampoff"), ("lampon", "lampon"))
 MAX_DIFF = 3      # of 255, any channel
 MAX_OFF_SHARE = 0.002  # pixels off by more than 2
+
+
+def verify_start(p):
+    """SPRITECACHE_VERIFY=1: kept sprite lists are checked against lists made again (probe spritecache verify)"""
+    if os.environ.get("SPRITECACHE_VERIFY"):
+        p.send("spritecache", "verify", "on")
+
+
+def verify_end(p, case, fails, lines):
+    if not os.environ.get("SPRITECACHE_VERIFY"):
+        return
+    v = p.send("spritecache", "verify", "get")
+    p.send("spritecache", "verify", "off")
+    line = f"sprite cache verify: compared {v.get('compared')}, mismatches {v.get('mismatches')}"
+    lines.append(line)
+    print(f"  {case}: {line}")
+    if v.get("mismatches"):
+        fails.append(f"{case}: {line}; last {v.get('last')}")
 
 
 def settled(p, timeout=6.0):
@@ -201,6 +220,7 @@ def run_lightship(case, golden, odh, Probe, ProbeError):
 
     try:
         p.wait_ready()
+        verify_start(p)
         # LIGHTSHIP_BEFORE=1: the eye grid's light only (as before step 6), to see the case fail by hand. Set either
         # way: the client is reused between cases.
         p.set_cvar("opendream.engine_light_grids", "false" if os.environ.get("LIGHTSHIP_BEFORE") else "true")
@@ -290,13 +310,163 @@ def run_lightship(case, golden, odh, Probe, ProbeError):
             print(f"  {case}: {line}")
             if parts < 20 or diffs != 0 or s1.get("light_part_scans") is None:
                 fails.append(f"{case}: moving ship scans: {line}")
+        verify_end(p, case, fails, lines)
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     (SHIP_OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
     return fails
 
 
-DYN_OUT = Path(__file__).resolve().parent.parent / "out" / "dynlight"
+SEAM_OUT = Path(__file__).resolve().parent.parent / "out" / "lightseam"
+SEAM_STEPS = 8          # nudges of 1/8 tile (or 1.5 degrees) in a row
+SEAM_DIFF = 24          # a pixel changed by more than this (of 255) between two nudges
+SEAM_RATIO = 2.0        # the most changed pixels of a nudge, against the median of the row (plus SEAM_SLACK)
+SEAM_SLACK = 100
+
+
+def seam_row(p, settle, nudge, n=SEAM_STEPS):
+    """Frames before and after each of n equal nudges; pixels changed by each nudge"""
+    first = settle()
+    for _ in range(8):
+        # After an eye or pose change a frame or two can be black (not drawn yet)
+        if first is not None and first.mean() > 1:
+            break
+        time.sleep(0.3)
+        first = settle()
+    frames = [first]
+    for _ in range(n):
+        p.command(nudge)
+        frames.append(settle())
+    counts = []
+    for a, b in zip(frames, frames[1:]):
+        if a is None or b is None or a.shape != b.shape:
+            return frames, None
+        counts.append(int((np.abs(a - b).max(axis=2) > SEAM_DIFF).sum()))
+    return frames, counts
+
+
+def film_kind(motion):
+    """move, turn or board, from a film's scene command"""
+    if motion == "board":
+        return motion
+    return "turn" if motion.endswith(" 0 0 20") else "move"
+
+
+def seam_film(p, command, n=60):
+    """The next n drawn frames (equal frames are left out) from the moment the command runs; whether the camera eased"""
+    dump = p.dir / "framedump"
+    for f in dump.glob("*.png"):
+        f.unlink()
+    easing = False
+    if command == "eye 1":
+        # Boarding: the frames of the ease that follows the jump
+        p.command(command)
+        end = time.time() + 1.0
+        while not easing and time.time() < end:
+            easing = bool(p.send("status").get("camera_easing"))
+        p.framedump(n, n)
+    else:
+        p.framedump(n, n, command)
+    files = sorted(dump.glob("*.png"), key=lambda f: int(f.stem.split("_")[0]))
+    frames = [np.asarray(Image.open(f).convert("RGB")).astype(np.int16) for f in files]
+    times = [float(f.stem.split("_")[1]) for f in files]
+    return frames, times, easing
+
+
+def per_time(counts, times):
+    """Changed pixels of each frame pair scaled to the median time between frames: two ticks of motion between two kept
+    frames change twice as much and are not a jump"""
+    dts = [max(b - a, 1.0) for a, b in zip(times, times[1:])]
+    ref = float(np.median(dts))
+    return [int(c * ref / dt) for c, dt in zip(counts, dts)]
+
+
+def run_lightseam(case, golden, odh, Probe, ProbeError):
+    """PERF-11 A (ships seamless), scenes/lightship, all 3 lamps on (host lamps by the hole and by the hull wall, a lamp
+    on board): the ship jumps 1/8 tile at a time away from the hole (and turns 1.5 degrees at a time), eye on the host
+    and on board, at 0, 90, 180, 33 degrees. Light that follows the ship's walls exactly changes about as many pixels
+    each nudge; light whose shadows step per tile changes nothing for some nudges, then a whole tile at once. Fails when
+    a nudge changes more than SEAM_RATIO x the row's median (+ SEAM_SLACK) pixels. The frames are the light alone (scene
+    verb lightonly). Then films of each drawn frame, the same rule frame to frame: drifting (33 deg, eye on the host and on
+    board), turning (33 deg eye on the host, 90 deg on board), and the eye boarding at 33 deg (the camera eases round:
+    probe camera_easing). LIGHTSEAM_BEFORE=1: other grids' walls at tile centres, as before."""
+    SEAM_OUT.mkdir(parents=True, exist_ok=True)
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "lightship", 420, 440, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails, lines = [], []
+    try:
+        p.wait_ready()
+        verify_start(p)
+        p.set_cvar("opendream.engine_light_grids", "true")
+        p.set_cvar("opendream.engine_lighting", "true")
+        # LIGHTSEAM_BEFORE=1: other grids' walls at tile centres (as before), to see the case fail by hand
+        p.set_cvar("opendream.engine_light_pixel_sources", "false" if os.environ.get("LIGHTSEAM_BEFORE") else "true")
+        # The frame is the light alone (a white plate under the light plane): a ship's sprites moving change nothing
+        p.command("lightonly 1")
+        rows = [(a, e, "move") for a in SHIP_ANGLES for e in (0, 1)] + [(33, 0, "turn"), (33, 1, "turn")]
+        for angle, eye, kind in rows:
+            p.command(f"pose {angle}")
+            p.command("lamps 1 1 1")
+            p.command(f"eye {eye}")
+            step = 1 / SEAM_STEPS
+            dx, dy = math.cos(math.radians(angle)) * step, math.sin(math.radians(angle)) * step
+            nudge = f"nudge {dx:.5f} {dy:.5f} 0" if kind == "move" else "nudge 0 0 1.5"
+            frames, counts = seam_row(p, lambda: settled(p), nudge)
+            label = f"{angle} deg {kind}, eye {'on board' if eye else 'on the host'}"
+            if counts is None:
+                fails.append(f"{case}: {label}: no frame")
+                continue
+            for i, f in enumerate(frames):
+                if f is not None:
+                    Image.fromarray(f.astype(np.uint8)).save(SEAM_OUT / f"a{angle}_{kind}_e{eye}_{i}.png")
+            median = float(np.median(counts))
+            line = f"{label}: changed px a nudge {counts} (median {median:.0f}, most {max(counts)})"
+            lines.append(line)
+            print(f"  {case}: {line}")
+            if max(counts) > SEAM_RATIO * median + SEAM_SLACK:
+                fails.append(f"{case}: {label}: light jumps as the ship moves: {line}")
+
+        # Films: the ship drifts and turns (real motion, each drawn frame), and the eye boards it (camera ease)
+        for angle, eye, motion in ((33, 0, "drift 2 0.7 0"), (33, 1, "drift 2 0.7 0"), (33, 0, "drift 0 0 20"),
+                                   (90, 1, "drift 0 0 20"), (33, 0, "board")):
+            p.command("drift 0 0 0")
+            p.command(f"pose {angle}")
+            p.command("lamps 1 1 1")
+            p.command(f"eye {eye}")
+            settled(p)
+            label = f"film {angle} deg, eye {'on board' if eye else 'on the host'}, {motion}"
+            command = "eye 1" if motion == "board" else motion
+            frames, times, easing = seam_film(p, command)
+            p.command("drift 0 0 0")
+            if len(frames) < (3 if motion == "board" else 6):
+                fails.append(f"{case}: {label}: {len(frames)} frames")
+                continue
+            counts = [int((np.abs(a - b).max(axis=2) > SEAM_DIFF).sum()) for a, b in zip(frames, frames[1:])]
+            counts = per_time(counts, times)
+            if motion == "board":
+                # After the eye's jump onto the ship the camera eases round; the light turns with it. The jump itself
+                # can fall in the first pair (the frame before it was drawn first)
+                if len(counts) > 2 and counts[0] > 4 * float(np.median(counts[1:])):
+                    counts = counts[1:]
+                if not easing:
+                    fails.append(f"{case}: {label}: no camera ease seen (probe camera_easing)")
+            for i in range(len(frames)):
+                Image.fromarray(frames[i].astype(np.uint8)).save(SEAM_OUT / f"film_a{angle}_e{eye}_{film_kind(motion)}_{i}.png")
+            median = float(np.median(counts))
+            line = f"{label}: {len(counts)} frame pairs, changed px (per frame time) {counts}, median {median:.0f}, most {max(counts)}"
+            lines.append(line)
+            print(f"  {case}: {line}")
+            if max(counts) > SEAM_RATIO * median + SEAM_SLACK:
+                fails.append(f"{case}: {label}: light jumps from one frame to the next: {line}")
+        p.command("lightonly 0")
+        verify_end(p, case, fails, lines)
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    (SEAM_OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
+    return fails
+
+
+DYN_OUT =Path(__file__).resolve().parent.parent / "out" / "dynlight"
 FILMS = Path(r"E:\ToolData\AI-tools\opendream\enginelight\out")
 
 

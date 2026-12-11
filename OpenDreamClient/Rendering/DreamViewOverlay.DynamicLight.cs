@@ -165,9 +165,8 @@ internal sealed partial class DreamViewOverlay {
 
     /// <summary>A wall of any grid in view at a point of the view (its own tiles, in its own frame)</summary>
     private bool OpaqueAtView(Vector2 view) {
-        foreach (var (uid, layer) in _lightLayers) {
-            if (!layer.Ready || !Matrix3x2.Invert(layer.ToView, out var fromView))
-                continue;
+        foreach (var layer in _wallLayers) {
+            Matrix3x2.Invert(layer.ToView, out var fromView);
             var g = Vector2.Transform(view, fromView);
             var t = new Vector2i((int)MathF.Floor(g.X + 0.5f), (int)MathF.Floor(g.Y + 0.5f)) - layer.TileBox.BottomLeft;
             var h = layer.TileBox.Height + 1;
@@ -235,19 +234,31 @@ internal sealed partial class DreamViewOverlay {
         handle.UseShader(null);
     }
 
+    // The layers whose walls the shaders walk this frame, in a fixed order
+    private readonly List<LightLayer> _wallLayers = new();
+
+    /// <summary>Once a frame after the layers: up to 4 grids of the eye's map with walls (levels below are not)</summary>
+    private void CollectWallLayers() {
+        _wallLayers.Clear();
+        foreach (var layer in _lightLayers.Values) {
+            if (_wallLayers.Count == 4)
+                break;
+            if (layer.Ready && layer.Occ != null && layer.Map == _currentLightEyeMap && Matrix3x2.Invert(layer.ToView, out _))
+                _wallLayers.Add(layer);
+        }
+    }
+
     /// <summary>The walls of up to 4 grids in view, each in its own frame</summary>
     private void SetDynamicWalls(ShaderInstance shader) {
         var count = 0;
-        foreach (var layer in _lightLayers.Values) {
-            if (count == 4)
-                break;
-            if (!layer.Ready || layer.Occ == null || !Matrix3x2.Invert(layer.ToView, out var fromView))
-                continue;
-            shader.SetParameter(OccNames[count], layer.Occ);
+        foreach (var layer in _wallLayers) {
+            Matrix3x2.Invert(layer.ToView, out var fromView);
+            shader.SetParameter(OccNames[count], layer.Occ!);
             shader.SetParameter(LinNames[count], new Vector4(fromView.M11, fromView.M12, fromView.M21, fromView.M22));
             shader.SetParameter(TrNames[count], new Vector2(fromView.M31, fromView.M32));
             shader.SetParameter(BoxNames[count], new Vector4(layer.TileBox.Left, layer.TileBox.Bottom,
                 layer.TileBox.Width + 1, layer.TileBox.Height + 1));
+            shader.SetParameter(WallNames[count], layer.WallBox);
             count++;
         }
 
@@ -262,6 +273,7 @@ internal sealed partial class DreamViewOverlay {
     private static readonly string[] LinNames = { "lin0", "lin1", "lin2", "lin3" };
     private static readonly string[] TrNames = { "tr0", "tr1", "tr2", "tr3" };
     private static readonly string[] BoxNames = { "box0", "box1", "box2", "box3" };
+    private static readonly string[] WallNames = { "wall0", "wall1", "wall2", "wall3" };
 
     private void DrawDynamicQuad(DrawingHandleWorld handle, ShaderInstance shader, in DynamicLight light, Vector2 center,
         float radius, Vector2 axis, float alpha, float fan, Vector2 positionOffset, Texture? image = null) {

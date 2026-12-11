@@ -6,7 +6,10 @@
 //    the hull wall tile 20,18; "in" lamp: on board at 22,20 (2 tiles in from the hole).
 //  - Verbs lamps(out, wall, in) turn each on (1) or off (0); eye(on_board): 1 the viewer at ship 21,20 (just inside
 //    the hole), 0 on the host 1 tile out from the hole, 2 on the host 1 tile out from the hull wall tile 20,18;
-//    dyn(on): a moving light carried on board at 21,20 (walls stop it); drift(vx, vy, w): the ship moves and turns.
+//    dyn(on): a moving light carried on board at 21,20 (walls stop it); drift(vx, vy, w): the ship moves and turns;
+//    nudge(dx, dy, da): the ship jumps by that much; xray(on): the viewer sees through walls;
+//    lightonly(on): a white plate under the light, so the frame is the light alone; docked(on): at pose 0 the ship
+//    docks where it is (1) or flies again (0).
 // The case reads the screen: the eye's tile is at the screen centre (the walker has no icon).
 
 #define LIGHTING_PLANE 10
@@ -128,6 +131,37 @@ var/on_board = 1
 // The ship drifts (tiles a second) and turns (degrees a second); drift(0, 0, 0) stops it
 /mob/verb/drift(vx as num, vy as num, w as num)
 	ship.set_velocity(vx, vy, w)
+
+// The viewer sees through walls (1) or not (0): what is drawn then changes only by the light
+/mob/verb/xray(on as num)
+	sight = on ? (SEE_TURFS | SEE_OBJS | SEE_MOBS) : 0
+
+// A white plate over the map under the light plane (1) or none (0): the frame is then the light alone
+/obj/white_plate
+	icon = 'light.dmi'
+	icon_state = "floor"
+	color = list(0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1)
+	screen_loc = "SOUTHWEST to NORTHEAST"
+	plane = 5
+
+/mob/verb/lightonly(on as num)
+	for(var/obj/white_plate/W in client.screen)
+		client.screen -= W
+	if(on)
+		client.screen += new /obj/white_plate
+
+// At pose 0: the ship docks where it is, its hole on the host turf west of it (1), or flies again (0)
+/mob/verb/docked(on as num)
+	if(on)
+		var/turf/hole = host_of(20, 20)
+		ship.dock(locate(20, 20, ship.ship_z), WEST, locate(hole.x - 1, hole.y, 1), EAST, 1)
+	else
+		ship.undock()
+	world.log << "docked [ship.docked] reason [ship.dock_reason]"
+
+// The ship jumps by dx, dy tiles and da degrees from where it is (sub-tile places for continuity checks)
+/mob/verb/nudge(dx as num, dy as num, da as num)
+	ship.place(ship.x + dx, ship.y + dy, ship.angle + da)
 
 // A moving light (od_set_light Dynamic, walls stop it) carried by a mob on board at 21,20 (just inside the hole)
 /mob/carrier
