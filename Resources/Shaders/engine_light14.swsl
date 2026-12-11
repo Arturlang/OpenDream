@@ -1,0 +1,3 @@
+// PERF-11 C: a static light added to the light plane (the SS14 look). See engine_light14_body.swsl.
+blend_mode add;
+#include "/Shaders/engine_light14_body.swsl"

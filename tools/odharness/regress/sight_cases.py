@@ -59,6 +59,84 @@ def check(p, case, label, want_seen=(), want_hidden=(), timeout=3.0):
         time.sleep(0.2)
 
 
+def server_tiles(p):
+    """The turf names in view() and in range() of the player (scene verb tiles)"""
+    mark = len(fly_log(0))
+    p.command("tiles")
+    got = wait_log("tiles", mark, 5)
+    if not got:
+        return None
+    out = {}
+    for part in got:
+        k, _, v = part.partition("=")
+        out[k] = set() if v == "-" else set(v.split(","))
+    return out
+
+
+def client_tiles(p):
+    """The turfs the client draws (each turf is named h<x>_<y> or s<x>_<y>)"""
+    names = {s.get("name") or "" for s in p.screen()["sprites"]}
+    return {n for n in names if len(n) > 1 and n[0] in "hs" and n[1].isdigit()}
+
+
+def tiles_check(p, case, label, timeout=4.0):
+    """The client draws, of the turfs in range(), exactly the turfs in view() (waits for the two to settle)"""
+    end = time.time() + timeout
+    while True:
+        srv = server_tiles(p)
+        cli = client_tiles(p)
+        if srv is None:
+            fails = [f"{case}: {label}: no answer from the server"]
+        else:
+            drawn = cli & (srv["range"] - srv.get("covered", set()))
+            extra, missing = sorted(drawn - srv["view"]), sorted(srv["view"] - drawn)
+            fails = [] if not extra and not missing else [
+                f"{case}: {label}: client draws {len(extra)} turfs not in view() {extra[:8]}, misses {len(missing)} "
+                f"of view() {missing[:8]} (view {len(srv['view'])}, range {len(srv['range'])})"]
+        if not fails or time.time() > end:
+            n = len(srv["view"]) if srv else 0
+            print(f"  {case}: {label}: view() {n} turfs, client {'agrees' if not fails else 'differs'}")
+            return fails
+        time.sleep(0.3)
+
+
+def run_raysight(case, golden, odh, Probe, ProbeError):
+    """PERF-11 B, the SS14 vision mode (od_sight_rays), scenes/shuttlesight: the server's view() and the client's drawn
+    turfs are the same set (every turf in range()), eye on board and on the station, the ship at 0, 90, 180 and 33
+    degrees, still, moving and turning. A moving ship's walls block sight in this mode (SHUTTLE-19's switch-off is not
+    used): from the station the hull hides "aboard" while the ship moves. Off again: BYOND's view, the switch-off back."""
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "shuttlesight", 624, 647, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        p.command("rays 1")
+        for a in (0, 90, 180, 33):
+            for eye, put, pose in (("on board", "put 21 20 2", f"pose 19 20 {a}"), ("station 15,24", "put 15 24 1", f"pose 21 21 {a}"),
+                                   ("station 14,20", "put 14 20 1", f"pose 19 20 {a}")):
+                p.command("motion 0 0 0")
+                p.command(pose)
+                p.command(put)
+                fails += tiles_check(p, case, f"{eye}, {a} degrees, still")
+                p.command("motion 0.01 0 0")
+                fails += tiles_check(p, case, f"{eye}, {a} degrees, moving")
+                p.command("motion 0 0 0.3")
+                fails += tiles_check(p, case, f"{eye}, {a} degrees, turning")
+        p.command("motion 0 0 0")
+        p.command("pose 21 21 0")
+        p.command("put 15 24 1")
+        p.command("motion 0.01 0 0")
+        fails += check(p, case, "rays, station 15,24, ship moving, 0 degrees", (), ("aboard",))
+        p.command("motion 0 0 0")
+        p.command("rays 0")
+        p.command("motion 0.01 0 0")
+        fails += check(p, case, "BYOND view, station 15,24, ship moving, 0 degrees", ("aboard",), ())
+        p.command("motion 0 0 0")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def run_shuttlesight(case, golden, odh, Probe, ProbeError):
     p = Probe("odprobe", timeout=10)
     odh("scene", "shuttlesight", 624, 647, "--od-only", "--wait", 0, "--cvar", p.cvar)

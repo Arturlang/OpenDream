@@ -26,6 +26,13 @@ public sealed partial class DreamLevelComponent : Component {
     /// <summary>A flying grid that moves or turns: its walls block no sight, and an eye on it has no sight blocking
     /// (SHUTTLE-19). Server and client take the same flag.</summary>
     public bool InMotion;
+
+    /// <summary>
+    /// PERF-11 B (SS14 vision mode): the pose a flying grid's sight is worked out with, the same floats on the server
+    /// and the client (the client draws it ahead of this). A point p of the grid is at rotate(SightAngle degrees) *
+    /// (p - SightPivot) + SightPos on the host. Not flying: 0.
+    /// </summary>
+    public float SightX, SightY, SightAngle, SightPivotX, SightPivotY;
 }
 
 [Serializable, NetSerializable]
@@ -35,12 +42,19 @@ public sealed class DreamLevelComponentState : ComponentState {
     public readonly byte FreeAhead;
     public readonly int ImpactSeq;
     public readonly bool InMotion;
+    public readonly float SightX, SightY, SightAngle, SightPivotX, SightPivotY;
 
-    public DreamLevelComponentState(int z, int hostZ, byte freeAhead, int impactSeq, bool inMotion) {
+    public DreamLevelComponentState(int z, int hostZ, byte freeAhead, int impactSeq, bool inMotion, float sightX,
+        float sightY, float sightAngle, float sightPivotX, float sightPivotY) {
         Z = z;
         HostZ = hostZ;
         FreeAhead = freeAhead;
         ImpactSeq = impactSeq;
         InMotion = inMotion;
+        SightX = sightX;
+        SightY = sightY;
+        SightAngle = sightAngle;
+        SightPivotX = sightPivotX;
+        SightPivotY = sightPivotY;
     }
 }

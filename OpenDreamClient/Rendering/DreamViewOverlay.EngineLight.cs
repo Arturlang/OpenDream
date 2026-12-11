@@ -159,7 +159,8 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     private void UpdateEngineLight(EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, MapId mapId, Box2 lookupBox) {
         _lightLookupBox = lookupBox.Enlarged(LightLookupMargin);
-        if ((!EngineLightOn && !DynamicLightOn) || _tileInfo == null) {
+        _fovReady = false;
+        if ((!EngineLightOn && !DynamicLightOn && !SightRaysOn) || _tileInfo == null) {
             _lightVisLevels.Clear();
             _dynamicLights.Clear();
             return;
@@ -244,7 +245,9 @@ internal sealed partial class DreamViewOverlay {
 
         _lightOpaqueMovables.Clear();
         CollectWallLayers();
+        UpdateFov(eyeTile);
         CollectDynamicLights(mapId);
+        CollectLights14(mapId);
         EngineLightCheckMs = _lightWatch.Elapsed.TotalMilliseconds;
     }
 
@@ -1293,6 +1296,16 @@ internal sealed partial class DreamViewOverlay {
 
     /// <summary>A layer's light over its field's tiles, in its grid's frame, into a plane's image (DreamPlane.Draw)</summary>
     public void DrawEngineLight(DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset, RendererMetaData sprite) {
+        if (sprite == _light14Sprite) {
+            DrawLights14(handle, targetSize, positionOffset);
+            return;
+        }
+
+        if (sprite == _fovSprite) {
+            DrawFov(handle, targetSize, positionOffset);
+            return;
+        }
+
         if (sprite == _dynamicLightSprite) {
             DrawDynamicLights(handle, targetSize, positionOffset);
             return;
@@ -1310,6 +1323,11 @@ internal sealed partial class DreamViewOverlay {
         shader.SetParameter("tiles", tiles);
         shader.SetParameter("iconSize", (float)IconSize);
         SetPixelSources(shader, layer);
+        // The SS14 look: the layer leaves black where the light goes; each light is added per pixel after it
+        var blackOut = Look14 && layer.Map == _currentLightEyeMap;
+        shader.SetParameter("blackOut", blackOut ? 1f : 0f);
+        if (blackOut)
+            shader.SetParameter("pixCount", 0f);
         handle.UseShader(shader);
         // As a grid's tiles are drawn: tile (x, y) covers x - 0.5 to x + 0.5 in the grid's frame
         handle.SetTransform(ToTarget(GridPixelMatrix(layer.ToView, positionOffset, IconSize) * CreateRenderTargetFlipMatrix(targetSize, Vector2.Zero)));

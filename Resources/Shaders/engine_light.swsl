@@ -21,8 +21,8 @@ uniform sampler2D rawLo;
 uniform sampler2D atlasHi; // the pixel sources' corners (v grows north), 16 bits
 uniform sampler2D atlasLo;
 uniform highp vec2 atlasSize;
+uniform highp float blackOut; // 1: black (the SS14 look adds each light after the layers)
 uniform highp float pixCount;
-uniform highp float softSamples; // 0: one point a pixel (test switch)
 uniform highp vec2[16] pixView; // the source's place in the view
 uniform highp vec2[16] pixInfo; // the grid whose walls are not walked (-1 none); n
 uniform highp vec2[16] pixWin; // the window's first tile (2n + 1 tiles a side)
@@ -62,65 +62,6 @@ highp vec3 finish(highp vec3 c) {
     return floor(c * 64.0 + 0.5) / 64.0;
 }
 
-// walk: 1 for each grid whose walls are walked (k = 0 to 3)
-highp float seenFrom(highp vec2 a, highp vec2 b, highp vec4 walk) {
-    highp float seen = 1.0;
-    if (walk.x > 0.5)
-        seen *= seenIn(0.0, gridAt(lin0, tr0, a), gridAt(lin0, tr0, b));
-    if (walk.y > 0.5 && seen > 0.0)
-        seen *= seenIn(1.0, gridAt(lin1, tr1, a), gridAt(lin1, tr1, b));
-    if (walk.z > 0.5 && seen > 0.0)
-        seen *= seenIn(2.0, gridAt(lin2, tr2, a), gridAt(lin2, tr2, b));
-    if (walk.w > 0.5 && seen > 0.0)
-        seen *= seenIn(3.0, gridAt(lin3, tr3, a), gridAt(lin3, tr3, b));
-    return seen;
-}
-
-// Other grids' walls: the share of 9 points round the pixel (a 3 x 3 grid softEdge tiles apart) the light reaches, so
-// their shadow edge fades over a part of a tile as tg's corners do, and moves smoothly with the grid. The 4 side points
-// only where the others differ (an edge).
-const highp float softEdge = 0.3;
-
-// q is in a wall of a grid that is walked
-bool inWall(highp vec2 q, highp vec4 walk) {
-    return (walk.x > 0.5 && opaqueTile(0.0, floor(gridAt(lin0, tr0, q)))) ||
-        (walk.y > 0.5 && opaqueTile(1.0, floor(gridAt(lin1, tr1, q)))) ||
-        (walk.z > 0.5 && opaqueTile(2.0, floor(gridAt(lin2, tr2, q)))) ||
-        (walk.w > 0.5 && opaqueTile(3.0, floor(gridAt(lin3, tr3, q))));
-}
-
-// A point round the pixel; one in a wall takes the pixel's own answer (no light through a wall, no dark rim on its lit side)
-highp float seenAround(highp vec2 a, highp vec2 b, highp vec2 d, highp vec4 walk, highp float centre) {
-    highp vec2 q = b + d;
-    return inWall(q, walk) ? centre : seenFrom(a, q, walk);
-}
-
-highp float near(highp float k, highp float n, highp float skip, highp vec4 lin, highp vec2 tr, highp vec2 a, highp vec2 b) {
-    return occCount > n && skip != k && nearWalls(k, gridAt(lin, tr, a), gridAt(lin, tr, b), 0.5) ? 1.0 : 0.0;
-}
-
-highp float seenSoft(highp vec2 a, highp vec2 b, highp float skip) {
-    // Only grids whose walls are near the line (with the points round the pixel)
-    highp vec4 walk = vec4(near(0.0, 0.5, skip, lin0, tr0, a, b), near(1.0, 1.5, skip, lin1, tr1, a, b),
-        near(2.0, 2.5, skip, lin2, tr2, a, b), near(3.0, 3.5, skip, lin3, tr3, a, b));
-    if (dot(walk, vec4(1.0)) < 0.5)
-        return 1.0;
-    highp float c = seenFrom(a, b, walk);
-    if (softSamples < 0.5)
-        return c;
-    highp float s = c;
-    s += seenAround(a, b, vec2(softEdge, softEdge), walk, c);
-    s += seenAround(a, b, vec2(-softEdge, softEdge), walk, c);
-    s += seenAround(a, b, vec2(softEdge, -softEdge), walk, c);
-    s += seenAround(a, b, vec2(-softEdge, -softEdge), walk, c);
-    if (s < 0.001 || s > 4.999)
-        return s / 5.0;
-    s += seenAround(a, b, vec2(softEdge, 0.0), walk, c);
-    s += seenAround(a, b, vec2(-softEdge, 0.0), walk, c);
-    s += seenAround(a, b, vec2(0.0, softEdge), walk, c);
-    s += seenAround(a, b, vec2(0.0, -softEdge), walk, c);
-    return s / 9.0;
-}
 
 void fragment() {
     highp vec2 t = UV * tiles;
@@ -183,5 +124,5 @@ void fragment() {
     }
 
     highp vec3 c = mix(mix(c00, c10, w.x), mix(c01, c11, w.x), w.y);
-    COLOR = vec4(clamp(c, 0.0, 1.0), 1.0);
+    COLOR = blackOut > 0.5 ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(clamp(c, 0.0, 1.0), 1.0);
 }

@@ -466,7 +466,136 @@ def run_lightseam(case, golden, odh, Probe, ProbeError):
     return fails
 
 
-DYN_OUT =Path(__file__).resolve().parent.parent / "out" / "dynlight"
+LOOK_OUT = Path(__file__).resolve().parent.parent / "out" / "lightlook"
+LOOK_CORNER = 6     # of 255: the SS14 look against the tg look at tile corners away from walls
+
+
+def run_lightlook(case, golden, odh, Probe, ProbeError):
+    """PERF-11 C, the SS14 look (cvar opendream.light_look 1, menu OpenDream > Light look), scenes/lightship, the light
+    alone (verb lightonly). The eye 1 out from the hole on the host, the host lamp 2 out: at the eye tile's west corners
+    (no wall within a tile) the SS14 look's level is the tg look's within LOOK_CORNER (tg's falloff at the same point;
+    the tg look rounds to 1/64). On board behind a hull wall from a host lamp: dark (as the tg look). The probe counts
+    one light drawn per pixel per lamp. Nudges of 1/8 tile at 33 degrees: no jump (lightseam's rule)."""
+    LOOK_OUT.mkdir(parents=True, exist_ok=True)
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "lightship", 420, 440, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails, lines = [], []
+
+    def shot():
+        img = settled(p)
+        for _ in range(8):
+            if img is not None and img.mean() > 1:
+                break
+            time.sleep(0.3)
+            img = settled(p)
+        return img
+
+    try:
+        p.wait_ready()
+        verify_start(p)
+        p.set_cvar("opendream.engine_light_grids", "true")
+        p.set_cvar("opendream.engine_lighting", "true")
+        p.command("lightonly 1")
+        for angle in (0, 33):
+            p.command(f"pose {angle}")
+            p.command("lamps 1 0 0")
+            p.command("eye 0")
+            p.set_cvar("opendream.light_look", "0")
+            tg = shot()
+            p.set_cvar("opendream.light_look", "1")
+            ss = shot()
+            drawn = p.send("status").get("lights14")
+            if tg is None or ss is None:
+                fails.append(f"{case}: {angle}: no frame")
+                continue
+            Image.fromarray(tg.astype(np.uint8)).save(LOOK_OUT / f"a{angle}_tg.png")
+            Image.fromarray(ss.astype(np.uint8)).save(LOOK_OUT / f"a{angle}_ss14.png")
+            h, w = tg.shape[:2]
+            t = min(w, h) / 11
+            cx, cy = w / 2, h / 2
+            diffs = []
+            for sy in (-1, 1):
+                px, py = int(round(cx - t / 2)), int(round(cy + sy * t / 2))
+                a = tg[py - 1:py + 2, px - 1:px + 2].mean()
+                b = ss[py - 1:py + 2, px - 1:px + 2].mean()
+                diffs.append((round(float(a), 1), round(float(b), 1)))
+            worst = max(abs(a - b) for a, b in diffs)
+            line = f"{angle} deg: eye tile west corners tg / SS14 {diffs}; lights drawn per pixel {drawn}"
+            lines.append(line)
+            print(f"  {case}: {line}")
+            if drawn != 1:
+                fails.append(f"{case}: {angle}: {drawn} lights drawn per pixel, want 1")
+            if worst > LOOK_CORNER:
+                fails.append(f"{case}: {angle}: the looks differ at the corners: {line}")
+            if np.array_equal(tg, ss):
+                fails.append(f"{case}: {angle}: the SS14 look is the tg look")
+            # On board, a host lamp outside the hull wall: the tile behind the wall stays dark
+            p.command("lamps 0 1 0")
+            p.command("eye 1")
+            img = shot()
+            if img is not None:
+                h, w = img.shape[:2]
+                t = min(w, h) / 11
+                box = img[int(h / 2 + 2 * t) - 4:int(h / 2 + 2 * t) + 5, int(w / 2) - 4:int(w / 2) + 5]
+                behind = float(box.mean())
+                Image.fromarray(img.astype(np.uint8)).save(LOOK_OUT / f"a{angle}_ss14_board_wall.png")
+                line = f"{angle} deg: SS14 look, on board behind the hull wall {behind:.1f}"
+                lines.append(line)
+                print(f"  {case}: {line}")
+                if behind > DARK_MAX:
+                    fails.append(f"{case}: {angle}: the SS14 look lights through the hull wall: {line}")
+        # No jump as the ship moves
+        p.command("pose 33")
+        p.command("lamps 1 1 1")
+        p.command("eye 0")
+        step = 1 / SEAM_STEPS
+        dx, dy = math.cos(math.radians(33)) * step, math.sin(math.radians(33)) * step
+        frames, counts = seam_row(p, lambda: settled(p), f"nudge {dx:.5f} {dy:.5f} 0")
+        if counts is None:
+            fails.append(f"{case}: nudges: no frame")
+        else:
+            median = float(np.median(counts))
+            line = f"SS14 look, 33 deg nudges: changed px {counts} (median {median:.0f})"
+            lines.append(line)
+            print(f"  {case}: {line}")
+            if max(counts) > SEAM_RATIO * median + SEAM_SLACK:
+                fails.append(f"{case}: light jumps as the ship moves: {line}")
+        p.set_cvar("opendream.light_look", "0")
+        # PERF-11 B shading: with the SS14 vision mode the eye on board sees the host only through the hole; the
+        # shading is drawn on the light plane (probe fov_drawn) and the host beside the hull is dark
+        p.command("pose 0")
+        p.command("lamps 1 1 1")
+        p.command("eye 1")
+        off = shot()
+        p.command("rays 1")
+        time.sleep(0.5)
+        on = shot()
+        drawn = p.send("status").get("fov_drawn")
+        p.command("rays 0")
+        if off is None or on is None:
+            fails.append(f"{case}: rays: no frame")
+        else:
+            Image.fromarray(on.astype(np.uint8)).save(LOOK_OUT / "rays_board.png")
+            h, w = on.shape[:2]
+            t = min(w, h) / 11
+            # Host 2 tiles west of the eye and 2 north: past the hull wall, out of the hole's lane
+            y0, x0 = int(h / 2 - 2 * t), int(w / 2 - 2 * t)
+            a = float(off[y0 - 4:y0 + 5, x0 - 4:x0 + 5].mean())
+            b = float(on[y0 - 4:y0 + 5, x0 - 4:x0 + 5].mean())
+            line = f"SS14 vision on board: host past the hull wall {a:.1f} -> {b:.1f}; shading drawn {drawn}"
+            lines.append(line)
+            print(f"  {case}: {line}")
+            if not drawn or b > 2 or a < 20:
+                fails.append(f"{case}: {line}")
+        p.command("lightonly 0")
+        verify_end(p, case, fails, lines)
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    (LOOK_OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
+    return fails
+
+
+DYN_OUT = Path(__file__).resolve().parent.parent / "out" / "dynlight"
 FILMS = Path(r"E:\ToolData\AI-tools\opendream\enginelight\out")
 
 

@@ -198,6 +198,22 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> EngineLightPixelSources =
         CVarDef.Create("opendream.engine_light_pixel_sources", true, CVar.CLIENTONLY);
 
+    /// <summary>
+    /// PERF-11 B, the SS14 vision mode: what an eye sees is worked out by straight lines from the eye past the opaque
+    /// tiles of every grid (RaySight), not by BYOND's view algorithm; a moving ship's walls block sight too (no SHUTTLE-19
+    /// switch-off). The server's view() and every client use the same rule (server config, or od_sight_rays()).
+    /// </summary>
+    public static readonly CVarDef<bool> SightRays =
+        CVarDef.Create("opendream.sight_rays", false, CVar.SERVER | CVar.REPLICATED);
+
+    /// <summary>
+    /// PERF-11 C: how this client draws the engine's static light (menu OpenDream > Light look): 0 tg's look (corner
+    /// sums, tg's lighting objects' gradients; the default), 1 the SS14 look (each light per pixel, soft shadows of every
+    /// grid's walls). The same sources either way; the server's light level is the same.
+    /// </summary>
+    public static readonly CVarDef<int> LightLook =
+        CVarDef.Create("opendream.light_look", 0, CVar.CLIENTONLY | CVar.ARCHIVE);
+
     /// <summary>Test switch: other grids' shadow edges from 5 to 9 points round each pixel (soft); false: one (hard)</summary>
     public static readonly CVarDef<bool> EngineLightSoftEdge =
         CVarDef.Create("opendream.engine_light_soft_edge", true, CVar.CLIENTONLY);

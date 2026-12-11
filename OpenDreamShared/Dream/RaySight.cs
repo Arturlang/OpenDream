@@ -1,0 +1,296 @@
+using System;
+using System.Collections.Generic;
+
+namespace OpenDreamShared.Dream;
+
+/// <summary>PERF-11 B: which rule decides what an eye sees: BYOND's view algorithm, or RaySight (the SS14 vision mode)</summary>
+public static class SightRule {
+    /// <summary>The tiles of one level round the eye (at the centre, as ViewAlgorithm): their visibility by the rule.
+    /// Any thread (a RaySight a call; results are kept by the callers' caches).</summary>
+    public static void Calculate(ViewAlgorithm.Tile?[,] tiles, bool rays, bool ignoreLight = false) {
+        if (!rays) {
+            ViewAlgorithm.CalculateVisibility(tiles, ignoreLight);
+            return;
+        }
+
+        var width = tiles.GetLength(0);
+        var height = tiles.GetLength(1);
+        var (cx, cy) = new ViewRange(width, height).Center;
+        var sight = new RaySight();
+        sight.AddGrid(0, 0, 0, 0, 0, (x, y) => {
+            int i = x + cx, j = y + cy;
+            return i >= 0 && j >= 0 && i < width && j < height && tiles[i, j] is { Opaque: true };
+        });
+        int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
+        for (var i = 0; i < width; i++) {
+            for (var j = 0; j < height; j++) {
+                if (tiles[i, j] is not { Opaque: true })
+                    continue;
+                minX = Math.Min(minX, i - cx);
+                minY = Math.Min(minY, j - cy);
+                maxX = Math.Max(maxX, i - cx);
+                maxY = Math.Max(maxY, j - cy);
+            }
+        }
+
+        if (minX > maxX)
+            sight.SetOpaqueBox(0, 1, 1, 0, 0);
+        else
+            sight.SetOpaqueBox(0, minX, minY, maxX, maxY);
+        sight.SetEye(0, 0, 0);
+        for (var i = 0; i < width; i++) {
+            for (var j = 0; j < height; j++) {
+                if (tiles[i, j] is not { } tile)
+                    continue;
+                tile.Visibility = sight.Seen(0, i - cx, j - cy)
+                    ? ViewAlgorithm.VisibilityFlags.LineOfSight | ViewAlgorithm.VisibilityFlags.Normal
+                    : 0;
+            }
+        }
+
+    }
+}
+
+/// <summary>
+/// PERF-11 B, the SS14 vision mode (the user's option b): one rule for which tiles an eye sees, used by the server
+/// (view() and the rest) and by the client (the tiles it draws). Occluders: the opaque tiles of every grid (the turf, or
+/// an opaque movable on it), each the square of its tile in its grid's frame (tile t covers t - 0.5 to t + 0.5), put in
+/// the world by the grid's pose. A tile is seen when its centre, or one of 4 points at (+-0.3, +-0.3) in its own frame,
+/// can be reached from the eye point (the centre of the eye's tile) by a straight line that crosses no opaque tile. Not
+/// counted: the tile itself (the wall one looks at is seen) and the tiles the eye point is in. Through a corner the line
+/// is stopped only when the tiles on both sides of it are opaque. An opaque tile is also seen when a clear tile of its
+/// grid next to it (8 round it) is. All in doubles from the same float poses, so the
+/// server and the client give the same answer.
+/// </summary>
+public sealed class RaySight {
+    /// <summary>Points of a tile besides its centre, in its own frame (as SHUTTLE-7's turned tiles)</summary>
+    public const double Inset = 0.3;
+
+    /// <summary>The tile at (x, y) of a grid is opaque</summary>
+    public delegate bool OpaqueAt(int x, int y);
+
+    private sealed class Grid {
+        public double PosX, PosY, PivotX, PivotY, Cos, Sin;
+        public OpaqueAt Opaque = null!;
+        /// <summary>The box round its opaque tiles (tile indices), when known; a line that misses it is not walked</summary>
+        public bool HasBox;
+        public int MinX, MinY, MaxX, MaxY;
+    }
+
+    private readonly List<Grid> _grids = new();
+    private readonly Stack<Grid> _free = new();
+    private int _eyeGrid = -1, _eyeX, _eyeY;
+    private double _eyeWX, _eyeWY;
+
+    /// <summary>Grids walked by the last <see cref="Seen"/> calls since <see cref="Clear"/> (test probe)</summary>
+    public long Walks;
+
+    public int GridCount => _grids.Count;
+
+    public void Clear() {
+        foreach (var g in _grids)
+            _free.Push(g);
+        _grids.Clear();
+        _eyeGrid = -1;
+        _clearSeen.Clear();
+    }
+
+    /// <summary>
+    /// Adds a grid and gives its index. Pose: a point p of the grid is at rotate(angle) * (p - pivot) + position in the
+    /// world (angle in degrees, counterclockwise); a level that does not move is position 0, pivot 0, angle 0.
+    /// </summary>
+    public int AddGrid(float posX, float posY, float angleDegrees, float pivotX, float pivotY, OpaqueAt opaque) {
+        var g = _free.Count > 0 ? _free.Pop() : new Grid();
+        g.PosX = posX;
+        g.PosY = posY;
+        g.PivotX = pivotX;
+        g.PivotY = pivotY;
+        var a = angleDegrees * Math.PI / 180;
+        (g.Sin, g.Cos) = Math.SinCos(a);
+        if (angleDegrees == 0) {
+            g.Sin = 0;
+            g.Cos = 1;
+        }
+
+        g.Opaque = opaque;
+        g.HasBox = false;
+        _grids.Add(g);
+        return _grids.Count - 1;
+    }
+
+    /// <summary>Only tiles in this box of a grid can be opaque (a speed-up; without it every walk looks). Min over max:
+    /// none is.</summary>
+    public void SetOpaqueBox(int grid, int minX, int minY, int maxX, int maxY) {
+        var g = _grids[grid];
+        g.HasBox = true;
+        g.MinX = minX;
+        g.MinY = minY;
+        g.MaxX = maxX;
+        g.MaxY = maxY;
+    }
+
+    /// <summary>The eye: the centre of tile (x, y) of a grid</summary>
+    public void SetEye(int grid, int x, int y) {
+        _eyeGrid = grid;
+        _clearSeen.Clear();
+        _eyeX = x;
+        _eyeY = y;
+        (_eyeWX, _eyeWY) = ToWorld(_grids[grid], x, y);
+    }
+
+    public (double X, double Y) EyeWorld => (_eyeWX, _eyeWY);
+
+    public (double X, double Y) ToWorld(int grid, double x, double y) => ToWorld(_grids[grid], x, y);
+
+    private static (double X, double Y) ToWorld(Grid g, double x, double y) {
+        double dx = x - g.PivotX, dy = y - g.PivotY;
+        return (g.PosX + dx * g.Cos - dy * g.Sin, g.PosY + dx * g.Sin + dy * g.Cos);
+    }
+
+    private static (double X, double Y) ToGrid(Grid g, double wx, double wy) {
+        double dx = wx - g.PosX, dy = wy - g.PosY;
+        return (g.PivotX + dx * g.Cos + dy * g.Sin, g.PivotY - dx * g.Sin + dy * g.Cos);
+    }
+
+    /// <summary>
+    /// Tile (x, y) of a grid is seen from the eye. An opaque tile (a wall) is also seen when a clear tile of its grid
+    /// next to it (8 round it) is: the wall one looks at (else a room's corner wall, whose every line passes the corner
+    /// between its two neighbour walls, was hidden; BYOND shows it).
+    /// </summary>
+    public bool Seen(int grid, int x, int y) {
+        if (_eyeGrid < 0)
+            return false;
+        if (PointsSeen(grid, x, y))
+            return true;
+        var g = _grids[grid];
+        if (!g.Opaque(x, y))
+            return false;
+        for (var dx = -1; dx <= 1; dx++) {
+            for (var dy = -1; dy <= 1; dy++) {
+                if ((dx != 0 || dy != 0) && !g.Opaque(x + dx, y + dy) && ClearSeen(grid, x + dx, y + dy))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Clear tiles worked out since the last Clear() or SetEye(), for the walls next to them
+    private readonly Dictionary<(int, int, int), bool> _clearSeen = new();
+
+    private bool ClearSeen(int grid, int x, int y) {
+        if (_clearSeen.TryGetValue((grid, x, y), out var seen))
+            return seen;
+        seen = PointsSeen(grid, x, y);
+        _clearSeen[(grid, x, y)] = seen;
+        return seen;
+    }
+
+    /// <summary>The centre or one of the 4 points of tile (x, y) is reached</summary>
+    private bool PointsSeen(int grid, int x, int y) {
+        if (grid == _eyeGrid && x == _eyeX && y == _eyeY)
+            return true;
+        var g = _grids[grid];
+        if (PointSeen(g, grid, x, y, x, y))
+            return true;
+        for (var i = 0; i < 4; i++) {
+            var px = x + ((i & 1) == 0 ? -Inset : Inset);
+            var py = y + ((i & 2) == 0 ? -Inset : Inset);
+            if (PointSeen(g, grid, x, y, px, py))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>The line from the eye to point (px, py) of tile (tx, ty) of grid tg crosses no opaque tile</summary>
+    private bool PointSeen(Grid tg, int tgIndex, int tx, int ty, double px, double py) {
+        var (wx, wy) = ToWorld(tg, px, py);
+        for (var k = 0; k < _grids.Count; k++) {
+            var g = _grids[k];
+            var (ax, ay) = ToGrid(g, _eyeWX, _eyeWY);
+            var (bx, by) = ToGrid(g, wx, wy);
+            var skipLast = k == tgIndex;
+            if (Blocked(g, ax, ay, bx, by, skipLast ? tx : int.MinValue, ty))
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Tile index of a coordinate (tile t covers t - 0.5 to t + 0.5)</summary>
+    private static int TileOf(double v) => (int)Math.Floor(v + 0.5);
+
+    /// <summary>
+    /// Walks the tiles the segment a -> b crosses in a grid (Amanatides-Woo), not the tile a is in, and not tile
+    /// (skipX, skipY). True at an opaque tile, or at a corner whose two side tiles are opaque.
+    /// </summary>
+    private bool Blocked(Grid g, double ax, double ay, double bx, double by, int skipX, int skipY) {
+        if (g.HasBox && (g.MinX > g.MaxX || g.MinY > g.MaxY || !SegmentNearBox(g, ax, ay, bx, by)))
+            return false;
+        Walks++;
+        int cx = TileOf(ax), cy = TileOf(ay);
+        int lx = TileOf(bx), ly = TileOf(by);
+        double dx = bx - ax, dy = by - ay;
+        int sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1;
+        double invX = Math.Abs(dx) > 1e-12 ? 1 / Math.Abs(dx) : double.MaxValue;
+        double invY = Math.Abs(dy) > 1e-12 ? 1 / Math.Abs(dy) : double.MaxValue;
+        // Walk tiles: shifted by half a tile so tile t covers [t, t + 1)
+        double fx = ax + 0.5, fy = ay + 0.5;
+        double tMaxX = invX == double.MaxValue ? double.MaxValue : (dx > 0 ? cx + 1 - fx : fx - cx) * invX;
+        double tMaxY = invY == double.MaxValue ? double.MaxValue : (dy > 0 ? cy + 1 - fy : fy - cy) * invY;
+        var steps = Math.Abs(lx - cx) + Math.Abs(ly - cy);
+        for (var i = 0; i < steps; i++) {
+            if (Math.Abs(tMaxX - tMaxY) < 1e-9) {
+                // Through a corner: both side tiles opaque stop it, then on to the diagonal tile
+                if (Opaque(g, cx + sx, cy, skipX, skipY) && Opaque(g, cx, cy + sy, skipX, skipY))
+                    return true;
+                cx += sx;
+                cy += sy;
+                tMaxX += invX;
+                tMaxY += invY;
+                i++;
+            } else if (tMaxX < tMaxY) {
+                cx += sx;
+                tMaxX += invX;
+            } else {
+                cy += sy;
+                tMaxY += invY;
+            }
+
+            if (Opaque(g, cx, cy, skipX, skipY))
+                return true;
+            if (cx == lx && cy == ly)
+                return false;
+        }
+
+        return false;
+    }
+
+    private static bool Opaque(Grid g, int x, int y, int skipX, int skipY) {
+        if (x == skipX && y == skipY)
+            return false;
+        if (g.HasBox && (x < g.MinX || x > g.MaxX || y < g.MinY || y > g.MaxY))
+            return false;
+        return g.Opaque(x, y);
+    }
+
+    /// <summary>The segment meets the grid's opaque box (grown by half a tile: tiles are squares round their index)</summary>
+    private static bool SegmentNearBox(Grid g, double ax, double ay, double bx, double by) {
+        double lox = g.MinX - 0.51, loy = g.MinY - 0.51, hix = g.MaxX + 0.51, hiy = g.MaxY + 0.51;
+        double t0 = 0, t1 = 1;
+        double dx = bx - ax, dy = by - ay;
+        if (!Clip(dx, ax, lox, hix, ref t0, ref t1) || !Clip(dy, ay, loy, hiy, ref t0, ref t1))
+            return false;
+        return t0 <= t1;
+
+        static bool Clip(double d, double p, double lo, double hi, ref double t0, ref double t1) {
+            if (Math.Abs(d) < 1e-12)
+                return p >= lo && p <= hi;
+            double ta = (lo - p) / d, tb = (hi - p) / d;
+            t0 = Math.Max(t0, Math.Min(ta, tb));
+            t1 = Math.Min(t1, Math.Max(ta, tb));
+            return true;
+        }
+    }
+}

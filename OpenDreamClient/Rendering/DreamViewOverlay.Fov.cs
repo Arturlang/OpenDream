@@ -1,0 +1,71 @@
+using OpenDreamShared;
+using Robust.Client.Graphics;
+using Robust.Shared.Map;
+
+namespace OpenDreamClient.Rendering;
+
+// PERF-11 B, the SS14 vision mode (opendream.sight_rays): which tiles are drawn is the shared rule's (RaySight, tile
+// visibility); over them, black where lines from the eye do not reach past the walls of every grid, each in its own
+// frame as drawn now, soft over a part of a tile (engine_fov.swsl). Shading only. Drawn last on the game's light plane
+// (od_light_plane), so tg's light (lighting objects or the engine's) is darkened there; with no light plane, none.
+internal sealed partial class DreamViewOverlay {
+    private readonly RendererMetaData _fovSprite = new();
+    private ShaderInstance? _fovShader;
+    private Vector2 _fovEye;
+    private Box2 _fovArea;
+    private bool _fovReady;
+
+    /// <summary>The shading was drawn in the last frame (test probe)</summary>
+    public static bool FovDrawn;
+
+    private bool SightRaysOn => _configManager.GetCVar(OpenDreamCVars.SightRays);
+
+    /// <summary>After the light layers (their walls): the eye and the view's tiles for the shading</summary>
+    private void UpdateFov(TileRef eyeTile) {
+        _fovReady = false;
+        if (!SightRaysOn || _tileInfo == null || _wallLayers.Count == 0)
+            return;
+
+        _fovEye = eyeTile.GridIndices;
+        var low = eyeTile.GridIndices - _tileInfoEyeIndex;
+        _fovArea = Box2.FromDimensions(new Vector2(low.X - 0.5f, low.Y - 0.5f), new Vector2(_tileInfo.GetLength(0), _tileInfo.GetLength(1)));
+        _fovReady = true;
+    }
+
+    private void AddFovSprite(Dictionary<int, DreamPlane> planes, Vector2i viewportSize) {
+        FovDrawn = false;
+        var planeIndex = _configManager.GetCVar(OpenDreamCVars.EngineLightPlane);
+        if (!_fovReady || planeIndex == 0)
+            return;
+
+        var plane = GetPlane(planes, planeIndex, viewportSize);
+        var sprite = _fovSprite;
+        sprite.Reset();
+        sprite.EngineLight = true;
+        sprite.Plane = planeIndex;
+        sprite.GridRank = int.MaxValue;
+        sprite.Layer = float.MaxValue;
+        var at = plane.Sprites.Count;
+        for (var i = 0; i < plane.Sprites.Count; i++) {
+            if (plane.Sprites[i].IsScreen) {
+                at = i;
+                break;
+            }
+        }
+
+        plane.Sprites.Insert(at, sprite);
+        FovDrawn = true;
+    }
+
+    private void DrawFov(DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset) {
+        _fovShader ??= _protoManager.Index<ShaderPrototype>("engine_fov").InstanceUnique();
+        SetDynamicWalls(_fovShader);
+        _fovShader.SetParameter("softSamples", _configManager.GetCVar(OpenDreamCVars.EngineLightSoftEdge) ? 1f : 0f);
+        _fovShader.SetParameter("eye", _fovEye);
+        _fovShader.SetParameter("area", new Vector4(_fovArea.Left, _fovArea.Bottom, _fovArea.Width, _fovArea.Height));
+        handle.SetTransform(ToTarget(CreateRenderTargetFlipMatrix(targetSize, Vector2.Zero)));
+        handle.UseShader(_fovShader);
+        handle.DrawTextureRect(Texture.White, Box2.FromDimensions((_fovArea.BottomLeft + positionOffset) * IconSize, _fovArea.Size * IconSize));
+        handle.UseShader(null);
+    }
+}

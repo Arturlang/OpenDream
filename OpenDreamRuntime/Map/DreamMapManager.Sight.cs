@@ -30,20 +30,30 @@ public sealed partial class DreamMapManager {
     /// </summary>
     private void UpdateInMotion() {
         foreach (var grid in _grids) {
-            var inMotion = IsMoving(grid) && !(grid.Mode == GridMode.Flying && grid.State.AtRest);
-            if (inMotion == grid.InMotion || grid.ShipZ <= 0)
+            if (grid.ShipZ <= 0 || !_levels.TryGetValue(grid.ShipZ - 1, out var level))
+                continue;
+            // PERF-11 B: the pose sight is worked out with, the same on the client
+            if (IsMoving(grid))
+                _levelSystem.SetSightPose(level.Grid.Owner, grid.State.Position.X, grid.State.Position.Y, grid.State.Angle, grid.Pivot.X, grid.Pivot.Y);
+            // The SS14 vision mode keeps the blocking of a moving ship (its sight follows the ship smoothly)
+            var inMotion = !SightRays && IsMoving(grid) && !(grid.Mode == GridMode.Flying && grid.State.AtRest);
+            if (inMotion == grid.InMotion)
                 continue;
             grid.InMotion = inMotion;
-            if (_levels.TryGetValue(grid.ShipZ - 1, out var level))
-                _levelSystem.SetInMotion(level.Grid.Owner, inMotion);
+            _levelSystem.SetInMotion(level.Grid.Owner, inMotion);
         }
     }
+
+    /// <summary>PERF-11 B: the SS14 vision mode (opendream.sight_rays): RaySight in place of BYOND's view algorithm</summary>
+    public static bool SightRays { get; private set; }
 
     public struct OtherTurf {
         public Cell Cell;
         public bool Covered;
         public bool Seen;
         internal int S0, S1, S2, S3, S4;
+        /// <summary>PERF-11 B: its grid in the RaySight of the call (-1 the host) and its tile there</summary>
+        internal int SightGrid, X, Y;
     }
 
     public sealed class WorldSight {
@@ -100,7 +110,7 @@ public sealed partial class DreamMapManager {
         }
 
         /// <summary>A turf of another level at p of its frame; toEye takes its frame to the eye level's tiles</summary>
-        internal void AddOther(Cell cell, bool covered, Vector2 p, in Matrix3x2 toEye, bool linedUp) {
+        internal void AddOther(Cell cell, bool covered, Vector2 p, in Matrix3x2 toEye, bool linedUp, int sightGrid = -1) {
             var s0 = Index(Vector2.Transform(p, toEye));
             if (s0 < 0)
                 return;
@@ -113,7 +123,8 @@ public sealed partial class DreamMapManager {
             }
 
             list.Add(OtherTurfs.Count);
-            var o = new OtherTurf { Cell = cell, Covered = covered, S0 = s0, S1 = -1, S2 = -1, S3 = -1, S4 = -1 };
+            var o = new OtherTurf { Cell = cell, Covered = covered, S0 = s0, S1 = -1, S2 = -1, S3 = -1, S4 = -1,
+                SightGrid = sightGrid, X = (int)MathF.Round(p.X), Y = (int)MathF.Round(p.Y) };
             if (!linedUp) {
                 o.S1 = Index(Vector2.Transform(p + new Vector2(-0.3f, -0.3f), toEye));
                 o.S2 = Index(Vector2.Transform(p + new Vector2(0.3f, -0.3f), toEye));
@@ -243,12 +254,13 @@ public sealed partial class DreamMapManager {
         }
 
         // Turfs of other ships
-        foreach (var (ship, _, toEye, linedUp) in _sightShips) {
+        for (var shipIndex = 0; shipIndex < _sightShips.Count; shipIndex++) {
+            var (ship, _, toEye, linedUp) = _sightShips[shipIndex];
             var b = ship.Bounds;
             for (var sx = b.Left; sx <= b.Right; sx++) {
                 for (var sy = b.Bottom; sy <= b.Top; sy++) {
                     if (TryGetCellAt(new Vector2i(sx, sy), ship.ShipZ, out var cell))
-                        ws.AddOther(cell, false, new Vector2(sx, sy), toEye, linedUp);
+                        ws.AddOther(cell, false, new Vector2(sx, sy), toEye, linedUp, shipIndex);
                 }
             }
         }
@@ -273,12 +285,57 @@ public sealed partial class DreamMapManager {
             }
         }
 
-        if (sight) {
+        if (sight && SightRays) {
+            RayWorldSight(ws, eye, eyeShip, hostZ, minX, minY);
+        } else if (sight) {
             ViewAlgorithm.CalculateVisibility(ws.Tiles, ignoreLight);
             ws.SetOtherSeen();
         }
 
         return ws;
+    }
+
+    [ThreadStatic] private static RaySight? _raySight;
+
+    /// <summary>
+    /// PERF-11 B, the SS14 vision mode: each place and each turf of another level by the shared rule (RaySight): the
+    /// host, the ships near and the eye's ship, each in its pose (the floats the clients get).
+    /// </summary>
+    private void RayWorldSight(WorldSight ws, (int X, int Y, int Z) eye, DreamObjectGrid? eyeShip, int hostZ, int minX, int minY) {
+        var sight = _raySight ??= new RaySight();
+        sight.Clear();
+        var hostIndex = sight.AddGrid(0, 0, 0, 0, 0, (x, y) =>
+            TryGetCellAt(new Vector2i(x, y), hostZ, out var cell) && ViewCache.IsOpaque(_atomManager, cell));
+        var first = sight.GridCount;
+        foreach (var (ship, _, _, _) in _sightShips)
+            AddRayShip(sight, ship);
+        var eyeIndex = eyeShip != null ? AddRayShip(sight, eyeShip) : hostIndex;
+        sight.SetEye(eyeIndex, eye.X, eye.Y);
+
+        for (var x = 0; x < ws.Width; x++) {
+            for (var y = 0; y < ws.Height; y++) {
+                if (ws.Tiles[x, y] is not { } tile)
+                    continue;
+                tile.Visibility = sight.Seen(eyeIndex, minX + x, minY + y)
+                    ? ViewAlgorithm.VisibilityFlags.LineOfSight | ViewAlgorithm.VisibilityFlags.Normal
+                    : 0;
+            }
+        }
+
+        var span = CollectionsMarshal.AsSpan(ws.OtherTurfs);
+        for (var i = 0; i < span.Length; i++) {
+            ref var o = ref span[i];
+            o.Seen = sight.Seen(o.SightGrid < 0 ? hostIndex : first + o.SightGrid, o.X, o.Y);
+        }
+    }
+
+    private int AddRayShip(RaySight sight, DreamObjectGrid ship) {
+        var b = ship.Bounds;
+        var z = ship.ShipZ;
+        var index = sight.AddGrid(ship.State.Position.X, ship.State.Position.Y, ship.State.Angle, ship.Pivot.X, ship.Pivot.Y,
+            (x, y) => InBounds(b, new Vector2i(x, y)) && TryGetCellAt(new Vector2i(x, y), z, out var cell) && ViewCache.IsOpaque(_atomManager, cell));
+        sight.SetOpaqueBox(index, b.Left, b.Bottom, b.Right, b.Top);
+        return index;
     }
 
     /// <summary>The box of a box after a transform</summary>

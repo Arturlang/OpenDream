@@ -262,3 +262,18 @@
   id: engine_dynlight_sub
   kind: source
   path: "/Shaders/engine_dynlight_sub.swsl"
+
+- type: shader
+  id: engine_fov
+  kind: source
+  path: "/Shaders/engine_fov.swsl"
+
+- type: shader
+  id: engine_light14
+  kind: source
+  path: "/Shaders/engine_light14.swsl"
+
+- type: shader
+  id: engine_light14_sub
+  kind: source
+  path: "/Shaders/engine_light14_sub.swsl"

@@ -1,0 +1,125 @@
+using OpenDreamShared;
+using OpenDreamShared.Dream;
+using Robust.Client.Graphics;
+using Robust.Shared.Map;
+
+namespace OpenDreamClient.Rendering;
+
+// PERF-11 C, the SS14 look (menu OpenDream > Light look > SS14; opendream.light_look 1): the static light of the eye's
+// map per pixel. The layers draw black where the engine's light goes (their masks stay: od_light_tile, ship tiles); then
+// each source is a quad added (or taken away) on the same plane: tg's falloff at the pixel, soft shadows of every
+// grid's walls in their own frames (engine_light14_body.swsl). Levels seen below keep the tg look.
+internal sealed partial class DreamViewOverlay {
+    private readonly record struct Light14(Vector2 Center, float Range, float Height, float Cone, float DirAngle, Color Color, bool Negative);
+
+    private readonly List<Light14> _lights14 = new(), _lastLights14 = new();
+    private readonly RendererMetaData _light14Sprite = new();
+    private readonly List<ShaderInstance> _light14Add = new(), _light14Sub = new();
+    private int _light14Plane;
+
+    /// <summary>Static lights drawn per pixel in the last frame (test probe)</summary>
+    public static int Lights14Drawn;
+
+    private bool Look14 => _configManager.GetCVar(OpenDreamCVars.LightLook) == 1;
+
+    /// <summary>The static lights of the eye's map round the view, in the view's tiles (after the layers)</summary>
+    private void CollectLights14(MapId mapId) {
+        _lights14.Clear();
+        if (!EngineLightOn || !Look14)
+            return;
+
+        _light14Plane = _lightLayers.TryGetValue(_currentLightEyeGrid, out var eyeLayer) ? eyeLayer.Plane : 0;
+        foreach (var (light, xform) in LightCandidates(mapId)) {
+            if (light.Dynamic || xform.GridUid is not { } lightGrid || light.Range <= 0 || light.Power == 0)
+                continue;
+
+            var parent = xform.ParentUid;
+            var local = parent != lightGrid && _xformQuery.TryGetComponent(parent, out var parentXform)
+                ? parentXform.LocalPosition
+                : xform.LocalPosition;
+            if (_spriteQuery.HasComponent(parent) && _xformQuery.TryGetComponent(parent, out var movableXform))
+                local = LogicalLocal(parent, movableXform);
+            var tileOnGrid = new Vector2(MathF.Floor(local.X + 0.001f), MathF.Floor(local.Y + 0.001f));
+            Matrix3x2 toView;
+            if (lightGrid == _currentLightEyeGrid)
+                toView = Matrix3x2.Identity;
+            else if (_otherGridFrames.TryGetValue(lightGrid, out var frame))
+                toView = frame.ToView;
+            else
+                continue;
+
+            var center = Vector2.Transform(tileOnGrid + light.Offset, toView);
+            // The fan's dir turned with its grid (clockwise from north)
+            var dirAngle = light.DirAngle - MathF.Atan2(toView.M12, toView.M11) * 180 / MathF.PI;
+            dirAngle = (dirAngle % 360 + 360) % 360;
+            var power = MathF.Abs(light.Power);
+            _lights14.Add(new Light14(center, light.Range, light.Height, light.Angle, dirAngle,
+                new Color(light.Color.R * power, light.Color.G * power, light.Color.B * power, 1), light.Power < 0));
+        }
+
+        // A change asks for a full draw (no held frame)
+        var same = _lights14.Count == _lastLights14.Count;
+        for (var i = 0; same && i < _lights14.Count; i++)
+            same = _lights14[i] == _lastLights14[i];
+        if (!same) {
+            _lastLights14.Clear();
+            _lastLights14.AddRange(_lights14);
+            RequestRedraw();
+        }
+    }
+
+    private void AddLight14Sprite(Dictionary<int, DreamPlane> planes, Vector2i viewportSize) {
+        Lights14Drawn = 0;
+        if (_lights14.Count == 0 || _light14Plane == 0)
+            return;
+
+        var plane = GetPlane(planes, _light14Plane, viewportSize);
+        var sprite = _light14Sprite;
+        sprite.Reset();
+        sprite.EngineLight = true;
+        sprite.Plane = _light14Plane;
+        // After every grid's light layer, before the shading and screen objects
+        sprite.GridRank = int.MaxValue;
+        sprite.Layer = float.MaxValue / 2;
+        var at = plane.Sprites.Count;
+        for (var i = 0; i < plane.Sprites.Count; i++) {
+            if (plane.Sprites[i].IsScreen || plane.Sprites[i] == _fovSprite) {
+                at = i;
+                break;
+            }
+        }
+
+        plane.Sprites.Insert(at, sprite);
+    }
+
+    private ShaderInstance Light14Shader(bool negative, int index) {
+        var pool = negative ? _light14Sub : _light14Add;
+        while (pool.Count <= index)
+            pool.Add(_protoManager.Index<ShaderPrototype>(negative ? "engine_light14_sub" : "engine_light14").InstanceUnique());
+        return pool[index];
+    }
+
+    private void DrawLights14(DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset) {
+        handle.SetTransform(ToTarget(CreateRenderTargetFlipMatrix(targetSize, Vector2.Zero)));
+        int adds = 0, subs = 0;
+        var soft = _configManager.GetCVar(OpenDreamCVars.EngineLightSoftEdge) ? 1f : 0f;
+        foreach (var light in _lights14) {
+            // A shader instance a quad: draws with one instance are batched with its last uniforms
+            var shader = Light14Shader(light.Negative, light.Negative ? subs++ : adds++);
+            SetDynamicWalls(shader);
+            shader.SetParameter("softSamples", soft);
+            shader.SetParameter("center", light.Center);
+            shader.SetParameter("range", light.Range);
+            shader.SetParameter("height", light.Height);
+            shader.SetParameter("cone", light.Cone);
+            shader.SetParameter("dirAngle", light.DirAngle);
+            shader.SetParameter("lightColor", new Vector4(light.Color.R, light.Color.G, light.Color.B, 1));
+            handle.UseShader(shader);
+            var corner = (light.Center - new Vector2(light.Range) + positionOffset) * IconSize;
+            handle.DrawTextureRect(Texture.White, Box2.FromDimensions(corner, new Vector2(2 * light.Range * IconSize)));
+            Lights14Drawn++;
+        }
+
+        handle.UseShader(null);
+    }
+}
