@@ -45,7 +45,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     }
 
     /// <summary>Bounds of entities worked out for the visibility test, since start (test probe)</summary>
-    public static long VisibilityBounds;
+    public static long VisibilityBounds, VisibilityQuick;
 
     /// <summary>
     /// Checks if a sprite should be visible to the player<br/>
@@ -66,9 +66,17 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
             return false;
 
         if (transform != null && worldAABB != null) {
+            var position = _transformSystem.GetWorldPosition(transform);
+            // One box in the view is enough: the union of all is only for one that has none in it (a /tg/ human
+            // has 20-30 overlays). No world icon size yet: no box, visible (GetWorldAABB gives none).
+            if (_interfaceManager.IconSize <= 0 || icon.AnyBoxMeets(position, worldAABB.Value)) {
+                VisibilityQuick++;
+                return true;
+            }
+
             Box2? aabb = null;
             VisibilityBounds++;
-            icon.GetWorldAABB(_transformSystem.GetWorldPosition(transform), ref aabb);
+            icon.GetWorldAABB(position, ref aabb);
             if (aabb.HasValue && !worldAABB.Value.Intersects(aabb.Value))
                 return false;
         }

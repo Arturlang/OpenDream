@@ -1021,6 +1021,31 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         _lookVersion++;
     }
 
+    /// <summary>
+    /// True when the box of this icon or of one of its under/overlays (as <see cref="GetWorldAABB"/> makes them)
+    /// meets the view. Stops at the first one: a /tg/ human in view needs one box, not the union of 20-30.
+    /// </summary>
+    public bool AnyBoxMeets(Vector2 worldPos, in Box2 view) {
+        if (DMI != null && Appearance != null) {
+            var size = DMI.IconSize / (float)interfaceManager.IconSize;
+            worldPos += Appearance.TotalPixelOffset / (float)interfaceManager.IconSize;
+            if (view.Intersects(Box2.CenteredAround(worldPos, size)))
+                return true;
+        }
+
+        foreach (DreamIcon underlay in Underlays) {
+            if (underlay.AnyBoxMeets(worldPos, view))
+                return true;
+        }
+
+        foreach (DreamIcon overlay in Overlays) {
+            if (overlay.AnyBoxMeets(worldPos, view))
+                return true;
+        }
+
+        return false;
+    }
+
     public void GetWorldAABB(Vector2 worldPos, ref Box2? aabb) {
         // No world icon size yet (no client info): no box. A NaN box kept the atom out of the lookup tree (MISC-46).
         if (interfaceManager.IconSize <= 0)
