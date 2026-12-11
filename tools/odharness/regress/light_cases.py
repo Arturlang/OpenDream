@@ -325,6 +325,13 @@ def run_lightship(case, golden, odh, Probe, ProbeError):
                     f"part scans ({share:.1%})")
             lines.append(line)
             print(f"  {case}: {line}")
+            # Light textures are kept while a ship moves, not made again as their content changes size
+            made = (s1.get("light_textures_made") or 0) - (s0.get("light_textures_made") or 0)
+            line = f"drift and turn: light textures made {made}, atlas blocks sent alone {(s1.get('light_atlas_blocks') or 0) - (s0.get('light_atlas_blocks') or 0)}"
+            lines.append(line)
+            print(f"  {case}: {line}")
+            if made > 12 or s1.get("light_textures_made") is None:
+                fails.append(f"{case}: light textures made again while the ship moves: {line}")
             if share > 0.25 or samples < 1000 or s1.get("light_other_lookups") is None:
                 fails.append(f"{case}: part scans look up other grids' tiles on the map: {line}")
             parts = (s1.get("light_part_scans") or 0) - (s0.get("light_part_scans") or 0)
@@ -475,6 +482,10 @@ def run_lightseam(case, golden, odh, Probe, ProbeError):
                     counts = counts[1:]
                 if not easing:
                     fails.append(f"{case}: {label}: no camera ease seen (probe camera_easing)")
+            elif len(counts) > 4:
+                # The motion starts somewhere in the first two pairs (the command is not lined up with the frames):
+                # their time does not say how far the ship went
+                counts = counts[2:]
             for i in range(len(frames)):
                 Image.fromarray(frames[i].astype(np.uint8)).save(SEAM_OUT / f"film_a{angle}_e{eye}_{film_kind(motion)}_{i}.png")
             median = float(np.median(counts))
