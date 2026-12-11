@@ -15,7 +15,7 @@ public sealed class GridPhysicsTests {
     private sealed class Host(int width, int height) : IGridHost {
         public readonly HashSet<Vector2i> Solid = new();
         public Vector2i Size => new(width, height);
-        public bool IsSolid(int x, int y, bool objs) => Solid.Contains(new Vector2i(x, y));
+        public bool IsSolid(int x, int y, GridBody body) => Solid.Contains(new Vector2i(x, y));
 
         public Host WallColumn(int x) {
             for (var y = 1; y <= height; y++)
@@ -153,6 +153,24 @@ public sealed class GridPhysicsTests {
         // SS14 grid fixtures: restitution 0.1
         Assert.That(ship.State.Velocity.X, Is.EqualTo(-0.5f).Within(0.02f));
         // Sequential impulses on three contacts leave a trace of sideways motion and turn
+        Assert.That(ship.State.Velocity.Y, Is.EqualTo(0f).Within(0.01f));
+        Assert.That(ship.State.AngularVelocity, Is.EqualTo(0f).Within(0.1f));
+        Assert.That(AngleOff(ship.State.Angle, 0), Is.LessThan(0.05f));
+    }
+
+    // SHUTTLE-16: a 7x5 ship flat on a wall at 12 t/s (5 contacts, as at shuttlebounce's station side): it turned
+    // 4.6 degrees a second and went sideways 0.05 t/s
+    [TestCase(3, 5f)]
+    [TestCase(5, 12f)]
+    [TestCase(7, 12f)]
+    public void WideFlatHitStaysStraight(int height, float speed) {
+        var host = new Host(60, 40).WallColumn(30);
+        var ship = Ship(7, height, 20, 20, 0, new Vector2(speed, 0));
+        var physics = new GridPhysics();
+        var bodies = new List<GridBody> { ship };
+        for (var i = 0; i < 60; i++)
+            Tick(physics, bodies, host, 0.05f);
+
         Assert.That(ship.State.Velocity.Y, Is.EqualTo(0f).Within(0.01f));
         Assert.That(ship.State.AngularVelocity, Is.EqualTo(0f).Within(0.1f));
         Assert.That(AngleOff(ship.State.Angle, 0), Is.LessThan(0.05f));

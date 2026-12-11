@@ -5,8 +5,8 @@ namespace OpenDreamRuntime.Map;
 /// <summary>What a ship can hit on its host level. Host tile (x, y) is 1..Size and covers x ± 0.5, y ± 0.5.</summary>
 public interface IGridHost {
     Vector2i Size { get; }
-    /// <summary>True if the host tile stops a ship. objs: dense anchored objs count.</summary>
-    bool IsSolid(int x, int y, bool objs);
+    /// <summary>True if the host tile stops this ship (body.CollideObjs: dense anchored objs count)</summary>
+    bool IsSolid(int x, int y, GridBody body);
 }
 
 public enum GridContactKind : byte { Host, Edge, Ship }
@@ -321,19 +321,9 @@ public sealed class GridPhysics {
         var contacts = CollectionsMarshal.AsSpan(_contacts);
         PrepareContacts(contacts);
 
-        // Speculative: a contact with a gap lets the bodies close it in this substep, no more
-        // Each pass goes the other way along the list, so no contact is favoured (a flat hit stays straight).
+        // Speculative: a contact with a gap lets the bodies close it in this substep, no more.
         // Normals first: friction on half-solved normals would turn a flat hit.
-        for (var i = 0; i < 2 * VelocityIterations; i++) {
-            for (var n = 0; n < contacts.Length; n++) {
-                ref var k = ref contacts[i % 2 == 0 ? n : contacts.Length - 1 - n];
-                if (k.Dead)
-                    continue;
-                if (i >= VelocityIterations)
-                    SolveFriction(ref k);
-                SolveNormal(ref k, k.Separation > 0 ? -k.Separation / h : 0);
-            }
-        }
+        SolveSymmetric(contacts, false, h);
 
         foreach (var b in _bodies) {
             if (b.Static)
@@ -350,14 +340,7 @@ public sealed class GridPhysics {
         }
 
         // Restitution on contacts that took a hit (Box2D: after the move, on the speed before the solve)
-        for (var i = 0; i < RestitutionIterations; i++) {
-            for (var n = 0; n < contacts.Length; n++) {
-                ref var k = ref contacts[i % 2 == 0 ? n : contacts.Length - 1 - n];
-                if (k.Dead || k.Vn0 > -RestitutionThreshold || k.NormalImpulse <= 0 || k.Restitution <= 0)
-                    continue;
-                SolveNormal(ref k, -k.Restitution * k.Vn0);
-            }
-        }
+        SolveSymmetric(contacts, true, h);
 
         var deep = false;
         for (var c = 0; c < contacts.Length; c++) {
@@ -632,6 +615,85 @@ public sealed class GridPhysics {
 
     #region Solver
 
+    private readonly List<(Vector2 V, float W)> _bodyStart = new(), _bodyFirst = new();
+    private readonly List<(float N, float T)> _impulseStart = new(), _impulseFirst = new();
+
+    /// <summary>
+    /// The sequential passes run twice from the same start, first pass along the list and first pass back along it,
+    /// and the two results are averaged: a hit that is the same on both sides of the ship stays straight. (One run of
+    /// alternate passes left 5 contacts of a flat hit 8 degrees a second turned, SHUTTLE-16.)
+    /// </summary>
+    private void SolveSymmetric(Span<Contact> contacts, bool restitution, float h) {
+        _bodyStart.Clear();
+        _impulseStart.Clear();
+        foreach (var b in _bodies)
+            _bodyStart.Add((b.State.Velocity, b.State.AngularVelocity));
+        foreach (ref var k in contacts)
+            _impulseStart.Add((k.NormalImpulse, k.TangentImpulse));
+
+        SolvePasses(contacts, restitution, h, true);
+        _bodyFirst.Clear();
+        _impulseFirst.Clear();
+        for (var i = 0; i < _bodies.Count; i++) {
+            var b = _bodies[i];
+            _bodyFirst.Add((b.State.Velocity, b.State.AngularVelocity));
+            b.State.Velocity = _bodyStart[i].V;
+            b.State.AngularVelocity = _bodyStart[i].W;
+        }
+
+        for (var c = 0; c < contacts.Length; c++) {
+            _impulseFirst.Add((contacts[c].NormalImpulse, contacts[c].TangentImpulse));
+            contacts[c].NormalImpulse = _impulseStart[c].N;
+            contacts[c].TangentImpulse = _impulseStart[c].T;
+        }
+
+        SolvePasses(contacts, restitution, h, false);
+        for (var i = 0; i < _bodies.Count; i++) {
+            var b = _bodies[i];
+            b.State.Velocity = (b.State.Velocity + _bodyFirst[i].V) / 2;
+            b.State.AngularVelocity = (b.State.AngularVelocity + _bodyFirst[i].W) / 2;
+        }
+
+        for (var c = 0; c < contacts.Length; c++) {
+            contacts[c].NormalImpulse = (contacts[c].NormalImpulse + _impulseFirst[c].N) / 2;
+            contacts[c].TangentImpulse = (contacts[c].TangentImpulse + _impulseFirst[c].T) / 2;
+        }
+
+        // The mean of two near answers can leave a contact closing a little (a ship at rest on a wall crept): one
+        // pass each way on the normals
+        if (restitution)
+            return;
+        for (var i = 0; i < 2; i++) {
+            for (var n = 0; n < contacts.Length; n++) {
+                ref var k = ref contacts[i == 0 ? n : contacts.Length - 1 - n];
+                if (!k.Dead)
+                    SolveNormal(ref k, k.Separation > 0 ? -k.Separation / h : 0);
+            }
+        }
+    }
+
+    private static void SolvePasses(Span<Contact> contacts, bool restitution, float h, bool forwardFirst) {
+        var passes = restitution ? RestitutionIterations : 2 * VelocityIterations;
+        for (var i = 0; i < passes; i++) {
+            var forward = (i % 2 == 0) == forwardFirst;
+            for (var n = 0; n < contacts.Length; n++) {
+                ref var k = ref contacts[forward ? n : contacts.Length - 1 - n];
+                if (k.Dead)
+                    continue;
+                if (restitution) {
+                    if (k.Vn0 > -RestitutionThreshold || k.NormalImpulse <= 0 || k.Restitution <= 0)
+                        continue;
+                    SolveNormal(ref k, -k.Restitution * k.Vn0);
+                    continue;
+                }
+
+                if (i >= VelocityIterations)
+                    SolveFriction(ref k);
+                SolveNormal(ref k, k.Separation > 0 ? -k.Separation / h : 0);
+            }
+        }
+    }
+
     private static void PrepareContacts(Span<Contact> contacts) {
         for (var c = 0; c < contacts.Length; c++) {
             ref var k = ref contacts[c];
@@ -896,7 +958,7 @@ public sealed class GridPhysics {
         var y1 = Math.Min(size.Y, (int)MathF.Ceiling(max.Y));
         for (var y = y0; y <= y1; y++) {
             for (var x = x0; x <= x1; x++) {
-                if (host.IsSolid(x, y, b.CollideObjs))
+                if (host.IsSolid(x, y, b))
                     b.Solids.Add(new Vector2i(x, y));
             }
         }
