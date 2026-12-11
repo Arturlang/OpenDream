@@ -11,6 +11,7 @@ Numbers: out/enginelight/metrics.txt; frames out/enginelight/<mode>_<step>.png, 
 """
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -277,6 +278,55 @@ def shadow_edge_line(img, geometry):
             f"{float(edge_px[wrong].max()) if wrong.any() else 0:.1f} px")
 
 
+def shadow_shape_line(img, open_img, geometry):
+    """The same pose (carrier at 14,13 beside the wall's top) with walls on (img) and off (open_img): every pixel
+    whose line to the carrier's centre crosses no wall tile (but its own) has the open light (tg's round profile,
+    within 3 of 255); every other one is dark. Pixels within 1.5 px of a change of that rule are left out."""
+    t, ox, oy = geometry(img)
+    h, w = img.shape[:2]
+    X = 9 - 0.5 + (np.arange(w) + 0.5 - ox) / t
+    Y = 21 + 0.5 - (np.arange(h) + 0.5 - oy) / t
+    X, Y = np.meshgrid(X, Y)
+    ex, ey = 14.0, 13.0
+
+    def crosses(px, py, ylo, yhi):
+        # Segment (ex, ey) -> (px, py) against the box x 14.5-15.5, y ylo-yhi (Liang-Barsky)
+        dx, dy = px - ex, py - ey
+        t0, t1 = np.zeros_like(px), np.ones_like(px)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            for d, lo, hi, s in ((dx, 14.5, 15.5, ex), (dy, ylo, yhi, ey)):
+                a = (lo - s) / d
+                b = (hi - s) / d
+                near, far = np.minimum(a, b), np.maximum(a, b)
+                zero = d == 0
+                inside = (s >= lo) & (s <= hi)
+                near = np.where(zero, np.where(inside, -np.inf, np.inf), near)
+                far = np.where(zero, np.where(inside, np.inf, -np.inf), far)
+                t0, t1 = np.maximum(t0, near), np.minimum(t1, far)
+        return t0 < t1
+
+    def blocked(px, py):
+        # Any wall tile (x 15, y 8-12) on the line but the pixel's own tile (a wall's face is lit)
+        out = np.zeros(px.shape, bool)
+        for k in range(8, 13):
+            own = (px >= 14.5) & (px < 15.5) & (py >= k - 0.5) & (py < k + 0.5)
+            out |= crosses(px, py, k - 0.5, k + 0.5) & ~own
+        return out
+
+    b = blocked(X, Y)
+    e = 1.5 / t
+    stable = np.ones_like(b)
+    for sx, sy in ((e, 0), (-e, 0), (0, e), (0, -e)):
+        stable &= blocked(X + sx, Y + sy) == b
+    area = stable & (np.hypot(X - ex, Y - ey) < 4.4)
+    got = img.astype(np.float64).max(axis=2)
+    want = np.where(b, 0, open_img.astype(np.float64).max(axis=2))
+    off = area & (np.abs(got - want) > 3)
+    shaded = area & b & (open_img.astype(np.float64).max(axis=2) > 10)
+    return (f"shadow shape: off {int(off.sum())} of {int(area.sum())} px (shaded by the wall {int(shaded.sum())}, "
+            f"lit where it should not be {int((off & b).sum())}, not the open light {int((off & ~b).sum())})")
+
+
 def run_dynlight(case, golden, odh, Probe, ProbeError):
     """PERF-11 step B, scenes/dynlight: a moving light carried by a mob, the engine (per pixel, od_set_light Dynamic)
     against tg's way (-D OLD: an underlay image of tg's profile and alpha). The viewer stands east of a short wall and
@@ -347,8 +397,8 @@ def run_dynlight(case, golden, odh, Probe, ProbeError):
             if mode == "engine":
                 shots["engine_walls"] = first
                 shots["engine_edge"] = after(p, "put 14 13", first)
-                p.command("put 13 10")
-                shots["engine_plain"] = after(p, "walls 0", settled(p))
+                shots["engine_edge_open"] = after(p, "walls 0", shots["engine_edge"])
+                shots["engine_plain"] = after(p, "put 13 10", shots["engine_edge_open"])
             else:
                 shots["old_plain"] = first
             # The beam above the wall, at 13,16
@@ -402,6 +452,14 @@ def run_dynlight(case, golden, odh, Probe, ProbeError):
         print(f"  {case}: {line}")
         if not line.startswith("shadow edges: off 0 "):
             fails.append(f"{case}: the wall's shadow is not where the exact line puts it: {line}")
+    if shots.get("engine_edge") is not None and shots.get("engine_edge_open") is not None:
+        line = shadow_shape_line(shots["engine_edge"], shots["engine_edge_open"], geometry)
+        lines.append(line)
+        print(f"  {case}: {line}")
+        # A few pixels on a tile's edge: half a pixel between the picture's and the shader's pixel centres
+        off, total = (int(v) for v in re.match(r"shadow shape: off (\d+) of (\d+)", line).groups())
+        if off > total // 2000 or "shaded by the wall 0," in line:
+            fails.append(f"{case}: the lit shape is not the open light cut by the exact shadow: {line}")
     for mode in ("old", "engine"):
         e, w = shots.get(f"{mode}_beam_east"), shots.get(f"{mode}_beam_west")
         if e is None or w is None:
