@@ -4,8 +4,8 @@
 // of level 1 made a /datum/od_grid and flown (ship_z 2): walls round, an open hole in the west wall at 20,20, a shut
 // opaque airlock at 26,20. Pivot (23,20); place(19, 20, 0) puts the hole at host 16,20.
 // Targets (mobs, named): "front" at 15,20 (between the hole and the wall), "behind" at 10,20 (behind the wall),
-// "gap" at 10,23 (behind the gap), "aboard" at ship 24,21.
-// Verbs: put x y z, pose x y angle, seen (world.log "seen view=... oview=... hearers=... viewers=... range=...").
+// "gap" at 10,23 (behind the gap), "near" at 12,20 (just behind the wall), "aboard" at ship 24,21.
+// Verbs: put x y z, pose x y angle, motion vx vy w (SHUTTLE-19), seen (world.log "seen view=... oview=... hearers=... viewers=... range=...").
 /world
 	maxx = 40
 	maxy = 40
@@ -81,6 +81,7 @@ var/list/targets = list()
 	target("front", 15, 20)
 	target("behind", 10, 20)
 	target("gap", 10, 23)
+	target("near", 12, 20)
 
 /proc/target(name, x, y)
 	var/mob/target/M = new(locate(x, y, 1))
@@ -104,6 +105,11 @@ var/list/targets = list()
 	ship.set_input()
 	ship.place(x, y, a)
 	world.log << "pose [ship.x] [ship.y] [ship.angle] [ship.ship_z]"
+
+// SHUTTLE-19: a slow motion (the ship "moves": no sight blocking); 0 0 0 stops it
+/mob/verb/motion(vx as num, vy as num, w as num)
+	ship.set_velocity(vx, vy, w)
+	world.log << "motion [vx] [vy] [w]"
 
 /proc/names(list/L)
 	var/list/out = list()

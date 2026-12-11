@@ -54,6 +54,19 @@ public sealed partial class DreamLevelSystem : EntitySystem {
         Dirty(grid, comp);
     }
 
+    /// <summary>Sets <see cref="DreamLevelComponent.InMotion"/> (server)</summary>
+    public void SetInMotion(EntityUid grid, bool inMotion) {
+        if (!_levelQuery.TryGetComponent(grid, out var comp) || comp.InMotion == inMotion)
+            return;
+        comp.InMotion = inMotion;
+        Dirty(grid, comp);
+    }
+
+    /// <summary>The grid moves or turns now: no sight blocking by it or for an eye on it (SHUTTLE-19)</summary>
+    public bool IsInMotion(EntityUid grid) {
+        return _levelQuery.TryGetComponent(grid, out var level) && level.InMotion;
+    }
+
     public bool TryGetGrid(int z, out EntityUid grid) {
         return _gridOfZ.TryGetValue(z, out grid) && !TerminatingOrDeleted(grid);
     }
@@ -83,7 +96,7 @@ public sealed partial class DreamLevelSystem : EntitySystem {
     }
 
     private void OnGetState(EntityUid uid, DreamLevelComponent comp, ref ComponentGetState args) {
-        args.State = new DreamLevelComponentState(comp.Z, comp.HostZ, comp.FreeAhead, comp.ImpactSeq);
+        args.State = new DreamLevelComponentState(comp.Z, comp.HostZ, comp.FreeAhead, comp.ImpactSeq, comp.InMotion);
     }
 
     private void OnHandleState(EntityUid uid, DreamLevelComponent comp, ref ComponentHandleState args) {
@@ -96,6 +109,7 @@ public sealed partial class DreamLevelSystem : EntitySystem {
         comp.HostZ = state.HostZ;
         comp.FreeAhead = state.FreeAhead;
         comp.ImpactSeq = state.ImpactSeq;
+        comp.InMotion = state.InMotion;
         if (comp.Z > 0)
             _gridOfZ[comp.Z] = uid;
     }
