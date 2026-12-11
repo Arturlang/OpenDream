@@ -548,6 +548,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var sight = mobSight?.Sight ?? 0;
 
         var worldHandle = args.WorldHandle;
+        SplitStart();
         // The map is drawn from a corner on whole pixels, as BYOND scrolls it. During a glide the eye is at a part of a
         // pixel. A sprite with a transform is sampled bilinear, so at each new part its edges changed (TGMC's turned
         // blood and oil decals flickered). The image still goes to the eye's own corner, so screen objects stay put.
@@ -613,16 +614,19 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
 
         LogSpriteCensus(args.MapId, worldAABB, seeVis);
+        SplitMark(0);
 
         var eyeTile = _mapSystem.GetTileRef(gridUid, grid, ViewTile(gridUid, grid, eyeCoords.Position));
         var eyeBox = EyeViewBox(viewAABB, mapControlId);
         var tiles = CalculateTileVisibility(gridUid, grid, eyeTile, seeVis, eyeBox, fillEmpty: _otherGrids.Count > 0);
         CountEdgeGap(eyeTile, eyeBox);
+        SplitMark(1);
 
         CollectVisibleSprites(tiles, gridUid, grid, eyeTile, seeVis, sight, viewAABB, lookupBox, mapControlId);
         if (mapControlId == null)
             NoteTurnedSprites();
         _heldThisFrame = CanHoldFrame(viewportSize, drawBox, mapControlId);
+        SplitMark(6);
         if (_heldThisFrame) {
             FramesHeld++;
         } else {
@@ -630,12 +634,16 @@ internal sealed partial class DreamViewOverlay : Overlay {
             SpritesDrawn += _spriteContainer.Count;
             RefreshRenderTargets(args.WorldHandle, viewportSize);
             ClearPlanes();
+            SplitMark(7);
             ProcessSprites(worldHandle, viewportSize, drawBox);
+            SplitMark(8);
             DrawPlanes(worldHandle, drawBox);
+            SplitMark(11);
         }
 
         //At this point all the sprites have been rendered to the base target, now we just draw it to the viewport!
         DrawMapImage(worldHandle, args.WorldAABB.BottomLeft);
+        SplitMark(10);
     }
 
     /// <summary>
@@ -2215,6 +2223,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             }, new Color());
         }
 
+        if (drawMouseMap)
+            SplitMark(9);
         _drawScale = 1; // The mouse map is in map pixels
         if (drawMouseMap && mouseMapRenderTarget != null) {
             // TODO: Can this only be done once the user clicks?
@@ -2400,6 +2410,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             CollectOtherGridTurfs(other, tiles, eyeTile, seeVis, sight, worldAABB);
 
         _turfSortId = 0;
+        SplitMark(2);
 
         // Visible entities
         using (var _ = _prof.Group("process entities")) {
@@ -2476,8 +2487,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
             _drawnEyeDrawnNow = false;
         }
 
+        SplitMark(3);
         ApplyCamera();
         CollectScreenObjects(seeVis, DrawBox(worldAABB).BottomLeft, mapControlId);
+        SplitMark(4);
 
         using (_prof.Group("sort sprites")) {
             _spriteContainer.Sort();
@@ -2485,6 +2498,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 PlaceSpanningSprites(_spriteContainer);
         _perfSprites = _spriteContainer.Count;
         }
+
+        SplitMark(5);
     }
 
     /// <summary>Since start: sprites of more than one row looked at, and orders changed (test probe)</summary>
