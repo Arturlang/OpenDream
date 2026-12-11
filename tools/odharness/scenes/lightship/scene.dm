@@ -5,7 +5,7 @@
 //  - "out" lamp: on the host 2 tiles out from the hole (along the hole's outward side); "wall" lamp: 2 tiles out from
 //    the hull wall tile 20,18; "in" lamp: on board at 22,20 (2 tiles in from the hole).
 //  - Verbs lamps(out, wall, in) turn each on (1) or off (0); eye(on_board): the viewer at ship 21,20 (just inside the
-//    hole) or on the host 1 tile out from the hole.
+//    hole) or on the host 1 tile out from the hole. drift(vx, vy, w): the ship moves and turns.
 // The case reads the screen: the eye's tile is at the screen centre (the walker has no icon).
 
 #define LIGHTING_PLANE 10
@@ -118,3 +118,7 @@ var/on_board = 1
 /mob/verb/eye(b as num)
 	on_board = b
 	place_eye()
+
+// The ship drifts (tiles a second) and turns (degrees a second); drift(0, 0, 0) stops it
+/mob/verb/drift(vx as num, vy as num, w as num)
+	ship.set_velocity(vx, vy, w)

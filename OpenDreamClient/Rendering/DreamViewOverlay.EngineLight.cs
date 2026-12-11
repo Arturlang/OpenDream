@@ -42,7 +42,12 @@ internal sealed partial class DreamViewOverlay {
         public Rgba32[] OccPixels = Array.Empty<Rgba32>();
         public byte[] MaskBits = Array.Empty<byte>(), LastMaskBits = Array.Empty<byte>();
         public bool UseMask, LastUseMask;
-        public int ScanEpoch = -1, ScanFrames, LastMaskVersion = -2;
+        public int ScanEpoch = -1, LastMaskVersion = -2;
+        /// <summary>Other grids in this grid's frame at the last scan (grid to local, rank, bounds), and this grid's rank</summary>
+        public readonly Dictionary<EntityUid, (Matrix3x2 Rel, int Rank, Box2 Bounds)> RelFrames = new();
+        public int RelRank = int.MinValue;
+        /// <summary>The tiles (indices into the tile box) a part scan samples again</summary>
+        public Box2i ScanRegion;
         /// <summary>Each source's corners alone (the light of a source that did not change is not worked out again)</summary>
         public readonly Dictionary<LightInput, SourceLight> SourceCache = new();
         public Box2i FieldBox, TileBox, LastFieldBox, LastTileBox;
@@ -149,10 +154,6 @@ internal sealed partial class DreamViewOverlay {
         _opaqueMovablesReady = false;
         if (_configManager.GetCVar(OpenDreamCVars.EngineLightAlwaysScan))
             _lightOpacityEpoch++;
-        var framesKey = _otherGrids.Count;
-        foreach (var frame in _otherGridFrames.Values)
-            framesKey = HashCode.Combine(framesKey, frame.ToView, frame.Rank);
-        _lightFramesKey = HashCode.Combine(framesKey, _viewGridRank);
 
         _lightGrids = _configManager.GetCVar(OpenDreamCVars.EngineLightGrids);
         UpdateLayer(gridUid, grid, mapId, Matrix3x2.Identity, _viewGridRank, viewBox);
@@ -332,30 +333,55 @@ internal sealed partial class DreamViewOverlay {
         var w = tileBox.Width + 1;
         var h = tileBox.Height + 1;
 
-        // The tiles are scanned again only when an opacity may have changed (DirtyLightOpacity), the box moved, or a
-        // grid in view moved (other grids' walls are sampled at this grid's tile centres)
-        var scan = tileBox != layer.TileBox || layer.ScanEpoch != _lightOpacityEpoch || layer.ScanFrames != _lightFramesKey ||
-                   layer.Tiles.Length != w * h;
+        // The tiles are scanned again when an opacity may have changed (DirtyLightOpacity) or the box moved. When only
+        // a grid moved against this one (a ship), only the tiles under where it was and where it is now are sampled
+        // again (other grids' walls are sampled at this grid's tile centres).
+        var others = mapId == _currentLightEyeMap;
+        var fullScan = tileBox != layer.TileBox || layer.ScanEpoch != _lightOpacityEpoch || layer.Tiles.Length != w * h;
+        var partScan = !fullScan && others && RelativeFramesChanged(layer, gridUid, toView, rank, tileBox);
         var tilesChanged = false;
-        if (scan) {
-            layer.TileBox = tileBox;
-            layer.ScanEpoch = _lightOpacityEpoch;
-            layer.ScanFrames = _lightFramesKey;
-            if (layer.Tiles.Length != w * h) {
-                layer.Tiles = new byte[w * h];
-                layer.OwnTiles = new byte[w * h];
+        if (fullScan || partScan) {
+            EnsureOpaqueMovables();
+            var region = new Box2i(0, 0, w - 1, h - 1);
+            if (fullScan) {
+                layer.TileBox = tileBox;
+                layer.ScanEpoch = _lightOpacityEpoch;
+                if (layer.Tiles.Length != w * h) {
+                    layer.Tiles = new byte[w * h];
+                    layer.OwnTiles = new byte[w * h];
+                }
+
+                if (others)
+                    RelativeFramesChanged(layer, gridUid, toView, rank, tileBox);
+                else
+                    layer.RelFrames.Clear();
+            } else {
+                region = layer.ScanRegion;
+                LightPartScans++;
             }
 
-            EnsureOpaqueMovables();
-            var others = mapId == _currentLightEyeMap;
-            for (var x = 0; x < w; x++) {
-                for (var y = 0; y < h; y++) {
+            var withOthers = others && (_otherGrids.Count > 0 || gridUid != _currentLightEyeGrid);
+            for (var x = region.Left; x <= region.Right; x++) {
+                for (var y = region.Bottom; y <= region.Top; y++) {
                     var pos = new Vector2i(tileBox.Left + x, tileBox.Bottom + y);
-                    var kind = OwnTileKind(gridUid, grid, z, pos);
+                    var kind = fullScan ? OwnTileKind(gridUid, grid, z, pos) : layer.OwnTiles[x * h + y];
                     layer.OwnTiles[x * h + y] = kind;
-                    if (others && kind != 2 && (_otherGrids.Count > 0 || gridUid != _currentLightEyeGrid))
+                    if (withOthers && kind != 2)
                         kind = OtherGridsKind(gridUid, pos, toView, rank, kind);
                     layer.Tiles[x * h + y] = kind;
+                }
+            }
+
+            if (partScan && _configManager.GetCVar(OpenDreamCVars.EngineLightVerifyScan)) {
+                for (var x = 0; x < w; x++) {
+                    for (var y = 0; y < h; y++) {
+                        var pos = new Vector2i(tileBox.Left + x, tileBox.Bottom + y);
+                        var kind = OwnTileKind(gridUid, grid, z, pos);
+                        if (withOthers && kind != 2)
+                            kind = OtherGridsKind(gridUid, pos, toView, rank, kind);
+                        if (kind != layer.Tiles[x * h + y])
+                            LightScanDiffs++;
+                    }
                 }
             }
 
@@ -371,7 +397,7 @@ internal sealed partial class DreamViewOverlay {
 
         // Multi-z sources see their own level's tiles: after any opacity change or a change of open turfs, they are
         // checked again
-        var levelsChanged = layer.OpenKey != layer.LastOpenKey || (scan && HasLevelSources(layer));
+        var levelsChanged = layer.OpenKey != layer.LastOpenKey || ((fullScan || partScan) && HasLevelSources(layer));
         var same = !tilesChanged && !levelsChanged && fieldBox == layer.LastFieldBox && layer.Pos != null && SameSources(layer) &&
                    maskVersion == layer.LastMaskVersion && layer.Plane == layer.Sprite.Plane;
         if (!same) {
@@ -409,6 +435,80 @@ internal sealed partial class DreamViewOverlay {
 
         static int Snap(int v, bool up) => up ? (int)MathF.Ceiling(v / 8f) * 8 : (int)MathF.Floor(v / 8f) * 8;
     }
+
+    /// <summary>Scans of only the tiles a moving grid was or is over (test probe)</summary>
+    public static int LightPartScans, LightScanDiffs;
+
+    /// <summary>
+    /// The other grids (and the eye's grid) in this layer's frame, against the last scan's. Changed: ScanRegion is the
+    /// tiles (indices into the tile box) under where each moved grid was and is now. A full scan's caller only stores them.
+    /// </summary>
+    private bool RelativeFramesChanged(LightLayer layer, EntityUid gridUid, in Matrix3x2 toView, int rank, Box2i tileBox) {
+        var moved = 0;
+        if (!Matrix3x2.Invert(toView, out var fromView))
+            return false;
+
+        var lo = new Vector2i(int.MaxValue, int.MaxValue);
+        var hi = new Vector2i(int.MinValue, int.MinValue);
+        _relSeen.Clear();
+        foreach (var other in _otherGrids) {
+            if (other.Owner == gridUid)
+                continue;
+            var frame = _otherGridFrames[other.Owner];
+            Note(other.Owner, other.Comp.LocalAABB, frame.ToView * fromView, frame.Rank);
+        }
+
+        if (gridUid != _currentLightEyeGrid && _entityManager.TryGetComponent(_currentLightEyeGrid, out MapGridComponent? eyeGrid))
+            Note(_currentLightEyeGrid, eyeGrid.LocalAABB, fromView, _viewGridRank);
+
+        foreach (var (uid, old) in layer.RelFrames) {
+            if (_relSeen.Contains(uid))
+                continue;
+            Grow(old.Bounds, old.Rel);
+            _relGone.Add(uid);
+        }
+
+        foreach (var uid in _relGone)
+            layer.RelFrames.Remove(uid);
+        _relGone.Clear();
+        // The layer's own rank against the others decides which walls count
+        if (layer.RelRank != rank) {
+            layer.RelRank = rank;
+            lo = new Vector2i(int.MinValue / 2, int.MinValue / 2);
+            hi = new Vector2i(int.MaxValue / 2, int.MaxValue / 2);
+            moved++;
+        }
+
+        if (moved == 0)
+            return false;
+
+        layer.ScanRegion = new Box2i(Math.Max(lo.X - 1 - tileBox.Left, 0), Math.Max(lo.Y - 1 - tileBox.Bottom, 0),
+            Math.Min(hi.X + 1 - tileBox.Left, tileBox.Width), Math.Min(hi.Y + 1 - tileBox.Bottom, tileBox.Height));
+        return layer.ScanRegion.Left <= layer.ScanRegion.Right && layer.ScanRegion.Bottom <= layer.ScanRegion.Top;
+
+        void Note(EntityUid uid, Box2 bounds, Matrix3x2 rel, int otherRank) {
+            _relSeen.Add(uid);
+            if (layer.RelFrames.TryGetValue(uid, out var old) && old.Rel == rel && old.Rank == otherRank && old.Bounds == bounds)
+                return;
+            if (layer.RelFrames.ContainsKey(uid))
+                Grow(old.Bounds, old.Rel);
+            Grow(bounds, rel);
+            layer.RelFrames[uid] = (rel, otherRank, bounds);
+        }
+
+        void Grow(Box2 bounds, Matrix3x2 rel) {
+            moved++;
+            for (var i = 0; i < 4; i++) {
+                var c = Vector2.Transform(new Vector2((i & 1) == 0 ? bounds.Left - 0.5f : bounds.Right + 0.5f,
+                    (i & 2) == 0 ? bounds.Bottom - 0.5f : bounds.Top + 0.5f), rel);
+                lo = Vector2i.ComponentMin(lo, new Vector2i((int)MathF.Floor(c.X), (int)MathF.Floor(c.Y)));
+                hi = Vector2i.ComponentMax(hi, new Vector2i((int)MathF.Ceiling(c.X), (int)MathF.Ceiling(c.Y)));
+            }
+        }
+    }
+
+    private readonly HashSet<EntityUid> _relSeen = new();
+    private readonly List<EntityUid> _relGone = new();
 
     /// <summary>World tiles round the view in which lights are looked for (the longest reach of a /tg/ light and more)</summary>
     private const float LightLookupMargin = 12;
@@ -514,8 +614,6 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>Tile scans and per-source builds since start (test probe)</summary>
     public static int LightScans, LightSourceBuilds;
 
-    // The other grids' frames of this frame, as one key: a moving ship asks for scans
-    private int _lightFramesKey;
     private bool _opaqueMovablesReady;
 
     private void EnsureOpaqueMovables() {
