@@ -270,11 +270,20 @@ internal partial class DreamViewOverlay {
         }
 
         _raySightReady = false;
+        _raySeeAll = !rays && _levelSystem.IsHosted(gridUid) && _levelSystem.IsSightMoving(gridUid);
         // With other grids round, BYOND's rule runs across them all (RayTileVisibility)
-        if (!rays && !fillEmpty)
+        if (_raySeeAll) {
+            foreach (var tile in newTileInfo) {
+                if (tile != null)
+                    tile.Visibility = ViewAlgorithm.VisibilityFlags.LineOfSight | ViewAlgorithm.VisibilityFlags.Normal;
+            }
+
+            ByondCellsLast = 0;
+        } else if (!rays && !fillEmpty) {
             ViewAlgorithm.CalculateVisibility(newTileInfo);
-        if (rays || fillEmpty)
+        } else {
             RayTileVisibility(newTileInfo, gridUid, eyeTile, seeVis, rays);
+        }
 
         _tileInfo = newTileInfo;
         if (oldTileInfo != null && oldTileInfo != newTileInfo)
@@ -292,6 +301,8 @@ internal partial class DreamViewOverlay {
     private readonly Dictionary<EntityUid, Dictionary<Vector2i, bool>> _rayOpaque = new();
     private readonly Stack<Dictionary<Vector2i, bool>> _rayOpaqueFree = new();
     private bool _raySightReady, _tileInfoRays;
+    /// <summary>BYOND's mode, the eye's ship moves: every tile seen, of every grid</summary>
+    private bool _raySeeAll;
 
     /// <summary>Grids worked out by the last ray sight (test probe)</summary>
     public static int RaySightGrids;
@@ -351,7 +362,10 @@ internal partial class DreamViewOverlay {
                 return opaque;
             });
             _rayGridIndex[owner] = index;
-            if (_levelSystem.IsHosted(owner)) {
+            if (!rays && _levelSystem.IsHosted(owner) && _levelSystem.IsSightMoving(owner)) {
+                // BYOND's mode: a moving ship's walls hide nothing
+                _raySight.SetOpaqueBox(index, 1, 1, 0, 0);
+            } else if (_levelSystem.IsHosted(owner)) {
                 var b = comp.LocalAABB;
                 _raySight.SetOpaqueBox(index, (int)MathF.Floor(b.Left), (int)MathF.Floor(b.Bottom), (int)MathF.Ceiling(b.Right), (int)MathF.Ceiling(b.Top));
             }
@@ -361,7 +375,7 @@ internal partial class DreamViewOverlay {
         _raySight.SetEye(eyeIndex, eyeTile.GridIndices.X, eyeTile.GridIndices.Y);
         if (!rays)
             _raySight.ByondAcross(origin.X, origin.Y, origin.X + width - 1, origin.Y + height - 1);
-        ByondCellsLast = rays ? 0 : width * height * RaySight.ByondCells * RaySight.ByondCells;
+        ByondCellsLast = rays ? 0 : width * height * _raySight.CellsLast * _raySight.CellsLast;
         for (var i = 0; i < width; i++) {
             for (var j = 0; j < height; j++) {
                 if (tiles[i, j] is not { } tile)
@@ -429,6 +443,8 @@ internal partial class DreamViewOverlay {
 
     /// <summary>Tile pos of another grid is seen (RaySight of the last tile visibility, by the picture's rule)</summary>
     private bool RayTileSeen(EntityUid grid, Vector2 pos) {
+        if (_raySeeAll)
+            return true;
         if (!_raySightReady || !_rayGridIndex.TryGetValue(grid, out var index))
             return false;
         return _tileInfoRays
