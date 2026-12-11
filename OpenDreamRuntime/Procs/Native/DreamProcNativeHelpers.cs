@@ -1033,8 +1033,9 @@ internal static partial class DreamProcNativeHelpers {
             locPos.Z -= 1;
 
         // A movable's step on or off a flying ship's hull (SHUTTLE-4). From a turf it stays on the level: game code
-        // that walks turfs (lighting corners, atmos) expects get_step(turf) on the same z.
-        if (loc is DreamObjectMovable && (dirInt & (int)(AtomDirection.Up | AtomDirection.Down)) == 0 && mapManager.HasMovingGrids)
+        // that walks turfs (lighting corners, atmos) expects get_step(turf) on the same z. No step (dir 0) is the
+        // movable's own turf: /tg/'s get_turf(A) is get_step(A, 0), and a thing under a hull got the hull turf.
+        if (loc is DreamObjectMovable && (dirInt & 15) != 0 && (dirInt & (int)(AtomDirection.Up | AtomDirection.Down)) == 0 && mapManager.HasMovingGrids)
             return mapManager.StepAcrossHull(locPos.Z, (locPos.X, locPos.Y));
 
         mapManager.TryGetTurfAt((locPos.X, locPos.Y), locPos.Z, out var turf);

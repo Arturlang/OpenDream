@@ -8,3 +8,4 @@ ground default	over 0 moved 1
 ground	over floor 0 stopped by it 1
 open space	over floor 0 moved 1
 lattice	left 0 run over 1 moved 1
+get_step 0 under hull	1 1

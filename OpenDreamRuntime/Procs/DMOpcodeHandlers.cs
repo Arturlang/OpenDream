@@ -1473,7 +1473,7 @@ namespace OpenDreamRuntime.Procs {
 
             d.TryGetValueAsInteger(out var dir);
             // A step key held through a frame change keeps its world direction (SHUTTLE-12)
-            if (loc is DreamObjectMovable movable && (dir & (int)(AtomDirection.Up | AtomDirection.Down)) == 0 &&
+            if (loc is DreamObjectMovable movable && (dir & 15) != 0 && (dir & (int)(AtomDirection.Up | AtomDirection.Down)) == 0 &&
                 (movable.KeyLatch != 0 || state.Proc.DreamMapManager.HasMovingGrids))
                 dir = state.Proc.DreamMapManager.KeyStepDir(movable, dir, true);
 
