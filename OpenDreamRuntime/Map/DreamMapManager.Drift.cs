@@ -27,6 +27,7 @@ public sealed class DriftBody(DreamObjectMovable movable) {
     public bool Fresh;
     /// <summary>What the client has</summary>
     public Vector2 SentVel, SentGoal;
+    public Vector2? SentBend;
     public DreamDriftComponent? Component;
 }
 
@@ -217,21 +218,10 @@ public sealed partial class DreamMapManager {
         if (body.Fresh) {
             body.Fresh = false;
             motion = Vector2.Normalize(centre - body.Pos) * body.CatchUp;
+            SendDrift(body, motion, GoalOf(body, turf), centre);
+            return true;
         } else if (body.Stopping) {
-            // On to the last free tile's centre, against the block
-            var to = body.StopAt - body.Pos;
-            var length = to.Length();
-            if (length <= body.StopSpeed * dt) {
-                body.Pos = body.StopAt;
-                body.Stopping = false;
-                body.Halted = true;
-                motion = Vector2.Zero;
-            } else {
-                motion = to / length * body.StopSpeed;
-                body.Pos += motion * dt;
-            }
-
-            if (!Cross(body, ref turf))
+            if (!StepStopping(body, dt, ref turf, out motion))
                 return !movable.Deleted && movable.Drift == body;
         } else {
             motion = body.Vel;
@@ -251,16 +241,45 @@ public sealed partial class DreamMapManager {
                 }
             }
 
-            if (!Ahead(body, dt))
-                return !movable.Deleted && movable.Drift == body; // Blocked, or it ended in DM
+            if (!Ahead(body, dt)) {
+                if (movable.Deleted || movable.Drift != body || !body.Stopping)
+                    return !movable.Deleted && movable.Drift == body; // Ended in DM
+                // Blocked: this tick already on toward the block (no still tick)
+                if (time > 0 && !StepStopping(body, time, ref turf, out motion))
+                    return !movable.Deleted && movable.Drift == body;
+                SendDrift(body, motion, body.Halted ? body.Pos : body.StopAt);
+                return true;
+            }
+
             body.Pos += body.Vel * time;
             // Still on the step's glide: behind its loc, as the glide is drawn
             if (body.CatchUp <= 0 && !Cross(body, ref turf))
                 return !movable.Deleted && movable.Drift == body;
+            if (body.CatchUp > 0) {
+                SendDrift(body, motion, GoalOf(body, turf), centre);
+                return true;
+            }
         }
 
         SendDrift(body, motion, body.Stopping ? body.StopAt : body.Halted ? body.Pos : GoalOf(body, turf));
         return true;
+    }
+
+    /// <summary>On to the last free tile's centre, against the block. False: it stopped or ended in DM.</summary>
+    private bool StepStopping(DriftBody body, float dt, ref DreamObjectTurf turf, out Vector2 motion) {
+        var to = body.StopAt - body.Pos;
+        var length = to.Length();
+        if (length <= body.StopSpeed * dt) {
+            body.Pos = body.StopAt;
+            body.Stopping = false;
+            body.Halted = true;
+            motion = Vector2.Zero;
+        } else {
+            motion = to / length * body.StopSpeed;
+            body.Pos += motion * dt;
+        }
+
+        return Cross(body, ref turf);
     }
 
     /// <summary>
@@ -353,16 +372,22 @@ public sealed partial class DreamMapManager {
     /// <summary>The farthest place the client may draw it on to: the centre of the last tile let in</summary>
     private static Vector2 GoalOf(DriftBody body, DreamObjectTurf turf) => new(body.Open.X, body.Open.Y);
 
-    private void SendDrift(DriftBody body, Vector2 motion, Vector2 goal) {
+    /// <param name="bend">On a step's glide: its end, where the velocity becomes the drift's</param>
+    private void SendDrift(DriftBody body, Vector2 motion, Vector2 goal, Vector2? bend = null) {
         body.Movable.SetDriftPlace(body.Pos);
-        if (body.Component is not { } component || (motion == body.SentVel && goal == body.SentGoal && component.Place == body.Pos))
+        if (body.Component is not { } component ||
+            (motion == body.SentVel && goal == body.SentGoal && bend == body.SentBend && component.Place == body.Pos))
             return;
 
         body.SentVel = motion;
         body.SentGoal = goal;
+        body.SentBend = bend;
         component.Velocity = motion;
         component.Goal = goal;
         component.Place = body.Pos;
+        component.HasBend = bend != null;
+        component.Bend = bend ?? Vector2.Zero;
+        component.Then = bend != null ? body.Vel : Vector2.Zero;
         DriftEntities.Dirty(body.Movable.Entity, component);
     }
 

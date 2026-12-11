@@ -19,6 +19,11 @@ public sealed partial class DreamDriftComponent : Component {
     /// transform: a transform state equal to the drawn place gives no move on the client.</summary>
     [ViewVariables, AutoNetworkedField] public Vector2 Place;
 
-    /// <summary>Its loc's centre: the client does not draw it on past this along the velocity (a stop there may come)</summary>
+    /// <summary>The last tile let in: the client does not draw it on past this along the velocity (a stop there may come)</summary>
     [ViewVariables, AutoNetworkedField] public Vector2 Goal;
+
+    /// <summary>HasBend: at Bend the velocity becomes Then (the end of a step's glide, then the drift)</summary>
+    [ViewVariables, AutoNetworkedField] public bool HasBend;
+    [ViewVariables, AutoNetworkedField] public Vector2 Bend;
+    [ViewVariables, AutoNetworkedField] public Vector2 Then;
 }
