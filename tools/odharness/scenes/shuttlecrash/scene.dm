@@ -170,6 +170,7 @@ var/last_throw = -1
 	new /obj/crate(locate(31, 21, 1))
 	crew = new(locate(32, 23, 1))
 	ship = new /datum/od_grid/crash(locate(30, 20, 1), locate(36, 24, 1))
+	ship.fly_over = list(/turf/space, /turf/beacon) // Beacons are marks in space (SHUTTLE-16: no ship over other turfs)
 	ship.max_speed = 8
 	ship.thrust = 3
 	ship.max_turn = 60

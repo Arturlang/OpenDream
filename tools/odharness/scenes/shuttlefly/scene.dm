@@ -106,6 +106,7 @@ var/list/held = list()
 	new /obj/seat(locate(23, 22, 1))
 	new /obj/crate(locate(21, 21, 1))
 	ship = new /datum/od_grid(locate(20, 20, 1), locate(26, 24, 1))
+	ship.fly_over = list(/turf/space, /turf/beacon) // Beacons are marks in space (SHUTTLE-16: no ship over other turfs)
 	ship.max_speed = 8
 	ship.thrust = 3
 	ship.turn_thrust = 90

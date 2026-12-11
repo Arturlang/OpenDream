@@ -21,7 +21,8 @@
 // pivot is the centre of its turfs; x and y are where the pivot is on the host.
 //
 // Collision (as SS14 grids): the ship's tiles are its turfs that are not of world.turf's type, each a solid square
-// turned with the ship. It hits dense host turfs, dense anchored movables on host turfs (collide_objs), every
+// turned with the ship. It hits dense host turfs, host turfs it may not fly over (fly_over: built floors), dense
+// anchored movables on host turfs (collide_objs), every
 // non-space turf of a ship docked on the host, the edge of the host, and other flying ships. It never goes into them
 // (also not at max_speed: the tick is cut into small steps). It bounces with restitution (SS14 0.1; under 0.5 tiles/s
 // it just stops) and Coulomb friction; the velocity and turn change by impulse, mass 800 a tile (SS14). Ships push each
@@ -85,6 +86,11 @@
 	var/friction = 0.4 // Coulomb friction (Robust default contact friction)
 	var/collide = TRUE // FALSE: flies through everything
 	var/collide_objs = TRUE // Dense anchored host movables block it
+	// Host turf types the hull may be over (and their subtypes), a list. Any other host turf stops it as a wall does:
+	// no ship over built floors (SHUTTLE-16). Null: world.turf's type and its subtypes. A game puts its natural
+	// ground here (space, open space, planet ground). Set a new list to change it (changes inside it are not seen).
+	// The final dock approach does not collide (the dock's own place may be anything).
+	var/list/fly_over
 	var/impact_min_speed = 0.1 // Tiles a second: slower new contacts call no on_collide()
 
 	// Boarding (SHUTTLE-4). The hull is the ship's turfs that are not of world.turf's type. In flight each place in
@@ -181,6 +187,10 @@
 // M holds on to the hull: move it to T. Default: put it there. M lets go if it is not on T after this.
 /datum/od_grid/proc/carry_movable(atom/movable/M, turf/T)
 	M.loc = T
+
+// An anchored M on a host turf under the hull while the ship moves (each flight step it is there). Default: nothing,
+// it stays under the hull. A game breaks what a hull runs over (/tg/: lattices and catwalks, SHUTTLE-16).
+/datum/od_grid/proc/run_over(atom/movable/M, speed)
 
 // Called when the ship touches an edge of the host (collide = FALSE: when the pivot reaches it)
 /datum/od_grid/proc/on_out_of_bounds()
