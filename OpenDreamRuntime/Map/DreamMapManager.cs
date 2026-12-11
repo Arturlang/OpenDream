@@ -619,9 +619,9 @@ public interface IDreamMapManager {
     /// <summary>A ship flies (or makes its final dock approach): get_step() and loc changes ask about its hull</summary>
     public bool HasMovingGrids => false;
     /// <summary>get_step() from level fromZ to place to, across the hull of a flying ship (see DreamMapManager.Boarding)</summary>
-    public DreamObjectTurf? StepAcrossHull(int fromZ, Vector2i to) => TryGetTurfAt(to, fromZ, out var turf) ? turf : null;
+    public DreamObjectTurf? StepAcrossHull(int fromZ, Vector2i to, DreamObjectMovable? movable = null) =>TryGetTurfAt(to, fromZ, out var turf) ? turf : null;
     /// <summary>A turf of a flying ship's level that is not its hull: the turf at that place in the world. Else null.</summary>
-    public DreamObjectTurf? OffHullTurf(DreamObjectTurf turf) => null;
+    public DreamObjectTurf? OffHullTurf(DreamObjectTurf turf, DreamObjectMovable movable) => null;
     /// <summary>PHYS-2: a move from a moving ship's level to its host turf: the hull's velocity there, else zero</summary>
     public Vector2 HullVelocityOff(int fromZ, DreamObjectTurf to) => Vector2.Zero;
     /// <summary>get_step(movable, dir) of the code: the dir it steps in, after a held key's latch (SHUTTLE-12)</summary>

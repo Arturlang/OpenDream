@@ -367,6 +367,10 @@ public sealed partial class DreamMapManager {
         if (OverDockedShip(grid, quarter, origin))
             return false;
 
+        // Holders go to the host where they are: their place is a host tile once the ship is docked
+        if (grid.Holders.Count > 0)
+            ReleaseHolders(grid);
+
         var host = _levels[grid.HostZ - 1];
         var ship = _levels[grid.ShipZ - 1];
         var b = grid.Bounds;

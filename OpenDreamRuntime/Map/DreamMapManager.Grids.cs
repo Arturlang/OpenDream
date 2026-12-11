@@ -313,6 +313,9 @@ public sealed partial class DreamMapManager {
         if (grid.Mode == DreamObjectGrid.GridMode.None)
             return false;
 
+        if (grid.Holders.Count > 0 && !deleting)
+            ReleaseHolders(grid);
+        grid.Holders.Clear();
         var shipZ = grid.ShipZ;
         if (grid.Mode == DreamObjectGrid.GridMode.Docked) {
             if (shipZ != 0) // It holds only the host cells it covered: off the map now

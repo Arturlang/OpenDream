@@ -1036,7 +1036,7 @@ internal static partial class DreamProcNativeHelpers {
         // that walks turfs (lighting corners, atmos) expects get_step(turf) on the same z. No step (dir 0) is the
         // movable's own turf: /tg/'s get_turf(A) is get_step(A, 0), and a thing under a hull got the hull turf.
         if (loc is DreamObjectMovable && (dirInt & 15) != 0 && (dirInt & (int)(AtomDirection.Up | AtomDirection.Down)) == 0 && mapManager.HasMovingGrids)
-            return mapManager.StepAcrossHull(locPos.Z, (locPos.X, locPos.Y));
+            return mapManager.StepAcrossHull(locPos.Z, (locPos.X, locPos.Y), (DreamObjectMovable)loc);
 
         mapManager.TryGetTurfAt((locPos.X, locPos.Y), locPos.Z, out var turf);
         return turf;

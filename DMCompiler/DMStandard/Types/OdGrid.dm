@@ -118,6 +118,14 @@
 	// near_hull(M, speed) (a game can attach() it there: no verb needed).
 	var/attach_max_speed = 2 // Tiles a second: attach() takes hold only when the hull there is this slow (default, not decided)
 	var/list/attached // Read-only: what holds on now (a new list on each read)
+	// hold_on_grid = 1: attach(M) puts M on the ship's level (carry_movable(M, T), T the ship turf beside the hull at
+	// its place; its place between tiles kept), so it is turned and carried with the ship and moves in the ship's
+	// tiles. There it may go to any ship turf beside the hull (8 ways) or onto the hull (it boards: no hold). A move
+	// to any other turf of the ship's level, detach(M), a dock or a release lets go: carry_movable(M, T) to the host
+	// turf at its place in the world, its place and velocity kept, the hull's velocity there added (it drifts off).
+	// Each flight step a holder whose place in the world is over a dense host turf is knocked off: detach, then
+	// bump_movable(M, T, speed).
+	var/hold_on_grid = 0
 
 // Lines across the hull (SHUTTLE-10). In flight a place of one level is seen from another level of the same world (a
 // flying ship's level and its host, or two ships over one host) in the frame of the level it is seen from.

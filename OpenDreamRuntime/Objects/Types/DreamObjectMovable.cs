@@ -302,7 +302,7 @@ public class DreamObjectMovable : DreamObjectAtom {
         if (loc is DreamObjectArea area)
             loc = FirstTurfOf(area);
         // Off a flying ship's hull on its level is the place in the world there (SHUTTLE-4)
-        if (loc is DreamObjectTurf toTurf && DreamMapManager.HasMovingGrids && DreamMapManager.OffHullTurf(toTurf) is { } worldTurf)
+        if (loc is DreamObjectTurf toTurf && DreamMapManager.HasMovingGrids && DreamMapManager.OffHullTurf(toTurf, this) is { } worldTurf)
             loc = worldTurf;
 
         var oldLoc = Loc;

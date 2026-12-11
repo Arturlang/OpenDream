@@ -83,7 +83,13 @@ public sealed partial class DreamMapManager {
     /// level: a step onto a moving ship's hull goes to that hull turf, or is null when the hull moves there faster than
     /// the ship's board_max_speed. Other steps are not changed.
     /// </summary>
-    public DreamObjectTurf? StepAcrossHull(int fromZ, Vector2i to) => WorldTurf(fromZ, to, true);
+    public DreamObjectTurf? StepAcrossHull(int fromZ, Vector2i to, DreamObjectMovable? movable = null) {
+        // A holder steps along the hull on the ship's level
+        if (movable != null && MovingGridOfShipZ(fromZ) is { } ship && ship.Holders.Contains(movable) &&
+            BesideHull(ship, to) && TryGetTurfAt(to, fromZ, out var beside))
+            return beside;
+        return WorldTurf(fromZ, to, true);
+    }
 
     /// <summary>The turf at place `to` of level z in the world (SHUTTLE-10 locate_world()). As StepAcrossHull,
     /// but no speed limit unless boarding.</summary>
@@ -106,9 +112,22 @@ public sealed partial class DreamMapManager {
 
     /// <summary>A turf of a moving ship's level that is not its hull: the turf at that place in the world. A movable
     /// put there goes there (it is never left off the hull on the ship's level). Else null.</summary>
-    public DreamObjectTurf? OffHullTurf(DreamObjectTurf turf) {
-        if (MovingGridOfShipZ(turf.Z) is not { } ship || IsHull(ship, new Vector2i(turf.X, turf.Y), out _))
+    public DreamObjectTurf? OffHullTurf(DreamObjectTurf turf, DreamObjectMovable movable) {
+        if (MovingGridOfShipZ(turf.Z) is not { } ship)
             return null;
+        var pos = new Vector2i(turf.X, turf.Y);
+        var holder = ship.Holders.Contains(movable);
+        if (IsHull(ship, pos, out _)) {
+            if (holder) // Onto the hull: on board, no hold
+                ship.Holders.Remove(movable);
+            return null;
+        }
+
+        if (holder) {
+            if (BesideHull(ship, pos))
+                return null;
+            ship.Holders.Remove(movable); // Off the tiles beside the hull: it lets go
+        }
 
         var h = ShipToHost(ship, new Vector2(turf.X, turf.Y));
         return HullAt(ship.HostZ, h, ship, out _) ?? HostTurfOffHull(ship.HostZ, h);
@@ -170,7 +189,9 @@ public sealed partial class DreamMapManager {
             return;
 
         CarryRiders(grid);
-        if (!grid.State.AtRest)
+        if (grid.Holders.Count > 0)
+            CheckHolders(grid);
+        if (!grid.Deleted && IsMoving(grid) && !grid.State.AtRest)
             BumpUnderHull(grid);
     }
 
@@ -409,12 +430,174 @@ public sealed partial class DreamMapManager {
 
         if (!near || HullVelocity(grid, p).Length() > grid.AttachMaxSpeed)
             return false;
+        if (grid.HoldOnGrid)
+            return HoldOnGrid(grid, movable, turf);
 
         grid.Riders.Add(new DreamObjectGrid.Rider(movable, HostToShip(grid, p), turf));
         return true;
     }
 
+    /// <summary>A ship tile beside the hull (8 ways) that is not hull</summary>
+    private bool BesideHull(DreamObjectGrid grid, Vector2i p) {
+        if (IsHull(grid, p, out _))
+            return false;
+        for (var dy = -1; dy <= 1; dy++) {
+            for (var dx = -1; dx <= 1; dx++) {
+                if ((dx != 0 || dy != 0) && IsHull(grid, p + new Vector2i(dx, dy), out _))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// SHUTTLE-23: the movable goes to the ship turf beside the hull at its place (carry_movable) and keeps its place
+    /// between tiles there: turned and carried with the ship from now on.
+    /// </summary>
+    private bool HoldOnGrid(DreamObjectGrid grid, DreamObjectMovable movable, DreamObjectTurf turf) {
+        var world = new Vector2(turf.X, turf.Y) + movable.RestOffset;
+        if (movable.Drift is { } drifting) {
+            Sync(drifting);
+            if (drifting.Z == turf.Z)
+                world = drifting.Pos;
+        }
+
+        var local = HostToShip(grid, world);
+        var tile = Round(local);
+        if (!BesideHull(grid, tile)) {
+            // Rounding at a turned pose: the nearest tile beside the hull
+            var best = float.MaxValue;
+            var found = false;
+            for (var dy = -1; dy <= 1; dy++) {
+                for (var dx = -1; dx <= 1; dx++) {
+                    var c = Round(local) + new Vector2i(dx, dy);
+                    var d = (new Vector2(c.X, c.Y) - local).LengthSquared();
+                    if (d < best && BesideHull(grid, c)) {
+                        best = d;
+                        tile = c;
+                        found = true;
+                    }
+                }
+            }
+
+            if (!found)
+                return false;
+        }
+
+        if (!TryGetTurfAt(tile, grid.ShipZ, out var shipTurf))
+            return false;
+
+        grid.Holders.Add(movable);
+        grid.SpawnProc("carry_movable", null, new DreamValue(movable), new DreamValue(shipTurf)).Dispose();
+        if (grid.Deleted || movable.Deleted || movable.Loc != shipTurf) {
+            grid.Holders.Remove(movable);
+            return false;
+        }
+
+        // Its place in the ship's frame, still against the ship
+        var body = movable.Drift ?? NewBody(movable, shipTurf);
+        body.Pos = local;
+        body.Tile = body.Open = tile;
+        body.Z = grid.ShipZ;
+        body.Vel = body.Carry = body.ShiftLeft = body.ShiftCarry = Vector2.Zero;
+        body.CatchUp = 0;
+        body.Stopping = body.Fresh = body.HaltAfterGlide = body.EndNow = false;
+        body.Halted = true;
+        return true;
+    }
+
+    /// <summary>
+    /// A holder lets go: to the host turf at its place in the world (carry_movable), its place kept, the hull's
+    /// velocity there added (it drifts off beside the ship). False if it is not on the ship's level.
+    /// </summary>
+    private bool LetGo(DreamObjectGrid grid, DreamObjectMovable movable, DreamObjectTurf? to = null, string hook = "carry_movable", float speed = 0) {
+        grid.Holders.Remove(movable);
+        if (movable.Deleted || movable.Loc is not DreamObjectTurf on || on.Z != grid.ShipZ)
+            return false;
+
+        var local = new Vector2(on.X, on.Y) + movable.RestOffset;
+        if (movable.Drift is { } drifting) {
+            Sync(drifting);
+            local = drifting.Pos;
+        }
+
+        var h = ShipToHost(grid, local);
+        to ??= HostTurfOffHull(grid.HostZ, h);
+        if (to == null)
+            return false;
+
+        // A body at its place in the ship's frame: the loc change turns it into the host's (Anchor)
+        var body = movable.Drift ?? NewBody(movable, on);
+        var args = hook == "bump_movable"
+            ? new[] { new DreamValue(movable), new DreamValue(to), new DreamValue(speed) }
+            : new[] { new DreamValue(movable), new DreamValue(to) };
+        grid.SpawnProc(hook, null, args).Dispose();
+        if (!movable.Deleted && movable.Drift == body)
+            Sync(body);
+        return true;
+    }
+
+    /// <summary>
+    /// A body that went from a moving ship's level to its host: the same place in the world, its velocity turned into
+    /// the host's frame with the hull's velocity there added (and kept: Carry). Far from its new loc (moved away by
+    /// the game): on from the loc's centre.
+    /// </summary>
+    private void ShipBodyToHost(DriftBody body, DreamObjectGrid ship, DreamObjectTurf to) {
+        var h = ShipToHost(ship, body.Pos);
+        var hull = HullVelocity(ship, h);
+        var (sin, cos) = MathF.SinCos(ship.State.Angle * MathF.PI / 180);
+        Vector2 ToHost(Vector2 v) => new(v.X * cos - v.Y * sin, v.X * sin + v.Y * cos);
+        var centre = new Vector2(to.X, to.Y);
+        body.Pos = (h - centre).Length() < 1.5f ? h : centre;
+        var still = body.Stopping || body.Halted || body.EndNow;
+        body.Vel = (still ? Vector2.Zero : ToHost(body.Vel)) + hull;
+        body.Carry = hull;
+        body.ShiftLeft = body.ShiftCarry = Vector2.Zero;
+        body.CatchUp = 0;
+        body.Stopping = body.Fresh = body.HaltAfterGlide = body.EndNow = false;
+        body.Halted = body.Vel.LengthSquared() < DriftEpsilon * DriftEpsilon;
+        body.Tile = body.Open = new Vector2i(to.X, to.Y);
+        body.Z = to.Z;
+    }
+
+    /// <summary>All holders let go where they are (a dock, a release)</summary>
+    private void ReleaseHolders(DreamObjectGrid grid) {
+        foreach (var holder in grid.Holders.ToArray())
+            LetGo(grid, holder);
+        grid.Holders.Clear();
+    }
+
+    /// <summary>
+    /// After a flight step: holders gone from the ship's level leave the list; one whose place in the world is over a
+    /// dense host turf is knocked off (bump_movable to a free turf ahead of the hull)
+    /// </summary>
+    private void CheckHolders(DreamObjectGrid grid) {
+        for (var i = grid.Holders.Count - 1; i >= 0 && i < grid.Holders.Count; i--) {
+            var holder = grid.Holders[i];
+            if (holder.Deleted || holder.Loc is not DreamObjectTurf on || on.Z != grid.ShipZ) {
+                grid.Holders.RemoveAt(i);
+                continue;
+            }
+
+            var local = holder.Drift is { Z: var z } b && z == grid.ShipZ ? b.Pos : new Vector2(on.X, on.Y) + holder.RestOffset;
+            var h = ShipToHost(grid, local);
+            if (!TryGetTurfAt(Round(h), grid.HostZ, out var under) || !under.IsDense)
+                continue;
+
+            var v = HullVelocity(grid, h);
+            if (FreeTurfAhead(grid, grid.HostZ, h, v) is not { } to)
+                continue;
+            LetGo(grid, holder, to, "bump_movable", v.Length());
+            if (grid.Deleted)
+                return;
+        }
+    }
+
     public bool DetachRider(DreamObjectGrid grid, DreamObjectMovable movable) {
+        if (grid.Holders.Contains(movable))
+            return LetGo(grid, movable) || true;
+
         for (var i = 0; i < grid.Riders.Count; i++) {
             if (grid.Riders[i].Movable == movable) {
                 grid.Riders.RemoveAt(i);

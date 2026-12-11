@@ -68,6 +68,11 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
 
     public readonly List<Rider> Riders = new();
 
+    /// <summary>hold_on_grid: attach() puts the movable on the ship's level beside the hull (turned and carried with it)</summary>
+    public bool HoldOnGrid;
+    /// <summary>Movables held on the ship's level on a tile beside the hull (not hull)</summary>
+    public readonly List<DreamObjectMovable> Holders = new();
+
     /// <summary>Last can_dock() result, for a console</summary>
     public string DockReason = "";
     public DreamList? DockBlockers;
@@ -97,6 +102,7 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
         TurnAtomsOnDock = DefinitionFloat("turn_atoms", 1) != 0;
         BoardMaxSpeed = DefinitionFloat("board_max_speed", BoardMaxSpeed);
         AttachMaxSpeed = DefinitionFloat("attach_max_speed", AttachMaxSpeed);
+        HoldOnGrid = DefinitionFloat("hold_on_grid", 0) != 0;
 
         var first = args.GetArgument(0);
         var second = args.GetArgument(1);
@@ -178,11 +184,17 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
             case "turn_atoms": value = TurnAtomsOnDock ? DreamValue.True : DreamValue.False; return true;
             case "board_max_speed": value = new(BoardMaxSpeed); return true;
             case "attach_max_speed": value = new(AttachMaxSpeed); return true;
+            case "hold_on_grid": value = HoldOnGrid ? DreamValue.True : DreamValue.False; return true;
             case "attached": {
                 var list = ObjectTree.CreateList();
                 foreach (var rider in Riders) {
                     if (!rider.Movable.Deleted)
                         list.AddValue(new DreamValue(rider.Movable));
+                }
+
+                foreach (var holder in Holders) {
+                    if (!holder.Deleted && holder.Loc is DreamObjectTurf { Z: var z } && z == ShipZ)
+                        list.AddValue(new DreamValue(holder));
                 }
 
                 value = new(list);
@@ -231,6 +243,7 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
             case "turn_atoms": TurnAtomsOnDock = value.IsTruthy(); break;
             case "board_max_speed": BoardMaxSpeed = Math.Max(0, Float(value)); break;
             case "attach_max_speed": AttachMaxSpeed = Math.Max(0, Float(value)); break;
+            case "hold_on_grid": HoldOnGrid = value.IsTruthy(); break;
             case "attached":
                 throw new DMException("/datum/od_grid: attached is read-only (use attach() and detach())");
             case "fly_over":

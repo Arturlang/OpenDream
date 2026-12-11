@@ -3105,10 +3105,11 @@ internal static class DreamProcNativeRoot {
 
     [DreamProc("od_drift_stop")]
     [DreamProcParameter("Movable", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("Centre", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
     public static DreamValue NativeProc_od_drift_stop(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         if (bundle.GetArgument(0, "Movable").TryGetValueAsDreamObject<DreamObjectMovable>(out var movable) &&
             bundle.MapManager is DreamMapManager maps)
-            maps.StopDrift(movable);
+            maps.StopDrift(movable, bundle.GetArgument(1, "Centre").IsTruthy());
         return DreamValue.Null;
     }
 
