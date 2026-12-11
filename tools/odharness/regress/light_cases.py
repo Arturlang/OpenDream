@@ -281,7 +281,8 @@ def shadow_edge_line(img, geometry):
 def shadow_shape_line(img, open_img, geometry):
     """The same pose (carrier at 14,13 beside the wall's top) with walls on (img) and off (open_img): every pixel
     whose line to the carrier's centre crosses no wall tile (but its own) has the open light (tg's round profile,
-    within 3 of 255); every other one is dark. Pixels within 1.5 px of a change of that rule are left out."""
+    within 3 of 255); every other one is dark; a wall's pixel has the open light times the bilinear mix of what
+    reaches its tile's corners. Pixels within 1.5 px of a change of that rule are left out."""
     t, ox, oy = geometry(img)
     h, w = img.shape[:2]
     X = 9 - 0.5 + (np.arange(w) + 0.5 - ox) / t
@@ -305,19 +306,36 @@ def shadow_shape_line(img, open_img, geometry):
                 t0, t1 = np.maximum(t0, near), np.minimum(t1, far)
         return t0 < t1
 
-    def blocked(px, py):
-        # Any wall tile (x 15, y 8-12) on the line but the pixel's own tile; for a pixel of a wall the line goes to
-        # that wall tile's point nearest the light (the whole face lit or not)
-        px, py = px.copy(), py.copy()
-        in_wall = (px >= 14.5) & (px < 15.5) & (py >= 7.5) & (py < 12.5)
-        ky = np.floor(py + 0.5)
-        px = np.where(in_wall, np.clip(ex, 14.501, 15.499), px)
-        py = np.where(in_wall, np.clip(ey, ky - 0.499, ky + 0.499), py)
+    def walk_blocked(px, py):
+        # Any wall tile (x 15, y 8-12) on the line but the end's own tile
         out = np.zeros(px.shape, bool)
         for k in range(8, 13):
             own = (px >= 14.5) & (px < 15.5) & (py >= k - 0.5) & (py < k + 0.5)
             out |= crosses(px, py, k - 0.5, k + 0.5) & ~own
         return out
+
+    def corner_seen(cx, cy):
+        # The line stops just short of the corner, on the light's side
+        bx, by = ex - cx, ey - cy
+        n = np.hypot(bx, by)
+        return 0.0 if walk_blocked(np.array([cx + bx / n * 0.002]), np.array([cy + by / n * 0.002]))[0] else 1.0
+
+    def seen(px, py):
+        # 0 to 1; a pixel of a wall: the bilinear mix of what reaches its tile's 4 corners (as the shader's seenIn)
+        out = np.where(walk_blocked(px, py), 0.0, 1.0)
+        for k in range(8, 13):
+            inside = (px >= 14.5) & (px < 15.5) & (py >= k - 0.5) & (py < k + 0.5)
+            if not inside.any():
+                continue
+            sw, se = corner_seen(14.5, k - 0.5), corner_seen(15.5, k - 0.5)
+            nw, ne = corner_seen(14.5, k + 0.5), corner_seen(15.5, k + 0.5)
+            fx, fy = px - 14.5, py - (k - 0.5)
+            mixed = (sw * (1 - fx) + se * fx) * (1 - fy) + (nw * (1 - fx) + ne * fx) * fy
+            out = np.where(inside, mixed, out)
+        return out
+
+    def blocked(px, py):
+        return seen(px, py) < 0.5
 
     b = blocked(X, Y)
     e = 1.5 / t
@@ -326,7 +344,7 @@ def shadow_shape_line(img, open_img, geometry):
         stable &= blocked(X + sx, Y + sy) == b
     area = stable & (np.hypot(X - ex, Y - ey) < 4.4)
     got = img.astype(np.float64).max(axis=2)
-    want = np.where(b, 0, open_img.astype(np.float64).max(axis=2))
+    want = seen(X, Y) * open_img.astype(np.float64).max(axis=2)
     off = area & (np.abs(got - want) > 3)
     shaded = area & b & (open_img.astype(np.float64).max(axis=2) > 10)
     return (f"shadow shape: off {int(off.sum())} of {int(area.sum())} px (shaded by the wall {int(shaded.sum())}, "
