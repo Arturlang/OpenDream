@@ -1,7 +1,8 @@
 angle 0 start	vel 1,0.5 loc 30,32 host 1
-angle 0 1 s	place 31,32.5 ship 31.1,30
+angle 0 1 s	place 31.1,32.3 ship 31.1,30
 angle 90 start	vel 1,0.5 loc 28,30 host 1
-angle 90 1 s	place 29,30.5 ship 31.1,30
+angle 90 1 s	place 29.1,30.3 ship 31.1,30
 turning start	vel -0.7,0.5 loc 30,32 host 1
-turning 1 s	place 29.3,32.5 ship 30,30
+turning 1 s	place 29.4,32.3 ship 30,30
 hull hit	vel 2.5,0 ahead of the hull 1
+landing	on ship 1 vel -1,0

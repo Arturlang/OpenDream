@@ -249,6 +249,10 @@ public sealed partial class DreamMapManager {
                 if (grid.Deleted || movable.Deleted || movable.Loc is not DreamObjectTurf now || now.Z != grid.HostZ || now.X != at.X || now.Y != at.Y)
                     continue;
 
+                // A drifting thing the hull comes over slowly lands on the deck
+                if (movable.Drift is { } drifting && Land(drifting))
+                    continue;
+
                 var p = new Vector2(at.X, at.Y);
                 var v = HullVelocity(grid, p);
                 if (FreeTurfAhead(grid, host.Z, p, v) is not { } to)

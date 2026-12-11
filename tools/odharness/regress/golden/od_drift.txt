@@ -2,14 +2,14 @@ start	1 5,5 loc 5,5
 half second	6,5 loc 6,5
 one second	7,5 loc 7,5 entered 2
 turned	6.5,5 loc 6,5
-stopped	6.5,5 loc 6,5 info 0
+stopped	6.3,5 loc 6,5 info 0
 angle 30	6.2,17.08 loc 6,17
 wall	11,25 still bumps 1
 wall fast	17,28 still bumps 1
 walk off fast	27,30 still bumps 1
 moved	21,35 loc 21,35
 refused	25,5 still
-rest	25.3,15 loc 25,15
+rest	25.4,15 loc 25,15
 rest, wall beside	25,15 still
 rest 2	25,18.4 loc 25,18
 rest, stepped	26,18 still

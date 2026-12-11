@@ -207,6 +207,26 @@ var/mob/bystander/bystander
 	glide_size = 8
 	world.log << "patrol done [x] [y] [z]"
 
+/mob/verb/setfps(n as num)
+	client.fps = n
+
+// Steps west on the deck, a step each delay ticks, until a step takes it off the hull; then it drifts on at 2 tiles
+// a second the way the step went in the world, as /tg/ starts a drift after a step into space. Stops after time ticks.
+/mob/verb/stepoff(delay as num, time as num)
+	set waitfor = FALSE
+	glide_size = 32 / delay
+	for(var/i in 1 to 8)
+		var/a = ship.angle
+		step(src, WEST)
+		if(z != ship.ship_z)
+			od_drift(src, -2 * cos(a), -2 * sin(a))
+			break
+		sleep(world.tick_lag * delay)
+	sleep(world.tick_lag * time)
+	od_drift_stop(src)
+	glide_size = 8
+	world.log << "stepoff done [x] [y] [z]"
+
 /mob/verb/airlock(open as num)
 	airlock.density = !open
 	airlock.opacity = !open

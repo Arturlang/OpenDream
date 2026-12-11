@@ -55,3 +55,15 @@ var/datum/od_grid/ship
 	sleep(world.tick_lag * 60)
 	var/list/i = od_drift_info(H)
 	regress_log("hull hit", "vel [r1(i[1])],[r1(i[2])] ahead of the hull [H.x > ship.x + 2]")
+	del H
+
+	// A body drifts slowly onto the deck of a ship turned 90 degrees and drifting east: it lands and goes on in the
+	// ship's frame (south on the host is the ship's west at 90 degrees)
+	ship.set_velocity()
+	ship.place(30, 50, 90)
+	ship.set_velocity(0.5, 0)
+	var/obj/body/L = new(locate(30, 56, 1))
+	od_drift(L, 0.5, -1)
+	sleep(world.tick_lag * 100)
+	i = od_drift_info(L)
+	regress_log("landing", "on ship [L.z == ship.ship_z] vel [i ? "[r1(i[1])],[r1(i[2])]" : "none"]")
