@@ -1358,6 +1358,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private static readonly Stack<List<DreamIcon>> FloatOrderPool = new();
     private static readonly List<int> FloatSlots = new();
     private static readonly List<DreamIcon> FloatSorted = new();
+    private static readonly List<float> FloatLayers = new();
 
     private static void FloatLayerOrderDone(List<DreamIcon>? ordered) {
         if (ordered == null)
@@ -1381,27 +1382,32 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         FloatSlots.Clear();
         FloatSorted.Clear();
+        FloatLayers.Clear();
         for (var i = 0; i < ordered.Count; i++) {
-            if (ordered[i].Appearance is { Layer: < 0 }) {
+            if (ordered[i].Appearance is { Layer: < 0 } look) {
                 FloatSlots.Add(i);
                 FloatSorted.Add(ordered[i]);
+                FloatLayers.Add(look.Layer);
             }
         }
 
         if (FloatSlots.Count < 2)
             return ordered;
 
-        // Insertion sort by layer: stable, equal layers keep list order
+        // Insertion sort by layer: stable, equal layers keep list order. Each layer is read once: a look read works
+        // out the animated look (PERF-16: the sort read it about 300 times for a 25 overlay human)
         for (var i = 1; i < FloatSorted.Count; i++) {
             var icon = FloatSorted[i];
-            var layer = icon.Appearance!.Layer;
+            var layer = FloatLayers[i];
             var j = i - 1;
-            while (j >= 0 && FloatSorted[j].Appearance!.Layer > layer) {
+            while (j >= 0 && FloatLayers[j] > layer) {
                 FloatSorted[j + 1] = FloatSorted[j];
+                FloatLayers[j + 1] = FloatLayers[j];
                 j--;
             }
 
             FloatSorted[j + 1] = icon;
+            FloatLayers[j + 1] = layer;
         }
 
         for (var i = 0; i < FloatSlots.Count; i++)
