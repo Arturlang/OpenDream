@@ -1,6 +1,7 @@
 ﻿using OpenDreamClient.Interface;
 using Robust.Client.GameObjects;
 using Robust.Client.Graphics;
+using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Utility;
 
@@ -229,8 +230,6 @@ public sealed partial class AtomGlideSystem : EntitySystem {
 
         var startingFrom = _transformSystem.ToCoordinates(newParent, from).Position;
         var glidingTo = e.NewPosition.Position;
-        if ((glidingTo - startingFrom).Length() > 2f)
-            return false;
 
         Glide? glide = null;
         foreach (var g in _currentGlides) {
@@ -239,6 +238,14 @@ public sealed partial class AtomGlideSystem : EntitySystem {
                 break;
             }
         }
+
+        // A step: no more than 2 tiles from where the last glide was going (as a move on one grid). The drawn place
+        // can trail that by a tick or two: a diagonal step then came out just past 2 tiles and jumped (SHUTTLE-14).
+        var lastEnd = startingFrom;
+        if (glide != null && glide.EndedAt == null)
+            lastEnd = _transformSystem.ToCoordinates(newParent, _transformSystem.ToMapCoordinates(new EntityCoordinates(oldParent, glide.EndPos))).Position;
+        if ((glidingTo - lastEnd).Length() > 2f)
+            return false;
 
         if (glide == null) {
             glide = new(e.Sender, e.Component, sprite);
