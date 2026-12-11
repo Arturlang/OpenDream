@@ -260,22 +260,50 @@ public sealed partial class DreamMapManager {
     }
 
     /// <summary>The first host turf along the hull's motion at p (out from the pivot when it only turns) that is not
-    /// dense and not under a hull, within 8 tiles</summary>
+    /// dense and not under a hull, within 8 tiles. It never goes past a dense turf (SHUTTLE-13: things went through
+    /// station walls into the room behind): at one it goes along the wall, the nearest free tile to either side
+    /// (within 3); none: null (the thing stays).</summary>
     private DreamObjectTurf? FreeTurfAhead(DreamObjectGrid grid, int hostZ, Vector2 p, Vector2 v) {
         var dir = v.LengthSquared() > 1e-8f ? Vector2.Normalize(v) : p - grid.State.Position;
         if (dir.LengthSquared() < 1e-8f)
             dir = Vector2.UnitY;
         dir = Vector2.Normalize(dir);
         var start = Round(p);
+        var last = p;
         for (var t = 0.5f; t <= 8f; t += 0.5f) {
             var q = Round(p + dir * t);
             if (q == start)
                 continue;
             if (!TryGetTurfAt(q, hostZ, out var turf))
                 return null;
-            if (turf.IsDense || HullAt(hostZ, new Vector2(q.X, q.Y), null, out _) != null)
+            if (turf.IsDense)
+                return FreeTurfAlong(hostZ, last, new Vector2(-dir.Y, dir.X));
+            last = p + dir * t;
+            if (HullAt(hostZ, new Vector2(q.X, q.Y), null, out _) != null)
                 continue;
             return turf;
+        }
+
+        return null;
+    }
+
+    /// <summary>Along a wall: the nearest host turf to either side of point from (along n, up to 3 tiles) that is not
+    /// dense and not under a hull, with no dense turf between</summary>
+    private DreamObjectTurf? FreeTurfAlong(int hostZ, Vector2 from, Vector2 n) {
+        Span<bool> open = stackalloc bool[] { true, true };
+        for (var s = 1; s <= 3; s++) {
+            for (var side = 0; side < 2; side++) {
+                if (!open[side])
+                    continue;
+                var q = Round(from + n * (side == 0 ? s : -s));
+                if (!TryGetTurfAt(q, hostZ, out var turf) || turf.IsDense) {
+                    open[side] = false;
+                    continue;
+                }
+
+                if (HullAt(hostZ, new Vector2(q.X, q.Y), null, out _) == null)
+                    return turf;
+            }
         }
 
         return null;
