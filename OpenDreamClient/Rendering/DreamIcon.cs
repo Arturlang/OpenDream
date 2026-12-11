@@ -1609,12 +1609,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         var clear = page.Cleared ? (Color?)null : Color.Black.WithAlpha(0);
         page.Cleared = true;
         handle.RenderInRenderTarget(page.Target, () => {
-            var colorMatrix = iconMetaData.ColorMatrixToApply;
-            ShaderInstance colorShader = DreamViewOverlay.ColorInstance.Duplicate();
-            colorShader.SetParameter("colorMatrix", colorMatrix.GetMatrix4());
-            colorShader.SetParameter("offsetVector", colorMatrix.GetOffsetVector());
-            colorShader.SetParameter("isPlaneMaster", iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource);
-            handle.UseShader(colorShader);
+            handle.UseShader(DreamViewOverlay.ColorMatrixShader(iconMetaData.ColorMatrixToApply,
+                iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource));
             // The matrix's position counts from the bottom of the target (to the frame's bottom)
             var bottomLeft = new Vector2(slot.Position.X, page.Target.Size.Y - slot.Position.Y - frame.Size.Y);
             handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(page.Target.Size, bottomLeft));
@@ -1651,15 +1647,10 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         handle.RenderInRenderTarget(pong, () => {
             //we can use the color matrix shader here, since we don't need to blend
             //also because blend mode is none, we don't need to clear
-            var colorMatrix = iconMetaData.ColorMatrixToApply;
-
-            ShaderInstance colorShader = DreamViewOverlay.ColorInstance.Duplicate();
-            colorShader.SetParameter("colorMatrix", colorMatrix.GetMatrix4());
-            colorShader.SetParameter("offsetVector", colorMatrix.GetOffsetVector());
-            // Doubles as "source is premultiplied": plane masters and render-source
+            // The flag doubles as "source is premultiplied": plane masters and render-source
             // relays bake their color matrix from render-target content.
-            colorShader.SetParameter("isPlaneMaster", iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource);
-            handle.UseShader(colorShader);
+            handle.UseShader(DreamViewOverlay.ColorMatrixShader(iconMetaData.ColorMatrixToApply,
+                iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource));
 
             handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, (pong.Size/2 - frame.Size/2)));
             handle.DrawTextureRect(frame, new Box2(Vector2.Zero, frame.Size));

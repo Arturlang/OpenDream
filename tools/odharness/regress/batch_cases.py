@@ -374,6 +374,8 @@ def run_idlebrowser(case, golden, odh, Probe, ProbeError):
 # look each frame for each blinking eyelid, its values the same for 20 s).
 GARBAGE_LIMITS = {
     "busycrowd walk": {"tiles": 2000, "entities": 5000},
+    # Translucent humans: a shader copy for each group drawn (99391 bytes a frame in planes before)
+    "busycrowd tint": {"planes": 20000},
 }
 
 
@@ -403,6 +405,9 @@ def run_mapgarbage(case, golden, odh, Probe, ProbeError):
         p.command("eyewalk 1")
         time.sleep(1.5)
         split("busycrowd walk")
+        p.command("tint 1")  # still walking: a held frame draws nothing
+        time.sleep(1)
+        split("busycrowd tint")
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
     fails = []
