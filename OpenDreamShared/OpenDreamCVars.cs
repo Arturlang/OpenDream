@@ -250,6 +250,29 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<string> TickLog =
         CVarDef.Create("opendream.tick_log", string.Empty, CVar.SERVERONLY);
 
+    /// <summary>
+    /// Server: write every slow tick (engine server.slow_tick_ms) to a stall file of its own next to the server log
+    /// (log.path, stalls_&lt;date&gt;-T&lt;time&gt;.txt): parts, GC, memory, players, the events before it, the sampled DM stacks.
+    /// </summary>
+    public static readonly CVarDef<bool> StallLog =
+        CVarDef.Create("opendream.stall_log", true, CVar.SERVERONLY);
+
+    /// <summary>Server: the stall file's folder; empty: log.path (next to the server log)</summary>
+    public static readonly CVarDef<string> StallLogDir =
+        CVarDef.Create("opendream.stall_log_dir", string.Empty, CVar.SERVERONLY);
+
+    /// <summary>Server: seconds between health lines in the server log (tick times, GC, memory, counts); 0: off</summary>
+    public static readonly CVarDef<int> HealthLogSeconds =
+        CVarDef.Create("opendream.health_log_secs", 60, CVar.SERVERONLY);
+
+    /// <summary>Server: a line for each gen2 GC and each GC that is induced, by low memory, or pauses 100 ms or more</summary>
+    public static readonly CVarDef<bool> GcLog =
+        CVarDef.Create("opendream.gc_log", true, CVar.SERVERONLY);
+
+    /// <summary>Client: a log line when no game state came for this many ms (server or link stall); 0: off</summary>
+    public static readonly CVarDef<int> StateGapLogMs =
+        CVarDef.Create("opendream.state_gap_log_ms", 250, CVar.CLIENTONLY);
+
     public static readonly CVarDef<bool> AlwaysShowExceptions =
         CVarDef.Create("opendream.always_show_exceptions", false, CVar.SERVERONLY);
 

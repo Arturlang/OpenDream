@@ -276,6 +276,7 @@ public sealed partial class DreamMapManager : IDreamMapManager {
     public void SetWorldSize(Vector2i size) {
         ViewCache.OpacityChanged(); // Tiles that exist change
         Vector2i oldSize = Size;
+        _dreamManager.StallLog?.Event($"map size {oldSize.X}x{oldSize.Y} -> {size.X}x{size.Y}");
 
         var newX = Math.Max(oldSize.X, size.X);
         var newY = Math.Max(oldSize.Y, size.Y);
@@ -338,6 +339,8 @@ public sealed partial class DreamMapManager : IDreamMapManager {
     public void SetZLevels(int levels) {
         ViewCache.OpacityChanged(); // Tiles that exist change
         levels = Math.Max(levels, 0);
+        if (levels != Levels)
+            _dreamManager.StallLog?.Event($"z levels {Levels} -> {levels} (a map template or level load)");
 
         if (levels > Levels) {
             var defaultTurfDef = _objectTree.GetTreeEntry(_defaultTurf.Type).ObjectDefinition;
