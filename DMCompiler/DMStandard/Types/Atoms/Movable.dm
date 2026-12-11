@@ -29,6 +29,10 @@
 		Move(T, Dir)
 		return TRUE
 
+	// OpenDream only (PHYS-2): the drift ended (a stop against a block, od_drift_stop, moved off the map or into a
+	// container). Called after it; it may start a new drift.
+	proc/od_drift_ended()
+
 	// Returns 32 for a slide to a turf next to this one, and 1 for other moves
 	proc/Move(atom/NewLoc, Dir=0) as num
 		// The direction is set before the move, also when the move fails. Without Dir, it is from x and y alone.

@@ -225,7 +225,8 @@ proc/od_step_dir(atom/Ref, Dir)
 // Movable.od_drift_blocked(T, Dir) is asked (default: T.Enter(), Bump by Move() when refused); blocked: it stops against
 // T at its loc's centre. od_drift_stop(): it halts where it is and rests between tiles; a move ends the rest (the client
 // glides from the drawn place). od_drift_info(): list(VelX, VelY, OffsetX, OffsetY) (offset from loc's centre in
-// tiles) while it drifts or rests, else null.
+// tiles) while it drifts or rests, else null. A step by other code to a tile beside glides on top of the drift (at
+// glide_size); a stop during that glide halts at its end. Movable.od_drift_ended() is called when a drift ends.
 proc/od_drift(atom/movable/Movable, VelX = 0, VelY = 0)
 proc/od_drift_stop(atom/movable/Movable)
 proc/od_drift_info(atom/movable/Movable)

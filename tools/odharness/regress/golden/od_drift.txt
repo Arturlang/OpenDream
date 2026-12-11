@@ -14,3 +14,9 @@ rest, wall beside	25,15 still
 rest 2	25,18.4 loc 25,18
 rest, stepped	26,18 still
 contained	1 0
+ended hook	stop 1 wall 1 contained 1
+step in drift	5.3,38 loc 5,39
+step in drift, 2 ticks	5.5,38.5 loc 5,39
+step in drift, 6 ticks	5.9,39 loc 6,39
+step then stop	10.3,39 loc 10,39 ends 1
+stop in blocked	13,36 still bumps 1 ends 1
