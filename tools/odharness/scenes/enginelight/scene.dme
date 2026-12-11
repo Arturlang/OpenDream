@@ -1,0 +1,4 @@
+// PERF-11 proof scene: /tg/'s lighting plane filled by lighting objects (tg's corner maths in DM, default) or by the
+// engine's light (-D ENGINE: od_set_light, od_light_plane). -D NV: night vision cutoff at the start.
+#include "skin.dmf"
+#include "scene.dm"

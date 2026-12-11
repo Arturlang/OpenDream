@@ -247,3 +247,8 @@
   id: maptext_outline
   kind: source
   path: "/Shaders/maptext_outline.swsl"
+
+- type: shader
+  id: engine_light
+  kind: source
+  path: "/Shaders/engine_light.swsl"

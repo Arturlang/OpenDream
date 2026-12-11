@@ -531,6 +531,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     private void DrawAll(OverlayDrawArgs args, EntityUid eye, Vector2i viewportSize) {
         _currentEye = eye;
+        _engineLightReady = false;
         if (!_xformQuery.TryGetComponent(eye, out var eyeTransform))
             return;
 
@@ -620,6 +621,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var eyeBox = EyeViewBox(viewAABB, mapControlId);
         var tiles = CalculateTileVisibility(gridUid, grid, eyeTile, seeVis, eyeBox, fillEmpty: _otherGrids.Count > 0);
         CountEdgeGap(eyeTile, eyeBox);
+        if (mapControlId == null)
+            UpdateEngineLight(gridUid, grid, eyeTile, eyeCoords.MapId);
         SplitMark(1);
 
         CollectVisibleSprites(tiles, gridUid, grid, eyeTile, seeVis, sight, viewAABB, lookupBox, mapControlId);
@@ -2053,6 +2056,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     private void ProcessSprites(DrawingHandleWorld handle, Vector2i viewportSize, Box2 worldAABB) {
         ProcessSprites(handle, viewportSize, worldAABB, Planes);
+        AddEngineLightSprite(Planes, viewportSize);
     }
 
     private void ProcessSprites(DrawingHandleWorld handle, Vector2i viewportSize, Box2 worldAABB, Dictionary<int, DreamPlane> planes) {

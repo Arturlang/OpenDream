@@ -1,0 +1,27 @@
+// PERF-11: the engine's light in /tg/'s look. TEXTURE holds the light at tile corners, negTex the light taken away
+// (rows from the north, one texel a corner). Each pixel of a tile is the bilinear mix of its 4 corners at px / 31, as
+// tg's lighting_object.dmi; clamped to 0..1 at the end, opaque.
+light_mode unshaded;
+blend_mode none;
+
+uniform sampler2D negTex;
+uniform highp vec2 tiles; // the quad's size in tiles
+uniform highp float iconSize;
+
+highp vec3 corner(highp vec2 c, highp vec2 corners) {
+    highp vec2 uv = (c + 0.5) / corners;
+    return zTexture(uv).rgb - texture(negTex, uv).rgb;
+}
+
+void fragment() {
+    highp vec2 t = UV * tiles;
+    highp vec2 cell = min(floor(t), tiles - 1.0);
+    highp vec2 w = min(floor((t - cell) * iconSize), iconSize - 1.0) / (iconSize - 1.0);
+    highp vec2 corners = tiles + 1.0;
+    highp vec3 nw = corner(cell, corners);
+    highp vec3 ne = corner(cell + vec2(1.0, 0.0), corners);
+    highp vec3 sw = corner(cell + vec2(0.0, 1.0), corners);
+    highp vec3 se = corner(cell + vec2(1.0, 1.0), corners);
+    highp vec3 c = mix(mix(nw, ne, w.x), mix(sw, se, w.x), w.y);
+    COLOR = vec4(clamp(c, 0.0, 1.0), 1.0);
+}

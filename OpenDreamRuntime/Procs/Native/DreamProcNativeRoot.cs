@@ -3086,6 +3086,40 @@ internal static class DreamProcNativeRoot {
         return new(bundle.MapManager.KeyStepDir(movable, dir, false));
     }
 
+    /// <summary>PERF-11 (engine lighting, _Standard.dm): the atom's engine light. Range 0 or power 0 removes it.</summary>
+    [DreamProc("od_set_light")]
+    [DreamProcParameter("Atom", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("Range", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("Power", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("Color", Type = DreamValueTypeFlag.String)]
+    [DreamProcParameter("Height", Type = DreamValueTypeFlag.Float, DefaultValue = 1)]
+    public static DreamValue NativeProc_od_set_light(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "Atom").TryGetValueAsDreamObject<DreamObjectAtom>(out var atom) || atom is DreamObjectArea)
+            return DreamValue.Null;
+
+        bundle.GetArgument(1, "Range").TryGetValueAsFloat(out var range);
+        bundle.GetArgument(2, "Power").TryGetValueAsFloat(out var power);
+        var color = Color.White;
+        if (bundle.GetArgument(3, "Color").TryGetValueAsString(out var colorText))
+            ColorHelpers.TryParseColor(colorText, out color);
+        if (!bundle.GetArgument(4, "Height").TryGetValueAsFloat(out var height))
+            height = 1f;
+
+        IoCManager.Resolve<IEntityManager>().System<ServerEngineLightSystem>().SetLight(atom, range, power, color, height);
+        return DreamValue.Null;
+    }
+
+    /// <summary>PERF-11: the plane and layer clients draw the engine's light on; a null Plane turns it off</summary>
+    [DreamProc("od_light_plane")]
+    [DreamProcParameter("Plane", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("Layer", Type = DreamValueTypeFlag.Float)]
+    public static DreamValue NativeProc_od_light_plane(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        int? plane = bundle.GetArgument(0, "Plane").TryGetValueAsInteger(out var p) ? p : null;
+        bundle.GetArgument(1, "Layer").TryGetValueAsFloat(out var layer);
+        IoCManager.Resolve<IEntityManager>().System<ServerEngineLightSystem>().SetPlane(plane, layer);
+        return DreamValue.Null;
+    }
+
     /// <summary>SHUTTLE-10 (OdGrid.dm): locate(X, Y, Z) as the turf at that place in the world</summary>
     [DreamProc("locate_world")]
     [DreamProcParameter("X", Type = DreamValueTypeFlag.Float)]
