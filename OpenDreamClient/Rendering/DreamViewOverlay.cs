@@ -1934,15 +1934,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
     public void DrawSmoothed(DrawingHandleWorld handle, Texture frame, IRenderTexture smoothed) {
         SmoothPasses++;
         GpuTag("smooth");
-        handle.RenderInRenderTarget(smoothed, () => {
-            // A blend_mode none copy: alpha-blending here would multiply RGB by
-            // alpha a second time and darken the result. The shader also bleeds
-            // edge colors into transparent texels so the bilinear sampling below
-            // doesn't interpolate soft edges toward black and outline the icon.
-            handle.UseShader(_edgeBleedInstance);
-            handle.SetTransform(CreateRenderTargetFlipMatrix(smoothed.Size, Vector2.Zero));
-            handle.DrawTextureRect(frame, new Box2(Vector2.Zero, frame.Size));
-        }, Color.Black.WithAlpha(0));
+        // A blend_mode none copy: alpha-blending here would multiply RGB by
+        // alpha a second time and darken the result. The shader also bleeds
+        // edge colors into transparent texels so the bilinear sampling below
+        // doesn't interpolate soft edges toward black and outline the icon.
+        BlitInto(handle, smoothed, _edgeBleedInstance, CreateRenderTargetFlipMatrix(smoothed.Size, Vector2.Zero), frame,
+            new Box2(Vector2.Zero, frame.Size), Color.Black.WithAlpha(0));
         GpuTag(null);
     }
 
@@ -1955,11 +1952,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// </summary>
     public Texture SmoothParticleFrame(DrawingHandleWorld handle, Texture frame) {
         var smoothed = _renderTargetPool.RentFiltered(frame.Size);
-        handle.RenderInRenderTarget(smoothed, () => {
-            handle.UseShader(_clearBlackInstance);
-            handle.SetTransform(CreateRenderTargetFlipMatrix(smoothed.Size, Vector2.Zero));
-            handle.DrawTextureRect(frame, new Box2(Vector2.Zero, frame.Size));
-        }, Color.Black.WithAlpha(0));
+        BlitInto(handle, smoothed, _clearBlackInstance, CreateRenderTargetFlipMatrix(smoothed.Size, Vector2.Zero), frame,
+            new Box2(Vector2.Zero, frame.Size), Color.Black.WithAlpha(0));
         _renderTargetPool.ReturnAtEndOfFrame(smoothed);
         return smoothed.Texture;
     }
@@ -2072,6 +2066,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     private void ProcessSprites(DrawingHandleWorld handle, Vector2i viewportSize, Box2 worldAABB, Dictionary<int, DreamPlane> planes) {
         using var _ = _prof.Group("process sprites / draw render targets");
+        // A kept set (PERF-16 part 4); a stack: a render target's draw can process the sprites of another view
         HashSet<string>? clearedRenderTargets = null;
         _renderTargetPlanes.Clear();
 
@@ -2119,7 +2114,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     _renderTargetPlanes[sprite.RenderTarget] = plane;
                 } else { //if not a plane master, draw the sprite to the render target
                     //note we don't draw this to the mouse-map because that's handled when the RenderTarget is used as a source later
-                    clearedRenderTargets ??= new();
+                    clearedRenderTargets ??= _clearedTargetSets.Count > 0 ? _clearedTargetSets.Pop() : new();
                     NoteTargetContent(sprite);
                     DrawOnRenderTarget(handle, tmpRenderTarget, sprite, clearedRenderTargets.Add(sprite.RenderTarget));
                 }
@@ -2136,7 +2131,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 plane.Sprites.Add(sprite);
             }
         }
+
+        if (clearedRenderTargets != null) {
+            clearedRenderTargets.Clear();
+            _clearedTargetSets.Push(clearedRenderTargets);
+        }
     }
+
+    private readonly Stack<HashSet<string>> _clearedTargetSets = new();
 
     /// <summary>
     /// The size of a sprite's render target: its icon, made bigger to hold the icon under its transform. TGMC's
@@ -2171,10 +2173,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var toView = sprite.GridToView;
         sprite.GridToView = null;
         var scale = BeginNative();
-        handle.RenderInRenderTarget(renderTarget, () => {
-            //draw the sprite centered on the RenderTarget
-            DrawIcon(handle, renderTarget.Size, sprite, -sprite.Position + margin);
-        }, clearTarget ? new Color() : null);
+        _onTargetHandle = handle;
+        _onTargetTarget = renderTarget;
+        _onTargetSprite = sprite;
+        _onTargetOffset = -sprite.Position + margin;
+        handle.RenderInRenderTarget(renderTarget, _onTargetAction ??= DrawOnTarget, clearTarget ? new Color() : null);
         _drawScale = scale;
         sprite.GridToView = toView;
         NoteRenderTargetFilled(sprite.RenderTarget!, renderTarget);
@@ -4018,21 +4021,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
         KeepTogetherDraws++;
         GpuTag("kt");
         var drawScale = BeginNative();
-        handle.RenderInRenderTarget(tempTexture, () => {
-            foreach (RendererMetaData ktItem in ktItems) {
-                // A member that shows a render target (Goonstation's ambient light in a keep-together holder)
-                if (ktItem.HasRenderSource && ktItem != iconMetaData) {
-                    if (!RenderSourceLookup.TryGetValue(ktItem.RenderSource!, out var source))
-                        continue;
-
-                    NoteRenderSourceRead(ktItem.RenderSource!);
-                    ktItem.TextureOverride = source.Texture;
-                }
-
-                //draw relative to the main icon, which sits ktOffset tiles into the KT render target
-                DrawIcon(handle, tempTexture.Size, ktItem, -iconMetaData.Position + ktOffset);
-            }
-        }, Color.Black.WithAlpha(0));
+        _ktHandle = handle;
+        _ktTarget = tempTexture;
+        _ktMain = iconMetaData;
+        _ktItems = ktItems;
+        _ktOffset = ktOffset;
+        handle.RenderInRenderTarget(tempTexture, _ktAction ??= DrawKeepTogetherItems, Color.Black.WithAlpha(0));
         _drawScale = drawScale;
         RendererMetaData.ReturnGroup(ktItems);
         _keepTogetherDepth--;
@@ -4041,13 +4035,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
         //but keep the handle to the final KT group's render target so we don't override it later in the render cycle
         IRenderTexture ktTexture = _renderTargetPool.Rent(tempTexture.Size);
         GpuTag("kt");
-        handle.RenderInRenderTarget(ktTexture, () => {
-            // A blend_mode none copy: alpha blending would multiply the already-
-            // premultiplied group content by its alpha a second time.
-            handle.UseShader(_edgeBleedInstance);
-            handle.SetTransform(CreateRenderTargetFlipMatrix(tempTexture.Size, Vector2.Zero));
-            handle.DrawTextureRect(tempTexture.Texture, new Box2(Vector2.Zero, tempTexture.Size));
-        }, Color.Black.WithAlpha(0));
+        // A blend_mode none copy: alpha blending would multiply the already-
+        // premultiplied group content by its alpha a second time.
+        BlitInto(handle, ktTexture, _edgeBleedInstance, CreateRenderTargetFlipMatrix(tempTexture.Size, Vector2.Zero),
+            tempTexture.Texture, new Box2(Vector2.Zero, tempTexture.Size), Color.Black.WithAlpha(0));
         GpuTag(null);
 
         _renderTargetPool.ReturnAtEndOfFrame(tempTexture);

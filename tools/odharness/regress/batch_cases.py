@@ -371,11 +371,13 @@ def run_idlebrowser(case, golden, odh, Probe, ProbeError):
 
 # PERF-16 part 4: bytes the main thread may allocate a frame in each part of the map draw (probe mapsplit
 # alloc_bytes, per frame drawn or held). Before the cuts: busycrowd walking tiles 13681, entities 35000 (an animated
-# look each frame for each blinking eyelid, its values the same for 20 s).
+# look each frame for each blinking eyelid, its values the same for 20 s), sprites 10584 and planes 4360 (a closure
+# and a delegate for each render target pass and each plane).
 GARBAGE_LIMITS = {
-    "busycrowd walk": {"tiles": 2000, "entities": 5000},
-    # Translucent humans: a shader copy for each group drawn (99391 bytes a frame in planes before)
-    "busycrowd tint": {"planes": 20000},
+    "busycrowd walk": {"tiles": 2000, "entities": 5000, "sprites": 2000, "planes": 2000},
+    # Translucent humans: a shader copy for each group drawn (99391 bytes a frame in planes before; 12139 with
+    # the shader copies kept, before the closures went)
+    "busycrowd tint": {"planes": 2000},
 }
 
 
