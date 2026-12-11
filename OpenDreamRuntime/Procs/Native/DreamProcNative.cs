@@ -93,6 +93,7 @@ internal static class DreamProcNative {
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_light_hide);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_light_force);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_sight_rays);
+        objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_sight_picture_choice);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_light_zopen);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_light_zlink);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_light_cone);

@@ -85,3 +85,9 @@
 	set hidden = TRUE
 	od_sight_rays(on)
 	note("sightrays [on]")
+
+// Each player picks their picture's rule (od_sight_picture_choice): the entry is then a real pick
+/client/verb/sightchoice(on as num)
+	set hidden = TRUE
+	od_sight_picture_choice(on)
+	note("sightchoice [on]")

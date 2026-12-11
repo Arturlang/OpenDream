@@ -177,7 +177,7 @@ internal partial class DreamViewOverlay {
         // Another grid came or went: the places with no tile of the eye's grid change. Other grids move.
         if (fillEmpty != _tileInfoFilled || fillEmpty)
             _tileInfoDirty = true;
-        var raysNow = _configManager.GetCVar(OpenDreamCVars.SightRays);
+        var raysNow = SightRaysOn;
         if (raysNow != _tileInfoRays) {
             _tileInfoRays = raysNow;
             _tileInfoDirty = true;
@@ -253,7 +253,7 @@ internal partial class DreamViewOverlay {
             }
         }
 
-        var rays = _configManager.GetCVar(OpenDreamCVars.SightRays);
+        var rays = SightRaysOn;
         // Other grids on the map: places with no tile of this grid are clear; other grids' walls are lines (RaySight)
         if (fillEmpty) {
             for (var x = 0; x < width; x++) {

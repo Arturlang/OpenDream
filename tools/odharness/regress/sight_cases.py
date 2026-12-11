@@ -306,6 +306,101 @@ def run_sightwobble(case, golden, odh, Probe, ProbeError, cvars=()):
     return fails, total
 
 
+def drawn_of(p, srv):
+    """The turfs a client draws of those in range() less the covered ones"""
+    return client_tiles(p) & (srv["range"] - srv.get("covered", set()))
+
+
+def picture_check(p, case, label, want, srv, timeout=4.0):
+    """The client draws exactly want (of range() less covered); waits for it to settle"""
+    end = time.time() + timeout
+    while True:
+        drawn = drawn_of(p, srv)
+        if drawn == want or time.time() > end:
+            break
+        time.sleep(0.3)
+    if drawn == want:
+        return []
+    return [f"{case}: {label}: draws {len(drawn - want)} turfs too many {sorted(drawn - want)[:6]}, "
+            f"{len(want - drawn)} too few {sorted(want - drawn)[:6]}"]
+
+
+def run_sightpicture(case, golden, odh, Probe, ProbeError):
+    """Each player's own picture rule (od_sight_picture_choice), two clients on one server, eyes at one place: player A
+    picks BYOND's picture, player B the SS14 one. With picks allowed each client draws by its own pick whatever the
+    server's rule, and the server's view() is the same for both mobs and follows the server's rule only. Picks taken
+    back: both draw the server's rule."""
+    pa, pb = Probe("odprobe", timeout=10), Probe("odprobeB", timeout=10)
+    odh("scene", "shuttlesight", 624, 647, "--od-only", "--wait", 0, "--cvar", pa.cvar)
+    fails = []
+    try:
+        pa.wait_ready()
+        odh("od-client", ".", "--scene", "--second", "--username", "Player2", "--no-wait", "--cvar", pb.cvar)
+        pb.wait_ready()
+        pa.set_cvar("opendream.sight_picture", "false")
+        pb.set_cvar("opendream.sight_picture", "true")
+        pa.command("choice 1")
+        differs = 0
+        # Still ships: a moving hull changes view() between the looks (agreement in motion: shuttlesight, raysight)
+        for a in (0, 90, 180, 33):
+            for eye, put, pose in (("station 15,24", "put 15 24 1", f"pose 21 21 {a}"),
+                                   ("station 14,20", "put 14 20 1", f"pose 19 20 {a}"),
+                                   ("on board", "put 21 20 2", f"pose 19 20 {a}")):
+                for motion in ("motion 0 0 0",):
+                    label = f"{eye}, {a} deg"
+                    pa.command("motion 0 0 0")
+                    pa.command(pose)
+                    pa.command(put)
+                    pb.command(put)
+                    pa.command(motion)
+                    time.sleep(0.5)
+                    sets = {}
+                    for rule in (0, 1):
+                        pa.command(f"rays {rule}")
+                        time.sleep(0.4)
+                        sa, sb = server_tiles(pa), server_tiles(pb)
+                        if not sa or not sb:
+                            fails.append(f"{case}: {label}: no answer from the server")
+                            continue
+                        if sa["view"] != sb["view"]:
+                            fails.append(f"{case}: {label}, server rule {rule}: view() differs between the two mobs")
+                        sets[rule] = sa
+                    if len(sets) < 2:
+                        continue
+                    byond, rays = sets[0]["view"], sets[1]["view"]
+                    differs += byond != rays
+                    for rule in (0, 1):
+                        pa.command(f"rays {rule}")
+                        time.sleep(0.4)
+                        fails += picture_check(pa, case, f"{label}, server rule {rule}, A (BYOND pick)", byond, sets[0])
+                        fails += picture_check(pb, case, f"{label}, server rule {rule}, B (SS14 pick)", rays, sets[1])
+                    print(f"  {case}: {label}: BYOND view {len(byond)}, rays view {len(rays)}, differ {len(byond ^ rays)}")
+        if not differs:
+            fails.append(f"{case}: BYOND's and the SS14 rule gave the same turfs in every state: the check proves nothing")
+        # Picks taken back: both pictures follow the server's rule
+        pa.command("choice 0")
+        pa.command("pose 21 21 0")
+        pa.command("put 15 24 1")
+        pb.command("put 15 24 1")
+        for rule in (0, 1):
+            pa.command(f"rays {rule}")
+            time.sleep(0.4)
+            srv = server_tiles(pa)
+            if srv:
+                fails += picture_check(pa, case, f"no picks, server rule {rule}, A", srv["view"], srv)
+                fails += picture_check(pb, case, f"no picks, server rule {rule}, B", srv["view"], srv)
+        pa.command("rays 0")
+        pa.command("motion 0 0 0")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            odh("stop", "od-client2")
+        except RuntimeError:
+            pass
+    return fails
+
+
 def run_shuttlesight(case, golden, odh, Probe, ProbeError):
     p = Probe("odprobe", timeout=10)
     odh("scene", "shuttlesight", 624, 647, "--od-only", "--wait", 0, "--cvar", p.cvar)

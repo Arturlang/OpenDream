@@ -122,6 +122,11 @@ var/list/targets = list()
 	walker = src
 	loc = locate(21, 20, ship.ship_z)
 
+// Each player may pick the rule their own picture is drawn by (1), or all follow the server's rule (0)
+/mob/verb/choice(on as num)
+	od_sight_picture_choice(on)
+	world.log << "choice [on]"
+
 /mob/verb/put(x as num, y as num, z as num)
 	loc = locate(x, y, z)
 	world.log << "put [src.x] [src.y] [src.z]"

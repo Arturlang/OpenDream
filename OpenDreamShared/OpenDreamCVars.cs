@@ -212,6 +212,17 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.sight_rays", false, CVar.SERVER | CVar.REPLICATED);
 
     /// <summary>
+    /// The server lets each player pick the rule their own picture is drawn by (menu OpenDream > SS14 vision); the
+    /// server's sight answers keep <see cref="SightRays"/>. Off: every picture follows the server's rule.
+    /// </summary>
+    public static readonly CVarDef<bool> SightPictureChoice =
+        CVarDef.Create("opendream.sight_picture_choice", false, CVar.SERVER | CVar.REPLICATED);
+
+    /// <summary>This player's picture by the SS14 vision rule, when the server lets players pick (saved)</summary>
+    public static readonly CVarDef<bool> SightPicture =
+        CVarDef.Create("opendream.sight_picture", false, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
     /// PERF-11 C: how this client draws the engine's static light (menu OpenDream > Light look): 0 tg's look (corner
     /// sums, tg's lighting objects' gradients; the default), 1 the SS14 look (each light per pixel, soft shadows of every
     /// grid's walls). The same sources either way; the server's light level is the same.

@@ -250,7 +250,8 @@ public sealed class OpenDreamMenu {
     /// <summary>The engine lighting choice (PERF-11): off by default; fixed on while the server forces it</summary>
     public const string EngineLightId = "opendream_enginelight";
 
-    /// <summary>The SS14 vision mode (PERF-11 B): the server's rule, shown, always disabled</summary>
+    /// <summary>The SS14 vision mode: this player's picture rule when the server lets players pick, else the server's
+    /// rule shown, disabled</summary>
     public const string SightRaysId = "opendream_sightrays";
 
     private void Register() {
@@ -263,9 +264,16 @@ public sealed class OpenDreamMenu {
         AddToggle("opendream_smoothrotate", "Smooth rotations", OpenDreamCVars.SmoothRotate);
         AddToggle(EngineLightId, "Engine lighting", OpenDreamCVars.EngineLightClient);
         _cfg.OnValueChanged(OpenDreamCVars.EngineLightForced, _ => SyncMarks());
-        // PERF-11 B: the server chooses the sight rule for all (od_sight_rays): shown checked or not, never a pick
-        AddToggle(SightRaysId, "SS14 vision", () => _cfg.GetCVar(OpenDreamCVars.SightRays), _ => SyncMarks());
+        // The rule this player's picture is drawn by: a pick only when the server lets players pick
+        // (od_sight_picture_choice), else the server's rule shown, disabled
+        AddToggle(SightRaysId, "SS14 vision", () => OpenDreamClient.Rendering.DreamViewOverlay.PictureRays(_cfg), on => {
+            if (_cfg.GetCVar(OpenDreamCVars.SightPictureChoice))
+                _cfg.SetCVar(OpenDreamCVars.SightPicture, on);
+            SyncMarks();
+        });
         _cfg.OnValueChanged(OpenDreamCVars.SightRays, _ => SyncMarks());
+        _cfg.OnValueChanged(OpenDreamCVars.SightPictureChoice, _ => SyncMarks());
+        _cfg.OnValueChanged(OpenDreamCVars.SightPicture, _ => SyncMarks());
         // PERF-11 C: how this client draws the engine's static light (saved)
         AddChoice("opendream_lightlook", "Light look", OpenDreamCVars.LightLook, TopId,
             ("opendream_lightlook_tg", "tg", 0), ("opendream_lightlook_ss14", "SS14", 1));
@@ -464,9 +472,12 @@ public sealed class OpenDreamMenu {
                     }
                 }
 
-                if (entry.Id == SightRaysId && !element.MenuElementDescriptor.IsDisabled.Value) {
-                    element.MenuElementDescriptor.IsDisabled = new DMFPropertyBool(true);
-                    changed.Add(menu);
+                if (entry.Id == SightRaysId) {
+                    var fixedRule = !_cfg.GetCVar(OpenDreamCVars.SightPictureChoice);
+                    if (element.MenuElementDescriptor.IsDisabled.Value != fixedRule) {
+                        element.MenuElementDescriptor.IsDisabled = new DMFPropertyBool(fixedRule);
+                        changed.Add(menu);
+                    }
                 }
 
                 if (element.MenuElementDescriptor.IsChecked.Value == value)

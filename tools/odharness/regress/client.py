@@ -8522,6 +8522,18 @@ def run_odmenu(case, golden):
             fails.append(f"{case}: SS14 vision changed by a press: {rays_entry()}")
         verb("sightrays", "sightrays 0", 0)
         wait_for(lambda: rays_entry() == ["(off) SS14 vision"], f"server rays off: entry {rays_entry()}")
+        # The server lets players pick (od_sight_picture_choice): a press sets this player's picture rule (saved); the
+        # server's rule stays; taken back: the entry shows the server's rule again, disabled
+        verb("sightchoice", "sightchoice 1", 1)
+        wait_for(lambda: rays_entry() == ["SS14 vision"], f"picks allowed: entry {rays_entry()}, want unchecked and on")
+        p.send("menupress", "opendream_sightrays")
+        if wait_for(lambda: rays_entry() == ["SS14 vision ☑"], f"SS14 vision not checked by a press: {rays_entry()}") \
+                and p.get_cvar("opendream.sight_picture") not in ("true", "True", True):
+            fails.append(f"{case}: SS14 vision pressed, cvar {p.get_cvar('opendream.sight_picture')!r}")
+        if p.get_cvar("opendream.sight_rays") not in ("false", "False", False):
+            fails.append(f"{case}: a player's pick changed the server's rule: {p.get_cvar('opendream.sight_rays')!r}")
+        verb("sightchoice", "sightchoice 0", 0)
+        wait_for(lambda: rays_entry() == ["(off) SS14 vision"], f"picks taken back: entry {rays_entry()}, want the server's")
         # On for the restart below: the pick is saved
         p.send("menupress", "opendream_enginelight")
         wait_for(lambda: light_entry() == ["Engine lighting ☑"], "Engine lighting not checked again")
@@ -8938,6 +8950,7 @@ CASES["mapgarbage"] = lambda case, golden: batch_cases.run_mapgarbage(case, gold
 import sight_cases  # noqa: E402
 CASES["shuttlesight"] = lambda case, golden: sight_cases.run_shuttlesight(case, golden, odh, Probe, ProbeError)
 CASES["raysight"] = lambda case, golden: sight_cases.run_raysight(case, golden, odh, Probe, ProbeError)
+CASES["sightpicture"] = lambda case, golden: sight_cases.run_sightpicture(case, golden, odh, Probe, ProbeError)
 CASES["sightwobble"] = lambda case, golden: sight_cases.run_sightwobble(
     case, golden, odh, Probe, ProbeError, tuple(c for c in os.environ.get("ODH_SIGHT_CVARS", "").split() if c))[0]
 import lines_cases  # noqa: E402
