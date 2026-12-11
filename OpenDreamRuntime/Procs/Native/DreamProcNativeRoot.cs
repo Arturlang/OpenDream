@@ -3185,6 +3185,30 @@ internal static class DreamProcNativeRoot {
         return DreamValue.Null;
     }
 
+    /// <summary>PERF-11 multi-z: light passes through Turf to the level below and from it (tg's transparent turf)</summary>
+    [DreamProc("od_light_zopen")]
+    [DreamProcParameter("Turf", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("Open", Type = DreamValueTypeFlag.Float, DefaultValue = 1)]
+    public static DreamValue NativeProc_od_light_zopen(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "Turf").TryGetValueAsDreamObject<DreamObjectTurf>(out var turf))
+            return DreamValue.Null;
+
+        IoCManager.Resolve<IEntityManager>().System<ServerEngineLightSystem>().SetZOpen(turf, bundle.GetArgument(1, "Open").IsTruthy());
+        return DreamValue.Null;
+    }
+
+    /// <summary>PERF-11 multi-z: level Z has level Z - 1 below it for light (tg's multiz_levels)</summary>
+    [DreamProc("od_light_zlink")]
+    [DreamProcParameter("Z", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("Down", Type = DreamValueTypeFlag.Float, DefaultValue = 1)]
+    public static DreamValue NativeProc_od_light_zlink(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "Z").TryGetValueAsInteger(out var z))
+            return DreamValue.Null;
+
+        IoCManager.Resolve<IEntityManager>().System<ServerEngineLightSystem>().SetZLink(z, bundle.GetArgument(1, "Down").IsTruthy());
+        return DreamValue.Null;
+    }
+
     /// <summary>PERF-11: the plane and layer clients draw the engine's light on; a null Plane turns it off</summary>
     [DreamProc("od_light_plane")]
     [DreamProcParameter("Plane", Type = DreamValueTypeFlag.Float)]

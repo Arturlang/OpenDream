@@ -35,11 +35,25 @@ public sealed partial class DreamLightMaskComponent : Component {
     /// <summary>The mask was set by od_light_tile (else every tile is lit)</summary>
     [ViewVariables, AutoNetworkedField] public bool HasMask;
 
+    /// <summary>Multi-z: the level has a level below it (z - 1) that light passes to through open turfs (od_light_zlink)</summary>
+    [ViewVariables, AutoNetworkedField] public bool LinkedDown;
+
+    /// <summary>Multi-z: a bit a tile as Bits, the turf is open to the level below (od_light_zopen; /tg/: transparent)</summary>
+    [ViewVariables, AutoNetworkedField] public byte[] OpenBits = Array.Empty<byte>();
+
+    /// <summary>Changes of LinkedDown and OpenBits since start</summary>
+    [ViewVariables, AutoNetworkedField] public int OpenVersion;
+
     /// <summary>The light is drawn on tile (x, y) (DM coordinates)</summary>
-    public bool Lit(int x, int y) {
+    public bool Lit(int x, int y) => Bit(Bits, x, y);
+
+    /// <summary>The turf at (x, y) is open to the level below</summary>
+    public bool Open(int x, int y) => Bit(OpenBits, x, y);
+
+    private bool Bit(byte[] bits, int x, int y) {
         if (x < 1 || y < 1 || x > Width)
             return false;
         var i = (y - 1) * Width + (x - 1);
-        return (i >> 3) < Bits.Length && (Bits[i >> 3] & (1 << (i & 7))) != 0;
+        return (i >> 3) < bits.Length && (bits[i >> 3] & (1 << (i & 7))) != 0;
     }
 }

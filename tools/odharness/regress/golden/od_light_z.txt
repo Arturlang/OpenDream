@@ -1,0 +1,12 @@
+down differ	0
+down level 1 lit	1
+wall below differ	0
+wall below level 1 lit	1
+up differ	0
+up level 1 lit	1
+two down differ	0
+two down level 1 lit	1
+closed differ	0
+closed level 1 lit	1
+unlinked differ	0
+unlinked level 1 lit	0

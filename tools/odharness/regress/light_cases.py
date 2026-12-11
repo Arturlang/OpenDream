@@ -41,10 +41,10 @@ def settled(p, timeout=6.0):
     return last
 
 
-def run_mode(case, odh, Probe, ProbeError, engine, fails):
+def run_mode(case, odh, Probe, ProbeError, engine, fails, extra=(), steps=STEPS):
     p = Probe("odprobe", timeout=10)
     # engine: True (engine sources only), False (lighting objects only), "both" (both, as /tg/ on OD)
-    defines = ["-D", "ENGINE"] if engine is True else ["-D", "BOTH"] if engine == "both" else []
+    defines = (["-D", "ENGINE"] if engine is True else ["-D", "BOTH"] if engine == "both" else []) + list(extra)
     # ENGINELIGHT_DEFINES=NOMASK (comma list): extra defines of the engine run, to see a part fail by hand
     for d in (os.environ.get("ENGINELIGHT_DEFINES", "").split(",") if engine is True else []):
         if d:
@@ -75,7 +75,7 @@ def run_mode(case, odh, Probe, ProbeError, engine, fails):
             time.sleep(0.6)
             shots["unforced"] = settled(p)
             return shots, status
-        for name, verb in STEPS:
+        for name, verb in steps:
             builds = p.send("status").get("light_builds", 0)
             if verb:
                 p.command(verb)
@@ -145,6 +145,27 @@ def run_enginelight(case, golden, odh, Probe, ProbeError):
         print(f"  {case}: {line}")
         if d.max() > MAX_DIFF or (d > 2).mean() > MAX_OFF_SHARE:
             fails.append(f"{case}: {line}")
+
+    # Multi-z (-D ZLEVEL): a lamp on level 2 by three open turfs lights level 1 under them (tg's multiz light)
+    plain_only = (("plain", None),)
+    dmz, _ = run_mode(case, odh, Probe, ProbeError, False, fails, ("-D", "ZLEVEL"), plain_only)
+    engz, _ = run_mode(case, odh, Probe, ProbeError, True, fails, ("-D", "ZLEVEL"), plain_only)
+    a, b, flat = dmz.get("plain"), engz.get("plain"), dm.get("plain")
+    if a is None or b is None or flat is None or a.shape != b.shape or a.shape != flat.shape:
+        fails.append(f"{case}: zlevel: no frame to compare")
+    else:
+        Image.fromarray(a.astype(np.uint8)).save(OUT / "dm_zlevel.png")
+        Image.fromarray(b.astype(np.uint8)).save(OUT / "engine_zlevel.png")
+        d = np.abs(a - b).max(axis=2)
+        from_above = int((np.abs(a - flat).max(axis=2) > 2).sum())
+        line = (f"zlevel: max {int(d.max())}, over 2: {(d > 2).mean() * 100:.3f}% ({int((d > 2).sum())} px); "
+                f"lighting objects lit from level 2: {from_above} px")
+        lines.append(line)
+        print(f"  {case}: {line}")
+        if d.max() > MAX_DIFF or (d > 2).mean() > MAX_OFF_SHARE:
+            fails.append(f"{case}: engine light across levels differs from lighting objects: {line}")
+        if from_above < 500:
+            fails.append(f"{case}: zlevel: the scene's level 2 lamp lights nothing below: {line}")
     (OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
     return fails
 

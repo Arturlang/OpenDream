@@ -24,8 +24,9 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>Layers drawn in the last frame (test probe)</summary>
     public static int EngineLightLayers;
 
+    /// <summary>A source in a layer's tiles. Dz: the layer's level less the source's (multi-z; 0 the same level)</summary>
     private readonly record struct LightInput(Vector2i Tile, float Range, float Power, Color Color, float Height,
-        Vector2 Offset, float Angle, float DirAngle);
+        Vector2 Offset, float Angle, float DirAngle, int Dz = 0);
 
     /// <summary>The light of one grid</summary>
     private sealed class LightLayer {
@@ -45,7 +46,9 @@ internal sealed partial class DreamViewOverlay {
         /// <summary>Each source's corners alone (the light of a source that did not change is not worked out again)</summary>
         public readonly Dictionary<LightInput, SourceLight> SourceCache = new();
         public Box2i FieldBox, TileBox, LastFieldBox, LastTileBox;
-        public int Plane, Rank;
+        public int Plane, Rank, Z;
+        /// <summary>Multi-z: the open turfs and links of the levels round it (their versions), when they were last used</summary>
+        public int OpenKey, LastOpenKey;
         public Matrix3x2 ToView = Matrix3x2.Identity;
         public bool Ready, UsedThisFrame;
     }
@@ -121,7 +124,6 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     private void UpdateEngineLight(EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, MapId mapId, Box2 lookupBox) {
         _lightLookupBox = lookupBox.Enlarged(LightLookupMargin);
-        _lightCandidatesMap = MapId.Nullspace;
         if ((!EngineLightOn && !DynamicLightOn) || _tileInfo == null) {
             _lightVisLevels.Clear();
             _dynamicLights.Clear();
@@ -129,6 +131,13 @@ internal sealed partial class DreamViewOverlay {
         }
 
         _lightWatch.Restart();
+        _lightLevels.Clear();
+        foreach (var list in _lightCandidatesByMap.Values) {
+            list.Clear();
+            _lightCandidateLists.Push(list);
+        }
+
+        _lightCandidatesByMap.Clear();
         _currentLightEyeGrid = gridUid;
         _currentLightEyeMap = mapId;
         foreach (var layer in _lightLayers.Values)
@@ -295,7 +304,22 @@ internal sealed partial class DreamViewOverlay {
                 light.Angle, light.DirAngle));
         }
 
-        layer.Sources.Sort(static (a, b) => a.Tile.X != b.Tile.X ? a.Tile.X.CompareTo(b.Tile.X) : a.Tile.Y != b.Tile.Y ? a.Tile.Y.CompareTo(b.Tile.Y) : a.Power.CompareTo(b.Power));
+        // Multi-z: a level's light takes the sources of the linked levels above and below (tg's multiz sheet)
+        layer.Z = z;
+        layer.OpenKey = 0;
+        if (_levelSystem.TryGetGrid(z, out var levelOfZ) && levelOfZ == gridUid && !_levelSystem.IsHosted(gridUid)) {
+            for (var above = z + 1; above <= z + MaxLightLevels && LightLinkedDown(above); above++)
+                AddLevelSources(layer, above, fieldBox, ref maxRange);
+            for (var below = z - 1; below >= z - MaxLightLevels && LightLinkedDown(below + 1); below--)
+                AddLevelSources(layer, below, fieldBox, ref maxRange);
+            for (var lz = z - MaxLightLevels; lz <= z + MaxLightLevels; lz++) {
+                if (LightLevel(lz).Mask is { } levelMask)
+                    layer.OpenKey = HashCode.Combine(layer.OpenKey, lz, levelMask.OpenVersion, levelMask.LinkedDown);
+            }
+        }
+
+        layer.Sources.Sort(static (a, b) => a.Tile.X != b.Tile.X ? a.Tile.X.CompareTo(b.Tile.X) : a.Tile.Y != b.Tile.Y ? a.Tile.Y.CompareTo(b.Tile.Y) :
+            a.Dz != b.Dz ? a.Dz.CompareTo(b.Dz) : a.Power.CompareTo(b.Power));
 
         // Opacity of the tiles a source can see: the field and the reach round it. A tile of this grid keeps its own
         // and takes a wall of a grid drawn over it (a ship over the host); a place with no tile of this grid takes the
@@ -345,7 +369,10 @@ internal sealed partial class DreamViewOverlay {
         layer.Plane = mask is { HasPlane: true } ? mask.Plane : _configManager.GetCVar(OpenDreamCVars.EngineLightPlane);
         var maskVersion = layer.UseMask ? mask!.Version : -1;
 
-        var same = !tilesChanged && fieldBox == layer.LastFieldBox && layer.Pos != null && SameSources(layer) &&
+        // Multi-z sources see their own level's tiles: after any opacity change or a change of open turfs, they are
+        // checked again
+        var levelsChanged = layer.OpenKey != layer.LastOpenKey || (scan && HasLevelSources(layer));
+        var same = !tilesChanged && !levelsChanged && fieldBox == layer.LastFieldBox && layer.Pos != null && SameSources(layer) &&
                    maskVersion == layer.LastMaskVersion && layer.Plane == layer.Sprite.Plane;
         if (!same) {
             var fw = fieldBox.Width;
@@ -359,7 +386,8 @@ internal sealed partial class DreamViewOverlay {
                 }
             }
 
-            BuildLightField(layer, w, h, tilesChanged);
+            BuildLightField(layer, w, h, tilesChanged, levelsChanged);
+            layer.LastOpenKey = layer.OpenKey;
             layer.LastFieldBox = fieldBox;
             layer.LastTileBox = tileBox;
             layer.LastSources.Clear();
@@ -386,28 +414,95 @@ internal sealed partial class DreamViewOverlay {
     private const float LightLookupMargin = 12;
 
     private Box2 _lightLookupBox;
-    private MapId _lightCandidatesMap = MapId.Nullspace;
     private readonly HashSet<Entity<DreamLightComponent>> _lightLookup = new();
-    private readonly List<(DreamLightComponent Light, TransformComponent Xform)> _lightCandidates = new();
+    private readonly Dictionary<MapId, List<(DreamLightComponent Light, TransformComponent Xform)>> _lightCandidatesByMap = new();
+    private readonly Stack<List<(DreamLightComponent Light, TransformComponent Xform)>> _lightCandidateLists = new();
 
     /// <summary>
     /// The lights of a map round the view (a lookup, once a frame a map), not every light the client has. A level seen
     /// below is on another map at the same place.
     /// </summary>
     private List<(DreamLightComponent Light, TransformComponent Xform)> LightCandidates(MapId mapId) {
-        if (mapId == _lightCandidatesMap)
-            return _lightCandidates;
+        if (_lightCandidatesByMap.TryGetValue(mapId, out var candidates))
+            return candidates;
 
-        _lightCandidatesMap = mapId;
-        _lightCandidates.Clear();
+        candidates = _lightCandidateLists.Count > 0 ? _lightCandidateLists.Pop() : new();
+        _lightCandidatesByMap[mapId] = candidates;
         _lightLookup.Clear();
         _lookupSystem.GetEntitiesIntersecting(mapId, _lightLookupBox, _lightLookup, LookupFlags.All);
         foreach (var (uid, light) in _lightLookup) {
             if (_xformQuery.TryGetComponent(uid, out var xform) && xform.MapID == mapId)
-                _lightCandidates.Add((light, xform));
+                candidates.Add((light, xform));
         }
 
-        return _lightCandidates;
+        return candidates;
+    }
+
+    /// <summary>Levels up and down that light is followed through (multi-z)</summary>
+    private const int MaxLightLevels = 4;
+
+    // Multi-z: the level grids of this frame by z (no ships), with their light masks
+    private readonly Dictionary<int, (EntityUid Uid, MapGridComponent? Grid, DreamLightMaskComponent? Mask)> _lightLevels = new();
+    private TgLightField.LevelTileAt? _lightLevelTileAt;
+    private TgLightField.OpenAt? _lightOpenAt;
+    private TgLightField.LinkedDown? _lightLinkedDown;
+
+    private (EntityUid Uid, MapGridComponent? Grid, DreamLightMaskComponent? Mask) LightLevel(int z) {
+        if (_lightLevels.TryGetValue(z, out var level))
+            return level;
+        if (_levelSystem.TryGetGrid(z, out var uid) && !_levelSystem.IsHosted(uid) &&
+            _entityManager.TryGetComponent(uid, out MapGridComponent? grid)) {
+            _entityManager.TryGetComponent(uid, out DreamLightMaskComponent? mask);
+            level = (uid, grid, mask);
+        } else {
+            level = (EntityUid.Invalid, null, null);
+        }
+
+        _lightLevels[z] = level;
+        return level;
+    }
+
+    private bool LightLinkedDown(int z) => LightLevel(z).Mask is { LinkedDown: true };
+
+    private bool LightOpenAt(int x, int y, int z) => LightLevel(z).Mask is { } mask && mask.Open(x, y);
+
+    private byte LightLevelTile(int x, int y, int z) {
+        var level = LightLevel(z);
+        if (level.Grid == null)
+            return 0;
+        EnsureOpaqueMovables();
+        return OwnTileKind(level.Uid, level.Grid, z, new Vector2i(x, y));
+    }
+
+    /// <summary>
+    /// Multi-z: the sources of level sourceZ (its own grid, aligned with the layer's level) that can reach the field,
+    /// into the layer's sources with their Dz
+    /// </summary>
+    private void AddLevelSources(LightLayer layer, int sourceZ, Box2i fieldBox, ref int maxRange) {
+        var level = LightLevel(sourceZ);
+        if (level.Grid == null)
+            return;
+
+        foreach (var (light, xform) in LightCandidates(_xformQuery.GetComponent(level.Uid).MapID)) {
+            if (light.Dynamic || xform.GridUid != level.Uid)
+                continue;
+
+            var parent = xform.ParentUid;
+            var local = parent != level.Uid && _xformQuery.TryGetComponent(parent, out var parentXform)
+                ? parentXform.LocalPosition
+                : xform.LocalPosition;
+            if (_spriteQuery.HasComponent(parent) && _xformQuery.TryGetComponent(parent, out var movableXform))
+                local = LogicalLocal(parent, movableXform);
+            var tile = new Vector2i((int)MathF.Floor(local.X + 0.001f), (int)MathF.Floor(local.Y + 0.001f));
+            var reach = DreamLightComponent.Reach(light.Range, light.Offset);
+            if (tile.X + reach < fieldBox.Left || tile.X - reach > fieldBox.Right ||
+                tile.Y + reach < fieldBox.Bottom || tile.Y - reach > fieldBox.Top)
+                continue;
+
+            maxRange = Math.Max(maxRange, reach);
+            layer.Sources.Add(new LightInput(tile, light.Range, light.Power, light.Color, light.Height, light.Offset,
+                light.Angle, light.DirAngle, layer.Z - sourceZ));
+        }
     }
 
     /// <summary>Counts opacity changes the client saw (a turf, an opaque movable's move or look)</summary>
@@ -512,6 +607,15 @@ internal sealed partial class DreamViewOverlay {
         }
     }
 
+    private static bool HasLevelSources(LightLayer layer) {
+        foreach (var s in layer.Sources) {
+            if (s.Dz != 0)
+                return true;
+        }
+
+        return false;
+    }
+
     private static bool SameSources(LightLayer layer) {
         if (layer.Sources.Count != layer.LastSources.Count)
             return false;
@@ -523,7 +627,7 @@ internal sealed partial class DreamViewOverlay {
         return true;
     }
 
-    private void BuildLightField(LightLayer layer, int w, int h, bool tilesChanged) {
+    private void BuildLightField(LightLayer layer, int w, int h, bool tilesChanged, bool levelsChanged) {
         var start = _lightWatch.Elapsed.TotalMilliseconds;
         var tiles = layer.Tiles;
         var tileBox = layer.TileBox;
@@ -539,13 +643,32 @@ internal sealed partial class DreamViewOverlay {
         // Each source alone, again only when it changed or a tile it can see did; then the sum
         foreach (var cached in layer.SourceCache.Values)
             cached.Used = false;
+        _lightLevelTileAt ??= LightLevelTile;
+        _lightOpenAt ??= LightOpenAt;
+        _lightLinkedDown ??= LightLinkedDown;
         foreach (var s in layer.Sources) {
             var n = DreamLightComponent.Reach(s.Range, s.Offset);
             var side = 2 * n + 1;
+            // Multi-z: the source's own level's tiles, and whether each passes the light to this level (window bit 4)
+            var sourceTileAt = tileAt;
+            var windowAt = tileAt;
+            TgLightField.ReachAt? reachAt = null;
+            var changed = tilesChanged;
+            if (s.Dz != 0) {
+                var sourceZ = layer.Z - s.Dz;
+                var targetZ = layer.Z;
+                sourceTileAt = (x, y) => LightLevelTile(x, y, sourceZ);
+                reachAt = (x, y) => TgLightField.Reaches(x, y, sourceZ, targetZ, _lightLevelTileAt, _lightOpenAt, _lightLinkedDown);
+                var levelTileAt = sourceTileAt;
+                var levelReachAt = reachAt;
+                windowAt = (x, y) => (byte)(levelTileAt(x, y) | (levelReachAt(x, y) ? 4 : 0));
+                changed = levelsChanged;
+            }
+
             if (!layer.SourceCache.TryGetValue(s, out var light)) {
                 light = new SourceLight();
                 layer.SourceCache[s] = light;
-            } else if (!tilesChanged || SameWindow(light.Window, s.Tile, n, tileAt)) {
+            } else if (!changed || SameWindow(light.Window, s.Tile, n, windowAt)) {
                 light.Used = true;
                 AddInto(field, light.Field);
                 continue;
@@ -556,10 +679,10 @@ internal sealed partial class DreamViewOverlay {
                 light.Window = new byte[side * side];
             for (var i = 0; i < side; i++)
                 for (var j = 0; j < side; j++)
-                    light.Window[i * side + j] = tileAt(s.Tile.X - n + i, s.Tile.Y - n + j);
+                    light.Window[i * side + j] = windowAt(s.Tile.X - n + i, s.Tile.Y - n + j);
             light.Field.Reset(s.Tile.X - n, s.Tile.Y - n, side, side);
-            light.Field.AddSource(s.Tile.X, s.Tile.Y, s.Range, s.Power, s.Color.R, s.Color.G, s.Color.B, tileAt,
-                s.Height, s.Offset.X, s.Offset.Y, s.Angle, s.DirAngle);
+            light.Field.AddSource(s.Tile.X, s.Tile.Y, s.Range, s.Power, s.Color.R, s.Color.G, s.Color.B, sourceTileAt,
+                s.Height, s.Offset.X, s.Offset.Y, s.Angle, s.DirAngle, s.Dz, reachAt);
             LightSourceBuilds++;
             AddInto(field, light.Field);
         }
