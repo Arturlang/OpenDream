@@ -3093,6 +3093,11 @@ internal static class DreamProcNativeRoot {
     [DreamProcParameter("Power", Type = DreamValueTypeFlag.Float)]
     [DreamProcParameter("Color", Type = DreamValueTypeFlag.String)]
     [DreamProcParameter("Height", Type = DreamValueTypeFlag.Float, DefaultValue = 1)]
+    [DreamProcParameter("Angle", Type = DreamValueTypeFlag.Float, DefaultValue = 360)]
+    [DreamProcParameter("Dir", Type = DreamValueTypeFlag.Float, DefaultValue = 1)]
+    [DreamProcParameter("OffsetX", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    [DreamProcParameter("OffsetY", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    [DreamProcParameter("Turf", Type = DreamValueTypeFlag.DreamObject)]
     public static DreamValue NativeProc_od_set_light(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         if (!bundle.GetArgument(0, "Atom").TryGetValueAsDreamObject<DreamObjectAtom>(out var atom) || atom is DreamObjectArea)
             return DreamValue.Null;
@@ -3104,8 +3109,19 @@ internal static class DreamProcNativeRoot {
             ColorHelpers.TryParseColor(colorText, out color);
         if (!bundle.GetArgument(4, "Height").TryGetValueAsFloat(out var height))
             height = 1f;
+        if (!bundle.GetArgument(5, "Angle").TryGetValueAsFloat(out var angle))
+            angle = 360f;
+        bundle.GetArgument(6, "Dir").TryGetValueAsInteger(out var dir);
+        bundle.GetArgument(7, "OffsetX").TryGetValueAsFloat(out var offsetX);
+        bundle.GetArgument(8, "OffsetY").TryGetValueAsFloat(out var offsetY);
+        bundle.GetArgument(9, "Turf").TryGetValueAsDreamObject<DreamObjectTurf>(out var turf);
 
-        IoCManager.Resolve<IEntityManager>().System<ServerEngineLightSystem>().SetLight(atom, range, power, color, height);
+        // tg's dir2angle: 0 north, clockwise
+        var dirAngle = (dir & 15) switch {
+            1 => 0f, 5 => 45f, 4 => 90f, 6 => 135f, 2 => 180f, 10 => 225f, 8 => 270f, 9 => 315f, _ => 0f
+        };
+        var spec = new ServerEngineLightSystem.Spec(range, power, color, height, new Vector2(offsetX, offsetY), angle, dirAngle);
+        IoCManager.Resolve<IEntityManager>().System<ServerEngineLightSystem>().SetLight(atom, spec, turf);
         return DreamValue.Null;
     }
 
@@ -3129,10 +3145,12 @@ internal static class DreamProcNativeRoot {
     [DreamProc("od_light_plane")]
     [DreamProcParameter("Plane", Type = DreamValueTypeFlag.Float)]
     [DreamProcParameter("Layer", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("Invisibility", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
     public static DreamValue NativeProc_od_light_plane(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         int? plane = bundle.GetArgument(0, "Plane").TryGetValueAsInteger(out var p) ? p : null;
         bundle.GetArgument(1, "Layer").TryGetValueAsFloat(out var layer);
-        IoCManager.Resolve<IEntityManager>().System<ServerEngineLightSystem>().SetPlane(plane, layer);
+        bundle.GetArgument(2, "Invisibility").TryGetValueAsInteger(out var invisibility);
+        IoCManager.Resolve<IEntityManager>().System<ServerEngineLightSystem>().SetPlane(plane, layer, invisibility);
         return DreamValue.Null;
     }
 

@@ -118,6 +118,10 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<float> EngineLightLayer =
         CVarDef.Create("opendream.engine_light_layer", 0f, CVar.SERVER | CVar.REPLICATED);
 
+    /// <summary>A client whose see_invisible is lower does not draw the engine's light (tg's lighting objects: 20)</summary>
+    public static readonly CVarDef<int> EngineLightInvisibility =
+        CVarDef.Create("opendream.engine_light_invisibility", 0, CVar.SERVER | CVar.REPLICATED);
+
     /// <summary>
     /// Logs world-render frame time and sprite counts periodically. Off by default:
     /// it is for answering "is the client or the server behind?" with numbers.

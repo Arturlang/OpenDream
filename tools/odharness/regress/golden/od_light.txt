@@ -12,3 +12,7 @@ removed differ	0
 removed lit	1
 deleted differ	0
 deleted lit	1
+nested differ	0
+nested lit	1
+offset fan pinned differ	0
+offset fan pinned lit	1

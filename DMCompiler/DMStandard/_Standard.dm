@@ -221,9 +221,13 @@ proc/od_step_dir(atom/Ref, Dir)
 // OpenDream only, engine lighting (PERF-11): the client draws light from these sources on the plane od_light_plane()
 // names, at its layer. od_set_light(): Range and Power as /tg/'s light_range and light_power (below 0 takes light
 // away), Color a colour text, Height added under the falloff's square root; Range 0 or Power 0 removes the light.
-// A light on a movable moves with it. od_light_plane(null) turns the drawing off.
-proc/od_set_light(atom/Atom, Range, Power, Color, Height = 1)
-proc/od_light_plane(Plane, Layer)
+// Angle under 360: a fan about Dir (tg's light_angle, light_dir). OffsetX/Y: the light's place from its turf's centre in
+// tiles (tg: pixel offset / 32). Turf: the light stays on that turf (the game picks it, as tg's source_turf); with no
+// Turf it follows Atom: Atom's turf, or the turf of the movable that holds it (one level, tg's top atom); off elsewhere.
+// od_light_plane(null) turns the drawing off; Invisibility: clients with a lower see_invisible do not draw the light
+// (tg's lighting objects have invisibility 20).
+proc/od_set_light(atom/Atom, Range, Power, Color, Height = 1, Angle = 360, Dir = NORTH, OffsetX = 0, OffsetY = 0, turf/Turf)
+proc/od_light_plane(Plane, Layer, Invisibility = 0)
 // od_lumcount(Atom): the light level of Atom's turf from those sources, as /tg/'s get_static_lumcount(0, 1) before its
 // clamp (r + g + b of the 4 corners / 12). Moved sources count from the next tick, as tg's SSlighting.
 proc/od_lumcount(atom/Atom)

@@ -92,6 +92,31 @@ public sealed class TgLightFieldTests {
     }
 
     [Test]
+    public void OffsetMovesTheLight() {
+        var f = new TgLightField();
+        f.Reset(0, 0, 12, 12);
+        // Half a tile east (tg: pixel_x 16): corner 5.5,5.5 is at dx 0, dy 0.5: 1 - sqrt(1.25) / 3 = 0.6273 -> 40/64
+        f.AddSource(5, 5, 3, 1, 1, 1, 1, Room, offX: 0.5f);
+        f.Finish();
+        Assert.That(Corner(f, f.R, 5.5f, 5.5f), Is.EqualTo(40f / 64));
+        // The far side is darker than the near side
+        Assert.That(Corner(f, f.R, 3.5f, 5.5f), Is.LessThan(Corner(f, f.R, 6.5f, 5.5f)));
+    }
+
+    [Test]
+    public void AngleMakesAFan() {
+        var f = new TgLightField();
+        f.Reset(0, 0, 12, 12);
+        // 90 degrees about north: north-east corner at 45 degrees is in the fan, south-east at 135 is 90 past its edge
+        f.AddSource(5, 5, 3, 1, 1, 1, 1, Room, angle: 90, dirAngle: 0);
+        f.Finish();
+        Assert.That(Corner(f, f.R, 5.5f, 5.5f), Is.EqualTo(38f / 64));
+        Assert.That(Corner(f, f.R, 5.5f, 4.5f), Is.EqualTo(0f));
+        // 15 degrees past the edge: half
+        Assert.That(TgLightField.Falloff(1, 0, 3, 1, 150, 0), Is.EqualTo(TgLightField.Falloff(1, 0, 3, 1) * 0.5f).Within(1e-5));
+    }
+
+    [Test]
     public void PixelMixesCornersAsTheIcon() {
         var f = new TgLightField();
         f.Reset(0, 0, 12, 12);

@@ -61,17 +61,45 @@ public sealed class TgLightField {
     }
 
     /// <summary>
-    /// Adds one source on tile (x, y). Range and power as tg's light_range and light_power (a negative power takes
-    /// light away); r, g, b as light_color / 255.
+    /// tg's falloff_at_coord: with an angle under 360 the light is a fan of that angle about dirAngle (degrees, 0 north,
+    /// clockwise), fading to 0 over 30 degrees past its edge
     /// </summary>
-    public void AddSource(int x, int y, float range, float power, float r, float g, float b, TileAt tileAt, float height = DefaultHeight) {
+    public static float Falloff(float dx, float dy, float range, float height, float angle, float dirAngle) {
+        var multiplier = Falloff(dx, dy, range, height);
+        if (angle >= 360 || angle <= 0)
+            return multiplier;
+
+        // tg's delta_to_angle
+        float coordAngle;
+        if (dy == 0)
+            coordAngle = dx >= 0 ? 90 : 270;
+        else {
+            coordAngle = MathF.Atan(dx / dy) * 180 / MathF.PI;
+            if (dy < 0)
+                coordAngle += 180;
+            else if (dx < 0)
+                coordAngle += 360;
+        }
+
+        var delta = MathF.Abs(dirAngle - coordAngle);
+        if (delta > 180)
+            delta = 180 - (delta - 180);
+        return MathF.Max(multiplier * (1 - MathF.Max(delta - angle / 2, 0) / 30), 0);
+    }
+
+    /// <summary>
+    /// Adds one source on tile (x, y). Range and power as tg's light_range and light_power (a negative power takes
+    /// light away); r, g, b as light_color / 255. offX / offY: the light's place from the turf's centre in tiles (tg's
+    /// pixel offset / 32, the other sign of its offset_x); it widens the view by tg's visual_offset.
+    /// </summary>
+    public void AddSource(int x, int y, float range, float power, float r, float g, float b, TileAt tileAt,
+        float height = DefaultHeight, float offX = 0, float offY = 0, float angle = 360, float dirAngle = 0) {
         if (range <= 0 || power == 0)
             return;
-        if (range < MinimumRange)
-            range = MinimumRange;
 
-        // view(ceil(range), source turf): BYOND's view algorithm round the source
-        var n = (int)MathF.Ceiling(range);
+        // view(ceil(range + visual_offset), source turf): BYOND's view algorithm round the source
+        var visualOffset = MathF.Max(MathF.Ceiling(MathF.Abs(offX)), MathF.Ceiling(MathF.Abs(offY)));
+        var n = (int)MathF.Ceiling(range + visualOffset);
         var size = 2 * n + 1;
         if (_view.GetLength(0) != size) {
             _view = new ViewAlgorithm.Tile?[size, size];
@@ -127,7 +155,7 @@ public sealed class TgLightField {
 
                     _stamp[index] = _stampValue;
                     // The corner is half a tile from the turf's centre
-                    var f = Falloff(MinX + ci - 0.5f - x, MinY + cj - 0.5f - y, range, height) * power;
+                    var f = Falloff(MinX + ci - 0.5f - x - offX, MinY + cj - 0.5f - y - offY, range, height, angle, dirAngle) * power;
                     R[index] += f * r;
                     G[index] += f * g;
                     B[index] += f * b;
