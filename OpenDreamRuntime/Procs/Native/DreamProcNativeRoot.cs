@@ -3153,6 +3153,17 @@ internal static class DreamProcNativeRoot {
         return new(IoCManager.Resolve<IEntityManager>().System<ServerEngineLightSystem>().Lumcount(turf));
     }
 
+    /// <summary>PERF-11: an icon file a client with engine lighting on does not draw (the game's own light objects)</summary>
+    [DreamProc("od_light_hide")]
+    [DreamProcParameter("Icon", Type = DreamValueTypeFlag.DreamResource)]
+    public static DreamValue NativeProc_od_light_hide(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "Icon").TryGetValueAsDreamResource(out var resource))
+            return DreamValue.Null;
+
+        IoCManager.Resolve<IEntityManager>().System<ServerEngineLightSystem>().HideIcon(resource.Id);
+        return DreamValue.Null;
+    }
+
     /// <summary>PERF-11: the engine's light is drawn on Turf or not (a level with no call: on every turf)</summary>
     [DreamProc("od_light_tile")]
     [DreamProcParameter("Turf", Type = DreamValueTypeFlag.DreamObject)]

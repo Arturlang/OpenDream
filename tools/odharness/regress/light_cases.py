@@ -42,15 +42,28 @@ def settled(p, timeout=6.0):
 
 def run_mode(case, odh, Probe, ProbeError, engine, fails):
     p = Probe("odprobe", timeout=10)
-    defines = ["-D", "ENGINE"] if engine else []
+    # engine: True (engine sources only), False (lighting objects only), "both" (both, as /tg/ on OD)
+    defines = ["-D", "ENGINE"] if engine is True else ["-D", "BOTH"] if engine == "both" else []
     # ENGINELIGHT_DEFINES=NOMASK (comma list): extra defines of the engine run, to see a part fail by hand
-    for d in (os.environ.get("ENGINELIGHT_DEFINES", "").split(",") if engine else []):
+    for d in (os.environ.get("ENGINELIGHT_DEFINES", "").split(",") if engine is True else []):
         if d:
             defines += ["-D", d]
     odh("scene", "enginelight", 520, 540, "--od-only", "--wait", 0, *defines, "--cvar", p.cvar)
     shots, status = {}, []
     try:
         p.wait_ready()
+        # The player's menu choice OpenDream > Engine lighting (off by default)
+        p.set_cvar("opendream.engine_lighting", "true" if engine is True else "false")
+        if engine == "both":
+            # Off: the lighting objects; on: the engine's light in their place, at once
+            shots["off"] = settled(p)
+            p.set_cvar("opendream.engine_lighting", "true")
+            time.sleep(0.3)
+            shots["on"] = settled(p)
+            p.set_cvar("opendream.engine_lighting", "false")
+            time.sleep(0.3)
+            shots["off_again"] = settled(p)
+            return shots, status
         for name, verb in STEPS:
             builds = p.send("status").get("light_builds", 0)
             if verb:
@@ -98,6 +111,21 @@ def run_enginelight(case, golden, odh, Probe, ProbeError):
         fails.append(f"{case}: plain: {by['plain'][3]} sources, the scene has 5")
     if "lampoff" in by and by["lampoff"][3] != 4:
         fails.append(f"{case}: lampoff: {by['lampoff'][3]} sources, want 4")
+
+    # Both lightings in one world (as /tg/ on OD): the player's toggle picks one, at once
+    both, _ = run_mode(case, odh, Probe, ProbeError, "both", fails)
+    for name, want, ref in (("off", "lighting objects", dm.get("plain")), ("on", "engine", eng.get("plain")),
+                            ("off_again", "lighting objects", dm.get("plain"))):
+        got = both.get(name)
+        if got is None or ref is None or got.shape != ref.shape:
+            fails.append(f"{case}: both {name}: no frame")
+            continue
+        d = np.abs(got - ref).max(axis=2)
+        line = f"both, toggle {name}: against {want} max {int(d.max())}, over 2: {(d > 2).mean() * 100:.3f}%"
+        lines.append(line)
+        print(f"  {case}: {line}")
+        if d.max() > MAX_DIFF or (d > 2).mean() > MAX_OFF_SHARE:
+            fails.append(f"{case}: {line}")
     (OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
     return fails
 
@@ -135,6 +163,7 @@ def run_lightship(case, golden, odh, Probe, ProbeError):
         # LIGHTSHIP_BEFORE=1: the eye grid's light only (as before step 6), to see the case fail by hand. Set either
         # way: the client is reused between cases.
         p.set_cvar("opendream.engine_light_grids", "false" if os.environ.get("LIGHTSHIP_BEFORE") else "true")
+        p.set_cvar("opendream.engine_lighting", "true")
         for angle in SHIP_ANGLES:
             p.command(f"pose {angle}")
             p.command("eye 1")
@@ -242,6 +271,8 @@ def run_dynlight(case, golden, odh, Probe, ProbeError):
         odh("scene", "dynlight", 520, 540, "--od-only", "--wait", 0, *defs, "--cvar", p.cvar)
         try:
             p.wait_ready()
+            p.set_cvar("opendream.engine_lighting", "true")
+            time.sleep(0.3)
             first = settled(p)
             if mode == "engine":
                 shots["engine_walls"] = first

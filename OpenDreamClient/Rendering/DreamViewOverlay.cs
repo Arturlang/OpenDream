@@ -532,6 +532,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private void DrawAll(OverlayDrawArgs args, EntityUid eye, Vector2i viewportSize) {
         _currentEye = eye;
         ClearEngineLight();
+        UpdateEngineLightHidden();
         if (!_xformQuery.TryGetComponent(eye, out var eyeTransform))
             return;
 
@@ -627,7 +628,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         CollectVisibleSprites(tiles, gridUid, grid, eyeTile, seeVis, sight, viewAABB, lookupBox, mapControlId);
         if (mapControlId == null) {
             NoteTurnedSprites();
-            UpdateEngineLight(gridUid, grid, eyeTile, eyeCoords.MapId);
+            UpdateEngineLight(gridUid, grid, eyeTile, eyeCoords.MapId, lookupBox);
         }
         _heldThisFrame = CanHoldFrame(viewportSize, drawBox, mapControlId);
         SplitMark(6);
@@ -976,6 +977,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     private void ProcessIconComponents(DreamIcon icon, Vector2 position, EntityUid uid, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis, RendererMetaData? parentIcon = null, bool keepTogether = false, Vector3? turfCoords = null, ClientAppearanceSystem.Flick? flick = null, Vector2i boundOffset = default, Vector2? sortPosition = null, List<RendererMetaData>? keepApartTarget = null, bool isVisContent = false, int footprintRows = 1, bool groupRenderTarget = false, bool imagesOnly = false) {
         if (icon.Appearance is null) //in the event that appearance hasn't loaded yet
+            return;
+        // PERF-11: the game's own light objects, when this client draws the engine's light in their place
+        if (_engineLightHiding && EngineLightHides(icon.Appearance))
             return;
 
         // Anything that leaves a keep-together group must land in the list the group is

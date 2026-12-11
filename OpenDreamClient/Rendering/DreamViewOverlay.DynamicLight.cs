@@ -25,7 +25,7 @@ internal sealed partial class DreamViewOverlay {
     private readonly RendererMetaData _dynamicLightSprite = new();
     private int _dynamicPlane;
 
-    private bool DynamicLightOn => _configManager.GetCVar(OpenDreamCVars.EngineDynamicLightOn);
+    private bool DynamicLightOn => _configManager.GetCVar(OpenDreamCVars.EngineDynamicLightOn) && _configManager.GetCVar(OpenDreamCVars.EngineLightClient);
 
     /// <summary>tg's light_overlay: SHORT_CAST, a cast of this or less is not shortened on a diagonal</summary>
     private const float ShortCast = 2;
@@ -38,9 +38,8 @@ internal sealed partial class DreamViewOverlay {
 
         _entityManager.TryGetComponent<DreamLightMaskComponent>(_currentLightEyeGrid, out var levelMask);
         _dynamicPlane = levelMask is { HasDynamicPlane: true } ? levelMask.DynamicPlane : _configManager.GetCVar(OpenDreamCVars.EngineDynamicLightPlane);
-        var query = _entityManager.EntityQueryEnumerator<DreamLightComponent, TransformComponent>();
-        while (query.MoveNext(out _, out var light, out var xform)) {
-            if (!light.Dynamic || xform.MapID != mapId || xform.GridUid is not { } lightGrid)
+        foreach (var (light, xform) in LightCandidates(mapId)) {
+            if (!light.Dynamic || xform.GridUid is not { } lightGrid)
                 continue;
 
             // Where the holder is drawn now (the glide), in the view's tiles
