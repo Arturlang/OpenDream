@@ -28,6 +28,7 @@
 /turf/floor
 /turf/ground
 /turf/openspace
+/turf/ground2 // Another planet ground, in no allow list
 /turf/hull
 
 #define SX 5
@@ -121,3 +122,19 @@ var/datum/od_grid/ship
 	ship.place(45, 12, 0)
 	var/turf/T0 = get_step(item, 0)
 	regress_log("get_step 0 under hull", "[T0 == item.loc] [T0.z]")
+
+	// The user: "fly over should mainly prevent you from flying above the station itself, but allow you flying on a
+	// planet": no_fly_over lists the built floors; any other turf (here a planet ground in no allow list) is free
+	for(var/turf/T in block(locate(45, 20, 1), locate(58, 28, 1)))
+		new /turf/ground2(T)
+	ship.fly_over = list(/turf/space, /turf/ground, /turf/openspace)
+	r = fly(51, 17, 0, 0, 4, 0, 40, /turf/ground2, 44, 19, 59, 29)
+	regress_log("ground2 allow list", "moved [r[2] > 3]")
+	ship.fly_over = null
+	ship.no_fly_over = list(/turf/floor)
+	r = fly(51, 17, 0, 0, 4, 0, 40, /turf/floor, 18, 28, 42, 34)
+	regress_log("ground2 deny list", "moved [r[2] > 3]")
+	for(var/a in list(0, 30, 90, 180))
+		r = fly(12, 26.5, a, 6, 1, 0, 40, /turf/floor, 18, 28, 42, 34)
+		regress_log("deny edge [a]", "over [r[1]] moved [r[2] > 5]")
+	ship.no_fly_over = null
