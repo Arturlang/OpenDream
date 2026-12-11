@@ -72,7 +72,9 @@ var/list/things = list()
 	T = things["pickup"]
 	T.loc = usr
 	T = things["recolour"]
-	T.color = new_colour()
+	// Red 200 or less: the icon is pure red, and the case wants a change of more than 24 (a red of 231 or more was
+	// drawn but not seen: 1 run in 9)
+	T.color = rgb(rand(40, 200), rand(40, 255), rand(40, 255))
 
 /mob/verb/big(n as num)
 	var/line = ""

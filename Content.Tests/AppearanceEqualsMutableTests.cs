@@ -52,4 +52,43 @@ public sealed class AppearanceEqualsMutableTests {
             }
         }
     }
+
+    /// <summary>
+    /// PERF-16: the client uses an animated look again if EqualsMutable says the animated values did not change. A
+    /// look made with the lists of a base (listsFrom, as each frame of an animation) must see each change too, and a
+    /// transform shared with the base must not be the base's when the numbers differ.
+    /// </summary>
+    [Test]
+    public void LookWithBaseListsSeesEachChange() {
+        var baseMutable = MutableAppearance.Get();
+        baseMutable.Transform = new float[] { 1, 0, 3, 0, 1, 0 };
+        baseMutable.Overlays.Add(new ImmutableAppearance(MutableAppearance.Default, null));
+        var baseLook = new ImmutableAppearance(baseMutable, null);
+        try {
+            var same = new ImmutableAppearance(baseMutable, null, baseLook, true);
+            Assert.That(same.EqualsMutable(baseMutable), Is.True);
+            Assert.That(same.Transform, Is.SameAs(baseLook.Transform), "equal transform: the base's array");
+
+            foreach (var (name, change) in Changes) {
+                if (name is "verb" or "overlay" or "underlay")
+                    continue; // Lists come from the base: an animation never changes them
+                var frame = baseLook.ToMutable();
+                try {
+                    change(frame);
+                    Assert.That(same.EqualsMutable(frame), Is.False, name);
+                    var look = new ImmutableAppearance(frame, null, baseLook, true);
+                    Assert.That(look.EqualsMutable(frame), Is.True, name);
+                    if (name == "transform") {
+                        Assert.That(look.Transform, Is.Not.SameAs(baseLook.Transform));
+                        Assert.That(look.Transform[0], Is.EqualTo(2f));
+                        Assert.That(baseLook.Transform[2], Is.EqualTo(3f));
+                    }
+                } finally {
+                    frame.Dispose();
+                }
+            }
+        } finally {
+            baseMutable.Dispose();
+        }
+    }
 }
