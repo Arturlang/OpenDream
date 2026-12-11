@@ -1,6 +1,7 @@
 """Client case of draw batching (PERF-14).
 
 coloratlas: colour-matrix frames on atlas pages (run_coloratlas).
+spritecache: work the map draw keeps from frame to frame never shows an old picture (run_spritecache).
 drawbatch: busycrowd (-D AUTO), spancrowd and zholes on one reused client. The engine counts why each draw batch
     ended (probe "batchbreaks"); the case reads sprites, GL draws and batches a frame and the reasons, prints them
     (also out/drawbatch.json) and checks limits on batches a frame and on the reasons that content can avoid.
@@ -157,4 +158,70 @@ def run_drawbatch(case, golden, odh, Probe, ProbeError):
         if m["batches"] > LIMITS[scene]:
             fails.append(f"{case}: {scene}: {m['batches']:.0f} batches a frame, want {LIMITS[scene]} or less")
     (OUT / "drawbatch.json").write_text(json.dumps(results, indent=1), "utf-8")
+    return fails
+
+
+SC_COLOURS = {"floor": (64, 64, 64), "white": (255, 255, 255), "cyan": (0, 255, 255), "blue": (0, 0, 255),
+              "red": (255, 0, 0), "green": (0, 255, 0), "yellow": (255, 255, 0), "purple": (255, 0, 255)}
+
+
+def spritecache_want(n):
+    odd = n % 2 == 1
+    return {(8, 11): "floor" if odd else "white", (14, 13): "white" if odd else "floor", (16, 16): "cyan",
+            (10, 11): ("blue", "red", "green", "red")[n], (12, 11): "purple" if odd else "yellow",
+            (12, 9): "blue" if odd else "red", (10, 9): "cyan" if odd else "green"}
+
+
+def run_spritecache(case, golden, odh, Probe, ProbeError, server_log):
+    """scenes/spritecache (PERF-16): objects change place, float layer overlays, a keep-together group's overlay, a
+    vis_contents member's look and a member overlay's own overlay (steps 0-3, then 0-3 again). After each step the
+    frame must show each tile's colour now: work kept from frame to frame (visibility test, float layer order, group
+    textures) must not show the step before. Eye at 11,11, view 5 (tiles 6..16), 32 px tiles."""
+    p = Probe("odprobe", timeout=20)
+    odh("scene", case, 368, 391, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.perf_display", 0)
+        for rnd, n in enumerate((0, 1, 2, 3, 0, 1, 2, 3)):
+            if rnd:
+                log = server_log()
+                start = log.stat().st_size if log.exists() else 0
+                p.command(f"step-to-state {n}")
+                deadline = time.time() + 5
+                while time.time() < deadline:
+                    with open(log, "rb") as f:
+                        f.seek(start)
+                        if f"SPRITECACHE step {n}" in f.read().decode("utf-8", "replace"):
+                            break
+                    time.sleep(0.05)
+            # The step's game state, its looks drawn; then frames from kept work
+            want = spritecache_want(n)
+            deadline, img, bad = time.time() + 1.5, None, []
+            while time.time() < deadline:
+                p.framewatch(3)
+                img = frame_dump(p)
+                bad = []
+                for (x, y), name in want.items():
+                    px, py = (x - 6) * 32 + 16, (16 - y) * 32 + 16
+                    got = tuple(int(v) for v in img[py, px, :3]) if img is not None else None
+                    if got is None or max(abs(a - b) for a, b in zip(got, SC_COLOURS[name])) > 8:
+                        bad.append(f"{x},{y} want {name} got {got}")
+                if not bad:
+                    break
+            if bad:
+                if img is not None:
+                    Image.fromarray(np.uint8(img)).save(OUT / f"{case}_step{rnd}.png")
+                fails.append(f"{case}: step {n} (round {rnd}): {'; '.join(bad)} (out/{case}_step{rnd}.png)")
+                break
+            # Kept frames after the change: the same picture for 20 more frames
+            p.framewatch(20)
+            again = frame_dump(p)
+            if again is not None and img is not None and np.abs(again - img).max() > 8:
+                Image.fromarray(np.uint8(again)).save(OUT / f"{case}_late{rnd}.png")
+                fails.append(f"{case}: step {n} (round {rnd}): the picture changed again 20 frames later "
+                             f"(out/{case}_late{rnd}.png)")
+                break
+    except ProbeError as e:
+        return fails + [f"{case}: probe: {e}"]
     return fails

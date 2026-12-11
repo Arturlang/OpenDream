@@ -8648,6 +8648,8 @@ CASES["perfdisplay"] = lambda case, golden: perf_cases.run_perfdisplay(case, gol
 import batch_cases  # noqa: E402
 CASES["drawbatch"] = lambda case, golden: batch_cases.run_drawbatch(case, golden, odh, Probe, ProbeError)
 CASES["coloratlas"] = lambda case, golden: batch_cases.run_coloratlas(case, golden, odh, Probe, ProbeError)
+CASES["spritecache"] = lambda case, golden: batch_cases.run_spritecache(case, golden, odh, Probe, ProbeError,
+                                                                         server_log)
 import sight_cases  # noqa: E402
 CASES["shuttlesight"] = lambda case, golden: sight_cases.run_shuttlesight(case, golden, odh, Probe, ProbeError)
 import lines_cases  # noqa: E402
