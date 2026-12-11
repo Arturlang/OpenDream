@@ -13,6 +13,7 @@ uniform highp vec2 axis;
 uniform highp vec2 dir;
 uniform highp vec4 lightColor;
 uniform highp float fan;
+uniform highp float useImage; // 1: the drawn texture's alpha is the light (od_light_cone)
 uniform highp float walls; // 1: walls stop the light
 uniform highp float occCount;
 uniform sampler2D occ0;
@@ -90,9 +91,18 @@ void fragment() {
     highp vec2 perp = vec2(-dir.y, dir.x);
     highp vec2 e = vec2(dot(d, dir) * axis.x, dot(d, perp) * axis.y);
     highp float r = length(e) / radius;
-    if (r >= 1.0)
-        discard;
-    highp float prof = 1.0 - smoothstep(0.3, 1.0, r);
+    highp vec3 tint = vec3(1.0);
+    highp float prof;
+    if (useImage > 0.5) {
+        // The game's image (the cone), drawn over the quad
+        highp vec4 texel = texture(TEXTURE, UV);
+        prof = texel.a;
+        tint = texel.rgb;
+    } else {
+        if (r >= 1.0)
+            discard;
+        prof = 1.0 - smoothstep(0.3, 1.0, r);
+    }
     if (fan > 0.0) {
         highp float len = length(p - origin);
         if (len > 0.001) {
@@ -115,5 +125,5 @@ void fragment() {
             discard;
     }
 
-    COLOR = vec4(lightColor.rgb * prof * lightColor.a, prof);
+    COLOR = vec4(lightColor.rgb * tint * prof * lightColor.a, prof);
 }

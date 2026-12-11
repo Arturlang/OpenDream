@@ -1,7 +1,10 @@
 using OpenDreamShared;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Rendering;
+using System.IO;
+using OpenDreamClient.Resources.ResourceTypes;
 using Robust.Client.Graphics;
+using Robust.Shared.Graphics;
 using Robust.Shared.Map;
 
 namespace OpenDreamClient.Rendering;
@@ -18,7 +21,57 @@ internal sealed partial class DreamViewOverlay {
     public static int DynamicWallLayers;
 
     private readonly record struct DynamicLight(Vector2 Center, Vector2 Origin, float Radius, Vector2 Axis, Vector2 Dir,
-        Color Color, float Alpha, float ConeAlpha, bool Cone, bool Negative, bool Walls);
+        Color Color, float Alpha, float ConeAlpha, bool Cone, bool Negative, bool Walls, AtomDirection ConeDir);
+
+    // The game's cone image (od_light_cone), a texture a dir; its side in tiles
+    private string _coneKey = "";
+    private readonly Dictionary<AtomDirection, OwnedTexture> _coneTextures = new();
+    private float _coneSide;
+
+    private static readonly AtomDirection[] ConeDirs = {
+        AtomDirection.North, AtomDirection.South, AtomDirection.East, AtomDirection.West,
+        AtomDirection.Northeast, AtomDirection.Northwest, AtomDirection.Southeast, AtomDirection.Southwest
+    };
+
+    /// <summary>Loads the cone image when the game names another one</summary>
+    private void UpdateCone() {
+        var key = _configManager.GetCVar(OpenDreamCVars.EngineLightCone);
+        if (key == _coneKey)
+            return;
+        _coneKey = key;
+        foreach (var texture in _coneTextures.Values)
+            texture.Dispose();
+        _coneTextures.Clear();
+        var colon = key.IndexOf(':');
+        if (colon <= 0 || !int.TryParse(key.AsSpan(0, colon), out var id))
+            return;
+
+        var state = key.Substring(colon + 1);
+        _dreamResourceManager.LoadResourceAsync<DMIResource>(id, dmi => {
+            if (key != _coneKey)
+                return;
+            var parameters = new TextureLoadParameters { Srgb = false, SampleParameters = new TextureSampleParameters { Filter = false } };
+            foreach (var dir in ConeDirs) {
+                if (dmi.GetStateAsPng(state, dir) is not { } png)
+                    continue;
+                using var stream = new MemoryStream(png);
+                _coneTextures[dir] = _clyde.LoadTextureFromPNGStream(stream, "Engine light cone", parameters);
+            }
+
+            _coneSide = dmi.IconSize.X / (float)IconSize;
+            RequestRedraw();
+        });
+    }
+
+    /// <summary>The 8-way dir nearest a vector of the view</summary>
+    private static AtomDirection NearestDir(Vector2 v) {
+        var angle = MathF.Atan2(v.X, v.Y) * 180 / MathF.PI; // 0 north, clockwise
+        var octant = ((int)MathF.Round(angle / 45) % 8 + 8) % 8;
+        return octant switch {
+            0 => AtomDirection.North, 1 => AtomDirection.Northeast, 2 => AtomDirection.East, 3 => AtomDirection.Southeast,
+            4 => AtomDirection.South, 5 => AtomDirection.Southwest, 6 => AtomDirection.West, _ => AtomDirection.Northwest
+        };
+    }
 
     private readonly List<DynamicLight> _dynamicLights = new();
     private readonly List<DynamicLight> _lastDynamicLights = new();
@@ -36,6 +89,7 @@ internal sealed partial class DreamViewOverlay {
         if (!DynamicLightOn)
             return;
 
+        UpdateCone();
         _entityManager.TryGetComponent<DreamLightMaskComponent>(_currentLightEyeGrid, out var levelMask);
         _dynamicPlane = levelMask is { HasDynamicPlane: true } ? levelMask.DynamicPlane : _configManager.GetCVar(OpenDreamCVars.EngineDynamicLightPlane);
         foreach (var (light, xform) in LightCandidates(mapId)) {
@@ -80,7 +134,7 @@ internal sealed partial class DreamViewOverlay {
 
             _dynamicLights.Add(new DynamicLight(center, origin, radius, axis, dir, light.Color,
                 MathF.Min(230, power * 120 + 30) / 255f, MathF.Min(120, power * 60 + 15) / 255f, cast,
-                light.Power < 0, light.Walls));
+                light.Power < 0, light.Walls, NearestDir(dir)));
         }
 
         // A change asks for a full draw (no held frame)
@@ -168,7 +222,11 @@ internal sealed partial class DreamViewOverlay {
             // The cone: round the holder, a fan along its dir (tg's light_cone)
             if (light.Cone) {
                 var cone = DynamicShader(light.Negative, light.Negative ? subs++ : adds++);
-                DrawDynamicQuad(handle, cone, light, light.Origin, light.Radius, Vector2.One, light.ConeAlpha, 45, positionOffset);
+                // The game's image, the frame of the holder's dir, centred on it; else a fan
+                if (_coneTextures.TryGetValue(light.ConeDir, out var coneTexture))
+                    DrawDynamicQuad(handle, cone, light, light.Origin, _coneSide / 2, Vector2.One, light.ConeAlpha, 0, positionOffset, coneTexture);
+                else
+                    DrawDynamicQuad(handle, cone, light, light.Origin, light.Radius, Vector2.One, light.ConeAlpha, 45, positionOffset);
             }
 
             DynamicLightsDrawn++;
@@ -206,7 +264,7 @@ internal sealed partial class DreamViewOverlay {
     private static readonly string[] BoxNames = { "box0", "box1", "box2", "box3" };
 
     private void DrawDynamicQuad(DrawingHandleWorld handle, ShaderInstance shader, in DynamicLight light, Vector2 center,
-        float radius, Vector2 axis, float alpha, float fan, Vector2 positionOffset) {
+        float radius, Vector2 axis, float alpha, float fan, Vector2 positionOffset, Texture? image = null) {
         var color = light.Color;
         SetDynamicWalls(shader);
         shader.SetParameter("origin", light.Origin);
@@ -216,10 +274,11 @@ internal sealed partial class DreamViewOverlay {
         shader.SetParameter("radius", radius);
         shader.SetParameter("axis", axis);
         shader.SetParameter("fan", fan);
+        shader.SetParameter("useImage", image != null ? 1f : 0f);
         shader.SetParameter("lightColor", new Vector4(color.R, color.G, color.B, alpha));
         // Sprite space: tile t is drawn from t - 0.5 to t + 0.5
         var corner = (center - new Vector2(radius) + positionOffset) * IconSize;
         handle.UseShader(shader);
-        handle.DrawTextureRect(Texture.White, Box2.FromDimensions(corner, new Vector2(2 * radius * IconSize)));
+        handle.DrawTextureRect(image ?? Texture.White, Box2.FromDimensions(corner, new Vector2(2 * radius * IconSize)));
     }
 }

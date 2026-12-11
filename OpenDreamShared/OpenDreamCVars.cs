@@ -133,6 +133,11 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<string> EngineLightHide =
         CVarDef.Create("opendream.engine_light_hide", "", CVar.SERVER | CVar.REPLICATED);
 
+    /// <summary>PERF-11: the cone image of moving lights that Cast, "resource id:state" (od_light_cone; /tg/'s
+    /// light_cone.dmi); empty: a drawn fan</summary>
+    public static readonly CVarDef<string> EngineLightCone =
+        CVarDef.Create("opendream.engine_light_cone", "", CVar.SERVER | CVar.REPLICATED);
+
     /// <summary>
     /// PERF-11 (engine lighting): the plane the client draws the engine's light on (od_light_plane), at
     /// <see cref="EngineLightLayer"/>. Off when <see cref="EngineLightOn"/> is false (the default).

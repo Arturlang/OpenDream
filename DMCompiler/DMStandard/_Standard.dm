@@ -254,6 +254,10 @@ proc/od_light_force(On = 1)
 // (sqrt(dx^2 + dy^2 + dz^2 + height)); in od_lumcount and in what clients draw.
 proc/od_light_zlink(Z, Down = 1)
 proc/od_light_zopen(turf/Turf, Open = 1)
+// od_light_cone(Icon, State = "light"): a moving light with Cast draws this image round its holder too, the frame of the
+// holder's dir, centred on it, BLEND_ADD at alpha min(120, |power| * 60 + 15) (tg's light_cone.dmi); walls stop it as
+// the light. With none: a fan of 45 degrees each side.
+proc/od_light_cone(Icon, State = "light")
 proc/get_step_towards_world(atom/Ref, atom/Trg)
 	return get_step_world(Ref, get_dir(Ref, Trg))
 

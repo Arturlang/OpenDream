@@ -3185,6 +3185,19 @@ internal static class DreamProcNativeRoot {
         return DreamValue.Null;
     }
 
+    /// <summary>PERF-11: the cone image drawn round the holder of a moving light that casts (tg's light_cone.dmi)</summary>
+    [DreamProc("od_light_cone")]
+    [DreamProcParameter("Icon", Type = DreamValueTypeFlag.DreamResource)]
+    [DreamProcParameter("State", Type = DreamValueTypeFlag.String, DefaultValue = "light")]
+    public static DreamValue NativeProc_od_light_cone(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "Icon").TryGetValueAsDreamResource(out var resource))
+            return DreamValue.Null;
+
+        bundle.GetArgument(1, "State").TryGetValueAsString(out var state);
+        IoCManager.Resolve<IEntityManager>().System<ServerEngineLightSystem>().SetCone(resource.Id, state ?? "light");
+        return DreamValue.Null;
+    }
+
     /// <summary>PERF-11 multi-z: light passes through Turf to the level below and from it (tg's transparent turf)</summary>
     [DreamProc("od_light_zopen")]
     [DreamProcParameter("Turf", Type = DreamValueTypeFlag.DreamObject)]
