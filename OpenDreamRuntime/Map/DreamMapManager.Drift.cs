@@ -564,10 +564,11 @@ public sealed partial class DreamMapManager {
 
             body.ShiftLeft = shift;
             var glide = body.Movable.GetVariable("glide_size").TryGetValueAsFloat(out var g) && g > 0 ? g : 4f;
-            // A step's speed; more than a tile to go (from a rest offset, a glide not done) at most 1.15 of it, the
-            // rest caught up over the next steps
-            var steps = MathF.Max(Math.Max(Math.Abs(d.X), Math.Abs(d.Y)), 1f);
-            body.ShiftSpeed = MathF.Max(glide / 32f * TickRate * MathF.Min(shift.Length(), d.Length() * 1.15f) / steps, 0.1f);
+            // All that is left to glide in a step's time and one tick more: a next step comes before the glide
+            // ends, so steps in a row do not stop at each tile, and a longer way (from a rest offset) is not fast
+            var perSecond = glide / 32f * TickRate;
+            var margin = TickRate / (TickRate + perSecond);
+            body.ShiftSpeed = MathF.Max(perSecond * shift.Length() * margin, 0.1f);
             if (shift.LengthSquared() < DriftEpsilon * DriftEpsilon)
                 body.ShiftLeft = Vector2.Zero;
         } else {
