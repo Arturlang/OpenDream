@@ -235,8 +235,11 @@ def film_desync(p, hold_cmd, ticks=16, label="film"):
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"desync_{label.replace(' ', '_')}.json").write_text(
         json.dumps({"srv": srv, "rows": rows}))
+    # SHUTTLE-12 camera ease: the most the main map's up (a world angle) turns from one frame to the next
+    ups = [r[14] for r in rows[start:] if len(r) > 14 and r[14] is not None]
+    turn = max([abs((b - a + 180) % 360 - 180) for a, b in zip(ups, ups[1:])] or [0])
     return {"off": round(off_path * 32, 1), "back": round(back * 32, 1), "jump": round(jump * 32, 1),
-            "end": round(end * 32, 1), "frames": len(drawn)}
+            "end": round(end * 32, 1), "frames": len(drawn), "turn": round(turn, 1)}
 
 
 # Crossings filmed for SHUTTLE-14: (label, pose, velocity, start put, held key, steps)
@@ -270,7 +273,14 @@ def run_desync(p, case, fails, films=DESYNC_FILMS, limit=8):
         if limit is not None and (got is None or max(got["off"], got["back"], got["jump"], got["end"]) > limit):
             fails.append(f"{case}: desync {label}: the drawn player {got} px (off the server's path, back along the "
                          f"walk, most in a frame past the glide, end), want each at most {limit}")
+        # The picture turns over a few frames at a crossing, not at once (Ship up: at 180 degrees 180 in one frame)
+        if got and got["turn"] > TURN_STEP_DEG:
+            fails.append(f"{case}: desync {label}: the map turned {got['turn']} degrees in one frame at the crossing, "
+                         f"want at most {TURN_STEP_DEG}")
     return rows
+
+
+TURN_STEP_DEG = 25  # 180 degrees over 0.3 s at 60 fps is about 16 a frame at the middle of the ease
 
 
 def run_shuttlewalk(case, golden, odh, Probe, ProbeError):

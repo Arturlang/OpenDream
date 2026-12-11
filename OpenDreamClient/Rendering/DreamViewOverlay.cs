@@ -3418,7 +3418,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _viewGridRank = _levelSystem.IsHosted(gridUid) ? 1 : 0;
         viewAABB = worldAABB;
         lookupBox = worldAABB;
-        if (!world.IsIdentity && Matrix3x2.Invert(world, out var inverse)) {
+        // Boarding or leaving a ship: the camera's turn eases (SHUTTLE-12); while it does, the host too is drawn
+        // through a view frame
+        var ease = mapControlId == null ? CrossingEase(gridUid, world) : 0;
+        if ((!world.IsIdentity || ease != 0) && Matrix3x2.Invert(world, out var inverse)) {
             _viewIsWorld = false;
             _worldFromView = world;
             _viewFromWorld = inverse;
@@ -3429,7 +3432,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             viewAABB = exactView.Translated(new Vector2(MathF.Round(corner.X * IconSize), MathF.Round(corner.Y * IconSize)) / IconSize - corner);
             // World up (SHUTTLE-5): the sprites are turned by the camera before they are drawn; collect all that can
             // come on the screen
-            if (SetCamera(gridUid, world, inverse, exactView, exactAABB, mapControlId))
+            if (SetCamera(gridUid, world, inverse, exactView, exactAABB, mapControlId, ease))
                 viewAABB = BoundsOf(_screenAABB, _cameraInverse);
             lookupBox = BoundsOf(viewAABB, world);
         }
