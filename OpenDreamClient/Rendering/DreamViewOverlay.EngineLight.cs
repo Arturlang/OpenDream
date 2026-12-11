@@ -129,11 +129,11 @@ internal sealed partial class DreamViewOverlay {
             seen.Version = version;
             seen.Used = true;
             if (_lightVerifyCache) {
-                if (_seenVerify.Length != side * side)
+                if (_seenVerify.Length < side * side)
                     _seenVerify = new byte[side * side];
                 _seenScratch.SeenTurfs(tile.X, tile.Y, n, tileAt, _seenVerify);
                 LightSeenChecks++;
-                if (!_seenVerify.AsSpan().SequenceEqual(seen.Seen))
+                if (!_seenVerify.AsSpan(0, side * side).SequenceEqual(seen.Seen.AsSpan(0, side * side)))
                     LightSeenDiffs++;
             }
 
@@ -148,7 +148,7 @@ internal sealed partial class DreamViewOverlay {
         return seen.Seen;
 
         void Fill(SeenTurfs s) {
-            if (s.Window.Length != side * side) {
+            if (s.Window.Length < side * side) {
                 s.Window = new byte[side * side];
                 s.Seen = new byte[side * side];
             }
@@ -535,7 +535,7 @@ internal sealed partial class DreamViewOverlay {
         var others = mapId == _currentLightEyeMap;
         var splitAlloc = InnerStart();
         var splitTicks = InnerTicks();
-        var fullScan = tileBox != layer.TileBox || layer.ScanEpoch != _lightOpacityEpoch || layer.Tiles.Length != w * h;
+        var fullScan = tileBox != layer.TileBox || layer.ScanEpoch != _lightOpacityEpoch || layer.Tiles.Length < w * h;
         var partScan = !fullScan && others && RelativeFramesChanged(layer, gridUid, toView, rank, tileBox);
         var tilesChanged = false;
         if (fullScan || partScan) {
@@ -545,7 +545,7 @@ internal sealed partial class DreamViewOverlay {
                 layer.TileBox = tileBox;
                 layer.ScanEpoch = _lightOpacityEpoch;
                 layer.OwnVersion++;
-                if (layer.Tiles.Length != w * h) {
+                if (layer.Tiles.Length < w * h) {
                     layer.Tiles = new byte[w * h];
                     layer.OwnTiles = new byte[w * h];
                 }
@@ -587,7 +587,7 @@ internal sealed partial class DreamViewOverlay {
                 }
             }
 
-            tilesChanged = tileBox != layer.LastTileBox || !layer.Tiles.AsSpan().SequenceEqual(layer.LastTiles);
+            tilesChanged = tileBox != layer.LastTileBox || !layer.Tiles.AsSpan(0, w * h).SequenceEqual(layer.LastTiles.AsSpan(0, Math.Min(w * h, layer.LastTiles.Length)));
             if (tilesChanged || fullScan)
                 layer.TilesVersion++;
             LightScans++;
@@ -611,7 +611,7 @@ internal sealed partial class DreamViewOverlay {
         if (!same) {
             var fw = fieldBox.Width;
             var fh = fieldBox.Height;
-            if (layer.MaskBits.Length != fw * fh)
+            if (layer.MaskBits.Length < fw * fh)
                 layer.MaskBits = new byte[fw * fh];
             if (layer.UseMask) {
                 for (var y = 0; y < fh; y++) {
@@ -630,7 +630,7 @@ internal sealed partial class DreamViewOverlay {
             layer.LastTileBox = tileBox;
             layer.LastSources.Clear();
             layer.LastSources.AddRange(layer.Sources);
-            Copy(layer.Tiles, ref layer.LastTiles);
+            Copy(layer.Tiles, w * h, ref layer.LastTiles);
             layer.LastMaskVersion = maskVersion;
             layer.LastRank = rank;
             layer.Sprite.Plane = layer.Plane;
@@ -646,10 +646,10 @@ internal sealed partial class DreamViewOverlay {
         layer.Ready = true;
         return;
 
-        static void Copy(byte[] from, ref byte[] to) {
-            if (to.Length != from.Length)
-                to = new byte[from.Length];
-            from.CopyTo(to, 0);
+        static void Copy(byte[] from, int count, ref byte[] to) {
+            if (to.Length < count)
+                to = new byte[count];
+            Array.Copy(from, to, count);
         }
 
         static int Snap(int v, bool up) => up ? (int)MathF.Ceiling(v / 8f) * 8 : (int)MathF.Floor(v / 8f) * 8;
@@ -667,7 +667,7 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>Walls of other grids (in Tiles, not in OwnTiles), summed from the tile box's south-west</summary>
     private static void SumOtherWalls(LightLayer layer, int w, int h) {
         var sw = w + 1;
-        if (layer.OtherSum.Length != sw * (h + 1))
+        if (layer.OtherSum.Length < sw * (h + 1))
             layer.OtherSum = new int[sw * (h + 1)];
         for (var y = 0; y < h; y++) {
             var rowSum = 0;
@@ -682,7 +682,7 @@ internal sealed partial class DreamViewOverlay {
 
     /// <summary>Walls of other grids in a box of tiles (inclusive), as far as the tile box goes</summary>
     private static bool OtherWallsIn(LightLayer layer, int w, int h, Box2i box) {
-        if (layer.OtherSum.Length != (w + 1) * (h + 1))
+        if (layer.OtherSum.Length < (w + 1) * (h + 1))
             return false;
         var x0 = Math.Max(box.Left - layer.TileBox.Left, 0);
         var y0 = Math.Max(box.Bottom - layer.TileBox.Bottom, 0);
@@ -754,7 +754,7 @@ internal sealed partial class DreamViewOverlay {
         if (layer.RawDirty || layer.RawHi == null) {
             var field = layer.Field;
             int cx = field.CornersX, cy = field.CornersY;
-            if (layer.RawHiPixels.Length != cx * cy) {
+            if (layer.RawHiPixels.Length < cx * cy) {
                 layer.RawHiPixels = new Rgba32[cx * cy];
                 layer.RawLoPixels = new Rgba32[cx * cy];
             }
@@ -779,8 +779,8 @@ internal sealed partial class DreamViewOverlay {
                 LightTexturesMade++;
             }
 
-            layer.RawHi.SetSubImage<Rgba32>(new Vector2i(0, cap.Y - cy), size, layer.RawHiPixels);
-            layer.RawLo!.SetSubImage<Rgba32>(new Vector2i(0, cap.Y - cy), size, layer.RawLoPixels);
+            layer.RawHi.SetSubImage<Rgba32>(new Vector2i(0, cap.Y - cy), size, layer.RawHiPixels.AsSpan(0, cx * cy));
+            layer.RawLo!.SetSubImage<Rgba32>(new Vector2i(0, cap.Y - cy), size, layer.RawLoPixels.AsSpan(0, cx * cy));
             layer.RawDirty = false;
         }
 
@@ -814,7 +814,7 @@ internal sealed partial class DreamViewOverlay {
             light.Used = true;
             light.Field.Reset(s.Tile.X - n, s.Tile.Y - n, side, side);
             if (!s.Cross) {
-                if (light.Window.Length != side * side)
+                if (light.Window.Length < side * side)
                     light.Window = new byte[side * side];
                 for (var a = 0; a < side; a++)
                     for (var b = 0; b < side; b++)
@@ -1239,7 +1239,7 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>A grid's layer whose own tiles were scanned since the last opacity change</summary>
     private LightLayer? ScannedLayer(EntityUid uid) =>
         _lightLayers.TryGetValue(uid, out var layer) && layer.ScanEpoch == _lightOpacityEpoch &&
-        layer.OwnTiles.Length == (layer.TileBox.Width + 1) * (layer.TileBox.Height + 1) ? layer : null;
+        layer.OwnTiles.Length >= (layer.TileBox.Width + 1) * (layer.TileBox.Height + 1) ? layer : null;
 
     /// <summary>A grid's own tile kind: from its layer's scan when the tile is in it (the same answer, no lookups)</summary>
     private byte SampleOwnKind(in OtherSampler other, Vector2i tile, bool fast) {
@@ -1265,7 +1265,7 @@ internal sealed partial class DreamViewOverlay {
 
     private static bool SameWindow(byte[] window, Vector2i tile, int n, TgLightField.TileAt tileAt) {
         var side = 2 * n + 1;
-        if (window.Length != side * side)
+        if (window.Length < side * side)
             return false;
         for (var i = 0; i < side; i++)
             for (var j = 0; j < side; j++)
@@ -1365,7 +1365,7 @@ internal sealed partial class DreamViewOverlay {
             }
 
             light.Used = true;
-            if (light.Window.Length != side * side)
+            if (light.Window.Length < side * side)
                 light.Window = new byte[side * side];
             for (var i = 0; i < side; i++)
                 for (var j = 0; j < side; j++)
@@ -1398,7 +1398,7 @@ internal sealed partial class DreamViewOverlay {
         // Two textures, the light and the light taken away; rows from the north
         var cx = field.CornersX;
         var cy = field.CornersY;
-        if (layer.PosPixels.Length != cx * cy) {
+        if (layer.PosPixels.Length < cx * cy) {
             layer.PosPixels = new Rgba32[cx * cy];
             layer.NegPixels = new Rgba32[cx * cy];
         }
@@ -1425,8 +1425,8 @@ internal sealed partial class DreamViewOverlay {
         }
 
         // Kept at the south-west of a texture that may be larger (the shader reads by the texture's size)
-        layer.Pos.SetSubImage<Rgba32>(new Vector2i(0, cap.Y - cy), size, layer.PosPixels);
-        layer.Neg!.SetSubImage<Rgba32>(new Vector2i(0, cap.Y - cy), size, layer.NegPixels);
+        layer.Pos.SetSubImage<Rgba32>(new Vector2i(0, cap.Y - cy), size, layer.PosPixels.AsSpan(0, cx * cy));
+        layer.Neg!.SetSubImage<Rgba32>(new Vector2i(0, cap.Y - cy), size, layer.NegPixels.AsSpan(0, cx * cy));
 
         // The tile mask and the walls change only with the tiles of this grid, the mask or the box: not each frame a
         // ship moves
@@ -1441,7 +1441,7 @@ internal sealed partial class DreamViewOverlay {
         var fw = field.Width;
         var fh = field.Height;
         var maskSize = new Vector2i(fw, fh);
-        if (layer.MaskPixels.Length != fw * fh)
+        if (layer.MaskPixels.Length < fw * fh)
             layer.MaskPixels = new Rgba32[fw * fh];
         // A ship's light is drawn only on its own tiles; the light of the grid under it shows round them
         var ownTilesOnly = layer.Rank > 0;
@@ -1466,11 +1466,11 @@ internal sealed partial class DreamViewOverlay {
             LightTexturesMade++;
         }
 
-        layer.Mask.SetSubImage<Rgba32>(new Vector2i(0, maskCap.Y - fh), maskSize, layer.MaskPixels);
+        layer.Mask.SetSubImage<Rgba32>(new Vector2i(0, maskCap.Y - fh), maskSize, layer.MaskPixels.AsSpan(0, fw * fh));
 
         // The grid's own opaque tiles over the tile box, rows from the north (white: opaque)
         var occSize = new Vector2i(w, h);
-        if (layer.OccPixels.Length != w * h)
+        if (layer.OccPixels.Length < w * h)
             layer.OccPixels = new Rgba32[w * h];
         int wx0 = int.MaxValue, wy0 = int.MaxValue, wx1 = int.MinValue, wy1 = int.MinValue;
         for (var y = 0; y < h; y++) {
@@ -1496,7 +1496,7 @@ internal sealed partial class DreamViewOverlay {
             layer.Occ = _clyde.CreateBlankTexture<Rgba32>(occSize, "Engine light walls", parameters);
         }
 
-        layer.Occ.SetSubImage<Rgba32>(Vector2i.Zero, occSize, layer.OccPixels);
+        layer.Occ.SetSubImage<Rgba32>(Vector2i.Zero, occSize, layer.OccPixels.AsSpan(0, w * h));
         FinishBuild();
         return;
 
