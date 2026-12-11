@@ -260,28 +260,139 @@ public sealed class RaySightTests {
                 Assert.That(boxed.Seen(0, x, y), Is.EqualTo(plain.Seen(0, x, y)), $"{x},{y}");
     }
 
-    /// <summary>Whole-tile offsets with quarter turns fall on whole tiles; part tiles and other angles do not</summary>
+    /// <summary>
+    /// BYOND's rule across grids (ByondAcross) on a host and a ship on whole tiles at a quarter turn, eye on the host
+    /// and on board: each tile as BYOND's algorithm (ViewAlgorithm) gives on the two grids' walls merged. Random
+    /// layouts: host pillars and wall rows with doors, a hull with doors and pillars inside.
+    /// </summary>
     [Test]
-    public void AlignedPoses() {
-        static System.Numerics.Matrix3x2 Pose(float x, float y, float degrees) =>
-            System.Numerics.Matrix3x2.CreateRotation(degrees * MathF.PI / 180) * System.Numerics.Matrix3x2.CreateTranslation(x, y);
-        foreach (var a in new[] { 0f, 90f, 180f, 270f, -90f })
-            Assert.That(SightRule.Aligned(Pose(12, -3, a)), Is.True, $"{a}");
-        Assert.That(SightRule.Aligned(Pose(12.5f, -3, 0)), Is.False);
-        Assert.That(SightRule.Aligned(Pose(12, -3.01f, 90)), Is.False);
-        Assert.That(SightRule.Aligned(Pose(12, -3, 33)), Is.False);
-        Assert.That(SightRule.Aligned(Pose(12, -3, 0.1f)), Is.False);
+    public void ByondAcrossIsByondOnWholeTiles() {
+        const int radius = 7, size = radius * 2 + 1, area = radius + 6;
+        var rng = new Random(5);
+        var differ = new List<string>();
+        for (var n = 0; n < 300; n++) {
+            var onBoard = n % 2 == 1;
+            int w = 4 + rng.Next(5), h = 4 + rng.Next(5);
+            var ship = new HashSet<(int, int)>();
+            var shipWall = new HashSet<(int, int)>();
+            for (var x = 0; x < w; x++)
+                for (var y = 0; y < h; y++) {
+                    ship.Add((x, y));
+                    if (x == 0 || y == 0 || x == w - 1 || y == h - 1)
+                        shipWall.Add((x, y));
+                }
+
+            for (var d = 1 + rng.Next(3); d > 0; d--) {
+                var side = rng.Next(4);
+                var at = side < 2 ? 1 + rng.Next(w - 2) : 1 + rng.Next(h - 2);
+                shipWall.Remove(side switch { 0 => (at, 0), 1 => (at, h - 1), 2 => (0, at), _ => (w - 1, at) });
+            }
+
+            for (var p = rng.Next(3); p > 0; p--)
+                shipWall.Add((1 + rng.Next(w - 2), 1 + rng.Next(h - 2)));
+            var quarter = rng.Next(4);
+            int ox = rng.Next(-radius, radius - 2), oy = rng.Next(-radius, radius - 2);
+            (int, int) ToHost((int X, int Y) s) => quarter switch {
+                0 => (s.X + ox, s.Y + oy),
+                1 => (-s.Y + ox, s.X + oy),
+                2 => (-s.X + ox, -s.Y + oy),
+                _ => (s.Y + ox, -s.X + oy)
+            };
+
+            var footprint = new Dictionary<(int, int), (int X, int Y)>();
+            foreach (var s in ship)
+                footprint[ToHost(s)] = s;
+            (int X, int Y) eyeShip = (0, 0), eyeHost = (0, 0);
+            if (onBoard) {
+                var floors = new List<(int, int)>();
+                foreach (var s in ship)
+                    if (!shipWall.Contains(s))
+                        floors.Add(s);
+                eyeShip = floors[rng.Next(floors.Count)];
+                eyeHost = ToHost(eyeShip);
+            } else if (footprint.ContainsKey(eyeHost)) {
+                continue;
+            }
+
+            var hostWall = new HashSet<(int, int)>();
+            var density = 0.03 + rng.NextDouble() * 0.2;
+            for (var x = -area; x <= area; x++)
+                for (var y = -area; y <= area; y++)
+                    if (rng.NextDouble() < density)
+                        hostWall.Add((x, y));
+            for (var l = rng.Next(3); l > 0; l--) {
+                var vertical = rng.Next(2) == 0;
+                var at = rng.Next(-radius, radius + 1);
+                for (var i = -area; i <= area; i++)
+                    if (rng.NextDouble() > 0.15)
+                        hostWall.Add(vertical ? (at, i) : (i, at));
+            }
+
+            foreach (var f in footprint.Keys)
+                hostWall.Remove(f);
+            hostWall.Remove(eyeHost);
+
+            (int, int) Place(int i, int j) => onBoard
+                ? ToHost((eyeShip.X + i - radius, eyeShip.Y + j - radius))
+                : (eyeHost.X + i - radius, eyeHost.Y + j - radius);
+            var tiles = new ViewAlgorithm.Tile?[size, size];
+            for (var i = 0; i < size; i++)
+                for (var j = 0; j < size; j++) {
+                    var hp = Place(i, j);
+                    var wall = footprint.TryGetValue(hp, out var s) ? shipWall.Contains(s) : hostWall.Contains(hp);
+                    tiles[i, j] = new ViewAlgorithm.Tile { Opaque = wall, DeltaX = i - radius, DeltaY = j - radius };
+                }
+
+            ViewAlgorithm.CalculateVisibility(tiles);
+            var sight = new RaySight();
+            var host = sight.AddGrid(0, 0, 0, 0, 0, (x, y) => !footprint.ContainsKey((x, y)) && hostWall.Contains((x, y)));
+            var shipIndex = sight.AddGrid(ox, oy, quarter * 90, 0, 0, (x, y) => shipWall.Contains((x, y)));
+            var (ex, ey) = onBoard ? eyeShip : eyeHost;
+            sight.SetEye(onBoard ? shipIndex : host, ex, ey);
+            sight.ByondAcross(ex - radius, ey - radius, ex + radius, ey + radius);
+            for (var i = 0; i < size; i++)
+                for (var j = 0; j < size; j++) {
+                    var hp = Place(i, j);
+                    bool got;
+                    if (footprint.TryGetValue(hp, out var s))
+                        got = sight.ByondSeen(shipIndex, s.X, s.Y);
+                    else if (!onBoard || !ship.Contains((eyeShip.X + i - radius, eyeShip.Y + j - radius)))
+                        got = sight.ByondSeen(host, hp.Item1, hp.Item2);
+                    else
+                        continue;
+                    if (got != tiles[i, j]!.IsVisible)
+                        differ.Add($"layout {n} ({(onBoard ? "on board" : "host")}) {i - radius},{j - radius}");
+                }
+        }
+
+        Assert.That(differ, Is.Empty);
     }
 
-    /// <summary>A merged grid's walls hide nothing to lines (they are in the eye grid's cells)</summary>
+    /// <summary>One grid alone: the same as ViewAlgorithm (no ship near: the eye grid's own tiles)</summary>
     [Test]
-    public void MergedGridIsNotWalked() {
-        var sight = new RaySight();
-        sight.AddGrid(0, 0, 0, 0, 0, Walls());
-        var ship = sight.AddGrid(3, 0, 0, 0, 0, Walls((0, 0)));
-        sight.SetEye(0, 0, 0);
-        Assert.That(sight.OtherGridsClear(5, 0), Is.False);
-        sight.SetMerged(ship);
-        Assert.That(sight.OtherGridsClear(5, 0), Is.True);
+    public void ByondAcrossIsByondOnOneGrid() {
+        const int radius = 7, size = radius * 2 + 1;
+        var rng = new Random(9);
+        for (var n = 0; n < 300; n++) {
+            var walls = new HashSet<(int, int)>();
+            var density = 0.05 + rng.NextDouble() * 0.3;
+            for (var x = -radius; x <= radius; x++)
+                for (var y = -radius; y <= radius; y++)
+                    if ((x != 0 || y != 0) && rng.NextDouble() < density)
+                        walls.Add((x, y));
+            var tiles = new ViewAlgorithm.Tile?[size, size];
+            for (var i = 0; i < size; i++)
+                for (var j = 0; j < size; j++)
+                    tiles[i, j] = new ViewAlgorithm.Tile { Opaque = walls.Contains((i - radius, j - radius)), DeltaX = i - radius, DeltaY = j - radius };
+            ViewAlgorithm.CalculateVisibility(tiles);
+            var sight = Host();
+            sight.Clear();
+            sight.AddGrid(0, 0, 0, 0, 0, (x, y) => walls.Contains((x, y)));
+            sight.SetEye(0, 0, 0);
+            sight.ByondAcross(-radius, -radius, radius, radius);
+            for (var i = 0; i < size; i++)
+                for (var j = 0; j < size; j++)
+                    Assert.That(sight.ByondSeen(0, i - radius, j - radius), Is.EqualTo(tiles[i, j]!.IsVisible), $"layout {n} {i - radius},{j - radius}");
+        }
     }
 }
