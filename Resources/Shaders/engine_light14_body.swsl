@@ -6,6 +6,7 @@
 light_mode unshaded;
 
 uniform highp vec2 center; // the light, view tiles
+uniform highp vec2 origin; // where its shadows are cast from: the centre, kept inside its own tile
 uniform highp float range;
 uniform highp float height;
 uniform highp float cone; // the fan's whole angle in degrees; 360 or more: none
@@ -30,7 +31,7 @@ void fragment() {
     }
     if (f <= 0.0)
         discard;
-    highp float seen = seenArea(center, p);
+    highp float seen = seenArea(origin, p);
     if (seen <= 0.0)
         discard;
     COLOR = vec4(lightColor.rgb * f * seen, 1.0);

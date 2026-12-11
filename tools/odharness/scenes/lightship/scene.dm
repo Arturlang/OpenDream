@@ -191,9 +191,10 @@ var/obj/lamp/col_lamp
 	else
 		place_eye()
 
-// The column's lamp to host x, y
-/mob/verb/colamp(x as num, y as num)
+// The column's lamp to host x, y; its light moved ox tiles east (as tg's wall lights, onto the wall they hang on)
+/mob/verb/colamp(x as num, y as num, ox as num)
 	col_lamp.loc = locate(x, y, 1)
+	od_set_light(col_lamp, 5, 1, "#FFFFFF", 1, 360, NORTH, ox, 0)
 
 // A moving light (od_set_light Dynamic, walls stop it) carried by a mob on board at 21,20 (just inside the hole)
 /mob/carrier
