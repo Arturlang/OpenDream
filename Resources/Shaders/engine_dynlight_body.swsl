@@ -2,7 +2,8 @@
 // as tg's light_<n>.dmi: 1 - smoothstep(0.3, 1, r / radius); colour * alpha added (or taken away), alpha = profile.
 // beam: the light narrowed across dir; fan > 0: a cone of that half angle about dir, fading over 30 degrees past it.
 // walls: an opaque tile that the line from origin (the holder) to the pixel crosses stops the light, each grid's tiles
-// in its own frame; the holder's tile and the pixel's own tile do not count (a wall's face is lit).
+// in its own frame; the holder's tile and the pixel's own tile do not count (a wall's face is lit). For a pixel of a
+// wall the line ends at the wall tile's point nearest the light.
 light_mode unshaded;
 
 uniform highp vec2 center;
@@ -55,6 +56,10 @@ bool opaqueTile(highp float k, highp vec2 t) {
 bool blockedIn(highp float k, highp vec2 a, highp vec2 b) {
     highp vec2 cell = floor(a);
     highp vec2 last = floor(b);
+    // A pixel of an opaque tile (a wall's face): the line goes to the tile's point nearest the light, so the whole
+    // face is lit or not (no wedges of the walls beside it)
+    if (opaqueTile(k, last))
+        b = clamp(a, last + 0.001, last + 0.999);
     highp vec2 d = b - a;
     highp vec2 stp = vec2(d.x > 0.0 ? 1.0 : -1.0, d.y > 0.0 ? 1.0 : -1.0);
     highp vec2 inv = vec2(abs(d.x) > 0.00001 ? 1.0 / abs(d.x) : 100000.0, abs(d.y) > 0.00001 ? 1.0 / abs(d.y) : 100000.0);
