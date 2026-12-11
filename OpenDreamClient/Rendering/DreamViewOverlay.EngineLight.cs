@@ -67,7 +67,11 @@ internal sealed partial class DreamViewOverlay {
     private readonly Stopwatch _lightWatch = new();
 
     /// <summary>The server gives the light and this client has engine lighting on (menu OpenDream > Engine lighting)</summary>
-    private bool EngineLightOn => _configManager.GetCVar(OpenDreamCVars.EngineLightOn) && _configManager.GetCVar(OpenDreamCVars.EngineLightClient);
+    private bool EngineLightOn => _configManager.GetCVar(OpenDreamCVars.EngineLightOn) && EngineLightChosen;
+
+    /// <summary>This player chose engine lighting, or the server gives no choice (od_light_force)</summary>
+    private bool EngineLightChosen => _configManager.GetCVar(OpenDreamCVars.EngineLightClient) ||
+                                      _configManager.GetCVar(OpenDreamCVars.EngineLightForced);
 
     // Icon resource ids not drawn while engine lighting is on (od_light_hide: the game's own light objects)
     private readonly HashSet<int> _engineLightHidden = new();
@@ -85,7 +89,7 @@ internal sealed partial class DreamViewOverlay {
                     _engineLightHidden.Add(id);
         }
 
-        var hiding = _configManager.GetCVar(OpenDreamCVars.EngineLightClient) && _engineLightHidden.Count > 0 &&
+        var hiding = EngineLightChosen && _engineLightHidden.Count > 0 &&
                      (_configManager.GetCVar(OpenDreamCVars.EngineLightOn) || _configManager.GetCVar(OpenDreamCVars.EngineDynamicLightOn));
         if (hiding != _engineLightHiding) {
             _engineLightHiding = hiding;

@@ -124,6 +124,11 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> EngineLightClient =
         CVarDef.Create("opendream.engine_lighting", false, CVar.CLIENTONLY | CVar.ARCHIVE);
 
+    /// <summary>PERF-11: every client draws the engine's light, whatever its own choice (od_light_force; /tg/'s engine
+    /// lighting only rounds)</summary>
+    public static readonly CVarDef<bool> EngineLightForced =
+        CVarDef.Create("opendream.engine_light_forced", false, CVar.SERVER | CVar.REPLICATED);
+
     /// <summary>PERF-11: resource ids of the icons a client with engine lighting on does not draw (od_light_hide)</summary>
     public static readonly CVarDef<string> EngineLightHide =
         CVarDef.Create("opendream.engine_light_hide", "", CVar.SERVER | CVar.REPLICATED);

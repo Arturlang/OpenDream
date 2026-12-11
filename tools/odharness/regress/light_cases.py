@@ -9,6 +9,7 @@ enginelight: the scene twice, /tg/'s lighting plane filled by lighting objects (
     leaves that out: the blue light spills into the corner, max 18, 1722 px over 2).
 Numbers: out/enginelight/metrics.txt; frames out/enginelight/<mode>_<step>.png, diff_<step>.png.
 """
+import json
 import os
 import time
 from pathlib import Path
@@ -63,6 +64,16 @@ def run_mode(case, odh, Probe, ProbeError, engine, fails):
             p.set_cvar("opendream.engine_lighting", "false")
             time.sleep(0.3)
             shots["off_again"] = settled(p)
+            # The server forces it (od_light_force): drawn though the player's choice is off; the menu entry fixed on
+            p.command("force 1")
+            time.sleep(0.6)
+            shots["forced"] = settled(p)
+            # The scene's skin has no menu bar: the OpenDream entries are in the title bar menu
+            bar = json.dumps(p.send("sysmenu"), ensure_ascii=False)
+            shots["forced_menu"] = bar
+            p.command("force 0")
+            time.sleep(0.6)
+            shots["unforced"] = settled(p)
             return shots, status
         for name, verb in STEPS:
             builds = p.send("status").get("light_builds", 0)
@@ -114,8 +125,16 @@ def run_enginelight(case, golden, odh, Probe, ProbeError):
 
     # Both lightings in one world (as /tg/ on OD): the player's toggle picks one, at once
     both, _ = run_mode(case, odh, Probe, ProbeError, "both", fails)
+    menu = both.get("forced_menu") or ""
+    fixed = "(off) Engine lighting" in menu and "Engine lighting ☑" in menu
+    line = "forced menu: " + ("Engine lighting checked and disabled" if fixed else "entry not so: " + menu[:600])
+    lines.append(line)
+    print(f"  {case}: {line}")
+    if not fixed:
+        fails.append(f"{case}: {line}")
     for name, want, ref in (("off", "lighting objects", dm.get("plain")), ("on", "engine", eng.get("plain")),
-                            ("off_again", "lighting objects", dm.get("plain"))):
+                            ("off_again", "lighting objects", dm.get("plain")), ("forced", "engine", eng.get("plain")),
+                            ("unforced", "lighting objects", dm.get("plain"))):
         got = both.get(name)
         if got is None or ref is None or got.shape != ref.shape:
             fails.append(f"{case}: both {name}: no frame")

@@ -418,5 +418,9 @@ var/list/corner_lum
 	relight()
 #endif
 
+// The round's choice for every player (as /tg/'s OD_ENGINE_LIGHTING_ONLY): 1 the engine's light for all, 0 each picks
+/mob/viewer/verb/force(on as num)
+	od_light_force(on)
+
 /client
 	fps = 60

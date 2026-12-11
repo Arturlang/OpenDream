@@ -245,6 +245,9 @@ proc/od_light_tile(turf/Turf, Lit = 1)
 // not see this icon file: the game's own light objects that the engine's light takes the place of (/tg/: the lighting
 // object icon, the overlay light icons). Players with it off see the game's light as before.
 proc/od_light_hide(Icon)
+// od_light_force(On = 1): every player sees the engine's light, whatever their menu choice (a game whose round has
+// only the engine's light). od_light_force(0): each player picks again.
+proc/od_light_force(On = 1)
 proc/get_step_towards_world(atom/Ref, atom/Trg)
 	return get_step_world(Ref, get_dir(Ref, Trg))
 

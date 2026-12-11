@@ -25,7 +25,7 @@ internal sealed partial class DreamViewOverlay {
     private readonly RendererMetaData _dynamicLightSprite = new();
     private int _dynamicPlane;
 
-    private bool DynamicLightOn => _configManager.GetCVar(OpenDreamCVars.EngineDynamicLightOn) && _configManager.GetCVar(OpenDreamCVars.EngineLightClient);
+    private bool DynamicLightOn => _configManager.GetCVar(OpenDreamCVars.EngineDynamicLightOn) && EngineLightChosen;
 
     /// <summary>tg's light_overlay: SHORT_CAST, a cast of this or less is not shortened on a diagonal</summary>
     private const float ShortCast = 2;
