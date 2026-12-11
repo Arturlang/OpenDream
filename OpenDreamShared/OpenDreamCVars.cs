@@ -54,7 +54,7 @@ public abstract class OpenDreamCVars {
     /// change moves it. Off: made again each frame (as before).
     /// </summary>
     public static readonly CVarDef<bool> SpriteCache =
-        CVarDef.Create("opendream.sprite_cache", false, CVar.CLIENTONLY);
+        CVarDef.Create("opendream.sprite_cache", true, CVar.CLIENTONLY);
 
     /// <summary>Client, tests: each kept sprite list is compared with one made again; a difference is logged (slow)</summary>
     public static readonly CVarDef<bool> SpriteCacheVerify =
