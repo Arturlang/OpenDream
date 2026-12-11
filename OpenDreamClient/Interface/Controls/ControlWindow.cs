@@ -319,6 +319,11 @@ public sealed partial class ControlWindow : InterfaceControl {
             }
 
             osWindow.ClydeWindow.IsVisible = WindowDescriptor.IsVisible.Value;
+            // Its browsers paint 10 frames a second while the window is hidden (PERF-16)
+            foreach (var control in ChildControls) {
+                if (control is ControlBrowser browser)
+                    browser.SetWindowShown(WindowDescriptor.IsVisible.Value);
+            }
         } else if (clydeWindow != null) {
             clydeWindow.IsVisible = WindowDescriptor.IsVisible.Value;
             // tg and TGMC: winset(mainwindow, "is-fullscreen=true"). Was kept in the skin only (MISC-47).
@@ -419,6 +424,11 @@ public sealed partial class ControlWindow : InterfaceControl {
             ControlDescriptorBar => new ControlBar(controlDescriptor, this),
             _ => throw new Exception($"Invalid descriptor {controlDescriptor.GetType()}")
         };
+
+        // A browser in a window of its own (not a pane, not the main window) paints 10 frames a second while the window is
+        // hidden (PERF-16); UpdateWindowAttributes tells it when that changes
+        if (control is ControlBrowser browser && !WindowDescriptor.IsPane.Value && !WindowDescriptor.IsDefault.Value)
+            browser.SetWindowShown(WindowDescriptor.IsVisible.Value);
 
         // Can't have out-of-order components, so make sure they're ordered properly
         if (ChildControls.Count > 0) {

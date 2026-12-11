@@ -909,7 +909,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             Children = {
                 // Opaque white as WebView2's default: a page with color-scheme dark then gets its dark canvas.
                 // inner-background-color: transparent keeps the page clear (/tg/'s escape menu, TG-1).
-                (_webView = new WebViewControl {PageBackground = PageBackgroundFor(), AlwaysActive = true})
+                (_webView = new WebViewControl {PageBackground = PageBackgroundFor(), OwnerHidden = !_windowShown, AlwaysActive = true})
             }
         };
         _panel.AddChild(new FrameWatchControl(this, _webView));
@@ -1568,6 +1568,21 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             _ => Color.Black
         };
     }
+
+    /// <summary>
+    /// PERF-16: the OS window of the control is shown or not (the UI tree does not know it). A browser not shown
+    /// paints 10 frames a second, not 60 (/tg/'s hidden tgui_say window painted 62 frames a second).
+    /// </summary>
+    internal void SetWindowShown(bool shown) {
+        _windowShown = shown;
+        if (_webView != null)
+            _webView.OwnerHidden = !shown;
+    }
+
+    private bool _windowShown = true;
+
+    /// <summary>Test probe: the window is shown, as SetWindowShown was last told</summary>
+    internal bool WindowShown => _windowShown;
 
     private void OnShowEvent() {
         ControlDescriptorBrowser controlDescriptor = (ControlDescriptorBrowser)ControlDescriptor;
