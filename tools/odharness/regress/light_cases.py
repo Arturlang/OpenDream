@@ -239,6 +239,33 @@ def run_lightship(case, golden, odh, Probe, ProbeError):
                 fails.append(f"{case}: {angle}: a host lamp lights through the hull wall: {line}")
             if host_lit - host_dark < LIT_MIN:
                 fails.append(f"{case}: {angle}: a ship lamp does not light the host through the hole: {line}")
+            # A moving light carried on board at 22,20: out through the hole onto the host; the hull wall stops it
+            if not os.environ.get("LIGHTSHIP_BEFORE"):
+                p.command("lamps 0 0 0")
+                p.command("dyn 0")
+                p.command("eye 0")
+                hole_dark, _ = level()
+                p.command("dyn 1")
+                hole_lit, img = level()
+                if img is not None:
+                    Image.fromarray(img.astype(np.uint8)).save(SHIP_OUT / f"a{angle}_host_dyn_hole.png")
+                p.command("eye 2")
+                wall_lit, img = level()
+                if img is not None:
+                    Image.fromarray(img.astype(np.uint8)).save(SHIP_OUT / f"a{angle}_host_dyn_wall.png")
+                p.command("dyn 0")
+                wall_dark, _ = level()
+                if None in (hole_dark, hole_lit, wall_lit, wall_dark):
+                    fails.append(f"{case}: {angle}: moving light: no frame")
+                else:
+                    line = (f"{angle} deg: moving light on board: on the host by the hole {hole_lit:.1f} (off "
+                            f"{hole_dark:.1f}); behind the hull wall {wall_lit:.1f} (off {wall_dark:.1f})")
+                    lines.append(line)
+                    print(f"  {case}: {line}")
+                    if hole_lit - hole_dark < LIT_MIN:
+                        fails.append(f"{case}: {angle}: a moving light on board does not light the host through the hole: {line}")
+                    if wall_lit - wall_dark > DARK_MAX:
+                        fails.append(f"{case}: {angle}: a moving light on board lights through the hull wall: {line}")
         # The lit ship drifts, then turns, eye on the host then on board: only the tiles it was and is over are
         # sampled again (part scans), and they equal a full scan's (opendream.engine_light_verify_scan)
         if not os.environ.get("LIGHTSHIP_BEFORE"):

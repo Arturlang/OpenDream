@@ -4,8 +4,9 @@
 // Verb pose(angle): the ship turned by angle with its hole at host 30,30. Then:
 //  - "out" lamp: on the host 2 tiles out from the hole (along the hole's outward side); "wall" lamp: 2 tiles out from
 //    the hull wall tile 20,18; "in" lamp: on board at 22,20 (2 tiles in from the hole).
-//  - Verbs lamps(out, wall, in) turn each on (1) or off (0); eye(on_board): the viewer at ship 21,20 (just inside the
-//    hole) or on the host 1 tile out from the hole. drift(vx, vy, w): the ship moves and turns.
+//  - Verbs lamps(out, wall, in) turn each on (1) or off (0); eye(on_board): 1 the viewer at ship 21,20 (just inside
+//    the hole), 0 on the host 1 tile out from the hole, 2 on the host 1 tile out from the hull wall tile 20,18;
+//    dyn(on): a moving light carried on board at 21,20 (walls stop it); drift(vx, vy, w): the ship moves and turns.
 // The case reads the screen: the eye's tile is at the screen centre (the walker has no icon).
 
 #define LIGHTING_PLANE 10
@@ -67,6 +68,7 @@ var/on_board = 1
 	ship = new /datum/od_grid(locate(20, 17, 1), locate(26, 23, 1))
 	ship.undock()
 	od_light_plane(LIGHTING_PLANE, 0.01)
+	od_light_plane(LIGHTING_PLANE, 0, 0, null, 1)
 	pose_ship(0)
 
 /// The host turf the ship turf (x, y) is over, or null
@@ -100,8 +102,12 @@ var/on_board = 1
 	var/mob/walker/W = locate() in world
 	if(!W)
 		return
-	if(on_board)
+	if(on_board == 1)
 		W.loc = locate(21, 20, ship.ship_z)
+	else if(on_board == 2)
+		// On the host 1 tile out from the hull wall tile 20,18
+		var/turf/wallt = host_of(20, 18)
+		W.loc = locate(round(wallt.x - cos(ship.angle) + 0.5), round(wallt.y - sin(ship.angle) + 0.5), 1)
 	else
 		W.loc = locate(round(30 - cos(ship.angle) + 0.5), round(30 - sin(ship.angle) + 0.5), 1)
 
@@ -122,3 +128,18 @@ var/on_board = 1
 // The ship drifts (tiles a second) and turns (degrees a second); drift(0, 0, 0) stops it
 /mob/verb/drift(vx as num, vy as num, w as num)
 	ship.set_velocity(vx, vy, w)
+
+// A moving light (od_set_light Dynamic, walls stop it) carried by a mob on board at 21,20 (just inside the hole)
+/mob/carrier
+	invisibility = 101
+
+/obj/torch
+
+var/mob/carrier/carrier
+var/obj/torch/torch
+
+/mob/verb/dyn(on as num)
+	if(!carrier)
+		carrier = new(locate(21, 20, ship.ship_z))
+		torch = new(carrier)
+	od_set_light(torch, on ? 5 : 0, on ? 1 : 0, "#FFFFFF", 1, 360, NORTH, 0, 0, null, carrier, 1, 0, 0, 1)
