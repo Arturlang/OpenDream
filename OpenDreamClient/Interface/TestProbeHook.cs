@@ -931,7 +931,12 @@ internal static partial class TestProbeHook {
                             DreamViewOverlay.VerifyLastMismatch = null;
                         }
 
+                        var keptStats = IoCManager.Resolve<IOverlayManager>().TryGetOverlay<DreamViewOverlay>(out var keptView)
+                            ? keptView.KeptStats() : default;
                         Write(resources, root, id, new() {
+                            ["kept_lists"] = keptStats.Lists, ["kept_turf_lists"] = keptStats.TurfLists,
+                            ["kept_items"] = keptStats.Items, ["kept_spare"] = keptStats.Spare,
+                            ["kept_vis_turfs"] = keptStats.VisTurfs, ["overlays_made"] = DreamViewOverlay.OverlaysMade,
                             ["verify"] = DreamViewOverlay.SpriteCacheVerify, ["compared"] = DreamViewOverlay.VerifyCompared,
                             ["mismatches"] = DreamViewOverlay.VerifyMismatches, ["last"] = DreamViewOverlay.VerifyLastMismatch,
                             ["hits"] = DreamViewOverlay.SpriteCacheHits, ["refreshes"] = DreamViewOverlay.SpriteCacheRefreshes,

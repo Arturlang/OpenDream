@@ -157,7 +157,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
             GridEraseShape = "grid_erase_shape";
     }
 
+    /// <summary>Map overlays made since start: one a connection (test probe)</summary>
+    public static long OverlaysMade;
+
     public DreamViewOverlay(RenderTargetPool renderTargetPool) {
+        OverlaysMade++;
         IoCManager.InjectDependencies(this);
         _renderTargetPool = renderTargetPool;
         _transformSystem = _entitySystemManager.GetEntitySystem<TransformSystem>();
@@ -2449,9 +2453,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var firstSortIndex = _sortIndex;
             var turfCacheable = false;
             if (flick != null || !TryKeptTurf(turfIcon, turfKey, turfCoords, turfPosition, seeVis, out turfCacheable)) {
+                var visTurfsAt = VisTurfsDrawn;
                 ProcessIconComponents(turfIcon, turfPosition, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis, turfCoords: turfCoords, flick: flick);
                 if (turfCacheable)
-                    StoreKeptTurf(turfKey, first, firstSortIndex, turfPosition, seeVis);
+                    StoreKeptTurf(turfKey, first, firstSortIndex, turfPosition, seeVis, visTurfsAt);
             } else if (SpriteCacheVerify) {
                 VerifyKeptTurf(turfIcon, first, turfPosition, turfCoords, seeVis);
             }

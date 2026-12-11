@@ -63,6 +63,7 @@ Output and server logs are in `out/regress/<case>/`.
     python -I client.py                    # all cases on OD
     python -I client.py screen_layout --golden   # measure the BYOND layout again
     python -I client.py a b --timing       # per case: odh scene phases, sleeps, probe waits; totals at the end
+    CACHE_VERIFY=1 python -I client.py a b # kept sprite lists and kept sorts checked; a difference fails the case
 
 Speed (HARNESS-8): one client for all cases (odh.py scene --reuse: it leaves the old scene server through the probe
 and joins the new one). Scene compiles are skipped when the json's fingerprint (scene.json.fp: compiler
