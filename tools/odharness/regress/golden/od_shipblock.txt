@@ -1,0 +1,6 @@
+ground row	passed 1
+ground, one turf set	passed 0 var 1
+floor row	passed 0
+floor, path cleared	passed 1
+set at run time	stopped 1
+change turf	1

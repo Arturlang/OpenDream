@@ -33,8 +33,8 @@ public sealed partial class DreamMapManager {
     }
 
     /// <summary>
-    /// If a host tile stops a ship: a dense turf, a turf it may not fly over (SHUTTLE-16: od_grid.fly_over, default
-    /// world.turf's type: no ship over built floors), a dense anchored movable on it (objs), or a turf of a ship docked
+    /// If a host tile stops a ship: a dense turf, a turf it may not fly over (SHUTTLE-16: the turf's od_ship_block, if
+    /// null od_grid.no_fly_over / fly_over, default world.turf's type), a dense anchored movable on it (objs), or a turf of a ship docked
     /// there (all of a docked ship's tiles, as SS14 grids collide with all their tiles). The thing hit and the docked
     /// ship are given out.
     /// </summary>
@@ -50,7 +50,9 @@ public sealed partial class DreamMapManager {
             }
         }
 
-        if (cell.Turf.IsDense || (ship != null && !ship.CanFlyOver(cell.Turf.ObjectDefinition.TreeEntry, _objectTree.GetTreeEntry(_defaultTurf.Type)))) {
+        // The turf's own od_ship_block first (SHUTTLE-16), else the ship's rule
+        var turf = cell.Turf;
+        if (turf.IsDense || (ship != null && (turf.ShipBlock == 1 || (turf.ShipBlock < 0 && !ship.CanFlyOver(turf.ObjectDefinition.TreeEntry, _objectTree.GetTreeEntry(_defaultTurf.Type)))))) {
             what = cell.Turf;
             return true;
         }

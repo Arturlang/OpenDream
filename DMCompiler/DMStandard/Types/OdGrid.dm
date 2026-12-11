@@ -86,6 +86,7 @@
 	var/friction = 0.4 // Coulomb friction (Robust default contact friction)
 	var/collide = TRUE // FALSE: flies through everything
 	var/collide_objs = TRUE // Dense anchored host movables block it
+	// A host turf's own od_ship_block (1 or 0, Turf.dm) decides first; these lists are for turfs where it is null.
 	// Host turf types the hull may be over (and their subtypes), a list. Any other host turf stops it as a wall does:
 	// no ship over built floors (SHUTTLE-16). Null: world.turf's type and its subtypes. A game puts its natural
 	// ground here (space, open space, planet ground). Set a new list to change it (changes inside it are not seen).

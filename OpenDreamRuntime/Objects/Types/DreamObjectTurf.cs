@@ -16,6 +16,8 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
     public ImmutableAppearance Appearance;
     public IDreamMapManager.Cell Cell;
     public bool IsDense;
+    /// <summary>od_ship_block (SHUTTLE-16): 1 a flying hull may not be over it, 0 it may, -1 null: the ship's rule</summary>
+    public sbyte ShipBlock = -1;
 
     public DreamObjectTurf(DreamObjectDefinition objectDefinition, int x, int y, int z) : base(objectDefinition) {
         X = x;
@@ -38,7 +40,10 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
 
         ObjectDefinition.TryGetVariable("density", out var density);
         IsDense = density.IsTruthy();
+        ShipBlock = ObjectDefinition.TryGetVariable("od_ship_block", out var block) ? ShipBlockOf(block) : (sbyte)-1;
     }
+
+    private static sbyte ShipBlockOf(DreamValue value) => value.IsNull ? (sbyte)-1 : value.IsTruthy() ? (sbyte)1 : (sbyte)0;
 
     public void SetTurfType(DreamObjectDefinition objectDefinition) {
         if (!objectDefinition.IsSubtypeOf(ObjectTree.Turf))
@@ -102,6 +107,10 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
         switch (varName) {
             case "density":
                 IsDense = value.IsTruthy();
+                break;
+            case "od_ship_block":
+                ShipBlock = ShipBlockOf(value);
+                base.SetVar(varName, value);
                 break;
             case "contents":
                 Contents.Cut();

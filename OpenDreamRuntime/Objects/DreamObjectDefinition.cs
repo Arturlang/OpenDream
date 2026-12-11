@@ -454,8 +454,10 @@ public sealed class DreamObjectDefinition {
         "bound_height", "bound_width", "bound_x", "bound_y", "contents", "desc", "locs", "name", "particles",
         "screen_loc", "step_size",
         // DreamObjectMob
-        "ckey", "client", "key", "see_invisible", "sight"
-        // DreamObjectTurf and DreamObjectArea: no other names
+        "ckey", "client", "key", "see_invisible", "sight",
+        // DreamObjectTurf
+        "od_ship_block"
+        // DreamObjectArea: no other names
     }).ToFrozenSet(StringComparer.Ordinal);
 
     private static FrozenSet<string>? SpecialVarsOf(Type objectClass) {
