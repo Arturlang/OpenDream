@@ -30,6 +30,16 @@
 	..()
 	loc = locate(12, 12, 1)
 	client.fps = 60
+	client.screen += new /obj/stretched
+
+// A screen object stretched as /tg/'s nightvision overlay (PIXEL_SCALE, 1.27 wide), black on the black floor: not
+// turned, so it must not keep the map at scale (MISC-54)
+/obj/stretched
+	icon = 'tiles.dmi'
+	icon_state = "floor"
+	screen_loc = "1,1"
+	appearance_flags = PIXEL_SCALE
+	transform = matrix(1.27, 0, 0, 0, 1, 0)
 
 /mob/verb/toship()
 	loc = locate(12, 4, 1)
