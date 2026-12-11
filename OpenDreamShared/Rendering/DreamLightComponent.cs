@@ -35,6 +35,21 @@ public sealed partial class DreamLightComponent : Component {
     /// <summary>light_dir as degrees, 0 north, clockwise</summary>
     [ViewVariables, AutoNetworkedField] public float DirAngle;
 
+    /// <summary>
+    /// A moving light (/tg/'s overlay lights): drawn per pixel on the dynamic light plane where its holder is drawn
+    /// (with its glide), stopped by walls; not in the corner field or od_lumcount
+    /// </summary>
+    [ViewVariables, AutoNetworkedField] public bool Dynamic;
+
+    /// <summary>Dynamic: tiles the light goes forward along its holder's dir, up to a wall (tg's cast_range); 0 none</summary>
+    [ViewVariables, AutoNetworkedField] public float Cast;
+
+    /// <summary>Dynamic and cast: narrow across the dir (tg's beam lights)</summary>
+    [ViewVariables, AutoNetworkedField] public bool Beam;
+
+    /// <summary>Dynamic: walls stop it (false: it passes walls, as tg's overlay lights)</summary>
+    [ViewVariables, AutoNetworkedField] public bool Walls = true;
+
     /// <summary>The reach in whole tiles: tg's ceil(range + visual_offset)</summary>
     public static int Reach(float range, Vector2 offset) {
         var visual = MathF.Max(MathF.Ceiling(MathF.Abs(offset.X)), MathF.Ceiling(MathF.Abs(offset.Y)));

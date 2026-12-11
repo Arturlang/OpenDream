@@ -173,3 +173,137 @@ def run_lightship(case, golden, odh, Probe, ProbeError):
         fails.append(f"{case}: probe: {e}")
     (SHIP_OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
     return fails
+
+
+DYN_OUT = Path(__file__).resolve().parent.parent / "out" / "dynlight"
+FILMS = Path(r"E:\ToolData\AI-tools\opendream\enginelight\out")
+
+
+def run_dynlight(case, golden, odh, Probe, ProbeError):
+    """PERF-11 step B, scenes/dynlight: a moving light carried by a mob, the engine (per pixel, od_set_light Dynamic)
+    against tg's way (-D OLD: an underlay image of tg's profile and alpha). The viewer stands east of a short wall and
+    sees the tiles behind it.
+    - walls 0 (passes walls, as tg): the engine frame matches tg's within 6 of 255, under 1% of pixels off by more than 3;
+    - walls 1: behind the wall (tiles 16-17, 9-11) the engine is dark (tg: lit through the wall);
+    - a step east above the wall, filmed: the light's centre moves on in every frame by at most 6 px (no step a tile);
+    - beam (cast 3, facing east, then west): the bright side follows the dir."""
+    DYN_OUT.mkdir(parents=True, exist_ok=True)
+    FILMS.mkdir(parents=True, exist_ok=True)
+    fails, lines = [], []
+    tile = None
+
+    def region(img, x0, x1, y0, y1):
+        box = img[rows(img, y0, y1), cols(img, x0, x1)]
+        return float(box.mean())
+
+    def geometry(img):
+        # The 15x15 view round the viewer at 16,14
+        h, w = img.shape[:2]
+        t = min(w, h) / 15
+        return t, (w - 15 * t) / 2, (h - 15 * t) / 2
+
+    def rows(img, y0, y1):
+        t, ox, oy = geometry(img)
+        r0, r1 = 14 + 7 - y1, 14 + 7 - y0
+        return slice(int(oy + r0 * t), int(oy + (r1 + 1) * t))
+
+    def cols(img, x0, x1):
+        t, ox, oy = geometry(img)
+        return slice(int(ox + (x0 - 16 + 7) * t), int(ox + (x1 - 16 + 8) * t))
+
+    def centroid_x(img):
+        # The band of rows 16-18 round the carrier's row 17
+        g = img[rows(img, 16, 18)].astype(np.float64).mean(axis=2)
+        g = np.where(g > 20, g, 0)
+        s = g.sum()
+        return float((g.sum(axis=0) * np.arange(g.shape[1])).sum() / s) if s else None
+
+    def film(p, n=40):
+        dump_dir = p.dir / "framedump"
+        for f in dump_dir.glob("*.png"):
+            f.unlink()
+        p.framedump(n, n, "go 4")
+        return [np.asarray(Image.open(f).convert("RGB")).astype(np.int16) for f in sorted(dump_dir.glob("*.png"))]
+
+    def after(p, command, prev):
+        """Run a command, wait for a frame unlike prev, then a settled frame"""
+        p.command(command)
+        deadline = time.time() + 3
+        img = prev
+        while time.time() < deadline:
+            img = settled(p, 1.0)
+            if prev is None or img is None or img.shape != prev.shape or not np.array_equal(img, prev):
+                break
+        return settled(p)
+
+    shots = {}
+    for mode, defs in (("old", ["-D", "OLD"]), ("engine", [])):
+        p = Probe("odprobe", timeout=15)
+        odh("scene", "dynlight", 520, 540, "--od-only", "--wait", 0, *defs, "--cvar", p.cvar)
+        try:
+            p.wait_ready()
+            first = settled(p)
+            if mode == "engine":
+                shots["engine_walls"] = first
+                shots["engine_plain"] = after(p, "walls 0", first)
+            else:
+                shots["old_plain"] = first
+            # The beam above the wall, at 13,16
+            p.command("put 13 16")
+            settled(p)
+            shots[f"{mode}_beam_east"] = after(p, "beam 1", settled(p))
+            shots[f"{mode}_beam_west"] = after(p, "face 8", shots[f"{mode}_beam_east"])
+            p.command("beam 0")
+            p.command("face 4")
+            p.command("put 12 17")
+            settled(p)
+            frames = film(p)
+            xs = [centroid_x(f) for f in frames]
+            xs = [x for x in xs if x is not None]
+            jumps = [b - a for a, b in zip(xs, xs[1:])]
+            line = (f"{mode} glide: {len(frames)} frames, centre x {xs[0]:.1f} -> {xs[-1]:.1f}, largest step "
+                    f"{max(jumps, default=0):.1f} px, back steps {sum(1 for j in jumps if j < -0.5)}") if xs else f"{mode} glide: no frames"
+            lines.append(line)
+            print(f"  {case}: {line}")
+            if mode == "engine" and (not xs or max(jumps, default=99) > 6 or xs[-1] - xs[0] < 20):
+                fails.append(f"{case}: the engine light does not follow the glide smoothly: {line}")
+            for i in (0, len(frames) // 2, len(frames) - 1):
+                if frames:
+                    Image.fromarray(frames[i].astype(np.uint8)).save(FILMS / f"dynlight_{mode}_glide_{i:02d}.png")
+        except ProbeError as e:
+            fails.append(f"{case}: {mode}: probe: {e}")
+
+    for name, img in shots.items():
+        if img is not None:
+            Image.fromarray(img.astype(np.uint8)).save(FILMS / f"dynlight_{name}.png")
+    a, b = shots.get("old_plain"), shots.get("engine_plain")
+    if a is not None and b is not None and a.shape == b.shape:
+        d = np.abs(a - b).max(axis=2)
+        line = f"walls 0 against tg: max {int(d.max())}, mean {d.mean():.3f}, over 3: {(d > 3).mean() * 100:.3f}%"
+        lines.append(line)
+        print(f"  {case}: {line}")
+        Image.fromarray(np.clip(d * 16, 0, 255).astype(np.uint8)).save(FILMS / "dynlight_diff_walls0.png")
+        if d.max() > 6 or (d > 3).mean() > 0.01:
+            fails.append(f"{case}: {line}")
+    if shots.get("old_plain") is not None and shots.get("engine_walls") is not None:
+        old_behind = region(shots["old_plain"], 16, 17, 9, 11)
+        new_behind = region(shots["engine_walls"], 16, 17, 9, 11)
+        line = f"behind the wall (16-17, 9-11): tg {old_behind:.1f}, engine walls on {new_behind:.1f}"
+        lines.append(line)
+        print(f"  {case}: {line}")
+        if not (old_behind > 15 and new_behind < 2):
+            fails.append(f"{case}: {line}")
+    for mode in ("old", "engine"):
+        e, w = shots.get(f"{mode}_beam_east"), shots.get(f"{mode}_beam_west")
+        if e is None or w is None:
+            continue
+        # The carrier at 13,16: east of it 15-16, west of it 10-11 (rows 15-17)
+        ee, ew = region(e, 15, 16, 15, 17), region(e, 10, 11, 15, 17)
+        we, ww = region(w, 15, 16, 15, 17), region(w, 10, 11, 15, 17)
+        line = f"{mode} beam facing east: east {ee:.1f} west {ew:.1f}; facing west: east {we:.1f} west {ww:.1f}"
+        lines.append(line)
+        print(f"  {case}: {line}")
+        if mode == "engine" and not (ee > ew + 5 and ww > we + 5):
+            fails.append(f"{case}: the beam does not follow the dir: {line}")
+    (DYN_OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
+    return fails

@@ -129,6 +129,13 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<float> EngineLightLayer =
         CVarDef.Create("opendream.engine_light_layer", 0f, CVar.SERVER | CVar.REPLICATED);
 
+    /// <summary>The plane moving lights are drawn on (od_light_plane with Dynamic); off when false</summary>
+    public static readonly CVarDef<bool> EngineDynamicLightOn =
+        CVarDef.Create("opendream.engine_dynamic_light", false, CVar.SERVER | CVar.REPLICATED);
+
+    public static readonly CVarDef<int> EngineDynamicLightPlane =
+        CVarDef.Create("opendream.engine_dynamic_light_plane", 0, CVar.SERVER | CVar.REPLICATED);
+
     /// <summary>Test switch: false draws only the eye grid's light from its own sources (as before step 6)</summary>
     public static readonly CVarDef<bool> EngineLightGrids =
         CVarDef.Create("opendream.engine_light_grids", true, CVar.CLIENTONLY);

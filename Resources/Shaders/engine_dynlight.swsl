@@ -1,0 +1,3 @@
+// PERF-11: a moving light added to its plane (tg's BLEND_ADD overlay light). See engine_dynlight_body.swsl.
+blend_mode add;
+#include "/Shaders/engine_dynlight_body.swsl"

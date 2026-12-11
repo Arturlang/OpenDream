@@ -226,9 +226,14 @@ proc/od_step_dir(atom/Ref, Dir)
 // Turf it follows Atom: Atom's turf, or the turf of the movable that holds it (one level, tg's top atom); off elsewhere.
 // od_light_plane(null) turns the drawing off; Invisibility: clients with a lower see_invisible do not draw the light
 // (tg's lighting objects have invisibility 20).
-proc/od_set_light(atom/Atom, Range, Power, Color, Height = 1, Angle = 360, Dir = NORTH, OffsetX = 0, OffsetY = 0, turf/Turf)
+// Holder: the movable that holds the light (tg's overlay light current_holder): the light is drawn where the holder is
+// drawn, with its glide. Dynamic: a moving light (tg's overlay lights), drawn per pixel on the dynamic plane, not in
+// od_lumcount; Cast: tiles it goes forward along the holder's dir up to a wall; Beam: narrow across that dir; Walls:
+// walls stop it (0: it passes walls, as tg's overlay lights).
+proc/od_set_light(atom/Atom, Range, Power, Color, Height = 1, Angle = 360, Dir = NORTH, OffsetX = 0, OffsetY = 0, turf/Turf, atom/movable/Holder, Dynamic = 0, Cast = 0, Beam = 0, Walls = 1)
 // With Z: the plane of that level's light only (tg's offset planes per z); a level with none uses the plain call's.
-proc/od_light_plane(Plane, Layer, Invisibility = 0, Z)
+// Dynamic: the same for the plane of moving lights.
+proc/od_light_plane(Plane, Layer, Invisibility = 0, Z, Dynamic = 0)
 // od_lumcount(Atom): the light level of Atom's turf from those sources, as /tg/'s get_static_lumcount(0, 1) before its
 // clamp (r + g + b of the 4 corners / 12). Moved sources count from the next tick, as tg's SSlighting.
 proc/od_lumcount(atom/Atom)

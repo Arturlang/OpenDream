@@ -27,6 +27,11 @@ public sealed partial class DreamLightMaskComponent : Component {
 
     [ViewVariables, AutoNetworkedField] public int Plane;
 
+    /// <summary>The level's own plane for moving lights (od_light_plane with Z and Dynamic)</summary>
+    [ViewVariables, AutoNetworkedField] public bool HasDynamicPlane;
+
+    [ViewVariables, AutoNetworkedField] public int DynamicPlane;
+
     /// <summary>The mask was set by od_light_tile (else every tile is lit)</summary>
     [ViewVariables, AutoNetworkedField] public bool HasMask;
 
