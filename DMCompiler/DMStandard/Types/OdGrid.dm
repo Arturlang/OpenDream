@@ -135,6 +135,13 @@
 //   A projectile that moves in its level's frame turns its heading by (angle of the old level - angle of the new
 //   level) when it changes level: its path is then straight in the world at that moment. Ship speed is not added.
 
+// Held keys across the hull (SHUTTLE-12). A get_step(M, Dir) step that takes M to another level latches Dir: while
+// get_step(M, Dir) is asked each tick (the key stays down) the step keeps its world direction, turned into the frame
+// M is in now (nearest of 8 dirs). Another dir, or 3 ticks with no such get_step, ends it; so does a crossing back into
+// the frame the key was pressed in. M's dir turns with the frame at each level change.
+//   od_step_dir(Ref, Dir): the dir get_step(Ref, Dir) steps in now (Dir, or the latched one). Changes nothing. A game
+//   that passes the key's dir on to Move() (facing, pushing off in space) passes this one instead.
+
 // Pilot input, held until set again. Each -1 to 1. forward: along the ship's own +y (its north); strafe: along its
 // +x; turn > 0 turns counterclockwise; brake 0 to 1 thrusts against all motion and turning.
 /datum/od_grid/proc/set_input(forward = 0, strafe = 0, turn = 0, brake = 0)
