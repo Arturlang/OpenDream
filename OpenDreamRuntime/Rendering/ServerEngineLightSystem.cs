@@ -320,6 +320,13 @@ public sealed class ServerEngineLightSystem : EntitySystem {
             AddLevel(turf, above);
         for (var below = z - 1; below >= z - MaxLevels && IsLinkedDown(below + 1); below--)
             AddLevel(turf, below);
+        // Ships: the sources of the other levels of the turf's world (a flying ship and its host), in its frame
+        if (_world) {
+            for (var other = 1; other <= _mapManager.Levels; other++) {
+                if (other != z && _mapManager.TryMapPoint(z, new Vector2(turf.X, turf.Y), other, out var there))
+                    AddWorldLevel(turf, other, there);
+            }
+        }
 
         var sum = 0f;
         for (var i = 0; i < 4; i++)
@@ -347,9 +354,47 @@ public sealed class ServerEngineLightSystem : EntitySystem {
 
             var spec = s.Spec;
             _field.AddSource(s.X, s.Y, spec.Range, spec.Power, spec.Color.R, spec.Color.G, spec.Color.B,
-                (x, y) => TileAt(x, y, sourceZ), spec.Height, spec.Offset.X, spec.Offset.Y, spec.Angle, spec.DirAngle,
+                (x, y) => SightTileAt(x, y, sourceZ), spec.Height, spec.Offset.X, spec.Offset.Y, spec.Angle, spec.DirAngle,
                 targetZ - sourceZ, reachAt);
         }
+    }
+
+    /// <summary>
+    /// Ships: the sources of level other (one world with the turf's level) near the turf, at their place in the turf's
+    /// level (the part of a tile in the offset, as the client), seeing the world's walls there
+    /// </summary>
+    private void AddWorldLevel(DreamObjectTurf turf, int other, Vector2 there) {
+        var near = new Vector2i((int)MathF.Round(there.X), (int)MathF.Round(there.Y));
+        if (!_chunks.TryGetValue((Chunk(near.X), Chunk(near.Y), other), out var list))
+            return;
+
+        var z = turf.Z;
+        foreach (var s in list) {
+            if (!_mapManager.TryMapPoint(other, new Vector2(s.X, s.Y), z, out var place))
+                continue;
+            var tile = new Vector2i((int)MathF.Round(place.X), (int)MathF.Round(place.Y));
+            var spec = s.Spec;
+            var offset = spec.Offset + (place - tile);
+            var reach = DreamLightComponent.Reach(spec.Range, offset);
+            if (Math.Abs(tile.X - turf.X) > reach + 1 || Math.Abs(tile.Y - turf.Y) > reach + 1)
+                continue;
+
+            _field.AddSource(tile.X, tile.Y, spec.Range, spec.Power, spec.Color.R, spec.Color.G, spec.Color.B,
+                (x, y) => SightTileAt(x, y, z), spec.Height, offset.X, offset.Y, spec.Angle, spec.DirAngle);
+        }
+    }
+
+    // A ship flies: walls are the world's (a ship's hull over its host, the host round a ship)
+    private bool _world;
+    private int _worldKey;
+
+    /// <summary>The opacity at tile (x, y) of level z: with a ship flying, the turf there in the world</summary>
+    private byte SightTileAt(int x, int y, int z) {
+        if (!_world)
+            return TileAt(x, y, z);
+        if (_mapManager.LocateWorld(z, new Vector2i(x, y)) is not { } turf)
+            return 0;
+        return TileAt(turf.X, turf.Y, turf.Z);
     }
 
     private byte TileAt(int x, int y, int z) {
@@ -383,6 +428,24 @@ public sealed class ServerEngineLightSystem : EntitySystem {
                     }
                 }
             }
+        }
+
+        // Ships move: their poses as one key; a change empties the cache
+        _world = _mapManager.HasMovingGrids;
+        var worldKey = 0;
+        if (_world) {
+            for (var lz = 1; lz <= _mapManager.Levels; lz++) {
+                if (!_mapManager.TryGetLevel(lz, out var level) || level.HostZ == 0)
+                    continue;
+                _mapManager.TryMapPoint(lz, Vector2.Zero, level.HostZ, out var a);
+                _mapManager.TryMapPoint(lz, new Vector2(16, 0), level.HostZ, out var b);
+                worldKey = HashCode.Combine(worldKey, lz, a, b);
+            }
+        }
+
+        if (worldKey != _worldKey) {
+            _worldKey = worldKey;
+            _lumCache.Clear();
         }
 
         var stamp = ViewCache.Stamp;
