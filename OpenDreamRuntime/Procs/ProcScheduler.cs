@@ -27,6 +27,19 @@ public sealed partial class ProcScheduler {
     private readonly Queue<ScheduledWork> _scheduled = new();
     private AsyncNativeProc.AsyncNativeProcState? _current;
 
+    /// <summary>
+    /// How long DM code runs before sleep(-1) or a background loop lets waiting procs go first.
+    /// BYOND 516 measured: about 50 ms, the same at 5, 20 and 40 fps.
+    /// </summary>
+    public const double YieldSliceMs = 50;
+
+    /// <summary>
+    /// BYOND's "backlog" for sleep(-1) and background procs: other procs wait to run in this tick,
+    /// and the running code has had its slice. Procs of later ticks do not count.
+    /// </summary>
+    public bool Backlogged =>
+        (_scheduled.Count > 0 || _deferredTasks.Count > 0) && DreamThread.SliceElapsedMs >= YieldSliceMs;
+
     public Task Schedule(AsyncNativeProc.AsyncNativeProcState state, Func<AsyncNativeProc.AsyncNativeProcState, Task<DreamValue>> taskFunc) {
         async Task Foo() {
             state.Result = await taskFunc(state);

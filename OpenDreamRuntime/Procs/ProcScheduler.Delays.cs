@@ -41,11 +41,8 @@ public sealed partial class ProcScheduler {
     /// </param>
     public Task CreateDelayTicks(int ticks) {
         if (ticks <= 0) {
-            // When the delay is <= zero, we should run again in the current tick.
-            // Now, BYOND apparently does have a difference between 0 and -1, but we're not quite sure what it is yet.
-            // This is "good enough" for now.
-            // They both delay execution and allow other sleeping procs in the current tick to run immediately.
-            // We achieve this by putting the proc on the _deferredTasks lists, so it can be immediately executed again.
+            // When the delay is <= zero, we run again in the current tick, after the procs that wait now.
+            // sleep(-1) gets here only when backlogged (see NativeProc_sleep).
 
             var defTcs = new TaskCompletionSource();
             _deferredTasks.Enqueue(defTcs);

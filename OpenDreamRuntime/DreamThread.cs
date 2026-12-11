@@ -229,6 +229,15 @@ namespace OpenDreamRuntime {
         /// <summary>The threads running on the calling OS thread, innermost on top (StallSampler keeps the game thread's)</summary>
         public static Stack<DreamThread> ExecutingHere => CurrentlyExecuting.Value!;
 
+        [ThreadStatic] private static long _sliceStart;
+
+        /// <summary>
+        /// Milliseconds since DM code started to run on this OS thread without a break (the outermost resume).
+        /// sleep(-1) and background procs yield only after a slice of this length, as BYOND does.
+        /// </summary>
+        public static double SliceElapsedMs =>
+            (System.Diagnostics.Stopwatch.GetTimestamp() - _sliceStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+
         /// <summary>
         /// From another OS thread while this one runs: its procs and their bytecode offsets (-1 for native),
         /// innermost first. Racy (StallSampler): it can see a stack in change and throw; the caller drops that sample.
@@ -306,7 +315,10 @@ namespace OpenDreamRuntime {
         [MustDisposeResource]
         public DreamValue ReentrantResume(ProcState? untilState, out ProcStatus resultStatus) {
             try {
-                CurrentlyExecuting.Value!.Push(this);
+                var executing = CurrentlyExecuting.Value!;
+                if (executing.Count == 0)
+                    _sliceStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                executing.Push(this);
                 while (_current != null) {
                     ProcStatus status;
                     try {
