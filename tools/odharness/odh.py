@@ -15,8 +15,10 @@ next to this file (ODH_SLOT=N: state.slotN.json), so commands can be issued one 
   compile-od <game_dir> <x.dme> [-D DEF ...]           DMCompiler, prints phase timings
   compile-by <game_dir> <x.dme> [-D DEF ...]           BYOND dm.exe with defines
   place      <od|by|both> [W H]                        same outer window size for both clients (default 1600x900)
-  shot       <name> [od|by|both]                       PrintWindow capture; both -> side-by-side <name>.png
-  film       <od|by> <ms> <name>                       fast shots in one process for ms -> out/<name>_<engine>/<ms>.png
+  shot       <name> [od|by|both] [--os]                window picture; both -> side-by-side <name>.png
+  film       <od|by> <ms> <name> [--os]                shots for ms -> out/<name>_<engine>/<ms>.png
+             (OD with a test probe: the client's own drawn frames in the window's frame, right with the screen
+             locked; --os or ODH_CAPTURE=os: PrintWindow, as BYOND always; HARNESS-12)
   click      <od|by|both> X Y [--right] [--double] [--hover]  click at client-area coords (--hover: move only)
   hold       <od|by|both> <KEY> [ms]                  hold a key with auto-repeat, then release
   key        <od|by|both> KEYS [--no-activate]         SendKeys-syntax keys to the window (--no-activate: to the focused one)
@@ -279,7 +281,12 @@ def scene_client_cvars(a):
     """Scene client cvars: --cvar, then env ODH_CLIENT_CVARS "k=v;k=v" (run cases with a client option, e.g.
     ODH_CLIENT_CVARS=opendream.smooth_rotate=true)"""
     extra = [x for x in os.environ.get("ODH_CLIENT_CVARS", "").split(";") if x.strip()]
-    return cvars(a) + sum((["--cvar", x.strip()] for x in extra), [])
+    res = cvars(a) + sum((["--cvar", x.strip()] for x in extra), [])
+    # A probe for every scene client: shot and film read the client's own frames (HARNESS-12)
+    if not any(x.startswith("opendream.test_probe_dir=") for x in res):
+        from probe import slot_name
+        res += ["--cvar", f"opendream.test_probe_dir={slot_name('odshot')}"]
+    return res
 
 
 def cmd_od_server(a):
@@ -322,7 +329,7 @@ def cmd_od_client(a):
     # the test probe (play --cvar opendream.test_probe_dir=..., tour, regress cases) is a test client
     user_session = not any(x.startswith("opendream.test_probe_dir=") for x in args)
     pid = spawn(args, log, game, user_config=user_session)
-    s = load(); s.update({key: pid, f"{key}_log": str(log)}); save(s)
+    s = load(); s.update({key: pid, f"{key}_log": str(log), f"{key}_cvars": args[4:]}); save(s)
     if "--no-wait" in a or plain:
         print(f"od-client pid={pid} started")
         return
@@ -396,11 +403,49 @@ def cmd_place(a):
         print(e, ps("place", pid, "-W", w, "-H", h, "-X", 0 if e == "od" else w, "-Y", 0))
 
 
+def os_capture(a):
+    """(args without --os, OS capture asked: --os or ODH_CAPTURE=os)"""
+    return [x for x in a if x != "--os"], "--os" in a or os.environ.get("ODH_CAPTURE") == "os"
+
+
+def client_probe(pid):
+    """The test probe of the harness OD client with this pid, or None (no probe dir: a --plain client)"""
+    s = load()
+    for key in ("scene_od_client", "od_client", "od_client2"):
+        if s.get(key) != pid:
+            continue
+        cv = s.get(f"{key}_cvars", [])
+        name = next((v.split("=", 1)[1] for k, v in zip(cv, cv[1:])
+                     if k == "--cvar" and v.startswith("opendream.test_probe_dir=")), None)
+        if name:
+            from probe import Probe
+            return Probe(name)
+    return None
+
+
+def od_picture(pid, a, os_cap):
+    """The probe to take an OD client's picture from, or None for an OS capture (says why)"""
+    if os_cap:
+        return None
+    probe = client_probe(pid)
+    if probe is None:
+        print("shot: this OD client has no test probe: OS capture (black while the screen is locked)")
+    return probe
+
+
 def cmd_film(a):
-    """film <od|by> <ms> <name>: window shots in a loop for ms, into out/<name>_<engine>/<ms since start>.png"""
+    """film <od|by> <ms> <name> [--os]: window shots in a loop for ms, into out/<name>_<engine>/<ms since start>.png.
+    OD with a probe: each frame the client drew (clientshot.film)."""
+    a, os_cap = os_capture(a)
     which, ms, name = a[0], int(a[1]), a[2]
     for e, pid in engines(which):
-        print(ps("film", pid, "-Ms", ms, "-Out", OUT / f"{PREFIX}{name}_{e}"))
+        out = OUT / f"{PREFIX}{name}_{e}"
+        probe = od_picture(pid, a, os_cap) if e == "od" else None
+        if probe:
+            import clientshot
+            print(clientshot.film(probe, pid, ms, out, TITLE))
+        else:
+            print(ps("film", pid, "-Ms", ms, "-Out", out))
 
 
 def shot_client_black(f, out):
@@ -455,16 +500,35 @@ def od_shot_not_black(pid, f, out):
         print(f"shot: black-shot retry failed: {type(e).__name__}: {e}")
 
 
+def window_shot(e, pid, f, os_cap):
+    """One picture of a client window into f; the line it prints. OD with a probe: the client's own frame
+    (clientshot.shot, HARNESS-12), else PrintWindow."""
+    probe = od_picture(pid, [], os_cap) if e == "od" else None
+    if probe:
+        import clientshot
+        out = clientshot.shot(probe, pid, f, TITLE)
+        box = shot_client_black(f, out)
+        if box:
+            print(f"shot: the client's own frame is all black in the client area {box}")
+        return out
+    out = ps("shot", pid, "-Out", f)
+    if e == "od":
+        print(out)
+        od_shot_not_black(pid, f, out)
+        return ""
+    return out
+
+
 def cmd_shot(a):
+    a, os_cap = os_capture(a)
     name, which = a[0], (a[1] if len(a) > 1 else "both")
     OUT.mkdir(exist_ok=True)
     files = []
     for e, pid in engines(which):
         f = OUT / f"{PREFIX}{name}_{e}.png"
-        out = ps("shot", pid, "-Out", f)
-        print(out)
-        if e == "od":
-            od_shot_not_black(pid, f, out)
+        out = window_shot(e, pid, f, os_cap)
+        if out:
+            print(out)
         files.append(f)
     if len(files) == 2:
         combo = OUT / f"{PREFIX}{name}.png"
@@ -482,6 +546,7 @@ def cmd_shot(a):
 def cmd_burst(a):
     """burst <name> <frames> <interval_ms> [od|by]: capture a run of screenshots and save them as <name>.gif"""
     from PIL import Image
+    a, os_cap = os_capture(a)
     name, frames, interval = a[0], int(a[1]), int(a[2])
     which = a[3] if len(a) > 3 else "by"
     OUT.mkdir(exist_ok=True)
@@ -490,7 +555,7 @@ def cmd_burst(a):
         start = time.time()
         for e, pid in engines(which):
             f = OUT / f"{PREFIX}{name}_{i:03d}_{e}.png"
-            ps("shot", pid, "-Out", f)
+            window_shot(e, pid, f, os_cap)
             images.append(Image.open(f).convert("RGB"))
         time.sleep(max(0, interval / 1000 - (time.time() - start)))
     gif = OUT / f"{PREFIX}{name}.gif"

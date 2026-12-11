@@ -8,7 +8,9 @@
   gatecrash    gate.py: a runner that crashes or runs 0 cases is a FAIL with its reason (HARNESS-9)
   gateknown    gate.py: a failing case is ok only when it is in the committed gate_known.json (SHUTTLE-7 od_dock)
   noserver     a regress run that crashes after the server start leaves no server (HARNESS-9)
-  blackshot    an all-black OD shot is taken again, then filled from the client's own frame (HARNESS-11)
+  blackshot    a black client frame gives a black shot and a "shot:" line; --os: an all-black OS shot is taken again,
+               then filled from the client's own frame (HARNESS-11)
+  lockedshot   OD shot / film use the client's own frames (no OS capture): right with the screen locked (HARNESS-12)
   storedzoom   no CEF cache folder keeps a per-host page zoom (read only) (HARNESS-11)
   sceneimports scene helper modules of the same name load apart in one client.py run (movestate after kingbeam)
   resetclient  a reused scene client starts a case with the OpenDream options at start values, no bug report note
@@ -369,19 +371,87 @@ def case_noserver():
     return f"server {left} still ran after the crashed run" if left else None
 
 
-def case_blackshot():
-    """HARNESS-11: an all-black PrintWindow shot of the OD client is taken again after drawn frames (one black
-    shot), then filled from the client's own frame (two black shots). scenes/holoscan draws orange."""
-    import contextlib, io
+def orange_px(png):
     from PIL import Image
+    with Image.open(png) as im:
+        return sum(1 for px in im.convert("RGB").getdata() if px == (255, 128, 0))
+
+
+def case_lockedshot():
+    """HARNESS-12: OD shot, film and burst take the client's own drawn frames, so they are right with the screen
+    locked (an OS capture is black then). No PrintWindow call is made (odh.ps refuses shot and film here); the
+    file has the window's size with the client area where the OS puts it; scenes/holoscan draws orange."""
+    import contextlib, io
+    import clientshot
     from probe import Probe
     p = Probe("odprobe")
     real_ps = odh.ps
     errs = []
+
+    def ps(cmd, pid, *extra):
+        if cmd in ("shot", "film"):
+            raise SystemExit(f"OS capture called: {cmd}")
+        return real_ps(cmd, pid, *extra)
+
     try:
         odh.cmd_scene(["holoscan", "480", "480", "--od-only", "--wait", "0", "--no-shot", "--cvar", p.cvar])
         p.wait_ready()
-        for blacks, want in ((1, "again: not black"), (2, "the client's own frame")):
+        odh.ps = ps
+        pid = odh.load()["scene_od_client"]
+        hwnd, _ = clientshot.window(pid)
+        w, h, x, y, cw, ch = clientshot.geometry(hwnd)
+        text = io.StringIO()
+        with contextlib.redirect_stdout(text):
+            odh.cmd_shot(["hc_lockedshot", "od"])
+        png = odh.OUT / "scene_hc_lockedshot_od.png"
+        from PIL import Image
+        with Image.open(png) as im:
+            size = im.size
+        if size != (w, h) or f"client={x},{y},{cw}x{ch}" not in text.getvalue():
+            errs.append(f"shot {size}, log {text.getvalue().strip()[-200:]!r}; want {w}x{h} client={x},{y},{cw}x{ch}")
+        if orange_px(png) < 100:
+            errs.append(f"shot: {orange_px(png)} orange px")
+        film = odh.OUT / "scene_hc_lockedfilm_od"
+        shutil.rmtree(film, ignore_errors=True)
+        with contextlib.redirect_stdout(io.StringIO()):
+            odh.cmd_film(["od", "300", "hc_lockedfilm"])
+        frames = sorted(film.glob("*.png"))
+        if len(frames) < 3 or orange_px(frames[-1]) < 100:
+            errs.append(f"film: {len(frames)} frames, last {orange_px(frames[-1]) if frames else 0} orange px")
+        return "; ".join(errs) or None
+    finally:
+        odh.ps = real_ps
+        odh.cmd_stop(["scene"])
+
+
+def case_blackshot():
+    """HARNESS-11/12: a black client picture is never hidden: the client's own frame all black (winshot made black
+    here) gives a "shot:" line and a black file. With --os (PrintWindow): an all-black shot is taken again after
+    drawn frames (one black shot: only while the screen is not locked), then filled from the client's own frame
+    (two black shots). scenes/holoscan draws orange."""
+    import contextlib, io
+    from PIL import Image
+    from probe import Probe
+    import clientshot
+    p = Probe("odprobe")
+    real_ps, real_framed = odh.ps, clientshot.framed
+    errs = []
+    try:
+        odh.cmd_scene(["holoscan", "480", "480", "--od-only", "--wait", "0", "--no-shot", "--cvar", p.cvar])
+        p.wait_ready()
+        clientshot.framed = lambda client, geo: real_framed(Image.new("RGB", client.size), geo)
+        text = io.StringIO()
+        with contextlib.redirect_stdout(text):
+            odh.cmd_shot(["hc_blackshot", "od"])
+        clientshot.framed = real_framed
+        if "own frame is all black" not in text.getvalue() or orange_px(odh.OUT / "scene_hc_blackshot_od.png"):
+            errs.append(f"black client frame: log {text.getvalue().strip()[-300:]!r}")
+        # An unpatched OS shot is black while the screen is locked: then the one-black step cannot pass
+        pid = odh.load()["scene_od_client"]
+        probe_f = odh.OUT / "scene_hc_blackshot_os.png"
+        locked = odh.shot_client_black(probe_f, odh.ps("shot", pid, "-Out", probe_f)) is not None
+        steps = ((2, "the client's own frame"),) if locked else ((1, "again: not black"), (2, "the client's own frame"))
+        for blacks, want in steps:
             left = [blacks]
 
             def ps(cmd, pid, *extra):
@@ -399,15 +469,16 @@ def case_blackshot():
             odh.ps = ps
             text = io.StringIO()
             with contextlib.redirect_stdout(text):
-                odh.cmd_shot(["hc_blackshot", "od"])
+                odh.cmd_shot(["hc_blackshot", "od", "--os"])
             odh.ps = real_ps
-            with Image.open(odh.OUT / "scene_hc_blackshot_od.png") as im:
-                orange = sum(1 for px in im.convert("RGB").getdata() if px == (255, 128, 0))
+            orange = orange_px(odh.OUT / "scene_hc_blackshot_od.png")
             if want not in text.getvalue() or orange < 100:
-                errs.append(f"{blacks} black shot(s): {orange} orange px; log {text.getvalue().strip()[-300:]!r}")
+                errs.append(f"--os, {blacks} black shot(s): {orange} orange px; log {text.getvalue().strip()[-300:]!r}")
+        if locked:
+            print("  blackshot: screen locked (OS shot black): the one-black --os step skipped")
         return "; ".join(errs) or None
     finally:
-        odh.ps = real_ps
+        odh.ps, clientshot.framed = real_ps, real_framed
         odh.cmd_stop(["scene"])
 
 
@@ -688,7 +759,7 @@ def gate_build_checks():
 
 CASES = {"userconfig": case_userconfig, "resetclient": case_resetclient, "failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots, "badjson": case_badjson,
          "oldjson": case_oldjson, "zerostate": case_zerostate, "gatecrash": case_gatecrash, "gateknown": case_gateknown,
-         "noserver": case_noserver, "blackshot": case_blackshot, "storedzoom": case_storedzoom,
+         "noserver": case_noserver, "blackshot": case_blackshot, "lockedshot": case_lockedshot, "storedzoom": case_storedzoom,
          "sceneimports": case_sceneimports, "stalecheck": case_stalecheck}
 NEED_SCENE = {"failed_play", "logcap", "oldjson"}
 

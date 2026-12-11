@@ -232,7 +232,7 @@ def checks():
         "regress": (["compiler", "server"], [HERE / "regress"], check_regress),
         "smoke": (["compiler", "server"], [HERE / "smoke", Path(r"E:\GithubRepos\TerraGov-Marine-Corps\code")],
                   check_smoke),
-        "client": (["compiler", "server", "client"], [HERE / "regress" / "client.py", HERE / "probe.py",
+        "client": (["compiler", "server", "client"], [HERE / "regress" / "client.py", HERE / "probe.py", HERE / "clientshot.py",
                                                      HERE / "scenes"], check_client),
         "render": (["compiler", "server", "client"], [HERE / "parity" / "specs" / "render"], check_render),
         # Opt-in (not in the default set): a tg compile and init take minutes
