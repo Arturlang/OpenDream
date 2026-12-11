@@ -218,6 +218,17 @@ proc/get_step_world(atom/Ref, Dir)
 proc/locate_world(X, Y, Z)
 proc/get_offset_world(atom/Ref, atom/Trg)
 proc/od_step_dir(atom/Ref, Dir)
+// OpenDream only, space drift not tied to tiles (PHYS-2). od_drift(): Movable (on a turf) drifts at VelX, VelY tiles a
+// second (x east, y north) from its place now; again: a new velocity; 0, 0: as od_drift_stop(). The engine moves it each
+// tick and draws it between tiles; loc is the tile its centre is in (Movable.od_drift_step(T, Dir), default Move(), when
+// the centre crosses an edge: Entered, Exited once a tile). Before its edge goes into the next tile,
+// Movable.od_drift_blocked(T, Dir) is asked (default: T.Enter(), Bump by Move() when refused); blocked: it stops against
+// T at its loc's centre. od_drift_stop(): it halts where it is and rests between tiles; a move ends the rest (the client
+// glides from the drawn place). od_drift_info(): list(VelX, VelY, OffsetX, OffsetY) (offset from loc's centre in
+// tiles) while it drifts or rests, else null.
+proc/od_drift(atom/movable/Movable, VelX = 0, VelY = 0)
+proc/od_drift_stop(atom/movable/Movable)
+proc/od_drift_info(atom/movable/Movable)
 // OpenDream only, engine lighting (PERF-11): the client draws light from these sources on the plane od_light_plane()
 // names, at its layer. od_set_light(): Range and Power as /tg/'s light_range and light_power (below 0 takes light
 // away), Color a colour text, Height added under the falloff's square root; Range 0 or Power 0 removes the light.

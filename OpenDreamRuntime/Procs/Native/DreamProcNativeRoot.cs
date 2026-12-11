@@ -3086,6 +3086,48 @@ internal static class DreamProcNativeRoot {
         return new(bundle.MapManager.KeyStepDir(movable, dir, false));
     }
 
+    /// <summary>PHYS-2 (_Standard.dm): starts a drift of Movable or sets its velocity (tiles a second)</summary>
+    [DreamProc("od_drift")]
+    [DreamProcParameter("Movable", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("VelX", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    [DreamProcParameter("VelY", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    public static DreamValue NativeProc_od_drift(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "Movable").TryGetValueAsDreamObject<DreamObjectMovable>(out var movable) ||
+            bundle.MapManager is not DreamMapManager maps)
+            return DreamValue.False;
+
+        bundle.GetArgument(1, "VelX").TryGetValueAsFloat(out var vx);
+        bundle.GetArgument(2, "VelY").TryGetValueAsFloat(out var vy);
+        if (!float.IsFinite(vx) || !float.IsFinite(vy))
+            return DreamValue.False;
+        return maps.StartDrift(movable, new Vector2(vx, vy)) ? DreamValue.True : DreamValue.False;
+    }
+
+    [DreamProc("od_drift_stop")]
+    [DreamProcParameter("Movable", Type = DreamValueTypeFlag.DreamObject)]
+    public static DreamValue NativeProc_od_drift_stop(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (bundle.GetArgument(0, "Movable").TryGetValueAsDreamObject<DreamObjectMovable>(out var movable) &&
+            bundle.MapManager is DreamMapManager maps)
+            maps.StopDrift(movable);
+        return DreamValue.Null;
+    }
+
+    /// <summary>list(vel x, vel y, offset x, offset y) of a drifting movable (offset from its loc's centre, tiles), else null</summary>
+    [DreamProc("od_drift_info")]
+    [DreamProcParameter("Movable", Type = DreamValueTypeFlag.DreamObject)]
+    public static DreamValue NativeProc_od_drift_info(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "Movable").TryGetValueAsDreamObject<DreamObjectMovable>(out var movable) ||
+            bundle.MapManager is not DreamMapManager maps || !maps.TryGetDrift(movable, out var velocity, out var offset))
+            return DreamValue.Null;
+
+        var list = bundle.ObjectTree.CreateList();
+        list.AddValue(new DreamValue(velocity.X));
+        list.AddValue(new DreamValue(velocity.Y));
+        list.AddValue(new DreamValue(offset.X));
+        list.AddValue(new DreamValue(offset.Y));
+        return new DreamValue(list);
+    }
+
     /// <summary>PERF-11 (engine lighting, _Standard.dm): the atom's engine light. Range 0 or power 0 removes it.</summary>
     [DreamProc("od_set_light")]
     [DreamProcParameter("Atom", Type = DreamValueTypeFlag.DreamObject)]

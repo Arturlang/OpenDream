@@ -1,0 +1,24 @@
+using Robust.Shared.Analyzers;
+using Robust.Shared.GameObjects;
+using Robust.Shared.GameStates;
+using Robust.Shared.ViewVariables;
+using Vector2 = System.Numerics.Vector2;
+
+namespace OpenDreamShared.Rendering;
+
+/// <summary>
+/// PHYS-2: a movable that drifts between tiles (od_drift). The server sets its place each tick; the client draws it on
+/// the server clock and on at this velocity until the next state (DriftGlideSystem), not by glide_size.
+/// </summary>
+[RegisterComponent, NetworkedComponent, AutoGenerateComponentState(true)]
+public sealed partial class DreamDriftComponent : Component {
+    /// <summary>Tiles a second, local to its level</summary>
+    [ViewVariables, AutoNetworkedField] public Vector2 Velocity;
+
+    /// <summary>The server's place this tick (local to its level). The client draws from this, not from the
+    /// transform: a transform state equal to the drawn place gives no move on the client.</summary>
+    [ViewVariables, AutoNetworkedField] public Vector2 Place;
+
+    /// <summary>Its loc's centre: the client does not draw it on past this along the velocity (a stop there may come)</summary>
+    [ViewVariables, AutoNetworkedField] public Vector2 Goal;
+}

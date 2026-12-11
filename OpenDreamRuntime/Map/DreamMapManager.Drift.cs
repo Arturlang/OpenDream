@@ -1,0 +1,434 @@
+using OpenDreamRuntime.Objects.Types;
+using OpenDreamShared.Rendering;
+
+namespace OpenDreamRuntime.Map;
+
+/// <summary>PHYS-2: a movable that drifts between tiles (od_drift)</summary>
+public sealed class DriftBody(DreamObjectMovable movable) {
+    public readonly DreamObjectMovable Movable = movable;
+    /// <summary>Place in its level's tiles (tile centres at whole numbers)</summary>
+    public Vector2 Pos;
+    /// <summary>Tiles a second</summary>
+    public Vector2 Vel;
+    /// <summary>Its loc when last seen</summary>
+    public Vector2i Tile;
+    public int Z;
+    /// <summary>The tile ahead that od_drift_blocked() let it into (its front edge may go in), or Tile</summary>
+    public Vector2i Open;
+    /// <summary>Blocked: on to its loc's centre (against the block), then it rests</summary>
+    public bool Stopping;
+    public float StopSpeed;
+    public Vector2 StopAt;
+    /// <summary>Halted: drawn still for a tick, then it ends (at rest, with its offset)</summary>
+    public bool Halted;
+    /// <summary>Tiles a second of the step's glide it started in: on at that speed to its loc's centre, then the drift</summary>
+    public float CatchUp;
+    /// <summary>Made this tick from a step's glide: the glide's place is drawn this tick, it moves from the next</summary>
+    public bool Fresh;
+    /// <summary>What the client has</summary>
+    public Vector2 SentVel, SentGoal;
+    public DreamDriftComponent? Component;
+}
+
+// PHYS-2: space drift not tied to tiles. A body has a place between tiles and a velocity; the engine moves it each
+// tick. DM sees whole tiles: loc is the tile the body's centre is in, changed by od_drift_step(T, Dir) (default Move())
+// when the centre crosses a tile edge. Before its front edge goes into the next tile (its centre past its loc's centre,
+// looking up to two ticks ahead) od_drift_blocked(T, Dir) is asked; blocked: the body goes on to its loc's centre
+// (against the block) and stops. So it is never over a tile it may not enter. A stop (od_drift_stop, the user: "stop
+// movement on where you are") halts it in place: it rests between tiles (DreamObjectMovable.RestOffset). A loc change by
+// other code puts a drifting body on its new loc's centre, its velocity kept.
+public sealed partial class DreamMapManager {
+    private readonly List<DriftBody> _drifts = new();
+    private readonly List<DreamObjectMovable> _resting = new();
+    private IEntityManager? _driftEntities;
+    private const float DriftEpsilon = 1e-4f;
+    /// <summary>Tiles a second a body at rest slides back to its tile's centre when a block comes beside it</summary>
+    private const float SlideSpeed = 2f;
+    /// <summary>Resting bodies are checked every this many ticks for a block beside them</summary>
+    private const int RestCheckTicks = 4;
+
+    public int DriftCount => _drifts.Count;
+    public int RestingCount => _resting.Count;
+
+    private IEntityManager DriftEntities => _driftEntities ??= IoCManager.Resolve<IEntityManager>();
+
+    /// <summary>Counts UpdateDrifts calls (server ticks); a move notes it (DreamObjectMovable.MoveTick)</summary>
+    public static long DriftClock { get; private set; }
+
+    /// <summary>Starts a drift or sets its velocity. False if the movable is not on a turf.</summary>
+    public bool StartDrift(DreamObjectMovable movable, Vector2 velocity) {
+        if (movable.Deleted || movable.Loc is not DreamObjectTurf turf)
+            return false;
+
+        var still = velocity.LengthSquared() < DriftEpsilon * DriftEpsilon;
+        var body = movable.Drift;
+        if (body == null) {
+            if (still)
+                return true;
+
+            body = NewBody(movable, turf);
+            FromGlide(body, turf, velocity);
+        }
+
+        if (still) {
+            StopDrift(movable);
+            return true;
+        }
+
+        // A new way: tiles let in on the old way are asked again
+        if (body.Vel != velocity)
+            body.Open = body.Tile;
+        body.Vel = velocity;
+        body.Stopping = body.Halted = false;
+        return true;
+    }
+
+    private DriftBody NewBody(DreamObjectMovable movable, DreamObjectTurf turf) {
+        var centre = new Vector2(turf.X, turf.Y);
+        var body = new DriftBody(movable) {
+            Pos = centre + movable.RestOffset,
+            Tile = new Vector2i(turf.X, turf.Y),
+            Open = new Vector2i(turf.X, turf.Y),
+            Z = turf.Z,
+            SentGoal = centre
+        };
+        movable.RestOffset = Vector2.Zero;
+        movable.Drift = body;
+        _drifts.Add(body);
+        if (movable.Entity.IsValid() && DriftEntities.EntityExists(movable.Entity)) {
+            body.Component = DriftEntities.EnsureComponent<DreamDriftComponent>(movable.Entity);
+            body.Component.Goal = centre;
+            body.Component.Velocity = Vector2.Zero;
+            body.Component.Place = body.Pos;
+            DriftEntities.Dirty(movable.Entity, body.Component);
+        }
+
+        return body;
+    }
+
+    /// <summary>The body halts where it is (it rests there); blocked bodies go on to their loc's centre first</summary>
+    public void StopDrift(DreamObjectMovable movable) {
+        if (movable.Drift is not { } body || body.Stopping || body.Halted)
+            return;
+
+        body.Halted = true;
+        body.Vel = Vector2.Zero;
+        body.CatchUp = 0;
+        body.Fresh = false;
+    }
+
+    /// <summary>A step's glide of this movable is drawn from its rest place: the offset ends</summary>
+    public void ClearRest(DreamObjectMovable movable) => movable.RestOffset = Vector2.Zero;
+
+    /// <summary>
+    /// A drift that starts while the step into this turf glides on the client starts at the glide's place now and
+    /// goes on at the glide's speed to the turf's centre (as the client draws that step), then at its velocity. No
+    /// jump or stop between the walk and the drift (the user: stepping off must be smooth).
+    /// </summary>
+    private static void FromGlide(DriftBody body, DreamObjectTurf turf, Vector2 velocity) {
+        var movable = body.Movable;
+        var from = movable.MoveFrom;
+        if (from.Z != turf.Z || movable.MoveTick == long.MinValue)
+            return;
+
+        var path = new Vector2(turf.X - from.X, turf.Y - from.Y);
+        var tiles = Math.Max(Math.Abs(path.X), Math.Abs(path.Y));
+        if (tiles is < 1 or > 2 || Vector2.Dot(path, velocity) <= 0)
+            return;
+
+        // glide_size: pixels a tick; 0 is the client's 4 (AtomGlideSystem)
+        var glide = movable.GetVariable("glide_size").TryGetValueAsFloat(out var g) && g > 0 ? g : 4f;
+        const float iconSize = 32f;
+        var ticks = DriftClock - movable.MoveTick;
+        var done = ticks * glide / (iconSize * tiles);
+        if (done >= 1)
+            return;
+
+        body.Pos = new Vector2(turf.X, turf.Y) - path * (1 - done);
+        // The glide moves each axis at glide_size: its time is that of the longer axis
+        body.CatchUp = glide / iconSize * TickRate * path.Length() / tiles;
+        body.Fresh = true;
+    }
+
+    private static float TickRate => (float)IoCManager.Resolve<Robust.Shared.Timing.IGameTiming>().TickRate;
+
+    /// <summary>One step of each drifting body. After DM ran this tick, with the ships.</summary>
+    public void UpdateDrifts(float dt) {
+        DriftClock++;
+        for (var i = 0; i < _drifts.Count; i++) {
+            var body = _drifts[i];
+            if (!StepDrift(body, dt)) {
+                EndDrift(body);
+                _drifts[i] = _drifts[^1];
+                _drifts.RemoveAt(_drifts.Count - 1);
+                i--;
+            }
+        }
+
+        if (DriftClock % RestCheckTicks == 0)
+            CheckResting();
+    }
+
+    /// <summary>False: the body ends</summary>
+    private bool StepDrift(DriftBody body, float dt) {
+        var movable = body.Movable;
+        if (movable.Deleted || movable.Drift != body || movable.Loc is not DreamObjectTurf turf)
+            return false;
+
+        // Moved by other code: on from its new loc's centre
+        if (turf.X != body.Tile.X || turf.Y != body.Tile.Y || turf.Z != body.Z)
+            Anchor(body, turf);
+
+        var centre = new Vector2(turf.X, turf.Y);
+        Vector2 motion;
+        if (body.Halted) {
+            if (body.SentVel == Vector2.Zero && body.SentGoal == body.Pos)
+                return false;
+            motion = Vector2.Zero;
+            SendDrift(body, motion, body.Pos);
+            return true;
+        }
+
+        if (body.Fresh) {
+            body.Fresh = false;
+            motion = Vector2.Normalize(centre - body.Pos) * body.CatchUp;
+        } else if (body.Stopping) {
+            // On to the last free tile's centre, against the block
+            var to = body.StopAt - body.Pos;
+            var length = to.Length();
+            if (length <= body.StopSpeed * dt) {
+                body.Pos = body.StopAt;
+                body.Stopping = false;
+                body.Halted = true;
+                motion = Vector2.Zero;
+            } else {
+                motion = to / length * body.StopSpeed;
+                body.Pos += motion * dt;
+            }
+
+            if (!Cross(body, ref turf))
+                return !movable.Deleted && movable.Drift == body;
+        } else {
+            motion = body.Vel;
+            var time = dt;
+            if (body.CatchUp > 0) {
+                // On along the step's glide to the loc's centre at its speed, the rest of the tick at the velocity
+                var to = centre - body.Pos;
+                var length = to.Length();
+                if (length > body.CatchUp * dt) {
+                    motion = to / length * body.CatchUp;
+                    time = 0;
+                    body.Pos += motion * dt;
+                } else {
+                    body.Pos = centre;
+                    time = dt - length / body.CatchUp;
+                    body.CatchUp = 0;
+                }
+            }
+
+            if (!Ahead(body, dt))
+                return !movable.Deleted && movable.Drift == body; // Blocked, or it ended in DM
+            body.Pos += body.Vel * time;
+            // Still on the step's glide: behind its loc, as the glide is drawn
+            if (body.CatchUp <= 0 && !Cross(body, ref turf))
+                return !movable.Deleted && movable.Drift == body;
+        }
+
+        SendDrift(body, motion, body.Stopping ? body.StopAt : body.Halted ? body.Pos : GoalOf(body, turf));
+        return true;
+    }
+
+    /// <summary>
+    /// Asks od_drift_blocked() for each tile its front edge will go into in this tick and the next two (at most two
+    /// tiles past the last tile let in, Open). False: blocked (it goes on to Open's centre, against the block) or
+    /// ended in DM.
+    /// </summary>
+    private bool Ahead(DriftBody body, float dt) {
+        var speed = body.Vel.Length();
+        if (speed < DriftEpsilon)
+            return true;
+
+        // At least 0.6 tiles: the client may draw on to the last tile let in while a state is late (lag)
+        var probe = body.Pos + body.Vel / speed * Math.Clamp(speed * dt * 3, 0.6f, 2.95f);
+        var movable = body.Movable;
+        for (var n = 0; n < 3; n++) {
+            var open = body.Open;
+            var ax = body.Vel.X > DriftEpsilon && probe.X > open.X ? 1 : body.Vel.X < -DriftEpsilon && probe.X < open.X ? -1 : 0;
+            var ay = body.Vel.Y > DriftEpsilon && probe.Y > open.Y ? 1 : body.Vel.Y < -DriftEpsilon && probe.Y < open.Y ? -1 : 0;
+            if (ax == 0 && ay == 0)
+                return true;
+
+            var ahead = new Vector2i(open.X + ax, open.Y + ay);
+            if (!TryGetTurfAt(ahead, body.Z, out var next)) {
+                Block(body);
+                return false;
+            }
+
+            var dir = (ax > 0 ? 4 : ax < 0 ? 8 : 0) | (ay > 0 ? 1 : ay < 0 ? 2 : 0);
+            using var blocked = movable.SpawnProc("od_drift_blocked", null, new DreamValue(next), new DreamValue(dir));
+            if (movable.Deleted || movable.Drift != body)
+                return false;
+            if (blocked.IsTruthy()) {
+                Block(body);
+                return false;
+            }
+
+            body.Open = ahead;
+        }
+
+        return true;
+    }
+
+    /// <summary>Blocked ahead: on to the last free tile's centre (Open), then it rests there</summary>
+    private void Block(DriftBody body) {
+        body.Stopping = true;
+        body.StopSpeed = MathF.Max(body.Vel.Length(), SlideSpeed);
+        body.StopAt = new Vector2(body.Open.X, body.Open.Y);
+        body.Vel = Vector2.Zero;
+        body.CatchUp = 0;
+        var to = body.StopAt - body.Pos;
+        SendDrift(body, to.LengthSquared() > DriftEpsilon * DriftEpsilon ? Vector2.Normalize(to) * body.StopSpeed : Vector2.Zero, body.StopAt);
+    }
+
+    /// <summary>The centre crossed a tile edge: od_drift_step() to the tile it is in. False: it stopped or ended.</summary>
+    private bool Cross(DriftBody body, ref DreamObjectTurf turf) {
+        var movable = body.Movable;
+        var tx = Math.Clamp((int)MathF.Round(body.Pos.X), Math.Max(1, turf.X - 1), Math.Min(Size.X, turf.X + 1));
+        var ty = Math.Clamp((int)MathF.Round(body.Pos.Y), Math.Max(1, turf.Y - 1), Math.Min(Size.Y, turf.Y + 1));
+        if ((tx == turf.X && ty == turf.Y) || !TryGetTurfAt(new Vector2i(tx, ty), turf.Z, out var next))
+            return true;
+
+        var dir = (tx > turf.X ? 4 : tx < turf.X ? 8 : 0) | (ty > turf.Y ? 1 : ty < turf.Y ? 2 : 0);
+        movable.SpawnProc("od_drift_step", null, new DreamValue(next), new DreamValue(dir)).Dispose();
+        if (movable.Deleted || movable.Drift != body || movable.Loc is not DreamObjectTurf now)
+            return false;
+
+        if (now == next) {
+            // Open stays the farthest tile let in, unless the step left that way
+            var open = body.Open;
+            if (Math.Max(Math.Abs(open.X - now.X), Math.Abs(open.Y - now.Y)) > 3 || open == body.Tile)
+                body.Open = new Vector2i(now.X, now.Y);
+            body.Tile = new Vector2i(now.X, now.Y);
+            turf = now;
+            return true;
+        }
+
+        if (now != turf) {
+            Anchor(body, now); // The step put it somewhere else
+            turf = now;
+            return true;
+        }
+
+        // Refused at the edge (something came in after od_drift_blocked): back to its loc's centre
+        body.Open = body.Tile;
+        Block(body);
+        return false;
+    }
+
+    /// <summary>The farthest place the client may draw it on to: the centre of the last tile let in</summary>
+    private static Vector2 GoalOf(DriftBody body, DreamObjectTurf turf) => new(body.Open.X, body.Open.Y);
+
+    private void SendDrift(DriftBody body, Vector2 motion, Vector2 goal) {
+        body.Movable.SetDriftPlace(body.Pos);
+        if (body.Component is not { } component || (motion == body.SentVel && goal == body.SentGoal && component.Place == body.Pos))
+            return;
+
+        body.SentVel = motion;
+        body.SentGoal = goal;
+        component.Velocity = motion;
+        component.Goal = goal;
+        component.Place = body.Pos;
+        DriftEntities.Dirty(body.Movable.Entity, component);
+    }
+
+    private static void Anchor(DriftBody body, DreamObjectTurf turf) {
+        body.Pos = new Vector2(turf.X, turf.Y);
+        body.Tile = body.Open = new Vector2i(turf.X, turf.Y);
+        body.Z = turf.Z;
+        body.CatchUp = 0;
+    }
+
+    private void EndDrift(DriftBody body) {
+        var movable = body.Movable;
+        if (movable.Drift == body)
+            movable.Drift = null;
+        if (movable.Deleted)
+            return;
+
+        if (body.Component != null && movable.Entity.IsValid() && DriftEntities.EntityExists(movable.Entity))
+            DriftEntities.RemoveComponent<DreamDriftComponent>(movable.Entity);
+        if (movable.Loc is DreamObjectTurf turf && turf.X == body.Tile.X && turf.Y == body.Tile.Y && turf.Z == body.Z) {
+            var offset = body.Pos - new Vector2(turf.X, turf.Y);
+            if (offset.LengthSquared() > DriftEpsilon * DriftEpsilon) {
+                // At rest between tiles
+                movable.RestOffset = offset;
+                _resting.Add(movable);
+            }
+        }
+
+        movable.FollowTurf();
+    }
+
+    /// <summary>
+    /// Resting bodies: one with no offset any more (a step, a pick-up) leaves the list; one with a block now in a tile
+    /// it is over (a door shut beside it) slides back to its tile's centre.
+    /// </summary>
+    private void CheckResting() {
+        for (var i = 0; i < _resting.Count; i++) {
+            var movable = _resting[i];
+            var remove = movable.Deleted || movable.Drift != null || movable.RestOffset == Vector2.Zero ||
+                         movable.Loc is not DreamObjectTurf;
+            if (!remove && movable.Loc is DreamObjectTurf turf && OverBlock(movable, turf)) {
+                var body = NewBody(movable, turf);
+                Block(body);
+                remove = true;
+            }
+
+            if (remove) {
+                _resting[i] = _resting[^1];
+                _resting.RemoveAt(_resting.Count - 1);
+                i--;
+            }
+        }
+    }
+
+    /// <summary>A dense turf or a dense movable (not itself) in a tile its edge is over</summary>
+    private bool OverBlock(DreamObjectMovable movable, DreamObjectTurf turf) {
+        var off = movable.RestOffset;
+        var sx = off.X > 0.01f ? 1 : off.X < -0.01f ? -1 : 0;
+        var sy = off.Y > 0.01f ? 1 : off.Y < -0.01f ? -1 : 0;
+        return Dense(movable, turf, sx, 0) || Dense(movable, turf, 0, sy) || (sx != 0 && sy != 0 && Dense(movable, turf, sx, sy));
+    }
+
+    private bool Dense(DreamObjectMovable movable, DreamObjectTurf turf, int dx, int dy) {
+        if (dx == 0 && dy == 0 || !TryGetCellAt(new Vector2i(turf.X + dx, turf.Y + dy), turf.Z, out var cell))
+            return false;
+        if (cell.Turf.IsDense)
+            return true;
+
+        foreach (var other in cell.Movables) {
+            if (other == movable)
+                continue;
+            using var density = other.GetVariable("density");
+            if (density.IsTruthy())
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>od_drift_info(): velocity and place from loc's centre, or null when it neither drifts nor rests</summary>
+    public bool TryGetDrift(DreamObjectMovable movable, out Vector2 velocity, out Vector2 offset) {
+        velocity = offset = default;
+        if (movable.Loc is not DreamObjectTurf turf)
+            return false;
+        if (movable.Drift is not { } body) {
+            offset = movable.RestOffset;
+            return offset != Vector2.Zero; // At rest between tiles
+        }
+
+        velocity = body.Stopping || body.Halted ? Vector2.Zero : body.Vel;
+        offset = turf.X == body.Tile.X && turf.Y == body.Tile.Y && turf.Z == body.Z ? body.Pos - new Vector2(turf.X, turf.Y) : Vector2.Zero;
+        return true;
+    }
+}
