@@ -133,7 +133,9 @@ def main(a):
     log = odh.OUT / "od_server.log"
     fails, lines = [], []
     p = Probe("odprobe", timeout=FILM_MS / 1000 + 20)
-    server = [str(work), "--json", (work / dme).with_suffix(".json").name, "--wait", "-> Ready"]
+    # The engine logs the drift step's time (DRIFTTIME) each 100 ticks: the cost with many items
+    server = [str(work), "--json", (work / dme).with_suffix(".json").name, "--wait", "-> Ready",
+              "--env", "OPENDREAM_GRID_TIMING=1"]
     if lag:
         server += ["--cvar", "net.fakelagmin=0.05", "--cvar", "net.fakelagrand=0.02"]
     try:
@@ -156,7 +158,7 @@ def main(a):
                 except ProbeError as e:
                     fails.append(f"{label}: probe: {e}")
                 continue
-            if re.search(r"ODDRIFT (DONE|FAIL.*)", text) or "ODROUND FAIL" in text:
+            if re.search(r"ODDRIFT (DONE|FAIL.*)", text) or "ODROUND FAIL" in text or "ODROUND DONE" in text:
                 break
             if not odh.alive(odh.load().get("od_server")):
                 fails.append("server exited")
@@ -181,7 +183,7 @@ def main(a):
     for k, (label, rows, delay) in enumerate(films_got):
         analyse(label, rows, x0, delay, lines, fails, stops.get(k, []))
     for ln in text.splitlines():
-        if "ODDRIFT" in ln or "ODROUND" in ln:
+        if "ODDRIFT" in ln or "ODROUND" in ln or "DRIFTTIME" in ln:
             lines.append(ln.split("world.log: ", 1)[-1])
             if "ODDRIFT FAIL" in ln or "ODROUND FAIL" in ln:
                 fails.append(ln.split("world.log: ", 1)[-1])
