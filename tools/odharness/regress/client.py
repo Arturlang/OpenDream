@@ -8825,6 +8825,7 @@ CASES["coloratlas"] = lambda case, golden: batch_cases.run_coloratlas(case, gold
 CASES["spritecache"] = lambda case, golden: batch_cases.run_spritecache(case, golden, odh, Probe, ProbeError,
                                                                          server_log)
 CASES["animcache"] = lambda case, golden: batch_cases.run_animcache(case, golden, odh, Probe, ProbeError)
+CASES["idlebrowser"] = lambda case, golden: batch_cases.run_idlebrowser(case, golden, odh, Probe, ProbeError)
 import sight_cases  # noqa: E402
 CASES["shuttlesight"] = lambda case, golden: sight_cases.run_shuttlesight(case, golden, odh, Probe, ProbeError)
 import lines_cases  # noqa: E402

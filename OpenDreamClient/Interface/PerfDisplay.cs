@@ -66,6 +66,10 @@ internal sealed class PerfDisplay {
     private long _baseGpuFrames, _baseRtMade, _baseHeld, _baseSprites, _baseRendered, _baseAlloc, _baseSent, _baseRecv, _baseStates;
     private double _baseGpuMs;
     private long _mapTicksTotal;
+
+    /// <summary>Test probe "loopstats": the main map's draw ticks and game states applied, since start</summary>
+    public long MapTicksTotal => _mapTicksTotal;
+    public int StatesApplied => _statesApplied;
     private long _particleUpdateTicks, _particleDrawTicks, _particles;
     private long _lastParticleUpdate, _lastParticleDraw, _lastParticles;
     private int _statesApplied, _mapFramesSinceUpdate;

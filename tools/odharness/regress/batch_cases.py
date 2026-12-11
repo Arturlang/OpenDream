@@ -305,3 +305,65 @@ def run_animcache(case, golden, odh, Probe, ProbeError):
     if moved < 2:
         fails.append(f"{case}: the picture did not move with the cache on ({moved:.1f})")
     return fails
+
+
+def run_idlebrowser(case, golden, odh, Probe, ProbeError):
+    """scenes/idlebrowser (PERF-16 part 3): two browser controls with a page that animates (CSS) and logs a timer
+    tick each second; "hiddenwin" starts hidden. A browser not shown must paint at most 12 frames a second (it
+    painted 60), the shown one 20 or more; the hidden page's timer must run as before (8 or more ticks a second, it
+    is not a throttled hidden page); shown (verb showwin) it paints 20 or more a second again; hidden again, 12 or
+    fewer."""
+    p = Probe("odprobe", timeout=20)
+    odh("scene", case, 640, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+
+    def paints():
+        return {b["name"]: b["paints"] for b in p.send("browsers")["browsers"]}
+
+    def rates(secs):
+        a, t0 = paints(), time.time()
+        time.sleep(secs)
+        b = paints()
+        dt = time.time() - t0
+        return {k: (b.get(k, 0) - a.get(k, 0)) / dt for k in b}
+
+    def last_tick(which):
+        best = 0
+        for r in p.send("jsreplies")["replies"]:
+            text = str(r)
+            key = f"{which} tick "
+            if key in text:
+                try:
+                    best = max(best, int(text[text.index(key) + len(key):].split()[0].strip("'\"}")))
+                except ValueError:
+                    pass
+        return best
+
+    fails = []
+    try:
+        p.wait_ready()
+        time.sleep(2)  # The pages load
+        hidden = rates(2)
+        t0, tick0 = time.time(), last_tick("hidden")
+        time.sleep(2)
+        ticks = (last_tick("hidden") - tick0) / (time.time() - t0)
+        p.command("showwin")
+        time.sleep(0.5)
+        shown = rates(1)
+        p.command("hidewin")
+        time.sleep(1)
+        again = rates(2)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    print(f"  {case}: paints a second hidden {hidden}, shown {shown}, hidden again {again}; hidden page timer "
+          f"{ticks:.1f} ticks a second")
+    if hidden.get("hiddenbrowser", 99) > 12:
+        fails.append(f"{case}: the browser not shown paints {hidden.get('hiddenbrowser')} frames a second, want 12 or less")
+    if hidden.get("shownbrowser", 0) < 20:
+        fails.append(f"{case}: the shown browser paints {hidden.get('shownbrowser')} frames a second, want 20 or more")
+    if ticks < 8:
+        fails.append(f"{case}: the hidden page's timer ran {ticks:.1f} ticks a second, want 8 or more")
+    if shown.get("hiddenbrowser", 0) < 20:
+        fails.append(f"{case}: shown, the browser paints {shown.get('hiddenbrowser')} frames a second, want 20 or more")
+    if again.get("hiddenbrowser", 99) > 12:
+        fails.append(f"{case}: hidden again, the browser paints {again.get('hiddenbrowser')} a second, want 12 or less")
+    return fails

@@ -1265,6 +1265,56 @@ internal static partial class TestProbeHook {
                         Write(resources, root, id, new() { ["replies"] = replies });
                         break;
                     }
+                    case "loopstats": {
+                        // loopstats: the main loop's parts since start, cumulative (Stopwatch ms; needs the perf
+                        // display on: LoopStats.On), GC counts and pause, main thread bytes allocated (PERF-16 part 3)
+                        var freqMs = System.Diagnostics.Stopwatch.Frequency / 1000.0;
+                        var fs = IoCManager.Resolve<IClyde>().GetFrameStats(false);
+                        Write(resources, root, id, new() {
+                            ["on"] = Robust.Shared.Timing.LoopStats.On, ["passes"] = Robust.Shared.Timing.LoopStats.Passes,
+                            ["frames"] = fs.Frames,
+                            ["input_ms"] = Robust.Shared.Timing.LoopStats.InputTicks / freqMs,
+                            ["tick_ms"] = Robust.Shared.Timing.LoopStats.TickTicks / freqMs,
+                            ["update_ms"] = Robust.Shared.Timing.LoopStats.UpdateTicks / freqMs,
+                            ["render_ms"] = Robust.Shared.Timing.LoopStats.RenderTicks / freqMs,
+                            ["ui_ms"] = fs.UiTicks / freqMs, ["swap_ms"] = fs.SwapTicks / freqMs,
+                            ["submit_ms"] = fs.SubmitTicks / freqMs,
+                            ["map_ms"] = (PerfDisplay.Instance?.MapTicksTotal ?? 0) / freqMs,
+                            ["states"] = PerfDisplay.Instance?.StatesApplied ?? 0,
+                            ["alloc_bytes"] = Robust.Shared.Timing.LoopStats.ThreadAllocatedBytes,
+                            ["gc0"] = Robust.Shared.Timing.LoopStats.GcCount(0), ["gc1"] = Robust.Shared.Timing.LoopStats.GcCount(1),
+                            ["gc2"] = Robust.Shared.Timing.LoopStats.GcCount(2),
+                            ["gc_pause_ms"] = Robust.Shared.Timing.LoopStats.GcPauseTotal.TotalMilliseconds,
+                            ["gpu_frames"] = fs.GpuFrames, ["gpu_ms"] = fs.GpuMsTotal
+                        });
+                        break;
+                    }
+                    case "browsers": {
+                        // browsers: each browser control of the skin and each browse() popup: page frames painted
+                        // since start, and if it shows (PERF-16 part 3)
+                        var list = new List<object?>();
+                        if (interfaceManager is DreamInterfaceManager manager) {
+                            foreach (var window in manager.Windows.Values) {
+                                foreach (var control in window.ChildControls) {
+                                    if (control is OpenDreamClient.Interface.Controls.ControlBrowser skinBrowser)
+                                        list.Add(new Dictionary<string, object?> {
+                                            ["name"] = control.UIElement.Name, ["window"] = window.UIElement.Name,
+                                            ["paints"] = skinBrowser.PaintCount, ["visible"] = control.UIElement.VisibleInTree,
+                                            ["in_tree"] = control.UIElement.IsInsideTree, ["window_shown"] = skinBrowser.WindowShown
+                                        });
+                                }
+                            }
+
+                            foreach (var (name, popup) in manager.TestBrowsePopups)
+                                list.Add(new Dictionary<string, object?> {
+                                    ["name"] = name, ["window"] = "popup", ["paints"] = popup.Browser.PaintCount,
+                                    ["visible"] = popup.IsShown
+                                });
+                        }
+
+                        Write(resources, root, id, new() { ["browsers"] = list });
+                        break;
+                    }
                     case "popups": {
                         // browse() popups: title bar text, close button and mark sizes
                         var list = new List<object?>();
