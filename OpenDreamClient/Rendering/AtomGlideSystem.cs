@@ -287,6 +287,21 @@ public sealed partial class AtomGlideSystem : EntitySystem {
     }
 
     /// <summary>Ends the glide of an entity, if it has one (another system draws it now)</summary>
+    /// <summary>A glide from a drawn place to the transform's place now, at glide_size (a drift that ended with a step)</summary>
+    public void GlideFrom(EntityUid uid, TransformComponent transform, Vector2 from, Vector2 to) {
+        if (!_spriteQuery.TryGetComponent(uid, out var sprite) || sprite.Icon?.GlideSize is null || !sprite.Icon.Glides ||
+            (to - from).Length() > 2f)
+            return;
+
+        Forget(uid);
+        var glide = new Glide(uid, transform, sprite) { EndPos = to };
+        _currentGlides.Add(glide);
+        _ignoreMoveEvent = true;
+        _transformSystem.SetLocalPositionNoLerp(uid, from, transform);
+        _ignoreMoveEvent = false;
+        sprite.Icon.Moving = true;
+    }
+
     public void Forget(EntityUid uid) {
         for (var i = _currentGlides.Count - 1; i >= 0; i--)
             if (_currentGlides[i].Uid == uid)

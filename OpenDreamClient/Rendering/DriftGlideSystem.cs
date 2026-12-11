@@ -20,8 +20,10 @@ public sealed partial class DriftGlideSystem : EntitySystem {
         /// <summary>HasBend: at Bend the velocity becomes Then</summary>
         public bool HasBend;
         public Vector2 Bend, Then;
-        /// <summary>The place drawn last frame</summary>
-        public Vector2? Drawn;
+        /// <summary>The place drawn last frame; LastDrawn is kept after the end</summary>
+        public Vector2? Drawn, LastDrawn;
+        /// <summary>The transform's place from the last state while it drifted</summary>
+        public Vector2? ServerPos;
         public double Tick;
         public TimeSpan Start;
         public Vector2 Gap;
@@ -179,6 +181,8 @@ public sealed partial class DriftGlideSystem : EntitySystem {
 
         if (glide.EndedAt != null)
             _atomGlide.Forget(e.Sender);
+        else
+            glide.ServerPos = e.NewPosition.Position;
         Draw(glide);
     }
 
@@ -197,7 +201,7 @@ public sealed partial class DriftGlideSystem : EntitySystem {
                     pos -= along * back;
             }
 
-            glide.Drawn = pos;
+            glide.Drawn = glide.LastDrawn = pos;
         }
 
         _ignoreMoveEvent = true;
@@ -279,6 +283,14 @@ public sealed partial class DriftGlideSystem : EntitySystem {
                     glide.EndedAt = _gameTiming.RealTime;
                     if (_spriteQuery.TryGetComponent(glide.Uid, out var ended) && ended.Icon is { } endedIcon)
                         endedIcon.Moving = false;
+                }
+
+                // It ended with a step (the step came while the drift's component was still here, so no walk glide
+                // was made): that step glides from the place drawn last
+                if (glide.ServerPos is { } stepTo && glide.LastDrawn is { } drawnLast && !glide.IsRecent(stepTo)) {
+                    _glides.RemoveAt(i);
+                    _atomGlide.GlideFrom(glide.Uid, glide.Transform, drawnLast, stepTo);
+                    continue;
                 }
 
                 var gliding = _atomGlide.TryGetLogicalPosition(glide.Uid, glide.Transform, out var glideEnd);
