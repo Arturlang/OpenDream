@@ -105,10 +105,13 @@
 	var/board_max_speed = 2 // Tiles a second (default, not decided)
 	// Bump: after each flight step, each movable that is not anchored on a host turf whose centre is now under the hull
 	// is bumped out: bump_movable(M, T, speed), T the first host turf ahead of the hull there that is not dense and not
-	// under a hull (within 8 tiles). It is never taken on board.
+	// under a hull (within 8 tiles), never past a dense turf (at one: along it). It is never taken on board. Anchored
+	// movables under the moving hull go to run_over(M, speed).
 	// Attach: attach(M) holds M (on a host turf next to the hull) to the hull while the ship flies: after each step
-	// it goes to the host turf at its place in the ship's frame, by carry_movable(M, T). It lets go when it moves by
-	// itself, at detach(M), at a dock or a release.
+	// it goes to the host turf at its place in the ship's frame, by carry_movable(M, T). When it moves by itself to a
+	// host turf next to the hull it holds on there (crawls along the hull); anywhere else it lets go. Also at
+	// detach(M), at a dock or a release. Each flight step a mob next to the moving hull that does not hold on goes to
+	// near_hull(M, speed) (a game can attach() it there: no verb needed).
 	var/attach_max_speed = 2 // Tiles a second: attach() takes hold only when the hull there is this slow (default, not decided)
 	var/list/attached // Read-only: what holds on now (a new list on each read)
 
@@ -191,6 +194,10 @@
 // An anchored M on a host turf under the hull while the ship moves (each flight step it is there). Default: nothing,
 // it stays under the hull. A game breaks what a hull runs over (/tg/: lattices and catwalks, SHUTTLE-16).
 /datum/od_grid/proc/run_over(atom/movable/M, speed)
+
+// A mob on a host turf next to the moving hull that does not hold on (each flight step). Default: nothing. A game
+// takes hold for it when it floats (SHUTTLE-17: attach(M)).
+/datum/od_grid/proc/near_hull(mob/M, speed)
 
 // Called when the ship touches an edge of the host (collide = FALSE: when the pivot reaches it)
 /datum/od_grid/proc/on_out_of_bounds()

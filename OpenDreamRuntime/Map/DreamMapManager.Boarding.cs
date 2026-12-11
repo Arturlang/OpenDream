@@ -194,15 +194,28 @@ public sealed partial class DreamMapManager {
             max = Vector2.Max(max, h);
         }
 
-        int x0 = Math.Max(1, (int)MathF.Floor(min.X)), x1 = Math.Min(Size.X, (int)MathF.Ceiling(max.X));
-        int y0 = Math.Max(1, (int)MathF.Floor(min.Y)), y1 = Math.Min(Size.Y, (int)MathF.Ceiling(max.Y));
+        // One tile more round it: mobs next to the hull (near_hull)
+        int x0 = Math.Max(1, (int)MathF.Floor(min.X) - 1), x1 = Math.Min(Size.X, (int)MathF.Ceiling(max.X) + 1);
+        int y0 = Math.Max(1, (int)MathF.Floor(min.Y) - 1), y1 = Math.Min(Size.Y, (int)MathF.Ceiling(max.Y) + 1);
         _bumpScratch.Clear();
         _runOverScratch.Clear();
+        _nearScratch.Clear();
         for (var y = y0; y <= y1; y++) {
             for (var x = x0; x <= x1; x++) {
                 var cell = host.Cells[x - 1, y - 1];
-                if (cell.Movables.Count == 0 || !IsHull(grid, Round(HostToShip(grid, new Vector2(x, y))), out _))
+                if (cell.Movables.Count == 0)
                     continue;
+                if (!IsHull(grid, Round(HostToShip(grid, new Vector2(x, y))), out _)) {
+                    if (NextToHull(grid, new Vector2(x, y))) {
+                        foreach (var movable in cell.Movables) {
+                            if (movable is DreamObjectMob && !IsRider(grid, movable))
+                                _nearScratch.Add(movable);
+                        }
+                    }
+
+                    continue;
+                }
+
                 foreach (var movable in cell.Movables) {
                     if (IsRider(grid, movable))
                         continue;
@@ -226,21 +239,44 @@ public sealed partial class DreamMapManager {
             }
         }
 
-        if (_bumpScratch.Count == 0)
-            return;
+        if (_bumpScratch.Count > 0) {
+            var bumps = _bumpScratch.ToArray();
+            foreach (var (movable, at) in bumps) {
+                if (grid.Deleted || movable.Deleted || movable.Loc is not DreamObjectTurf now || now.Z != grid.HostZ || now.X != at.X || now.Y != at.Y)
+                    continue;
 
-        var bumps = _bumpScratch.ToArray();
-        foreach (var (movable, at) in bumps) {
-            if (grid.Deleted || movable.Deleted || movable.Loc is not DreamObjectTurf now || now.Z != grid.HostZ || now.X != at.X || now.Y != at.Y)
-                continue;
+                var p = new Vector2(at.X, at.Y);
+                var v = HullVelocity(grid, p);
+                if (FreeTurfAhead(grid, host.Z, p, v) is not { } to)
+                    continue;
 
-            var p = new Vector2(at.X, at.Y);
-            var v = HullVelocity(grid, p);
-            if (FreeTurfAhead(grid, host.Z, p, v) is not { } to)
-                continue;
-
-            grid.SpawnProc("bump_movable", null, new DreamValue(movable), new DreamValue(to), new DreamValue(v.Length())).Dispose();
+                grid.SpawnProc("bump_movable", null, new DreamValue(movable), new DreamValue(to), new DreamValue(v.Length())).Dispose();
+            }
         }
+
+        // SHUTTLE-17: mobs the moving hull passes next to: near_hull(M, speed) (a game takes hold for them)
+        foreach (var movable in _nearScratch.ToArray()) {
+            if (grid.Deleted)
+                return;
+            if (movable.Deleted || movable.Loc is not DreamObjectTurf on || on.Z != grid.HostZ || IsRider(grid, movable))
+                continue;
+            var v = HullVelocity(grid, new Vector2(on.X, on.Y));
+            grid.SpawnProc("near_hull", null, new DreamValue(movable), new DreamValue(v.Length())).Dispose();
+        }
+    }
+
+    private readonly List<DreamObjectMovable> _nearScratch = new();
+
+    /// <summary>A host point not under the hull with a hull tile next to it (8 ways)</summary>
+    private bool NextToHull(DreamObjectGrid grid, Vector2 p) {
+        for (var dy = -1; dy <= 1; dy++) {
+            for (var dx = -1; dx <= 1; dx++) {
+                if ((dx != 0 || dy != 0) && IsHull(grid, Round(HostToShip(grid, p + new Vector2(dx, dy))), out _))
+                    return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsAnchored(DreamObjectMovable movable) {
@@ -314,9 +350,21 @@ public sealed partial class DreamMapManager {
     private void CarryRiders(DreamObjectGrid grid) {
         for (var i = grid.Riders.Count - 1; i >= 0; i--) {
             var rider = grid.Riders[i];
-            if (rider.Movable.Deleted || rider.Movable.Loc != rider.Turf) {
+            if (rider.Movable.Deleted) {
                 grid.Riders.RemoveAt(i);
                 continue;
+            }
+
+            // It moved by itself: to a host tile next to the hull it holds on there (SHUTTLE-17: crawling along the
+            // hull); anywhere else it let go
+            if (rider.Movable.Loc != rider.Turf) {
+                if (rider.Movable.Loc is DreamObjectTurf moved && moved.Z == grid.HostZ && NextToHull(grid, new Vector2(moved.X, moved.Y))) {
+                    rider.Turf = moved;
+                    rider.Anchor = HostToShip(grid, new Vector2(moved.X, moved.Y));
+                } else {
+                    grid.Riders.RemoveAt(i);
+                    continue;
+                }
             }
 
             var h = ShipToHost(grid, rider.Anchor);

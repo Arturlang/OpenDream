@@ -62,7 +62,7 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
     /// <summary>A movable on the host that holds on to the hull: it goes along at its place in the ship's frame</summary>
     public sealed class Rider(DreamObjectMovable movable, Vector2 anchor, DreamObjectTurf turf) {
         public readonly DreamObjectMovable Movable = movable;
-        public readonly Vector2 Anchor = anchor;
+        public Vector2 Anchor = anchor;
         public DreamObjectTurf Turf = turf;
     }
 
