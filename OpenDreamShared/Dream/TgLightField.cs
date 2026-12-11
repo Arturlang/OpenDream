@@ -1,0 +1,174 @@
+using System;
+
+namespace OpenDreamShared.Dream;
+
+/// <summary>
+/// PERF-11 (engine lighting): /tg/'s static light at tile corners, as its lighting objects show it
+/// (code/modules/lighting). A source lights the 4 corners of each turf that view(ceil(range), source turf) gives and
+/// that is not opaque; a corner takes falloff * power * colour of each source once. Then each corner is scaled down
+/// when a channel is over 1 (the hue stays) and rounded to 1/64. A tile is the bilinear mix of its 4 corners.
+/// </summary>
+public sealed class TgLightField {
+    /// <summary>tg's LIGHTING_HEIGHT: added under the square root of the falloff</summary>
+    public const float DefaultHeight = 1f;
+
+    /// <summary>tg's LIGHTING_ROUND_VALUE</summary>
+    public const float RoundValue = 1f / 64;
+
+    /// <summary>tg's MINIMUM_USEFUL_LIGHT_RANGE: set_light() lifts a range between 0 and this to it</summary>
+    public const float MinimumRange = 1.4f;
+
+    /// <summary>The tiles: corner (i, j) is the south-west corner of tile (MinX + i, MinY + j)</summary>
+    public int MinX, MinY, Width, Height;
+
+    /// <summary>Corner sums, (Width + 1) * (Height + 1), row by row from the south</summary>
+    public float[] R = Array.Empty<float>(), G = Array.Empty<float>(), B = Array.Empty<float>();
+
+    public int CornersX => Width + 1;
+    public int CornersY => Height + 1;
+
+    private int[] _stamp = Array.Empty<int>();
+    private int _stampValue;
+    private ViewAlgorithm.Tile?[,] _view = new ViewAlgorithm.Tile?[0, 0];
+    private ViewAlgorithm.Tile[] _tilePool = Array.Empty<ViewAlgorithm.Tile>();
+
+    /// <summary>0 no tile (off the map), 1 clear, 2 opaque (the turf, or a full tile opaque movable on it)</summary>
+    public delegate byte TileAt(int x, int y);
+
+    public void Reset(int minX, int minY, int width, int height) {
+        MinX = minX;
+        MinY = minY;
+        Width = width;
+        Height = height;
+        var count = (width + 1) * (height + 1);
+        if (R.Length != count) {
+            R = new float[count];
+            G = new float[count];
+            B = new float[count];
+            _stamp = new int[count];
+            _stampValue = 0;
+        } else {
+            Array.Clear(R);
+            Array.Clear(G);
+            Array.Clear(B);
+        }
+    }
+
+    /// <summary>tg's falloff_at_coord with no angle: 1 - clamp01(sqrt(dx^2 + dy^2 + height) / max(1, range))</summary>
+    public static float Falloff(float dx, float dy, float range, float height = DefaultHeight) {
+        var d = MathF.Sqrt(dx * dx + dy * dy + height) / MathF.Max(1f, range);
+        return 1f - Math.Clamp(d, 0f, 1f);
+    }
+
+    /// <summary>
+    /// Adds one source on tile (x, y). Range and power as tg's light_range and light_power (a negative power takes
+    /// light away); r, g, b as light_color / 255.
+    /// </summary>
+    public void AddSource(int x, int y, float range, float power, float r, float g, float b, TileAt tileAt, float height = DefaultHeight) {
+        if (range <= 0 || power == 0)
+            return;
+        if (range < MinimumRange)
+            range = MinimumRange;
+
+        // view(ceil(range), source turf): BYOND's view algorithm round the source
+        var n = (int)MathF.Ceiling(range);
+        var size = 2 * n + 1;
+        if (_view.GetLength(0) != size) {
+            _view = new ViewAlgorithm.Tile?[size, size];
+            _tilePool = new ViewAlgorithm.Tile[size * size];
+            for (var i = 0; i < _tilePool.Length; i++)
+                _tilePool[i] = new ViewAlgorithm.Tile();
+        }
+
+        for (var i = 0; i < size; i++) {
+            for (var j = 0; j < size; j++) {
+                var kind = tileAt(x - n + i, y - n + j);
+                if (kind == 0) {
+                    _view[i, j] = null;
+                    continue;
+                }
+
+                var tile = _tilePool[i * size + j];
+                tile.Opaque = kind == 2;
+                tile.DeltaX = i - n;
+                tile.DeltaY = j - n;
+                tile.Vis = 0;
+                tile.Vis2 = 0;
+                tile.Visibility = 0;
+                _view[i, j] = tile;
+            }
+        }
+
+        ViewAlgorithm.CalculateVisibility(_view);
+
+        // Each corner of a seen clear turf once
+        if (++_stampValue == int.MaxValue) {
+            Array.Clear(_stamp);
+            _stampValue = 1;
+        }
+
+        var cx = CornersX;
+        for (var i = 0; i < size; i++) {
+            for (var j = 0; j < size; j++) {
+                if (_view[i, j] is not { IsVisible: true, Opaque: false })
+                    continue;
+
+                var tx = x - n + i - MinX;
+                var ty = y - n + j - MinY;
+                for (var c = 0; c < 4; c++) {
+                    var ci = tx + (c & 1);
+                    var cj = ty + (c >> 1);
+                    if (ci < 0 || cj < 0 || ci >= cx || cj >= CornersY)
+                        continue;
+
+                    var index = cj * cx + ci;
+                    if (_stamp[index] == _stampValue)
+                        continue;
+
+                    _stamp[index] = _stampValue;
+                    // The corner is half a tile from the turf's centre
+                    var f = Falloff(MinX + ci - 0.5f - x, MinY + cj - 0.5f - y, range, height) * power;
+                    R[index] += f * r;
+                    G[index] += f * g;
+                    B[index] += f * b;
+                }
+            }
+        }
+    }
+
+    /// <summary>tg's lighting_corner update_objects: over 1 scales the corner down, then round(x, 1/64)</summary>
+    public void Finish() {
+        for (var i = 0; i < R.Length; i++) {
+            var largest = MathF.Max(R[i], MathF.Max(G[i], B[i]));
+            var scale = largest > 1 ? 1 / largest : 1;
+            R[i] = Round(R[i] * scale);
+            G[i] = Round(G[i] * scale);
+            B[i] = Round(B[i] * scale);
+        }
+    }
+
+    /// <summary>DM round(x, 1/64)</summary>
+    public static float Round(float v) => MathF.Floor(v / RoundValue + 0.5f) * RoundValue;
+
+    /// <summary>
+    /// The light of a pixel of tile (x, y) as a lighting object draws it: pixel (px, py) of an iconSize icon, from its
+    /// south-west, is the bilinear mix at px / (iconSize - 1), clamped to 0..1 at the end.
+    /// </summary>
+    public (float R, float G, float B) Pixel(int x, int y, int px, int py, int iconSize = 32) {
+        var i = x - MinX;
+        var j = y - MinY;
+        var u = px / (float)(iconSize - 1);
+        var v = py / (float)(iconSize - 1);
+        float Mix(float[] c) {
+            var cx = CornersX;
+            var sw = c[j * cx + i];
+            var se = c[j * cx + i + 1];
+            var nw = c[(j + 1) * cx + i];
+            var ne = c[(j + 1) * cx + i + 1];
+            var value = sw * (1 - u) * (1 - v) + se * u * (1 - v) + nw * (1 - u) * v + ne * u * v;
+            return Math.Clamp(value, 0f, 1f);
+        }
+
+        return (Mix(R), Mix(G), Mix(B));
+    }
+}
