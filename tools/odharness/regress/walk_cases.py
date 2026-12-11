@@ -167,7 +167,7 @@ def check_hold(p, case, fails):
         fails.append(f"{case}: step off at 140 degrees: at {end}, want a host tile off the hull (not 33,28 under it)")
 
 
-def film_desync(p, hold_cmd, ticks=16):
+def film_desync(p, hold_cmd, ticks=16, label="film"):
     """SHUTTLE-14: the player's drawn place (probe track eye: world place each frame) against the server's place
     each tick (scene verb trace), while hold_cmd runs. Gives px: most off the server's path, most back along the
     walk, largest move in a frame, drawn end to server end; or None."""
@@ -233,7 +233,7 @@ def film_desync(p, hold_cmd, ticks=16):
     end = math.hypot(drawn[-1][0] - path[-1][0], drawn[-1][1] - path[-1][1])
     import json
     OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / f"desync_{hold_cmd.replace(' ', '_')}.json").write_text(
+    (OUT / f"desync_{label.replace(' ', '_')}.json").write_text(
         json.dumps({"srv": srv, "rows": rows}))
     return {"off": round(off_path * 32, 1), "back": round(back * 32, 1), "jump": round(jump * 32, 1),
             "end": round(end * 32, 1), "frames": len(drawn)}
@@ -263,7 +263,7 @@ def run_desync(p, case, fails, films=DESYNC_FILMS, limit=8):
             key = (4, 5, 1, 9, 8, 10, 2, 6)[round(k / 45) % 8]
         p.command(f"put {put}")
         where(p)  # The put is done before the film starts
-        got = film_desync(p, f"hold {key} {n}")
+        got = film_desync(p, f"hold {key} {n}", label=label)
         p.command("vel 0 0")
         rows.append((label, got))
         print(f"  {case}: desync {label}: {got} px")
