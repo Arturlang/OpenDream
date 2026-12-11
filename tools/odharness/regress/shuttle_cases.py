@@ -228,6 +228,10 @@ def hull_ring(case, p, shot, eye, to_eye, hidden=None):
     inside = [(2.5, 1.62), (4.5, 5.38), (1.62, 3.5), (6.38, 2.5)]
     if hidden:
         inside = [v for v in inside if max(abs(v[0] - hidden[0]), abs(v[1] - hidden[1])) > 0.5]
+        # The host just past the hidden tile is behind the same wall (BYOND hides it, a line hides it): a point of
+        # that side lower down instead
+        near = [v for v in out if max(abs(v[0] - hidden[0]), abs(v[1] - hidden[1])) < 0.7]
+        out = [v for v in out if v not in near] + [(v[0], v[1] - 1.6) for v in near]
     bad = []
     for want, points in ((",1", out), (",2", inside)):
         for v in points:
