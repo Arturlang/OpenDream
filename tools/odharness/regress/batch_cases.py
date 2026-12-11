@@ -384,7 +384,8 @@ GARBAGE_LIMITS = {
     # each frame: 45000-48500 bytes a frame drifting / turning.
     "light still": {"light": 400, "lightdraw": 1500},
     "light drift": {"light": 3000, "lightdraw": 1500},
-    "light turn": {"light": 3000, "lightdraw": 1500},
+    # A turning ship changes the field's size each frame: buffers that only grow (1644 bytes a frame when made again)
+    "light turn": {"light": 600, "lightdraw": 1500},
     "light off drift": {"light": 3000},
 }
 

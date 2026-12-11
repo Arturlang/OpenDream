@@ -21,7 +21,7 @@ public sealed class TgLightField {
     /// <summary>The tiles: corner (i, j) is the south-west corner of tile (MinX + i, MinY + j)</summary>
     public int MinX, MinY, Width, Height;
 
-    /// <summary>Corner sums, (Width + 1) * (Height + 1), row by row from the south</summary>
+    /// <summary>Corner sums, (Width + 1) * (Height + 1) used (the arrays may be longer), row by row from the south</summary>
     public float[] R = Array.Empty<float>(), G = Array.Empty<float>(), B = Array.Empty<float>();
 
     public int CornersX => Width + 1;
@@ -32,6 +32,9 @@ public sealed class TgLightField {
     private ViewAlgorithm.Tile?[,] _view = new ViewAlgorithm.Tile?[0, 0];
     private ViewAlgorithm.Tile[] _tilePool = Array.Empty<ViewAlgorithm.Tile>();
 
+    /// <summary>Views by side, so sources of other ranges in turn do not make them again</summary>
+    private readonly System.Collections.Generic.Dictionary<int, (ViewAlgorithm.Tile?[,] View, ViewAlgorithm.Tile[] Pool)> _views = new();
+
     /// <summary>0 no tile (off the map), 1 clear, 2 opaque (the turf, or a full tile opaque movable on it)</summary>
     public delegate byte TileAt(int x, int y);
 
@@ -40,17 +43,18 @@ public sealed class TgLightField {
         MinY = minY;
         Width = width;
         Height = height;
+        // Arrays only grow: a field whose size changes each frame (a turning ship) makes no garbage
         var count = (width + 1) * (height + 1);
-        if (R.Length != count) {
+        if (R.Length < count) {
             R = new float[count];
             G = new float[count];
             B = new float[count];
             _stamp = new int[count];
             _stampValue = 0;
         } else {
-            Array.Clear(R);
-            Array.Clear(G);
-            Array.Clear(B);
+            Array.Clear(R, 0, count);
+            Array.Clear(G, 0, count);
+            Array.Clear(B, 0, count);
         }
     }
 
@@ -182,12 +186,12 @@ public sealed class TgLightField {
 
         var cx = CornersX;
         var count = cx * CornersY;
-        if (_weight.Length != count) {
+        if (_weight.Length < count) {
             _weight = new float[count];
             _touched = new int[count];
         }
 
-        if (_stamp.Length != count) {
+        if (_stamp.Length < count) {
             _stamp = new int[count];
             _stampValue = 0;
         }
@@ -242,10 +246,14 @@ public sealed class TgLightField {
     private void FillView(int x, int y, int n, TileAt tileAt) {
         var size = 2 * n + 1;
         if (_view.GetLength(0) != size) {
-            _view = new ViewAlgorithm.Tile?[size, size];
-            _tilePool = new ViewAlgorithm.Tile[size * size];
-            for (var i = 0; i < _tilePool.Length; i++)
-                _tilePool[i] = new ViewAlgorithm.Tile();
+            if (!_views.TryGetValue(size, out var kept)) {
+                kept = (new ViewAlgorithm.Tile?[size, size], new ViewAlgorithm.Tile[size * size]);
+                for (var i = 0; i < kept.Pool.Length; i++)
+                    kept.Pool[i] = new ViewAlgorithm.Tile();
+                _views[size] = kept;
+            }
+
+            (_view, _tilePool) = kept;
         }
 
         for (var i = 0; i < size; i++) {
@@ -304,7 +312,7 @@ public sealed class TgLightField {
 
     /// <summary>tg's lighting_corner update_objects: over 1 scales the corner down, then round(x, 1/64)</summary>
     public void Finish() {
-        for (var i = 0; i < R.Length; i++) {
+        for (var i = 0; i < CornersX * CornersY; i++) {
             var largest = MathF.Max(R[i], MathF.Max(G[i], B[i]));
             var scale = largest > 1 ? 1 / largest : 1;
             R[i] = Round(R[i] * scale);
