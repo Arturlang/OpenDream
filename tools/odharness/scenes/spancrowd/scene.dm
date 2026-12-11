@@ -51,3 +51,21 @@
 	for(var/y in list(3, 7, 11))
 		for(var/x in list(2, 8, 13))
 			new /obj/big(locate(x, y, 1))
+
+// PERF-16: the eye walks 3 tiles east and back (n = 1) or stands (n = 0): frames with a moving view
+/mob/var/pacing = 0
+/mob/verb/eyewalk(n as num)
+	pacing = n
+	density = 0
+	spawn()
+		var/d = EAST
+		var/k = 0
+		while(pacing)
+			step(src, d)
+			if(++k == 3)
+				k = 0
+				d = turn(d, 180)
+			sleep(2)
+
+/mob/verb/cfps(n as num)
+	usr.client.fps = n

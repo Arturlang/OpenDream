@@ -1,0 +1,3 @@
+// PERF-16: the kept sprite order must never draw an old order (see scene.dm)
+#include "skin.dmf"
+#include "scene.dm"

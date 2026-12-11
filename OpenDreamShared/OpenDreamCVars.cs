@@ -71,6 +71,17 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> TurfCache =
         CVarDef.Create("opendream.turf_cache", true, CVar.CLIENTONLY);
 
+    /// <summary>
+    /// Client: the map's sprite list is sorted from the last frame's order (PERF-16): sprites of kept lists take their
+    /// last places, the list is checked and mended, new sprites are merged in. Off: a full sort each frame.
+    /// </summary>
+    public static readonly CVarDef<bool> KeptSort =
+        CVarDef.Create("opendream.kept_sort", true, CVar.CLIENTONLY);
+
+    /// <summary>Client, tests: each kept sort is compared with a full sort of the same list; a difference is logged (slow)</summary>
+    public static readonly CVarDef<bool> KeptSortVerify =
+        CVarDef.Create("opendream.kept_sort_verify", false, CVar.CLIENTONLY);
+
     /// <summary>Client, tests: each kept sprite list is compared with one made again; a difference is logged (slow)</summary>
     public static readonly CVarDef<bool> SpriteCacheVerify =
         CVarDef.Create("opendream.sprite_cache_verify", false, CVar.CLIENTONLY);
