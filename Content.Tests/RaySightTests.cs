@@ -259,4 +259,29 @@ public sealed class RaySightTests {
             for (var y = -7; y <= 7; y++)
                 Assert.That(boxed.Seen(0, x, y), Is.EqualTo(plain.Seen(0, x, y)), $"{x},{y}");
     }
+
+    /// <summary>Whole-tile offsets with quarter turns fall on whole tiles; part tiles and other angles do not</summary>
+    [Test]
+    public void AlignedPoses() {
+        static System.Numerics.Matrix3x2 Pose(float x, float y, float degrees) =>
+            System.Numerics.Matrix3x2.CreateRotation(degrees * MathF.PI / 180) * System.Numerics.Matrix3x2.CreateTranslation(x, y);
+        foreach (var a in new[] { 0f, 90f, 180f, 270f, -90f })
+            Assert.That(SightRule.Aligned(Pose(12, -3, a)), Is.True, $"{a}");
+        Assert.That(SightRule.Aligned(Pose(12.5f, -3, 0)), Is.False);
+        Assert.That(SightRule.Aligned(Pose(12, -3.01f, 90)), Is.False);
+        Assert.That(SightRule.Aligned(Pose(12, -3, 33)), Is.False);
+        Assert.That(SightRule.Aligned(Pose(12, -3, 0.1f)), Is.False);
+    }
+
+    /// <summary>A merged grid's walls hide nothing to lines (they are in the eye grid's cells)</summary>
+    [Test]
+    public void MergedGridIsNotWalked() {
+        var sight = new RaySight();
+        sight.AddGrid(0, 0, 0, 0, 0, Walls());
+        var ship = sight.AddGrid(3, 0, 0, 0, 0, Walls((0, 0)));
+        sight.SetEye(0, 0, 0);
+        Assert.That(sight.OtherGridsClear(5, 0), Is.False);
+        sight.SetMerged(ship);
+        Assert.That(sight.OtherGridsClear(5, 0), Is.True);
+    }
 }

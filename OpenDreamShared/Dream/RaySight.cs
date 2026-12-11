@@ -5,6 +5,17 @@ namespace OpenDreamShared.Dream;
 
 /// <summary>PERF-11 B: which rule decides what an eye sees: BYOND's view algorithm, or RaySight (the SS14 vision mode)</summary>
 public static class SightRule {
+    /// <summary>
+    /// A grid whose tiles fall on whole tiles of the eye grid (rel takes its tiles to the eye grid's: whole-tile offset,
+    /// quarter turn). Still, such a grid is seen in BYOND's mode as if docked: its walls go into the eye grid's cells and
+    /// BYOND's algorithm runs on them, so a dock or an undock changes nothing that is seen.
+    /// </summary>
+    public static bool Aligned(in System.Numerics.Matrix3x2 rel) {
+        var quarter = (Math.Abs(rel.M12) < 1e-4f && Math.Abs(Math.Abs(rel.M11) - 1) < 1e-4f) ||
+                      (Math.Abs(rel.M11) < 1e-4f && Math.Abs(Math.Abs(rel.M12) - 1) < 1e-4f);
+        return quarter && Math.Abs(rel.M31 - MathF.Round(rel.M31)) < 1e-3f && Math.Abs(rel.M32 - MathF.Round(rel.M32)) < 1e-3f;
+    }
+
     /// <summary>The tiles of one level round the eye (at the centre, as ViewAlgorithm): their visibility by the rule.
     /// Any thread (a RaySight a call; results are kept by the callers' caches).</summary>
     public static void Calculate(ViewAlgorithm.Tile?[,] tiles, bool rays, bool ignoreLight = false) {
@@ -75,6 +86,8 @@ public sealed class RaySight {
         /// <summary>The box round its opaque tiles (tile indices), when known; a line that misses it is not walked</summary>
         public bool HasBox;
         public int MinX, MinY, MaxX, MaxY;
+        /// <summary>Its walls are in the eye grid's cells (SightRule.Aligned): lines do not walk it</summary>
+        public bool Merged;
     }
 
     private readonly List<Grid> _grids = new();
@@ -114,6 +127,7 @@ public sealed class RaySight {
 
         g.Opaque = opaque;
         g.HasBox = false;
+        g.Merged = false;
         _grids.Add(g);
         return _grids.Count - 1;
     }
@@ -128,6 +142,9 @@ public sealed class RaySight {
         g.MaxX = maxX;
         g.MaxY = maxY;
     }
+
+    /// <summary>The grid's walls are in the eye grid's cells: lines past other grids' walls leave it out</summary>
+    public void SetMerged(int grid) => _grids[grid].Merged = true;
 
     /// <summary>The eye: the centre of tile (x, y) of a grid</summary>
     public void SetEye(int grid, int x, int y) {
@@ -222,6 +239,8 @@ public sealed class RaySight {
             if (skipEyeGrid && k == _eyeGrid)
                 continue;
             var g = _grids[k];
+            if (g.Merged)
+                continue;
             var (ax, ay) = ToGrid(g, _eyeWX, _eyeWY);
             var (bx, by) = ToGrid(g, wx, wy);
             var skipLast = k == tgIndex;

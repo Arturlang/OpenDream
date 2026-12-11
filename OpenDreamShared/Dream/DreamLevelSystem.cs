@@ -55,10 +55,12 @@ public sealed partial class DreamLevelSystem : EntitySystem {
     }
 
     /// <summary>Sets the pose its sight is worked out with (server; PERF-11 B)</summary>
-    public void SetSightPose(EntityUid grid, float x, float y, float angle, float pivotX, float pivotY) {
+    public void SetSightPose(EntityUid grid, float x, float y, float angle, float pivotX, float pivotY, bool still) {
         if (!_levelQuery.TryGetComponent(grid, out var comp) || (comp.SightX == x && comp.SightY == y &&
-                                                                 comp.SightAngle == angle && comp.SightPivotX == pivotX && comp.SightPivotY == pivotY))
+                                                                 comp.SightAngle == angle && comp.SightPivotX == pivotX &&
+                                                                 comp.SightPivotY == pivotY && comp.SightStill == still))
             return;
+        comp.SightStill = still;
         comp.SightX = x;
         comp.SightY = y;
         comp.SightAngle = angle;
@@ -70,6 +72,11 @@ public sealed partial class DreamLevelSystem : EntitySystem {
     /// <summary>The pose its sight is worked out with (PERF-11 B): x, y, angle, pivot x, pivot y</summary>
     public (float X, float Y, float Angle, float PivotX, float PivotY) GetSightPose(EntityUid grid) {
         return _levelQuery.TryGetComponent(grid, out var c) ? (c.SightX, c.SightY, c.SightAngle, c.SightPivotX, c.SightPivotY) : default;
+    }
+
+    /// <summary>A grid that does not move: a level not hosted, or a flying grid at rest (its sight pose's flag)</summary>
+    public bool IsSightStill(EntityUid grid) {
+        return !_levelQuery.TryGetComponent(grid, out var c) || c.HostZ == 0 || c.SightStill;
     }
 
     public bool TryGetGrid(int z, out EntityUid grid) {
@@ -102,7 +109,7 @@ public sealed partial class DreamLevelSystem : EntitySystem {
 
     private void OnGetState(EntityUid uid, DreamLevelComponent comp, ref ComponentGetState args) {
         args.State = new DreamLevelComponentState(comp.Z, comp.HostZ, comp.FreeAhead, comp.ImpactSeq,
-            comp.SightX, comp.SightY, comp.SightAngle, comp.SightPivotX, comp.SightPivotY);
+            comp.SightX, comp.SightY, comp.SightAngle, comp.SightPivotX, comp.SightPivotY, comp.SightStill);
     }
 
     private void OnHandleState(EntityUid uid, DreamLevelComponent comp, ref ComponentHandleState args) {
@@ -120,6 +127,7 @@ public sealed partial class DreamLevelSystem : EntitySystem {
         comp.SightAngle = state.SightAngle;
         comp.SightPivotX = state.SightPivotX;
         comp.SightPivotY = state.SightPivotY;
+        comp.SightStill = state.SightStill;
         if (comp.Z > 0)
             _gridOfZ[comp.Z] = uid;
     }
