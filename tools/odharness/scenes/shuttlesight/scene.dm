@@ -150,6 +150,45 @@ var/list/targets = list()
 				out.Swap(j, j + 1)
 	return out
 
+// Sight films: for n ticks the turfs in view() and range() of the player and of the watcher, each tick
+// (world.log "tl <time> view=... range=... wview=... wrange=...")
+/mob/watcher
+	icon = 'tiles.dmi'
+	icon_state = "bystander"
+	name = "watcher"
+
+var/mob/watcher/watcher
+
+/mob/verb/watch(x as num, y as num)
+	if(!watcher)
+		watcher = new(locate(x, y, 1))
+	watcher.loc = locate(x, y, 1)
+	world.log << "watch [x] [y]"
+
+/mob/verb/tilelog(n as num)
+	set waitfor = FALSE
+	world.log << "tilelog start [world.time]"
+	for(var/i in 1 to n)
+		var/w = watcher ? "wview=[turf_names(view(watcher))] wrange=[turf_names(range(watcher))]" : ""
+		var/list/covered = list()
+		for(var/turf/T in block(locate(1, 1, 1), locate(world.maxx, world.maxy, 1)))
+			if(ship.get_ship_turf(T))
+				covered += T
+		world.log << "tl [world.time] view=[turf_names(view(src))] range=[turf_names(range(src))] covered=[turf_names(covered)] [w] at=[x],[y],[z] ship=[ship.x],[ship.y],[ship.angle]"
+		sleep(world.tick_lag)
+	world.log << "tilelog done [world.time]"
+
+// n steps round the deck from where the player is (east 2, north 2, west 2, south 2), a step each delay ticks
+/mob/verb/patrol(n as num, delay as num)
+	set waitfor = FALSE
+	var/list/dirs = list(4, 4, 1, 1, 8, 8, 2, 2)
+	glide_size = 32 / delay
+	for(var/i in 1 to n)
+		step(src, dirs[(i - 1) % 8 + 1])
+		sleep(world.tick_lag * delay)
+	glide_size = 8
+	world.log << "patrol done [x] [y] [z]"
+
 /mob/verb/seen()
 	var/list/inview = list()
 	for(var/mob/target/M in targets)

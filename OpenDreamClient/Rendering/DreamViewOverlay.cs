@@ -288,6 +288,15 @@ internal sealed partial class DreamViewOverlay : Overlay {
         return Math.Max(1, (int)MathF.Ceiling(boundSize.Y / (float)IconSize));
     }
 
+    /// <summary>Test probe: the names of the turfs (and areas) drawn in the last frame</summary>
+    public void ProbeDrawnTurfs(HashSet<string> names) {
+        names.Clear();
+        foreach (var sprite in _spriteContainer) {
+            if (!sprite.IsScreen && sprite.Uid == EntityUid.Invalid && sprite.MainIcon?.Appearance?.Name is { } name)
+                names.Add(name);
+        }
+    }
+
     private List<ProbeSprite> TakeProbeSnapshot() {
         var result = new List<ProbeSprite>(_spriteContainer.Count);
         foreach (var sprite in _spriteContainer) {
