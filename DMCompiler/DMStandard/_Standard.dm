@@ -262,9 +262,14 @@ proc/od_light_hide(Icon)
 proc/od_light_force(On = 1)
 // od_sight_rays(On = 1): the SS14 vision mode: what every eye sees (view(), viewers(), hearers(), oview(), the tiles each
 // client draws) is a tile whose centre or one of 4 points at (+-0.3, +-0.3) from it a straight line from the eye's
-// tile centre reaches past every opaque tile of every level and flying ship; a moving ship's walls block too.
+// tile centre reaches past every opaque tile of every level and flying ship.
 // od_sight_rays(0): BYOND's view (the default). Returns the mode before. Also server config opendream.sight_rays.
 proc/od_sight_rays(On = 1)
+// od_sight_picture_choice(On = 1): each player picks the rule their own picture is drawn by (menu OpenDream > SS14
+// vision, saved per player): the hidden tiles and the shading. view() and the rest keep the server's rule, so a player
+// whose pick differs sees a picture that does not match the game's sight checks. 0: every picture follows the server's
+// rule (the default). Returns the setting before. Also server config opendream.sight_picture_choice.
+proc/od_sight_picture_choice(On = 1)
 // Multi-z (tg's multiz light): od_light_zlink(Z, Down = 1): level Z has level Z - 1 below it. od_light_zopen(Turf,
 // Open = 1): Turf is open to the level below (tg's transparent turf). A source's light goes down through open turfs onto
 // the clear turfs under them, and up onto open clear turfs above, with the levels between counted in the falloff

@@ -18,7 +18,12 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>The shading was drawn in the last frame (test probe)</summary>
     public static bool FovDrawn;
 
-    private bool SightRaysOn => _configManager.GetCVar(OpenDreamCVars.SightRays);
+    /// <summary>The rule this client's picture is drawn by: its own pick when the server lets players pick, else the
+    /// server's (the server's sight answers always follow the server's)</summary>
+    private bool SightRaysOn => PictureRays(_configManager);
+
+    public static bool PictureRays(Robust.Shared.Configuration.IConfigurationManager cfg) =>
+        cfg.GetCVar(OpenDreamCVars.SightPictureChoice) ? cfg.GetCVar(OpenDreamCVars.SightPicture) : cfg.GetCVar(OpenDreamCVars.SightRays);
 
     /// <summary>After the light layers (their walls): the eye and the view's tiles for the shading</summary>
     private void UpdateFov(TileRef eyeTile) {

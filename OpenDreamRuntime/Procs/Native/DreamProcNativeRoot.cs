@@ -3214,6 +3214,17 @@ internal static class DreamProcNativeRoot {
         return new DreamValue(before ? 1 : 0);
     }
 
+    /// <summary>Each player may pick the rule their own picture is drawn by (On), or every picture follows the server's
+    /// rule (0, the default). Returns the setting before.</summary>
+    [DreamProc("od_sight_picture_choice")]
+    [DreamProcParameter("On", Type = DreamValueTypeFlag.Float, DefaultValue = 1)]
+    public static DreamValue NativeProc_od_sight_picture_choice(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        var cfg = IoCManager.Resolve<Robust.Shared.Configuration.IConfigurationManager>();
+        var before = cfg.GetCVar(OpenDreamShared.OpenDreamCVars.SightPictureChoice);
+        cfg.SetCVar(OpenDreamShared.OpenDreamCVars.SightPictureChoice, bundle.GetArgument(0, "On").IsTruthy());
+        return new DreamValue(before ? 1 : 0);
+    }
+
     /// <summary>PERF-11: an icon file a client with engine lighting on does not draw (the game's own light objects)</summary>
     [DreamProc("od_light_hide")]
     [DreamProcParameter("Icon", Type = DreamValueTypeFlag.DreamResource)]
