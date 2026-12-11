@@ -30,7 +30,7 @@ namespace OpenDreamClient.Interface;
 /// MouseDrag after a hover with the button down, MouseDrop)</item>
 /// </list>
 /// </summary>
-internal static class TestProbeHook {
+internal static partial class TestProbeHook {
     /// <summary>Map frames drawn since the last probe "connect" (or since start)</summary>
     public static int FramesDrawn;
     /// <summary>Connections made to a server since start</summary>
@@ -234,6 +234,9 @@ internal static class TestProbeHook {
         if (_pendingDumpId != null)
             DumpFrame(resources, root);
 
+        if (_filmId != null)
+            FilmFrame(resources, root);
+
         _sinceCheck += deltaSeconds;
         if (_sinceCheck < 0.05f)
             return;
@@ -303,6 +306,14 @@ internal static class TestProbeHook {
                         _pendingDumpId = id;
                         if (parts.Length > 4)
                             interfaceManager.RunCommand(string.Join('\t', parts[4..]));
+                        break;
+                    case "winshot":
+                        // winshot [=title], winfilm ms [=title]: a window's own drawn image (TestProbeHook.WinShot.cs)
+                        WinShot(resources, root, id, parts.Length > 2 ? parts[2] : string.Empty);
+                        break;
+                    case "winfilm":
+                        WinFilm(resources, root, id, double.Parse(parts[2], CultureInfo.InvariantCulture),
+                            parts.Length > 3 ? parts[3] : string.Empty);
                         break;
                     case "mousemap":
                         // Show the mouse map in place of the map (again: the map), for a screenshot of the click areas
