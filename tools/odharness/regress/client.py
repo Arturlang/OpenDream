@@ -6097,27 +6097,125 @@ def run_twoclients(case, golden):
     return fails
 
 
+_SLOWTICK_RUN = {}
+
+
+def slowtick_scene():
+    """scenes/slowtick once for the cases that read it: (server log text, stall file text or None). The scene: a z
+    level added, two slow ticks 0.2 s apart, then a forced gen2 GC; health lines every 2 s."""
+    if _SLOWTICK_RUN:
+        return _SLOWTICK_RUN["log"], _SLOWTICK_RUN["stalls"]
+    folder = OUT / slot_name("stalls")
+    import shutil
+    shutil.rmtree(folder, ignore_errors=True)
+    odh("scene", "slowtick", 400, 400, "--od-only", "--wait", 0,
+        "--server-cvar", f"opendream.stall_log_dir={folder}", "--server-cvar", "opendream.health_log_secs=2")
+    log = server_log()
+    end = time.time() + 20
+    text = ""
+    while time.time() < end:
+        text = log.read_text("utf-8", "replace")
+        if "SLOWTICK gc" in text and text.count("Health ") >= 2:
+            break
+        time.sleep(0.2)
+    time.sleep(0.5)
+    text = log.read_text("utf-8", "replace")
+    files = list(folder.glob("stalls_*.txt")) if folder.exists() else []
+    _SLOWTICK_RUN.update(log=text, stalls=files[0].read_text("utf-8", "replace") if files else None)
+    return _SLOWTICK_RUN["log"], _SLOWTICK_RUN["stalls"]
+
+
 def run_slowtick(case, golden):
     """PERF-12: a tick of ~0.6 s of DM work (scenes/slowtick) gives one "Slow tick" warning on the server (engine,
     server.slow_tick_ms, on by default) with the tick's parts, GC, memory load, and the DM procs sampled while it ran:
-    the spinning proc and its caller. A hosted round's log had only "Cannot keep up!" (at most one per 15 s)."""
-    odh("scene", case, 400, 400, "--od-only", "--wait", 0)
-    log = server_log()
-    end = time.time() + 15
-    line = None
-    while time.time() < end and line is None:
-        text = log.read_text("utf-8", "replace")
-        if "SLOWTICK end" in text:
-            time.sleep(1)  # the line comes after the tick
-            line = next((l for l in log.read_text("utf-8", "replace").splitlines() if "Slow tick" in l), "")
-        time.sleep(0.2)
-    print(f"  {case}: {line}")
-    fails = []
-    if not line:
+    the spinning proc and its callers. A hosted round's log had only "Cannot keep up!" (at most one per 15 s).
+    The second slow tick 0.2 s later gets no line of its own (one per 5 s)."""
+    text, _ = slowtick_scene()
+    lines = [l for l in text.splitlines() if "srv: Slow tick" in l]
+    print(f"  {case}: {lines[0] if lines else None}")
+    if not lines:
         return [f"{case}: no Slow tick line after the slow tick"]
+    fails = []
+    if len(lines) != 1:
+        fails.append(f"{case}: {len(lines)} Slow tick lines for two slow ticks 0.2 s apart, want 1 (one per 5 s)")
     for want in ("work ", "content ", "GC +", "memory load", "DM tick", "/proc/slowtick_spin", "/proc/slowtick_outer"):
-        if want not in line:
+        if want not in lines[0]:
             fails.append(f"{case}: the slow tick line lacks {want!r}")
+    return fails
+
+
+def run_stallfile(case, golden):
+    """PERF-12: every slow tick goes to the stall file (opendream.stall_log, next to the server log; here
+    opendream.stall_log_dir), with no 5 s limit: both slow ticks of scenes/slowtick, each with its parts, GC and
+    memory, players, the MC subsystem whose fire() ran, the events of the minute before (the z level added), and the
+    sampled DM stacks with file:line and sample counts."""
+    _, stalls = slowtick_scene()
+    if stalls is None:
+        return [f"{case}: no stall file"]
+    entries = [e for e in stalls.split("=== ") if e.strip("﻿ \r\n")]
+    print(f"  {case}: {len(entries)} entries; first:\n" + (entries[0][:1500] if entries else ""))
+    fails = []
+    spins = [e for e in entries if "/proc/slowtick_spin" in e]
+    if len(spins) < 2:
+        fails.append(f"{case}: {len(spins)} entries with the spinning proc, want 2 (both slow ticks)")
+    for want in ("since the last tick", "work ", "GC since the last tick", "memory load", "players 1",
+                 "subsystem /datum/controller/subsystem/stalltest", "z levels 1 -> 2", "x  ", "scene.dm:"):
+        if spins and want not in spins[0]:
+            fails.append(f"{case}: the stall entry lacks {want!r}")
+    return fails
+
+
+def run_gclog(case, golden):
+    """PERF-12: each gen2 GC (and each induced, low-memory or 100 ms one) is a server log line of its own
+    (opendream.gc_log): kind, reason, pause, heap before -> after, memory load. scenes/slowtick forces a blocking
+    gen2 (__od_gc_heap: GC.Collect(2, Forced))."""
+    text, _ = slowtick_scene()
+    lines = [l for l in text.splitlines() if "opendream.gc:" in l]
+    gen2 = [l for l in lines if " gen2 blocking, induced" in l]
+    print(f"  {case}: {len(lines)} GC lines; " + (gen2[0] if gen2 else "no forced gen2 line"))
+    if not gen2:
+        return [f"{case}: no line for the forced gen2 GC (GC lines: {lines[:3]})"]
+    if not re.search(r"pause \d+ ms, heap \d+ -> \d+ MB, memory load \d+ %", gen2[0]):
+        return [f"{case}: the gen2 line lacks pause / heap before -> after / memory load: {gen2[0]}"]
+    return []
+
+
+def run_stategap(case, golden):
+    """PERF-12: the client logs a line when no game state came for 250 ms (opendream.state_gap_log_ms): how long, ping,
+    states a second before, its own longest frame in the gap and whose stall it was. scenes/slowtick stalls the
+    server 0.6 s twice: the client's frames stay short, so "the server or the link stalled"."""
+    slowtick_scene()
+    text = (OUT / "scene_od_client.log").read_text("utf-8", "replace")
+    lines = [l for l in text.splitlines() if "No game state for" in l]
+    print(f"  {case}: {len(lines)} lines; " + (lines[0] if lines else ""))
+    if not lines:
+        return [f"{case}: no 'No game state' line in the client log after two server stalls of 0.6 s"]
+    ok = [l for l in lines if re.search(r"No game state for (\d+) ms: ping -?\d+ ms, \d+ states in the second before, "
+                                        r"longest client frame in the gap \d+ ms \(the server or the link stalled\)", l)
+          and int(re.search(r"for (\d+) ms", l).group(1)) >= 450]
+    if len(ok) < 2:
+        return [f"{case}: {len(ok)} lines for a server stall of 450 ms or more with short client frames, want 2: {lines[:3]}"]
+    return []
+
+
+def run_healthlog(case, golden):
+    """PERF-12: a health line in the server log each opendream.health_log_secs (60 by default; 2 here): tick work
+    median / p99 / max, longest loop, slow ticks, GC counts and pause, heap, committed, memory load, entities,
+    appearances, players, KB/s sent. The interval with the two slow ticks must count them."""
+    text, _ = slowtick_scene()
+    lines = [l for l in text.splitlines() if "opendream.health: Health" in l]
+    print(f"  {case}: {len(lines)} lines; " + (lines[-1] if lines else ""))
+    fails = []
+    if len(lines) < 2:
+        return [f"{case}: {len(lines)} health lines in the run, want 2 or more (every 2 s)"]
+    pattern = (r"Health \d+ s: ticks \d+, work ms median [\d.]+ p99 [\d.]+ max [\d.]+, loop max \d+ ms, slow \d+; "
+               r"GC \+\d+/\+\d+/\+\d+ pause \d+ ms; heap \d+ MB, committed \d+ MB, memory load \d+ %; entities \d+, "
+               r"appearances \d+, players \d+, sent \d+ KB/s; this log [\d.]+ us a tick")
+    bad = [l for l in lines if not re.search(pattern, l)]
+    if bad:
+        fails.append(f"{case}: a health line not in the format: {bad[0]}")
+    if not any(re.search(r"slow [12];", l) for l in lines):
+        fails.append(f"{case}: no health line counted the slow ticks")
     return fails
 
 
@@ -8536,7 +8634,7 @@ CASES = {"ghostedge": run_ghostedge, "tgwalk": run_tgwalk, "fpscap": run_fpscap,
          "zoomnormal": run_zoomnormal, "popupplanes": run_popupplanes, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "bigjoin": run_bigjoin, "dblclick": run_dblclick,
-         "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "visfar": run_visfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload, "tguiwhite": run_tguiwhite, "slowtick": run_slowtick,
+         "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "visfar": run_visfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload, "tguiwhite": run_tguiwhite, "slowtick": run_slowtick, "stallfile": run_stallfile, "gclog": run_gclog, "stategap": run_stategap, "healthlog": run_healthlog,
          "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "tabchat": run_tabchat,"loginmob": run_loginmob, "verbusage": run_verbusage, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,

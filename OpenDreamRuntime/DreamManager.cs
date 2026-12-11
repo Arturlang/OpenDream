@@ -98,6 +98,9 @@ public sealed partial class DreamManager {
     private bool _compactHeapDone;
     private readonly TickLog _tickLog = new();
     private readonly StallSampler _stallSampler = new();
+
+    /// <summary>Slow ticks to a stall file, health lines (PERF-12); null before the first tick and in unit tests</summary>
+    public StallLog? StallLog { get; private set; }
     private bool _stallSamplerStarted;
     private readonly long _startTicks = Environment.TickCount64;
 
@@ -307,8 +310,15 @@ public sealed partial class DreamManager {
         if (!_stallSamplerStarted) {
             _stallSamplerStarted = true;
             _stallSampler.Start(_gameTiming.TickPeriod);
-            if (IoCManager.Instance?.TryResolveType<IBaseServer>(out var server) == true)
-                server.SlowTickDetail = () => $"DM tick {_tickLog.LastParts()}; {_stallSampler.Detail()}";
+            if (IoCManager.Instance?.TryResolveType<IBaseServer>(out var server) == true &&
+                IoCManager.Instance.TryResolveType<Robust.Shared.Network.IServerNetManager>(out var net)) {
+                var appearances = _entityManager.EntitySysManager.GetEntitySystem<ServerAppearanceSystem>();
+                StallLog = new StallLog(_config, _playerManager, _entityManager, net, _stallSampler, _tickLog.LastParts,
+                    () => appearances.RegisteredCount);
+                server.TickTimes = StallLog.OnTick;
+                server.SlowTickDetail = StallLog.TakeSummary;
+                GcEventLog.Start(_config, StallLog);
+            }
         }
 
         _tickLog.Open(_config.GetCVar(OpenDreamCVars.TickLog));

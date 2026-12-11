@@ -37,6 +37,9 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     private readonly Dictionary<uint, ProxyWeakRef> _idToAppearance = new();
     private uint _counter;
 
+    /// <summary>Registered appearances now (health line). Racy read: a count for logs only.</summary>
+    public int RegisteredCount => _idToAppearance.Count;
+
     [Dependency] private DreamManager _dreamManager = default!;
     [Dependency] private AtomManager _atomManager = default!;
     [Dependency] private IPlayerManager _playerManager = default!;

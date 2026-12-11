@@ -230,15 +230,15 @@ namespace OpenDreamRuntime {
         public static Stack<DreamThread> ExecutingHere => CurrentlyExecuting.Value!;
 
         /// <summary>
-        /// From another OS thread while this one runs: its procs, innermost first. Racy (StallSampler): it can see a
-        /// stack in change and throw; the caller drops that sample.
+        /// From another OS thread while this one runs: its procs and their bytecode offsets (-1 for native),
+        /// innermost first. Racy (StallSampler): it can see a stack in change and throw; the caller drops that sample.
         /// </summary>
-        public void CopyProcsRacy(List<DreamProc> into) {
-            if (_current?.Proc is { } current)
-                into.Add(current);
+        public void CopyFramesRacy(List<(DreamProc Proc, int Pc)> into) {
+            if (_current is { Proc: { } current } currentState)
+                into.Add((current, (currentState as DMProcState)?.ProgramCounter ?? -1));
             foreach (var state in _stack) {
                 if (state.Proc is { } proc)
-                    into.Add(proc);
+                    into.Add((proc, (state as DMProcState)?.ProgramCounter ?? -1));
             }
         }
 
