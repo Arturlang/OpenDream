@@ -3079,12 +3079,41 @@ internal sealed partial class DreamViewOverlay : Overlay {
     // The place of screen_loc "1,1" for the screen objects in work now
     private Vector2 _screenOrigin;
 
+    private readonly List<(EntityUid Uid, DMISpriteComponent Sprite, ScreenLocation ScreenLocation, Vector2i IconSize)>
+        _screenObjectsScratch = new();
+    private readonly Dictionary<string, (DreamIcon Icon, Vector2 Offset, EntityUid Uid, int Age)> _planeMastersScratch = new();
+    private readonly Dictionary<int, string> _planeMasterKeys = new();
+    private readonly Dictionary<(string, int), string> _relayKeys = new();
+
+    private string PlaneMasterKey(int plane) {
+        if (!_planeMasterKeys.TryGetValue(plane, out var key)) {
+            key = "p" + plane.ToString(CultureInfo.InvariantCulture);
+            if (_planeMasterKeys.Count < 4096)
+                _planeMasterKeys[plane] = key;
+        }
+
+        return key;
+    }
+
+    private string RelayKey(string renderSource, int plane) {
+        if (!_relayKeys.TryGetValue((renderSource, plane), out var key)) {
+            key = $"r{renderSource}|{plane}";
+            if (_relayKeys.Count < 4096)
+                _relayKeys[(renderSource, plane)] = key;
+        }
+
+        return key;
+    }
+
     private void CollectScreenObjects(sbyte seeVis, Vector2 viewOffset, string? mapControlId) {
         if (ScreenOverlayEnabled) {
             using var _ = _prof.Group("screen objects");
             _perfScreenSprites = 0;
 
-            List<(EntityUid Uid, DMISpriteComponent Sprite, ScreenLocation ScreenLocation, Vector2i IconSize)> screenObjects = new();
+            // Kept lists and keys: made each frame they were 3 MB/s of garbage in /tg/ (206 screen objects, 100 plane
+            // masters; PERF-16)
+            var screenObjects = _screenObjectsScratch;
+            screenObjects.Clear();
             ScreenLocationBounds screenBounds = new(0, 0, _interfaceManager.View.Width, _interfaceManager.View.Height);
             // What the default map grows to. BYOND grows it by whole tiles: pixel offsets don't widen it.
             ScreenLocationBounds mapBounds = screenBounds;
@@ -3157,15 +3186,16 @@ internal sealed partial class DreamViewOverlay : Overlay {
             if (mapControlId == null)
                 _interfaceManager.UpdateDefaultMapScreenBounds(mapBounds);
 
-            var planeMastersNow = new Dictionary<string, (DreamIcon Icon, Vector2 Offset, EntityUid Uid, int Age)>();
+            var planeMastersNow = _planeMastersScratch;
+            planeMastersNow.Clear();
             _screenOrigin = viewOffset;
             foreach ((EntityUid uid, DMISpriteComponent sprite, ScreenLocation screenLocation, Vector2i dmiIconSize) in screenObjects) {
                 Vector2 position = screenLocation.GetViewPosition(viewOffset, _interfaceManager.View, IconSize, dmiIconSize, screenBounds);
                 if (sprite.Icon.Appearance is { } shown) {
                     if ((shown.AppearanceFlags & AppearanceFlags.PlaneMaster) != 0)
-                        planeMastersNow["p" + shown.Plane.ToString(CultureInfo.InvariantCulture)] = (sprite.Icon, position - viewOffset, uid, 0);
+                        planeMastersNow[PlaneMasterKey(shown.Plane)] = (sprite.Icon, position - viewOffset, uid, 0);
                     else if (!string.IsNullOrEmpty(shown.RenderSource))
-                        planeMastersNow[$"r{shown.RenderSource}|{shown.Plane}"] = (sprite.Icon, position - viewOffset, uid, 0);
+                        planeMastersNow[RelayKey(shown.RenderSource, shown.Plane)] = (sprite.Icon, position - viewOffset, uid, 0);
                 }
                 Vector2 iconSize = sprite.Icon.DMI == null ? Vector2.Zero : sprite.Icon.DMI.IconSize / (float)IconSize;
                 Vector2i repeat = screenLocation.GetRepeat(_interfaceManager.View, IconSize, dmiIconSize, screenBounds);
