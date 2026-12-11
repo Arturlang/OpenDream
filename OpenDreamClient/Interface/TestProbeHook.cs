@@ -779,6 +779,8 @@ internal static partial class TestProbeHook {
                             ["light_layers"] = DreamViewOverlay.EngineLightLayers,
                             ["light_dynamic"] = DreamViewOverlay.DynamicLightsDrawn, ["light_dynamic_walls"] = DreamViewOverlay.DynamicWallLayers,
                             ["light_scans"] = DreamViewOverlay.LightScans, ["light_part_scans"] = DreamViewOverlay.LightPartScans, ["light_scan_diffs"] = DreamViewOverlay.LightScanDiffs, ["light_pixel_sources"] = DreamViewOverlay.LightPixelSources, ["ray_sight_grids"] = DreamViewOverlay.RaySightGrids, ["fov_drawn"] = DreamViewOverlay.FovDrawn, ["lights14"] = DreamViewOverlay.Lights14Drawn, ["light_source_builds"] = DreamViewOverlay.LightSourceBuilds,
+                            ["light_seen_builds"] = DreamViewOverlay.LightSeenBuilds, ["light_seen_checks"] = DreamViewOverlay.LightSeenChecks,
+                            ["light_seen_diffs"] = DreamViewOverlay.LightSeenDiffs, ["light_cross_builds"] = DreamViewOverlay.LightCrossBuilds,
                             // TG-45: frames whose drawn view reached past the tiles taken for sight, and the most px
                             ["edge_gap_frames"] = DreamViewOverlay.EdgeGapFrames, ["edge_gap_max_px"] = DreamViewOverlay.EdgeGapMaxPx,
                             ["glide_pad_frames"] = DreamViewOverlay.GlidePadFrames,

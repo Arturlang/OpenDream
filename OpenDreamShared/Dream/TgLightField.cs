@@ -105,36 +105,9 @@ public sealed class TgLightField {
             return;
 
         // view(ceil(range + visual_offset), source turf): BYOND's view algorithm round the source
-        var visualOffset = MathF.Max(MathF.Ceiling(MathF.Abs(offX)), MathF.Ceiling(MathF.Abs(offY)));
-        var n = (int)MathF.Ceiling(range + visualOffset);
+        var n = ViewRadius(range, offX, offY);
         var size = 2 * n + 1;
-        if (_view.GetLength(0) != size) {
-            _view = new ViewAlgorithm.Tile?[size, size];
-            _tilePool = new ViewAlgorithm.Tile[size * size];
-            for (var i = 0; i < _tilePool.Length; i++)
-                _tilePool[i] = new ViewAlgorithm.Tile();
-        }
-
-        for (var i = 0; i < size; i++) {
-            for (var j = 0; j < size; j++) {
-                var kind = tileAt(x - n + i, y - n + j);
-                if (kind == 0) {
-                    _view[i, j] = null;
-                    continue;
-                }
-
-                var tile = _tilePool[i * size + j];
-                tile.Opaque = kind == 2;
-                tile.DeltaX = i - n;
-                tile.DeltaY = j - n;
-                tile.Vis = 0;
-                tile.Vis2 = 0;
-                tile.Visibility = 0;
-                _view[i, j] = tile;
-            }
-        }
-
-        ViewAlgorithm.CalculateVisibility(_view);
+        FillView(x, y, n, tileAt);
 
         // Each corner of a seen clear turf once
         if (++_stampValue == int.MaxValue) {
@@ -172,6 +145,129 @@ public sealed class TgLightField {
                 }
             }
         }
+    }
+
+    /// <summary>AddSource's view radius: ceil(range + visual_offset)</summary>
+    public static int ViewRadius(float range, float offX, float offY) =>
+        (int)MathF.Ceiling(range + MathF.Max(MathF.Ceiling(MathF.Abs(offX)), MathF.Ceiling(MathF.Abs(offY))));
+
+    /// <summary>
+    /// The clear turfs view(n) of (x, y) sees, as AddSource lights them (same level): seen[i * (2n + 1) + j] is 1 for
+    /// turf (x - n + i, y - n + j). They depend on the tiles alone, so a caller can keep them while the tiles stay.
+    /// </summary>
+    public void SeenTurfs(int x, int y, int n, TileAt tileAt, byte[] seen) {
+        var size = 2 * n + 1;
+        FillView(x, y, n, tileAt);
+        for (var i = 0; i < size; i++)
+            for (var j = 0; j < size; j++)
+                seen[i * size + j] = _view[i, j] is { IsVisible: true, Opaque: false } ? (byte)1 : (byte)0;
+    }
+
+    /// <summary>Turfs seen from a tile (SeenTurfs) and the share of the light given from there</summary>
+    public readonly record struct SeenFrom(int X, int Y, int N, byte[] Seen, float Weight);
+
+    private float[] _weight = Array.Empty<float>();
+    private int[] _touched = Array.Empty<int>();
+
+    /// <summary>
+    /// A source lit from one or more tiles (same level): a corner of a turf seen from tile k takes weight k once; then
+    /// each corner takes falloff * power * its weights. The falloff is from from[0]'s tile and offset (offX, offY), as
+    /// AddSource: from[0] alone with weight 1 gives AddSource's corners exactly. Weights of tiles round a place between
+    /// tiles (their offsets the same place) give the light of 4 AddSource calls mixed by weight.
+    /// </summary>
+    public void AddSeen(ReadOnlySpan<SeenFrom> from, float range, float power, float r, float g, float b,
+        float height, float offX, float offY, float angle, float dirAngle) {
+        if (range <= 0 || power == 0 || from.Length == 0)
+            return;
+
+        var cx = CornersX;
+        var count = cx * CornersY;
+        if (_weight.Length != count) {
+            _weight = new float[count];
+            _touched = new int[count];
+        }
+
+        if (_stamp.Length != count) {
+            _stamp = new int[count];
+            _stampValue = 0;
+        }
+
+        var touched = 0;
+        foreach (var s in from) {
+            if (++_stampValue == int.MaxValue) {
+                Array.Clear(_stamp);
+                _stampValue = 1;
+            }
+
+            var size = 2 * s.N + 1;
+            for (var i = 0; i < size; i++) {
+                for (var j = 0; j < size; j++) {
+                    if (s.Seen[i * size + j] == 0)
+                        continue;
+
+                    var tx = s.X - s.N + i - MinX;
+                    var ty = s.Y - s.N + j - MinY;
+                    for (var c = 0; c < 4; c++) {
+                        var ci = tx + (c & 1);
+                        var cj = ty + (c >> 1);
+                        if (ci < 0 || cj < 0 || ci >= cx || cj >= CornersY)
+                            continue;
+
+                        var index = cj * cx + ci;
+                        if (_stamp[index] == _stampValue)
+                            continue;
+
+                        _stamp[index] = _stampValue;
+                        if (_weight[index] == 0)
+                            _touched[touched++] = index;
+                        _weight[index] += s.Weight;
+                    }
+                }
+            }
+        }
+
+        int x = from[0].X, y = from[0].Y;
+        for (var t = 0; t < touched; t++) {
+            var index = _touched[t];
+            var ci = index % cx;
+            var cj = index / cx;
+            var f = Falloff(MinX + ci - 0.5f - x - offX, MinY + cj - 0.5f - y - offY, range, height, angle, dirAngle) * (power * _weight[index]);
+            _weight[index] = 0;
+            R[index] += f * r;
+            G[index] += f * g;
+            B[index] += f * b;
+        }
+    }
+
+    private void FillView(int x, int y, int n, TileAt tileAt) {
+        var size = 2 * n + 1;
+        if (_view.GetLength(0) != size) {
+            _view = new ViewAlgorithm.Tile?[size, size];
+            _tilePool = new ViewAlgorithm.Tile[size * size];
+            for (var i = 0; i < _tilePool.Length; i++)
+                _tilePool[i] = new ViewAlgorithm.Tile();
+        }
+
+        for (var i = 0; i < size; i++) {
+            for (var j = 0; j < size; j++) {
+                var kind = tileAt(x - n + i, y - n + j);
+                if (kind == 0) {
+                    _view[i, j] = null;
+                    continue;
+                }
+
+                var tile = _tilePool[i * size + j];
+                tile.Opaque = kind == 2;
+                tile.DeltaX = i - n;
+                tile.DeltaY = j - n;
+                tile.Vis = 0;
+                tile.Vis2 = 0;
+                tile.Visibility = 0;
+                _view[i, j] = tile;
+            }
+        }
+
+        ViewAlgorithm.CalculateVisibility(_view);
     }
 
     /// <summary>0 no turf, 1 clear, 2 opaque at (x, y) of level z</summary>

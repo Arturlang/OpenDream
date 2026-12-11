@@ -8,12 +8,14 @@ namespace OpenDreamClient.Rendering;
 internal sealed partial class DreamViewOverlay {
     public static readonly string[] SplitNames = {
         "lookup", "tiles", "turfs", "entities", "screen", "sort", "hold", "targets", "sprites", "planes", "image",
-        "mousemap"
+        "mousemap", "light", "lightdraw"
     };
 
     /// <summary>Stopwatch ticks in each part since "mapsplit on", the engine's batch submit ticks and the bytes
-    /// allocated in it</summary>
-    public static readonly long[] SplitTicks = new long[12], SplitSubmit = new long[12], SplitAlloc = new long[12];
+    /// allocated in it. lightdraw: the engine light's draws, also counted in planes.</summary>
+    public static readonly long[] SplitTicks = new long[14], SplitSubmit = new long[14], SplitAlloc = new long[14];
+
+    private const int SplitLight = 12, SplitLightDraw = 13;
 
     public static bool SplitOn;
 
@@ -46,5 +48,15 @@ internal sealed partial class DreamViewOverlay {
         _splitAt = now;
         _splitSubmitAt = submit;
         _splitAllocAt = alloc;
+    }
+
+    /// <summary>A part inside another part: its own count, the outer part's marks not moved</summary>
+    private static long InnerStart() => SplitOn ? LoopStats.ThreadAllocatedBytes : 0;
+
+    private static void InnerMark(int part, long allocAt, long ticksAt) {
+        if (!SplitOn)
+            return;
+        SplitAlloc[part] += LoopStats.ThreadAllocatedBytes - allocAt;
+        SplitTicks[part] += Stopwatch.GetTimestamp() - ticksAt;
     }
 }
