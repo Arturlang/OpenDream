@@ -1,0 +1,14 @@
+lamps differ	0
+lamps lit	1
+lamps atom	1
+lamps nowhere	1
+wall differ	0
+wall lit	1
+moved differ	0
+moved lit	1
+crate differ	0
+crate lit	1
+removed differ	0
+removed lit	1
+deleted differ	0
+deleted lit	1

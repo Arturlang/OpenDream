@@ -28,6 +28,9 @@ public static class ViewCache {
     private static int _stamp;
     private static int _cacheStamp;
 
+    /// <summary>Counts opacity changes: a value kept with this stamp is good while it stays the same</summary>
+    public static int Stamp => Volatile.Read(ref _stamp);
+
     /// <summary>Call when the opacity of a tile can have changed</summary>
     public static void OpacityChanged() {
         Interlocked.Increment(ref _stamp);
