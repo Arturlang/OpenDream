@@ -144,17 +144,45 @@ any Content.Client.zip in bin/Content.Server>.
 
 Each OD server the harness starts gets a guard process (`odh.py logguard`): when the server's log passes
 `ODH_LOG_CAP_MB` (default 1024; 0 turns the guard off) it stops the server and writes a last line in the log.
-`python -I harness_check.py [failed_play] [logcap] [slots] [badjson] [oldjson] [zerostate] [gatecrash] [noserver] [blackshot] [storedzoom] [sceneimports]`
+`python -I harness_check.py [failed_play] [logcap] [slots] [badjson] [oldjson] [zerostate] [gatecrash] [noserver] [blackshot] [lockedshot] [storedzoom] [sceneimports]`
 (ODH_SLOT, about 9 s) checks the harness itself (zerostate, gatecrash, noserver: HARNESS-9, see the docstring): a failed
 `play` start stops its server (HARNESS-2); the guard stops scenes/logflood at 4 MB (HARNESS-6); `stop all` on
 one slot stops its scene client and not another slot's server (HARNESS-8, no game needed). badjson checks the
 server: a missing, empty or bad `opendream.json_path` gives one fatal line and exit code 1, no NRE (MISC-44). oldjson: a json from
 another DMCompiler (opcode hash changed, or a native proc of this runtime missing) gives one fatal line that says
-to compile again, and exit code 1 (LOG-3). blackshot (HARNESS-11, about 15 s, a client): an OD `shot` whose client
-area is all black (PrintWindow gave that for minutes in a suite run while the client drew) is taken again after 2
-drawn frames, then filled from the client's own frame (probe framedump); odh prints a `shot:` line each time.
+to compile again, and exit code 1 (LOG-3). blackshot (HARNESS-11/12, about 15 s, a client): a black frame from the
+client gives a black file and a `shot:` line (never hidden); with `--os`, an all-black PrintWindow shot is taken again
+after 2 drawn frames (skipped while the screen is locked), then filled from the client's own frame (probe framedump).
+lockedshot (HARNESS-12, about 13 s): OD `shot` and `film` make no OS capture, and the file has the window's size with
+the client area at its OS place; it passes with the screen locked.
 storedzoom (read only): no `cef_cache/<N>` profile keeps a per-host page zoom. sceneimports: scene helper modules
 of one name (scenes/*/measure.py) load apart; cases load them with client.py `scene_module(scene, name)`.
+
+## Tests in the background (screen locked, no focus)
+
+Every case of the default client suite, the gate and harness_check runs with the user's screen locked and with no
+focus, front or visible window (HARNESS-12):
+
+- Pictures: `shot`, `film` and `burst` of an OD client with a test probe take the client's own drawn frames (probe
+  `winshot` / `winfilm`: the window's final image read back from the GPU, maps, UI, browser pages; a popup OS window
+  with `--title` too), put in the window's OS frame (`clientshot.py`: same file size and client-area place as an OS
+  capture; title bar rows (32,32,32), other frame pixels black). Every scene client gets a probe (`odshot`) when the
+  case gives none; parity live clients get `odlive`. An OS capture is black while the screen is locked. `--os` or
+  `ODH_CAPTURE=os` takes PrintWindow; BYOND is always captured by the OS. A `--plain` client (no probe) is captured
+  by the OS, with a `shot:` line that says so. Cost: about 0.34 s a shot (odh process start included), PrintWindow
+  about 0.6 s (pwsh start); a 4.5 s film 5.7 s in all (PrintWindow 5.4 s).
+- Input: OD cases send keys, clicks and focus through the probe (`mouse`, `press`, `keys`, `keydown`, `window_focus`,
+  the prompt hook), never OS events.
+
+Exceptions: these need a real front window, OS input or the OS screen, so they are opt-in, never in the default
+suite or the gate:
+
+| What | Why |
+|---|---|
+| `client.py <case> --golden` for cmdbar, menukeys, inputkeys, easing and other BYOND recordings | DreamSeeker gets real keys and clicks (SendKeys, keybd_event, mouse_event need it in front) and is filmed by PrintWindow |
+| `gate.py --checks render` (`--all`) | parity/render.py shows each page in DreamSeeker too and captures it by the OS |
+| `tour/tour.py` | BYOND's right-click menus are native menus: real right click, cursor moves, screen grab of the menu |
+| `odh.py click / key / hold / seq / cursor / menus`, `shot --os` | hand tools for real OS input and OS pictures |
 
 ## Things that bite
 

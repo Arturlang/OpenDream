@@ -5,7 +5,7 @@ through world Topic. Used by the render pages and the browser/prompt suites.
         L.cmd("byond", cmd="page", n=3)
         L.shot("od", "page3")           # PNG of the OD client window
 """
-import subprocess, sys, time, urllib.parse
+import os, subprocess, sys, time, urllib.parse
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -66,6 +66,9 @@ class Live:
                         f"udp://127.0.0.1:{procs.OD_PORT}", *odh.NO_FILE_LOG]
                 for cv in self.od_client_cvars:
                     args += ["--cvar", cv]
+                if not any(cv.startswith("opendream.test_probe_dir=") for cv in self.od_client_cvars):
+                    from probe import slot_name
+                    args += ["--cvar", f"opendream.test_probe_dir={slot_name('odlive')}"]  # shots (HARNESS-12)
                 procs.remember("od_client", odh.spawn(args, odh.OUT / f"live_{self.suite}_od_client.log", d))
             else:
                 procs.remember("by_client", odh.spawn([str(odh.BYOND / "dreamseeker.exe"), f"byond://127.0.0.1:{procs.BY_PORT}"],
@@ -170,6 +173,14 @@ class Live:
         SHOTS.mkdir(parents=True, exist_ok=True)
         pid = self.client_pid(engine)
         f = SHOTS / f"{self.suite}_{name}_{engine}.png"
+        if engine == "od" and os.environ.get("ODH_CAPTURE") != "os":
+            # The client's own frame: right with the screen locked (HARNESS-12)
+            import clientshot
+            from probe import Probe
+            cv = next((c for c in self.od_client_cvars if c.startswith("opendream.test_probe_dir=")),
+                      "opendream.test_probe_dir=odlive")
+            clientshot.shot(Probe(cv.split("=", 1)[1]), pid, f, odh.TITLE or None)
+            return f
         try:
             # In process: starting PowerShell for each shot cost about 0.6 s
             import winshot
