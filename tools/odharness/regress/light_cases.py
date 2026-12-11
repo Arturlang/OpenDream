@@ -306,7 +306,13 @@ def shadow_shape_line(img, open_img, geometry):
         return t0 < t1
 
     def blocked(px, py):
-        # Any wall tile (x 15, y 8-12) on the line but the pixel's own tile (a wall's face is lit)
+        # Any wall tile (x 15, y 8-12) on the line but the pixel's own tile; for a pixel of a wall the line goes to
+        # that wall tile's point nearest the light (the whole face lit or not)
+        px, py = px.copy(), py.copy()
+        in_wall = (px >= 14.5) & (px < 15.5) & (py >= 7.5) & (py < 12.5)
+        ky = np.floor(py + 0.5)
+        px = np.where(in_wall, np.clip(ex, 14.501, 15.499), px)
+        py = np.where(in_wall, np.clip(ey, ky - 0.499, ky + 0.499), py)
         out = np.zeros(px.shape, bool)
         for k in range(8, 13):
             own = (px >= 14.5) & (px < 15.5) & (py >= k - 0.5) & (py < k + 0.5)
