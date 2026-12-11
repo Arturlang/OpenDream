@@ -1015,6 +1015,17 @@ internal static partial class TestProbeHook {
                         Write(resources, root, id, new() { ["planes"] = DreamViewOverlay.PlaneStats.ConvertAll(s => (object?)s) });
                         break;
                     }
+                    case "planereuse": {
+                        // planereuse on|off|get: what a scrolling kept image of each plane could keep (PERF-16 part 5);
+                        // "on" starts the counts again
+                        if (parts.Length > 2 && parts[2] != "get") {
+                            DreamViewOverlay.PlaneReuseWanted = parts[2] == "on";
+                            DreamViewOverlay.PlaneReuse.Clear();
+                        }
+
+                        Write(resources, root, id, DreamViewOverlay.PlaneReuseReport());
+                        break;
+                    }
                     case "particles": {
                         // Each particle system: live particles, mean and highest y (pixels, y up, from the atom centre)
                         Write(resources, root, id, ClientStateDump.Particles());
