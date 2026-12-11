@@ -29,9 +29,6 @@ public sealed partial class DreamLevelComponent : Component {
     /// (p - SightPivot) + SightPos on the host. Not flying: 0.
     /// </summary>
     public float SightX, SightY, SightAngle, SightPivotX, SightPivotY;
-
-    /// <summary>A flying grid that neither moves nor turns: on whole tiles of its host it is seen as if docked</summary>
-    public bool SightStill;
 }
 
 [Serializable, NetSerializable]
@@ -41,11 +38,9 @@ public sealed class DreamLevelComponentState : ComponentState {
     public readonly byte FreeAhead;
     public readonly int ImpactSeq;
     public readonly float SightX, SightY, SightAngle, SightPivotX, SightPivotY;
-    public readonly bool SightStill;
 
     public DreamLevelComponentState(int z, int hostZ, byte freeAhead, int impactSeq, float sightX,
-        float sightY, float sightAngle, float sightPivotX, float sightPivotY, bool sightStill) {
-        SightStill = sightStill;
+        float sightY, float sightAngle, float sightPivotX, float sightPivotY) {
         Z = z;
         HostZ = hostZ;
         FreeAhead = freeAhead;
