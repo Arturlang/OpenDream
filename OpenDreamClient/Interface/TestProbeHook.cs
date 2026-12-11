@@ -693,6 +693,20 @@ internal static class TestProbeHook {
                             ["opaque"] = tilesOverlay.ProbeOpaqueEntities.ConvertAll(r => (object?)r)
                         });
                         break;
+                    case "mainmenu": {
+                        // mainmenu [ADDRESS]: the connect screen's state and address field; with ADDRESS, type it and
+                        // connect as the Connect button does (MISC-55)
+                        var state = IoCManager.Resolve<Robust.Client.State.IStateManager>().CurrentState;
+                        if (state is not OpenDreamClient.States.MainMenu.MainMenuState menu) {
+                            Write(resources, root, id, new() { ["state"] = state?.GetType().Name });
+                            break;
+                        }
+
+                        if (parts.Length > 2)
+                            menu.TestConnect(parts[2]);
+                        Write(resources, root, id, new() { ["state"] = "MainMenuState", ["address"] = menu.TestAddress });
+                        break;
+                    }
                     case "disconnect":
                         // One client for many test scenes (odh.py scene --reuse): leave the old scene's server
                         IoCManager.Resolve<IBaseClient>().DisconnectFromServer("next test scene");

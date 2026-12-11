@@ -8188,6 +8188,67 @@ def run_bugreport(case, golden):
     return fails
 
 
+def run_connectaddr(case, golden):
+    """MISC-55 (the user: "connect screen uses last address"): the connect screen's address field showed
+    127.0.0.1:1212 at every start. Now it shows the address of the last connect made from it (saved in the client's
+    config); first run 127.0.0.1:26400; a command-line connect does not change it. The client runs with its own config
+    file (ROBUST_CONFIG_FILE), never the user's: the user's client_config.toml must not change. Two client starts."""
+    from probe import USER_DATA
+    p = Probe("odprobe")
+    config = USER_DATA / f"client_config_{slot_name('connectaddr')}.toml"
+    user_config = USER_DATA / "client_config.toml"
+    user_mtime = user_config.stat().st_mtime if user_config.exists() else None
+    config.unlink(missing_ok=True)
+    old_env = os.environ.get("ROBUST_CONFIG_FILE")
+    os.environ["ROBUST_CONFIG_FILE"] = config.name
+    fails = []
+
+    def menu(timeout=8):
+        """The connect screen after leaving the server (the probe's disconnect)"""
+        p.send("disconnect")
+        end = time.time() + timeout
+        got = {}
+        while time.time() < end:
+            got = p.send("mainmenu")
+            if got.get("state") == "MainMenuState":
+                return got
+            time.sleep(0.1)
+        fails.append(f"{case}: no connect screen after leaving: {got}")
+        return got
+
+    try:
+        odh("scene", "badscreenloc", 640, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+        p.wait_ready()
+        got = menu()
+        if got.get("address") != "127.0.0.1:26400":
+            fails.append(f"{case}: first run: the field holds {got.get('address')}, want 127.0.0.1:26400")
+        # Connect from the screen to an address with no server: it is kept all the same
+        p.send("mainmenu", "127.0.0.1:1")
+        saved = config.read_text("utf-8", "replace") if config.exists() else ""
+        if "127.0.0.1:1\"" not in saved:
+            fails.append(f"{case}: the client's config does not hold the address ({config.name}: {saved[:200]!r})")
+        # A new client (with the same config file; it joins the scene by the command line), back to the screen
+        odh("stop", "scene")
+        odh("scene", "badscreenloc", 640, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+        p.wait_ready()
+        got = menu()
+        print(f"  {case}: after a restart the field holds {got.get('address')}")
+        if got.get("address") != "127.0.0.1:1":
+            fails.append(f"{case}: after a restart the field holds {got.get('address')}, want 127.0.0.1:1")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        if old_env is None:
+            os.environ.pop("ROBUST_CONFIG_FILE", None)
+        else:
+            os.environ["ROBUST_CONFIG_FILE"] = old_env
+        odh("stop", "scene")  # the next case gets a client of its own again
+        config.unlink(missing_ok=True)
+    if (user_config.stat().st_mtime if user_config.exists() else None) != user_mtime:
+        fails.append(f"{case}: the user's client_config.toml changed")
+    return fails
+
+
 def run_odmenu(case, golden):
     """MISC-48: the client's "OpenDream" menu, after the skin's menus in the main window's menu bar. Its elements
     have fixed ids (opendream, opendream_...): the game lists them (winget menu.*), renames, disables, checks,
@@ -8487,7 +8548,7 @@ CASES = {"ghostedge": run_ghostedge, "tgwalk": run_tgwalk, "fpscap": run_fpscap,
          "clientpixel": run_clientpixel, "planetinv": run_planetinv, "seethrough": run_seethrough, "animstart": run_animstart, "animloop": run_animloop, "cmdbar": run_cmdbar,
          "menukeys": run_menukeys, "jitter": run_jitter, "mobswap": run_mobswap, "bodyswap": run_bodyswap, "coldrsc": run_coldrsc, "mapfont": run_mapfont,
          "preload": run_preload, "preloadbusy": run_preloadbusy, "preloadtotal": run_preloadtotal, "preloadslow": run_preloadslow, "preloadresume": run_preloadresume, "iconwait": run_iconwait,
-         "coldglide": run_coldglide, "agentswap": run_agentswap, "madeicon": run_madeicon, "netstorm": run_netstorm, "stormdraw": run_stormdraw, "busycrowd": run_busycrowd, "rejoin": run_rejoin, "screendel": run_screendel, "bugreport": run_bugreport, "odmenu": run_odmenu,
+         "coldglide": run_coldglide, "agentswap": run_agentswap, "madeicon": run_madeicon, "netstorm": run_netstorm, "stormdraw": run_stormdraw, "busycrowd": run_busycrowd, "rejoin": run_rejoin, "screendel": run_screendel, "bugreport": run_bugreport, "odmenu": run_odmenu, "connectaddr": run_connectaddr,
          "clientlog": run_clientlog, "mobdraw": run_mobdraw, "fontface": run_fontface, "boldtext": run_boldtext, "mapzoom": run_mapzoom, "playonce": run_playonce, "mirage": run_mirage, "kingbeam": run_kingbeam}
 
 
@@ -8495,7 +8556,7 @@ CASES = {"ghostedge": run_ghostedge, "tgwalk": run_tgwalk, "fpscap": run_fpscap,
 # gone (its first glide after a change of server jumped a tile; the animate() came before its start look, as MISC-19).
 # mapzoom: a client from another scene keeps the world icon size, so the skin icon-size read before it comes (a
 # black map) does not show.
-FRESH_CLIENT = {"mapzoom"}
+FRESH_CLIENT = {"mapzoom", "connectaddr"}
 
 
 def run_soundstarve(case, golden):
