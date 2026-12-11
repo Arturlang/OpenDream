@@ -225,6 +225,14 @@ public sealed partial record DreamFilterColor : DreamFilter {
     // Not required: BYOND accepts filter(type="color") with no color, which is a no-op.
     [ViewVariables, DataField("color")] public ColorMatrix Color = ColorMatrix.Identity;
     [ViewVariables, DataField("space")] public float Space; // Default is FILTER_COLOR_RGB = 0
+
+    // The record's own Equals compared the matrix with ValueType.Equals: a boxed float for each of its 20 numbers
+    // (PERF-16: 2 MB/s of garbage in a /tg/ crowd, from the filter shader lookup each frame)
+    public bool Equals(DreamFilterColor? other) =>
+        other is not null && base.Equals(other) && Color.Equals(in other.Color) && Space.Equals(other.Space);
+
+    public override int GetHashCode() =>
+        HashCode.Combine(base.GetHashCode(), Space, Color.c11, Color.c22, Color.c33, Color.c44, Color.c51, Color.c54);
 }
 
 [Serializable, NetSerializable]
