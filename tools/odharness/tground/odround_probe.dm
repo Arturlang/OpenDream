@@ -6,6 +6,9 @@
 
 var/global/__odround_started = __odround_start()
 
+/// Other probe files add subtypes; each runs after the spawn
+/datum/odround_extra/proc/run(client/C)
+
 /proc/__odround_log(text)
 	world.log << "ODROUND [text]"
 
@@ -50,6 +53,11 @@ var/global/__odround_started = __odround_start()
 		sleep(5)
 		C = GLOB.directory[ckey]
 	__odround_log("spawned t=[world.time] mob=[C?.mob ? C.mob.type : "none"] living=[isliving(C?.mob)]")
+
+	// More checks from other probe files (tgdrift.py): each subtype's run(), in turn, before the watch
+	for(var/T in subtypesof(/datum/odround_extra))
+		var/datum/odround_extra/E = new T
+		E.run(C)
 
 	var/t0 = world.time
 	var/real0 = REALTIMEOFDAY

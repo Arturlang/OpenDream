@@ -32,9 +32,10 @@ def opt(a, name, default=None):
     return a[a.index(name) + 1] if name in a else default
 
 
-def make_work(game):
+def make_work(game, extra=()):
     """Junctions to the game's folders (data/ too: its prefs and config load), the .dll files copied, and
-    odround.dme = the game's tgstation.dme + the probe. Nothing is written to the game's root."""
+    odround.dme = the game's tgstation.dme + the probe (+ extra probe files of this folder: tgdrift.py). Nothing is
+    written to the game's root."""
     WORK.mkdir(parents=True, exist_ok=True)
     for entry in game.iterdir():
         if entry.name in (".git", "tmp") or entry.name.startswith("odround"):
@@ -50,10 +51,12 @@ def make_work(game):
         (game / "data").mkdir(exist_ok=True)
         subprocess.run(["cmd", "/c", "mklink", "/J", str(WORK / "data"), str(game / "data")], capture_output=True,
                        check=True)
-    probe = WORK / "odround_probe.dm"
-    if not probe.exists() or probe.read_bytes() != (HERE / "odround_probe.dm").read_bytes():
-        shutil.copy(HERE / "odround_probe.dm", probe)
-    text = (game / "tgstation.dme").read_text("utf-8", "replace") + '\n#include "odround_probe.dm"\n'
+    for name in ("odround_probe.dm", *extra):
+        probe = WORK / name
+        if not probe.exists() or probe.read_bytes() != (HERE / name).read_bytes():
+            shutil.copy(HERE / name, probe)
+    text = (game / "tgstation.dme").read_text("utf-8", "replace") + "".join(
+        f'\n#include "{name}"' for name in ("odround_probe.dm", *extra)) + "\n"
     dme = WORK / DME
     if not dme.exists() or dme.read_text("utf-8", "replace") != text:
         dme.write_text(text, "utf-8")
