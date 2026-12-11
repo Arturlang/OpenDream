@@ -254,7 +254,11 @@ public sealed partial class DreamMapManager {
                 if (FreeTurfAhead(grid, host.Z, p, v) is not { } to)
                     continue;
 
-                grid.SpawnProc("bump_movable", null, new DreamValue(movable), new DreamValue(to), new DreamValue(v.Length())).Dispose();
+                // A drifting thing is hit at the difference of the speeds, and then goes on with the hull
+                var hit = movable.Drift is { } before ? (v - before.Vel).Length() : v.Length();
+                grid.SpawnProc("bump_movable", null, new DreamValue(movable), new DreamValue(to), new DreamValue(hit)).Dispose();
+                if (!movable.Deleted && movable.Drift is { } body)
+                    PushedByHull(body, v);
             }
         }
 

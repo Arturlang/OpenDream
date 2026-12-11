@@ -45,3 +45,13 @@ var/datum/od_grid/ship
 	ship.set_velocity(0, 0, 20)
 	sleep(world.tick_lag * 2)
 	off_ship("turning")
+
+	// The hull catches up with a slower drifting body: it is pushed and goes on with the hull, its own drift on top
+	ship.set_velocity()
+	ship.place(30, 40, 0)
+	var/obj/body/H = new(locate(36, 40, 1))
+	od_drift(H, 0.5, 0)
+	ship.set_velocity(2, 0)
+	sleep(world.tick_lag * 60)
+	var/list/i = od_drift_info(H)
+	regress_log("hull hit", "vel [r1(i[1])],[r1(i[2])] ahead of the hull [H.x > ship.x + 2]")

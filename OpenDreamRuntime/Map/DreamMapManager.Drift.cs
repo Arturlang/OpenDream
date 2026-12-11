@@ -443,6 +443,15 @@ public sealed partial class DreamMapManager {
         DriftEntities.Dirty(body.Movable.Entity, component);
     }
 
+    /// <summary>A hull pushed it: it moves with the hull there, and the game's own drift is on top of that</summary>
+    private static void PushedByHull(DriftBody body, Vector2 hullVelocity) {
+        Sync(body);
+        body.Vel += hullVelocity - body.Carry;
+        body.Carry = hullVelocity;
+        body.Open = body.Tile;
+        body.Halted = body.Stopping = body.HaltAfterGlide = false;
+    }
+
     /// <summary>A move by other code since the last tick is taken in now</summary>
     private static void Sync(DriftBody body) {
         if (body.Movable.Loc is DreamObjectTurf turf && (turf.X != body.Tile.X || turf.Y != body.Tile.Y || turf.Z != body.Z))
