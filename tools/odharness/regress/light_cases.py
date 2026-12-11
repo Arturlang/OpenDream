@@ -289,11 +289,15 @@ def run_lightship(case, golden, odh, Probe, ProbeError):
         # The lit ship drifts, then turns, eye on the host then on board: only the tiles it was and is over are
         # sampled again (part scans), and they equal a full scan's (opendream.engine_light_verify_scan)
         if not os.environ.get("LIGHTSHIP_BEFORE"):
+            # Kept seen turfs of other grids' sources against fresh ones (opendream.engine_light_verify_cache),
+            # per-pixel sources and the corner field (pixel sources off)
             p.set_cvar("opendream.engine_light_verify_scan", "true")
+            p.set_cvar("opendream.engine_light_verify_cache", "true")
             p.command("pose 0")
             p.command("lamps 1 1 1")
             s0 = p.send("status")
-            for eye in (0, 1):
+            for eye, pixel in ((0, "true"), (1, "true"), (0, "false")):
+                p.set_cvar("opendream.engine_light_pixel_sources", pixel)
                 p.command(f"eye {eye}")
                 p.command("drift 0.5 0 0")
                 time.sleep(1.5)
@@ -302,6 +306,16 @@ def run_lightship(case, golden, odh, Probe, ProbeError):
                 p.command("drift 0 0 0")
             s1 = p.send("status")
             p.set_cvar("opendream.engine_light_verify_scan", "false")
+            p.set_cvar("opendream.engine_light_verify_cache", "false")
+            p.set_cvar("opendream.engine_light_pixel_sources", "true")
+            checks = (s1.get("light_seen_checks") or 0) - (s0.get("light_seen_checks") or 0)
+            seen_diffs = (s1.get("light_seen_diffs") or 0) - (s0.get("light_seen_diffs") or 0)
+            built = (s1.get("light_seen_builds") or 0) - (s0.get("light_seen_builds") or 0)
+            line = f"drift and turn: kept seen turfs checked {checks}, built {built}, differ {seen_diffs}"
+            lines.append(line)
+            print(f"  {case}: {line}")
+            if checks < 50 or seen_diffs != 0:
+                fails.append(f"{case}: kept seen turfs: {line}")
             parts = (s1.get("light_part_scans") or 0) - (s0.get("light_part_scans") or 0)
             diffs = (s1.get("light_scan_diffs") or 0) - (s0.get("light_scan_diffs") or 0)
             fulls = (s1.get("light_scans") or 0) - (s0.get("light_scans") or 0) - parts

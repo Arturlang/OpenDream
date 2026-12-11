@@ -1,3 +1,4 @@
+using System;
 using NUnit.Framework;
 using OpenDreamShared.Dream;
 
@@ -152,5 +153,57 @@ public sealed class TgLightFieldTests {
         Assert.That(TgLightField.Reaches(5, 5, 1, 2, Floor, Hole, Linked), Is.False);
         // No link: nothing passes
         Assert.That(TgLightField.Reaches(6, 5, 2, 1, Floor, Hole, z => false), Is.False);
+    }
+
+    private static byte[] Seen(int x, int y, int n) {
+        var seen = new byte[(2 * n + 1) * (2 * n + 1)];
+        new TgLightField().SeenTurfs(x, y, n, Room, seen);
+        return seen;
+    }
+
+    [Test]
+    public void SeenFromOneTileIsAddSource() {
+        // Kept seen turfs give AddSource's corners bit for bit
+        var a = new TgLightField();
+        var b = new TgLightField();
+        a.Reset(0, 0, 12, 12);
+        b.Reset(0, 0, 12, 12);
+        const float offX = 0.3f, offY = -0.45f;
+        a.AddSource(6, 5, 4.5f, 0.8f, 1, 0.5f, 0.25f, Room, 1, offX, offY, 90, 45);
+        var n = TgLightField.ViewRadius(4.5f, offX, offY);
+        b.AddSeen(new[] { new TgLightField.SeenFrom(6, 5, n, Seen(6, 5, n), 1) }, 4.5f, 0.8f, 1, 0.5f, 0.25f, 1, offX, offY, 90, 45);
+        Assert.That(b.R, Is.EqualTo(a.R));
+        Assert.That(b.G, Is.EqualTo(a.G));
+        Assert.That(b.B, Is.EqualTo(a.B));
+    }
+
+    [Test]
+    public void SeenFromFourTilesIsTheMix() {
+        // A place between tiles: 4 AddSource calls, each at its weight (the light of another grid's source)
+        float px = 7.3f, py = 4.8f;
+        var mix = new TgLightField();
+        var b = new TgLightField();
+        mix.Reset(0, 0, 12, 12);
+        b.Reset(0, 0, 12, 12);
+        var from = new TgLightField.SeenFrom[4];
+        for (var k = 0; k < 4; k++) {
+            var tx = 7 + (k & 1);
+            var ty = 4 + (k >> 1);
+            var w = (1 - MathF.Abs(px - tx)) * (1 - MathF.Abs(py - ty));
+            mix.AddSource(tx, ty, 6, w, 1, 1, 1, Room, 1, px - tx, py - ty);
+            var n = TgLightField.ViewRadius(6, px - tx, py - ty);
+            from[k] = new TgLightField.SeenFrom(tx, ty, n, Seen(tx, ty, n), w);
+        }
+
+        b.AddSeen(from, 6, 1, 1, 1, 1, 1, px - 7, py - 4, 360, 0);
+        var lit = 0;
+        for (var i = 0; i < mix.R.Length; i++) {
+            Assert.That(b.R[i], Is.EqualTo(mix.R[i]).Within(1e-5), $"corner {i}");
+            if (mix.R[i] > 0)
+                lit++;
+        }
+
+        // Two of the 4 tiles are in the wall: they see differently
+        Assert.That(lit, Is.GreaterThan(20));
     }
 }

@@ -628,7 +628,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
         CollectVisibleSprites(tiles, gridUid, grid, eyeTile, seeVis, sight, viewAABB, lookupBox, mapControlId);
         if (mapControlId == null) {
             NoteTurnedSprites();
+            SplitMark(6);
             UpdateEngineLight(gridUid, grid, eyeTile, eyeCoords.MapId, lookupBox);
+            SplitMark(SplitLight);
         }
         _heldThisFrame = CanHoldFrame(viewportSize, drawBox, mapControlId);
         SplitMark(6);

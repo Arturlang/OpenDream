@@ -193,6 +193,11 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> EngineLightVerifyScan =
         CVarDef.Create("opendream.engine_light_verify_scan", false, CVar.CLIENTONLY);
 
+    /// <summary>Test switch: each kept set of seen turfs (another grid's sources) is checked against a fresh one (probe
+    /// light_seen_checks / light_seen_diffs)</summary>
+    public static readonly CVarDef<bool> EngineLightVerifyCache =
+        CVarDef.Create("opendream.engine_light_verify_cache", false, CVar.CLIENTONLY);
+
     /// <summary>Test switch: sources of other grids and sources near other grids' walls are drawn per pixel (exact
     /// shadows of moving and turned ships). False: walls sampled at tile centres (before)</summary>
     public static readonly CVarDef<bool> EngineLightPixelSources =

@@ -379,6 +379,13 @@ GARBAGE_LIMITS = {
     # Translucent humans: a shader copy for each group drawn (99391 bytes a frame in planes before; 12139 with
     # the shader copies kept, before the closures went)
     "busycrowd tint": {"planes": 2000},
+    # PERF-11 engine light (scenes/lightship, 3 lamps, pose 33, eye on the host): light = the light's update each
+    # frame, lightdraw = its draws. Before: a new field, view arrays and tile objects for each source of another grid
+    # each frame: 45000-48500 bytes a frame drifting / turning.
+    "light still": {"light": 400, "lightdraw": 1500},
+    "light drift": {"light": 3000, "lightdraw": 1500},
+    "light turn": {"light": 3000, "lightdraw": 1500},
+    "light off drift": {"light": 3000},
 }
 
 
@@ -413,6 +420,29 @@ def run_mapgarbage(case, golden, odh, Probe, ProbeError):
         split("busycrowd tint")
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
+    odh("stop", "all")
+    # The engine light while a lit ship moves: its own and the host's lamps are other grids' sources for each layer
+    p = Probe("odprobe", timeout=30)
+    odh("scene", "lightship", 500, 500, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.perf_display", 2)
+        p.set_cvar("opendream.engine_lighting", "true")
+        p.command("lamps 1 1 1")
+        p.command("eye 0")
+        p.command("pose 33")
+        for label, cmd, pixel in (("light still", "drift 0 0 0", "true"), ("light drift", "drift 1 0.4 0", "true"),
+                                  ("light turn", "drift 0 0 15", "true"), ("light off drift", "drift 1 0.4 0", "false")):
+            p.set_cvar("opendream.engine_light_pixel_sources", pixel)
+            p.command(cmd)
+            time.sleep(0.7)
+            split(label, 1.5)
+            if label == "light turn" and not p.send("status").get("light_pixel_sources"):
+                return [f"{case}: lightship drew no pixel sources: the light's moving path was not worked"]
+            p.command("drift 0 0 0")
+            p.command("pose 33")
+    except ProbeError as e:
+        return [f"{case}: lightship probe: {e}"]
     fails = []
     for label, parts in got.items():
         print(f"  {case}: {label}: bytes a frame by part {({k: v for k, v in parts.items() if v})}")
