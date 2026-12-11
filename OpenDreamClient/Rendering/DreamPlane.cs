@@ -98,6 +98,40 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         return true;
     }
 
+    /// <summary>
+    /// PERF-16 part 2, test probe "planepasses": full-view passes of planes since start: an empty plane's target
+    /// cleared, icons straight into the master's target, icons into the plane's own target, the master's copy of it
+    /// (and why: filter, colour, alpha, transform, a sprite's blend, no master target), the composite into the map
+    /// </summary>
+    public static readonly long[] Passes = new long[5];
+    public static readonly string[] PassNames = { "empty_clear", "direct", "content", "copy", "composite" };
+    public static readonly Dictionary<string, long> CopyWhy = new();
+    public static bool CountWhy;
+
+    private void NoteCopyWhy() {
+        if (!CountWhy || Master == null)
+            return;
+
+        string why;
+        if (_temporaryRenderTarget == null)
+            why = "no master target";
+        else if (!Enabled)
+            why = "disabled";
+        else if (Master.MainIcon?.Appearance?.Filters.Length is > 0 && !Master.NoFilters)
+            why = "filter";
+        else if (!Master.ColorMatrixToApply.Equals(ColorMatrix.Identity))
+            why = "colour matrix";
+        else if (Master.AlphaToApply != 1f)
+            why = "alpha";
+        else if (Master.ColorToApply != Color.White)
+            why = "colour";
+        else if (DreamViewOverlay.TransformsPlane(Master))
+            why = "transform";
+        else
+            why = "sprite blend";
+        CopyWhy[why] = CopyWhy.GetValueOrDefault(why) + 1;
+    }
+
     public void Dispose() {
         mainRenderTarget.Dispose();
         Clear();
@@ -140,6 +174,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             SkippedEmpty = true;
             // A reader of the master's render_target gets a clear image
             if (_temporaryRenderTarget != null) {
+                Passes[0]++;
                 handle.RenderInRenderTarget(_temporaryRenderTarget, () => { }, new Color());
                 if (Master?.RenderTarget != null) {
                     overlay.NoteRenderTargetFilled(Master.RenderTarget, _temporaryRenderTarget);
@@ -161,6 +196,9 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         if (direct)
             DreamViewOverlay.PerfDirectPlanes++;
         var target = direct ? _temporaryRenderTarget! : mainRenderTarget;
+        Passes[direct ? 1 : 2]++;
+        if (!direct)
+            NoteCopyWhy();
 
         // Draw all icons
         handle.RenderInRenderTarget(target, () => {
@@ -224,6 +262,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                     texture = overlay.SmoothForTransform(handle, texture);
             }
 
+            Passes[3]++;
             handle.RenderInRenderTarget(_temporaryRenderTarget, () => {
                 if (Master == null || texture == null)
                     return;

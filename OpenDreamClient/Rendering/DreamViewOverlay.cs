@@ -2225,12 +2225,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
                         if (plane.Master.RenderTarget?.StartsWith('*') is true)
                             continue;
 
+                        DreamPlane.Passes[4]++;
                         plane.Master.TextureOverride = plane.RenderTarget.Texture;
                         // The plane's own image has the margin: it starts one tile left of and below the view
                         DrawIcon(handle, baseSize, plane.Master, plane.HasMargin ? -Vector2.One : Vector2.Zero);
                     } else {
                         // Plane content is premultiplied; the default shader's SrcAlpha
                         // blend would apply the plane's alpha a second time.
+                        DreamPlane.Passes[4]++;
                         handle.UseShader(_blendOverlayPremultInstance);
                         handle.SetTransform(ToTarget(CreateRenderTargetFlipMatrix(baseSize, Vector2.Zero)));
                         handle.DrawTextureRect(plane.RenderTarget.Texture, PlaneBox(plane, baseSize));
