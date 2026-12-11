@@ -131,7 +131,7 @@ var/list/targets = list()
 	ship.place(x, y, a)
 	world.log << "pose [ship.x] [ship.y] [ship.angle] [ship.ship_z]"
 
-// SHUTTLE-19: a slow motion (the ship "moves": no sight blocking); 0 0 0 stops it
+// The ship's velocity and turn; 0 0 0 stops it
 /mob/verb/motion(vx as num, vy as num, w as num)
 	ship.set_velocity(vx, vy, w)
 	world.log << "motion [vx] [vy] [w]"

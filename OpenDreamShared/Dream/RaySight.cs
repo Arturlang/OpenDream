@@ -175,6 +175,18 @@ public sealed class RaySight {
         return false;
     }
 
+    /// <summary>
+    /// Tile (x, y) of the eye's grid is reached past the walls of the other grids (the eye grid's own walls are left
+    /// to BYOND's rule). BYOND's rule works on whole tiles of one grid; across grids that moved by parts of a tile or
+    /// turned, whole tiles of one grid do not fall on whole tiles of the other, so other grids' walls are taken as
+    /// they lie.
+    /// </summary>
+    public bool OtherGridsClear(int x, int y) {
+        if (_eyeGrid < 0)
+            return false;
+        return PointsSeen(_eyeGrid, x, y, true);
+    }
+
     // Clear tiles worked out since the last Clear() or SetEye(), for the walls next to them
     private readonly Dictionary<(int, int, int), bool> _clearSeen = new();
 
@@ -187,16 +199,16 @@ public sealed class RaySight {
     }
 
     /// <summary>The centre or one of the 4 points of tile (x, y) is reached</summary>
-    private bool PointsSeen(int grid, int x, int y) {
+    private bool PointsSeen(int grid, int x, int y, bool skipEyeGrid = false) {
         if (grid == _eyeGrid && x == _eyeX && y == _eyeY)
             return true;
         var g = _grids[grid];
-        if (PointSeen(g, grid, x, y, x, y))
+        if (PointSeen(g, grid, x, y, x, y, skipEyeGrid))
             return true;
         for (var i = 0; i < 4; i++) {
             var px = x + ((i & 1) == 0 ? -Inset : Inset);
             var py = y + ((i & 2) == 0 ? -Inset : Inset);
-            if (PointSeen(g, grid, x, y, px, py))
+            if (PointSeen(g, grid, x, y, px, py, skipEyeGrid))
                 return true;
         }
 
@@ -204,9 +216,11 @@ public sealed class RaySight {
     }
 
     /// <summary>The line from the eye to point (px, py) of tile (tx, ty) of grid tg crosses no opaque tile</summary>
-    private bool PointSeen(Grid tg, int tgIndex, int tx, int ty, double px, double py) {
+    private bool PointSeen(Grid tg, int tgIndex, int tx, int ty, double px, double py, bool skipEyeGrid) {
         var (wx, wy) = ToWorld(tg, px, py);
         for (var k = 0; k < _grids.Count; k++) {
+            if (skipEyeGrid && k == _eyeGrid)
+                continue;
             var g = _grids[k];
             var (ax, ay) = ToGrid(g, _eyeWX, _eyeWY);
             var (bx, by) = ToGrid(g, wx, wy);

@@ -3,7 +3,7 @@
 The client's drawn targets (probe screen sprites by name) and the server's view() of the player (world.log "seen")
 must be the same set, and match the expected set where the scene's walls decide it. No real input.
 """
-import math, time
+import math, os, time
 
 from shuttle_cases import fly_log, wait_log
 
@@ -100,29 +100,36 @@ def tiles_check(p, case, label, timeout=4.0):
         time.sleep(0.3)
 
 
+def agreement(p, case, label=""):
+    """Eye on board and at two station spots, the ship at 0, 90, 180 and 33 degrees, still, moving and turning: of the
+    turfs in range() (less those under the hull) the client draws exactly view()"""
+    fails = []
+    for a in (0, 90, 180, 33):
+        for eye, put, pose in (("on board", "put 21 20 2", f"pose 19 20 {a}"), ("station 15,24", "put 15 24 1", f"pose 21 21 {a}"),
+                               ("station 14,20", "put 14 20 1", f"pose 19 20 {a}")):
+            p.command("motion 0 0 0")
+            p.command(pose)
+            p.command(put)
+            fails += tiles_check(p, case, f"{label}{eye}, {a} degrees, still")
+            p.command("motion 0.01 0 0")
+            fails += tiles_check(p, case, f"{label}{eye}, {a} degrees, moving")
+            p.command("motion 0 0 0.3")
+            fails += tiles_check(p, case, f"{label}{eye}, {a} degrees, turning")
+    p.command("motion 0 0 0")
+    return fails
+
+
 def run_raysight(case, golden, odh, Probe, ProbeError):
     """PERF-11 B, the SS14 vision mode (od_sight_rays), scenes/shuttlesight: the server's view() and the client's drawn
     turfs are the same set (every turf in range()), eye on board and on the station, the ship at 0, 90, 180 and 33
-    degrees, still, moving and turning. A moving ship's walls block sight in this mode (SHUTTLE-19's switch-off is not
-    used): from the station the hull hides "aboard" while the ship moves. Off again: BYOND's view, the switch-off back."""
+    degrees, still, moving and turning. From the station the moving hull hides "aboard" in both modes."""
     p = Probe("odprobe", timeout=10)
     odh("scene", "shuttlesight", 624, 647, "--od-only", "--wait", 0, "--cvar", p.cvar)
     fails = []
     try:
         p.wait_ready()
         p.command("rays 1")
-        for a in (0, 90, 180, 33):
-            for eye, put, pose in (("on board", "put 21 20 2", f"pose 19 20 {a}"), ("station 15,24", "put 15 24 1", f"pose 21 21 {a}"),
-                                   ("station 14,20", "put 14 20 1", f"pose 19 20 {a}")):
-                p.command("motion 0 0 0")
-                p.command(pose)
-                p.command(put)
-                fails += tiles_check(p, case, f"{eye}, {a} degrees, still")
-                p.command("motion 0.01 0 0")
-                fails += tiles_check(p, case, f"{eye}, {a} degrees, moving")
-                p.command("motion 0 0 0.3")
-                fails += tiles_check(p, case, f"{eye}, {a} degrees, turning")
-        p.command("motion 0 0 0")
+        fails += agreement(p, case)
         p.command("pose 21 21 0")
         p.command("put 15 24 1")
         p.command("motion 0.01 0 0")
@@ -130,11 +137,173 @@ def run_raysight(case, golden, odh, Probe, ProbeError):
         p.command("motion 0 0 0")
         p.command("rays 0")
         p.command("motion 0.01 0 0")
-        fails += check(p, case, "BYOND view, station 15,24, ship moving, 0 degrees", ("aboard",), ())
+        fails += check(p, case, "BYOND view, station 15,24, ship moving, 0 degrees", (), ("aboard",))
         p.command("motion 0 0 0")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
+
+
+def parse_names(v):
+    return set() if v in ("-", "") else set(v.split(","))
+
+
+def server_film(mark, n, timeout=20):
+    """The "tl" lines of a tilelog: [(seconds, {key: set})]"""
+    end = time.time() + timeout
+    while time.time() < end:
+        lines = [ln.split("world.log: tl ", 1)[1] for ln in fly_log(mark) if "world.log: tl " in ln]
+        if len(lines) >= n:
+            break
+        time.sleep(0.2)
+    out = []
+    for ln in lines:
+        parts = ln.split()
+        row = {}
+        for part in parts[1:]:
+            k, _, v = part.partition("=")
+            row[k] = v if k in ("at", "ship") else parse_names(v)
+        out.append((float(parts[0]) / 10, row))
+    return out
+
+
+def client_film(rows):
+    """Probe "track - MS sight" rows: [(seconds, drawn set)] at each change"""
+    out, now = [], set()
+    for ms, _, added, removed in rows:
+        now = (now - parse_names(removed)) | parse_names(added)
+        out.append((ms / 1000, {n for n in now if len(n) > 1 and n[0] in "hs" and n[1].isdigit()}))
+    return out
+
+
+def flips(film, keep, window=0.5):
+    """Changes of seen state of the tiles in keep, and oscillations: a change undone within window seconds.
+    film: [(t, seen set)] at each change. Gives {"h": (changes, osc), "s": (changes, osc)}, places of the oscillations."""
+    last = {}
+    changes = {"h": 0, "s": 0}
+    osc = {"h": 0, "s": 0}
+    where = []
+    prev = None
+    for t, seen in film:
+        if prev is None:
+            prev = seen
+            continue
+        for name in (seen ^ prev) & keep:
+            k = name[0]
+            changes[k] += 1
+            if name in last and t - last[name] < window:
+                osc[k] += 1
+                where.append(f"{name}@{last[name]:.2f}-{t:.2f}{'+' if name in seen else '-'}")
+            last[name] = t
+        prev = seen
+    return {k: (changes[k], osc[k]) for k in changes}, where
+
+
+def run_sightwobble(case, golden, odh, Probe, ProbeError, cvars=()):
+    """Sight across a moving ship: films of the hidden tiles while the ship drifts and turns (and the rider walks, in
+    measure mode); the client per frame (probe track sight), the server's view() per tick (verb tilelog), for the rider
+    and a watcher on the station. Counts changes and oscillations (a tile that changes and changes back within the
+    window) of tiles that stay in range() and are never under the hull. Fails on any oscillation, and when the moving
+    hull hides nothing of the other grid. ODH_SIGHT_SECS / SPEED / ANGLES / ONLY ("all": walks too) / WINDOW set
+    measure mode: numbers only."""
+    p = Probe("odprobe", timeout=15)
+    odh("scene", "shuttlesight", 624, 647, "--od-only", "--wait", 0, "--cvar", p.cvar, *sum((["--server-cvar", c] for c in cvars), []))
+    fails = []
+    total = {}
+    env = os.environ
+    measure = any(k in env for k in ("ODH_SIGHT_SECS", "ODH_SIGHT_SPEED", "ODH_SIGHT_ANGLES", "ODH_SIGHT_ONLY", "ODH_SIGHT_WINDOW"))
+    secs = float(env.get("ODH_SIGHT_SECS", "2"))
+    sp = float(env.get("ODH_SIGHT_SPEED", "4"))
+    window = float(env.get("ODH_SIGHT_WINDOW", "0.3"))
+    angles = [int(x) for x in env.get("ODH_SIGHT_ANGLES", "0 90 180 33").split()]
+    only = env.get("ODH_SIGHT_ONLY", "drift,turn")
+    only = "" if only == "all" else only
+    try:
+        p.wait_ready()
+        # The sprite caches' exact checks run through the films
+        p.send("spritecache", "verify", "on")
+        p.send("keptsort", "verify", "on")
+        for a in angles:
+            r = math.radians(a)
+            c, s = math.cos(r), math.sin(r)
+            eye = min(((x, y) for x in range(21, 26) for y in range(18, 23)),
+                      key=lambda t: 21 + (t[0] - 23) * c - (t[1] - 20) * s)
+            for label, put, pose, motion, walk in (
+                    ("board drift", f"put {eye[0]} {eye[1]} 2", f"pose 21 20 {a}", f"motion {0.3 * sp} {0.15 * sp} 0", False),
+                    ("board turn", f"put {eye[0]} {eye[1]} 2", f"pose 21 20 {a}", f"motion 0 0 {6 * sp}", False),
+                    ("board walk still", "put 22 19 2", f"pose 21 20 {a}", "motion 0 0 0", True),
+                    ("board walk", "put 22 19 2", f"pose 21 20 {a}", f"motion {0.2 * sp} {0.1 * sp} 0", True),
+                    ("station drift", "put 15 24 1", f"pose 21 21 {a}", f"motion {0.3 * sp} {0.15 * sp} 0", False),
+                    ("station turn", "put 15 24 1", f"pose 21 21 {a}", f"motion 0 0 {6 * sp}", False)):
+                if only and not any(o in label for o in only.split(",")):
+                    continue
+                p.command("motion 0 0 0")
+                p.command(pose)
+                p.command(put)
+                p.command("watch 15 24")
+                p.command(motion)
+                time.sleep(0.6)
+                if walk:
+                    walk_mark = len(fly_log(0))
+                    p.command(f"patrol {int(secs * 20 / 3)} 3")
+                mark = len(fly_log(0))
+                n = int(secs * 20)
+                p.command(f"tilelog {n}")
+                old = p.timeout
+                p.timeout = secs + 15
+                try:
+                    got = p.send("track", "-", int(secs * 1000), "sight")
+                finally:
+                    p.timeout = old
+                srv = server_film(mark, n)
+                if walk:
+                    wait_log("patrol done", walk_mark, 5)
+                p.command("motion 0 0 0")
+                if not srv:
+                    fails.append(f"{case}: {a} {label}: no server film")
+                    continue
+                covered = set().union(*(row.get("covered", set()) for _, row in srv))
+                keep = set.intersection(*(row["range"] for _, row in srv)) - covered
+                cli = client_film(got["rows"])
+                res = {"client": flips(cli, keep, window), "server": flips([(t, row["view"]) for t, row in srv], keep, window)}
+                if "wview" in srv[0][1]:
+                    wkeep = set.intersection(*(row["wrange"] for _, row in srv)) - covered
+                    res["watcher"] = flips([(t, row["wview"]) for t, row in srv], wkeep, window)
+                if not measure:
+                    for who, (counts, where) in res.items():
+                        if any(o for _, o in counts.values()):
+                            fails.append(f"{case}: {a} deg {label}: {who}: tiles change back within {window} s: {where[:6]}")
+                    # The moving hull hides: from the station some ship tiles, on board some host tiles, all the film
+                    other = "s" if label.startswith("station") else "h"
+                    for who, film in (("client", cli), ("server", [(t, row["view"]) for t, row in srv])):
+                        shown = set().union(*(seen for _, seen in film))
+                        if not {n for n in keep if n[0] == other} - shown:
+                            fails.append(f"{case}: {a} deg {label}: {who}: the moving hull hides no tile of the other grid")
+                line = []
+                for who, ((counts, where)) in res.items():
+                    line.append(f"{who} " + " ".join(f"{k} {ch}/{o}" for k, (ch, o) in counts.items()))
+                    for k, (ch, o) in counts.items():
+                        tc, to = total.get((label, who, k), (0, 0))
+                        total[(label, who, k)] = (tc + ch, to + o)
+                print(f"  {case}: {a:3} deg {label:13}: frames {got.get('frames')}, kept {len(keep)}; "
+                      + "; ".join(line) + "  (changes/oscillations)")
+                for who in res:
+                    if res[who][1]:
+                        print(f"      {who} oscillating: {res[who][1][:8]}")
+        cache = p.send("spritecache", "verify", "get")
+        kept = p.send("keptsort", "verify", "get")
+        print(f"  {case}: sprite cache compared {cache['compared']}, mismatches {cache['mismatches']}; "
+              f"kept sort compared {kept['compared']}, differ {kept['differ']}")
+        if cache["mismatches"] or kept["differ"]:
+            fails.append(f"{case}: sprite cache mismatches {cache['mismatches']} ({cache['last']}), kept sort differ {kept['differ']}")
+        p.send("spritecache", "verify", "off")
+        p.send("keptsort", "verify", "off")
+        print(f"  {case}: totals (changes/oscillations over {secs:.0f} s films):")
+        for (label, who, k), (ch, o) in sorted(total.items()):
+            print(f"      {label:13} {who:8} {k}: {ch}/{o}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails, total
 
 
 def run_shuttlesight(case, golden, odh, Probe, ProbeError):
@@ -163,7 +332,7 @@ def run_shuttlesight(case, golden, odh, Probe, ProbeError):
         p.command("put 15 24 1")
         fails += check(p, case, "station 15,24, 30 degrees", ("front",), ())
 
-        # SHUTTLE-19: a ship in motion blocks no sight, and nothing blocks sight for an eye on it; still, as before
+        # Walls block sight on a moving ship as on a still one, both ways.
         # The ship over space east of the station (pivot 21,20); the eye on the floor tile nearest the station.
         # "near" (12,20) is behind the station wall, in the eye's view rect at each angle.
         for a in (0, 90, 180, 33):
@@ -174,7 +343,7 @@ def run_shuttlesight(case, golden, odh, Probe, ProbeError):
             p.command(f"pose 21 20 {a}")
             p.command(f"put {eye[0]} {eye[1]} 2")
             p.command("motion 0.01 0 0")
-            fails += check(p, case, f"on board at {eye}, moving, {a} degrees", ("aboard", "near"), ())
+            fails += check(p, case, f"on board at {eye}, moving, {a} degrees", ("aboard",), ("near",))
             p.command("motion 0 0 0")
             fails += check(p, case, f"on board at {eye}, stopped, {a} degrees", ("aboard",), ("near",))
         p.command("pose 19 20 0")
@@ -184,10 +353,12 @@ def run_shuttlesight(case, golden, odh, Probe, ProbeError):
             p.command(f"pose 21 21 {a}")
             p.command("put 15 24 1")
             p.command("motion 0.01 0 0")
-            fails += check(p, case, f"station 15,24, ship moving, {a} degrees", ("aboard",), ())
+            fails += check(p, case, f"station 15,24, ship moving, {a} degrees", (), ("aboard",))
             p.command("motion 0 0 0")
         p.command("pose 21 21 0")
         fails += check(p, case, "station 15,24, ship stopped, 0 degrees", (), ("aboard",))
+        # Every turf in range(): the client draws exactly view() (BYOND's rule; raysight does the SS14 mode)
+        fails += agreement(p, case)
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails

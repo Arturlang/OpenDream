@@ -205,8 +205,8 @@ public abstract class OpenDreamCVars {
 
     /// <summary>
     /// PERF-11 B, the SS14 vision mode: what an eye sees is worked out by straight lines from the eye past the opaque
-    /// tiles of every grid (RaySight), not by BYOND's view algorithm; a moving ship's walls block sight too (no SHUTTLE-19
-    /// switch-off). The server's view() and every client use the same rule (server config, or od_sight_rays()).
+    /// tiles of every grid (RaySight), not by BYOND's view algorithm. The server's view() and every client use the same
+    /// rule (server config, or od_sight_rays()).
     /// </summary>
     public static readonly CVarDef<bool> SightRays =
         CVarDef.Create("opendream.sight_rays", false, CVar.SERVER | CVar.REPLICATED);

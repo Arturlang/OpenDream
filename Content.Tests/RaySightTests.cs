@@ -141,6 +141,35 @@ public sealed class RaySightTests {
         Assert.That(sight.Seen(0, 10, 14), Is.True);
     }
 
+    [Test]
+    public void OtherGridsClearLeavesTheEyeGridsWalls() {
+        // BYOND's mode: the eye grid's own walls are BYOND's; only other grids' walls are lines
+        var sight = new RaySight();
+        sight.AddGrid(0, 0, 0, 0, 0, Walls((2, 0)));
+        sight.AddGrid(3, 3, 45, 0, 0, Walls((0, 0)));
+        sight.SetEye(0, 0, 0);
+        // Behind the host's own wall: not this query's to hide
+        Assert.That(sight.OtherGridsClear(4, 0), Is.True);
+        Assert.That(sight.Seen(0, 4, 0), Is.False);
+        // Behind the turned ship's wall (a diamond round 3,3): 6,6 on the diagonal, every point's line through it
+        Assert.That(sight.OtherGridsClear(6, 6), Is.False);
+        // Off the diagonal: 6,2 (y = x / 3 is at 1 at x = 3, past the diamond's bottom corner 3,2.29)
+        Assert.That(sight.OtherGridsClear(6, 2), Is.True);
+
+        // Eye on the turned ship: the host's wall hides ship tiles behind it, the ship's own walls do not count
+        var board = new RaySight();
+        board.AddGrid(0, 0, 0, 0, 0, Walls((10, 12)));
+        board.AddGrid(10, 10, 90, 0, 0, Walls((1, 0)));
+        board.SetEye(1, 0, 0);
+        // Ship x is world y: ship 2,0 is world 10,12 (the host wall), ship 4,0 is world 10,14
+        Assert.That(board.OtherGridsClear(4, 0), Is.False);
+        Assert.That(board.OtherGridsClear(4, 3), Is.True);
+        // Ship 3,0 behind the ship's own wall 1,0 and the host wall: the host wall hides it
+        Assert.That(board.OtherGridsClear(3, 0), Is.False);
+        // Ship 0,3: the ship's wall 1,0 is not on the way, the host's is not either
+        Assert.That(board.OtherGridsClear(0, 3), Is.True);
+    }
+
     private static ViewAlgorithm.Tile?[,] Room(int size, Func<int, int, bool> wall) {
         var tiles = new ViewAlgorithm.Tile?[size, size];
         var c = size / 2;
