@@ -33,6 +33,10 @@ internal sealed partial class DreamViewOverlay {
     private readonly List<LightInput> _lightSources = new();
     private readonly List<LightInput> _lastLightSources = new();
     private sbyte _lightSeeVis;
+    private byte[] _lightMask = Array.Empty<byte>(), _lastLightMask = Array.Empty<byte>();
+    private bool _lightUseMask, _lastLightUseMask;
+    private OwnedTexture? _lightMaskTexture;
+    private Rgba32[] _lightMaskPixels = Array.Empty<Rgba32>();
     private byte[] _lightTiles = Array.Empty<byte>(), _lastLightTiles = Array.Empty<byte>();
     private Box2i _lightTileBox, _lastLightTileBox;
     private Box2i _lastLightFieldBox;
@@ -113,10 +117,28 @@ internal sealed partial class DreamViewOverlay {
                 _lightTiles[t.X * h + t.Y] = 2;
         }
 
+        // The tiles the light is drawn on (od_light_tile), when the level has a mask
+        _lightUseMask = _entityManager.TryGetComponent<DreamLightMaskComponent>(gridUid, out var mask);
+        var fw = fieldBox.Width;
+        var fh = fieldBox.Height;
+        if (_lightMask.Length != fw * fh)
+            _lightMask = new byte[fw * fh];
+        if (mask != null) {
+            for (var y = 0; y < fh; y++) {
+                for (var x = 0; x < fw; x++)
+                    _lightMask[y * fw + x] = mask.Lit(fieldBox.Left + x, fieldBox.Bottom + y) ? (byte)1 : (byte)0;
+            }
+        }
+
         var same = fieldBox == _lastLightFieldBox && tileBox == _lastLightTileBox && LightTextureReady() &&
-                   SameSources() && _lightTiles.AsSpan().SequenceEqual(_lastLightTiles);
+                   SameSources() && _lightTiles.AsSpan().SequenceEqual(_lastLightTiles) &&
+                   _lightUseMask == _lastLightUseMask && (!_lightUseMask || _lightMask.AsSpan().SequenceEqual(_lastLightMask));
         if (!same) {
             BuildLightField(fieldBox, tileBox, w, h);
+            _lastLightUseMask = _lightUseMask;
+            if (_lastLightMask.Length != _lightMask.Length)
+                _lastLightMask = new byte[_lightMask.Length];
+            _lightMask.CopyTo(_lastLightMask, 0);
             _lastLightFieldBox = fieldBox;
             _lastLightTileBox = tileBox;
             _lastLightSources.Clear();
@@ -192,6 +214,28 @@ internal sealed partial class DreamViewOverlay {
 
         _lightPosTexture.SetSubImage<Rgba32>(Vector2i.Zero, size, _lightPos);
         _lightNegTexture!.SetSubImage<Rgba32>(Vector2i.Zero, size, _lightNeg);
+
+        // The tile mask, rows from the north (white: drawn)
+        var fw = _lightField.Width;
+        var fh = _lightField.Height;
+        var maskSize = new Vector2i(fw, fh);
+        if (_lightMaskPixels.Length != fw * fh)
+            _lightMaskPixels = new Rgba32[fw * fh];
+        for (var y = 0; y < fh; y++) {
+            var row = (fh - 1 - y) * fw;
+            for (var x = 0; x < fw; x++) {
+                var on = !_lightUseMask || _lightMask[y * fw + x] != 0;
+                _lightMaskPixels[row + x] = on ? new Rgba32(255, 255, 255, 255) : new Rgba32(0, 0, 0, 255);
+            }
+        }
+
+        if (_lightMaskTexture == null || _lightMaskTexture.Size != maskSize) {
+            _lightMaskTexture?.Dispose();
+            _lightMaskTexture = _clyde.CreateBlankTexture<Rgba32>(maskSize, "Engine light mask",
+                new TextureLoadParameters { Srgb = false, SampleParameters = new TextureSampleParameters { Filter = false } });
+        }
+
+        _lightMaskTexture.SetSubImage<Rgba32>(Vector2i.Zero, maskSize, _lightMaskPixels);
         EngineLightBuilds++;
         EngineLightSources = _lightSources.Count;
         EngineLightBuildMs = _lightWatch.Elapsed.TotalMilliseconds - start;
@@ -231,6 +275,8 @@ internal sealed partial class DreamViewOverlay {
         _engineLightShader ??= _protoManager.Index<ShaderPrototype>("engine_light").InstanceUnique();
         var tiles = new Vector2(_lightField.Width, _lightField.Height);
         _engineLightShader.SetParameter("negTex", _lightNegTexture);
+        if (_lightMaskTexture != null)
+            _engineLightShader.SetParameter("maskTex", _lightMaskTexture);
         _engineLightShader.SetParameter("tiles", tiles);
         _engineLightShader.SetParameter("iconSize", (float)IconSize);
         handle.UseShader(_engineLightShader);

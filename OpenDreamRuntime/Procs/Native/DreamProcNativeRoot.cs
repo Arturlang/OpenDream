@@ -3141,6 +3141,19 @@ internal static class DreamProcNativeRoot {
         return new(IoCManager.Resolve<IEntityManager>().System<ServerEngineLightSystem>().Lumcount(turf));
     }
 
+    /// <summary>PERF-11: the engine's light is drawn on Turf or not (a level with no call: on every turf)</summary>
+    [DreamProc("od_light_tile")]
+    [DreamProcParameter("Turf", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("Lit", Type = DreamValueTypeFlag.Float, DefaultValue = 1)]
+    public static DreamValue NativeProc_od_light_tile(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "Turf").TryGetValueAsDreamObject<DreamObjectTurf>(out var turf))
+            return DreamValue.Null;
+
+        var lit = bundle.GetArgument(1, "Lit").IsTruthy();
+        IoCManager.Resolve<IEntityManager>().System<ServerEngineLightSystem>().SetTileLit(turf, lit);
+        return DreamValue.Null;
+    }
+
     /// <summary>PERF-11: the plane and layer clients draw the engine's light on; a null Plane turns it off</summary>
     [DreamProc("od_light_plane")]
     [DreamProcParameter("Plane", Type = DreamValueTypeFlag.Float)]
