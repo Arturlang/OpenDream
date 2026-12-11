@@ -87,7 +87,7 @@ var/datum/od_grid/ship
 
 	// Along the south edge of the station, leaning in: the hull slides along it, never over it
 	for(var/a in list(0, 30, 45, 90, 180))
-		var/list/r = fly(12, 26.5, a, 3, 1, 0, 100, /turf/floor, 18, 28, 42, 34)
+		var/list/r = fly(12, 26.5, a, 6, 1, 0, 50, /turf/floor, 18, 28, 42, 34)
 		regress_log("edge [a]", "over [r[1]] moved [r[2] > 5]")
 	// Turning on the spot next to the edge: the long side would sweep into the station
 	var/list/r = fly(30, 27.6, 0, 0, 0, 60, 60, /turf/floor, 25, 28, 35, 33)
@@ -98,9 +98,9 @@ var/datum/od_grid/ship
 	regress_log("ground default", "over [r[1]] moved [r[2] < 1.5]")
 	// Natural ground and open space in fly_over: flown over; a built floor still stops it
 	ship.fly_over = list(/turf/space, /turf/ground, /turf/openspace)
-	r = fly(8, 50, 0, 3, 0, 0, 120, /turf/floor, 15, 44, 19, 56)
+	r = fly(8, 50, 0, 6, 0, 0, 60, /turf/floor, 15, 44, 19, 56)
 	regress_log("ground", "over floor [r[1]] stopped by it [ship.x + 2.5 <= 15.51 && ship.x > 11]")
-	r = fly(35, 42, 0, 0, 2, 0, 100, /turf/floor, 18, 28, 42, 41)
+	r = fly(35, 42, 0, 0, 4, 0, 50, /turf/floor, 18, 28, 42, 41)
 	regress_log("open space", "over floor [r[1]] moved [r[2] > 4]")
 	ship.fly_over = null
 
@@ -109,7 +109,7 @@ var/datum/od_grid/ship
 		new /obj/lattice(locate(x, 12, 1))
 	var/datum/od_grid/fly/F = ship
 	F.runs = 0
-	r = fly(18, 12, 0, 3, 0, 0, 120, /turf/floor, 1, 1, 2, 2)
+	r = fly(18, 12, 0, 6, 0, 0, 60, /turf/floor, 1, 1, 2, 2)
 	var/left = 0
 	for(var/obj/lattice/L in block(locate(20, 10, 1), locate(32, 14, 1)))
 		left++
