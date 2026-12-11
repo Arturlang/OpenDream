@@ -483,6 +483,12 @@ public sealed partial class DreamConnection {
             return;
         }
 
+        // BYOND: "usr << image" lets this player see the image (client.images), it prints nothing
+        if (value.TryGetValueAsDreamObject<DreamObjectImage>(out _)) {
+            Client?.Images.AddValue(value);
+            return;
+        }
+
         // Prune any remaining formatting
         var message = value.Stringify();
         message = StringFormatDecoder.RemoveFormatting(message);
