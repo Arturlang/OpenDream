@@ -268,6 +268,119 @@ public sealed partial class DreamMapManager {
     /// </summary>
     private void WorldSightRule(WorldSight ws, (int X, int Y, int Z) eye, DreamObjectGrid? eyeShip, int hostZ, int minX, int minY, bool ignoreLight) {
         if (SeesThrough(eyeShip)) {
+            SightRuleNow(ws, eye, eyeShip, hostZ, minX, minY);
+            return;
+        }
+
+        // view() and hearers() of one eye in a tick ask the same: the last answer is kept while the eye, the grids'
+        // poses and every opacity stay the same
+        var cache = _sightCache ??= new SightResultCache();
+        var key = cache.Scratch;
+        key.Clear();
+        key.Add(ViewCache.Stamp);
+        key.Add(eye.X);
+        key.Add(eye.Y);
+        key.Add(eye.Z);
+        key.Add(ws.Width);
+        key.Add(ws.Height);
+        key.Add(SightRays ? 1 : 0);
+        key.Add(ws.OtherTurfs.Count);
+        if (eyeShip != null)
+            AddShipKey(key, eyeShip);
+        foreach (var (ship, _, _) in _sightShips)
+            AddShipKey(key, ship);
+
+        var cells = ws.Width * ws.Height;
+        if (cache.Valid && SameKey(key, cache.Key)) {
+            var reused = 0;
+            for (var x = 0; x < ws.Width; x++) {
+                for (var y = 0; y < ws.Height; y++) {
+                    if (ws.Tiles[x, y] is { } tile)
+                        tile.Visibility = cache.Tiles[x * ws.Height + y] ? ViewAlgorithm.VisibilityFlags.LineOfSight | ViewAlgorithm.VisibilityFlags.Normal : 0;
+                }
+            }
+
+            var others = CollectionsMarshal.AsSpan(ws.OtherTurfs);
+            for (var i = 0; i < others.Length; i++)
+                others[i].Seen = cache.Others[i];
+            SightCacheHits++;
+            if (!SightCacheVerify)
+                return;
+
+            SightRuleNow(ws, eye, eyeShip, hostZ, minX, minY);
+            for (var x = 0; x < ws.Width; x++) {
+                for (var y = 0; y < ws.Height; y++) {
+                    if (ws.Tiles[x, y] is { } tile && tile.IsVisible != cache.Tiles[x * ws.Height + y])
+                        reused++;
+                }
+            }
+
+            for (var i = 0; i < others.Length; i++)
+                reused += others[i].Seen != cache.Others[i] ? 1 : 0;
+            if (reused > 0) {
+                SightCacheDiffers++;
+                Logger.GetSawmill("sight").Error($"SIGHT CACHE DIFFER {reused} places, eye {eye}");
+            }
+
+            return;
+        }
+
+        SightRuleNow(ws, eye, eyeShip, hostZ, minX, minY);
+        if (cache.Tiles.Length < cells)
+            cache.Tiles = new bool[cells];
+        if (cache.Others.Length < ws.OtherTurfs.Count)
+            cache.Others = new bool[ws.OtherTurfs.Count * 2];
+        for (var x = 0; x < ws.Width; x++) {
+            for (var y = 0; y < ws.Height; y++)
+                cache.Tiles[x * ws.Height + y] = ws.Tiles[x, y] is { IsVisible: true };
+        }
+
+        for (var i = 0; i < ws.OtherTurfs.Count; i++)
+            cache.Others[i] = ws.OtherTurfs[i].Seen;
+        cache.Key.Clear();
+        cache.Key.AddRange(key);
+        cache.Valid = true;
+    }
+
+    private sealed class SightResultCache {
+        public readonly List<double> Key = new(), Scratch = new();
+        public bool[] Tiles = Array.Empty<bool>(), Others = Array.Empty<bool>();
+        public bool Valid;
+    }
+
+    [ThreadStatic] private static SightResultCache? _sightCache;
+
+    /// <summary>Env OPENDREAM_SIGHT_CACHE_VERIFY=1: a kept answer is worked out again and compared (log "SIGHT CACHE DIFFER")</summary>
+    public static readonly bool SightCacheVerify = Environment.GetEnvironmentVariable("OPENDREAM_SIGHT_CACHE_VERIFY") == "1";
+    public static long SightCacheHits, SightCacheDiffers;
+
+    private static void AddShipKey(List<double> key, DreamObjectGrid ship) {
+        key.Add(ship.ShipZ);
+        key.Add(ship.State.Position.X);
+        key.Add(ship.State.Position.Y);
+        key.Add(ship.State.Angle);
+        key.Add(ship.Pivot.X);
+        key.Add(ship.Pivot.Y);
+        key.Add(ship.SightMotion.Moving ? 1 : 0);
+        key.Add(ship.Bounds.Left);
+        key.Add(ship.Bounds.Bottom);
+        key.Add(ship.Bounds.Right);
+        key.Add(ship.Bounds.Top);
+    }
+
+    private static bool SameKey(List<double> a, List<double> b) {
+        if (a.Count != b.Count)
+            return false;
+        for (var i = 0; i < a.Count; i++) {
+            if (a[i] != b[i])
+                return false;
+        }
+
+        return true;
+    }
+
+    private void SightRuleNow(WorldSight ws, (int X, int Y, int Z) eye, DreamObjectGrid? eyeShip, int hostZ, int minX, int minY) {
+        if (SeesThrough(eyeShip)) {
             foreach (var tile in ws.Tiles) {
                 if (tile != null)
                     tile.Visibility = ViewAlgorithm.VisibilityFlags.LineOfSight | ViewAlgorithm.VisibilityFlags.Normal;
