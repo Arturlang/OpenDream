@@ -30,6 +30,8 @@ public sealed class DriftBody(DreamObjectMovable movable) {
     public float ShiftSpeed;
     /// <summary>The frame's velocity during the glide (a step off a moving ship's deck)</summary>
     public Vector2 ShiftCarry;
+    /// <summary>A stopped body was stepped: it ends this tick unless a drift is given</summary>
+    public bool EndNow;
     /// <summary>Stopped while on a step's glide: it halts at the glide's end</summary>
     public bool HaltAfterGlide;
     /// <summary>Made this tick from a step's glide: the glide's place is drawn this tick, it moves from the next</summary>
@@ -95,7 +97,7 @@ public sealed partial class DreamMapManager {
         if (body.Vel != velocity)
             body.Open = body.Tile;
         body.Vel = velocity;
-        body.Stopping = body.Halted = body.HaltAfterGlide = false;
+        body.Stopping = body.Halted = body.HaltAfterGlide = body.EndNow = false;
         return true;
     }
 
@@ -269,6 +271,10 @@ public sealed partial class DreamMapManager {
         // Moved by other code: on from its new loc's centre
         if (turf.X != body.Tile.X || turf.Y != body.Tile.Y || turf.Z != body.Z)
             Anchor(body, turf);
+        if (body.EndNow) {
+            body.Pos = new Vector2(turf.X, turf.Y);
+            return false;
+        }
 
         var centre = new Vector2(turf.X, turf.Y);
         Vector2 motion;
@@ -551,10 +557,13 @@ public sealed partial class DreamMapManager {
         if (turf.Z == body.Z && tiles == 1) {
             Vector2 shift;
             if (body.Halted || body.Stopping) {
+                // A step of a stopped body ends it at once: the client glides that step as any walk step. A drift
+                // given in the same tick (a push off) keeps it and glides the step first.
                 shift = new Vector2(turf.X, turf.Y) - body.Pos;
                 body.Halted = body.Stopping = false;
                 body.Vel = Vector2.Zero;
                 body.HaltAfterGlide = true;
+                body.EndNow = true;
             } else {
                 // The tile's offset, and what is left of an earlier glide
                 shift = body.ShiftLeft + d;
@@ -667,6 +676,8 @@ public sealed partial class DreamMapManager {
         }
 
         Sync(body);
+        if (body.EndNow)
+            return false;
         velocity = body.Stopping || body.Halted ? Vector2.Zero : body.Vel;
         offset = turf.X == body.Tile.X && turf.Y == body.Tile.Y && turf.Z == body.Z ? body.Pos - new Vector2(turf.X, turf.Y) : Vector2.Zero;
         return true;
