@@ -127,4 +127,30 @@ public sealed class TgLightFieldTests {
         Assert.That(f.Pixel(5, 5, 0, 0).R, Is.EqualTo(Corner(f, f.R, 4.5f, 4.5f)));
         Assert.That(f.Pixel(6, 5, 0, 31).G, Is.EqualTo(Corner(f, f.G, 5.5f, 5.5f)));
     }
+
+    // Two levels of 12x12 floor; level 2 is over level 1 and its turf (6, 5) is open
+    private static byte Floor(int x, int y, int z) => x < 0 || y < 0 || x > 11 || y > 11 || z < 1 || z > 2 ? (byte)0 : (byte)1;
+    private static bool Hole(int x, int y, int z) => z == 2 && x == 6 && y == 5;
+    private static bool Linked(int z) => z == 2;
+
+    [Test]
+    public void LightGoesDownThroughOpenTurf() {
+        var f = new TgLightField();
+        f.Reset(0, 0, 12, 12);
+        f.AddSource(5, 5, 3, 1, 1, 1, 1, (x, y) => Floor(x, y, 2), dz: -1,
+            reach: (x, y) => TgLightField.Reaches(x, y, 2, 1, Floor, Hole, Linked));
+        f.Finish();
+        // Under the hole: dx 0.5, dy -0.5, dz -1: 1 - sqrt(0.25 + 0.25 + 1 + 1) / 3 = 0.47295 -> 30/64
+        Assert.That(Corner(f, f.R, 5.5f, 4.5f), Is.EqualTo(30f / 64));
+        // Turf (5, 5) above is not open: its own corners on level 1 stay dark
+        Assert.That(Corner(f, f.R, 4.5f, 4.5f), Is.EqualTo(0f));
+    }
+
+    [Test]
+    public void LightGoesUpOntoOpenTurf() {
+        Assert.That(TgLightField.Reaches(6, 5, 1, 2, Floor, Hole, Linked), Is.True);
+        Assert.That(TgLightField.Reaches(5, 5, 1, 2, Floor, Hole, Linked), Is.False);
+        // No link: nothing passes
+        Assert.That(TgLightField.Reaches(6, 5, 2, 1, Floor, Hole, z => false), Is.False);
+    }
 }

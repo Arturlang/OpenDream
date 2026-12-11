@@ -37,7 +37,11 @@
 	view = "15x15"
 	maxx = 15
 	maxy = 15
+#ifdef ZLEVEL
+	maxz = 2
+#else
 	maxz = 1
+#endif
 	turf = /turf/floor
 	area = /area/dark
 	mob = /mob/viewer
@@ -271,6 +275,17 @@ var/turf/blue_turf
 	lamps += new_lamp(4, 12, 2, 0.8, "#80FF80")
 	new /obj/glow(locate(2, 14, 1))
 	blue_turf = locate(10, 4, 1)
+#ifdef ZLEVEL
+	// Level 2 over level 1: a lamp there by three open turfs; its light goes down onto level 1 under them (tg's
+	// multiz light)
+	for(var/turf/T in block(locate(1, 1, 2), locate(15, 15, 2)))
+		new /turf/floor(T)
+	upper_lamp = new(locate(9, 6, 2))
+	upper_lamp.range = 4
+	upper_lamp.power = 1.2
+	upper_lamp.lcolor = "#FFFFFF"
+	holes = list(locate(9, 7, 2), locate(10, 6, 2), locate(8, 5, 2))
+#endif
 	// As tg: no lighting objects in an area without static lighting (the base lit corner): the blue light does not
 	// reach into it, the backdrop and the base lighting show there
 #ifdef ENGINE_SOURCES
@@ -285,6 +300,12 @@ var/turf/blue_turf
 	for(var/obj/lamp/L in lamps)
 		od_set_light(L, L.range, L.power, L.lcolor)
 	od_set_light(blue_turf, 3, 1, "#4060FF")
+#ifdef ZLEVEL
+	od_light_zlink(2, 1)
+	for(var/turf/T in holes)
+		od_light_zopen(T)
+	od_set_light(upper_lamp, upper_lamp.range, upper_lamp.power, upper_lamp.lcolor)
+#endif
 #endif
 #ifdef DM_OBJECTS
 	for(var/turf/T in world)
@@ -336,12 +357,46 @@ var/list/corner_lum
 			lum[2] += f * rgb[2] / 255
 			lum[3] += f * rgb[3] / 255
 
+var/obj/lamp/upper_lamp
+var/list/holes = list()
+
+// tg's impacted_corners, multi-z part: a seen clear turf of level 2 that is open passes the light to the clear turf
+// under it; the corner's falloff counts the level between (dz -1)
+/proc/add_source_down(turf/S, range, power, lcolor)
+	var/list/rgb = rgb2num(lcolor)
+	var/list/seen = list()
+	for(var/turf/T in view(ceil(range), S))
+		if(T.opacity || T.z != S.z || !(T in holes))
+			continue
+		var/turf/B = locate(T.x, T.y, T.z - 1)
+		if(!B || B.opacity)
+			continue
+		for(var/c in 0 to 3)
+			var/cx = B.x + (c & 1)
+			var/cy = B.y + (c >> 1)
+			var/key = "[cx],[cy]"
+			if(seen[key])
+				continue
+			seen[key] = 1
+			var/dx = cx - 0.5 - S.x
+			var/dy = cy - 0.5 - S.y
+			var/f = (1 - CLAMP01(sqrt(dx * dx + dy * dy + 1 + 1) / max(1, range))) * power
+			var/list/lum = corner_lum[key]
+			if(!lum)
+				lum = list(0, 0, 0)
+				corner_lum[key] = lum
+			lum[1] += f * rgb[1] / 255
+			lum[2] += f * rgb[2] / 255
+			lum[3] += f * rgb[3] / 255
+
 /proc/relight()
 	corner_lum = list()
 	for(var/obj/lamp/L in lamps)
 		if(L.loc)
 			add_source(L.loc, L.range, L.power, L.lcolor)
 	add_source(blue_turf, 3, 1, "#4060FF")
+	if(upper_lamp)
+		add_source_down(upper_lamp.loc, upper_lamp.range, upper_lamp.power, upper_lamp.lcolor)
 	for(var/atom/movable/lighting_object/O in world)
 		var/turf/T = O.loc
 		var/list/sw = corner(T.x, T.y)

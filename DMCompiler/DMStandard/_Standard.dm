@@ -248,6 +248,12 @@ proc/od_light_hide(Icon)
 // od_light_force(On = 1): every player sees the engine's light, whatever their menu choice (a game whose round has
 // only the engine's light). od_light_force(0): each player picks again.
 proc/od_light_force(On = 1)
+// Multi-z (tg's multiz light): od_light_zlink(Z, Down = 1): level Z has level Z - 1 below it. od_light_zopen(Turf,
+// Open = 1): Turf is open to the level below (tg's transparent turf). A source's light goes down through open turfs onto
+// the clear turfs under them, and up onto open clear turfs above, with the levels between counted in the falloff
+// (sqrt(dx^2 + dy^2 + dz^2 + height)); in od_lumcount and in what clients draw.
+proc/od_light_zlink(Z, Down = 1)
+proc/od_light_zopen(turf/Turf, Open = 1)
 proc/get_step_towards_world(atom/Ref, atom/Trg)
 	return get_step_world(Ref, get_dir(Ref, Trg))
 

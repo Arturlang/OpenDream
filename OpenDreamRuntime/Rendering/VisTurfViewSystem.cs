@@ -1,6 +1,8 @@
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
 using Robust.Server.GameObjects;
+using OpenDreamShared;
+using Robust.Shared.Configuration;
 using Robust.Shared.Enums;
 using Robust.Shared.Map;
 using Robust.Shared.Player;
@@ -17,6 +19,9 @@ public sealed class VisTurfViewSystem : EntitySystem {
     [Dependency] private readonly ViewSubscriberSystem _viewSubscriber = default!;
     [Dependency] private readonly SharedTransformSystem _transform = default!;
     [Dependency] private readonly Map.IDreamMapManager _mapManager = default!;
+    [Dependency] private readonly ServerEngineLightSystem _light = default!;
+    [Dependency] private readonly IConfigurationManager _cfg = default!;
+    [Dependency] private readonly INetConfigurationManager _netCfg = default!;
 
     private const int MaxDepth = 4;
 
@@ -94,10 +99,11 @@ public sealed class VisTurfViewSystem : EntitySystem {
                 DreamObjectTurf turf => (turf.X, turf.Y, turf.Z),
                 _ => (0, 0, 0)
             };
-            if (eyeZ > 0 && _links.Count > 0) {
+            if (eyeZ > 0 && _links.Count > 0)
                 CollectLevels(eyeZ, 0);
-                _wanted.Remove(eyeZ);
-            }
+            if (eyeZ > 0 && WantsLevelLight(session))
+                CollectLightLevels(eyeZ);
+            _wanted.Remove(eyeZ);
 
             if (!_viewPoints.TryGetValue(session, out var points)) {
                 if (_wanted.Count == 0)
@@ -221,6 +227,23 @@ public sealed class VisTurfViewSystem : EntitySystem {
             points[key] = point;
             _viewSubscriber.AddViewSubscriber(point, session);
         }
+    }
+
+    /// <summary>
+    /// PERF-11 multi-z light: a client that draws the engine's light (its choice, or od_light_force) gets the linked
+    /// levels above and below its eye too (od_light_zlink): their lights reach its level through open turfs
+    /// </summary>
+    private bool WantsLevelLight(ICommonSession session) {
+        if (!_light.HasLevelLinks)
+            return false;
+        return _cfg.GetCVar(OpenDreamCVars.EngineLightForced) || _netCfg.GetClientCVar(session.Channel, OpenDreamCVars.EngineLightClient);
+    }
+
+    private void CollectLightLevels(int eyeZ) {
+        for (var z = eyeZ + 1; z <= eyeZ + MaxDepth && _light.IsLinkedDown(z); z++)
+            _wanted.Add(z);
+        for (var z = eyeZ - 1; z >= eyeZ - MaxDepth && _light.IsLinkedDown(z + 1); z--)
+            _wanted.Add(z);
     }
 
     private void CollectLevels(int z, int depth) {

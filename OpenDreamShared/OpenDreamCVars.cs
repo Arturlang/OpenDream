@@ -122,7 +122,7 @@ public abstract class OpenDreamCVars {
     /// game names with od_light_hide (/tg/'s lighting objects and overlay light images) are not drawn.
     /// </summary>
     public static readonly CVarDef<bool> EngineLightClient =
-        CVarDef.Create("opendream.engine_lighting", false, CVar.CLIENTONLY | CVar.ARCHIVE);
+        CVarDef.Create("opendream.engine_lighting", false, CVar.CLIENT | CVar.ARCHIVE | CVar.REPLICATED);
 
     /// <summary>PERF-11: every client draws the engine's light, whatever its own choice (od_light_force; /tg/'s engine
     /// lighting only rounds)</summary>

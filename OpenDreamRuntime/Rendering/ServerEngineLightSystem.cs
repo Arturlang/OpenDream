@@ -170,6 +170,60 @@ public sealed class ServerEngineLightSystem : EntitySystem {
         Dirty(level, mask);
     }
 
+    /// <summary>od_light_zopen(): the turf is open to the level below (light passes, tg's transparent turf)</summary>
+    public void SetZOpen(DreamObjectTurf turf, bool open) {
+        var level = _mapManager.GetZLevelEntity(turf.Z);
+        var mask = EnsureComp<DreamLightMaskComponent>(level);
+        var width = _mapManager.Size.X;
+        var count = (width * _mapManager.Size.Y + 7) / 8;
+        mask.Width = width;
+        if (mask.OpenBits.Length != count)
+            mask.OpenBits = new byte[count];
+
+        var i = (turf.Y - 1) * width + (turf.X - 1);
+        if (i < 0 || (i >> 3) >= count)
+            return;
+        var bit = (byte)(1 << (i & 7));
+        if (((mask.OpenBits[i >> 3] & bit) != 0) == open)
+            return;
+        if (open)
+            mask.OpenBits[i >> 3] |= bit;
+        else
+            mask.OpenBits[i >> 3] &= (byte)~bit;
+        mask.OpenVersion++;
+        _lumCache.Clear();
+        Dirty(level, mask);
+    }
+
+    /// <summary>od_light_zlink(): level z has the level z - 1 below it for light (tg's multiz_levels)</summary>
+    public void SetZLink(int z, bool down) {
+        if (z < 1 || z > _mapManager.Levels)
+            return;
+        var level = _mapManager.GetZLevelEntity(z);
+        var mask = EnsureComp<DreamLightMaskComponent>(level);
+        if (mask.LinkedDown == down)
+            return;
+        mask.LinkedDown = down;
+        mask.OpenVersion++;
+        _linkedDown[z] = down;
+        HasLevelLinks = _linkedDown.ContainsValue(true);
+        _sourcesChanged = true;
+        Dirty(level, mask);
+    }
+
+    private readonly Dictionary<int, bool> _linkedDown = new();
+
+    /// <summary>Some level is linked to the one below it (clients then get the linked levels round their eye)</summary>
+    public bool HasLevelLinks { get; private set; }
+
+    public bool IsLinkedDown(int z) => z > 1 && _linkedDown.TryGetValue(z, out var down) && down;
+
+    private bool IsOpen(int x, int y, int z) {
+        if (z < 1 || z > _mapManager.Levels)
+            return false;
+        return TryComp<DreamLightMaskComponent>(_mapManager.GetZLevelEntity(z), out var mask) && mask.Open(x, y);
+    }
+
     /// <summary>od_light_plane() with Z: the plane the light of level z is drawn on (tg: offset planes per z)</summary>
     public void SetLevelPlane(int z, int plane) {
         if (z < 1 || z > _mapManager.Levels)
@@ -256,17 +310,12 @@ public sealed class ServerEngineLightSystem : EntitySystem {
         LumcountBuilds++;
         _field.Reset(turf.X, turf.Y, 1, 1);
         var z = turf.Z;
-        if (_chunks.TryGetValue((Chunk(turf.X), Chunk(turf.Y), z), out var list)) {
-            foreach (var s in list) {
-                var reach = DreamLightComponent.Reach(s.Spec.Range, s.Spec.Offset);
-                if (Math.Abs(s.X - turf.X) > reach + 1 || Math.Abs(s.Y - turf.Y) > reach + 1)
-                    continue;
-
-                var spec = s.Spec;
-                _field.AddSource(s.X, s.Y, spec.Range, spec.Power, spec.Color.R, spec.Color.G, spec.Color.B,
-                    (x, y) => TileAt(x, y, z), spec.Height, spec.Offset.X, spec.Offset.Y, spec.Angle, spec.DirAngle);
-            }
-        }
+        AddLevel(turf, z);
+        // Multi-z: sources of the levels above and below while they are linked (tg's multiz sheet)
+        for (var above = z + 1; above <= z + MaxLevels && IsLinkedDown(above); above++)
+            AddLevel(turf, above);
+        for (var below = z - 1; below >= z - MaxLevels && IsLinkedDown(below + 1); below--)
+            AddLevel(turf, below);
 
         var sum = 0f;
         for (var i = 0; i < 4; i++)
@@ -274,6 +323,29 @@ public sealed class ServerEngineLightSystem : EntitySystem {
         var lum = sum / 12f;
         _lumCache[key] = lum;
         return lum;
+    }
+
+    /// <summary>Levels up and down that light is followed through</summary>
+    private const int MaxLevels = 4;
+
+    /// <summary>The sources of level sourceZ near the turf into the field (on the turf's level)</summary>
+    private void AddLevel(DreamObjectTurf turf, int sourceZ) {
+        if (!_chunks.TryGetValue((Chunk(turf.X), Chunk(turf.Y), sourceZ), out var list))
+            return;
+
+        var targetZ = turf.Z;
+        TgLightField.ReachAt? reachAt = sourceZ == targetZ ? null
+            : (x, y) => TgLightField.Reaches(x, y, sourceZ, targetZ, TileAt, IsOpen, IsLinkedDown);
+        foreach (var s in list) {
+            var reach = DreamLightComponent.Reach(s.Spec.Range, s.Spec.Offset);
+            if (Math.Abs(s.X - turf.X) > reach + 1 || Math.Abs(s.Y - turf.Y) > reach + 1)
+                continue;
+
+            var spec = s.Spec;
+            _field.AddSource(s.X, s.Y, spec.Range, spec.Power, spec.Color.R, spec.Color.G, spec.Color.B,
+                (x, y) => TileAt(x, y, sourceZ), spec.Height, spec.Offset.X, spec.Offset.Y, spec.Angle, spec.DirAngle,
+                targetZ - sourceZ, reachAt);
+        }
     }
 
     private byte TileAt(int x, int y, int z) {

@@ -54,18 +54,21 @@ public sealed class TgLightField {
         }
     }
 
-    /// <summary>tg's falloff_at_coord with no angle: 1 - clamp01(sqrt(dx^2 + dy^2 + height) / max(1, range))</summary>
-    public static float Falloff(float dx, float dy, float range, float height = DefaultHeight) {
-        var d = MathF.Sqrt(dx * dx + dy * dy + height) / MathF.Max(1f, range);
+    /// <summary>A seen clear turf of the source's level at (x, y) passes the light to the level the field is on</summary>
+    public delegate bool ReachAt(int x, int y);
+
+    /// <summary>tg's falloff_at_coord with no angle: 1 - clamp01(sqrt(dx^2 + dy^2 + dz^2 + height) / max(1, range))</summary>
+    public static float Falloff(float dx, float dy, float range, float height = DefaultHeight, int dz = 0) {
+        var d = MathF.Sqrt(dx * dx + dy * dy + dz * dz + height) / MathF.Max(1f, range);
         return 1f - Math.Clamp(d, 0f, 1f);
     }
 
     /// <summary>
     /// tg's falloff_at_coord: with an angle under 360 the light is a fan of that angle about dirAngle (degrees, 0 north,
-    /// clockwise), fading to 0 over 30 degrees past its edge
+    /// clockwise), fading to 0 over 30 degrees past its edge. dz: the corner's level less the source's.
     /// </summary>
-    public static float Falloff(float dx, float dy, float range, float height, float angle, float dirAngle) {
-        var multiplier = Falloff(dx, dy, range, height);
+    public static float Falloff(float dx, float dy, float range, float height, float angle, float dirAngle, int dz = 0) {
+        var multiplier = Falloff(dx, dy, range, height, dz);
         if (angle >= 360 || angle <= 0)
             return multiplier;
 
@@ -91,9 +94,13 @@ public sealed class TgLightField {
     /// Adds one source on tile (x, y). Range and power as tg's light_range and light_power (a negative power takes
     /// light away); r, g, b as light_color / 255. offX / offY: the light's place from the turf's centre in tiles (tg's
     /// pixel offset / 32, the other sign of its offset_x); it widens the view by tg's visual_offset.
+    /// Multi-z (tg's multiz sheet): the field is on another level, dz from the source's (below: less than 0). tileAt is
+    /// the source's level; a seen clear turf there lights the corners of the turf at its x, y on the field's level when
+    /// reach says so (the turfs between are open: tg's impacted_corners).
     /// </summary>
     public void AddSource(int x, int y, float range, float power, float r, float g, float b, TileAt tileAt,
-        float height = DefaultHeight, float offX = 0, float offY = 0, float angle = 360, float dirAngle = 0) {
+        float height = DefaultHeight, float offX = 0, float offY = 0, float angle = 360, float dirAngle = 0,
+        int dz = 0, ReachAt? reach = null) {
         if (range <= 0 || power == 0)
             return;
 
@@ -141,6 +148,9 @@ public sealed class TgLightField {
                 if (_view[i, j] is not { IsVisible: true, Opaque: false })
                     continue;
 
+                if (reach != null && !reach(x - n + i, y - n + j))
+                    continue;
+
                 var tx = x - n + i - MinX;
                 var ty = y - n + j - MinY;
                 for (var c = 0; c < 4; c++) {
@@ -155,13 +165,45 @@ public sealed class TgLightField {
 
                     _stamp[index] = _stampValue;
                     // The corner is half a tile from the turf's centre
-                    var f = Falloff(MinX + ci - 0.5f - x - offX, MinY + cj - 0.5f - y - offY, range, height, angle, dirAngle) * power;
+                    var f = Falloff(MinX + ci - 0.5f - x - offX, MinY + cj - 0.5f - y - offY, range, height, angle, dirAngle, dz) * power;
                     R[index] += f * r;
                     G[index] += f * g;
                     B[index] += f * b;
                 }
             }
         }
+    }
+
+    /// <summary>0 no turf, 1 clear, 2 opaque at (x, y) of level z</summary>
+    public delegate byte LevelTileAt(int x, int y, int z);
+
+    /// <summary>The turf at (x, y) of level z is open to the level below (tg's istransparentturf)</summary>
+    public delegate bool OpenAt(int x, int y, int z);
+
+    /// <summary>Level z has a level below it (tg's multiz_levels[z][Z_LEVEL_DOWN])</summary>
+    public delegate bool LinkedDown(int z);
+
+    /// <summary>
+    /// tg's impacted_corners, multi-z part: a seen clear turf at (x, y) of level sourceZ lights the turf at (x, y) of
+    /// level targetZ. Down: each turf from the source's down to the one above the target is open, the one under it is
+    /// clear. Up: each turf above the source up to the target is open and clear.
+    /// </summary>
+    public static bool Reaches(int x, int y, int sourceZ, int targetZ, LevelTileAt tileAt, OpenAt openAt, LinkedDown linkedDown) {
+        if (targetZ < sourceZ) {
+            for (var z = sourceZ; z > targetZ; z--) {
+                if (!linkedDown(z) || !openAt(x, y, z) || tileAt(x, y, z - 1) != 1)
+                    return false;
+            }
+
+            return true;
+        }
+
+        for (var z = sourceZ + 1; z <= targetZ; z++) {
+            if (!linkedDown(z) || !openAt(x, y, z) || tileAt(x, y, z) != 1)
+                return false;
+        }
+
+        return true;
     }
 
     /// <summary>tg's lighting_corner update_objects: over 1 scales the corner down, then round(x, 1/64)</summary>
