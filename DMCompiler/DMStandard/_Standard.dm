@@ -224,6 +224,9 @@ proc/od_step_dir(atom/Ref, Dir)
 // A light on a movable moves with it. od_light_plane(null) turns the drawing off.
 proc/od_set_light(atom/Atom, Range, Power, Color, Height = 1)
 proc/od_light_plane(Plane, Layer)
+// od_lumcount(Atom): the light level of Atom's turf from those sources, as /tg/'s get_static_lumcount(0, 1) before its
+// clamp (r + g + b of the 4 corners / 12). Moved sources count from the next tick, as tg's SSlighting.
+proc/od_lumcount(atom/Atom)
 proc/get_step_towards_world(atom/Ref, atom/Trg)
 	return get_step_world(Ref, get_dir(Ref, Trg))
 

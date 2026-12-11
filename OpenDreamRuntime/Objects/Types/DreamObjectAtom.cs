@@ -42,10 +42,8 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
         _visContents?.DecRef();
         _filters?.DecRef();
         _visLocs?.DecRef();
-        if (EngineLight.IsValid()) {
-            EntityManager.QueueDeleteEntity(EngineLight);
-            EngineLight = EntityUid.Invalid;
-        }
+        if (EngineLight.IsValid())
+            EntityManager.System<Rendering.ServerEngineLightSystem>().Forget(this);
 
         base.HandleDeletion();
     }

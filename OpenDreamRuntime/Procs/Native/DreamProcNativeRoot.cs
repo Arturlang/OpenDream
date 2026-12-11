@@ -3109,6 +3109,22 @@ internal static class DreamProcNativeRoot {
         return DreamValue.Null;
     }
 
+    /// <summary>PERF-11: a turf's light level from the engine's sources, as /tg/'s get_static_lumcount(0, 1) before its
+    /// clamp: the sum of r + g + b of the 4 corners / 12. An atom on a turf gives its turf's; null when not on the map.</summary>
+    [DreamProc("od_lumcount")]
+    [DreamProcParameter("Atom", Type = DreamValueTypeFlag.DreamObject)]
+    public static DreamValue NativeProc_od_lumcount(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "Atom").TryGetValueAsDreamObject<DreamObjectAtom>(out var atom))
+            return DreamValue.Null;
+
+        for (var depth = 0; depth < 32 && atom is DreamObjectMovable movable; depth++)
+            atom = movable.Loc;
+        if (atom is not DreamObjectTurf turf)
+            return DreamValue.Null;
+
+        return new(IoCManager.Resolve<IEntityManager>().System<ServerEngineLightSystem>().Lumcount(turf));
+    }
+
     /// <summary>PERF-11: the plane and layer clients draw the engine's light on; a null Plane turns it off</summary>
     [DreamProc("od_light_plane")]
     [DreamProcParameter("Plane", Type = DreamValueTypeFlag.Float)]
