@@ -200,3 +200,16 @@ var/mob/watcher/watcher
 		if(M in view(src))
 			inview += M
 	world.log << "seen view=[names(view(src))] oview=[names(oview(src))] hearers=[names(hearers(src))] viewers=[names(viewers(src))] range=[names(range(src))] in=[names(inview)] at=[x],[y],[z]"
+
+// The cost of sight here: n calls of view() and of hearers(), ms a call (world.log "viewcost view=... hearers=...")
+/mob/verb/viewcost(n as num)
+	var/count = 0
+	var/start = world.timeofday
+	for(var/i in 1 to n)
+		count += length(view(src))
+	var/view_ms = (world.timeofday - start) * 100 / n
+	start = world.timeofday
+	for(var/i in 1 to n)
+		count += length(hearers(src))
+	var/hear_ms = (world.timeofday - start) * 100 / n
+	world.log << "viewcost view=[view_ms] hearers=[hear_ms] count=[count]"
