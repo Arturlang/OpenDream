@@ -30,6 +30,21 @@ internal partial class DreamViewOverlay {
         return past > 0.001f ? (int)MathF.Ceiling(past - 0.001f) : 0;
     }
 
+    /// <summary>
+    /// The view box less the part the default map grew for screen objects outside the view (RATWOOD-5 HUD frame at
+    /// "WEST-5"). No turfs are drawn there, as before TG-45; the glide pad is for the view's own edges.
+    /// </summary>
+    private Box2 EyeViewBox(Box2 viewBox, string? mapControlId) {
+        if (mapControlId != null || _cameraTurned)
+            return viewBox;
+
+        var bounds = _interfaceManager.DefaultMapBounds;
+        var view = _interfaceManager.View;
+        var box = new Box2(viewBox.Left - MathF.Min(bounds.Left, 0), viewBox.Bottom - MathF.Min(bounds.Bottom, 0),
+            viewBox.Right - MathF.Max(bounds.Right - view.Width, 0), viewBox.Top - MathF.Max(bounds.Top - view.Height, 0));
+        return box.Right > box.Left && box.Top > box.Bottom ? box : viewBox;
+    }
+
     /// <summary>How far a box reaches past tiles low .. low + size - 1 on one axis (a tile is drawn half a tile round
     /// its place)</summary>
     private static float EdgePast(int low, int size, float boxLow, float boxHigh) =>
