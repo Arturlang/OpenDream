@@ -41,6 +41,45 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         }
     }
 
+    /// <summary>animate() steps are running on this icon</summary>
+    public bool AnimatesValues => _appearanceAnimations is { Count: > 0 };
+
+    /// <summary>
+    /// Test probe "planereuse" (PERF-16 part 5): the running animate() steps: all loop, the vars they change (names),
+    /// the longest pass (s), and the largest change from the base look of pixel offsets (px), transform (px at the
+    /// icon's edge), alpha and colour (levels of 255)
+    /// </summary>
+    public (bool Looping, string Vars, double Period, float Pixel, float Transform, float Alpha, float Color) AnimationProbe() {
+        var looping = true;
+        var vars = AnimatedVars.None;
+        double period = 0;
+        float pixel = 0, transform = 0, alpha = 0, color = 0;
+        var look = _appearance;
+        if (_appearanceAnimations == null || look == null)
+            return (false, "", 0, 0, 0, 0, 0);
+
+        foreach (var animation in _appearanceAnimations) {
+            var sequence = animation.Sequence;
+            looping &= sequence.Loops != 0;
+            vars |= animation.Vars;
+            period = Math.Max(period, (sequence.End - sequence.Start).TotalSeconds);
+            var end = animation.EndAppearance;
+            var d1 = end.PixelOffset - look.PixelOffset;
+            var d2 = end.PixelOffset2 - look.PixelOffset2;
+            pixel = Math.Max(pixel, Math.Max(Math.Max(Math.Abs(d1.X), Math.Abs(d1.Y)), Math.Max(Math.Abs(d2.X), Math.Abs(d2.Y))));
+            alpha = Math.Max(alpha, Math.Abs(end.Alpha - look.Alpha));
+            color = Math.Max(color, 255 * Math.Max(Math.Max(Math.Abs(end.Color.R - look.Color.R),
+                Math.Abs(end.Color.G - look.Color.G)), Math.Abs(end.Color.B - look.Color.B)));
+            var edge = (DMI?.IconSize.X ?? 32) / 2f;
+            for (var i = 0; i < 6; i++) {
+                var diff = Math.Abs(end.Transform[i] - look.Transform[i]);
+                transform = Math.Max(transform, i is 2 or 5 ? diff : diff * edge);
+            }
+        }
+
+        return (looping, vars.ToString(), period, pixel, transform, alpha, color);
+    }
+
     [ViewVariables]
     public ImmutableAppearance? Appearance {
         get => _visSource != null && _appearance != null ? VisSourceLook() : CalculateAnimatedAppearance();

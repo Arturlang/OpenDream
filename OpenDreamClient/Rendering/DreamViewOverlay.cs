@@ -2211,9 +2211,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 foreach (int planeIndex in planes.Keys.Order()) {
                     var plane = planes[planeIndex];
 
+                    var drawStart = PlaneReuseWanted ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                     plane.Draw(this, handle, worldAABB);
                     if (PlaneStatsWanted && drawMouseMap)
                         NotePlaneStats(planeIndex, plane);
+                    if (PlaneReuseWanted && drawMouseMap)
+                        NotePlaneReuse(planeIndex, plane, System.Diagnostics.Stopwatch.GetTimestamp() - drawStart, 0);
                     if (plane.SkippedEmpty)
                         continue;
 
