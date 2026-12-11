@@ -23,6 +23,8 @@ public sealed class DriftBody(DreamObjectMovable movable) {
     public bool Halted;
     /// <summary>Tiles a second of the step's glide it started in: on at that speed to its loc's centre, then the drift</summary>
     public float CatchUp;
+    /// <summary>The velocity of the ship it stepped off (world frame of its level): added to each velocity given</summary>
+    public Vector2 Carry;
     /// <summary>A step by other code while drifting: the way still to glide (tiles), at ShiftSpeed, on top of the drift</summary>
     public Vector2 ShiftLeft;
     public float ShiftSpeed;
@@ -73,7 +75,10 @@ public sealed partial class DreamMapManager {
                 return true;
 
             body = NewBody(movable, turf);
-            FromGlide(body, turf, velocity);
+            // Just off a moving ship: it keeps the hull's velocity there (it floats beside the ship, not carried)
+            if (DriftClock - movable.MoveTick <= 1)
+                body.Carry = movable.CarryVelocity;
+            FromGlide(body, turf, velocity + body.Carry);
         } else {
             Sync(body);
         }
@@ -83,7 +88,8 @@ public sealed partial class DreamMapManager {
             return true;
         }
 
-        // A new way: tiles let in on the old way are asked again
+        // A new way: tiles let in on the old way are asked again. The ship's velocity it left with stays.
+        velocity += body.Carry;
         if (body.Vel != velocity)
             body.Open = body.Tile;
         body.Vel = velocity;
@@ -437,30 +443,40 @@ public sealed partial class DreamMapManager {
         DriftEntities.Dirty(body.Movable.Entity, component);
     }
 
-    /// <summary>
-    /// Moved by other code. A step to a tile beside: the step's glide is added to the drift (no jump; the client draws
-    /// a step from the drawn place so). Farther, or to another level: on from the new loc's centre.
-    /// </summary>
     /// <summary>A move by other code since the last tick is taken in now</summary>
     private static void Sync(DriftBody body) {
         if (body.Movable.Loc is DreamObjectTurf turf && (turf.X != body.Tile.X || turf.Y != body.Tile.Y || turf.Z != body.Z))
             Anchor(body, turf);
     }
 
+    /// <summary>
+    /// Moved by other code. A step to a tile beside glides from the place now, in a step's time at glide_size, in place
+    /// of the drift (no jump); a halted or stopping body glides to the new tile's centre (onto the grid) and halts
+    /// there. Farther, or to another level: on from the new loc's centre.
+    /// </summary>
     private static void Anchor(DriftBody body, DreamObjectTurf turf) {
         var d = new Vector2(turf.X - body.Tile.X, turf.Y - body.Tile.Y);
         var tiles = Math.Max(Math.Abs(d.X), Math.Abs(d.Y));
-        if (turf.Z == body.Z && tiles == 1 && !body.Halted && !body.Stopping) {
-            // From the place now; the tile's offset (and what is left of an earlier glide) to come at glide_size
-            var shift = body.ShiftLeft + d;
-            if (body.CatchUp > 0)
-                shift += new Vector2(body.Tile.X, body.Tile.Y) - body.Pos;
+        if (turf.Z == body.Z && tiles == 1) {
+            Vector2 shift;
+            if (body.Halted || body.Stopping) {
+                shift = new Vector2(turf.X, turf.Y) - body.Pos;
+                body.Halted = body.Stopping = false;
+                body.Vel = Vector2.Zero;
+                body.HaltAfterGlide = true;
+            } else {
+                // The tile's offset, and what is left of an earlier glide
+                shift = body.ShiftLeft + d;
+                if (body.CatchUp > 0)
+                    shift += new Vector2(body.Tile.X, body.Tile.Y) - body.Pos;
+            }
+
             body.ShiftLeft = shift;
             var glide = body.Movable.GetVariable("glide_size").TryGetValueAsFloat(out var g) && g > 0 ? g : 4f;
-            var axis = MathF.Max(MathF.Abs(shift.X), MathF.Abs(shift.Y));
-            body.ShiftSpeed = axis > DriftEpsilon ? glide / 32f * TickRate * shift.Length() / axis : 1f;
+            body.ShiftSpeed = MathF.Max(glide / 32f * TickRate * shift.Length(), 0.1f);
+            if (shift.LengthSquared() < DriftEpsilon * DriftEpsilon)
+                body.ShiftLeft = Vector2.Zero;
         } else {
-            // A stop on its way ends here (the step took it off its way)
             body.Pos = new Vector2(turf.X, turf.Y);
             body.ShiftLeft = Vector2.Zero;
             if (body.Stopping) {

@@ -56,6 +56,10 @@ public sealed partial class DreamMapManager {
         return grid.State.Velocity + new Vector2(-w * r.Y, w * r.X);
     }
 
+    /// <summary>PHYS-2: a move from a moving ship's level to its host turf: the hull's velocity there, else zero</summary>
+    public Vector2 HullVelocityOff(int fromZ, DreamObjectTurf to) =>
+        MovingGridOfShipZ(fromZ) is { } ship && ship.HostZ == to.Z ? HullVelocity(ship, new Vector2(to.X, to.Y)) : Vector2.Zero;
+
     private static Vector2i Round(Vector2 p) => new(RoundTile(p.X), RoundTile(p.Y));
 
     /// <summary>The hull turf of a moving ship (not except) over host point h of level hostZ, or null</summary>
