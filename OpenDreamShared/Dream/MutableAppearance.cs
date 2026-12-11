@@ -414,7 +414,9 @@ public enum AppearanceFlags {
     TileBound = 256,
     PixelScale = 512,
     PassMouse = 1024,
-    TileMover = 2048
+    TileMover = 2048,
+    /// <summary>OpenDream only (OD_MAP_TURN): a screen object turns as the world map turns on the screen (SHUTTLE-11)</summary>
+    OdMapTurn = 1 << 15
 }
 
 [Flags]

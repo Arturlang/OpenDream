@@ -41,6 +41,8 @@ internal static class TestProbeHook {
     public static int FramesNoScreen;
     /// <summary>Why the last such frame drew no screen object</summary>
     public static string? LastNoScreen;
+    /// <summary>SHUTTLE-11: the last turn (degrees) given to OD_MAP_TURN screen objects</summary>
+    public static float LastMapTurn;
     /// <summary>render_source reads before their render target was drawn in that frame</summary>
     public static int EarlySourceReads;
     /// <summary>Of those, reads whose texture last held another render target or nothing</summary>
@@ -734,7 +736,7 @@ internal static class TestProbeHook {
                             ["resource_callbacks"] = IoCManager.Resolve<OpenDreamClient.Resources.IDreamResourceManager>().CountUpdateCallbacks(),
                             ["view_overlays"] = CountViewOverlays(),
                             ["frames_waiting_appearance"] = FramesWaitingAppearance,
-                            ["frames_no_screen"] = FramesNoScreen, ["last_no_screen"] = LastNoScreen,
+                            ["frames_no_screen"] = FramesNoScreen, ["last_no_screen"] = LastNoScreen, ["last_map_turn"] = LastMapTurn,
                             ["early_source_reads"] = EarlySourceReads, ["foreign_source_reads"] = ForeignSourceReads,
                             ["frames_foreign_source"] = FramesForeignSource, ["last_foreign_source"] = LastForeignSource,
                         };
