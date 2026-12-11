@@ -30,6 +30,17 @@
 		return 0
 	return ..()
 
+/obj/body/var/ends = 0
+/obj/body/var/stop_in_blocked = 0
+
+/obj/body/od_drift_ended()
+	ends++
+
+/obj/body/od_drift_blocked(turf/T, Dir)
+	. = ..()
+	if(. && stop_in_blocked)
+		od_drift_stop(src)
+
 /world/turf = /turf/space
 
 /proc/r2(v)
@@ -145,3 +156,35 @@
 	F.loc = box
 	sleep(world.tick_lag * 2)
 	regress_log("contained", "[isnull(od_drift_info(F))] [od_drift(F, 1, 0)]")
+	regress_log("ended hook", "stop [A.ends] wall [C.ends] contained [F.ends]")
+
+	// A step by other code while drifting (glide_size 8: 5 t/s): no jump; the step glides on top of the drift
+	var/obj/body/S = new(locate(5, 38, 1))
+	S.glide_size = 8
+	od_drift(S, 2, 0)
+	sleep(world.tick_lag * 3)
+	step(S, NORTH)
+	regress_log("step in drift", place(S))
+	sleep(world.tick_lag * 2)
+	regress_log("step in drift, 2 ticks", place(S))
+	sleep(world.tick_lag * 4)
+	regress_log("step in drift, 6 ticks", place(S))
+	od_drift_stop(S)
+
+	// The same, stopped at once: it halts at the step's end (on its new tile), then the drift ends
+	var/obj/body/S2 = new(locate(10, 38, 1))
+	S2.glide_size = 8
+	od_drift(S2, 2, 0)
+	sleep(world.tick_lag * 3)
+	step(S2, NORTH)
+	od_drift_stop(S2)
+	sleep(world.tick_lag * 8)
+	regress_log("step then stop", "[place(S2)] ends [S2.ends]")
+
+	// A stop asked for in od_drift_blocked: it still goes on against the block
+	new /turf/wall(locate(14, 36, 1))
+	var/obj/body/K = new(locate(10, 36, 1))
+	K.stop_in_blocked = 1
+	od_drift(K, 4, 0)
+	sleep(world.tick_lag * 25)
+	regress_log("stop in blocked", "[place(K)] bumps [K.bumps] ends [K.ends]")

@@ -23,6 +23,11 @@ public sealed class DriftBody(DreamObjectMovable movable) {
     public bool Halted;
     /// <summary>Tiles a second of the step's glide it started in: on at that speed to its loc's centre, then the drift</summary>
     public float CatchUp;
+    /// <summary>A step by other code while drifting: the way still to glide (tiles), at ShiftSpeed, on top of the drift</summary>
+    public Vector2 ShiftLeft;
+    public float ShiftSpeed;
+    /// <summary>Stopped while on a step's glide: it halts at the glide's end</summary>
+    public bool HaltAfterGlide;
     /// <summary>Made this tick from a step's glide: the glide's place is drawn this tick, it moves from the next</summary>
     public bool Fresh;
     /// <summary>What the client has</summary>
@@ -69,6 +74,8 @@ public sealed partial class DreamMapManager {
 
             body = NewBody(movable, turf);
             FromGlide(body, turf, velocity);
+        } else {
+            Sync(body);
         }
 
         if (still) {
@@ -80,7 +87,7 @@ public sealed partial class DreamMapManager {
         if (body.Vel != velocity)
             body.Open = body.Tile;
         body.Vel = velocity;
-        body.Stopping = body.Halted = false;
+        body.Stopping = body.Halted = body.HaltAfterGlide = false;
         return true;
     }
 
@@ -109,8 +116,18 @@ public sealed partial class DreamMapManager {
 
     /// <summary>The body halts where it is (it rests there); blocked bodies go on to their loc's centre first</summary>
     public void StopDrift(DreamObjectMovable movable) {
-        if (movable.Drift is not { } body || body.Stopping || body.Halted)
+        if (movable.Drift is not { } body)
             return;
+        Sync(body);
+        if (body.Stopping || body.Halted)
+            return;
+
+        // On a step's glide: the glide ends first (as a step does), then it halts
+        if (body.CatchUp > 0 || body.ShiftLeft != Vector2.Zero) {
+            body.Vel = Vector2.Zero;
+            body.HaltAfterGlide = true;
+            return;
+        }
 
         body.Halted = true;
         body.Vel = Vector2.Zero;
@@ -252,12 +269,32 @@ public sealed partial class DreamMapManager {
             }
 
             body.Pos += body.Vel * time;
+            if (body.ShiftLeft != Vector2.Zero) {
+                // A step by other code: its glide on top of the drift, loc already the new tile
+                var left = body.ShiftLeft.Length();
+                var along = body.ShiftLeft / left;
+                var step = MathF.Min(left, body.ShiftSpeed * dt);
+                body.Pos += along * step;
+                body.ShiftLeft = left - step < DriftEpsilon ? Vector2.Zero : body.ShiftLeft - along * step;
+                if (body.ShiftLeft != Vector2.Zero) {
+                    motion = body.Vel + along * body.ShiftSpeed;
+                    SendDrift(body, motion, GoalOf(body, turf), body.Pos + motion * (body.ShiftLeft.Length() / body.ShiftSpeed));
+                    return true;
+                }
+            }
+
             // Still on the step's glide: behind its loc, as the glide is drawn
             if (body.CatchUp <= 0 && !Cross(body, ref turf))
                 return !movable.Deleted && movable.Drift == body;
             if (body.CatchUp > 0) {
                 SendDrift(body, motion, GoalOf(body, turf), centre);
                 return true;
+            }
+
+            if (body.HaltAfterGlide) {
+                body.HaltAfterGlide = false;
+                body.Halted = true;
+                motion = Vector2.Zero;
             }
         }
 
@@ -325,7 +362,10 @@ public sealed partial class DreamMapManager {
 
     /// <summary>Blocked ahead: on to the last free tile's centre (Open), then it rests there</summary>
     private void Block(DriftBody body) {
+        // A stop asked for in od_drift_blocked() too: against the block, not where it is
         body.Stopping = true;
+        body.Halted = body.HaltAfterGlide = false;
+        body.ShiftLeft = Vector2.Zero;
         body.StopSpeed = MathF.Max(body.Vel.Length(), SlideSpeed);
         body.StopAt = new Vector2(body.Open.X, body.Open.Y);
         body.Vel = Vector2.Zero;
@@ -391,8 +431,38 @@ public sealed partial class DreamMapManager {
         DriftEntities.Dirty(body.Movable.Entity, component);
     }
 
+    /// <summary>
+    /// Moved by other code. A step to a tile beside: the step's glide is added to the drift (no jump; the client draws
+    /// a step from the drawn place so). Farther, or to another level: on from the new loc's centre.
+    /// </summary>
+    /// <summary>A move by other code since the last tick is taken in now</summary>
+    private static void Sync(DriftBody body) {
+        if (body.Movable.Loc is DreamObjectTurf turf && (turf.X != body.Tile.X || turf.Y != body.Tile.Y || turf.Z != body.Z))
+            Anchor(body, turf);
+    }
+
     private static void Anchor(DriftBody body, DreamObjectTurf turf) {
-        body.Pos = new Vector2(turf.X, turf.Y);
+        var d = new Vector2(turf.X - body.Tile.X, turf.Y - body.Tile.Y);
+        var tiles = Math.Max(Math.Abs(d.X), Math.Abs(d.Y));
+        if (turf.Z == body.Z && tiles == 1 && !body.Halted && !body.Stopping) {
+            // From the place now; the tile's offset (and what is left of an earlier glide) to come at glide_size
+            var shift = body.ShiftLeft + d;
+            if (body.CatchUp > 0)
+                shift += new Vector2(body.Tile.X, body.Tile.Y) - body.Pos;
+            body.ShiftLeft = shift;
+            var glide = body.Movable.GetVariable("glide_size").TryGetValueAsFloat(out var g) && g > 0 ? g : 4f;
+            var axis = MathF.Max(MathF.Abs(shift.X), MathF.Abs(shift.Y));
+            body.ShiftSpeed = axis > DriftEpsilon ? glide / 32f * TickRate * shift.Length() / axis : 1f;
+        } else {
+            // A stop on its way ends here (the step took it off its way)
+            body.Pos = new Vector2(turf.X, turf.Y);
+            body.ShiftLeft = Vector2.Zero;
+            if (body.Stopping) {
+                body.Stopping = false;
+                body.Halted = true;
+            }
+        }
+
         body.Tile = body.Open = new Vector2i(turf.X, turf.Y);
         body.Z = turf.Z;
         body.CatchUp = 0;
@@ -417,6 +487,8 @@ public sealed partial class DreamMapManager {
         }
 
         movable.FollowTurf();
+        // The game's own drift state ends with it (a stop at a wall, a stop asked for, moved into a container)
+        movable.SpawnProc("od_drift_ended").Dispose();
     }
 
     /// <summary>
@@ -477,6 +549,7 @@ public sealed partial class DreamMapManager {
             return offset != Vector2.Zero; // At rest between tiles
         }
 
+        Sync(body);
         velocity = body.Stopping || body.Halted ? Vector2.Zero : body.Vel;
         offset = turf.X == body.Tile.X && turf.Y == body.Tile.Y && turf.Z == body.Z ? body.Pos - new Vector2(turf.X, turf.Y) : Vector2.Zero;
         return true;
