@@ -297,7 +297,7 @@ internal partial class DreamViewOverlay {
 
     /// <summary>
     /// The eye grid and the other grids of the map in the poses the server uses (DreamLevelComponent.Sight*; a level
-    /// that does not move: none). The SS14 vision mode: each tile of the eye's grid seen or not by RaySight. BYOND's
+    /// that does not move: none), or as drawn while a ship is drawn away from those. The SS14 vision mode: each tile of the eye's grid seen or not by RaySight. BYOND's
     /// mode: a tile BYOND's view algorithm saw (on this grid's walls) stays seen when a line reaches it past the other
     /// grids' walls. Tiles of other grids: ViewPointSeen asks the same RaySight.
     /// </summary>
@@ -313,6 +313,12 @@ internal partial class DreamViewOverlay {
         var width = tiles.GetLength(0);
         var height = tiles.GetLength(1);
         var origin = eyeTile.GridIndices - _tileInfoEyeIndex;
+        // A ship is drawn ahead of the server's last pose (20 Hz) as it moves: then the tiles are worked out with the
+        // grids where they are drawn, so the hidden tiles move with the hull each frame. At rest the server's poses, so
+        // the tiles are exactly the server's view().
+        var lag = ServerPoseLag(gridUid);
+        _rayDrawn = lag > DrawnPoseLag;
+        RaySightPoseLag = _rayDrawn ? 0 : lag;
         // The eye's grid: the opacity just worked out (turfs and opaque atoms on them)
         var eyeIndex = AddRayGrid(gridUid, (x, y) => {
             int i = x - origin.X, j = y - origin.Y;
@@ -369,11 +375,53 @@ internal partial class DreamViewOverlay {
         _raySightReady = true;
     }
 
+    // Tiles: past this the grids' drawn poses are used, not the server's
+    private const float DrawnPoseLag = 0.001f;
+    private bool _rayDrawn;
+
     private int AddRayGrid(EntityUid uid, RaySight.OpaqueAt opaque) {
+        if (_rayDrawn) {
+            // In the eye grid's frame, as drawn (the eye grid itself: none)
+            if (!_otherGridFrames.TryGetValue(uid, out var frame))
+                return _raySight.AddGrid(0, 0, 0, 0, 0, opaque);
+            var m = frame.ToView;
+            return _raySight.AddGrid(m.M31, m.M32, MathF.Atan2(m.M12, m.M11) * 180 / MathF.PI, 0, 0, opaque);
+        }
+
         if (!_levelSystem.IsHosted(uid))
             return _raySight.AddGrid(0, 0, 0, 0, 0, opaque);
         var (x, y, angle, px, py) = _levelSystem.GetSightPose(uid);
         return _raySight.AddGrid(x, y, angle, px, py, opaque);
+    }
+
+    /// <summary>The most a tile of another grid is away from where it is drawn, in the poses the last ray sight used
+    /// (test probe)</summary>
+    public static float RaySightPoseLag;
+
+    /// <summary>A grid's sight pose (the server's) as a matrix from its tiles to the map's</summary>
+    private Matrix3x2 SightPoseMatrix(EntityUid uid) {
+        if (!_levelSystem.IsHosted(uid))
+            return Matrix3x2.Identity;
+        var (x, y, angle, px, py) = _levelSystem.GetSightPose(uid);
+        var turn = Matrix3x2.CreateRotation(angle * MathF.PI / 180);
+        return Matrix3x2.CreateTranslation(-px, -py) * turn * Matrix3x2.CreateTranslation(x, y);
+    }
+
+    /// <summary>How far the other grids' tiles in the server's poses are from where they are drawn (their box corners)</summary>
+    private float ServerPoseLag(EntityUid eyeGrid) {
+        if (!Matrix3x2.Invert(SightPoseMatrix(eyeGrid), out var eyeFromMap))
+            return 0;
+        var lag = 0f;
+        foreach (var other in _otherGrids) {
+            var server = SightPoseMatrix(other.Owner) * eyeFromMap;
+            var drawn = _otherGridFrames[other.Owner].ToView;
+            var b = other.Comp.LocalAABB;
+            lag = MathF.Max(lag, MathF.Max(MathF.Max(Off(b.BottomLeft), Off(b.BottomRight)), MathF.Max(Off(b.TopLeft), Off(b.TopRight))));
+
+            float Off(Vector2 p) => (Vector2.Transform(p, server) - Vector2.Transform(p, drawn)).Length();
+        }
+
+        return lag;
     }
 
     /// <summary>The SS14 vision mode: tile pos of another grid is seen (RaySight of the last tile visibility)</summary>
