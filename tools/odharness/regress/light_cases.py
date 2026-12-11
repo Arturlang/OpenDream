@@ -431,6 +431,20 @@ def run_dynlight(case, golden, odh, Probe, ProbeError):
             for i in (0, len(frames) // 2, len(frames) - 1):
                 if frames:
                     Image.fromarray(frames[i].astype(np.uint8)).save(FILMS / f"dynlight_{mode}_glide_{i:02d}.png")
+            if mode == "engine":
+                # A wall row (19-21, 18), the light under its middle: the three faces lit, the side ones through the
+                # corners beside the middle wall
+                p.command("walls 1")
+                p.command("row")
+                img = after(p, "put 20 17", settled(p))
+                if img is not None:
+                    Image.fromarray(img.astype(np.uint8)).save(FILMS / "dynlight_engine_row.png")
+                    faces = [region(img, x, x, 18, 18) for x in (19, 20, 21)]
+                    line = "wall row faces (19, 20, 21): " + ", ".join(f"{v:.1f}" for v in faces)
+                    lines.append(line)
+                    print(f"  {case}: {line}")
+                    if min(faces) < 0.5 * faces[1]:
+                        fails.append(f"{case}: a wall face beside the one in front of the light is dark: {line}")
         except ProbeError as e:
             fails.append(f"{case}: {mode}: probe: {e}")
 

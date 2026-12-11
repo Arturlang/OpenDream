@@ -156,3 +156,8 @@ var/image/old_cone
 /mob/verb/power(p as num)
 	torch.power = p
 	relight()
+
+// A wall row at y 18, x 19 to 21 (the light below its middle lights the faces of all three: through the corners)
+/mob/verb/row()
+	for(var/x in 19 to 21)
+		new /turf/wall(locate(x, 18, 1))

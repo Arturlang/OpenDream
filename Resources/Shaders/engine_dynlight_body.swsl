@@ -69,7 +69,17 @@ bool blockedIn(highp float k, highp vec2 a, highp vec2 b) {
     for (int i = 0; i < 64; i++) {
         if (cell == last)
             return false;
-        if (tMax.x < tMax.y) {
+        if (abs(tMax.x - tMax.y) < 0.0001) {
+            // Through a corner: blocked only when the tiles on both sides of it are opaque
+            highp vec2 sideX = vec2(cell.x + stp.x, cell.y);
+            highp vec2 sideY = vec2(cell.x, cell.y + stp.y);
+            if (sideX == last || sideY == last)
+                return false;
+            if (opaqueTile(k, sideX) && opaqueTile(k, sideY))
+                return true;
+            cell += stp;
+            tMax += inv;
+        } else if (tMax.x < tMax.y) {
             cell.x += stp.x;
             tMax.x += inv.x;
         } else {
