@@ -354,6 +354,17 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.tick_log", string.Empty, CVar.SERVERONLY);
 
     /// <summary>
+    /// Server, NOT BYOND's behaviour (0 = off = BYOND): a percent of the tick period. When the procs of a tick
+    /// have run that long, the tick ends and the procs still waiting to run in it (spawn(0), sleep(0), background
+    /// yields) run first in the next tick. BYOND runs them all before the tick ends, so a game whose loop queues
+    /// itself with spawn(0) and never sleeps for a positive time holds one tick for ever (old games such as SS13
+    /// of 2003). With this set, such a game ticks and gets player input; world.time goes on while the loop runs.
+    /// Leave room for the map send and input: 70 is a good value.
+    /// </summary>
+    public static readonly CVarDef<int> TickCarryOver =
+        CVarDef.Create("opendream.tick_carry_over", 0, CVar.SERVERONLY);
+
+    /// <summary>
     /// Server: write every slow tick (engine server.slow_tick_ms) to a stall file of its own next to the server log
     /// (log.path, stalls_&lt;date&gt;-T&lt;time&gt;.txt): parts, GC, memory, players, the events before it, the sampled DM stacks.
     /// </summary>
