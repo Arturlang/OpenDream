@@ -1,8 +1,8 @@
 // PERF-11: one moving light (/tg/'s overlay lights), per pixel. The quad covers centre +- radius in view tiles. Profile
 // as tg's light_<n>.dmi: 1 - smoothstep(0.3, 1, r / radius); colour * alpha added (or taken away), alpha = profile.
 // beam: the light narrowed across dir; fan > 0: a cone of that half angle about dir, fading over 30 degrees past it.
-// walls: a ray from origin (the holder) to the pixel through each grid's opaque tiles (in that grid's own frame) stops
-// the light; the last half tile before the pixel does not count (a wall's face is lit).
+// walls: an opaque tile that the line from origin (the holder) to the pixel crosses stops the light, each grid's tiles
+// in its own frame; the holder's tile and the pixel's own tile do not count (a wall's face is lit).
 light_mode unshaded;
 
 uniform highp vec2 center;
@@ -31,33 +31,49 @@ uniform highp vec4 box1;
 uniform highp vec4 box2;
 uniform highp vec4 box3;
 
-// The texel of q (view tiles) in a grid's wall texture, or (-1, -1) off it
-highp vec2 occUV(highp vec4 lin, highp vec2 tr, highp vec4 box, highp vec2 q) {
-    highp vec2 g = vec2(lin.x * q.x + lin.z * q.y + tr.x, lin.y * q.x + lin.w * q.y + tr.y);
-    highp vec2 t = floor(g + 0.5) - box.xy;
-    if (t.x < 0.0 || t.y < 0.0 || t.x >= box.z || t.y >= box.w)
-        return vec2(-1.0, -1.0);
-    // The texture's rows are from the north; its v grows to the north (the image is upside down in GL)
-    return vec2((t.x + 0.5) / box.z, (t.y + 0.5) / box.w);
+// q in a grid's tiles, moved by half a tile: tile t covers [t, t + 1)
+highp vec2 gridAt(highp vec4 lin, highp vec2 tr, highp vec2 q) {
+    return vec2(lin.x * q.x + lin.z * q.y + tr.x, lin.y * q.x + lin.w * q.y + tr.y) + 0.5;
 }
 
-bool opaqueAt(highp vec2 q) {
-    highp vec2 uv;
-    if (occCount > 0.5) {
-        uv = occUV(lin0, tr0, box0, q);
-        if (uv.x >= 0.0 && texture(occ0, uv).r > 0.5) return true;
-    }
-    if (occCount > 1.5) {
-        uv = occUV(lin1, tr1, box1, q);
-        if (uv.x >= 0.0 && texture(occ1, uv).r > 0.5) return true;
-    }
-    if (occCount > 2.5) {
-        uv = occUV(lin2, tr2, box2, q);
-        if (uv.x >= 0.0 && texture(occ2, uv).r > 0.5) return true;
-    }
-    if (occCount > 3.5) {
-        uv = occUV(lin3, tr3, box3, q);
-        if (uv.x >= 0.0 && texture(occ3, uv).r > 0.5) return true;
+// Tile t of grid k is opaque. The texture's rows are from the north; its v grows to the north (the image is upside
+// down in GL).
+bool opaqueTile(highp float k, highp vec2 t) {
+    highp vec4 box = k < 0.5 ? box0 : (k < 1.5 ? box1 : (k < 2.5 ? box2 : box3));
+    highp vec2 c = t - box.xy;
+    if (c.x < 0.0 || c.y < 0.0 || c.x >= box.z || c.y >= box.w)
+        return false;
+    highp vec2 uv = vec2((c.x + 0.5) / box.z, (c.y + 0.5) / box.w);
+    if (k < 0.5) return texture(occ0, uv).r > 0.5;
+    if (k < 1.5) return texture(occ1, uv).r > 0.5;
+    if (k < 2.5) return texture(occ2, uv).r > 0.5;
+    return texture(occ3, uv).r > 0.5;
+}
+
+// Walks each tile the segment a -> b crosses in grid k (Amanatides-Woo), not the first and not the last (the light's
+// own tile and the pixel's own tile: a wall's face is lit). True at an opaque tile.
+bool blockedIn(highp float k, highp vec2 a, highp vec2 b) {
+    highp vec2 cell = floor(a);
+    highp vec2 last = floor(b);
+    highp vec2 d = b - a;
+    highp vec2 stp = vec2(d.x > 0.0 ? 1.0 : -1.0, d.y > 0.0 ? 1.0 : -1.0);
+    highp vec2 inv = vec2(abs(d.x) > 0.00001 ? 1.0 / abs(d.x) : 100000.0, abs(d.y) > 0.00001 ? 1.0 / abs(d.y) : 100000.0);
+    highp vec2 tMax = vec2((d.x > 0.0 ? cell.x + 1.0 - a.x : a.x - cell.x) * inv.x,
+        (d.y > 0.0 ? cell.y + 1.0 - a.y : a.y - cell.y) * inv.y);
+    for (int i = 0; i < 64; i++) {
+        if (cell == last)
+            return false;
+        if (tMax.x < tMax.y) {
+            cell.x += stp.x;
+            tMax.x += inv.x;
+        } else {
+            cell.y += stp.y;
+            tMax.y += inv.y;
+        }
+        if (cell == last)
+            return false;
+        if (opaqueTile(k, cell))
+            return true;
     }
     return false;
 }
@@ -84,20 +100,14 @@ void fragment() {
         discard;
 
     if (walls > 0.5) {
-        highp vec2 ray = p - origin;
-        highp float len = length(ray);
-        // Samples 6 a tile up to the pixel's own tile (a wall's own pixels are lit: its face)
-        highp vec2 own = floor(p + 0.5);
-        int n = int(min(ceil(len * 6.0), 96.0));
-        for (int i = 1; i < 96; i++) {
-            if (i >= n)
-                break;
-            highp vec2 q = origin + ray * (float(i) / float(n));
-            if (floor(q + 0.5) == own)
-                break;
-            if (opaqueAt(q))
-                discard;
-        }
+        if (occCount > 0.5 && blockedIn(0.0, gridAt(lin0, tr0, origin), gridAt(lin0, tr0, p)))
+            discard;
+        if (occCount > 1.5 && blockedIn(1.0, gridAt(lin1, tr1, origin), gridAt(lin1, tr1, p)))
+            discard;
+        if (occCount > 2.5 && blockedIn(2.0, gridAt(lin2, tr2, origin), gridAt(lin2, tr2, p)))
+            discard;
+        if (occCount > 3.5 && blockedIn(3.0, gridAt(lin3, tr3, origin), gridAt(lin3, tr3, p)))
+            discard;
     }
 
     COLOR = vec4(lightColor.rgb * prof * lightColor.a, prof);

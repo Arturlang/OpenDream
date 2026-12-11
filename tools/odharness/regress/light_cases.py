@@ -227,12 +227,42 @@ DYN_OUT = Path(__file__).resolve().parent.parent / "out" / "dynlight"
 FILMS = Path(r"E:\ToolData\AI-tools\opendream\enginelight\out")
 
 
+def shadow_edge_line(img, geometry):
+    """The carrier at 14,13 above the wall (x 15, y 8-12): east of x 15.5 the light must stop exactly at the line from
+    the carrier's centre through the wall's top right corner 15.5,12.5. Counts pixels lit where the exact rule says dark
+    or the other way, past 1 px from that line, within 3.4 tiles (bright enough to tell)."""
+    t, ox, oy = geometry(img)
+    h, w = img.shape[:2]
+    c = np.arange(w)
+    r = np.arange(h)
+    X = 9 - 0.5 + (c + 0.5 - ox) / t
+    Y = 21 + 0.5 - (r + 0.5 - oy) / t
+    X, Y = np.meshgrid(X, Y)
+    ex, ey = 14.0, 13.0
+    dx, dy = X - ex, Y - ey
+    area = (X > 15.5 + 1.5 / t) & (np.hypot(dx, dy) < 3.4)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        y_at_15_5 = ey + dy * (1.5 / dx)
+        y_at_14_5 = ey + dy * (0.5 / dx)
+    dark = (y_at_15_5 <= 12.5) & (y_at_14_5 >= 7.5)
+    # Distance from the edge line through (ex, ey) and (15.5, 12.5), in pixels
+    lx, ly = 1.5, -0.5
+    edge_px = np.abs(dx * ly - dy * lx) / np.hypot(lx, ly) * t
+    area &= edge_px > 1.0
+    lit = img.astype(np.float64).max(axis=2) > 10
+    wrong = area & (lit == dark)
+    return (f"shadow edges: off {int(wrong.sum())} of {int(area.sum())} px (lit where dark "
+            f"{int((wrong & dark).sum())}, dark where lit {int((wrong & ~dark).sum())}), farthest off the line "
+            f"{float(edge_px[wrong].max()) if wrong.any() else 0:.1f} px")
+
+
 def run_dynlight(case, golden, odh, Probe, ProbeError):
     """PERF-11 step B, scenes/dynlight: a moving light carried by a mob, the engine (per pixel, od_set_light Dynamic)
     against tg's way (-D OLD: an underlay image of tg's profile and alpha). The viewer stands east of a short wall and
     sees the tiles behind it.
     - walls 0 (passes walls, as tg): the engine frame matches tg's within 6 of 255, under 1% of pixels off by more than 3;
-    - walls 1: behind the wall (tiles 16-17, 9-11) the engine is dark (tg: lit through the wall);
+    - walls 1: behind the wall (tiles 16-17, 9-11) the engine is dark (tg: lit through the wall); the shadow's edge is
+      the exact line past the wall's corner (shadow_edge_line: no steps);
     - a step east above the wall, filmed: the light's centre moves on in every frame by at most 6 px (no step a tile);
     - beam (cast 3, facing east, then west): the bright side follows the dir."""
     DYN_OUT.mkdir(parents=True, exist_ok=True)
@@ -295,7 +325,9 @@ def run_dynlight(case, golden, odh, Probe, ProbeError):
             first = settled(p)
             if mode == "engine":
                 shots["engine_walls"] = first
-                shots["engine_plain"] = after(p, "walls 0", first)
+                shots["engine_edge"] = after(p, "put 14 13", first)
+                p.command("put 13 10")
+                shots["engine_plain"] = after(p, "walls 0", settled(p))
             else:
                 shots["old_plain"] = first
             # The beam above the wall, at 13,16
@@ -343,6 +375,12 @@ def run_dynlight(case, golden, odh, Probe, ProbeError):
         print(f"  {case}: {line}")
         if not (old_behind > 15 and new_behind < 2):
             fails.append(f"{case}: {line}")
+    if shots.get("engine_edge") is not None:
+        line = shadow_edge_line(shots["engine_edge"], geometry)
+        lines.append(line)
+        print(f"  {case}: {line}")
+        if not line.startswith("shadow edges: off 0 "):
+            fails.append(f"{case}: the wall's shadow is not where the exact line puts it: {line}")
     for mode in ("old", "engine"):
         e, w = shots.get(f"{mode}_beam_east"), shots.get(f"{mode}_beam_west")
         if e is None or w is None:
