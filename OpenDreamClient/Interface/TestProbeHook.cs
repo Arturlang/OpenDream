@@ -79,7 +79,7 @@ internal static partial class TestProbeHook {
 
         return false;
     }
-    private static bool _trackXY, _trackImg, _trackEye, _trackState6, _trackSight;
+    private static bool _trackXY, _trackImg, _trackEye, _trackState6, _trackSight, _sightFadeLast;
     private static readonly HashSet<string> _sightNow = new(), _sightLast = new();
     private static long _sightFrames;
     private static List<EntityUid>? _trackUids;
@@ -780,7 +780,7 @@ internal static partial class TestProbeHook {
                             ["light_build_ms"] = DreamViewOverlay.EngineLightBuildMs, ["light_check_ms"] = DreamViewOverlay.EngineLightCheckMs,
                             ["light_layers"] = DreamViewOverlay.EngineLightLayers,
                             ["light_dynamic"] = DreamViewOverlay.DynamicLightsDrawn, ["light_dynamic_walls"] = DreamViewOverlay.DynamicWallLayers,
-                            ["light_scans"] = DreamViewOverlay.LightScans, ["light_part_scans"] = DreamViewOverlay.LightPartScans, ["light_scan_diffs"] = DreamViewOverlay.LightScanDiffs, ["light_pixel_sources"] = DreamViewOverlay.LightPixelSources, ["ray_sight_grids"] = DreamViewOverlay.RaySightGrids, ["ray_pose_lag"] = DreamViewOverlay.RaySightPoseLag, ["byond_cells"] = DreamViewOverlay.ByondCellsLast, ["fov_drawn"] = DreamViewOverlay.FovDrawn, ["lights14"] = DreamViewOverlay.Lights14Drawn, ["light_source_builds"] = DreamViewOverlay.LightSourceBuilds,
+                            ["light_scans"] = DreamViewOverlay.LightScans, ["light_part_scans"] = DreamViewOverlay.LightPartScans, ["light_scan_diffs"] = DreamViewOverlay.LightScanDiffs, ["light_pixel_sources"] = DreamViewOverlay.LightPixelSources, ["ray_sight_grids"] = DreamViewOverlay.RaySightGrids, ["ray_pose_lag"] = DreamViewOverlay.RaySightPoseLag, ["byond_cells"] = DreamViewOverlay.ByondCellsLast, ["fade_tiles"] = DreamViewOverlay.FadeTilesDrawn, ["fov_drawn"] = DreamViewOverlay.FovDrawn, ["lights14"] = DreamViewOverlay.Lights14Drawn, ["light_source_builds"] = DreamViewOverlay.LightSourceBuilds,
                             ["light_seen_builds"] = DreamViewOverlay.LightSeenBuilds, ["light_seen_checks"] = DreamViewOverlay.LightSeenChecks,
                             ["light_seen_diffs"] = DreamViewOverlay.LightSeenDiffs, ["light_cross_builds"] = DreamViewOverlay.LightCrossBuilds,
                             ["light_other_lookups"] = DreamViewOverlay.LightOtherLookups, ["light_other_samples"] = DreamViewOverlay.LightOtherSamples,
@@ -1562,10 +1562,14 @@ internal static partial class TestProbeHook {
                         removed.Add(n);
                 }
 
-                if (added.Count > 0 || removed.Count > 0) {
+                // The tiles drawn eased this frame: "z:x_y=brightness" (DreamViewOverlay.TileFade)
+                var fades = sightView.ProbeFadeText();
+                if (added.Count > 0 || removed.Count > 0 || fades.Length > 0 || _sightFadeLast) {
                     _trackRows.Add(new List<object?> { Math.Round(_trackClock.Elapsed.TotalMilliseconds, 1), _sightFrames,
-                        string.Join(",", added), string.Join(",", removed) });
+                        string.Join(",", added), string.Join(",", removed), fades });
                 }
+
+                _sightFadeLast = fades.Length > 0;
 
                 _sightLast.Clear();
                 _sightLast.UnionWith(_sightNow);

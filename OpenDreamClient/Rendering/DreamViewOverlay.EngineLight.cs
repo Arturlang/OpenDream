@@ -1600,6 +1600,11 @@ internal sealed partial class DreamViewOverlay {
             return;
         }
 
+        if (sprite == _fadeSprite) {
+            DrawTileFade(handle, targetSize, positionOffset);
+            return;
+        }
+
         if (sprite == _fovSprite) {
             DrawFov(handle, targetSize, positionOffset);
             return;
