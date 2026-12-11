@@ -231,6 +231,10 @@ proc/od_light_plane(Plane, Layer, Invisibility = 0)
 // od_lumcount(Atom): the light level of Atom's turf from those sources, as /tg/'s get_static_lumcount(0, 1) before its
 // clamp (r + g + b of the 4 corners / 12). Moved sources count from the next tick, as tg's SSlighting.
 proc/od_lumcount(atom/Atom)
+// od_light_tile(Turf, Lit): the light is drawn on Turf or not. A level where it was never called has light on every
+// turf; after the first call only turfs set Lit have it (/tg/: the turfs that would have a lighting object), and the
+// plane keeps what the game draws on the others.
+proc/od_light_tile(turf/Turf, Lit = 1)
 proc/get_step_towards_world(atom/Ref, atom/Trg)
 	return get_step_world(Ref, get_dir(Ref, Trg))
 

@@ -4,9 +4,12 @@ enginelight: the scene twice, /tg/'s lighting plane filled by lighting objects (
     engine (-D ENGINE: od_set_light, od_light_plane). The same frame of each step must match by pixels: max channel
     difference and pixels off by more than 2 (of 255). Steps: plain; nv (night vision cutoff 10, colours 10,25,10);
     lampoff (the white lamp's light removed: a run-time change); lampon. Engine run: the probe's light_builds grows at
-    lampoff (the field is built again) and light_sources is 4 then 5.
+    lampoff (the field is built again) and light_sources is 4 then 5. The base lit corner has no lighting objects (as a
+    tg area without static lighting): the engine run marks the other turfs with od_light_tile (ENGINELIGHT_DEFINES=NOMASK
+    leaves that out: the blue light spills into the corner, max 18, 1722 px over 2).
 Numbers: out/enginelight/metrics.txt; frames out/enginelight/<mode>_<step>.png, diff_<step>.png.
 """
+import os
 import time
 from pathlib import Path
 
@@ -40,6 +43,10 @@ def settled(p, timeout=6.0):
 def run_mode(case, odh, Probe, ProbeError, engine, fails):
     p = Probe("odprobe", timeout=10)
     defines = ["-D", "ENGINE"] if engine else []
+    # ENGINELIGHT_DEFINES=NOMASK (comma list): extra defines of the engine run, to see a part fail by hand
+    for d in (os.environ.get("ENGINELIGHT_DEFINES", "").split(",") if engine else []):
+        if d:
+            defines += ["-D", d]
     odh("scene", "enginelight", 520, 540, "--od-only", "--wait", 0, *defines, "--cvar", p.cvar)
     shots, status = {}, []
     try:

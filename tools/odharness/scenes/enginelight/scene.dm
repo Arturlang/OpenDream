@@ -262,14 +262,22 @@ var/turf/blue_turf
 	lamps += new_lamp(4, 12, 2, 0.8, "#80FF80")
 	new /obj/glow(locate(2, 14, 1))
 	blue_turf = locate(10, 4, 1)
+	// As tg: no lighting objects in an area without static lighting (the base lit corner): the blue light does not
+	// reach into it, the backdrop and the base lighting show there
 #ifdef ENGINE
-	od_light_plane(LIGHTING_PLANE, 0.01)
+	od_light_plane(LIGHTING_PLANE, 0.01, 20)
+#ifndef NOMASK
+	for(var/turf/T in world)
+		if(!istype(T.loc, /area/full))
+			od_light_tile(T)
+#endif
 	for(var/obj/lamp/L in lamps)
 		od_set_light(L, L.range, L.power, L.lcolor)
 	od_set_light(blue_turf, 3, 1, "#4060FF")
 #else
 	for(var/turf/T in world)
-		new /atom/movable/lighting_object(T)
+		if(!istype(T.loc, /area/full))
+			new /atom/movable/lighting_object(T)
 	relight()
 #endif
 

@@ -100,6 +100,32 @@ public sealed class ServerEngineLightSystem : EntitySystem {
         _cfg.SetCVar(OpenDreamCVars.EngineLightOn, plane != null);
     }
 
+    /// <summary>od_light_tile(): the light is drawn on the turf or not. The first call on a level makes its mask (all off).</summary>
+    public void SetTileLit(DreamObjectTurf turf, bool lit) {
+        var level = _mapManager.GetZLevelEntity(turf.Z);
+        var mask = EnsureComp<DreamLightMaskComponent>(level);
+        var width = _mapManager.Size.X;
+        var count = (width * _mapManager.Size.Y + 7) / 8;
+        if (mask.Width != width || mask.Bits.Length != count) {
+            mask.Width = width;
+            mask.Bits = new byte[count];
+        }
+
+        var i = (turf.Y - 1) * width + (turf.X - 1);
+        if (i < 0 || (i >> 3) >= count)
+            return;
+        var bit = (byte)(1 << (i & 7));
+        var was = (mask.Bits[i >> 3] & bit) != 0;
+        if (was == lit)
+            return;
+        if (lit)
+            mask.Bits[i >> 3] |= bit;
+        else
+            mask.Bits[i >> 3] &= (byte)~bit;
+        mask.Version++;
+        Dirty(level, mask);
+    }
+
     /// <summary>Each tick: lights that follow their atom go where it is now</summary>
     public override void Update(float frameTime) {
         foreach (var (atom, source) in _sources) {
