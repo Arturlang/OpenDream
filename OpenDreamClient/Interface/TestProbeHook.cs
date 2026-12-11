@@ -79,7 +79,9 @@ internal static partial class TestProbeHook {
 
         return false;
     }
-    private static bool _trackXY, _trackImg, _trackEye, _trackState6;
+    private static bool _trackXY, _trackImg, _trackEye, _trackState6, _trackSight;
+    private static readonly HashSet<string> _sightNow = new(), _sightLast = new();
+    private static long _sightFrames;
     private static List<EntityUid>? _trackUids;
     private static readonly List<object?> _trackRows = new();
     private static readonly List<object?> _trackTimes = new();
@@ -1223,6 +1225,11 @@ internal static partial class TestProbeHook {
                         // mob end x, mob end y, glide size, last server tick, mob world x, mob world y, eye turn
                         // degrees] (mob: the attached entity; end: its glide end; x/y local to its grid)
                         _trackEye = parts.Length > 4 && parts[4] == "eye";
+                        // track - MS sight: the names of the drawn turfs; rows [ms, frame, added, removed] for frames
+                        // that changed (the first row: all), "frames": frames looked at
+                        _trackSight = parts.Length > 4 && parts[4] == "sight";
+                        _sightLast.Clear();
+                        _sightFrames = 0;
                         _trackUids = null;
                         _trackRows.Clear();
                         _trackTimes.Clear();
@@ -1532,6 +1539,39 @@ internal static partial class TestProbeHook {
 
     private static void TrackFrame(IResourceManager resources, ResPath root) {
         var entities = IoCManager.Resolve<IEntityManager>();
+        if (_trackSight) {
+            if (IoCManager.Resolve<IOverlayManager>().TryGetOverlay<DreamViewOverlay>(out var sightView)) {
+                sightView.ProbeDrawnTurfs(_sightNow);
+                var added = new List<string>();
+                var removed = new List<string>();
+                foreach (var n in _sightNow) {
+                    if (!_sightLast.Contains(n))
+                        added.Add(n);
+                }
+
+                foreach (var n in _sightLast) {
+                    if (!_sightNow.Contains(n))
+                        removed.Add(n);
+                }
+
+                if (added.Count > 0 || removed.Count > 0) {
+                    _trackRows.Add(new List<object?> { Math.Round(_trackClock.Elapsed.TotalMilliseconds, 1), _sightFrames,
+                        string.Join(",", added), string.Join(",", removed) });
+                }
+
+                _sightLast.Clear();
+                _sightLast.UnionWith(_sightNow);
+                _sightFrames++;
+            }
+
+            if (_trackClock.Elapsed.TotalMilliseconds < _trackMs)
+                return;
+            Write(resources, root, _pendingTrackId!, new() { ["rows"] = new List<object?>(_trackRows), ["frames"] = _sightFrames });
+            _trackRows.Clear();
+            _pendingTrackId = null;
+            return;
+        }
+
         if (_trackEye) {
             var timing = IoCManager.Resolve<Robust.Client.Timing.IClientGameTiming>();
             var eyePos = IoCManager.Resolve<IEyeManager>().CurrentEye.Position.Position;
