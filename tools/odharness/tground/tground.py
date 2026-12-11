@@ -1,7 +1,7 @@
 """tground: /tg/station round start on OpenDream with a player who readies through the lobby's Ready procs, then
 60 s of game time; checks that the master controller stays healthy. See README.md.
 
-    python -I tground.py [--game DIR] [--max-dilation PCT] [--timeout SECS] [--keep]
+    python -I tground.py [--game DIR] [--define NAME ...] [--max-dilation PCT] [--timeout SECS] [--keep]
 
 --game: a tg copy (default env TGROUND_GAME, else E:/GithubRepos/_agent-copies/tg-mcqueue). Never the user's own
 checkout. The copy is not written to but for data/ (tg's logs and saves) and the .dll copies in the work folder.
@@ -99,11 +99,13 @@ def main(a):
     make_work(game)
     rev = git_rev(game)
 
-    fresh, why, record = odh.od_fresh(WORK / DME, ["CBT"])
+    # --define NAME (again for more): more compile defines, e.g. OPENDREAM_ENGINE_LIGHTING
+    defines = ["CBT"] + [a[i + 1] for i, x in enumerate(a) if x == "--define"]
+    fresh, why, record = odh.od_fresh(WORK / DME, defines)
     if not fresh:
         print(f"compiling {DME} ({why})...", flush=True)
         t0 = time.time()
-        if odh.cmd_compile_od([str(WORK), DME, "-D", "CBT"]) or not (WORK / DME).with_suffix(".json").exists():
+        if odh.cmd_compile_od([str(WORK), DME, *sum((["-D", d] for d in defines), [])]) or not (WORK / DME).with_suffix(".json").exists():
             raise SystemExit("tground: FAIL OD compile failed")
         record()
         print(f"compiled in {time.time() - t0:.0f}s", flush=True)
