@@ -17,6 +17,11 @@ public sealed partial class DriftGlideSystem : EntitySystem {
         public Vector2 ToPos;
         /// <summary>The state's velocity and goal (the component has the newest once a state is in)</summary>
         public Vector2 Vel, Goal;
+        /// <summary>HasBend: at Bend the velocity becomes Then</summary>
+        public bool HasBend;
+        public Vector2 Bend, Then;
+        /// <summary>The place drawn last frame</summary>
+        public Vector2? Drawn;
         public double Tick;
         public TimeSpan Start;
         public Vector2 Gap;
@@ -53,6 +58,8 @@ public sealed partial class DriftGlideSystem : EntitySystem {
     private const float MaxGap = 2f;
     /// <summary>Ticks an ended drift's place is kept against put-backs of older states</summary>
     private const int TailTicks = 4;
+    /// <summary>A gap along the motion closes at this part of the speed</summary>
+    private const float GapCloseSpeed = 0.25f;
 
     private readonly List<Glide> _glides = new();
     /// <summary>Drawn places of atoms before the states applied since the last frame moved them</summary>
@@ -106,7 +113,7 @@ public sealed partial class DriftGlideSystem : EntitySystem {
         var glide = Find(uid);
         // The drawn place now: the old state's; for a new drift, the place drawn before this state moved the
         // transform (else the transform now)
-        var from = glide is { EndedAt: null } ? Current(glide)
+        var from = glide is { EndedAt: null } ? glide.Drawn ?? Current(glide)
             : _drawnBefore.TryGetValue(uid, out var before) ? before : xform.LocalPosition;
         if (glide == null) {
             // A walk glide still on: the drift starts where that glide is at the next frame (FrameUpdate)
@@ -128,6 +135,9 @@ public sealed partial class DriftGlideSystem : EntitySystem {
         glide.ToPos = drift.Place;
         glide.Vel = drift.Velocity;
         glide.Goal = drift.Goal;
+        glide.HasBend = drift.HasBend;
+        glide.Bend = drift.Bend;
+        glide.Then = drift.Then;
         glide.Tick = _gameTiming.LastRealTick.Value;
         glide.Start = _gameTiming.RealTime;
         glide.Gap = Vector2.Zero;
@@ -165,29 +175,83 @@ public sealed partial class DriftGlideSystem : EntitySystem {
     }
 
     private void Draw(Glide glide) {
+        Vector2 pos;
+        if (glide.EndedAt != null) {
+            pos = glide.ToPos;
+            glide.Drawn = null;
+        } else {
+            pos = Current(glide, out var along);
+            // Never back along the motion (a state a little behind the drawn place, the clock a little behind a
+            // state): it waits there till the state's place comes up to it
+            if (glide.Drawn is { } last && along != Vector2.Zero) {
+                var back = Vector2.Dot(pos - last, along);
+                if (back < 0)
+                    pos -= along * back;
+            }
+
+            glide.Drawn = pos;
+        }
+
         _ignoreMoveEvent = true;
-        _transformSystem.SetLocalPositionNoLerp(glide.Uid, glide.EndedAt != null ? glide.ToPos : Current(glide), glide.Transform);
+        _transformSystem.SetLocalPositionNoLerp(glide.Uid, pos, glide.Transform);
         _ignoreMoveEvent = false;
     }
 
-    /// <summary>The state, plus the velocity for the server ticks since it (not past the goal), plus what is left of
-    /// the gap</summary>
-    private Vector2 Current(Glide glide) {
+    private Vector2 Current(Glide glide) => Current(glide, out _);
+
+    /// <summary>The state, plus the velocity for the server ticks since it (to Bend, then at Then; not past the goal),
+    /// plus what is left of the gap. Along: the way it moves now (zero when still).</summary>
+    private Vector2 Current(Glide glide, out Vector2 along) {
+        along = Vector2.Zero;
         var age = (float)((_gameTiming.RealTime - glide.Start).TotalSeconds / TickLength);
         var close = 1 - Math.Clamp(age, 0, 1);
         var pos = glide.ToPos + glide.Gap * close;
         if (glide.Vel == Vector2.Zero || glide.EndedAt != null)
             return pos;
 
-        var ahead = Math.Clamp(_gridGlide.ServerClock - glide.Tick, 0, MaxAhead);
+        // The clock may be a little behind the state's tick: drawn behind the state's place then
+        var ahead = Math.Clamp(_gridGlide.ServerClock - glide.Tick, -1, MaxAhead);
         var speed = glide.Vel.Length();
-        var along = glide.Vel / speed;
-        var travel = (float)(speed * ahead * TickLength);
-        var room = Vector2.Dot(glide.Goal - glide.ToPos, along);
-        travel = Math.Clamp(travel, 0, Math.Max(0, room));
+        along = glide.Vel / speed;
+        // A small gap along the motion closes at a part of the speed (no visible speed-up or slow-down); across it,
+        // or a large one, over a tick
+        var gapAlong = Vector2.Dot(glide.Gap, along);
+        if (MathF.Abs(gapAlong) < 1f) {
+            var closed = MathF.Min(MathF.Abs(gapAlong), GapCloseSpeed * speed * MathF.Max(0, age) * (float)TickLength);
+            pos = glide.ToPos + (glide.Gap - along * gapAlong) * close + along * (gapAlong - MathF.Sign(gapAlong) * closed);
+        }
+
+        var time = (float)(ahead * TickLength);
+        var goal = glide.Goal;
+        if (glide.HasBend && time > 0) {
+            var toBend = MathF.Max(0, Vector2.Dot(glide.Bend - glide.ToPos, along));
+            if (speed * time > toBend) {
+                // Past the end of the step's glide: on at the drift's velocity
+                time -= toBend / speed;
+                pos += along * toBend;
+                speed = glide.Then.Length();
+                if (speed < 1e-4f) {
+                    along = Vector2.Zero;
+                    return pos;
+                }
+
+                along = glide.Then / speed;
+                var bendRoom = MathF.Max(0, Vector2.Dot(goal - glide.Bend, along));
+                var travelThen = MathF.Min(speed * time, bendRoom);
+                var drawnThen = pos + along * travelThen;
+                var pastThen = Vector2.Dot(drawnThen - goal, along);
+                return pastThen > 0 ? drawnThen - along * pastThen : drawnThen;
+            }
+
+            goal = glide.Bend;
+        }
+
+        var travel = speed * time;
+        var room = Vector2.Dot(goal - glide.ToPos, along);
+        travel = Math.Clamp(travel, -speed * (float)TickLength, Math.Max(0, room));
         // The gap too: never drawn past the goal along the velocity
         var drawn = pos + along * travel;
-        var past = Vector2.Dot(drawn - glide.Goal, along);
+        var past = Vector2.Dot(drawn - goal, along);
         return past > 0 ? drawn - along * past : drawn;
     }
 

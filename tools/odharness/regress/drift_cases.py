@@ -119,11 +119,18 @@ def run_driftfilm(case, golden, odh, Probe, ProbeError):
             p.wait_ready()
             p.set_cvar("opendream.drift_glide", before)
             p.set_cvar("opendream.drift_debug", "true" if os.environ.get("DRIFTFILM_DEBUG") else "false")
+            # The sprite cache's lists of bodies between tiles: each kept list against one made again
+            p.send("spritecache", "verify", "on")
             for fps in FPS:
                 p.command(f"setfps {fps}")
                 label = f"{fps} fps" + (", lag 50+-20 ms" if lag else "")
                 res = film(p, label, lines)
                 check(case, label, res, fails)
+            v = p.send("spritecache", "verify", "get")
+            p.send("spritecache", "verify", "off")
+            lines.append(f"sprite cache{' (lag)' if lag else ''}: kept lists compared {v['compared']}, differ {v['mismatches']}")
+            if v["mismatches"]:
+                fails.append(f"{case}: {v['mismatches']} of {v['compared']} kept sprite lists differ (last: {v['last']})")
         except ProbeError as e:
             fails.append(f"{case}: probe: {e}")
     for line in lines:
