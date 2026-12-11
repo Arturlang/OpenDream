@@ -36,11 +36,14 @@
 	return FALSE
 
 /// Holds a movement key for the time given (deciseconds), as SSinput's keyLoop
-/datum/odround_extra/drift/proc/hold(client/C, dir, time)
+/datum/odround_extra/drift/proc/hold(client/C, dir, time, off_x = 0)
 	var/until = world.time + time
 	while(world.time < until && C?.mob)
 		C.Move(get_step(C.mob, dir), dir)
 		sleep(world.tick_lag)
+		// Held till the step off the strip's end (a slow mob takes longer)
+		if(off_x && C.mob.x >= off_x)
+			break
 
 /datum/odround_extra/drift/proc/wait_still(mob/M, time)
 	var/until = world.time + time
@@ -70,7 +73,7 @@
 		log_line("film fps=[fps] walk_delay=[M.cached_multiplicative_slowdown] t=[world.time]")
 		var/t0 = world.time
 		sleep(20) // tgdrift.py starts the film
-		hold(C, EAST, 30) // Along the strip and off its end
+		hold(C, EAST, 80, x0 + 11) // Along the strip and off its end
 		log_line("off x=[M.x] drifting=[!!M.drift_handler] t=[world.time]")
 		wait_still(M, 120)
 		log_line("stopped x=[M.x] info=[json_encode(od_drift_info(M))] t=[world.time]")

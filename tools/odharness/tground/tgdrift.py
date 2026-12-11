@@ -41,8 +41,9 @@ def free_gb():
         return 0.0
 
 
-def measure(pts, lo, hi, sign, top):
-    """pts [(ms, x)]: back (px, against sign), spike (x top speed), stalls, frames; only frames with lo <= x <= hi"""
+def measure(pts, lo, hi, sign, top, stops=()):
+    """pts [(ms, x)]: back (px, against sign), spike (x top speed), stalls, frames; only frames with lo <= x <= hi.
+    Still frames at a place the game stopped the drift (stops) are a stop, not a stall."""
     pts = [(t, x) for t, x in pts if lo <= x <= hi]
     gaps = sorted(b[0] - a[0] for a, b in zip(pts, pts[1:]) if b[0] > a[0])
     frame = gaps[len(gaps) // 2] / 1000 if gaps else 0
@@ -66,7 +67,8 @@ def measure(pts, lo, hi, sign, top):
                 j += 1
             moving_before = i >= 2 and (pts[i - 1][1] - pts[i - 2][1]) * sign > 1e-4
             moving_after = j < len(pts) and (pts[j][1] - pts[j - 1][1]) * sign > 1e-4
-            if moving_before and moving_after and pts[j - 1][0] - pts[i - 1][0] < 100:
+            at_stop = any(abs(pts[i][1] - s) < 0.06 for s in stops)
+            if moving_before and moving_after and pts[j - 1][0] - pts[i - 1][0] < 100 and not at_stop:
                 stalls += j - i
                 where.setdefault("stalls", []).append(round(pts[i][1], 2))
             i = j
@@ -75,7 +77,7 @@ def measure(pts, lo, hi, sign, top):
     return back, spike, stalls, where
 
 
-def analyse(label, rows, x0, walk_delay, lines, fails):
+def analyse(label, rows, x0, walk_delay, lines, fails, stops=()):
     # Only drawn frames (r[2]: frames drawn; the loop runs at 120 a second under a lower client.fps)
     pts = [(r[0], r[5]) for i, r in enumerate(rows) if len(r) > 6 and i + 1 < len(rows) and rows[i + 1][2] > r[2]]
     if len(pts) < 50:
@@ -87,8 +89,9 @@ def analyse(label, rows, x0, walk_delay, lines, fails):
     floor_end = x0 + 10
     ref = measure(east, x0 + 2.5, floor_end - 0.5, 1, top)
     parts = {"plain walk (strip, east)": ref,
-             "step off, drift, stop (east)": measure(east, floor_end - 2, 1e9, 1, top),
-             "push off, drift, land, walk (west)": measure(west, -1e9, 1e9, -1, top)}
+             "step off, drift, stop (east)": measure(east, floor_end - 2, 1e9, 1, top, stops),
+             "push off, drift, land, walk (west)": measure(west, -1e9, 1e9, -1, top, stops)}
+    lines.append(f"{label}: drift stopped by the game at x {[round(s, 2) for s in stops]}")
     with open(OUT / f"path_{label.replace(' ', '_').replace(',', '')}.txt", "w", encoding="utf-8") as f:
         f.write("\n".join(f"{t} {x:.4f}" for t, x in pts))
     for name, (back, spike, stalls, where) in parts.items():
@@ -136,7 +139,7 @@ def main(a):
     try:
         odh.cmd_od_server(server)
         odh.cmd_od_client([str(work), "--no-wait", "--cvar", p.cvar, "--cvar", "display.vsync=false"])
-        seen, x0 = 0, None
+        seen, x0, films_got = 0, None, []
         film_rx = re.compile(r"ODDRIFT film fps=(\d+) walk_delay=([\d.]+)")
         while time.time() - t_start < 1500:
             text = log.read_text("utf-8", "replace") if log.exists() else ""
@@ -149,8 +152,7 @@ def main(a):
                 seen += 1
                 label = f"{fps} fps" + (", lag 50+-20 ms" if lag else "")
                 try:
-                    rows = p.send("track", "-", FILM_MS, "eye")["rows"]
-                    analyse(label, rows, x0, float(delay), lines, fails)
+                    films_got.append((label, p.send("track", "-", FILM_MS, "eye")["rows"], float(delay)))
                 except ProbeError as e:
                     fails.append(f"{label}: probe: {e}")
                 continue
@@ -167,6 +169,17 @@ def main(a):
             odh.cmd_stop(["od"])
 
     text = log.read_text("utf-8", "replace") if log.exists() else ""
+    # The places the game stopped the drift (a wall in reach, gravity): a rest there is a stop, not a stall
+    stops, film_n = {}, -1
+    for ln in text.splitlines():
+        if "ODDRIFT film " in ln:
+            film_n += 1
+        m = re.search(r"ODDRIFT (?:stopped|landed) x=(\d+) info=\[([^\]]*)\]", ln)
+        if m and film_n >= 0:
+            info = [float(v) for v in m[2].split(",")]
+            stops.setdefault(film_n, []).append(int(m[1]) + (info[2] if len(info) > 2 else 0))
+    for k, (label, rows, delay) in enumerate(films_got):
+        analyse(label, rows, x0, delay, lines, fails, stops.get(k, []))
     for ln in text.splitlines():
         if "ODDRIFT" in ln or "ODROUND" in ln:
             lines.append(ln.split("world.log: ", 1)[-1])
