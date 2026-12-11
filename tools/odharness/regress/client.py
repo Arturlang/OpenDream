@@ -5586,7 +5586,9 @@ def run_decalflicker(case, golden):
     odh("scene", case, 720, 743, "--od-only", "--wait", 1, "--cvar", p.cvar)
     try:
         p.wait_ready()
-        dump = p.framedump(60, 60)
+        # The view scrolls on 4 ticks of each 0.4 s step. A film of 60 frames (0.6 s) held 4 to 8 scrolls by where in
+        # the step it started, and the suite's case order started it where it got 4. 150 frames hold 3 steps or more.
+        dump = p.framedump(150, 60)
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
     frames = sorted((p.dir / "framedump").glob("*.png"))
