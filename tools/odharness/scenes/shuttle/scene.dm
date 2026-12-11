@@ -117,6 +117,16 @@ var/datum/od_grid/ship
 /mob/verb/leave()
 	loc = locate(12, 3, 1)
 
+// A ship floor destroyed (now world.turf) and built again
+/mob/verb/hole(x as num, y as num)
+	new /turf/space(locate(x, y, 2))
+
+/mob/verb/fill(x as num, y as num)
+	new /turf/ship(locate(x, y, 2))
+
+/mob/verb/hostmark(x as num, y as num)
+	new /turf/hostmark(locate(x, y, 1))
+
 /mob/verb/edge() // The west hull tile next to markc
 	loc = locate(2, 4, 2)
 

@@ -59,7 +59,8 @@ public sealed partial class DreamMapManager {
                 var pos = new Vector2i(x, y);
                 var inside = bounds is not { } b || InBounds(b, pos);
                 var turf = cells[x - 1, y - 1].Turf;
-                level.QueuedTileUpdates.Add((pos, inside && turf.Appearance is { } look ? new Tile((int)look.MustGetId()) : Tile.Empty));
+                level.QueuedTileUpdates.Add((pos, inside && bounds != null && IsSpace(turf) ? Tile.Empty
+                    : inside && turf.Appearance is { } look ? new Tile((int)look.MustGetId()) : Tile.Empty));
             }
         }
 
