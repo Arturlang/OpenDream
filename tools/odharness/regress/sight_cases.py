@@ -119,6 +119,27 @@ def agreement(p, case, label=""):
     return fails
 
 
+POSE_LAG_MAX = 0.01  # tiles: the hidden tiles follow the ship as drawn, not the server's last pose
+
+
+def pose_lag(p, case, label):
+    """The ship drifts and turns, eye on the station: in each frame sampled the hidden tiles were worked out with the
+    ship where it is drawn (probe ray_pose_lag, tiles). Else the hidden tiles jump at each server tick (20 Hz) while
+    the hull is drawn ahead, smoothly."""
+    p.command("pose 21 21 33")
+    p.command("put 15 24 1")
+    p.command("motion 1.5 0.5 12")
+    time.sleep(0.5)
+    lags = []
+    for _ in range(25):
+        lags.append(float(p.send("status").get("ray_pose_lag") or 0))
+        time.sleep(0.07)
+    p.command("motion 0 0 0")
+    line = f"{label}, ship drifting and turning: pose lag of the hidden tiles, most {max(lags):.4f} tiles"
+    print(f"  {case}: {line}")
+    return [f"{case}: {line} (want under {POSE_LAG_MAX})"] if max(lags) > POSE_LAG_MAX else []
+
+
 def run_raysight(case, golden, odh, Probe, ProbeError):
     """PERF-11 B, the SS14 vision mode (od_sight_rays), scenes/shuttlesight: the server's view() and the client's drawn
     turfs are the same set (every turf in range()), eye on board and on the station, the ship at 0, 90, 180 and 33
@@ -135,10 +156,12 @@ def run_raysight(case, golden, odh, Probe, ProbeError):
         p.command("motion 0.01 0 0")
         fails += check(p, case, "rays, station 15,24, ship moving, 0 degrees", (), ("aboard",))
         p.command("motion 0 0 0")
+        fails += pose_lag(p, case, "rays")
         p.command("rays 0")
         p.command("motion 0.01 0 0")
         fails += check(p, case, "BYOND view, station 15,24, ship moving, 0 degrees", (), ("aboard",))
         p.command("motion 0 0 0")
+        fails += pose_lag(p, case, "BYOND view")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
