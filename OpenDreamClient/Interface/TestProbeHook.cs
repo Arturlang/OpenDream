@@ -751,7 +751,7 @@ internal static partial class TestProbeHook {
                             // Draw work of map frames (since start): sprites, render target rents, bilinear copies, full renders
                             ["sprites_drawn"] = DreamViewOverlay.SpritesDrawn, ["rt_rents"] = RenderTargetPool.Rents,
                             ["smooth_passes"] = DreamViewOverlay.SmoothPasses, ["full_renders"] = DreamViewOverlay.FullRenders, ["float_order_lists"] = DreamViewOverlay.FloatOrderLists,
-                            ["animated_looks"] = DreamIcon.AnimatedLooksMade, ["animated_copies"] = DreamIcon.AnimatedLookCopies,
+                            ["animated_looks"] = DreamIcon.AnimatedLooksMade, ["animated_copies"] = DreamIcon.AnimatedLookCopies, ["animated_looks_kept"] = DreamIcon.AnimatedLooksKept,
                             ["icon_updates"] = DreamIcon.IconUpdates, ["overlay_icons_made"] = DreamIcon.OverlayIconsMade,
                             ["kt_lists"] = RendererMetaData.GroupListsMade, ["hold_keys"] = DreamViewOverlay.HoldKeysMade, ["hold_keys_skipped"] = DreamViewOverlay.HoldKeysSkipped,
                             ["sprite_cache_hits"] = DreamViewOverlay.SpriteCacheHits, ["sprite_cache_misses"] = DreamViewOverlay.SpriteCacheMisses, ["sprite_cache_refreshes"] = DreamViewOverlay.SpriteCacheRefreshes,

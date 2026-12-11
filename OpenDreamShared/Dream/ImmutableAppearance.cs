@@ -137,8 +137,14 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         Override = appearance.Override;
 
         if (appearance.Transform != MutableAppearance.Default.Transform) {
-            Transform = new float[6];
-            Array.Copy(appearance.Transform, Transform, 6);
+            // The same numbers as the look the lists come from: its array (an animated look of each frame,
+            // PERF-16; the array is never changed)
+            if (listsFrom != null && listsFrom.Transform.AsSpan().SequenceEqual(appearance.Transform)) {
+                Transform = listsFrom.Transform;
+            } else {
+                Transform = new float[6];
+                Array.Copy(appearance.Transform, Transform, 6);
+            }
         }
     }
 
@@ -317,12 +323,15 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
             if (appearance.Filters[i] != Filters[i]) return false;
         }
 
+        // The same object first: the deep test of each overlay is slow (an animated look of each frame, PERF-16)
         for (int i = 0; i < Overlays.Length; i++) {
-            if (!appearance.Overlays[i].Equals(Overlays[i])) return false;
+            if (!ReferenceEquals(appearance.Overlays[i], Overlays[i]) && !appearance.Overlays[i].Equals(Overlays[i]))
+                return false;
         }
 
         for (int i = 0; i < Underlays.Length; i++) {
-            if (!appearance.Underlays[i].Equals(Underlays[i])) return false;
+            if (!ReferenceEquals(appearance.Underlays[i], Underlays[i]) && !appearance.Underlays[i].Equals(Underlays[i]))
+                return false;
         }
 
         for (int i = 0; i < VisContents.Length; i++) {

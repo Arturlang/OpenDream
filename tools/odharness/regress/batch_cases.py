@@ -370,9 +370,10 @@ def run_idlebrowser(case, golden, odh, Probe, ProbeError):
 
 
 # PERF-16 part 4: bytes the main thread may allocate a frame in each part of the map draw (probe mapsplit
-# alloc_bytes, per frame drawn or held). Before the cuts: busycrowd walking tiles 13681.
+# alloc_bytes, per frame drawn or held). Before the cuts: busycrowd walking tiles 13681, entities 35000 (an animated
+# look each frame for each blinking eyelid, its values the same for 20 s).
 GARBAGE_LIMITS = {
-    "busycrowd walk": {"tiles": 2000},
+    "busycrowd walk": {"tiles": 2000, "entities": 5000},
 }
 
 
