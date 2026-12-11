@@ -307,6 +307,14 @@ public class DreamObjectMovable : DreamObjectAtom {
 
         var oldLoc = Loc;
         var oldMapCell = oldLoc is DreamObjectTurf oldTurf ? oldTurf.Cell : null;
+        // PHYS-2: a move ends a rest between tiles (the client's glide starts at the drawn place: it eases back onto
+        // the grid); where a drift that starts now takes the step's glide from
+        if (loc != oldLoc)
+            RestOffset = Vector2.Zero;
+        if (oldLoc is DreamObjectTurf moveFrom && loc is DreamObjectTurf) {
+            MoveFrom = (moveFrom.X, moveFrom.Y, moveFrom.Z);
+            MoveTick = Map.DreamMapManager.DriftClock;
+        }
 
         loc?.IncRef();
         Loc?.DecRef();
@@ -353,7 +361,7 @@ public class DreamObjectMovable : DreamObjectAtom {
                 var zLevelEntity = DreamMapManager.GetZLevelEntity(turf.Z);
                 if (zLevelEntity != EntityUid.Invalid) {
                     // One move, local to the z-level grid. SetWorldPosition searched for the grid at the point.
-                    TransformSystem.SetCoordinates((Entity, _transformComponent, _metaDataComponent), new EntityCoordinates(zLevelEntity, new Vector2(turf.X, turf.Y)));
+                    TransformSystem.SetCoordinates((Entity, _transformComponent, _metaDataComponent), new EntityCoordinates(zLevelEntity, new Vector2(turf.X, turf.Y) + RestOffset));
                 }
 
                 turf.Cell.MovablesToChange.Enter(this);
@@ -396,8 +404,27 @@ public class DreamObjectMovable : DreamObjectAtom {
             return _coveredTurfs is { Count: > 0 };
 
         var level = DreamMapManager.GetZLevelEntity(turf.Z);
-        TransformSystem.SetCoordinates((Entity, _transformComponent, _metaDataComponent), new EntityCoordinates(level, new Vector2(turf.X, turf.Y)));
+        TransformSystem.SetCoordinates((Entity, _transformComponent, _metaDataComponent), new EntityCoordinates(level, new Vector2(turf.X, turf.Y) + RestOffset));
         return _coveredTurfs is { Count: > 0 } || _boundWidth != null || _boundHeight != null;
+    }
+
+    /// <summary>PHYS-2: the drift body of this movable (od_drift), or null</summary>
+    public Map.DriftBody? Drift;
+
+    /// <summary>PHYS-2: the turf of the last move from one turf to another, and the tick (DreamMapManager.DriftClock)</summary>
+    public (int X, int Y, int Z) MoveFrom;
+    public long MoveTick = long.MinValue;
+
+    /// <summary>PHYS-2: at rest between tiles after a drift: the place from loc's centre (tiles); a move ends it</summary>
+    public Vector2 RestOffset;
+
+    /// <summary>PHYS-2: the entity at a place between tiles on its loc turf's level (tile centres at whole numbers)</summary>
+    public void SetDriftPlace(Vector2 place) {
+        if (Loc is not DreamObjectTurf turf || TransformSystem == null || _transformComponent.Deleted)
+            return;
+
+        var level = DreamMapManager.GetZLevelEntity(turf.Z);
+        TransformSystem.SetCoordinates((Entity, _transformComponent, _metaDataComponent), new EntityCoordinates(level, place));
     }
 
     public void UpdateCoveredTurfs() => UpdateCovering();

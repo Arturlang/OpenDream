@@ -17,6 +17,18 @@
 
 	proc/Bump(atom/Obstacle)
 
+	// OpenDream only (PHYS-2): a drift (od_drift) changes loc to the tile its centre is in by this. False: it stops.
+	proc/od_drift_step(turf/T, Dir)
+		return Move(T, Dir)
+
+	// OpenDream only (PHYS-2): may a drift's front edge go into T (next to loc)? True: blocked (it stops against T).
+	// Default: T.Enter(); when that refuses, a Move(T, Dir) gives the Bump() a step would.
+	proc/od_drift_blocked(turf/T, Dir)
+		if (T.Enter(src, loc))
+			return FALSE
+		Move(T, Dir)
+		return TRUE
+
 	// Returns 32 for a slide to a turf next to this one, and 1 for other moves
 	proc/Move(atom/NewLoc, Dir=0) as num
 		// The direction is set before the move, also when the move fails. Without Dir, it is from x and y alone.

@@ -27,6 +27,7 @@ public sealed partial class AtomGlideSystem : EntitySystem {
     [Dependency] private IDreamInterfaceManager _interfaceManager = default!;
     [Dependency] private Robust.Shared.Timing.IGameTiming _gameTiming = default!;
     private EntityQuery<DMISpriteComponent> _spriteQuery;
+    private EntityQuery<OpenDreamShared.Rendering.DreamDriftComponent> _driftQuery;
 
     private readonly List<Glide> _currentGlides = new();
 
@@ -40,6 +41,7 @@ public sealed partial class AtomGlideSystem : EntitySystem {
         UpdatesBefore.Add(typeof(SharedTransformSystem));
 
         _spriteQuery = _entityManager.GetEntityQuery<DMISpriteComponent>();
+        _driftQuery = _entityManager.GetEntityQuery<OpenDreamShared.Rendering.DreamDriftComponent>();
 
         _transformSystem.OnGlobalMoveEvent += OnTransformMove;
     }
@@ -122,6 +124,12 @@ public sealed partial class AtomGlideSystem : EntitySystem {
     private void OnTransformMove(ref MoveEvent e) {
         if (_ignoreMoveEvent)
             return;
+        // A drifting body is drawn by DriftGlideSystem (PHYS-2)
+        if (DriftGlideSystem.On && _driftQuery.HasComponent(e.Sender)) {
+            Forget(e.Sender);
+            return;
+        }
+
         if (e.ParentChanged) {
             // A step on or off a ship (two grids on one map) glides on from the drawn place (SHUTTLE-4)
             if (GlideAcrossGrids(ref e))
@@ -260,6 +268,29 @@ public sealed partial class AtomGlideSystem : EntitySystem {
         glide.EndedAt = null;
         sprite.Icon.Moving = true;
         return true;
+    }
+
+    /// <summary>The end and speed (tiles a second on each axis) of an entity's glide that is still on</summary>
+    public bool TryGetGlide(EntityUid uid, out Vector2 end, out float speed) {
+        foreach (var glide in _currentGlides) {
+            if (glide.Uid != uid || glide.EndedAt != null || glide.Sprite.Icon.GlideSize is not { } glideSize)
+                continue;
+
+            end = glide.EndPos;
+            speed = CalculateMovementSpeed(_interfaceManager.IconSize, glideSize) * glide.SpeedScale;
+            return true;
+        }
+
+        end = default;
+        speed = 0;
+        return false;
+    }
+
+    /// <summary>Ends the glide of an entity, if it has one (another system draws it now)</summary>
+    public void Forget(EntityUid uid) {
+        for (var i = _currentGlides.Count - 1; i >= 0; i--)
+            if (_currentGlides[i].Uid == uid)
+                RemoveGlideAt(i);
     }
 
     /// <summary>The glide ends: the icon goes back from its movement states (TG-15)</summary>

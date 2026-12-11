@@ -8939,6 +8939,8 @@ CASES["lightship"] = lambda case, golden: light_cases.run_lightship(case, golden
 CASES["dynlight"] = lambda case, golden: light_cases.run_dynlight(case, golden, odh, Probe, ProbeError)
 import flash_cases  # noqa: E402
 CASES["shuttleflash"] = lambda case, golden: flash_cases.run_shuttleflash(case, golden, odh, Probe, ProbeError)
+import drift_cases  # noqa: E402
+CASES["driftfilm"] = lambda case, golden: drift_cases.run_driftfilm(case, golden, odh, Probe, ProbeError)
 
 
 def main(a):
