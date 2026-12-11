@@ -22,7 +22,9 @@ public sealed partial class DMTests {
                               /proc/RunTest()
                               	return "strid literal"
                               """;
-        var dir = Path.Join(Directory.GetCurrentDirectory(), TestsDirectory, "ByondApi");
+        // A folder of its own outside Tests/: a file left there by a run was picked up as a DM test of its own and
+        // was open when this test deleted it (IOException, the whole run)
+        var dir = Path.Join(Path.GetTempPath(), $"od_strid_{System.Environment.ProcessId}_{System.Guid.NewGuid():N}");
         Directory.CreateDirectory(dir);
         var file = Path.Join(dir, "strid_names.dm");
         File.WriteAllText(file, source);
@@ -41,8 +43,11 @@ public sealed partial class DMTests {
             Assert.That(refManager.FindStringId("strid name in no code"), Is.Null);
         } finally {
             Directory.SetCurrentDirectory(oldCwd);
-            Cleanup(compiledFile);
-            File.Delete(file);
+            try {
+                Directory.Delete(dir, true);
+            } catch (IOException) {
+                // Still open somewhere: a temp folder, left for the OS
+            }
         }
     }
 }
