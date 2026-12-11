@@ -8655,6 +8655,8 @@ CASES["shuttlelines"] = lambda case, golden: lines_cases.run_shuttlelines(case, 
 import remote_cases  # noqa: E402
 CASES["remotelate"] = lambda case, golden: remote_cases.run_remotelate(case, golden, odh, Probe, ProbeError)
 SOLO.add("remotelate")
+import beam_cases  # noqa: E402
+CASES["beamdupes"] = lambda case, golden: beam_cases.run_beamdupes(case, golden, odh, Probe, ProbeError, server_log)
 import area_cases  # noqa: E402
 CASES["areaweather"] = lambda case, golden: area_cases.run_areaweather(case, golden, odh, Probe, ProbeError)
 import windpi_cases  # noqa: E402

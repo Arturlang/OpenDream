@@ -91,11 +91,48 @@ internal static class TestProbeHook {
 
     private static OpenDreamClient.Audio.DreamSoundEngine? _soundEngine;
 
+    // PVS leave messages: entities out of the client's view, and the tick of the leave, until the client detaches them
+    private static bool _leaveHooked;
+    private static readonly Dictionary<NetEntity, GameTick> LeavesPending = new();
+    private static int _leavesReceived;
+
+    private static void OnPvsLeave(Robust.Shared.Network.Messages.MsgStateLeavePvs msg) {
+        _leavesReceived += msg.Entities.Count;
+        foreach (var net in msg.Entities)
+            LeavesPending[net] = msg.Tick;
+    }
+
+    /// <summary>Leaves not applied yet (entity not detached and no newer state), and the oldest one's age in ticks</summary>
+    private static (int Count, long OldestTicks) PendingLeaves() {
+        var entities = IoCManager.Resolve<IEntityManager>();
+        var now = IoCManager.Resolve<Robust.Client.Timing.IClientGameTiming>().LastRealTick;
+        long oldest = 0;
+        var done = new List<NetEntity>();
+        foreach (var (net, tick) in LeavesPending) {
+            if (!entities.TryGetEntityData(net, out _, out var meta) ||
+                (meta.Flags & MetaDataFlags.Detached) != 0 || meta.LastStateApplied > tick) {
+                done.Add(net);
+                continue;
+            }
+
+            oldest = Math.Max(oldest, (long) now.Value - tick.Value);
+        }
+
+        foreach (var net in done)
+            LeavesPending.Remove(net);
+        return (LeavesPending.Count, oldest);
+    }
+
     public static void FrameUpdate(float deltaSeconds, IConfigurationManager cfg, IResourceManager resources,
         IDreamInterfaceManager interfaceManager, IOverlayManager overlayManager, IEntitySystemManager systems) {
         var dir = cfg.GetCVar(OpenDreamCVars.TestProbeDir);
         if (string.IsNullOrWhiteSpace(dir))
             return;
+
+        if (!_leaveHooked) {
+            _leaveHooked = true;
+            IoCManager.Resolve<Robust.Client.GameStates.IClientGameStateManager>().PvsLeave += OnPvsLeave;
+        }
 
         var root = new ResPath(dir).ToRootedPath();
         FlushOut(resources, root);
@@ -708,6 +745,10 @@ internal static class TestProbeHook {
                         foreach (var (key, value) in ClientStateDump.HeldAnimations(systems))
                             status[key] = value;
                         status["preload"] = PreloadInfo();
+                        var (leavesPending, leavesOldest) = PendingLeaves();
+                        status["leaves_received"] = _leavesReceived;
+                        status["leaves_pending"] = leavesPending;
+                        status["leaves_oldest_ticks"] = leavesOldest;
                         Write(resources, root, id, status);
                         if (parts.Length > 2 && parts[2] == "reset")
                             DreamViewOverlay.EdgeGapMaxPx = 0; // status reset: the max starts again

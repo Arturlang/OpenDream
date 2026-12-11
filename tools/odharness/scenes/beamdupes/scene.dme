@@ -1,0 +1,2 @@
+// TG-16 beam segments with both ends moving
+#include "scene.dm"
