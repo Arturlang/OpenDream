@@ -30,6 +30,15 @@ internal sealed class DMObject(DMCompiler compiler, int id, DreamPath path, DMOb
     public readonly HashSet<string> RuntimeInitVariables = new();
     public int? InitializationProc;
 
+    /// <summary>The game's code declared a proc (proc/x()) on this type. DMStandard procs do not count.</summary>
+    public bool HasCodeProcDeclaration;
+
+    /// <summary>
+    /// Overrides that came before their proc's declaration while <see cref="HasCodeProcDeclaration"/> was set.
+    /// BYOND makes the later declaration their base (no override_before_def warning then).
+    /// </summary>
+    public HashSet<string>? OverridesBeforeDeclaration;
+
     /// <summary>A list of var and verb initializations implicitly done before the user's New() is called.</summary>
     public readonly List<(string Name, Assignment Assignment)> InitializationProcAssignments = new();
 

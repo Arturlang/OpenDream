@@ -1,0 +1,4 @@
+declared type	override>decl
+subtype	sub>override>decl
+no declaration before	decl
+turf like space2003	turf override
