@@ -177,7 +177,8 @@ def spritecache_want(n):
             (16, 6): "cyan" if odd else "yellow", (6, 14): "floor" if odd else "white",
             (7, 14): "white" if odd else "floor", (8, 14): "green" if odd else "floor",
             (10, 14): "purple" if odd else "yellow", (12, 14): "purple" if odd else "white",
-            (12, 13): "blue" if odd else "red", (6, 9): "floor", (6, 11): "red" if odd else "white"}
+            (12, 13): "blue" if odd else "red", (6, 9): "floor", (6, 11): "red" if odd else "white",
+            (14, 9): "cyan" if odd else "yellow"}
 
 
 def run_spritecache(case, golden, odh, Probe, ProbeError, server_log):

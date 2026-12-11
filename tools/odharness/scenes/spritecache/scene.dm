@@ -20,6 +20,8 @@
 //   imaged   12,14: a client image (override) purple on odd steps (white / purple)
 //   shown    12,13: render_source "*rt" of an obj (6,9, not drawn) whose icon_state changes (red / blue)
 //   filtered 6,11: a colour filter on odd steps (white / red)
+//   porthole 14,9: a turf (20,20, outside the view) in its vis_contents (multi-z open space); on that turf a lodger
+//            whose icon_state changes (yellow / purple), and on odd steps a second obj there (cyan, over it)
 // -D SIDE: the same on a SIDE_MAP map.
 
 /world
@@ -71,6 +73,8 @@ var/obj/rtsource
 var/obj/shown
 var/obj/filtered
 var/mob/eye/viewer
+var/obj/lodger
+var/obj/visitor
 
 /obj/sc
 	icon = 'tiles.dmi'
@@ -115,6 +119,10 @@ var/mob/eye/viewer
 	shown.icon = null
 	shown.render_source = "*rt"
 	filtered = new /obj/sc(locate(6, 11, 1))
+	var/obj/porthole = new /obj/sc(locate(14, 9, 1))
+	porthole.icon = null
+	porthole.vis_contents += locate(20, 20, 1)
+	lodger = new /obj/sc(locate(20, 20, 1))
 	set_step(0)
 
 /proc/layered(state, layer)
@@ -175,6 +183,13 @@ var/mob/eye/viewer
 			viewer.client.images += override
 	rtsource.icon_state = odd ? "blue" : "red"
 	filtered.filters = odd ? filter(type = "color", color = list(1,0,0, 0,0,0, 0,0,0)) : null
+	lodger.icon_state = odd ? "purple" : "yellow"
+	if(visitor)
+		del(visitor)
+	if(odd)
+		visitor = new /obj/sc(locate(20, 20, 1))
+		visitor.icon_state = "cyan"
+		visitor.layer = OBJ_LAYER + 1
 	world.log << "SPRITECACHE step [n]"
 
 /mob/verb/step_to_state(n as num)

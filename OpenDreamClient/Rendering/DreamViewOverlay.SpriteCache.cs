@@ -9,7 +9,9 @@ namespace OpenDreamClient.Rendering;
 //     such vars changed): the kept sprites with their values worked out again from the looks now (SetLookValues,
 //     as ProcessIconComponents does), parents first. Icon frames, dir and filters are read when drawn, as before.
 //   - Else made again (ProcessIconComponents) and kept.
-// Never kept: a flick, particles, client images (of the entity or a vis_contents item), a turf in vis_contents, a
+// A turf in vis_contents (multi-z open space) is in the tree with the icon drawn there now, its place, and each
+// movable on it that is seen with its place on the turf: a move, a new or a deleted movable there makes the list again.
+// Never kept: a flick, particles, client images (of the entity or a vis_contents item or a movable on such a turf), a
 // drawn render target (no "*": its owner is noted while the sprites are made). cvar opendream.sprite_cache.
 internal sealed partial class DreamViewOverlay {
     private sealed class KeptSprites {
@@ -25,6 +27,8 @@ internal sealed partial class DreamViewOverlay {
         public uint LastUsed;
         /// <summary>Frames in a row it was made again; its own objects, used again on each store</summary>
         public int Misses;
+        /// <summary>Turfs in vis_contents it draws (the probe counts them as drawn each frame)</summary>
+        public long VisTurfs;
         private readonly List<RendererMetaData> _spare = new();
         private readonly List<List<RendererMetaData>> _spareGroups = new();
 
@@ -61,8 +65,10 @@ internal sealed partial class DreamViewOverlay {
         }
     }
 
+    /// <param name="Extra">Its place from its parent's place, past the pixel offset (a turf in vis_contents and what
+    /// is on it: their places among the holder's turfs)</param>
     private readonly record struct KeptRecord(RendererMetaData Sprite, int Parent, DreamIcon Icon, EntityUid Uid,
-        bool KeepTogether, bool IsVisContent);
+        Vector2 Extra, int FootprintRows, bool KeepTogether, bool IsVisContent);
 
     private readonly Dictionary<EntityUid, KeptSprites> _keptSprites = new();
     private readonly HashSet<DreamIcon> _changedIcons = new(ReferenceEqualityComparer.Instance);
@@ -73,11 +79,12 @@ internal sealed partial class DreamViewOverlay {
     private readonly Dictionary<RendererMetaData, int> _keptRecordOf = new(ReferenceEqualityComparer.Instance);
     private bool _spriteCacheOn;
     private uint _spriteCacheFrame;
+    private long _visTurfsAtRecord;
 
     /// <summary>While on, ProcessIconComponents notes each main sprite it makes with what its values come from</summary>
     private bool _spriteRecording;
     private readonly List<(RendererMetaData Sprite, RendererMetaData? Parent, DreamIcon Icon, EntityUid Uid,
-        bool KeepTogether, bool IsVisContent, bool Overridden)> _recordedSprites = new();
+        Vector2 Position, int FootprintRows, bool KeepTogether, bool IsVisContent, bool Overridden)> _recordedSprites = new();
 
     /// <summary>Entities whose sprites were kept as they were, kept with values made again, made (test probe)</summary>
     public static long SpriteCacheHits, SpriteCacheRefreshes, SpriteCacheMisses, SpriteCacheStores;
@@ -138,11 +145,26 @@ internal sealed partial class DreamViewOverlay {
         }
 
         // vis_contents items as ProcessVisContents takes them: each item's icon (the inherited variant), whether it
-        // is seen; not kept: turfs, an item with client images or particles
+        // is seen; not kept: an item with client images or particles
+        if (look.VisContents.Length > 0 && depth > 3) {
+            SpriteCacheSkips[2]++;
+            return false;
+        }
+
+        // Turfs (multi-z: the level below through open space) keep their places to each other, from the south-west
+        // corner of all of them (as ProcessVisContents)
+        var turfOrigin = new Vector2i(int.MaxValue, int.MaxValue);
         foreach (var net in look.VisContents) {
-            if (depth > 3 || VisTurfRef.TryDecode(net, out _, out _, out _)) {
-                SpriteCacheSkips[2]++;
-                return false;
+            if (VisTurfRef.TryDecode(net, out var ox, out var oy, out _))
+                turfOrigin = new Vector2i(Math.Min(turfOrigin.X, ox), Math.Min(turfOrigin.Y, oy));
+        }
+
+        foreach (var net in look.VisContents) {
+            if (VisTurfRef.TryDecode(net, out var turfX, out var turfY, out var turfZ)) {
+                if (!ReadVisTurf(new Vector2i(turfX, turfY), turfZ, new Vector2i(turfX, turfY) - turfOrigin, icon, tree,
+                        seeVis, depth))
+                    return false;
+                continue;
             }
 
             var member = _entityManager.GetEntity(net);
@@ -165,6 +187,50 @@ internal sealed partial class DreamViewOverlay {
 
             tree.Add((memberSprite.Icon, null, -1, (int)visFlags));
             if (!ReadTree(GetVisIcon(memberSprite.Icon, icon, visFlags), tree, seeVis, depth + 1))
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// A turf in vis_contents as ProcessVisTurf takes it: the turf's icon (the one drawn there now) and its place, then
+    /// each movable on it that is seen, at its place on the turf (a move there makes the list again)
+    /// </summary>
+    private bool ReadVisTurf(Vector2i tile, int z, Vector2i place, DreamIcon holder,
+        List<(DreamIcon, ImmutableAppearance?, int, int)> tree, sbyte seeVis, int depth) {
+        if (!_levelSystem.TryGetTurfGrid(tile.X, tile.Y, z, out var gridUid, out var grid)) {
+            tree.Add((holder, null, -5, 0));
+            return true;
+        }
+
+        var tileRef = _mapSystem.GetTileRef(gridUid, grid, tile);
+        if (tileRef.Tile.IsEmpty) {
+            tree.Add((holder, null, -6, 0));
+            return true;
+        }
+
+        var turfIcon = TurfIconToDraw(tile, z, (uint)tileRef.Tile.TypeId);
+        var visFlags = turfIcon.Appearance?.VisFlags ?? VisFlags.None;
+        tree.Add((turfIcon, null, -7, place.X * 65536 + place.Y));
+        tree.Add((turfIcon, null, -8, (int)visFlags));
+        if ((visFlags & VisFlags.Hide) != 0)
+            return true;
+        if (!ReadTree(GetVisIcon(turfIcon, holder, visFlags), tree, seeVis, depth + 1))
+            return false;
+
+        foreach (var entity in VisTurfContents(gridUid, tile)) {
+            if (!_spriteQuery.TryGetComponent(entity, out var sprite) || !_spriteSystem.IsVisible(sprite, null, seeVis, null))
+                continue;
+            if (_imagesSystem.TryGetClientImages(entity, null, out _) || _particlesManager.TryGetParticleSystem(entity, out _)) {
+                SpriteCacheSkips[2]++;
+                return false;
+            }
+
+            var offset = _xformQuery.GetComponent(entity).LocalPosition - (Vector2)tile;
+            tree.Add((sprite.Icon, null, BitConverter.SingleToInt32Bits(offset.X), BitConverter.SingleToInt32Bits(offset.Y)));
+            tree.Add((sprite.Icon, null, -9, BoundRows(sprite.BoundSize)));
+            if (!ReadTree(sprite.Icon, tree, seeVis, depth + 1))
                 return false;
         }
 
@@ -290,6 +356,7 @@ internal sealed partial class DreamViewOverlay {
         }
 
         _sortIndex += kept.SortSpan;
+        VisTurfsDrawn += kept.VisTurfs;
         return true;
     }
 
@@ -300,7 +367,6 @@ internal sealed partial class DreamViewOverlay {
     private void RefreshKept(KeptSprites kept, DMISpriteComponent sprite) {
         var rootPosition = kept.DrawPos - new Vector2(0.5f);
         var rootSort = kept.SortPos - new Vector2(0.5f);
-        var rows = BoundRows(sprite.BoundSize);
         _dirtyRecords.Clear();
         for (var i = 0; i < kept.Records.Count; i++) {
             var record = kept.Records[i];
@@ -313,10 +379,10 @@ internal sealed partial class DreamViewOverlay {
             var item = record.Sprite;
             var parent = record.Parent >= 0 ? kept.Records[record.Parent].Sprite : null;
             var root = parent == null;
-            var position = parent?.Position ?? rootPosition;
+            var position = (parent?.Position ?? rootPosition) + record.Extra;
             item.Position = position + LookOffset(record.Icon, root ? sprite.BoundOffset : default, root);
             SetLookValues(item, record.Icon, parent, position, root ? rootSort : null,
-                root ? sprite.BoundOffset : default, root ? rows : 1, record.Uid, false, record.KeepTogether,
+                root ? sprite.BoundOffset : default, record.FootprintRows, record.Uid, false, record.KeepTogether,
                 record.IsVisContent, false, record.Icon.Appearance!, item.TieBreaker);
         }
 
@@ -326,6 +392,7 @@ internal sealed partial class DreamViewOverlay {
 
     /// <summary>Starts noting the sprites ProcessIconComponents makes (for <see cref="StoreKeptSprites"/>)</summary>
     private void StartRecording() {
+        _visTurfsAtRecord = VisTurfsDrawn;
         _recordedSprites.Clear();
         _spriteRecording = true;
     }
@@ -384,7 +451,8 @@ internal sealed partial class DreamViewOverlay {
         // placeholder, no maptext sprite, no override image)
         _keptRecordOf.Clear();
         var refreshable = _recordedSprites.Count == clones;
-        foreach (var (made, parent, icon, madeUid, keepTogether, isVisContent, overridden) in _recordedSprites) {
+        var rootPosition = drawPos - new Vector2(0.5f);
+        foreach (var (made, parent, icon, madeUid, position, rows, keepTogether, isVisContent, overridden) in _recordedSprites) {
             if (!refreshable)
                 break;
             if (overridden || !_keptCloneOf.TryGetValue(made, out var clone)) {
@@ -399,7 +467,8 @@ internal sealed partial class DreamViewOverlay {
             }
 
             _keptRecordOf[made] = kept.Records.Count;
-            kept.Records.Add(new KeptRecord(clone, parentIndex, icon, madeUid, keepTogether, isVisContent));
+            var extra = position - (parent?.Position ?? rootPosition);
+            kept.Records.Add(new KeptRecord(clone, parentIndex, icon, madeUid, extra, rows, keepTogether, isVisContent));
         }
 
         if (!refreshable)
@@ -413,6 +482,7 @@ internal sealed partial class DreamViewOverlay {
         kept.ClientColor = _interfaceManager.ClientColor;
         kept.SortIndexFirst = firstSortIndex;
         kept.SortSpan = _sortIndex - firstSortIndex;
+        kept.VisTurfs = VisTurfsDrawn - _visTurfsAtRecord;
         kept.LastUsed = _spriteCacheFrame;
         SpriteCacheStores++;
     }
