@@ -3714,6 +3714,16 @@ internal static class DreamProcNativeRoot {
     public static async Task<DreamValue> NativeProc_sleep(AsyncNativeProc.AsyncNativeProcState state) {
         state.GetArgument(0, "Delay").TryGetValueAsFloat(out float delay);
 
+        if (delay < 0) {
+            // BYOND: sleep(-1) sleeps only for a backlog of outside events, and those run between ticks here.
+            // The compiler puts sleep(-1) at the loop ends of background procs: those yield once they have run
+            // for a slice while procs of this tick wait.
+            var background = state.Caller?.Proc is { } caller &&
+                             (caller.Attributes & ProcAttributes.Background) == ProcAttributes.Background;
+            if (!background || !state.ProcScheduler.Backlogged)
+                return DreamValue.Null;
+        }
+
         await state.ProcScheduler.CreateDelay(delay);
 
         return DreamValue.Null;

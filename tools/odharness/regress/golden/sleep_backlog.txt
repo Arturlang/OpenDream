@@ -1,0 +1,20 @@
+order 1	main start
+order 2	s-1 d
+order 3	main before sleep(-1)
+order 4	main after sleep(-1)
+order 5	s0 a
+order 6	s0 b
+order 7	s0 b after sleep(-1)
+order 8	s0 c
+order 9	main after sleep(0)
+order 10	main after 2nd sleep(-1)
+order 11	s0 c after sleep(0)
+order 12	s0 e
+bg_loop side runs in 1 s	few
+bg_loop first side run after 100+ iterations	1
+bg_loop ticks passed	0
+bg_loop next-tick sleeper runs	1
+neg_loop side runs in 1 s	none
+neg_loop first side run after 100+ iterations	0
+neg_loop ticks passed	0
+neg_loop next-tick sleeper runs	0
