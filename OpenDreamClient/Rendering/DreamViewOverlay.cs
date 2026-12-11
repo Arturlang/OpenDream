@@ -635,10 +635,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var eyeTile = _mapSystem.GetTileRef(gridUid, grid, ViewTile(gridUid, grid, eyeCoords.Position));
         var eyeBox = EyeViewBox(viewAABB, mapControlId);
         var tiles = CalculateTileVisibility(gridUid, grid, eyeTile, seeVis, eyeBox, fillEmpty: _otherGrids.Count > 0);
-        if (mapControlId == null)
-            FadeEyeTiles(tiles, gridUid, eyeTile);
-        else
-            _fadeOn = false;
         CountEdgeGap(eyeTile, eyeBox);
         SplitMark(1);
 
@@ -2083,7 +2079,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
         AddEngineLightSprite(Planes, viewportSize);
         AddLight14Sprite(Planes, viewportSize);
         AddFovSprite(Planes, viewportSize);
-        AddFadeSprite(Planes, viewportSize);
     }
 
     private void ProcessSprites(DrawingHandleWorld handle, Vector2i viewportSize, Box2 worldAABB, Dictionary<int, DreamPlane> planes) {
@@ -3854,7 +3849,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var viewPos = Vector2.Transform((Vector2)tilePos, toView);
             if (!shown.Contains(viewPos))
                 continue;
-            if ((sight & SightFlags.SeeTurfs) == 0 && !FadeTile(other.Owner, tilePos, ViewPointSeen(other.Owner, tilePos, toView, tiles, eyeTile)))
+            if ((sight & SightFlags.SeeTurfs) == 0 && !ViewPointSeen(other.Owner, tilePos, toView, tiles, eyeTile))
                 continue;
 
             var tValue = 0;
@@ -3900,7 +3895,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         // Parented to its grid (IsVisible): the local place is the place in the grid's tiles
         var local = transform.LocalPosition;
-        if ((sight & SeeFlagFor(entity)) == 0 && !FadeTile(other, new Vector2i(RoundTile(local.X), RoundTile(local.Y)), ViewPointSeen(other, local, frame.ToView, tiles, eyeTile)))
+        if ((sight & SeeFlagFor(entity)) == 0 && !ViewPointSeen(other, local, frame.ToView, tiles, eyeTile))
             return;
 
         var tValue = 0;
