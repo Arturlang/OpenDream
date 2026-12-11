@@ -52,12 +52,18 @@
 
 /datum/odround_extra/drift/run(client/C)
 	var/mob/living/M = C.mob
-	if(!find_space(M.z))
-		log_line("FAIL no clear space on z [M.z]")
+	// The station's level: the player may spawn elsewhere (arrivals)
+	var/list/station = SSmapping.levels_by_trait(ZTRAIT_STATION)
+	var/z = length(station) ? station[1] : M.z
+	if(!find_space(z))
+		log_line("FAIL no clear space on z [z]")
 		return
 	for(var/x in x0 + 1 to x0 + 10)
 		var/turf/T = locate(x, y0, z0)
-		T = T.ChangeTurf(/turf/open/floor/plating)
+		T = T?.ChangeTurf(/turf/open/floor/plating)
+		if(!T)
+			log_line("FAIL no plating at [x],[y0],[z0] (maxx [world.maxx])")
+			return
 		T.AddElement(/datum/element/forced_gravity, 1)
 	var/turf/wall = locate(x0 + 21, y0, z0)
 	wall.ChangeTurf(/turf/closed/wall/r_wall)
@@ -85,6 +91,44 @@
 		hold(C, WEST, 10)
 		log_line("walked x=[M.x] t=[world.time]")
 		sleep(max(0, t0 + 200 - world.time))
+	run_items(M)
 	log_line("DONE")
+
+/// Items: a throw into space ends in a drift; a resting item is picked up; many items drift at once (the time
+/// the engine takes is in the server log, DRIFTTIME, with OPENDREAM_GRID_TIMING=1)
+/datum/odround_extra/drift/proc/run_items(mob/living/carbon/M)
+	M.forceMove(locate(x0 + 9, y0, z0))
+	var/obj/item/wrench/W = new(M.loc)
+	W.throw_at(locate(x0 + 14, y0, z0), 4, 2, M)
+	sleep(40)
+	var/list/info = od_drift_info(W)
+	log_line("thrown x=[W.x] handler=[!!W.drift_handler] engine=[!!W.drift_handler?.od_engine] info=[json_encode(info)]")
+	qdel(W.drift_handler)
+	sleep(2)
+	info = od_drift_info(W)
+	log_line("item rest info=[json_encode(info)]")
+	M.forceMove(locate(W.x - 1, y0, z0))
+	var/held = M.put_in_hands(W)
+	log_line("picked up held=[held] in_hand=[W.loc == M] info=[json_encode(od_drift_info(W))]")
+	qdel(W)
+	var/list/items = list()
+	var/count = 300
+	for(var/i in 1 to count)
+		var/obj/item/wrench/I = new(locate(x0 + rand(12, 30), y0 + rand(-3, 3), z0))
+		items += I
+		I.newtonian_move(rand(0, 359), drift_force = rand(1, 5))
+	var/drifting = 0
+	for(var/obj/item/I as anything in items)
+		if(I.drift_handler?.od_engine)
+			drifting++
+	log_line("items count=[count] drifting=[drifting] t=[world.time]")
+	sleep(60)
+	drifting = 0
+	for(var/obj/item/I as anything in items)
+		if(I.drift_handler)
+			drifting++
+	log_line("items after 6 s drifting=[drifting] t=[world.time]")
+	for(var/obj/item/I as anything in items)
+		qdel(I)
 
 #undef OD_SPACE_DRIFT_ON
