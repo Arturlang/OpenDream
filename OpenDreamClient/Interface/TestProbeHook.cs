@@ -45,6 +45,8 @@ internal static class TestProbeHook {
     public static float LastMapTurn;
     /// <summary>SHUTTLE-12: the main map's screen up as a world angle (degrees), with the crossing ease</summary>
     public static float DrawnUp;
+    /// <summary>SHUTTLE-12: the crossing ease of the main map is running</summary>
+    public static bool CameraEasing;
     /// <summary>render_source reads before their render target was drawn in that frame</summary>
     public static int EarlySourceReads;
     /// <summary>Of those, reads whose texture last held another render target or nothing</summary>
@@ -742,7 +744,7 @@ internal static class TestProbeHook {
                             ["resource_callbacks"] = IoCManager.Resolve<OpenDreamClient.Resources.IDreamResourceManager>().CountUpdateCallbacks(),
                             ["view_overlays"] = CountViewOverlays(),
                             ["frames_waiting_appearance"] = FramesWaitingAppearance,
-                            ["frames_no_screen"] = FramesNoScreen, ["last_no_screen"] = LastNoScreen, ["last_map_turn"] = LastMapTurn,
+                            ["frames_no_screen"] = FramesNoScreen, ["last_no_screen"] = LastNoScreen, ["last_map_turn"] = LastMapTurn, ["camera_easing"] = CameraEasing,
                             ["early_source_reads"] = EarlySourceReads, ["foreign_source_reads"] = ForeignSourceReads,
                             ["frames_foreign_source"] = FramesForeignSource, ["last_foreign_source"] = LastForeignSource,
                         };
