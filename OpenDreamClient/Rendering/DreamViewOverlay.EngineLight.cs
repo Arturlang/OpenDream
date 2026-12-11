@@ -506,6 +506,8 @@ internal sealed partial class DreamViewOverlay {
         // a grid moved against this one (a ship), only the tiles under where it was and where it is now are sampled
         // again (other grids' walls are sampled at this grid's tile centres).
         var others = mapId == _currentLightEyeMap;
+        var splitAlloc = InnerStart();
+        var splitTicks = InnerTicks();
         var fullScan = tileBox != layer.TileBox || layer.ScanEpoch != _lightOpacityEpoch || layer.Tiles.Length != w * h;
         var partScan = !fullScan && others && RelativeFramesChanged(layer, gridUid, toView, rank, tileBox);
         var tilesChanged = false;
@@ -531,13 +533,16 @@ internal sealed partial class DreamViewOverlay {
             }
 
             var withOthers = others && (_otherGrids.Count > 0 || gridUid != _currentLightEyeGrid);
+            if (withOthers)
+                PrepareOtherSamplers(gridUid);
+            _partScanning = !fullScan;
             for (var x = region.Left; x <= region.Right; x++) {
                 for (var y = region.Bottom; y <= region.Top; y++) {
                     var pos = new Vector2i(tileBox.Left + x, tileBox.Bottom + y);
                     var kind = fullScan ? OwnTileKind(gridUid, grid, z, pos) : layer.OwnTiles[x * h + y];
                     layer.OwnTiles[x * h + y] = kind;
                     if (withOthers && kind != 2)
-                        kind = OtherGridsKind(gridUid, pos, toView, rank, kind);
+                        kind = OtherGridsKind(pos, toView, rank, kind);
                     layer.Tiles[x * h + y] = kind;
                 }
             }
@@ -548,7 +553,7 @@ internal sealed partial class DreamViewOverlay {
                         var pos = new Vector2i(tileBox.Left + x, tileBox.Bottom + y);
                         var kind = OwnTileKind(gridUid, grid, z, pos);
                         if (withOthers && kind != 2)
-                            kind = OtherGridsKind(gridUid, pos, toView, rank, kind);
+                            kind = OtherGridsKind(pos, toView, rank, kind, false);
                         if (kind != layer.Tiles[x * h + y])
                             LightScanDiffs++;
                     }
@@ -562,6 +567,7 @@ internal sealed partial class DreamViewOverlay {
             SumOtherWalls(layer, w, h);
         }
 
+        InnerMark(SplitLightScan, splitAlloc, splitTicks);
         SplitPixelSources(layer, others && _lightGrids && (_otherGrids.Count > 0 || gridUid != _currentLightEyeGrid), w, h);
 
         // The tiles the light is drawn on (od_light_tile) and the plane
@@ -587,7 +593,10 @@ internal sealed partial class DreamViewOverlay {
                 }
             }
 
+            splitAlloc = InnerStart();
+            splitTicks = InnerTicks();
             BuildLightField(layer, w, h, tilesChanged, levelsChanged);
+            InnerMark(SplitLightField, splitAlloc, splitTicks);
             layer.LastOpenKey = layer.OpenKey;
             layer.LastFieldBox = fieldBox;
             layer.LastTileBox = tileBox;
@@ -600,8 +609,11 @@ internal sealed partial class DreamViewOverlay {
             RequestRedraw();
         }
 
+        splitAlloc = InnerStart();
+        splitTicks = InnerTicks();
         UpdatePixelSources(layer, w, h, tilesChanged);
         DropUnusedSeen(layer);
+        InnerMark(SplitLightPixel, splitAlloc, splitTicks);
 
         layer.Ready = true;
         return;
@@ -1121,28 +1133,13 @@ internal sealed partial class DreamViewOverlay {
     /// The opacity at a tile of a layer from the other grids of the eye's map: their tile at the tile's centre. A
     /// layer's own tile (kind 1) takes only walls of grids drawn over it (higher rank).
     /// </summary>
-    private byte OtherGridsKind(EntityUid layerGrid, Vector2i pos, in Matrix3x2 toView, int rank, byte kind) {
+    private byte OtherGridsKind(Vector2i pos, in Matrix3x2 toView, int rank, byte kind, bool fast = true) {
         var view = Vector2.Transform(new Vector2(pos.X, pos.Y), toView);
-        if (layerGrid != _currentLightEyeGrid && _entityManager.TryGetComponent(_currentLightEyeGrid, out MapGridComponent? eyeGrid) &&
-            (kind == 0 || _viewGridRank > rank)) {
-            var k = OwnTileKind(_currentLightEyeGrid, eyeGrid, _levelSystem.GetZ(_currentLightEyeGrid),
-                new Vector2i((int)MathF.Round(view.X), (int)MathF.Round(view.Y)));
-            if (k == 2)
-                return 2;
-            if (kind == 0)
-                kind = k;
-        }
-
-        foreach (var other in _otherGrids) {
-            if (other.Owner == layerGrid)
+        foreach (var other in _otherSamplers) {
+            if (kind != 0 && (other.Eye ? _viewGridRank <= rank : other.Rank <= rank))
                 continue;
-            var frame = _otherGridFrames[other.Owner];
-            if (kind != 0 && frame.Rank <= rank)
-                continue;
-            if (!Matrix3x2.Invert(frame.ToView, out var fromView))
-                continue;
-            var p = Vector2.Transform(view, fromView);
-            var k = OwnTileKind(other.Owner, other.Comp, frame.Z, new Vector2i((int)MathF.Round(p.X), (int)MathF.Round(p.Y)));
+            var p = Vector2.Transform(view, other.FromView);
+            var k = SampleOwnKind(other, new Vector2i((int)MathF.Round(p.X), (int)MathF.Round(p.Y)), fast);
             if (k == 2)
                 return 2;
             if (kind == 0)
@@ -1150,6 +1147,57 @@ internal sealed partial class DreamViewOverlay {
         }
 
         return kind;
+    }
+
+    /// <summary>Another grid a layer's scan samples: its frame from the view, and its layer when its tiles are up to date</summary>
+    private readonly record struct OtherSampler(EntityUid Uid, MapGridComponent Grid, Matrix3x2 FromView, int Rank, int Z, bool Eye, LightLayer? Layer);
+
+    private readonly List<OtherSampler> _otherSamplers = new();
+
+    /// <summary>Other grids' tiles a scan looked up on the map, not in their layers (test probe)</summary>
+    public static int LightOtherLookups, LightOtherSamples;
+
+    private bool _partScanning;
+
+    /// <summary>The grids OtherGridsKind looks at for a layer: the eye's grid first, then the others in view</summary>
+    private void PrepareOtherSamplers(EntityUid layerGrid) {
+        _otherSamplers.Clear();
+        if (layerGrid != _currentLightEyeGrid && _entityManager.TryGetComponent(_currentLightEyeGrid, out MapGridComponent? eyeGrid))
+            _otherSamplers.Add(new OtherSampler(_currentLightEyeGrid, eyeGrid, Matrix3x2.Identity, _viewGridRank,
+                _levelSystem.GetZ(_currentLightEyeGrid), true, ScannedLayer(_currentLightEyeGrid)));
+        foreach (var other in _otherGrids) {
+            if (other.Owner == layerGrid)
+                continue;
+            var frame = _otherGridFrames[other.Owner];
+            if (!Matrix3x2.Invert(frame.ToView, out var fromView))
+                continue;
+            _otherSamplers.Add(new OtherSampler(other.Owner, other.Comp, fromView, frame.Rank, frame.Z, false, ScannedLayer(other.Owner)));
+        }
+    }
+
+    /// <summary>A grid's layer whose own tiles were scanned since the last opacity change</summary>
+    private LightLayer? ScannedLayer(EntityUid uid) =>
+        _lightLayers.TryGetValue(uid, out var layer) && layer.ScanEpoch == _lightOpacityEpoch &&
+        layer.OwnTiles.Length == (layer.TileBox.Width + 1) * (layer.TileBox.Height + 1) ? layer : null;
+
+    /// <summary>A grid's own tile kind: from its layer's scan when the tile is in it (the same answer, no lookups)</summary>
+    private byte SampleOwnKind(in OtherSampler other, Vector2i tile, bool fast) {
+        if (fast && _partScanning)
+            LightOtherSamples++;
+        if (fast && other.Layer is { } layer) {
+            var box = layer.TileBox;
+            int x = tile.X - box.Left, y = tile.Y - box.Bottom;
+            if (x >= 0 && y >= 0 && x <= box.Width && y <= box.Height)
+                return layer.OwnTiles[x * (box.Height + 1) + y];
+        }
+
+        // Off the grid's tiles: no tile, as a lookup would say
+        var bounds = other.Grid.LocalAABB;
+        if (tile.X < bounds.Left - 1 || tile.Y < bounds.Bottom - 1 || tile.X > bounds.Right + 1 || tile.Y > bounds.Top + 1)
+            return 0;
+        if (fast && _partScanning)
+            LightOtherLookups++;
+        return OwnTileKind(other.Uid, other.Grid, other.Z, tile);
     }
 
     private readonly List<LightInput> _sourceCacheGone = new();

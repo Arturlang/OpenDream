@@ -316,6 +316,17 @@ def run_lightship(case, golden, odh, Probe, ProbeError):
             print(f"  {case}: {line}")
             if checks < 50 or seen_diffs != 0:
                 fails.append(f"{case}: kept seen turfs: {line}")
+            # A part scan reads other grids' tiles from their layers' scans, not from the map each tile (cost)
+            parts = (s1.get("light_part_scans") or 0) - (s0.get("light_part_scans") or 0)
+            lookups = (s1.get("light_other_lookups") or 0) - (s0.get("light_other_lookups") or 0)
+            samples = (s1.get("light_other_samples") or 0) - (s0.get("light_other_samples") or 0)
+            share = lookups / max(1, samples)
+            line = (f"drift and turn: other grids' tiles looked up on the map {lookups} of {samples} sampled in {parts} "
+                    f"part scans ({share:.1%})")
+            lines.append(line)
+            print(f"  {case}: {line}")
+            if share > 0.25 or samples < 1000 or s1.get("light_other_lookups") is None:
+                fails.append(f"{case}: part scans look up other grids' tiles on the map: {line}")
             parts = (s1.get("light_part_scans") or 0) - (s0.get("light_part_scans") or 0)
             diffs = (s1.get("light_scan_diffs") or 0) - (s0.get("light_scan_diffs") or 0)
             fulls = (s1.get("light_scans") or 0) - (s0.get("light_scans") or 0) - parts
