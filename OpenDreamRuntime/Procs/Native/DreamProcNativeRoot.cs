@@ -3159,11 +3159,20 @@ internal static class DreamProcNativeRoot {
     [DreamProcParameter("Plane", Type = DreamValueTypeFlag.Float)]
     [DreamProcParameter("Layer", Type = DreamValueTypeFlag.Float)]
     [DreamProcParameter("Invisibility", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    [DreamProcParameter("Z", Type = DreamValueTypeFlag.Float)]
     public static DreamValue NativeProc_od_light_plane(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         int? plane = bundle.GetArgument(0, "Plane").TryGetValueAsInteger(out var p) ? p : null;
         bundle.GetArgument(1, "Layer").TryGetValueAsFloat(out var layer);
         bundle.GetArgument(2, "Invisibility").TryGetValueAsInteger(out var invisibility);
-        IoCManager.Resolve<IEntityManager>().System<ServerEngineLightSystem>().SetPlane(plane, layer, invisibility);
+        var system = IoCManager.Resolve<IEntityManager>().System<ServerEngineLightSystem>();
+        // With Z: only that level's plane (the layer and the on switch stay)
+        if (bundle.GetArgument(3, "Z").TryGetValueAsInteger(out var z)) {
+            if (plane != null)
+                system.SetLevelPlane(z, plane.Value);
+            return DreamValue.Null;
+        }
+
+        system.SetPlane(plane, layer, invisibility);
         return DreamValue.Null;
     }
 
