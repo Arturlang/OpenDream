@@ -113,3 +113,11 @@ var/datum/od_grid/ship
 	for(var/obj/lattice/L in block(locate(20, 10, 1), locate(32, 14, 1)))
 		left++
 	regress_log("lattice", "left [left] run over [F.runs >= 5] moved [r[2] > 7]")
+
+	// get_step(M, 0) is M's own turf, also under a hull (/tg/ get_turf(A) is get_step(A, 0): a port under the hull
+	// gave the hull turf and docking said "bad port")
+	var/obj/item = new /obj(locate(45, 12, 1))
+	ship.set_velocity()
+	ship.place(45, 12, 0)
+	var/turf/T0 = get_step(item, 0)
+	regress_log("get_step 0 under hull", "[T0 == item.loc] [T0.z]")
