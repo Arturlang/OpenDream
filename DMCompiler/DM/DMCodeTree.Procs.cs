@@ -63,7 +63,20 @@ internal partial class DMCodeTree {
                 }
             } else {
                 compiler.VerbosePrint($"Adding proc {procDef.Name}() to {dmObject.Path} on pass {codeTree._currentPass}");
-                dmObject.AddProc(proc, forceFirst: procDef.Location.InDMStandard);
+                var inStandard = procDef.Location.InDMStandard;
+                // BYOND: an override before its proc's declaration stays on top of that declaration when the type
+                // already had a declared proc; otherwise (override_before_def warning) the declaration wins.
+                var underEarlyOverrides = false;
+                if (IsOverride) {
+                    if (!hasProc && !inStandard && dmObject.HasCodeProcDeclaration)
+                        (dmObject.OverridesBeforeDeclaration ??= new()).Add(ProcName);
+                } else {
+                    underEarlyOverrides = dmObject.OverridesBeforeDeclaration?.Remove(ProcName) ?? false;
+                    if (!inStandard)
+                        dmObject.HasCodeProcDeclaration = true;
+                }
+
+                dmObject.AddProc(proc, forceFirst: inStandard || underEarlyOverrides);
             }
 
             foreach (var varDecl in GetVarDeclarations()) {
