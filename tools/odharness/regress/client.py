@@ -8533,9 +8533,15 @@ def run_soundstarve(case, golden):
             log = wait_log(lambda s: last_play(s, 900) is not None)
             loud = last_play(log["sounds"], 900)
             gain = ((loud or {}).get("al") or {}).get("gain")
+            # Gain as the client started the source: the engine gave a global sound gain 0 until its next audio tick
+            # (30 Hz), so its first 0-33 ms played silent and a read in that time saw 0
+            start_gain = ((loud or {}).get("al_start") or {}).get("gain")
             if not loud or loud["mode"] == "no_voice" or not gain:
                 fails.append(f"{case} {kind}: the loud sound after 230 silent ones: mode {loud and loud['mode']}, "
                              f"gain {gain} (want it played)")
+            elif start_gain is None or abs(start_gain - 1) > 0.01:
+                fails.append(f"{case} {kind}: the loud sound starts at gain {start_gain} (want 1 at once; "
+                             f"started {loud.get('start_ms')} ms)")
             p.command("unmute 200")
             p.command("unmutebare 201")
             p.command("unmute 228")
