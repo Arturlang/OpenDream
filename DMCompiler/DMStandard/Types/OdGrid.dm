@@ -91,6 +91,9 @@
 	// ground here (space, open space, planet ground). Set a new list to change it (changes inside it are not seen).
 	// The final dock approach does not collide (the dock's own place may be anything).
 	var/list/fly_over
+	// Or the other way round: host turf types (and subtypes) the hull may NOT be over, a list; all others are free
+	// (a game lists its built floors and walls: the ship flies over any planet ground). When set, fly_over is not used.
+	var/list/no_fly_over
 	var/impact_min_speed = 0.1 // Tiles a second: slower new contacts call no on_collide()
 
 	// Boarding (SHUTTLE-4). The hull is the ship's turfs that are not of world.turf's type. In flight each place in

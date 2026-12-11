@@ -9,3 +9,9 @@ ground	over floor 0 stopped by it 1
 open space	over floor 0 moved 1
 lattice	left 0 run over 1 moved 1
 get_step 0 under hull	1 1
+ground2 allow list	moved 0
+ground2 deny list	moved 1
+deny edge 0	over 0 moved 1
+deny edge 30	over 0 moved 1
+deny edge 90	over 0 moved 1
+deny edge 180	over 0 moved 1
