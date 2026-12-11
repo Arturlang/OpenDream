@@ -256,6 +256,21 @@ public sealed partial class DreamMapManager {
                     time = dt - length / body.CatchUp;
                     body.CatchUp = 0;
                 }
+            } else if (body.ShiftLeft != Vector2.Zero) {
+                // A step by other code (loc already the new tile): its glide in place of the drift, as tg's loop
+                // waits for a step's glide; the rest of the tick at the velocity
+                var left = body.ShiftLeft.Length();
+                var along = body.ShiftLeft / left;
+                if (left > body.ShiftSpeed * dt) {
+                    motion = along * body.ShiftSpeed;
+                    time = 0;
+                    body.Pos += motion * dt;
+                    body.ShiftLeft -= motion * dt;
+                } else {
+                    body.Pos += body.ShiftLeft;
+                    body.ShiftLeft = Vector2.Zero;
+                    time = dt - left / body.ShiftSpeed;
+                }
             }
 
             if (!Ahead(body, dt)) {
@@ -270,17 +285,8 @@ public sealed partial class DreamMapManager {
 
             body.Pos += body.Vel * time;
             if (body.ShiftLeft != Vector2.Zero) {
-                // A step by other code: its glide on top of the drift, loc already the new tile
-                var left = body.ShiftLeft.Length();
-                var along = body.ShiftLeft / left;
-                var step = MathF.Min(left, body.ShiftSpeed * dt);
-                body.Pos += along * step;
-                body.ShiftLeft = left - step < DriftEpsilon ? Vector2.Zero : body.ShiftLeft - along * step;
-                if (body.ShiftLeft != Vector2.Zero) {
-                    motion = body.Vel + along * body.ShiftSpeed;
-                    SendDrift(body, motion, GoalOf(body, turf), body.Pos + motion * (body.ShiftLeft.Length() / body.ShiftSpeed));
-                    return true;
-                }
+                SendDrift(body, motion, GoalOf(body, turf), body.Pos + body.ShiftLeft);
+                return true;
             }
 
             // Still on the step's glide: behind its loc, as the glide is drawn
