@@ -79,8 +79,9 @@ def client_tiles(p):
     return {n for n in names if len(n) > 1 and n[0] in "hs" and n[1].isdigit()}
 
 
-def tiles_check(p, case, label, timeout=4.0):
-    """The client draws, of the turfs in range(), exactly the turfs in view() (waits for the two to settle)"""
+def tiles_check(p, case, label, timeout=4.0, see_all=False):
+    """The client draws, of the turfs in range(), exactly the turfs in view() (waits for the two to settle).
+    see_all: view() must be every turf of range() less the covered ones (a rider of a moving ship, BYOND's mode)."""
     end = time.time() + timeout
     while True:
         srv = server_tiles(p)
@@ -93,6 +94,9 @@ def tiles_check(p, case, label, timeout=4.0):
             fails = [] if not extra and not missing else [
                 f"{case}: {label}: client draws {len(extra)} turfs not in view() {extra[:8]}, misses {len(missing)} "
                 f"of view() {missing[:8]} (view {len(srv['view'])}, range {len(srv['range'])})"]
+            hidden = sorted(srv["range"] - srv.get("covered", set()) - srv["view"])
+            if see_all and hidden:
+                fails.append(f"{case}: {label}: {len(hidden)} turfs of range() hidden, want none {hidden[:8]}")
         if not fails or time.time() > end:
             n = len(srv["view"]) if srv else 0
             print(f"  {case}: {label}: view() {n} turfs, client {'agrees' if not fails else 'differs'}")
@@ -100,9 +104,22 @@ def tiles_check(p, case, label, timeout=4.0):
         time.sleep(0.3)
 
 
-def agreement(p, case, label=""):
+STILL_WAIT = 0.4  # s: a ship counts as moving for 0.25 s after its pose last changed (SightMotion.Hold)
+
+
+def ship_moves(p):
+    """The ship's pose changes from tick to tick (a ship pressed against the station by a slow push stays put: it is
+    still, for sight too)"""
+    mark = len(fly_log(0))
+    p.command("tilelog 3")
+    film = server_film(mark, 3, timeout=5)
+    return len({row.get("ship") for _, row in film}) > 1
+
+
+def agreement(p, case, label="", byond=True):
     """Eye on board and at two station spots, the ship at 0, 90, 180 and 33 degrees, still, moving and turning: of the
-    turfs in range() (less those under the hull) the client draws exactly view()"""
+    turfs in range() (less those under the hull) the client draws exactly view(). BYOND's mode: a rider of the moving
+    ship sees all of them."""
     fails = []
     for a in (0, 90, 180, 33):
         for eye, put, pose in (("on board", "put 21 20 2", f"pose 19 20 {a}"), ("station 15,24", "put 15 24 1", f"pose 21 21 {a}"),
@@ -110,11 +127,13 @@ def agreement(p, case, label=""):
             p.command("motion 0 0 0")
             p.command(pose)
             p.command(put)
+            time.sleep(STILL_WAIT)
             fails += tiles_check(p, case, f"{label}{eye}, {a} degrees, still")
+            rider = byond and eye == "on board"
             p.command("motion 0.01 0 0")
-            fails += tiles_check(p, case, f"{label}{eye}, {a} degrees, moving")
+            fails += tiles_check(p, case, f"{label}{eye}, {a} degrees, moving", see_all=rider and ship_moves(p))
             p.command("motion 0 0 0.3")
-            fails += tiles_check(p, case, f"{label}{eye}, {a} degrees, turning")
+            fails += tiles_check(p, case, f"{label}{eye}, {a} degrees, turning", see_all=rider and ship_moves(p))
     p.command("motion 0 0 0")
     return fails
 
@@ -143,14 +162,15 @@ def pose_lag(p, case, label):
 def run_raysight(case, golden, odh, Probe, ProbeError):
     """PERF-11 B, the SS14 vision mode (od_sight_rays), scenes/shuttlesight: the server's view() and the client's drawn
     turfs are the same set (every turf in range()), eye on board and on the station, the ship at 0, 90, 180 and 33
-    degrees, still, moving and turning. From the station the moving hull hides "aboard" in both modes."""
+    degrees, still, moving and turning. From the station the moving hull hides "aboard" in this mode; in BYOND's mode it
+    hides nothing while it moves, and hides "aboard" again once stopped."""
     p = Probe("odprobe", timeout=10)
     odh("scene", "shuttlesight", 624, 647, "--od-only", "--wait", 0, "--cvar", p.cvar)
     fails = []
     try:
         p.wait_ready()
         p.command("rays 1")
-        fails += agreement(p, case)
+        fails += agreement(p, case, byond=False)
         p.command("pose 21 21 0")
         p.command("put 15 24 1")
         p.command("motion 0.01 0 0")
@@ -158,9 +178,12 @@ def run_raysight(case, golden, odh, Probe, ProbeError):
         p.command("motion 0 0 0")
         fails += pose_lag(p, case, "rays")
         p.command("rays 0")
+        p.command("pose 21 21 0")
+        p.command("put 15 24 1")
         p.command("motion 0.01 0 0")
-        fails += check(p, case, "BYOND view, station 15,24, ship moving, 0 degrees", (), ("aboard",))
+        fails += check(p, case, "BYOND view, station 15,24, ship moving, 0 degrees", ("aboard",), ())
         p.command("motion 0 0 0")
+        fails += check(p, case, "BYOND view, station 15,24, ship stopped, 0 degrees", (), ("aboard",))
         fails += pose_lag(p, case, "BYOND view")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
@@ -226,9 +249,11 @@ def run_sightwobble(case, golden, odh, Probe, ProbeError, cvars=()):
     """Sight across a moving ship: films of the hidden tiles while the ship drifts and turns (and the rider walks, in
     measure mode); the client per frame (probe track sight), the server's view() per tick (verb tilelog), for the rider
     and a watcher on the station. Counts changes and oscillations (a tile that changes and changes back within the
-    window) of tiles that stay in range() and are never under the hull. Fails on any oscillation, and when the moving
-    hull hides nothing of the other grid. ODH_SIGHT_SECS / SPEED / ANGLES / ONLY ("all": walks too) / WINDOW set
-    measure mode: numbers only."""
+    window) of tiles that stay in range() and are never under the hull. BYOND's mode: a moving ship's walls hide
+    nothing and its rider sees its whole range. Fails on any oscillation, when the rider of the moving ship misses a
+    turf, and when station tiles change from the station while the ship moves. The still ship at an angle: the rider
+    walks (BYOND's rule across grids), no oscillation. ODH_SIGHT_SECS / SPEED / ANGLES / ONLY ("all": the walk on the
+    moving ship too) / WINDOW set measure mode: numbers only."""
     p = Probe("odprobe", timeout=15)
     odh("scene", "shuttlesight", 624, 647, "--od-only", "--wait", 0, "--cvar", p.cvar, *sum((["--server-cvar", c] for c in cvars), []))
     fails = []
@@ -239,7 +264,7 @@ def run_sightwobble(case, golden, odh, Probe, ProbeError, cvars=()):
     sp = float(env.get("ODH_SIGHT_SPEED", "4"))
     window = float(env.get("ODH_SIGHT_WINDOW", "0.3"))
     angles = [int(x) for x in env.get("ODH_SIGHT_ANGLES", "0 90 180 33").split()]
-    only = env.get("ODH_SIGHT_ONLY", "drift,turn")
+    only = env.get("ODH_SIGHT_ONLY", "drift,turn,walk still")
     only = "" if only == "all" else only
     try:
         p.wait_ready()
@@ -268,7 +293,9 @@ def run_sightwobble(case, golden, odh, Probe, ProbeError, cvars=()):
                 time.sleep(0.6)
                 if walk:
                     walk_mark = len(fly_log(0))
-                    p.command(f"patrol {int(secs * 20 / 3)} 3")
+                    # A step each 8 ticks (0.4 s): a tile a step shows and the next hides is not an oscillation
+                    delay = 8 if label.endswith("still") else 3
+                    p.command(f"patrol {int(secs * 20 / delay)} {delay}")
                 mark = len(fly_log(0))
                 n = int(secs * 20)
                 p.command(f"tilelog {n}")
@@ -296,12 +323,19 @@ def run_sightwobble(case, golden, odh, Probe, ProbeError, cvars=()):
                     for who, (counts, where) in res.items():
                         if any(o for _, o in counts.values()):
                             fails.append(f"{case}: {a} deg {label}: {who}: tiles change back within {window} s: {where[:6]}")
-                    # The moving hull hides: from the station some ship tiles, on board some host tiles, all the film
-                    other = "s" if label.startswith("station") else "h"
-                    for who, film in (("client", cli), ("server", [(t, row["view"]) for t, row in srv])):
-                        shown = set().union(*(seen for _, seen in film))
-                        if not {n for n in keep if n[0] == other} - shown:
-                            fails.append(f"{case}: {a} deg {label}: {who}: the moving hull hides no tile of the other grid")
+                    if label in ("board drift", "board turn"):
+                        # The rider of a moving ship sees every turf of its range, all the film
+                        for who, film in (("client", cli), ("server", [(t, row["view"]) for t, row in srv])):
+                            unseen = set().union(*(keep - seen for _, seen in film))
+                            if unseen:
+                                fails.append(f"{case}: {a} deg {label}: {who}: the rider of the moving ship does not see "
+                                             f"{len(unseen)} turfs {sorted(unseen)[:6]}")
+                    if not label.endswith("still"):
+                        # The moving hull hides no station tile from the station (the watcher's or the eye's)
+                        for who in ("watcher",) if label.startswith("board") else ("client", "server"):
+                            if who in res and res[who][0]["h"][0]:
+                                fails.append(f"{case}: {a} deg {label}: {who}: station tiles change "
+                                             f"{res[who][0]['h'][0]} times while the ship moves")
                 line = []
                 for who, ((counts, where)) in res.items():
                     line.append(f"{who} " + " ".join(f"{k} {ch}/{o}" for k, (ch, o) in counts.items()))
@@ -450,7 +484,8 @@ def run_shuttlesight(case, golden, odh, Probe, ProbeError):
         p.command("put 15 24 1")
         fails += check(p, case, "station 15,24, 30 degrees", ("front",), ())
 
-        # Walls block sight on a moving ship as on a still one, both ways.
+        # BYOND's mode: while the ship moves its walls hide nothing and its rider sees all of its range (the station's
+        # walls too); stopped, walls block again, both ways.
         # The ship over space east of the station (pivot 21,20); the eye on the floor tile nearest the station.
         # "near" (12,20) is behind the station wall, in the eye's view rect at each angle.
         for a in (0, 90, 180, 33):
@@ -461,7 +496,8 @@ def run_shuttlesight(case, golden, odh, Probe, ProbeError):
             p.command(f"pose 21 20 {a}")
             p.command(f"put {eye[0]} {eye[1]} 2")
             p.command("motion 0.01 0 0")
-            fails += check(p, case, f"on board at {eye}, moving, {a} degrees", ("aboard",), ("near",))
+            fails += check(p, case, f"on board at {eye}, moving, {a} degrees", ("aboard", "near"), ())
+            fails += tiles_check(p, case, f"on board at {eye}, moving, {a} degrees, every turf", see_all=True)
             p.command("motion 0 0 0")
             fails += check(p, case, f"on board at {eye}, stopped, {a} degrees", ("aboard",), ("near",))
         p.command("pose 19 20 0")
@@ -471,8 +507,9 @@ def run_shuttlesight(case, golden, odh, Probe, ProbeError):
             p.command(f"pose 21 21 {a}")
             p.command("put 15 24 1")
             p.command("motion 0.01 0 0")
-            fails += check(p, case, f"station 15,24, ship moving, {a} degrees", (), ("aboard",))
+            fails += check(p, case, f"station 15,24, ship moving, {a} degrees", ("aboard",), ())
             p.command("motion 0 0 0")
+            fails += check(p, case, f"station 15,24, ship stopped, {a} degrees", (), ("aboard",))
         p.command("pose 21 21 0")
         fails += check(p, case, "station 15,24, ship stopped, 0 degrees", (), ("aboard",))
         # Every turf in range(): the client draws exactly view() (BYOND's rule; raysight does the SS14 mode)
