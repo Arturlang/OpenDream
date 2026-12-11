@@ -1279,6 +1279,14 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         _additiveVars &= ~done;
     }
 
+    // The set of sequences with a step this frame (one per frame and thread: the draw is on the main thread)
+    private static readonly HashSet<AnimationSequence> BusySequences = new();
+    private ImmutableAppearance? _animatedLookBase;
+    private bool _animatedLookFiltersShared;
+
+    /// <summary>Animated looks used again: the values did not change since the last one (test probe)</summary>
+    public static long AnimatedLooksKept;
+
     private ImmutableAppearance? CalculateAnimatedAppearance() {
         if (_appearanceAnimations == null || _appearanceAnimations.Count == 0 || _appearance == null) {
             if (_additiveVars != AnimatedVars.None && _appearanceAnimations != null)
@@ -1305,16 +1313,15 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         var appearanceBase = _appearance;
         List<AppearanceAnimation>? toRemove = null;
         List<AppearanceAnimation>? toReAdd = null;
-        HashSet<AnimationSequence>? busy = null;
+        // A kept set (PERF-16: a new one each frame was a quarter of the animated looks' garbage)
+        var busy = BusySequences;
+        busy.Clear();
         for(int i = 0; i < _appearanceAnimations.Count; i++) {
             AppearanceAnimation animation = _appearanceAnimations[i];
             // One step of each sequence at a time, the first in the list. A step of a parallel sequence after the
             // first was not parallel itself, so it stopped all steps after it (a jitter beside a turn).
-            if (_appearanceAnimations.Count > 1) {
-                busy ??= new();
-                if (!busy.Add(animation.Sequence))
-                    continue;
-            }
+            if (_appearanceAnimations.Count > 1 && !busy.Add(animation.Sequence))
+                continue;
             if (gameTiming.CurTime < animation.Start) // Not started: at factor 0 it put back the base over a running step
                 continue;
 
@@ -1502,10 +1509,22 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             _setAfterAppearance = null;
         }
 
-        AnimatedLooksMade++;
         _animatedFilters = filtersTouched;
+        // The same values as the last look of the same base (a step that holds, a time-0 step done): that look again,
+        // not a new one each frame (PERF-16). Caches compare looks by reference: it is the same look, so that is right.
+        if (_animatedLook != null && ReferenceEquals(_animatedLookBase, appearanceBase) &&
+            _animatedLookFiltersShared == !filtersTouched && _animatedLook.EqualsMutable(_animatedAppearance)) {
+            AnimatedLooksKept++;
+            _animatedLookTime = now;
+            _animatedLookVersion = _lookVersion;
+            return _animatedLook;
+        }
+
+        AnimatedLooksMade++;
         // The lists are those of the base: shared, not copied. One of the very few times it's okay to do this.
         _animatedLook = new(_animatedAppearance, null, appearanceBase, !filtersTouched);
+        _animatedLookBase = appearanceBase;
+        _animatedLookFiltersShared = !filtersTouched;
         _animatedLookTime = now;
         _animatedLookVersion = _lookVersion;
         return _animatedLook;
