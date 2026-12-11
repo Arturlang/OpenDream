@@ -722,7 +722,7 @@ internal static class TestProbeHook {
                             ["smooth_passes"] = DreamViewOverlay.SmoothPasses, ["full_renders"] = DreamViewOverlay.FullRenders, ["float_order_lists"] = DreamViewOverlay.FloatOrderLists,
                             ["animated_looks"] = DreamIcon.AnimatedLooksMade, ["animated_copies"] = DreamIcon.AnimatedLookCopies,
                             ["icon_updates"] = DreamIcon.IconUpdates, ["overlay_icons_made"] = DreamIcon.OverlayIconsMade,
-                            ["kt_lists"] = RendererMetaData.GroupListsMade, ["hold_keys"] = DreamViewOverlay.HoldKeysMade,
+                            ["kt_lists"] = RendererMetaData.GroupListsMade, ["hold_keys"] = DreamViewOverlay.HoldKeysMade, ["hold_keys_skipped"] = DreamViewOverlay.HoldKeysSkipped,
                             ["kt_draws"] = DreamViewOverlay.KeepTogetherDraws, ["maptext_draws"] = DreamViewOverlay.MaptextDraws,
                             ["vis_turfs"] = DreamViewOverlay.VisTurfsDrawn, ["vis_turf_lists_made"] = DreamViewOverlay.VisTurfListsMade,
                             ["planes_made"] = DreamViewOverlay.PlanesMade,
@@ -841,6 +841,37 @@ internal static class TestProbeHook {
                             ["dmi_sheets"] = OpenDreamClient.Resources.ResourceTypes.DmiAtlas.SheetsPlaced,
                             ["dmi_texels"] = OpenDreamClient.Resources.ResourceTypes.DmiAtlas.TexelsPlaced, ["dmi_apart"] = OpenDreamClient.Resources.ResourceTypes.DmiAtlas.SheetsApart,
                             ["dmi_upload_ms"] = OpenDreamClient.Resources.ResourceTypes.DMIResource.UploadTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency
+                        });
+                        break;
+                    }
+                    case "holdskip": {
+                        // holdskip on|off|get: hold keys skipped while the view moves (PERF-16; off: keys each frame)
+                        if (parts.Length > 2 && parts[2] != "get")
+                            DreamViewOverlay.HoldKeysSkipOn = parts[2] == "on";
+                        Write(resources, root, id, new() {
+                            ["on"] = DreamViewOverlay.HoldKeysSkipOn, ["skipped"] = DreamViewOverlay.HoldKeysSkipped,
+                            ["keys"] = DreamViewOverlay.HoldKeysMade
+                        });
+                        break;
+                    }
+                    case "keepcount": {
+                        // keepcount on|off|get: entities in view (and their sprites) that could keep their sprites
+                        // from the last frame, by reason (PERF-16 item 1, measure only)
+                        if (parts.Length > 2 && parts[2] != "get") {
+                            DreamViewOverlay.KeepCountOn = parts[2] == "on";
+                            DreamViewOverlay.KeepReset();
+                        }
+
+                        var entities = new Dictionary<string, object?>();
+                        var sprites = new Dictionary<string, object?>();
+                        for (var i = 0; i < DreamViewOverlay.KeepReasons.Length; i++) {
+                            entities[DreamViewOverlay.KeepReasons[i]] = DreamViewOverlay.KeepEntities[i];
+                            sprites[DreamViewOverlay.KeepReasons[i]] = DreamViewOverlay.KeepSprites[i];
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["on"] = DreamViewOverlay.KeepCountOn, ["entities"] = entities, ["sprites"] = sprites,
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered, ["frames_held"] = DreamViewOverlay.FramesHeld
                         });
                         break;
                     }

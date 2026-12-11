@@ -103,6 +103,21 @@ var/chatting = 0
 /mob/verb/cfps(n as num)
 	usr.client.fps = n
 
+// PERF-16: the eye walks 3 tiles east and back (n = 1) or stands (n = 0): frames with a moving view
+/mob/var/pacing = 0
+/mob/verb/eyewalk(n as num)
+	pacing = n
+	density = 0
+	spawn()
+		var/d = EAST
+		var/k = 0
+		while(pacing)
+			step(src, d)
+			if(++k == 3)
+				k = 0
+				d = turn(d, 180)
+			sleep(2)
+
 /mob/human
 	appearance_flags = KEEP_TOGETHER | TILE_BOUND | PIXEL_SCALE | LONG_GLIDE
 	layer = 4

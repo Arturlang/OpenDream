@@ -2417,6 +2417,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         _turfSortId = 0;
         SplitMark(2);
+        if (mapControlId == null)
+            KeepFrameStart();
 
         // Visible entities
         using (var _ = _prof.Group("process entities")) {
@@ -2473,6 +2475,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 var drawPos = new Vector2(MathF.Round(viewPos.X * IconSize), MathF.Round(viewPos.Y * IconSize)) / IconSize;
                 ProcessIconComponents(sprite.Icon, drawPos - new Vector2(0.5f), entity, false, ref tValue, _spriteContainer, seeVis, flick: flick, boundOffset: sprite.BoundOffset, sortPosition: sortPos - new Vector2(0.5f), footprintRows: BoundRows(sprite.BoundSize), imagesOnly: imagesOnly);
                 TagGrid(firstSprite, gridUid, null, _viewGridRank);
+                if (KeepCountOn && !imagesOnly)
+                    KeepCount(entity, sprite, transform, firstSprite, worldPos);
                 if (imagesOnly)
                     continue;
                 if (entity == _drawnEye) {
