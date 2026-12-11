@@ -767,6 +767,9 @@ internal static partial class TestProbeHook {
                             ["sprite_cache_drawn_targets"] = DreamViewOverlay.KeptDrawnTargets,
                             ["turf_cache_hits"] = DreamViewOverlay.TurfCacheHits, ["turf_cache_misses"] = DreamViewOverlay.TurfCacheMisses,
                             ["turf_cache_stores"] = DreamViewOverlay.TurfCacheStores,
+                            ["kept_sort_frames"] = DreamViewOverlay.KeptSortFrames, ["kept_sort_full"] = DreamViewOverlay.KeptSortFull,
+                            ["kept_sort_placed"] = DreamViewOverlay.KeptSortPlaced, ["kept_sort_loose"] = DreamViewOverlay.KeptSortLoose,
+                            ["kept_sort_moved"] = DreamViewOverlay.KeptSortMoved,
                             ["kt_draws"] = DreamViewOverlay.KeepTogetherDraws, ["maptext_draws"] = DreamViewOverlay.MaptextDraws,
                             ["vis_turfs"] = DreamViewOverlay.VisTurfsDrawn, ["vis_turf_lists_made"] = DreamViewOverlay.VisTurfListsMade,
                             ["planes_made"] = DreamViewOverlay.PlanesMade,
@@ -926,6 +929,23 @@ internal static partial class TestProbeHook {
                             ["mismatches"] = DreamViewOverlay.VerifyMismatches, ["last"] = DreamViewOverlay.VerifyLastMismatch,
                             ["hits"] = DreamViewOverlay.SpriteCacheHits, ["refreshes"] = DreamViewOverlay.SpriteCacheRefreshes,
                             ["misses"] = DreamViewOverlay.SpriteCacheMisses
+                        });
+                        break;
+                    }
+                    case "keptsort": {
+                        // keptsort verify on|off|get: each kept sort compared with a full sort (PERF-16)
+                        if (parts.Length > 3 && parts[2] == "verify" && parts[3] is "on" or "off") {
+                            DreamViewOverlay.KeptSortVerify = parts[3] == "on";
+                            DreamViewOverlay.KeptSortVerified = DreamViewOverlay.KeptSortDiffer = 0;
+                            DreamViewOverlay.KeptSortLastDiffer = null;
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["verify"] = DreamViewOverlay.KeptSortVerify, ["compared"] = DreamViewOverlay.KeptSortVerified,
+                            ["differ"] = DreamViewOverlay.KeptSortDiffer, ["last"] = DreamViewOverlay.KeptSortLastDiffer,
+                            ["frames"] = DreamViewOverlay.KeptSortFrames, ["full"] = DreamViewOverlay.KeptSortFull,
+                            ["placed"] = DreamViewOverlay.KeptSortPlaced, ["loose"] = DreamViewOverlay.KeptSortLoose,
+                            ["moved"] = DreamViewOverlay.KeptSortMoved
                         });
                         break;
                     }

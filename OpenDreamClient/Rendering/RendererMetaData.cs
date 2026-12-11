@@ -25,6 +25,11 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public bool IsScreen;
     public int TieBreaker; //Used for biasing render order (ie, for overlays)
     public int SortIndex; //Preserves BYOND-visible insertion order when all other ordering matches
+    /// <summary>PERF-16 kept sort: the kept sprite this one is a copy of (or was kept as), this frame</summary>
+    public RendererMetaData? KeptFrom;
+    /// <summary>PERF-16 kept sort, on a kept sprite: its copy's place in the last sorted list, and that sort's stamp</summary>
+    public int LastRank;
+    public uint RankStamp;
     public Color ColorToApply;
     public ColorMatrix ColorMatrixToApply;
     public float AlphaToApply;
@@ -136,6 +141,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         IsScreen = false;
         TieBreaker = 0;
         SortIndex = 0;
+        KeptFrom = null;
         ColorToApply = Color.White;
         ColorMatrixToApply = ColorMatrix.Identity;
         AlphaToApply = 1.0f;
@@ -193,6 +199,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         IsScreen = o.IsScreen;
         TieBreaker = o.TieBreaker;
         SortIndex = sortIndex;
+        KeptFrom = null;
         ColorToApply = o.ColorToApply;
         ColorMatrixToApply = o.ColorMatrixToApply;
         AlphaToApply = o.AlphaToApply;

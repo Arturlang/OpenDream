@@ -2551,7 +2551,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         SplitMark(4);
 
         using (_prof.Group("sort sprites")) {
-            _spriteContainer.Sort();
+            SortSprites(mapControlId == null);
             if (_interfaceManager.MapFormat == MapFormat.Side)
                 PlaceSpanningSprites(_spriteContainer);
         _perfSprites = _spriteContainer.Count;

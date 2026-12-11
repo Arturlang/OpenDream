@@ -435,6 +435,7 @@ internal sealed partial class DreamViewOverlay {
         foreach (var item in kept.Items) {
             var copy = RentRendererMetaData();
             copy.CopyFrom(item, move, sortMove, item.SortIndex + sortBase);
+            copy.KeptFrom = item;
             if (item.KeepTogetherGroup != null) {
                 copy.KeepTogetherGroup = RendererMetaData.RentGroup();
                 foreach (var member in item.KeepTogetherGroup) {
@@ -581,6 +582,8 @@ internal sealed partial class DreamViewOverlay {
             var item = _spriteContainer[i];
             var copy = kept.Take();
             copy.CopyFrom(item, Vector2.Zero, Vector2.Zero, item.SortIndex);
+            copy.RankStamp = 0;
+            item.KeptFrom = copy;
             _keptCloneOf[item] = copy;
             clones++;
             if (item.KeepTogetherGroup != null) {
