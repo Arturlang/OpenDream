@@ -873,6 +873,25 @@ internal static class TestProbeHook {
                         });
                         break;
                     }
+                    case "planepasses": {
+                        // planepasses [why on|off]: full-view passes of planes since start, and why planes copy (PERF-16)
+                        if (parts.Length > 3 && parts[2] == "why") {
+                            DreamPlane.CountWhy = parts[3] == "on";
+                            DreamPlane.CopyWhy.Clear();
+                        }
+
+                        var passes = new Dictionary<string, object?>();
+                        for (var i = 0; i < DreamPlane.PassNames.Length; i++)
+                            passes[DreamPlane.PassNames[i]] = DreamPlane.Passes[i];
+                        var why = new Dictionary<string, object?>();
+                        foreach (var (k, v) in DreamPlane.CopyWhy)
+                            why[k] = v;
+                        Write(resources, root, id, new() {
+                            ["passes"] = passes, ["copy_why"] = why, ["frames_rendered"] = DreamViewOverlay.FramesRendered,
+                            ["frames_held"] = DreamViewOverlay.FramesHeld
+                        });
+                        break;
+                    }
                     case "spritecache": {
                         // spritecache verify on|off|get: kept sprite lists compared with lists made again (PERF-16)
                         if (parts.Length > 3 && parts[2] == "verify" && parts[3] is "on" or "off") {
