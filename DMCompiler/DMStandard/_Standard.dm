@@ -217,6 +217,7 @@ proc/__od_level_bounds(z, x1, y1, x2, y2)
 proc/get_step_world(atom/Ref, Dir)
 proc/locate_world(X, Y, Z)
 proc/get_offset_world(atom/Ref, atom/Trg)
+proc/od_step_dir(atom/Ref, Dir)
 proc/get_step_towards_world(atom/Ref, atom/Trg)
 	return get_step_world(Ref, get_dir(Ref, Trg))
 

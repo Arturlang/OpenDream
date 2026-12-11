@@ -3074,6 +3074,18 @@ internal static class DreamProcNativeRoot {
         return new(DreamProcNativeHelpers.GetStepWorld(bundle.AtomManager, bundle.MapManager, loc, (AtomDirection)dir));
     }
 
+    /// <summary>SHUTTLE-12 (OdGrid.dm): the dir get_step(Ref, Dir) steps in now: Dir, or a held key's latched dir.
+    /// Changes nothing.</summary>
+    [DreamProc("od_step_dir")]
+    [DreamProcParameter("Ref", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("Dir", Type = DreamValueTypeFlag.Float)]
+    public static DreamValue NativeProc_od_step_dir(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        bundle.GetArgument(1, "Dir").TryGetValueAsInteger(out var dir);
+        if (!bundle.GetArgument(0, "Ref").TryGetValueAsDreamObject<DreamObjectMovable>(out var movable) || (dir & 15) == 0)
+            return new(dir);
+        return new(bundle.MapManager.KeyStepDir(movable, dir, false));
+    }
+
     /// <summary>SHUTTLE-10 (OdGrid.dm): locate(X, Y, Z) as the turf at that place in the world</summary>
     [DreamProc("locate_world")]
     [DreamProcParameter("X", Type = DreamValueTypeFlag.Float)]

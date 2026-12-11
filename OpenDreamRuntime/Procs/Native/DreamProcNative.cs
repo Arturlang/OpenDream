@@ -82,6 +82,7 @@ internal static class DreamProcNative {
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc___od_level_place);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc___od_level_bounds);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_get_step_world);
+        objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_step_dir);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_locate_world);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_get_offset_world);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_isnum);
