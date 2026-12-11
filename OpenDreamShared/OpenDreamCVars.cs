@@ -198,6 +198,11 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> EngineLightDockFade =
         CVarDef.Create("opendream.engine_light_dock_fade", true, CVar.CLIENTONLY);
 
+    /// <summary>While a ship is round the eye, a tile's change between seen and hidden is eased in the picture (false:
+    /// drawn at once). The server's sight checks are not changed.</summary>
+    public static readonly CVarDef<bool> SightFade =
+        CVarDef.Create("opendream.sight_fade", true, CVar.CLIENTONLY);
+
     /// <summary>Test switch: each kept set of seen turfs (another grid's sources) is checked against a fresh one (probe
     /// light_seen_checks / light_seen_diffs)</summary>
     public static readonly CVarDef<bool> EngineLightVerifyCache =

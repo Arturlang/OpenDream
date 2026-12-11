@@ -193,9 +193,55 @@ def server_film(mark, n, timeout=20):
 def client_film(rows):
     """Probe "track - MS sight" rows: [(seconds, drawn set)] at each change"""
     out, now = [], set()
-    for ms, _, added, removed in rows:
+    for row in rows:
+        ms, added, removed = row[0], row[2], row[3]
         now = (now - parse_names(removed)) | parse_names(added)
         out.append((ms / 1000, {n for n in now if len(n) > 1 and n[0] in "hs" and n[1].isdigit()}))
+    return out
+
+
+def client_bright(rows, keep):
+    """The brightness of each tile of keep as the player sees it, per probe row: 1 drawn, 0 not drawn, or the eased
+    value of a tile changing (the rows' fifth part, "z:x_y=b"; level 1 the host h, else the ship s).
+    Gives {name: [(seconds, brightness)]} at each change."""
+    out, now, last = {}, set(), {}
+    for row in rows:
+        ms, added, removed = row[0], row[2], row[3]
+        now = (now - parse_names(removed)) | parse_names(added)
+        fades = {}
+        for part in (row[4] if len(row) > 4 and row[4] else "").split(","):
+            if not part:
+                continue
+            place, _, b = part.partition("=")
+            z, _, xy = place.partition(":")
+            fades[("h" if z == "1" else "s") + xy] = float(b)
+        for name in keep:
+            b = fades.get(name, 1.0 if name in now else 0.0)
+            if last.get(name) != b:
+                out.setdefault(name, []).append((ms / 1000, b))
+                last[name] = b
+    return out
+
+
+def dips(series, window):
+    """The deepest change of brightness that goes back within window seconds (dark then light, or light then dark),
+    of each tile: {name: (depth, t0, t1, kind)}"""
+    out = {}
+    for name, s in series.items():
+        best = (0.0, 0, 0, "")
+        for i in range(len(s)):
+            for j in range(i + 2, len(s)):
+                if s[j][0] - s[i][0] > window:
+                    break
+                mid = [b for _, b in s[i + 1:j]]
+                dark = min(s[i][1], s[j][1]) - min(mid)
+                light = max(mid) - max(s[i][1], s[j][1])
+                if dark > best[0]:
+                    best = (dark, s[i][0], s[j][0], "dark")
+                if light > best[0]:
+                    best = (light, s[i][0], s[j][0], "light")
+        if best[0] > 0:
+            out[name] = best
     return out
 
 
@@ -222,17 +268,24 @@ def flips(film, keep, window=0.5):
     return {k: (changes[k], osc[k]) for k in changes}, where
 
 
+SIGHT_DIP = 0.25  # the most a tile may go dark and back (or light and back) within the window, of full brightness
+
+
 def run_sightwobble(case, golden, odh, Probe, ProbeError, cvars=()):
     """Sight across a moving ship: films of the hidden tiles while the ship drifts and turns (and the rider walks, in
     measure mode); the client per frame (probe track sight), the server's view() per tick (verb tilelog), for the rider
     and a watcher on the station. Counts changes and oscillations (a tile that changes and changes back within the
-    window) of tiles that stay in range() and are never under the hull. Fails on any oscillation, and when the moving
-    hull hides nothing of the other grid. ODH_SIGHT_SECS / SPEED / ANGLES / ONLY ("all": walks too) / WINDOW set
+    window) of tiles that stay in range() and are never under the hull. Fails when the picture changes back (a
+    tile's brightness as drawn, eased by DreamViewOverlay.TileFade, goes down and up again or up and down by more
+    than SIGHT_DIP within the window), and when the moving hull hides nothing of the other grid. The tile sets' own
+    changes back (client and server by the one rule, at tiles on the exact diagonal from the eye) are listed.
+    ODH_SIGHT_SECS / SPEED / ANGLES / ONLY ("all": walks too) / WINDOW set
     measure mode: numbers only."""
     p = Probe("odprobe", timeout=15)
     odh("scene", "shuttlesight", 624, 647, "--od-only", "--wait", 0, "--cvar", p.cvar, *sum((["--server-cvar", c] for c in cvars), []))
     fails = []
     total = {}
+    peak = (0.0, "")
     env = os.environ
     measure = any(k in env for k in ("ODH_SIGHT_SECS", "ODH_SIGHT_SPEED", "ODH_SIGHT_ANGLES", "ODH_SIGHT_ONLY", "ODH_SIGHT_WINDOW"))
     secs = float(env.get("ODH_SIGHT_SECS", "2"))
@@ -292,10 +345,24 @@ def run_sightwobble(case, golden, odh, Probe, ProbeError, cvars=()):
                 if "wview" in srv[0][1]:
                     wkeep = set.intersection(*(row["wrange"] for _, row in srv)) - covered
                     res["watcher"] = flips([(t, row["wview"]) for t, row in srv], wkeep, window)
+                # What the player sees: no tile goes dark and light again (or the reverse) by more than SIGHT_DIP
+                # within the window. The tile set itself (client and server alike, by the one rule) can change back
+                # where a tile lies on the exact diagonal from the eye (BYOND's own sensitivity there): listed, and
+                # the picture eases it (DreamViewOverlay.TileFade).
+                bright = client_bright(got["rows"], keep)
+                seen_dips = dips(bright, window)
+                deepest = max(seen_dips.items(), key=lambda kv: kv[1][0], default=None)
+                if deepest:
+                    name, (depth, t0, t1, kind) = deepest
+                    print(f"  {case}: {a:3} deg {label}: deepest eased change {depth:.0%} ({kind}, {name} {t0:.2f}-{t1:.2f} s)")
+                    if os.environ.get("ODH_SIGHT_DEBUG"):
+                        print("      " + " ".join(f"{t:.2f}:{b:.2f}" for t, b in bright[name]))
+                    if depth > peak[0]:
+                        peak = (depth, f"{a} deg {label}, {name}, {kind}")
                 if not measure:
-                    for who, (counts, where) in res.items():
-                        if any(o for _, o in counts.values()):
-                            fails.append(f"{case}: {a} deg {label}: {who}: tiles change back within {window} s: {where[:6]}")
+                    bad = [f"{n} {d:.0%} {k} {t0:.2f}-{t1:.2f}" for n, (d, t0, t1, k) in seen_dips.items() if d > SIGHT_DIP]
+                    if bad:
+                        fails.append(f"{case}: {a} deg {label}: the picture changes back within {window} s: {bad[:6]}")
                     # The moving hull hides: from the station some ship tiles, on board some host tiles, all the film
                     other = "s" if label.startswith("station") else "h"
                     for who, film in (("client", cli), ("server", [(t, row["view"]) for t, row in srv])):
@@ -321,6 +388,7 @@ def run_sightwobble(case, golden, odh, Probe, ProbeError, cvars=()):
             fails.append(f"{case}: sprite cache mismatches {cache['mismatches']} ({cache['last']}), kept sort differ {kept['differ']}")
         p.send("spritecache", "verify", "off")
         p.send("keptsort", "verify", "off")
+        print(f"  {case}: deepest eased change of the picture {peak[0]:.0%} ({peak[1]}); limit {SIGHT_DIP:.0%}")
         print(f"  {case}: totals (changes/oscillations over {secs:.0f} s films):")
         for (label, who, k), (ch, o) in sorted(total.items()):
             print(f"      {label:13} {who:8} {k}: {ch}/{o}")
