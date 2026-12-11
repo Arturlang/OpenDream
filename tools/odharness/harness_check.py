@@ -14,6 +14,7 @@
   storedzoom   no CEF cache folder keeps a per-host page zoom (read only) (HARNESS-11)
   sceneimports scene helper modules of the same name load apart in one client.py run (movestate after kingbeam)
   resetclient  a reused scene client starts a case with the OpenDream options at start values, no bug report note
+  smokegame    smoke world junctions follow --game: one left from another game is made again
   stalecheck   a compiled json is stale only when its inputs changed by content; gate.build builds DMCompiler only
                for its own sources and does not touch the dll (PERF-13)"""
 import json, os, shutil, subprocess, sys, tempfile, time
@@ -609,6 +610,35 @@ def case_resetclient():
     return "; ".join(errs) or None
 
 
+def case_smokegame():
+    """smoke.make_work: a junction left by a run with another --game is made again for this game (a worktree's
+    out/smoke/world pointed at an old TGMC copy: odsmoke.dme included a file that copy did not have)"""
+    import contextlib, io
+    sys.path.insert(0, str(HERE / "smoke"))
+    import smoke
+    tmp = Path(tempfile.mkdtemp(prefix="hc_smokegame_"))
+    real = smoke.WORK
+    try:
+        games = [tmp / "game_a", tmp / "game_b"]
+        for g in games:
+            (g / "code").mkdir(parents=True)
+            (g / "code" / f"{g.name}.dm").write_text("", "utf-8")
+            (g / "tgmc.dme").write_text("", "utf-8")
+        smoke.WORK = tmp / "world"
+        with contextlib.redirect_stdout(io.StringIO()):
+            smoke.make_work(games[0])
+            smoke.make_work(games[1])
+        if not (tmp / "world" / "code" / "game_b.dm").exists():
+            return "world/code still points at the first game"
+        return None
+    finally:
+        smoke.WORK = real
+        for link in (tmp / "world").glob("*"):
+            if link.is_junction():
+                os.rmdir(link)  # the junction only
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def case_stalecheck():
     """PERF-13 proposal 2: a compiled json is stale only when what the compile reads changed (fingerprint.py).
     A temp scene (scene.dme -> a.dm -> b.dm, an #include of c.dm in #if 0) and a copy of the compiler folder.
@@ -759,7 +789,7 @@ def gate_build_checks():
 
 CASES = {"userconfig": case_userconfig, "resetclient": case_resetclient, "failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots, "badjson": case_badjson,
          "oldjson": case_oldjson, "zerostate": case_zerostate, "gatecrash": case_gatecrash, "gateknown": case_gateknown,
-         "noserver": case_noserver, "blackshot": case_blackshot, "lockedshot": case_lockedshot, "storedzoom": case_storedzoom,
+         "noserver": case_noserver, "blackshot": case_blackshot, "lockedshot": case_lockedshot, "smokegame": case_smokegame, "storedzoom": case_storedzoom,
          "sceneimports": case_sceneimports, "stalecheck": case_stalecheck}
 NEED_SCENE = {"failed_play", "logcap", "oldjson"}
 

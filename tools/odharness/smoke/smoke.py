@@ -6,7 +6,7 @@ Builds odsmoke.dme in out/smoke/world (junctions to the game folders) (UNIT_TEST
 it headless and reads data/unit_tests.json plus the runtime and notice lines. The BYOND result is cached until
 the dmb changes (--byond forces a run). Exit 1 when OD has a test result, notice or runtime that BYOND does not.
 """
-import hashlib, json, re, shutil, sys, time
+import hashlib, json, os, re, shutil, sys, time
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -41,10 +41,14 @@ def make_work(game):
             continue
         link = WORK / entry.name
         if entry.is_dir():
+            # A junction left by a run with another --game points there: it is made again (os.rmdir takes only
+            # the junction, not the folder it points to)
+            if link.is_junction() and Path(os.readlink(link)).resolve() != entry.resolve():
+                os.rmdir(link)
             if not link.exists():
                 subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(entry)], capture_output=True, check=True)
         elif entry.suffix.lower() in (".dll", ".dm", ".dmf", ".toml") and (
-                not link.exists() or link.stat().st_mtime < entry.stat().st_mtime):
+                not link.exists() or link.stat().st_mtime != entry.stat().st_mtime):
             shutil.copy2(entry, link)
     (WORK / "data").mkdir(exist_ok=True)
     # Old copies left in the game root by earlier versions of this tool
