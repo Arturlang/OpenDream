@@ -92,6 +92,9 @@ internal static partial class TestProbeHook {
     private static readonly System.Diagnostics.Stopwatch _dumpClock = new();
     private static readonly List<(Image<Rgb24> Image, int Frame, double Ms)> _dumpKept = new();
     private static readonly List<string> _dumpIndex = new();
+    // Cvars set through the probe, with the value before the first set: a reused scene client puts them back between
+    // cases (resetclient), as a new client would have them
+    private static readonly Dictionary<string, object> _cvarStart = new();
     // Replies not written yet: the tool can hold probe_out.txt open while it reads it
     private static readonly StringBuilder PendingOut = new();
     /// <summary>"probe:" texts from browser pages (byond://odlog), "control text"; any thread adds</summary>
@@ -688,6 +691,8 @@ internal static partial class TestProbeHook {
                     case "cvar":
                         // cvar NAME VALUE: set a client cvar (opendream.debug_plane N shows one plane)
                         var cvarType = cfg.GetCVarType(parts[2]);
+                        if (!_cvarStart.ContainsKey(parts[2]))
+                            _cvarStart[parts[2]] = cfg.GetCVar<object>(parts[2]);
                         cfg.SetCVar(parts[2], cvarType == typeof(int) ? int.Parse(parts[3], CultureInfo.InvariantCulture)
                             : cvarType == typeof(float) ? float.Parse(parts[3], CultureInfo.InvariantCulture)
                             : cvarType == typeof(bool) ? bool.Parse(parts[3]) : parts[3]);
@@ -821,7 +826,19 @@ internal static partial class TestProbeHook {
                         var changed = odManager.OpenDreamMenu.TestResetOptions();
                         var hadNote = odManager.BugReporter.NoteShown;
                         odManager.BugReporter.TestReset();
-                        Write(resources, root, id, new() { ["changed"] = changed, ["note_closed"] = hadNote });
+                        // Cvars a case set through the probe: a test switch left on changed the next cases
+                        var cvarsBack = new List<object?>();
+                        foreach (var (name, start) in _cvarStart) {
+                            if (Equals(cfg.GetCVar<object>(name), start))
+                                continue;
+                            cfg.SetCVar(name, start);
+                            cvarsBack.Add(name);
+                        }
+
+                        _cvarStart.Clear();
+                        Write(resources, root, id, new() {
+                            ["changed"] = changed, ["note_closed"] = hadNote, ["cvars"] = cvarsBack
+                        });
                         break;
                     }
                     case "clientoptions": {
