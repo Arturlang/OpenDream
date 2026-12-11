@@ -35,11 +35,8 @@ internal sealed partial class DreamViewOverlay {
     /// eye's own (its place on the ship this frame); the engine's eye can be a frame behind the ship's glide, and
     /// then the host shook a pixel in a turn. The engine's screen offset (map pan, client.pixel_x/y) is not turned.
     /// </summary>
-    private bool SetCamera(EntityUid gridUid, Matrix3x2 world, Matrix3x2 inverse, Box2 exactView, Box2 exactAABB, string? mapControlId) {
-        if (_configManager.GetCVar(OpenDreamCVars.ShuttleCamera) != WorldUp || !_levelSystem.IsHosted(gridUid))
-            return false;
-
-        var angle = MathF.Atan2(world.M12, world.M11);
+    private bool SetCamera(EntityUid gridUid, Matrix3x2 world, Matrix3x2 inverse, Box2 exactView, Box2 exactAABB, string? mapControlId, float ease) {
+        var angle = BaseTurn(gridUid, world) - ease;
         if (MathF.Abs(angle) < 1e-5f)
             return false;
 
@@ -67,6 +64,56 @@ internal sealed partial class DreamViewOverlay {
         var reach = half.Length() + MathF.Abs(offset.X) + MathF.Abs(offset.Y);
         _cameraPad = new Vector2i((int)MathF.Ceiling(reach - half.X), (int)MathF.Ceiling(reach - half.Y));
         return true;
+    }
+
+    // SHUTTLE-12: the eye moved from one grid to another (boarding or leaving a flying ship): in the Ship up camera the
+    // world's turn on the screen changed at once by the ship's angle. Now the screen's "up" eases from the old one to
+    // the new over CrossingEaseTime.
+    private const float CrossingEaseTime = 0.3f;
+    private EntityUid _easeGrid;
+    private float _drawnUp, _easeFrom;
+    private TimeSpan _easeStart;
+    private bool _easing;
+
+    /// <summary>The camera's own turn of the eye grid's frame: the grid's world angle in World up on a ship, else 0</summary>
+    private float BaseTurn(EntityUid gridUid, Matrix3x2 world) =>
+        _configManager.GetCVar(OpenDreamCVars.ShuttleCamera) == WorldUp && _levelSystem.IsHosted(gridUid) ? MathF.Atan2(world.M12, world.M11) : 0;
+
+    /// <summary>The screen's up (world angle, radians) still to ease, for the main map: added to the up the camera
+    /// wants now (the eye grid's angle less the base turn)</summary>
+    private float CrossingEase(EntityUid gridUid, Matrix3x2 world) {
+        var wantUp = MathF.Atan2(world.M12, world.M11) - BaseTurn(gridUid, world);
+        var now = _gameTiming.RealTime;
+        if (_easeGrid != gridUid) {
+            // Only between grids that both stay: a dock or a z change is not eased (the old grid is not a ship in
+            // flight next to the new one)
+            var crossing = _easeGrid.IsValid() && _entityManager.EntityExists(_easeGrid) &&
+                           (_levelSystem.IsHosted(_easeGrid) || _levelSystem.IsHosted(gridUid)) &&
+                           _transformSystem.GetMapId(_easeGrid) == _transformSystem.GetMapId(gridUid);
+            _easeGrid = gridUid;
+            if (crossing) {
+                _easeFrom = MathF.IEEERemainder(_drawnUp - wantUp, MathF.Tau);
+                _easeStart = now;
+                _easing = MathF.Abs(_easeFrom) > 1e-3f;
+            } else {
+                _easing = false;
+            }
+        }
+
+        var left = 0f;
+        if (_easing) {
+            var t = (float)(now - _easeStart).TotalSeconds / CrossingEaseTime;
+            if (t >= 1) {
+                _easing = false;
+            } else {
+                var s = t * t * (3 - 2 * t);
+                left = _easeFrom * (1 - s);
+            }
+        }
+
+        _drawnUp = wantUp + left;
+        OpenDreamClient.Interface.TestProbeHook.DrawnUp = _drawnUp * 180 / MathF.PI;
+        return left;
     }
 
     /// <summary>More tiles round the eye for sight while the camera is turned (CalculateTileVisibility)</summary>

@@ -43,6 +43,8 @@ internal static class TestProbeHook {
     public static string? LastNoScreen;
     /// <summary>SHUTTLE-11: the last turn (degrees) given to OD_MAP_TURN screen objects</summary>
     public static float LastMapTurn;
+    /// <summary>SHUTTLE-12: the main map's screen up as a world angle (degrees), with the crossing ease</summary>
+    public static float DrawnUp;
     /// <summary>render_source reads before their render target was drawn in that frame</summary>
     public static int EarlySourceReads;
     /// <summary>Of those, reads whose texture last held another render target or nothing</summary>
@@ -1350,6 +1352,7 @@ internal static class TestProbeHook {
             }
 
             eyeRow.Add(Math.Round(IoCManager.Resolve<IEyeManager>().CurrentEye.Rotation.Degrees, 3));
+            eyeRow.Add(Math.Round(DrawnUp, 3)); // The main map's up as a world angle, degrees (SHUTTLE-12 ease)
             _trackRows.Add(eyeRow);
             if (_trackClock.Elapsed.TotalMilliseconds < _trackMs)
                 return;
