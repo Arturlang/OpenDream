@@ -546,6 +546,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // free t-ray vision through floors plus a view of abstract landmarks.
         // Invisibility 101 is never visible, also at see_invisible 101
         var seeVis = Math.Min(mobSight?.SeeInvisibility ?? 0, (sbyte)100);
+        _lightSeeVis = seeVis;
         var sight = mobSight?.Sight ?? 0;
 
         var worldHandle = args.WorldHandle;

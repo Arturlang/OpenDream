@@ -27,8 +27,12 @@ internal sealed partial class DreamViewOverlay {
     private Vector2 _lightBottomLeft;
 
     // The inputs of the last build: when all are the same, the field is too
-    private readonly List<(Vector2i Tile, float Range, float Power, Color Color, float Height)> _lightSources = new();
-    private readonly List<(Vector2i Tile, float Range, float Power, Color Color, float Height)> _lastLightSources = new();
+    private readonly record struct LightInput(Vector2i Tile, float Range, float Power, Color Color, float Height,
+        Vector2 Offset, float Angle, float DirAngle);
+
+    private readonly List<LightInput> _lightSources = new();
+    private readonly List<LightInput> _lastLightSources = new();
+    private sbyte _lightSeeVis;
     private byte[] _lightTiles = Array.Empty<byte>(), _lastLightTiles = Array.Empty<byte>();
     private Box2i _lightTileBox, _lastLightTileBox;
     private Box2i _lastLightFieldBox;
@@ -65,13 +69,14 @@ internal sealed partial class DreamViewOverlay {
                 ? GetLogicalWorldPosition(parent, parentXform)
                 : _transformSystem.GetWorldPosition(xform);
             var tile = ViewTile(gridUid, grid, world);
-            var reach = (int)MathF.Ceiling(MathF.Max(light.Range, TgLightField.MinimumRange));
+            var reach = DreamLightComponent.Reach(light.Range, light.Offset);
             if (tile.X + reach < fieldBox.Left || tile.X - reach > fieldBox.Right ||
                 tile.Y + reach < fieldBox.Bottom || tile.Y - reach > fieldBox.Top)
                 continue;
 
             maxRange = Math.Max(maxRange, reach);
-            _lightSources.Add((tile, light.Range, light.Power, light.Color, light.Height));
+            _lightSources.Add(new LightInput(tile, light.Range, light.Power, light.Color, light.Height, light.Offset,
+                light.Angle, light.DirAngle));
         }
 
         _lightSources.Sort(static (a, b) => a.Tile.X != b.Tile.X ? a.Tile.X.CompareTo(b.Tile.X) : a.Tile.Y != b.Tile.Y ? a.Tile.Y.CompareTo(b.Tile.Y) : a.Power.CompareTo(b.Power));
@@ -146,12 +151,14 @@ internal sealed partial class DreamViewOverlay {
         var start = _lightWatch.Elapsed.TotalMilliseconds;
         var tiles = _lightTiles;
         _lightField.Reset(fieldBox.Left, fieldBox.Bottom, fieldBox.Width, fieldBox.Height);
-        foreach (var (tile, range, power, color, height) in _lightSources) {
-            _lightField.AddSource(tile.X, tile.Y, range, power, color.R, color.G, color.B, (x, y) => {
-                x -= tileBox.Left;
-                y -= tileBox.Bottom;
-                return x < 0 || y < 0 || x >= w || y >= h ? (byte)0 : tiles[x * h + y];
-            }, height);
+        TgLightField.TileAt tileAt = (x, y) => {
+            x -= tileBox.Left;
+            y -= tileBox.Bottom;
+            return x < 0 || y < 0 || x >= w || y >= h ? (byte)0 : tiles[x * h + y];
+        };
+        foreach (var s in _lightSources) {
+            _lightField.AddSource(s.Tile.X, s.Tile.Y, s.Range, s.Power, s.Color.R, s.Color.G, s.Color.B, tileAt,
+                s.Height, s.Offset.X, s.Offset.Y, s.Angle, s.DirAngle);
         }
 
         _lightField.Finish();
@@ -195,7 +202,7 @@ internal sealed partial class DreamViewOverlay {
 
     /// <summary>Puts the light into its plane's sprites, after the sprites of lower layers</summary>
     private void AddEngineLightSprite(Dictionary<int, DreamPlane> planes, Vector2i viewportSize) {
-        if (!_engineLightReady)
+        if (!_engineLightReady || _lightSeeVis < _configManager.GetCVar(OpenDreamCVars.EngineLightInvisibility))
             return;
 
         var plane = GetPlane(planes, _configManager.GetCVar(OpenDreamCVars.EngineLightPlane), viewportSize);
