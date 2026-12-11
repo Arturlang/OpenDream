@@ -106,6 +106,19 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.debug_census", false, CVar.ARCHIVE);
 
     /// <summary>
+    /// PERF-11 (engine lighting): the plane the client draws the engine's light on (od_light_plane), at
+    /// <see cref="EngineLightLayer"/>. Off when <see cref="EngineLightOn"/> is false (the default).
+    /// </summary>
+    public static readonly CVarDef<bool> EngineLightOn =
+        CVarDef.Create("opendream.engine_light", false, CVar.SERVER | CVar.REPLICATED);
+
+    public static readonly CVarDef<int> EngineLightPlane =
+        CVarDef.Create("opendream.engine_light_plane", 0, CVar.SERVER | CVar.REPLICATED);
+
+    public static readonly CVarDef<float> EngineLightLayer =
+        CVarDef.Create("opendream.engine_light_layer", 0f, CVar.SERVER | CVar.REPLICATED);
+
+    /// <summary>
     /// Logs world-render frame time and sprite counts periodically. Off by default:
     /// it is for answering "is the client or the server behind?" with numbers.
     /// </summary>

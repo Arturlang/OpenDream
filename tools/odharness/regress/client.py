@@ -8675,6 +8675,8 @@ CASES["windpi"] = lambda case, golden: windpi_cases.run_windpi(case, golden, odh
 CASES["listresize"] = lambda case, golden: windpi_cases.run_listresize(case, golden, odh, Probe, ProbeError)
 import paint_cases  # noqa: E402
 CASES["hslleak"] = lambda case, golden: paint_cases.run_hslleak(case, golden, odh, Probe, ProbeError)
+import light_cases  # noqa: E402
+CASES["enginelight"] = lambda case, golden: light_cases.run_enginelight(case, golden, odh, Probe, ProbeError)
 
 
 def main(a):

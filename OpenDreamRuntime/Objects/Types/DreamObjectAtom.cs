@@ -25,6 +25,9 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
     /// <summary>Holders that are not movables (turfs, images): for them the atom is sent to every client</summary>
     public int VisGlobalHolders;
 
+    /// <summary>PERF-11: the entity of this atom's engine light (od_set_light), or invalid</summary>
+    public EntityUid EngineLight;
+
     protected string GetRTEntityDesc() {
         if (AtomManager.TryGetAppearance(this, out var appearance) && appearance.Desc != null)
             return appearance.Desc;
@@ -39,6 +42,10 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
         _visContents?.DecRef();
         _filters?.DecRef();
         _visLocs?.DecRef();
+        if (EngineLight.IsValid()) {
+            EntityManager.QueueDeleteEntity(EngineLight);
+            EngineLight = EntityUid.Invalid;
+        }
 
         base.HandleDeletion();
     }

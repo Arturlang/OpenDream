@@ -218,6 +218,12 @@ proc/get_step_world(atom/Ref, Dir)
 proc/locate_world(X, Y, Z)
 proc/get_offset_world(atom/Ref, atom/Trg)
 proc/od_step_dir(atom/Ref, Dir)
+// OpenDream only, engine lighting (PERF-11): the client draws light from these sources on the plane od_light_plane()
+// names, at its layer. od_set_light(): Range and Power as /tg/'s light_range and light_power (below 0 takes light
+// away), Color a colour text, Height added under the falloff's square root; Range 0 or Power 0 removes the light.
+// A light on a movable moves with it. od_light_plane(null) turns the drawing off.
+proc/od_set_light(atom/Atom, Range, Power, Color, Height = 1)
+proc/od_light_plane(Plane, Layer)
 proc/get_step_towards_world(atom/Ref, atom/Trg)
 	return get_step_world(Ref, get_dir(Ref, Trg))
 

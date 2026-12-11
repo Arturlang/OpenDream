@@ -49,6 +49,8 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     /// BACKGROUND_LAYER content: renders behind everything on its plane and, like
     /// TOPDOWN content, takes no part in the SIDE_MAP row sort.
     public bool IsBackgroundLayer;
+    /// <summary>PERF-11: not an atom, the engine's light (DreamViewOverlay.DrawEngineLight)</summary>
+    public bool EngineLight;
     /// BYOND's TOPDOWN_LAYER: in SIDE_MAP, layers from here up are drawn as in TOPDOWN
     public const float TopdownLayer = 10000;
 
@@ -152,6 +154,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         FrameIsShared = false;
         NoFilters = false;
         IsBackgroundLayer = false;
+        EngineLight = false;
         RepeatX = 1;
         RepeatY = 1;
         KeepTogetherPixelOffset = Vector2.Zero;

@@ -185,6 +185,11 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                     }
                 }
 
+                if (sprite.EngineLight) {
+                    overlay.DrawEngineLight(handle, targetSize, positionOffset);
+                    continue;
+                }
+
                 if (sprite.HasRenderSource) {
                     // A render_source with no render_target to match draws nothing
                     if (!overlay.RenderSourceLookup.TryGetValue(sprite.RenderSource!, out var renderSourceTexture))
