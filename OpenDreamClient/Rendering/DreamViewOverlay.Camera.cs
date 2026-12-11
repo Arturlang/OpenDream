@@ -113,6 +113,7 @@ internal sealed partial class DreamViewOverlay {
 
         _drawnUp = wantUp + left;
         OpenDreamClient.Interface.TestProbeHook.DrawnUp = _drawnUp * 180 / MathF.PI;
+        OpenDreamClient.Interface.TestProbeHook.CameraEasing = _easing;
         return left;
     }
 

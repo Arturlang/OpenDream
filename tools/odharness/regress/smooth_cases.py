@@ -186,6 +186,13 @@ def run_smoothrot(case, golden, odh, Probe, ProbeError):
 
     def take(name, ready):
         img, path = wait_dump(p, ready)
+        # On board: the camera's crossing ease (SHUTTLE-12) turns the host through other angles for 0.3 s, and a host
+        # turned off 30 degrees shows seams with the option off at any time; the shot is of the pose after it
+        if name.endswith("_board"):
+            end = time.time() + 3
+            while p.send("status").get("camera_easing") and time.time() < end:
+                time.sleep(0.05)
+            img, path = wait_dump(p, ready)
         if path is not None:
             (OUT / f"{name}.png").write_bytes(Path(path).read_bytes())
         if img is None or not ready(img):
