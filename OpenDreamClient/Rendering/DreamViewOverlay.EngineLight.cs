@@ -82,11 +82,17 @@ internal sealed partial class DreamViewOverlay {
         public Rgba32[] AtlasHiPixels = Array.Empty<Rgba32>(), AtlasLoPixels = Array.Empty<Rgba32>();
         public readonly Vector2[] PixView = new Vector2[MaxPixelSources], PixInfo = new Vector2[MaxPixelSources], PixWin = new Vector2[MaxPixelSources];
         public readonly float[] PixRow = new float[MaxPixelSources];
+        /// <summary>The sources in the atlas and their first rows, as last encoded</summary>
+        public readonly SourceLight?[] AtlasLights = new SourceLight?[MaxPixelSources];
+        public readonly int[] AtlasRows = new int[MaxPixelSources];
         public int PixCount;
         public ShaderInstance? Shader;
         /// <summary>The box round the grid's opaque tiles, walk tiles (engine_walls.swsl wall0..3)</summary>
         public Vector4 WallBox = new(1e6f, 1e6f, -1e6f, -1e6f);
 
+        /// <summary>What the mask and wall textures were made from, and the mask version of this build</summary>
+        public (Box2i, Box2i, int, int, bool, bool) MaskKey;
+        public int BuildMaskVersion;
         /// <summary>Tiles / OwnTiles by tile, made once so no closure is made each frame</summary>
         public TgLightField.TileAt? TilesAt, OwnAt;
         /// <summary>Raised when Tiles / OwnTiles may have changed: kept seen turfs are checked again</summary>
@@ -201,7 +207,27 @@ internal sealed partial class DreamViewOverlay {
         public readonly TgLightField Field = new();
         public byte[] Window = Array.Empty<byte>();
         public bool Used;
+        /// <summary>The frame its corners were last worked out (_lightFrame)</summary>
+        public int Built = -1;
     }
+
+    private int _lightFrame;
+
+    /// <summary>Light textures made (test probe): a moving ship must not make new ones each frame</summary>
+    public static int LightTexturesMade;
+
+    /// <summary>
+    /// A texture size for a light texture whose content changes size as a ship moves: the one it has while the content
+    /// fits and does not leave most of it empty, else a size with room to grow
+    /// </summary>
+    private static Vector2i Capacity(Vector2i need, Vector2i? have) {
+        if (have is { } h && h.X >= need.X && h.Y >= need.Y && h.X <= 2 * need.X + 16 && h.Y <= 2 * need.Y + 16)
+            return h;
+        return new Vector2i((need.X + 8 + 15) / 16 * 16, (need.Y + 8 + 15) / 16 * 16);
+    }
+
+    /// <summary>Atlas blocks sent alone, not the whole atlas (test probe)</summary>
+    public static int LightAtlasBlocks;
 
     private readonly Dictionary<EntityUid, LightLayer> _lightLayers = new();
     private readonly List<EntityUid> _lightLayersGone = new();
@@ -275,6 +301,7 @@ internal sealed partial class DreamViewOverlay {
         }
 
         _lightWatch.Restart();
+        _lightFrame++;
         LightPixelSources = 0;
         _lightLevels.Clear();
         foreach (var list in _lightCandidatesByMap.Values) {
@@ -595,6 +622,7 @@ internal sealed partial class DreamViewOverlay {
 
             splitAlloc = InnerStart();
             splitTicks = InnerTicks();
+            layer.BuildMaskVersion = maskVersion;
             BuildLightField(layer, w, h, tilesChanged, levelsChanged);
             InnerMark(SplitLightField, splitAlloc, splitTicks);
             layer.LastOpenKey = layer.OpenKey;
@@ -740,16 +768,19 @@ internal sealed partial class DreamViewOverlay {
                 }
             }
 
+            // The same size as Pos: the shader reads both by one size
             var size = new Vector2i(cx, cy);
-            if (layer.RawHi == null || layer.RawHi.Size != size) {
+            var cap = layer.Pos!.Size;
+            if (layer.RawHi == null || layer.RawHi.Size != cap) {
                 layer.RawHi?.Dispose();
                 layer.RawLo?.Dispose();
-                layer.RawHi = _clyde.CreateBlankTexture<Rgba32>(size, "Engine light raw", parameters);
-                layer.RawLo = _clyde.CreateBlankTexture<Rgba32>(size, "Engine light raw low", parameters);
+                layer.RawHi = _clyde.CreateBlankTexture<Rgba32>(cap, "Engine light raw", parameters);
+                layer.RawLo = _clyde.CreateBlankTexture<Rgba32>(cap, "Engine light raw low", parameters);
+                LightTexturesMade++;
             }
 
-            layer.RawHi.SetSubImage<Rgba32>(Vector2i.Zero, size, layer.RawHiPixels);
-            layer.RawLo!.SetSubImage<Rgba32>(Vector2i.Zero, size, layer.RawLoPixels);
+            layer.RawHi.SetSubImage<Rgba32>(new Vector2i(0, cap.Y - cy), size, layer.RawHiPixels);
+            layer.RawLo!.SetSubImage<Rgba32>(new Vector2i(0, cap.Y - cy), size, layer.RawLoPixels);
             layer.RawDirty = false;
         }
 
@@ -797,6 +828,7 @@ internal sealed partial class DreamViewOverlay {
                 AddCrossSource(layer, light.Field, s, true);
             }
 
+            light.Built = _lightFrame;
             LightSourceBuilds++;
             atlasW = Math.Max(atlasW, side + 1);
             atlasH += side + 1;
@@ -835,16 +867,39 @@ internal sealed partial class DreamViewOverlay {
         if (!fieldsChanged && layer.AtlasHi != null)
             return;
 
-        if (layer.AtlasHiPixels.Length < atlasW * atlasH) {
+        // The atlas keeps its size while the sources fit (rows from the south: unused rows at the top)
+        var atlasSize = Capacity(new Vector2i(atlasW, atlasH), layer.AtlasHi?.Size);
+        var all = layer.AtlasHi == null || layer.AtlasHi.Size != atlasSize;
+        atlasW = atlasSize.X;
+        atlasH = atlasSize.Y;
+        if (layer.AtlasHiPixels.Length != atlasW * atlasH) {
             layer.AtlasHiPixels = new Rgba32[atlasW * atlasH];
             layer.AtlasLoPixels = new Rgba32[atlasW * atlasH];
         }
 
-        // Rows from the north, as Pos: corner row j of a source is v row atlasRow + j from the south
+        if (all) {
+            layer.AtlasHi?.Dispose();
+            layer.AtlasLo?.Dispose();
+            layer.AtlasHi = _clyde.CreateBlankTexture<Rgba32>(atlasSize, "Engine light sources", parameters);
+            layer.AtlasLo = _clyde.CreateBlankTexture<Rgba32>(atlasSize, "Engine light sources low", parameters);
+            LightTexturesMade++;
+        }
+
+        // Rows from the north, as Pos: corner row j of a source is v row atlasRow + j from the south. Only the rows of
+        // sources worked out again or moved in the atlas are encoded and sent.
         atlasRow = 0;
-        foreach (var candidate in layer.Pixel) {
-            var field = layer.PixelCache[candidate.Input].Field;
+        for (var s = 0; s < layer.Pixel.Count; s++) {
+            var light = layer.PixelCache[layer.Pixel[s].Input];
+            var field = light.Field;
             int cx = field.CornersX, cy = field.CornersY;
+            var dirty = all || light.Built == _lightFrame || layer.AtlasLights[s] != light || layer.AtlasRows[s] != atlasRow;
+            layer.AtlasLights[s] = light;
+            layer.AtlasRows[s] = atlasRow;
+            if (!dirty) {
+                atlasRow += cy;
+                continue;
+            }
+
             for (var j = 0; j < cy; j++) {
                 for (var i = 0; i < atlasW; i++) {
                     var at = (atlasH - 1 - atlasRow - j) * atlasW + i;
@@ -857,19 +912,25 @@ internal sealed partial class DreamViewOverlay {
                 }
             }
 
+            if (!all) {
+                var top = atlasH - atlasRow - cy;
+                var block = new Vector2i(atlasW, cy);
+                layer.AtlasHi!.SetSubImage<Rgba32>(new Vector2i(0, top), block, layer.AtlasHiPixels.AsSpan(top * atlasW, cy * atlasW));
+                layer.AtlasLo!.SetSubImage<Rgba32>(new Vector2i(0, top), block, layer.AtlasLoPixels.AsSpan(top * atlasW, cy * atlasW));
+                LightAtlasBlocks++;
+            }
+
             atlasRow += cy;
         }
 
-        var atlasSize = new Vector2i(atlasW, atlasH);
-        if (layer.AtlasHi == null || layer.AtlasHi.Size != atlasSize) {
-            layer.AtlasHi?.Dispose();
-            layer.AtlasLo?.Dispose();
-            layer.AtlasHi = _clyde.CreateBlankTexture<Rgba32>(atlasSize, "Engine light sources", parameters);
-            layer.AtlasLo = _clyde.CreateBlankTexture<Rgba32>(atlasSize, "Engine light sources low", parameters);
+        for (var s = layer.Pixel.Count; s < MaxPixelSources; s++)
+            layer.AtlasLights[s] = null;
+
+        if (all) {
+            layer.AtlasHi!.SetSubImage<Rgba32>(Vector2i.Zero, atlasSize, layer.AtlasHiPixels.AsSpan(0, atlasW * atlasH));
+            layer.AtlasLo!.SetSubImage<Rgba32>(Vector2i.Zero, atlasSize, layer.AtlasLoPixels.AsSpan(0, atlasW * atlasH));
         }
 
-        layer.AtlasHi.SetSubImage<Rgba32>(Vector2i.Zero, atlasSize, layer.AtlasHiPixels.AsSpan(0, atlasW * atlasH));
-        layer.AtlasLo!.SetSubImage<Rgba32>(Vector2i.Zero, atlasSize, layer.AtlasLoPixels.AsSpan(0, atlasW * atlasH));
         RequestRedraw();
     }
 
@@ -1354,16 +1415,28 @@ internal sealed partial class DreamViewOverlay {
 
         var parameters = new TextureLoadParameters { Srgb = false, SampleParameters = new TextureSampleParameters { Filter = false } };
         var size = new Vector2i(cx, cy);
-        if (layer.Pos == null || layer.Pos.Size != size) {
+        var cap = Capacity(size, layer.Pos?.Size);
+        if (layer.Pos == null || layer.Pos.Size != cap) {
             layer.Pos?.Dispose();
             layer.Neg?.Dispose();
-            layer.Pos = _clyde.CreateBlankTexture<Rgba32>(size, "Engine light", parameters);
-            layer.Neg = _clyde.CreateBlankTexture<Rgba32>(size, "Engine light taken", parameters);
+            layer.Pos = _clyde.CreateBlankTexture<Rgba32>(cap, "Engine light", parameters);
+            layer.Neg = _clyde.CreateBlankTexture<Rgba32>(cap, "Engine light taken", parameters);
+            LightTexturesMade++;
         }
 
-        layer.Pos.SetSubImage<Rgba32>(Vector2i.Zero, size, layer.PosPixels);
-        layer.Neg!.SetSubImage<Rgba32>(Vector2i.Zero, size, layer.NegPixels);
+        // Kept at the south-west of a texture that may be larger (the shader reads by the texture's size)
+        layer.Pos.SetSubImage<Rgba32>(new Vector2i(0, cap.Y - cy), size, layer.PosPixels);
+        layer.Neg!.SetSubImage<Rgba32>(new Vector2i(0, cap.Y - cy), size, layer.NegPixels);
 
+        // The tile mask and the walls change only with the tiles of this grid, the mask or the box: not each frame a
+        // ship moves
+        var maskKey = (fieldBox, tileBox, layer.OwnVersion, layer.BuildMaskVersion, layer.UseMask, layer.Rank > 0);
+        if (layer.Mask != null && layer.Occ != null && maskKey == layer.MaskKey) {
+            FinishBuild();
+            return;
+        }
+
+        layer.MaskKey = maskKey;
         // The tile mask, rows from the north (white: drawn)
         var fw = field.Width;
         var fh = field.Height;
@@ -1386,12 +1459,14 @@ internal sealed partial class DreamViewOverlay {
             }
         }
 
-        if (layer.Mask == null || layer.Mask.Size != maskSize) {
+        var maskCap = Capacity(maskSize, layer.Mask?.Size);
+        if (layer.Mask == null || layer.Mask.Size != maskCap) {
             layer.Mask?.Dispose();
-            layer.Mask = _clyde.CreateBlankTexture<Rgba32>(maskSize, "Engine light mask", parameters);
+            layer.Mask = _clyde.CreateBlankTexture<Rgba32>(maskCap, "Engine light mask", parameters);
+            LightTexturesMade++;
         }
 
-        layer.Mask.SetSubImage<Rgba32>(Vector2i.Zero, maskSize, layer.MaskPixels);
+        layer.Mask.SetSubImage<Rgba32>(new Vector2i(0, maskCap.Y - fh), maskSize, layer.MaskPixels);
 
         // The grid's own opaque tiles over the tile box, rows from the north (white: opaque)
         var occSize = new Vector2i(w, h);
@@ -1422,10 +1497,14 @@ internal sealed partial class DreamViewOverlay {
         }
 
         layer.Occ.SetSubImage<Rgba32>(Vector2i.Zero, occSize, layer.OccPixels);
-        EngineLightBuilds++;
-        EngineLightSources = layer.Sources.Count;
-        EngineLightBuildMs = _lightWatch.Elapsed.TotalMilliseconds - start;
+        FinishBuild();
         return;
+
+        void FinishBuild() {
+            EngineLightBuilds++;
+            EngineLightSources = layer.Sources.Count;
+            EngineLightBuildMs = _lightWatch.Elapsed.TotalMilliseconds - start;
+        }
 
         static byte Byte(float v) => (byte)MathF.Round(Math.Clamp(v, 0f, 1f) * 255f);
     }
@@ -1527,6 +1606,8 @@ internal sealed partial class DreamViewOverlay {
         var tiles = new Vector2(field.Width, field.Height);
         shader.SetParameter("negTex", layer.Neg);
         shader.SetParameter("maskTex", layer.Mask);
+        shader.SetParameter("maskSize", (Vector2)layer.Mask.Size);
+        shader.SetParameter("cornerSize", (Vector2)layer.Pos.Size);
         shader.SetParameter("tiles", tiles);
         shader.SetParameter("iconSize", (float)IconSize);
         SetPixelSources(shader, layer);
