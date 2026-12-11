@@ -571,6 +571,16 @@ LOOK_OUT = Path(__file__).resolve().parent.parent / "out" / "lightlook"
 LOOK_CORNER = 6     # of 255: the SS14 look against the tg look at tile corners away from walls
 
 
+def look_drawn(p, ss14, timeout=5.0):
+    """Waits until the last drawn frame has the look asked for: the SS14 look draws its lamps per pixel (probe
+    lights14), the tg look none. A frame sampled before that showed the old look."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if (p.send("status").get("lights14", 0) > 0) == ss14:
+            return
+        time.sleep(0.05)
+
+
 def run_lightlook(case, golden, odh, Probe, ProbeError):
     """PERF-11 C, the SS14 look (cvar opendream.light_look 1, menu OpenDream > Light look), scenes/lightship, the light
     alone (verb lightonly). The eye 1 out from the hole on the host, the host lamp 2 out: at the eye tile's west corners
@@ -602,8 +612,10 @@ def run_lightlook(case, golden, odh, Probe, ProbeError):
             p.command("lamps 1 0 0")
             p.command("eye 0")
             p.set_cvar("opendream.light_look", "0")
+            look_drawn(p, False)
             tg = shot()
             p.set_cvar("opendream.light_look", "1")
+            look_drawn(p, True)
             ss = shot()
             drawn = p.send("status").get("lights14")
             if tg is None or ss is None:
