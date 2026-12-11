@@ -155,6 +155,31 @@ public sealed partial class DreamMapManager {
     /// <summary>One step of each drifting body. After DM ran this tick, with the ships.</summary>
     public void UpdateDrifts(float dt) {
         DriftClock++;
+        var start = GridTiming ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        StepDrifts(dt);
+        if (!GridTiming)
+            return;
+
+        // Env OPENDREAM_GRID_TIMING=1: the time of UpdateDrifts goes to the log every 100 ticks
+        _driftTimeSum += System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        _driftBodySum += _drifts.Count;
+        if (++_driftTimeTicks < 100)
+            return;
+        var bodies = _driftBodySum / (double)_driftTimeTicks;
+        _sawmillDrift ??= Logger.GetSawmill("drift");
+        _sawmillDrift.Info($"DRIFTTIME 100 ticks, {bodies:F0} bodies: mean {_driftTimeSum / _driftTimeTicks:F4} ms, " +
+                           $"{(bodies > 0 ? _driftTimeSum / _driftTimeTicks / bodies * 1000 : 0):F2} us a body");
+        _driftTimeSum = 0;
+        _driftBodySum = 0;
+        _driftTimeTicks = 0;
+    }
+
+    private double _driftTimeSum;
+    private long _driftBodySum;
+    private int _driftTimeTicks;
+    private ISawmill? _sawmillDrift;
+
+    private void StepDrifts(float dt) {
         for (var i = 0; i < _drifts.Count; i++) {
             var body = _drifts[i];
             if (!StepDrift(body, dt)) {
