@@ -63,6 +63,10 @@ public sealed partial class DreamResourceManager {
         _resourceCache.Clear();
         _resourcePathToId.Clear();
         _listingCache.Clear();
+        // Made icons of an earlier world have ids of its cache
+        _recipeToGeneratedIcon.Clear();
+        _pixelsToGeneratedIcon.Clear();
+        _md5ToGeneratedIcon.Clear();
 
         // An empty resource path is the console
         _resourceCache.Add(new ConsoleOutputResource());
@@ -296,6 +300,14 @@ public sealed partial class DreamResourceManager {
     /// <param name="data">The resource's data</param>
     /// <param name="texture">The image texture</param>
     /// <param name="dmi">The image's DMI information, assumed to be equal to what's in the data argument</param>
+    private readonly Dictionary<DreamIcon.IconRecipe, IconResource> _recipeToGeneratedIcon = new();
+
+    /// <summary>The icon resource made before from the same file and operations (see DreamIcon.Recipe)</summary>
+    public bool TryGetIconByRecipe(DreamIcon.IconRecipe recipe, [NotNullWhen(true)] out IconResource? icon) =>
+        _recipeToGeneratedIcon.TryGetValue(recipe, out icon);
+
+    public void AddIconRecipe(DreamIcon.IconRecipe recipe, IconResource icon) => _recipeToGeneratedIcon[recipe] = icon;
+
     /// <summary>
     /// The icon resource made before from the same atlas pixels and description, if any. The same pixels and
     /// description give the same PNG, so this is the resource that the PNG's md5 would find, with no PNG made.
