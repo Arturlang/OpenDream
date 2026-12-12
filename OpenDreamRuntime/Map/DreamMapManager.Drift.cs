@@ -541,13 +541,16 @@ public sealed partial class DreamMapManager {
         if (movable.Deleted || movable.Drift != body || movable.Loc != hull)
             return false;
 
-        // In the deck turf's square: looked up where its path crosses the tile, its exact place can round to the tile
-        // beside (off the hull) and the next step took it straight back off
-        body.Pos = new Vector2(Math.Clamp(local.X, hull.X - 0.49f, hull.X + 0.49f), Math.Clamp(local.Y, hull.Y - 0.49f, hull.Y + 0.49f));
-        // The game may have stopped it on the deck in od_drift_step() (gravity): that stop stays. Its velocity then
-        // was minus the hull's, and the client drew the landing half a tile off.
-        if (!body.Stopping && !body.Halted)
+        body.Pos = local;
+        // The game may have stopped it on the deck in od_drift_step() (gravity): that stop stays (it slides on to the
+        // deck turf's centre; Cross() does not step it off on the way). Its velocity then was minus the hull's, and
+        // the client drew the landing half a tile off.
+        if (!body.Stopping && !body.Halted) {
             body.Vel = vel;
+            // Looked up where its path crosses the tile, its exact place can round to the tile beside (off the hull):
+            // in the deck turf's square, or the next step took it straight back off
+            body.Pos = new Vector2(Math.Clamp(local.X, hull.X - 0.49f, hull.X + 0.49f), Math.Clamp(local.Y, hull.Y - 0.49f, hull.Y + 0.49f));
+        }
         body.Carry = Vector2.Zero;
         body.ShiftLeft = body.ShiftCarry = Vector2.Zero;
         body.Tile = body.Open = new Vector2i(hull.X, hull.Y);
@@ -573,6 +576,9 @@ public sealed partial class DreamMapManager {
     /// <summary>The centre crossed a tile edge: od_drift_step() to the tile it is in. False: it stopped or ended.</summary>
     private bool Cross(DriftBody body, ref DreamObjectTurf turf) {
         var movable = body.Movable;
+        // Sliding back to its loc's centre (a stop, a landing off the middle of the deck turf): no step on the way
+        if (body.Stopping && body.StopAt == new Vector2(turf.X, turf.Y))
+            return true;
         var tx = Math.Clamp((int)MathF.Round(body.Pos.X), Math.Max(1, turf.X - 1), Math.Min(Size.X, turf.X + 1));
         var ty = Math.Clamp((int)MathF.Round(body.Pos.Y), Math.Max(1, turf.Y - 1), Math.Min(Size.Y, turf.Y + 1));
         if (HasMovingGrids && MovingGridOfShipZ(body.Z) == null) {
