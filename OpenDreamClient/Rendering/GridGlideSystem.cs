@@ -72,6 +72,7 @@ public sealed partial class GridGlideSystem : EntitySystem {
 
     /// <summary>Now, in server ticks</summary>
     public double ServerClock => _gameTiming.RealTime.TotalSeconds / TickLength + _clockOffset;
+    public bool ClockSet => _clockSet;
 
     private void UpdateClock() {
         var now = _gameTiming.RealTime;
