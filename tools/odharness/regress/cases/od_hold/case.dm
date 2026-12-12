@@ -16,7 +16,22 @@
 
 /mob/holder
 
-var/datum/od_grid/ship
+/obj/post
+	density = 1
+	var/anchored = 1 // As /tg/'s (not a built-in var)
+
+/datum/od_grid/hold
+	var/let_goes = 0
+	var/last_hit = -1
+
+/datum/od_grid/hold/let_go(atom/movable/M)
+	let_goes++
+
+/datum/od_grid/hold/bump_movable(atom/movable/M, turf/T, speed)
+	last_hit = speed
+	..()
+
+var/datum/od_grid/hold/ship
 
 /proc/r1(v)
 	return round(v, 0.1)
@@ -31,7 +46,7 @@ var/datum/od_grid/ship
 /proc/regress_run()
 	for(var/turf/T in block(locate(5, 5, 1), locate(9, 7, 1)))
 		new /turf/hull(T)
-	ship = new /datum/od_grid(locate(5, 5, 1), locate(9, 7, 1))
+	ship = new /datum/od_grid/hold(locate(5, 5, 1), locate(9, 7, 1))
 	ship.undock()
 	ship.damping = 0
 	ship.hold_on_grid = 1
@@ -63,6 +78,10 @@ var/datum/od_grid/ship
 	regress_log("detach", "[ship.detach(M)] [where(M)]")
 	sleep(world.tick_lag * 20)
 	regress_log("drifted 1 s", "[where(M)] ship [r1(ship.x)]")
+	// The game's drift (let_go) with no velocity of its own: the hull's velocity stays
+	od_drift(M, 0, 0)
+	sleep(world.tick_lag * 2)
+	regress_log("own drift 0", "[where(M)] let_go [ship.let_goes]")
 
 	// Flown at a wall: the holder's place comes over it first: knocked off (bump_movable) beside the wall
 	ship.set_velocity(0, 0)
@@ -73,6 +92,38 @@ var/datum/od_grid/ship
 	ship.set_velocity(0, 1)
 	sleep(world.tick_lag * 50)
 	regress_log("wall", "[M.z == ship.host_z ? "host" : "ship"] dense [M.loc.density] y [M.y] held [(M in ship.attached) ? 1 : 0]")
+
+	// The same at a dense anchored thing on the host
+	ship.set_velocity(0, 0)
+	ship.place(45, 35, 0)
+	new /obj/post(locate(48, 41, 1))
+	od_drift_stop(M)
+	M.loc = locate(48, 37, 1)
+	ship.last_hit = -1
+	ship.attach(M)
+	ship.set_velocity(0, 1)
+	sleep(world.tick_lag * 100)
+	regress_log("post", "[M.z == ship.host_z ? "host" : "ship"] hit [r1(ship.last_hit)] held [(M in ship.attached) ? 1 : 0]")
+
+	// Another ship's hull comes over its place: knocked off at the speed between them
+	ship.set_velocity(0, 0)
+	ship.place(20, 15, 0)
+	od_drift_stop(M)
+	M.loc = locate(20, 17, 1)
+	ship.last_hit = -1
+	ship.attach(M)
+	for(var/turf/T in block(locate(50, 5, 1), locate(52, 5, 1)))
+		new /turf/hull(T)
+	var/datum/od_grid/other = new(locate(50, 5, 1), locate(52, 5, 1))
+	other.undock()
+	other.damping = 0
+	other.collide = 0
+	other.place(20, 21, 0)
+	other.set_velocity(0, -1)
+	sleep(world.tick_lag * 100)
+	regress_log("other ship", "[M.z == ship.host_z ? "host" : "ship"] hit [r1(ship.last_hit)] held [(M in ship.attached) ? 1 : 0]")
+	other.set_velocity(0, 0)
+	other.place(50, 20, 0)
 
 	// A release (landing) puts the holder on the host where it is
 	ship.set_velocity(0, 0)

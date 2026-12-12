@@ -85,6 +85,9 @@ public sealed partial class DreamMapManager {
             FromGlide(body, turf, velocity + body.Carry);
         } else {
             Sync(body);
+            // A body that keeps a ship's velocity (let go of a hull) drifts on at it with no velocity of its own
+            if (still && body.Carry.LengthSquared() >= DriftEpsilon * DriftEpsilon && !body.Stopping && !body.Halted)
+                still = false;
         }
 
         if (still) {
