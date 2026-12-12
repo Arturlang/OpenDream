@@ -29,7 +29,7 @@ from probe import Probe, ProbeError  # noqa: E402
 
 OUT = odh.OUT / f"tgdrift{odh.SLOT or ''}"
 FILM_MS = 19000
-FILM_MS_OF = {"film": FILM_MS, "zgfilm": 28000, "holdfilm": 16000}
+FILM_MS_OF = {"film": FILM_MS, "zgfilm": 28000, "holdfilm": 15000}
 MIN_FREE_GB = 6.0
 MAX_BACK = 1.0
 MAX_SPIKE = 1.6
@@ -140,6 +140,8 @@ def analyse_zerog(label, rows, walk_delay, lines, fails, stops, ref):
     imin = imax + min(range(len(pts) - imax), key=lambda i: pts[imax + i][1])
     with open(OUT / f"path_{label.replace(' ', '_').replace(',', '')}.txt", "w", encoding="utf-8") as f:
         f.write("\n".join(f"{t} {x:.4f}" for t, x in pts))
+    # Raw rows (game time, last server tick: how far the client draws ahead of the states it has)
+    (OUT / f"rows_{label.replace(' ', '_').replace(',', '')}.json").write_text(json.dumps(rows), "utf-8")
     lines.append(f"{label}: stops at x {[round(s, 2) for s in stops]}")
     parts = {"along the wall, let go, into gravity (east)": measure(pts[:imax + 1], -1e9, 1e9, 1, top, stops),
              "out of gravity, along the wall, off its end (west)": measure(pts[imax:imin + 1], -1e9, 1e9, -1, top, stops),

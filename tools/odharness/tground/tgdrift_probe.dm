@@ -175,7 +175,8 @@
 
 /// SHUTTLE-23: a click on a flying hull puts the mob on the ship's grid. The mining shuttle flies in clear space,
 /// drifting and turning; the player takes hold (od_auto_hold, as the click), crawls along the hull both ways, then
-/// moves away (lets go, drifts off). One film at 60 fps.
+/// lets go by the verb (detach: tg's drift at the hull's velocity). Films at 20, 60, 240 fps. Then a let go by moving
+/// away, and a dock at its own port with a holder (put on the station where it is).
 /datum/odround_extra/drift/proc/run_hold(client/C, mob/living/carbon/human/M)
 	var/obj/docking_port/mobile/port
 	for(var/obj/docking_port/mobile/candidate as anything in SSshuttle.mobile_docking_ports)
@@ -193,47 +194,108 @@
 	if(!S.flying)
 		log_line("FAIL hold: shuttle did not fly ([reason])")
 		return
+	// Where it flew from: the dock at the end goes back there
+	var/home_x = S.grid.x
+	var/home_y = S.grid.y
+	var/home_angle = S.grid.angle
 	S.grid.collide = FALSE
+	for(var/fps in list(20, 60, 240))
+		if(!hold_beside(M, S, x0 + 26, y0))
+			return
+		C.fps = fps
+		sleep(10)
+		log_line("holdfilm fps=[fps] walk_delay=[M.cached_multiplicative_slowdown] t=[world.time]")
+		var/t0 = world.time
+		sleep(20)
+		var/held = od_auto_hold(M, S)
+		log_line("hold held=[held] on_grid=[M.z == S.grid.ship_z] x=[M.x] y=[M.y]")
+		if(M.z != S.grid.ship_z)
+			log_line("FAIL hold: not on the ship's grid")
+		S.grid.set_velocity(0.5, 0, 10)
+		sleep(10)
+		// Along the hull's north side: a key is in the ship's frame once the mob is on its grid
+		press(C, EAST, 3)
+		sleep(10)
+		log_line("hold crawl east on_grid=[M.z == S.grid.ship_z] x=[M.x] y=[M.y] info=[json_encode(od_drift_info(M))]")
+		press(C, WEST, 5)
+		sleep(10)
+		log_line("hold crawl west on_grid=[M.z == S.grid.ship_z] x=[M.x] y=[M.y] angle=[round(S.grid.angle)] info=[json_encode(od_drift_info(M))]")
+		if(M.z != S.grid.ship_z)
+			log_line("FAIL hold: let go while crawling along the hull")
+		// Let go by the verb (detach): tg's drift at the hull's velocity
+		M.od_let_go_hull()
+		sleep(1)
+		var/list/info = od_drift_info(M)
+		var/atom/backup = M.get_spacemove_backup(0, TRUE)
+		log_line("hold detach on_grid=[M.z == S.grid.ship_z] handler=[M.drift_handler?.type] info=[json_encode(info)] hold=[M.Process_Spacemove(0, TRUE)] backup=[backup?.type] at [backup?.x],[backup?.y] gravity=[M.has_gravity()] ship speed [S.grid.speed]")
+		if(!M.drift_handler || !info || (!info[1] && !info[2]))
+			log_line("FAIL hold: let go by detach is not tg's drift with the hull's velocity")
+		sleep(20)
+		log_line("hold detach 1 s info=[json_encode(od_drift_info(M))]")
+		S.grid.set_velocity(0, 0, 0)
+		qdel(M.drift_handler)
+		sleep(max(10, t0 + 170 - world.time))
+	// Moving away lets go too
+	if(hold_beside(M, S, x0 + 26, y0) && od_auto_hold(M, S))
+		S.grid.set_velocity(0.5, 0, 0)
+		sleep(5)
+		press(C, NORTH, 6)
+		sleep(10)
+		log_line("hold away on_grid=[M.z == S.grid.ship_z] handler=[!!M.drift_handler] info=[json_encode(od_drift_info(M))]")
+		S.grid.set_velocity(0, 0, 0)
+		qdel(M.drift_handler)
+	// A dock with a holder: back over its dock, hold, dock: it is put on the station where it is
+	var/obj/docking_port/stationary/home = port.previous
 	S.grid.set_velocity(0, 0, 0)
-	S.grid.place(x0 + 26, y0, 0)
+	S.grid.place(home_x, home_y, home_angle)
+	S.grid.collide = TRUE
 	sleep(2)
-	// Beside the north edge of the hull, in space
 	var/turf/spot
-	for(var/y in y0 + 12 to y0 step -1)
-		var/turf/T = locate(x0 + 26, y, z0)
+	var/turf/home_turf = locate(round(home_x), round(home_y), S.grid.host_z)
+	for(var/turf/T as anything in RANGE_TURFS(8, home_turf))
+		if(!isspaceturf(T) || T.density)
+			continue
 		M.forceMove(T)
-		if(od_hull_near(M))
+		if(od_hull_near(M) && od_auto_hold(M, S))
 			spot = T
 			break
-	if(!spot)
-		log_line("FAIL hold: no place beside the hull")
-		return
-	C.fps = 60
-	sleep(10)
-	log_line("holdfilm fps=60 walk_delay=[M.cached_multiplicative_slowdown] t=[world.time]")
-	sleep(20)
-	var/held = od_auto_hold(M, S)
-	log_line("hold held=[held] on_grid=[M.z == S.grid.ship_z] x=[M.x] y=[M.y]")
-	if(M.z != S.grid.ship_z)
-		log_line("FAIL hold: not on the ship's grid")
-	S.grid.set_velocity(0.5, 0, 10)
-	sleep(10)
-	// Along the hull's north side: a key is in the ship's frame once the mob is on its grid
-	press(C, EAST, 3)
-	sleep(10)
-	log_line("hold crawl east on_grid=[M.z == S.grid.ship_z] x=[M.x] y=[M.y] info=[json_encode(od_drift_info(M))]")
-	press(C, WEST, 5)
-	sleep(10)
-	log_line("hold crawl west on_grid=[M.z == S.grid.ship_z] x=[M.x] y=[M.y] angle=[round(S.grid.angle)] info=[json_encode(od_drift_info(M))]")
-	if(M.z != S.grid.ship_z)
-		log_line("FAIL hold: let go while crawling along the hull")
-	press(C, NORTH, 6)
-	sleep(10)
-	log_line("hold away on_grid=[M.z == S.grid.ship_z] info=[json_encode(od_drift_info(M))]")
-	sleep(30)
-	S.grid.set_velocity(0, 0, 0)
-	qdel(M.drift_handler)
+	if(!spot || !home)
+		log_line("hold dock: no space beside the hull at the dock ([home])")
+	else
+		var/ship_z = S.grid.ship_z
+		var/host_z = S.grid.host_z
+		log_line("hold dock held z=[M.z] ship_z=[ship_z] host_z=[home_turf.z] attached=[(M in S.grid.attached) ? 1 : 0] at [spot.x],[spot.y]")
+		var/reason = S.dock_at(home, M)
+		var/until = world.time + 60
+		while(world.time < until && S.flying)
+			sleep(world.tick_lag)
+		var/turf/at = get_turf(M)
+		log_line("hold dock reason=[reason || "ok"] docked=[!S.flying] on_station_level=[M.z == host_z] z=[M.z] (ship level [ship_z]) turf=[at?.type] dense=[at?.density] place=[at?.x],[at?.y]")
+		if(S.flying || M.z != host_z || at?.density)
+			log_line("FAIL hold dock: the holder is not put on the station")
 	log_line("hold done")
+
+/// The ship still at x, y, 0 deg; M in space beside its north edge. FALSE if there is no such place.
+/datum/odround_extra/drift/proc/hold_beside(mob/living/M, datum/od_ship/S, x, y)
+	S.grid.set_velocity(0, 0, 0)
+	S.grid.place(x, y, 0)
+	sleep(2)
+	for(var/ty in y + 12 to y step -1)
+		var/turf/T = locate(x, ty, z0)
+		if(!isspaceturf(T))
+			continue
+		M.forceMove(T)
+		if(od_hull_near(M))
+			// Nothing else to hold on to round it (lattices, catwalks), so a let go drifts
+			for(var/turf/R as anything in RANGE_TURFS(3, T))
+				if(!isspaceturf(R))
+					log_line("hold beside: not space near [R.x],[R.y]: [R.type]")
+				for(var/obj/O in R)
+					log_line("hold beside: removed [O.type] at [R.x],[R.y]")
+					qdel(O)
+			return TRUE
+	log_line("FAIL no place beside the hull")
+	return FALSE
 
 /// Items: a throw into space ends in a drift; a resting item is picked up; many items drift at once (the time
 /// the engine takes is in the server log, DRIFTTIME, with OPENDREAM_GRID_TIMING=1)
