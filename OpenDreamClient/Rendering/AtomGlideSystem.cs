@@ -63,6 +63,8 @@ public sealed partial class AtomGlideSystem : EntitySystem {
         return false;
     }
 
+    private TimeSpan? _lastFrameStart;
+
     public override void FrameUpdate(float frameTime) {
         // As of writing, Reset() does nothing but clear the transform system's _lerpingTransforms list
         // We update before SharedTransformSystem so this serves to disable RT's lerping, which fights our gliding
@@ -70,6 +72,12 @@ public sealed partial class AtomGlideSystem : EntitySystem {
         _transformSystem.Reset();
 
         _ignoreMoveEvent = false;
+
+        // The time since the last frame's start (FrameClockSystem), as drifts and ships are drawn: frameTime can be
+        // another frame's length when frames are uneven (a 10 ms frame moved as a 4 ms one, the next 1 ms one as 6 ms)
+        var start = FrameClockSystem.FrameStart;
+        var frameDt = _lastFrameStart is { } last && start > last ? (float)Math.Min((start - last).TotalSeconds, 0.25) : frameTime;
+        _lastFrameStart = start;
 
         for (int i = 0; i < _currentGlides.Count; i++) {
             var glide = _currentGlides[i];
@@ -89,7 +97,7 @@ public sealed partial class AtomGlideSystem : EntitySystem {
             var currentPos = glide.Transform.LocalPosition;
             var newPos = currentPos;
             var movementSpeed = CalculateMovementSpeed(_interfaceManager.IconSize, glideSize) * glide.SpeedScale;
-            var movement = movementSpeed * frameTime;
+            var movement = movementSpeed * frameDt;
 
             // Move X towards the end position at a constant speed
             if (!MathHelper.CloseTo(currentPos.X, glide.EndPos.X)) {

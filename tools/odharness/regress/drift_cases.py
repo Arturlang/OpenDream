@@ -75,6 +75,21 @@ def measure(rows):
 WHERE, PATHS = {}, {}
 
 
+def frame_clock(probe_ms, game_ms):
+    """Each frame's time on the clock it was drawn for: the game time (glides follow it), made monotonic (where it
+    goes back, a reset, the probe's step is taken). The probe's own clock is read late in the frame: on a frame that
+    took long to render it is off by that time (a 13 ms frame then a 3 ms one: a smooth walk measured as a 4x jump).
+    That is the PC's frame pacing, not the drawing."""
+    out = []
+    for i, (p, g) in enumerate(zip(probe_ms, game_ms)):
+        if i == 0:
+            out.append(p)
+            continue
+        step = g - game_ms[i - 1]
+        out.append(out[-1] + (step if step > 0 else p - probe_ms[i - 1]))
+    return out
+
+
 def drawn_rows(rows, drawn):
     """Only the rows of frames that were drawn: under the loop's 120 a second (display.capped_loop_fps) the client
     updates more often than client.fps draws; a row is drawn when the count of drawn frames goes up after it"""
@@ -86,7 +101,13 @@ def drawn_rows(rows, drawn):
 def film(p, label, lines):
     reply = p.send("track", "bullet", FILM_MS, "xy")
     (OUT / f"raw_{label.replace(' ', '_').replace(',', '')}.json").write_text(json.dumps(reply), "utf-8")
-    rows = drawn_rows(reply["rows"], [t[1] for t in reply.get("times", [])])
+    times = reply.get("times", [])
+    rows = reply["rows"]
+    if len(times) == len(rows) and all(len(t) > 2 for t in times):
+        rows = [[t[2]] + r[1:] for r, t in zip(rows, times)]  # The frame clock (FrameClockSystem)
+    elif len(times) == len(rows):
+        rows = [[t] + r[1:] for r, t in zip(rows, frame_clock([r[0] for r in rows], [t[0] for t in times]))]
+    rows = drawn_rows(rows, [t[1] for t in times])
     res = measure(rows)
     for y in sorted(res):
         back, spike, stalls, crossings = res[y]
@@ -98,9 +119,11 @@ def film(p, label, lines):
     return res
 
 
-def check(case, label, res, fails, own_limit=()):
+def check(case, label, res, fails, own_limit=(), stalls_too=True):
     """own_limit: rows held to MAX_SPIKE whatever the plain walks do (under server hitches the plain walks jump
-    too; a drift up to 5 t/s is drawn on through a 250 ms hitch and must not)"""
+    too; a drift up to 5 t/s is drawn on through a 250 ms hitch and must not). stalls_too False: still frames are
+    not compared (in a long hitch a drift must wait at the last place the server let it to, a plain walk is drawn a
+    tile behind the server and goes on)"""
     for y in own_limit:
         if y in res and res[y][1] > MAX_SPIKE:
             fails.append(f"{case}: {label}: {ROWS[y][0]}: a frame at {res[y][1]:.2f} x the top speed (most {MAX_SPIKE}): a jump")
@@ -123,7 +146,7 @@ def check(case, label, res, fails, own_limit=()):
             fails.append(f"{case}: {label}: {name}: steps back {back:.2f} px (plain walk {ref_back:.2f})")
         if spike > max(MAX_SPIKE, ref_spike * 1.2):
             fails.append(f"{case}: {label}: {name}: a frame at {spike:.2f} x the top speed (plain walk {ref_spike:.2f}): a jump")
-        if stalls > ref_stalls + MAX_EXTRA_STALLS:
+        if stalls_too and stalls > ref_stalls + MAX_EXTRA_STALLS:
             fails.append(f"{case}: {label}: {name}: {stalls} frames stood still while moving (plain walk {ref_stalls})")
 
 
@@ -258,7 +281,7 @@ def run_driftfilm(case, golden, odh, Probe, ProbeError):
                 p.command("setfps 20")
                 label = "20 fps, server hitches 250 ms"
                 # 20 t/s (walk f25) runs into the last tile let in within a hitch: as the plain walks
-                check(case, label, film(p, label, lines), fails, own_limit=(3, 5, 7))
+                check(case, label, film(p, label, lines), fails, own_limit=(3, 5, 7), stalls_too=False)
                 p.command("hitches 0 0")
             v = p.send("spritecache", "verify", "get")
             p.send("spritecache", "verify", "off")
