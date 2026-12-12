@@ -365,6 +365,8 @@ var/global/datum/odround_extra/board/odb_probe
 	// Beside a moving ship the player floats with it (it let go of the hull there), so the door stays in line
 	var/comoving = 0
 	if(motion != "still" && (name == "in_held" || name == "in_diag" || name == "in_tap") && od_auto_hold(M, S))
+		// A tick on the hull first: a hold and a let go in one tick were drawn at the hold's place
+		sleep(world.tick_lag * 2)
 		S.grid.detach(M)
 		comoving = 1
 		M.setDir(world_in)

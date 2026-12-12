@@ -374,12 +374,12 @@ def run_case(drv, log, p, case, angle, motion, mode, view, walk, tick_s, lines, 
                 # corner, along the next side, then a key away from the hull lets go
                 mc = log.wait(rf"crawl {drv.send('crawl')}\b(.*)", 5)
                 taps = int(kv(mc[1]).get("taps", ok["corner"]))
-                for _ in range(max(0, taps)):
-                    drv.hold(k1, 0.03)
+                # Held for the tiles to go (a let go runs on a quarter tile)
+                if taps > 0:
+                    drv.hold(k1, max(0.05, (taps - 0.55) / walk))
                     time.sleep(0.25)
-                for _ in range(2):
-                    drv.hold(k2, 0.03)
-                    time.sleep(0.25)
+                drv.hold(k2, (2 - 0.55) / walk)
+                time.sleep(0.25)
                 drv.hold(k1, 0.35)
             else:
                 drv.hold(k1, 0.8)
