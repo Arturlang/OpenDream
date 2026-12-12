@@ -58,6 +58,48 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
     /// </summary>
     private readonly List<(int AppliedFrames, IDreamIconOperation Operation)> _operations = new();
 
+    // The file this icon's states came from, while they are as new /icon(file) made them
+    private (IconResource Source, Image<Rgba32> Texture)? _origin;
+
+    /// <summary>
+    /// What the icon is made of: its file and its operations. Equal recipes give equal pixels, so a made icon is
+    /// found again with no work (tg makes the same husk icon for each limb). Null when not known.
+    /// </summary>
+    public IconRecipe? Recipe {
+        get {
+            if (_origin is not { } origin)
+                return null;
+
+            var operations = new (int, object)[_operations.Count];
+            for (int i = 0; i < operations.Length; i++) {
+                if (_operations[i].Operation.Key is not { } key)
+                    return null;
+                operations[i] = (_operations[i].AppliedFrames, key);
+            }
+
+            return new IconRecipe(origin.Source, origin.Texture, Width, Height, operations);
+        }
+    }
+
+    public sealed class IconRecipe(IconResource source, Image<Rgba32> texture, int width, int height, (int, object)[] operations) {
+        private readonly int _hash = HashCode.Combine(source, texture, width, height, operations.Length,
+            operations.Length > 0 ? operations[^1].GetHashCode() : 0);
+
+        public override int GetHashCode() => _hash;
+
+        public override bool Equals(object? obj) {
+            return obj is IconRecipe other && _hash == other._hash && ReferenceEquals(source, other.Source) &&
+                   ReferenceEquals(texture, other.Texture) && width == other.Width && height == other.Height &&
+                   operations.AsSpan().SequenceEqual(other.Operations);
+        }
+
+        private IconResource Source => source;
+        private Image<Rgba32> Texture => texture;
+        private int Width => width;
+        private int Height => height;
+        private (int, object)[] Operations => operations;
+    }
+
     /// <summary>
     /// Represents one of the icon states an icon is made of.
     /// </summary>
@@ -230,6 +272,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         _cachedDMI = other._cachedDMI;
         _cachedPixels = other._cachedPixels;
         _cachedBlendSource = other._cachedBlendSource;
+        _origin = other._origin;
     }
 
     /// <summary>
@@ -242,24 +285,31 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         if (_cachedDMI != null)
             return _cachedDMI;
 
+        var recipe = Recipe;
+        if (recipe != null && resourceManager.TryGetIconByRecipe(recipe, out var made))
+            return _cachedDMI = made;
+
+        _cachedDMI = GenerateDMINew();
+        if (recipe != null)
+            resourceManager.AddIconRecipe(recipe, _cachedDMI);
+        return _cachedDMI;
+    }
+
+    private IconResource GenerateDMINew() {
         var pixels = GeneratePixels();
         var dmiImage = pixels.Texture;
         var description = pixels.DMI.ExportAsText();
         // An icon made before with the same pixels has the same PNG: no need to make it again
-        if (resourceManager.TryGetGeneratedIcon(dmiImage, description, out var pixelKey, out var known)) {
-            _cachedDMI = known;
+        if (resourceManager.TryGetGeneratedIcon(dmiImage, description, out var pixelKey, out var known))
             return known;
-        }
 
         // Found by its pixels: the PNG is made when a client or a file first needs it (most are only shown)
         if (pixelKey != 0) {
-            _cachedDMI = resourceManager.CreateLazyIconResource(dmiImage, pixels.DMI, pixelKey, description,
+            return resourceManager.CreateLazyIconResource(dmiImage, pixels.DMI, pixelKey, description,
                 () => EncodePng(dmiImage, description));
-            return _cachedDMI;
         }
 
-        _cachedDMI = resourceManager.CreateIconResource(EncodePng(dmiImage, description), dmiImage, pixels.DMI, pixelKey, description);
-        return _cachedDMI;
+        return resourceManager.CreateIconResource(EncodePng(dmiImage, description), dmiImage, pixels.DMI, pixelKey, description);
     }
 
     private static byte[] EncodePng(Image<Rgba32> dmiImage, string description) {
@@ -775,6 +825,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         Width = transformedWidth;
         Height = transformedHeight;
         _operations.Clear();
+        _origin = null;
         _cachedDMI = null;
         _cachedPixels = null;
         _cachedBlendSource = null;
@@ -816,6 +867,12 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         if (!Enum.IsDefined(copyingDirection) || copyingDirection == AtomDirection.None) {
             copyingAllDirs = true;
         }
+
+        // new /icon(file): the file and the operations after are all the icon is made of
+        _origin = isConstructor && icon.Id >= 0 && copyingAllStates && copyingAllDirs && copyingAllFrames && States.Count == 0 &&
+                  _operations.Count == 0 && Width == 0 && Height == 0
+            ? (icon, icon.Texture)
+            : null;
 
         // The size of every state will be resized to match the largest state
         Width = Math.Max(Width, icon.DMI.Width);
@@ -987,6 +1044,9 @@ public interface IDreamIconOperation {
     /// <param name="dir">The current direction of the frame.</param>
     /// <param name="bounds">The width and height of a given frame.</param>
     public void ApplyToFrame(Rgba32[] pixels, int imageSpan, int frame, AtomDirection dir, UIBox2i bounds);
+
+    /// <summary>Equal for operations that give the same pixels (see <see cref="DreamIcon.Recipe"/>); null: unknown</summary>
+    public object? Key => null;
 }
 
 public abstract class DreamIconOperationBlend : IDreamIconOperation {
@@ -1011,6 +1071,10 @@ public abstract class DreamIconOperationBlend : IDreamIconOperation {
     }
 
     public virtual void OnApply(DreamIcon icon) { }
+
+    public virtual object? Key => null;
+
+    protected BlendType Type => _type;
 
     public virtual void ApplyToFrame(Rgba32[] pixels, int imageSpan, int frame, AtomDirection dir, UIBox2i bounds) {
         throw new NotImplementedException();
@@ -1104,18 +1168,26 @@ public sealed class DreamIconOperationBlendImage : DreamIconOperationBlend {
     private readonly ParsedDMIState? _blendingState;
     private readonly int _blendingWidth, _blendingHeight;
 
+    public override object? Key { get; }
+
     public DreamIconOperationBlendImage(BlendType type, int xOffset, int yOffset, DreamValue blending) : base(type, xOffset, yOffset) {
         //TODO: Find a way to get rid of this!
         var resourceManager = IoCManager.Resolve<DreamResourceManager>();
 
         IconResource? blendingIcon;
+        object? source;
         if (blending.TryGetValueAsDreamObject<DreamObjectIcon>(out var blendingObject)) {
+            source = blendingObject.Icon.Recipe;
             blendingIcon = blendingObject.Icon.GenerateBlendSource(); // read here only: no PNG, no resource
         } else if (!resourceManager.TryLoadIcon(blending, out blendingIcon)) {
             throw new DMException($"Value {blending} is not a valid icon to blend");
+        } else {
+            source = blendingIcon;
         }
 
         _blending = blendingIcon.Texture;
+        if (source != null)
+            Key = (nameof(DreamIconOperationBlendImage), Type, XOffset, YOffset, source, source is IconResource ? _blending : null);
         // One block of pixels for row reads. An image in more blocks (a large file) is read a row at a time: a copy
         // of all of it for each blend was 5-11 MB and 1.5-11 ms for one 1100x1100 state (TGMC mob sheets)
         _singleBlock = _blending.DangerousTryGetSinglePixelMemory(out _blendingPixels);
@@ -1200,6 +1272,8 @@ public sealed class DreamIconOperationBlendImage : DreamIconOperationBlend {
 
 public sealed class DreamIconOperationBlendColor(DreamIconOperationBlend.BlendType type, int xOffset, int yOffset, Color color) : DreamIconOperationBlend(type, xOffset, yOffset) {
     private readonly Rgba32 _color = new(color.RByte, color.GByte, color.BByte, color.AByte);
+
+    public override object? Key => (nameof(DreamIconOperationBlendColor), Type, XOffset, YOffset, _color);
 
     public override void ApplyToFrame(Rgba32[] pixels, int imageSpan, int frame, AtomDirection dir, UIBox2i bounds) {
         // TODO: x & y offsets
@@ -1313,6 +1387,8 @@ public sealed class DreamIconOperationMapColors(Matrix4x4 colorMatrix, Vector4 v
 
     private static Vector4 GenerateColor(Vector4 vec, byte strength) => vec * strength / byte.MaxValue;
 
+    public object? Key => (nameof(DreamIconOperationMapColors), colorMatrix, vec0, calculateTransparency);
+
     public void OnApply(DreamIcon icon) { }
 
     public void ApplyToFrame(Rgba32[] pixels, int imageSpan, int frame, AtomDirection dir, UIBox2i bounds) {
@@ -1341,6 +1417,8 @@ public sealed class DreamIconOperationMapColors(Matrix4x4 colorMatrix, Vector4 v
 }
 
 public sealed class DreamIconOperationSetIntensity(float intensityR, float intensityG, float intensityB) : IDreamIconOperation {
+    public object? Key => (nameof(DreamIconOperationSetIntensity), intensityR, intensityG, intensityB);
+
     public void OnApply(DreamIcon icon) { }
 
     public void ApplyToFrame(Rgba32[] pixels, int imageSpan, int frame, AtomDirection dir, UIBox2i bounds) {
