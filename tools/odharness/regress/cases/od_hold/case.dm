@@ -130,5 +130,7 @@ var/datum/od_grid/hold/ship
 	ship.place(30, 30, 0)
 	M.loc = locate(30, 32, 1)
 	ship.attach(M)
+	// A wall built at its place in the world (a dock against a station wall): it is put on a free turf beside it
+	new /turf/wall(locate(30, 32, 1))
 	ship.release()
-	regress_log("release", "[M.z] [M.x],[M.y] held [(M in ship.attached) ? 1 : 0]")
+	regress_log("release", "[M.z] [M.x],[M.y] dense [M.loc.density] held [(M in ship.attached) ? 1 : 0]")

@@ -1,26 +1,13 @@
 attach	1 ship 7,8 vel 0,0 held 1
-
 turned	ship 7,8 held 1 host 28,30 angle 90
-
 step along	1 ship 8,8 held 1
-
 move away	host 26,31 held 0
-
 attach moving	1 ship 7,8 vel 0,0 held 1
-
 carried 1 s	ship 7,8 held 1 ship 31
-
 detach	1 host 31,32 vel 1,0 held 0
-
 drifted 1 s	host 32,32 vel 1,0 held 0 ship 32
-
 own drift 0	host 32.1,32 vel 1,0 held 0 let_go 1
-
 wall	host dense 0 y 51 held 0
-
 post	host hit 1 held 0
-
 other ship	host hit 1 held 0
-
-release	1 30,32 held 0
-
+release	1 29,32 dense 0 held 0
