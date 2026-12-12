@@ -26,6 +26,7 @@ from probe import Probe, ProbeError  # noqa: E402
 
 OUT = odh.OUT / f"tgdrift{odh.SLOT or ''}"
 FILM_MS = 19000
+FILM_MS_OF = {"film": FILM_MS, "zgfilm": 28000, "holdfilm": 16000}
 MIN_FREE_GB = 6.0
 MAX_BACK = 1.0
 MAX_SPIKE = 1.6
@@ -104,6 +105,78 @@ def analyse(label, rows, x0, walk_delay, lines, fails, stops=()):
             fails.append(f"{label}: {name}: a frame at {spike:.2f} x the walk speed (plain walk {rs:.2f})")
         if stalls > rst + MAX_EXTRA_STALLS:
             fails.append(f"{label}: {name}: {stalls} frames stood still while moving (plain walk {rst})")
+    return ref
+
+
+def drawn(rows, col):
+    """(ms, value of column col) of the drawn frames (r[2]: frames drawn)"""
+    return [(r[0], r[col]) for i, r in enumerate(rows) if len(r) > 12 and i + 1 < len(rows) and rows[i + 1][2] > r[2]]
+
+
+def judge(label, parts, ref, lines, fails):
+    rb, rs, rst = (ref[0], ref[1], ref[2]) if ref else (0.0, 1.0, 0)
+    for name, (back, spike, stalls, where) in parts.items():
+        lines.append(f"{label}: {name}: step back {back:.2f} px, top frame speed {spike:.2f} x, stalls {stalls}; at x {where}")
+        if back > max(MAX_BACK, rb + 0.5):
+            fails.append(f"{label}: {name}: steps back {back:.2f} px (plain walk {rb:.2f})")
+        if spike > max(MAX_SPIKE, rs * 1.2):
+            fails.append(f"{label}: {name}: a frame at {spike:.2f} x the walk speed (plain walk {rs:.2f})")
+        if stalls > rst + MAX_EXTRA_STALLS:
+            fails.append(f"{label}: {name}: {stalls} frames stood still while moving (plain walk {rst})")
+
+
+def analyse_zerog(label, rows, walk_delay, lines, fails, stops, ref):
+    """Zero-g film: east along the wall (a stop between tiles), into gravity; west back into zero g, along the wall
+    and off its end (drift); then the jetpack east. Split at the turning points of x."""
+    pts = drawn(rows, 5)
+    if len(pts) < 50:
+        fails.append(f"{label}: {len(pts)} frames filmed")
+        return
+    top = max(10 / walk_delay if walk_delay > 0 else 0, 2.0)
+    imax = max(range(len(pts)), key=lambda i: pts[i][1])
+    imin = imax + min(range(len(pts) - imax), key=lambda i: pts[imax + i][1])
+    with open(OUT / f"path_{label.replace(' ', '_').replace(',', '')}.txt", "w", encoding="utf-8") as f:
+        f.write("\n".join(f"{t} {x:.4f}" for t, x in pts))
+    lines.append(f"{label}: stops at x {[round(s, 2) for s in stops]}")
+    parts = {"along the wall, let go, into gravity (east)": measure(pts[:imax + 1], -1e9, 1e9, 1, top, stops),
+             "out of gravity, along the wall, off its end (west)": measure(pts[imax:imin + 1], -1e9, 1e9, -1, top, stops),
+             "jetpack from rest, let go (east)": measure(pts[imin:], -1e9, 1e9, 1, top, stops)}
+    judge(label, parts, ref, lines, fails)
+
+
+def analyse_hold(label, rows, walk_delay, lines, fails):
+    """Hold film: on the ship's grid the mob is carried round as the ship drifts and turns, crawls both ways and lets
+    go. World place per frame (r[11], r[12]): top frame speed against the median moving speed, still frames."""
+    pts = [(r[0], r[11], r[12]) for i, r in enumerate(rows) if len(r) > 12 and i + 1 < len(rows) and rows[i + 1][2] > r[2]]
+    if len(pts) < 50:
+        fails.append(f"{label}: {len(pts)} frames filmed")
+        return
+    speeds, still, jump = [], 0, 0.0
+    for (t0, x0, y0), (t1, x1, y1) in zip(pts, pts[1:]):
+        if t1 <= t0:
+            continue
+        d = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
+        if d > 1.5:  # Put there by the probe (before the hold, after it)
+            continue
+        speeds.append(d / ((t1 - t0) / 1000))
+        jump = max(jump, d * 32)
+    moving = sorted(s for s in speeds if s > 0.05)
+    med = moving[len(moving) // 2] if moving else 0
+    top = max(speeds) if speeds else 0
+    # Still frames between moving ones (the ship always moves in this film)
+    for a, b, c in zip(speeds, speeds[1:], speeds[2:]):
+        if b < 1e-3 and a > 0.05 and c > 0.05:
+            still += 1
+    walk = 10 / walk_delay if walk_delay > 0 else 2.0
+    spike = top / max(med, 0.1)
+    lines.append(f"{label}: median speed {med:.2f} t/s, top frame {top:.2f} t/s ({spike:.2f} x median, walk {walk:.2f}), "
+                 f"largest frame step {jump:.1f} px, still frames {still}")
+    with open(OUT / f"path_{label.replace(' ', '_').replace(',', '')}.txt", "w", encoding="utf-8") as f:
+        f.write("\n".join(f"{t} {x:.4f} {y:.4f}" for t, x, y in pts))
+    if top > (walk + med) * MAX_SPIKE:
+        fails.append(f"{label}: a frame at {top:.2f} t/s (walk {walk:.2f} + carried {med:.2f})")
+    if still > MAX_EXTRA_STALLS:
+        fails.append(f"{label}: {still} still frames while carried")
 
 
 def main(a):
@@ -111,8 +184,9 @@ def main(a):
     if any(game == f.resolve() for f in tground.FORBIDDEN):
         raise SystemExit(f"{game} is the user's own checkout: use a copy")
     gb = free_gb()
-    if gb < MIN_FREE_GB:
-        raise SystemExit(f"tgdrift: {gb:.1f} GB free, under {MIN_FREE_GB} GB: /tg/ not started")
+    min_free = float(tground.opt(a, "--min-free", MIN_FREE_GB))
+    if gb < min_free:
+        raise SystemExit(f"tgdrift: {gb:.1f} GB free, under {min_free} GB: /tg/ not started")
     OUT.mkdir(parents=True, exist_ok=True)
     tground.WORK = tground.OUT / f"drift_world_{game.name}"
     tground.make_work(game, extra=("tgdrift_probe.dm",))
@@ -142,7 +216,7 @@ def main(a):
         odh.cmd_od_server(server)
         odh.cmd_od_client([str(work), "--no-wait", "--cvar", p.cvar, "--cvar", "display.vsync=false"])
         seen, x0, films_got = 0, None, []
-        film_rx = re.compile(r"ODDRIFT film fps=(\d+) walk_delay=([\d.]+)")
+        film_rx = re.compile(r"ODDRIFT (film|zgfilm|holdfilm) fps=(\d+) walk_delay=([\d.]+)")
         while time.time() - t_start < 1500:
             text = log.read_text("utf-8", "replace") if log.exists() else ""
             m = re.search(r"ODDRIFT area x0=(\d+)", text)
@@ -150,15 +224,17 @@ def main(a):
                 x0 = int(m[1])
             films = film_rx.findall(text)
             if len(films) > seen:
-                fps, delay = films[seen]
+                kind, fps, delay = films[seen]
                 seen += 1
-                label = f"{fps} fps" + (", lag 50+-20 ms" if lag else "")
+                label = {"film": "", "zgfilm": "zero-g ", "holdfilm": "hold "}[kind] + f"{fps} fps" + (", lag 50+-20 ms" if lag else "")
                 try:
-                    films_got.append((label, p.send("track", "-", FILM_MS, "eye")["rows"], float(delay)))
+                    p.timeout = FILM_MS_OF[kind] / 1000 + 20
+                    films_got.append((label, p.send("track", "-", FILM_MS_OF[kind], "eye")["rows"], float(delay), kind, fps))
                 except ProbeError as e:
                     fails.append(f"{label}: probe: {e}")
                 continue
-            if re.search(r"ODDRIFT (DONE|FAIL.*)", text) or "ODROUND FAIL" in text or "ODROUND DONE" in text:
+            # A failed check goes on to the other films; a setup failure (FAIL no ...) ends
+            if re.search(r"ODDRIFT (DONE|FAIL no )", text) or "ODROUND FAIL" in text or "ODROUND DONE" in text:
                 break
             if not odh.alive(odh.load().get("od_server")):
                 fails.append("server exited")
@@ -174,14 +250,21 @@ def main(a):
     # The places the game stopped the drift (a wall in reach, gravity): a rest there is a stop, not a stall
     stops, film_n = {}, -1
     for ln in text.splitlines():
-        if "ODDRIFT film " in ln:
+        if re.search(r"ODDRIFT (film|zgfilm|holdfilm) ", ln):
             film_n += 1
-        m = re.search(r"ODDRIFT (?:stopped|landed) x=(\d+) info=\[([^\]]*)\]", ln)
+        m = re.search(r"ODDRIFT (?:stopped|landed|zstop) x=(\d+) info=\[([^\]]*)\]", ln)
         if m and film_n >= 0:
-            info = [float(v) for v in m[2].split(",")]
+            info = [float(v) for v in m[2].split(",")] if m[2] else []
             stops.setdefault(film_n, []).append(int(m[1]) + (info[2] if len(info) > 2 else 0))
-    for k, (label, rows, delay) in enumerate(films_got):
-        analyse(label, rows, x0, delay, lines, fails, stops.get(k, []))
+    refs = {}
+    for k, (label, rows, delay, kind, fps) in enumerate(films_got):
+        if kind == "film":
+            refs[fps] = analyse(label, rows, x0, delay, lines, fails, stops.get(k, []))
+    for k, (label, rows, delay, kind, fps) in enumerate(films_got):
+        if kind == "zgfilm":
+            analyse_zerog(label, rows, delay, lines, fails, stops.get(k, []), refs.get(fps))
+        elif kind == "holdfilm":
+            analyse_hold(label, rows, delay, lines, fails)
     for ln in text.splitlines():
         if "ODDRIFT" in ln or "ODROUND" in ln or "DRIFTTIME" in ln:
             lines.append(ln.split("world.log: ", 1)[-1])

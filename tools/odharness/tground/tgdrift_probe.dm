@@ -47,6 +47,21 @@
 		if(off_x && C.mob.x >= off_x)
 			break
 
+/// Holds a key as a player does: SSinput's keyLoop moves the mob each tick (and sees the key let go)
+/datum/odround_extra/drift/proc/press(client/C, dir, time, until_x = 0, sign = 1)
+	var/until = world.time + time
+	C.intended_direction = dir
+	while(world.time < until && C?.mob)
+		sleep(world.tick_lag)
+		if(until_x && (C.mob.x - until_x) * sign >= 0)
+			break
+	C.intended_direction = NONE
+
+/// Place of M in tiles (x) with its offset between tiles
+/datum/odround_extra/drift/proc/px(mob/M)
+	var/list/i = od_drift_info(M)
+	return M.x + (i ? i[3] : 0)
+
 /datum/odround_extra/drift/proc/wait_still(mob/M, time)
 	var/until = world.time + time
 	while(world.time < until && M.drift_handler)
@@ -93,8 +108,132 @@
 		hold(C, WEST, 10)
 		log_line("walked x=[M.x] t=[world.time]")
 		sleep(max(0, t0 + 200 - world.time))
+	run_zerog(C, M)
+	run_hold(C, M)
 	run_items(M)
 	log_line("DONE")
+
+/// Zero-g walks (the user: "if you are nograv you should use pixel movement"). A wall row with no gravity beside it
+/// and plating with gravity at its east end. Per film: walk east along the wall, let go between tiles (stops where it
+/// is), on into gravity and a gravity walk, back west into zero g, along the wall and off its west end (tg's drift),
+/// then a jetpack from rest in open space and its drift. Keys as a player: client.intended_direction (keyLoop).
+/datum/odround_extra/drift/proc/run_zerog(client/C, mob/living/carbon/human/M)
+	var/yz = y0 - 2
+	for(var/x in x0 + 6 to x0 + 14)
+		var/turf/T = locate(x, y0 - 3, z0)
+		T.ChangeTurf(/turf/closed/wall/r_wall)
+	for(var/x in x0 + 16 to x0 + 19)
+		var/turf/T = locate(x, yz, z0)
+		T = T.ChangeTurf(/turf/open/floor/plating)
+		T.AddElement(/datum/element/forced_gravity, 1)
+	log_line("zg area y=[yz] wall [x0 + 6]-[x0 + 14] gravity [x0 + 16]-[x0 + 19]")
+	for(var/fps in list(20, 60, 240))
+		M.forceMove(locate(x0 + 8, yz, z0))
+		C.fps = fps
+		sleep(10)
+		log_line("zgfilm fps=[fps] walk_delay=[M.cached_multiplicative_slowdown] t=[world.time]")
+		var/t0 = world.time
+		sleep(20)
+		press(C, EAST, 5)
+		var/list/info = od_drift_info(M)
+		log_line("zg walking x=[M.x] info=[json_encode(info)]")
+		if(!info || !info[1])
+			log_line("FAIL zero-g walk along a wall is not a drift body (tile steps)")
+		press(C, EAST, 30, x0 + 11)
+		sleep(10)
+		info = od_drift_info(M)
+		log_line("zstop x=[M.x] info=[json_encode(info)]")
+		if(!info || abs(info[3]) < 0.05)
+			log_line("FAIL zero-g walk let go did not stop between tiles")
+		press(C, EAST, 60, x0 + 18)
+		log_line("zg gravity x=[M.x] info=[json_encode(od_drift_info(M))]")
+		press(C, WEST, 60, x0 + 12, -1)
+		press(C, WEST, 80, x0 + 4, -1)
+		log_line("zg off x=[M.x] drifting=[!!M.drift_handler] info=[json_encode(od_drift_info(M))]")
+		var/until = world.time + 60
+		while(world.time < until && M.drift_handler && M.x > x0 + 2)
+			sleep(world.tick_lag)
+		qdel(M.drift_handler)
+		sleep(4)
+		log_line("zstop x=[M.x] info=[json_encode(od_drift_info(M))]")
+		// Jetpack from rest in open space: keys move it, let go: it drifts on
+		var/obj/item/tank/jetpack/J = new(M.loc)
+		if(M.back)
+			M.dropItemToGround(M.back, force = TRUE)
+		M.equip_to_slot_if_possible(J, ITEM_SLOT_BACK, disable_warning = TRUE)
+		J.turn_on(M)
+		sleep(5)
+		press(C, EAST, 15)
+		log_line("zg jet x=[M.x] info=[json_encode(od_drift_info(M))]")
+		sleep(15)
+		qdel(M.drift_handler)
+		sleep(4)
+		log_line("zstop x=[M.x] info=[json_encode(od_drift_info(M))]")
+		J.turn_off(M)
+		qdel(J)
+		sleep(max(0, t0 + 300 - world.time))
+
+/// SHUTTLE-23: a click on a flying hull puts the mob on the ship's grid. The mining shuttle flies in clear space,
+/// drifting and turning; the player takes hold (od_auto_hold, as the click), crawls along the hull both ways, then
+/// moves away (lets go, drifts off). One film at 60 fps.
+/datum/odround_extra/drift/proc/run_hold(client/C, mob/living/carbon/human/M)
+	var/obj/docking_port/mobile/port
+	for(var/obj/docking_port/mobile/candidate as anything in SSshuttle.mobile_docking_ports)
+		if(findtext(candidate.shuttle_id, "mining"))
+			port = candidate
+			break
+	if(!port)
+		log_line("hold: no mining shuttle")
+		return
+	var/datum/od_ship/S = port.get_od_ship()
+	var/reason = S.launch(M)
+	var/until = world.time + 150
+	while(world.time < until && !S.flying)
+		sleep(world.tick_lag)
+	if(!S.flying)
+		log_line("FAIL hold: shuttle did not fly ([reason])")
+		return
+	S.grid.collide = FALSE
+	S.grid.set_velocity(0, 0, 0)
+	S.grid.place(x0 + 26, y0, 0)
+	sleep(2)
+	// Beside the north edge of the hull, in space
+	var/turf/spot
+	for(var/y in y0 + 12 to y0 step -1)
+		var/turf/T = locate(x0 + 26, y, z0)
+		M.forceMove(T)
+		if(od_hull_near(M))
+			spot = T
+			break
+	if(!spot)
+		log_line("FAIL hold: no place beside the hull")
+		return
+	C.fps = 60
+	sleep(10)
+	log_line("holdfilm fps=60 walk_delay=[M.cached_multiplicative_slowdown] t=[world.time]")
+	sleep(20)
+	var/held = od_auto_hold(M, S)
+	log_line("hold held=[held] on_grid=[M.z == S.grid.ship_z] x=[M.x] y=[M.y]")
+	if(M.z != S.grid.ship_z)
+		log_line("FAIL hold: not on the ship's grid")
+	S.grid.set_velocity(0.5, 0, 10)
+	sleep(10)
+	// Along the hull's north side: a key is in the ship's frame once the mob is on its grid
+	press(C, EAST, 3)
+	sleep(10)
+	log_line("hold crawl east on_grid=[M.z == S.grid.ship_z] x=[M.x] y=[M.y] info=[json_encode(od_drift_info(M))]")
+	press(C, WEST, 5)
+	sleep(10)
+	log_line("hold crawl west on_grid=[M.z == S.grid.ship_z] x=[M.x] y=[M.y] angle=[round(S.grid.angle)] info=[json_encode(od_drift_info(M))]")
+	if(M.z != S.grid.ship_z)
+		log_line("FAIL hold: let go while crawling along the hull")
+	press(C, NORTH, 6)
+	sleep(10)
+	log_line("hold away on_grid=[M.z == S.grid.ship_z] info=[json_encode(od_drift_info(M))]")
+	sleep(30)
+	S.grid.set_velocity(0, 0, 0)
+	qdel(M.drift_handler)
+	log_line("hold done")
 
 /// Items: a throw into space ends in a drift; a resting item is picked up; many items drift at once (the time
 /// the engine takes is in the server log, DRIFTTIME, with OPENDREAM_GRID_TIMING=1)
