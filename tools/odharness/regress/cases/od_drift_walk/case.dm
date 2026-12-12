@@ -16,6 +16,11 @@
 /obj/body
 	density = 1
 
+/// The game stops it at its step into a new tile (as tg's stop rule at each tile)
+/obj/body/stopper/od_drift_step(turf/T, Dir)
+	. = ..()
+	od_drift_stop(src)
+
 /world/turf = /turf/space
 
 /proc/r2(v)
@@ -78,3 +83,10 @@
 	od_drift(E, 4, 0.2)
 	sleep(world.tick_lag * 20)
 	regress_log("wall, angle", place(E))
+
+	// Stopped by the game in its step into 6 (at 5.6): it runs on two ticks (to 6) as any stop where it is. It halted
+	// at 5.6 (taken for a step by other code), the client a little ahead stepped back (tg jetpack let go)
+	var/obj/body/stopper/S = new(locate(5, 35, 1))
+	od_drift(S, 4, 0)
+	sleep(world.tick_lag * 12)
+	regress_log("stopped in its step", place(S))
