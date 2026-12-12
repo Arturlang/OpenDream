@@ -518,12 +518,13 @@ public sealed partial class DreamMapManager {
     /// Over a moving ship's deck and slow against it: od_drift_step() onto the deck turf there, and the body goes on
     /// in the ship's frame from the same place, so a landing has no jump. True: it landed.
     /// </summary>
-    private bool Land(DriftBody body) {
-        if (MovingGridOfShipZ(body.Z) != null || HullAt(body.Z, body.Pos, null, out var ship) is not { } hull || ship == null)
+    /// <param name="at">Where the hull turf is looked up: its place, or where its path enters a new tile</param>
+    private bool Land(DriftBody body, Vector2 at) {
+        if (MovingGridOfShipZ(body.Z) != null || HullAt(body.Z, at, null, out var ship) is not { } hull || ship == null)
             return false;
 
         var hullVelocity = HullVelocity(ship, body.Pos);
-        if (!CanBoard(body, ship, body.Pos))
+        if (!CanBoard(body, ship, at))
             return false; // Too fast: the hull hits it
 
         var movable = body.Movable;
@@ -562,8 +563,19 @@ public sealed partial class DreamMapManager {
     /// <summary>The centre crossed a tile edge: od_drift_step() to the tile it is in. False: it stopped or ended.</summary>
     private bool Cross(DriftBody body, ref DreamObjectTurf turf) {
         var movable = body.Movable;
+        var tx = Math.Clamp((int)MathF.Round(body.Pos.X), Math.Max(1, turf.X - 1), Math.Min(Size.X, turf.X + 1));
+        var ty = Math.Clamp((int)MathF.Round(body.Pos.Y), Math.Max(1, turf.Y - 1), Math.Min(Size.Y, turf.Y + 1));
         if (HasMovingGrids && MovingGridOfShipZ(body.Z) == null) {
-            if (Land(body)) {
+            // Into a new tile: the hull turf where its path crosses that tile's middle, as Ahead() asked it (at a
+            // turned pose its exact place can be over the wall beside the door it was let into)
+            var newTile = tx != turf.X || ty != turf.Y;
+            var at = body.Pos;
+            if (newTile && body.Vel.LengthSquared() > DriftEpsilon * DriftEpsilon) {
+                var way = Vector2.Normalize(body.Vel);
+                at = body.Pos + way * Vector2.Dot(new Vector2(tx, ty) - body.Pos, way);
+            }
+
+            if (Land(body, at)) {
                 if (movable.Deleted || movable.Drift != body || movable.Loc is not DreamObjectTurf landed)
                     return false;
                 turf = landed;
@@ -573,15 +585,13 @@ public sealed partial class DreamMapManager {
             if (movable.Deleted || movable.Drift != body)
                 return false;
             // Going onto a hull it did not board (a wall refused it): it stays off, at its loc
-            if (HullAt(body.Z, body.Pos, null, out var refused) != null && Entering(body, refused!, body.Pos)) {
+            if (newTile && HullAt(body.Z, at, null, out var refused) != null && Entering(body, refused!, at)) {
                 body.Open = body.Tile;
                 Block(body);
                 return false;
             }
         }
 
-        var tx = Math.Clamp((int)MathF.Round(body.Pos.X), Math.Max(1, turf.X - 1), Math.Min(Size.X, turf.X + 1));
-        var ty = Math.Clamp((int)MathF.Round(body.Pos.Y), Math.Max(1, turf.Y - 1), Math.Min(Size.Y, turf.Y + 1));
         if ((tx == turf.X && ty == turf.Y) || !TryGetTurfAt(new Vector2i(tx, ty), turf.Z, out var next))
             return true;
 

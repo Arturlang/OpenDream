@@ -275,7 +275,7 @@ public sealed partial class DreamMapManager {
                     continue;
 
                 // A drifting thing the hull comes over slowly lands on the deck
-                if (movable.Drift is { } drifting && Land(drifting))
+                if (movable.Drift is { } drifting && Land(drifting, drifting.Pos))
                     continue;
 
                 var p = new Vector2(at.X, at.Y);
