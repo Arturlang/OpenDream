@@ -37,6 +37,18 @@
 /mob/watcher/verb/setfps(n as num)
 	client.fps = n
 
+var/hitching = 0
+
+/// Verb hitches 1 MS: the server is busy MS ms each 0.75 s (a loaded PC: then it runs the late ticks back to back)
+/mob/watcher/verb/hitches(on as num, ms as num)
+	set waitfor = 0
+	hitching = on
+	while(hitching)
+		sleep(world.tick_lag * 15)
+		var/start = world.timeofday
+		while(hitching && world.timeofday - start < (ms || 200) / 100)
+			continue
+
 /proc/tg_speed(force)
 	return 10 / (5 / (0.625 + 0.375 * force))
 
