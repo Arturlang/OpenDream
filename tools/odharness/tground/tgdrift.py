@@ -219,6 +219,12 @@ def main(a):
     tground.WORK = tground.OUT / f"drift_world_{game.name}"
     tground.make_work(game, extra=("tgdrift_probe.dm",))
     work, dme = tground.WORK, tground.DME
+    # --only-zg N: only the zero-g films, N rounds of them in one /tg/ round (one init for many measurements)
+    only = work / "tgdrift_only.txt"
+    if "--only-zg" in a:
+        only.write_text(f"zg {tground.opt(a, '--only-zg', '1')}", "utf-8")
+    elif only.exists():
+        only.unlink()
     defines = ["CBT"] + [a[i + 1] for i, x in enumerate(a) if x == "--define"]
     fresh, why, record = odh.od_fresh(work / dme, defines)
     if not fresh:
@@ -261,6 +267,10 @@ def main(a):
                 kind, fps, delay = films[seen]
                 seen += 1
                 label = {"film": "", "zgfilm": "zero-g ", "holdfilm": "hold "}[kind] + f"{fps} fps" + (", lag 50+-20 ms" if lag else "")
+                # Films repeated in one round (--only-zg N): each its own label and files
+                repeat = sum(1 for f in films_got if f[3] == kind and f[4] == fps)
+                if repeat:
+                    label += f" #{repeat + 1}"
                 try:
                     p.timeout = FILM_MS_OF[kind] / 1000 + 20
                     films_got.append((label, frame_clock(p.send("track", "-", FILM_MS_OF[kind], "eye")["rows"]), float(delay), kind, fps))

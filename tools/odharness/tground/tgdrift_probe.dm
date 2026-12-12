@@ -77,7 +77,7 @@
 		return
 	for(var/x in x0 + 1 to x0 + 10)
 		var/turf/T = locate(x, y0, z0)
-		T = T?.ChangeTurf(/turf/open/floor/plating)
+		T = T?.ChangeTurf(/turf/open/floor/plating/airless)
 		if(!T)
 			log_line("FAIL no plating at [x],[y0],[z0] (maxx [world.maxx])")
 			return
@@ -89,6 +89,13 @@
 	ADD_TRAIT(M, TRAIT_RESISTCOLD, "tgdrift")
 	ADD_TRAIT(M, TRAIT_NOBREATH, "tgdrift")
 	log_line("area x0=[x0] y=[y0] z=[z0] floor [x0 + 1]-[x0 + 10] wall [x0 + 21] define=[OD_SPACE_DRIFT_ON]")
+	// tgdrift.py --only-zg N: only the zero-g films, N rounds of them in this one /tg/ round
+	var/only = fexists("tgdrift_only.txt") ? file2text("tgdrift_only.txt") : ""
+	if(findtext(only, "zg") == 1)
+		for(var/n in 1 to max(1, text2num(copytext(only, 4)) || 1))
+			run_zerog(C, M)
+		log_line("DONE")
+		return
 	for(var/fps in list(20, 60, 240))
 		M.forceMove(locate(x0 + 2, y0, z0))
 		C.fps = fps
@@ -124,7 +131,7 @@
 		T.ChangeTurf(/turf/closed/wall/r_wall)
 	for(var/x in x0 + 16 to x0 + 19)
 		var/turf/T = locate(x, yz, z0)
-		T = T.ChangeTurf(/turf/open/floor/plating)
+		T = T.ChangeTurf(/turf/open/floor/plating/airless)
 		T.AddElement(/datum/element/forced_gravity, 1)
 	log_line("zg area y=[yz] wall [x0 + 6]-[x0 + 14] gravity [x0 + 16]-[x0 + 19]")
 	for(var/fps in list(20, 60, 240))
@@ -165,7 +172,9 @@
 		sleep(5)
 		press(C, EAST, 15)
 		log_line("zg jet x=[M.x] info=[json_encode(od_drift_info(M))]")
+		GLOB_tgdrift_watch = M
 		sleep(15)
+		GLOB_tgdrift_watch = null
 		qdel(M.drift_handler)
 		sleep(4)
 		log_line("zstop x=[M.x] info=[json_encode(od_drift_info(M))]")
@@ -336,3 +345,12 @@
 
 #undef OD_SPACE_DRIFT_ON
 #undef OD_ENGINE_DRIFT
+
+/// A mob whose moves after a jetpack let go are logged (a stray step back after its stop: it was the air of a plating
+/// strip pushing it, atmos high pressure movement; the strips are airless now)
+var/mob/GLOB_tgdrift_watch
+
+/mob/living/carbon/human/Moved(atom/old_loc, movement_dir, forced, list/old_locs, momentum_change = TRUE)
+	. = ..()
+	if(GLOB_tgdrift_watch == src)
+		world.log << "ODDRIFT watch move [old_loc?.x] -> [x] dir [movement_dir] forced [forced] inertia [inertia_moving] handler [!!drift_handler] t=[world.time]"
