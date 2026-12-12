@@ -337,4 +337,6 @@ def main(a):
 
 
 if __name__ == "__main__":
+    import runcap
+    CAP = runcap.start("tgdrift")
     sys.exit(main(sys.argv[1:]))

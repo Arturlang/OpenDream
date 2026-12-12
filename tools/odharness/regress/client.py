@@ -15,8 +15,10 @@ HERE = Path(__file__).resolve().parent
 ODH = HERE.parent / "odh.py"
 OUT = HERE.parent / "out"
 SCENES = HERE.parent / "scenes"
+OD_ROOT = Path(os.environ.get("OD_ROOT", HERE.parents[2]))  # as odh.OD; a shard runs from a copy of the harness
 sys.path.insert(0, str(HERE.parent))
 from probe import Probe, ProbeError, slot_name, state_file  # noqa: E402
+import runcap  # noqa: E402
 
 TOLERANCE = 0.1  # tiles
 
@@ -4956,7 +4958,7 @@ def run_mapfont(case, golden):
     fonts = scene / "fonts"
     shutil.rmtree(fonts, ignore_errors=True)
     fonts.mkdir()
-    shutil.copy(HERE.parent.parent.parent / "Resources" / "Fonts" / "NotoSans-Italic.ttf", fonts / f"{name}.ttf")
+    shutil.copy(OD_ROOT / "Resources" / "Fonts" / "NotoSans-Italic.ttf", fonts / f"{name}.ttf")
     (scene / "font.dm").write_text(f'#define FONT_NAME "{name}"\n#define FONT_FILE \'fonts/{name}.ttf\'\n', "utf-8")
     (scene / "go.txt").unlink(missing_ok=True)
     p = Probe("odprobe", timeout=20)
@@ -9054,9 +9056,41 @@ import walkhitch_cases  # noqa: E402
 CASES["walkhitch"] = lambda case, golden: walkhitch_cases.run_walkhitch(case, golden, odh, Probe, ProbeError)
 
 
+def _cap_sleep(case, golden):
+    """harness_check capcut: a case that hangs in a child process"""
+    subprocess.run([sys.executable, "-I", "-c", "import time; time.sleep(600)"])
+
+
+def _cap_quick(case, golden):
+    return []
+
+
+# Only for harness_check capcut, never in the suite
+if os.environ.get("ODH_CAP_SELFTEST") == "1":
+    CASES.clear()
+    CASES.update(capquick=_cap_quick, capsleep=_cap_sleep, capafter=_cap_quick)
+
+
+# --shards: run after the parallel phase, one at a time (films, frame times, wall-clock limits): SOLO and the drift and
+# walk films
+TIMED = SOLO | {"driftfilm", "driftship", "walkhitch", "shuttlewalk"}
+# --shards: kept in one shard. The mobswap cases write and delete the same 16 files in the shared RscCache.
+SHARD_GROUPS = [{"coldrsc", "iconwait", "preload", "preloadbusy", "preloadtotal", "preloadslow", "preloadresume",
+                 "mobswap", "bodyswap", "agentswap"}]
+
+
 def main(a):
     golden = "--golden" in a
-    names = [x for x in a if not x.startswith("--")] or list(CASES)
+    values = {a[i + 1] for i, x in enumerate(a[:-1]) if x in ("--shards", "--slots")}
+    names = [x for x in a if not x.startswith("--") and x not in values] or list(CASES)
+    unknown = [x for x in names if x not in CASES]
+    if unknown:
+        print(f"unknown case(s): {' '.join(unknown)}")
+        return 2
+    cap = runcap.start("client.py", names, quiet="--shards" in a)
+    if "--shards" in a and not golden:
+        import shards
+        return shards.run(a, names, TIMED, SHARD_GROUPS)
     failed = 0
     timing = "--timing" in a
     total, subtotal = {}, {}
@@ -9073,6 +9107,7 @@ def main(a):
                 RUN["prestart"].wait(60)  # its state is written before the next scene starts
                 RUN["prestart"] = None
             RUN.update(case=name, next=names[i + 1] if i + 1 < len(names) else None, first=True)
+            cap.case(name)
             t0 = time.time()
             TIMES.clear()
             SUBTIMES.clear()
@@ -9092,6 +9127,8 @@ def main(a):
             print(f"{'FAIL' if fails else 'PASS'} {name} ({dt:.0f}s)")
             for f in fails:
                 print("  " + f)
+            sys.stdout.flush()
+            cap.done(name, not fails, dt)
             if timing:
                 print(timing_line(dt), flush=True)
                 for k, v in TIMES.items():
@@ -9119,7 +9156,11 @@ def main(a):
         print("TIMING TOTAL " + ", ".join(f"{k} {v:.0f}" for k, v in sorted(total.items(), key=lambda kv: -kv[1]))
               + f", other {rest:.0f}")
         print("TIMING PARTS " + ", ".join(f"{k} {v:.0f}" for k, v in sorted(subtotal.items(), key=lambda kv: -kv[1])))
+    if not golden and not os.environ.get("ODH_SHARD_CHILD"):  # case times for --shards balance
+        import shards
+        shards.save_times({n: round(s, 1) for n, (_ok, s) in cap.results.items()})
     print(f"{len(names) - failed}/{len(names)} pass ({time.time() - t_all:.0f}s)")
+    cap.finish()
     return 1 if failed else 0
 
 

@@ -305,4 +305,7 @@ def main(a):
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    import runcap
+    runcap.start("parity")
     main(sys.argv[1:])

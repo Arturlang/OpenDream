@@ -1,4 +1,5 @@
 """Checks of the harness itself. python -I harness_check.py [case ...]   (ODH_SLOT; prints PASS/FAIL, exit 0 or 1)
+  capcut       runcap: a hung case is cut at the cap with a report and exit 124; a cap above 30 min is refused
   failed_play  play whose client start fails stops the server it started (HARNESS-2)
   logcap       a server whose log passes ODH_LOG_CAP_MB is stopped (HARNESS-6)
   slots        stop all on one slot stops all of that slot (--reuse scenes too) and nothing of another (HARNESS-8)
@@ -797,7 +798,52 @@ def gate_build_checks():
     return errs
 
 
-CASES = {"userconfig": case_userconfig, "resetclient": case_resetclient, "failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots, "badjson": case_badjson,
+def case_capcut():
+    """runcap: a case that hangs in a child is cut at the cap; the report names the running, done and not-run cases;
+    a cap above 30 min is refused; an inner runner keeps to its parent's deadline"""
+    errs = []
+    tmp = Path(tempfile.mkdtemp(prefix="capcut_"))
+    base = {**os.environ, "ODH_CAP_SELFTEST": "1", "ODH_STATE_DIR": str(tmp), "PYTHONIOENCODING": "utf-8"}
+    for k in ("ODH_MAX_MINUTES", "ODH_MAX_MINUTES_FORCE", "ODH_CAP_DEADLINE"):
+        base.pop(k, None)
+    client = [sys.executable, "-I", str(HERE / "regress" / "client.py"), "capquick", "capsleep", "capafter"]
+
+    def run(env, timeout=60):
+        t0 = time.time()
+        try:
+            r = subprocess.run(client, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                               timeout=timeout)
+            return r.returncode, r.stdout + r.stderr, time.time() - t0
+        except subprocess.TimeoutExpired as e:
+            return None, (e.stdout or b"").decode("utf-8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or ""), timeout
+    try:
+        code, out, dt = run({**base, "ODH_MAX_MINUTES": "0.08"})
+        want = ["[cap] client.py: capquick starts", "[cap] running: capsleep", "[cap] done: PASS capquick",
+                "[cap] not run (1): capafter", "CAPPED after 0.08 min"]
+        if code != 124:
+            errs.append(f"hung case: exit {code}, want 124 within 60 s")
+        errs += [f"no {w!r} line" for w in want if w not in out]
+        if dt > 30:
+            errs.append(f"cut after {dt:.0f} s, want about 5")
+        pids = [int(x) for m in [l for l in out.splitlines() if l.startswith("[cap] stopped PIDs:")]
+                for x in m.split(":", 1)[1].split() if x.isdigit()]
+        if not pids:
+            errs.append("no child PID stopped")
+        errs += [f"PID {p} still alive" for p in pids if odh.alive(p)]
+        code, out, _ = run({**base, "ODH_MAX_MINUTES": "45"})
+        if code != 2 or "refused" not in out or "capquick" in out:
+            errs.append(f"ODH_MAX_MINUTES=45 with no force: exit {code}, want 2, refused, no case run")
+        code, out, dt = run({**base, "ODH_CAP_DEADLINE": f"{time.time() + 25:.3f}"})
+        if code != 124 or dt > 20:
+            errs.append(f"parent deadline in 25 s: exit {code} after {dt:.0f} s, want 124 after about 5 s")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    if errs:
+        print(out[-1500:])
+    return "; ".join(errs)
+
+
+CASES = {"capcut": case_capcut, "userconfig": case_userconfig, "resetclient": case_resetclient, "failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots, "badjson": case_badjson,
          "oldjson": case_oldjson, "zerostate": case_zerostate, "gatecrash": case_gatecrash, "gateknown": case_gateknown,
          "noserver": case_noserver, "blackshot": case_blackshot, "lockedshot": case_lockedshot, "smokegame": case_smokegame, "storedzoom": case_storedzoom,
          "sceneimports": case_sceneimports, "stalecheck": case_stalecheck}
@@ -805,12 +851,16 @@ NEED_SCENE = {"failed_play", "logcap", "oldjson"}
 
 if __name__ == "__main__":
     names = sys.argv[1:] or list(CASES)
+    import runcap
+    cap = runcap.start("harness_check", names)
     if NEED_SCENE & set(names):
         compile_scene()
     bad = 0
     for n in names:
+        cap.case(n)
         t0 = time.time()
         err = CASES[n]()
         print(f"{'FAIL' if err else 'PASS'} {n} ({time.time() - t0:.1f}s){': ' + err if err else ''}", flush=True)
+        cap.done(n, not err, time.time() - t0)
         bad += bool(err)
     sys.exit(1 if bad else 0)

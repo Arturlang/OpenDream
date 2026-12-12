@@ -181,4 +181,7 @@ def write_html(suite, rows, outdir):
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, str(HERE.parent))
+    import runcap
+    runcap.start("render")
     main(sys.argv[1:])
