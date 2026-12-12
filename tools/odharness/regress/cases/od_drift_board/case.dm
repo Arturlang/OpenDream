@@ -103,10 +103,11 @@ var/datum/od_grid/ship
 	if(ship.speed > 0.01 && ship.attach(B))
 		ship.detach(B)
 	if(shift)
-		od_drift(B, v[2] ? shift * 20 : 0, v[1] ? shift * 20 : 0)
-		sleep(world.tick_lag)
+		// Slowly, so the stop's run-on adds little
+		od_drift(B, v[2] ? shift * 2 : 0, v[1] ? shift * 2 : 0)
+		sleep(world.tick_lag * 10)
 		od_drift_stop(B)
-		sleep(world.tick_lag * 2)
+		sleep(world.tick_lag * 3)
 	var/turf/door
 	for(var/n in 1 to 14)
 		if(B.z == ship.ship_z)
@@ -211,7 +212,8 @@ var/datum/od_grid/ship
 			angles += " [a]"
 	regress_log("odd angles 15-75 and 150-210", "every way boards [missed == 0][angles]")
 
-	// A walk let go with something to hold (od_drift_stop): it runs on at most about a quarter tile, never back
+	// A walk let go with something to hold (od_drift_stop): how far it runs on (two ticks of travel: the client's
+	// look-ahead; see StopTicks), never back
 	var/obj/body/R = new(locate(20, 50, 1))
 	od_drift(R, 6.67, 0)
 	sleep(world.tick_lag * 5)
@@ -227,5 +229,5 @@ var/datum/od_grid/ship
 	i = od_drift_info(R)
 	var/rest = R.x + (i ? i[3] : 0)
 	world.log << "RUNOUT [most - at_stop] rest [rest - at_stop]"
-	regress_log("stop run-out", "under 0.3 tile [most - at_stop < 0.3], no step back [most - rest < 0.01]")
+	regress_log("stop run-out", "[round(most - at_stop, 0.01)] tile, no step back [most - rest < 0.01]")
 	del R
