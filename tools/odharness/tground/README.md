@@ -41,8 +41,22 @@ recursive delete that follows junctions (it would empty the copy's folders): `cm
 with `tgboard_probe.dm`: the mining shuttle flies over clear space, airlock open; the real client walks in and out,
 taps, floats in, steps off and back, holds the hull by a mouse click, crawls round its corner, boards from the hold,
 lets go, docks with a holder; at each angle, still / drifting / turning, Ship up and World up. Server trace per tick
-and the client's film per case; results in out/tgboard<slot>/ (table, results.json, metrics, films/). About 40 min
-for all; a filter (one angle, one motion, a few cases) is a 2-3 minute check. See the script's header.
+and the client's film per case; results in out/tgboard<slot>/ (table, results.json, metrics, films/). 326 cases of
+2.8-4.7 s (2026-12-12): about 20 min, plus the round start (under 1 min with the compile cached; a cold compile and
+init 5-7 min); a filter (one angle, one motion, a few cases) is a 2-3 minute check. See the script's header.
+
+Time (../README.md "Time rules"): all cases of a run share one round. `--budget MIN` runs the most useful cases that
+fit MIN minutes with the round start (measured, kept in out/tgboard<slot>/sweep_state.json): the cases that failed
+last time first, then cases never run, then the rest, spread over cases, angles and motions. A sweep that needs more
+than the time left on the cap is cut the same way by itself. Each case done goes into the state file; `--resume`
+(same arguments) runs only the cases not done yet, and the table covers all parts. A part that leaves cases prints
+`tgboard: PARTIAL k/n cases done ... next part: ... --resume` and exits 3. With `--keep` the round stays up and the
+next part adds `--attach` (no round start); the last part goes without `--keep`. Before each case the run checks
+that the case and the stop fit in the time left; else it stops there.
+
+`tgdrift.py` films are one go of the round's probe, so it cannot be cut into parts: `--budget MIN` refuses to start
+when the last run's time (out/tgdrift<slot>/run_state.json) does not fit; the cap ends the watch early with the
+films got so far.
 
 ## The tg copy
 Default: E:/GithubRepos/_agent-copies/tg-mcqueue (env TGROUND_GAME or --game for another). Never the user's own

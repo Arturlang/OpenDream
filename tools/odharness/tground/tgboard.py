@@ -2,7 +2,10 @@
 
     python -I tgboard.py [--game DIR] [--angles 150,180] [--motions still,drift,turn] [--modes ship,world]
                          [--cases in_held,...] [--no-dock] [--keep] [--attach] [--dump CASE:ANGLE:MOTION:MODE ...]
-                         [--define NAME ...] [--tag NAME]
+                         [--define NAME ...] [--tag NAME] [--budget MIN] [--resume] [--repeat N]
+
+--budget MIN: the most useful cases that fit (README "Time"); --resume: only cases not done by the last parts.
+Exit 3: a part with cases left (run again with --resume).
 
 tgboard_probe.dm flies the mining shuttle (collide off) over clear space with its airlock open; this script drives
 it through odb_cmd.txt and plays the player with the real client: keys by probe keydown / keyup (as the OS sends
@@ -71,6 +74,8 @@ class Log:
         for ln in data[:cut].decode("utf-8", "replace").splitlines():
             if "ODB " in ln:
                 self.lines.append(ln.split("ODB ", 1)[1])
+            elif "ODROUND FAIL " in ln:  # no round: the wait for "ready" ends now, not after 25 min
+                self.lines.append("FAIL round: " + ln.split("ODROUND FAIL ", 1)[1])
 
     def wait(self, rx, timeout, alive=None):
         deadline = time.time() + timeout
@@ -442,6 +447,59 @@ def table(results):
     return "\n".join(out)
 
 
+CAP = None  # runcap, set when run as a script
+ROUND_S = 420.0  # a round start (compile cached, init, ready) when none was measured yet
+CASE_OVERHEAD_S = 3.0  # pose, setup and checks around a case's film
+END_MARGIN_S = 90.0  # stop, round logs, results
+DOCK_S = 45.0
+
+
+def item_key(it):
+    return " ".join(map(str, it))
+
+
+def spread(items):
+    """Broad coverage first: the first angle/motion/mode of each case, then the second of each, ..."""
+    import random, zlib
+    by_case = {}
+    for it in items:
+        by_case.setdefault(it[0], []).append(it)
+    for c, v in by_case.items():  # a fixed shuffle: angles, motions and modes mixed from the first picks on
+        random.Random(zlib.crc32(c.encode())).shuffle(v)
+    out = []
+    for k in range(max((len(v) for v in by_case.values()), default=0)):
+        for v in by_case.values():
+            if k < len(v):
+                out.append(v[k])
+    return out
+
+
+def est_s(state, it):
+    if it[0] == "dock":
+        return state.get("secs", {}).get("dock", DOCK_S)
+    return state.get("secs", {}).get(it[0], FILM_S.get(it[0], 3.0) + KEY_LEAD + CASE_OVERHEAD_S)
+
+
+def choose(items, state, budget_s, resume):
+    """The items to run, most useful first, that fit budget_s (None: all). Failed last time first, then not run,
+    then the rest; spread over cases, angles and motions."""
+    done = state.get("done", {}) if resume else {}
+    last = state.get("last", {})
+    todo = [it for it in items if item_key(it) not in done]
+    if budget_s is None:
+        return todo
+    failed = [it for it in todo if last.get(item_key(it)) == "fail"]
+    new = [it for it in todo if item_key(it) not in last]
+    rest = [it for it in todo if it not in failed and it not in new]
+    out, used = [], 0.0
+    for it in spread(failed) + spread(new) + spread(rest):
+        s = est_s(state, it)
+        if used + s <= budget_s:
+            out.append(it)
+            used += s
+    return out
+
+
 def main(a):
     game = Path(tground.opt(a, "--game", r"E:\GithubRepos\_agent-copies\tg-shuttles")).resolve()
     if any(game == f.resolve() for f in tground.FORBIDDEN):
@@ -457,6 +515,43 @@ def main(a):
     tground.WORK = tground.OUT / f"board_world_{game.name}"
     log_path = odh.OUT / "od_server.log"
     attach = "--attach" in a
+    resume = "--resume" in a
+    repeat = int(tground.opt(a, "--repeat", 1))
+    # The sweep: (case, angle, motion, mode[, repeat]) and a dock per mode; its state lets a later part go on
+    items = [(c, ang, mo, md) + ((r,) if repeat > 1 else ()) for md in modes for ang in angles for mo in motions
+             for r in range(repeat) for c in cases if c != "dock"]
+    if "--no-dock" not in a:
+        items += [("dock", 0, "still", md) for md in modes]
+    sig = json.dumps([str(game), angles, motions, modes, cases, repeat, "--no-dock" in a,
+                      sorted(a[i + 1] for i, x in enumerate(a) if x == "--define")])
+    state_path = OUT / f"sweep_state{('_' + tag) if tag else ''}.json"
+    state = odh.read_state(state_path)
+    if state.get("sig") != sig:
+        if resume and state.get("sig"):
+            print("tgboard: --resume with another sweep (angles, cases, ...): starting it again", flush=True)
+        state = {"sig": sig, "done": {}, "last": state.get("last", {}), "secs": state.get("secs", {}),
+                 "round_s": state.get("round_s", ROUND_S)}
+    elif not resume:
+        state["done"] = {}
+    cap_left = CAP.remaining() if CAP else 30 * 60
+    budget = tground.opt(a, "--budget")
+    budget_s = min(float(budget) * 60, cap_left) if budget else None
+    if budget_s is None and not resume and not attach:
+        need = state["round_s"] + sum(est_s(state, it) for it in items) + END_MARGIN_S
+        if need > cap_left:
+            budget_s = cap_left  # the sweep is cut into parts: run again with --resume
+    if budget_s is not None:
+        budget_s -= END_MARGIN_S + (0 if attach else state["round_s"])
+    # By camera mode as before (a mode change just before a film would show in it), the dock last in its mode
+    plan = sorted(choose(items, state, budget_s, resume), key=lambda it: (modes.index(it[3]), it[0] == "dock"))
+    if budget_s is not None and budget_s <= 0:
+        raise SystemExit(f"tgboard: a budget of {budget} min holds no case: a round start takes about "
+                         f"{state['round_s'] / 60:.1f} min (--attach to a kept round needs none)")
+    total_left = len([it for it in items if item_key(it) not in state["done"]])
+    print(f"tgboard: {len(plan)} of {total_left} cases left in this part (sweep {len(items)}), about "
+          f"{sum(est_s(state, it) for it in plan) / 60:.1f} min of cases"
+          + ("" if attach else f" + {state['round_s'] / 60:.1f} min round start"), flush=True)
+    odh.write_state(state_path, state)
     p = Probe("odprobe", timeout=10)
     t_start = time.time()
     if not attach:
@@ -493,6 +588,7 @@ def main(a):
     fails, lines, results = [], [], []
     alive = lambda: odh.alive(odh.load().get("od_server"))  # noqa: E731
     camera0 = None
+    partial = ""
     try:
         m = log.wait(r"(ready|FAIL) (.*)", 1500, alive)
         if m[1] == "FAIL":
@@ -503,38 +599,53 @@ def main(a):
         tick_s = float(ready["tick_lag"]) / 10
         print(f"  ready: {m[2]}", flush=True)
         lines.append(f"ready: {m[2]}")
+        if not attach:
+            state["round_s"] = round(time.time() - t_start, 1)
         drv = Driver(work, log, p)
         try:
             camera0 = p.send("getcvar", "opendream.shuttle_camera")["value"]
         except ProbeError:
             camera0 = None
-        for mode in modes:
-            p.send("cvar", "opendream.shuttle_camera", MODES[mode])
-            for angle in angles:
-                for motion in motions:
-                    for case in cases * int(tground.opt(a, "--repeat", 1)):
-                        if case == "dock":
-                            continue
-                        dump = f"{case}:{angle}:{motion}:{mode}" in dumps
-                        try:
-                            results.append(run_case(drv, log, p, case, angle, motion, mode, view, walk, tick_s, lines, fails, dump))
-                        except (TimeoutError, ProbeError) as e:
-                            fails.append(f"{case} {angle} {motion} {mode}: {e}")
-                            results.append({"case": case, "angle": angle, "motion": motion, "mode": mode, "result": "fail", "fails": [str(e)]})
-                            print(f"  {case} {angle} {motion} {mode}: error {e}", flush=True)
-            if "--no-dock" not in a:
+        cur_mode = None
+        for n_it, it in enumerate(plan):
+            case, angle, motion, mode = it[:4]
+            left = CAP.remaining() if CAP else 1e9
+            if left < est_s(state, it) + END_MARGIN_S:
+                partial = f"{len(plan) - n_it} cases of this part not run: {left / 60:.1f} min left on the cap"
+                print(f"  {partial}", flush=True)
+                break
+            if mode != cur_mode:
+                p.send("cvar", "opendream.shuttle_camera", MODES[mode])
+                cur_mode = mode
+            t_it = time.time()
+            if case == "dock":
                 i = drv.send("dock")
                 md = log.wait(rf"docked {i}\b(.*)", 30)
                 d = kv(md[1])
                 good = d.get("docked") == "1" and d.get("on_station") == "1" and d.get("tt") == "floor" and d.get("held_on_ship") == "1"
                 lines.append(f"dock {mode}: {md[1].strip()}")
                 print(f"  dock {mode}: {'pass' if good else 'fail'} {md[1].strip()}", flush=True)
-                results.append({"case": "dock", "angle": 0, "motion": "still", "mode": mode, "result": "pass" if good else "fail"})
+                res = {"case": "dock", "angle": 0, "motion": "still", "mode": mode, "result": "pass" if good else "fail"}
                 if not good:
                     fails.append(f"dock {mode}: {md[1].strip()}")
                 i = drv.send("launch")
                 log.wait(rf"done {i}\b", 40)
-        if "--lightcheck" in a:
+            else:
+                dump = f"{case}:{angle}:{motion}:{mode}" in dumps
+                try:
+                    res = run_case(drv, log, p, case, angle, motion, mode, view, walk, tick_s, lines, fails, dump)
+                except (TimeoutError, ProbeError) as e:
+                    fails.append(f"{case} {angle} {motion} {mode}: {e}")
+                    res = {"case": case, "angle": angle, "motion": motion, "mode": mode, "result": "fail", "fails": [str(e)]}
+                    print(f"  {case} {angle} {motion} {mode}: error {e}", flush=True)
+            results.append(res)
+            dt = time.time() - t_it
+            secs = state.setdefault("secs", {})
+            secs[case] = round((secs[case] + dt) / 2, 2) if case in secs else round(dt, 2)
+            state["done"][item_key(it)] = res
+            state["last"][item_key(it)] = res["result"]
+            odh.write_state(state_path, state)
+        if "--lightcheck" in a and not partial:
             # Last: it leaves a level SSmapping does not know
             ml = log.wait(rf"lightplanes {drv.send('lightplanes')}\b(.*)", 20)
             good = kv(ml[1]).get("ok") == "1"
@@ -567,6 +678,9 @@ def main(a):
     lines.append(f"runtimes {sum(counts.values())} ({len(counts)} causes)")
     suffix = f"_{tag}" if tag else ""
     (OUT / f"metrics{suffix}.txt").write_text("\n".join(lines) + "\n", "utf-8")
+    left = [it for it in items if item_key(it) not in state["done"]]
+    if resume or left:  # the whole sweep so far, all parts
+        results = list(state["done"].values()) + [r for r in results if r["case"] == "lightplanes"]
     (OUT / f"results{suffix}.json").write_text(json.dumps(results, indent=1), "utf-8")
     tab = table(results)
     (OUT / f"table{suffix}.txt").write_text(tab + "\n", "utf-8")
@@ -574,7 +688,12 @@ def main(a):
     print(f"  runtimes {sum(counts.values())}")
     n = {k: sum(1 for r in results if r["result"] == k) for k in ("pass", "fail", "rule", "skip")}
     print(f"  {n}")
-    if fails:
+    if left:
+        nxt = "--resume" + (" --attach" if "--keep" in a else "")
+        print(f"tgboard: PARTIAL {len(items) - len(left)}/{len(items)} cases done ({n['fail']} fail so far); "
+              f"next part: the same arguments with {nxt} (state {state_path.name})")
+        return 3
+    if fails or n["fail"]:
         print("tgboard: FAIL")
         return 1
     print("tgboard: OK")
@@ -582,4 +701,6 @@ def main(a):
 
 
 if __name__ == "__main__":
+    import runcap
+    CAP = runcap.start("tgboard")
     sys.exit(main(sys.argv[1:]))
