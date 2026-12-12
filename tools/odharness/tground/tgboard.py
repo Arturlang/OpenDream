@@ -365,7 +365,10 @@ def run_case(drv, log, p, case, angle, motion, mode, view, walk, tick_s, lines, 
                 picked = {"error": str(e)}
             p.send("mouse", x, y, "left")
             lines.append(f"{label}: click at {x:.0f},{y:.0f} on {picked.get('name')!r} ({picked.get('atom')})")
-            time.sleep(0.35)
+            time.sleep(0.15)
+            mw = log.wait(rf"holdwhy {drv.send('holdwhy')}\b(.*)", 5)
+            lines.append(f"{label}: after the click: {mw[1].strip()}")
+            time.sleep(0.15)
             if case == "hold":
                 # Taps along the hull (a held key past the corner lets go: it moves away from the hull), round the
                 # corner, along the next side, then a key away from the hull lets go
@@ -402,7 +405,9 @@ def run_case(drv, log, p, case, angle, motion, mode, view, walk, tick_s, lines, 
         shutil.copytree(src, dst)
         lines.append(f"{label}: frames dumped to {dst} ({film['dump']})")
     if "rows" in film:
-        (OUT / "films" / f"{case}_{angle}_{motion}_{mode}.json").write_text(json.dumps(film["rows"]), "utf-8")
+        # Also by the case's id: a --repeat run keeps each film
+        for name in (f"{case}_{angle}_{motion}_{mode}", f"{case}_{angle}_{motion}_{mode}_{i}"):
+            (OUT / "films" / f"{name}.json").write_text(json.dumps(film["rows"]), "utf-8")
         info.update(film_check(tgdrift.frame_clock(film["rows"]), case, walk, lines, case_fails, label))
     elif not dump:
         case_fails.append(f"{label}: no film ({film.get('error')})")
@@ -499,7 +504,7 @@ def main(a):
             p.send("cvar", "opendream.shuttle_camera", MODES[mode])
             for angle in angles:
                 for motion in motions:
-                    for case in cases:
+                    for case in cases * int(tground.opt(a, "--repeat", 1)):
                         if case == "dock":
                             continue
                         dump = f"{case}:{angle}:{motion}:{mode}" in dumps
@@ -521,6 +526,15 @@ def main(a):
                     fails.append(f"dock {mode}: {md[1].strip()}")
                 i = drv.send("launch")
                 log.wait(rf"done {i}\b", 40)
+        if "--lightcheck" in a:
+            # Last: it leaves a level SSmapping does not know
+            ml = log.wait(rf"lightplanes {drv.send('lightplanes')}\b(.*)", 20)
+            good = kv(ml[1]).get("ok") == "1"
+            lines.append(f"lightplanes: {ml[1].strip()}")
+            print(f"  lightplanes: {'pass' if good else 'fail'} {ml[1].strip()}", flush=True)
+            results.append({"case": "lightplanes", "angle": 0, "motion": "still", "mode": "ship", "result": "pass" if good else "fail"})
+            if not good:
+                fails.append(f"lightplanes: {ml[1].strip()}")
     finally:
         if camera0 is not None:
             try:
