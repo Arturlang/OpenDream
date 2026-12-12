@@ -256,6 +256,19 @@ public sealed partial class DreamManager {
     /// Runs one compacting gen2 collection, once, if opendream.compact_heap_after says to.
     /// Every managed thread stops for the duration, so the log line reports it.
     /// </summary>
+    private void SetGcLatency(string mode) {
+        if (string.IsNullOrWhiteSpace(mode))
+            return;
+
+        if (!Enum.TryParse(mode, true, out GCLatencyMode latency)) {
+            _sawmill.Error($"opendream.gc_latency: unknown mode {mode}");
+            return;
+        }
+
+        GCSettings.LatencyMode = latency;
+        _sawmill.Info($"GC latency mode {GCSettings.LatencyMode}");
+    }
+
     private void MaybeCompactHeap() {
         if (_compactHeapDone)
             return;
@@ -320,6 +333,8 @@ public sealed partial class DreamManager {
                 server.SlowTickDetail = StallLog.TakeSummary;
                 GcEventLog.Start(_config, StallLog);
             }
+
+            _config.OnValueChanged(OpenDreamCVars.GcLatency, SetGcLatency, true);
         }
 
         _tickLog.Open(_config.GetCVar(OpenDreamCVars.TickLog));

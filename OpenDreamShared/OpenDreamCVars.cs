@@ -383,6 +383,11 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> GcLog =
         CVarDef.Create("opendream.gc_log", true, CVar.SERVERONLY);
 
+    /// <summary>Server: the runtime's GC latency mode (Batch, Interactive, SustainedLowLatency) set once the world runs;
+    /// empty: the runtime's default</summary>
+    public static readonly CVarDef<string> GcLatency =
+        CVarDef.Create("opendream.gc_latency", string.Empty, CVar.SERVERONLY);
+
     /// <summary>Client: a log line when no game state came for this many ms (server or link stall); 0: off</summary>
     public static readonly CVarDef<int> StateGapLogMs =
         CVarDef.Create("opendream.state_gap_log_ms", 250, CVar.CLIENTONLY);
