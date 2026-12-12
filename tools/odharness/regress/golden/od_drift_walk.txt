@@ -4,6 +4,6 @@ centre, stopped	6,5 still
 slower, 2 ticks	6,10 loc 6,10 v 1,0
 slower, 4 ticks	6.1,10 loc 6,10 v 1,0
 turned slower	5.6,15.1 loc 6,15 v 0,1
-rest north	20,20.4 loc 20,20 v 0,0
-wall, across kept	22,20.4 loc 22,20 v 0,0
+rest north	20,20.28 loc 20,20 v 0,0
+wall, across kept	22,20.28 loc 22,20 v 0,0
 wall, angle	22,25 still
