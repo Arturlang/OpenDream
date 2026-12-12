@@ -255,6 +255,50 @@ def run_driftship(case, golden, odh, Probe, ProbeError):
             if got[2] > ref[2] + MAX_EXTRA_STALLS:
                 fails.append(f"{case}: {label}: {got[2]} still frames (deck walk {ref[2]})")
             time.sleep(1.2)
+        # Floating onto the deck through the hole and stopping there (as /tg/'s gravity): the landing drawn with no
+        # jump. Before: on a drifting ship the stop got minus the hull's velocity and was drawn half a tile off.
+        # (Turning at 180 the straight float meets the turning west wall before the hole: no landing to film)
+        floats = [(0, "still", 180)] + [(cam, "drifting", a) for cam in (0, 1) for a in (180, 198)]
+        floats += [(cam, "turning", 198) for cam in (0, 1)]
+        for cam, ship, a in floats:
+            label = f"float on, {'ship up' if cam == 0 else 'world up'}, {ship}, {a} deg"
+            p.set_cvar("opendream.shuttle_camera", str(cam))
+            p.command("setfps 60")
+            # Twice at most: on a turning ship the straight float can meet the wall beside the hole (an aim miss)
+            for _try in range(2):
+                p.command("spin 0 0 0")
+                p.command(f"pose 30 30 {a}")
+                p.command(f"spin {spins[ship]}")
+                time.sleep(0.3)
+                p.command("floaton 3 2 50")
+                rows = p.send("track", "-", 2600, "eye")["rows"]
+                rows = [r for i, r in enumerate(rows) if i + 1 < len(rows) and rows[i + 1][2] > r[2]]
+                pts = [(r[0], r[11], r[12], abs(r[5] - r[11]) + abs(r[6] - r[12]) > 0.5) for r in rows]
+                # The landing: the first frame on the deck after frames in space (the film can start on the deck
+                # of the float before, the put into space not drawn yet)
+                first_off = next((k for k, q in enumerate(pts) if not q[3]), len(pts))
+                on = [k for k, q in enumerate(pts) if q[3] and k > first_off]
+                if on and on[0] >= first_off + 5:
+                    break
+                time.sleep(1.0)
+            if not on or on[0] < first_off + 5:
+                fails.append(f"{case}: {label}: no landing filmed ({len(on)} frames on the deck)")
+                continue
+            pts = pts[first_off:]
+            on = [k - first_off for k in on]
+            near = [q for q in pts if pts[on[0]][0] - 300 <= q[0] <= pts[on[0]][0] + 400]
+            sp = sorted(((b[1] - a_[1]) ** 2 + (b[2] - a_[2]) ** 2) ** 0.5 / max((b[0] - a_[0]) / 1000, 1e-3)
+                        for a_, b in zip(pts[:on[0]], pts[1:on[0]]))
+            top = max(sp[len(sp) // 2] if sp else 0, 0.5)
+            back, spike, _stalls = path_metrics([(t, x, y) for t, x, y, _s in near], top)
+            line = f"{label}: landing: back {back:.2f} px, top {spike:.2f} x the float ({top:.2f} t/s)"
+            lines.append(line)
+            print(f"  {case}: {line}")
+            if back > MAX_BACK:
+                fails.append(f"{case}: {label}: steps back {back:.2f} px at the landing")
+            if spike > MAX_SPIKE:
+                fails.append(f"{case}: {label}: a frame at {spike:.2f} x the float at the landing: a jump")
+            time.sleep(1.0)
         p.command("spin 0 0 0")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
