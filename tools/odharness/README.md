@@ -36,6 +36,46 @@ user's config. `harness_check.py userconfig` checks it.
 | `gate.py` | build what changed, run the checks, compare failing cases with the committed known failures (gate_known.json); bisect |
 | `scripts/` | one-off loops kept for reference (helmet capture, soak, jump tracking) |
 
+## Time rules
+
+For every harness run, by a person or an agent (agent briefs point here):
+
+- **Cap: 30 minutes of wall time per run.** Every runner (client.py, regress.py, gate.py, harness_check.py, smoke,
+  parity run/render, perf, tour, tground, tgdrift, tgboard) starts `runcap.py`. At the cap a watchdog thread kills
+  the processes this run started (its own children and the slot's harness PIDs that were new since the start; never
+  by name), prints the case that was running, the cases done with PASS/FAIL, the cases not run, and exits **124**
+  with a last line `CAPPED after 30 min`. A hung case is cut too. Each case start prints
+  `[cap] <runner>: <case> starts, N min gone, M min left`. A runner started by another (gate, shards) keeps to the
+  parent's deadline less 20 s (env ODH_CAP_DEADLINE).
+- `ODH_MAX_MINUTES=N` lowers the cap (fractions allowed). A value above 30 is refused unless
+  `ODH_MAX_MINUTES_FORCE=1` is set too, and then the run prints a warning. **That override is for a run the user has
+  agreed to; agents never set it.** A run that cannot fit in 30 minutes by shards or parts is reported to the main
+  session, with its reason and its real need in minutes; the main session asks the user.
+- Long suites are split, not raised: `client.py --shards auto` (below), `tgboard.py --budget MIN` and `--resume`
+  (tground/README.md). The gate runs the client check sharded.
+- Start long runs in the background and wait for the completion notice. No polling loops, no sleeps to wait for a
+  run; work on the next thing meanwhile.
+- A slow shared tool is made faster, not waited on: look at the slowest cases (`client.py` prints seconds per case;
+  out/client_case_times.json) and turn fixed sleeps into waits on a condition where the check stays the same.
+
+## Client suite in shards
+
+    python -I regress/client.py --shards auto [--slots 6,7,8] [case ...]
+
+`--shards N|auto` (regress/shards.py): N harness slots run the suite at once, each a server and a client (1-1.5 GB
+with scene cases). `auto` takes 1 shard per 1.5 GB free over 1.5 GB, at most 3. Slots: `--slots` or env
+`ODH_SHARD_SLOTS`, else this slot and slot+50, slot+100. The first shard runs in this tree; each other shard runs from
+its own copy of the harness, out/shards/s<slot>/ (files copied again where this tree's file is newer; a json
+compiled in the copy is kept), with OD_ROOT at this build, so scene folders, compiled jsons, logs and state are never
+shared. Shared on purpose: RscCache (never emptied; the mobswap cases, which write and delete their own 16 files,
+stay in one shard: client.SHARD_GROUPS), golden files (read only), the binaries.
+
+Cases in `client.TIMED` (SOLO: films, frame times and wall-clock limits; driftfilm, driftship, walkhitch,
+shuttlewalk) run after the parallel phase, one at a time in the first tree, on a PC as quiet as in a serial run.
+The rest is balanced by case times (out/client_case_times.json, updated by every run; seed regress/case_times.json),
+each shard in suite order. Each shard's full output: out/shards/run_s<slot>.txt, run_serial.txt. The merged report
+has the usual blocks in suite order and the last line `N/M pass (Ns)`. A shard that hits the cap gives exit 124.
+
 ## Gate
 
 Run after every change, before a commit:
@@ -60,6 +100,12 @@ a rebuild that gives the same compiler, a touch or a branch switch with the same
 with no fingerprint (the first run after this change) or from another compiler build is compiled again. Not an
 input: resource files (.dmi, .ogg); a file added for a path the last compile could not find needs `play
 --recompile` (or delete the json).
+
+Each check's line gives its seconds; the gate as a whole keeps to the 30 min cap (Time rules). Typical: regress
+1-6 min, smoke 1.5-4 min, parity 2 min, tground 5-8 min, the client check sharded about 21 min (one slot alone
+38-41 min). When the client check and headless checks (regress, smoke, parity) both have to run, the client check
+runs beside them (`--shards auto` with 2 GB kept for them, ODH_SHARD_RESERVE_GB) and its serial phase waits until
+they are done (ODH_SERIAL_HOLD), so the timed cases still run on a quiet PC.
 
 The result is the list of failing cases by name: `+` newly failing, `-` fixed. A count that stays the same can
 hide one fix and one new break, so the gate never compares counts. Exit 1 on any new failure.
@@ -144,8 +190,10 @@ any Content.Client.zip in bin/Content.Server>.
 
 Each OD server the harness starts gets a guard process (`odh.py logguard`): when the server's log passes
 `ODH_LOG_CAP_MB` (default 1024; 0 turns the guard off) it stops the server and writes a last line in the log.
-`python -I harness_check.py [failed_play] [logcap] [slots] [badjson] [oldjson] [zerostate] [gatecrash] [noserver] [blackshot] [lockedshot] [storedzoom] [sceneimports]`
-(ODH_SLOT, about 9 s) checks the harness itself (zerostate, gatecrash, noserver: HARNESS-9, see the docstring): a failed
+`python -I harness_check.py [capcut] [failed_play] [logcap] [slots] [badjson] [oldjson] [zerostate] [gatecrash] [noserver] [blackshot] [lockedshot] [storedzoom] [sceneimports]`
+(ODH_SLOT, about 9 s) checks the harness itself (zerostate, gatecrash, noserver: HARNESS-9, see the docstring);
+capcut (about 13 s): client.py with a 5 s cap and a case hung in a child is cut with exit 124 and the cap report, the
+child is dead; a cap of 45 with no force is refused; a parent's deadline holds. A failed
 `play` start stops its server (HARNESS-2); the guard stops scenes/logflood at 4 MB (HARNESS-6); `stop all` on
 one slot stops its scene client and not another slot's server (HARNESS-8, no game needed). badjson checks the
 server: a missing, empty or bad `opendream.json_path` gives one fatal line and exit code 1, no NRE (MISC-44). oldjson: a json from

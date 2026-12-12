@@ -207,15 +207,32 @@ def analyse_hold(label, rows, walk_delay, lines, fails):
         fails.append(f"{label}: {still} still frames while carried")
 
 
+CAP = None  # runcap, set when run as a script
+RUN_S = 900.0  # a whole run (compile cached) when none was measured yet
+END_S = 90.0  # stop, round logs, analysis
+
+
 def main(a):
+    t_run = time.time()
     game = Path(tground.opt(a, "--game", r"E:\GithubRepos\_agent-copies\tg-shuttles")).resolve()
     if any(game == f.resolve() for f in tground.FORBIDDEN):
         raise SystemExit(f"{game} is the user's own checkout: use a copy")
+    OUT.mkdir(parents=True, exist_ok=True)
+    # The films are one go of the round's probe: a run cannot be cut into parts. --budget MIN only refuses a run
+    # that would not fit (by the last run's time); the cap ends the watch early, with the films got so far.
+    run_state = OUT / "run_state.json"
+    rs = odh.read_state(run_state)
+    need_s = rs.get("total_s", RUN_S)
+    left = CAP.remaining() if CAP else 1e9
+    budget = tground.opt(a, "--budget")
+    room = min(float(budget) * 60, left) if budget else left
+    if need_s > room:
+        raise SystemExit(f"tgdrift: needs about {need_s / 60:.1f} min (last run), only {room / 60:.1f} min "
+                         f"{'in the budget' if budget else 'left on the cap'}: not started")
     gb = free_gb()
     min_free = float(tground.opt(a, "--min-free", MIN_FREE_GB))
     if gb < min_free:
         raise SystemExit(f"tgdrift: {gb:.1f} GB free, under {min_free} GB: /tg/ not started")
-    OUT.mkdir(parents=True, exist_ok=True)
     tground.WORK = tground.OUT / f"drift_world_{game.name}"
     tground.make_work(game, extra=("tgdrift_probe.dm",))
     work, dme = tground.WORK, tground.DME
@@ -257,7 +274,8 @@ def main(a):
         odh.cmd_od_client(client)
         seen, x0, films_got = 0, None, []
         film_rx = re.compile(r"ODDRIFT (film|zgfilm|holdfilm) fps=(\d+) walk_delay=([\d.]+)")
-        while time.time() - t_start < 1500:
+        watch_s = min(1500, (CAP.remaining() - END_S) if CAP else 1500)
+        while time.time() - t_start < watch_s:
             text = log.read_text("utf-8", "replace") if log.exists() else ""
             m = re.search(r"ODDRIFT area x0=(\d+)", text)
             if m:
@@ -327,6 +345,8 @@ def main(a):
     for ln in lines:
         print("  " + ln)
     (OUT / ("metrics_lag.txt" if lag else "metrics.txt")).write_text("\n".join(lines) + "\n", "utf-8")
+    if "no ODDRIFT DONE in time" not in fails:
+        odh.write_state(run_state, {**rs, "total_s": round(time.time() - t_run, 1)})
     if fails:
         for f in fails:
             print(f"  ! {f}")
