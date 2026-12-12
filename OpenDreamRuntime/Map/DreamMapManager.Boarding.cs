@@ -539,6 +539,9 @@ public sealed partial class DreamMapManager {
         grid.SpawnProc(hook, null, args).Dispose();
         if (!movable.Deleted && movable.Drift == body)
             Sync(body);
+        // The game's own drift takes it from here (its stop rules)
+        if (!grid.Deleted && !movable.Deleted && movable.Loc is DreamObjectTurf { Z: var hostZ } && hostZ == grid.HostZ)
+            grid.SpawnProc("let_go", null, new DreamValue(movable)).Dispose();
         return true;
     }
 
@@ -586,16 +589,37 @@ public sealed partial class DreamMapManager {
 
             var local = holder.Drift is { Z: var z } b && z == grid.ShipZ ? b.Pos : new Vector2(on.X, on.Y) + holder.RestOffset;
             var h = ShipToHost(grid, local);
-            if (!TryGetTurfAt(Round(h), grid.HostZ, out var under) || !under.IsDense)
+            var v = HullVelocity(grid, h);
+            // What hits it: a dense host turf, a dense anchored host object, another ship's hull (at the speed between)
+            float hit;
+            if (!TryGetTurfAt(Round(h), grid.HostZ, out var under))
+                continue;            if (under.IsDense || DenseAnchoredOn(under))
+                hit = v.Length();
+            else if (HullAt(grid.HostZ, h, grid, out var other) != null && other != null)
+                hit = (v - HullVelocity(other, h)).Length();
+            else
                 continue;
 
-            var v = HullVelocity(grid, h);
             if (FreeTurfAhead(grid, grid.HostZ, h, v) is not { } to)
                 continue;
-            LetGo(grid, holder, to, "bump_movable", v.Length());
+            LetGo(grid, holder, to, "bump_movable", hit);
             if (grid.Deleted)
                 return;
         }
+    }
+
+    private bool DenseAnchoredOn(DreamObjectTurf turf) {
+        if (!TryGetCellAt(new Vector2i(turf.X, turf.Y), turf.Z, out var cell))
+            return false;
+        foreach (var movable in cell.Movables) {
+            if (!IsAnchored(movable))
+                continue;
+            using var density = movable.GetVariable("density");
+            if (density.IsTruthy())
+                return true;
+        }
+
+        return false;
     }
 
     public bool DetachRider(DreamObjectGrid grid, DreamObjectMovable movable) {

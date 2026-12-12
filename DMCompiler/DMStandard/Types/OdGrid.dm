@@ -210,6 +210,10 @@
 /datum/od_grid/proc/carry_movable(atom/movable/M, turf/T)
 	M.loc = T
 
+// hold_on_grid: M let go (detach, a dock or release, knocked off) and is on the host now, drifting at the hull's
+// velocity there (od_drift(M, 0, 0) keeps that velocity). Default: nothing. A game starts its own drift.
+/datum/od_grid/proc/let_go(atom/movable/M)
+
 // An anchored M on a host turf under the hull while the ship moves (each flight step it is there). Default: nothing,
 // it stays under the hull. A game breaks what a hull runs over (/tg/: lattices and catwalks, SHUTTLE-16).
 /datum/od_grid/proc/run_over(atom/movable/M, speed)
