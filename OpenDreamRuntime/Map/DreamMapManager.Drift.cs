@@ -58,8 +58,13 @@ public sealed partial class DreamMapManager {
     private const float SlideSpeed = 2f;
     /// <summary>Resting bodies are checked every this many ticks for a block beside them</summary>
     private const int RestCheckTicks = 4;
-    /// <summary>Ticks of travel a stop where it is runs on (was 2: 0.67 tile at walk speed)</summary>
-    private const float StopTicks = 0.75f;
+    /// <summary>
+    /// Ticks of travel a stop where it is runs on (0.67 tile at walk speed). The client draws a body up to its lead at
+    /// arrival plus the time since the state ahead of the last state (under load in /tg/ well over a tick): 0.75 tick
+    /// stepped the drawn place back 2-5 px at a zero-g let go (tgdrift). A shorter run-on needs the client to rest
+    /// where it drew the body when that is past the stop.
+    /// </summary>
+    private const float StopTicks = 2f;
 
     public int DriftCount => _drifts.Count;
     public int RestingCount => _resting.Count;
@@ -178,8 +183,8 @@ public sealed partial class DreamMapManager {
 
         body.CatchUp = 0;
         body.Fresh = false;
-        // The client draws a moving body up to its lead ahead of the last state it has (at most a tick since the frame
-        // clock): it goes on StopTicks of travel and halts there (the client eases into a stop at a goal), so the drawn place need not go back
+        // The client draws a moving body a little ahead of the last state it has: it goes on StopTicks of travel before
+        // it halts, so the drawn place need not go back
         var speed = body.Vel.Length();
         if (speed > DriftEpsilon) {
             body.Stopping = true;
