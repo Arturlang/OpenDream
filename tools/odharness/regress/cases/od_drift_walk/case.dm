@@ -90,3 +90,15 @@
 	od_drift(S, 4, 0)
 	sleep(world.tick_lag * 12)
 	regress_log("stopped in its step", place(S))
+
+	// 8 t/s for 3 ticks (6.2, past its centre 6), then 2 t/s the same way: on at 8 t/s for two ticks (to 7.0, what the
+	// client may have drawn), then 2 t/s. It went on at 2 t/s at once (6.4): the client, ahead, stepped back at a stop
+	var/obj/body/P = new(locate(5, 32, 1))
+	od_drift(P, 8, 0)
+	sleep(world.tick_lag * 3)
+	od_drift(P, 2, 0)
+	sleep(world.tick_lag * 2)
+	regress_log("slower past centre, 2 ticks", place(P))
+	sleep(world.tick_lag * 2)
+	regress_log("slower past centre, 4 ticks", place(P))
+	od_drift_stop(P)
