@@ -363,6 +363,8 @@ public sealed partial class DreamManager {
                     DreamThread.Run(_worldTick, WorldInstance, null).Dispose();
             }
 
+            DreamList.EndTickRemovals();
+
             if (!Initialized || WorldInstance.Deleted) {
                 foreach (var connection in _connections.Values)
                     connection.FlushBatch();
