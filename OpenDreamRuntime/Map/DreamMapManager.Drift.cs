@@ -469,11 +469,13 @@ public sealed partial class DreamMapManager {
             }
 
             // A flying hull where its centre will be in that tile: the hull turf is asked (its walls stop it outside;
-            // the host turf under the hull is no way on)
+            // the host turf under the hull is no way on). Only a tile its centre goes through: a walk aimed at a door
+            // between two walls has its edge over the walls' tiles, and was stopped there
             if (onHost) {
                 var centre = new Vector2(ahead.X, ahead.Y);
                 var at = body.Pos + way * Vector2.Dot(centre - body.Pos, way);
-                if (HullAt(body.Z, at, null, out var over) is { } hull && Entering(body, over!, at)) {
+                var through = MathF.Abs(at.X - centre.X) <= 0.5f && MathF.Abs(at.Y - centre.Y) <= 0.5f;
+                if (through && HullAt(body.Z, at, null, out var over) is { } hull && Entering(body, over!, at)) {
                     if (!CanBoard(body, over!, at)) {
                         Block(body);
                         return false;

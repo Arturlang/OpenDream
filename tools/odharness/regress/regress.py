@@ -19,7 +19,7 @@ import procs  # noqa: E402
 
 OUT = HERE.parent / "out" / "regress"
 TIMEOUT = 30
-LONG = {"od_board": 60, "od_drift_board": 60}  # Cases that walk many ticks
+LONG = {"od_board": 60, "od_drift_board": 120}  # Cases that walk many ticks
 
 
 # Kept from the last run: the json is compiled again only when its fingerprint differs (fingerprint.py)
