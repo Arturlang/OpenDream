@@ -282,10 +282,22 @@ public sealed partial class DreamMapManager {
     private int _driftTimeTicks;
     private ISawmill? _sawmillDrift;
 
+    /// <summary>Env OPENDREAM_DRIFT_DEBUG=1: each body's place and stop point each tick in the log (next to the
+    /// client's states, cvar opendream.drift_debug)</summary>
+    private static readonly bool DriftDebug = Environment.GetEnvironmentVariable("OPENDREAM_DRIFT_DEBUG") == "1";
+
     private void StepDrifts(float dt) {
         for (var i = 0; i < _drifts.Count; i++) {
             var body = _drifts[i];
-            if (!StepDrift(body, dt)) {
+            var alive = StepDrift(body, dt);
+            if (DriftDebug) {
+                _sawmillDrift ??= Logger.GetSawmill("drift");
+                _sawmillDrift.Info($"DRIFTDBG tick {DriftClock} ent {body.Movable.Entity} pos {body.Pos.X:F3},{body.Pos.Y:F3} " +
+                                   $"vel {body.Vel.X:F2},{body.Vel.Y:F2} stopping {body.Stopping} at {body.StopAt.X:F3} halted {body.Halted} " +
+                                   $"catchup {body.CatchUp:F2} sent {body.SentVel.X:F2} goal {body.SentGoal.X:F3} end {!alive}");
+            }
+
+            if (!alive) {
                 EndDrift(body);
                 _drifts[i] = _drifts[^1];
                 _drifts.RemoveAt(_drifts.Count - 1);
