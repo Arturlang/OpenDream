@@ -310,7 +310,9 @@ def run_driftfilm(case, golden, odh, Probe, ProbeError):
     OUT.mkdir(parents=True, exist_ok=True)
     before = "false" if os.environ.get("DRIFTFILM_BEFORE") else "true"
     fails, lines = [], []
-    for lag in (False, True):
+    # DRIFTFILM_ONLY=hitch: only the server hitch film, N times (DRIFTFILM_REPEAT) in one launch (a bisect)
+    only_hitch = os.environ.get("DRIFTFILM_ONLY") == "hitch"
+    for lag in ((False,) if only_hitch else (False, True)):
         p = Probe("odprobe", timeout=FILM_MS / 1000 + 10)
         extra = ("--server-cvar", "net.fakelagmin=0.05", "--server-cvar", f"net.fakelagrand={os.environ.get('DRIFTFILM_LAGRAND', '0.02')}") if lag else ()
         odh("scene", "drift", 480, 300, "--od-only", "--wait", 0, "--cvar", p.cvar, "--cvar", "display.vsync=false", *extra)
@@ -322,7 +324,7 @@ def run_driftfilm(case, golden, odh, Probe, ProbeError):
             p.set_cvar("opendream.drift_debug", "true" if os.environ.get("DRIFTFILM_DEBUG") else "false")
             # The sprite cache's lists of bodies between tiles: each kept list against one made again
             p.send("spritecache", "verify", "on")
-            for fps in FPS:
+            for fps in (() if only_hitch else FPS):
                 p.command(f"setfps {fps}")
                 label = f"{fps} fps" + (", lag 50+-20 ms" if lag else "")
                 res = film(p, label, lines)
@@ -332,10 +334,11 @@ def run_driftfilm(case, golden, odh, Probe, ProbeError):
                 # back. The states of those ticks come in a burst.
                 p.command("hitches 1 250")
                 p.command("setfps 20")
-                label = "20 fps, server hitches 250 ms"
-                # 20 t/s (walk f25) runs into the last tile let in within a hitch: as the plain walks. The plain
-                # walks catch the late steps up at most 1.25x (opendream.walk_late_glide)
-                check(case, label, film(p, label, lines), fails, own_limit=(3, 5, 7), stalls_too=False, plain_limit=PLAIN_HITCH_SPIKE)
+                for n in range(int(os.environ.get("DRIFTFILM_REPEAT", "1")) if only_hitch else 1):
+                    label = "20 fps, server hitches 250 ms" + (f" #{n + 1}" if n else "")
+                    # 20 t/s (walk f25) runs into the last tile let in within a hitch: as the plain walks. The plain
+                    # walks catch the late steps up at most 1.25x (opendream.walk_late_glide)
+                    check(case, label, film(p, label, lines), fails, own_limit=(3, 5, 7), stalls_too=False, plain_limit=PLAIN_HITCH_SPIKE)
                 p.command("hitches 0 0")
             v = p.send("spritecache", "verify", "get")
             p.send("spritecache", "verify", "off")

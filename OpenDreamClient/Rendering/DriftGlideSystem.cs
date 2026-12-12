@@ -130,6 +130,7 @@ public sealed partial class DriftGlideSystem : EntitySystem {
         // transform (else the transform now)
         var from = glide is { EndedAt: null } ? glide.Drawn ?? Current(glide)
             : _drawnBefore.TryGetValue(uid, out var before) ? before : xform.LocalPosition;
+        var fresh = glide == null || glide.EndedAt != null;
         if (glide == null) {
             // A walk glide still on: the drift starts where that glide is at the next frame (FrameUpdate)
             glide = new Glide(uid, xform) { ToPos = drift.Place };
@@ -148,9 +149,21 @@ public sealed partial class DriftGlideSystem : EntitySystem {
             _atomGlide.Forget(uid);
         }
         var speedBefore = glide.EndedAt == null ? MathF.Max(glide.Vel.Length(), glide.HasBend ? glide.Then.Length() : 0) : 0;
-        if (glide.FromWalk) // Off a walk glide: the walk's speed is the speed before
+        if (glide.FromWalk) { // Off a walk glide: the walk's speed is the speed before
             speedBefore = MathF.Max(speedBefore, glide.WalkSpeed);
+        } else if (fresh) {
+            // Its walk glide may have ended behind the server (late steps of a busy server): that walk's speed is the
+            // speed before, so the gap is caught up from there (seen: a 2.5 tile jump onto the drift), not jumped
+            speedBefore = MathF.Max(speedBefore, _atomGlide.WalkSpeedOf(uid));
+        }
         var wayBefore = glide.EndedAt == null ? glide.Vel : Vector2.Zero;
+        // A gap still open from a faster motion (a walk behind a burst of late steps, then a slow drift) keeps that
+        // motion's speed till it is closed: else it closed at a quarter of the slow speed, grew in the next hitch and
+        // was dropped (a 2 tile jump)
+        var gapOpen = !fresh && glide.Gap != Vector2.Zero &&
+                      GapLeft(glide, glide.Gap.Length(), (float)((Now - glide.Start).TotalSeconds / TickLength)) > 0.05f;
+        if (gapOpen)
+            speedBefore = MathF.Max(speedBefore, glide.GapSpeed);
         // The gap closes on top of the new motion: drawn at most CloseFactor times the speed it had or has now
         var speedNow = drift.Velocity.Length();
         glide.CloseSpeed = MathF.Max(CloseFactor * MathF.Max(speedBefore, speedNow) - speedNow, (CloseFactor - 1) * speedNow);
@@ -170,7 +183,8 @@ public sealed partial class DriftGlideSystem : EntitySystem {
         Draw(glide);
         if (_debug)
             _sawmill.Info($"state {uid} place {drift.Place.X:F3},{drift.Place.Y:F3} tick {glide.Tick} clock {_gridGlide.ServerClock:F2} " +
-                          $"vel {drift.Velocity.X:F2} goal {drift.Goal.X:F2} from {from.X:F3} gap {glide.Gap.X:F3}");
+                          $"vel {drift.Velocity.X:F2} goal {drift.Goal.X:F2} from {from.X:F3} gap {glide.Gap.X:F3} " +
+                          $"close {glide.CloseSpeed:F2} gapspeed {glide.GapSpeed:F2} fresh {fresh}");
     }
 
     /// <summary>Moves of the transform from states: undone (the draw is the component's); after the end, a put-back

@@ -331,6 +331,13 @@ public sealed partial class AtomGlideSystem : EntitySystem {
     }
 
     /// <summary>The end and speed (tiles a second on each axis) of an entity's glide that is still on</summary>
+    /// <summary>Tiles a second the atom's walk glides move at (its glide_size), glide or not; 0 if none</summary>
+    public float WalkSpeedOf(EntityUid uid) {
+        if (!_entityManager.TryGetComponent<DMISpriteComponent>(uid, out var sprite) || sprite.Icon.GlideSize is not { } glideSize)
+            return 0;
+        return CalculateMovementSpeed(_interfaceManager.IconSize, glideSize);
+    }
+
     public bool TryGetGlide(EntityUid uid, out Vector2 end, out float speed) {
         foreach (var glide in _currentGlides) {
             if (glide.Uid != uid || glide.EndedAt != null || glide.Sprite.Icon.GlideSize is not { } glideSize)
