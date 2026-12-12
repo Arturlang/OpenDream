@@ -10,6 +10,9 @@ frame speed against the walk's speed, frames standing still in a short run while
 strip is the reference: the east part (step-off, drift, stop) and the west part (push-off, drift, landing, walk)
 must be as good as it. --lag: server net.fakelagmin 0.05, fakelagrand 0.02. The round's runtimes as tground.
 --define OPENDREAM_NO_SPACE_DRIFT: tg's move loop (the "before").
+Then the zero-g films (tgdrift_probe.dm run_zerog: along a wall with no gravity, let go, into gravity and back, off
+the wall's end, a jetpack) and a hull hold film on the mining shuttle (run_hold). Their "before":
+--define OPENDREAM_NO_ZEROG_WALK --define OPENDREAM_NO_HOLD_ON_GRID.
 Needs about 6 GB of free memory: refuses to start below. Numbers: out/tgdrift<slot>/metrics.txt.
 Exit 0 pass, 1 fail.
 """
