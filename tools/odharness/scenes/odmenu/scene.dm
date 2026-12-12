@@ -80,6 +80,15 @@
 	od_light_force(on)
 	note("lightforce [on]")
 
+// PERF-11: the game gives engine light (od_light_plane) or not: the Light look entries are on or off
+/client/verb/lightplane(on as num)
+	set hidden = TRUE
+	if(on)
+		od_light_plane(10, 1)
+	else
+		od_light_plane(null)
+	note("lightplane [on]")
+
 // PERF-11 B: the SS14 vision mode for every player (od_sight_rays): the menu entry shows it, always disabled
 /client/verb/sightrays(on as num)
 	set hidden = TRUE
