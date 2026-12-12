@@ -1474,8 +1474,13 @@ namespace OpenDreamRuntime.Procs {
             d.TryGetValueAsInteger(out var dir);
             // A step key held through a frame change keeps its world direction (SHUTTLE-12)
             if (loc is DreamObjectMovable movable && (dir & 15) != 0 && (dir & (int)(AtomDirection.Up | AtomDirection.Down)) == 0 &&
-                (movable.KeyLatch != 0 || state.Proc.DreamMapManager.HasMovingGrids))
+                (movable.KeyLatch != 0 || state.Proc.DreamMapManager.HasMovingGrids)) {
+                var asked = dir;
                 dir = state.Proc.DreamMapManager.KeyStepDir(movable, dir, true);
+                var to = DreamProcNativeHelpers.GetStep(state.Proc.AtomManager, state.Proc.DreamMapManager, loc, (AtomDirection)dir);
+                state.Push(new(state.Proc.DreamMapManager.KeyStepAllowed(movable, asked, to) ? to : movable.Loc));
+                return ProcStatus.Continue;
+            }
 
             state.Push(new(DreamProcNativeHelpers.GetStep(state.Proc.AtomManager, state.Proc.DreamMapManager, loc, (AtomDirection)dir)));
             return ProcStatus.Continue;

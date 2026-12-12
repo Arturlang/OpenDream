@@ -19,6 +19,7 @@ import procs  # noqa: E402
 
 OUT = HERE.parent / "out" / "regress"
 TIMEOUT = 30
+LONG = {"od_board": 60}  # Cases that walk many ticks
 
 
 # Kept from the last run: the json is compiled again only when its fingerprint differs (fingerprint.py)
@@ -55,7 +56,7 @@ def run(engine, d):
     t0 = time.time()
     try:
         perf.spawn_server(engine, d, target, d / f"server_{engine}.log")
-        while time.time() - t0 < TIMEOUT:
+        while time.time() - t0 < LONG.get(d.name, TIMEOUT):
             if res.exists() and "#DONE" in res.read_text("utf-8", "replace"):
                 break
             time.sleep(0.1)

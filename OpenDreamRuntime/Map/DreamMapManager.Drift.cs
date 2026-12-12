@@ -443,7 +443,7 @@ public sealed partial class DreamMapManager {
             }
 
             var dir = (ax > 0 ? 4 : ax < 0 ? 8 : 0) | (ay > 0 ? 1 : ay < 0 ? 2 : 0);
-            using var blocked = movable.SpawnProc("od_drift_blocked", null, new DreamValue(next), new DreamValue(dir));
+            using var blocked = EngineMoveProc(movable, "od_drift_blocked", new DreamValue(next), new DreamValue(dir));
             if (movable.Deleted || movable.Drift != body)
                 return false;
             if (blocked.IsTruthy()) {
@@ -496,7 +496,7 @@ public sealed partial class DreamMapManager {
         var turn = -ship.State.Angle * MathF.PI / 180;
         var (sin, cos) = MathF.SinCos(turn);
         Vector2 ToShip(Vector2 v) => new(v.X * cos - v.Y * sin, v.X * sin + v.Y * cos);
-        movable.SpawnProc("od_drift_step", null, new DreamValue(hull), new DreamValue(0)).Dispose();
+        EngineMoveProc(movable, "od_drift_step", new DreamValue(hull), new DreamValue(0)).Dispose();
         if (movable.Deleted || movable.Drift != body || movable.Loc != hull)
             return false;
 
@@ -526,7 +526,7 @@ public sealed partial class DreamMapManager {
             return true;
 
         var dir = (tx > turf.X ? 4 : tx < turf.X ? 8 : 0) | (ty > turf.Y ? 1 : ty < turf.Y ? 2 : 0);
-        movable.SpawnProc("od_drift_step", null, new DreamValue(next), new DreamValue(dir)).Dispose();
+        EngineMoveProc(movable, "od_drift_step", new DreamValue(next), new DreamValue(dir)).Dispose();
         if (movable.Deleted || movable.Drift != body || movable.Loc is not DreamObjectTurf now)
             return false;
 

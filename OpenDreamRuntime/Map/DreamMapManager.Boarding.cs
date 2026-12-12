@@ -270,6 +270,10 @@ public sealed partial class DreamMapManager {
                 if (grid.Deleted || movable.Deleted || movable.Loc is not DreamObjectTurf now || now.Z != grid.HostZ || now.X != at.X || now.Y != at.Y)
                     continue;
 
+                // A body still on its step's glide off the deck is leaving: not landed back, not pushed
+                if (movable.Drift is { } leaving && leaving.ShiftLeft != Vector2.Zero)
+                    continue;
+
                 // A drifting thing the hull comes over slowly lands on the deck
                 if (movable.Drift is { } drifting && Land(drifting))
                     continue;

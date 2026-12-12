@@ -33,9 +33,40 @@ public sealed partial class DreamMapManager {
         return Dirs8[i < 0 ? i + 8 : i] | (dir & ~15);
     }
 
+    /// <summary>A straight dir that is one half of a diagonal dir</summary>
+    private static bool IsHalf(int dir, int diagonal) =>
+        (dir == 1 || dir == 2 || dir == 4 || dir == 8) && diagonal != dir && (diagonal & dir) == dir;
+
+    private int _engineMoves;
+
+    /// <summary>
+    /// A proc of a move the engine makes (a drift's step): the get_step()s in it are not keys. /tg/'s Move() splits a
+    /// diagonal drift step into two step()s; they took the place of the held key and ended its latch.
+    /// </summary>
+    private DreamValue EngineMoveProc(DreamObjectMovable movable, string proc, params DreamValue[] arguments) {
+        _engineMoves++;
+        try {
+            return movable.SpawnProc(proc, null, arguments);
+        } finally {
+            _engineMoves--;
+        }
+    }
+
     /// <summary>get_step(movable, dir): the dir it steps in now (the latch). use: this is the step (records it)</summary>
     public int KeyStepDir(DreamObjectMovable movable, int dir, bool use) {
+        if (_engineMoves > 0)
+            return dir;
         var now = _gameTiming.CurTick.Value;
+        // A game's Move() makes a diagonal move two straight steps (/tg/: step() each way). In the tick of the key's
+        // get_step, a half of the diagonal it stepped in belongs to that key: it neither ends nor makes a latch
+        if (movable.StepKeyTick == now && IsHalf(dir, movable.StepKeyResult)) {
+            if (use && movable.KeyLatch != 0)
+                movable.KeyLatchTick = now;
+            // The other half crossed onto another level: the step ends there (this half, turned into the new frame,
+            // could step straight back over the hull edge). get_step(src, 0) is its own turf.
+            return movable.KeyStepCrossed ? 0 : dir;
+        }
+
         var result = dir;
         if (movable.KeyLatch != 0) {
             var turned = FrameDir(movable.KeyLatch, movable.KeyLatchFromZ, movable.Z);
@@ -53,9 +84,21 @@ public sealed partial class DreamMapManager {
         if (use) {
             movable.StepKey = dir;
             movable.StepKeyTick = now;
+            movable.StepKeyResult = result;
+            movable.KeyStepCrossed = false;
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// A half of the key's diagonal step (in the tick of its get_step) may not go back onto the level the key was
+    /// pressed in. The turned dir is a diagonal of 8 and the game tries its halves one after the other: at an odd angle
+    /// one half went straight back over the hull edge (in, out, in at each step).
+    /// </summary>
+    public bool KeyStepAllowed(DreamObjectMovable movable, int dir, DreamObjectTurf? to) {
+        return to == null || movable.KeyLatch == 0 || to.Z != movable.KeyLatchFromZ || movable.Z == movable.KeyLatchFromZ ||
+               movable.StepKeyTick != _gameTiming.CurTick.Value || !IsHalf(dir, movable.StepKeyResult);
     }
 
     /// <summary>A movable went from a turf of fromZ to a turf of toZ (SetLoc)</summary>
@@ -68,12 +111,16 @@ public sealed partial class DreamMapManager {
             if (movable.KeyLatch != 0 && movable.KeyLatchTick == now) {
                 if (toZ == movable.KeyLatchFromZ)
                     movable.KeyLatch = 0; // Back in the frame the key was pressed in
-            } else if (movable.StepKeyTick == now && movable.StepKey != 0) {
+            } else if (movable.StepKey != 0 && now - movable.StepKeyTick <= 1) {
+                // Also a move by the engine in the tick after the key's get_step (a drift that lands on a deck runs
+                // before the game's input): the key is still held
                 movable.KeyLatch = movable.StepKey;
                 movable.KeyLatchFromZ = fromZ;
                 movable.KeyLatchTick = now;
             }
 
+            if (movable.StepKeyTick == now)
+                movable.KeyStepCrossed = true;
             TurnDir(movable, d => FrameDir(d, fromZ, toZ));
             return;
         }

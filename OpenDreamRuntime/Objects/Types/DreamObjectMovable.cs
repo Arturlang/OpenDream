@@ -13,9 +13,11 @@ public class DreamObjectMovable : DreamObjectAtom {
     public DreamObjectAtom? Loc;
 
     // SHUTTLE-12 held-key latch (DreamMapManager.KeyStepDir): the dir of the last get_step(src, dir) and its tick; a
-    // key held through a frame change, the level it was pressed in, and the tick it was last used
-    internal int StepKey, KeyLatch, KeyLatchFromZ;
+    // key held through a frame change, the level it was pressed in, and the tick it was last used; the dir the last
+    // key's get_step stepped in, and whether that step went onto another level
+    internal int StepKey, KeyLatch, KeyLatchFromZ, StepKeyResult;
     internal uint StepKeyTick, KeyLatchTick;
+    internal bool KeyStepCrossed;
 
     // In a container: the turf of the outermost one. The world position was the same while each level was at its
     // map's origin; a level on another level's map is not.
