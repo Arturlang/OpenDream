@@ -7,6 +7,8 @@ driftfilm: the user: "ensure that stepping off non-drift surfaces is smooth and 
     motion in the middle of the run (stop-and-go). Films at client fps 20, 60, 240, then with fake lag (server
     net.fakelagmin 0.05, fakelagrand 0.02). The drift rows must be as good as the plain walks.
     DRIFTFILM_BEFORE=1: cvar opendream.drift_glide false (drifts drawn by glide_size as other moves) by hand.
+    WALKLATE_OFF=1: cvar opendream.walk_late_glide false (walk glides catch late steps up as before). The hitch
+    film holds the plain walks to PLAIN_HITCH_SPIKE.
 Numbers: out/driftfilm/metrics.txt.
 """
 import json
@@ -23,6 +25,7 @@ FILM_MS = 5000
 MAX_BACK = 1.0       # px
 MAX_SPIKE = 1.6      # frame speed / top speed
 MAX_EXTRA_STALLS = 2
+PLAIN_HITCH_SPIKE = 1.35  # plain walks in the server hitch film
 
 
 def tg_speed(force):
@@ -119,7 +122,7 @@ def film(p, label, lines):
     return res
 
 
-def check(case, label, res, fails, own_limit=(), stalls_too=True):
+def check(case, label, res, fails, own_limit=(), stalls_too=True, plain_limit=None):
     """own_limit: rows held to MAX_SPIKE whatever the plain walks do (under server hitches the plain walks jump
     too; a drift up to 5 t/s is drawn on through a 250 ms hitch and must not). stalls_too False: still frames are
     not compared (in a long hitch a drift must wait at the last place the server let it to, a plain walk is drawn a
@@ -127,7 +130,11 @@ def check(case, label, res, fails, own_limit=(), stalls_too=True):
     for y in own_limit:
         if y in res and res[y][1] > MAX_SPIKE:
             fails.append(f"{case}: {label}: {ROWS[y][0]}: a frame at {res[y][1]:.2f} x the top speed (most {MAX_SPIKE}): a jump")
-    ref = [res[y] for y in (11, 13) if y in res]
+    for y in (11, 13) if plain_limit else ():
+        if y in res and res[y][1] > plain_limit:
+            fails.append(f"{case}: {label}: {ROWS[y][0]}: a frame at {res[y][1]:.2f} x the glide speed (most {plain_limit}): "
+                         "a late step caught up in a jump")
+    ref =[res[y] for y in (11, 13) if y in res]
     if len(ref) < 2:
         fails.append(f"{case}: {label}: the plain walks were not seen")
         return
@@ -266,6 +273,8 @@ def run_driftfilm(case, golden, odh, Probe, ProbeError):
         try:
             p.wait_ready()
             p.set_cvar("opendream.drift_glide", before)
+            if os.environ.get("WALKLATE_OFF"):  # the walk glide before the late rule, by hand
+                p.set_cvar("opendream.walk_late_glide", "false")
             p.set_cvar("opendream.drift_debug", "true" if os.environ.get("DRIFTFILM_DEBUG") else "false")
             # The sprite cache's lists of bodies between tiles: each kept list against one made again
             p.send("spritecache", "verify", "on")
@@ -280,8 +289,9 @@ def run_driftfilm(case, golden, odh, Probe, ProbeError):
                 p.command("hitches 1 250")
                 p.command("setfps 20")
                 label = "20 fps, server hitches 250 ms"
-                # 20 t/s (walk f25) runs into the last tile let in within a hitch: as the plain walks
-                check(case, label, film(p, label, lines), fails, own_limit=(3, 5, 7), stalls_too=False)
+                # 20 t/s (walk f25) runs into the last tile let in within a hitch: as the plain walks. The plain
+                # walks catch the late steps up at most 1.25x (opendream.walk_late_glide)
+                check(case, label, film(p, label, lines), fails, own_limit=(3, 5, 7), stalls_too=False, plain_limit=PLAIN_HITCH_SPIKE)
                 p.command("hitches 0 0")
             v = p.send("spritecache", "verify", "get")
             p.send("spritecache", "verify", "off")
