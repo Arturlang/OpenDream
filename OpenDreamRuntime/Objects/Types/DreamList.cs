@@ -32,8 +32,265 @@ public class DreamList : DreamObject, IDreamList {
     public virtual bool IsAssociative => _associativeValues is { Count: > 0 };
 
     // Null until the first value comes. Most lists stay empty or small, so do not pay for an empty List.
-    private List<DreamValue>? _values;
+    // On a long list, L -= x may leave holes in it (see HoledStore): read it through _values, which closes them.
+    private List<DreamValue>? _store;
     private Dictionary<DreamValue, DreamValue>? _associativeValues;
+
+    private List<DreamValue>? _values {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get {
+            var store = _store;
+            if (store is HoledStore { Holes: not 0 } holed)
+                holed.Close();
+            return store;
+        }
+        set => _store = value;
+    }
+
+    /// <summary>
+    /// The values of a long list after L -= x. A removal leaves a hole (a default value), not a shift; the next
+    /// other use closes all holes in one pass. After some removals in one tick, an index of positions replaces the
+    /// scan: half an int a slot, dropped at the end of the tick. A type of its own, so other lists get no new field.
+    /// </summary>
+    private sealed class HoledStore : List<DreamValue> {
+        public const int MinLength = 1024;
+        // An index costs about this many scans. If it served few removals, the next one waits twice as long.
+        private const int IndexAfterRemovals = 16;
+        private const int MaxIndexAfter = 4096;
+        private const int MaxSpareTable = 1 << 18;
+
+        private static readonly List<HoledStore> Indexed = new();
+        private static int[]? _spareTable;
+        private static int _tick;
+
+        public int Holes;
+        private int _firstHole, _lastHole, _tickSeen, _removalsThisTick, _shift, _indexUses;
+        private int _indexAfter = IndexAfterRemovals;
+        // Open addressing by hash: position + 1 of the item's last copy, negative if an earlier copy exists, 0 empty.
+        // The entry of a removed item stays and points at its hole, which matches nothing.
+        private int[]? _table;
+
+        public HoledStore(List<DreamValue> values) : base(values.Capacity) {
+            AddRange(values);
+        }
+
+        public static int IndexedCount => Indexed.Count;
+
+        public static void EndTick() {
+            foreach (var store in Indexed)
+                store.DropIndex();
+            Indexed.Clear();
+            _tick++;
+        }
+
+        private void DropIndex() {
+            if (_table is not { } table)
+                return;
+
+            _indexAfter = _indexUses < 4 * IndexAfterRemovals
+                ? Math.Min(_indexAfter * 2, MaxIndexAfter)
+                : IndexAfterRemovals;
+            if (table.Length <= MaxSpareTable && (_spareTable == null || _spareTable.Length < table.Length))
+                _spareTable = table;
+            _table = null;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public void Close() {
+            if (Holes == 1) {
+                RemoveAt(_firstHole);
+            } else {
+                // Runs between the holes move as blocks: item by item, each reference pays a write barrier
+                var span = CollectionsMarshal.AsSpan(this);
+                int write = _firstHole, read = _firstHole;
+                while (read <= _lastHole) {
+                    while (read <= _lastHole && span[read].Type == 0)
+                        read++;
+                    int start = read;
+                    while (read <= _lastHole && span[read].Type != 0)
+                        read++;
+                    // Past the last hole, the rest is one run
+                    if (read > _lastHole)
+                        read = span.Length;
+                    span.Slice(start, read - start).CopyTo(span.Slice(write));
+                    write += read - start;
+                }
+
+                RemoveRange(write, span.Length - write);
+            }
+
+            Holes = 0;
+            _removalsThisTick = 0;
+            DropIndex();
+        }
+
+        private static bool Matches(DreamValue item, DreamValue value) {
+            return value.Type == DreamValue.DreamValueType.DreamObject
+                ? item.IsReferenceTo(value.GetRawDreamObject()!)
+                : item.Equals(value);
+        }
+
+        private int Home(DreamValue value) => (int)((uint)value.GetHashCode() * 0x9E3779B1u >> _shift);
+
+        /// <summary>The table slot of a countable value, or -1</summary>
+        private int Slot(int[] table, Span<DreamValue> span, DreamValue value) {
+            int mask = table.Length - 1;
+            for (int slot = Home(value); ; slot = (slot + 1) & mask) {
+                int entry = table[slot];
+                if (entry == 0)
+                    return -1;
+                if (Matches(span[Math.Abs(entry) - 1], value))
+                    return slot;
+            }
+        }
+
+        /// <summary>true if the index knows; contains is then whether the countable value is in the list</summary>
+        public bool TryIndexedContains(DreamValue value, out bool contains) {
+            if (_table is not { } table) {
+                contains = false;
+                return false;
+            }
+
+            _indexUses++;
+            contains = Slot(table, CollectionsMarshal.AsSpan(this), value) != -1;
+            return true;
+        }
+
+        /// <summary>The position of the last copy of value, or -1; the index then points at the copy before it</summary>
+        public int Find(DreamValue value, bool countable) {
+            if (_table is not { } table || !countable)
+                return LastIndexOfValue(this, value);
+
+            var span = CollectionsMarshal.AsSpan(this);
+            int slot = Slot(table, span, value);
+            _indexUses++;
+            if (slot == -1)
+                return -1;
+
+            int entry = table[slot];
+            if (entry > 0)
+                return entry - 1;
+
+            int pos = -entry - 1;
+            for (int previous = pos - 1; previous >= 0; previous--) {
+                if (Matches(span[previous], value)) {
+                    table[slot] = -(previous + 1);
+                    break;
+                }
+            }
+
+            return pos;
+        }
+
+        public void MakeHole(int index, bool countable) {
+            this[index] = default;
+            if (Holes == 0) {
+                _firstHole = _lastHole = index;
+            } else {
+                _firstHole = Math.Min(_firstHole, index);
+                _lastHole = Math.Max(_lastHole, index);
+            }
+
+            Holes++;
+
+            if (_tickSeen != _tick) {
+                _tickSeen = _tick;
+                _removalsThisTick = 0;
+            }
+
+            if (++_removalsThisTick >= _indexAfter && _table == null && countable)
+                BuildIndex();
+        }
+
+        private void BuildIndex() {
+            var span = CollectionsMarshal.AsSpan(this);
+            int bits = Math.Max(4, System.Numerics.BitOperations.Log2((uint)(span.Length - Holes)) + 2);
+            int size = 1 << bits;
+            int[] table;
+            if (_spareTable is { } spare && spare.Length == size) {
+                table = spare;
+                _spareTable = null;
+                Array.Clear(table);
+            } else {
+                table = new int[size];
+            }
+
+            _shift = 32 - bits;
+            int mask = size - 1;
+            for (int i = 0; i < span.Length; i++) {
+                var item = span[i];
+                if (item.Type == 0 || !Countable(item))
+                    continue;
+
+                for (int slot = Home(item); ; slot = (slot + 1) & mask) {
+                    int entry = table[slot];
+                    if (entry == 0) {
+                        table[slot] = i + 1;
+                        break;
+                    }
+
+                    if (Matches(span[Math.Abs(entry) - 1], item)) {
+                        table[slot] = -(i + 1);
+                        break;
+                    }
+                }
+            }
+
+            _table = table;
+            _indexUses = 0;
+            Indexed.Add(this);
+        }
+    }
+
+    /// <summary>Drops the removal indexes made this tick (see HoledStore)</summary>
+    public static void EndTickRemovals() => HoledStore.EndTick();
+
+    /// <summary>For tests: long lists with a removal index now</summary>
+    public static int RemovalIndexCount => HoledStore.IndexedCount;
+
+    /// <summary>
+    /// L -= x and Remove(x) on a plain list: as <see cref="RemoveValue"/>, but a long list gets a hole, not a shift.
+    /// Only for DM operations: C# callers may hold the values list.
+    /// </summary>
+    internal void RemoveValueDeferred(DreamValue value) {
+        var store = _store;
+        if (store == null || store.Count < HoledStore.MinLength || GetType() != typeof(DreamList)) {
+            RemoveValue(value);
+            return;
+        }
+
+        var countable = Countable(value);
+        if (countable && _valueCounts is { } counts && !counts.ContainsKey(value))
+            return;
+
+        var holed = store as HoledStore;
+        int index = holed != null ? holed.Find(value, countable) : LastIndexOfValue(store, value);
+        if (index == -1)
+            return;
+
+        if (_associativeValues?.Remove(value, out var associatedValue) is true)
+            associatedValue.DecRef();
+
+        if ((holed == null || holed.Holes == 0) && store.Count - index <= 256) {
+            // A short shift costs less than a hole
+            store.RemoveAt(index);
+        } else {
+            if (holed == null) {
+                // Once per long list: the old array goes to the pool or to the GC
+                _store = holed = new HoledStore(store);
+                if (store.Capacity > DreamManager.ListPoolThreshold && ListPool.Count < DreamManager.ListPoolSize) {
+                    store.Clear();
+                    ListPool.Push(store);
+                }
+            }
+
+            holed.MakeHole(index, countable);
+        }
+
+        CountRemove(value);
+        value.DecRef();
+        UpdateTracyContentsMemory();
+    }
     // For "in" on a long list: how many copies of each item the list has. Made by the first "in" on a list of
     // 64 or more items, then kept up to date, so "if(x in L) L -= x" does not make it again each time.
     private ItemCounts? _valueCounts;
@@ -430,6 +687,9 @@ public class DreamList : DreamObject, IDreamList {
     //Does not include associations
     public virtual bool ContainsValue(DreamValue value) {
         var countable = Countable(value);
+        if (countable && _store is HoledStore holed && holed.TryIndexedContains(value, out var indexed))
+            return indexed;
+
         if (_valueCounts is { } counts && countable) {
             counts.Changes = 0;
             return counts.ContainsKey(value);
@@ -701,10 +961,10 @@ public class DreamList : DreamObject, IDreamList {
 
         if (b.TryGetValueAsIDreamList(out var bList)) {
             foreach (DreamValue value in bList.EnumerateValues()) {
-                listCopy.RemoveValue(value);
+                listCopy.RemoveValueDeferred(value);
             }
         } else {
-            listCopy.RemoveValue(b);
+            listCopy.RemoveValueDeferred(b);
         }
 
         return new DreamValue(listCopy);
@@ -736,13 +996,11 @@ public class DreamList : DreamObject, IDreamList {
 
     public override DreamValue OperatorRemove(DreamValue b) {
         if (b.TryGetValueAsIDreamList(out var bList)) {
-            DreamValue[] values = bList.EnumerateValues().ToArray();
-
-            foreach (DreamValue value in values) {
-                RemoveValue(value);
+            foreach (DreamValue value in bList.CopyToArray()) {
+                RemoveValueDeferred(value);
             }
         } else {
-            RemoveValue(b);
+            RemoveValueDeferred(b);
         }
 
         IncRef();

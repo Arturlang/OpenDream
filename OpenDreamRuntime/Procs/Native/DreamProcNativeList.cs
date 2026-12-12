@@ -252,6 +252,7 @@ namespace OpenDreamRuntime.Procs.Native {
 
         private static int ListRemove(IDreamList list, ReadOnlySpan<DreamValue> args) {
             var itemRemoved = 0;
+            var plain = list as DreamList;
             foreach (var argument in args) {
                 if (argument.TryGetValueAsIDreamList(out var argumentList)) {
                     if (argumentList ==  list) {
@@ -262,14 +263,20 @@ namespace OpenDreamRuntime.Procs.Native {
 
                     foreach (DreamValue value in argumentList.EnumerateValues()) {
                         if (list.ContainsValue(value)) {
-                            list.RemoveValue(value);
+                            if (plain != null)
+                                plain.RemoveValueDeferred(value);
+                            else
+                                list.RemoveValue(value);
 
                             itemRemoved++;
                         }
                     }
                 } else {
                     if (list.ContainsValue(argument)) {
-                        list.RemoveValue(argument);
+                        if (plain != null)
+                            plain.RemoveValueDeferred(argument);
+                        else
+                            list.RemoveValue(argument);
 
                         itemRemoved++;
                     }
