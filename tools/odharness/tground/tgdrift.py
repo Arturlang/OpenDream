@@ -81,9 +81,32 @@ def measure(pts, lo, hi, sign, top, stops=()):
     return back, spike, stalls, where
 
 
+def frame_clock(rows):
+    """The rows with r[0] on the clock each frame was drawn for: game time (r[1]; glides follow it), made monotonic
+    (where it goes back, a reset, the probe's step is taken). The probe's own clock (r[0]) is read late in the frame:
+    after a frame that took long to render it is off by that time (seen: a 12 ms frame then a 1.5 ms one, measured as
+    a 4-6x jump of a walk drawn smoothly). That is the PC's frame pacing, not the drawing. Rows with the frame clock
+    (r[15], FrameClockSystem: what the frame is drawn for) take it."""
+    if rows and all(len(r) > 15 and r[15] is not None for r in rows):
+        return [[r[15]] + list(r[1:]) for r in rows]
+    out, t = [], None
+    for i, r in enumerate(rows):
+        if i == 0 or len(r) < 2 or r[1] is None or rows[i - 1][1] is None:
+            t = r[0] if t is None else t + (r[0] - rows[i - 1][0])
+        else:
+            step = r[1] - rows[i - 1][1]
+            t += step if step > 0 else r[0] - rows[i - 1][0]
+        out.append([t] + list(r[1:]))
+    return out
+
+
+def when(r):
+    return r[0]
+
+
 def analyse(label, rows, x0, walk_delay, lines, fails, stops=()):
     # Only drawn frames (r[2]: frames drawn; the loop runs at 120 a second under a lower client.fps)
-    pts = [(r[0], r[5]) for i, r in enumerate(rows) if len(r) > 6 and i + 1 < len(rows) and rows[i + 1][2] > r[2]]
+    pts = [(when(r), r[5]) for i, r in enumerate(rows) if len(r) > 6 and i + 1 < len(rows) and rows[i + 1][2] > r[2]]
     if len(pts) < 50:
         fails.append(f"{label}: {len(pts)} frames filmed")
         return
@@ -113,7 +136,7 @@ def analyse(label, rows, x0, walk_delay, lines, fails, stops=()):
 
 def drawn(rows, col):
     """(ms, value of column col) of the drawn frames (r[2]: frames drawn)"""
-    return [(r[0], r[col]) for i, r in enumerate(rows) if len(r) > 12 and i + 1 < len(rows) and rows[i + 1][2] > r[2]]
+    return [(when(r), r[col]) for i, r in enumerate(rows) if len(r) > 12 and i + 1 < len(rows) and rows[i + 1][2] > r[2]]
 
 
 def judge(label, parts, ref, lines, fails):
@@ -152,7 +175,7 @@ def analyse_zerog(label, rows, walk_delay, lines, fails, stops, ref):
 def analyse_hold(label, rows, walk_delay, lines, fails):
     """Hold film: on the ship's grid the mob is carried round as the ship drifts and turns, crawls both ways and lets
     go. World place per frame (r[11], r[12]): top frame speed against the median moving speed, still frames."""
-    pts = [(r[0], r[11], r[12]) for i, r in enumerate(rows) if len(r) > 12 and i + 1 < len(rows) and rows[i + 1][2] > r[2]]
+    pts = [(when(r), r[11], r[12]) for i, r in enumerate(rows) if len(r) > 12 and i + 1 < len(rows) and rows[i + 1][2] > r[2]]
     if len(pts) < 50:
         fails.append(f"{label}: {len(pts)} frames filmed")
         return
@@ -217,9 +240,15 @@ def main(a):
               "--env", "OPENDREAM_GRID_TIMING=1"]
     if lag:
         server += ["--cvar", "net.fakelagmin=0.05", "--cvar", "net.fakelagrand=0.02"]
+    client = [str(work), "--no-wait", "--cvar", p.cvar, "--cvar", "display.vsync=false"]
+    # --debug: each drift body's place and stop point per tick (server log DRIFTDBG) and each state the client draws
+    # (client log "state ...")
+    if "--debug" in a:
+        server += ["--env", "OPENDREAM_DRIFT_DEBUG=1"]
+        client += ["--cvar", "opendream.drift_debug=true"]
     try:
         odh.cmd_od_server(server)
-        odh.cmd_od_client([str(work), "--no-wait", "--cvar", p.cvar, "--cvar", "display.vsync=false"])
+        odh.cmd_od_client(client)
         seen, x0, films_got = 0, None, []
         film_rx = re.compile(r"ODDRIFT (film|zgfilm|holdfilm) fps=(\d+) walk_delay=([\d.]+)")
         while time.time() - t_start < 1500:
@@ -234,7 +263,7 @@ def main(a):
                 label = {"film": "", "zgfilm": "zero-g ", "holdfilm": "hold "}[kind] + f"{fps} fps" + (", lag 50+-20 ms" if lag else "")
                 try:
                     p.timeout = FILM_MS_OF[kind] / 1000 + 20
-                    films_got.append((label, p.send("track", "-", FILM_MS_OF[kind], "eye")["rows"], float(delay), kind, fps))
+                    films_got.append((label, frame_clock(p.send("track", "-", FILM_MS_OF[kind], "eye")["rows"]), float(delay), kind, fps))
                 except ProbeError as e:
                     fails.append(f"{label}: probe: {e}")
                 continue

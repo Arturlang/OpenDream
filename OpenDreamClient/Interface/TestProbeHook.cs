@@ -1236,7 +1236,7 @@ internal static partial class TestProbeHook {
                         // icon_state, left to right], as drawn (animations included); one reply at the end
                         // track ICON_STATE MS xy: each frame all such entities, found again each frame (new ones
                         // too): [ms, [net id, world x, world y, pixel_x, pixel_y] ...], position in tiles, as drawn;
-                        // also "times": for each row [game time (CurTime) ms, map frames drawn]
+                        // also "times": for each row [game time (CurTime) ms, map frames drawn, frame clock ms]
                         // (xy: ICON_STATE may be "a|b|pre*": more states in one film)
                         _trackState = parts[2];
                         _trackMs = double.Parse(parts[3], CultureInfo.InvariantCulture);
@@ -1248,7 +1248,8 @@ internal static partial class TestProbeHook {
                         _trackImg = parts.Length > 4 && parts[4] == "img";
                         // track - MS eye: each frame [ms, game time ms, frames drawn, eye x, eye y, mob x, mob y,
                         // mob end x, mob end y, glide size, last server tick, mob world x, mob world y, eye turn
-                        // degrees] (mob: the attached entity; end: its glide end; x/y local to its grid)
+                        // degrees, main map up, frame clock ms] (mob: the attached entity; end: its glide end; x/y
+                        // local to its grid; frame clock: FrameClockSystem.FrameStart, what the frame is drawn for)
                         _trackEye = parts.Length > 4 && parts[4] == "eye";
                         // track - MS sight: the names of the drawn turfs; rows [ms, frame, added, removed] for frames
                         // that changed (the first row: all), "frames": frames looked at
@@ -1630,6 +1631,7 @@ internal static partial class TestProbeHook {
 
             eyeRow.Add(Math.Round(IoCManager.Resolve<IEyeManager>().CurrentEye.Rotation.Degrees, 3));
             eyeRow.Add(Math.Round(DrawnUp, 3)); // The main map's up as a world angle, degrees (SHUTTLE-12 ease)
+            eyeRow.Add(Math.Round(FrameClockSystem.FrameStart.TotalMilliseconds, 3)); // The frame's clock (drawn for it)
             _trackRows.Add(eyeRow);
             if (_trackClock.Elapsed.TotalMilliseconds < _trackMs)
                 return;
@@ -1689,8 +1691,10 @@ internal static partial class TestProbeHook {
 
             _trackRows.Add(xyRow);
             // The time animations and glides use in this frame (MISC-18: it went back now and then)
+            // and the frame's clock (FrameClockSystem: glides and drifts are drawn for it; the probe's own clock is read
+            // late in the frame)
             _trackTimes.Add(new List<object?> { Math.Round(IoCManager.Resolve<IGameTiming>().CurTime.TotalMilliseconds, 3),
-                FramesDrawn });
+                FramesDrawn, Math.Round(FrameClockSystem.FrameStart.TotalMilliseconds, 3) });
             if (_trackClock.Elapsed.TotalMilliseconds < _trackMs)
                 return;
 

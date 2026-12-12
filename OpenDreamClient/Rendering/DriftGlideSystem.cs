@@ -42,6 +42,9 @@ public sealed partial class DriftGlideSystem : EntitySystem {
         public float CloseSpeed;
         /// <summary>Real time of the last draw</summary>
         public TimeSpan LastDraw;
+        /// <summary>The way it moves (or moved before a stop) and the faster speed of before and now, for KeptGap</summary>
+        public Vector2 Way;
+        public float GapSpeed;
 
         public bool IsRecent(Vector2 pos) {
             if (pos == ToPos)
@@ -145,6 +148,8 @@ public sealed partial class DriftGlideSystem : EntitySystem {
             _atomGlide.Forget(uid);
         }
         var speedBefore = glide.EndedAt == null ? MathF.Max(glide.Vel.Length(), glide.HasBend ? glide.Then.Length() : 0) : 0;
+        if (glide.FromWalk) // Off a walk glide: the walk's speed is the speed before
+            speedBefore = MathF.Max(speedBefore, glide.WalkSpeed);
         var wayBefore = glide.EndedAt == null ? glide.Vel : Vector2.Zero;
         // The gap closes on top of the new motion: drawn at most CloseFactor times the speed it had or has now
         var speedNow = drift.Velocity.Length();
@@ -156,14 +161,12 @@ public sealed partial class DriftGlideSystem : EntitySystem {
         glide.Bend = drift.Bend;
         glide.Then = drift.Then;
         glide.Tick = _gameTiming.LastRealTick.Value;
-        glide.Start = _gameTiming.RealTime;
+        glide.Start = Now;
         glide.Lead = (float)Math.Clamp(_gridGlide.ServerClock - glide.Tick, -1, 1);
         glide.Gap = Vector2.Zero;
-        var gap = from - Current(glide);
-        // Behind along the motion (late states of a fast body): caught up at CloseSpeed, up to half a second of travel
-        var way = drift.Velocity != Vector2.Zero ? drift.Velocity : wayBefore;
-        var maxGap = Vector2.Dot(gap, way) < 0 ? MathF.Max(MaxGap, MathF.Max(speedNow, speedBefore) * 0.5f) : MaxGap;
-        glide.Gap = gap.Length() > maxGap ? Vector2.Zero : gap;
+        glide.Way = drift.Velocity != Vector2.Zero ? drift.Velocity : wayBefore;
+        glide.GapSpeed = MathF.Max(speedNow, speedBefore);
+        glide.Gap = KeptGap(glide, from - Current(glide));
         Draw(glide);
         if (_debug)
             _sawmill.Info($"state {uid} place {drift.Place.X:F3},{drift.Place.Y:F3} tick {glide.Tick} clock {_gridGlide.ServerClock:F2} " +
@@ -207,7 +210,7 @@ public sealed partial class DriftGlideSystem : EntitySystem {
 
     private void Draw(Glide glide) {
         Vector2 pos;
-        var now = _gameTiming.RealTime;
+        var now = Now;
         if (glide.EndedAt != null) {
             pos = glide.ToPos;
             glide.Drawn = null;
@@ -241,6 +244,13 @@ public sealed partial class DriftGlideSystem : EntitySystem {
 
     private Vector2 Current(Glide glide) => Current(glide, out _);
 
+    /// <summary>The gap to close, or none (a jump: drawn at the state at once). Behind along the motion (late states,
+    /// a walk glide behind its server place) it is caught up at CloseSpeed, up to half a second of travel.</summary>
+    private static Vector2 KeptGap(Glide glide, Vector2 gap) {
+        var max = Vector2.Dot(gap, glide.Way) < 0 ? MathF.Max(MaxGap, glide.GapSpeed * 0.5f) : MaxGap;
+        return gap.Length() > max ? Vector2.Zero : gap;
+    }
+
     /// <summary>
     /// Ticks drawn past a state: as many as the clock is past it up to EaseFrom, then slower and slower up to MaxAhead
     /// (the next state is late: a busy server). It eases to a stop there, not stops dead at once.
@@ -267,7 +277,7 @@ public sealed partial class DriftGlideSystem : EntitySystem {
     /// plus what is left of the gap. Along: the way it moves now (zero when still).</summary>
     private Vector2 Current(Glide glide, out Vector2 along) {
         along = Vector2.Zero;
-        var age = (float)((_gameTiming.RealTime - glide.Start).TotalSeconds / TickLength);
+        var age = (float)((Now - glide.Start).TotalSeconds / TickLength);
         var gapLength = glide.Gap.Length();
         var close = gapLength > 0 ? GapLeft(glide, gapLength, age) / gapLength : 0;
         var pos = glide.ToPos + glide.Gap * close;
@@ -322,7 +332,23 @@ public sealed partial class DriftGlideSystem : EntitySystem {
         return past > 0 ? drawn - along * past : drawn;
     }
 
+    /// <summary>
+    /// In a frame: the time its update started (FrameClockSystem), so every body of a frame is drawn for one time and
+    /// the frame's walk glides go with it. States between frames read the live clock.
+    /// </summary>
+    private TimeSpan Now => _inFrame ? FrameClockSystem.FrameStart : _gameTiming.RealTime;
+    private bool _inFrame;
+
     public override void FrameUpdate(float frameTime) {
+        _inFrame = true;
+        try {
+            DrawFrame(frameTime);
+        } finally {
+            _inFrame = false;
+        }
+    }
+
+    private void DrawFrame(float frameTime) {
         _drawnBefore.Clear();
         for (var i = _glides.Count - 1; i >= 0; i--) {
             var glide = _glides[i];
@@ -335,7 +361,7 @@ public sealed partial class DriftGlideSystem : EntitySystem {
             // few ticks: a glide to an older state's place (put back) is undone.
             if (!_driftQuery.TryGetComponent(glide.Uid, out var drift)) {
                 if (glide.EndedAt == null) {
-                    glide.EndedAt = _gameTiming.RealTime;
+                    glide.EndedAt = Now;
                     if (_spriteQuery.TryGetComponent(glide.Uid, out var ended) && ended.Icon is { } endedIcon)
                         endedIcon.Moving = false;
                 }
@@ -350,8 +376,8 @@ public sealed partial class DriftGlideSystem : EntitySystem {
 
                 var gliding = _atomGlide.TryGetLogicalPosition(glide.Uid, glide.Transform, out var glideEnd);
                 var catchingUp = glide.LastDrawn is { } drawnNow && drawnNow != glide.ToPos &&
-                                 _gameTiming.RealTime - glide.EndedAt < TimeSpan.FromSeconds(1);
-                if (gliding && !glide.IsRecent(glideEnd) || !catchingUp && _gameTiming.RealTime - glide.EndedAt > _gameTiming.TickPeriod * TailTicks) {
+                                 Now - glide.EndedAt < TimeSpan.FromSeconds(1);
+                if (gliding && !glide.IsRecent(glideEnd) || !catchingUp && Now - glide.EndedAt > _gameTiming.TickPeriod * TailTicks) {
                     _glides.RemoveAt(i);
                     continue;
                 }
@@ -368,9 +394,8 @@ public sealed partial class DriftGlideSystem : EntitySystem {
                 var step = glide.WalkSpeed * frameTime;
                 var walk = new Vector2(Toward(glide.WalkFrom.X, glide.WalkEnd.X, step), Toward(glide.WalkFrom.Y, glide.WalkEnd.Y, step));
                 glide.Gap = Vector2.Zero;
-                var gap = walk - Current(glide);
-                glide.Gap = gap.Length() > MaxGap ? Vector2.Zero : gap;
-                glide.Start = _gameTiming.RealTime;
+                glide.Gap = KeptGap(glide, walk - Current(glide));
+                glide.Start = Now;
             }
 
             _atomGlide.Forget(glide.Uid);
