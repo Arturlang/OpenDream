@@ -179,6 +179,21 @@ var/global/datum/odround_extra/board/odb_probe
 			start_case(id, parts[3], text2num(parts[4]))
 		if("dock")
 			dock_case(id)
+		if("holdwhy")
+			// After a hold click: why it held or not
+			var/list/off = aim_wall ? get_offset_world(M, aim_wall) : null
+			log_line("holdwhy [id] held=[(M in S.grid.attached) ? 1 : 0] z=[M.z] at=[M.x],[M.y] adjacent=[aim_wall?.Adjacent(M)] off=[off ? "[round(off[1], 0.01)],[round(off[2], 0.01)]" : "-"] near=[od_hull_near(M) ? 1 : 0] gravity=[M.has_gravity()] lying=[M.body_position] drift=[json_encode(od_drift_info(M))]")
+		if("lightplanes")
+			// A level in world.maxz that SSmapping does not know yet (as during add_new_zlevel): the light planes
+			// must not index past SSmapping's lists
+			world.maxz++
+			var/ok = 1
+			try
+				SSlighting.od_set_light_planes()
+			catch(var/exception/e)
+				ok = 0
+				log_line("lightplanes error [e]")
+			log_line("lightplanes [id] ok=[ok] maxz=[world.maxz] known=[length(SSmapping.z_level_to_plane_offset)]")
 		if("back")
 			// The key back to the door from where the player is now (off the ship: the world's frame)
 			log_line("back [id] k=[M.z != S.grid.ship_z ? get_dir(M, door) : 0]")
