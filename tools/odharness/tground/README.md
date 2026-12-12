@@ -36,6 +36,14 @@ only when the fingerprint changed: compiler build, defines or a DM file) and a t
 Careful: out/tground<slot>/world_<copy>/ holds junctions into the copy. Do not delete it with `rm -rf` or a
 recursive delete that follows junctions (it would empty the copy's folders): `cmd /c rmdir <junction>` each one.
 
+## tgboard.py: boarding a flying shuttle (SHUTTLE-12/23)
+`python -I tgboard.py [--angles ..] [--motions ..] [--modes ship,world] [--cases ..] [--keep] [--attach] [--debug]`
+with `tgboard_probe.dm`: the mining shuttle flies over clear space, airlock open; the real client walks in and out,
+taps, floats in, steps off and back, holds the hull by a mouse click, crawls round its corner, boards from the hold,
+lets go, docks with a holder; at each angle, still / drifting / turning, Ship up and World up. Server trace per tick
+and the client's film per case; results in out/tgboard<slot>/ (table, results.json, metrics, films/). About 40 min
+for all; a filter (one angle, one motion, a few cases) is a 2-3 minute check. See the script's header.
+
 ## The tg copy
 Default: E:/GithubRepos/_agent-copies/tg-mcqueue (env TGROUND_GAME or --game for another). Never the user's own
 checkout (E:/GithubRepos/tgstation): they play from it, and the check refuses it.
