@@ -9,6 +9,7 @@ driftfilm: the user: "ensure that stepping off non-drift surfaces is smooth and 
     DRIFTFILM_BEFORE=1: cvar opendream.drift_glide false (drifts drawn by glide_size as other moves) by hand.
 Numbers: out/driftfilm/metrics.txt.
 """
+import json
 import os
 import time
 from pathlib import Path
@@ -52,6 +53,9 @@ def measure(rows):
                 continue
             if force and x0 < 10.9 <= x1:
                 crossings += 1
+            # A drift row's walk on the floor is a plain walk (the plain rows measure that): from the last step on
+            if force and x1 < 10:
+                continue
             if -dx * 32 > back:
                 back, where["back"] = -dx * 32, round(x1, 2)
             # Speed in this frame: its own time, at least half the median (two rows can have one time)
@@ -81,6 +85,7 @@ def drawn_rows(rows, drawn):
 
 def film(p, label, lines):
     reply = p.send("track", "bullet", FILM_MS, "xy")
+    (OUT / f"raw_{label.replace(' ', '_').replace(',', '')}.json").write_text(json.dumps(reply), "utf-8")
     rows = drawn_rows(reply["rows"], [t[1] for t in reply.get("times", [])])
     res = measure(rows)
     for y in sorted(res):
@@ -93,7 +98,12 @@ def film(p, label, lines):
     return res
 
 
-def check(case, label, res, fails):
+def check(case, label, res, fails, own_limit=()):
+    """own_limit: rows held to MAX_SPIKE whatever the plain walks do (under server hitches the plain walks jump
+    too; a drift up to 5 t/s is drawn on through a 250 ms hitch and must not)"""
+    for y in own_limit:
+        if y in res and res[y][1] > MAX_SPIKE:
+            fails.append(f"{case}: {label}: {ROWS[y][0]}: a frame at {res[y][1]:.2f} x the top speed (most {MAX_SPIKE}): a jump")
     ref = [res[y] for y in (11, 13) if y in res]
     if len(ref) < 2:
         fails.append(f"{case}: {label}: the plain walks were not seen")
@@ -228,7 +238,7 @@ def run_driftfilm(case, golden, odh, Probe, ProbeError):
     fails, lines = [], []
     for lag in (False, True):
         p = Probe("odprobe", timeout=FILM_MS / 1000 + 10)
-        extra = ("--server-cvar", "net.fakelagmin=0.05", "--server-cvar", "net.fakelagrand=0.02") if lag else ()
+        extra = ("--server-cvar", "net.fakelagmin=0.05", "--server-cvar", f"net.fakelagrand={os.environ.get('DRIFTFILM_LAGRAND', '0.02')}") if lag else ()
         odh("scene", "drift", 480, 300, "--od-only", "--wait", 0, "--cvar", p.cvar, "--cvar", "display.vsync=false", *extra)
         try:
             p.wait_ready()
@@ -241,6 +251,15 @@ def run_driftfilm(case, golden, odh, Probe, ProbeError):
                 label = f"{fps} fps" + (", lag 50+-20 ms" if lag else "")
                 res = film(p, label, lines)
                 check(case, label, res, fails)
+            if not lag:
+                # A loaded server (the full suite on a busy PC): busy 250 ms each 0.75 s, then the late ticks back to
+                # back. The states of those ticks come in a burst.
+                p.command("hitches 1 250")
+                p.command("setfps 20")
+                label = "20 fps, server hitches 250 ms"
+                # 20 t/s (walk f25) runs into the last tile let in within a hitch: as the plain walks
+                check(case, label, film(p, label, lines), fails, own_limit=(3, 5, 7))
+                p.command("hitches 0 0")
             v = p.send("spritecache", "verify", "get")
             p.send("spritecache", "verify", "off")
             lines.append(f"sprite cache{' (lag)' if lag else ''}: kept lists compared {v['compared']}, differ {v['mismatches']}")
