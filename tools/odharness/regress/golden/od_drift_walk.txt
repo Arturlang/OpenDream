@@ -7,3 +7,4 @@ turned slower	5.6,15.1 loc 6,15 v 0,1
 rest north	20,20.4 loc 20,20 v 0,0
 wall, across kept	22,20.4 loc 22,20 v 0,0
 wall, angle	22,25 still
+stopped in its step	6,35 still

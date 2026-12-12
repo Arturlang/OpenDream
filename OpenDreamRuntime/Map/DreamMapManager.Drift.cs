@@ -32,6 +32,8 @@ public sealed class DriftBody(DreamObjectMovable movable) {
     public Vector2 ShiftCarry;
     /// <summary>A stopped body was stepped: it ends this tick unless a drift is given</summary>
     public bool EndNow;
+    /// <summary>The turf of the engine's own step at a crossing, while od_drift_step() runs</summary>
+    public DreamObjectTurf? OwnStepTo;
     /// <summary>Stopped while on a step's glide: it halts at the glide's end</summary>
     public bool HaltAfterGlide;
     /// <summary>Made this tick from a step's glide: the glide's place is drawn this tick, it moves from the next</summary>
@@ -621,7 +623,13 @@ public sealed partial class DreamMapManager {
             return true;
 
         var dir = (tx > turf.X ? 4 : tx < turf.X ? 8 : 0) | (ty > turf.Y ? 1 : ty < turf.Y ? 2 : 0);
-        EngineMoveProc(movable, "od_drift_step", new DreamValue(next), new DreamValue(dir)).Dispose();
+        body.OwnStepTo = next;
+        try {
+            EngineMoveProc(movable, "od_drift_step", new DreamValue(next), new DreamValue(dir)).Dispose();
+        } finally {
+            body.OwnStepTo = null;
+        }
+
         if (movable.Deleted || movable.Drift != body || movable.Loc is not DreamObjectTurf now)
             return false;
 
@@ -680,8 +688,19 @@ public sealed partial class DreamMapManager {
 
     /// <summary>A move by other code since the last tick is taken in now</summary>
     private void Sync(DriftBody body) {
-        if (body.Movable.Loc is DreamObjectTurf turf && (turf.X != body.Tile.X || turf.Y != body.Tile.Y || turf.Z != body.Z))
-            Anchor(body, turf);
+        if (body.Movable.Loc is not DreamObjectTurf turf || turf.X == body.Tile.X && turf.Y == body.Tile.Y && turf.Z == body.Z)
+            return;
+        // The engine's own step at a crossing (a stop asked in od_drift_step(), the game's stop rule at the new tile):
+        // its new tile, not a step by other code (that glided the step and halted where it was: no run-on, and the
+        // client, a little ahead, stepped back)
+        if (body.OwnStepTo == turf) {
+            if (Math.Max(Math.Abs(body.Open.X - turf.X), Math.Abs(body.Open.Y - turf.Y)) > 3 || body.Open == body.Tile)
+                body.Open = new Vector2i(turf.X, turf.Y);
+            body.Tile = new Vector2i(turf.X, turf.Y);
+            return;
+        }
+
+        Anchor(body, turf);
     }
 
     /// <summary>
