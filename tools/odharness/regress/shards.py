@@ -43,7 +43,9 @@ def free_gb():
 
 
 def auto_count():
-    return max(1, min(MAX_SHARDS, int((free_gb() - KEEP_FREE_GB) // GB_PER_SHARD)))
+    # ODH_SHARD_RESERVE_GB: memory for other runs beside the shards (gate's headless checks)
+    reserve = float(os.environ.get("ODH_SHARD_RESERVE_GB") or 0)
+    return max(1, min(MAX_SHARDS, int((free_gb() - KEEP_FREE_GB - reserve) // GB_PER_SHARD)))
 
 
 def load_times():
@@ -210,6 +212,13 @@ def run(a, names, timed, groups):
     for p, _, out, tag in runs:
         codes[tag] = p.returncode
     t_par = time.time() - t_all
+    # ODH_SERIAL_HOLD: a file that holds the serial phase back while it exists (the gate's other checks still run)
+    hold = os.environ.get("ODH_SERIAL_HOLD")
+    if serial and hold and Path(hold).exists():
+        print(f"shards: serial phase waits for {hold} to go", flush=True)
+        while Path(hold).exists():
+            time.sleep(1)
+        print(f"shards: serial phase starts after {time.time() - t_all - t_par:.0f}s of waiting", flush=True)
     if serial:
         out = SHARDS / "run_serial.txt"
         print(f"shards: parallel phase done in {t_par:.0f}s; serial phase: {' '.join(serial)}", flush=True)
