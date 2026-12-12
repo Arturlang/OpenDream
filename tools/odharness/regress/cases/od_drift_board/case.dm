@@ -37,7 +37,7 @@ var/datum/od_grid/ship
 
 /// Every host turf round the door whose step (8 dirs) lands on it, walked in that way: how many board. At a turned
 /// pose a walk along a host row can enter the door's tile where its exact place is over the wall beside the door.
-/proc/walk_all(label, turf/T)
+/proc/walk_all(label, turf/T, quiet = FALSE)
 	var/turf/dh = ship.get_host_turf(T)
 	var/tried = 0
 	var/boarded = 0
@@ -59,7 +59,64 @@ var/datum/od_grid/ship
 			else
 				world.log << "NOT BOARDED [label] from [H.x],[H.y] k [k] at [B.x],[B.y]"
 			del B
-	regress_log(label, "boarded [boarded] of [tried]")
+	if(quiet)
+		world.log << "[label]: boarded [boarded] of [tried]"
+	else
+		regress_log(label, "boarded [boarded] of [tried]")
+	return tried - boarded
+
+/proc/lane(offset, speed)
+	if(abs(offset) < 0.005)
+		return 0
+	return (offset > 0 ? -1 : 1) * min(speed * 0.5, abs(offset) * 20)
+
+/// As /tg/'s zero-g walk: a straight key at walk speed, each tick a lane across it to the row of the turf its step
+/// gives (the door's row on the hull, at most 0.45 tile off its own row). From each host turf round the door whose
+/// straight step lands on it: how many board.
+/proc/walk_lanes(label, turf/T)
+	var/turf/dh = ship.get_host_turf(T)
+	var/tried = 0
+	var/boarded = 0
+	for(var/turf/H in block(locate(dh.x - 2, dh.y - 2, dh.z), locate(dh.x + 2, dh.y + 2, dh.z)))
+		var/turf/over = ship.get_ship_turf(H)
+		if(over && !istype(over, /turf/space))
+			continue
+		for(var/k in list(NORTH, SOUTH, EAST, WEST))
+			if(get_step_world(H, k) != T)
+				continue
+			tried++
+			var/obj/body/B = new(H)
+			var/list/v = dvec(k)
+			for(var/n in 1 to 14)
+				if(B.z == ship.ship_z)
+					break
+				var/list/i = od_drift_info(B)
+				var/vx = v[1] * 6.67
+				var/vy = v[2] * 6.67
+				var/turf/ahead = get_step(B, k)
+				if(ahead && ahead.z != B.z)
+					// Straight at the door's middle (as /tg/'s walk onto a shuttle's hull)
+					var/list/off = get_offset_world(B.loc, ahead)
+					var/ax = off[1] - (i ? i[3] : 0)
+					var/ay = off[2] - (i ? i[4] : 0)
+					var/d = sqrt(ax * ax + ay * ay)
+					if(d > 0.05)
+						vx = ax / d * 6.67
+						vy = ay / d * 6.67
+				else if(i)
+					if(!vx)
+						vx = lane(i[3], 6.67)
+					if(!vy)
+						vy = lane(i[4], 6.67)
+				od_drift(B, vx, vy)
+				sleep(world.tick_lag)
+			if(B.z == ship.ship_z)
+				boarded++
+			else
+				world.log << "LANE NOT BOARDED [label] from [H.x],[H.y] k [k] at [B.x],[B.y]"
+			del B
+	world.log << "[label]: boarded [boarded] of [tried]"
+	return tried - boarded
 
 /proc/walk_in(label, turf/T, on_hull, list/dirs = list(NORTH, SOUTH, EAST, WEST))
 	var/list/o = outside(T, dirs)
@@ -115,3 +172,34 @@ var/datum/od_grid/ship
 	var/list/i = od_drift_info(F)
 	regress_log("far move then drift", "offset under a tile [i && abs(i[3]) < 1 && abs(i[4]) < 1]")
 	del F
+
+	// Odd angles, the door up to half a tile off the host rows: every way round it boards (a walk aims at the opening)
+	var/missed = 0
+	var/angles = ""
+	for(var/a in list(15, 21, 27, 33, 39, 45, 51, 57, 63, 69, 75, 150, 168, 210))
+		ship.place(30, 30, a)
+		sleep(world.tick_lag * 2)
+		var/m = walk_all("odd [a]", locate(7, 9, ship.ship_z), TRUE) + walk_lanes("odd lanes [a]", locate(7, 9, ship.ship_z))
+		missed += m
+		if(m)
+			angles += " [a]"
+	regress_log("odd angles 15-75 and 150-210", "every way boards [missed == 0][angles]")
+
+	// A walk let go with something to hold (od_drift_stop): it runs on at most about a quarter tile, never back
+	var/obj/body/R = new(locate(20, 50, 1))
+	od_drift(R, 6.67, 0)
+	sleep(world.tick_lag * 5)
+	i = od_drift_info(R)
+	var/at_stop = R.x + i[3]
+	od_drift_stop(R)
+	var/most = at_stop
+	for(var/n in 1 to 10)
+		sleep(world.tick_lag)
+		i = od_drift_info(R)
+		var/p = R.x + (i ? i[3] : 0)
+		most = max(most, p)
+	i = od_drift_info(R)
+	var/rest = R.x + (i ? i[3] : 0)
+	world.log << "RUNOUT [most - at_stop] rest [rest - at_stop]"
+	regress_log("stop run-out", "under 0.3 tile [most - at_stop < 0.3], no step back [most - rest < 0.01]")
+	del R

@@ -58,6 +58,8 @@ public sealed partial class DreamMapManager {
     private const float SlideSpeed = 2f;
     /// <summary>Resting bodies are checked every this many ticks for a block beside them</summary>
     private const int RestCheckTicks = 4;
+    /// <summary>Ticks of travel a stop where it is runs on (was 2: 0.67 tile at walk speed)</summary>
+    private const float StopTicks = 0.75f;
 
     public int DriftCount => _drifts.Count;
     public int RestingCount => _resting.Count;
@@ -176,13 +178,13 @@ public sealed partial class DreamMapManager {
 
         body.CatchUp = 0;
         body.Fresh = false;
-        // The client draws a moving body a little ahead of the last state it has: it goes on for two more ticks
-        // before it halts, so the drawn place need not go back
+        // The client draws a moving body up to its lead ahead of the last state it has (at most a tick since the frame
+        // clock): it goes on StopTicks of travel and halts there (the client eases into a stop at a goal), so the drawn place need not go back
         var speed = body.Vel.Length();
         if (speed > DriftEpsilon) {
             body.Stopping = true;
             body.StopSpeed = speed;
-            body.StopAt = body.Pos + body.Vel * 2 / TickRate;
+            body.StopAt = body.Pos + body.Vel * StopTicks / TickRate;
             body.Vel = Vector2.Zero;
             return;
         }
