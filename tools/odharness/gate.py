@@ -15,7 +15,7 @@ bisect copies this harness out of the tree (old commits may not have it), then r
 step per commit: build (exit 125 = skip when it does not build), run the checks, bad when a failing case
 contains TEXT.
 """
-import hashlib, json, os, re, shutil, subprocess, sys, time
+import hashlib, json, os, re, shutil, subprocess, sys, threading, time
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -279,22 +279,52 @@ def gate(a):
     state, known = read_state(STATE), load(KNOWN)
     worse = False
     t_all = time.time()
+    stamps = {n: f"{bin_stamp(*all_checks[n][0])} {newest(all_checks[n][1])}" for n in names}
+    stale = [n for n in names if not (state.get(n) and state[n]["stamp"] == stamps[n] and "--force" not in a)]
+    # The client check (about 20 min sharded) runs beside the headless checks, so the gate fits the 30 min cap; its
+    # serial phase (films and timings) waits for them to end (ODH_SERIAL_HOLD)
+    side = [n for n in stale if n in ("regress", "smoke") or n.startswith("parity:")]
+    side_run = None
+    if "client" in stale and side:
+        hold = OUT / f"client_serial{os.environ.get('ODH_SLOT') or ''}.hold"
+        hold.write_text("gate", "utf-8")
+        import atexit
+        atexit.register(hold.unlink, missing_ok=True)  # a gate that fails must not hold the client run
+        os.environ["ODH_SERIAL_HOLD"] = str(hold)
+        os.environ.setdefault("ODH_SHARD_RESERVE_GB", "2")
+        side_run = {"hold": hold}
+
+        def run_client():
+            t0 = time.time()
+            side_run["fails"] = check_client()
+            side_run["secs"] = time.time() - t0
+        side_run["thread"] = threading.Thread(target=run_client, daemon=True)
+        side_run["thread"].start()
+        names = [n for n in names if n != "client"] + ["client"]
+        print(f"gate: client check runs beside {', '.join(side)}", flush=True)
     if CAP:
         CAP.plan(names)
     for n in names:
         if CAP:
             CAP.case(n)
         projects, extra, runner = all_checks[n]
-        stamp = f"{bin_stamp(*projects)} {newest(extra)}"
-        prev = state.get(n)
-        if prev and prev["stamp"] == stamp and "--force" not in a:
-            fails, secs, note = set(prev["fails"]), 0.0, " (cached)"
+        stamp = stamps[n]
+        if side_run and n == "client":
+            side_run["hold"].unlink(missing_ok=True)
+            side_run["thread"].join()
+            fails, secs, note = side_run["fails"], side_run["secs"], " (beside the others)"
+            state[n] = {"stamp": stamp, "fails": sorted(fails), "secs": secs}
+            write_state(STATE, state, indent=1)
+        elif n not in stale:
+            fails, secs, note = set(state[n]["fails"]), 0.0, " (cached)"
         else:
             t0 = time.time()
             fails = runner()
             secs, note = time.time() - t0, ""
             state[n] = {"stamp": stamp, "fails": sorted(fails), "secs": secs}
             write_state(STATE, state, indent=1)
+        if side_run and n in side and all(x in [m for m in names[:names.index(n) + 1]] for x in side):
+            side_run["hold"].unlink(missing_ok=True)  # the last headless check is done
         broken = sorted(x for x in fails if x.startswith(RUNNER))
         fails = {case_name(x) for x in fails - set(broken)}
         old = set(known.get(n, []))
