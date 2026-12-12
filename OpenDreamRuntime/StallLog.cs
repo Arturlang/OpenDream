@@ -112,7 +112,7 @@ public sealed class StallLog {
         try {
             var text = new StringBuilder();
             var info = GC.GetGCMemoryInfo(GCKind.Any);
-            var load = info.TotalAvailableMemoryBytes > 0 ? 100.0 * info.MemoryLoadBytes / info.TotalAvailableMemoryBytes : 0;
+            var load = Robust.Server.MachineMemory.LoadPercent(info);
             text.Append($"=== {DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} tick {times.Tick}: {times.SinceLastMs:0} ms since the last tick, " +
                         $"work {times.WorkMs:0} ms (input {times.InputMs:0}, engine {times.EngineMs:0}, content {times.ContentMs:0} " +
                         $"[{_dmParts()}], game state {times.StateMs:0}, flush {times.FlushMs:0}); behind {times.BehindMs:0} ms\n");
@@ -170,7 +170,7 @@ public sealed class StallLog {
         _loops.Sort();
         float At(List<float> sorted, double q) => sorted.Count == 0 ? 0 : sorted[Math.Min(sorted.Count - 1, (int)(sorted.Count * q))];
         var info = GC.GetGCMemoryInfo(GCKind.Any);
-        var load = info.TotalAvailableMemoryBytes > 0 ? 100.0 * info.MemoryLoadBytes / info.TotalAvailableMemoryBytes : 0;
+        var load = Robust.Server.MachineMemory.LoadPercent(info);
         var sent = _net.Statistics.SentBytes;
         _sawmill.Info($"Health {elapsed:0} s: ticks {_work.Count}, work ms median {At(_work, 0.5):0.0} p99 {At(_work, 0.99):0.0} " +
                       $"max {At(_work, 1):0.0}, loop max {At(_loops, 1):0} ms, slow {_slow}; GC +{_gc0}/+{_gc1}/+{_gc2} pause {_pause:0} ms; " +

@@ -135,7 +135,7 @@ public sealed class GcEventLog : EventListener {
                 before += generation.SizeBeforeBytes;
         }
 
-        var load = info.TotalAvailableMemoryBytes > 0 ? 100.0 * info.MemoryLoadBytes / info.TotalAvailableMemoryBytes : 0;
+        var load = Robust.Server.MachineMemory.LoadPercent(info);
         var reason = gc.Reason >= 0 && gc.Reason < Reasons.Length ? Reasons[gc.Reason] : $"reason {gc.Reason}";
         var type = gc.Type >= 0 && gc.Type < Types.Length ? Types[gc.Type] : $"type {gc.Type}";
         var text = $"GC #{gc.Count} gen{gc.Depth} {type}, {reason}: pause {gc.PauseMs:0} ms, heap " +
