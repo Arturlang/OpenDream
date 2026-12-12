@@ -227,6 +227,40 @@ var/mob/bystander/bystander
 	glide_size = 8
 	world.log << "stepoff done [x] [y] [z]"
 
+// PHYS-2 / SHUTTLE-12: from tiles out in space west of the hole the walker floats in at speed (tiles a second, against
+// the ship; the hull's velocity at the hole added) and stops on the deck as /tg/'s gravity stops a drift there
+/mob/var/stop_on_deck = 0
+
+/mob/walker/od_drift_step(turf/T, Dir)
+	. = ..()
+	if(. && stop_on_deck && istype(loc, /turf/ship))
+		od_drift_stop(src, TRUE)
+
+/mob/verb/floaton(tiles as num, speed as num, time as num)
+	set waitfor = FALSE
+	var/a = ship.angle
+	var/turf/hole = ship.get_host_turf(locate(20, 20, ship.ship_z))
+	var/turf/T = locate(round(hole.x - tiles * cos(a) + 0.5), round(hole.y - tiles * sin(a) + 0.5), 1)
+	loc = T
+	var/list/off = get_offset_world(T, locate(20, 20, ship.ship_z))
+	// Aimed where the hole will be when it gets there (the ship drifts and turns)
+	var/rx = T.x + off[1] - ship.x
+	var/ry = T.y + off[2] - ship.y
+	var/t = sqrt(off[1] ** 2 + off[2] ** 2) / speed
+	var/ax
+	var/ay
+	for(var/n in 1 to 4)
+		var/turned = ship.angular_velocity * t
+		ax = ship.x + rx * cos(turned) - ry * sin(turned) + ship.vel_x * t - T.x
+		ay = ship.y + rx * sin(turned) + ry * cos(turned) + ship.vel_y * t - T.y
+		t = sqrt(ax * ax + ay * ay) / speed
+	stop_on_deck = 1
+	od_drift(src, ax / t, ay / t)
+	sleep(world.tick_lag * time)
+	stop_on_deck = 0
+	od_drift_stop(src)
+	world.log << "floaton done [x] [y] [z]"
+
 /mob/verb/airlock(open as num)
 	airlock.density = !open
 	airlock.opacity = !open

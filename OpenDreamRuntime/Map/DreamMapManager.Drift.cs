@@ -399,8 +399,12 @@ public sealed partial class DreamMapManager {
             var level = body.Z;
             if (body.CatchUp <= 0 && !Cross(body, ref turf))
                 return !movable.Deleted && movable.Drift == body;
-            if (body.Z != level) // Off a ship's level: the host's frame
-                motion = body.Halted ? Vector2.Zero : body.Vel;
+            if (body.Z != level) { // Onto or off a ship's level: that level's frame
+                var toStop = body.StopAt - body.Pos;
+                motion = body.Halted ? Vector2.Zero
+                    : body.Stopping ? (toStop.LengthSquared() > DriftEpsilon * DriftEpsilon ? Vector2.Normalize(toStop) * body.StopSpeed : Vector2.Zero)
+                    : body.Vel;
+            }
             if (body.CatchUp > 0) {
                 SendDrift(body, motion, GoalOf(body, turf), centre);
                 return true;
@@ -532,12 +536,18 @@ public sealed partial class DreamMapManager {
         var turn = -ship.State.Angle * MathF.PI / 180;
         var (sin, cos) = MathF.SinCos(turn);
         Vector2 ToShip(Vector2 v) => new(v.X * cos - v.Y * sin, v.X * sin + v.Y * cos);
+        var vel = ToShip(body.Vel - hullVelocity);
         EngineMoveProc(movable, "od_drift_step", new DreamValue(hull), new DreamValue(0)).Dispose();
         if (movable.Deleted || movable.Drift != body || movable.Loc != hull)
             return false;
 
-        body.Pos = local;
-        body.Vel = ToShip(body.Vel - hullVelocity);
+        // In the deck turf's square: looked up where its path crosses the tile, its exact place can round to the tile
+        // beside (off the hull) and the next step took it straight back off
+        body.Pos = new Vector2(Math.Clamp(local.X, hull.X - 0.49f, hull.X + 0.49f), Math.Clamp(local.Y, hull.Y - 0.49f, hull.Y + 0.49f));
+        // The game may have stopped it on the deck in od_drift_step() (gravity): that stop stays. Its velocity then
+        // was minus the hull's, and the client drew the landing half a tile off.
+        if (!body.Stopping && !body.Halted)
+            body.Vel = vel;
         body.Carry = Vector2.Zero;
         body.ShiftLeft = body.ShiftCarry = Vector2.Zero;
         body.Tile = body.Open = new Vector2i(hull.X, hull.Y);
