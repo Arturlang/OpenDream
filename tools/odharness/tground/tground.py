@@ -201,4 +201,6 @@ def main(a):
 
 
 if __name__ == "__main__":
+    import runcap
+    runcap.start("tground")
     sys.exit(main(sys.argv[1:]))

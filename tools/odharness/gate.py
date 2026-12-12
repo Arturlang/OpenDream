@@ -197,7 +197,8 @@ def check_smoke():
 
 
 def check_client():
-    r = run_py([HERE / "regress" / "client.py"], HERE / "regress")
+    # Shards by free memory (regress/shards.py): one slot alone took 38-41 min, over the 30 min cap
+    r = run_py([HERE / "regress" / "client.py", "--shards", os.environ.get("ODH_GATE_SHARDS", "auto")], HERE / "regress")
     fails = set()
     for ln in (r.stdout or "").splitlines():
         if ln.startswith("  ") and ": " in ln:
@@ -257,6 +258,9 @@ def case_name(x):
     return x
 
 
+CAP = None  # runcap, set when run as a script
+
+
 def opt(a, name, default=None):
     return a[a.index(name) + 1] if name in a else default
 
@@ -275,7 +279,11 @@ def gate(a):
     state, known = read_state(STATE), load(KNOWN)
     worse = False
     t_all = time.time()
+    if CAP:
+        CAP.plan(names)
     for n in names:
+        if CAP:
+            CAP.case(n)
         projects, extra, runner = all_checks[n]
         stamp = f"{bin_stamp(*projects)} {newest(extra)}"
         prev = state.get(n)
@@ -292,6 +300,8 @@ def gate(a):
         old = set(known.get(n, []))
         new_fail, new_pass = sorted(fails - old), sorted(old - fails)
         worse |= bool(new_fail or broken)
+        if CAP:
+            CAP.done(n, not (new_fail or broken), secs)
         print(f"{'FAIL' if new_fail or broken else 'ok  '} {n:18} {len(fails):5} failing, {len(new_fail)} new, "
               f"{len(new_pass) if not broken else '?'} fixed  {secs:5.0f}s{note}", flush=True)
         for x in broken:
@@ -337,4 +347,6 @@ def bisect(a):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
+    import runcap
+    CAP = runcap.start("gate")
     sys.exit(bisect(args) if args[:1] == ["bisect"] else gate(args))

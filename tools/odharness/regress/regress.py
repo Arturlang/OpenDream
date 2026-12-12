@@ -68,40 +68,51 @@ def run(engine, d):
     return lines[:lines.index("#DONE")] if "#DONE" in lines else lines + ["(no #DONE: timeout or crash)"]
 
 
+def one(case, a):
+    """True when the case passes"""
+    d = build(case)
+    golden = HERE / "golden" / f"{case}.txt"
+    if "--golden" in a:
+        by = run("byond", d)
+        if by is None:
+            print(f"{case}: BYOND gave no result, see {d}")
+            return False
+        golden.write_text("\n".join(by) + "\n", "utf-8")
+    if not golden.exists():
+        print(f"{case}: no golden, run with --golden")
+        return False
+    want = [x for x in golden.read_text("utf-8").splitlines() if x.strip()]
+    got = run("od", d)
+    if got == want:
+        print(f"PASS {case}")
+        return True
+    print(f"FAIL {case} (server log: {d / 'server_od.log'})")
+    if got is None:
+        print("  OD gave no result")
+        return False
+    for i in range(max(len(want), len(got))):
+        w = want[i] if i < len(want) else "(missing)"
+        g = got[i] if i < len(got) else "(missing)"
+        if w != g:
+            print(f"  BYOND: {w}\n  OD:    {g}")
+    return False
+
+
 def main(a):
     atexit.register(procs.kill_started)  # no server outlives a crash (HARNESS-9)
     cases = [x for x in a if not x.startswith("--")] or sorted(p.name for p in (HERE / "cases").iterdir())
     (HERE / "golden").mkdir(exist_ok=True)
+    import runcap
+    cap = runcap.start("regress", cases)
+    cap.extra_stop.append(procs.kill_started)
     failed = 0
     for case in cases:
-        d = build(case)
-        golden = HERE / "golden" / f"{case}.txt"
-        if "--golden" in a:
-            by = run("byond", d)
-            if by is None:
-                print(f"{case}: BYOND gave no result, see {d}")
-                failed += 1
-                continue
-            golden.write_text("\n".join(by) + "\n", "utf-8")
-        if not golden.exists():
-            print(f"{case}: no golden, run with --golden")
-            failed += 1
-            continue
-        want = [x for x in golden.read_text("utf-8").splitlines() if x.strip()]
-        got = run("od", d)
-        if got == want:
-            print(f"PASS {case}")
-            continue
-        failed += 1
-        print(f"FAIL {case} (server log: {d / 'server_od.log'})")
-        if got is None:
-            print("  OD gave no result")
-            continue
-        for i in range(max(len(want), len(got))):
-            w = want[i] if i < len(want) else "(missing)"
-            g = got[i] if i < len(got) else "(missing)"
-            if w != g:
-                print(f"  BYOND: {w}\n  OD:    {g}")
+        cap.case(case)
+        t0 = time.time()
+        ok = one(case, a)
+        sys.stdout.flush()
+        cap.done(case, ok, time.time() - t0)
+        failed += not ok
     print(f"{len(cases) - failed}/{len(cases)} pass")
     return 1 if failed else 0
 
