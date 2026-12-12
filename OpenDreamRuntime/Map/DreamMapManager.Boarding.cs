@@ -527,7 +527,7 @@ public sealed partial class DreamMapManager {
         }
 
         var h = ShipToHost(grid, local);
-        to ??= HostTurfOffHull(grid.HostZ, h);
+        to ??= FreeHostTurfNear(grid.HostZ, h) ?? HostTurfOffHull(grid.HostZ, h);
         if (to == null)
             return false;
 
@@ -606,6 +606,27 @@ public sealed partial class DreamMapManager {
             if (grid.Deleted)
                 return;
         }
+    }
+
+    /// <summary>The host turf nearest point h (within 2 tiles) that is not dense, has no dense anchored thing and is not
+    /// under a moving hull: where a holder let go stands (a dock against a station wall: not in the wall)</summary>
+    private DreamObjectTurf? FreeHostTurfNear(int hostZ, Vector2 h) {
+        var at = Round(h);
+        DreamObjectTurf? best = null;
+        var bestD = float.MaxValue;
+        for (var dy = -2; dy <= 2; dy++) {
+            for (var dx = -2; dx <= 2; dx++) {
+                var c = at + new Vector2i(dx, dy);
+                var d = (new Vector2(c.X, c.Y) - h).LengthSquared();
+                if (d >= bestD || !TryGetTurfAt(c, hostZ, out var t) || t.IsDense || DenseAnchoredOn(t) ||
+                    HullAt(hostZ, new Vector2(c.X, c.Y), null, out _) != null)
+                    continue;
+                best = t;
+                bestD = d;
+            }
+        }
+
+        return best;
     }
 
     private bool DenseAnchoredOn(DreamObjectTurf turf) {
