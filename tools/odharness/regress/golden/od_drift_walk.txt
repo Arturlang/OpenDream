@@ -8,3 +8,5 @@ rest north	20,20.4 loc 20,20 v 0,0
 wall, across kept	22,20.4 loc 22,20 v 0,0
 wall, angle	22,25 still
 stopped in its step	6,35 still
+slower past centre, 2 ticks	7,32 loc 7,32 v 2,0
+slower past centre, 4 ticks	7.2,32 loc 7,32 v 2,0

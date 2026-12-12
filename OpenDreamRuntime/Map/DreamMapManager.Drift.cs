@@ -125,8 +125,14 @@ public sealed partial class DreamMapManager {
         var now = velocity.Length();
         if (now >= old - DriftEpsilon || now < DriftEpsilon || Vector2.Dot(body.Vel, velocity) < 0.999f * old * now)
             return;
-        if (Vector2.Dot(new Vector2(body.Tile.X, body.Tile.Y) - body.Pos, body.Vel) > DriftEpsilon)
-            body.CatchUp = old;
+        // On at the old speed to its loc's centre and at least for the ticks the client may have drawn it ahead at that
+        // speed, then the new one (a jetpack walk let go into a slower drift was drawn up to 0.3 tile ahead and stepped
+        // back at its stop)
+        var along = body.Vel / old;
+        var toCentre = Vector2.Dot(new Vector2(body.Tile.X, body.Tile.Y) - body.Pos, along);
+        body.ShiftLeft = along * MathF.Max(toCentre, old * StopTicks / TickRate);
+        body.ShiftSpeed = old;
+        body.ShiftCarry = Vector2.Zero;
     }
 
     private DriftBody NewBody(DreamObjectMovable movable, DreamObjectTurf turf) {
