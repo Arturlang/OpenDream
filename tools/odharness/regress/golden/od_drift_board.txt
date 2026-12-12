@@ -1,7 +1,10 @@
 door 0	on ship 1 /turf/floor under hull 0
 wall 0	on ship 0 /turf/space under hull 0 tiles from start near, into the wall 0
+door every way 0	boarded 3 of 3
 door 180	on ship 1 /turf/floor under hull 0
 wall 180	on ship 0 /turf/space under hull 0 tiles from start near, into the wall 0
+door every way 180	boarded 3 of 3
 door 198	on ship 1 /turf/floor under hull 0
 wall 198	on ship 0 /turf/space under hull 0 tiles from start near, into the wall 0
+door every way 198	boarded 4 of 4
 far move then drift	offset under a tile 1

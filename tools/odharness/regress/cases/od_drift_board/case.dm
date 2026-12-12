@@ -23,27 +23,54 @@ var/datum/od_grid/ship
 /proc/dvec(d)
 	return list(((d & EAST) ? 1 : 0) - ((d & WEST) ? 1 : 0), ((d & NORTH) ? 1 : 0) - ((d & SOUTH) ? 1 : 0))
 
-/// The host turf beside ship turf T whose straight step lands on T, and that step's dir
-/proc/outside(turf/T)
+/// The host turf beside ship turf T whose step (one of dirs) lands on T, and that step's dir
+/proc/outside(turf/T, list/dirs)
 	var/turf/dh = ship.get_host_turf(T)
 	// block(), not range(): range() of a host turf gives the hull turfs over it
 	for(var/turf/H in block(locate(dh.x - 2, dh.y - 2, dh.z), locate(dh.x + 2, dh.y + 2, dh.z)))
 		var/turf/over = ship.get_ship_turf(H)
 		if(over && !istype(over, /turf/space))
 			continue
-		for(var/k in list(NORTH, SOUTH, EAST, WEST))
+		for(var/k in dirs)
 			if(get_step_world(H, k) == T)
 				return list(H, k)
 
-/proc/walk_in(label, turf/T, on_hull)
-	var/list/o = outside(T)
+/// Every host turf round the door whose step (8 dirs) lands on it, walked in that way: how many board. At a turned
+/// pose a walk along a host row can enter the door's tile where its exact place is over the wall beside the door.
+/proc/walk_all(label, turf/T)
+	var/turf/dh = ship.get_host_turf(T)
+	var/tried = 0
+	var/boarded = 0
+	for(var/turf/H in block(locate(dh.x - 2, dh.y - 2, dh.z), locate(dh.x + 2, dh.y + 2, dh.z)))
+		var/turf/over = ship.get_ship_turf(H)
+		if(over && !istype(over, /turf/space))
+			continue
+		for(var/k in list(NORTH, SOUTH, EAST, WEST, NORTHEAST, NORTHWEST, SOUTHEAST, SOUTHWEST))
+			if(get_step_world(H, k) != T)
+				continue
+			tried++
+			var/obj/body/B = new(H)
+			var/list/v = dvec(k)
+			var/s = 6.67 / sqrt(v[1] * v[1] + v[2] * v[2])
+			od_drift(B, v[1] * s, v[2] * s)
+			sleep(world.tick_lag * 12)
+			if(B.z == ship.ship_z)
+				boarded++
+			else
+				world.log << "NOT BOARDED [label] from [H.x],[H.y] k [k] at [B.x],[B.y]"
+			del B
+	regress_log(label, "boarded [boarded] of [tried]")
+
+/proc/walk_in(label, turf/T, on_hull, list/dirs = list(NORTH, SOUTH, EAST, WEST))
+	var/list/o = outside(T, dirs)
 	if(!o)
 		regress_log(label, "no spot")
 		return
 	var/turf/H = o[1]
 	var/obj/body/B = new(H)
 	var/list/v = dvec(o[2])
-	od_drift(B, v[1] * 6.67, v[2] * 6.67)
+	var/s = 6.67 / sqrt(v[1] * v[1] + v[2] * v[2])
+	od_drift(B, v[1] * s, v[2] * s)
 	var/path = ""
 	var/into = 0 // Most it went from its tile's centre while still on it (into the wall and back)
 	for(var/n in 1 to 20)
@@ -75,6 +102,7 @@ var/datum/od_grid/ship
 		var/turf/wall = locate(9, 7, ship.ship_z)
 		walk_in("door [a]", door, TRUE)
 		walk_in("wall [a]", wall, FALSE)
+		walk_all("door every way [a]", door)
 
 	// Put far off the deck, then a drift in the same tick: it starts at its new loc
 	ship.place(30, 30, 180)
