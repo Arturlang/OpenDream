@@ -20,13 +20,37 @@ public sealed partial class AtomGlideSystem : EntitySystem {
         public float SpeedScale = 1f;
         // Real time the glide reached its end; null while it runs
         public TimeSpan? EndedAt;
+        // Behind after late steps: steps till then are caught up at most at LateCatchUp (see OnTransformMove)
+        public TimeSpan? CatchUpUntil;
+        // Ticks the last step came behind the server clock
+        public double LastLate;
     }
+
+    /// <summary>A step this many ticks behind the server clock came late (a busy server tick, then its late ticks
+    /// back to back)</summary>
+    private const double LateTicks = 1.5;
+    /// <summary>A step this many ticks sooner after the last than their ticks are apart came in a burst (network
+    /// jitter of 20 ms is 0.4)</summary>
+    private const double Bunched = 0.6;
+    /// <summary>After late steps the glide goes at most this times its speed (as a drift's gap closes)</summary>
+    private const float LateCatchUp = 1.25f;
+    /// <summary>After late steps it may be this much travel behind the last end (else two ticks)</summary>
+    private const float LateBehindSeconds = 0.5f;
+    /// <summary>How long after a late step the glide may stay behind; past it, a step takes it to two ticks behind</summary>
+    private static readonly TimeSpan LateWindow = TimeSpan.FromSeconds(2.5);
+
+    /// <summary>For the probe: steps the late rule glided otherwise than a step on time</summary>
+    public static int LateSteps;
 
     [Dependency] private TransformSystem _transformSystem = default!;
     [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private IDreamInterfaceManager _interfaceManager = default!;
-    [Dependency] private Robust.Shared.Timing.IGameTiming _gameTiming = default!;
+    [Dependency] private Robust.Client.Timing.IClientGameTiming _gameTiming = default!;
+    [Dependency] private GridGlideSystem _gridGlide = default!;
+    [Dependency] private Robust.Shared.Configuration.IConfigurationManager _cfg = default!;
     private EntityQuery<DMISpriteComponent> _spriteQuery;
+    private bool _lateGlide = true, _debug;
+    private ISawmill _sawmill = default!;
     private EntityQuery<OpenDreamShared.Rendering.DreamDriftComponent> _driftQuery;
 
     private readonly List<Glide> _currentGlides = new();
@@ -44,6 +68,9 @@ public sealed partial class AtomGlideSystem : EntitySystem {
         _driftQuery = _entityManager.GetEntityQuery<OpenDreamShared.Rendering.DreamDriftComponent>();
 
         _transformSystem.OnGlobalMoveEvent += OnTransformMove;
+        _cfg.OnValueChanged(OpenDreamShared.OpenDreamCVars.WalkLateGlide, value => _lateGlide = value, true);
+        _cfg.OnValueChanged(OpenDreamShared.OpenDreamCVars.DriftDebug, value => _debug = value, true);
+        _sawmill = Logger.GetSawmill("glide");
     }
 
     public override void Shutdown() {
@@ -118,6 +145,7 @@ public sealed partial class AtomGlideSystem : EntitySystem {
             if (newPos.EqualsApprox(glide.EndPos)) { // Glide is finished
                 newPos = glide.EndPos;
                 glide.EndedAt = _gameTiming.RealTime;
+                glide.CatchUpUntil = null;
             }
 
             _ignoreMoveEvent = true;
@@ -193,6 +221,7 @@ public sealed partial class AtomGlideSystem : EntitySystem {
         // sends late): a jump at an early step and a stop before a late one are gone. BYOND jumps and stops.
         var startingFrom = lastEnd;
         var speedScale = 1f;
+        var lateBy = LateBy();
         if (glide != null) {
             startingFrom = e.OldPosition.Position;
             var step = ChebyshevLength(glidingTo - lastEnd);
@@ -203,12 +232,34 @@ public sealed partial class AtomGlideSystem : EntitySystem {
                 // (glide_size 0, a tile each tick) fell 8 tiles behind.
                 var behind = startingFrom - lastEnd;
                 var maxBehind = speed * tick * 2;
-                if (ChebyshevLength(behind) > maxBehind)
-                    startingFrom = lastEnd + behind * (maxBehind / ChebyshevLength(behind));
+                // Late steps (a busy server tick) come in a burst: the glide stays behind and catches up at no more
+                // than LateCatchUp, not a jump to two ticks behind and a fast glide. On time nothing changes. The
+                // client applies a burst over some ticks, so a step after a late one counts as late, and so does one
+                // that came sooner after the last than their ticks are apart (a short hitch).
+                var now = _gameTiming.RealTime;
+                var late = _lateGlide && (Math.Max(lateBy, glide.LastLate) > LateTicks || glide.LastLate - lateBy > Bunched ||
+                                          glide.CatchUpUntil > now);
+                var allowed = late ? Math.Max(maxBehind, speed * LateBehindSeconds) : maxBehind;
+                if (ChebyshevLength(behind) > allowed)
+                    startingFrom = lastEnd + behind * (allowed / ChebyshevLength(behind));
 
                 var stepTime = step / speed;
                 var margin = tick / 2;
                 speedScale = Math.Max(0.5f, ChebyshevLength(glidingTo - startingFrom) / step * stepTime / (stepTime + margin));
+                if (late) {
+                    if (ChebyshevLength(behind) <= maxBehind && speedScale <= LateCatchUp) {
+                        glide.CatchUpUntil = null; // As a step on time
+                    } else {
+                        LateSteps++;
+                        if (glide.CatchUpUntil == null || lateBy > LateTicks || glide.LastLate - lateBy > Bunched)
+                            glide.CatchUpUntil = now + LateWindow;
+                    }
+
+                    speedScale = Math.Min(speedScale, LateCatchUp);
+                }
+
+                if (_debug)
+                    _sawmill.Info($"step {e.Sender} late {lateBy:F2} behind {ChebyshevLength(behind):F2} scale {speedScale:F2} catch-up {glide.CatchUpUntil != null}");
             }
         }
 
@@ -223,6 +274,7 @@ public sealed partial class AtomGlideSystem : EntitySystem {
         glide.EndPos = glidingTo;
         glide.SpeedScale = speedScale;
         glide.EndedAt = null;
+        glide.LastLate = lateBy;
         sprite.Icon.Moving = true;
         _ignoreMoveEvent = false;
     }
@@ -324,6 +376,13 @@ public sealed partial class AtomGlideSystem : EntitySystem {
         if (_currentGlides[i].Sprite.Icon is { } icon)
             icon.Moving = false;
         _currentGlides.RemoveSwap(i);
+    }
+
+    /// <summary>Ticks the state being applied is behind the server clock; 0 out of a state or before the clock is set</summary>
+    private double LateBy() {
+        if (!_gameTiming.ApplyingState || !_gridGlide.ClockSet)
+            return 0;
+        return _gridGlide.ServerClock - _gameTiming.LastRealTick.Value;
     }
 
     // The glide moves each axis at the same speed: its time is that of the longer axis

@@ -15,6 +15,11 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> DriftGlide =
         CVarDef.Create("opendream.drift_glide", true, CVar.CLIENTONLY);
 
+    /// <summary>A walk step that comes late (a busy server tick) is caught up at most a little over the glide speed;
+    /// false: the glide as before (it jumps to two ticks of glide behind)</summary>
+    public static readonly CVarDef<bool> WalkLateGlide =
+        CVarDef.Create("opendream.walk_late_glide", true, CVar.CLIENTONLY);
+
     /// <summary>PHYS-2 test switch: log each drift state the client takes (sawmill "drift")</summary>
     public static readonly CVarDef<bool> DriftDebug =
         CVarDef.Create("opendream.drift_debug", false, CVar.CLIENTONLY);
