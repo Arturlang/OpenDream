@@ -1,0 +1,155 @@
+"""Client case walkhitch: walk glides through a busy server tick (scenes/walkhitch).
+
+A /tg/ server has ticks of 100-300 ms a few times a minute; then it runs the late ticks back to back and their steps
+reach the client in a burst. The client's mob (the eye, the camera follows it) and four other mobs walk east at
+glide_size 32 / delay (delay 1, 2, 3, 4 ticks). Verb hitches: the server is busy MS ms each 0.75 s. Films (probe
+track xy for the mobs, track eye for the camera) at client fps 20, 60, 240. Per row: the largest frame speed against
+the glide speed (a jump), the largest step back (px), the longest catch-up (ms the speed over 100 ms stays over
+1.05x the glide speed) and for the eye the most it was drawn behind its server place (tiles).
+Limits in the hitch films: no frame over MAX_SPIKE, no step back over MAX_BACK.
+WALKHITCH_FULL=1: also hitches 100 and 500 ms and the films with no hitch (the measurement table).
+WALKHITCH_OFF=1: cvar opendream.walk_late_glide false (the glide as before).
+WALKHITCH_DEBUG=1: cvar opendream.drift_debug (client log: a "glide" line each step during a glide).
+Numbers: out/walkhitch/metrics.txt.
+"""
+import json
+import os
+from pathlib import Path
+
+OUT = Path(__file__).resolve().parent.parent / "out" / "walkhitch"
+# y: (name, step delay ticks)
+ROWS = {4: ("npc 2 ticks", 2), 6: ("npc 3 ticks", 3), 8: ("own mob 3 ticks", 3), 10: ("npc 4 ticks", 4), 12: ("npc 1 tick", 1)}
+FPS = (20, 60, 240)
+FILM_MS = 4000
+MAX_SPIKE = 1.35
+MAX_BACK = 1.0
+
+
+def metrics(pts, top):
+    """pts [(ms, x)] -> (step back px, top frame speed / top, longest catch-up ms)"""
+    gaps = sorted(b[0] - a[0] for a, b in zip(pts, pts[1:]) if b[0] > a[0])
+    frame = gaps[len(gaps) // 2] / 1000 if gaps else 0
+    back = spike = 0.0
+    for (t0, x0), (t1, x1) in zip(pts, pts[1:]):
+        dx = x1 - x0
+        if dx < -3 or x0 < 2.01:  # put back at the start, or the first step from there
+            continue
+        back = max(back, -dx * 32)
+        dt = max((t1 - t0) / 1000, frame / 2)
+        if dt > 0:
+            spike = max(spike, dx / dt / top)
+    # Catch-up: spans where the speed over 100 ms is over 1.05x
+    spans = []
+    j = 0
+    for i in range(len(pts)):
+        j = max(j, i)
+        while j < len(pts) and pts[j][0] - pts[i][0] < 100:
+            j += 1
+        if j >= len(pts):
+            break
+        dx = pts[j][1] - pts[i][1]
+        if dx < 0 or pts[i][1] < 2.01:
+            continue
+        if dx / ((pts[j][0] - pts[i][0]) / 1000) > 1.05 * top:
+            spans.append((pts[i][0], pts[j][0]))
+    longest, cur = 0, None
+    for a, b in spans:
+        if cur and a <= cur[1]:
+            cur = (cur[0], max(cur[1], b))
+        else:
+            cur = (a, b)
+        longest = max(longest, cur[1] - cur[0])
+    return back, spike, longest
+
+
+def frame_rows(reply, clock_index):
+    rows = reply["rows"]
+    times = reply.get("times", [])
+    if clock_index is None:  # xy: times [game ms, frames drawn, frame clock ms]
+        if len(times) == len(rows) and all(len(t) > 2 for t in times):
+            rows = [[t[2]] + r[1:] for r, t in zip(rows, times)]
+            drawn = [t[1] for t in times]
+            rows = [r for i, r in enumerate(rows) if i + 1 < len(rows) and drawn[i + 1] > drawn[i]]
+        return rows
+    rows = [r for i, r in enumerate(rows) if i + 1 < len(rows) and rows[i + 1][2] > r[2] and r[5] is not None]
+    return [[r[clock_index]] + r[1:] for r in rows]
+
+
+def film(p, label, lines, results):
+    reply = p.send("track", "bullet|mob", FILM_MS, "xy")
+    tag = label.replace(" ", "_").replace(",", "")
+    (OUT / f"raw_{tag}.json").write_text(json.dumps(reply), "utf-8")
+    paths = {}
+    for row in frame_rows(reply, None):
+        for _nid, wx, wy, px, py in row[1:]:
+            y = round(wy + py / 32)
+            if y in ROWS:
+                paths.setdefault(y, []).append((row[0], wx + px / 32))
+    for y in sorted(ROWS):
+        name, delay = ROWS[y]
+        if y not in paths:
+            lines.append(f"{label}: {name}: not seen")
+            results[(label, name)] = None
+            continue
+        res = metrics(paths[y], 20 / delay)
+        results[(label, name)] = res
+        lines.append(f"{label}: {name}: back {res[0]:.2f} px, top frame {res[1]:.2f} x, catch-up {res[2]:.0f} ms")
+        with open(OUT / f"path_{tag}_y{y}.txt", "w", encoding="utf-8") as f:
+            f.write("\n".join(f"{t} {x:.4f}" for t, x in paths[y]))
+    # The camera: the eye's drawn place, and how far its mob was drawn behind the server's place
+    reply = p.send("track", "-", FILM_MS, "eye")
+    rows = frame_rows(reply, 15)
+    pts = [(r[0], r[3]) for r in rows]
+    lag = max((r[7] - r[5] for r in rows if r[7] is not None and r[5] is not None and abs(r[7] - r[5]) < 3), default=0)
+    res = metrics(pts, 20 / 3) + (lag,)
+    results[(label, "camera")] = res
+    lines.append(f"{label}: camera: back {res[0]:.2f} px, top frame {res[1]:.2f} x, catch-up {res[2]:.0f} ms, "
+                 f"most behind its server place {lag:.2f} tiles")
+    with open(OUT / f"path_{tag}_eye.txt", "w", encoding="utf-8") as f:
+        f.write("\n".join(f"{r[0]} {r[3]:.4f} {r[5]:.4f} {r[7]:.4f}" for r in rows))
+
+
+def run_walkhitch(case, golden, odh, Probe, ProbeError):
+    OUT.mkdir(parents=True, exist_ok=True)
+    full = bool(os.environ.get("WALKHITCH_FULL"))
+    hitches = (0, 100, 250, 500) if full else (250,)
+    fails, lines, results = [], [], {}
+    p = Probe("odprobe", timeout=FILM_MS / 1000 + 10)
+    odh("scene", "walkhitch", 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar, "--cvar", "display.vsync=false")
+    try:
+        p.wait_ready()
+        try:
+            p.set_cvar("opendream.walk_late_glide", "false" if os.environ.get("WALKHITCH_OFF") else "true")
+        except ProbeError as e:  # a client from before the cvar
+            lines.append(f"cvar: {e}")
+        if os.environ.get("WALKHITCH_DEBUG"):  # client log: a "glide" line a step
+            p.set_cvar("opendream.drift_debug", "true")
+        for ms in hitches:
+            p.command(f"hitches {1 if ms else 0} {ms}")
+            for fps in FPS:
+                p.command(f"setfps {fps}")
+                label = f"{fps} fps, " + (f"hitches {ms} ms" if ms else "no hitch")
+                before = p.send("status").get("walk_late_steps", 0)
+                film(p, label, lines, results)
+                # On time (no hitch, a PC not loaded by other runs) this is 0: the glide is as before the late rule
+                lines.append(f"{label}: steps glided by the late rule {p.send('status').get('walk_late_steps', 0) - before}")
+                if not ms:
+                    continue
+                for (lab, name), res in results.items():
+                    if lab != label:
+                        continue
+                    if res is None:
+                        fails.append(f"{case}: {label}: {name} not seen")
+                        continue
+                    if res[1] > MAX_SPIKE:
+                        fails.append(f"{case}: {label}: {name}: a frame at {res[1]:.2f} x the glide speed (most {MAX_SPIKE})")
+                    if res[0] > MAX_BACK:
+                        fails.append(f"{case}: {label}: {name}: steps back {res[0]:.2f} px")
+        p.command("hitches 0 0")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    for line in lines:
+        print(f"  {case}: {line}")
+    (OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
+    (OUT / "results.json").write_text(json.dumps({f"{a}|{b}": v for (a, b), v in results.items()}), "utf-8")
+    return fails
