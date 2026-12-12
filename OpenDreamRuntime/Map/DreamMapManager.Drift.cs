@@ -241,7 +241,10 @@ public sealed partial class DreamMapManager {
 
         var local = new Vector2(from.X, from.Y);
         var to = HostToShip(ship, new Vector2(turf.X, turf.Y)) - local;
-        var step = new Vector2(Math.Clamp(MathF.Round(to.X), -1, 1), Math.Clamp(MathF.Round(to.Y), -1, 1));
+        // Put far off the deck (a teleport): no step to glide
+        if (MathF.Abs(to.X) > 1.5f || MathF.Abs(to.Y) > 1.5f)
+            return;
+        var step =new Vector2(Math.Clamp(MathF.Round(to.X), -1, 1), Math.Clamp(MathF.Round(to.Y), -1, 1));
         if (step == Vector2.Zero)
             return;
 
@@ -444,6 +447,8 @@ public sealed partial class DreamMapManager {
         // At least 0.6 tiles: the client may draw on to the last tile let in while a state is late (lag)
         var probe = body.Pos + body.Vel / speed * Math.Clamp(speed * dt * 3, 0.6f, 2.95f);
         var movable = body.Movable;
+        var onHost = HasMovingGrids && MovingGridOfShipZ(body.Z) == null;
+        var way = body.Vel / speed;
         for (var n = 0; n < 3; n++) {
             var open = body.Open;
             var ax = body.Vel.X > DriftEpsilon && probe.X > open.X ? 1 : body.Vel.X < -DriftEpsilon && probe.X < open.X ? -1 : 0;
@@ -455,6 +460,21 @@ public sealed partial class DreamMapManager {
             if (!TryGetTurfAt(ahead, body.Z, out var next)) {
                 Block(body);
                 return false;
+            }
+
+            // A flying hull where its centre will be in that tile: the hull turf is asked (its walls stop it outside;
+            // the host turf under the hull is no way on)
+            if (onHost) {
+                var centre = new Vector2(ahead.X, ahead.Y);
+                var at = body.Pos + way * Vector2.Dot(centre - body.Pos, way);
+                if (HullAt(body.Z, at, null, out var over) is { } hull && Entering(body, over!, at)) {
+                    if (!CanBoard(body, over!, at)) {
+                        Block(body);
+                        return false;
+                    }
+
+                    next = hull;
+                }
             }
 
             var dir = (ax > 0 ? 4 : ax < 0 ? 8 : 0) | (ay > 0 ? 1 : ay < 0 ? 2 : 0);
@@ -503,7 +523,7 @@ public sealed partial class DreamMapManager {
             return false;
 
         var hullVelocity = HullVelocity(ship, body.Pos);
-        if ((body.Vel - hullVelocity).Length() > ship.BoardMaxSpeed)
+        if (!CanBoard(body, ship, body.Pos))
             return false; // Too fast: the hull hits it
 
         var movable = body.Movable;
@@ -525,14 +545,39 @@ public sealed partial class DreamMapManager {
         return true;
     }
 
+    /// <summary>Its motion against the hull goes in towards the ship's pivot (onto the hull, not off it)</summary>
+    private static bool Entering(DriftBody body, DreamObjectGrid ship, Vector2 at) =>
+        Vector2.Dot(body.Vel - HullVelocity(ship, at), ship.State.Position - at) > 0;
+
+    /// <summary>
+    /// A slow landing, or (as a step boards) a body going onto a hull no faster than board_max_speed at any speed of
+    /// its own: a zero-g walk at walk speed went on under a still hull
+    /// </summary>
+    private static bool CanBoard(DriftBody body, DreamObjectGrid ship, Vector2 at) {
+        var hullVelocity = HullVelocity(ship, at);
+        return (body.Vel - hullVelocity).Length() <= ship.BoardMaxSpeed ||
+               hullVelocity.Length() <= ship.BoardMaxSpeed && Entering(body, ship, at);
+    }
+
     /// <summary>The centre crossed a tile edge: od_drift_step() to the tile it is in. False: it stopped or ended.</summary>
     private bool Cross(DriftBody body, ref DreamObjectTurf turf) {
         var movable = body.Movable;
-        if (HasMovingGrids && Land(body)) {
-            if (movable.Deleted || movable.Drift != body || movable.Loc is not DreamObjectTurf landed)
+        if (HasMovingGrids && MovingGridOfShipZ(body.Z) == null) {
+            if (Land(body)) {
+                if (movable.Deleted || movable.Drift != body || movable.Loc is not DreamObjectTurf landed)
+                    return false;
+                turf = landed;
+                return true;
+            }
+
+            if (movable.Deleted || movable.Drift != body)
                 return false;
-            turf = landed;
-            return true;
+            // Going onto a hull it did not board (a wall refused it): it stays off, at its loc
+            if (HullAt(body.Z, body.Pos, null, out var refused) != null && Entering(body, refused!, body.Pos)) {
+                body.Open = body.Tile;
+                Block(body);
+                return false;
+            }
         }
 
         var tx = Math.Clamp((int)MathF.Round(body.Pos.X), Math.Max(1, turf.X - 1), Math.Min(Size.X, turf.X + 1));
