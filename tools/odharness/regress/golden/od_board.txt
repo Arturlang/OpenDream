@@ -1,0 +1,6 @@
+angle 180	fails 0
+angle 198	fails 0
+angle 210	fails 0
+angle 168	fails 0
+angle 153	fails 0
+walks	1

@@ -3081,7 +3081,8 @@ internal static class DreamProcNativeRoot {
     [DreamProcParameter("Dir", Type = DreamValueTypeFlag.Float)]
     public static DreamValue NativeProc_od_step_dir(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         bundle.GetArgument(1, "Dir").TryGetValueAsInteger(out var dir);
-        if (!bundle.GetArgument(0, "Ref").TryGetValueAsDreamObject<DreamObjectMovable>(out var movable) || (dir & 15) == 0)
+        if (!bundle.GetArgument(0, "Ref").TryGetValueAsDreamObject<DreamObjectMovable>(out var movable) || (dir & 15) == 0 ||
+            movable.KeyLatch == 0)
             return new(dir);
         return new(bundle.MapManager.KeyStepDir(movable, dir, false));
     }

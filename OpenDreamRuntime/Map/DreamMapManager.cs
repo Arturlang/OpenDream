@@ -626,6 +626,9 @@ public interface IDreamMapManager {
     public Vector2 HullVelocityOff(int fromZ, DreamObjectTurf to) => Vector2.Zero;
     /// <summary>get_step(movable, dir) of the code: the dir it steps in, after a held key's latch (SHUTTLE-12)</summary>
     public int KeyStepDir(DreamObjectMovable movable, int dir, bool use) => dir;
+    /// <summary>get_step(movable, dir) gave to: false when it is half of a key's diagonal step that goes back onto the
+    /// level the key was pressed in (SHUTTLE-12); the step is then the movable's own turf</summary>
+    public bool KeyStepAllowed(DreamObjectMovable movable, int dir, DreamObjectTurf? to) => true;
     /// <summary>A movable went from a turf of fromZ to a turf of toZ: dir turns with the frame (SHUTTLE-12)</summary>
     public void AfterTurfMove(DreamObjectMovable movable, int fromZ, int toZ) { }
     /// <summary>Two places on different levels in one world (a flying ship's level and its host, or two such ships)

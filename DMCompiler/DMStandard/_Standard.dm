@@ -176,7 +176,8 @@ proc/winset(player, control_id, params)
 	if (!NewLoc || NewLoc == Ref.loc)
 		return 0
 
-	return Ref.Move(NewLoc, Dir) ? 1 : 0
+	// A held key latched across a ship's hull edge steps in another dir: Move() gets that one (the facing)
+	return Ref.Move(NewLoc, od_step_dir(Ref, Dir)) ? 1 : 0
 
 /proc/step_away(atom/movable/Ref as /atom/movable, /atom/Trg, Max, Speed=0) as num
 	// Max left out is world.view + 1. The move dir is the dir of the step taken.
