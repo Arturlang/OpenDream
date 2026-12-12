@@ -99,7 +99,15 @@ class Driver:
         self.n += 1
         tmp = self.cmd.with_suffix(".tmp")
         tmp.write_text(f"{self.n} " + " ".join(map(str, args)) + "\n", "utf-8")
-        tmp.replace(self.cmd)
+        # The server may be reading the file this moment (Windows refuses the replace then)
+        for attempt in range(50):
+            try:
+                tmp.replace(self.cmd)
+                break
+            except PermissionError:
+                if attempt == 49:
+                    raise
+                time.sleep(0.02)
         return str(self.n)
 
     def down(self, d):
