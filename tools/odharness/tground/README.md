@@ -4,8 +4,12 @@ TG-41 (2026-12-10): for a week /tg/ master's master controller failed at each ro
 sync error ... Ticker, null", "RunQueue failed" every 2 s). No harness check started /tg/ with a player who readies
 up, so nothing saw it. This check does that.
 
-    python -I tground.py [--game DIR] [--max-dilation PCT] [--timeout SECS] [--keep]
+    python -I tground.py [--game DIR] [--max-dilation PCT] [--timeout SECS] [--keep] [--extra a.dm,b.dm] [--no-cbt]
     python -I ../gate.py --checks tground          # the same as a gate check (opt-in: not in the default set, not in --all)
+
+`--extra`: more probe files of this folder go into the world (odp_preview_probe.dm: TG-52, the map's consoles and
+their overlay states that are not in their icon, lines "ODPREV ..." in the server log). `--no-cbt`: compile with no
+CBT, as play.cmd did for /tg/ before TG-52 (map editor icons: consoles drew the "" ERROR state).
 
 Set ODH_SLOT and ODH_BACKGROUND=1 as for every harness command. It takes 5-8 minutes: a tg compile (about 2.5 min;
 only when the fingerprint changed: compiler build, defines or a DM file) and a tg init (2-4 min).

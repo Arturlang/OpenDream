@@ -1133,10 +1133,12 @@ def cmd_parity(a):
 
 def game_defines(game):
     """Defines the game's own build tool gives: TGMC's (and /tg/'s) tools/build defines CBT, and MAP_SWITCH() takes
-    the map editor's value without it (open space was "transparent", not "pure_white": black holes)"""
-    build = game / "tools" / "build" / "build.js"
-    if build.exists() and "'CBT'" in build.read_text("utf-8", "replace"):
-        return ["CBT"]
+    the map editor's value without it (open space was "transparent", not "pure_white": black holes). /tg/'s is
+    build.ts since 2025-06: with no CBT its consoles took map_previews.dmi and drew its "" ERROR state (TG-52)"""
+    for name in ("build.js", "build.ts"):
+        build = game / "tools" / "build" / name
+        if build.exists() and re.search(r"""defines:\s*\[[^\]]*['"]CBT['"]""", build.read_text("utf-8", "replace")):
+            return ["CBT"]
     return []
 
 

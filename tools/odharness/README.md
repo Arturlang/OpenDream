@@ -190,7 +190,7 @@ any Content.Client.zip in bin/Content.Server>.
 
 Each OD server the harness starts gets a guard process (`odh.py logguard`): when the server's log passes
 `ODH_LOG_CAP_MB` (default 1024; 0 turns the guard off) it stops the server and writes a last line in the log.
-`python -I harness_check.py [capcut] [failed_play] [logcap] [slots] [badjson] [oldjson] [zerostate] [gatecrash] [noserver] [blackshot] [lockedshot] [storedzoom] [sceneimports]`
+`python -I harness_check.py [capcut] [failed_play] [logcap] [slots] [badjson] [oldjson] [zerostate] [gatecrash] [noserver] [blackshot] [lockedshot] [storedzoom] [sceneimports] [gamedefines]`
 (ODH_SLOT, about 9 s) checks the harness itself (zerostate, gatecrash, noserver: HARNESS-9, see the docstring);
 capcut (about 13 s): client.py with a 5 s cap and a case hung in a child is cut with exit 124 and the cap report, the
 child is dead; a cap of 45 with no force is refused; a parent's deadline holds. A failed
