@@ -254,6 +254,9 @@ public sealed class OpenDreamMenu {
     /// rule shown, disabled</summary>
     public const string SightRaysId = "opendream_sightrays";
 
+    /// <summary>Zero-g pixel movement: this player's pick (saved, off by default) when the game offers it</summary>
+    public const string ZeroGWalkId = "opendream_zerogwalk";
+
     private void Register() {
         AddSubmenu(TopId, "OpenDream", string.Empty);
         AddCommand("opendream_bugreport", BugReporter.MenuText, ".bugreport");
@@ -274,6 +277,15 @@ public sealed class OpenDreamMenu {
         _cfg.OnValueChanged(OpenDreamCVars.SightRays, _ => SyncMarks());
         _cfg.OnValueChanged(OpenDreamCVars.SightPictureChoice, _ => SyncMarks());
         _cfg.OnValueChanged(OpenDreamCVars.SightPicture, _ => SyncMarks());
+        // Zero-g pixel movement: a pick only in games that offer it (od_zerog_walk_choice), else shown off, disabled
+        AddToggle(ZeroGWalkId, "Zero-g pixel movement",
+            () => _cfg.GetCVar(OpenDreamCVars.ZeroGWalkChoice) && _cfg.GetCVar(OpenDreamCVars.ZeroGWalk), on => {
+                if (_cfg.GetCVar(OpenDreamCVars.ZeroGWalkChoice))
+                    _cfg.SetCVar(OpenDreamCVars.ZeroGWalk, on);
+                SyncMarks();
+            });
+        _cfg.OnValueChanged(OpenDreamCVars.ZeroGWalkChoice, _ => SyncMarks());
+        _cfg.OnValueChanged(OpenDreamCVars.ZeroGWalk, _ => SyncMarks());
         // How this client draws the engine's static light (saved). Only the engine's light has the SS14 look: with
         // engine lighting off the entries show tg's (what is drawn), and picking SS14 turns engine lighting on.
         // Disabled while the server gives no engine light.
@@ -508,8 +520,8 @@ public sealed class OpenDreamMenu {
                     }
                 }
 
-                if (entry.Id == SightRaysId) {
-                    var fixedRule = !_cfg.GetCVar(OpenDreamCVars.SightPictureChoice);
+                if (entry.Id == SightRaysId || entry.Id == ZeroGWalkId) {
+                    var fixedRule = !_cfg.GetCVar(entry.Id == SightRaysId ? OpenDreamCVars.SightPictureChoice : OpenDreamCVars.ZeroGWalkChoice);
                     if (element.MenuElementDescriptor.IsDisabled.Value != fixedRule) {
                         element.MenuElementDescriptor.IsDisabled = new DMFPropertyBool(fixedRule);
                         changed.Add(menu);

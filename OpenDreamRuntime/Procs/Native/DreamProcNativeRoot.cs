@@ -3227,6 +3227,38 @@ internal static class DreamProcNativeRoot {
         return new DreamValue(before ? 1 : 0);
     }
 
+    /// <summary>Each player may pick zero-g pixel movement (On), or no one may (0, the default). Returns the setting
+    /// before.</summary>
+    [DreamProc("od_zerog_walk_choice")]
+    [DreamProcParameter("On", Type = DreamValueTypeFlag.Float, DefaultValue = 1)]
+    public static DreamValue NativeProc_od_zerog_walk_choice(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        var cfg = IoCManager.Resolve<Robust.Shared.Configuration.IConfigurationManager>();
+        var before = cfg.GetCVar(OpenDreamShared.OpenDreamCVars.ZeroGWalkChoice);
+        cfg.SetCVar(OpenDreamShared.OpenDreamCVars.ZeroGWalkChoice, bundle.GetArgument(0, "On").IsTruthy());
+        return new DreamValue(before ? 1 : 0);
+    }
+
+    /// <summary>1 if this client (or mob's client) picked zero-g pixel movement and the game lets players pick</summary>
+    [DreamProc("od_zerog_walk")]
+    [DreamProcParameter("Player", Type = DreamValueTypeFlag.DreamObject)]
+    public static DreamValue NativeProc_od_zerog_walk(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        var cfg = IoCManager.Resolve<Robust.Shared.Configuration.IConfigurationManager>();
+        if (!cfg.GetCVar(OpenDreamShared.OpenDreamCVars.ZeroGWalkChoice))
+            return new DreamValue(0);
+
+        var player = bundle.GetArgument(0, "Player");
+        DreamConnection? connection = null;
+        if (player.TryGetValueAsDreamObject<DreamObjectMob>(out var mob))
+            connection = mob.Connection;
+        else if (player.TryGetValueAsDreamObject<DreamObjectClient>(out var client))
+            connection = client.Connection;
+        if (connection?.Session is not { } session)
+            return new DreamValue(0);
+
+        var netCfg = IoCManager.Resolve<Robust.Shared.Configuration.INetConfigurationManager>();
+        return new DreamValue(netCfg.GetClientCVar(session.Channel, OpenDreamShared.OpenDreamCVars.ZeroGWalk) ? 1 : 0);
+    }
+
     /// <summary>PERF-11: an icon file a client with engine lighting on does not draw (the game's own light objects)</summary>
     [DreamProc("od_light_hide")]
     [DreamProcParameter("Icon", Type = DreamValueTypeFlag.DreamResource)]

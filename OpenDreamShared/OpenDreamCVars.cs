@@ -233,6 +233,17 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.sight_picture", false, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
+    /// The game lets each player pick "Zero-g pixel movement" (menu OpenDream; od_zerog_walk_choice()). Off: the entry
+    /// is disabled and od_zerog_walk() is 0 for every player.
+    /// </summary>
+    public static readonly CVarDef<bool> ZeroGWalkChoice =
+        CVarDef.Create("opendream.zerog_walk_choice", false, CVar.SERVER | CVar.REPLICATED);
+
+    /// <summary>This player's pick of zero-g pixel movement (saved; the server reads it with od_zerog_walk())</summary>
+    public static readonly CVarDef<bool> ZeroGWalk =
+        CVarDef.Create("opendream.zerog_walk", false, CVar.CLIENT | CVar.ARCHIVE | CVar.REPLICATED);
+
+    /// <summary>
     /// PERF-11 C: how this client draws the engine's static light (menu OpenDream > Light look): 0 tg's look (corner
     /// sums, tg's lighting objects' gradients; the default), 1 the SS14 look (each light per pixel, soft shadows of every
     /// grid's walls). The same sources either way; the server's light level is the same.

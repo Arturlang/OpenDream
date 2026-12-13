@@ -274,6 +274,12 @@ proc/od_sight_rays(On = 1)
 // whose pick differs sees a picture that does not match the game's sight checks. 0: every picture follows the server's
 // rule (the default). Returns the setting before. Also server config opendream.sight_picture_choice.
 proc/od_sight_picture_choice(On = 1)
+// od_zerog_walk_choice(On = 1): each player may pick "Zero-g pixel movement" (menu OpenDream, saved per player, off by
+// default). 0: the entry is disabled (the default). Returns the setting before. Also server config
+// opendream.zerog_walk_choice. od_zerog_walk(Player): 1 if that client (or mob's client) picked it, else 0 (also 0
+// with no client or when players may not pick). The game decides what the pick does.
+proc/od_zerog_walk_choice(On = 1)
+proc/od_zerog_walk(Player)
 // Multi-z (tg's multiz light): od_light_zlink(Z, Down = 1): level Z has level Z - 1 below it. od_light_zopen(Turf,
 // Open = 1): Turf is open to the level below (tg's transparent turf). A source's light goes down through open turfs onto
 // the clear turfs under them, and up onto open clear turfs above, with the levels between counted in the falloff

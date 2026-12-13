@@ -8522,7 +8522,7 @@ def run_odmenu(case, golden):
         start()
         shown, menus = bar()
         od = menus.get("OpenDream", [])
-        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Engine lighting", "(off) SS14 vision", "Light look>",
+        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Engine lighting", "(off) SS14 vision", "(off) Zero-g pixel movement", "Light look>",
                 "Shuttle camera>", "Performance display>", "Volume>", "Bug reports>", "Debug>"]
         if not shown or list(menus) != ["File", "OpenDream"] or \
                 [e.replace(" ☑", "") for e in od if not e.startswith("  ")] != want:
@@ -8606,6 +8606,47 @@ def run_odmenu(case, golden):
             fails.append(f"{case}: a player's pick changed the server's rule: {p.get_cvar('opendream.sight_rays')!r}")
         verb("sightchoice", "sightchoice 0", 0)
         wait_for(lambda: rays_entry() == ["(off) SS14 vision"], f"picks taken back: entry {rays_entry()}, want the server's")
+
+        # PHYS-2: Zero-g pixel movement, off by default and disabled until the game offers it (od_zerog_walk_choice);
+        # the server reads each player's pick (od_zerog_walk); a game's winset sets it for the session
+        def zg_entry():
+            return [e for e in bar()[1].get("OpenDream", []) if "Zero-g pixel movement" in e]
+
+        def zg_pick(want):
+            events.unlink(missing_ok=True)
+            p.command("zgpick")
+            return wait_for(lambda: events.exists() and f"zgpick {want} mob {want}" in events.read_text("utf-8", "replace"),
+                            f"server reads the zero-g pick as {events.read_text('utf-8', 'replace').strip() if events.exists() else '?'}, want {want}")
+
+        if zg_entry() != ["(off) Zero-g pixel movement"]:
+            fails.append(f"{case}: Zero-g pixel movement at start {zg_entry()}, want unchecked and off")
+        if p.get_cvar("opendream.zerog_walk") not in ("false", "False", False):
+            fails.append(f"{case}: zerog_walk at start {p.get_cvar('opendream.zerog_walk')!r}, want false")
+        p.send("menupress", "opendream_zerogwalk")
+        time.sleep(0.3)
+        if zg_entry() != ["(off) Zero-g pixel movement"] or p.get_cvar("opendream.zerog_walk") not in ("false", "False", False):
+            fails.append(f"{case}: a press with no choice from the game changed it: {zg_entry()}")
+        verb("zgchoice", "zgchoice 1", 1)
+        wait_for(lambda: zg_entry() == ["Zero-g pixel movement"], f"zero-g offered: entry {zg_entry()}, want unchecked and on")
+        zg_pick(0)
+        p.send("menupress", "opendream_zerogwalk")
+        if wait_for(lambda: zg_entry() == ["Zero-g pixel movement ☑"], f"zero-g not checked by a press: {zg_entry()}"):
+            zg_pick(1)
+        p.send("menupress", "opendream_zerogwalk")
+        wait_for(lambda: zg_entry() == ["Zero-g pixel movement"], f"zero-g not cleared by a press: {zg_entry()}")
+        zg_pick(0)
+        verb("zgset", "zgset 1", 1)
+        if wait_for(lambda: zg_entry() == ["Zero-g pixel movement ☑"], f"the game's winset did not check zero-g: {zg_entry()}"):
+            zg_pick(1)
+        verb("zgset", "zgset 0", 0)
+        wait_for(lambda: zg_entry() == ["Zero-g pixel movement"], f"the game's winset did not clear zero-g: {zg_entry()}")
+        # On for the restart below (the user's pick is saved); offer taken back: off and disabled, the server reads 0
+        p.send("menupress", "opendream_zerogwalk")
+        wait_for(lambda: zg_entry() == ["Zero-g pixel movement ☑"], f"zero-g not checked again: {zg_entry()}")
+        verb("zgchoice", "zgchoice 0", 0)
+        wait_for(lambda: zg_entry() == ["(off) Zero-g pixel movement"], f"zero-g offer taken back: entry {zg_entry()}")
+        zg_pick(0)
+
         # On for the restart below: the pick is saved
         p.send("menupress", "opendream_enginelight")
         wait_for(lambda: light_entry() == ["Engine lighting ☑"], "Engine lighting not checked again")
@@ -8682,6 +8723,9 @@ def run_odmenu(case, golden):
             fails.append(f"{case}: the test config file {config.name} does not keep Engine lighting on")
         if p.get_cvar("opendream.engine_lighting") not in ("true", "True", True):
             fails.append(f"{case}: Engine lighting after a restart: {p.get_cvar('opendream.engine_lighting')!r}, want on")
+        if "zerog_walk = true" not in (config.read_text("utf-8") if config.exists() else "") or \
+                p.get_cvar("opendream.zerog_walk") not in ("true", "True", True):
+            fails.append(f"{case}: Zero-g pixel movement not kept after a restart: {p.get_cvar('opendream.zerog_walk')!r}")
 
         # MISC-48 follow-up: no bar, so the title bar menu (BYOND: the window icon) has an OpenDream submenu with the
         # same elements: submenus, check marks as the cvars, handlers, the game's winset
