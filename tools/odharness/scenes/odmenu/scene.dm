@@ -100,3 +100,20 @@
 	set hidden = TRUE
 	od_sight_picture_choice(on)
 	note("sightchoice [on]")
+
+// The game offers zero-g pixel movement (od_zerog_walk_choice): the entry is then a real pick
+/client/verb/zgchoice(on as num)
+	set hidden = TRUE
+	od_zerog_walk_choice(on)
+	note("zgchoice [on]")
+
+// The game sets the entry for this session (as test probes do)
+/client/verb/zgset(on as num)
+	set hidden = TRUE
+	winset(src, "opendream_zerogwalk", "is-checked=[on ? "true" : "false"]")
+	note("zgset [on]")
+
+// The server's view of this player's pick
+/client/verb/zgpick()
+	set hidden = TRUE
+	note("zgpick [od_zerog_walk(src)] mob [od_zerog_walk(mob)]")
