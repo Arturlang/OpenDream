@@ -99,11 +99,13 @@ def main(a):
     OUT.mkdir(parents=True, exist_ok=True)
     global WORK
     WORK = OUT / f"world_{game.name}"  # one per copy: its junctions point into that copy
-    make_work(game)
+    # --extra a.dm,b.dm: more probe files of this folder in the world (a check of one issue)
+    make_work(game, extra=tuple(x for x in opt(a, "--extra", "").split(",") if x))
     rev = git_rev(game)
 
     # --define NAME (again for more): more compile defines, e.g. OPENDREAM_ENGINE_LIGHTING
-    defines = ["CBT"] + [a[i + 1] for i, x in enumerate(a) if x == "--define"]
+    # --no-cbt: built as a play with no CBT was (TG-52: map editor icons, ERROR states on consoles)
+    defines = ([] if "--no-cbt" in a else ["CBT"]) + [a[i + 1] for i, x in enumerate(a) if x == "--define"]
     fresh, why, record = odh.od_fresh(WORK / DME, defines)
     if not fresh:
         print(f"compiling {DME} ({why})...", flush=True)

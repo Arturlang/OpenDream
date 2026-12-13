@@ -18,7 +18,8 @@
                bug report note
   smokegame    smoke world junctions follow --game: one left from another game is made again
   stalecheck   a compiled json is stale only when its inputs changed by content; gate.build builds DMCompiler only
-               for its own sources and does not touch the dll (PERF-13)"""
+               for its own sources and does not touch the dll (PERF-13)
+  gamedefines  play gives CBT to a game whose build.js or build.ts defines it (TG-52: /tg/ consoles drew ERROR)"""
 import json, os, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -485,6 +486,29 @@ def case_blackshot():
         odh.cmd_stop(["scene"])
 
 
+def case_gamedefines():
+    """TG-52: play gives CBT to a game whose own build defines it: TGMC's build.js and /tg/'s build.ts (since
+    2025-06). /tg/ built with no CBT takes the map editor's icons (MAP_SWITCH): consoles drew map_previews.dmi
+    and its "" ERROR state, and the round wrote that into icons/obj/fluff/map_previews.dmi."""
+    errs = []
+    tmp = Path(tempfile.mkdtemp(prefix="odh_defs_"))
+    try:
+        for name, text, want in (("build.js", "defines: ['CBT'],", ["CBT"]),
+                                 ("build.ts", "      defines: ['CBT', ...get(DefineParameter)],", ["CBT"]),
+                                 ("build.ts", "defines: [],", [])):
+            game = tmp / name.replace(".", "_") / str(len(want))
+            (game / "tools" / "build").mkdir(parents=True)
+            (game / "tools" / "build" / name).write_text(text, "utf-8")
+            got = odh.game_defines(game)
+            if got != want:
+                errs.append(f"{name} '{text.strip()}': {got}, want {want}")
+        if odh.game_defines(tmp) != []:
+            errs.append("no build tool: defines given")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return "; ".join(errs)
+
+
 def case_storedzoom():
     """HARNESS-11: no CEF cache folder keeps a page zoom per host (read only). A client stopped while a page was
     zoomed leaves one; the next client in that folder then has its first page zoomed."""
@@ -846,7 +870,7 @@ def case_capcut():
 CASES = {"capcut": case_capcut, "userconfig": case_userconfig, "resetclient": case_resetclient, "failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots, "badjson": case_badjson,
          "oldjson": case_oldjson, "zerostate": case_zerostate, "gatecrash": case_gatecrash, "gateknown": case_gateknown,
          "noserver": case_noserver, "blackshot": case_blackshot, "lockedshot": case_lockedshot, "smokegame": case_smokegame, "storedzoom": case_storedzoom,
-         "sceneimports": case_sceneimports, "stalecheck": case_stalecheck}
+         "sceneimports": case_sceneimports, "stalecheck": case_stalecheck, "gamedefines": case_gamedefines}
 NEED_SCENE = {"failed_play", "logcap", "oldjson"}
 
 if __name__ == "__main__":
