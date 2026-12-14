@@ -210,3 +210,16 @@ var/obj/torch/torch
 		carrier = new(locate(21, 20, ship.ship_z))
 		torch = new(carrier)
 	od_set_light(torch, on ? 5 : 0, on ? 1 : 0, "#FFFFFF", 1, 360, NORTH, 0, 0, null, carrier, 1, 0, 0, 1)
+
+// One step in dir with glide_size gs (px a tick); frames drawn at 60 a second
+/mob/verb/stepglide(dir as num, gs as num)
+	client.fps = 60
+	glide_size = gs
+	step(src, dir)
+
+// The viewer to host x, y at once (no glide)
+/mob/verb/goto_xy(x as num, y as num)
+	var/old = animate_movement
+	animate_movement = NO_STEPS
+	loc = locate(x, y, 1)
+	animate_movement = old

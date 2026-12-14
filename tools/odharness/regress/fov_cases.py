@@ -1,0 +1,222 @@
+"""Client case fovglide (MISC-59): the SS14 vision picture, scenes/lightship verb column (host wall column at x 12,
+y 24 to 36, open gap at 12,29; viewer at 14,30). No lamps: the light plane is clear, so the frame is the grey floor
+where a tile is drawn, black where it is not, and darker where the vision shading covers it.
+
+- off: SS14 vision off, the frame equals regress/golden/fovglide_off.png (BYOND's tile rule, recorded on 78464dc3
+  before the change; FOVGLIDE_RECORD=1 records it again).
+- tiles: SS14 vision on, still, eye at 14,30, 13,30 (beside the column) and 16,32 (the gap at a slant). West of the
+  column only the wedge past the gap is seen. A tile part of which the shading lights (lines from the eye or its 3 x 3
+  sample square, as the shader) shows that part (before: the whole tile black when its centre and 4 points at +-0.3
+  were not reached from the eye tile's centre); a tile no such line reaches stays black.
+- glide: one step south, glide 2 px a tick (0.8 s): in each frame the upper edge of the wedge past the gap gives the
+  eye's y the shading was cast from (the edge goes through the gap's corner 12.5,29.5). Over the frames of the step
+  it takes several places between 29 and 30 (before: one, the new tile, for the whole step). No frame without the
+  wedge.
+"""
+import os
+import time
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+OUT = Path(__file__).resolve().parent.parent / "out" / "fovglide"
+GOLDEN = Path(__file__).resolve().parent / "golden" / "fovglide_off.png"
+EYE = (14, 30)
+WALLS = {(12, y) for y in range(24, 37) if y != 29}
+VIEW = 11
+LIT = 100           # of 255: a pixel counts as lit
+SUB = 8             # sample points a tile side for the reached share
+GLIDE_MIN_PLACES = 3
+
+
+def blocked(ax, ay, bx, by, own):
+    """The segment a -> b passes through the inside of a wall square (not the end's own tile)"""
+    for wx, wy in WALLS:
+        if (wx, wy) == own:
+            continue
+        lox, hix, loy, hiy = wx - 0.5, wx + 0.5, wy - 0.5, wy + 0.5
+        t0, t1 = 0.0, 1.0
+        ok = True
+        for d, p, lo, hi in ((bx - ax, ax, lox, hix), (by - ay, ay, loy, hiy)):
+            if abs(d) < 1e-12:
+                if p <= lo or p >= hi:
+                    ok = False
+                    break
+                continue
+            ta, tb = (lo - p) / d, (hi - p) / d
+            t0, t1 = max(t0, min(ta, tb)), min(t1, max(ta, tb))
+        if ok and t1 - t0 > 1e-6:
+            return True
+    return False
+
+
+def reached_share(x, y, eyes, eye_tile):
+    """Share of SUB x SUB points of tile (x, y) a line from one of the eye points reaches"""
+    n = 0
+    for i in range(SUB):
+        for j in range(SUB):
+            qx, qy = x - 0.5 + (i + 0.5) / SUB, y - 0.5 + (j + 0.5) / SUB
+            if (x, y) == eye_tile or any(not blocked(ex, ey, qx, qy, (x, y)) for ex, ey in eyes):
+                n += 1
+    return n / (SUB * SUB)
+
+
+def tile_box(img, x, y, eye=EYE, inset=2):
+    h, w = img.shape[:2]
+    t = min(w, h) / VIEW
+    x0 = w / 2 + (x - eye[0] - 0.5) * t
+    y0 = h / 2 - (y - eye[1] + 0.5) * t
+    return img[int(y0 + inset):int(y0 + t - inset), int(x0 + inset):int(x0 + t - inset)]
+
+
+def lit_share(img, x, y):
+    box = tile_box(img, x, y).max(axis=2)
+    return float((box > LIT).mean()), float(box.mean())
+
+
+def settled(p, timeout=6.0):
+    dump_dir = p.dir / "framedump"
+    last, deadline = None, time.time() + timeout
+    while time.time() < deadline:
+        for f in dump_dir.glob("*.png"):
+            f.unlink()
+        p.framedump(1, 1)
+        frames = sorted(dump_dir.glob("*.png"))
+        if frames:
+            img = np.asarray(Image.open(frames[-1]).convert("RGB")).astype(np.int16)
+            if last is not None and last.shape == img.shape and np.array_equal(last, img):
+                return img
+            last = img
+        time.sleep(0.2)
+    return last
+
+
+def upper_edge_eye_y(img):
+    """The eye y implied by the wedge's upper edge between host x 9 and 11, the frame's own scroll left out: the
+    slope of the edge through corner 12.5,29.5 is (eye y - 29.5) / (14 - 12.5). None when no wedge."""
+    h, w = img.shape[:2]
+    t = min(w, h) / VIEW
+    g = img.max(axis=2)
+    tops = []
+    for x in (9.0, 11.0):
+        col = int(round(w / 2 + (x - EYE[0]) * t))
+        rows = np.nonzero(g[:, col] > LIT)[0]
+        if not len(rows):
+            return None
+        tops.append(rows[0])
+    slope = (tops[0] - tops[1]) / (2 * t)
+    return 29.5 + 1.5 * slope
+
+
+def run_fovglide(case, golden, odh, Probe, ProbeError):
+    OUT.mkdir(parents=True, exist_ok=True)
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "lightship", 420, 440, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails, lines = [], []
+
+    def note(line):
+        lines.append(line)
+        print(f"  {case}: {line}")
+
+    try:
+        p.wait_ready()
+        p.command("lamps 0 0 0")
+        p.command("column 1")
+        p.command("rays 0")
+        time.sleep(0.3)
+        off = settled(p)
+        if off is None:
+            fails.append(f"{case}: off: no frame")
+        else:
+            Image.fromarray(off.astype(np.uint8)).save(OUT / "off.png")
+            if os.environ.get("FOVGLIDE_RECORD") or not GOLDEN.exists():
+                Image.fromarray(off.astype(np.uint8)).save(GOLDEN)
+                note(f"off: golden recorded {GOLDEN.name}")
+            else:
+                ref = np.asarray(Image.open(GOLDEN).convert("RGB")).astype(np.int16)
+                diff = int((np.abs(ref - off).max(axis=2) > 0).sum()) if ref.shape == off.shape else -1
+                note(f"off: pixels differing from the golden {diff}")
+                if diff != 0:
+                    fails.append(f"{case}: SS14 vision off: {diff} px differ from the old picture")
+
+        p.command("rays 1")
+        parts = hidden = 0
+        # (13, 30): beside the column, the wedge comes only from the shader's eye square; (16, 32): the gap at a
+        # slant, a thin wedge over parts of tiles
+        for eye in ((14, 30), (13, 30), (16, 32)):
+            p.command(f"goto_xy {eye[0]} {eye[1]}")
+            time.sleep(0.3)
+            on = settled(p)
+            if on is None:
+                fails.append(f"{case}: tiles {eye}: no frame")
+                continue
+            Image.fromarray(on.astype(np.uint8)).save(OUT / f"rays_still_{eye[0]}_{eye[1]}.png")
+            eyes = [(eye[0] + dx, eye[1] + dy) for dx in (-0.3, 0, 0.3) for dy in (-0.3, 0, 0.3)]
+            for x in range(eye[0] - 5, 12):
+                for y in range(eye[1] - 5, eye[1] + 6):
+                    if (x, y) in WALLS:
+                        continue
+                    share = reached_share(x, y, [eye], eye)
+                    soft = reached_share(x, y, eyes, eye)
+                    box = tile_box(on, x, y, eye).max(axis=2)
+                    got, mean, top = float((box > LIT).mean()), float(box.mean()), int(box.max())
+                    if soft == 0:
+                        hidden += 1
+                        if mean > 2:
+                            fails.append(f"{case}: eye {eye}: tile {x},{y} no line reaches is not dark: mean {mean:.1f}")
+                    elif share < 0.02:
+                        # Only the soft edge reaches it (lines from the eye's sample square, as the shader's)
+                        if soft >= 0.05:
+                            parts += 1
+                            note(f"eye {eye}: tile {x},{y} soft edge only {soft:.2f}, brightest {top}")
+                            if top < 15:
+                                fails.append(f"{case}: eye {eye}: tile {x},{y} in the soft edge ({soft:.0%}) is all "
+                                             f"black, brightest {top} (the whole tile hidden)")
+                    elif share < 1:
+                        parts += 1
+                        note(f"eye {eye}: tile {x},{y} reached {share:.2f}, lit {got:.2f}, brightest {top}")
+                        if top < 15 or (share >= 0.15 and got < 0.5 * share):
+                            fails.append(f"{case}: eye {eye}: tile {x},{y} is {share:.0%} reached but {got:.0%} lit, "
+                                         f"brightest {top} (the whole tile hidden)")
+                        if got > share + 0.35:
+                            fails.append(f"{case}: eye {eye}: tile {x},{y} is {share:.0%} reached but {got:.0%} lit (no shading)")
+        note(f"tiles: {parts} partly reached tiles checked, {hidden} unreached tiles dark")
+        if not parts or not hidden:
+            fails.append(f"{case}: tiles: the check found {parts} partly reached and {hidden} unreached tiles")
+
+        p.command("goto_xy 14 30")
+        time.sleep(0.2)
+        settled(p)
+        dump_dir = p.dir / "framedump"
+        for f in dump_dir.glob("*.png"):
+            f.unlink()
+        # South: the gap stays open to the eye all the step (north closes the wedge at 14,31)
+        p.framedump(70, 70, "stepglide 2 2")
+        files = sorted(dump_dir.glob("*.png"), key=lambda f: int(f.stem.split("_")[0]))
+        ys, empty = [], 0
+        for f in files:
+            img = np.asarray(Image.open(f).convert("RGB")).astype(np.int16)
+            y = upper_edge_eye_y(img)
+            if y is None:
+                empty += 1
+            else:
+                ys.append(y)
+        if files:
+            for f in (files[0], files[len(files) // 2], files[-1]):
+                (OUT / f"glide_{f.name}").write_bytes(f.read_bytes())
+        inner = sorted({round(y, 1) for y in ys if 29.25 < y < 29.85})
+        note(f"glide: {len(files)} frames kept, {empty} without the wedge; eye y from the edge "
+             f"{[round(y, 2) for y in ys[:: max(1, len(ys) // 12)]]}; places between tiles {len(inner)}")
+        if empty:
+            fails.append(f"{case}: glide: {empty} frames without the wedge past the gap")
+        if len(inner) < GLIDE_MIN_PLACES:
+            fails.append(f"{case}: glide: the shadow edge took {len(inner)} places between the tiles in one step, "
+                         f"want {GLIDE_MIN_PLACES} or more (cast from the eye's tile, not the drawn eye)")
+        p.command("goto_xy 14 30")
+        p.command("rays 0")
+        p.command("column 0")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    (OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
+    return fails

@@ -1,9 +1,10 @@
 // PERF-11 B, the SS14 vision mode's shading: black over the parts of the view that lines from the eye do not reach,
 // past the walls of every grid, each in its own frame (engine_walls.swsl); soft over a part of a tile. Shading only:
-// which tiles are drawn is the shared rule's (RaySight). A wall is seen through its open sides (seenThroughSides).
+// the tiles drawn are those some part of which is reached (RaySight.PartSeen). A wall is seen through its open sides
+// (seenThroughSides).
 light_mode unshaded;
 
-uniform highp vec2 eye; // the eye's tile centre, view tiles
+uniform highp vec2 eye; // the eye as drawn now, view tiles
 uniform highp vec4 area; // the quad: first corner and size, view tiles
 #include "/Shaders/engine_walls.swsl"
 
