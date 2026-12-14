@@ -1004,7 +1004,8 @@ internal static partial class TestProbeHook {
                             ["frames"] = DreamViewOverlay.CoverFrames, ["last_culled"] = DreamViewOverlay.CoverLastCulled,
                             ["last_candidates"] = DreamViewOverlay.CoverLastCandidates,
                             ["ticks"] = DreamViewOverlay.CoverTicks, ["calls"] = DreamViewOverlay.CoverCalls,
-                            ["frames_rendered"] = DreamViewOverlay.FramesRendered, ["why"] = coverWhy
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered, ["why"] = coverWhy,
+                            ["culled_planes"] = DreamViewOverlay.PerfCulledPlanes
                         });
                         break;
                     }

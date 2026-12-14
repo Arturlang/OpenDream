@@ -67,12 +67,16 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     }
 
     /// <summary>
-    /// No sprite and no relay draws on the plane, and its master makes nothing from a clear image: no filter, no colour
-    /// matrix (an offset can fill it), and a blend that leaves the map as it is under a clear image.
+    /// No sprite and no relay draws on the plane (or each is left out as hidden), and its master makes nothing from a
+    /// clear image: no filter, no colour matrix (an offset can fill it), and a blend that leaves the map as it is under
+    /// a clear image.
     /// </summary>
     private bool EmptyWithNoEffect() {
-        if (Sprites.Count > 0)
-            return false;
+        foreach (var sprite in Sprites) {
+            if (!sprite.Culled)
+                return false;
+        }
+
         if (Master == null)
             return true;
         return Master.MainIcon?.Appearance?.Filters.Length is null or 0 &&
@@ -179,6 +183,13 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         // TGMC: 32 of 66 planes are empty. Each cost a clear and a draw of the plane, the master's copy and the composite.
         if (EmptyWithNoEffect()) {
             SkippedEmpty = true;
+            // Hidden sprites: the mouse map still reads their textures
+            if (Sprites.Count > 0) {
+                DreamViewOverlay.PerfCulledPlanes++;
+                foreach (var sprite in Sprites)
+                    overlay.SkipCulled(handle, sprite);
+            }
+
             // A reader of the master's render_target gets a clear image
             if (_temporaryRenderTarget != null) {
                 Passes[0]++;
