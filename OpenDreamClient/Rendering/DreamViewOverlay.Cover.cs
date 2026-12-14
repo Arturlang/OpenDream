@@ -527,6 +527,11 @@ internal sealed partial class DreamViewOverlay {
         var master = plane.Master;
         if (master == null || !plane.Enabled)
             return false;
+        // The engine's light draws itself, and its bloom blurs the whole plane: no known spread
+        foreach (var sprite in plane.Sprites) {
+            if (sprite.EngineLight)
+                return Why("engine light on the way");
+        }
 
         float spread = 0;
         if (!master.NoFilters && master.MainIcon?.Appearance is { Filters.Length: > 0 } appearance) {
