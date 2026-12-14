@@ -147,6 +147,14 @@ internal sealed partial class DreamViewOverlay {
             _keptTurfs.Clear();
         }
 
+        // Kept lists hold the ring or not: made again when it is turned
+        var ring = _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.MultizRing);
+        if (ring != _multizRing) {
+            _multizRing = ring;
+            _keptSprites.Clear();
+            _keptTurfs.Clear();
+        }
+
         var screen = _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.ScreenCache);
         if (screen != _screenCacheOn) {
             _screenCacheOn = screen;
@@ -458,6 +466,7 @@ internal sealed partial class DreamViewOverlay {
     private readonly Dictionary<EntityUid, KeptSprites> _keptScreen = new();
     private readonly List<EntityUid> _keptScreenOld = new();
     private bool _screenCacheOn;
+    private bool _multizRing = true;
 
     /// <summary>Since start: screen object lists used again, made again, kept (test probe)</summary>
     public static long ScreenCacheHits, ScreenCacheMisses, ScreenCacheStores;

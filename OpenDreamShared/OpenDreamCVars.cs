@@ -88,6 +88,25 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.kept_sort_verify", false, CVar.CLIENTONLY);
 
     /// <summary>
+    /// Client: draw the turfs a movable shows in its vis_contents (/tg/'s z_holders: the level below under the solid
+    /// neighbours of a hole, seen at the hole's rim when the lower level is scaled). Off changes the picture at the rim
+    /// of multi-z holes; for measurement and the user's choice.
+    /// </summary>
+    public static readonly CVarDef<bool> MultizRing =
+        CVarDef.Create("opendream.multiz_ring", true, CVar.CLIENTONLY);
+
+    /// <summary>
+    /// Client: a plane keeps its image from the last drawn frame when the sprites and master on it, the view and the
+    /// images it reads are the same (its content pass and copies are not done). Off: each plane drawn each drawn frame.
+    /// </summary>
+    public static readonly CVarDef<bool> PlaneHold =
+        CVarDef.Create("opendream.plane_hold", true, CVar.CLIENTONLY);
+
+    /// <summary>Client, tests: each frame is drawn with held planes and again in full, and the two compared (slow)</summary>
+    public static readonly CVarDef<bool> PlaneHoldVerify =
+        CVarDef.Create("opendream.plane_hold_verify", false, CVar.CLIENTONLY);
+
+    /// <summary>
     /// Client: each screen object's sprite list is kept from frame to frame while its icon tree, its place on the
     /// screen, see_invisible, map format and client colour are the same (as <see cref="TurfCache"/>). Off: made again.
     /// </summary>

@@ -54,6 +54,8 @@ internal sealed partial class DreamViewOverlay {
         public int Sources;
         /// <summary>The filters, when the look is not compared (an animated look is new each frame)</summary>
         public DreamFilter[]? Filters;
+        /// <summary>The plane whose image the sprite is drawn into (a group member: its group's), or int.MinValue</summary>
+        public int DrawPlane;
 
         internal static bool SameFilters(DreamFilter[]? a, DreamFilter[]? b) {
             if (ReferenceEquals(a, b))
@@ -142,6 +144,7 @@ internal sealed partial class DreamViewOverlay {
         if (!NothingMovesByItself()) {
             _drawnView = null;
             _lastFullDraw = _gameTiming.RealTime;
+            NoPlaneKeys();
             return false;
         }
 
@@ -154,18 +157,22 @@ internal sealed partial class DreamViewOverlay {
             HoldKeysSkipped++;
             _drawnView = null;
             _lastFullDraw = _gameTiming.RealTime;
+            NoPlaneKeys();
             return false;
         }
 
         foreach (var sprite in _spriteContainer) {
+            var drawPlane = sprite.IsPlaneMaster || string.IsNullOrEmpty(sprite.RenderTarget) ? sprite.Plane : int.MinValue;
             if (!AddKey(sprite, false))
                 holdable = false;
+            _frameKeys.Items[_frameKeys.Count - 1].DrawPlane = drawPlane;
             if (sprite.KeepTogetherGroup == null)
                 continue;
 
             foreach (var member in sprite.KeepTogetherGroup) {
                 if (!AddKey(member, true))
                     holdable = false;
+                _frameKeys.Items[_frameKeys.Count - 1].DrawPlane = drawPlane;
             }
         }
 
@@ -180,6 +187,10 @@ internal sealed partial class DreamViewOverlay {
         if (HoldMissWanted)
             NoteHoldMiss(holdable, view);
 
+        // The keys of the last drawn frame are those of the plane images now when that frame had keys too
+        _planeKeys = _lastDrawKeyed && _drawnView == view;
+        _lastDrawKeyed = true;
+        _planeKeyIndex = false;
         _drawnView = view;
         (_drawnKeys, _frameKeys) = (_frameKeys, _drawnKeys);
         _lastFullDraw = _gameTiming.RealTime;

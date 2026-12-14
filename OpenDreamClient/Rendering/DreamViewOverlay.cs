@@ -594,6 +594,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _perfSprites = _spriteContainer.Count;
             _perfSprites = _spriteContainer.Count;
 
+            NoPlaneKeys();
             ClearPlanes();
             ProcessSprites(worldHandle, viewportSize, worldAABB);
             DrawPlanes(worldHandle, worldAABB);
@@ -646,6 +647,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             UpdateEngineLight(gridUid, grid, eyeTile, eyeCoords.MapId, lookupBox);
             SplitMark(SplitLight);
         }
+        if (mapControlId == null)
+            PlaneHoldFrameStart();
         _heldThisFrame = CanHoldFrame(viewportSize, drawBox, mapControlId);
         SplitMark(6);
         if (_heldThisFrame) {
@@ -659,10 +662,20 @@ internal sealed partial class DreamViewOverlay : Overlay {
             ProcessSprites(worldHandle, viewportSize, drawBox);
             var culled = mapControlId == null ? MarkCovered(drawBox, viewportSize) : 0;
             SplitMark(8);
-            if (culled > 0 && CoverVerifyOn)
-                DrawPlanesVerified(worldHandle, drawBox);
-            else
-                DrawPlanes(worldHandle, drawBox);
+            _planeHoldViewport = viewportSize;
+            _planeHoldBox = drawBox;
+            PlanesHeldThisFrame = 0;
+            _planeHoldMain = mapControlId == null;
+            try {
+                if (culled > 0 && CoverVerifyOn)
+                    DrawPlanesVerified(worldHandle, drawBox);
+                else if (_planeHoldMain && PlaneHoldVerifyOn)
+                    DrawPlanesHoldVerified(worldHandle, drawBox);
+                else
+                    DrawPlanes(worldHandle, drawBox);
+            } finally {
+                _planeHoldMain = false;
+            }
             UnmarkCovered();
             SplitMark(11);
         }
@@ -1533,6 +1546,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// server's extra view point there (VisTurfViewSystem).
     /// </summary>
     private void ProcessVisTurf(Vector2i tile, int z, Vector2i place, DreamIcon icon, RendererMetaData current, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis, bool keepTogether, bool underlays) {
+        // opendream.multiz_ring off: a turf shown by a movable (tg's z_holder under the solid neighbours of a hole) is
+        // not drawn; a turf shown by a turf (the open turf over it) is
+        if (!_multizRing && current.Uid.IsValid())
+            return;
         if (!_levelSystem.TryGetTurfGrid(tile.X, tile.Y, z, out var gridUid, out var grid))
             return;
 
@@ -2075,6 +2092,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         PlanesMade++;
 
         plane = new(renderTarget);
+        plane.Index = planeIndex;
         planes.Add(planeIndex, plane);
         _sawmill.Verbose($"Created plane {planeIndex}");
         return plane;
@@ -2123,11 +2141,17 @@ internal sealed partial class DreamViewOverlay : Overlay {
                         }
                     }
 
-                    tmpRenderTarget = _renderTargetPool.Rent(size);
+                    // A plane image lasts from frame to frame when planes may be held (main map only)
+                    if (sprite.IsPlaneMaster && sprite.RenderTarget[0] == '*' && ReferenceEquals(planes, Planes)) {
+                        tmpRenderTarget = PlaneTarget(plane, size);
+                    } else {
+                        tmpRenderTarget = _renderTargetPool.Rent(size);
+                        _renderTargetPool.ReturnAtEndOfFrame(tmpRenderTarget);
+                    }
+
                     if (sprite.IsPlaneMaster && MapScale != 1)
                         _mapScaledTextures.Add(tmpRenderTarget.Texture);
                     RenderSourceLookup.Add(sprite.RenderTarget, tmpRenderTarget);
-                    _renderTargetPool.ReturnAtEndOfFrame(tmpRenderTarget);
                 }
 
                 if (sprite.IsPlaneMaster) { //if this is also a plane master

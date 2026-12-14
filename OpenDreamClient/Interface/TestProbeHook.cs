@@ -1009,6 +1009,39 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "emptyfx": {
+                        // emptyfx on|off|get: an empty plane whose filters make nothing from nothing is skipped (PERF-16)
+                        if (parts.Length > 2 && parts[2] != "get")
+                            DreamPlane.EmptyFiltersOn = parts[2] == "on";
+                        Write(resources, root, id, new() {
+                            ["on"] = DreamPlane.EmptyFiltersOn, ["empty_clear"] = DreamPlane.Passes[0],
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered
+                        });
+                        break;
+                    }
+                    case "planehold": {
+                        // planehold verify on|off | why on|off | get: planes kept from the last drawn frame (PERF-16)
+                        if (parts.Length > 3 && parts[2] == "verify") {
+                            DreamViewOverlay.PlaneHoldVerify = parts[3] == "on";
+                            DreamViewOverlay.PlaneHoldVerified = DreamViewOverlay.PlaneHoldDiffer = DreamViewOverlay.PlaneHoldDifferPixels = 0;
+                            DreamViewOverlay.PlaneHoldLastDiffer = null;
+                        } else if (parts.Length > 3 && parts[2] == "why") {
+                            DreamViewOverlay.PlaneHoldWhyOn = parts[3] == "on";
+                            DreamViewOverlay.PlaneHoldWhy.Clear();
+                        }
+
+                        var holdWhy = new Dictionary<string, object?>();
+                        foreach (var (k, v) in DreamViewOverlay.PlaneHoldWhy)
+                            holdWhy[k] = v;
+                        Write(resources, root, id, new() {
+                            ["verify"] = DreamViewOverlay.PlaneHoldVerify, ["compared"] = DreamViewOverlay.PlaneHoldVerified,
+                            ["differ"] = DreamViewOverlay.PlaneHoldDiffer, ["differ_pixels"] = DreamViewOverlay.PlaneHoldDifferPixels,
+                            ["last"] = DreamViewOverlay.PlaneHoldLastDiffer, ["held"] = DreamViewOverlay.PlanesHeld,
+                            ["drawn"] = DreamViewOverlay.PlanesHoldDrawn, ["frames_rendered"] = DreamViewOverlay.FramesRendered,
+                            ["frames_held"] = DreamViewOverlay.FramesHeld, ["why"] = holdWhy
+                        });
+                        break;
+                    }
                     case "holdskip": {
                         // holdskip on|off|get: hold keys skipped while the view moves (PERF-16; off: keys each frame)
                         if (parts.Length > 2 && parts[2] != "get")
