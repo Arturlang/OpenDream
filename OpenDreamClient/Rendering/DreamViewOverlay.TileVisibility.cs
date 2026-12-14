@@ -182,8 +182,12 @@ internal partial class DreamViewOverlay {
             _tileInfoRays = raysNow;
             _tileInfoDirty = true;
         }
-        if (!_tileInfoDirty)
+        if (!_tileInfoDirty) {
+            // SS14 vision: the tiles follow the drawn eye in each frame of a glide
+            if (raysNow && _raySightReady && _drawnEyePoint != _rayEyePoint)
+                RayTileVisibility(_tileInfo, gridUid, eyeTile, seeVis, true);
             return _tileInfo;
+        }
 
         var oldTileInfo = _tileInfo;
         var newTileInfo = TakeTileArray(width, height);
@@ -301,6 +305,8 @@ internal partial class DreamViewOverlay {
     private readonly Dictionary<EntityUid, Dictionary<Vector2i, bool>> _rayOpaque = new();
     private readonly Stack<Dictionary<Vector2i, bool>> _rayOpaqueFree = new();
     private bool _raySightReady, _tileInfoRays;
+    /// <summary>The eye point the last ray sight of the SS14 vision picture was worked out from</summary>
+    private Vector2 _rayEyePoint;
     /// <summary>BYOND's mode, the eye's ship moves: every tile seen, of every grid</summary>
     private bool _raySeeAll;
 
@@ -372,7 +378,13 @@ internal partial class DreamViewOverlay {
         }
 
         _rayGridIndex[gridUid] = eyeIndex;
-        _raySight.SetEye(eyeIndex, eyeTile.GridIndices.X, eyeTile.GridIndices.Y);
+        // SS14 vision: from the eye where it is drawn, as the shading (Fov)
+        if (rays) {
+            _raySight.SetEyePoint(eyeIndex, _drawnEyePoint.X, _drawnEyePoint.Y);
+            _rayEyePoint = _drawnEyePoint;
+        } else {
+            _raySight.SetEye(eyeIndex, eyeTile.GridIndices.X, eyeTile.GridIndices.Y);
+        }
         if (!rays)
             _raySight.ByondAcross(origin.X, origin.Y, origin.X + width - 1, origin.Y + height - 1);
         ByondCellsLast = rays ? 0 : width * height * _raySight.CellsLast * _raySight.CellsLast;
@@ -381,7 +393,7 @@ internal partial class DreamViewOverlay {
                 if (tiles[i, j] is not { } tile)
                     continue;
                 tile.Visibility = tile.NoTile || (rays
-                    ? _raySight.Seen(eyeIndex, origin.X + i, origin.Y + j)
+                    ? _raySight.PartSeen(eyeIndex, origin.X + i, origin.Y + j)
                     : _raySight.ByondSeen(eyeIndex, origin.X + i, origin.Y + j))
                     ? ViewAlgorithm.VisibilityFlags.LineOfSight | ViewAlgorithm.VisibilityFlags.Normal
                     : 0;
@@ -448,7 +460,7 @@ internal partial class DreamViewOverlay {
         if (!_raySightReady || !_rayGridIndex.TryGetValue(grid, out var index))
             return false;
         return _tileInfoRays
-            ? _raySight.Seen(index, RoundTile(pos.X), RoundTile(pos.Y))
+            ? _raySight.PartSeen(index, RoundTile(pos.X), RoundTile(pos.Y))
             : _raySight.ByondSeen(index, RoundTile(pos.X), RoundTile(pos.Y));
     }
 

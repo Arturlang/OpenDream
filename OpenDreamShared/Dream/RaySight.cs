@@ -93,6 +93,7 @@ public sealed partial class RaySight {
         _grids.Clear();
         _eyeGrid = -1;
         _clearSeen.Clear();
+        _clearPartSeen.Clear();
     }
 
     /// <summary>
@@ -133,9 +134,120 @@ public sealed partial class RaySight {
     public void SetEye(int grid, int x, int y) {
         _eyeGrid = grid;
         _clearSeen.Clear();
+        _clearPartSeen.Clear();
+        _eyeSamples = 0;
         _eyeX = x;
         _eyeY = y;
         (_eyeWX, _eyeWY) = ToWorld(_grids[grid], x, y);
+    }
+
+    /// <summary>The eye at any point (x, y) of a grid's tiles (the client's drawn eye; tile t covers t - 0.5 to
+    /// t + 0.5). The tile the point is in counts as the eye's tile.</summary>
+    public void SetEyePoint(int grid, double x, double y) {
+        _eyeGrid = grid;
+        _clearSeen.Clear();
+        _clearPartSeen.Clear();
+        _eyeX = TileOf(x);
+        _eyeY = TileOf(y);
+        var g = _grids[grid];
+        (_eyeWX, _eyeWY) = ToWorld(g, x, y);
+        // The shader's eye square round the eye (engine_walls.swsl seenArea); a point in a wall is left out (it sees
+        // through that wall)
+        _eyeSamples = 0;
+        for (var i = 0; i < 9; i++) {
+            double sx = x + (i % 3 - 1) * EyeSpread, sy = y + (i / 3 - 1) * EyeSpread;
+            if (i == 4 || Opaque(g, TileOf(sx), TileOf(sy), int.MinValue, 0))
+                continue;
+            (_sampleWX[_eyeSamples], _sampleWY[_eyeSamples]) = ToWorld(g, sx, sy);
+            _eyeSamples++;
+        }
+    }
+
+    /// <summary>Points near a tile's edge for <see cref="PartSeen"/>, in its own frame</summary>
+    public const double EdgeInset = 0.49;
+
+    /// <summary>The eye's sample square for <see cref="PartSeen"/>: as the vision shader's softEdge</summary>
+    public const double EyeSpread = 0.3;
+
+    private readonly double[] _sampleWX = new double[8], _sampleWY = new double[8];
+    private int _eyeSamples;
+
+    /// <summary>
+    /// Some part of tile (x, y) of a grid is reached, from the eye point set by <see cref="SetEyePoint"/> or from a
+    /// point of its sample square: as <see cref="Seen"/>, with 8 more points near the tile's edge (corners and side
+    /// middles). The client's SS14 vision picture: a tile partly lit by the shading is drawn, and the shading hides its
+    /// covered part. Not the server's rule.
+    /// </summary>
+    public bool PartSeen(int grid, int x, int y) {
+        if (_eyeGrid < 0)
+            return false;
+        if (EdgeSeen(grid, x, y))
+            return true;
+        var g = _grids[grid];
+        if (!g.Opaque(x, y))
+            return false;
+        for (var dx = -1; dx <= 1; dx++) {
+            for (var dy = -1; dy <= 1; dy++) {
+                if ((dx != 0 || dy != 0) && !g.Opaque(x + dx, y + dy) && ClearPartSeen(grid, x + dx, y + dy))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private readonly Dictionary<(int, int, int), bool> _clearPartSeen = new();
+
+    private bool ClearPartSeen(int grid, int x, int y) {
+        if (_clearPartSeen.TryGetValue((grid, x, y), out var seen))
+            return seen;
+        seen = EdgeSeen(grid, x, y);
+        _clearPartSeen[(grid, x, y)] = seen;
+        return seen;
+    }
+
+    private bool EdgeSeen(int grid, int x, int y) {
+        if (PointsSeen(grid, x, y))
+            return true;
+        if (TilePointsSeen(grid, x, y, 5))
+            return true;
+        double eyeWX = _eyeWX, eyeWY = _eyeWY;
+        var seen = false;
+        for (var s = 0; s < _eyeSamples && !seen; s++) {
+            _eyeWX = _sampleWX[s];
+            _eyeWY = _sampleWY[s];
+            seen = TilePointsSeen(grid, x, y, 0);
+        }
+
+        _eyeWX = eyeWX;
+        _eyeWY = eyeWY;
+        return seen;
+    }
+
+    /// <summary>Points from first of the tile's 13 (centre, 4 inner, 8 near the edge) are reached from the eye now</summary>
+    private bool TilePointsSeen(int grid, int x, int y, int first) {
+        var g = _grids[grid];
+        for (var i = first; i < 13; i++) {
+            double ox, oy;
+            if (i == 0) {
+                ox = oy = 0;
+            } else if (i < 5) {
+                ox = (i & 1) == 0 ? -Inset : Inset;
+                oy = (i & 2) == 0 ? -Inset : Inset;
+            } else if (i < 9) {
+                // Corners, then side middles
+                ox = (i & 1) == 0 ? -EdgeInset : EdgeInset;
+                oy = (i & 2) == 0 ? -EdgeInset : EdgeInset;
+            } else {
+                ox = i == 9 ? -EdgeInset : i == 10 ? EdgeInset : 0;
+                oy = i == 11 ? -EdgeInset : i == 12 ? EdgeInset : 0;
+            }
+
+            if (PointSeen(g, grid, x, y, x + ox, y + oy, false))
+                return true;
+        }
+
+        return false;
     }
 
     public (double X, double Y) EyeWorld => (_eyeWX, _eyeWY);

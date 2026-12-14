@@ -634,6 +634,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         var eyeTile = _mapSystem.GetTileRef(gridUid, grid, ViewTile(gridUid, grid, eyeCoords.Position));
         var eyeBox = EyeViewBox(viewAABB, mapControlId);
+        _drawnEyePoint = DrawnEyePoint(eyeTransform, gridUid, eyeTile);
         var tiles = CalculateTileVisibility(gridUid, grid, eyeTile, seeVis, eyeBox, fillEmpty: _otherGrids.Count > 0);
         CountEdgeGap(eyeTile, eyeBox);
         SplitMark(1);
