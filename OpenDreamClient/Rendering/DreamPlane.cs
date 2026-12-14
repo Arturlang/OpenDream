@@ -59,6 +59,13 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         DrewDirect = false;
     }
 
+    /// <summary>The plane can be drawn again in this frame (cover cull verify mode)</summary>
+    public void ResetDrawn() {
+        Drawn = false;
+        SkippedEmpty = false;
+        DrewDirect = false;
+    }
+
     /// <summary>
     /// No sprite and no relay draws on the plane, and its master makes nothing from a clear image: no filter, no colour
     /// matrix (an offset can fill it), and a blend that leaves the map as it is under a clear image.
@@ -286,6 +293,11 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             if (sprite.EngineLight) {
                 _bloomAfter |= overlay.BloomsAfter(sprite);
                 overlay.DrawEngineLight(handle, targetSize, positionOffset, sprite);
+                continue;
+            }
+
+            if (sprite.Culled) {
+                overlay.SkipCulled(handle, sprite);
                 continue;
             }
 

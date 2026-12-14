@@ -981,6 +981,32 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "cover": {
+                        // cover verify on|off|get: frames with hidden sprites drawn both ways and compared (TG-43)
+                        if (parts.Length > 3 && parts[2] == "verify" && parts[3] is "on" or "off") {
+                            DreamViewOverlay.CoverVerify = parts[3] == "on";
+                            DreamViewOverlay.CoverVerified = DreamViewOverlay.CoverDiffer = DreamViewOverlay.CoverDifferPixels = 0;
+                            DreamViewOverlay.CoverLastDiffer = null;
+                        } else if (parts.Length > 3 && parts[2] == "why") {
+                            DreamViewOverlay.CoverWhyOn = parts[3] == "on";
+                            DreamViewOverlay.CoverWhy.Clear();
+                        }
+
+                        var coverWhy = new Dictionary<string, object?>();
+                        foreach (var (k, v) in DreamViewOverlay.CoverWhy)
+                            coverWhy[k] = v;
+
+                        Write(resources, root, id, new() {
+                            ["verify"] = DreamViewOverlay.CoverVerify, ["compared"] = DreamViewOverlay.CoverVerified,
+                            ["differ"] = DreamViewOverlay.CoverDiffer, ["differ_pixels"] = DreamViewOverlay.CoverDifferPixels,
+                            ["last"] = DreamViewOverlay.CoverLastDiffer, ["culled"] = DreamViewOverlay.CoverCulled,
+                            ["frames"] = DreamViewOverlay.CoverFrames, ["last_culled"] = DreamViewOverlay.CoverLastCulled,
+                            ["last_candidates"] = DreamViewOverlay.CoverLastCandidates,
+                            ["ticks"] = DreamViewOverlay.CoverTicks, ["calls"] = DreamViewOverlay.CoverCalls,
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered, ["why"] = coverWhy
+                        });
+                        break;
+                    }
                     case "holdskip": {
                         // holdskip on|off|get: hold keys skipped while the view moves (PERF-16; off: keys each frame)
                         if (parts.Length > 2 && parts[2] != "get")

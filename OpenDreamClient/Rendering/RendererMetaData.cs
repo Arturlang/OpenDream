@@ -56,6 +56,8 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public bool IsBackgroundLayer;
     /// <summary>PERF-11: not an atom, the engine's light (DreamViewOverlay.DrawEngineLight)</summary>
     public bool EngineLight;
+    /// <summary>Hidden in this frame's picture by opaque sprites drawn over it: not drawn (DreamViewOverlay.Cover)</summary>
+    public bool Culled;
     /// BYOND's TOPDOWN_LAYER: in SIDE_MAP, layers from here up are drawn as in TOPDOWN
     public const float TopdownLayer = 10000;
 
@@ -161,6 +163,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         NoFilters = false;
         IsBackgroundLayer = false;
         EngineLight = false;
+        Culled = false;
         RepeatX = 1;
         RepeatY = 1;
         KeepTogetherPixelOffset = Vector2.Zero;
@@ -181,6 +184,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     /// </summary>
     public void CopyFrom(RendererMetaData o, Vector2 move, Vector2 sortMove, int sortIndex) {
         MainIcon = o.MainIcon;
+        Culled = false;
         Position = o.Position + move;
         SortPosition = o.SortPosition + sortMove;
         FootprintRows = o.FootprintRows;

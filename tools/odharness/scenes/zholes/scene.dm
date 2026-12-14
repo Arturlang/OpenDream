@@ -64,6 +64,21 @@
 /atom/movable/screen/plane_master/plate1/New()
 	..()
 	filters += filter(type = "color", color = list(0.8,0,0, 0,0.8,0, 0,0,0.8))
+#ifdef BLUR
+	// A spread of 4 px: the ring next to the hole must be drawn
+	filters += filter(type = "blur", size = 1)
+#endif
+
+// -D SCALE: tg's multi-z scale of the level below (0.965 a level)
+#ifdef SCALE
+/atom/movable/screen/plane_master/floor1/New()
+	..()
+	transform = matrix(0.965, 0, 0, 0, 0.965, 0)
+
+/atom/movable/screen/plane_master/game1/New()
+	..()
+	transform = matrix(0.965, 0, 0, 0, 0.965, 0)
+#endif
 
 /atom/movable/screen/plane_master/tfloor0
 	plane = -10
