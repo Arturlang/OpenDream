@@ -87,6 +87,17 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> KeptSortVerify =
         CVarDef.Create("opendream.kept_sort_verify", false, CVar.CLIENTONLY);
 
+    /// <summary>
+    /// Client: a sprite that is proven to be hidden in the final picture (under opaque turfs drawn over its plane's
+    /// image, through plane relays that only move and scale it) is not drawn. Its place in the mouse map stays.
+    /// </summary>
+    public static readonly CVarDef<bool> CoverCull =
+        CVarDef.Create("opendream.cover_cull", true, CVar.CLIENTONLY);
+
+    /// <summary>Client, tests: each frame with hidden sprites is drawn with and without them and the two compared (slow)</summary>
+    public static readonly CVarDef<bool> CoverCullVerify =
+        CVarDef.Create("opendream.cover_cull_verify", false, CVar.CLIENTONLY);
+
     /// <summary>Client, tests: each kept sprite list is compared with one made again; a difference is logged (slow)</summary>
     public static readonly CVarDef<bool> SpriteCacheVerify =
         CVarDef.Create("opendream.sprite_cache_verify", false, CVar.CLIENTONLY);

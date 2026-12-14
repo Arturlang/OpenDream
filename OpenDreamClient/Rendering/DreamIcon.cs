@@ -1813,6 +1813,23 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         return frames[i >= 0 && i < frames.Length ? i : 0];
     }
 
+    /// <summary>Each frame the icon can show now (its state and dir, no flick, no movement state) has no clear texel</summary>
+    public bool AllFramesOpaque() {
+        if (Appearance == null || DMI == null || IsMoving)
+            return false;
+
+        var frames = DMI.GetState(_iconState)?.GetFrames(_direction);
+        if (frames is not { Length: > 0 })
+            return false;
+
+        foreach (var frame in frames) {
+            if (!DMIResource.OpaqueFrames.Contains(frame))
+                return false;
+        }
+
+        return true;
+    }
+
     private TimeSpan MovementClockStart => _moving || _clockParent == null ? _movementStart : _clockParent.MovementClockStart;
 
     private void MovementChanged() {

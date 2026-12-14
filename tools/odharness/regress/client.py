@@ -813,6 +813,40 @@ def run_spancrowd(case, golden):
 PLACE_ROWS_MAX, PLACE_PAIRS_MAX = 2000, 1000
 
 
+def cover_check(p, label, want_culled):
+    """TG-43 cover cull: sprites left out a drawn frame, and frames drawn both ways (verify) with 0 pixels apart"""
+    p.set_cvar("opendream.cover_cull", "true")
+    p.send("cover", "verify", "on")
+    p.framewatch(8)
+    v = p.send("cover", "verify", "get")
+    p.send("cover", "verify", "off")
+    print(f"  {label}: cover cull {v['last_culled']} of {v['last_candidates']} sprites left out; frames compared "
+          f"{v['compared']}, differ {v['differ']} ({v['differ_pixels']} px)")
+    fails = []
+    if v["differ"]:
+        fails.append(f"{label}: cover cull changed {v['differ']} of {v['compared']} frames (last: {v['last']})")
+    if v["last_culled"] != want_culled:
+        fails.append(f"{label}: cover cull left out {v['last_culled']} sprites, want {want_culled}")
+    if want_culled and v["compared"] < 3:
+        fails.append(f"{label}: {v['compared']} frames compared with the cull, want 3 or more")
+    return fails
+
+
+def run_zcover(case, golden):
+    """TG-43 cover cull on scenes/zholes -D BLUR: the plate of the level below blurs (size 1, a spread of 4 px), so the
+    turfs below the hole's neighbours touch the hole's pixels and must be drawn; only the 2 turfs below under the
+    crate and the vent (covered on the plate itself, before the blur) are left out. Verify: 0 pixels apart."""
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "zholes", 400, 400, "--od-only", "--wait", 0, "-D", "BLUR", "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.perf_display", 0)
+        p.framewatch(5)
+        return cover_check(p, case, 2)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+
+
 def run_zholes(case, golden):
     """TG-43 (/tg/: multi-z holes dip the FPS): scenes/zholes, a 3x3 hole that shows the level below as tg does (turfs
     in vis_contents of the open turfs and of holder objs around them, offset planes relayed through a filtered plate,
@@ -833,6 +867,8 @@ def run_zholes(case, golden):
             p.framewatch(30)
             b = p.send("status")
             kept = p.send("spritecache")
+            if run == 1:
+                fails += cover_check(p, case, 18)
         except ProbeError as e:
             return fails + [f"{case}: probe: {e}"]
         frames = max(1, b["frames_rendered"] - a["frames_rendered"])
@@ -8895,7 +8931,7 @@ CASES = {"ghostedge": run_ghostedge, "tgwalk": run_tgwalk, "fpscap": run_fpscap,
          "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "tabchat": run_tabchat,"loginmob": run_loginmob, "verbusage": run_verbusage, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "mouseflags": run_mouseflags,"visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
-         "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "spancrowd": run_spancrowd, "zholes": run_zholes, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
+         "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "spancrowd": run_spancrowd, "zholes": run_zholes, "zcover": run_zcover, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
          "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus,
          "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
          "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "podmenu": run_podmenu, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax, "tgnightvis": run_tgnightvis, "visinherit": run_visinherit, "visshared": run_visshared, "thermals": run_thermals, "overrideimg": run_overrideimg, "eyesight": run_eyesight, "invisimage": run_invisimage,

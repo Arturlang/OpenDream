@@ -657,8 +657,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
             ClearPlanes();
             SplitMark(7);
             ProcessSprites(worldHandle, viewportSize, drawBox);
+            var culled = mapControlId == null ? MarkCovered(drawBox, viewportSize) : 0;
             SplitMark(8);
-            DrawPlanes(worldHandle, drawBox);
+            if (culled > 0 && CoverVerifyOn)
+                DrawPlanesVerified(worldHandle, drawBox);
+            else
+                DrawPlanes(worldHandle, drawBox);
+            UnmarkCovered();
             SplitMark(11);
         }
 
@@ -3236,6 +3241,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 int firstSprite = _spriteContainer.Count;
                 int tValue = 0;
                 ProcessIconComponents(sprite.Icon, position, uid, true, ref tValue, _spriteContainer, seeVis);
+
                 if (sprite.Icon.Appearance is { } turnLook && (turnLook.AppearanceFlags & AppearanceFlags.OdMapTurn) != 0)
                     TurnWithMap(firstSprite, viewOffset);
 

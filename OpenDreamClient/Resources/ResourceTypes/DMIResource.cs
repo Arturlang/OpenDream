@@ -8,6 +8,7 @@ using Robust.Shared.Configuration;
 using Robust.Client.Graphics;
 using Robust.Shared.Graphics;
 using Robust.Shared.Asynchronous;
+using Robust.Shared.Utility;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
@@ -86,7 +87,49 @@ public sealed class DMIResource : DreamResource {
         foreach (var (name, parsedState) in description.MovementStates)
             movementStates.Add(name, new State(source, offset, parsedState, description.Width, description.Height));
 
+        NoteOpaqueFrames(image, description, states);
         return new ProcessedDMIData(texture, iconSize, description, states, movementStates);
+    }
+
+    /// <summary>
+    /// Frames with no texel under full alpha. The map leaves out a sprite that such frames hide (cover cull). Kept by
+    /// reference: each frame object belongs to one load of one file.
+    /// </summary>
+    public static readonly HashSet<AtlasTexture> OpaqueFrames = new();
+
+    private static void NoteOpaqueFrames(Image<Rgba32> image, DMIParser.ParsedDMIDescription description,
+        Dictionary<string, State> states) {
+        var pixels = ImageOps.GetPixelSpan(image);
+        foreach (var parsedState in description.States.Values) {
+            if (!states.TryGetValue(parsedState.Name, out var state))
+                continue;
+
+            foreach (var (dir, parsedFrames) in parsedState.Directions) {
+                if (!state.Frames.TryGetValue(dir, out var frames))
+                    continue;
+
+                for (var i = 0; i < parsedFrames.Length && i < frames.Length; i++) {
+                    if (FrameOpaque(pixels, image.Width, image.Height, parsedFrames[i].X, parsedFrames[i].Y,
+                            description.Width, description.Height))
+                        OpaqueFrames.Add(frames[i]);
+                }
+            }
+        }
+    }
+
+    private static bool FrameOpaque(Span<Rgba32> pixels, int width, int height, int x0, int y0, int w, int h) {
+        if (x0 < 0 || y0 < 0 || x0 + w > width || y0 + h > height)
+            return false;
+
+        for (var y = y0; y < y0 + h; y++) {
+            var row = y * width;
+            for (var x = x0; x < x0 + w; x++) {
+                if (pixels[row + x].A != 255)
+                    return false;
+            }
+        }
+
+        return true;
     }
 
     private ProcessedDMIData LoadTextureOnMainThread(Image<Rgba32> image, DMIParser.ParsedDMIDescription description) {
