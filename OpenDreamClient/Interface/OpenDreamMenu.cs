@@ -289,13 +289,14 @@ public sealed class OpenDreamMenu {
         }, () => _cfg.GetCVar(OpenDreamCVars.LightLook), v => _cfg.SetCVar(OpenDreamCVars.LightLook, (int)v)));
         _cfg.OnValueChanged(OpenDreamCVars.LightLook, _ => SyncMarks());
         _cfg.OnValueChanged(OpenDreamCVars.EngineLightOn, _ => SyncMarks());
-        // Zero-g pixel movement: a pick only in games that offer it (od_zerog_walk_choice), else shown off, disabled
-        AddToggle(ZeroGWalkId, "Zero-g pixel movement",
+        // Zero-g pixel movement: a pick only in games that offer it (od_zerog_walk_choice), else shown off, disabled.
+        // Saved and reset by the cvar, not the mark: the mark is off while the game gives no choice.
+        Add(new ToggleEntry(ZeroGWalkId, "Zero-g pixel movement", TopId,
             () => _cfg.GetCVar(OpenDreamCVars.ZeroGWalkChoice) && _cfg.GetCVar(OpenDreamCVars.ZeroGWalk), on => {
                 if (_cfg.GetCVar(OpenDreamCVars.ZeroGWalkChoice))
                     _cfg.SetCVar(OpenDreamCVars.ZeroGWalk, on);
                 SyncMarks();
-            });
+            }, () => _cfg.GetCVar(OpenDreamCVars.ZeroGWalk), v => _cfg.SetCVar(OpenDreamCVars.ZeroGWalk, (bool)v)));
         _cfg.OnValueChanged(OpenDreamCVars.ZeroGWalkChoice, _ => SyncMarks());
         _cfg.OnValueChanged(OpenDreamCVars.ZeroGWalk, _ => SyncMarks());
         AddChoice("opendream_shuttlecam", "Shuttle camera", OpenDreamCVars.ShuttleCamera, TopId,
