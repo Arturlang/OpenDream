@@ -107,7 +107,11 @@ public sealed partial class DreamMapManager {
         // A new way: tiles let in on the old way are asked again. The ship's velocity it left with stays.
         velocity += body.Carry;
         CarryOn(body, velocity);
-        if (body.Vel != velocity)
+        // Same way, other speed (a walk let go into a drift): the tiles let in stay. Reset to its tile, the client got
+        // a goal one tick ahead and stood still there when the next state was late.
+        var sameWay = Vector2.Dot(body.Vel, velocity) >= 0.999f * body.Vel.Length() * velocity.Length() &&
+                      body.Vel.LengthSquared() > DriftEpsilon * DriftEpsilon;
+        if (body.Vel != velocity && !sameWay)
             body.Open = body.Tile;
         body.Vel = velocity;
         body.Stopping = body.Halted = body.HaltAfterGlide = body.EndNow = false;
