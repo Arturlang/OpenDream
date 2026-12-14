@@ -6,8 +6,9 @@ namespace OpenDreamClient.Rendering;
 
 // PERF-11 B, the SS14 vision mode (opendream.sight_rays): black where lines from the eye, where it is drawn now, do not
 // reach past the walls of every grid, each in its own frame as drawn now, soft over a part of a tile (engine_fov.swsl).
-// Tiles are drawn when some part of them is reached (RaySight.PartSeen), so the shading alone hides the rest. Drawn last on the game's light plane
-// (od_light_plane), so tg's light (lighting objects or the engine's) is darkened there; with no light plane, none.
+// Tiles are drawn when some part of them is reached (RaySight.PartSeen), so the shading alone hides the rest. Drawn
+// last on the game's light plane (od_light_plane), so tg's light (lighting objects or the engine's) is darkened there;
+// with no light plane, none.
 internal sealed partial class DreamViewOverlay {
     private readonly RendererMetaData _fovSprite = new();
     private ShaderInstance? _fovShader;

@@ -151,12 +151,13 @@ public sealed partial class RaySight {
         _eyeY = TileOf(y);
         var g = _grids[grid];
         (_eyeWX, _eyeWY) = ToWorld(g, x, y);
-        // The shader's eye square round the eye (engine_walls.swsl seenArea); a point in a wall is left out (it sees
-        // through that wall)
+        // The corners of the shader's eye square (engine_walls.swsl seenArea; it looks at the side points only when
+        // the centre and the corners do not all agree, so a pixel they all miss stays black); a point in a wall is
+        // left out (it sees through that wall)
         _eyeSamples = 0;
-        for (var i = 0; i < 9; i++) {
-            double sx = x + (i % 3 - 1) * EyeSpread, sy = y + (i / 3 - 1) * EyeSpread;
-            if (i == 4 || Opaque(g, TileOf(sx), TileOf(sy), int.MinValue, 0))
+        for (var i = 0; i < 4; i++) {
+            double sx = x + ((i & 1) == 0 ? -EyeSpread : EyeSpread), sy = y + ((i & 2) == 0 ? -EyeSpread : EyeSpread);
+            if (Opaque(g, TileOf(sx), TileOf(sy), int.MinValue, 0))
                 continue;
             (_sampleWX[_eyeSamples], _sampleWY[_eyeSamples]) = ToWorld(g, sx, sy);
             _eyeSamples++;
@@ -169,7 +170,7 @@ public sealed partial class RaySight {
     /// <summary>The eye's sample square for <see cref="PartSeen"/>: as the vision shader's softEdge</summary>
     public const double EyeSpread = 0.3;
 
-    private readonly double[] _sampleWX = new double[8], _sampleWY = new double[8];
+    private readonly double[] _sampleWX = new double[4], _sampleWY = new double[4];
     private int _eyeSamples;
 
     /// <summary>
@@ -195,6 +196,53 @@ public sealed partial class RaySight {
 
         return false;
     }
+
+    private readonly Queue<(int, int)> _fillQueue = new();
+
+    /// <summary>
+    /// <see cref="PartSeen"/> of each tile of the eye's grid in the box (minX, minY) + seen's size, into seen. Only
+    /// tiles next to a reached clear tile are worked out, from the eye's tile on: a line reaches a tile through clear
+    /// tiles, each of them partly reached, so the tiles deep behind walls are never walked. Left out: a tile reached
+    /// only by a line through a row of tiles none of whose 13 points it reaches (a line along a wall corner).
+    /// </summary>
+    public void PartSeenFill(int minX, int minY, bool[,] seen) {
+        int width = seen.GetLength(0), height = seen.GetLength(1);
+        Array.Clear(seen);
+        if (_eyeGrid < 0)
+            return;
+        var g = _grids[_eyeGrid];
+        var visited = _fillVisited;
+        if (visited.GetLength(0) != width || visited.GetLength(1) != height)
+            visited = _fillVisited = new bool[width, height];
+        else
+            Array.Clear(visited);
+        _fillQueue.Clear();
+        int ei = _eyeX - minX, ej = _eyeY - minY;
+        if (ei < 0 || ej < 0 || ei >= width || ej >= height)
+            return;
+        visited[ei, ej] = true;
+        _fillQueue.Enqueue((ei, ej));
+        while (_fillQueue.TryDequeue(out var at)) {
+            var (i, j) = at;
+            int x = minX + i, y = minY + j;
+            if (!PartSeen(_eyeGrid, x, y))
+                continue;
+            seen[i, j] = true;
+            if (g.Opaque(x, y) && (i != ei || j != ej))
+                continue;
+            for (var di = -1; di <= 1; di++) {
+                for (var dj = -1; dj <= 1; dj++) {
+                    int ni = i + di, nj = j + dj;
+                    if (ni < 0 || nj < 0 || ni >= width || nj >= height || visited[ni, nj])
+                        continue;
+                    visited[ni, nj] = true;
+                    _fillQueue.Enqueue((ni, nj));
+                }
+            }
+        }
+    }
+
+    private bool[,] _fillVisited = new bool[0, 0];
 
     private readonly Dictionary<(int, int, int), bool> _clearPartSeen = new();
 

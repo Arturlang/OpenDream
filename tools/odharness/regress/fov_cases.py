@@ -192,7 +192,9 @@ def run_fovglide(case, golden, odh, Probe, ProbeError):
         for f in dump_dir.glob("*.png"):
             f.unlink()
         # South: the gap stays open to the eye all the step (north closes the wedge at 14,31)
+        on_rays = p.send("mapsplit", "on")
         p.framedump(70, 70, "stepglide 2 2")
+        split_rays = p.send("mapsplit", "get")
         files = sorted(dump_dir.glob("*.png"), key=lambda f: int(f.stem.split("_")[0]))
         ys, empty = [], 0
         for f in files:
@@ -213,8 +215,22 @@ def run_fovglide(case, golden, odh, Probe, ProbeError):
         if len(inner) < GLIDE_MIN_PLACES:
             fails.append(f"{case}: glide: the shadow edge took {len(inner)} places between the tiles in one step, "
                          f"want {GLIDE_MIN_PLACES} or more (cast from the eye's tile, not the drawn eye)")
-        p.command("goto_xy 14 30")
+        # Cost: map draw parts in the same step with SS14 vision off (the scene's ship grid makes both work the tiles
+        # out each frame)
         p.command("rays 0")
+        p.command("goto_xy 14 30")
+        settled(p)
+        on_off = p.send("mapsplit", "on")
+        p.framedump(70, 1, "stepglide 2 2")
+        split_off = p.send("mapsplit", "get")
+        p.send("mapsplit", "off")
+        for label, s, s0 in (("SS14 vision", split_rays, on_rays), ("BYOND rule", split_off, on_off)):
+            n = max(1, s.get("frames_rendered", 0) - s0.get("frames_rendered", 0))
+            ms = s["ms"]
+            note(f"cost, {label}: tiles {ms['tiles'] / n * 1000:.0f} us a frame, light {ms['light'] / n * 1000:.0f} us, "
+                 f"lightdraw {ms['lightdraw'] / n * 1000:.0f} us, all parts {sum(ms.values()) / n * 1000:.0f} us; tiles "
+                 f"alloc {s['alloc_bytes']['tiles'] / n:.0f} B a frame")
+        p.command("goto_xy 14 30")
         p.command("column 0")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
