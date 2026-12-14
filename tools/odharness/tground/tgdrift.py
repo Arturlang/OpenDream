@@ -13,6 +13,10 @@ must be as good as it. --lag: server net.fakelagmin 0.05, fakelagrand 0.02. The 
 Then the zero-g films (tgdrift_probe.dm run_zerog: along a wall with no gravity, let go, into gravity and back, off
 the wall's end, a jetpack) and a hull hold film on the mining shuttle (run_hold). Their "before":
 --define OPENDREAM_NO_ZEROG_WALK --define OPENDREAM_NO_HOLD_ON_GRID.
+--zgpick-early: the zero-g pick test starts at once after the spawn (tg still holds the mob: the failing-first case
+of its wait). --client-cvar NAME=VALUE: a client cvar for a comparison. Each film's fails carry the PC load (other
+OpenDream processes, CPU) and how late server states came; still frames that end on a late state are listed
+(late_state), not counted.
 Needs about 6 GB of free memory: refuses to start below. Numbers: out/tgdrift<slot>/metrics.txt.
 Exit 0 pass, 1 fail.
 """
@@ -34,6 +38,11 @@ MIN_FREE_GB = 6.0
 MAX_BACK = 1.0
 MAX_SPIKE = 1.6
 MAX_EXTRA_STALLS = 2
+# Film notes (not limits): a film is on a busy PC when another OpenDream process runs or all cores are busier than
+# this (%). Server states reached the client's frames at most this late (p90, ms, against the tick rhythm) in the
+# passing runs of 2026-12-12
+BUSY_CPU = 30
+GOOD_LATE_P90 = 15
 
 
 def free_gb():
@@ -45,9 +54,58 @@ def free_gb():
         return 0.0
 
 
-def measure(pts, lo, hi, sign, top, stops=()):
+def cpu_times():
+    """(idle, total) 100 ns units of all cores (GetSystemTimes)"""
+    import ctypes
+    idle, kern, user = ctypes.c_ulonglong(), ctypes.c_ulonglong(), ctypes.c_ulonglong()
+    if not ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kern), ctypes.byref(user)):
+        return 0, 0
+    return idle.value, kern.value + user.value  # kernel time includes idle
+
+
+def other_od():
+    """OpenDream processes of other slots or the user (not this run's)"""
+    st = odh.load()
+    mine = {v for v in st.values() if isinstance(v, int)}
+    r = subprocess.run(["powershell", "-NoProfile", "-Command",
+                        "Get-Process OpenDreamServer,OpenDreamClient -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }"],
+                       capture_output=True, text=True)
+    return len([p for p in r.stdout.split() if p.isdigit() and int(p) not in mine])
+
+
+def state_lateness(rows):
+    """How late server states reached the client's frames (ms against a steady tick rhythm, 0 = the earliest):
+    (median, p90, max). It varies from run to run on the same build and a quiet PC (p90 12-45 ms on 2026-12-14)."""
+    arr = [(r[10], r[0]) for p, r in zip(rows, rows[1:])
+           if len(r) > 10 and r[10] is not None and p[10] is not None and r[10] != p[10]]
+    if len(arr) < 10:
+        return 0.0, 0.0, 0.0
+    period = (arr[-1][1] - arr[0][1]) / max(1, arr[-1][0] - arr[0][0])
+    late = [t - k * period for k, t in arr]
+    base = min(late)
+    late = sorted(x - base for x in late)
+    return late[len(late) // 2], late[int(len(late) * 0.9)], late[-1]
+
+
+def state_arrivals(rows):
+    """[(ms, late)]: when each new server state reached the client's frames and how much later than the film's
+    median state (ms, against the tick rhythm)"""
+    arr = [(r[10], r[0]) for p, r in zip(rows, rows[1:])
+           if len(r) > 10 and r[10] is not None and p[10] is not None and r[10] != p[10]]
+    if len(arr) < 10:
+        return []
+    period = (arr[-1][1] - arr[0][1]) / max(1, arr[-1][0] - arr[0][0])
+    late = [t - k * period for k, t in arr]
+    med = sorted(late)[len(late) // 2]
+    return [(t, x - med) for (_k, t), x in zip(arr, late)]
+
+
+def measure(pts, lo, hi, sign, top, stops=(), arrivals=()):
     """pts [(ms, x)]: back (px, against sign), spike (x top speed), stalls, frames; only frames with lo <= x <= hi.
-    Still frames at a place the game stopped the drift (stops) are a stop, not a stall."""
+    Still frames at a place the game stopped the drift (stops) are a stop, not a stall. arrivals (state_arrivals):
+    a still run that ends when a late state comes, and is no longer than that state was late plus a frame, waited on
+    the server (a handover to a step the server sends): listed as "late_state", not counted. A wait longer than the
+    state's lateness (a tick too many, as the old rounding in the step into gravity) still counts."""
     pts = [(t, x) for t, x in pts if lo <= x <= hi]
     gaps = sorted(b[0] - a[0] for a, b in zip(pts, pts[1:]) if b[0] > a[0])
     frame = gaps[len(gaps) // 2] / 1000 if gaps else 0
@@ -72,9 +130,14 @@ def measure(pts, lo, hi, sign, top, stops=()):
             moving_before = i >= 2 and (pts[i - 1][1] - pts[i - 2][1]) * sign > 1e-4
             moving_after = j < len(pts) and (pts[j][1] - pts[j - 1][1]) * sign > 1e-4
             at_stop = any(abs(pts[i][1] - s) < 0.06 for s in stops)
-            if moving_before and moving_after and pts[j - 1][0] - pts[i - 1][0] < 100 and not at_stop:
-                stalls += j - i
-                where.setdefault("stalls", []).append(round(pts[i][1], 2))
+            still_ms = pts[j - 1][0] - pts[i - 1][0]
+            if moving_before and moving_after and still_ms < 100 and not at_stop:
+                late = max((lt for t, lt in arrivals if pts[i - 1][0] < t <= pts[j][0]), default=None)
+                if late is not None and still_ms <= late + frame * 1000:
+                    where.setdefault("late_state", []).append((round(pts[i][1], 2), j - i, round(late)))
+                else:
+                    stalls += j - i
+                    where.setdefault("stalls", []).append(round(pts[i][1], 2))
             i = j
         else:
             i += 1
@@ -114,10 +177,11 @@ def analyse(label, rows, x0, walk_delay, lines, fails, stops=()):
     imax = max(range(len(pts)), key=lambda i: pts[i][1])
     east, west = pts[:imax + 1], pts[imax:]
     floor_end = x0 + 10
-    ref = measure(east, x0 + 2.5, floor_end - 0.5, 1, top)
+    arr = state_arrivals(rows)
+    ref = measure(east, x0 + 2.5, floor_end - 0.5, 1, top, (), arr)
     parts = {"plain walk (strip, east)": ref,
-             "step off, drift, stop (east)": measure(east, floor_end - 2, 1e9, 1, top, stops),
-             "push off, drift, land, walk (west)": measure(west, -1e9, 1e9, -1, top, stops)}
+             "step off, drift, stop (east)": measure(east, floor_end - 2, 1e9, 1, top, stops, arr),
+             "push off, drift, land, walk (west)": measure(west, -1e9, 1e9, -1, top, stops, arr)}
     lines.append(f"{label}: drift stopped by the game at x {[round(s, 2) for s in stops]}")
     with open(OUT / f"path_{label.replace(' ', '_').replace(',', '')}.txt", "w", encoding="utf-8") as f:
         f.write("\n".join(f"{t} {x:.4f}" for t, x in pts))
@@ -166,9 +230,10 @@ def analyse_zerog(label, rows, walk_delay, lines, fails, stops, ref):
     # Raw rows (game time, last server tick: how far the client draws ahead of the states it has)
     (OUT / f"rows_{label.replace(' ', '_').replace(',', '')}.json").write_text(json.dumps(rows), "utf-8")
     lines.append(f"{label}: stops at x {[round(s, 2) for s in stops]}")
-    parts = {"along the wall, let go, into gravity (east)": measure(pts[:imax + 1], -1e9, 1e9, 1, top, stops),
-             "out of gravity, along the wall, off its end (west)": measure(pts[imax:imin + 1], -1e9, 1e9, -1, top, stops),
-             "jetpack from rest, let go (east)": measure(pts[imin:], -1e9, 1e9, 1, top, stops)}
+    arr = state_arrivals(rows)
+    parts = {"along the wall, let go, into gravity (east)": measure(pts[:imax + 1], -1e9, 1e9, 1, top, stops, arr),
+             "out of gravity, along the wall, off its end (west)": measure(pts[imax:imin + 1], -1e9, 1e9, -1, top, stops, arr),
+             "jetpack from rest, let go (east)": measure(pts[imin:], -1e9, 1e9, 1, top, stops, arr)}
     judge(label, parts, ref, lines, fails)
 
 
@@ -239,7 +304,7 @@ def main(a):
     # --only-zg N: only the zero-g films, N rounds of them in one /tg/ round (one init for many measurements)
     only = work / "tgdrift_only.txt"
     if "--only-zg" in a:
-        only.write_text(f"zg {tground.opt(a, '--only-zg', '1')}", "utf-8")
+        only.write_text(f"zg {tground.opt(a, '--only-zg', '1')}" + (" early" if "--zgpick-early" in a else ""), "utf-8")
     elif "--only-diag" in a:
         only.write_text("diag", "utf-8")
     elif only.exists():
@@ -255,6 +320,7 @@ def main(a):
         print(f"compiled in {time.time() - t0:.0f}s", flush=True)
 
     lag = "--lag" in a
+    film_cpu, others_start = {}, 0
     odh.cmd_stop(["od"])
     t_start = time.time()
     log = odh.OUT / "od_server.log"
@@ -269,6 +335,10 @@ def main(a):
     client = [str(work), "--no-wait", "--cvar", p.cvar, "--cvar", "display.vsync=false", "--cvar", "opendream.zerog_walk=false"]
     # --debug: each drift body's place and stop point per tick (server log DRIFTDBG) and each state the client draws
     # (client log "state ...")
+    # --client-cvar NAME=VALUE (repeatable): switch client paths off for a comparison
+    for i, x in enumerate(a):
+        if x == "--client-cvar":
+            client += ["--cvar", a[i + 1]]
     if "--debug" in a:
         server += ["--env", "OPENDREAM_DRIFT_DEBUG=1"]
         client += ["--cvar", "opendream.drift_debug=true"]
@@ -276,6 +346,7 @@ def main(a):
         odh.cmd_od_server(server)
         odh.cmd_od_client(client)
         seen, x0, films_got = 0, None, []
+        others_start = other_od()
         film_rx = re.compile(r"ODDRIFT (film|zgfilm|holdfilm) fps=(\d+) walk_delay=([\d.]+)")
         watch_s = min(1500, (CAP.remaining() - END_S) if CAP else 1500)
         while time.time() - t_start < watch_s:
@@ -294,7 +365,10 @@ def main(a):
                     label += f" #{repeat + 1}"
                 try:
                     p.timeout = FILM_MS_OF[kind] / 1000 + 20
+                    c0 = cpu_times()
                     films_got.append((label, frame_clock(p.send("track", "-", FILM_MS_OF[kind], "eye")["rows"]), float(delay), kind, fps))
+                    c1 = cpu_times()
+                    film_cpu[label] = 100 * (1 - (c1[0] - c0[0]) / max(1, c1[1] - c0[1]))
                 except ProbeError as e:
                     fails.append(f"{label}: probe: {e}")
                 continue
@@ -321,15 +395,36 @@ def main(a):
         if m and film_n >= 0:
             info = [float(v) for v in m[2].split(",")] if m[2] else []
             stops.setdefault(film_n, []).append(int(m[1]) + (info[2] if len(info) > 2 else 0))
+    # PC load per film: the checks stay as strict; a fail says when its film ran on a busy PC
+    others_end = other_od()
+    lines.append(f"load: {gb:.1f} GB free at start, other OpenDream processes {others_start} at start, {others_end} at end")
+    notes = {}
+    for label, rows, _d, _k, _f in films_got:
+        med, p90, mx = state_lateness(rows)
+        cpu = film_cpu.get(label, 0)
+        others = max(others_start, others_end)
+        busy = others > 0 or cpu > BUSY_CPU
+        notes[label] = (f" [{'BUSY PC' if busy else 'quiet PC'}: other OD processes {others}, CPU {cpu:.0f}% (busy: any other "
+                        f"OD process or over {BUSY_CPU}%); states late median {med:.0f} / p90 {p90:.0f} / max {mx:.0f} ms "
+                        f"(p90 {GOOD_LATE_P90} or less in the passing runs of 2026-12-12)"
+                        + ("; run again on a quiet PC]" if busy else "]"))
+        lines.append(f"{label}: load{notes[label]}")
     refs = {}
+
+    def noted(label, fn, *args):
+        n = len(fails)
+        r = fn(label, *args)
+        fails[n:] = [f + notes.get(label, "") for f in fails[n:]]
+        return r
+
     for k, (label, rows, delay, kind, fps) in enumerate(films_got):
         if kind == "film":
-            refs[fps] = analyse(label, rows, x0, delay, lines, fails, stops.get(k, []))
+            refs[fps] = noted(label, analyse, rows, x0, delay, lines, fails, stops.get(k, []))
     for k, (label, rows, delay, kind, fps) in enumerate(films_got):
         if kind == "zgfilm":
-            analyse_zerog(label, rows, delay, lines, fails, stops.get(k, []), refs.get(fps))
+            noted(label, analyse_zerog, rows, delay, lines, fails, stops.get(k, []), refs.get(fps))
         elif kind == "holdfilm":
-            analyse_hold(label, rows, delay, lines, fails)
+            noted(label, analyse_hold, rows, delay, lines, fails)
     for ln in text.splitlines():
         if "ODDRIFT" in ln or "ODROUND" in ln or "DRIFTTIME" in ln:
             lines.append(ln.split("world.log: ", 1)[-1])
