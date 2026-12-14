@@ -12,7 +12,7 @@ namespace OpenDreamShared.Rendering;
 /// PERF-11 (engine lighting): a light source the client draws (od_set_light). On its own entity, at the source turf or
 /// a child of the entity of the movable that holds it. Values as /tg/'s light vars.
 /// </summary>
-[RegisterComponent, NetworkedComponent, AutoGenerateComponentState]
+[RegisterComponent, NetworkedComponent, AutoGenerateComponentState(true)]
 public sealed partial class DreamLightComponent : Component {
     /// <summary>light_range in tiles</summary>
     [ViewVariables, AutoNetworkedField] public float Range;
@@ -49,6 +49,18 @@ public sealed partial class DreamLightComponent : Component {
 
     /// <summary>Dynamic: walls stop it (false: it passes walls, as tg's overlay lights)</summary>
     [ViewVariables, AutoNetworkedField] public bool Walls = true;
+
+    /// <summary>od_light_anim: <see cref="LightAnim"/> kind (0 none), run by each client per frame</summary>
+    [ViewVariables, AutoNetworkedField] public byte AnimKind;
+
+    /// <summary>od_light_anim: cycles a second (pulse) or how fast the noise kinds change</summary>
+    [ViewVariables, AutoNetworkedField] public float AnimSpeed = 1f;
+
+    /// <summary>od_light_anim: how far the power drops, 0..1</summary>
+    [ViewVariables, AutoNetworkedField] public float AnimDepth = 0.5f;
+
+    /// <summary>od_light_anim: a share of a cycle</summary>
+    [ViewVariables, AutoNetworkedField] public float AnimPhase;
 
     /// <summary>The reach in whole tiles: tg's ceil(range + visual_offset)</summary>
     public static int Reach(float range, Vector2 offset) {

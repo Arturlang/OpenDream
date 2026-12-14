@@ -132,8 +132,10 @@ internal sealed partial class DreamViewOverlay {
                     axis = new Vector2(1, range - range / 5);
             }
 
+            // tg's alpha from the base power; an animation scales the light drawn
+            var anim = AnimFactor(light);
             _dynamicLights.Add(new DynamicLight(center, origin, radius, axis, dir, light.Color,
-                MathF.Min(230, power * 120 + 30) / 255f, MathF.Min(120, power * 60 + 15) / 255f, cast,
+                anim * MathF.Min(230, power * 120 + 30) / 255f, anim * MathF.Min(120, power * 60 + 15) / 255f, cast,
                 light.Power < 0, light.Walls, NearestDir(dir)));
         }
 

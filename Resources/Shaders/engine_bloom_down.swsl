@@ -1,0 +1,19 @@
+// Engine light bloom, pass 1: the light plane at an eighth of its size, only the part over the threshold. Each pixel takes the
+// mean of the 8 x 8 source pixels under it (the source samples nearest).
+light_mode unshaded;
+blend_mode none;
+
+uniform highp float threshold;
+uniform highp vec2 srcPixel; // 1 / the source's size
+
+void fragment() {
+    highp vec3 sum = vec3(0.0);
+    for (highp float i = -3.5; i <= 3.5; i += 1.0) {
+        for (highp float j = -3.5; j <= 3.5; j += 1.0) {
+            highp vec3 c = texture(TEXTURE, UV + vec2(i, j) * srcPixel).rgb;
+            sum += max(c - vec3(threshold), vec3(0.0));
+        }
+    }
+
+    COLOR = vec4(sum / (64.0 * (1.0 - threshold)), 1.0);
+}

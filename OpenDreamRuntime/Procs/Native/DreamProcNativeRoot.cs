@@ -3181,6 +3181,28 @@ internal static class DreamProcNativeRoot {
         return DreamValue.Null;
     }
 
+    /// <summary>An animation of the atom's engine light, run by each client (_Standard.dm). Kind null or "" ends it.</summary>
+    [DreamProc("od_light_anim")]
+    [DreamProcParameter("Atom", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("Kind", Type = DreamValueTypeFlag.String)]
+    [DreamProcParameter("Speed", Type = DreamValueTypeFlag.Float, DefaultValue = 1)]
+    [DreamProcParameter("Depth", Type = DreamValueTypeFlag.Float, DefaultValue = 0.5f)]
+    [DreamProcParameter("Phase", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    public static DreamValue NativeProc_od_light_anim(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "Atom").TryGetValueAsDreamObject<DreamObjectAtom>(out var atom) || atom is DreamObjectArea)
+            return DreamValue.Null;
+
+        bundle.GetArgument(1, "Kind").TryGetValueAsString(out var kindText);
+        if (!bundle.GetArgument(2, "Speed").TryGetValueAsFloat(out var speed))
+            speed = 1f;
+        if (!bundle.GetArgument(3, "Depth").TryGetValueAsFloat(out var depth))
+            depth = 0.5f;
+        bundle.GetArgument(4, "Phase").TryGetValueAsFloat(out var phase);
+        IoCManager.Resolve<IEntityManager>().System<ServerEngineLightSystem>()
+            .SetAnim(atom, OpenDreamShared.Rendering.LightAnim.KindOf(kindText), speed, Math.Clamp(depth, 0f, 1f), phase);
+        return DreamValue.Null;
+    }
+
     /// <summary>PERF-11: a turf's light level from the engine's sources, as /tg/'s get_static_lumcount(0, 1) before its
     /// clamp: the sum of r + g + b of the 4 corners / 12. An atom on a turf gives its turf's; null when not on the map.</summary>
     [DreamProc("od_lumcount")]

@@ -28,6 +28,9 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
     /// <summary>PERF-11: the entity of this atom's engine light (od_set_light), or invalid</summary>
     public EntityUid EngineLight;
 
+    /// <summary>od_light_anim: kind, speed, depth, phase of this atom's engine light (kept while the light is off)</summary>
+    public (byte Kind, float Speed, float Depth, float Phase) EngineLightAnim;
+
     protected string GetRTEntityDesc() {
         if (AtomManager.TryGetAppearance(this, out var appearance) && appearance.Desc != null)
             return appearance.Desc;

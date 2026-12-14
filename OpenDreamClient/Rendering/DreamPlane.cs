@@ -207,6 +207,10 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         _drawTarget = target;
         _drawDirect = direct;
         handle.RenderInRenderTarget(target, _drawSprites ??= DrawSprites, new Color());
+        if (_bloomAfter) {
+            _bloomAfter = false;
+            overlay.ApplyLightBloom(handle, target);
+        }
 
         if (direct) {
             if (Master?.RenderTarget != null)
@@ -248,7 +252,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     private DrawingHandleWorld? _drawHandle;
     private Box2 _drawWorldAABB;
     private IRenderTexture? _drawTarget;
-    private bool _drawDirect, _copyTransformed;
+    private bool _drawDirect, _copyTransformed, _bloomAfter;
     private Texture? _copyTexture;
     private Action? _drawSprites, _drawCopy;
 
@@ -280,6 +284,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             }
 
             if (sprite.EngineLight) {
+                _bloomAfter |= overlay.BloomsAfter(sprite);
                 overlay.DrawEngineLight(handle, targetSize, positionOffset, sprite);
                 continue;
             }

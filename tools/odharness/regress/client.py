@@ -8522,7 +8522,7 @@ def run_odmenu(case, golden):
         start()
         shown, menus = bar()
         od = menus.get("OpenDream", [])
-        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Engine lighting", "(off) SS14 vision", "(off) SS14 light look", "(off) Zero-g pixel movement",
+        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Engine lighting", "(off) SS14 vision", "(off) SS14 light look", "Light effects>", "(off) Zero-g pixel movement",
                 "Shuttle camera>", "Performance display>", "Volume>", "Bug reports>", "Debug>"]
         if not shown or list(menus) != ["File", "OpenDream"] or \
                 [e.replace(" ☑", "") for e in od if not e.startswith("  ")] != want:
@@ -8574,6 +8574,25 @@ def run_odmenu(case, golden):
                  f"engine lighting off: {look_entry()}, want tg's shown and the pick (1) kept")
         p.send("menupress", "opendream_enginelight")
         wait_for(lambda: look_entry() == ["SS14 light look ☑"], f"engine lighting on again: {look_entry()}, want checked")
+        # Light effects (Bloom off, Animated lights on by default): enabled with engine lighting and a light plane;
+        # a press sets the saved cvar
+        def fx_entries():
+            return [e.strip() for e in bar()[1].get("OpenDream", []) if "Bloom" in e or "Animated lights" in e]
+
+        wait_for(lambda: fx_entries() == ["Bloom", "Animated lights ☑"], f"light effects with engine light: {fx_entries()}")
+        p.send("menupress", "opendream_lightfx_bloom")
+        wait_for(lambda: fx_entries() == ["Bloom ☑", "Animated lights ☑"] and
+                 p.get_cvar("opendream.light_bloom") in ("true", "True", True), f"Bloom pressed: {fx_entries()}")
+        p.send("menupress", "opendream_lightfx_anim")
+        wait_for(lambda: fx_entries() == ["Bloom ☑", "Animated lights"] and
+                 p.get_cvar("opendream.light_anim") in ("false", "False", False), f"Animated lights pressed: {fx_entries()}")
+        p.send("menupress", "opendream_enginelight")
+        wait_for(lambda: fx_entries() == ["(off) Bloom ☑", "(off) Animated lights"],
+                 f"engine lighting off: light effects {fx_entries()}, want disabled, picks kept")
+        p.send("menupress", "opendream_enginelight")
+        p.send("menupress", "opendream_lightfx_bloom")
+        p.send("menupress", "opendream_lightfx_anim")
+        wait_for(lambda: fx_entries() == ["Bloom", "Animated lights ☑"], f"light effects back: {fx_entries()}")
         p.send("menupress", "opendream_lightlook")
         wait_for(lambda: look_entry() == ["SS14 light look"] and look_cvar(0) and light_entry() == ["Engine lighting ☑"],
                  f"SS14 look pressed off: {look_entry()}, light_look {p.get_cvar('opendream.light_look')!r}, "
@@ -8587,6 +8606,7 @@ def run_odmenu(case, golden):
         wait_for(lambda: light_entry() == ["Engine lighting"] and look_cvar(0), f"engine lighting off: {light_entry()}")
         verb("lightplane", "lightplane 0", 0)
         wait_for(lambda: look_entry() == ["(off) SS14 light look"], f"engine light taken away: {look_entry()}")
+        wait_for(lambda: fx_entries() == ["(off) Bloom", "(off) Animated lights ☑"], f"engine light taken away: {fx_entries()}")
         # PERF-11 B: SS14 vision is the server's rule (od_sight_rays): shown, never the player's pick
         def rays_entry():
             return [e for e in bar()[1].get("OpenDream", []) if "SS14 vision" in e]
@@ -9105,6 +9125,8 @@ CASES["lightwalls"] = lambda case, golden: light_cases.run_lightwalls(case, gold
 CASES["driftship"] = lambda case, golden: drift_cases.run_driftship(case, golden, odh, Probe, ProbeError)
 import fov_cases  # noqa: E402
 CASES["fovglide"] = lambda case, golden: fov_cases.run_fovglide(case, golden, odh, Probe, ProbeError)
+import lightfx_cases  # noqa: E402
+CASES["lightfx"] = lambda case, golden: lightfx_cases.run_lightfx(case, golden, odh, Probe, ProbeError)
 import walkhitch_cases  # noqa: E402
 CASES["walkhitch"] = lambda case, golden: walkhitch_cases.run_walkhitch(case, golden, odh, Probe, ProbeError)
 

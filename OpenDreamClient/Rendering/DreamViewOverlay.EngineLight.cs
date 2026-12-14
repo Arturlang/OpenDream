@@ -306,6 +306,7 @@ internal sealed partial class DreamViewOverlay {
 
         _lightWatch.Restart();
         _lightFrame++;
+        StartLightAnim();
         LightPixelSources = 0;
         _lightLevels.Clear();
         foreach (var list in _lightCandidatesByMap.Values) {
@@ -380,6 +381,8 @@ internal sealed partial class DreamViewOverlay {
         UpdateFov(eyeTile);
         CollectDynamicLights(mapId);
         CollectLights14(mapId);
+        UpdateBloomKey();
+        EndLightAnim();
         UpdateLightFade();
         EngineLightCheckMs = _lightWatch.Elapsed.TotalMilliseconds;
     }
@@ -490,7 +493,7 @@ internal sealed partial class DreamViewOverlay {
                 continue;
 
             maxRange = Math.Max(maxRange, reach);
-            layer.Candidates.Add(new LightCandidate(new LightInput(tile, light.Range, light.Power, light.Color, light.Height,
+            layer.Candidates.Add(new LightCandidate(new LightInput(tile, light.Range, light.Power * AnimFactor(light), light.Color, light.Height,
                 offset, light.Angle, dirAngle, 0, cross), view));
         }
 
@@ -1156,7 +1159,7 @@ internal sealed partial class DreamViewOverlay {
                 continue;
 
             maxRange = Math.Max(maxRange, reach);
-            layer.Candidates.Add(new LightCandidate(new LightInput(tile, light.Range, light.Power, light.Color, light.Height,
+            layer.Candidates.Add(new LightCandidate(new LightInput(tile, light.Range, light.Power * AnimFactor(light), light.Color, light.Height,
                 light.Offset, light.Angle, light.DirAngle, layer.Z - sourceZ), Vector2.Zero));
         }
     }
