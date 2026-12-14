@@ -198,11 +198,15 @@
 	var/last_step = 0
 	var/turf/last_loc = M.loc
 	var/x_start = px(M)
+	// Per tick: place, ticks to the client's next move, drift handler
+	var/input_fired = SSinput.times_fired
+	var/list/trace = list("t0=[world.time] md=[(C.move_delay - world.time) / world.tick_lag] keyloop=[(M in GLOB.keyloop_list)] focus=[M.focus == M] mobility=[!!(M.mobility_flags & MOBILITY_MOVE)] notransform=[HAS_TRAIT(M, TRAIT_NO_TRANSFORM)] stat=[M.stat] input_can_fire=[SSinput.can_fire] input_init=[SSinput.initialized]")
 	C.intended_direction = EAST
 	for(var/i in 1 to ticks + 8)
 		if(i == switch_at)
 			winset(C, "opendream_zerogwalk", "is-checked=false")
 		sleep(world.tick_lag)
+		trace += "[i]:[round(px(M) - x_start, 0.01)]/[round((C.move_delay - world.time) / world.tick_lag, 0.1)][M.drift_handler ? "d" : ""][i < ticks && C.intended_direction != EAST ? "!key=[C.intended_direction]" : ""]"
 		if(i == ticks)
 			C.intended_direction = NONE
 #ifdef OPENDREAM_SPACE_DRIFT
@@ -219,6 +223,8 @@
 			last_loc = M.loc
 	C.intended_direction = NONE
 	var/list/info = od_drift_info(M)
+	trace += "input_fired=[SSinput.times_fired - input_fired]"
+	log_line("zgpick trace [jointext(trace, " ")]")
 	return list(walk, body, steps, gap, info ? info[3] : 0, px(M) - x_start)
 
 /// On T's centre with no drift: a move onto the same turf keeps a rest offset, so in from the turf beside it
@@ -235,9 +241,15 @@
 	for(var/x in x0 + 6 to x0 + 14)
 		var/turf/T = locate(x, y0 - 3, z0)
 		T.ChangeTurf(/turf/closed/wall/r_wall)
-	// A player's usual pace (the spawned character's prefs may walk), and the first keys after the spawn go through
+	// A player's usual pace (the spawned character's prefs may walk)
 	M.set_move_intent(MOVE_INTENT_RUN)
-	sleep(20)
+	// tg holds round-start mobs (TRAIT_NO_TRANSFORM) for 3 s of real time: client/Move refuses till then. A fixed
+	// sleep of game time was too short on a slow server (one step of four, or none). --zgpick-early: no wait
+	var/only = fexists("tgdrift_only.txt") ? file2text("tgdrift_only.txt") : ""
+	var/t_wait = world.time
+	while(!findtext(only, "early") && world.time < t_wait + 200 && (HAS_TRAIT(M, TRAIT_NO_TRANSFORM) || !(M.mobility_flags & MOBILITY_MOVE)))
+		sleep(world.tick_lag)
+	log_line("zgpick free to move after [world.time - t_wait] ds: no_transform=[HAS_TRAIT(M, TRAIT_NO_TRANSFORM)]")
 	var/delay_ticks = M.cached_multiplicative_slowdown / world.tick_lag
 	// The default, with no pick made (a fresh client config)
 	to_centre(M, locate(x0 + 7, yz, z0))
@@ -257,6 +269,14 @@
 	log_line("zgpick on walk=[r[1]] body=[r[2]] tiles=[r[3]] rest=[r[5]] moved=[r[6]]")
 	if(!r[1] || !r[2])
 		log_line("FAIL zgpick: pick on: no zero-g walk")
+	// A tap from a tile with only a diagonal wall: the run-on enters a tile with nothing to hold: tg's drift from there
+	to_centre(M, locate(x0 + 15, yz, z0))
+	sleep(4)
+	r = zgpick_press(C, M, 1)
+	var/tap_drift = !!M.drift_handler
+	log_line("zgpick diagonal tap: tiles=[r[3]] moved=[r[6]] x=[M.x] drifting=[tap_drift]")
+	if(r[3] < 1 || !tap_drift)
+		log_line("FAIL zgpick: a tap off a diagonal hold rests with nothing to hold (tg drifts)")
 	// Switched off while walking: the walk lets go, tg's tile steps go on, it ends on a tile centre
 	to_centre(M, locate(x0 + 7, yz, z0))
 	sleep(4)
