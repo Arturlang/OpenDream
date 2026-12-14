@@ -97,10 +97,11 @@ public abstract class OpenDreamCVars {
 
     /// <summary>
     /// Client: a plane keeps its image from the last drawn frame when the sprites and master on it, the view and the
-    /// images it reads are the same (its content pass and copies are not done). Off: each plane drawn each drawn frame.
+    /// images it reads are the same (its content pass and copies are not done). Off by default: on /tg/ the planes it can
+    /// hold are the cheap ones (the light plates read the animated game plane), no gain measured.
     /// </summary>
     public static readonly CVarDef<bool> PlaneHold =
-        CVarDef.Create("opendream.plane_hold", true, CVar.CLIENTONLY);
+        CVarDef.Create("opendream.plane_hold", false, CVar.CLIENTONLY);
 
     /// <summary>Client, tests: each frame is drawn with held planes and again in full, and the two compared (slow)</summary>
     public static readonly CVarDef<bool> PlaneHoldVerify =
