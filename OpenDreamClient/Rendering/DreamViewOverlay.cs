@@ -3240,7 +3240,18 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
                 int firstSprite = _spriteContainer.Count;
                 int tValue = 0;
-                ProcessIconComponents(sprite.Icon, position, uid, true, ref tValue, _spriteContainer, seeVis);
+                var onScreen = position - viewOffset;
+                var cacheable = false;
+                if (mapControlId == null && TryKeptScreen(uid, sprite, position, onScreen, seeVis, out cacheable)) {
+                    if (SpriteCacheVerify)
+                        VerifyKeptScreen(uid, sprite, firstSprite, position, seeVis);
+                } else {
+                    var firstSort = _sortIndex;
+                    var visTurfsAt = VisTurfsDrawn;
+                    ProcessIconComponents(sprite.Icon, position, uid, true, ref tValue, _spriteContainer, seeVis);
+                    if (mapControlId == null && cacheable)
+                        StoreKeptScreen(uid, firstSprite, firstSort, position, onScreen, seeVis, visTurfsAt);
+                }
 
                 if (sprite.Icon.Appearance is { } turnLook && (turnLook.AppearanceFlags & AppearanceFlags.OdMapTurn) != 0)
                     TurnWithMap(firstSprite, viewOffset);

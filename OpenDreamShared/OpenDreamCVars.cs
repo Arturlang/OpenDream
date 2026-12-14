@@ -88,6 +88,13 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.kept_sort_verify", false, CVar.CLIENTONLY);
 
     /// <summary>
+    /// Client: each screen object's sprite list is kept from frame to frame while its icon tree, its place on the
+    /// screen, see_invisible, map format and client colour are the same (as <see cref="TurfCache"/>). Off: made again.
+    /// </summary>
+    public static readonly CVarDef<bool> ScreenCache =
+        CVarDef.Create("opendream.screen_cache", true, CVar.CLIENTONLY);
+
+    /// <summary>
     /// Client: a sprite that is proven to be hidden in the final picture (under opaque turfs drawn over its plane's
     /// image, through plane relays that only move and scale it) is not drawn. Its place in the mouse map stays.
     /// </summary>

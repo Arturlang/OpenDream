@@ -960,7 +960,8 @@ internal static partial class TestProbeHook {
                             ["verify"] = DreamViewOverlay.SpriteCacheVerify, ["compared"] = DreamViewOverlay.VerifyCompared,
                             ["mismatches"] = DreamViewOverlay.VerifyMismatches, ["last"] = DreamViewOverlay.VerifyLastMismatch,
                             ["hits"] = DreamViewOverlay.SpriteCacheHits, ["refreshes"] = DreamViewOverlay.SpriteCacheRefreshes,
-                            ["misses"] = DreamViewOverlay.SpriteCacheMisses
+                            ["misses"] = DreamViewOverlay.SpriteCacheMisses, ["screen_hits"] = DreamViewOverlay.ScreenCacheHits,
+                            ["screen_misses"] = DreamViewOverlay.ScreenCacheMisses, ["screen_stores"] = DreamViewOverlay.ScreenCacheStores
                         });
                         break;
                     }

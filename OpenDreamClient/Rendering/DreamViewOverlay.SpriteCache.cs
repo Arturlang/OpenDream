@@ -147,8 +147,24 @@ internal sealed partial class DreamViewOverlay {
             _keptTurfs.Clear();
         }
 
+        var screen = _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.ScreenCache);
+        if (screen != _screenCacheOn) {
+            _screenCacheOn = screen;
+            _keptScreen.Clear();
+        }
+
         if (++_spriteCacheFrame % 120 != 0)
             return;
+
+        // Screen objects not drawn for 2 s: their lists go
+        _keptScreenOld.Clear();
+        foreach (var (uid, kept) in _keptScreen) {
+            if (_spriteCacheFrame - kept.LastUsed > 120)
+                _keptScreenOld.Add(uid);
+        }
+
+        foreach (var uid in _keptScreenOld)
+            _keptScreen.Remove(uid);
 
         // Turfs not drawn for 2 s: their lists go
         _keptTurfsOld.Clear();
@@ -436,6 +452,78 @@ internal sealed partial class DreamViewOverlay {
         }
 
         TurfCacheStores++;
+    }
+
+    // Screen objects of the main map, by entity. Kept apart from _keptSprites: one atom can be on the map and on the screen.
+    private readonly Dictionary<EntityUid, KeptSprites> _keptScreen = new();
+    private readonly List<EntityUid> _keptScreenOld = new();
+    private bool _screenCacheOn;
+
+    /// <summary>Since start: screen object lists used again, made again, kept (test probe)</summary>
+    public static long ScreenCacheHits, ScreenCacheMisses, ScreenCacheStores;
+
+    /// <summary>
+    /// The screen object's kept sprites, moved to its place now. Only the same tree (no values made again: an
+    /// animate() makes the list each frame) at the same place on the screen. False: make them; <paramref
+    /// name="cacheable"/> says if they may be kept after.
+    /// </summary>
+    private bool TryKeptScreen(EntityUid uid, DMISpriteComponent sprite, Vector2 position, Vector2 onScreen, sbyte seeVis,
+        out bool cacheable) {
+        cacheable = false;
+        if (!_screenCacheOn || !uid.IsValid() || _imagesSystem.TryGetClientImages(uid, null, out _) ||
+            _particlesManager.TryGetParticleSystem(uid, out _))
+            return false;
+
+        _treeScratch.Clear();
+        if (!ReadTree(sprite.Icon, _treeScratch, seeVis))
+            return false;
+
+        cacheable = true;
+        if (!_keptScreen.TryGetValue(uid, out var kept) || kept.SeeVis != seeVis || kept.SortPos != onScreen ||
+            kept.Format != _interfaceManager.MapFormat || !kept.ClientColor.Equals(_interfaceManager.ClientColor) ||
+            CompareTree(kept) != 0) {
+            ScreenCacheMisses++;
+            if (kept != null && ++kept.Misses > 2 && kept.Misses % 16 != 0)
+                cacheable = false;
+            return false;
+        }
+
+        kept.Misses = 0;
+        kept.LastUsed = _spriteCacheFrame;
+        ScreenCacheHits++;
+        // SortPos holds the place on the screen; the sprites move with the screen's place in the world
+        var move = position - kept.DrawPos;
+        AddKept(kept, move, move);
+        return true;
+    }
+
+    /// <summary>After ProcessIconComponents made the screen object's sprites (from firstSprite): keep a copy of them</summary>
+    private void StoreKeptScreen(EntityUid uid, int firstSprite, int firstSortIndex, Vector2 position, Vector2 onScreen,
+        sbyte seeVis, long visTurfsAt) {
+        if (!_keptScreen.TryGetValue(uid, out var kept)) {
+            kept = new KeptSprites();
+            _keptScreen.Add(uid, kept);
+        }
+
+        _recordedSprites.Clear(); // Not refreshable
+        if (!StoreKept(kept, firstSprite, firstSortIndex, position, onScreen, default, 1, seeVis, visTurfsAt)) {
+            _keptScreen.Remove(uid);
+            return;
+        }
+
+        ScreenCacheStores++;
+    }
+
+    /// <summary>The screen object's kept sprites (from firstSprite) against those made now (verify mode)</summary>
+    private void VerifyKeptScreen(EntityUid uid, DMISpriteComponent sprite, int firstSprite, Vector2 position, sbyte seeVis) {
+        _verifyMade.Clear();
+        var sortIndex = _sortIndex;
+        var visTurfs = VisTurfsDrawn;
+        var tieBreaker = 0;
+        ProcessIconComponents(sprite.Icon, position, uid, true, ref tieBreaker, _verifyMade, seeVis);
+        _sortIndex = sortIndex;
+        VisTurfsDrawn = visTurfs;
+        CompareMade(firstSprite, $"screen {_entityManager.GetNetEntity(uid)}");
     }
 
     /// <summary>The turf's kept sprites (from firstSprite) against those made now (verify mode)</summary>
