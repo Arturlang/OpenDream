@@ -438,4 +438,93 @@ public sealed class RaySightTests {
                     Assert.That(sight.ByondSeen(0, i - radius, j - radius), Is.EqualTo(tiles[i, j]!.IsVisible), $"layout {n} {i - radius},{j - radius}");
         }
     }
+
+    /// <summary>The client's SS14 vision picture: every tile the shared rule sees is drawn (PartSeen holds Seen)</summary>
+    [Test]
+    public void PartSeenHoldsSeen() {
+        const int radius = 7;
+        var rng = new Random(11);
+        for (var n = 0; n < 200; n++) {
+            var walls = new HashSet<(int, int)>();
+            for (var x = -radius; x <= radius; x++)
+                for (var y = -radius; y <= radius; y++)
+                    if ((x != 0 || y != 0) && rng.NextDouble() < 0.25)
+                        walls.Add((x, y));
+            var rule = Host();
+            rule.Clear();
+            rule.AddGrid(0, 0, 0, 0, 0, (x, y) => walls.Contains((x, y)));
+            rule.SetEye(0, 0, 0);
+            var picture = new RaySight();
+            picture.AddGrid(0, 0, 0, 0, 0, (x, y) => walls.Contains((x, y)));
+            picture.SetEyePoint(0, 0, 0);
+            for (var x = -radius; x <= radius; x++)
+                for (var y = -radius; y <= radius; y++)
+                    if (rule.Seen(0, x, y))
+                        Assert.That(picture.PartSeen(0, x, y), Is.True, $"layout {n} {x},{y}");
+        }
+    }
+
+    /// <summary>The fill from the eye gives PartSeen of the tiles: never a tile PartSeen does not reach; it leaves out
+    /// only tiles reached by a line along a wall corner through tiles whose points it misses (under 0.3 %)</summary>
+    [Test]
+    public void PartSeenFillIsPartSeen() {
+        const int radius = 8, size = radius * 2 + 1;
+        var rng = new Random(13);
+        var seen = new bool[size, size];
+        int missed = 0, extra = 0, total = 0;
+        for (var n = 0; n < 200; n++) {
+            var walls = new HashSet<(int, int)>();
+            for (var x = -radius; x <= radius; x++)
+                for (var y = -radius; y <= radius; y++)
+                    if ((x != 0 || y != 0) && rng.NextDouble() < 0.05 + 0.3 * rng.NextDouble())
+                        walls.Add((x, y));
+            var sight = new RaySight();
+            sight.AddGrid(0, 0, 0, 0, 0, (x, y) => walls.Contains((x, y)));
+            sight.SetEyePoint(0, rng.NextDouble() - 0.5, rng.NextDouble() - 0.5);
+            sight.PartSeenFill(-radius, -radius, seen);
+            for (var i = 0; i < size; i++) {
+                for (var j = 0; j < size; j++) {
+                    var part = sight.PartSeen(0, i - radius, j - radius);
+                    total++;
+                    if (seen[i, j] && !part)
+                        extra++;
+                    else if (!seen[i, j] && part)
+                        missed++;
+                }
+            }
+        }
+
+        Assert.That(extra, Is.EqualTo(0));
+        Assert.That(missed, Is.LessThan(total * 0.003), $"missed {missed} of {total}");
+    }
+
+    [Test]
+    public void PartSeenTakesTheShadersEyeSquare() {
+        // Wall 2,0, eye 0,0. Tile 5,1: every line from the eye's centre to it goes into the wall (the corner 4.51,1.49 is
+        // at y 0.495 at x = 1.5), so the shared rule hides it. From the eye square's corner -0.3,0.3 the line to
+        // 4.51,1.49 is at y 0.75 there: past the wall, and the shader lights that corner.
+        var picture = new RaySight();
+        picture.AddGrid(0, 0, 0, 0, 0, Walls((2, 0)));
+        picture.SetEyePoint(0, 0, 0);
+        Assert.That(Host((2, 0)).Seen(0, 5, 1), Is.False);
+        Assert.That(picture.PartSeen(0, 5, 1), Is.True);
+        // Right behind the wall: no point of 6,0 is reached from the eye square
+        Assert.That(picture.PartSeen(0, 6, 0), Is.False);
+        Assert.That(picture.PartSeen(0, 4, 0), Is.False);
+    }
+
+    [Test]
+    public void PartSeenFollowsTheDrawnEye() {
+        // Wall 2,0, the eye gliding from 0,-1 to 0,0. Tile 5,0: from 0,-1 the line to 4.51,-0.49 passes under the wall
+        // (y -0.83 at x = 1.5, -0.72 at 2.5); from 0,0 and its eye square every line to it goes through the wall.
+        var picture = new RaySight();
+        picture.AddGrid(0, 0, 0, 0, 0, Walls((2, 0)));
+        picture.SetEyePoint(0, 0, -1);
+        Assert.That(picture.PartSeen(0, 5, 0), Is.True);
+        picture.SetEyePoint(0, 0, 0);
+        Assert.That(picture.PartSeen(0, 5, 0), Is.False);
+        // A point between two tiles counts as in the tile it is in: the eye's own tile is seen
+        picture.SetEyePoint(0, 0.2, -0.4);
+        Assert.That(picture.PartSeen(0, 0, 0), Is.True);
+    }
 }
