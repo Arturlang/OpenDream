@@ -1,4 +1,4 @@
-// Unary minus on a pointer dereference: -*p (BYOND 516.1686; Ratwood pestra.dm: adjustToxLoss(-*situational_bonus))
+// Unary minus on a pointer dereference: -*p (BYOND 516.1686; RW pestra.dm: adjustToxLoss(-*situational_bonus))
 /proc/neg(p)
 	return -*p
 

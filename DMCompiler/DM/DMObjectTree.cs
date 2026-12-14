@@ -36,7 +36,7 @@ internal class DMObjectTree(DMCompiler compiler) {
     /// <summary>
     /// An override with no "set waitfor" of its own takes the setting of the proc it overrides (the one before it on
     /// its type, else the last one on the nearest parent type), as BYOND. This runs after all procs are defined:
-    /// an override can be defined first (Ratwood's LateInitialize() overrides came before
+    /// an override can be defined first (RW's LateInitialize() overrides came before
     /// /atom/proc/LateInitialize(), which sets waitfor = FALSE, so they made the init loop wait).
     /// </summary>
     public void InheritWaitFor() {

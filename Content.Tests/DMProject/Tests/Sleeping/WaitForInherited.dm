@@ -1,8 +1,8 @@
 // "set waitfor = FALSE" on a proc is kept by its overrides (BYOND 516.1686).
-// tg-based games set it on /atom/proc/LateInitialize(); Ratwood's NPC equipper overrides sleep in do_after(),
+// tg-based games set it on /atom/proc/LateInitialize(); RW's NPC equipper overrides sleep in do_after(),
 // and on OD the init loop waited for each (30-80 s of the server start).
 
-// The override comes before the proc it overrides (Ratwood: /obj overrides before /atom/proc/LateInitialize())
+// The override comes before the proc it overrides (RW: /obj overrides before /atom/proc/LateInitialize())
 /obj/waitfor_order/wf_late()
 	. = 12
 	sleep(1)

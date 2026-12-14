@@ -33,7 +33,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
 
     /// <summary>
     /// A new clear image. A small one uses a plain array: ImageSharp gives each of its own buffers an object with
-    /// a finalizer, and the icons made at runtime are not disposed (Ratwood: 800 MB of these in 25 s of init).
+    /// a finalizer, and the icons made at runtime are not disposed (RW: 800 MB of these in 25 s of init).
     /// A large one keeps ImageSharp's buffers, which are not on the managed heap.
     /// </summary>
     internal static Image<Rgba32> NewImage(int width, int height) {
@@ -181,7 +181,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
 
     /// <summary>
     /// One state of an icon after Scale(), Crop() or another transform, made when its pixels are first read.
-    /// BYOND also does the work only for what is read: Ratwood scales item sheets of up to 300 states at init
+    /// BYOND also does the work only for what is read: RW scales item sheets of up to 300 states at init
     /// (an in-hand icon each), and reads one state of each.
     /// </summary>
     internal sealed class LazyTransform(DreamIcon source, string state, FrameTransform transform, int width, int height) {
@@ -360,7 +360,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
 
     /// <summary>
     /// The frames of one state as they are, with no copy: when there are no operations and all its frames are
-    /// whole frames of one image (a state of a file, or a transform's atlas). Ratwood blends a mask
+    /// whole frames of one image (a state of a file, or a transform's atlas). RW blends a mask
     /// icon(file, dir) for each in-hand icon, about 140,000 times at init: each made a new atlas.
     /// It has the same directions and frames as <see cref="BuildPixels"/> would give.
     /// </summary>

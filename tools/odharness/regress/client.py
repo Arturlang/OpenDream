@@ -5676,7 +5676,7 @@ def run_topdownmix(case, golden):
 
 
 def run_hudflash(case, golden):
-    """RATWOOD-5 (Ratwood: the HUD frame flashes on each mob move). scenes/hudflash: a 640x480 frame at
+    """RW-5 (RW: the HUD frame flashes on each mob move). scenes/hudflash: a 640x480 frame at
     "WEST-5:0,SOUTH:0" (magenta, alpha 128) over a 15x15 view; the mob walks, and each step sets
     client.mouse_pointer_icon (the same icon) 4 times: OD sends the client info each time. The client reset the map
     to the bare 15x15 view on each one, so a frame showed no frame (and its UI draw threw). Each filmed frame must
@@ -5757,7 +5757,7 @@ def run_hudflash(case, golden):
 
 
 def run_charpreview(case, golden):
-    """RATWOOD-8 (Ratwood's character sheet preview: sprites about 4x too large and outside the preview box).
+    """RW-8 (RW's character sheet preview: sprites about 4x too large and outside the preview box).
     scenes/charpreview copies the skin's character_preview_map (pos 310,230, size 172x192, icon-size 64) and the
     game's screen objects (a grey background "0,0 to 3,3", previews at 1,2 2,2 1,1 2,1 in red, green, blue, yellow).
     BYOND (scene shot): the 4x4 tile content at 64 px a tile, centred in the control and cut at its edges. OD before
@@ -6109,7 +6109,7 @@ def run_dblclick(case, golden):
 
 
 def run_relog(case, golden):
-    """MISC-46 (issue #3, Ratwood): a client that joins with the icon files on its disk (every join after the first,
+    """MISC-46 (issue #3, RW): a client that joins with the icon files on its disk (every join after the first,
     so each reconnect) drew the turfs and no object. The list of all looks is big and came after the first map
     state; its sprites read their icons from disk at once, before the client info gave the world icon size (0): the
     size was NaN, the lookup tree kept no box for them, and the map found none. scenes/relog (3000 looks): the

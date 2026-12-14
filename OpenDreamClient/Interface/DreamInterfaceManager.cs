@@ -101,7 +101,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 value = new(Math.Min(value.Width, 45), Math.Min(value.Height, 45));
 
             // The same view again (each client info message sends it) keeps the map grown for screen objects
-            // outside the view. Reset, the map showed one frame of the bare view (RATWOOD-5).
+            // outside the view. Reset, the map showed one frame of the bare view (RW-5).
             if (value.Width != _view.Width || value.Height != _view.Height || DefaultMapBounds == default)
                 DefaultMapBounds = new(0, 0, value.Width, value.Height);
             _view = value;

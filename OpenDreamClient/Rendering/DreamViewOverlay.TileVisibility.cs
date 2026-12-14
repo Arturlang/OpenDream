@@ -32,7 +32,7 @@ internal partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// The view box less the part the default map grew for screen objects outside the view (RATWOOD-5 HUD frame at
+    /// The view box less the part the default map grew for screen objects outside the view (RW-5 HUD frame at
     /// "WEST-5"). No turfs are drawn there, as before TG-45; the glide pad is for the view's own edges.
     /// </summary>
     private Box2 EyeViewBox(Box2 viewBox, string? mapControlId) {

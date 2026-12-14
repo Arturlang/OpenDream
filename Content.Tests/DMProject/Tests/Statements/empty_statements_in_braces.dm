@@ -1,4 +1,4 @@
-// A braced block on one line, then spaces and a comment, then "else" (BYOND 516.1686; Ratwood heap.dm: "else if(x) { ;; } // c")
+// A braced block on one line, then spaces and a comment, then "else" (BYOND 516.1686; RW heap.dm: "else if(x) { ;; } // c")
 /proc/sink(n)
 	. = n * 2
 	if(. > 10)

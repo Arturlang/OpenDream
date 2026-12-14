@@ -1,4 +1,4 @@
-// A walk up the callers with /callee vars in a text (BYOND 516.1686; Ratwood bulk.dm)
+// A walk up the callers with /callee vars in a text (BYOND 516.1686; RW bulk.dm)
 /proc/chain()
 	var/list/out = list()
 	for(var/callee/frame = caller, frame && length(out) < 4, frame = frame.caller)

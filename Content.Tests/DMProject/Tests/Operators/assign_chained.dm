@@ -1,4 +1,4 @@
-// Ratwood mail.dm: "(I.marquevalue -= 4) += bonuses".
+// RW mail.dm: "(I.marquevalue -= 4) += bonuses".
 // BYOND 516: an assignment in parens is an l-value for op=: the inner op runs, then the outer one
 // on the same var (its left side is evaluated again). The result is the var's last value.
 var/global/chain_gets = 0

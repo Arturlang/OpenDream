@@ -1,4 +1,4 @@
-// A proc can state "as list" for its return (BYOND 516.1686; Ratwood dice_poker.dm)
+// A proc can state "as list" for its return (BYOND 516.1686; RW dice_poker.dm)
 /proc/evalhand(list/hand) as list
 	return list(1, 2)
 
