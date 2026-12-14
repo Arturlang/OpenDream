@@ -80,7 +80,7 @@
 	od_light_force(on)
 	note("lightforce [on]")
 
-// PERF-11: the game gives engine light (od_light_plane) or not: the Light look entries are on or off
+// PERF-11: the game gives engine light (od_light_plane) or not: the SS14 light look entry is on or off
 /client/verb/lightplane(on as num)
 	set hidden = TRUE
 	if(on)
@@ -88,6 +88,12 @@
 	else
 		od_light_plane(null)
 	note("lightplane [on]")
+
+// PERF-11 C: the game sets the SS14 light look entry (one check mark) and reads it back
+/client/verb/lookset(on as num)
+	set hidden = TRUE
+	winset(src, "opendream_lightlook", "is-checked=[on ? "true" : "false"]")
+	note("lookset [on] got [winget(src, "opendream_lightlook", "is-checked")]")
 
 // PERF-11 B: the SS14 vision mode for every player (od_sight_rays): the menu entry shows it, always disabled
 /client/verb/sightrays(on as num)

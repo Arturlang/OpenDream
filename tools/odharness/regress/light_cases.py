@@ -582,7 +582,7 @@ def look_drawn(p, ss14, timeout=5.0):
 
 
 def run_lightlook(case, golden, odh, Probe, ProbeError):
-    """PERF-11 C, the SS14 look (cvar opendream.light_look 1, menu OpenDream > Light look), scenes/lightship, the light
+    """PERF-11 C, the SS14 look (cvar opendream.light_look 1, menu OpenDream > SS14 light look), scenes/lightship, the light
     alone (verb lightonly). The eye 1 out from the hole on the host, the host lamp 2 out: at the eye tile's west corners
     (no wall within a tile) the SS14 look's level is the tg look's within LOOK_CORNER (tg's falloff at the same point;
     the tg look rounds to 1/64). On board behind a hull wall from a host lamp: dark (as the tg look). The probe counts
