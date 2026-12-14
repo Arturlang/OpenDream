@@ -9,6 +9,16 @@ var/global/__odround_started = __odround_start()
 /// Other probe files add subtypes; each runs after the spawn
 /datum/odround_extra/proc/run(client/C)
 
+/// Sets the player's "Zero-g pixel movement" menu pick (for this session, as a game's winset) and waits until the
+/// server reads it. The zero-g walk runs only for players with it on (off by default).
+/proc/__odround_zg_pick(client/C, on)
+	winset(C, "opendream_zerogwalk", "is-checked=[on ? "true" : "false"]")
+	var/until = world.time + 50
+	while(C && world.time < until && od_zerog_walk(C) != !!on)
+		sleep(world.tick_lag)
+	. = C && od_zerog_walk(C) == !!on
+	__odround_log("zg pick [on] read=[C ? od_zerog_walk(C) : "no client"]")
+
 /proc/__odround_log(text)
 	world.log << "ODROUND [text]"
 

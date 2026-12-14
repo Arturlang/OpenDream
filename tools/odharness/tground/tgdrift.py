@@ -240,6 +240,8 @@ def main(a):
     only = work / "tgdrift_only.txt"
     if "--only-zg" in a:
         only.write_text(f"zg {tground.opt(a, '--only-zg', '1')}", "utf-8")
+    elif "--only-diag" in a:
+        only.write_text("diag", "utf-8")
     elif only.exists():
         only.unlink()
     defines = ["CBT"] + [a[i + 1] for i, x in enumerate(a) if x == "--define"]
@@ -263,7 +265,8 @@ def main(a):
               "--env", "OPENDREAM_GRID_TIMING=1"]
     if lag:
         server += ["--cvar", "net.fakelagmin=0.05", "--cvar", "net.fakelagrand=0.02"]
-    client = [str(work), "--no-wait", "--cvar", p.cvar, "--cvar", "display.vsync=false"]
+    # The zero-g pick at its default (off) whatever the user's saved config has; the probe turns it on for the films
+    client = [str(work), "--no-wait", "--cvar", p.cvar, "--cvar", "display.vsync=false", "--cvar", "opendream.zerog_walk=false"]
     # --debug: each drift body's place and stop point per tick (server log DRIFTDBG) and each state the client draws
     # (client log "state ...")
     if "--debug" in a:
@@ -345,7 +348,7 @@ def main(a):
     for ln in lines:
         print("  " + ln)
     (OUT / ("metrics_lag.txt" if lag else "metrics.txt")).write_text("\n".join(lines) + "\n", "utf-8")
-    if "no ODDRIFT DONE in time" not in fails:
+    if "no ODDRIFT DONE in time" not in fails and "--only-diag" not in a:
         odh.write_state(run_state, {**rs, "total_s": round(time.time() - t_run, 1)})
     if fails:
         for f in fails:

@@ -102,6 +102,10 @@ var/global/datum/odround_extra/board/odb_probe
 	ADD_TRAIT(M, TRAIT_RESISTLOWPRESSURE, "tgboard")
 	ADD_TRAIT(M, TRAIT_RESISTCOLD, "tgboard")
 	ADD_TRAIT(M, TRAIT_NOBREATH, "tgboard")
+	// The cases walk in zero g by the engine (a player's pick, off by default)
+	if(!__odround_zg_pick(C, TRUE))
+		log_line("FAIL zero-g pixel movement pick not read by the server")
+		return
 	for(var/obj/docking_port/mobile/candidate as anything in SSshuttle.mobile_docking_ports)
 		if(findtext(candidate.shuttle_id, "mining"))
 			port = candidate

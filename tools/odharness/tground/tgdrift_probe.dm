@@ -89,8 +89,14 @@
 	ADD_TRAIT(M, TRAIT_RESISTCOLD, "tgdrift")
 	ADD_TRAIT(M, TRAIT_NOBREATH, "tgdrift")
 	log_line("area x0=[x0] y=[y0] z=[z0] floor [x0 + 1]-[x0 + 10] wall [x0 + 21] define=[OD_SPACE_DRIFT_ON]")
-	// tgdrift.py --only-zg N: only the zero-g films, N rounds of them in this one /tg/ round
 	var/only = fexists("tgdrift_only.txt") ? file2text("tgdrift_only.txt") : ""
+	// The menu pick, then on for every film: they test the walk
+	run_zgpick(C, M)
+	if(only == "diag")
+		run_zgdiag(C, M)
+		log_line("DONE")
+		return
+	// tgdrift.py --only-zg N: only the zero-g films, N rounds of them in this one /tg/ round
 	if(findtext(only, "zg") == 1)
 		for(var/n in 1 to max(1, text2num(copytext(only, 4)) || 1))
 			run_zerog(C, M)
@@ -181,6 +187,219 @@
 		J.turn_off(M)
 		qdel(J)
 		sleep(max(0, t0 + 300 - world.time))
+
+/// Holds a key `ticks` ticks through keyLoop beside the zero-g wall; list(walk seen, body seen, tiles entered, least
+/// ticks between tile changes, rest offset along x, x moved). switch_at: at that tick the pick goes off (no wait).
+/datum/odround_extra/drift/proc/zgpick_press(client/C, mob/living/carbon/human/M, ticks, switch_at = 0)
+	var/walk = 0
+	var/body = 0
+	var/steps = 0
+	var/gap = 1000
+	var/last_step = 0
+	var/turf/last_loc = M.loc
+	var/x_start = px(M)
+	C.intended_direction = EAST
+	for(var/i in 1 to ticks + 8)
+		if(i == switch_at)
+			winset(C, "opendream_zerogwalk", "is-checked=false")
+		sleep(world.tick_lag)
+		if(i == ticks)
+			C.intended_direction = NONE
+#ifdef OPENDREAM_SPACE_DRIFT
+		walk |= !!M.od_zg_key
+#endif
+		var/list/info = od_drift_info(M)
+		if(info && (info[1] || info[2]))
+			body = 1
+		if(M.loc != last_loc)
+			if(steps)
+				gap = min(gap, i - last_step)
+			steps++
+			last_step = i
+			last_loc = M.loc
+	C.intended_direction = NONE
+	var/list/info = od_drift_info(M)
+	return list(walk, body, steps, gap, info ? info[3] : 0, px(M) - x_start)
+
+/// On T's centre with no drift: a move onto the same turf keeps a rest offset, so in from the turf beside it
+/datum/odround_extra/drift/proc/to_centre(mob/M, turf/T)
+	QDEL_NULL(M.drift_handler)
+	M.forceMove(get_step(T, NORTH))
+	M.forceMove(T)
+
+/// The menu pick "Zero-g pixel movement": off by default: a zero-g key beside a wall takes tg's tile steps (no place
+/// between tile centres at rest, tg's move delay between steps); on: the engine's walk; switched off in a walk: the
+/// walk lets go and tile steps go on. Leaves the pick on.
+/datum/odround_extra/drift/proc/run_zgpick(client/C, mob/living/carbon/human/M)
+	var/yz = y0 - 2
+	for(var/x in x0 + 6 to x0 + 14)
+		var/turf/T = locate(x, y0 - 3, z0)
+		T.ChangeTurf(/turf/closed/wall/r_wall)
+	// A player's usual pace (the spawned character's prefs may walk), and the first keys after the spawn go through
+	M.set_move_intent(MOVE_INTENT_RUN)
+	sleep(20)
+	var/delay_ticks = M.cached_multiplicative_slowdown / world.tick_lag
+	// The default, with no pick made (a fresh client config)
+	to_centre(M, locate(x0 + 7, yz, z0))
+	sleep(4)
+	var/list/r = zgpick_press(C, M, 12)
+	log_line("zgpick default walk=[r[1]] body=[r[2]] tiles=[r[3]] least_gap=[r[4]] ticks (delay [delay_ticks]) rest=[r[5]] moved=[r[6]]")
+	if(r[1] || r[2])
+		log_line("FAIL zgpick: the zero-g walk ran with the pick off (the default)")
+	if(r[3] < 2 || r[4] < delay_ticks - 0.5 || abs(r[5]) > 0.02 || abs(r[6] - round(r[6])) > 0.02)
+		log_line("FAIL zgpick: pick off: not tg's whole tile steps at its move delay")
+	if(!__odround_zg_pick(C, TRUE))
+		log_line("FAIL zgpick: the pick was not read by the server")
+		return
+	to_centre(M, locate(x0 + 7, yz, z0))
+	sleep(4)
+	r = zgpick_press(C, M, 5)
+	log_line("zgpick on walk=[r[1]] body=[r[2]] tiles=[r[3]] rest=[r[5]] moved=[r[6]]")
+	if(!r[1] || !r[2])
+		log_line("FAIL zgpick: pick on: no zero-g walk")
+	// Switched off while walking: the walk lets go, tg's tile steps go on, it ends on a tile centre
+	to_centre(M, locate(x0 + 7, yz, z0))
+	sleep(4)
+	r = zgpick_press(C, M, 14, 3)
+	var/still_walking = 0
+#ifdef OPENDREAM_SPACE_DRIFT
+	still_walking = M.od_zg_key
+#endif
+	log_line("zgpick switched off in a walk: walk=[r[1]] tiles=[r[3]] rest=[r[5]] moved=[r[6]] read=[od_zerog_walk(C)] still_walking=[still_walking]")
+	if(od_zerog_walk(C) || still_walking || r[3] < 2 || abs(r[5]) > 0.02)
+		log_line("FAIL zgpick: switched off in a walk: not let go into tile steps")
+	if(!__odround_zg_pick(C, TRUE))
+		log_line("FAIL zgpick: the pick was not read by the server")
+
+/// tgdrift.py --only-diag: what a zero-g key does in each place (beside a wall, on lattice, beside a grille or a
+/// window, a wall only diagonal, magboots, jetpacks with and without stabilisers, a floor with gravity). Each: taps of
+/// 1, 2, 4 ticks and a hold through keyLoop; the server's place each tick. Lines "ODDRIFT zgd ...".
+/datum/odround_extra/drift/proc/run_zgdiag(client/C, mob/living/carbon/human/M)
+#ifdef OPENDREAM_SPACE_DRIFT
+	for(var/x in x0 + 1 to x0 + 12)
+		var/turf/T = locate(x, y0 + 3, z0)
+		T.ChangeTurf(/turf/closed/wall/r_wall)
+	for(var/x in x0 + 16 to x0 + 31)
+		var/turf/T = locate(x, y0 + 3, z0)
+		if(x < x0 + 24)
+			new /obj/structure/grille(T)
+		else
+			new /obj/structure/window/reinforced/fulltile(T)
+	for(var/x in x0 + 3 to x0 + 14)
+		new /obj/structure/lattice(locate(x, y0 - 1, z0))
+	var/turf/diag_wall = locate(x0 + 28, y0, z0)
+	diag_wall.ChangeTurf(/turf/closed/wall/r_wall)
+	// A floor with no gravity (a zero-g room): magboots hold there, not over space
+	for(var/x in x0 + 16 to x0 + 26)
+		var/turf/T = locate(x, y0 + 1, z0)
+		T.ChangeTurf(/turf/open/floor/plating/airless)
+	C.fps = 60
+	log_line("zgd area x0=[x0] y0=[y0] tick_lag=[world.tick_lag] walk_delay=[M.cached_multiplicative_slowdown] intent=[M.move_intent]")
+	var/list/places = list(
+		"floor" = list(locate(x0 + 1, y0, z0), EAST),
+		"wall" = list(locate(x0 + 3, y0 + 2, z0), EAST),
+		"lattice" = list(locate(x0 + 3, y0 - 1, z0), EAST),
+		"grille" = list(locate(x0 + 16, y0 + 2, z0), EAST),
+		"window" = list(locate(x0 + 24, y0 + 2, z0), EAST),
+		"diagonal" = list(locate(x0 + 27, y0 - 1, z0), WEST),
+		"open" = list(locate(x0 + 18, y0 - 3, z0), EAST),
+		"floor no gravity" = list(locate(x0 + 17, y0 + 1, z0), EAST))
+	__odround_zg_pick(C, FALSE)
+	zgplace(C, M, "wall, pick off", places["wall"])
+	__odround_zg_pick(C, TRUE)
+	for(var/name in list("floor", "wall", "lattice", "grille", "window", "diagonal", "open", "floor no gravity"))
+		zgplace(C, M, name, places[name])
+	var/obj/item/clothing/shoes/magboots/B = new(M.loc)
+	if(M.shoes)
+		M.dropItemToGround(M.shoes, force = TRUE)
+	M.equip_to_slot_if_possible(B, ITEM_SLOT_FEET, disable_warning = TRUE)
+	B.attack_self(M)
+	log_line("zgd magboots worn=[M.shoes == B] on=[B.magpulse]")
+	zgplace(C, M, "magboots wall", places["wall"])
+	zgplace(C, M, "magboots floor no gravity", places["floor no gravity"])
+	B.attack_self(M)
+	qdel(B)
+	var/obj/item/tank/jetpack/J = new(M.loc)
+	if(M.back)
+		M.dropItemToGround(M.back, force = TRUE)
+	M.equip_to_slot_if_possible(J, ITEM_SLOT_BACK, disable_warning = TRUE)
+	zgplace(C, M, "jetpack off, open", places["open"])
+	for(var/stab in list(TRUE, FALSE))
+		J.configure_jetpack(stab, M)
+		J.turn_on(M)
+		zgplace(C, M, "jetpack stab=[stab], open", places["open"])
+		zgplace(C, M, "jetpack stab=[stab], wall", places["wall"])
+		J.turn_off(M)
+	qdel(J)
+#endif
+
+#ifdef OPENDREAM_SPACE_DRIFT
+/datum/odround_extra/drift/proc/zgplace(client/C, mob/living/carbon/human/M, name, list/where)
+	var/turf/start = where[1]
+	var/dir = where[2]
+	to_centre(M, start)
+	sleep(2)
+	log_line("zgd place [name] at [start.x],[start.y] gravity=[M.has_gravity()] spacemove=[M.Process_Spacemove(dir)] wants=[M.od_zerog_wants()] speed=[10 / M.cached_multiplicative_slowdown]")
+	for(var/ticks in list(1, 2, 4, 20))
+		zgtap(C, M, name, start, dir, ticks)
+
+/// Where M is, in tiles, with its offset between tiles
+/datum/odround_extra/drift/proc/place(mob/M)
+	var/list/i = od_drift_info(M)
+	return list(M.x + (i ? i[3] : 0), M.y + (i ? i[4] : 0))
+
+/// A key held `ticks` ticks through keyLoop, the place sampled each tick till `after` ticks after the release
+/datum/odround_extra/drift/proc/zgtap(client/C, mob/living/carbon/human/M, name, turf/start, dir, ticks, after = 30)
+	to_centre(M, start)
+	sleep(6)
+	QDEL_NULL(M.drift_handler)
+	var/list/p0 = place(M)
+	var/ax = (dir & (EAST|WEST)) ? 1 : 2
+	var/sign = (dir & (EAST|NORTH)) ? 1 : -1
+	var/list/path = list()
+	var/walk = 0
+	var/body = 0
+	var/handler = 0
+	var/frac = 0
+	var/steps = 0
+	var/keys = 0
+	var/turf/last_loc = M.loc
+	var/last_key = M.od_zg_tick
+	var/still_at = 0
+	var/last_along = 0
+	var/t0 = world.time
+	C.intended_direction = dir
+	for(var/i in 1 to ticks + after)
+		sleep(world.tick_lag)
+		if(i == ticks)
+			C.intended_direction = NONE
+		if(M.od_zg_tick != last_key)
+			keys++
+			last_key = M.od_zg_tick
+		if(M.loc != last_loc)
+			steps++
+			last_loc = M.loc
+		var/list/p = place(M)
+		var/along = round((p[ax] - p0[ax]) * sign, 0.01)
+		path += along
+		if(along != last_along)
+			still_at = i
+			last_along = along
+		var/list/info = od_drift_info(M)
+		walk |= !!M.od_zg_key
+		handler |= !!M.drift_handler
+		if(info && (info[1] || info[2]))
+			body = 1
+		if(info && abs(info[ax + 2]) > 0.02)
+			frac++
+	C.intended_direction = NONE
+	var/list/info = od_drift_info(M)
+	log_line("zgd [name] key=[ticks] walk=[walk] body=[body] tgdrift=[handler] keyticks=[keys] tiles_entered=[steps] moved=[last_along] rest=[info ? round(info[3], 0.01) : 0],[info ? round(info[4], 0.01) : 0] still_from=[still_at] frac_ticks=[frac] t=[world.time - t0] path=[jointext(path, " ")]")
+	QDEL_NULL(M.drift_handler)
+#else
+/datum/odround_extra/drift/proc/zgplace(client/C, mob/living/carbon/human/M, name, list/where)
+	return
+#endif
 
 /// SHUTTLE-23: a click on a flying hull puts the mob on the ship's grid. The mining shuttle flies in clear space,
 /// drifting and turning; the player takes hold (od_auto_hold, as the click), crawls along the hull both ways, then
