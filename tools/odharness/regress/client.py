@@ -44,6 +44,23 @@ SCENE_CVARS = ["--cvar", f"opendream.test_probe_dir={slot_name('odprobe')}",
 # warning (SPRITECACHE MISMATCH, KEPTSORT DIFFER)
 if os.environ.get("CACHE_VERIFY"):
     SCENE_CVARS += ["--cvar", "opendream.sprite_cache_verify=true", "--cvar", "opendream.kept_sort_verify=true"]
+# PLANE_VERIFY=1: each drawn frame with held planes (and skipped empty planes with filters) is drawn again in full and
+# compared; a difference is a client log warning ("Plane hold changed the picture")
+if os.environ.get("PLANE_VERIFY"):
+    SCENE_CVARS += ["--cvar", "opendream.plane_hold_verify=true"]
+
+
+def plane_verify_result(case):
+    """PLANE_VERIFY=1: frames the scene client drew both ways in this case and those that differ"""
+    try:
+        p = Probe("odprobe", timeout=5)
+        v = p.send("planehold", "get")
+        p.send("planehold", "verify", "on")
+    except ProbeError as e:
+        print(f"  {case}: plane verify not read ({e})")
+        return []
+    print(f"  {case}: plane verify: frames {v['compared']} compared {v['differ']} differ, planes held {v['held']}")
+    return [f"{case}: plane hold changed {v['differ']} frames, last: {v['last']}"] if v["differ"] else []
 
 
 def cache_verify_result(case):
@@ -845,6 +862,60 @@ def run_zcover(case, golden):
         return cover_check(p, case, 2)
     except ProbeError as e:
         return [f"{case}: probe: {e}"]
+
+
+def run_planehold(case, golden):
+    """PERF-16 plane hold and empty planes with filters, on scenes/zholes -D EMPTYFX: the vent below animates, so
+    the planes it is on (and the plates that read them) are drawn again while the floors keep their images; five
+    empty plane masters with a filter each: outline, drop shadow, blur and a colour matrix make nothing from nothing
+    and are skipped, the colour matrix with a constant row ("tint", plane 38) fills the view and is drawn. Verify:
+    each drawn frame is drawn again in full with neither cut and compared (0 pixels apart)."""
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "zholes", 400, 400, "--od-only", "--wait", 0, "-D", "EMPTYFX", "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.perf_display", 0)
+        p.set_cvar("opendream.plane_hold", "true")
+        p.set_cvar("opendream.plane_hold_verify", "false")  # PLANE_VERIFY=1 sets it; the probe turns it on below
+        p.send("emptyfx", "on")
+        p.send("planestats", "on")
+        p.framewatch(5)
+        # The planes of a frame drawn without the verify's second, reference draw
+        planes = {int(s.split(":")[0]): s for s in p.send("planestats", "get")["planes"]}
+        p.send("planestats", "off")
+        p.send("planehold", "verify", "on")
+        p.framewatch(30)
+        v = p.send("planehold", "get")
+        p.send("planehold", "verify", "off")
+        # opendream.multiz_ring off (measurement option): only the 9 turfs under the open turfs are drawn below, not
+        # the 16 the holder objs show
+        p.set_cvar("opendream.multiz_ring", "false")
+        p.framewatch(3)
+        a = p.send("status")
+        p.framewatch(10)
+        b = p.send("status")
+        p.set_cvar("opendream.multiz_ring", "true")
+        built = max(1, b["frames_rendered"] - a["frames_rendered"] + b["frames_held"] - a["frames_held"])
+        ring_off = (b["vis_turfs"] - a["vis_turfs"]) / built
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    if abs(ring_off - 9) > 0.01:
+        fails.append(f"{case}: multiz_ring off: {ring_off:.2f} turfs below drawn a frame, want 9")
+    print(f"  {case}: frames compared {v['compared']}, differ {v['differ']} ({v['differ_pixels']} px); planes held "
+          f"{v['held']}, drawn {v['drawn']}; fx planes: " + " ".join(planes.get(i, f"{i}:none")[:14] for i in range(34, 39)))
+    if v["differ"]:
+        fails.append(f"{case}: {v['differ']} of {v['compared']} frames differ with held planes (last: {v['last']})")
+    if v["compared"] < 10:
+        fails.append(f"{case}: {v['compared']} frames compared, want 10 or more")
+    if v["held"] < v["compared"]:
+        fails.append(f"{case}: {v['held']} planes held in {v['compared']} frames, want one or more a frame")
+    for i in range(34, 38):
+        if ":skip:" not in planes.get(i, ""):
+            fails.append(f"{case}: empty plane {i} with a filter drawn: {planes.get(i)}")
+    if ":skip:" in planes.get(38, ":skip:"):
+        fails.append(f"{case}: plane 38 (colour matrix with a constant row) skipped: {planes.get(38)}")
+    return fails
 
 
 def run_zholes(case, golden):
@@ -8931,7 +9002,7 @@ CASES = {"ghostedge": run_ghostedge, "tgwalk": run_tgwalk, "fpscap": run_fpscap,
          "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "tabchat": run_tabchat,"loginmob": run_loginmob, "verbusage": run_verbusage, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "mouseflags": run_mouseflags,"visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
-         "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "spancrowd": run_spancrowd, "zholes": run_zholes, "zcover": run_zcover, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
+         "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "spancrowd": run_spancrowd, "zholes": run_zholes, "zcover": run_zcover, "planehold": run_planehold, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
          "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus,
          "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
          "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "podmenu": run_podmenu, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax, "tgnightvis": run_tgnightvis, "visinherit": run_visinherit, "visshared": run_visshared, "thermals": run_thermals, "overrideimg": run_overrideimg, "eyesight": run_eyesight, "invisimage": run_invisimage,
@@ -9235,6 +9306,8 @@ def main(a):
                 fails = [f"{name}: {type(e).__name__}: {str(e)[:300]}{at}"]
             if os.environ.get("CACHE_VERIFY"):
                 fails += cache_verify_result(name)
+            if os.environ.get("PLANE_VERIFY"):
+                fails += plane_verify_result(name)
             dt = time.time() - t0
             print(f"{'FAIL' if fails else 'PASS'} {name} ({dt:.0f}s)")
             for f in fails:

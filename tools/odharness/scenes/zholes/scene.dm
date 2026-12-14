@@ -110,6 +110,27 @@
 	icon_state = "mob"
 	plane = -4
 
+// -D EMPTYFX: plane masters with nothing on them and a filter each (tg's runechat plane: an outline). Each filter
+// makes nothing from nothing, so the plane is skipped as empty; but "tint" has a colour matrix with a constant row:
+// it tints the whole view and must be drawn.
+/atom/movable/screen/plane_master/fx
+	plane = 34
+
+/atom/movable/screen/plane_master/fx/proc/with(type, p)
+	plane = p
+	switch(type)
+		if("outline")
+			filters += filter(type = "outline", size = 2, color = "#04080F20")
+		if("shadow")
+			filters += filter(type = "drop_shadow", x = 0, y = -2, size = 4, color = "#04080FAA")
+		if("blur")
+			filters += filter(type = "blur", size = 2)
+		if("matrix")
+			filters += filter(type = "color", color = list(0.5,0,0, 0,0.5,0, 0,0,0.5))
+		if("tint")
+			filters += filter(type = "color", color = list(1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1, 0.2,0,0,0.3))
+	return src
+
 /proc/relay(source, plane, layer)
 	var/atom/movable/screen/relay/R = new
 	R.render_source = source
@@ -127,6 +148,19 @@
 		new /atom/movable/screen/plane_master/plate0, new /atom/movable/screen/maskholder,
 		relay("*floor1", -108, 1), relay("*game1", -108, 2), relay("*plate1", -10, 1),
 		relay("*tfloor0", -1, 1), relay("*floor0", -1, 2), relay("*game0", -1, 3))
+#ifdef EMPTYFX
+	var/atom/movable/screen/plane_master/fx/F
+	F = new
+	client.screen += F.with("outline", 34)
+	F = new
+	client.screen += F.with("shadow", 35)
+	F = new
+	client.screen += F.with("blur", 36)
+	F = new
+	client.screen += F.with("matrix", 37)
+	F = new
+	client.screen += F.with("tint", 38)
+#endif
 
 /world/New()
 	..()

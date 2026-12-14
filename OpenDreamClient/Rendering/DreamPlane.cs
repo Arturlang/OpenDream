@@ -36,6 +36,46 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
 
     public readonly List<RendererMetaData> Sprites = new();
 
+    /// <summary>The plane's index (its plane number)</summary>
+    public int Index;
+
+    // Plane hold (DreamViewOverlay.PlaneHold.cs): the master's "*" render target that lasts from frame to frame, the
+    // version of its image, the view it was drawn in and the versions of the images it read
+    private IRenderTexture? _heldTarget;
+    public int ImageVersion;
+    public bool HoldValid, HeldEmpty;
+    /// <summary>The last draw had a sprite the keys do not show (the engine's light, the vision shading)</summary>
+    public bool HadOwnDraw;
+    public Vector2i HeldViewport;
+    public Box2 HeldBox;
+    public TimeSpan HeldAt;
+    public readonly Dictionary<string, int> SourceVersions = new();
+    public readonly Dictionary<string, Texture?> SourceTextures = new();
+
+    public bool HasHeldTarget => _heldTarget != null && ReferenceEquals(_temporaryRenderTarget, _heldTarget);
+    public Texture? HeldTargetTexture => HasHeldTarget ? _heldTarget!.Texture : null;
+
+    /// <summary>The lasting render target of the plane's master, made again (its image lost) at another size</summary>
+    public IRenderTexture HeldTargetOf(Vector2i size, IClyde clyde) {
+        if (_heldTarget == null || _heldTarget.Size != size) {
+            _heldTarget?.Dispose();
+            _heldTarget = clyde.CreateRenderTarget(size, new(RenderTargetColorFormat.Rgba8), name: $"Held plane {Index}");
+            HoldValid = false;
+            ImageVersion++;
+        }
+
+        return _heldTarget;
+    }
+
+    public void DropHeldTarget() {
+        if (_heldTarget == null)
+            return;
+        _heldTarget.Dispose();
+        _heldTarget = null;
+        HoldValid = false;
+        ImageVersion++;
+    }
+
     private IRenderTexture? _temporaryRenderTarget;
 
     /// <summary>True when <see cref="RenderTarget"/> is the plane's own image, one tile larger than the view on each side</summary>
@@ -79,9 +119,38 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
 
         if (Master == null)
             return true;
-        return Master.MainIcon?.Appearance?.Filters.Length is null or 0 &&
+        return ClearFromClear(Master.MainIcon?.Appearance?.Filters) &&
                Master.ColorMatrixToApply.Equals(ColorMatrix.Identity) &&
                Master.BlendMode is BlendMode.Default or BlendMode.Overlay or BlendMode.Add;
+    }
+
+    /// <summary>Test probe: skip planes with filters as empty (off: any filter draws the plane, as before)</summary>
+    public static bool EmptyFiltersOn = true;
+
+    /// <summary>
+    /// Each filter makes a fully clear image from a fully clear one (premultiplied, as a plane image is): blur, drop
+    /// shadow and outline only add where the image has alpha; an alpha mask and greyscale scale it; displace moves
+    /// its texels; bloom is drawn as a copy; a colour matrix with no constant row maps 0 to 0. Others are drawn.
+    /// </summary>
+    private static bool ClearFromClear(DreamFilter[]? filters) {
+        if (filters == null || filters.Length == 0)
+            return true;
+        if (!EmptyFiltersOn)
+            return false;
+
+        foreach (var filter in filters) {
+            var clear = filter switch {
+                DreamFilterBlur or DreamFilterDropShadow or DreamFilterOutline or DreamFilterAlpha or
+                    DreamFilterGreyscale or DreamFilterBloom or DreamFilterDisplace => true,
+                DreamFilterColor color => color.Space == 0 && color.Color.c51 == 0 && color.Color.c52 == 0 &&
+                                          color.Color.c53 == 0 && color.Color.c54 == 0,
+                _ => false
+            };
+            if (!clear)
+                return false;
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -145,6 +214,8 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
 
     public void Dispose() {
         mainRenderTarget.Dispose();
+        _heldTarget?.Dispose();
+        _heldTarget = null;
         Clear();
     }
 
@@ -155,6 +226,8 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     public void SetMainRenderTarget(IRenderTexture renderTarget) {
         mainRenderTarget.Dispose();
         mainRenderTarget = renderTarget;
+        HoldValid = false;
+        ImageVersion++;
     }
 
     /// <summary>
@@ -183,6 +256,12 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         // TGMC: 32 of 66 planes are empty. Each cost a clear and a draw of the plane, the master's copy and the composite.
         if (EmptyWithNoEffect()) {
             SkippedEmpty = true;
+            // A plane that becomes empty has a new image (clear) for its readers
+            if (!HeldEmpty) {
+                HeldEmpty = true;
+                ImageVersion++;
+            }
+
             // Hidden sprites: the mouse map still reads their textures
             if (Sprites.Count > 0) {
                 DreamViewOverlay.PerfCulledPlanes++;
@@ -207,6 +286,17 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         // overlay lighting plane 21 to plane 12). Else the read gets the pool's texture with an old image.
         if (Enabled)
             overlay.DrawRenderSourcesOf(this, handle, worldAABB);
+
+        // The image from the last draw is the one this draw would make (plane hold)
+        if (!HeldEmpty && overlay.CanHoldPlane(this, Index)) {
+            DreamViewOverlay.PlanesHeld++;
+            DreamViewOverlay.PlanesHeldThisFrame++;
+            if (Master?.RenderTarget != null && _temporaryRenderTarget != null)
+                overlay.NoteRenderTargetFilled(Master.RenderTarget, _temporaryRenderTarget);
+            return;
+        }
+
+        HeldEmpty = false;
 
         // A master that copies the plane unchanged: the icons go straight into its render target, with no margin
         var direct = DrawsDirect();
@@ -259,6 +349,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 overlay.NoteRenderTargetFilled(Master.RenderTarget, _temporaryRenderTarget);
         }
 
+        overlay.NotePlaneDrawn(this);
         _drawOverlay = null;
         _drawHandle = null;
         _drawTarget = null;
