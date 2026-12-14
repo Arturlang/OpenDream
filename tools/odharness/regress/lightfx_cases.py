@@ -168,6 +168,27 @@ def run_lightfx(case, golden, odh, Probe, ProbeError):
         if record:
             return fails
 
+        # Item 1: a static light on a walking mob (no Turf: it follows the mob) in the SS14 look moves with the glide
+        p.command("lit 1")
+        p.set_cvar("opendream.light_look", "1")
+        p.command("put 6 7")
+        settled(p)
+        frames = film(p, 40, "go 4")
+        xs = []
+        for f in frames:
+            b = box(f, 4.6, 11.5, 4.6, 8.5).max(axis=2).astype(float)
+            b = np.where(b > 20, b, 0)
+            if b.sum():
+                xs.append(round(float((b.sum(axis=0) * np.arange(b.shape[1])).sum() / b.sum()), 1))
+        jumps = [b - a for a, b in zip(xs, xs[1:])]
+        note(f"static glide ss14: {len(frames)} frames kept, light centre x {len(set(xs))} values, largest step "
+             f"{max(jumps, default=0):.1f} px")
+        if len(set(xs)) < GLIDE_MIN_VALUES or max(jumps, default=99) > 8:
+            fails.append(f"{case}: a static light on a walking mob steps a tile in the SS14 look: {xs}")
+        p.command("lit 0")
+        p.set_cvar("opendream.light_look", "0")
+        p.command("put 6 8")
+
         # Item 3: bloom, each look
         for look in ("tg", "ss14"):
             off = offs.get(look)

@@ -103,6 +103,11 @@ var/mob/carrier/carrier
 /mob/verb/put(x as num, y as num)
 	carrier.loc = locate(x, y, 1)
 
+// The carrier's own static light (no Turf: it follows the carrier, as a lit mob's) on or off; its moving light off
+/mob/verb/lit(on as num)
+	od_set_light(torch, on ? 0 : 6, 1, "#FFFFFF", 1, 360, NORTH, 0, 0, null, carrier, 1, 0, 0, 1)
+	od_set_light(carrier, on ? 4 : 0, 1, "#FFFFFF")
+
 /mob/verb/anim(kind as text)
 #ifndef NOANIM
 	od_light_anim(pulse, kind == "none" ? null : kind, 1, 0.8)
