@@ -1,6 +1,6 @@
-// RATWOOD-5 (Ratwood: "the screen border icon flashing on each mob move"). Ratwood's HUD frame
+// RW-5 (RW: "the screen border icon flashing on each mob move"). RW's HUD frame
 // (/atom/movable/screen/backhudl) is a 640x480 icon at "WEST-5:0,SOUTH:0" on plane 24, with a 15x15 view: the map
-// grows 5 tiles to the left for it. Each step sets client vars that make OD send the client info again (Ratwood
+// grows 5 tiles to the left for it. Each step sets client vars that make OD send the client info again (RW
 // sets them several times a step; here client.mouse_pointer_icon, the same each time). The client reset the map
 // to the bare view on each such message: one frame without the frame. The frame is magenta at alpha 128.
 // -D NOCURSOR: no mouse_pointer_icon set (bisect). -D NOSTOP: no stop_looking() lines.
@@ -27,7 +27,7 @@
 	plane = 24
 	mouse_opacity = 0
 
-// Ratwood draws the map through plane masters
+// RW draws the map through plane masters
 /atom/movable/screen/plane_master
 	appearance_flags = PLANE_MASTER
 	screen_loc = "CENTER"
@@ -61,7 +61,7 @@
 				d = turn(d, 180)
 			sleep(2)
 
-// Ratwood's Moved() comes from Move() (tg's movement code); BYOND has no built-in Moved()
+// RW's Moved() comes from Move() (tg's movement code); BYOND has no built-in Moved()
 /mob/walker/Move()
 	. = ..()
 	if(!. || !client)

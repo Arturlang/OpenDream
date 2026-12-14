@@ -196,7 +196,7 @@ namespace OpenDreamRuntime.Procs.Native {
                 }));
             }
 
-            // One builder is kept: a new one grew by chunks (Ratwood init: 180 MB of char arrays in 12 s)
+            // One builder is kept: a new one grew by chunks (RW init: 180 MB of char arrays in 12 s)
             StringBuilder result = _joinBuilder ??= new();
             result.Clear();
             for (int i = start; i < end; i++) {

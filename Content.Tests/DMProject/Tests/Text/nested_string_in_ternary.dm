@@ -1,4 +1,4 @@
-// A string with embedded expressions inside a ternary inside an embedded expression (BYOND 516.1686; Ratwood bulk.dm)
+// A string with embedded expressions inside a ternary inside an embedded expression (BYOND 516.1686; RW bulk.dm)
 /datum/fr
 	var/file = "a.dm"
 	var/line = 12

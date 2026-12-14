@@ -1,4 +1,4 @@
-// A switch case with its body in braces on one line, and a comment after it (BYOND 516.1686; Ratwood NeuFood.dm)
+// A switch case with its body in braces on one line, and a comment after it (BYOND 516.1686; RW NeuFood.dm)
 /datum/o
 	var/px = 5
 	var/py = 20

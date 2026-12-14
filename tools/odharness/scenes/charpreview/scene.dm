@@ -1,5 +1,5 @@
-// RATWOOD-8 (Ratwood: the character sheet's preview sprites about 4x too large, outside the preview box, over the
-// sheet's text). Ratwood's skin has the map control character_preview_map (pos 310,230, size 172x192,
+// RW-8 (RW: the character sheet's preview sprites about 4x too large, outside the preview box, over the
+// sheet's text). RW's skin has the map control character_preview_map (pos 310,230, size 172x192,
 // icon-size 64, zoom-mode distort, anchors 75,30 and 100,20) and show_character_previews()
 // (code/modules/client/client_procs.dm:1199) puts a background at "character_preview_map:0,0 to 3,3" and one
 // screen object per direction at 2,2 1,2 1,1 2,1. Here in the main window (the game has it in a skin window over

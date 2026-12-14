@@ -1,4 +1,4 @@
-// Ratwood _anvil_recipe.dm: "var/obj/item/C = initial(new created_item)".
+// RW _anvil_recipe.dm: "var/obj/item/C = initial(new created_item)".
 // BYOND 516: initial(new X) and initial(new X()) are initial(X); no object is made.
 // initial(new X(args)) and initial(new /type) are errors there ("bad variable").
 var/global/initial_new_count = 0

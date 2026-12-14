@@ -21,7 +21,7 @@
 	a = value
 	return b
 
-// Ratwood generateonmob() for two dirs: a mask icon(file, state, dir) for each, scale, overlay, then a file
+// RW generateonmob() for two dirs: a mask icon(file, state, dir) for each, scale, overlay, then a file
 /proc/perf_inhand_two_dirs()
 	var/icon/R = icon('test.dmi', "empty")
 	var/icon/B = icon('test.dmi', "grad")
@@ -310,13 +310,13 @@
 	PERF("icon blend to image", var/icon/B2 = icon(Base); B2.Blend(I, ICON_OVERLAY); x = image(B2))
 	// A missing state keeps all the file's states (TGMC blends such icons onto mobs)
 	PERF("blend of an all states icon", var/icon/B3 = icon(Base); B3.Blend(icon('test.dmi', "none"), ICON_OVERLAY))
-	// Ratwood generateonmob(): an in-hand icon made from an item icon at init, one direction of it
+	// RW generateonmob(): an in-hand icon made from an item icon at init, one direction of it
 	PERF("inhand icon one state", var/icon/R1 = icon('test.dmi', "empty"); var/icon/H1 = icon(icon('test.dmi', "grad")); H1.Blend(icon('test.dmi', "half"), ICON_MULTIPLY); H1.Scale(6, 6); H1.Flip(EAST); R1.Blend(H1, ICON_OVERLAY, 3, 5); x = fcopy_rsc(R1))
 	// The same when the item's state is not in its file: all the file's states
 	PERF("inhand icon all states", var/icon/R2 = icon('test.dmi', "empty"); var/icon/H2 = icon(icon('test.dmi', "none")); H2.Blend(icon('test.dmi', "half"), ICON_MULTIPLY); H2.Scale(6, 6); H2.Flip(EAST); R2.Blend(H2, ICON_OVERLAY, 3, 5); x = fcopy_rsc(R2))
 	PERF("icon scale all states", var/icon/T1 = icon(icon('test.dmi', "none")); T1.Scale(6, 6))
 	PERF("icon fcopy_rsc", var/icon/T4 = icon('test.dmi', "empty"); T4.Blend(rgb(y++ % 256, 0, 0), ICON_ADD); x = fcopy_rsc(T4))
-	// Ratwood generateonmob() for two dirs: a mask icon(file, state, dir) for each, scale, overlay, file
+	// RW generateonmob() for two dirs: a mask icon(file, state, dir) for each, scale, overlay, file
 	PERF("inhand icon two dir masks", x = perf_inhand_two_dirs())
 	// A blend source from a large file (1100x1100): TGMC blends states of big sheets onto its mobs
 	PERF("blend of a large file state", var/icon/BL = icon('test.dmi', "solid"); BL.Blend(icon('big.dmi', "big"), ICON_OVERLAY); x = BL.GetPixel(1, 1))
