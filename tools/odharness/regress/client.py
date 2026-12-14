@@ -8522,7 +8522,7 @@ def run_odmenu(case, golden):
         start()
         shown, menus = bar()
         od = menus.get("OpenDream", [])
-        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Engine lighting", "(off) SS14 vision", "(off) Zero-g pixel movement", "Light look>",
+        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Engine lighting", "(off) SS14 vision", "(off) SS14 light look", "(off) Zero-g pixel movement",
                 "Shuttle camera>", "Performance display>", "Volume>", "Bug reports>", "Debug>"]
         if not shown or list(menus) != ["File", "OpenDream"] or \
                 [e.replace(" ☑", "") for e in od if not e.startswith("  ")] != want:
@@ -8552,34 +8552,41 @@ def run_odmenu(case, golden):
         verb("lightforce", "lightforce 0", 0)
         wait_for(lambda: light_entry() == ["Engine lighting"], f"unforced: entry {light_entry()}, want the pick (off)")
 
-        # PERF-11 C: the Light look is the engine light's. No engine light from the game: both entries off. With it
-        # and engine lighting off: tg's shown; a press on SS14 turns engine lighting on (it did nothing before);
-        # engine lighting off again shows tg's, the pick kept for when it is on
-        def look_entries():
-            od = bar()[1].get("OpenDream", [])
-            i = od.index("Light look>") if "Light look>" in od else -1
-            return od[i + 1:i + 3] if i >= 0 else []
+        # PERF-11 C: "SS14 light look" is one check mark (it was a submenu tg / SS14), the engine light's: off and
+        # disabled with no engine light from the game. Checked = the SS14 look drawn: with engine lighting off it shows
+        # unchecked (tg's drawn) and a press turns engine lighting on; the pick is kept while engine lighting is off
+        def look_entry():
+            return [e for e in bar()[1].get("OpenDream", []) if "light look" in e.lower()]
 
-        if look_entries() != ["  (off) tg ☑", "  (off) SS14"]:
-            fails.append(f"{case}: Light look with no engine light from the game {look_entries()}, want both off")
+        def look_cvar(want):
+            return p.get_cvar("opendream.light_look") in (want, str(want))
+
+        if look_entry() != ["(off) SS14 light look"]:
+            fails.append(f"{case}: SS14 light look with no engine light from the game {look_entry()}, want one entry, off")
         verb("lightplane", "lightplane 1", 1)
-        wait_for(lambda: look_entries() == ["  tg ☑", "  SS14"], f"engine light given: Light look {look_entries()}")
-        p.send("menupress", "opendream_lightlook_ss14")
-        wait_for(lambda: look_entries() == ["  tg", "  SS14 ☑"] and light_entry() == ["Engine lighting ☑"],
-                 f"SS14 picked: Light look {look_entries()}, {light_entry()}, want SS14 and Engine lighting checked")
-        if p.get_cvar("opendream.light_look") not in (1, "1") or \
-                p.get_cvar("opendream.engine_lighting") not in ("true", "True", True):
-            fails.append(f"{case}: SS14 picked: light_look {p.get_cvar('opendream.light_look')!r}, "
-                         f"engine_lighting {p.get_cvar('opendream.engine_lighting')!r}")
+        wait_for(lambda: look_entry() == ["SS14 light look"], f"engine light given: {look_entry()}, want unchecked")
+        p.send("menupress", "opendream_lightlook")
+        wait_for(lambda: look_entry() == ["SS14 light look ☑"] and light_entry() == ["Engine lighting ☑"] and look_cvar(1),
+                 f"SS14 look pressed: {look_entry()}, {light_entry()}, light_look {p.get_cvar('opendream.light_look')!r}, "
+                 "want checked, Engine lighting checked, 1")
         p.send("menupress", "opendream_enginelight")
-        wait_for(lambda: look_entries() == ["  tg ☑", "  SS14"] and light_entry() == ["Engine lighting"],
-                 f"engine lighting off: Light look {look_entries()}, want tg's shown")
-        p.send("menupress", "opendream_lightlook_tg")
-        wait_for(lambda: p.get_cvar("opendream.light_look") in (0, "0"), "tg picked: light_look not 0")
-        if light_entry() != ["Engine lighting"]:
-            fails.append(f"{case}: tg picked turned engine lighting on: {light_entry()}")
+        wait_for(lambda: look_entry() == ["SS14 light look"] and light_entry() == ["Engine lighting"] and look_cvar(1),
+                 f"engine lighting off: {look_entry()}, want tg's shown and the pick (1) kept")
+        p.send("menupress", "opendream_enginelight")
+        wait_for(lambda: look_entry() == ["SS14 light look ☑"], f"engine lighting on again: {look_entry()}, want checked")
+        p.send("menupress", "opendream_lightlook")
+        wait_for(lambda: look_entry() == ["SS14 light look"] and look_cvar(0) and light_entry() == ["Engine lighting ☑"],
+                 f"SS14 look pressed off: {look_entry()}, light_look {p.get_cvar('opendream.light_look')!r}, "
+                 f"{light_entry()}, want unchecked, 0, Engine lighting kept")
+        # The game's winset and winget of the entry (for the session)
+        verb("lookset", "lookset 1 got true", 1)
+        if not look_cvar(1) or look_entry() != ["SS14 light look ☑"]:
+            fails.append(f"{case}: the game's winset of the look: {look_entry()}, {p.get_cvar('opendream.light_look')!r}")
+        verb("lookset", "lookset 0 got false", 0)
+        p.send("menupress", "opendream_enginelight")
+        wait_for(lambda: light_entry() == ["Engine lighting"] and look_cvar(0), f"engine lighting off: {light_entry()}")
         verb("lightplane", "lightplane 0", 0)
-        wait_for(lambda: look_entries() == ["  (off) tg ☑", "  (off) SS14"], f"engine light taken away: {look_entries()}")
+        wait_for(lambda: look_entry() == ["(off) SS14 light look"], f"engine light taken away: {look_entry()}")
         # PERF-11 B: SS14 vision is the server's rule (od_sight_rays): shown, never the player's pick
         def rays_entry():
             return [e for e in bar()[1].get("OpenDream", []) if "SS14 vision" in e]
@@ -8731,7 +8738,7 @@ def run_odmenu(case, golden):
         # same elements: submenus, check marks as the cvars, handlers, the game's winset
         items = sysmenu_has("  Bug reports>", "no menu: the title bar menu")
         for want in ("OpenDream>", "  Report a bug...", "  Reconnect", "  -", "  Volume>", "    Mute ☑", "  Debug>",
-                     "    Copy the files to the clipboard"):
+                     "    Copy the files to the clipboard", "  (off) SS14 light look"):
             if want not in items:
                 fails.append(f"{case}: no menu: title bar menu has no {want!r}: {items}")
         p.set_cvar("opendream.bug_report_clipboard", "true")

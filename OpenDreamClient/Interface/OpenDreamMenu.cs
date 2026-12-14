@@ -44,8 +44,10 @@ public sealed class OpenDreamMenu {
         public abstract string Key { get; }
     }
 
-    private sealed class ToggleEntry(string id, string name, string parent, Func<bool> get, Action<bool> set)
-        : OptionEntry(id, name, parent, () => get(), v => set((bool)v)) {
+    /// <summary>value / setValue: what is saved and put back, when that is not the mark (default: the mark)</summary>
+    private sealed class ToggleEntry(string id, string name, string parent, Func<bool> get, Action<bool> set,
+        Func<object>? value = null, Action<object>? setValue = null)
+        : OptionEntry(id, name, parent, value ?? (() => get()), setValue ?? (v => set((bool)v))) {
         public readonly Func<bool> Get = get;
         public readonly Action<bool> Set = set;
         public override string Key => Id;
@@ -277,6 +279,16 @@ public sealed class OpenDreamMenu {
         _cfg.OnValueChanged(OpenDreamCVars.SightRays, _ => SyncMarks());
         _cfg.OnValueChanged(OpenDreamCVars.SightPictureChoice, _ => SyncMarks());
         _cfg.OnValueChanged(OpenDreamCVars.SightPicture, _ => SyncMarks());
+        // How this client draws the engine's static light (saved): checked is the SS14 look. Only the engine's light
+        // has it: with engine lighting off the mark shows tg's (what is drawn), and checking it turns engine lighting
+        // on. Disabled while the server gives no engine light. Saved and reset by the cvar's value, not the mark.
+        Add(new ToggleEntry(LightLookId, "SS14 light look", TopId, () => LightLookShown == 1, on => {
+            _cfg.SetCVar(OpenDreamCVars.LightLook, on ? 1 : 0);
+            if (on && !EngineLightChosen)
+                _cfg.SetCVar(OpenDreamCVars.EngineLightClient, true);
+        }, () => _cfg.GetCVar(OpenDreamCVars.LightLook), v => _cfg.SetCVar(OpenDreamCVars.LightLook, (int)v)));
+        _cfg.OnValueChanged(OpenDreamCVars.LightLook, _ => SyncMarks());
+        _cfg.OnValueChanged(OpenDreamCVars.EngineLightOn, _ => SyncMarks());
         // Zero-g pixel movement: a pick only in games that offer it (od_zerog_walk_choice), else shown off, disabled
         AddToggle(ZeroGWalkId, "Zero-g pixel movement",
             () => _cfg.GetCVar(OpenDreamCVars.ZeroGWalkChoice) && _cfg.GetCVar(OpenDreamCVars.ZeroGWalk), on => {
@@ -286,14 +298,6 @@ public sealed class OpenDreamMenu {
             });
         _cfg.OnValueChanged(OpenDreamCVars.ZeroGWalkChoice, _ => SyncMarks());
         _cfg.OnValueChanged(OpenDreamCVars.ZeroGWalk, _ => SyncMarks());
-        // How this client draws the engine's static light (saved). Only the engine's light has the SS14 look: with
-        // engine lighting off the entries show tg's (what is drawn), and picking SS14 turns engine lighting on.
-        // Disabled while the server gives no engine light.
-        AddSubmenu(LightLookId, "Light look");
-        AddLookChoice("opendream_lightlook_tg", "tg", 0);
-        AddLookChoice("opendream_lightlook_ss14", "SS14", 1);
-        _cfg.OnValueChanged(OpenDreamCVars.LightLook, _ => SyncMarks());
-        _cfg.OnValueChanged(OpenDreamCVars.EngineLightOn, _ => SyncMarks());
         AddChoice("opendream_shuttlecam", "Shuttle camera", OpenDreamCVars.ShuttleCamera, TopId,
             ("opendream_shuttlecam_ship", "Ship up", 0), ("opendream_shuttlecam_world", "World up", 1));
         AddChoice(PerfDisplay.MenuId, "Performance display", OpenDreamCVars.PerfDisplay, TopId,
@@ -321,14 +325,6 @@ public sealed class OpenDreamMenu {
 
     /// <summary>The light look drawn now: tg's unless this player has engine lighting</summary>
     private int LightLookShown => EngineLightChosen ? _cfg.GetCVar(OpenDreamCVars.LightLook) : 0;
-
-    private void AddLookChoice(string id, string name, int value) {
-        Add(new ChoiceEntry(id, name, LightLookId, () => LightLookShown == value, () => {
-            _cfg.SetCVar(OpenDreamCVars.LightLook, value);
-            if (value != 0 && !EngineLightChosen)
-                _cfg.SetCVar(OpenDreamCVars.EngineLightClient, true);
-        }, () => _cfg.GetCVar(OpenDreamCVars.LightLook), v => _cfg.SetCVar(OpenDreamCVars.LightLook, (int)v)));
-    }
 
     private void Add(Entry entry) {
         if (!_byId.TryAdd(entry.Id, entry))
@@ -512,7 +508,7 @@ public sealed class OpenDreamMenu {
                     }
                 }
 
-                if (entry is ChoiceEntry { Parent: LightLookId }) {
+                if (entry.Id == LightLookId) {
                     var noLight = !_cfg.GetCVar(OpenDreamCVars.EngineLightOn);
                     if (element.MenuElementDescriptor.IsDisabled.Value != noLight) {
                         element.MenuElementDescriptor.IsDisabled = new DMFPropertyBool(noLight);
