@@ -9119,6 +9119,7 @@ CASES["drawbatch"] = lambda case, golden: batch_cases.run_drawbatch(case, golden
 CASES["coloratlas"] = lambda case, golden: batch_cases.run_coloratlas(case, golden, odh, Probe, ProbeError)
 CASES["spritecache"] = lambda case, golden: batch_cases.run_spritecache(case, golden, odh, Probe, ProbeError,
                                                                          server_log)
+CASES["hudcache"] = lambda case, golden: batch_cases.run_hudcache(case, golden, odh, Probe, ProbeError, server_log)
 CASES["animcache"] = lambda case, golden: batch_cases.run_animcache(case, golden, odh, Probe, ProbeError)
 CASES["turfcache"] = lambda case, golden: batch_cases.run_turfcache(case, golden, odh, Probe, ProbeError, server_log)
 CASES["keptsort"] = lambda case, golden: batch_cases.run_keptsort(case, golden, odh, Probe, ProbeError, server_log)

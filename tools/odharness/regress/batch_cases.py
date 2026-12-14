@@ -181,6 +181,89 @@ def spritecache_want(n):
             (14, 9): "cyan" if odd else "yellow"}
 
 
+def hudcache_want(n):
+    odd = n % 2 == 1
+    want = {(2, 2): "floor" if odd else "white", (4, 2): "white" if odd else "floor",
+            (6, 2): "blue" if odd else "red", (8, 2): "white" if odd else "green",
+            (2, 4): "floor" if odd else "yellow", (4, 4): "purple" if odd else "white",
+            (6, 4): "cyan" if odd else "yellow", (6, 6): "floor" if odd else "white",
+            (8, 6): "floor" if odd else "white", (9, 6): "white" if odd else "floor"}
+    for x in (2, 3, 4):
+        want[(x, 6)] = "green" if odd else "cyan"
+    return want
+
+
+def run_hudcache(case, golden, odh, Probe, ProbeError, server_log):
+    """scenes/hudcache (PERF-16): screen objects keep their sprite lists from frame to frame (opendream.screen_cache).
+    Steps 0-3 twice: a screen_loc change, icon_state, an overlay, out of and back into client.screen, a client image,
+    a looping animate() with an icon_state change, maptext, a stretched screen_loc, alpha, pixel_x; step 3 also a
+    view size change (kept lists checked only). After each step the frame shows each tile's colour now, and each kept
+    list equals one made again in the same frame (verify). 11x11 tiles of 32 px, screen_loc 1,1 at the south-west."""
+    p = Probe("odprobe", timeout=20)
+    odh("scene", case, 352, 352, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.perf_display", 0)
+        p.set_cvar("opendream.screen_cache", "true")
+        p.send("spritecache", "verify", "on")
+        start = p.send("spritecache")
+        for rnd, n in enumerate((0, 1, 2, 3, 0, 1, 2, 3)):
+            if rnd:
+                log = server_log()
+                at = log.stat().st_size if log.exists() else 0
+                p.command(f"step-to-state {n}")
+                deadline = time.time() + 5
+                while time.time() < deadline:
+                    with open(log, "rb") as f:
+                        f.seek(at)
+                        if f"HUDCACHE step {n}" in f.read().decode("utf-8", "replace"):
+                            break
+                    time.sleep(0.05)
+            if n == 3:
+                p.framewatch(10)
+                continue
+            want = hudcache_want(n)
+            deadline, img, bad = time.time() + 1.5, None, []
+            while time.time() < deadline:
+                p.framewatch(3)
+                img = frame_dump(p)
+                bad = []
+                for (x, y), name in want.items():
+                    if img is None:
+                        bad.append(f"{x},{y} no frame")
+                        continue
+                    # The map is scaled to the square in the middle of the frame
+                    side = min(img.shape[0], img.shape[1])
+                    step, x0, y0 = side / 11, (img.shape[1] - side) / 2, (img.shape[0] - side) / 2
+                    px, py = int(x0 + (x - 0.75) * step), int(y0 + (11.25 - y) * step)
+                    tile = img[py:py + int(step / 2), px:px + int(step / 2), :3]
+                    off = np.abs(tile - np.array(SC_COLOURS[name], dtype=np.int16)).max(axis=2)
+                    if off.max() > 8:
+                        oy, ox = np.unravel_index(int(off.argmax()), off.shape)
+                        bad.append(f"{x},{y} want {name} got {tuple(int(v) for v in tile[oy, ox])}")
+                if not bad:
+                    break
+            if bad:
+                if img is not None:
+                    Image.fromarray(np.uint8(img)).save(OUT / f"{case}_step{rnd}.png")
+                fails.append(f"{case}: step {n} (round {rnd}): {'; '.join(bad)} (out/{case}_step{rnd}.png)")
+                break
+        v = p.send("spritecache", "verify", "get")
+        p.send("spritecache", "verify", "off")
+        hits = v["screen_hits"] - start["screen_hits"]
+        print(f"  {case}: kept lists compared {v['compared']}, differ {v['mismatches']}; screen lists used again {hits}, "
+              f"made {v['screen_misses'] - start['screen_misses']}")
+        if v["mismatches"]:
+            fails.append(f"{case}: {v['mismatches']} of {v['compared']} kept sprite lists differ from lists made again "
+                         f"(last: {v['last']})")
+        if hits < 200:
+            fails.append(f"{case}: {hits} screen lists used again, want 200 or more")
+    except ProbeError as e:
+        return fails + [f"{case}: probe: {e}"]
+    return fails
+
+
 def run_spritecache(case, golden, odh, Probe, ProbeError, server_log):
     """scenes/spritecache (PERF-16): objects change place, float layer overlays, a keep-together group's overlay, a
     vis_contents member's look and a member overlay's own overlay (steps 0-3, then 0-3 again). After each step the
