@@ -1,0 +1,9 @@
+// Engine light bloom, pass 4: the blurred bright light added to the light plane (alpha kept).
+light_mode unshaded;
+blend_mode add;
+
+uniform highp float strength;
+
+void fragment() {
+    COLOR = vec4(texture(TEXTURE, UV).rgb * strength, 0.0);
+}

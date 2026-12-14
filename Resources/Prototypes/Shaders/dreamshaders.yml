@@ -282,3 +282,18 @@
   id: engine_light14_sub
   kind: source
   path: "/Shaders/engine_light14_sub.swsl"
+
+- type: shader
+  id: engine_bloom_down
+  kind: source
+  path: "/Shaders/engine_bloom_down.swsl"
+
+- type: shader
+  id: engine_bloom_blur
+  kind: source
+  path: "/Shaders/engine_bloom_blur.swsl"
+
+- type: shader
+  id: engine_bloom_add
+  kind: source
+  path: "/Shaders/engine_bloom_add.swsl"

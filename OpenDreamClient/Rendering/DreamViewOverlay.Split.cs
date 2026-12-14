@@ -8,14 +8,15 @@ namespace OpenDreamClient.Rendering;
 internal sealed partial class DreamViewOverlay {
     public static readonly string[] SplitNames = {
         "lookup", "tiles", "turfs", "entities", "screen", "sort", "hold", "targets", "sprites", "planes", "image",
-        "mousemap", "light", "lightdraw", "lightscan", "lightfield", "lightpixel"
+        "mousemap", "light", "lightdraw", "lightscan", "lightfield", "lightpixel", "bloom"
     };
 
     /// <summary>Stopwatch ticks in each part since "mapsplit on", the engine's batch submit ticks and the bytes
-    /// allocated in it. lightdraw is inside planes; lightscan, lightfield and lightpixel inside light.</summary>
-    public static readonly long[] SplitTicks = new long[17], SplitSubmit = new long[17], SplitAlloc = new long[17];
+    /// allocated in it. lightdraw and bloom are inside planes; lightscan, lightfield and lightpixel inside light.</summary>
+    public static readonly long[] SplitTicks = new long[18], SplitSubmit = new long[18], SplitAlloc = new long[18];
 
-    private const int SplitLight = 12, SplitLightDraw = 13, SplitLightScan = 14, SplitLightField = 15, SplitLightPixel = 16;
+    private const int SplitLight = 12, SplitLightDraw = 13, SplitLightScan = 14, SplitLightField = 15, SplitLightPixel = 16,
+        SplitBloom = 17;
 
     private static long InnerTicks() => SplitOn ? Stopwatch.GetTimestamp() : 0;
 

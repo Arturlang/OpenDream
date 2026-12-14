@@ -289,6 +289,13 @@ public sealed class OpenDreamMenu {
         }, () => _cfg.GetCVar(OpenDreamCVars.LightLook), v => _cfg.SetCVar(OpenDreamCVars.LightLook, (int)v)));
         _cfg.OnValueChanged(OpenDreamCVars.LightLook, _ => SyncMarks());
         _cfg.OnValueChanged(OpenDreamCVars.EngineLightOn, _ => SyncMarks());
+        // Effects of the engine's light (saved). Disabled while this player has engine lighting off or the game gives
+        // no light plane; the mark keeps the pick.
+        AddSubmenu(LightFxId, "Light effects");
+        AddToggle(BloomId, "Bloom", OpenDreamCVars.LightBloom, LightFxId);
+        AddToggle(AnimId, "Animated lights", OpenDreamCVars.LightAnim, LightFxId);
+        _cfg.OnValueChanged(OpenDreamCVars.EngineLightClient, _ => SyncMarks());
+        _cfg.OnValueChanged(OpenDreamCVars.EngineDynamicLightOn, _ => SyncMarks());
         // Zero-g pixel movement: a pick only in games that offer it (od_zerog_walk_choice), else shown off, disabled.
         // Saved and reset by the cvar, not the mark: the mark is off while the game gives no choice.
         Add(new ToggleEntry(ZeroGWalkId, "Zero-g pixel movement", TopId,
@@ -319,6 +326,9 @@ public sealed class OpenDreamMenu {
     }
 
     public const string LightLookId = "opendream_lightlook";
+
+    /// <summary>Submenu "Light effects" and its entries</summary>
+    public const string LightFxId = "opendream_lightfx", BloomId = "opendream_lightfx_bloom", AnimId = "opendream_lightfx_anim";
 
     /// <summary>This player has engine lighting on, or the server gives no choice</summary>
     private bool EngineLightChosen =>
@@ -511,6 +521,15 @@ public sealed class OpenDreamMenu {
 
                 if (entry.Id == LightLookId) {
                     var noLight = !_cfg.GetCVar(OpenDreamCVars.EngineLightOn);
+                    if (element.MenuElementDescriptor.IsDisabled.Value != noLight) {
+                        element.MenuElementDescriptor.IsDisabled = new DMFPropertyBool(noLight);
+                        changed.Add(menu);
+                    }
+                }
+
+                if (entry.Id == BloomId || entry.Id == AnimId) {
+                    var noLight = !EngineLightChosen || (!_cfg.GetCVar(OpenDreamCVars.EngineLightOn) &&
+                                                         !_cfg.GetCVar(OpenDreamCVars.EngineDynamicLightOn));
                     if (element.MenuElementDescriptor.IsDisabled.Value != noLight) {
                         element.MenuElementDescriptor.IsDisabled = new DMFPropertyBool(noLight);
                         changed.Add(menu);

@@ -247,6 +247,12 @@ proc/od_drift_info(atom/movable/Movable)
 // od_lumcount; Cast: tiles it goes forward along the holder's dir up to a wall; Beam: narrow across that dir; Walls:
 // walls stop it (0: it passes walls, as tg's overlay lights).
 proc/od_set_light(atom/Atom, Range, Power, Color, Height = 1, Angle = 360, Dir = NORTH, OffsetX = 0, OffsetY = 0, turf/Turf, atom/movable/Holder, Dynamic = 0, Cast = 0, Beam = 0, Walls = 1)
+// od_light_anim(Atom, Kind, Speed, Depth, Phase): Atom's engine light changes by itself on each client that has
+// "Animated lights" on (menu OpenDream > Light effects), sent once, no server work after. Kind: "flicker", "pulse",
+// "failing" (mostly on, some seconds it stutters off), "fire"; null or "" ends it. Speed: cycles a second (pulse) or
+// how fast the others change; Depth 0..1: how far the power drops; Phase: a share of a cycle. Kept while the light is
+// off or set again. od_lumcount() and the game's own light levels keep the base power.
+proc/od_light_anim(atom/Atom, Kind, Speed = 1, Depth = 0.5, Phase = 0)
 // With Z: the plane of that level's light only (tg's offset planes per z); a level with none uses the plain call's.
 // Dynamic: the same for the plane of moving lights.
 proc/od_light_plane(Plane, Layer, Invisibility = 0, Z, Dynamic = 0)

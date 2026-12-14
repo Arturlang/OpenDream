@@ -87,6 +87,7 @@ internal static class DreamProcNative {
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_drift_stop);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_drift_info);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_set_light);
+        objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_light_anim);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_light_plane);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_lumcount);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_light_tile);

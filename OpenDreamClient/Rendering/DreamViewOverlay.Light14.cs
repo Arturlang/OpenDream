@@ -55,7 +55,7 @@ internal sealed partial class DreamViewOverlay {
             // The fan's dir turned with its grid (clockwise from north)
             var dirAngle = light.DirAngle - MathF.Atan2(toView.M12, toView.M11) * 180 / MathF.PI;
             dirAngle = (dirAngle % 360 + 360) % 360;
-            var power = MathF.Abs(light.Power);
+            var power = MathF.Abs(light.Power) * AnimFactor(light);
             _lights14.Add(new Light14(center, origin, light.Range, light.Height, light.Angle, dirAngle,
                 new Color(light.Color.R * power, light.Color.G * power, light.Color.B * power, 1), light.Power < 0));
         }

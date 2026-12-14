@@ -87,8 +87,20 @@ public sealed class ServerEngineLightSystem : EntitySystem {
         comp.Cast = spec.Cast;
         comp.Beam = spec.Beam;
         comp.Walls = spec.Walls;
+        (comp.AnimKind, comp.AnimSpeed, comp.AnimDepth, comp.AnimPhase) = atom.EngineLightAnim;
         Dirty(light, comp);
         Place(atom, source, true);
+    }
+
+    /// <summary>od_light_anim(): the animation each client runs on the atom's light; kept for a light set later</summary>
+    public void SetAnim(DreamObjectAtom atom, byte kind, float speed, float depth, float phase) {
+        atom.EngineLightAnim = (kind, speed, depth, phase);
+        if (!atom.EngineLight.IsValid() || !TryComp<DreamLightComponent>(atom.EngineLight, out var comp))
+            return;
+        if ((comp.AnimKind, comp.AnimSpeed, comp.AnimDepth, comp.AnimPhase) == atom.EngineLightAnim)
+            return;
+        (comp.AnimKind, comp.AnimSpeed, comp.AnimDepth, comp.AnimPhase) = atom.EngineLightAnim;
+        Dirty(atom.EngineLight, comp);
     }
 
     /// <summary>The atom's light goes (od_set_light with range 0, or the atom is deleted)</summary>

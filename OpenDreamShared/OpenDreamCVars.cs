@@ -251,6 +251,29 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<int> LightLook =
         CVarDef.Create("opendream.light_look", 0, CVar.CLIENTONLY | CVar.ARCHIVE);
 
+    /// <summary>
+    /// Engine light effect (menu OpenDream > Light effects > Bloom, saved): bright engine light bleeds round itself
+    /// (the light plane's pixels over the threshold, blurred at an eighth of the size, added back). Off by default: a pass
+    /// more on the GPU, and the look changes.
+    /// </summary>
+    public static readonly CVarDef<bool> LightBloom =
+        CVarDef.Create("opendream.light_bloom", false, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>Bloom: how much of the blurred bright light is added (0..2)</summary>
+    public static readonly CVarDef<float> LightBloomStrength =
+        CVarDef.Create("opendream.light_bloom_strength", 0.6f, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>Bloom: light level (0..1 of the light plane) a pixel must pass to bleed</summary>
+    public static readonly CVarDef<float> LightBloomThreshold =
+        CVarDef.Create("opendream.light_bloom_threshold", 0.6f, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// Engine light effect (menu OpenDream > Light effects > Animated lights, saved): lights the game gave an animation
+    /// (od_light_anim: flicker, pulse, failing, fire) change each frame on this client. Off: each at its base value.
+    /// </summary>
+    public static readonly CVarDef<bool> LightAnim =
+        CVarDef.Create("opendream.light_anim", true, CVar.CLIENTONLY | CVar.ARCHIVE);
+
     /// <summary>Test switch: other grids' shadow edges from 5 to 9 points round each pixel (soft); false: one (hard)</summary>
     public static readonly CVarDef<bool> EngineLightSoftEdge =
         CVarDef.Create("opendream.engine_light_soft_edge", true, CVar.CLIENTONLY);
