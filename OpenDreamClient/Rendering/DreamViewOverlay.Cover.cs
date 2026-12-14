@@ -19,6 +19,9 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>Since start: sprites not drawn, drawn frames that left some out (test probe)</summary>
     public static long CoverCulled, CoverFrames;
 
+    /// <summary>Since start: planes not drawn because each of their sprites was hidden (test probe)</summary>
+    public static long PerfCulledPlanes;
+
     /// <summary>Verify mode: frames drawn both ways and compared, frames that differ, pixels that differ, the last (test probe)</summary>
     public static bool CoverVerify;
     public static long CoverVerified, CoverDiffer, CoverDifferPixels;
@@ -321,7 +324,8 @@ internal sealed partial class DreamViewOverlay {
         var icon = sprite.MainIcon;
         if (icon?.DMI == null || sprite.EngineLight || sprite.HasRenderSource || sprite.TextureOverride != null ||
             sprite.Maptext != null || sprite.Particles != null || sprite.KeepTogetherGroup is { Count: > 0 } ||
-            sprite.GridToView != null || sprite.RepeatX != 1 || sprite.RepeatY != 1 || HasFilters(sprite))
+            sprite.GridToView != null || sprite.RepeatX != 1 || sprite.RepeatY != 1 || HasFilters(sprite) ||
+            sprite.Flick is { Finished: false }) // A flick can show another icon file, of another size
             return false;
 
         Vector2 size = icon.DMI.IconSize;
