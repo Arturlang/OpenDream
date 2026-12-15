@@ -284,6 +284,17 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.zerog_walk", false, CVar.CLIENT | CVar.ARCHIVE | CVar.REPLICATED);
 
     /// <summary>
+    /// The game lets each player pick "Pixel movement with gravity" (menu OpenDream; od_grav_walk_choice()). Off: the
+    /// entry is disabled and od_grav_walk() is 0 for every player.
+    /// </summary>
+    public static readonly CVarDef<bool> GravWalkChoice =
+        CVarDef.Create("opendream.grav_walk_choice", false, CVar.SERVER | CVar.REPLICATED);
+
+    /// <summary>This player's pick of pixel movement with gravity (saved; the server reads it with od_grav_walk())</summary>
+    public static readonly CVarDef<bool> GravWalk =
+        CVarDef.Create("opendream.grav_walk", false, CVar.CLIENT | CVar.ARCHIVE | CVar.REPLICATED);
+
+    /// <summary>
     /// PERF-11 C: how this client draws the engine's static light (menu OpenDream > SS14 light look, checked = 1): 0 tg's look (corner
     /// sums, tg's lighting objects' gradients; the default), 1 the SS14 look (each light per pixel, soft shadows of every
     /// grid's walls). The same sources either way; the server's light level is the same.

@@ -8781,6 +8781,30 @@ def run_odmenu(case, golden):
         wait_for(lambda: zg_entry() == ["(off) Zero-g pixel movement"], f"zero-g offer taken back: entry {zg_entry()}")
         zg_pick(0)
 
+        # PHYS-3: Pixel movement with gravity: its own entry, offer and pick; the zero-g pick is not changed by it
+        def grav_entry():
+            return [e for e in bar()[1].get("OpenDream", []) if "Pixel movement with gravity" in e]
+
+        def grav_pick(want):
+            events.unlink(missing_ok=True)
+            p.command("gravpick")
+            return wait_for(lambda: events.exists() and f"gravpick {want} mob {want} zg 0" in events.read_text("utf-8", "replace"),
+                            f"server reads the gravity pick as {events.read_text('utf-8', 'replace').strip() if events.exists() else '?'}, want {want}")
+
+        if grav_entry() != ["(off) Pixel movement with gravity"]:
+            fails.append(f"{case}: Pixel movement with gravity at start {grav_entry()}, want unchecked and off")
+        verb("gravchoice", "gravchoice 1", 1)
+        wait_for(lambda: grav_entry() == ["Pixel movement with gravity"], f"gravity walk offered: entry {grav_entry()}")
+        grav_pick(0)
+        p.send("menupress", "opendream_gravwalk")
+        if wait_for(lambda: grav_entry() == ["Pixel movement with gravity ☑"], f"gravity walk not checked by a press: {grav_entry()}"):
+            grav_pick(1)
+        p.send("menupress", "opendream_gravwalk")
+        wait_for(lambda: grav_entry() == ["Pixel movement with gravity"], f"gravity walk not cleared by a press: {grav_entry()}")
+        grav_pick(0)
+        verb("gravchoice", "gravchoice 0", 0)
+        wait_for(lambda: grav_entry() == ["(off) Pixel movement with gravity"], f"gravity offer taken back: entry {grav_entry()}")
+
         # On for the restart below: the pick is saved
         p.send("menupress", "opendream_enginelight")
         wait_for(lambda: light_entry() == ["Engine lighting ☑"], "Engine lighting not checked again")
