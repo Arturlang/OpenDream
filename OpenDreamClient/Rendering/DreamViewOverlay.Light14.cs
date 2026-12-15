@@ -109,7 +109,7 @@ internal sealed partial class DreamViewOverlay {
     }
 
     private void DrawLights14(DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset) {
-        handle.SetTransform(ToTarget(CreateRenderTargetFlipMatrix(targetSize, Vector2.Zero)));
+        handle.SetTransform(ToTarget(CameraPixels(positionOffset) * CreateRenderTargetFlipMatrix(targetSize, Vector2.Zero)));
         int adds = 0, subs = 0;
         var soft = _configManager.GetCVar(OpenDreamCVars.EngineLightSoftEdge) ? 1f : 0f;
         foreach (var light in _lights14) {

@@ -236,3 +236,71 @@ def run_fovglide(case, golden, odh, Probe, ProbeError):
         fails.append(f"{case}: probe: {e}")
     (OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
     return fails
+
+
+WU_OUT = Path(__file__).resolve().parent.parent / "out" / "fovworldup"
+WU_DIFF = 40        # of 255: a pixel differs
+WU_MAX_SHARE = 0.03  # of the compared square
+
+
+def turned_diff(ship_up, world_up):
+    """Share of pixels that differ between the World up frame and the Ship up frame turned 90 degrees
+    counterclockwise about the screen centre (the eye), best of a few pixel shifts (the host's pixel snap)"""
+    h, w = ship_up.shape[:2]
+    half = int(min(w, h) * 0.35)
+    cy, cx = h // 2, w // 2
+    a = np.rot90(ship_up[cy - half - 4:cy + half + 4, cx - half - 4:cx + half + 4], 1)
+    b = world_up[cy - half:cy + half, cx - half:cx + half]
+    best = 1.0
+    for dy in range(9):
+        for dx in range(9):
+            part = a[dy:dy + 2 * half, dx:dx + 2 * half]
+            if part.shape != b.shape:
+                continue
+            best = min(best, float((np.abs(part - b).max(axis=2) > WU_DIFF).mean()))
+    return best
+
+
+def run_fovworldup(case, golden, odh, Probe, ProbeError):
+    """MISC-60 items 3/4: aboard the lightship ship turned 90 degrees, the viewer just inside its hole, lamps and a
+    moving light on. World up must show the Ship up picture turned 90 degrees about the eye: the Line of sight
+    shading, the engine light, moving lights and the Cast shadows light turn with the map (before: drawn unturned)."""
+    WU_OUT.mkdir(parents=True, exist_ok=True)
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "lightship", 440, 440, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.engine_lighting", "true")
+        p.command("lamps 1 1 1")
+        p.command("dyn 1")
+        p.command("pose 90")
+        p.command("eye 1")
+        for label, rays, look in (("shading", 1, 0), ("light", 0, 0), ("cast shadows", 0, 1)):
+            p.command(f"rays {rays}")
+            p.set_cvar("opendream.light_look", look)
+            frames = []
+            for cam in (0, 1):
+                p.set_cvar("opendream.shuttle_camera", cam)
+                img = settled(p)
+                if img is None:
+                    break
+                Image.fromarray(img.astype(np.uint8)).save(WU_OUT / f"{label.replace(' ', '_')}_cam{cam}.png")
+                frames.append(img)
+            if len(frames) < 2:
+                fails.append(f"{case}: {label}: no frame")
+                continue
+            share = turned_diff(frames[0], frames[1])
+            print(f"  {case}: {label}: World up differs from Ship up turned in {share:.1%} of the square")
+            if share > WU_MAX_SHARE:
+                fails.append(f"{case}: {label}: World up is not the Ship up picture turned ({share:.1%} of pixels "
+                             f"differ, limit {WU_MAX_SHARE:.0%})")
+        p.set_cvar("opendream.shuttle_camera", 0)
+        p.set_cvar("opendream.light_look", 0)
+        p.set_cvar("opendream.engine_lighting", "false")
+        p.command("rays 0")
+        p.command("dyn 0")
+        p.command("pose 0")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails

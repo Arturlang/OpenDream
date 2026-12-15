@@ -99,7 +99,7 @@ internal sealed partial class DreamViewOverlay {
         _fovShader.SetParameter("softSamples", _configManager.GetCVar(OpenDreamCVars.EngineLightSoftEdge) ? 1f : 0f);
         _fovShader.SetParameter("eye", _fovEye);
         _fovShader.SetParameter("area", new Vector4(_fovArea.Left, _fovArea.Bottom, _fovArea.Width, _fovArea.Height));
-        handle.SetTransform(ToTarget(CreateRenderTargetFlipMatrix(targetSize, Vector2.Zero)));
+        handle.SetTransform(ToTarget(CameraPixels(positionOffset) * CreateRenderTargetFlipMatrix(targetSize, Vector2.Zero)));
         handle.UseShader(_fovShader);
         handle.DrawTextureRect(Texture.White, Box2.FromDimensions((_fovArea.BottomLeft + positionOffset) * IconSize, _fovArea.Size * IconSize));
         handle.UseShader(null);

@@ -215,7 +215,7 @@ internal sealed partial class DreamViewOverlay {
     }
 
     private void DrawDynamicLights(DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset) {
-        handle.SetTransform(ToTarget(CreateRenderTargetFlipMatrix(targetSize, Vector2.Zero)));
+        handle.SetTransform(ToTarget(CameraPixels(positionOffset) * CreateRenderTargetFlipMatrix(targetSize, Vector2.Zero)));
         int adds = 0, subs = 0;
         foreach (var light in _dynamicLights) {
             var shader = DynamicShader(light.Negative, light.Negative ? subs++ : adds++);
