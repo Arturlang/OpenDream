@@ -120,6 +120,8 @@ def main(a):
         time.sleep(2)  # the round's first light states arrive; no single condition shows all of them
         shot("docked_tg")
         lum("docked")
+        if "--docked" in a:  # stop here: a kept round (--keep) with the ship at its dock, for other probe work
+            return 0
         i = send("launch")
         m = log.wait(rf"launched {i} (.*)", 30)
         lines.append(f"launch: {m[1]}")
