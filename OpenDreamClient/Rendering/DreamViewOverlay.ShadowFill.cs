@@ -17,8 +17,13 @@ internal sealed partial class DreamViewOverlay {
 
     private ShaderInstance? _fillDown4, _fillDown2, _fillBlurX, _fillBlurY, _fillBlurX2, _fillBlurY2, _fillCopy, _fillCombine;
 
-    private float ShadowFill => Math.Clamp(_configManager.GetCVar(OpenDreamCVars.LightShadowFill), 0f, 1f);
-    private float Feather => Math.Clamp(_configManager.GetCVar(OpenDreamCVars.LightFeather), 0f, 1f);
+    private float ShadowFill => _configManager.GetCVar(OpenDreamCVars.LightShadowFillOn)
+        ? Math.Clamp(_configManager.GetCVar(OpenDreamCVars.LightShadowFill), 0f, 1f)
+        : 0f;
+
+    private float Feather => _configManager.GetCVar(OpenDreamCVars.LightFeatherOn)
+        ? Math.Clamp(_configManager.GetCVar(OpenDreamCVars.LightFeather), 0f, 1f)
+        : 0f;
 
     public bool IsFovSprite(RendererMetaData sprite) => sprite == _fovSprite;
 

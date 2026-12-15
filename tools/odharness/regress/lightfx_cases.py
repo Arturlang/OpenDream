@@ -128,6 +128,14 @@ def fill_check(p, case, note, save, fails):
         base = light_frame(p, look, 0, 0)
         filled = light_frame(p, look, FILL, 0)
         feathered = light_frame(p, look, 0, FEATHER)
+        # The menu entries Shadow fill and Feathering off: the strengths stay, the picture is the plain one
+        p.set_cvar("opendream.light_shadow_fill_on", "false")
+        p.set_cvar("opendream.light_feather_on", "false")
+        toggled = light_frame(p, look, FILL, FEATHER)
+        p.set_cvar("opendream.light_shadow_fill_on", "true")
+        p.set_cvar("opendream.light_feather_on", "true")
+        if toggled is None or base is None or not np.array_equal(toggled, base):
+            fails.append(f"{case}: fill {look}: with the Shadow fill and Feathering entries off the picture is not the plain one")
         light_frame(p, "tg", 0, 0)
         p.command("filllamp 0")
         if any(f is None for f in (alone, alone_fill, base, filled, feathered)):
