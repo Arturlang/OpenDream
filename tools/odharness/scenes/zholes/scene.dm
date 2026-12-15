@@ -162,8 +162,36 @@
 	client.screen += F.with("tint", 38)
 #endif
 
+// -D LIGHT (MISC-60): engine light on both levels, each on its own light plane as tg's plane offsets (level 1: -97,
+// multiplied into the lower plate; level 2: 10), a lamp below the hole. The level below must keep its light while the
+// turf sprite lists are kept from frame to frame.
+#ifdef LIGHT
+/atom/movable/screen/plane_master/light1
+	plane = -97
+	blend_mode = BLEND_MULTIPLY
+	render_target = "*light1"
+
+/atom/movable/screen/plane_master/light0
+	plane = 10
+	blend_mode = BLEND_MULTIPLY
+
+/obj/lamp
+
+/mob/player/Login()
+	..()
+	var/atom/movable/screen/relay/R = relay("*light1", -108, 3)
+	R.blend_mode = BLEND_MULTIPLY
+	client.screen += list(new /atom/movable/screen/plane_master/light1, new /atom/movable/screen/plane_master/light0, R)
+#endif
+
 /world/New()
 	..()
+#ifdef LIGHT
+	od_light_plane(10, 0.01)
+	od_light_plane(-97, 0.01, 0, 1)
+	var/obj/lamp/L = new(locate(10, 8, 1))
+	od_set_light(L, 4, 1, "#FFFFFF")
+#endif
 	for(var/turf/T in block(locate(1, 1, 1), locate(15, 15, 1)))
 		new /turf/below(T)
 	new /obj/crate(locate(10, 8, 1))

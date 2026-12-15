@@ -287,6 +287,8 @@ internal sealed partial class DreamViewOverlay {
         tree.Add((turfIcon, null, -8, (int)visFlags));
         if ((visFlags & VisFlags.Hide) != 0)
             return true;
+        // A kept list skips ProcessVisTurf: the level below still needs its light
+        NoteLightVisLevel(z);
         if (!ReadTree(GetVisIcon(turfIcon, holder, visFlags), tree, seeVis, depth + 1))
             return false;
 
