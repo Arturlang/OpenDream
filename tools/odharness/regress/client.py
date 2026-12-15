@@ -8629,7 +8629,7 @@ def run_odmenu(case, golden):
         start()
         shown, menus = bar()
         od = menus.get("OpenDream", [])
-        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Engine lighting", "(off) SS14 vision", "(off) SS14 light look", "Light effects>", "(off) Zero-g pixel movement",
+        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Engine lighting", "(off) Line of sight", "(off) Cast shadows", "Light effects>", "(off) Zero-g pixel movement",
                 "Shuttle camera>", "Performance display>", "Volume>", "Bug reports>", "Debug>"]
         if not shown or list(menus) != ["File", "OpenDream"] or \
                 [e.replace(" ☑", "") for e in od if not e.startswith("  ")] != want:
@@ -8659,28 +8659,28 @@ def run_odmenu(case, golden):
         verb("lightforce", "lightforce 0", 0)
         wait_for(lambda: light_entry() == ["Engine lighting"], f"unforced: entry {light_entry()}, want the pick (off)")
 
-        # PERF-11 C: "SS14 light look" is one check mark (it was a submenu tg / SS14), the engine light's: off and
+        # PERF-11 C: "Cast shadows" is one check mark (it was a submenu tg / SS14), the engine light's: off and
         # disabled with no engine light from the game. Checked = the SS14 look drawn: with engine lighting off it shows
         # unchecked (tg's drawn) and a press turns engine lighting on; the pick is kept while engine lighting is off
         def look_entry():
-            return [e for e in bar()[1].get("OpenDream", []) if "light look" in e.lower()]
+            return [e for e in bar()[1].get("OpenDream", []) if "Cast shadows" in e]
 
         def look_cvar(want):
             return p.get_cvar("opendream.light_look") in (want, str(want))
 
-        if look_entry() != ["(off) SS14 light look"]:
-            fails.append(f"{case}: SS14 light look with no engine light from the game {look_entry()}, want one entry, off")
+        if look_entry() != ["(off) Cast shadows"]:
+            fails.append(f"{case}: Cast shadows with no engine light from the game {look_entry()}, want one entry, off")
         verb("lightplane", "lightplane 1", 1)
-        wait_for(lambda: look_entry() == ["SS14 light look"], f"engine light given: {look_entry()}, want unchecked")
+        wait_for(lambda: look_entry() == ["Cast shadows"], f"engine light given: {look_entry()}, want unchecked")
         p.send("menupress", "opendream_lightlook")
-        wait_for(lambda: look_entry() == ["SS14 light look ☑"] and light_entry() == ["Engine lighting ☑"] and look_cvar(1),
+        wait_for(lambda: look_entry() == ["Cast shadows ☑"] and light_entry() == ["Engine lighting ☑"] and look_cvar(1),
                  f"SS14 look pressed: {look_entry()}, {light_entry()}, light_look {p.get_cvar('opendream.light_look')!r}, "
                  "want checked, Engine lighting checked, 1")
         p.send("menupress", "opendream_enginelight")
-        wait_for(lambda: look_entry() == ["SS14 light look"] and light_entry() == ["Engine lighting"] and look_cvar(1),
+        wait_for(lambda: look_entry() == ["Cast shadows"] and light_entry() == ["Engine lighting"] and look_cvar(1),
                  f"engine lighting off: {look_entry()}, want tg's shown and the pick (1) kept")
         p.send("menupress", "opendream_enginelight")
-        wait_for(lambda: look_entry() == ["SS14 light look ☑"], f"engine lighting on again: {look_entry()}, want checked")
+        wait_for(lambda: look_entry() == ["Cast shadows ☑"], f"engine lighting on again: {look_entry()}, want checked")
         # Light effects (Bloom off, Animated lights on by default): enabled with engine lighting and a light plane;
         # a press sets the saved cvar
         def fx_entries():
@@ -8701,45 +8701,45 @@ def run_odmenu(case, golden):
         p.send("menupress", "opendream_lightfx_anim")
         wait_for(lambda: fx_entries() == ["Bloom", "Animated lights ☑"], f"light effects back: {fx_entries()}")
         p.send("menupress", "opendream_lightlook")
-        wait_for(lambda: look_entry() == ["SS14 light look"] and look_cvar(0) and light_entry() == ["Engine lighting ☑"],
+        wait_for(lambda: look_entry() == ["Cast shadows"] and look_cvar(0) and light_entry() == ["Engine lighting ☑"],
                  f"SS14 look pressed off: {look_entry()}, light_look {p.get_cvar('opendream.light_look')!r}, "
                  f"{light_entry()}, want unchecked, 0, Engine lighting kept")
         # The game's winset and winget of the entry (for the session)
         verb("lookset", "lookset 1 got true", 1)
-        if not look_cvar(1) or look_entry() != ["SS14 light look ☑"]:
+        if not look_cvar(1) or look_entry() != ["Cast shadows ☑"]:
             fails.append(f"{case}: the game's winset of the look: {look_entry()}, {p.get_cvar('opendream.light_look')!r}")
         verb("lookset", "lookset 0 got false", 0)
         p.send("menupress", "opendream_enginelight")
         wait_for(lambda: light_entry() == ["Engine lighting"] and look_cvar(0), f"engine lighting off: {light_entry()}")
         verb("lightplane", "lightplane 0", 0)
-        wait_for(lambda: look_entry() == ["(off) SS14 light look"], f"engine light taken away: {look_entry()}")
+        wait_for(lambda: look_entry() == ["(off) Cast shadows"], f"engine light taken away: {look_entry()}")
         wait_for(lambda: fx_entries() == ["(off) Bloom", "(off) Animated lights ☑"], f"engine light taken away: {fx_entries()}")
-        # PERF-11 B: SS14 vision is the server's rule (od_sight_rays): shown, never the player's pick
+        # PERF-11 B: Line of sight is the server's rule (od_sight_rays): shown, never the player's pick
         def rays_entry():
-            return [e for e in bar()[1].get("OpenDream", []) if "SS14 vision" in e]
+            return [e for e in bar()[1].get("OpenDream", []) if "Line of sight" in e]
 
-        if rays_entry() != ["(off) SS14 vision"]:
-            fails.append(f"{case}: SS14 vision at start {rays_entry()}, want unchecked and off")
+        if rays_entry() != ["(off) Line of sight"]:
+            fails.append(f"{case}: Line of sight at start {rays_entry()}, want unchecked and off")
         verb("sightrays", "sightrays 1", 1)
-        wait_for(lambda: rays_entry() == ["(off) SS14 vision ☑"], f"server rays on: entry {rays_entry()}, want checked and off")
+        wait_for(lambda: rays_entry() == ["(off) Line of sight ☑"], f"server rays on: entry {rays_entry()}, want checked and off")
         p.send("menupress", "opendream_sightrays")
         time.sleep(0.3)
-        if rays_entry() != ["(off) SS14 vision ☑"]:
-            fails.append(f"{case}: SS14 vision changed by a press: {rays_entry()}")
+        if rays_entry() != ["(off) Line of sight ☑"]:
+            fails.append(f"{case}: Line of sight changed by a press: {rays_entry()}")
         verb("sightrays", "sightrays 0", 0)
-        wait_for(lambda: rays_entry() == ["(off) SS14 vision"], f"server rays off: entry {rays_entry()}")
+        wait_for(lambda: rays_entry() == ["(off) Line of sight"], f"server rays off: entry {rays_entry()}")
         # The server lets players pick (od_sight_picture_choice): a press sets this player's picture rule (saved); the
         # server's rule stays; taken back: the entry shows the server's rule again, disabled
         verb("sightchoice", "sightchoice 1", 1)
-        wait_for(lambda: rays_entry() == ["SS14 vision"], f"picks allowed: entry {rays_entry()}, want unchecked and on")
+        wait_for(lambda: rays_entry() == ["Line of sight"], f"picks allowed: entry {rays_entry()}, want unchecked and on")
         p.send("menupress", "opendream_sightrays")
-        if wait_for(lambda: rays_entry() == ["SS14 vision ☑"], f"SS14 vision not checked by a press: {rays_entry()}") \
+        if wait_for(lambda: rays_entry() == ["Line of sight ☑"], f"Line of sight not checked by a press: {rays_entry()}") \
                 and p.get_cvar("opendream.sight_picture") not in ("true", "True", True):
-            fails.append(f"{case}: SS14 vision pressed, cvar {p.get_cvar('opendream.sight_picture')!r}")
+            fails.append(f"{case}: Line of sight pressed, cvar {p.get_cvar('opendream.sight_picture')!r}")
         if p.get_cvar("opendream.sight_rays") not in ("false", "False", False):
             fails.append(f"{case}: a player's pick changed the server's rule: {p.get_cvar('opendream.sight_rays')!r}")
         verb("sightchoice", "sightchoice 0", 0)
-        wait_for(lambda: rays_entry() == ["(off) SS14 vision"], f"picks taken back: entry {rays_entry()}, want the server's")
+        wait_for(lambda: rays_entry() == ["(off) Line of sight"], f"picks taken back: entry {rays_entry()}, want the server's")
 
         # PHYS-2: Zero-g pixel movement, off by default and disabled until the game offers it (od_zerog_walk_choice);
         # the server reads each player's pick (od_zerog_walk); a game's winset sets it for the session
@@ -8865,7 +8865,7 @@ def run_odmenu(case, golden):
         # same elements: submenus, check marks as the cvars, handlers, the game's winset
         items = sysmenu_has("  Bug reports>", "no menu: the title bar menu")
         for want in ("OpenDream>", "  Report a bug...", "  Reconnect", "  -", "  Volume>", "    Mute ☑", "  Debug>",
-                     "    Copy the files to the clipboard", "  (off) SS14 light look"):
+                     "    Copy the files to the clipboard", "  (off) Cast shadows"):
             if want not in items:
                 fails.append(f"{case}: no menu: title bar menu has no {want!r}: {items}")
         p.set_cvar("opendream.bug_report_clipboard", "true")
