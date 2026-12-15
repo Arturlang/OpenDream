@@ -256,8 +256,10 @@ public sealed class ServerEngineLightSystem : EntitySystem {
     /// <summary>Each tick: lights that follow their atom go where it is now</summary>
     public override void Update(float frameTime) {
         foreach (var (atom, source) in _sources) {
-            if (source.FixedTurf == null)
+            if (source.FixedTurf is not { } turf)
                 Place(atom, source, false);
+            else if (turf.X != source.X || turf.Y != source.Y || turf.Z != source.Z)
+                Place(atom, source, true); // a ship moved the turf to another cell (undock, dock)
         }
     }
 

@@ -163,6 +163,15 @@ var/on_board = 1
 		ship.undock()
 	world.log << "docked [ship.docked] reason [ship.dock_reason]"
 
+// The "in" lamp's light given its turf (od_set_light Turf, as tg's source_turf), set once: on (1) or off (0)
+/mob/verb/fixlamp(on as num)
+	od_set_light(in_lamp, on ? 5 : 0, on ? 1 : 0, "#FFFFFF", 1, 360, NORTH, 0, 0, in_lamp.loc)
+	world.log << "fixlamp [on] at [in_lamp.x],[in_lamp.y],[in_lamp.z] lum here [od_lumcount(in_lamp.loc)]"
+
+// od_lumcount of host turf x, y to the log
+/mob/verb/lum(x as num, y as num)
+	world.log << "lum [x],[y] [od_lumcount(locate(x, y, 1))]"
+
 // The ship jumps by dx, dy tiles and da degrees from where it is (sub-tile places for continuity checks)
 /mob/verb/nudge(dx as num, dy as num, da as num)
 	ship.place(ship.x + dx, ship.y + dy, ship.angle + da)
