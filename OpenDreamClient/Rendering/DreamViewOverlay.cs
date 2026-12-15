@@ -2103,6 +2103,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         AddEngineLightSprite(Planes, viewportSize);
         AddLight14Sprite(Planes, viewportSize);
         AddFovSprite(Planes, viewportSize);
+        AddGlowSprite(Planes);
     }
 
     private void ProcessSprites(DrawingHandleWorld handle, Vector2i viewportSize, Box2 worldAABB, Dictionary<int, DreamPlane> planes) {
@@ -2276,6 +2277,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                         plane.Master.TextureOverride = plane.RenderTarget.Texture;
                         // The plane's own image has the margin: it starts one tile left of and below the view
                         DrawIcon(handle, baseSize, plane.Master, plane.HasMargin ? -Vector2.One : Vector2.Zero);
+                        if (drawMouseMap)
+                            DrawGlowsOnBase(handle, planeIndex, baseSize, worldAABB);
                     } else {
                         // Plane content is premultiplied; the default shader's SrcAlpha
                         // blend would apply the plane's alpha a second time.

@@ -1,5 +1,6 @@
 using OpenDreamShared;
 using OpenDreamShared.Dream;
+using OpenDreamShared.Rendering;
 using Robust.Client.Graphics;
 using Robust.Shared.Map;
 
@@ -30,34 +31,9 @@ internal sealed partial class DreamViewOverlay {
 
         _light14Plane = _lightLayers.TryGetValue(_currentLightEyeGrid, out var eyeLayer) ? eyeLayer.Plane : 0;
         foreach (var (light, xform) in LightCandidates(mapId)) {
-            if (light.Dynamic || xform.GridUid is not { } lightGrid || light.Range <= 0 || light.Power == 0)
+            if (light.Dynamic || light.Range <= 0 || light.Power == 0 || !StaticLightPlace(light, xform, out var center, out var origin, out var toView))
                 continue;
 
-            var parent = xform.ParentUid;
-            var local = parent != lightGrid && _xformQuery.TryGetComponent(parent, out var parentXform)
-                ? parentXform.LocalPosition
-                : xform.LocalPosition;
-            // On a movable: drawn where the movable is drawn now (its glide), not a tile at a time
-            var glide = Vector2.Zero;
-            if (_spriteQuery.HasComponent(parent) && _xformQuery.TryGetComponent(parent, out var movableXform)) {
-                local = LogicalLocal(parent, movableXform);
-                if (movableXform.ParentUid == lightGrid)
-                    glide = movableXform.LocalPosition - local;
-            }
-
-            var tileOnGrid = new Vector2(MathF.Floor(local.X + 0.001f), MathF.Floor(local.Y + 0.001f)) + glide;
-            Matrix3x2 toView;
-            if (lightGrid == _currentLightEyeGrid)
-                toView = Matrix3x2.Identity;
-            else if (_otherGridFrames.TryGetValue(lightGrid, out var frame))
-                toView = frame.ToView;
-            else
-                continue;
-
-            var center = Vector2.Transform(tileOnGrid + light.Offset, toView);
-            // Shadows are cast from inside the light's own tile: a light moved onto the wall it hangs on (tg's wall
-            // lights) cast the walls of that row over the row itself, dark wedges down a lit wall
-            var origin = Vector2.Transform(tileOnGrid + Vector2.Clamp(light.Offset, new Vector2(-0.45f), new Vector2(0.45f)), toView);
             // The fan's dir turned with its grid (clockwise from north)
             var dirAngle = light.DirAngle - MathF.Atan2(toView.M12, toView.M11) * 180 / MathF.PI;
             dirAngle = (dirAngle % 360 + 360) % 360;
@@ -75,6 +51,43 @@ internal sealed partial class DreamViewOverlay {
             _lastLights14.AddRange(_lights14);
             RequestRedraw();
         }
+    }
+
+    private bool StaticLightPlace(DreamLightComponent light, TransformComponent xform, out Vector2 center, out Vector2 origin) =>
+        StaticLightPlace(light, xform, out center, out origin, out _);
+
+    /// <summary>A static light's place in the view's tiles, where its holder is drawn now; false off the view's grids</summary>
+    private bool StaticLightPlace(DreamLightComponent light, TransformComponent xform, out Vector2 center, out Vector2 origin,
+        out Matrix3x2 toView) {
+        center = origin = default;
+        toView = Matrix3x2.Identity;
+        if (xform.GridUid is not { } lightGrid)
+            return false;
+
+        var parent = xform.ParentUid;
+        var local = parent != lightGrid && _xformQuery.TryGetComponent(parent, out var parentXform)
+            ? parentXform.LocalPosition
+            : xform.LocalPosition;
+        // On a movable: drawn where the movable is drawn now (its glide), not a tile at a time
+        var glide = Vector2.Zero;
+        if (_spriteQuery.HasComponent(parent) && _xformQuery.TryGetComponent(parent, out var movableXform)) {
+            local = LogicalLocal(parent, movableXform);
+            if (movableXform.ParentUid == lightGrid)
+                glide = movableXform.LocalPosition - local;
+        }
+
+        var tileOnGrid = new Vector2(MathF.Floor(local.X + 0.001f), MathF.Floor(local.Y + 0.001f)) + glide;
+        if (lightGrid != _currentLightEyeGrid) {
+            if (!_otherGridFrames.TryGetValue(lightGrid, out var frame))
+                return false;
+            toView = frame.ToView;
+        }
+
+        center = Vector2.Transform(tileOnGrid + light.Offset, toView);
+        // Shadows are cast from inside the light's own tile: a light moved onto the wall it hangs on (tg's wall
+        // lights) cast the walls of that row over the row itself, dark wedges down a lit wall
+        origin = Vector2.Transform(tileOnGrid + Vector2.Clamp(light.Offset, new Vector2(-0.45f), new Vector2(0.45f)), toView);
+        return true;
     }
 
     private void AddLight14Sprite(Dictionary<int, DreamPlane> planes, Vector2i viewportSize) {

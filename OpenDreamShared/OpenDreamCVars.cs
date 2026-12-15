@@ -303,20 +303,20 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.light_look", 0, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
-    /// Engine light effect (menu OpenDream > Light effects > Bloom, saved): bright engine light bleeds round itself
-    /// (the light plane's pixels over the threshold, blurred at an eighth of the size, added back). Off by default: a pass
-    /// more on the GPU, and the look changes.
+    /// Engine light effect (menu OpenDream > Light effects > Bloom, saved): a soft glow round each light source this
+    /// player sees, added on top of the lit picture (the rest of the picture as with it off). Off by default: the look
+    /// changes.
     /// </summary>
     public static readonly CVarDef<bool> LightBloom =
         CVarDef.Create("opendream.light_bloom", false, CVar.CLIENTONLY | CVar.ARCHIVE);
 
-    /// <summary>Bloom: how much of the blurred bright light is added (0..2)</summary>
+    /// <summary>Bloom: the glow's brightness for a source of power 1 (0..2)</summary>
     public static readonly CVarDef<float> LightBloomStrength =
         CVarDef.Create("opendream.light_bloom_strength", 0.6f, CVar.CLIENTONLY | CVar.ARCHIVE);
 
-    /// <summary>Bloom: light level (0..1 of the light plane) a pixel must pass to bleed</summary>
-    public static readonly CVarDef<float> LightBloomThreshold =
-        CVarDef.Create("opendream.light_bloom_threshold", 0.6f, CVar.CLIENTONLY | CVar.ARCHIVE);
+    /// <summary>Bloom: the glow's radius in tiles (0.1..4)</summary>
+    public static readonly CVarDef<float> LightBloomSize =
+        CVarDef.Create("opendream.light_bloom_size", 1f, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// Engine light effect (menu OpenDream > Light effects > Animated lights, saved): lights the game gave an animation
