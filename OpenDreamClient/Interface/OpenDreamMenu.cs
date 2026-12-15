@@ -271,7 +271,7 @@ public sealed class OpenDreamMenu {
         _cfg.OnValueChanged(OpenDreamCVars.EngineLightForced, _ => SyncMarks());
         // The rule this player's picture is drawn by: a pick only when the server lets players pick
         // (od_sight_picture_choice), else the server's rule shown, disabled
-        AddToggle(SightRaysId, "SS14 vision", () => OpenDreamClient.Rendering.DreamViewOverlay.PictureRays(_cfg), on => {
+        AddToggle(SightRaysId, "Line of sight", () => OpenDreamClient.Rendering.DreamViewOverlay.PictureRays(_cfg), on => {
             if (_cfg.GetCVar(OpenDreamCVars.SightPictureChoice))
                 _cfg.SetCVar(OpenDreamCVars.SightPicture, on);
             SyncMarks();
@@ -282,7 +282,7 @@ public sealed class OpenDreamMenu {
         // How this client draws the engine's static light (saved): checked is the SS14 look. Only the engine's light
         // has it: with engine lighting off the mark shows tg's (what is drawn), and checking it turns engine lighting
         // on. Disabled while the server gives no engine light. Saved and reset by the cvar's value, not the mark.
-        Add(new ToggleEntry(LightLookId, "SS14 light look", TopId, () => LightLookShown == 1, on => {
+        Add(new ToggleEntry(LightLookId, "Cast shadows", TopId, () => LightLookShown == 1, on => {
             _cfg.SetCVar(OpenDreamCVars.LightLook, on ? 1 : 0);
             if (on && !EngineLightChosen)
                 _cfg.SetCVar(OpenDreamCVars.EngineLightClient, true);
