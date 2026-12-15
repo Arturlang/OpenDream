@@ -210,6 +210,20 @@ def wait_winget(p, elem, prop, timeout=3.0):
         time.sleep(0.1)
 
 
+def server_camera(p, want, timeout=3.0):
+    """od_shuttle_camera() of the player as the server reads it (scene verb camread), once it is want or at the end"""
+    got, end = None, time.time() + timeout
+    while time.time() < end:
+        mark = len(fly_log(0))
+        p.command("camread")
+        line = wait_log("camread ", mark, 2)
+        got = int(float(line[0])) if line else None
+        if got == want:
+            break
+        time.sleep(0.1)
+    return got
+
+
 def world_up(case, p):
     """World up (set by the game's winset on the menu id): north up, the ship turns on the screen about the player;
     the host stays still in a turn and is where the world puts it; the HUD does not turn; the mouse finds what is
@@ -226,6 +240,8 @@ def world_up(case, p):
     got = wait_winget(p, "opendream_shuttlecam_world", "is-checked")
     if got is not True:
         fails.append(f"{case}: winset of opendream_shuttlecam_world: is-checked {got}")
+    if server_camera(p, 1) != 1:
+        fails.append(f"{case}: world up: od_shuttle_camera() on the server is not 1 (the game cannot turn the keys)")
     time.sleep(0.4)
     frame, f = last_frame(p)
     (OUT / "world_up_30.png").write_bytes(f.read_bytes())
@@ -319,6 +335,8 @@ def world_up(case, p):
         fails.append(f"{case}: camlock: is-disabled {got}")
     p.command("camlock 0")
     p.command("camera ship")
+    if server_camera(p, 0) != 0:
+        fails.append(f"{case}: back to ship up: od_shuttle_camera() on the server is not 0")
     p.command("pose 25.3 20.2 30")
     time.sleep(0.4)
     frame, _ = last_frame(p)
