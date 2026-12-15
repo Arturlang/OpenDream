@@ -19,6 +19,15 @@ var/global/__odround_started = __odround_start()
 	. = C && od_zerog_walk(C) == !!on
 	__odround_log("zg pick [on] read=[C ? od_zerog_walk(C) : "no client"]")
 
+/// The same for "Pixel movement with gravity"
+/proc/__odround_grav_pick(client/C, on)
+	winset(C, "opendream_gravwalk", "is-checked=[on ? "true" : "false"]")
+	var/until = world.time + 50
+	while(C && world.time < until && od_grav_walk(C) != !!on)
+		sleep(world.tick_lag)
+	. = C && od_grav_walk(C) == !!on
+	__odround_log("grav pick [on] read=[C ? od_grav_walk(C) : "no client"]")
+
 /proc/__odround_log(text)
 	world.log << "ODROUND [text]"
 

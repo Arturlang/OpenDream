@@ -331,7 +331,47 @@
 		log_line("FAIL zgfine: a 1-tick jetpack tap moved [j[1]] tiles")
 	if(abs(j2[2]) < 0.02 && abs(j2[3]) < 0.02)
 		log_line("FAIL zgfine: a jetpack turn rested on a tile centre")
+	run_gravfine(C, M)
 #endif
+
+/// PHYS-3, the user: "pixel movement under gravity ... can be a separate option". On the strip with gravity: pick off
+/// (the default): tg's tile steps; pick on: a tap moves part of a tile, a let go stops where it is (no drift), the end
+/// of the strip (space, no gravity, nothing to hold) is tg's drift. Leaves the pick off.
+/datum/odround_extra/drift/proc/run_gravfine(client/C, mob/living/carbon/human/M)
+#ifdef OPENDREAM_SPACE_DRIFT
+	__odround_grav_pick(C, FALSE)
+	var/list/off = zgfine_tap(C, M, locate(x0 + 3, y0, z0), list(EAST), list(1))
+	log_line("gravfine pick off tap moved [off[1]] rest [off[2]]")
+	if(abs(off[1] - round(off[1])) > 0.02 || abs(off[2]) > 0.02)
+		log_line("FAIL gravfine: pick off: not tg's whole tile steps")
+	if(!__odround_grav_pick(C, TRUE))
+		log_line("FAIL gravfine: the pick was not read by the server")
+		return
+	var/list/taps = list()
+	for(var/ticks in list(1, 2, 3))
+		var/list/r = zgfine_tap(C, M, locate(x0 + 3, y0, z0), list(EAST), list(ticks))
+		taps += r[1]
+	log_line("gravfine pick on taps 1/2/3 key ticks moved [jointext(taps, " ")] tiles")
+	// Quicker speed-up than in zero g, so a 1-tick tap goes about half a tile
+	if(taps[1] <= 0 || taps[1] >= 0.9 || abs(taps[2] - round(taps[2])) < 0.02)
+		log_line("FAIL gravfine: pick on: taps with gravity moved [jointext(taps, " ")] tiles (whole tile steps)")
+	// A hold, let go: stops in a short run-on, no tg drift
+	to_centre(M, locate(x0 + 2, y0, z0))
+	sleep(4)
+	C.intended_direction = EAST
+	for(var/k in 1 to 6)
+		sleep(world.tick_lag)
+	var/walked = !!M.od_zg_key
+	C.intended_direction = NONE
+	sleep(5)
+	var/list/info = od_drift_info(M)
+	log_line("gravfine hold: walk=[walked] drifting=[!!M.drift_handler] x=[M.x] info=[json_encode(info)]")
+	if(!walked || M.drift_handler || (info && (info[1] || info[2])))
+		log_line("FAIL gravfine: pick on: a held key with gravity is not a walk that stops on let go")
+	__odround_grav_pick(C, FALSE)
+	to_centre(M, locate(x0 + 3, y0, z0))
+#endif
+
 /// PHYS-3 film (60 fps): taps of 1, 2, 3 key ticks east beside the zero-g wall, one second apart, first with the pick
 /// off (tg's tile steps), then on. tgdrift.py prints where the drawn mob rests after each tap. Leaves the pick on.
 /datum/odround_extra/drift/proc/run_tapfilm(client/C, mob/living/carbon/human/M)
