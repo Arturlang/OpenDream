@@ -81,3 +81,11 @@ Nothing else is needed: config/ is in the repository; with no data/next_map.json
 ## Failing-first (2026-12-10)
 With the TG-41 compiler fix (main a7303e1c) reverted: FAIL (the MC error lines, SSticker.priority null).
 With it: OK (tg 64baa8f4795, init 150 s, 0 runtimes, dilation 4%, 1136 MC iterations).
+
+## tgvision_probe.dm: a command loop for sight and camera checks (MISC-60)
+An extra probe file (`--extra tgvision_probe.dm`, or `tground.make_work(game, extra=("tgvision_probe.dm",))` from a
+driver). After the spawn it reads `<id> <command> <args>` from odv_cmd.txt in the world folder and logs "ODV done <id>
+..." lines: goto X Y Z, openspace (open space with a floor beside it), window (a full-tile window beside a wall),
+launch (the first shuttle that flies by hand, collide off, over clear space), pose ANGLE, turn DEG, board, where (the
+player's world place and its od_shuttle_camera pick). The player has godmode and needs no air. A driver takes frames
+with the client probe meanwhile. Used for the multi-z hole, old and new client frames and the World up key test.
