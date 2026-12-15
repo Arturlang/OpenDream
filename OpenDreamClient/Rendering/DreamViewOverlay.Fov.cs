@@ -102,7 +102,10 @@ internal sealed partial class DreamViewOverlay {
     // 0.1 % at half a tile), so what is hidden stays hidden.
     private float FovFeatherSigmaTiles => Math.Clamp(_configManager.GetCVar(OpenDreamCVars.SightFeatherWidth), 0.02f, 1f);
 
-    private float FovFeather => Math.Clamp(_configManager.GetCVar(OpenDreamCVars.SightFeather), 0f, 1f);
+    // One menu pick (Feathering) turns the light's and the sight's feather on and off together
+    private float FovFeather => _configManager.GetCVar(OpenDreamCVars.LightFeatherOn)
+        ? Math.Clamp(_configManager.GetCVar(OpenDreamCVars.SightFeather), 0f, 1f)
+        : 0f;
 
     /// <summary>The plane draws the shading after its own pass (feathered, or after the light's fill)</summary>
     public bool FovFeathered => FovFeather > 0;

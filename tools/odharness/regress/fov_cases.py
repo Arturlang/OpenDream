@@ -454,6 +454,15 @@ def run_fovfeather(case, golden, odh, Probe, ProbeError):
         if far.sum() < 1000 or after_dark > max(before_dark, FE_DARK):
             fails.append(f"{case}: hidden a tile past the edge: {int(far.sum())} px, brightest {after_dark} "
                          f"(before {before_dark})")
+        # The menu's Feathering pick (opendream.light_feather_on) turns the sight feather off too
+        p.set_cvar("opendream.light_feather_on", "false")
+        time.sleep(0.3)
+        off = settled(p)
+        p.set_cvar("opendream.light_feather_on", "true")
+        c = steepest(off, 2, x1) if off is not None else -1
+        print(f"  {case}: Feathering pick off: steepest step {c:.0f}")
+        if c < 0.9 * a:
+            fails.append(f"{case}: Feathering pick off: steepest step {c:.0f}, want the sharp one ({a:.0f})")
         if os.environ.get("FOVFEATHER_SAVE"):
             FE_SAVE.mkdir(parents=True, exist_ok=True)
             tag = os.environ["FOVFEATHER_SAVE"]
