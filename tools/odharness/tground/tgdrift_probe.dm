@@ -98,6 +98,7 @@
 		return
 	// tgdrift.py --only-zg N: only the zero-g films, N rounds of them in this one /tg/ round
 	if(findtext(only, "zg") == 1)
+		run_tapfilm(C, M)
 		for(var/n in 1 to max(1, text2num(copytext(only, 4)) || 1))
 			run_zerog(C, M)
 		log_line("DONE")
@@ -122,6 +123,7 @@
 		log_line("walked x=[M.x] t=[world.time]")
 		sleep(max(0, t0 + 200 - world.time))
 	run_zerog(C, M)
+	run_tapfilm(C, M)
 	run_hold(C, M)
 	run_items(M)
 	log_line("DONE")
@@ -269,10 +271,12 @@
 	log_line("zgpick on walk=[r[1]] body=[r[2]] tiles=[r[3]] rest=[r[5]] moved=[r[6]]")
 	if(!r[1] || !r[2])
 		log_line("FAIL zgpick: pick on: no zero-g walk")
-	// A tap from a tile with only a diagonal wall: the run-on enters a tile with nothing to hold: tg's drift from there
+	run_zgfine(C, M)
+	// A tap from a tile with only a diagonal wall: the run-on enters a tile with nothing to hold: tg's drift from there.
+	// 3 key ticks: with the speed-up (PHYS-3) a shorter tap stays in its tile, where the wall is still in reach
 	to_centre(M, locate(x0 + 15, yz, z0))
 	sleep(4)
-	r = zgpick_press(C, M, 1)
+	r = zgpick_press(C, M, 3)
 	var/tap_drift = !!M.drift_handler
 	log_line("zgpick diagonal tap: tiles=[r[3]] moved=[r[6]] x=[M.x] drifting=[tap_drift]")
 	if(r[3] < 1 || !tap_drift)
@@ -290,6 +294,100 @@
 		log_line("FAIL zgpick: switched off in a walk: not let go into tile steps")
 	if(!__odround_zg_pick(C, TRUE))
 		log_line("FAIL zgpick: the pick was not read by the server")
+
+/// PHYS-3, the user: "any kind of moving still forces you to be tile-based, including jetpack". With the pick on: a
+/// short tap moves less than a tile and rests between tiles (beside a wall, with a jetpack); a sideways offset stays
+/// in a walk with nothing beside it; a walk with no key change rests at more than the 1/3 tile lattice of one key tick.
+/datum/odround_extra/drift/proc/run_zgfine(client/C, mob/living/carbon/human/M)
+#ifdef OPENDREAM_SPACE_DRIFT
+	var/yz = y0 - 2
+	var/list/taps = list()
+	for(var/ticks in list(1, 2, 3))
+		var/list/r = zgfine_tap(C, M, locate(x0 + 7, yz, z0), list(EAST), list(ticks))
+		taps += r[1]
+	log_line("zgfine wall taps 1/2/3 key ticks moved [jointext(taps, " ")] tiles")
+	if(taps[1] > 0.5)
+		log_line("FAIL zgfine: a 1-tick zero-g tap beside a wall moved [taps[1]] tiles (whole-tile feel)")
+	if(abs(taps[2] - taps[1]) < 0.02 || abs(taps[3] - taps[2]) < 0.02)
+		log_line("FAIL zgfine: taps of 1, 2, 3 key ticks rest at the same place")
+	// Off the row: a tap north, then east with nothing north of it: the offset across stays
+	var/list/s = zgfine_tap(C, M, locate(x0 + 7, yz, z0), list(NORTH, EAST), list(1, 6))
+	log_line("zgfine sideways tap north then east: rest [s[2]],[s[3]] moved [s[1]]")
+	if(abs(s[3]) < 0.05)
+		log_line("FAIL zgfine: a walk along open space pulled the offset across back onto the tile row")
+	// Jetpack, stabilisers on, open space
+	var/obj/item/tank/jetpack/J = new(M.loc)
+	if(M.back)
+		M.dropItemToGround(M.back, force = TRUE)
+	M.equip_to_slot_if_possible(J, ITEM_SLOT_BACK, disable_warning = TRUE)
+	J.configure_jetpack(TRUE, M)
+	J.turn_on(M)
+	var/list/j = zgfine_tap(C, M, locate(x0 + 24, yz, z0), list(EAST), list(1))
+	var/list/j2 = zgfine_tap(C, M, locate(x0 + 24, yz, z0), list(EAST, NORTH), list(6, 6))
+	J.turn_off(M)
+	qdel(J)
+	log_line("zgfine jetpack tap moved [j[1]] rest [j[2]],[j[3]]; east then north rest [j2[2]],[j2[3]]")
+	if(j[1] > 0.5)
+		log_line("FAIL zgfine: a 1-tick jetpack tap moved [j[1]] tiles")
+	if(abs(j2[2]) < 0.02 && abs(j2[3]) < 0.02)
+		log_line("FAIL zgfine: a jetpack turn rested on a tile centre")
+#endif
+/// PHYS-3 film (60 fps): taps of 1, 2, 3 key ticks east beside the zero-g wall, one second apart, first with the pick
+/// off (tg's tile steps), then on. tgdrift.py prints where the drawn mob rests after each tap. Leaves the pick on.
+/datum/odround_extra/drift/proc/run_tapfilm(client/C, mob/living/carbon/human/M)
+	var/yz = y0 - 2
+	for(var/x in x0 + 6 to x0 + 14)
+		var/turf/T = locate(x, y0 - 3, z0)
+		if(!isclosedturf(T))
+			T.ChangeTurf(/turf/closed/wall/r_wall)
+	C.fps = 60
+	__odround_zg_pick(C, FALSE)
+	to_centre(M, locate(x0 + 6, yz, z0))
+	sleep(10)
+	log_line("tapfilm fps=60 walk_delay=[M.cached_multiplicative_slowdown] t=[world.time]")
+	sleep(20) // tgdrift.py starts the film
+	for(var/on in list(FALSE, TRUE))
+		if(on)
+			__odround_zg_pick(C, TRUE)
+			to_centre(M, locate(x0 + 6, yz, z0))
+			sleep(5)
+		for(var/ticks in list(1, 2, 3))
+			C.intended_direction = EAST
+			for(var/k in 1 to ticks)
+				sleep(world.tick_lag)
+			C.intended_direction = NONE
+			sleep(10)
+			var/list/info = od_drift_info(M)
+			log_line("tap pick=[on] key=[ticks] x=[M.x] rest=[info ? round(info[3], 0.01) : 0]")
+	__odround_zg_pick(C, TRUE)
+
+#ifdef OPENDREAM_SPACE_DRIFT
+/// Keys through keyLoop from T's centre: dirs[i] held ticks[i] ticks, then still till it rests. list(moved along the
+/// first key, rest offset x, rest offset y)
+/datum/odround_extra/drift/proc/zgfine_tap(client/C, mob/living/carbon/human/M, turf/T, list/dirs, list/ticks)
+	to_centre(M, T)
+	sleep(4)
+	QDEL_NULL(M.drift_handler)
+	var/list/p0 = place(M)
+	for(var/i in 1 to length(dirs))
+		C.intended_direction = dirs[i]
+		for(var/k in 1 to ticks[i])
+			sleep(world.tick_lag)
+	C.intended_direction = NONE
+	var/list/last = place(M)
+	for(var/k in 1 to 40)
+		sleep(world.tick_lag)
+		var/list/p = place(M)
+		if(p[1] == last[1] && p[2] == last[2] && !M.drift_handler)
+			break
+		last = p
+	QDEL_NULL(M.drift_handler)
+	var/list/p = place(M)
+	var/d = dirs[1]
+	var/along = (d & (EAST|WEST)) ? (p[1] - p0[1]) * ((d & EAST) ? 1 : -1) : (p[2] - p0[2]) * ((d & NORTH) ? 1 : -1)
+	var/list/info = od_drift_info(M)
+	return list(round(along, 0.01), info ? round(info[3], 0.01) : 0, info ? round(info[4], 0.01) : 0)
+#endif
 
 /// tgdrift.py --only-diag: what a zero-g key does in each place (beside a wall, on lattice, beside a grille or a
 /// window, a wall only diagonal, magboots, jetpacks with and without stabilisers, a floor with gravity). Each: taps of

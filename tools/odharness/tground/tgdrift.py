@@ -33,7 +33,7 @@ from probe import Probe, ProbeError  # noqa: E402
 
 OUT = odh.OUT / f"tgdrift{odh.SLOT or ''}"
 FILM_MS = 19000
-FILM_MS_OF = {"film": FILM_MS, "zgfilm": 28000, "holdfilm": 15000}
+FILM_MS_OF = {"film": FILM_MS, "zgfilm": 28000, "holdfilm": 15000, "tapfilm": 12000}
 MIN_FREE_GB = 6.0
 MAX_BACK = 1.0
 MAX_SPIKE = 1.6
@@ -272,6 +272,39 @@ def analyse_hold(label, rows, walk_delay, lines, fails):
         fails.append(f"{label}: {still} still frames while carried")
 
 
+def analyse_taps(label, rows, lines, fails):
+    """Tap film (PHYS-3): taps east, pick off then on (a jump west between). Where the drawn mob rests (still 250 ms
+    or more): offset from the tile centre; step back px."""
+    pts = drawn(rows, 5)
+    if len(pts) < 50:
+        fails.append(f"{label}: {len(pts)} frames filmed")
+        return
+    (OUT / f"path_{label.replace(' ', '_')}.txt").write_text("\n".join(f"{t} {x:.4f}" for t, x in pts), "utf-8")
+    parts, cur, back = [[]], None, 0.0
+    for (t0, x0), (t1, x1) in zip(pts, pts[1:]):
+        if x1 - x0 < -1.5:  # put back by the probe: the pick-on half
+            parts.append([])
+            cur = None
+            continue
+        back = max(back, (x0 - x1) * 32)
+        if abs(x1 - x0) < 1e-4:
+            if cur is None:
+                cur = [t0, x0]
+            elif t1 - cur[0] >= 250 and (not parts[-1] or parts[-1][-1] != round(cur[1], 3)):
+                parts[-1].append(round(cur[1], 3))
+        else:
+            cur = None
+    for name, rests in zip(("pick off", "pick on"), parts):
+        offs = [round(r - round(r), 2) for r in rests]
+        lines.append(f"{label}: {name}: drawn rests at x {rests}, offsets from tile centres {offs}")
+    lines.append(f"{label}: step back {back:.2f} px")
+    if back > MAX_BACK:
+        fails.append(f"{label}: steps back {back:.2f} px")
+    on = parts[1] if len(parts) > 1 else []
+    if len(on) < 3 or all(abs(r - round(r)) < 0.02 for r in on[1:]):
+        fails.append(f"{label}: pick on: taps rest only on tile centres {on}")
+
+
 CAP = None  # runcap, set when run as a script
 RUN_S = 900.0  # a whole run (compile cached) when none was measured yet
 END_S = 90.0  # stop, round logs, analysis
@@ -347,7 +380,7 @@ def main(a):
         odh.cmd_od_client(client)
         seen, x0, films_got = 0, None, []
         others_start = other_od()
-        film_rx = re.compile(r"ODDRIFT (film|zgfilm|holdfilm) fps=(\d+) walk_delay=([\d.]+)")
+        film_rx = re.compile(r"ODDRIFT (film|zgfilm|holdfilm|tapfilm) fps=(\d+) walk_delay=([\d.]+)")
         watch_s = min(1500, (CAP.remaining() - END_S) if CAP else 1500)
         while time.time() - t_start < watch_s:
             text = log.read_text("utf-8", "replace") if log.exists() else ""
@@ -358,7 +391,7 @@ def main(a):
             if len(films) > seen:
                 kind, fps, delay = films[seen]
                 seen += 1
-                label = {"film": "", "zgfilm": "zero-g ", "holdfilm": "hold "}[kind] + f"{fps} fps" + (", lag 50+-20 ms" if lag else "")
+                label = {"film": "", "zgfilm": "zero-g ", "holdfilm": "hold ", "tapfilm": "taps "}[kind] + f"{fps} fps" + (", lag 50+-20 ms" if lag else "")
                 # Films repeated in one round (--only-zg N): each its own label and files
                 repeat = sum(1 for f in films_got if f[3] == kind and f[4] == fps)
                 if repeat:
@@ -389,7 +422,7 @@ def main(a):
     # The places the game stopped the drift (a wall in reach, gravity): a rest there is a stop, not a stall
     stops, film_n = {}, -1
     for ln in text.splitlines():
-        if re.search(r"ODDRIFT (film|zgfilm|holdfilm) ", ln):
+        if re.search(r"ODDRIFT (film|zgfilm|holdfilm|tapfilm) ", ln):
             film_n += 1
         m = re.search(r"ODDRIFT (?:stopped|landed|zstop) x=(\d+) info=\[([^\]]*)\]", ln)
         if m and film_n >= 0:
@@ -425,6 +458,8 @@ def main(a):
             noted(label, analyse_zerog, rows, delay, lines, fails, stops.get(k, []), refs.get(fps))
         elif kind == "holdfilm":
             noted(label, analyse_hold, rows, delay, lines, fails)
+        elif kind == "tapfilm":
+            noted(label, analyse_taps, rows, lines, fails)
     for ln in text.splitlines():
         if "ODDRIFT" in ln or "ODROUND" in ln or "DRIFTTIME" in ln:
             lines.append(ln.split("world.log: ", 1)[-1])
