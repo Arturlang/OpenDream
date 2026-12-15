@@ -502,6 +502,79 @@ def run_lightseam(case, golden, odh, Probe, ProbeError):
     return fails
 
 
+LAUNCH_OUT = Path(__file__).resolve().parent.parent / "out" / "lightlaunch"
+LAUNCH_DARK = 4.0   # mean of 255 the frame may keep after the lit ship flew out of view
+
+
+def log_wait(log_path, start, rx, timeout=8.0):
+    """The first match of rx in the server log after byte start"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        text = Path(log_path).read_bytes()[start:].decode("utf-8", "replace")
+        m = re.search(rx, text)
+        if m:
+            return m
+        time.sleep(0.1)
+    return None
+
+
+def run_lightlaunch(case, golden, odh, Probe, ProbeError, server_log):
+    """MISC-61 item 1, scenes/lightship, the light alone: the ship docked, its lamp's light given the lamp's turf
+    (od_set_light Turf, as tg's source_turf), then the ship undocks and flies 15 tiles north, out of view. The light
+    must go with it: the frame by the dock dark again, od_lumcount at the lamp's old host turf 0. Before: the light
+    stayed on the host where the ship launched from."""
+    LAUNCH_OUT.mkdir(parents=True, exist_ok=True)
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "lightship", 420, 440, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails, lines = [], []
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.engine_lighting", "true")
+        log = server_log()
+        p.command("lightonly 1")
+        p.command("lamps 0 0 0")
+        start = log.stat().st_size
+        p.command("docked 1")
+        if not log_wait(log, start, r"docked 1"):
+            fails.append(f"{case}: the ship did not dock")
+        start = log.stat().st_size
+        p.command("fixlamp 1")
+        m = log_wait(log, start, r"fixlamp 1 at (\d+),(\d+),(\d+) lum here ([\d.e-]+)")
+        if not m:
+            return fails + [f"{case}: no fixlamp line in the server log"]
+        lx, ly = int(m.group(1)), int(m.group(2))
+        p.command(f"goto_xy {lx - 4} {ly}")
+        lit = settled(p)
+        start = log.stat().st_size
+        p.command("docked 0")
+        log_wait(log, start, r"docked 0")
+        p.command("nudge 0 15 0")
+        after = settled(p)
+        start = log.stat().st_size
+        p.command(f"lum {lx} {ly}")
+        m2 = log_wait(log, start, r"lum \d+,\d+ ([\d.e-]+)")
+        lum_after = float(m2.group(1)) if m2 else -1
+        for name, img in (("docked", lit), ("flown", after)):
+            if img is not None:
+                Image.fromarray(img.astype(np.uint8)).save(LAUNCH_OUT / f"{name}.png")
+        mean_lit = float(lit.mean()) if lit is not None else -1
+        mean_after = float(after.mean()) if after is not None else -1
+        line = (f"lamp at host {lx},{ly}: lum docked {float(m.group(4)):.3f}, after the flight {lum_after:.3f}; "
+                f"frame mean docked {mean_lit:.1f}, after {mean_after:.1f}")
+        lines.append(line)
+        print(f"  {case}: {line}")
+        if mean_lit < 3 * LAUNCH_DARK:
+            fails.append(f"{case}: the docked lamp lit nothing ({mean_lit:.1f}): no test")
+        if mean_after > LAUNCH_DARK:
+            fails.append(f"{case}: light stayed where the ship launched from (frame mean {mean_after:.1f})")
+        if lum_after != 0:
+            fails.append(f"{case}: od_lumcount at the lamp's old host turf {lum_after} after the flight (want 0)")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    (LAUNCH_OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
+    return fails
+
+
 DOCK_OUT = Path(__file__).resolve().parent.parent / "out" / "lightdock"
 DOCK_SHARE = 0.1    # the largest one-frame change with the fade, against the one without (the jump of the dock)
 
