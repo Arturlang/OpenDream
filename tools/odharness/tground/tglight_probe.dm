@@ -11,6 +11,11 @@
 	var/datum/od_ship/S
 	var/mob/living/carbon/human/M
 	var/list/box
+	var/obj/docking_port/mobile/port
+	/// The ship's airlock to the dock, the ship turf inside it, the turf outside it (exit / enter)
+	var/turf/door_in
+	var/turf/door
+	var/turf/door_out
 
 /datum/odround_extra/tglight/proc/log_line(text)
 	world.log << "ODL [text]"
@@ -18,27 +23,15 @@
 /datum/odround_extra/tglight/run(client/C)
 	M = C.mob
 	ADD_TRAIT(M, TRAIT_GODMODE, "tglight")
-	var/obj/docking_port/mobile/port
-	for(var/obj/docking_port/mobile/candidate as anything in SSshuttle.mobile_docking_ports)
-		if(findtext(candidate.shuttle_id, "mining"))
-			port = candidate
-			break
-	if(!port)
+	if(!use("mining"))
 		log_line("FAIL no mining shuttle")
 		return
-	S = port.get_od_ship()
 	var/list/ship = S.ship_turfs()
-	var/x1 = 1e6
-	var/y1 = 1e6
-	var/x2 = -1e6
-	var/y2 = -1e6
-	for(var/turf/T as anything in ship)
-		x1 = min(x1, T.x)
-		y1 = min(y1, T.y)
-		x2 = max(x2, T.x)
-		y2 = max(y2, T.y)
-	var/z = port.z
-	box = list(x1, y1, x2, y2, z)
+	var/x1 = box[1]
+	var/y1 = box[2]
+	var/x2 = box[3]
+	var/y2 = box[4]
+	var/z = box[5]
 	// A station floor beside the ship, nearest its middle
 	var/cx = (x1 + x2) / 2
 	var/cy = (y1 + y2) / 2
@@ -78,9 +71,101 @@
 				command(parts)
 		sleep(world.tick_lag)
 
+/// Picks the mobile port whose shuttle_id is name (else the first that has it in its id); the box round its turfs
+/datum/odround_extra/tglight/proc/use(name)
+	var/obj/docking_port/mobile/found
+	for(var/obj/docking_port/mobile/candidate as anything in SSshuttle.mobile_docking_ports)
+		if(candidate.shuttle_id == name)
+			found = candidate
+			break
+		if(!found && findtext(candidate.shuttle_id, name))
+			found = candidate
+	if(!found)
+		return FALSE
+	port = found
+	S = port.get_od_ship()
+	var/x1 = 1e6
+	var/y1 = 1e6
+	var/x2 = -1e6
+	var/y2 = -1e6
+	for(var/turf/T as anything in S.ship_turfs())
+		x1 = min(x1, T.x)
+		y1 = min(y1, T.y)
+		x2 = max(x2, T.x)
+		y2 = max(y2, T.y)
+	box = list(x1, y1, x2, y2, port.z)
+	return TRUE
+
+/// The ship's airlock that opens onto a floor that is not the ship's (the dock), the turf inside and outside it
+/datum/odround_extra/tglight/proc/find_door()
+	door = door_in = door_out = null
+	var/list/ship = S.ship_turfs()
+	for(var/turf/T as anything in ship)
+		var/obj/machinery/door/airlock/A = locate() in T
+		if(!A)
+			continue
+		for(var/d in GLOB.cardinals)
+			var/turf/O = get_step(T, d)
+			var/turf/I = get_step(T, REVERSE_DIR(d))
+			if(O && I && !(O in ship) && !isspaceturf(O) && !O.density && (I in ship) && !I.density)
+				door = T
+				door_out = O
+				door_in = I
+				A.autoclose = FALSE
+				A.unbolt()
+				INVOKE_ASYNC(A, TYPE_PROC_REF(/obj/machinery/door/airlock, open), BYPASS_DOOR_CHECKS)
+				return TRUE
+	return FALSE
+
+/// Walks the player along turfs, a step each 4 ticks, as a player who holds a key (glides)
+/datum/odround_extra/tglight/proc/walk_turfs(list/turfs)
+	for(var/turf/T as anything in turfs)
+		var/until = world.time + 20
+		while(world.time < until && get_turf(M) != T)
+			M.Move(T, get_dir(M, T))
+			sleep(world.tick_lag)
+		sleep(4)
+
 /datum/odround_extra/tglight/proc/command(list/parts)
 	var/id = parts[1]
 	switch(parts[2])
+		if("use")
+			log_line("using [id] ok=[use(parts[3])] id=[port?.shuttle_id] box=[json_encode(box)] docked=[port?.get_docked()?.shuttle_id]")
+		if("docks")
+			var/list/ids = list()
+			for(var/obj/docking_port/stationary/D as anything in SSshuttle.stationary_docking_ports)
+				if(port.canDock(D) == SHUTTLE_CAN_DOCK && !istype(D, /obj/docking_port/stationary/transit))
+					ids += "[D.shuttle_id]@[D.z]"
+			log_line("docks [id] [ids.Join(",")]")
+		if("jump")
+			// A console jump: tg's timed request, transit, arrival. A line per mode change, then "arrived"
+			var/rc = SSshuttle.moveShuttle(port.shuttle_id, parts[3], TRUE)
+			log_line("jumping [id] rc=[rc] t=[world.time]")
+			var/mode = port.mode
+			var/until = world.time + 1200
+			while(world.time < until)
+				if(port.mode != mode)
+					mode = port.mode
+					log_line("mode [id] [mode] t=[world.time] z=[port.z] mob_z=[M.z]")
+				if(mode == SHUTTLE_IDLE && port.get_docked()?.shuttle_id == parts[3])
+					break
+				sleep(world.tick_lag)
+			use(port.shuttle_id)
+			log_line("arrived [id] ok=[port.get_docked()?.shuttle_id == parts[3]] t=[world.time] box=[json_encode(box)] mob=[M.x],[M.y],[M.z]")
+		if("exit")
+			var/found = find_door()
+			log_line("door [id] found=[found] [door ? "[door.x],[door.y],[door.z]" : ""]")
+			if(found)
+				M.forceMove(door_in)
+				sleep(10)
+				log_line("walking [id] t=[world.time]")
+				walk_turfs(list(door, door_out, get_step(door_out, get_dir(door, door_out))))
+			log_line("exited [id] at=[M.x],[M.y],[M.z] t=[world.time]")
+		if("enter")
+			if(door)
+				log_line("walking [id] t=[world.time]")
+				walk_turfs(list(door_out, door, door_in))
+			log_line("entered [id] at=[M.x],[M.y],[M.z] t=[world.time]")
 		if("launch")
 			var/reason = S.launch(M)
 			var/until = world.time + 150
