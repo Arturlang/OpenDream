@@ -304,3 +304,41 @@ def run_fovworldup(case, golden, odh, Probe, ProbeError):
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
+
+
+LV_OUT = Path(__file__).resolve().parent.parent / "out" / "fovlevels"
+
+
+def run_fovlevels(case, golden, odh, Probe, ProbeError):
+    """MISC-60 item 1: scenes/fovlevels, two same levels, each with its own light plane (as /tg/'s plane offsets).
+    Line of sight on: the frame on level 2 equals the frame on level 1 (before: the shading was drawn on the first
+    light plane only, hidden on level 2, so level 2 had no shading)."""
+    LV_OUT.mkdir(parents=True, exist_ok=True)
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "fovlevels", 440, 440, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        frames = {}
+        for name, cmds in (("plain", ("rays 0", "level 1")), ("level1", ("rays 1",)), ("level2", ("level 2",))):
+            for c in cmds:
+                p.command(c)
+            time.sleep(0.3)  # The verb's change reaches the client; the frame then settles
+            img = settled(p)
+            if img is None:
+                fails.append(f"{case}: {name}: no frame")
+                return fails
+            Image.fromarray(img.astype(np.uint8)).save(LV_OUT / f"{name}.png")
+            frames[name] = img
+        shaded = float((np.abs(frames["level1"] - frames["plain"]).max(axis=2) > WU_DIFF).mean())
+        differ = float((np.abs(frames["level2"] - frames["level1"]).max(axis=2) > WU_DIFF).mean())
+        print(f"  {case}: shading changes {shaded:.1%} of level 1's frame; level 2 differs from level 1 in {differ:.1%}")
+        if shaded < 0.02:
+            fails.append(f"{case}: level 1: the shading changes only {shaded:.1%} of the frame (scene broken?)")
+        if differ > 0.005:
+            fails.append(f"{case}: level 2 differs from level 1 in {differ:.1%} of the frame (shading not on the "
+                         f"level's own light plane)")
+        p.command("level 1")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails

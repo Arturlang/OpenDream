@@ -1,4 +1,5 @@
 using OpenDreamShared;
+using OpenDreamShared.Rendering;
 using Robust.Client.Graphics;
 using Robust.Shared.Map;
 
@@ -70,7 +71,9 @@ internal sealed partial class DreamViewOverlay {
 
     private void AddFovSprite(Dictionary<int, DreamPlane> planes, Vector2i viewportSize) {
         FovDrawn = false;
-        var planeIndex = _configManager.GetCVar(OpenDreamCVars.EngineLightPlane);
+        // The eye level's own light plane (tg: each level of a stack has its plane offset), as its light layer
+        _entityManager.TryGetComponent<DreamLightMaskComponent>(_currentLightEyeGrid, out var levelMask);
+        var planeIndex = levelMask is { HasPlane: true } ? levelMask.Plane : _configManager.GetCVar(OpenDreamCVars.EngineLightPlane);
         if (!_fovReady || planeIndex == 0)
             return;
 

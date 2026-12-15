@@ -9234,6 +9234,7 @@ CASES["driftship"] = lambda case, golden: drift_cases.run_driftship(case, golden
 import fov_cases  # noqa: E402
 CASES["fovglide"] = lambda case, golden: fov_cases.run_fovglide(case, golden, odh, Probe, ProbeError)
 CASES["fovworldup"] = lambda case, golden: fov_cases.run_fovworldup(case, golden, odh, Probe, ProbeError)
+CASES["fovlevels"] = lambda case, golden: fov_cases.run_fovlevels(case, golden, odh, Probe, ProbeError)
 import lightfx_cases  # noqa: E402
 CASES["lightfx"] = lambda case, golden: lightfx_cases.run_lightfx(case, golden, odh, Probe, ProbeError)
 import walkhitch_cases  # noqa: E402
