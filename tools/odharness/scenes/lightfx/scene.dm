@@ -108,6 +108,14 @@ var/mob/carrier/carrier
 	od_set_light(torch, on ? 0 : 6, 1, "#FFFFFF", 1, 360, NORTH, 0, 0, null, carrier, 1, 0, 0, 1)
 	od_set_light(carrier, on ? 4 : 0, 1, "#FFFFFF")
 
+// A lamp in the dark room (17,7), on (1) or off (0): the viewer does not see it (bloom must not glow through walls)
+var/obj/lamp/hidden
+
+/mob/verb/hidlamp(on as num)
+	if(!hidden)
+		hidden = new(locate(17, 7, 1))
+	od_set_light(hidden, on ? 2 : 0, on ? 1.5 : 0, "#FFFFFF")
+
 /mob/verb/anim(kind as text)
 #ifndef NOANIM
 	od_light_anim(pulse, kind == "none" ? null : kind, 1, 0.8)
