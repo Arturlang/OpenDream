@@ -3253,19 +3253,39 @@ internal static class DreamProcNativeRoot {
     /// before.</summary>
     [DreamProc("od_zerog_walk_choice")]
     [DreamProcParameter("On", Type = DreamValueTypeFlag.Float, DefaultValue = 1)]
-    public static DreamValue NativeProc_od_zerog_walk_choice(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
-        var cfg = IoCManager.Resolve<Robust.Shared.Configuration.IConfigurationManager>();
-        var before = cfg.GetCVar(OpenDreamShared.OpenDreamCVars.ZeroGWalkChoice);
-        cfg.SetCVar(OpenDreamShared.OpenDreamCVars.ZeroGWalkChoice, bundle.GetArgument(0, "On").IsTruthy());
-        return new DreamValue(before ? 1 : 0);
-    }
+    public static DreamValue NativeProc_od_zerog_walk_choice(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) =>
+        SetChoice(bundle, OpenDreamShared.OpenDreamCVars.ZeroGWalkChoice);
 
     /// <summary>1 if this client (or mob's client) picked zero-g pixel movement and the game lets players pick</summary>
     [DreamProc("od_zerog_walk")]
     [DreamProcParameter("Player", Type = DreamValueTypeFlag.DreamObject)]
-    public static DreamValue NativeProc_od_zerog_walk(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+    public static DreamValue NativeProc_od_zerog_walk(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) =>
+        PlayerPick(bundle, OpenDreamShared.OpenDreamCVars.ZeroGWalkChoice, OpenDreamShared.OpenDreamCVars.ZeroGWalk);
+
+    /// <summary>Each player may pick pixel movement with gravity (On), or no one may (0, the default). Returns the
+    /// setting before.</summary>
+    [DreamProc("od_grav_walk_choice")]
+    [DreamProcParameter("On", Type = DreamValueTypeFlag.Float, DefaultValue = 1)]
+    public static DreamValue NativeProc_od_grav_walk_choice(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) =>
+        SetChoice(bundle, OpenDreamShared.OpenDreamCVars.GravWalkChoice);
+
+    /// <summary>1 if this client (or mob's client) picked pixel movement with gravity and the game lets players pick</summary>
+    [DreamProc("od_grav_walk")]
+    [DreamProcParameter("Player", Type = DreamValueTypeFlag.DreamObject)]
+    public static DreamValue NativeProc_od_grav_walk(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) =>
+        PlayerPick(bundle, OpenDreamShared.OpenDreamCVars.GravWalkChoice, OpenDreamShared.OpenDreamCVars.GravWalk);
+
+    private static DreamValue SetChoice(NativeProc.Bundle bundle, Robust.Shared.Configuration.CVarDef<bool> choice) {
         var cfg = IoCManager.Resolve<Robust.Shared.Configuration.IConfigurationManager>();
-        if (!cfg.GetCVar(OpenDreamShared.OpenDreamCVars.ZeroGWalkChoice))
+        var before = cfg.GetCVar(choice);
+        cfg.SetCVar(choice, bundle.GetArgument(0, "On").IsTruthy());
+        return new DreamValue(before ? 1 : 0);
+    }
+
+    private static DreamValue PlayerPick(NativeProc.Bundle bundle, Robust.Shared.Configuration.CVarDef<bool> choice,
+        Robust.Shared.Configuration.CVarDef<bool> pick) {
+        var cfg = IoCManager.Resolve<Robust.Shared.Configuration.IConfigurationManager>();
+        if (!cfg.GetCVar(choice))
             return new DreamValue(0);
 
         var player = bundle.GetArgument(0, "Player");
@@ -3278,7 +3298,7 @@ internal static class DreamProcNativeRoot {
             return new DreamValue(0);
 
         var netCfg = IoCManager.Resolve<Robust.Shared.Configuration.INetConfigurationManager>();
-        return new DreamValue(netCfg.GetClientCVar(session.Channel, OpenDreamShared.OpenDreamCVars.ZeroGWalk) ? 1 : 0);
+        return new DreamValue(netCfg.GetClientCVar(session.Channel, pick) ? 1 : 0);
     }
 
     /// <summary>MISC-60: this client's (or mob's client's) Shuttle camera pick: 0 Ship up, 1 World up</summary>

@@ -123,3 +123,13 @@
 /client/verb/zgpick()
 	set hidden = TRUE
 	note("zgpick [od_zerog_walk(src)] mob [od_zerog_walk(mob)]")
+
+// PHYS-3: pixel movement with gravity, its own offer and pick
+/client/verb/gravchoice(on as num)
+	set hidden = TRUE
+	od_grav_walk_choice(on)
+	note("gravchoice [on]")
+
+/client/verb/gravpick()
+	set hidden = TRUE
+	note("gravpick [od_grav_walk(src)] mob [od_grav_walk(mob)] zg [od_zerog_walk(src)]")

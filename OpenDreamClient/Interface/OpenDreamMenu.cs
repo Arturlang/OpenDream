@@ -259,6 +259,9 @@ public sealed class OpenDreamMenu {
     /// <summary>Zero-g pixel movement: this player's pick (saved, off by default) when the game offers it</summary>
     public const string ZeroGWalkId = "opendream_zerogwalk";
 
+    /// <summary>Pixel movement with gravity: this player's pick (saved, off by default) when the game offers it</summary>
+    public const string GravWalkId = "opendream_gravwalk";
+
     private void Register() {
         AddSubmenu(TopId, "OpenDream", string.Empty);
         AddCommand("opendream_bugreport", BugReporter.MenuText, ".bugreport");
@@ -306,6 +309,15 @@ public sealed class OpenDreamMenu {
             }, () => _cfg.GetCVar(OpenDreamCVars.ZeroGWalk), v => _cfg.SetCVar(OpenDreamCVars.ZeroGWalk, (bool)v)));
         _cfg.OnValueChanged(OpenDreamCVars.ZeroGWalkChoice, _ => SyncMarks());
         _cfg.OnValueChanged(OpenDreamCVars.ZeroGWalk, _ => SyncMarks());
+        // Pixel movement with gravity: the same, its own pick (off by default)
+        Add(new ToggleEntry(GravWalkId, "Pixel movement with gravity", TopId,
+            () => _cfg.GetCVar(OpenDreamCVars.GravWalkChoice) && _cfg.GetCVar(OpenDreamCVars.GravWalk), on => {
+                if (_cfg.GetCVar(OpenDreamCVars.GravWalkChoice))
+                    _cfg.SetCVar(OpenDreamCVars.GravWalk, on);
+                SyncMarks();
+            }, () => _cfg.GetCVar(OpenDreamCVars.GravWalk), v => _cfg.SetCVar(OpenDreamCVars.GravWalk, (bool)v)));
+        _cfg.OnValueChanged(OpenDreamCVars.GravWalkChoice, _ => SyncMarks());
+        _cfg.OnValueChanged(OpenDreamCVars.GravWalk, _ => SyncMarks());
         AddChoice("opendream_shuttlecam", "Shuttle camera", OpenDreamCVars.ShuttleCamera, TopId,
             ("opendream_shuttlecam_ship", "Ship up", 0), ("opendream_shuttlecam_world", "World up", 1));
         AddChoice(PerfDisplay.MenuId, "Performance display", OpenDreamCVars.PerfDisplay, TopId,
@@ -536,8 +548,13 @@ public sealed class OpenDreamMenu {
                     }
                 }
 
-                if (entry.Id == SightRaysId || entry.Id == ZeroGWalkId) {
-                    var fixedRule = !_cfg.GetCVar(entry.Id == SightRaysId ? OpenDreamCVars.SightPictureChoice : OpenDreamCVars.ZeroGWalkChoice);
+                if (entry.Id == SightRaysId || entry.Id == ZeroGWalkId || entry.Id == GravWalkId) {
+                    var choice = OpenDreamCVars.SightPictureChoice;
+                    if (entry.Id == ZeroGWalkId)
+                        choice = OpenDreamCVars.ZeroGWalkChoice;
+                    else if (entry.Id == GravWalkId)
+                        choice = OpenDreamCVars.GravWalkChoice;
+                    var fixedRule = !_cfg.GetCVar(choice);
                     if (element.MenuElementDescriptor.IsDisabled.Value != fixedRule) {
                         element.MenuElementDescriptor.IsDisabled = new DMFPropertyBool(fixedRule);
                         changed.Add(menu);
