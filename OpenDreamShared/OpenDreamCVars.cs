@@ -325,7 +325,10 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<float> LightShadowFill =
         CVarDef.Create("opendream.light_shadow_fill", 0.7f, CVar.CLIENTONLY | CVar.ARCHIVE);
 
-    /// <summary>Engine light look (0..1): the light mixed with a small blur (a third of a tile): soft steps and edges. 0: off.</summary>
+    /// <summary>
+    /// Engine light look (0..1): how soft the edges of cast shadows are (Cast shadows look and moving lights). Each light
+    /// is cast from a square of half side 0.6 x this in tiles; 0: hard edges. Light with no wall in reach is the same.
+    /// </summary>
     public static readonly CVarDef<float> LightFeather =
         CVarDef.Create("opendream.light_feather", 0.5f, CVar.CLIENTONLY | CVar.ARCHIVE);
 

@@ -1,9 +1,10 @@
-// PERF-11: one moving light (/tg/'s overlay lights), per pixel. The quad covers centre +- radius in view tiles. Profile
+// One moving light (/tg/'s overlay lights), per pixel. The quad covers centre +- radius in view tiles. Profile
 // as tg's light_<n>.dmi: 1 - smoothstep(0.3, 1, r / radius); colour * alpha added (or taken away), alpha = profile.
 // beam: the light narrowed across dir; fan > 0: a cone of that half angle about dir, fading over 30 degrees past it.
 // walls: an opaque tile that the line from origin (the holder) to the pixel crosses stops the light, each grid's tiles
 // in its own frame; the holder's tile and the pixel's own tile do not count. A wall's pixel takes the bilinear mix of
-// what reaches its tile's 4 corners (seenIn).
+// what reaches its tile's 4 corners (seenIn). lightSoft over 0 (feathering): the light is a small square, so shadows
+// get a soft edge that widens away from the wall (seenInArea).
 light_mode unshaded;
 
 uniform highp vec2 center;
@@ -15,6 +16,7 @@ uniform highp vec4 lightColor;
 uniform highp float fan;
 uniform highp float useImage; // 1: the drawn texture's alpha is the light (od_light_cone)
 uniform highp float walls; // 1: walls stop the light
+uniform highp float lightSoft; // half side of the light square in tiles; 0: a point
 #include "/Shaders/engine_walls.swsl"
 
 void fragment() {
@@ -48,15 +50,7 @@ void fragment() {
         discard;
 
     if (walls > 0.5) {
-        highp float seen = 1.0;
-        if (occCount > 0.5)
-            seen *= seenIn(0.0, gridAt(lin0, tr0, origin), gridAt(lin0, tr0, p));
-        if (occCount > 1.5 && seen > 0.0)
-            seen *= seenIn(1.0, gridAt(lin1, tr1, origin), gridAt(lin1, tr1, p));
-        if (occCount > 2.5 && seen > 0.0)
-            seen *= seenIn(2.0, gridAt(lin2, tr2, origin), gridAt(lin2, tr2, p));
-        if (occCount > 3.5 && seen > 0.0)
-            seen *= seenIn(3.0, gridAt(lin3, tr3, origin), gridAt(lin3, tr3, p));
+        highp float seen = seenInArea(origin, p, lightSoft);
         if (seen <= 0.0)
             discard;
         prof *= seen;

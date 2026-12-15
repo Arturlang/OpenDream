@@ -125,11 +125,13 @@ internal sealed partial class DreamViewOverlay {
         handle.SetTransform(ToTarget(CameraPixels(positionOffset) * CreateRenderTargetFlipMatrix(targetSize, Vector2.Zero)));
         int adds = 0, subs = 0;
         var soft = _configManager.GetCVar(OpenDreamCVars.EngineLightSoftEdge) ? 1f : 0f;
+        var lightSoft = ShadowSoftness;
         foreach (var light in _lights14) {
             // A shader instance a quad: draws with one instance are batched with its last uniforms
             var shader = Light14Shader(light.Negative, light.Negative ? subs++ : adds++);
             SetDynamicWalls(shader, sides: true);
             shader.SetParameter("softSamples", soft);
+            shader.SetParameter("lightSoft", lightSoft);
             shader.SetParameter("center", light.Center);
             shader.SetParameter("origin", light.Origin);
             shader.SetParameter("range", light.Range);

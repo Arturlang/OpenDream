@@ -124,6 +124,30 @@ var/obj/lamp/filler
 		filler = new(locate(12, 11, 1))
 	od_set_light(filler, on ? 5 : 0, on ? 0.8 : 0, "#FFFFFF")
 
+// A lamp at 13,8 (1) or none (0): beside the dark room's west wall (x 14), on the lit side
+var/obj/lamp/wall_lamp
+
+/mob/verb/walllamp(on as num)
+	if(!wall_lamp)
+		wall_lamp = new(locate(13, 8, 1))
+	od_set_light(wall_lamp, on ? 5 : 0, on ? 1 : 0, "#FFFFFF")
+
+// Many lamps (1) or none (0): 16 lamps over the floor west of the pillar and north of it, for frame cost with many lights
+var/list/grid_lamps = list()
+
+/mob/verb/lampgrid(on as num)
+	for(var/obj/lamp/L in grid_lamps)
+		od_set_light(L, 0, 0)
+		del(L)
+	grid_lamps.Cut()
+	if(!on)
+		return
+	for(var/x in list(5, 7, 10, 12))
+		for(var/y in list(11, 13, 17, 19))
+			var/obj/lamp/L = new(locate(x, y, 1))
+			grid_lamps += L
+			od_set_light(L, 4, 0.5, "#FFE0C0")
+
 /mob/verb/anim(kind as text)
 #ifndef NOANIM
 	od_light_anim(pulse, kind == "none" ? null : kind, 1, 0.8)
