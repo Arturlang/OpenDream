@@ -258,33 +258,82 @@ highp float seenFromPart(highp vec2 a, highp vec2 d, highp vec2 b, highp vec4 wa
     return clear && inWall(p, walk) ? centre : seenFrom(p, b, walk);
 }
 
-highp float nearArea(highp float k, highp float n, highp vec4 lin, highp vec2 tr, highp vec2 a, highp vec2 b) {
-    return occCount > n && nearWalls(k, gridAt(lin, tr, a), gridAt(lin, tr, b), 0.5 + softEdge * 1.5) ? 1.0 : 0.0;
+highp float nearArea(highp float k, highp float n, highp vec4 lin, highp vec2 tr, highp vec2 a, highp vec2 b, highp float size) {
+    return occCount > n && nearWalls(k, gridAt(lin, tr, a), gridAt(lin, tr, b), 0.5 + size * 1.5) ? 1.0 : 0.0;
 }
 
-// The light as a small square (the SS14 look, the vision shading): the share of 9 points of it (a 3 x 3 grid softEdge
-// tiles apart round a) whose lines reach b. Each line moves on with b, so a shadow's soft edge is straight where the
-// points round the pixel (seenSoft) stepped at each tile a point came into a wall. The 4 side points only where the
-// others differ (an edge).
-highp float seenArea(highp vec2 a, highp vec2 b) {
-    highp vec4 walk = vec4(nearArea(0.0, 0.5, lin0, tr0, a, b), nearArea(1.0, 1.5, lin1, tr1, a, b),
-        nearArea(2.0, 2.5, lin2, tr2, a, b), nearArea(3.0, 3.5, lin3, tr3, a, b));
+// The light as a square of half side size: the share of 9 points of it (a 3 x 3 grid size tiles apart round a) whose
+// lines reach b. The penumbra widens with the distance from the wall that casts it. Each line moves on with b, so a
+// shadow's soft edge is straight where the points round the pixel (seenSoft) stepped at each tile a point came into a
+// wall. The 4 side points only where the others differ (an edge). A light point never leaves a's tile by a whole tile
+// (size under 1, a within 0.45 of its tile's centre), so no point is past a wall.
+highp float seenAreaSized(highp vec2 a, highp vec2 b, highp float size) {
+    highp vec4 walk = vec4(nearArea(0.0, 0.5, lin0, tr0, a, b, size), nearArea(1.0, 1.5, lin1, tr1, a, b, size),
+        nearArea(2.0, 2.5, lin2, tr2, a, b, size), nearArea(3.0, 3.5, lin3, tr3, a, b, size));
     if (dot(walk, vec4(1.0)) < 0.5)
         return 1.0;
     highp float c = seenFrom(a, b, walk);
-    if (softSamples < 0.5)
+    if (softSamples < 0.5 || size <= 0.0)
         return c;
     bool clear = !inWall(a, walk);
     highp float s = c;
-    s += seenFromPart(a, vec2(softEdge, softEdge), b, walk, clear, c);
-    s += seenFromPart(a, vec2(-softEdge, softEdge), b, walk, clear, c);
-    s += seenFromPart(a, vec2(softEdge, -softEdge), b, walk, clear, c);
-    s += seenFromPart(a, vec2(-softEdge, -softEdge), b, walk, clear, c);
+    s += seenFromPart(a, vec2(size, size), b, walk, clear, c);
+    s += seenFromPart(a, vec2(-size, size), b, walk, clear, c);
+    s += seenFromPart(a, vec2(size, -size), b, walk, clear, c);
+    s += seenFromPart(a, vec2(-size, -size), b, walk, clear, c);
     if (s < 0.001 || s > 4.999)
         return s / 5.0;
-    s += seenFromPart(a, vec2(softEdge, 0.0), b, walk, clear, c);
-    s += seenFromPart(a, vec2(-softEdge, 0.0), b, walk, clear, c);
-    s += seenFromPart(a, vec2(0.0, softEdge), b, walk, clear, c);
-    s += seenFromPart(a, vec2(0.0, -softEdge), b, walk, clear, c);
+    s += seenFromPart(a, vec2(size, 0.0), b, walk, clear, c);
+    s += seenFromPart(a, vec2(-size, 0.0), b, walk, clear, c);
+    s += seenFromPart(a, vec2(0.0, size), b, walk, clear, c);
+    s += seenFromPart(a, vec2(0.0, -size), b, walk, clear, c);
+    return s / 9.0;
+}
+
+// The vision shading's eye: a fixed small square
+highp float seenArea(highp vec2 a, highp vec2 b) {
+    return seenAreaSized(a, b, softEdge);
+}
+
+// Moving lights: what reaches b from a past every grid's walls (seenIn: a wall's pixel takes its tile's corners)
+highp float seenInAll(highp vec2 a, highp vec2 b) {
+    highp float seen = 1.0;
+    if (occCount > 0.5)
+        seen *= seenIn(0.0, gridAt(lin0, tr0, a), gridAt(lin0, tr0, b));
+    if (occCount > 1.5 && seen > 0.0)
+        seen *= seenIn(1.0, gridAt(lin1, tr1, a), gridAt(lin1, tr1, b));
+    if (occCount > 2.5 && seen > 0.0)
+        seen *= seenIn(2.0, gridAt(lin2, tr2, a), gridAt(lin2, tr2, b));
+    if (occCount > 3.5 && seen > 0.0)
+        seen *= seenIn(3.0, gridAt(lin3, tr3, a), gridAt(lin3, tr3, b));
+    return seen;
+}
+
+highp float seenInPart(highp vec2 a, highp vec2 d, highp vec2 b, highp vec4 walk, bool clear, highp float centre) {
+    highp vec2 p = a + d;
+    return clear && inWall(p, walk) ? centre : seenInAll(p, b);
+}
+
+// seenInAll from a square of half side size round a (as seenAreaSized); only where a wall is near the line
+highp float seenInArea(highp vec2 a, highp vec2 b, highp float size) {
+    highp float c = seenInAll(a, b);
+    if (softSamples < 0.5 || size <= 0.0)
+        return c;
+    highp vec4 walk = vec4(nearArea(0.0, 0.5, lin0, tr0, a, b, size), nearArea(1.0, 1.5, lin1, tr1, a, b, size),
+        nearArea(2.0, 2.5, lin2, tr2, a, b, size), nearArea(3.0, 3.5, lin3, tr3, a, b, size));
+    if (dot(walk, vec4(1.0)) < 0.5)
+        return c;
+    bool clear = !inWall(a, walk);
+    highp float s = c;
+    s += seenInPart(a, vec2(size, size), b, walk, clear, c);
+    s += seenInPart(a, vec2(-size, size), b, walk, clear, c);
+    s += seenInPart(a, vec2(size, -size), b, walk, clear, c);
+    s += seenInPart(a, vec2(-size, -size), b, walk, clear, c);
+    if (s < 0.001 || s > 4.999)
+        return s / 5.0;
+    s += seenInPart(a, vec2(size, 0.0), b, walk, clear, c);
+    s += seenInPart(a, vec2(-size, 0.0), b, walk, clear, c);
+    s += seenInPart(a, vec2(0.0, size), b, walk, clear, c);
+    s += seenInPart(a, vec2(0.0, -size), b, walk, clear, c);
     return s / 9.0;
 }

@@ -292,6 +292,8 @@ internal sealed partial class DreamViewOverlay {
         shader.SetParameter("fan", fan);
         shader.SetParameter("useImage", image != null ? 1f : 0f);
         shader.SetParameter("lightColor", new Vector4(color.R, color.G, color.B, alpha));
+        shader.SetParameter("softSamples", _configManager.GetCVar(OpenDreamCVars.EngineLightSoftEdge) ? 1f : 0f);
+        shader.SetParameter("lightSoft", light.Walls ? ShadowSoftness : 0f);
         // Sprite space: tile t is drawn from t - 0.5 to t + 0.5
         var corner = (center - new Vector2(radius) + positionOffset) * IconSize;
         handle.UseShader(shader);

@@ -3,16 +3,17 @@ using Robust.Client.Graphics;
 
 namespace OpenDreamClient.Rendering;
 
-// Engine light look (MISC-61): after a plane's engine light is drawn, before the sight shading.
-// Shadow fill (opendream.light_shadow_fill): where some light reaches a pixel, the pixel is lifted toward the light
-// round it (a blur of about a tile), so a shadow cone inside the light of other sources is filled; a pixel no light
-// reaches stays dark (no light through walls). Feathering (opendream.light_feather): the light is mixed with a small blur
-// (about a third of a tile), so the steps between light levels and the edges of shadows are soft.
+// Engine light look. Shadow fill (opendream.light_shadow_fill), after a plane's engine light is drawn and before the
+// sight shading: where some light reaches a pixel, the pixel is lifted toward the light round it (a blur of about two
+// tiles), so a shadow cone inside the light of other sources is filled; a pixel no light reaches stays dark (no light
+// through walls). Feathering (opendream.light_feather) is not a pass: each light is a small square (ShadowSoftness), so
+// only the edges of the shadows it casts are soft; light with no wall in reach is the same either way.
 internal sealed partial class DreamViewOverlay {
     /// <summary>Shadow fill passes since start (test probe)</summary>
     public static int ShadowFillPasses;
 
-    private const float FeatherSigmaTiles = 0.3f;
+    /// <summary>A small blur before the wide one: the wide blur of one-pixel details flickers less</summary>
+    private const float PreBlurTiles = 0.3f;
     private const float FillSigmaTiles = 2f;
 
     private ShaderInstance? _fillDown4, _fillDown2, _fillBlurX, _fillBlurY, _fillBlurX2, _fillBlurY2, _fillCopy, _fillCombine;
@@ -25,13 +26,17 @@ internal sealed partial class DreamViewOverlay {
         ? Math.Clamp(_configManager.GetCVar(OpenDreamCVars.LightFeather), 0f, 1f)
         : 0f;
 
+    /// <summary>Half side in tiles of the square each light is cast from (Cast shadows look, moving lights); 0: hard
+    /// shadows. Feather 0.5 gives 0.3, the size before feathering had a strength.</summary>
+    private float ShadowSoftness => 0.6f * Feather;
+
     public bool IsFovSprite(RendererMetaData sprite) => sprite == _fovSprite;
 
-    /// <summary>The plane that drew this engine light sprite gets the fill and feather passes after its light</summary>
+    /// <summary>The plane that drew this engine light sprite gets the fill pass after its light</summary>
     public bool FillsAfter(RendererMetaData sprite) {
         if (sprite == _fovSprite || sprite == _glowSprite || !EngineLightChosen)
             return false;
-        return ShadowFill > 0 || Feather > 0;
+        return ShadowFill > 0;
     }
 
     private DrawingHandleWorld? _onLightHandle;
@@ -80,12 +85,12 @@ internal sealed partial class DreamViewOverlay {
         _fillDown2.SetParameter("taps", 2f);
         _fillDown2.SetParameter("square", 1f);
         _fillDown2.SetParameter("srcPixel", new Vector2(1f / quarter.X, 1f / quarter.Y));
-        var featherSigma = MathF.Max(0.5f, FeatherSigmaTiles * tilePx / 4);
+        var preSigma = MathF.Max(0.5f, PreBlurTiles * tilePx / 4);
         var fillSigma = MathF.Max(0.5f, FillSigmaTiles * tilePx / 8);
         _fillBlurX.SetParameter("dir", new Vector2(1, 0));
-        _fillBlurX.SetParameter("sigma", featherSigma);
+        _fillBlurX.SetParameter("sigma", preSigma);
         _fillBlurY.SetParameter("dir", new Vector2(0, 1));
-        _fillBlurY.SetParameter("sigma", featherSigma);
+        _fillBlurY.SetParameter("sigma", preSigma);
         _fillBlurX2.SetParameter("dir", new Vector2(1, 0));
         _fillBlurX2.SetParameter("sigma", fillSigma);
         _fillBlurY2.SetParameter("dir", new Vector2(0, 1));
@@ -105,15 +110,11 @@ internal sealed partial class DreamViewOverlay {
         BlitInto(handle, e2, _fillBlurX2, eFlip, e.Texture, eBox, clear);
         BlitInto(handle, e, _fillBlurY2, eFlip, e2.Texture, eBox, clear);
 
-        _fillCopy.SetParameter("featherTex", q.Texture);
         _fillCopy.SetParameter("fillTex", e.Texture);
         _fillCopy.SetParameter("fill", 0f);
-        _fillCopy.SetParameter("feather", 0f);
         BlitInto(handle, copy, _fillCopy, fullFlip, target.Texture, fullBox, new Color(0, 0, 0, 0));
-        _fillCombine.SetParameter("featherTex", q.Texture);
         _fillCombine.SetParameter("fillTex", e.Texture);
         _fillCombine.SetParameter("fill", ShadowFill);
-        _fillCombine.SetParameter("feather", Feather);
         BlitInto(handle, target, _fillCombine, fullFlip, copy.Texture, fullBox, new Color(0, 0, 0, 0));
 
         _renderTargetPool.ReturnAtEndOfFrame(q);

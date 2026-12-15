@@ -1,8 +1,8 @@
-// PERF-11 C, the SS14 look: one static light per pixel, added to (or taken from) the light the layers left black. tg's
+// The Cast shadows look: one static light per pixel, added to (or taken from) the light the layers left black. tg's
 // falloff at the pixel's own place (1 - sqrt(d^2 + height) / range, times power; a cone fades 30 degrees past its edge),
 // times the share of points of the light (a small square) whose lines reach the pixel past the walls of every grid,
-// each in its own frame (engine_walls.swsl seenArea): soft shadows that follow turned and moving ships. A wall takes the
-// light of its open sides. Same sources as the tg look.
+// each in its own frame (engine_walls.swsl seenAreaSized; the square's half side lightSoft, 0: hard shadows): soft
+// shadows that follow turned and moving ships. A wall takes the light of its open sides. Same sources as the tg look.
 light_mode unshaded;
 
 uniform highp vec2 center; // the light, view tiles
@@ -12,6 +12,7 @@ uniform highp float height;
 uniform highp float cone; // the fan's whole angle in degrees; 360 or more: none
 uniform highp float dirAngle; // the fan's middle, degrees clockwise from north in the view
 uniform highp vec4 lightColor; // colour times |power|
+uniform highp float lightSoft; // half side of the light square (feathering); 0: a point, hard shadows
 #include "/Shaders/engine_walls.swsl"
 
 void fragment() {
@@ -31,7 +32,7 @@ void fragment() {
     }
     if (f <= 0.0)
         discard;
-    highp float seen = seenArea(origin, p);
+    highp float seen = seenAreaSized(origin, p, lightSoft);
     if (seen <= 0.0)
         discard;
     COLOR = vec4(lightColor.rgb * f * seen, 1.0);

@@ -88,7 +88,6 @@ def film(p, n, command=None):
 
 FILL, FEATHER = 0.7, 0.5  # the defaults of opendream.light_shadow_fill and light_feather
 FILL_MIN_GAIN = 5       # mean gain (of 255) in the shadow cone that another lamp lights, fill on
-FEATHER_MIN_CUT = 0.25  # share the steepest light steps must lose with feathering on
 
 
 def light_frame(p, look, fill, feather):
@@ -117,9 +116,7 @@ def steep(img, region):
 def fill_check(p, case, note, save, fails):
     """The moving light at 6,8 casts a shadow behind the pillar at 8,9; a lamp at 12,11 lights that cone from the
     east. Fill on: the cone (dark without the lamp, lit by it) gains FILL_MIN_GAIN or more; without the lamp the
-    cone stays as dark (gain under 1); the dark room is unchanged. Feather on: the steepest light steps round the
-    pillar's shadow drop by FEATHER_MIN_CUT or more; the dark room unchanged."""
-    region = (6.5, 12.5, 7.5, 13.4)
+    cone stays as dark (gain under 1); the dark room is unchanged."""
     for look in ("tg", "ss14"):
         p.command("filllamp 0")
         alone = light_frame(p, look, 0, 0)
@@ -127,7 +124,6 @@ def fill_check(p, case, note, save, fails):
         p.command("filllamp 1")
         base = light_frame(p, look, 0, 0)
         filled = light_frame(p, look, FILL, 0)
-        feathered = light_frame(p, look, 0, FEATHER)
         # The menu entries Shadow fill and Feathering off: the strengths stay, the picture is the plain one
         p.set_cvar("opendream.light_shadow_fill_on", "false")
         p.set_cvar("opendream.light_feather_on", "false")
@@ -138,10 +134,10 @@ def fill_check(p, case, note, save, fails):
             fails.append(f"{case}: fill {look}: with the Shadow fill and Feathering entries off the picture is not the plain one")
         light_frame(p, "tg", 0, 0)
         p.command("filllamp 0")
-        if any(f is None for f in (alone, alone_fill, base, filled, feathered)):
+        if any(f is None for f in (alone, alone_fill, base, filled)):
             fails.append(f"{case}: fill {look}: no frame")
             continue
-        for img, name in ((base, "base"), (filled, "fill"), (feathered, "feather"), (alone, "alone"), (alone_fill, "alone_fill")):
+        for img, name in ((base, "base"), (filled, "fill"), (alone, "alone"), (alone_fill, "alone_fill")):
             save(img, f"fill_{look}_{name}")
         a = box(alone, *SHADOW_BOX).max(axis=2)
         b = box(base, *SHADOW_BOX).max(axis=2)
@@ -149,18 +145,59 @@ def fill_check(p, case, note, save, fails):
         gain = float((box(filled, *SHADOW_BOX).max(axis=2)[cone] - b[cone]).mean()) if cone.any() else -1
         dark = a < 12
         dark_gain = float((box(alone_fill, *SHADOW_BOX).max(axis=2)[dark] - a[dark]).mean()) if dark.any() else -1
-        rooms = [int((np.abs(tiles(f, *DARK_ROOM) - tiles(base, *DARK_ROOM)).max(axis=2) > 0).sum()) for f in (filled, feathered)]
-        s0, s1 = steep(base, region), steep(feathered, region)
+        room = int((np.abs(tiles(filled, *DARK_ROOM) - tiles(base, *DARK_ROOM)).max(axis=2) > 0).sum())
         note(f"fill {look}: cone {int(cone.sum())} px gains {gain:.1f}; cone with no other light gains {dark_gain:.2f}; "
-             f"steepest steps {s0:.0f} -> {s1:.0f} with feather; dark room changed {rooms} px")
+             f"dark room changed {room} px")
         if not cone.any() or gain < FILL_MIN_GAIN:
             fails.append(f"{case}: fill {look}: the shadow cone in the other lamp's light is not filled (gain {gain:.1f})")
         if dark_gain > 1 or dark_gain < 0:
             fails.append(f"{case}: fill {look}: a shadow no other light reaches got lighter ({dark_gain:.2f})")
-        if s1 > s0 * (1 - FEATHER_MIN_CUT):
-            fails.append(f"{case}: feather {look}: light steps not softer ({s0:.0f} -> {s1:.0f})")
-        if any(rooms):
-            fails.append(f"{case}: fill/feather {look}: the dark room changed {rooms} px")
+        if room:
+            fails.append(f"{case}: fill {look}: the dark room changed {room} px")
+
+
+SOFT_FREE = (5, 11, 15, 19)         # tiles round the bright lamp with no wall in its reach
+SOFT_EDGE = (6.5, 12.5, 7.5, 13.4)  # map box round the pillar's shadow
+SOFT_MIN_CUT = 0.35                 # share the steepest step at the shadow edge must lose with feathering on
+
+
+def soft_check(p, case, note, save, fails):
+    """Feathering softens only the edges of cast shadows. (a) Where no wall is in reach of the light, feather 1 and
+    feather 0 give the same picture. (b) The shadow of the pillar at 8,9 (the carrier's moving light, put 6 8; in the
+    Cast shadows look also the carrier's static light, lit 1): with feather 0 its edge is a hard step, with feather 1
+    the steepest step drops by SOFT_MIN_CUT or more. (c) A lamp at 13,8 west of the wall x 14: the dark room on the
+    other side stays as dark (0 px) with feather 1."""
+    rows = [("tg", "moving"), ("ss14", "moving"), ("ss14", "static")]
+    for look, kind in rows:
+        if kind == "static":
+            p.command("lit 1")
+        p.command("put 6 8")
+        hard = light_frame(p, look, 0, 0)
+        soft = light_frame(p, look, 0, 1.0)
+        p.command("walllamp 1")
+        wall_hard = light_frame(p, look, 0, 0)
+        wall_soft = light_frame(p, look, 0, 1.0)
+        p.command("walllamp 0")
+        if kind == "static":
+            p.command("lit 0")
+        light_frame(p, "tg", 0, 0)
+        if any(f is None for f in (hard, soft, wall_hard, wall_soft)):
+            fails.append(f"{case}: soft {look} {kind}: no frame")
+            continue
+        for img, name in ((hard, "hard"), (soft, "soft"), (wall_hard, "wall_hard"), (wall_soft, "wall_soft")):
+            save(img, f"soft_{look}_{kind}_{name}")
+        free = np.abs(tiles(soft, *SOFT_FREE) - tiles(hard, *SOFT_FREE)).max(axis=2)
+        changed = int((free > 2).sum())
+        s0, s1 = steep(hard, SOFT_EDGE), steep(soft, SOFT_EDGE)
+        room = int((np.abs(tiles(wall_soft, *DARK_ROOM) - tiles(wall_hard, *DARK_ROOM)).max(axis=2) > 0).sum())
+        note(f"soft {look} {kind}: no-wall area {changed} px changed (max {int(free.max())}); steepest shadow step "
+             f"{s0:.0f} -> {s1:.0f}; dark room behind the wall changed {room} px")
+        if changed:
+            fails.append(f"{case}: soft {look} {kind}: feathering changed {changed} px where no wall is in reach")
+        if s1 > s0 * (1 - SOFT_MIN_CUT):
+            fails.append(f"{case}: soft {look} {kind}: the shadow edge is not softer ({s0:.0f} -> {s1:.0f})")
+        if room:
+            fails.append(f"{case}: soft {look} {kind}: light through the wall: the dark room changed {room} px")
 
 
 def run_lightfx(case, golden, odh, Probe, ProbeError):
@@ -245,8 +282,9 @@ def run_lightfx(case, golden, odh, Probe, ProbeError):
         p.set_cvar("opendream.light_look", "0")
         p.command("put 6 8")
 
-        # MISC-61 items 3 and 4: shadow fill and feathering (cvars opendream.light_shadow_fill / light_feather)
+        # Shadow fill and feathering (cvars opendream.light_shadow_fill / light_feather)
         fill_check(p, case, note, save, fails)
+        soft_check(p, case, note, save, fails)
 
         # Item 3 (MISC-61 item 2): bloom is a glow at the sources the viewer sees, not a lift of the lit room. A lamp
         # in the dark room (hidden from the viewer) is on for both frames.

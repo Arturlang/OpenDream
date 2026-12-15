@@ -1,19 +1,15 @@
-// Engine light shadow fill and feathering, last pass: the light (TEXTURE), its small blur (featherTex) and its wide
-// blur (fillTex). Feather: mixed toward the small blur. Fill: where some light is, lifted toward the wide blur (a
-// shadow cone inside other light); where none is, kept dark.
+// Engine light shadow fill, last pass: the light (TEXTURE) and its wide blur (fillTex). Where some light is, lifted
+// toward the wide blur (a shadow cone inside other light); where none is, kept dark.
 light_mode unshaded;
 blend_mode none;
 
-uniform sampler2D featherTex;
 uniform sampler2D fillTex;
 uniform highp float fill;
-uniform highp float feather;
 
 void fragment() {
     highp vec4 s = texture(TEXTURE, UV);
-    highp vec3 soft = texture(featherTex, UV).rgb;
     highp vec3 wide = sqrt(texture(fillTex, UV).rgb); // root mean square: nearer the bright side round a shadow
-    highp vec3 c = mix(s.rgb, soft, feather);
+    highp vec3 c = s.rgb;
     highp float lit = max(c.r, max(c.g, c.b));
     c += max(wide - c, vec3(0.0)) * fill * smoothstep(0.02, 0.25, lit);
     COLOR = vec4(c, s.a);
