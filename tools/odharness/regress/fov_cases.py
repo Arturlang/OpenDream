@@ -342,3 +342,30 @@ def run_fovlevels(case, golden, odh, Probe, ProbeError):
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
+
+
+def run_zlight(case, golden, odh, Probe, ProbeError):
+    """MISC-60 item 1: scenes/zholes -D LIGHT, engine light on both levels (each on its own plane, as tg's plane
+    offsets), the viewer on the upper level beside the hole. The level below must have its light layer in every frame,
+    also while the turf sprite lists are kept (before: only in frames that made the hole's list again, so on /tg/ the
+    level below went dark or black through open space)."""
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "zholes", 400, 400, "--od-only", "--wait", 0, "-D", "LIGHT", "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.engine_lighting", "true")
+        settled(p)
+        counts = []
+        for _ in range(25):
+            counts.append(p.send("status").get("light_layers"))
+            time.sleep(0.04)
+        short = sum(1 for c in counts if c != 2)
+        print(f"  {case}: light layers per sample {counts}")
+        if short:
+            fails.append(f"{case}: {short} of {len(counts)} samples without the level below's light layer "
+                         f"(layers {sorted(set(counts))}, want 2)")
+        p.set_cvar("opendream.engine_lighting", "false")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
