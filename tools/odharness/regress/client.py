@@ -9263,6 +9263,7 @@ CASES["fovglide"] = lambda case, golden: fov_cases.run_fovglide(case, golden, od
 CASES["fovworldup"] = lambda case, golden: fov_cases.run_fovworldup(case, golden, odh, Probe, ProbeError)
 CASES["fovlevels"] = lambda case, golden: fov_cases.run_fovlevels(case, golden, odh, Probe, ProbeError)
 CASES["zlight"] = lambda case, golden: fov_cases.run_zlight(case, golden, odh, Probe, ProbeError)
+CASES["fovfeather"] = lambda case, golden: fov_cases.run_fovfeather(case, golden, odh, Probe, ProbeError)
 import lightfx_cases  # noqa: E402
 CASES["lightfx"] = lambda case, golden: lightfx_cases.run_lightfx(case, golden, odh, Probe, ProbeError)
 import walkhitch_cases  # noqa: E402

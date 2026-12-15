@@ -96,9 +96,86 @@ internal sealed partial class DreamViewOverlay {
         FovDrawn = true;
     }
 
+    // Feathering (opendream.sight_feather, _width): the shading mixed with a small blur of itself at a quarter size, as
+    // the light's feather (ShadowFill), so its edge and the steps of its 9 eye points are soft. Full strength: a mix
+    // leaves part of each hard step. The blur reaches a fraction of a tile into the hidden side (0.15 tile sigma: under
+    // 0.1 % at half a tile), so what is hidden stays hidden.
+    private float FovFeatherSigmaTiles => Math.Clamp(_configManager.GetCVar(OpenDreamCVars.SightFeatherWidth), 0.02f, 1f);
+
+    private float FovFeather => Math.Clamp(_configManager.GetCVar(OpenDreamCVars.SightFeather), 0f, 1f);
+
+    /// <summary>The plane draws the shading after its own pass (feathered, or after the light's fill)</summary>
+    public bool FovFeathered => FovFeather > 0;
+
+    /// <summary>Feathered shading passes since start (test probe)</summary>
+    public static int FovFeatherPasses;
+
+    private ShaderInstance? _fovMaskShader, _fovDown, _fovBlurX, _fovBlurY, _fovCombine;
+    private bool _fovMask;
+    private DrawingHandleWorld? _fovMaskHandle;
+    private Vector2i _fovMaskSize;
+    private Vector2 _fovMaskOffset;
+    private Action? _fovMaskAction;
+
+    /// <summary>The sight shading drawn on a plane's target after the plane's own pass</summary>
+    public void DrawFovOn(DrawingHandleWorld handle, IRenderTexture target, Vector2i targetSize, Vector2 positionOffset,
+        RendererMetaData sprite) {
+        var feather = FovFeather;
+        if (feather <= 0) {
+            DrawEngineLightOn(handle, target, targetSize, positionOffset, sprite);
+            return;
+        }
+
+        var size = target.Size;
+        var tilePx = IconSize * size.X / (float)Math.Max(1, NativeSize(size).X);
+        var quarter = new Vector2i(Math.Max(1, (size.X + 3) / 4), Math.Max(1, (size.Y + 3) / 4));
+        var mask = _renderTargetPool.Rent(size);
+        var q = _renderTargetPool.RentFiltered(quarter);
+        var q2 = _renderTargetPool.RentFiltered(quarter);
+        _fovDown ??= _protoManager.Index<ShaderPrototype>("engine_fill_down").InstanceUnique();
+        _fovBlurX ??= _protoManager.Index<ShaderPrototype>("engine_fill_blur").InstanceUnique();
+        _fovBlurY ??= _protoManager.Index<ShaderPrototype>("engine_fill_blur").InstanceUnique();
+        _fovCombine ??= _protoManager.Index<ShaderPrototype>("engine_fov_feather").InstanceUnique();
+
+        // What is seen as white (1) to black (0); white where the shading's quad does not reach
+        _fovMaskHandle = handle;
+        _fovMaskSize = targetSize;
+        _fovMaskOffset = positionOffset;
+        _fovMask = true;
+        handle.RenderInRenderTarget(mask, _fovMaskAction ??= () => DrawFov(_fovMaskHandle!, _fovMaskSize, _fovMaskOffset), Color.White);
+        _fovMask = false;
+        _fovMaskHandle = null;
+
+        var sigma = MathF.Max(0.5f, FovFeatherSigmaTiles * tilePx / 4);
+        _fovDown.SetParameter("taps", 4f);
+        _fovDown.SetParameter("square", 0f);
+        _fovDown.SetParameter("srcPixel", new Vector2(1f / size.X, 1f / size.Y));
+        _fovBlurX.SetParameter("dir", new Vector2(1, 0));
+        _fovBlurX.SetParameter("sigma", sigma);
+        _fovBlurY.SetParameter("dir", new Vector2(0, 1));
+        _fovBlurY.SetParameter("sigma", sigma);
+        var qBox = new Box2(Vector2.Zero, quarter);
+        var qFlip = CreateRenderTargetFlipMatrix(quarter, Vector2.Zero);
+        var clear = Color.White;
+        BlitInto(handle, q, _fovDown, qFlip, mask.Texture, qBox, clear);
+        BlitInto(handle, q2, _fovBlurX, qFlip, q.Texture, qBox, clear);
+        BlitInto(handle, q, _fovBlurY, qFlip, q2.Texture, qBox, clear);
+
+        _fovCombine.SetParameter("featherTex", q.Texture);
+        _fovCombine.SetParameter("feather", feather);
+        BlitInto(handle, target, _fovCombine, CreateRenderTargetFlipMatrix(size, Vector2.Zero), mask.Texture,
+            new Box2(Vector2.Zero, size), null);
+
+        _renderTargetPool.ReturnAtEndOfFrame(mask);
+        _renderTargetPool.ReturnAtEndOfFrame(q);
+        _renderTargetPool.ReturnAtEndOfFrame(q2);
+        FovFeatherPasses++;
+    }
+
     private void DrawFov(DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset) {
         _fovShader ??= _protoManager.Index<ShaderPrototype>("engine_fov").InstanceUnique();
         SetDynamicWalls(_fovShader, sides: true);
+        _fovShader.SetParameter("maskOut", _fovMask ? 1f : 0f);
         _fovShader.SetParameter("softSamples", _configManager.GetCVar(OpenDreamCVars.EngineLightSoftEdge) ? 1f : 0f);
         _fovShader.SetParameter("eye", _fovEye);
         _fovShader.SetParameter("area", new Vector4(_fovArea.Left, _fovArea.Bottom, _fovArea.Width, _fovArea.Height));

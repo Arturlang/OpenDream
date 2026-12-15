@@ -121,6 +121,8 @@ def run_fovglide(case, golden, odh, Probe, ProbeError):
 
     try:
         p.wait_ready()
+        # The tile rule against the sharp shading: feathering blurs thin lit slivers (fovfeather tests it)
+        p.set_cvar("opendream.sight_feather", 0)
         p.command("lamps 0 0 0")
         p.command("column 1")
         p.command("rays 0")
@@ -232,6 +234,7 @@ def run_fovglide(case, golden, odh, Probe, ProbeError):
                  f"alloc {s['alloc_bytes']['tiles'] / n:.0f} B a frame")
         p.command("goto_xy 14 30")
         p.command("column 0")
+        p.set_cvar("opendream.sight_feather", 1)
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     (OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
@@ -366,6 +369,118 @@ def run_zlight(case, golden, odh, Probe, ProbeError):
             fails.append(f"{case}: {short} of {len(counts)} samples without the level below's light layer "
                          f"(layers {sorted(set(counts))}, want 2)")
         p.set_cvar("opendream.engine_lighting", "false")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+FE_OUT = Path(__file__).resolve().parent.parent / "out" / "fovfeather"
+FE_SAVE = Path(r"E:/ToolData/AI-tools/opendream/enginelight/frames-1215/los_feather")
+FE_DARK = 3          # of 255: a pixel counts as hidden
+FE_MAX_STEP_SHARE = 0.65  # the steepest step with feathering, against the step with none
+
+
+def grow(mask, r):
+    """mask grown by r pixels (a square)"""
+    out = mask.copy()
+    for axis in (0, 1):
+        acc = out.copy()
+        for s in range(1, r + 1):
+            acc |= np.roll(out, s, axis) | np.roll(out, -s, axis)
+        out = acc
+    return out
+
+
+def steepest(img, x0, x1):
+    """The steepest step between neighbour pixels in columns x0..x1 (99th percentile of the largest step of each
+    column and row there)"""
+    g = img.max(axis=2)[2:-2, x0:x1].astype(np.int16)
+    dy = np.abs(np.diff(g, axis=0)).max(axis=0)
+    dx = np.abs(np.diff(g, axis=1)).max(axis=1)
+    return float(np.percentile(np.concatenate([dy, dx]), 99))
+
+
+def run_fovfeather(case, golden, odh, Probe, ProbeError):
+    """MISC-60 feathering: scenes/lightship, the host wall column with its gap (verb column), the viewer at 13,30
+    beside it, a white plate under the light plane (verb lightonly), so the frame is the Line of sight shading alone.
+    West of the column only the wedge past the gap is seen. With opendream.sight_feather (default) the steepest step
+    between neighbour pixels there must be at most FE_MAX_STEP_SHARE of the step with no feathering (0); pixels hidden
+    with no feathering and a tile or more from any seen pixel must stay as dark."""
+    FE_OUT.mkdir(parents=True, exist_ok=True)
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "lightship", 420, 440, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        p.command("lamps 0 0 0")
+        p.command("column 1")
+        p.command("rays 1")
+        p.command("lightonly 1")
+        p.command("goto_xy 13 30")
+        default = None
+        try:
+            default = p.get_cvar("opendream.sight_feather")
+        except ProbeError:
+            pass
+        frames = {}
+        for name, value in (("sharp", "0"), ("full", "1"), ("feather", default)):
+            if value is not None:
+                try:
+                    p.set_cvar("opendream.sight_feather", value)
+                except ProbeError:
+                    pass
+            time.sleep(0.3)  # The cvar reaches the next frame; then it settles
+            img = settled(p)
+            if img is None:
+                fails.append(f"{case}: {name}: no frame")
+                return fails
+            frames[name] = img
+            Image.fromarray(img.astype(np.uint8)).save(FE_OUT / f"{name}.png")
+        h, w = frames["sharp"].shape[:2]
+        t = min(w, h) / VIEW
+        # Host x up to 11.5 (west of the column at 12): the wedge and the dark round it
+        x1 = int(w / 2 + (11.5 - 13 - 0.5) * t)
+        a, b = steepest(frames["sharp"], 2, x1), steepest(frames["feather"], 2, x1)
+        seen = frames["sharp"].max(axis=2) > FE_DARK
+        far = ~grow(seen, int(round(t)))
+        far[:, x1:] = False
+        before_dark = int(frames["sharp"].max(axis=2)[far].max()) if far.any() else -1
+        after_dark = int(frames["feather"].max(axis=2)[far].max()) if far.any() else -1
+        print(f"  {case}: feather {default}: steepest step {a:.0f} -> {b:.0f} (of 255); hidden a tile past the edge: "
+              f"{int(far.sum())} px, brightest {before_dark} -> {after_dark}")
+        if not (b <= FE_MAX_STEP_SHARE * a):
+            fails.append(f"{case}: steepest step {b:.0f} with feathering, {a:.0f} without (want at most "
+                         f"{FE_MAX_STEP_SHARE:.0%})")
+        if far.sum() < 1000 or after_dark > max(before_dark, FE_DARK):
+            fails.append(f"{case}: hidden a tile past the edge: {int(far.sum())} px, brightest {after_dark} "
+                         f"(before {before_dark})")
+        if os.environ.get("FOVFEATHER_SAVE"):
+            FE_SAVE.mkdir(parents=True, exist_ok=True)
+            tag = os.environ["FOVFEATHER_SAVE"]
+            for name, img in frames.items():
+                Image.fromarray(img.astype(np.uint8)).save(FE_SAVE / f"{tag}_{name}.png")
+        # Cost (printed): map CPU ms and GPU ms a frame with feathering off and on while the view moves (every frame
+        # drawn: the viewer walks one tile at a time). GPU from loopstats, unreliable on a busy PC.
+        if default is not None:
+            p.set_cvar("opendream.perf_display", "2")
+            for name, value in (("off", "0"), ("on", default)):
+                p.set_cvar("opendream.sight_feather", value)
+                s0, l0 = p.send("mapsplit", "on"), p.send("loopstats")
+                for d in (4, 8, 4, 8):
+                    p.command(f"stepglide {d} 4")
+                    time.sleep(0.35)  # A step of 8 ticks at glide 4 px
+                s, l1 = p.send("mapsplit", "get"), p.send("loopstats")
+                p.send("mapsplit", "off")
+                n = max(1, s.get("frames_rendered", 0) - s0.get("frames_rendered", 0))
+                inner = {"lightdraw", "bloom", "lightscan", "lightfield", "lightpixel"}
+                total = sum(v for k, v in s.get("ms", {}).items() if k not in inner) / n
+                gf = (l1.get("gpu_frames") or 0) - (l0.get("gpu_frames") or 0)
+                gpu = ((l1.get("gpu_ms") or 0) - (l0.get("gpu_ms") or 0)) / max(1, gf)
+                print(f"  {case}: cost feather {name}: {n} frames, map CPU {total:.3f} ms, GPU {gpu:.2f} ms a frame ({gf} timed)")
+            p.set_cvar("opendream.perf_display", "0")
+        p.command("lightonly 0")
+        p.command("column 0")
+        p.command("rays 0")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails

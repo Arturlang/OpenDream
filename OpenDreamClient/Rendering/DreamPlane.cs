@@ -318,10 +318,11 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         if (_fillAfter) {
             _fillAfter = false;
             overlay.ApplyShadowFill(handle, target);
-            if (_fovAfter != null) {
-                overlay.DrawEngineLightOn(handle, target, _fovSize, _fovOffset, _fovAfter);
-                _fovAfter = null;
-            }
+        }
+
+        if (_fovAfter != null) {
+            overlay.DrawFovOn(handle, target, _fovSize, _fovOffset, _fovAfter);
+            _fovAfter = null;
         }
 
         if (direct) {
@@ -401,7 +402,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
 
             if (sprite.EngineLight) {
                 // Shadow fill and feathering work on the light drawn so far; the sight shading comes after them
-                if (overlay.IsFovSprite(sprite) && _fillAfter) {
+                if (overlay.IsFovSprite(sprite) && (_fillAfter || overlay.FovFeathered)) {
                     _fovAfter = sprite;
                     _fovOffset = positionOffset;
                     _fovSize = targetSize;
