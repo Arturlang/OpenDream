@@ -8630,7 +8630,7 @@ def run_odmenu(case, golden):
         shown, menus = bar()
         od = menus.get("OpenDream", [])
         want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Engine lighting", "(off) Line of sight", "(off) Cast shadows", "Light effects>", "(off) Zero-g pixel movement",
-                "Shuttle camera>", "Performance display>", "Volume>", "Bug reports>", "Debug>"]
+                "(off) Pixel movement with gravity", "Shuttle camera>", "Performance display>", "Volume>", "Bug reports>", "Debug>"]
         if not shown or list(menus) != ["File", "OpenDream"] or \
                 [e.replace(" ☑", "") for e in od if not e.startswith("  ")] != want:
             fails.append(f"{case}: menu bar shown={shown} {menus}, want File then OpenDream with {want}")
