@@ -1643,7 +1643,7 @@ internal sealed partial class DreamViewOverlay {
             shader.SetParameter("pixCount", 0f);
         handle.UseShader(shader);
         // As a grid's tiles are drawn: tile (x, y) covers x - 0.5 to x + 0.5 in the grid's frame
-        handle.SetTransform(ToTarget(GridPixelMatrix(layer.ToView, positionOffset, IconSize) * CreateRenderTargetFlipMatrix(targetSize, Vector2.Zero)));
+        handle.SetTransform(ToTarget(GridPixelMatrix(CameraToDrawn(layer.ToView, sprite.GridUid), positionOffset, IconSize) * CreateRenderTargetFlipMatrix(targetSize, Vector2.Zero)));
         handle.DrawTextureRect(layer.Pos, Box2.FromDimensions((new Vector2(field.MinX - 0.5f, field.MinY - 0.5f) + positionOffset) * IconSize, tiles * IconSize));
         handle.UseShader(null);
     }

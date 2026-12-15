@@ -142,8 +142,25 @@ internal sealed partial class DreamViewOverlay {
         return size is { } s && s.X <= IconSize * 2 && s.Y <= IconSize * 2;
     }
 
+    /// <summary>The host grid and its pixel snap of this frame (the light on the host is moved with its sprites)</summary>
+    private EntityUid _cameraHost;
+    private Matrix3x2 _cameraHostShift = Matrix3x2.Identity;
+
+    /// <summary>A grid's frame to the drawn frame: the camera turn, and the host's pixel snap</summary>
+    private Matrix3x2 CameraToDrawn(Matrix3x2 toView, EntityUid grid) {
+        if (!_cameraTurned)
+            return toView;
+        return grid == _cameraHost && grid.IsValid() ? toView * _camera * _cameraHostShift : toView * _camera;
+    }
+
+    /// <summary>For quads drawn in the view frame (light, Line of sight shading): the camera turn in pixels</summary>
+    private Matrix3x2 CameraPixels(Vector2 positionOffset) =>
+        _cameraTurned ? GridPixelMatrix(_camera, positionOffset, IconSize) : Matrix3x2.Identity;
+
     /// <summary>Turn the map sprites collected so far and the ship footprints by the camera</summary>
     private void ApplyCamera() {
+        _cameraHost = EntityUid.Invalid;
+        _cameraHostShift = Matrix3x2.Identity;
         if (!_cameraTurned) {
             _hostSnap.Remove(_cameraControl);
             return;
@@ -169,6 +186,8 @@ internal sealed partial class DreamViewOverlay {
 
             _hostSnap[_cameraControl] = (uid, px);
             hostShift = Matrix3x2.CreateTranslation((px - raw) / scale);
+            _cameraHost = uid;
+            _cameraHostShift = hostShift;
             break;
         }
 
