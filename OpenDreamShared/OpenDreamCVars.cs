@@ -329,6 +329,14 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<float> LightFeather =
         CVarDef.Create("opendream.light_feather", 0.5f, CVar.CLIENTONLY | CVar.ARCHIVE);
 
+    /// <summary>Menu OpenDream > Light effects > Shadow fill (saved): light_shadow_fill is used, else none</summary>
+    public static readonly CVarDef<bool> LightShadowFillOn =
+        CVarDef.Create("opendream.light_shadow_fill_on", true, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>Menu OpenDream > Light effects > Feathering (saved): light_feather is used, else none</summary>
+    public static readonly CVarDef<bool> LightFeatherOn =
+        CVarDef.Create("opendream.light_feather_on", true, CVar.CLIENTONLY | CVar.ARCHIVE);
+
     /// <summary>
     /// Line of sight look (0..1): the sight shading mixed with a small blur of itself (<see cref="SightFeatherWidth"/>):
     /// soft edge and steps. The blur reaches a fraction of a tile into the hidden side. 0: off.
