@@ -215,6 +215,10 @@ var/list/held = list()
 /mob/verb/camera(mode as text)
 	winset(src, "opendream_shuttlecam_[mode]", "is-checked=true")
 
+// The camera mode the server reads for this player (od_shuttle_camera): a game turns the move keys by it
+/mob/verb/camread()
+	world.log << "camread [od_shuttle_camera(src)]"
+
 /mob/verb/camlock(on as num)
 	winset(src, "opendream_shuttlecam_ship", "is-disabled=[on ? "true" : "false"]")
 	winset(src, "opendream_shuttlecam_world", "is-disabled=[on ? "true" : "false"]")

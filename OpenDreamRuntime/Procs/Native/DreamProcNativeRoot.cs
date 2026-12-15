@@ -3281,6 +3281,23 @@ internal static class DreamProcNativeRoot {
         return new DreamValue(netCfg.GetClientCVar(session.Channel, OpenDreamShared.OpenDreamCVars.ZeroGWalk) ? 1 : 0);
     }
 
+    /// <summary>MISC-60: this client's (or mob's client's) Shuttle camera pick: 0 Ship up, 1 World up</summary>
+    [DreamProc("od_shuttle_camera")]
+    [DreamProcParameter("Player", Type = DreamValueTypeFlag.DreamObject)]
+    public static DreamValue NativeProc_od_shuttle_camera(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        var player = bundle.GetArgument(0, "Player");
+        DreamConnection? connection = null;
+        if (player.TryGetValueAsDreamObject<DreamObjectMob>(out var mob))
+            connection = mob.Connection;
+        else if (player.TryGetValueAsDreamObject<DreamObjectClient>(out var client))
+            connection = client.Connection;
+        if (connection?.Session is not { } session)
+            return new DreamValue(0);
+
+        var netCfg = IoCManager.Resolve<Robust.Shared.Configuration.INetConfigurationManager>();
+        return new DreamValue(netCfg.GetClientCVar(session.Channel, OpenDreamShared.OpenDreamCVars.ShuttleCamera));
+    }
+
     /// <summary>PERF-11: an icon file a client with engine lighting on does not draw (the game's own light objects)</summary>
     [DreamProc("od_light_hide")]
     [DreamProcParameter("Icon", Type = DreamValueTypeFlag.DreamResource)]

@@ -585,10 +585,11 @@ public abstract class OpenDreamCVars {
 
     /// <summary>
     /// The camera on board a flying ship (SHUTTLE-5): 0 ship up (the ship stays upright, the world turns), 1 world
-    /// up (north stays up, the ship turns). Menu entry opendream_shuttlecam. Saved.
+    /// up (north stays up, the ship turns). Menu entry opendream_shuttlecam. Saved. The server reads it with
+    /// od_shuttle_camera() (a game turns the move keys to the view in World up).
     /// </summary>
     public static readonly CVarDef<int> ShuttleCamera =
-        CVarDef.Create("opendream.shuttle_camera", 0, CVar.CLIENTONLY | CVar.ARCHIVE);
+        CVarDef.Create("opendream.shuttle_camera", 0, CVar.CLIENT | CVar.ARCHIVE | CVar.REPLICATED);
 
     /// <summary>
     /// MISC-55: the address of the last connect from the connect screen; the screen shows it next time. First run: the

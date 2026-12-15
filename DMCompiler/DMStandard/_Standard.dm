@@ -286,6 +286,9 @@ proc/od_sight_picture_choice(On = 1)
 // with no client or when players may not pick). The game decides what the pick does.
 proc/od_zerog_walk_choice(On = 1)
 proc/od_zerog_walk(Player)
+// od_shuttle_camera(Player): that client's (or mob's client's) Shuttle camera pick, 0 Ship up, 1 World up (0 with no
+// client). With World up the screen keeps north up on a turned ship: a game turns the move keys to the view.
+proc/od_shuttle_camera(Player)
 // Multi-z (tg's multiz light): od_light_zlink(Z, Down = 1): level Z has level Z - 1 below it. od_light_zopen(Turf,
 // Open = 1): Turf is open to the level below (tg's transparent turf). A source's light goes down through open turfs onto
 // the clear turfs under them, and up onto open clear turfs above, with the levels between counted in the falloff
