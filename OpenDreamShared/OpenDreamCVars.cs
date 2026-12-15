@@ -330,6 +330,17 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.light_feather", 0.5f, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
+    /// Line of sight look (0..1): the sight shading mixed with a small blur of itself (<see cref="SightFeatherWidth"/>):
+    /// soft edge and steps. The blur reaches a fraction of a tile into the hidden side. 0: off.
+    /// </summary>
+    public static readonly CVarDef<float> SightFeather =
+        CVarDef.Create("opendream.sight_feather", 1f, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>Line of sight feathering: the blur's sigma in tiles (0.02..1)</summary>
+    public static readonly CVarDef<float> SightFeatherWidth =
+        CVarDef.Create("opendream.sight_feather_width", 0.15f, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
     /// Engine light effect (menu OpenDream > Light effects > Animated lights, saved): lights the game gave an animation
     /// (od_light_anim: flicker, pulse, failing, fire) change each frame on this client. Off: each at its base value.
     /// </summary>

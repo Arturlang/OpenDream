@@ -6,6 +6,7 @@ light_mode unshaded;
 
 uniform highp vec2 eye; // the eye as drawn now, view tiles
 uniform highp vec4 area; // the quad: first corner and size, view tiles
+uniform highp float maskOut; // 1: what is seen as grey, white seen (for the feather passes)
 #include "/Shaders/engine_walls.swsl"
 
 void fragment() {
@@ -14,5 +15,8 @@ void fragment() {
     highp float seen = seenArea(eye, p);
     if (seen >= 0.999)
         discard;
-    COLOR = vec4(0.0, 0.0, 0.0, 1.0 - seen);
+    if (maskOut > 0.5)
+        COLOR = vec4(seen, seen, seen, 1.0);
+    else
+        COLOR = vec4(0.0, 0.0, 0.0, 1.0 - seen);
 }
