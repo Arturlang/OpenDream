@@ -287,3 +287,18 @@
   id: engine_glow
   kind: source
   path: "/Shaders/engine_glow.swsl"
+
+- type: shader
+  id: engine_fill_down
+  kind: source
+  path: "/Shaders/engine_fill_down.swsl"
+
+- type: shader
+  id: engine_fill_blur
+  kind: source
+  path: "/Shaders/engine_fill_blur.swsl"
+
+- type: shader
+  id: engine_fill_combine
+  kind: source
+  path: "/Shaders/engine_fill_combine.swsl"

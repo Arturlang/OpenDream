@@ -39,7 +39,9 @@ def scene_module(scene, name):
 # One OD client for all OD-only scenes (odh.py scene --reuse): each case gets the same cvars, so the client of the
 # last case can join the next scene's server. A client start costs about 4 s a case.
 SCENE_CVARS = ["--cvar", f"opendream.test_probe_dir={slot_name('odprobe')}",
-               "--cvar", f"opendream.test_prompt_dir={slot_name('odprompt')}"]
+               "--cvar", f"opendream.test_prompt_dir={slot_name('odprompt')}",
+               # Engine light's shadow fill and feathering off: light cases compare exact pictures (lightfx turns them on)
+               "--cvar", "opendream.light_shadow_fill=0", "--cvar", "opendream.light_feather=0"]
 # CACHE_VERIFY=1: kept sprite lists and kept sorts checked against ones made again; a difference is a client log
 # warning (SPRITECACHE MISMATCH, KEPTSORT DIFFER)
 if os.environ.get("CACHE_VERIFY"):
