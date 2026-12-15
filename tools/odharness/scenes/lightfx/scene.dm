@@ -116,6 +116,14 @@ var/obj/lamp/hidden
 		hidden = new(locate(17, 7, 1))
 	od_set_light(hidden, on ? 2 : 0, on ? 1.5 : 0, "#FFFFFF")
 
+// A lamp at 12,11 (1) or none (0): its light reaches the moving light's shadow behind the pillar from the east
+var/obj/lamp/filler
+
+/mob/verb/filllamp(on as num)
+	if(!filler)
+		filler = new(locate(12, 11, 1))
+	od_set_light(filler, on ? 5 : 0, on ? 0.8 : 0, "#FFFFFF")
+
 /mob/verb/anim(kind as text)
 #ifndef NOANIM
 	od_light_anim(pulse, kind == "none" ? null : kind, 1, 0.8)

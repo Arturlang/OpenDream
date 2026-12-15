@@ -26,11 +26,12 @@ internal sealed partial class DreamViewOverlay {
 
     private bool BloomOn => _configManager.GetCVar(OpenDreamCVars.LightBloom) && EngineLightChosen;
 
-    private (bool, float, float) _bloomKey;
+    private (bool, float, float, float, float) _bloomKey;
 
-    /// <summary>Once a frame: a change of the bloom settings draws the frame again (no held frame)</summary>
+    /// <summary>Once a frame: a change of the bloom, fill or feather settings draws the frame again (no held frame)</summary>
     private void UpdateBloomKey() {
-        var key = (BloomOn, _configManager.GetCVar(OpenDreamCVars.LightBloomStrength), _configManager.GetCVar(OpenDreamCVars.LightBloomSize));
+        var key = (BloomOn, _configManager.GetCVar(OpenDreamCVars.LightBloomStrength), _configManager.GetCVar(OpenDreamCVars.LightBloomSize),
+            ShadowFill, Feather);
         if (key == _bloomKey)
             return;
         _bloomKey = key;

@@ -319,6 +319,17 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.light_bloom_size", 1f, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
+    /// Engine light look (0..1): where some light reaches a pixel, it is lifted toward the light round it (about a
+    /// tile), so the shadow of one light inside the light of others is filled. 0: off (shadows as each light alone).
+    /// </summary>
+    public static readonly CVarDef<float> LightShadowFill =
+        CVarDef.Create("opendream.light_shadow_fill", 0.7f, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>Engine light look (0..1): the light mixed with a small blur (a third of a tile): soft steps and edges. 0: off.</summary>
+    public static readonly CVarDef<float> LightFeather =
+        CVarDef.Create("opendream.light_feather", 0.5f, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
     /// Engine light effect (menu OpenDream > Light effects > Animated lights, saved): lights the game gave an animation
     /// (od_light_anim: flicker, pulse, failing, fire) change each frame on this client. Off: each at its base value.
     /// </summary>
