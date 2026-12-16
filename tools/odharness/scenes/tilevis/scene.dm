@@ -10,6 +10,7 @@
 //   5  mover moves to 8,4
 //   6  turf 4,4 becomes a wall
 //   7  a late box: opaque, its icon made at run time (the client loads it after the look)
+//   8  the mover steps west (a glide of an opaque atom)
 
 /world
 	view = 5
@@ -94,4 +95,7 @@ var/obj/box/late
 			late = new(locate(5, 8, 1))
 			late.icon = I
 			late.opacity = 1
+		if(8)
+			// A glide: the drawn place moves in each frame, the tile once
+			step(mover, WEST)
 	world.log << "TILEVIS step [n]"

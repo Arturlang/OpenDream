@@ -159,7 +159,8 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
             return;
 
         // The eye's own moves (a glide moves it in each frame) count by its tile (CalculateTileVisibility)
-        if (sprite.Icon.Appearance?.Opacity is true) {
+        // A glide step moves only where it is drawn: sight and light read the logical place, marked at the real move
+        if (sprite.Icon.Appearance?.Opacity is true && !AtomGlideSystem.DrawnMove && !AtomGlideSystem.DrawnMoveBreak) {
             _mapOverlay.DirtyTileVisibility();
             DreamViewOverlay.DirtyLightOpacity();
             Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_move", 1);

@@ -937,8 +937,8 @@ def run_tilevis(case, golden, odh, Probe, ProbeError, server_log):
         for part in filter(None, os.environ.get("TILEVIS_ON", "").split(",")):
             p.send("tilevis", part, "on")
         names = {1: "eye step", 2: "opacity", 3: "see_invisible", 4: "deleted", 5: "moved", 6: "turf wall",
-                 7: "late icon"}
-        for n in (0, 1, 2, 3, 4, 5, 6, 7):
+                 7: "late icon", 8: "opaque glide"}
+        for n in (0, 1, 2, 3, 4, 5, 6, 7, 8):
             before = p.send("tilevis", "get")
             log = server_log()
             start = log.stat().st_size if log.exists() else 0
@@ -966,6 +966,10 @@ def run_tilevis(case, golden, odh, Probe, ProbeError, server_log):
                 fails.append(f"{case}: step {n} ({names[n]}): the tiles were not worked out again")
             if verified < 10:
                 fails.append(f"{case}: step {n} ({names[n]}): only {verified} kept frames verified")
+            # PERF-19: each drawn step of a glide marked the tiles (and the light) again: about one a frame
+            if n == 8 and worked > 3:
+                fails.append(f"{case}: step 8 (opaque glide): tiles worked out {worked} times in 30 frames, want 3 or "
+                             f"less (one move of a tile)")
     except ProbeError as e:
         return fails + [f"{case}: probe: {e}"]
     return fails
