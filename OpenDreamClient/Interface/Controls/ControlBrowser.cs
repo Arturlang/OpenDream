@@ -1126,6 +1126,9 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     /// as with no guard (shows the cefthread case fails)</summary>
     public static bool CefGuardsOff;
 
+    /// <summary>Test probe: page navigations whose game work ran off the game thread (must stay 0)</summary>
+    public static int OffThreadNavigations;
+
     private void BeforeBrowseHandler(IBeforeBrowseContext context) {
         // An exception in here will freeze up / crash CEF, so catch any
         try {
@@ -1155,6 +1158,8 @@ internal sealed partial class ControlBrowser : InterfaceControl {
 
     /// <summary>A page went to a byond:// address (or a topic link of the page's own server)</summary>
     private void HandleByondNavigation(Uri newUri, string url) {
+        if (!WebViewControl.OnGameThread)
+            System.Threading.Interlocked.Increment(ref OffThreadNavigations);
         switch (newUri.Host) {
             case "winset":
                 HandleEmbeddedWinset(newUri.Query);
