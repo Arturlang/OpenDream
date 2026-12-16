@@ -28,6 +28,20 @@ internal sealed partial class DreamViewOverlay {
                 sb.Append(s.Tile.X).Append(',').Append(s.Tile.Y).Append(s.Cross ? "c" : "").Append(';');
             }
 
+            // The tiles the light is drawn on (od_light_tile) in the field
+            if (_entityManager.TryGetComponent<DreamLightMaskComponent>(gridUid, out var mask) && mask.HasMask) {
+                var lit = new StringBuilder();
+                var box = layer.FieldBox;
+                for (var x = box.Left; x <= box.Right; x++) {
+                    for (var y = box.Bottom; y <= box.Top; y++) {
+                        if (mask.Lit(x, y))
+                            lit.Append(x).Append(',').Append(y).Append(';');
+                    }
+                }
+
+                lines.Add($"M grid={gridUid.Id} z={layer.Z} lit={lit}");
+            }
+
             lines.Add($"Y grid={gridUid.Id} map={layer.Map} z={layer.Z} ready={(layer.Ready ? 1 : 0)} used={(layer.UsedThisFrame ? 1 : 0)} " +
                       $"sources={layer.Sources.Count} pixel={layer.Pixel.Count} field={layer.FieldBox.Left},{layer.FieldBox.Bottom}," +
                       $"{layer.FieldBox.Right},{layer.FieldBox.Top} src={sb}");

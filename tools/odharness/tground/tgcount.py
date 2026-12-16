@@ -40,9 +40,21 @@ def parse_lights(lines):
             wx, wy = (float(v) for v in kv["world"].split(","))
             lights[uid] = {"map": kv["map"], "x": wx, "y": wy, "dyn": kv["dyn"] == "1", "parent": kv["parent"],
                            "grid": kv["grid"], "range": float(kv["range"]), "line": ln}
-        elif ln.startswith("Y "):
+        elif ln.startswith("Y ") or ln.startswith("M "):
             layers.append(ln)
+        elif ln.startswith("E "):
+            lights["eyemap"] = re.search(r"eyemap=(\S+)", ln)[1]
     return lights, layers
+
+
+def mask_in_box(layers, box):
+    """Tiles of the box the host level's light mask (od_light_tile) has lit"""
+    x1, y1, x2, y2, z = box
+    for ln in layers:
+        if ln.startswith("M ") and f" z={z} " in ln:
+            tiles = [t.split(",") for t in re.search(r"lit=(\S*)", ln)[1].split(";") if t]
+            return sum(1 for tx, ty in tiles if x1 <= int(tx) <= x2 and y1 <= int(ty) <= y2)
+    return -1
 
 
 def flight(label, send, out, p, log, box, speed):
@@ -55,15 +67,18 @@ def flight(label, send, out, p, log, box, speed):
         if ln.startswith(f"kind {cmd} "):
             out("  game " + ln)
     before, layers0 = parse_lights(p.send("lights")["lines"])
-    inside = {u: l for u, l in before.items()
-              if x1 - 0.6 <= l["x"] <= x2 + 0.6 and y1 - 0.6 <= l["y"] <= y2 + 0.6}
+    host_map = before.pop("eyemap", None)
+    inside = {u: l for u, l in before.items() if l["map"] == host_map
+              and x1 - 0.6 <= l["x"] <= x2 + 0.6 and y1 - 0.6 <= l["y"] <= y2 + 0.6}
     left_total = 0
     out(f"before: client lights {len(before)}, in the ship box {len(inside)} "
         f"(static {sum(1 for l in inside.values() if not l['dyn'])}, moving {sum(1 for l in inside.values() if l['dyn'])})")
     for l in inside.values():
         out("  " + l["line"])
     for ln in layers0:
-        out("  " + ln)
+        out("  " + ln[:300])
+    mask0 = mask_in_box(layers0, box)
+    out(f"before: host light mask lit on {mask0} tiles of the ship box")
     m = send("launch", rx=r"launched ID (.*)", timeout=60)
     out(f"launch: {m[1]}")
     send("drift", 0, speed, rx=r"drifting ID")
@@ -71,6 +86,7 @@ def flight(label, send, out, p, log, box, speed):
     for t in TIMES:
         time.sleep(max(0.0, t0 + t - time.time()))
         now, layers = parse_lights(p.send("lights")["lines"])
+        now.pop("eyemap", None)
         left, moved, gone = [], [], []
         for u, l in inside.items():
             if u not in now:
@@ -81,9 +97,12 @@ def flight(label, send, out, p, log, box, speed):
                 left.append(c)
             else:
                 moved.append((u, c["x"] - l["x"], c["y"] - l["y"]))
-        new_in_box = [c for u, c in now.items() if u not in before and c["map"] == next(iter(inside.values()))["map"]
+        new_in_box = [c for u, c in now.items() if u not in before and c["map"] == host_map
                       and x1 - 0.6 <= c["x"] <= x2 + 0.6 and y1 - 0.6 <= c["y"] <= y2 + 0.6] if inside else []
-        out(f"t={t}s: moved {len(moved)}, left behind {len(left)}, gone {len(gone)}, new in the old box {len(new_in_box)}")
+        mask = mask_in_box(layers, box)
+        out(f"t={t}s: moved {len(moved)}, left behind {len(left)}, gone {len(gone)}, new in the old box {len(new_in_box)}, "
+            f"host light mask still lit on {mask} tiles of the old box")
+        left_total += max(0, mask)
         for c in left + new_in_box:
             out("  LEFT " + c["line"])
         if moved:
