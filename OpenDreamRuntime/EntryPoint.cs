@@ -89,6 +89,9 @@ namespace OpenDreamRuntime {
             // fourth Reconnect for minutes. Now 30, one forgotten each 10 s.
             _configManager.OverrideDefault(CVars.NetMaxRapidConnections, 30);
             _configManager.OverrideDefault(CVars.NetRapidConnectionWindow, 10.0);
+            // Chunks at the view edge kept their entities only while inside the line: each step to and fro sent
+            // hundreds out and back (/tg/ walking: 700 a second)
+            _configManager.OverrideDefault(CVars.NetPvsLeaveMargin, 8f);
             _configManager.SetCVar(CVars.GridSplitting, false); // Grid splitting should never be used
             if(string.IsNullOrEmpty(_configManager.GetCVar(OpenDreamCVars.JsonPath))) //if you haven't set the jsonpath cvar, set it to the first valid file path passed as an arg
                 foreach (string arg in Environment.GetCommandLineArgs().Skip(1)) //skip the first element, because it's just the server's exe path
