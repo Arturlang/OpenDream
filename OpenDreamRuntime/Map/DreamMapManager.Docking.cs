@@ -21,6 +21,7 @@ public sealed partial class DreamMapManager {
     private readonly HashSet<DreamObjectTurf> _movedTurfs = new();
     private readonly HashSet<DreamObjectArea> _movedAreas = new();
     private readonly HashSet<DreamObjectMovable> _coverMovables = new();
+    private readonly List<(int X, int Y, int Z, DreamObjectTurf Turf)> _lightMoves = new();
 
     /// <summary>
     /// Puts each cell at its place, all at once: the cell arrays, the turfs' x/y/z, the grid tiles, the movables'
@@ -42,9 +43,11 @@ public sealed partial class DreamMapManager {
 
         _movedAreas.Clear();
         _coverMovables.Clear();
+        _lightMoves.Clear();
         foreach (var (cell, level, pos) in moves) {
             var turf = cell.Turf;
             var oldZ = turf.Z;
+            _lightMoves.Add((turf.X, turf.Y, oldZ, turf));
             turf.SetPlace(pos.X, pos.Y, level.Z);
             QueueTile(level, pos, turf);
             _movedAreas.Add(cell.Area);
@@ -75,6 +78,9 @@ public sealed partial class DreamMapManager {
         foreach (var movable in _coverMovables)
             movable.UpdateCoveredTurfs();
         ViewCache.OpacityChanged();
+        if (_entitySystemManager.TryGetEntitySystem<ServerEngineLightSystem>(out var lightSystem))
+            lightSystem.TurfsMoved(_lightMoves);
+        _lightMoves.Clear();
 
         if (images != null) {
             foreach (var (connection, image) in images)

@@ -52,6 +52,10 @@
 	blend_mode = BLEND_MULTIPLY
 
 var/datum/od_grid/ship
+/// The ship's turf objects (they keep their identity as the ship docks and flies; a dock moves its frame)
+var/list/ship_turfs
+var/turf/hole_turf
+var/turf/wall_turf
 var/obj/lamp/out_lamp
 var/obj/lamp/wall_lamp
 var/obj/lamp/in_lamp
@@ -64,8 +68,11 @@ var/on_board = 1
 			new /turf/ship/wall(T)
 		else
 			new /turf/ship(T)
-	new /turf/ship(locate(20, 20, 1))
+	hole_turf = new /turf/ship(locate(20, 20, 1))
 	in_lamp = new(locate(22, 20, 1))
+	ship_turfs = block(locate(20, 17, 1), locate(26, 23, 1))
+	hole_turf = locate(20, 20, 1)
+	wall_turf = locate(20, 18, 1)
 	out_lamp = new
 	wall_lamp = new
 	ship = new /datum/od_grid(locate(20, 17, 1), locate(26, 23, 1))
@@ -81,15 +88,15 @@ var/on_board = 1
 /proc/pose_ship(angle)
 	ship.set_input()
 	ship.place(40, 40, angle)
-	var/turf/hole = host_of(20, 20)
+	var/turf/hole = ship.get_host_turf(hole_turf)
 	ship.place(40 + 30 - hole.x, 40 + 30 - hole.y, angle)
 	// Outward from the hole: the host turf 2 tiles out, as the ship's own -x turned by angle (counterclockwise)
 	var/dx = -cos(angle)
 	var/dy = -sin(angle)
 	out_lamp.loc = locate(round(30 + 2 * dx + 0.5), round(30 + 2 * dy + 0.5), 1)
-	var/turf/wallt = host_of(20, 18)
+	var/turf/wallt = ship.get_host_turf(wall_turf)
 	wall_lamp.loc = locate(round(wallt.x + 2 * dx + 0.5), round(wallt.y + 2 * dy + 0.5), 1)
-	world.log << "pose [angle] hole [hole.x],[hole.y] -> [host_of(20, 20).x],[host_of(20, 20).y] out [out_lamp.x],[out_lamp.y] wall [wall_lamp.x],[wall_lamp.y]"
+	world.log << "pose [angle] hole [hole.x],[hole.y] -> [ship.get_host_turf(hole_turf).x],[ship.get_host_turf(hole_turf).y] out [out_lamp.x],[out_lamp.y] wall [wall_lamp.x],[wall_lamp.y]"
 	relight()
 
 /proc/relight()
@@ -109,7 +116,7 @@ var/on_board = 1
 		W.loc = locate(21, 20, ship.ship_z)
 	else if(on_board == 2)
 		// On the host 1 tile out from the hull wall tile 20,18
-		var/turf/wallt = host_of(20, 18)
+		var/turf/wallt = ship.get_host_turf(wall_turf)
 		W.loc = locate(round(wallt.x - cos(ship.angle) + 0.5), round(wallt.y - sin(ship.angle) + 0.5), 1)
 	else
 		W.loc = locate(round(30 - cos(ship.angle) + 0.5), round(30 - sin(ship.angle) + 0.5), 1)
@@ -157,8 +164,9 @@ var/on_board = 1
 // At pose 0: the ship docks where it is, its hole on the host turf west of it (1), or flies again (0)
 /mob/verb/docked(on as num)
 	if(on)
-		var/turf/hole = host_of(20, 20)
-		ship.dock(locate(20, 20, ship.ship_z), WEST, locate(hole.x - 1, hole.y, 1), EAST, 1)
+		// By the hole's turf object: a dock folds the ship's frame into the host's, so its x, y change
+		var/turf/hole = ship.get_host_turf(hole_turf)
+		ship.dock(hole_turf, WEST, locate(hole.x - 1, hole.y, 1), EAST, 1)
 	else
 		ship.undock()
 	world.log << "docked [ship.docked] reason [ship.dock_reason]"
@@ -167,6 +175,13 @@ var/on_board = 1
 /mob/verb/fixlamp(on as num)
 	od_set_light(in_lamp, on ? 5 : 0, on ? 1 : 0, "#FFFFFF", 1, 360, NORTH, 0, 0, in_lamp.loc)
 	world.log << "fixlamp [on] at [in_lamp.x],[in_lamp.y],[in_lamp.z] lum here [od_lumcount(in_lamp.loc)]"
+
+// The ship's turfs marked for the engine's light (od_light_tile), where they are now, as tg's lighting objects mark them
+/mob/verb/masktiles()
+	for(var/turf/T in ship_turfs)
+		od_light_tile(T, TRUE)
+	var/turf/first = ship_turfs[1]
+	world.log << "masktiles [length(ship_turfs)] docked [ship.docked] first [first.x],[first.y],[first.z]"
 
 // od_lumcount of host turf x, y to the log
 /mob/verb/lum(x as num, y as num)
