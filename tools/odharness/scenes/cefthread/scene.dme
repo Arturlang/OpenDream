@@ -1,0 +1,4 @@
+// The embedded browser's work and the game thread: page timers, input, page-to-game navigation, resizes, popups made
+// and closed, shutdown with a busy page (see scene.dm)
+#include "skin.dmf"
+#include "scene.dm"
