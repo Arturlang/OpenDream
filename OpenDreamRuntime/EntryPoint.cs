@@ -90,6 +90,7 @@ namespace OpenDreamRuntime {
             _configManager.OverrideDefault(CVars.NetMaxRapidConnections, 30);
             _configManager.OverrideDefault(CVars.NetRapidConnectionWindow, 10.0);
             _configManager.SetCVar(CVars.GridSplitting, false); // Grid splitting should never be used
+            _configManager.SetCVar(CVars.GameDeleteEmptyGrids, false); // A ship level's grid is empty while it is docked
             if(string.IsNullOrEmpty(_configManager.GetCVar(OpenDreamCVars.JsonPath))) //if you haven't set the jsonpath cvar, set it to the first valid file path passed as an arg
                 foreach (string arg in Environment.GetCommandLineArgs().Skip(1)) //skip the first element, because it's just the server's exe path
                     if(File.Exists(arg)){
