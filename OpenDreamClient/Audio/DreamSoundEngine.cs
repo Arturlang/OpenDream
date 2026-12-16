@@ -474,12 +474,15 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
             var gen = numbered ? ++_channelGen[channel - 1] : 0;
             var all = _allGen;
             _resourceManager.LoadResourceAsync<ResourceSound>(msg.ResourceId.Value, sound => {
-                if (all != _allGen || numbered && gen != _channelGen[channel - 1]) {
-                    AddLog("void", data);
-                    return;
-                }
+                // The same rule for a file still being decoded (ResourceSound.LoadStreamAsync)
+                sound.LoadStreamAsync(msg.Format!.Value, _audioManager, _ => {
+                    if (all != _allGen || numbered && gen != _channelGen[channel - 1]) {
+                        AddLog("void", data);
+                        return;
+                    }
 
-                PlaySound(msg.SoundData, msg.Format!.Value, sound);
+                    PlaySound(msg.SoundData, msg.Format!.Value, sound);
+                });
             });
         } else if (channel == 0) { // No file on channel 0 stops all channels
             _allGen++;
