@@ -440,7 +440,7 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     private readonly Dictionary<int, byte[]> _sentHashes = new();
     private readonly Dictionary<int, byte[]> _sentData = new();
 
-    private byte[]? ReadCachedFile(int resourceId, byte[] hash) {
+    private byte[]? ReadCachedFile(int resourceId, byte[] hash, bool deleteBad = true) {
         try {
             var path = RscCachePath(hash);
             if (!_resourceManager.UserData.Exists(path))
@@ -459,7 +459,8 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             if (same)
                 return data;
 
-            _resourceManager.UserData.Delete(path);
+            if (deleteBad)
+                _resourceManager.UserData.Delete(path);
         } catch (IOException e) {
             _sawmill.Warning($"Resource cache read failed for id {resourceId}: {e.Message}");
         }
@@ -474,13 +475,35 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             return;
         }
 
-        var data = ReadCachedFile(message.ResourceId, message.Hash);
-        if (data != null) {
-            ResourceReceived(message.ResourceId, data);
+        if (!AsyncCacheRead) {
+            CachedFileRead(message.ResourceId, ReadCachedFile(message.ResourceId, message.Hash));
             return;
         }
 
-        _netManager.ClientSendMessage(new MsgRequestResource { ResourceId = message.ResourceId, Download = true });
+        // A cold disk read took 4-30 ms in the frame (a /tg/ explosion's sounds): on a worker. A bad file is left for
+        // the main thread's path (a preload may be writing it now).
+        var id = message.ResourceId;
+        var hash = message.Hash;
+        System.Threading.Tasks.Task.Run(() => {
+            var data = ReadCachedFile(id, hash, false);
+            // Not there or bad: the main thread's read deletes a bad file, then asks for a download
+            _taskManager.RunOnMainThread(() => CachedFileRead(id, data ?? ReadCachedFile(id, hash)));
+        });
+    }
+
+    /// <summary>Test probe "tilevis cacheread off": the cache file read in the frame, as before</summary>
+    public static bool AsyncCacheRead = true;
+
+    private void CachedFileRead(int resourceId, byte[]? data) {
+        if (!_loadingResources.ContainsKey(resourceId))
+            return;
+
+        if (data != null) {
+            ResourceReceived(resourceId, data);
+            return;
+        }
+
+        _netManager.ClientSendMessage(new MsgRequestResource { ResourceId = resourceId, Download = true });
     }
 
     /// <summary>Preload files not here yet: size and hash (hex)</summary>

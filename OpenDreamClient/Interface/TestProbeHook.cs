@@ -1179,6 +1179,8 @@ internal static partial class TestProbeHook {
                                 DMISpriteSystem.SameLookSkip = on;
                             } else if (parts[2] == "samelookbreak") {
                                 DMISpriteSystem.SameLookBreak = on;
+                            } else if (parts[2] == "cacheread") {
+                                OpenDreamClient.Resources.DreamResourceManager.AsyncCacheRead = on;
                             } else if (parts[2] == "nolook") {
                                 DMISpriteSystem.NoLookOld = on;
                             } else if (parts[2] == "drawnmove") {
