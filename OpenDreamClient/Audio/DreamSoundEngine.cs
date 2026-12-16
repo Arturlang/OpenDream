@@ -71,7 +71,10 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
         logEntry.Replaced = ChannelPlaying(channel);
         StopChannel(channel);
 
+        var dipAt = Robust.Shared.Timing.LoopStats.DipOn ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         var stream = sound.GetStream(format, _audioManager);
+        if (dipAt != 0)
+            Robust.Shared.Timing.LoopStats.DipAddTicks("sound_stream_us", System.Diagnostics.Stopwatch.GetTimestamp() - dipAt);
         if (stream == null) {
             _sawmill.Error($"Failed to load audio ${sound}");
             return;
