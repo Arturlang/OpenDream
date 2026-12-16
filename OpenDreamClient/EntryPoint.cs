@@ -79,8 +79,10 @@ public sealed partial class EntryPoint : GameClient {
         // lighting objects shown through vis_contents); at the engine's default budgets
         // (50 new/tick) that backlog takes tens of minutes to stream in, during which
         // in-view objects are starved out of the game state and nothing renders.
-        _configurationManager.OverrideDefault(CVars.NetPVSEntityBudget, 4096);
-        _configurationManager.OverrideDefault(CVars.NetPVSEntityEnterBudget, 8192);
+        // Not more: a /tg/ z change's 4096 new entities in one state took 30-125 ms to apply. Near chunks go first,
+        // so the view fills in the first states and the rest in about a second.
+        _configurationManager.OverrideDefault(CVars.NetPVSEntityBudget, 1024);
+        _configurationManager.OverrideDefault(CVars.NetPVSEntityEnterBudget, 1024);
         // A movable moved to null (qdel) leaves the client only by the PVS leave message. At Robust's 75 leaves a
         // tick a /tg/ chunk edge (1642 leaves) held them a second: old beam segments stayed drawn (TG-16).
         _configurationManager.OverrideDefault(CVars.NetPVSEntityExitBudget, 8192);
