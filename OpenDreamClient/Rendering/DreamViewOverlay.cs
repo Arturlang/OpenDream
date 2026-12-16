@@ -373,6 +373,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             _sawmill.Error($"Error occurred while rendering frame. Error details:\n{e.Message}\n{e.StackTrace}");
         }
 
+        DipFrameEnd();
         if (ProbeSnapshotRequested) {
             ProbeSnapshotRequested = false;
             ProbeSnapshot = TakeProbeSnapshot();

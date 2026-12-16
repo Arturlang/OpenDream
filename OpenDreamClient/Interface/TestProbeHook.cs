@@ -1085,6 +1085,73 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "dips": {
+                        // dips on [MIN_MS FACTOR] | off | get [FROM_DIP] | intervals FROM: the dip recorder (engine
+                        // LoopStats.Dips); on also starts the map split (its parts go into each frame's counters)
+                        var what = parts.Length > 2 ? parts[2] : "get";
+                        var result = new Dictionary<string, object?>();
+                        if (what == "on") {
+                            if (parts.Length > 4) {
+                                Robust.Shared.Timing.LoopStats.DipMinMs = double.Parse(parts[3], CultureInfo.InvariantCulture);
+                                Robust.Shared.Timing.LoopStats.DipFactor = double.Parse(parts[4], CultureInfo.InvariantCulture);
+                            }
+
+                            Robust.Shared.Timing.LoopStats.DipReset();
+                            Robust.Shared.Timing.LoopStats.DipOn = true;
+                            DreamViewOverlay.SplitOn = true;
+                        } else if (what == "off") {
+                            Robust.Shared.Timing.LoopStats.DipOn = false;
+                            DreamViewOverlay.SplitOn = false;
+                        } else if (what == "intervals") {
+                            var count = Robust.Shared.Timing.LoopStats.IntervalCount;
+                            var start = parts.Length > 3 ? long.Parse(parts[3], CultureInfo.InvariantCulture) : 0;
+                            start = Math.Max(start, count - Robust.Shared.Timing.LoopStats.IntervalRing + 1);
+                            var iv = new List<object?>();
+                            var wk = new List<object?>();
+                            for (var f = Math.Max(0, start); f < count; f++) {
+                                var i = (int)(f % Robust.Shared.Timing.LoopStats.IntervalRing);
+                                iv.Add(Math.Round(Robust.Shared.Timing.LoopStats.Intervals[i], 3));
+                                wk.Add(Math.Round(Robust.Shared.Timing.LoopStats.WorkMs[i], 3));
+                            }
+
+                            result["from"] = Math.Max(0, start);
+                            result["intervals"] = iv;
+                            result["work"] = wk;
+                        }
+
+                        var from = what == "get" && parts.Length > 3 ? int.Parse(parts[3], CultureInfo.InvariantCulture) : 0;
+                        var dips = new List<object?>();
+                        if (what == "get") {
+                            var all = Robust.Shared.Timing.LoopStats.Dips;
+                            for (var i = Math.Max(0, from); i < all.Count; i++) {
+                                var d = all[i];
+                                var counters = new Dictionary<string, object?>();
+                                foreach (var (k, v) in d.Counters)
+                                    counters[k] = v;
+                                var before = new Dictionary<string, object?>();
+                                foreach (var (k, v) in d.Before)
+                                    before[k] = v;
+                                dips.Add(new Dictionary<string, object?> {
+                                    ["frame"] = d.Frame, ["t"] = Math.Round(d.Seconds, 3),
+                                    ["interval"] = Math.Round(d.IntervalMs, 3), ["median"] = Math.Round(d.MedianMs, 2),
+                                    ["work"] = Math.Round(d.WorkMs, 3), ["input"] = Math.Round(d.InputMs, 3),
+                                    ["tick"] = Math.Round(d.TickMs, 3), ["update"] = Math.Round(d.UpdateMs, 3),
+                                    ["render"] = Math.Round(d.RenderMs, 3), ["ticks"] = d.Ticks,
+                                    ["gc"] = new List<object?> { d.Gc0, d.Gc1, d.Gc2 },
+                                    ["gc_pause"] = Math.Round(d.GcPauseMs, 3), ["jit"] = d.JitMethods,
+                                    ["jit_ms"] = Math.Round(d.JitMs, 3), ["alloc"] = d.AllocBytes,
+                                    ["c"] = counters, ["before"] = before
+                                });
+                            }
+                        }
+
+                        result["on"] = Robust.Shared.Timing.LoopStats.DipOn;
+                        result["frames"] = Robust.Shared.Timing.LoopStats.IntervalCount;
+                        result["dip_count"] = Robust.Shared.Timing.LoopStats.Dips.Count;
+                        result["dips"] = dips;
+                        Write(resources, root, id, result);
+                        break;
+                    }
                     case "tilevis": {
                         // tilevis [verify|key|seevis|force on|off | get]: the tiles of sight kept while the eye stays on
                         // its tile; verify compares the kept tiles' inputs with ones gathered again

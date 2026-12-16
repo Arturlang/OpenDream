@@ -54,7 +54,7 @@ public sealed class DMIResource : DreamResource {
     }
 
     /// <summary>Stopwatch ticks of icon file texture uploads (main thread), for the test probe</summary>
-    public static long UploadTicks;
+    public static long UploadTicks, Uploads;
 
     private ProcessedDMIData FinalizeDMIData(Image<Rgba32> image, DMIParser.ParsedDMIDescription description) {
         // Non-sRGB: the world pipeline does all math and blending on raw sRGB bytes,
@@ -74,6 +74,7 @@ public sealed class DMIResource : DreamResource {
         }
 
         UploadTicks += System.Diagnostics.Stopwatch.GetTimestamp() - start;
+        Uploads++;
 
         var iconSize = new Vector2i(description.Width, description.Height);
         var states = new Dictionary<string, State>();
