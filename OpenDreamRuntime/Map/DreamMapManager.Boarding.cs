@@ -240,7 +240,11 @@ public sealed partial class DreamMapManager {
             var ang = MathF.Abs(grid.State.AngularVelocity * MathF.PI / 180);
             // A tile round the hull (near_hull, 8 ways) and twice the most any hull point moves in a tick
             var r = 1.5f + (grid.State.Velocity.Length() + ang * body.Radius) * _flightDt * 2;
-            if (LegacyBumpBox || body.Outline.Count == 0) {
+            // On a quarter turn the box is the hull and a thin ring: the box costs less than the overlapping walks.
+            // Turned, the box's corners hold places far from the hull.
+            var off = MathF.Abs(grid.State.Angle % 90);
+            var square = MathF.Min(off, 90 - off) < 1;
+            if (LegacyBumpBox || body.Outline.Count == 0 || square) {
                 for (var y = y0; y <= y1; y++) {
                     for (var x = x0; x <= x1; x++) {
                         scanned++;
