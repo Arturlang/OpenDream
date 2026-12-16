@@ -1,6 +1,7 @@
 using OpenDreamRuntime.Objects.Types;
 using Robust.Shared.Utility;
 using GridMode = OpenDreamRuntime.Objects.Types.DreamObjectGrid.GridMode;
+using Level = OpenDreamRuntime.Map.IDreamMapManager.Level;
 
 namespace OpenDreamRuntime.Map;
 
@@ -191,8 +192,11 @@ public sealed partial class DreamMapManager {
         CarryRiders(grid);
         if (grid.Holders.Count > 0)
             CheckHolders(grid);
-        if (!grid.Deleted && IsMoving(grid) && !grid.State.AtRest)
+        if (!grid.Deleted && IsMoving(grid) && !grid.State.AtRest) {
+            var t = GridProbe.Start();
             BumpUnderHull(grid);
+            GridProbe.Add("flight.bump", t);
+        }
     }
 
     private readonly List<(DreamObjectMovable Movable, Vector2i At)> _bumpScratch = new();
@@ -225,32 +229,53 @@ public sealed partial class DreamMapManager {
         _bumpScratch.Clear();
         _runOverScratch.Clear();
         _nearScratch.Clear();
-        for (var y = y0; y <= y1; y++) {
-            for (var x = x0; x <= x1; x++) {
-                var cell = host[x, y];
-                if (cell.Movables.Count == 0)
-                    continue;
-                if (!IsHull(grid, Round(HostToShip(grid, new Vector2(x, y))), out _)) {
-                    if (NextToHull(grid, new Vector2(x, y))) {
-                        foreach (var movable in cell.Movables) {
-                            if (movable is DreamObjectMob && !IsRider(grid, movable))
-                                _nearScratch.Add(movable);
-                        }
+        long scanned = 0;
+        if (x0 <= x1 && y0 <= y1) {
+            // A thing comes under the hull across its outline, so the host places near the outline are enough: one
+            // deep under the inside was met at the edge in an earlier tick (bumped out, or run over)
+            RefreshBody(grid);
+            var body = grid.Body;
+            var w = x1 - x0 + 1;
+            var area = w * (y1 - y0 + 1);
+            var ang = MathF.Abs(grid.State.AngularVelocity * MathF.PI / 180);
+            var r = 2.5f + (grid.State.Velocity.Length() + ang * body.Radius) * _flightDt * 2;
+            if (LegacyBumpBox || body.Outline.Count == 0) {
+                for (var y = y0; y <= y1; y++) {
+                    for (var x = x0; x <= x1; x++) {
+                        scanned++;
+                        BumpScanCell(grid, host, x, y);
                     }
-
-                    continue;
+                }
+            } else {
+                if (_bumpStamp.Length < area)
+                    _bumpStamp = new int[Math.Max(area, _bumpStamp.Length * 2)];
+                if (++_bumpGen == int.MaxValue) {
+                    Array.Clear(_bumpStamp);
+                    _bumpGen = 1;
                 }
 
-                foreach (var movable in cell.Movables) {
-                    if (IsRider(grid, movable))
-                        continue;
-                    if (IsAnchored(movable))
-                        _runOverScratch.Add(movable);
-                    else
-                        _bumpScratch.Add((movable, new Vector2i(x, y)));
+                foreach (var tile in body.Outline) {
+                    var c = ShipToHost(grid, new Vector2(tile.X, tile.Y));
+                    var tx0 = Math.Max(x0, (int)MathF.Floor(c.X - r));
+                    var tx1 = Math.Min(x1, (int)MathF.Ceiling(c.X + r));
+                    var ty0 = Math.Max(y0, (int)MathF.Floor(c.Y - r));
+                    var ty1 = Math.Min(y1, (int)MathF.Ceiling(c.Y + r));
+                    for (var y = ty0; y <= ty1; y++) {
+                        for (var x = tx0; x <= tx1; x++) {
+                            var i = (y - y0) * w + x - x0;
+                            if (_bumpStamp[i] == _bumpGen)
+                                continue;
+                            _bumpStamp[i] = _bumpGen;
+                            scanned++;
+                            BumpScanCell(grid, host, x, y);
+                        }
+                    }
                 }
             }
         }
+
+        GridProbe.Count("bump.cells", scanned);
+        BumpCellsScanned += scanned;
 
         // Anchored things under the hull (SHUTTLE-16: a game breaks lattices and catwalks): run_over(M, speed)
         if (_runOverScratch.Count > 0) {
@@ -303,6 +328,38 @@ public sealed partial class DreamMapManager {
     }
 
     private readonly List<DreamObjectMovable> _nearScratch = new();
+    private int[] _bumpStamp = Array.Empty<int>();
+    private int _bumpGen;
+    /// <summary>Host places looked at by BumpUnderHull, all ticks (test counter: __od_grid_stats)</summary>
+    public static long BumpCellsScanned;
+    /// <summary>Env OPENDREAM_SHIP_BUMP_BOX=1: every host place in the hull's box is looked at each tick (to compare)</summary>
+    private static readonly bool LegacyBumpBox = Environment.GetEnvironmentVariable("OPENDREAM_SHIP_BUMP_BOX") == "1";
+
+    private void BumpScanCell(DreamObjectGrid grid, Level host, int x, int y) {
+        var cell = host[x, y];
+        if (cell.Movables.Count == 0)
+            return;
+        GridProbe.Count("bump.busy_cells", 1);
+        if (!IsHull(grid, Round(HostToShip(grid, new Vector2(x, y))), out _)) {
+            if (NextToHull(grid, new Vector2(x, y))) {
+                foreach (var movable in cell.Movables) {
+                    if (movable is DreamObjectMob && !IsRider(grid, movable))
+                        _nearScratch.Add(movable);
+                }
+            }
+
+            return;
+        }
+
+        foreach (var movable in cell.Movables) {
+            if (IsRider(grid, movable))
+                continue;
+            if (IsAnchored(movable))
+                _runOverScratch.Add(movable);
+            else
+                _bumpScratch.Add((movable, new Vector2i(x, y)));
+        }
+    }
 
     /// <summary>A host point not under the hull with a hull tile next to it (8 ways)</summary>
     private bool NextToHull(DreamObjectGrid grid, Vector2 p) {

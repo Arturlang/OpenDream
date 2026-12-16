@@ -336,8 +336,12 @@ public sealed partial class DreamMapManager {
         return position - new Vector2((float)(pivot.X * cos - pivot.Y * sin), (float)(pivot.X * sin + pivot.Y * cos));
     }
 
+    /// <summary>Length of the last flight step, seconds</summary>
+    private float _flightDt = 0.05f;
+
     /// <summary>One flight step of each ship. After DM ran this tick (its input counts now), before tiles and PVS.</summary>
     public void UpdateGrids(float dt) {
+        _flightDt = dt;
         var start = GridTiming ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         var t = GridProbe.Start();
         for (var i = 0; i < _grids.Count; i++) {
