@@ -8100,6 +8100,28 @@ def run_rippleanim(case, golden):
     return fails
 
 
+def run_stasispatient(case, golden):
+    """TG-13: /tg/ stasis patient. scenes/stasispatient: a KEEP_TOGETHER human of tg's body part and scrubs icons with
+    tg's "stasis_status_ripple" (WAVE_BOUNDED) at still points of its loop, standing and lying on running beds of each
+    dir, and a big ripple (size 4, radius 20) with and without KEEP_TOGETHER. Each cell against BYOND's byond.png."""
+    from PIL import Image
+    measure = scene_module(case, "measure")
+    p = Probe("odprobe", timeout=30)
+    odh("scene", case, 420, 340, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    p.wait_ready()
+    frames = grab_frames(p, 1, 0)
+    if not frames:
+        return [f"{case}: no frame filmed"]
+    frames[0].save(OUT / f"{case}_od_frame.png")
+    res = measure.compare(frames[0], Image.open(SCENES / case / "byond.png"))
+    if res is None:
+        return [f"{case}: map not found"]
+    print(f"  {case}: " + " ".join(f"{n}:{m:.2f}/{s:.1f}%/{mx}/{oa}-{ob}" for n, (m, s, mx, oa, ob) in res.items()))
+    return [f"{case}: {n} differs from BYOND by {m:.2f} (mean per channel), {s:.1f}% of pixels by more than 4, "
+            f"{oa} px drawn outside its tile (BYOND {ob})" for n, (m, s, mx, oa, ob) in res.items()
+            if m >= 1 or s >= 1 or abs(oa - ob) > 2]
+
+
 def rays_stats(im, cell, rr=12):
     """scenes/rays: (share of angles lit, mean brightness at r rr, radius where the brightest ray ends, the angular
     profile) of a cell, its centre the middle of the 64 px box"""
@@ -9043,7 +9065,7 @@ CASES = {"ghostedge": run_ghostedge, "tgwalk": run_tgwalk, "fpscap": run_fpscap,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "bigjoin": run_bigjoin, "dblclick": run_dblclick,
          "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "visfar": run_visfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload, "tguiwhite": run_tguiwhite, "slowtick": run_slowtick, "stallfile": run_stallfile, "gclog": run_gclog, "stategap": run_stategap, "healthlog": run_healthlog,
-         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "tabchat": run_tabchat,"loginmob": run_loginmob, "verbusage": run_verbusage, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "mouseflags": run_mouseflags,"visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
+         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "tabchat": run_tabchat,"loginmob": run_loginmob, "verbusage": run_verbusage, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "mouseflags": run_mouseflags,"visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "stasispatient": run_stasispatient, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "spancrowd": run_spancrowd, "zholes": run_zholes, "zcover": run_zcover, "planehold": run_planehold, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
