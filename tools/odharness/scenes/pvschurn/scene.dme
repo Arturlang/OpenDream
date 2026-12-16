@@ -1,0 +1,2 @@
+// PERF-19: PVS churn at the view edge and big enters
+#include "scene.dm"
