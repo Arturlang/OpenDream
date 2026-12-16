@@ -10,3 +10,7 @@ wall, angle	22,25 still
 stopped in its step	6,35 still
 slower past centre, 2 ticks	7,32 loc 7,32 v 2,0
 slower past centre, 4 ticks	7.2,32 loc 7,32 v 2,0
+trail, stop now	5.8,38 loc 6,38 v 0,0
+trail, slower at once	10.65,38 loc 11,38 v 1,0
+side, rest north	26,30.4 loc 26,30 v 0,0
+side, under the obj	29.6,30 loc 30,30 v 4,0

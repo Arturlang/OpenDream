@@ -38,9 +38,14 @@ public sealed class DriftBody(DreamObjectMovable movable) {
     public bool HaltAfterGlide;
     /// <summary>Made this tick from a step's glide: the glide's place is drawn this tick, it moves from the next</summary>
     public bool Fresh;
+    /// <summary>Drawn behind the server (DreamDriftComponent.Trail); may stop at once (StopDrift now)</summary>
+    public bool Trail;
+    /// <summary>Ticks a Trail body has been halted (it ends after a few, when the client has drawn it there)</summary>
+    public int HaltedTicks;
     /// <summary>What the client has</summary>
     public Vector2 SentVel, SentGoal;
     public Vector2? SentBend;
+    public bool SentTrail;
     public DreamDriftComponent? Component;
 }
 
@@ -77,7 +82,8 @@ public sealed partial class DreamMapManager {
     public static long DriftClock { get; private set; }
 
     /// <summary>Starts a drift or sets its velocity. False if the movable is not on a turf.</summary>
-    public bool StartDrift(DreamObjectMovable movable, Vector2 velocity) {
+    /// <param name="trail">Drawn behind the server (a walk with no momentum: it starts and stops at once)</param>
+    public bool StartDrift(DreamObjectMovable movable, Vector2 velocity, bool trail = false) {
         if (movable.Deleted || movable.Loc is not DreamObjectTurf turf)
             return false;
 
@@ -88,6 +94,7 @@ public sealed partial class DreamMapManager {
                 return true;
 
             body = NewBody(movable, turf);
+            body.Trail = trail;
             // Just off a moving ship: it keeps the hull's velocity there (it floats beside the ship, not carried)
             if (DriftClock - movable.MoveTick <= 1)
                 body.Carry = movable.CarryVelocity;
@@ -100,13 +107,16 @@ public sealed partial class DreamMapManager {
         }
 
         if (still) {
-            StopDrift(movable);
+            StopDrift(movable, now: trail);
             return true;
         }
 
+        body.Trail = trail;
         // A new way: tiles let in on the old way are asked again. The ship's velocity it left with stays.
         velocity += body.Carry;
-        CarryOn(body, velocity);
+        // Drawn behind, so a slower speed needs no run-on at the old one
+        if (!trail)
+            CarryOn(body, velocity);
         // Same way, other speed (a walk let go into a drift): the tiles let in stay. Reset to its tile, the client got
         // a goal one tick ahead and stood still there when the next state was late.
         var sameWay = Vector2.Dot(body.Vel, velocity) >= 0.999f * body.Vel.Length() * velocity.Length() &&
@@ -115,6 +125,7 @@ public sealed partial class DreamMapManager {
             body.Open = body.Tile;
         body.Vel = velocity;
         body.Stopping = body.Halted = body.HaltAfterGlide = body.EndNow = false;
+        body.HaltedTicks = 0;
         return true;
     }
 
@@ -164,10 +175,20 @@ public sealed partial class DreamMapManager {
 
     /// <summary>The body halts where it is (it rests there); blocked bodies go on to their loc's centre first</summary>
     /// <param name="centre">On at its speed to its loc's centre first (onto the grid: a walk on from there)</param>
-    public void StopDrift(DreamObjectMovable movable, bool centre = false) {
+    /// <param name="now">A body drawn behind (Trail) halts where it is, with no run-on</param>
+    public void StopDrift(DreamObjectMovable movable, bool centre = false, bool now = false) {
         if (movable.Drift is not { } body)
             return;
         Sync(body);
+        if (now && !centre && body.Trail && !body.EndNow) {
+            body.Vel = Vector2.Zero;
+            body.CatchUp = 0;
+            body.ShiftLeft = body.ShiftCarry = Vector2.Zero;
+            body.Fresh = body.Stopping = body.HaltAfterGlide = false;
+            body.Halted = true;
+            return;
+        }
+
         if (body.Halted && !centre || body.Stopping && body.StopAt == new Vector2(body.Tile.X, body.Tile.Y))
             return;
 
@@ -348,7 +369,10 @@ public sealed partial class DreamMapManager {
         var centre = new Vector2(turf.X, turf.Y);
         Vector2 motion;
         if (body.Halted) {
-            if (body.SentVel == Vector2.Zero && body.SentGoal == body.Pos)
+            // A Trail body is drawn up to two ticks behind: it stays till the client got there (its end before that
+            // left it standing short of its rest place, then a jump)
+            var waitDraw = body.Trail && ++body.HaltedTicks < 3;
+            if (body.SentVel == Vector2.Zero && body.SentGoal == body.Pos && !waitDraw)
                 return false;
             motion = Vector2.Zero;
             SendDrift(body, motion, body.Pos);
@@ -408,6 +432,8 @@ public sealed partial class DreamMapManager {
             }
 
             body.Pos += body.Vel * time;
+            if (body.CatchUp <= 0 && body.ShiftLeft == Vector2.Zero)
+                ClampSides(body, turf, body.Vel);
             if (body.ShiftLeft != Vector2.Zero) {
                 var bend = body.Pos + body.ShiftLeft + body.ShiftCarry * (body.ShiftLeft.Length() / body.ShiftSpeed);
                 SendDrift(body, motion, GoalOf(body, turf), bend);
@@ -442,6 +468,7 @@ public sealed partial class DreamMapManager {
 
     /// <summary>On to the last free tile's centre, against the block. False: it stopped or ended in DM.</summary>
     private bool StepStopping(DriftBody body, float dt, ref DreamObjectTurf turf, out Vector2 motion) {
+        ClampSides(body, turf, body.StopAt - body.Pos);
         var to = body.StopAt - body.Pos;
         var length = to.Length();
         if (length <= body.StopSpeed * dt) {
@@ -644,6 +671,9 @@ public sealed partial class DreamMapManager {
             return false;
 
         if (now == next) {
+            // Its own step, drawn as the body: a drift started after it (a walk on after a stop) does not take it for a
+            // step's glide still on (FromGlide put it back up to a tile and glided it on again)
+            movable.MoveTick = long.MinValue;
             // Open stays the farthest tile let in, unless the step left that way
             var open = body.Open;
             if (Math.Max(Math.Abs(open.X - now.X), Math.Abs(open.Y - now.Y)) > 3 || open == body.Tile)
@@ -672,12 +702,15 @@ public sealed partial class DreamMapManager {
     private void SendDrift(DriftBody body, Vector2 motion, Vector2 goal, Vector2? bend = null) {
         body.Movable.SetDriftPlace(body.Pos);
         if (body.Component is not { } component ||
-            (motion == body.SentVel && goal == body.SentGoal && bend == body.SentBend && component.Place == body.Pos))
+            (motion == body.SentVel && goal == body.SentGoal && bend == body.SentBend && component.Place == body.Pos &&
+             body.Trail == body.SentTrail))
             return;
 
         body.SentVel = motion;
         body.SentGoal = goal;
         body.SentBend = bend;
+        body.SentTrail = body.Trail;
+        component.Trail = body.Trail;
         component.Velocity = motion;
         component.Goal = goal;
         component.Place = body.Pos;
@@ -811,6 +844,64 @@ public sealed partial class DreamMapManager {
                 i--;
             }
         }
+    }
+
+    /// <summary>
+    /// PHYS-3 (the user: "you bounce into objects ... and then it brings you back"): the body is a tile wide. Off its
+    /// loc's centre on an axis it does not move forward on (across its way, or back), it may not be over a dense turf
+    /// or dense obj beside: that offset is cut at once (also its stop place). Forward is Ahead()'s (od_drift_blocked).
+    /// Mobs are not counted (they swap and push by bumps).
+    /// </summary>
+    private void ClampSides(DriftBody body, DreamObjectTurf turf, Vector2 motion) {
+        if (turf.X != body.Tile.X || turf.Y != body.Tile.Y || turf.Z != body.Z)
+            return;
+        var off = body.Pos - new Vector2(turf.X, turf.Y);
+        var sx = off.X > 0.01f ? 1 : off.X < -0.01f ? -1 : 0;
+        var sy = off.Y > 0.01f ? 1 : off.Y < -0.01f ? -1 : 0;
+        if (sx == 0 && sy == 0)
+            return;
+        var forwardX = sx != 0 && MathF.Sign(motion.X) == sx;
+        var forwardY = sy != 0 && MathF.Sign(motion.Y) == sy;
+        var cutX = sx != 0 && !forwardX && DenseStatic(body.Movable, turf, sx, 0);
+        var cutY = sy != 0 && !forwardY && DenseStatic(body.Movable, turf, 0, sy);
+        // Over the corner tile only: the axis it does not move forward on, or the smaller offset
+        if (!cutX && !cutY && sx != 0 && sy != 0 && DenseStatic(body.Movable, turf, sx, sy)) {
+            if (!forwardY && (forwardX || MathF.Abs(off.Y) <= MathF.Abs(off.X)))
+                cutY = true;
+            else if (!forwardX)
+                cutX = true;
+        }
+
+        if (cutX) {
+            body.Pos.X = turf.X;
+            body.StopAt.X = turf.X;
+            if (MathF.Sign(body.Vel.X) == sx)
+                body.Vel.X = 0;
+        }
+
+        if (cutY) {
+            body.Pos.Y = turf.Y;
+            body.StopAt.Y = turf.Y;
+            if (MathF.Sign(body.Vel.Y) == sy)
+                body.Vel.Y = 0;
+        }
+    }
+
+    private bool DenseStatic(DreamObjectMovable movable, DreamObjectTurf turf, int dx, int dy) {
+        if (!TryGetCellAt(new Vector2i(turf.X + dx, turf.Y + dy), turf.Z, out var cell))
+            return false;
+        if (cell.Turf.IsDense)
+            return true;
+
+        foreach (var other in cell.Movables) {
+            if (other == movable || other is DreamObjectMob)
+                continue;
+            using var density = other.GetVariable("density");
+            if (density.IsTruthy())
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>A dense turf or a dense movable (not itself) in a tile its edge is over</summary>

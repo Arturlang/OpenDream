@@ -228,11 +228,13 @@ proc/od_step_dir(atom/Ref, Dir)
 // glides from the drawn place). od_drift_info(): list(VelX, VelY, OffsetX, OffsetY) (offset from loc's centre in
 // tiles) while it drifts or rests, else null. A step by other code to a tile beside glides on top of the drift (at
 // glide_size); a stop during that glide halts at its end. Movable.od_drift_ended() is called when a drift ends.
-proc/od_drift(atom/movable/Movable, VelX = 0, VelY = 0)
+// Trail = 1 (a walk with no momentum, PHYS-3): the client draws it behind the server (never ahead), so a slower speed
+// and od_drift_stop(M, Now = 1) take effect at once with no run-on.
+proc/od_drift(atom/movable/Movable, VelX = 0, VelY = 0, Trail = 0)
 // od_drift_stop(M, Centre = 1): on at its speed to its loc's centre, then it halts (onto the grid). A slower velocity
 // the same way: on at the old speed to its loc's centre first (as a step's glide ends there). A stop against a block
-// keeps its place across the way it moved.
-proc/od_drift_stop(atom/movable/Movable, Centre = 0)
+// keeps its place across the way it moved. Now = 1 on a Trail drift: it halts where it is this tick.
+proc/od_drift_stop(atom/movable/Movable, Centre = 0, Now = 0)
 proc/od_drift_info(atom/movable/Movable)
 // OpenDream only, engine lighting (PERF-11): the client draws light from these sources on the plane od_light_plane()
 // names, at its layer. od_set_light(): Range and Power as /tg/'s light_range and light_power (below 0 takes light

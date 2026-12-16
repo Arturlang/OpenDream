@@ -45,6 +45,10 @@ public sealed partial class DriftGlideSystem : EntitySystem {
         /// <summary>The way it moves (or moved before a stop) and the faster speed of before and now, for KeptGap</summary>
         public Vector2 Way;
         public float GapSpeed;
+        /// <summary>DreamDriftComponent.Trail: drawn from the drawn place to the state's place over a tick, never ahead</summary>
+        public bool Trail;
+        /// <summary>The way it moved before this state (unit, or zero): a turn does not draw it back along that way</summary>
+        public Vector2 PrevAlong;
 
         public bool IsRecent(Vector2 pos) {
             if (pos == ToPos)
@@ -75,6 +79,8 @@ public sealed partial class DriftGlideSystem : EntitySystem {
     private const int TailTicks = 4;
     /// <summary>A gap along the motion closes at this part of the speed</summary>
     private const float GapCloseSpeed = 0.25f;
+    /// <summary>Ticks a Trail body takes from the drawn place to a new state's place</summary>
+    private const float TrailTicks = 1.6f;
 
     private readonly List<Glide> _glides = new();
     /// <summary>Drawn places of atoms before the states applied since the last frame moved them</summary>
@@ -167,8 +173,10 @@ public sealed partial class DriftGlideSystem : EntitySystem {
         // The gap closes on top of the new motion: drawn at most CloseFactor times the speed it had or has now
         var speedNow = drift.Velocity.Length();
         glide.CloseSpeed = MathF.Max(CloseFactor * MathF.Max(speedBefore, speedNow) - speedNow, (CloseFactor - 1) * speedNow);
+        glide.PrevAlong = glide.EndedAt == null && glide.Vel != Vector2.Zero ? Vector2.Normalize(glide.Vel) : Vector2.Zero;
         glide.ToPos = drift.Place;
         glide.Vel = drift.Velocity;
+        glide.Trail = drift.Trail;
         glide.Goal = drift.Goal;
         glide.HasBend = drift.HasBend;
         glide.Bend = drift.Bend;
@@ -184,7 +192,7 @@ public sealed partial class DriftGlideSystem : EntitySystem {
         if (_debug)
             _sawmill.Info($"state {uid} place {drift.Place.X:F3},{drift.Place.Y:F3} tick {glide.Tick} clock {_gridGlide.ServerClock:F2} " +
                           $"vel {drift.Velocity.X:F2} goal {drift.Goal.X:F2} from {from.X:F3} gap {glide.Gap.X:F3} " +
-                          $"close {glide.CloseSpeed:F2} gapspeed {glide.GapSpeed:F2} fresh {fresh}");
+                          $"close {glide.CloseSpeed:F2} gapspeed {glide.GapSpeed:F2} fresh {fresh} trail {drift.Trail}");
     }
 
     /// <summary>Moves of the transform from states: undone (the draw is the component's); after the end, a put-back
@@ -245,6 +253,14 @@ public sealed partial class DriftGlideSystem : EntitySystem {
                 var back = Vector2.Dot(pos - last, along);
                 if (back < 0)
                     pos -= along * back;
+                // A turn that still goes on the old way (a zero-g walk off a wall's end turning to the diagonal): the
+                // old way's part slows, it is not drawn back along it
+                var prev = glide.PrevAlong;
+                if (prev != Vector2.Zero && Vector2.Dot(along, prev) > 0.01f) {
+                    var backPrev = Vector2.Dot(pos - last, prev);
+                    if (backPrev < 0)
+                        pos -= prev * backPrev;
+                }
             }
 
             glide.Drawn = glide.LastDrawn = pos;
@@ -292,6 +308,11 @@ public sealed partial class DriftGlideSystem : EntitySystem {
     private Vector2 Current(Glide glide, out Vector2 along) {
         along = Vector2.Zero;
         var age = (float)((Now - glide.Start).TotalSeconds / TickLength);
+        // Behind the server: on to the state's place over TrailTicks. A little over a tick, so the next state comes
+        // before it gets there: then the speed stays even (over exactly a tick it stood still a few frames at 240 fps
+        // when a state came a few ms late)
+        if (glide.Trail && glide.EndedAt == null)
+            return glide.ToPos + glide.Gap * (1 - Math.Clamp(age / TrailTicks, 0, 1));
         var gapLength = glide.Gap.Length();
         var close = gapLength > 0 ? GapLeft(glide, gapLength, age) / gapLength : 0;
         var pos = glide.ToPos + glide.Gap * close;

@@ -19,7 +19,7 @@ from pathlib import Path
 OUT = Path(__file__).resolve().parent.parent / "out" / "driftfilm"
 # y: (name, walk delay ticks, tg force or 0, wall x)
 ROWS = {3: ("walk f1", 4, 1, 16), 5: ("run f1", 2, 1, 16), 7: ("walk f5", 4, 5, 22), 9: ("walk f25", 4, 25, 28),
-        11: ("plain walk", 4, 0, 27), 13: ("plain run", 2, 0, 27)}
+        11: ("plain walk", 4, 0, 27), 13: ("plain run", 2, 0, 27), 15: ("trail walk", 2, 0, 19)}
 FPS = (20, 60, 240)
 FILM_MS = 5000
 MAX_BACK = 1.0       # px
@@ -155,6 +155,18 @@ def check(case, label, res, fails, own_limit=(), stalls_too=True, plain_limit=No
             fails.append(f"{case}: {label}: {name}: a frame at {spike:.2f} x the top speed (plain walk {ref_spike:.2f}): a jump")
         if stalls_too and stalls > ref_stalls + MAX_EXTRA_STALLS:
             fails.append(f"{case}: {label}: {name}: {stalls} frames stood still while moving (plain walk {ref_stalls})")
+    # PHYS-3: a walk with no momentum (Trail) that stops at once: never drawn back, smooth as a plain walk (its rest
+    # at x 9 ends in one still frame)
+    if 15 not in res:
+        fails.append(f"{case}: {label}: trail walk not seen")
+    elif not plain_limit:
+        back, spike, stalls, _c = res[15]
+        if back > MAX_BACK:
+            fails.append(f"{case}: {label}: trail walk: steps back {back:.2f} px at a stop")
+        if spike > max(MAX_SPIKE, ref_spike * 1.2):
+            fails.append(f"{case}: {label}: trail walk: a frame at {spike:.2f} x the top speed (plain walk {ref_spike:.2f})")
+        if stalls_too and stalls > ref_stalls + MAX_EXTRA_STALLS + 1:
+            fails.append(f"{case}: {label}: trail walk: {stalls} frames stood still while moving (plain walk {ref_stalls})")
 
 
 SHIP_OUT = Path(__file__).resolve().parent.parent / "out" / "driftship"
