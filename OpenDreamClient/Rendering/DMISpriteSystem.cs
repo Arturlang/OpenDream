@@ -26,6 +26,9 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     /// <summary>Test probe "tilevis samelookbreak on": every state counts as the same look (shows the case fails)</summary>
     public static bool SameLookBreak;
 
+    /// <summary>Test probe "tilevis nolook on": a state of an atom with no look yet marks the light, as before</summary>
+    public static bool NoLookOld;
+
     private EntityQuery<DMISpriteComponent> _spriteQuery;
     private DreamViewOverlay _mapOverlay = default!;
 
@@ -141,7 +144,9 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         var wasOpaque = wasLook?.Opacity;
         component.Icon.SetAppearance(state.AppearanceId);
         // PERF-11: the engine's light scans tiles again only when an opacity can have changed
-        if (!sameLook && (wasOpaque is not false || component.Icon.Appearance?.Opacity is not false)) {
+        // An atom with no look yet blocks nothing (sight and light skip it): only its new look can matter
+        var wasBlocking = NoLookOld ? wasOpaque is not false : wasOpaque is true;
+        if (!sameLook && (wasBlocking || component.Icon.Appearance?.Opacity is not false)) {
             DreamViewOverlay.DirtyLightOpacity();
             if (Robust.Shared.Timing.LoopStats.DipOn) {
                 Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_state", 1);
