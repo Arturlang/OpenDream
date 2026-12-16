@@ -55,7 +55,8 @@ def run_farmarks(case, golden, odh, Probe, ProbeError, server_log):
         p.set_cvar("opendream.light_look", os.environ.get("FARMARKS_LOOK", "1"))
         p.send("opmarks", "area", "off" if old else "on", "break", "on" if brk else "off",
                "reach", "off" if os.environ.get("FARMARKS_REACH") == "0" else "on",
-               "stale", "off" if os.environ.get("FARMARKS_STALE") == "0" else "on")
+               "stale", "off" if os.environ.get("FARMARKS_STALE") == "0" else "on",
+               "tiles", "off" if os.environ.get("FARMARKS_TILES") == "0" else "on")
         p.framewatch(20)
         # (a)
         a = p.send("opmarks")
@@ -130,11 +131,35 @@ def run_farmarks(case, golden, odh, Probe, ProbeError, server_log):
         # screen) is never read, stale tile or not (k2 stays 1 in every mode)
         p.command("lamp3 0")
         p.command("mid out")
+        # (f) turfs: a far turf made a wall and back: no light scan, no sight work (FARMARKS_TILES=0: as before, fails);
+        # a turf on screen in the lamp's reach made a wall: the layer reads it in that frame (break: fails)
+        f0 = p.send("opmarks")
+        for on in (1, 0):
+            p.command(f"wall far {on}")
+            _wait_log(server_log, f"FARMARKS wall far {on}")
+        p.framewatch(4)
+        f1 = p.send("opmarks")
+        fd = {k: f1[k] - f0[k] for k in ("marks", "light_scans", "sight_calcs")}
+        kw0 = p.send("lighttile", 2, 10, 11)["kind"]
+        p.command("wall near 1")
+        _wait_log(server_log, "FARMARKS wall near 1")
+        p.framewatch(2)
+        kw1 = p.send("lighttile", 2, 10, 11)["kind"]
+        p.command("wall near 0")
+        _wait_log(server_log, "FARMARKS wall near 0")
+        p.framewatch(2)
+        kw2 = p.send("lighttile", 2, 10, 11)["kind"]
+        print(f"  {case} (f) far wall: {fd}; near wall: tile 10,11 {kw0} -> {kw1} -> {kw2}")
+        if fd["light_scans"] or fd["sight_calcs"]:
+            fails.append(f"{case} (f): a far turf change made light scans {fd['light_scans']}, sight work "
+                         f"{fd['sight_calcs']} (want 0)")
+        if (kw0, kw1, kw2) != (1, 2, 1):
+            fails.append(f"{case} (f): the light did not read the near wall at once: {kw0} -> {kw1} -> {kw2}")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     finally:
         try:
-            p.send("opmarks", "area", "on", "break", "off", "reach", "on", "stale", "on")
+            p.send("opmarks", "area", "on", "break", "off", "reach", "on", "stale", "on", "tiles", "on")
             p.set_cvar("opendream.engine_lighting", "false")
         except Exception:
             pass
