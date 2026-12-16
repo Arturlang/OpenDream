@@ -413,6 +413,39 @@ def per_time(counts, times):
     return [int(c * ref / dt) for c, dt in zip(counts, dts)]
 
 
+EASE_CHANGED = 300   # a frame pair in the ease changes more pixels than this (the light turned)
+EASE_RISE = 1.25     # after its peak an ease's change per frame only falls: a later pair may be at most this x the one before
+EASE_LAST = 0.6      # the last turning pair of an ease (it slows to a stop) against the ease's peak
+EASE_TURNED = 14000  # pixels the light picture changes between the film's first and last frame (lightship, 33 degrees)
+
+
+def board_ease_faults(counts, turned=None):
+    """The film of the eye boarding a turned ship, the frames the light alone: the camera eases round over 0.3 s and the
+    light must turn with it, so the light changes in each frame of the ease, most in the middle (smoothstep), little at
+    the end. How many frames of the ease the film caught varies (it starts once the probe sees the ease), so the rule
+    looks at the shape, not at max against median. Pair 0 can hold the eye's jump and is left out. Faults: no turning
+    pair after it (the light turned all at once); a rise after the peak (a jump in the ease); the last turning pair
+    near the peak or the peak itself (the light caught up at the end)."""
+    ease = counts[1:]
+    if turned is not None and turned < EASE_TURNED:
+        return [f"the light hardly turned over the film ({turned} px between its first and last frame, want "
+                f"{EASE_TURNED} or more): it does not turn with the camera"]
+    turning = [i for i, c in enumerate(ease) if c > EASE_CHANGED]
+    if not turning:
+        return [f"the light does not turn in the ease (no pair over {EASE_CHANGED} px after the first)"]
+    faults = []
+    peak = max(range(len(ease)), key=lambda i: ease[i])
+    for i in range(peak + 1, len(ease)):
+        if ease[i] > EASE_RISE * ease[i - 1] + SEAM_SLACK:
+            faults.append(f"a jump in the ease (pair {i + 1} after the peak)")
+    last = turning[-1]
+    if len(turning) > 1 and last == peak:
+        faults.append(f"the light changes most at the end of the ease ({ease[last]})")
+    elif len(turning) > 1 and ease[last] > EASE_LAST * ease[peak]:
+        faults.append(f"the ease's last turning pair {ease[last]} is near its peak {ease[peak]}")
+    return faults
+
+
 def run_lightseam(case, golden, odh, Probe, ProbeError):
     """PERF-11 A (ships seamless), scenes/lightship, all 3 lamps on (host lamps by the hole and by the hull wall, a lamp
     on board): the ship jumps 1/8 tile at a time away from the hole (and turns 1.5 degrees at a time), eye on the host
@@ -476,12 +509,17 @@ def run_lightseam(case, golden, odh, Probe, ProbeError):
             counts = [int((np.abs(a - b).max(axis=2) > SEAM_DIFF).sum()) for a, b in zip(frames, frames[1:])]
             counts = per_time(counts, times)
             if motion == "board":
-                # After the eye's jump onto the ship the camera eases round; the light turns with it. The jump itself
-                # can fall in the first pair (the frame before it was drawn first)
-                if len(counts) > 2 and counts[0] > 4 * float(np.median(counts[1:])):
-                    counts = counts[1:]
+                # After the eye's jump onto the ship the camera eases round; the light turns with it
+                for i in range(len(frames)):
+                    Image.fromarray(frames[i].astype(np.uint8)).save(SEAM_OUT / f"film_a{angle}_e{eye}_board_{i}.png")
+                turned = int((np.abs(frames[0] - frames[-1]).max(axis=2) > SEAM_DIFF).sum())
+                line = f"{label}: {len(counts)} frame pairs, changed px (per frame time) {counts}, first to last {turned}"
+                lines.append(line)
+                print(f"  {case}: {line}")
                 if not easing:
                     fails.append(f"{case}: {label}: no camera ease seen (probe camera_easing)")
+                fails += [f"{case}: {label}: {why}: {line}" for why in board_ease_faults(counts, turned)]
+                continue
             elif len(counts) > 4:
                 # The motion starts somewhere in the first two pairs (the command is not lined up with the frames):
                 # their time does not say how far the ship went
