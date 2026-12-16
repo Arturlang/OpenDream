@@ -411,7 +411,9 @@ internal static partial class TestProbeHook {
 
                         Write(resources, root, id, new() {
                             ["threaded"] = Robust.Client.WebView.WebViewControl.BrowserThreaded,
-                            ["guards_off"] = Controls.ControlBrowser.CefGuardsOff
+                            ["guards_off"] = Controls.ControlBrowser.CefGuardsOff,
+                            ["off_thread"] = Controls.ControlBrowser.OffThreadNavigations +
+                                             Robust.Client.WebView.WebViewControl.OffThreadCallsForTests
                         });
                         break;
                     }

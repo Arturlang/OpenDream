@@ -104,6 +104,9 @@ def run_cefthread(case, golden, odh, Probe, ProbeError, server_log, scene_state)
     try:
         p.wait_ready()
         p.set_cvar("opendream.perf_display", 0)
+        # CEFTHREAD_GUARDS=off: the browser handlers' game work runs on the browser's thread (shows the case fails)
+        g = p.send("cefguards", os.environ.get("CEFTHREAD_GUARDS", "on"))
+        print(f"  {case}: browser on its own thread {g.get('threaded')}, guards off {g.get('guards_off')}")
         end = time.time() + 15
         while time.time() < end and not ticks(replies(p, store), 0):
             time.sleep(0.2)
@@ -153,6 +156,24 @@ def run_cefthread(case, golden, odh, Probe, ProbeError, server_log, scene_state)
         elif statistics.median(arrived) > 60 or max(arrived) > 250:
             fails.append(f"{case}: key latency median {statistics.median(arrived):.0f} ms, worst {max(arrived):.0f} ms, "
                          f"want 60 / 250 or less")
+
+        # 2b. A click into the page's text box (the page's mousedown; CEF asks for text input and a cursor: handler
+        # work for the game thread)
+        clicked = None
+        for _ in range(2):
+            p.send("mouseat", "pagebrowser", 50, 147, "left")
+            end = time.time() + 2
+            while time.time() < end and clicked is None:
+                for t, r in replies(p, []):
+                    if "click" in r:
+                        clicked = r
+                    store.append((t, r))
+                time.sleep(0.02)
+            if clicked:
+                break
+        print(f"  {case}: click into the page: {clicked}")
+        if clicked is None:
+            fails.append(f"{case}: a click into the page did not reach it")
 
         # 3. Topic navigations from the page, all and in order
         start = log_size(server_log)
@@ -214,6 +235,12 @@ def run_cefthread(case, golden, odh, Probe, ProbeError, server_log, scene_state)
             fails.append(f"{case}: browser processes {before} before 15 popups, {after} after (more than 2 a popup)")
         if pid and not alive(pid):
             fails.append(f"{case}: the client died")
+
+        # 7. All game work of the browser's handlers ran on the game thread
+        off = p.send("cefguards", "get").get("off_thread", 0)
+        print(f"  {case}: browser handler work off the game thread: {off}")
+        if off:
+            fails.append(f"{case}: {off} pieces of the browser handlers' game work ran off the game thread")
     except ProbeError as e:
         return fails + [f"{case}: probe: {e}"]
     return fails
