@@ -155,8 +155,7 @@ def check(case, label, res, fails, own_limit=(), stalls_too=True, plain_limit=No
             fails.append(f"{case}: {label}: {name}: a frame at {spike:.2f} x the top speed (plain walk {ref_spike:.2f}): a jump")
         if stalls_too and stalls > ref_stalls + MAX_EXTRA_STALLS:
             fails.append(f"{case}: {label}: {name}: {stalls} frames stood still while moving (plain walk {ref_stalls})")
-    # PHYS-3: a walk with no momentum (Trail) that stops at once: never drawn back, smooth as a plain walk (its rest
-    # at x 9 ends in one still frame)
+    # PHYS-3: a walk with no momentum (Trail) that stops at once: never drawn back, smooth as a plain walk
     if 15 not in res:
         fails.append(f"{case}: {label}: trail walk not seen")
     elif not plain_limit:
@@ -165,7 +164,9 @@ def check(case, label, res, fails, own_limit=(), stalls_too=True, plain_limit=No
             fails.append(f"{case}: {label}: trail walk: steps back {back:.2f} px at a stop")
         if spike > max(MAX_SPIKE, ref_spike * 1.2):
             fails.append(f"{case}: {label}: trail walk: a frame at {spike:.2f} x the top speed (plain walk {ref_spike:.2f})")
-        if stalls_too and stalls > ref_stalls + MAX_EXTRA_STALLS + 1:
+        # Its rest at x 9 (one a cycle) is not a stall
+        stalls = len([x for x in WHERE.get(15, {}).get("stalls", []) if abs(x - 9) > 0.05])
+        if stalls_too and stalls > ref_stalls + MAX_EXTRA_STALLS:
             fails.append(f"{case}: {label}: trail walk: {stalls} frames stood still while moving (plain walk {ref_stalls})")
 
 
