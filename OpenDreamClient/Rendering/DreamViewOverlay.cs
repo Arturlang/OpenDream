@@ -2462,6 +2462,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // It's set to 0 again before every unique call to ProcessIconComponents
         int tValue;
         var eyeZ = _levelSystem.GetZ(gridUid);
+        var bakeProbe = TurfBakeActive && mapControlId == null;
+        if (bakeProbe)
+            TurfBakeFrameStart();
 
         // Visible turf sprites
         foreach (var tile in tiles) {
@@ -2480,12 +2483,19 @@ internal sealed partial class DreamViewOverlay : Overlay {
             tValue = 0;
             //pass the turf coords for client.images lookup
             Vector3 turfCoords = new Vector3(tileRef.X, tileRef.Y, eyeZ);
+            var turfKey = (gridUid, tilePos, eyeZ);
+            if (bakeProbe && TurfBakeSkip == 1 && flick == null && TurfBakeSkips(turfKey, (uint)tileRef.Tile.TypeId, turfCoords)) {
+                var skippedAt = _spriteContainer.Count;
+                AddAreaSprites(tilePos, eyeZ, ToView(worldPos.Position) - Vector2.One, seeVis);
+                TagGrid(skippedAt, gridUid, null, _viewGridRank);
+                continue;
+            }
+
             var turfIcon = TurfIconToDraw(tilePos, eyeZ, (uint)tileRef.Tile.TypeId);
             _turfSortId = TurfSortId(tileRef.X, tileRef.Y, turfIcon.Appearance?.Layer ?? 0);
             var first = _spriteContainer.Count;
             var turfPosition = ToView(worldPos.Position) - Vector2.One;
             // PERF-16 part 5: the turf's sprites of the last frame while its icon tree is the same
-            var turfKey = (gridUid, tilePos, eyeZ);
             var firstSortIndex = _sortIndex;
             var turfCacheable = false;
             if (flick != null || !TryKeptTurf(turfIcon, turfKey, turfCoords, turfPosition, seeVis, out turfCacheable)) {
@@ -2497,9 +2507,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 VerifyKeptTurf(turfIcon, first, turfPosition, turfCoords, seeVis);
             }
 
+            if (bakeProbe)
+                NoteTurfBake(turfKey, (uint)tileRef.Tile.TypeId, turfIcon, first, turfPosition, turfCoords, flick != null);
             AddAreaSprites(tilePos, eyeZ, ToView(worldPos.Position) - Vector2.One, seeVis);
             TagGrid(first, gridUid, null, _viewGridRank);
         }
+
+        if (bakeProbe)
+            TurfBakeFrameEnd();
 
         // Turfs of the other grids on the map, each in its own frame
         foreach (var other in _otherGrids)
