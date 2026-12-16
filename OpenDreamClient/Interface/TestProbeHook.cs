@@ -390,6 +390,22 @@ internal static partial class TestProbeHook {
                         Write(resources, root, id, new() { ["done"] = "mouse" });
                         break;
                     }
+                    case "busy": {
+                        // busy MS: the game thread works MS ms without a break (a long frame)
+                        var busyMs = double.Parse(parts[2], CultureInfo.InvariantCulture);
+                        var busyClock = System.Diagnostics.Stopwatch.StartNew();
+                        var busySink = 0L;
+                        while (busyClock.Elapsed.TotalMilliseconds < busyMs)
+                            busySink++;
+                        Write(resources, root, id, new() { ["loops"] = busySink });
+                        break;
+                    }
+                    case "quit": {
+                        // quit: the client shuts down as by its window's close (browsers closed, CEF shut down)
+                        Write(resources, root, id, new() { ["done"] = "quit" });
+                        IoCManager.Resolve<IGameController>().Shutdown("test probe quit");
+                        break;
+                    }
                     case "repaint": {
                         // repaint POPUP: asks the popup's browser for a new frame of the page as it is now
                         if (interfaceManager is not DreamInterfaceManager repaintManager ||
