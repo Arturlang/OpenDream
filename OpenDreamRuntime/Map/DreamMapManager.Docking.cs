@@ -558,7 +558,9 @@ public sealed partial class DreamMapManager {
         }
 
         if (ship.Sparse) {
-            // The window: the ship's box and a margin. Covered host cells (at their own places) stay in it.
+            // The window: the ship's box and a margin. Covered host cells (at their own places) stay in it. Tile
+            // bounds first: the margin's filler gets no grid tile.
+            ship.TileBounds = b;
             SetShipWindow(ship, Grow(b, ShipLevelMargin));
             if (filler)
                 FillShipWindow(ship);
