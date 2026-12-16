@@ -1,0 +1,96 @@
+"""Client case pvschurn (scenes/pvschurn, PERF-19): the server's PVS at the view edge and on a big enter.
+(a) The player paces 4 tiles to and fro on a level with an obj on every turf: after the first pass no entity leaves
+    or comes back (server net.pvs_leave_margin keeps edge chunks; PVS chunks are 16 tiles, the start is placed so a
+    chunk centre crosses the full-send distance while pacing: with the margin 0 3840 entities leave and come back).
+(b) The player goes to level 2 (three objs a turf): the enter is spread over states (client net.pvs_budget /
+    net.pvs_enter_budget), no state over MAX_ENTER entities, all in within MAX_FILL s.
+Switches: PVSCHURN_MARGIN=N (server margin for (a)), PVSCHURN_BUDGET=NEW,ENTER (client budgets for (b)): the old
+values (0; 4096,8192) fail."""
+import os
+import time
+
+MAX_ENTER = 1100
+MAX_FILL = 2.0
+F = ("tick t entities created entered updated detached deleted bytes tile_chunks tiles_changed apply_ms create_ms "
+     "depart_ms sort_ms handle_ms init_ms broadphase_ms delete_ms gc_ms").split()
+
+
+def totals(p):
+    return p.send("states")["totals"]
+
+
+def settle(p, quiet=1.0, limit=20.0):
+    """Waits until no entity was created or entered for `quiet` s"""
+    end = time.time() + limit
+    last, since = None, time.time()
+    while time.time() < end:
+        t = totals(p)
+        key = (t["created"], t["entered"])
+        if key != last:
+            last, since = key, time.time()
+        elif time.time() - since >= quiet:
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def churn(p, secs):
+    p.command("pace 4")
+    time.sleep(2.0)  # the first pass brings the far edge in
+    a = totals(p)
+    time.sleep(secs)
+    b = totals(p)
+    p.command("halt")
+    return {k: b[k] - a[k] for k in ("created", "entered", "detached", "tile_chunks", "bytes")}
+
+
+def run_pvschurn(case, golden, odh, Probe, ProbeError, server_log):
+    p = Probe("odprobe")
+    # Server cvars are set at start only (a Tools server takes no console commands from the client)
+    margin = os.environ.get("PVSCHURN_MARGIN")
+    extra = ["--server-cvar", f"net.pvs_leave_margin={margin}"] if margin is not None else []
+    odh("scene", case, 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar, *extra)
+    fails = []
+    try:
+        p.wait_ready()
+        p.send("states", "on")
+        if not settle(p):
+            return [f"{case}: the scene's load did not settle in 20 s"]
+        got = churn(p, 4.0)
+        print(f"  {case}: (a) pacing 4 s: {got}")
+        moved = got["entered"] + got["detached"] + got["created"]
+        if moved:
+            fails.append(f"{case}: (a) {got['entered']} entities came back, {got['detached']} left and "
+                         f"{got['created']} were made while pacing 4 tiles (want 0: edge chunks kept)")
+        if got["bytes"] < 1000:
+            fails.append(f"{case}: (a) only {got['bytes']} bytes of states while pacing: the player did not move")
+
+        budget = os.environ.get("PVSCHURN_BUDGET")
+        if budget:
+            new, enter = budget.split(",")
+            p.set_cvar("net.pvs_budget", new)
+            p.set_cvar("net.pvs_enter_budget", enter)
+            time.sleep(0.3)
+        settle(p, 0.5, 5)
+        n0 = p.send("states")["count"]
+        p.command("zgo 2")
+        settle(p, 1.0, 10)
+        recs = [dict(zip(F, r)) for r in p.send("states", "get", n0)["states"]]
+    except ProbeError as e:
+        return fails + [f"{case}: probe: {e}"]
+    big = [r for r in recs if r["created"] + r["entered"] > 0]
+    if not big:
+        return fails + [f"{case}: (b) no entity came in after the level change"]
+    most = max(r["created"] + r["entered"] for r in big)
+    longest = max(r["apply_ms"] for r in recs)
+    fill = big[-1]["t"] - big[0]["t"]
+    total = sum(r["created"] + r["entered"] for r in big)
+    print(f"  {case}: (b) level change: {total} entities in {len(big)} states over {fill:.2f} s; most in one state "
+          f"{most}; longest apply {longest:.1f} ms; per state (in, ms): "
+          f"{[(r['created'] + r['entered'], r['apply_ms']) for r in big][:12]}")
+    if most > MAX_ENTER:
+        fails.append(f"{case}: (b) {most} entities came in one state (want at most {MAX_ENTER}: the enter spread "
+                     f"over ticks)")
+    if fill > MAX_FILL:
+        fails.append(f"{case}: (b) the level took {fill:.2f} s to fill (want at most {MAX_FILL})")
+    return fails
