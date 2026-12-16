@@ -925,6 +925,33 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "opmarks": {
+                        // opmarks [area on|off] [break on|off]: opaque movables' moves read by area (OpacityMarks, PERF-19)
+                        for (var i = 2; i + 1 < parts.Length; i += 2) {
+                            if (parts[i] == "area")
+                                OpacityMarks.AreaOff = parts[i + 1] == "off";
+                            else if (parts[i] == "break")
+                                OpacityMarks.Break = parts[i + 1] == "on";
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["area_off"] = OpacityMarks.AreaOff, ["break"] = OpacityMarks.Break,
+                            ["marks"] = OpacityMarks.Added, ["light_scans"] = DreamViewOverlay.LightScans,
+                            ["light_builds"] = DreamViewOverlay.EngineLightBuilds,
+                            ["sight_calcs"] = DreamViewOverlay.TileVisCalcs,
+                            ["recent"] = OpacityMarks.Recent(400).ConvertAll(t => t.X + "," + t.Y)
+                        });
+                        break;
+                    }
+                    case "lighttile": {
+                        // lighttile Z X Y: the tile kind a level's light layer read (DreamViewOverlay.LightTileKind)
+                        var kind = -1;
+                        if (parts.Length > 4 && IoCManager.Resolve<IOverlayManager>().TryGetOverlay<DreamViewOverlay>(out var lightView))
+                            kind = lightView.LightTileKind(int.Parse(parts[2], CultureInfo.InvariantCulture),
+                                int.Parse(parts[3], CultureInfo.InvariantCulture), int.Parse(parts[4], CultureInfo.InvariantCulture));
+                        Write(resources, root, id, new() { ["kind"] = kind });
+                        break;
+                    }
                     case "stenciltest": {
                         // stenciltest run|get: a stencil user after render target passes (DreamViewOverlay.StencilProbe)
                         if (parts.Length > 2 && parts[2] == "run") {

@@ -183,6 +183,13 @@ internal partial class DreamViewOverlay {
         // Another grid came or went: the places with no tile of the eye's grid change. Other grids move.
         if (fillEmpty != _tileInfoFilled || fillEmpty)
             _tileInfoDirty = true;
+        // Opaque movables that came or went in the tiles taken (PERF-19: not those far away)
+        var sightMin = eyeTile.GridIndices - _tileInfoEyeIndex - Vector2i.One;
+        var sightBox = new Box2i(sightMin, sightMin + new Vector2i(width + 1, height + 1));
+        var marked = IsLevelGrid(gridUid) ? OpacityMarks.AnyIn(_sightMarkSeen, sightBox) : OpacityMarks.Any(_sightMarkSeen);
+        _sightMarkSeen = OpacityMarks.End;
+        if (marked)
+            _tileInfoDirty = true;
         var raysNow = SightRaysOn;
         if (raysNow != _tileInfoRays) {
             _tileInfoRays = raysNow;
@@ -198,6 +205,7 @@ internal partial class DreamViewOverlay {
             return _tileInfo;
         }
 
+        TileVisCalcs++;
         var oldTileInfo = _tileInfo;
         var newTileInfo = TakeTileArray(width, height);
         var populatedTiles = GatherTiles(newTileInfo, gridUid, grid, eyeTile, seeVis, fillEmpty, true);
@@ -235,6 +243,14 @@ internal partial class DreamViewOverlay {
     }
 
     private (EntityUid, Vector2i, int) _tileInfoKey;
+    private long _sightMarkSeen;
+
+    /// <summary>Sight tiles worked out since start (test probe)</summary>
+    public static long TileVisCalcs;
+
+    /// <summary>A level's own grid (not a ship on another level's map): its tile indices are the level's x/y</summary>
+    private bool IsLevelGrid(EntityUid gridUid) =>
+        _levelSystem.TryGetGrid(_levelSystem.GetZ(gridUid), out var level) && level == gridUid && !_levelSystem.IsHosted(gridUid);
 
     /// <summary>Test probe "tilevis key|seevis|state off": the key, its see_invisible part, or the mark of each sprite
     /// state is not looked at (to show the tests find a stale tile)</summary>

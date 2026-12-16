@@ -100,6 +100,9 @@ internal sealed partial class DreamViewOverlay {
         public TgLightField.TileAt? TilesAt, OwnAt;
         /// <summary>Raised when Tiles / OwnTiles may have changed: kept seen turfs are checked again</summary>
         public int TilesVersion, OwnVersion;
+        /// <summary>The opacity marks read up to (OpacityMarks), and whether the grid is a level's own</summary>
+        public long MarkSeen;
+        public bool LevelGrid;
         /// <summary>The turfs seen from a tile (another grid's sources, between this grid's tiles, light from there)</summary>
         public readonly Dictionary<(Vector2i Tile, int N, bool Own), SeenTurfs> Seen = new();
     }
@@ -537,7 +540,12 @@ internal sealed partial class DreamViewOverlay {
         var others = mapId == _currentLightEyeMap;
         var splitAlloc = InnerStart();
         var splitTicks = InnerTicks();
-        var fullScan = tileBox != layer.TileBox || layer.ScanEpoch != _lightOpacityEpoch || layer.Tiles.Length < w * h;
+        // Opaque movables that came or went: only those in the tiles read, in x/y on any level (PERF-19)
+        layer.LevelGrid = IsLevelGrid(gridUid);
+        var marked = MarksPending(layer, tileBox);
+        layer.MarkSeen = OpacityMarks.End;
+        var fullScan = tileBox != layer.TileBox || layer.ScanEpoch != _lightOpacityEpoch || layer.Tiles.Length < w * h ||
+                       marked;
         var partScan = !fullScan && others && RelativeFramesChanged(layer, gridUid, toView, rank, tileBox);
         var tilesChanged = false;
         if (fullScan || partScan) {
@@ -1169,6 +1177,30 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>Counts opacity changes the client saw (a turf, an opaque movable's move or look)</summary>
     private static int _lightOpacityEpoch;
 
+    /// <summary>Test probe "lighttile Z X Y": the tile kind a level's light layer read (0 none, 1 clear, 2 opaque); -1
+    /// no such layer or tile</summary>
+    public int LightTileKind(int z, int x, int y) {
+        foreach (var layer in _lightLayers.Values) {
+            if (!layer.LevelGrid || layer.Z != z || !layer.Ready)
+                continue;
+            var box = layer.TileBox;
+            var h = box.Height + 1;
+            if (x < box.Left || x > box.Right || y < box.Bottom || y > box.Top)
+                continue;
+            return layer.Tiles[(x - box.Left) * h + (y - box.Bottom)];
+        }
+
+        return -1;
+    }
+
+    /// <summary>A mark the layer has not read in its tiles (with a tile of margin), or any for a grid not a level's</summary>
+    private static bool MarksPending(LightLayer layer, Box2i tileBox) {
+        if (!layer.LevelGrid)
+            return OpacityMarks.Any(layer.MarkSeen);
+        var box = new Box2i(tileBox.Left - 1, tileBox.Bottom - 1, tileBox.Right + 1, tileBox.Top + 1);
+        return OpacityMarks.AnyIn(layer.MarkSeen, box);
+    }
+
     /// <summary>Opacity may have changed somewhere: light tiles are scanned again (DMISpriteSystem events)</summary>
     public static void DirtyLightOpacity() => _lightOpacityEpoch++;
 
@@ -1246,6 +1278,7 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>A grid's layer whose own tiles were scanned since the last opacity change</summary>
     private LightLayer? ScannedLayer(EntityUid uid) =>
         _lightLayers.TryGetValue(uid, out var layer) && layer.ScanEpoch == _lightOpacityEpoch &&
+        !MarksPending(layer, layer.TileBox) &&
         layer.OwnTiles.Length >= (layer.TileBox.Width + 1) * (layer.TileBox.Height + 1) ? layer : null;
 
     /// <summary>A grid's own tile kind: from its layer's scan when the tile is in it (the same answer, no lookups)</summary>
