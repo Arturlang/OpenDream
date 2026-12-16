@@ -43,7 +43,7 @@ public sealed partial class DreamMapManager {
         docked = null;
         var cell = host.Cells[x - 1, y - 1];
         foreach (var grid in _grids) {
-            if (grid.Mode == GridMode.Docked && grid.HostZ == host.Z && InBounds(grid.Bounds, new Vector2i(x, y)) && !IsSpace(cell.Turf)) {
+            if (grid.Mode == GridMode.Docked && grid.HostZ == host.Z && IsMember(grid, new Vector2i(x, y)) && IsHullTurf(cell.Turf)) {
                 docked = grid;
                 what = cell.Turf;
                 return true;
@@ -87,29 +87,52 @@ public sealed partial class DreamMapManager {
     private bool IsSpace(DreamObjectTurf turf) => turf.ObjectDefinition.TreeEntry == _objectTree.GetTreeEntry(_defaultTurf.Type);
 
     /// <summary>
-    /// On a ship's level a turf of world.turf's type (a hole, a destroyed floor) is plain space, not part of the ship:
+    /// A ship tile (SS14: a tile of the grid). od_ship_block 1 is, 0 is not (a game's space, lava, open space); null:
+    /// all but world.turf's type.
+    /// </summary>
+    public bool IsHullTurf(DreamObjectTurf turf) => turf.ShipBlock switch {
+        1 => true,
+        0 => false,
+        _ => !IsSpace(turf)
+    };
+
+    /// <summary>Changes of any turf's type or od_ship_block and of cell places: kept ship bodies are built again</summary>
+    public static int TurfStamp;
+
+    /// <summary>
+    /// On a ship's level a turf that is not hull (a hole, a destroyed floor) is plain space, not part of the ship:
     /// it gets no grid tile, so the host level shows through it, as it is also not solid and has no mass.
     /// </summary>
-    private bool SeenThrough(Level level, DreamObjectTurf turf) => level.TileBounds != null && IsSpace(turf);
+    private bool SeenThrough(Level level, DreamObjectTurf turf) => level.TileBounds != null && !IsHullTurf(turf);
 
-    /// <summary>The body's tiles: the ship's turfs in its bounds that are not world.turf's type</summary>
+    /// <summary>The body's tiles: the hull turfs in its bounds. Kept while no turf changed.</summary>
     private void RefreshBody(DreamObjectGrid grid) {
         var body = grid.Body;
+        var z = grid.TurfZ;
+        if (!LegacyShipBody && grid.BodyStamp == TurfStamp && grid.BodyZ == z && grid.BodyBounds == grid.Bounds && body.Pivot == grid.Pivot)
+            return;
+
         body.Pivot = grid.Pivot;
         _tileScratch.Clear();
-        var z = grid.TurfZ;
         if (z != 0 && _levels.TryGetValue(z - 1, out var level)) {
             var b = grid.Bounds;
             for (var y = b.Bottom; y <= b.Top; y++) {
                 for (var x = b.Left; x <= b.Right; x++) {
-                    if (!IsSpace(level.Cells[x - 1, y - 1].Turf))
-                        _tileScratch.Add(new Vector2i(x, y));
+                    var pos = new Vector2i(x, y);
+                    if (IsHullTurf(level.Cells[x - 1, y - 1].Turf) && (z == grid.ShipZ || IsMember(grid, pos)))
+                        _tileScratch.Add(pos);
                 }
             }
         }
 
         body.SetTiles(_tileScratch);
+        grid.BodyStamp = TurfStamp;
+        grid.BodyZ = z;
+        grid.BodyBounds = grid.Bounds;
     }
+
+    /// <summary>Env OPENDREAM_SHIP_BODY_EACH_TICK=1: the body is built each tick, as before it was kept (to compare)</summary>
+    private static readonly bool LegacyShipBody = Environment.GetEnvironmentVariable("OPENDREAM_SHIP_BODY_EACH_TICK") == "1";
 
     public float ShipMass(DreamObjectGrid grid) {
         RefreshBody(grid);

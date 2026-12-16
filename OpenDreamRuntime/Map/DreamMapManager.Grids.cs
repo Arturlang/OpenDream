@@ -70,18 +70,40 @@ public sealed partial class DreamMapManager {
     /// Makes a ship of the turfs from start to end, docked where they are: nothing moves until undock(). It has no
     /// level of its own until then.
     /// </summary>
-    public void MakeGridFromBlock(DreamObjectGrid grid, DreamObjectTurf start, DreamObjectTurf end) {
+    public void MakeGridFromBlock(DreamObjectGrid grid, DreamObjectTurf start, DreamObjectTurf end, List<DreamObjectTurf>? members = null) {
         if (start.Z != end.Z)
             throw new DMException("/datum/od_grid: the corners are on different levels");
         if (!_levels.TryGetValue(start.Z - 1, out var host) || host.HostZ != 0)
             throw new DMException("/datum/od_grid: the turfs must be on a level on its own map, not on a ship");
 
         var bounds = new Box2i(Math.Min(start.X, end.X), Math.Min(start.Y, end.Y), Math.Max(start.X, end.X), Math.Max(start.Y, end.Y));
-        foreach (var other in _grids) {
-            if (other.Mode == DreamObjectGrid.GridMode.Docked && other.HostZ == host.Z && other.Bounds.Intersects(bounds))
-                throw new DMException("/datum/od_grid: the turfs are part of another docked ship");
+        HashSet<Vector2i>? set = null;
+        if (members != null) {
+            set = new HashSet<Vector2i>(members.Count);
+            foreach (var turf in members) {
+                var pos = new Vector2i(turf.X, turf.Y);
+                if (turf.Z != host.Z || !InBounds(bounds, pos))
+                    throw new DMException($"/datum/od_grid: turf {turf.X},{turf.Y},{turf.Z} of the list is not in the block");
+                set.Add(pos);
+            }
+
+            if (set.Count == 0)
+                throw new DMException("/datum/od_grid: the list of turfs is empty");
+            bounds = BoxOfTiles(set);
         }
 
+        foreach (var other in _grids) {
+            if (other.Mode != DreamObjectGrid.GridMode.Docked || other.HostZ != host.Z || !other.Bounds.Intersects(bounds))
+                continue;
+            if (set == null || other.Members == null)
+                throw new DMException("/datum/od_grid: the turfs are part of another docked ship");
+            foreach (var pos in set) {
+                if (other.Members.Contains(pos))
+                    throw new DMException("/datum/od_grid: the turfs are part of another docked ship");
+            }
+        }
+
+        grid.Members = set;
         grid.Mode = DreamObjectGrid.GridMode.Docked;
         grid.ShipZ = 0;
         grid.HostZ = host.Z;
@@ -95,6 +117,35 @@ public sealed partial class DreamMapManager {
     }
 
     private static Vector2 BoundsCentre(Box2i b) => new((b.Left + b.Right) / 2f, (b.Bottom + b.Top) / 2f);
+
+    private static Box2i BoxOfTiles(IEnumerable<Vector2i> tiles) {
+        Box2i? box = null;
+        foreach (var t in tiles)
+            box = box is { } b ? b.Union(new Box2i(t, t)) : new Box2i(t, t);
+        return box ?? default;
+    }
+
+    /// <summary>A place of the ship's frame (docked: the host's) that is the ship's</summary>
+    private static bool IsMember(DreamObjectGrid grid, Vector2i pos) =>
+        InBounds(grid.Bounds, pos) && (grid.Members == null || grid.Members.Contains(pos));
+
+    /// <summary>turfs: the ship's turfs where they are now</summary>
+    public DreamList GridTurfs(DreamObjectGrid grid) {
+        var z = grid.TurfZ;
+        if (grid.Members == null || z == 0)
+            return z == 0 ? _objectTree.CreateList() : CreateTurfsBlock(grid.Bounds.Left, grid.Bounds.Bottom, z, grid.Bounds.Right, grid.Bounds.Top, z);
+
+        var list = _objectTree.CreateList();
+        var b = grid.Bounds;
+        for (var y = b.Bottom; y <= b.Top; y++) {
+            for (var x = b.Left; x <= b.Right; x++) {
+                if (grid.Members.Contains(new Vector2i(x, y)) && TryGetTurfAt(new Vector2i(x, y), z, out var turf))
+                    list.AddValue(new DreamValue(turf));
+            }
+        }
+
+        return list;
+    }
 
     /// <summary>Makes a ship of an existing level: its tile bounds (all of it when not set) fly over hostZ</summary>
     public void MakeGridFromLevel(DreamObjectGrid grid, int z, int hostZ) {
@@ -271,7 +322,7 @@ public sealed partial class DreamMapManager {
     /// counts (one off the ship too: where a thing that leaves the ship is).</summary>
     public DreamObjectTurf? GetHostTurf(DreamObjectGrid grid, DreamObjectTurf shipTurf) {
         if (grid.Mode == DreamObjectGrid.GridMode.Docked) // The ship's turfs are host turfs
-            return shipTurf.Z == grid.HostZ && InBounds(grid.Bounds, new Vector2i(shipTurf.X, shipTurf.Y)) ? shipTurf : null;
+            return shipTurf.Z == grid.HostZ && IsMember(grid, new Vector2i(shipTurf.X, shipTurf.Y)) ? shipTurf : null;
         if (grid.Mode == DreamObjectGrid.GridMode.None || shipTurf.Z != grid.ShipZ)
             return null;
 
@@ -285,7 +336,7 @@ public sealed partial class DreamMapManager {
     /// <summary>The ship turf whose tile holds the centre of a host turf now, or null</summary>
     public DreamObjectTurf? GetShipTurf(DreamObjectGrid grid, DreamObjectTurf hostTurf) {
         if (grid.Mode == DreamObjectGrid.GridMode.Docked)
-            return hostTurf.Z == grid.HostZ && InBounds(grid.Bounds, new Vector2i(hostTurf.X, hostTurf.Y)) ? hostTurf : null;
+            return hostTurf.Z == grid.HostZ && IsMember(grid, new Vector2i(hostTurf.X, hostTurf.Y)) ? hostTurf : null;
         if (grid.Mode == DreamObjectGrid.GridMode.None || hostTurf.Z != grid.HostZ)
             return null;
 
@@ -294,10 +345,11 @@ public sealed partial class DreamMapManager {
         var sx = grid.Pivot.X + dx * cos + dy * sin;
         var sy = grid.Pivot.Y - dx * sin + dy * cos;
         var pos = new Vector2i(RoundTile(sx), RoundTile(sy));
-        if (!InBounds(grid.Bounds, pos))
+        if (!InBounds(grid.Bounds, pos) || !TryGetTurfAt(pos, grid.ShipZ, out var turf))
             return null;
 
-        return TryGetTurfAt(pos, grid.ShipZ, out var turf) ? turf : null;
+        // A gap of a ship with gaps is not its turf; a hole of the ship is
+        return IsMember(grid, pos) || IsHullTurf(turf) ? turf : null;
     }
 
     /// <summary>Nearest whole tile. A point on a tile's edge (x.5) goes up; the small slack keeps 2.4999999 from a
@@ -338,6 +390,8 @@ public sealed partial class DreamMapManager {
         grid.State = default;
         grid.Input = default;
         grid.Stash = null;
+        grid.Members = null;
+        grid.BodyStamp = -1;
         grid.DockedTo = null;
         _grids.Remove(grid);
         if (!deleting) // A datum in deletion is past its references

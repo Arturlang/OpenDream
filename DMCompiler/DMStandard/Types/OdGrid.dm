@@ -6,6 +6,13 @@
 //
 // new /datum/od_grid(turf/corner1, turf/corner2): the block of turfs is a ship, docked where it is. Nothing moves
 // until undock(). (A /tg/ shuttle at the station.)
+// new /datum/od_grid(turf/corner1, turf/corner2, list/turfs): only these turfs of the block are the ship (any shape,
+// with gaps, as SS14 grids). The other turfs of the block stay on the host at undock() and dock(). A hull tile built
+// on the ship's level in flight joins the ship at the next dock.
+//
+// Hull tiles: a ship turf is a tile when its od_ship_block is 1, or when that is null and it is not world.turf's
+// type. Other ship turfs (a hole, a destroyed floor, a game's space type) are plain space: no collision, no mass, drawn
+// see-through, and a thing that goes there goes to the turf at that place in the world.
 // new /datum/od_grid(z, host_z): an existing level flies over host_z (all its turfs, or the bounds the test proc
 // __od_level_bounds set).
 //

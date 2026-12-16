@@ -32,7 +32,7 @@ public sealed partial class DreamMapManager {
     /// <summary>The ship turf at pos is part of the hull</summary>
     private bool IsHull(DreamObjectGrid grid, Vector2i pos, out DreamObjectTurf? turf) {
         turf = null;
-        return InBounds(grid.Bounds, pos) && TryGetTurfAt(pos, grid.ShipZ, out turf) && !IsSpace(turf);
+        return InBounds(grid.Bounds, pos) && TryGetTurfAt(pos, grid.ShipZ, out turf) && IsHullTurf(turf);
     }
 
     /// <summary>A point of the ship's frame (its tiles) on the host</summary>

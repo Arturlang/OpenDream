@@ -19,6 +19,12 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
     /// <summary>The ship's turfs (inclusive) in its own frame. Docked, the frame is the host's: these are host
     /// places.</summary>
     public Box2i Bounds;
+    /// <summary>The places in <see cref="Bounds"/> (same frame) that are the ship's; null: all of them. The others
+    /// stay on the host at undock and dock.</summary>
+    public HashSet<Vector2i>? Members;
+    /// <summary>What <see cref="Body"/>'s tiles were built from (DreamMapManager.TurfStamp, level, bounds)</summary>
+    public int BodyStamp = -1, BodyZ;
+    public Box2i BodyBounds;
     /// <summary>The point of the ship that <see cref="State"/> places and turns about: the centre of its turfs</summary>
     public Vector2 Pivot;
     public GridFlightState State;
@@ -109,7 +115,16 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
         if (first.TryGetValueAsDreamObject<DreamObjectTurf>(out var start)) {
             if (!second.TryGetValueAsDreamObject<DreamObjectTurf>(out var end))
                 end = start;
-            Maps.MakeGridFromBlock(this, start, end);
+            List<DreamObjectTurf>? members = null;
+            if (args.Count > 2 && args.GetArgument(2).TryGetValueAsDreamList(out var list)) {
+                members = new List<DreamObjectTurf>();
+                foreach (var value in list.EnumerateValues()) {
+                    if (value.TryGetValueAsDreamObject<DreamObjectTurf>(out var turf))
+                        members.Add(turf);
+                }
+            }
+
+            Maps.MakeGridFromBlock(this, start, end, members);
         } else if (first.TryGetValueAsInteger(out var z)) {
             second.TryGetValueAsInteger(out var hostZ);
             Maps.MakeGridFromLevel(this, z, hostZ);
@@ -160,9 +175,7 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
                 value = new(DockBlockers);
                 return true;
             case "turfs":
-                value = TurfZ == 0
-                    ? new(ObjectTree.CreateList())
-                    : new(DreamMapManager.CreateTurfsBlock(Bounds.Left, Bounds.Bottom, TurfZ, Bounds.Right, Bounds.Top, TurfZ));
+                value = new(Maps.GridTurfs(this));
                 return true;
             case "thrust": value = new(Tuning.Thrust); return true;
             case "turn_thrust": value = new(Tuning.TurnThrust); return true;

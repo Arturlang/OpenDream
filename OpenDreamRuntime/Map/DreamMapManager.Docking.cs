@@ -30,6 +30,7 @@ public sealed partial class DreamMapManager {
     /// </summary>
     private void PutCells(List<CellMove> moves) {
         var t = GridProbe.Start();
+        TurfStamp++;
         _movedTurfs.Clear();
         foreach (var move in moves)
             _movedTurfs.Add(move.Cell.Turf);
@@ -236,6 +237,8 @@ public sealed partial class DreamMapManager {
         List<DreamObjectAtom>? blockers = null;
         for (var y = b.Bottom; y <= b.Top; y++) {
             for (var x = b.Left; x <= b.Right; x++) {
+                if (!WillDock(grid, new Vector2i(x, y)))
+                    continue;
                 var h = ToHost(new Vector2i(x, y), pose.Quarter, pose.Origin);
                 if (!TryGetTurfAt(h, grid.HostZ, out var hostTurf))
                     return new(false, "off host", null, pose.Quarter, pose.Origin);
@@ -258,11 +261,28 @@ public sealed partial class DreamMapManager {
         var c2 = ToHost(new Vector2i(b.Right, b.Top), quarter, origin);
         var footprint = new Box2i(Vector2i.ComponentMin(c1, c2), Vector2i.ComponentMax(c1, c2));
         foreach (var other in _grids) {
-            if (other != grid && other.Mode == GridMode.Docked && other.HostZ == grid.HostZ && other.Bounds.Intersects(footprint))
+            if (other == grid || other.Mode != GridMode.Docked || other.HostZ != grid.HostZ || !other.Bounds.Intersects(footprint))
+                continue;
+            if (grid.Members == null && other.Members == null)
                 return true;
+
+            // Ships with gaps may sit in each other's box
+            for (var y = b.Bottom; y <= b.Top; y++) {
+                for (var x = b.Left; x <= b.Right; x++) {
+                    if (WillDock(grid, new Vector2i(x, y)) && IsMember(other, ToHost(new Vector2i(x, y), quarter, origin)))
+                        return true;
+                }
+            }
         }
 
         return false;
+    }
+
+    /// <summary>A ship place that a dock puts on the host: a member, or a hull tile built in flight (it joins)</summary>
+    private bool WillDock(DreamObjectGrid grid, Vector2i pos) {
+        if (IsMember(grid, pos))
+            return true;
+        return grid.Mode != GridMode.Docked && grid.ShipZ != 0 && TryGetTurfAt(pos, grid.ShipZ, out var turf) && IsHullTurf(turf);
     }
 
     private static double AngleDiff(double a, double b) {
@@ -411,11 +431,15 @@ public sealed partial class DreamMapManager {
         var b = grid.Bounds;
         var count = (b.Right - b.Left + 1) * (b.Top - b.Bottom + 1);
         var stash = new List<(Vector2i Host, Vector2i Slot)>(count);
+        HashSet<Vector2i>? members = grid.Members != null ? new HashSet<Vector2i>(grid.Members.Count) : null;
         Box2i footprint = default;
         for (var y = b.Bottom; y <= b.Top; y++) {
             for (var x = b.Left; x <= b.Right; x++) {
                 var slot = new Vector2i(x, y);
+                if (members != null && !WillDock(grid, slot))
+                    continue;
                 var h = ToHost(slot, quarter, origin);
+                members?.Add(h);
                 if (h.X < 1 || h.Y < 1 || h.X > Size.X || h.Y > Size.Y)
                     return false;
                 footprint = stash.Count == 0 ? new Box2i(h, h) : footprint.Union(new Box2i(h, h));
@@ -454,6 +478,7 @@ public sealed partial class DreamMapManager {
         grid.Riders.Clear();
         grid.Stash = stash;
         grid.DockedTo = port;
+        grid.Members = members;
         grid.Bounds = footprint;
         grid.Pivot = BoundsCentre(footprint);
         grid.State = new GridFlightState { Position = grid.Pivot };
@@ -463,7 +488,7 @@ public sealed partial class DreamMapManager {
         if (quarter != 0) {
             t = GridProbe.Start();
             if (grid.TurnAtomsOnDock)
-                TurnAtoms(host, footprint, quarter);
+                TurnAtoms(host, footprint, quarter, members);
             GridProbe.Add("dock.turn_atoms", t);
             if (!grid.Deleting)
                 grid.SpawnProc("on_rotate", null, new DreamValue(quarter)).Dispose();
@@ -502,8 +527,10 @@ public sealed partial class DreamMapManager {
         if (stash == null) {
             stash = new List<(Vector2i, Vector2i)>((b.Right - b.Left + 1) * (b.Top - b.Bottom + 1));
             for (var y = b.Bottom; y <= b.Top; y++) {
-                for (var x = b.Left; x <= b.Right; x++)
-                    stash.Add((new Vector2i(x, y), new Vector2i(x, y)));
+                for (var x = b.Left; x <= b.Right; x++) {
+                    if (IsMember(grid, new Vector2i(x, y)))
+                        stash.Add((new Vector2i(x, y), new Vector2i(x, y)));
+                }
             }
         }
 
@@ -572,11 +599,13 @@ public sealed partial class DreamMapManager {
     /// looks the same drawn upright: dir, pixel_x/y and pixel_w/z of turfs and movables on them; step_x/y and the
     /// bound box of movables (a box that then starts on another turf moves its loc there).
     /// </summary>
-    private void TurnAtoms(Level level, Box2i box, int quarter) {
+    private void TurnAtoms(Level level, Box2i box, int quarter, HashSet<Vector2i>? members) {
         var iconSize = _dreamManager.WorldInstance.IconSize;
         var movables = new List<DreamObjectMovable>();
         for (var y = box.Bottom; y <= box.Top; y++) {
             for (var x = box.Left; x <= box.Right; x++) {
+                if (members != null && !members.Contains(new Vector2i(x, y)))
+                    continue;
                 var cell = level.Cells[x - 1, y - 1];
                 TurnAtom(cell.Turf, quarter);
                 movables.AddRange(cell.Movables);

@@ -175,6 +175,7 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         var cell = _levels[z - 1].Cells[pos.X - 1, pos.Y - 1];
 
         cell.Turf.SetTurfType(type);
+        TurfStamp++;
 
         if (!_defaultTurfAppearanceCache.TryGetValue(cell.Turf.ObjectDefinition, out var appearance)) {
             var mutable = _atomManager.GetAppearanceFromDefinition(cell.Turf.ObjectDefinition);
