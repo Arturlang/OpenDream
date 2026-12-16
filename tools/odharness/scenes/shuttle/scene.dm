@@ -121,6 +121,15 @@ var/datum/od_grid/ship
 /mob/verb/hole(x as num, y as num)
 	new /turf/space(locate(x, y, 2))
 
+// A game's own space type (tg /turf/open/space): not world.turf, but od_ship_block 0, so a hole too
+/turf/breach
+	icon = 'tiles.dmi'
+	icon_state = "space"
+	od_ship_block = 0
+
+/mob/verb/breach(x as num, y as num)
+	new /turf/breach(locate(x, y, 2))
+
 /mob/verb/fill(x as num, y as num)
 	new /turf/ship(locate(x, y, 2))
 

@@ -391,7 +391,7 @@ def run_shuttleout(case, golden, odh, Probe, ProbeError):
 
 def run_shuttlehole(case, golden, odh, Probe, ProbeError):
     """A ship floor over hostmark: hostmark is hidden. The floor made world.turf (a hole): hostmark shows through it.
-    Built again: hidden again. At 0, 90, 180 and 33 degrees."""
+    Built again: hidden again. The same with a turf of od_ship_block 0 (a game's space type). At 0, 90, 180, 33 deg."""
     p = Probe("odprobe", timeout=10)
     odh("scene", "shuttle", 600, 600, "--od-only", "--wait", 0, "--cvar", p.cvar)
     fails = []
@@ -403,7 +403,7 @@ def run_shuttlehole(case, golden, odh, Probe, ProbeError):
             # The ship centre that puts ship tile (3, 3) on the mark
             r = rot(a, (tile[0] - SHIP_CENTRE[0], tile[1] - SHIP_CENTRE[1]))
             pose(p, (mark[0] - r[0], mark[1] - r[1], a))
-            for verb, want in (("fill", False), ("hole", True), ("fill", False)):
+            for verb, want in (("fill", False), ("hole", True), ("fill", False), ("breach", True), ("fill", False)):
                 p.command(f"{verb} {tile[0]} {tile[1]}")
                 shot, f = wait_shot(p, lambda s: [] if ("hostmark" in s.found) == want else ["hostmark seen" if not want else "hostmark hidden"])
                 print(f"  {case}: {a} degrees, {verb}: hostmark {'seen' if want != bool(f) else 'hidden'}")
