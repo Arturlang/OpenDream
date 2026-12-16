@@ -1151,6 +1151,11 @@ internal static partial class TestProbeHook {
 
                         result["on"] = Robust.Shared.Timing.LoopStats.DipOn;
                         result["gc_mode"] = Robust.Shared.Timing.LoopStats.GcLatencyMode;
+                        var cefFreqMs = System.Diagnostics.Stopwatch.Frequency / 1000.0;
+                        result["cef_calls"] = Robust.Shared.Timing.LoopStats.CefCalls;
+                        result["cef_ms"] = Robust.Shared.Timing.LoopStats.CefTicks / cefFreqMs;
+                        result["cef_long_calls"] = Robust.Shared.Timing.LoopStats.CefLongCalls;
+                        result["cef_long_ms"] = Robust.Shared.Timing.LoopStats.CefLongTicks / cefFreqMs;
                         result["frames"] = Robust.Shared.Timing.LoopStats.IntervalCount;
                         result["dip_count"] = Robust.Shared.Timing.LoopStats.Dips.Count;
                         result["dips"] = dips;
