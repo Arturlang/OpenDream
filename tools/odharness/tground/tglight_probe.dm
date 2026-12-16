@@ -16,6 +16,8 @@
 	var/turf/door_in
 	var/turf/door
 	var/turf/door_out
+	/// The ship's pose just after launch (x, y, angle), for redock
+	var/list/home
 
 /datum/odround_extra/tglight/proc/log_line(text)
 	world.log << "ODL [text]"
@@ -117,6 +119,30 @@
 				return TRUE
 	return FALSE
 
+/// Each lit atom on the ship's turfs and 3 turfs round them, contents 3 levels deep: "ODL kind <id> ..." lines
+/datum/odround_extra/tglight/proc/list_kinds(id)
+	var/list/turfs = list()
+	for(var/turf/T as anything in S.ship_turfs())
+		for(var/turf/N as anything in RANGE_TURFS(3, T))
+			turfs[N] = TRUE
+	var/n = 0
+	for(var/turf/T as anything in turfs)
+		var/list/atoms = list(T)
+		var/list/next = T.contents.Copy()
+		for(var/depth in 1 to 3)
+			var/list/deeper = list()
+			for(var/atom/movable/A as anything in next)
+				atoms += A
+				deeper += A.contents
+			next = deeper
+		for(var/atom/A as anything in atoms)
+			if(!A.light_on || !A.light_range || !A.light_power)
+				continue
+			n++
+			var/turf/at = get_turf(A)
+			log_line("kind [id] sys=[A.light_system] type=[A.type] at=[at.x],[at.y],[at.z] loc=[A.loc?.type] ship=[(at in S.ship_turfs()) ? 1 : 0] range=[A.light_range]")
+	log_line("kinds [id] n=[n]")
+
 /// Walks the player along turfs, a step each 4 ticks, as a player who holds a key (glides)
 /datum/odround_extra/tglight/proc/walk_turfs(list/turfs)
 	for(var/turf/T as anything in turfs)
@@ -129,6 +155,14 @@
 /datum/odround_extra/tglight/proc/command(list/parts)
 	var/id = parts[1]
 	switch(parts[2])
+		if("kinds")
+			list_kinds(id)
+		if("flashlight")
+			// A lit flashlight in the player's hand (an overlay light held by a mob)
+			var/obj/item/flashlight/F = new(get_turf(M))
+			M.put_in_hands(F)
+			F.toggle_light()
+			log_line("flashlight [id] on=[F.light_on] held=[F.loc == M]")
 		if("use")
 			log_line("using [id] ok=[use(parts[3])] id=[port?.shuttle_id] box=[json_encode(box)] docked=[port?.get_docked()?.shuttle_id]")
 		if("docks")
@@ -172,7 +206,19 @@
 			while(world.time < until && !S.flying)
 				sleep(world.tick_lag)
 			S.grid.collide = FALSE
+			home = list(S.grid.x, S.grid.y, S.grid.angle)
 			log_line("launched [id] flying=[S.flying] reason=[reason]")
+		if("redock")
+			// Back at the launch pose, then a hand dock at the port it left (covered host turfs go to the ship level)
+			S.grid.set_velocity(0, 0, 0)
+			S.grid.place(home[1], home[2], home[3])
+			sleep(2)
+			var/reason = S.dock_at(port.previous, M)
+			var/until = world.time + 80
+			while(world.time < until && S.flying)
+				sleep(world.tick_lag)
+			sleep(10)
+			log_line("redocked [id] reason=[reason || "ok"] docked=[!S.flying] at=[port.get_docked()?.shuttle_id]")
 		if("board")
 			// The player onto a free ship floor nearest the ship's middle
 			var/turf/best
