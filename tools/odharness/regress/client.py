@@ -9261,6 +9261,7 @@ CASES["spritecache"] = lambda case, golden: batch_cases.run_spritecache(case, go
 CASES["hudcache"] = lambda case, golden: batch_cases.run_hudcache(case, golden, odh, Probe, ProbeError, server_log)
 CASES["animcache"] = lambda case, golden: batch_cases.run_animcache(case, golden, odh, Probe, ProbeError)
 CASES["turfcache"] = lambda case, golden: batch_cases.run_turfcache(case, golden, odh, Probe, ProbeError, server_log)
+CASES["tilevis"] = lambda case, golden: batch_cases.run_tilevis(case, golden, odh, Probe, ProbeError, server_log)
 CASES["keptsort"] = lambda case, golden: batch_cases.run_keptsort(case, golden, odh, Probe, ProbeError, server_log)
 CASES["cachejumps"] = lambda case, golden: batch_cases.run_cachejumps(
     case, golden, odh, Probe, ProbeError, server_log, lambda: scene_state().get("scene_od_port"))
