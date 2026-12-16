@@ -39,7 +39,9 @@ def run_farmarks(case, golden, odh, Probe, ProbeError, server_log):
     all light and sight go to nullspace and back 10 times: no light scan or build and no sight work from them
     (FARMARKS_OLD=1: area rule off, every mark counts: fails, as before). (b) an opaque obj off screen between a lamp
     and a seen tile comes and goes: the tile's light changes at once; (c) the same on the level below, seen through the
-    hole. Test break "opmarks break on" (marks dropped): (b) and (c) must fail (FARMARKS_BREAK=1)."""
+    hole. Test break "opmarks break on" (marks dropped): (b) and (c) must fail (FARMARKS_BREAK=1). (d) an opaque obj
+    in the light's tile box past every source's reach: no light scan (FARMARKS_REACH=0: any mark in the box scans:
+    fails); (e) then a lamp whose reach takes that tile (printed: no check can see it, see below)."""
     p = Probe("odprobe", timeout=10)
     extra = ("-D", os.environ["FARMARKS_D"]) if os.environ.get("FARMARKS_D") else ()
     odh("scene", case, 368, 391, "--od-only", "--wait", 0, *extra, "--cvar", p.cvar)
@@ -51,7 +53,9 @@ def run_farmarks(case, golden, odh, Probe, ProbeError, server_log):
         p.set_cvar("opendream.perf_display", 0)
         p.set_cvar("opendream.engine_lighting", "true")
         p.set_cvar("opendream.light_look", os.environ.get("FARMARKS_LOOK", "1"))
-        p.send("opmarks", "area", "off" if old else "on", "break", "on" if brk else "off")
+        p.send("opmarks", "area", "off" if old else "on", "break", "on" if brk else "off",
+               "reach", "off" if os.environ.get("FARMARKS_REACH") == "0" else "on",
+               "stale", "off" if os.environ.get("FARMARKS_STALE") == "0" else "on")
         p.framewatch(20)
         # (a)
         a = p.send("opmarks")
@@ -104,11 +108,33 @@ def run_farmarks(case, golden, odh, Probe, ProbeError, server_log):
                 Image.fromarray(np.uint8(after)).save(OUT / f"{case}_{name}_in.png")
                 fails.append(f"{case} ({name}): the shadow of the obj that came in did not show at once "
                              f"(tile mean {m0:.1f} -> {m1:.1f} -> {m2:.1f}; out/{case}_{name}_in.png)")
+        # (d) in the tile box, past every reach: no scan; (e) a lamp that reaches it: the tile is read again
+        s0 = p.send("opmarks")
+        k0 = p.send("lighttile", 2, 22, 3)["kind"]
+        p.command("mid in")
+        _wait_log(server_log, "FARMARKS mid in")
+        p.framewatch(4)
+        s1 = p.send("opmarks")
+        k1 = p.send("lighttile", 2, 22, 3)["kind"]
+        p.command("lamp3 1")
+        _wait_log(server_log, "FARMARKS lamp3 1")
+        p.framewatch(4)
+        s2 = p.send("opmarks")
+        k2 = p.send("lighttile", 2, 22, 3)["kind"]
+        print(f"  {case} (d) mid in: light scans {s1['light_scans'] - s0['light_scans']}, tile 22,3 {k0} -> {k1}; "
+              f"(e) lamp3 on: scans {s2['light_scans'] - s1['light_scans']}, tile {k2}")
+        if s1["light_scans"] != s0["light_scans"]:
+            fails.append(f"{case} (d): a move past every source's reach made {s1['light_scans'] - s0['light_scans']} "
+                         f"light scans (want 0)")
+        # (e) is printed only: the light reads opaque movables of the entities in view alone, so an obj at 22,3 (off
+        # screen) is never read, stale tile or not (k2 stays 1 in every mode)
+        p.command("lamp3 0")
+        p.command("mid out")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     finally:
         try:
-            p.send("opmarks", "area", "on", "break", "off")
+            p.send("opmarks", "area", "on", "break", "off", "reach", "on", "stale", "on")
             p.set_cvar("opendream.engine_lighting", "false")
         except Exception:
             pass
