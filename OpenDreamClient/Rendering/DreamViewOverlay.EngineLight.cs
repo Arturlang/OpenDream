@@ -103,6 +103,9 @@ internal sealed partial class DreamViewOverlay {
         /// <summary>The opacity marks read up to (OpacityMarks), and whether the grid is a level's own</summary>
         public long MarkSeen;
         public bool LevelGrid;
+        /// <summary>Marked tiles in the tile box that no source read when they came: Tiles is old there until the next
+        /// full scan, which a source that comes to read one makes</summary>
+        public readonly List<Vector2i> StaleTiles = new();
         /// <summary>The turfs seen from a tile (another grid's sources, between this grid's tiles, light from there)</summary>
         public readonly Dictionary<(Vector2i Tile, int N, bool Own), SeenTurfs> Seen = new();
     }
@@ -542,7 +545,7 @@ internal sealed partial class DreamViewOverlay {
         var splitTicks = InnerTicks();
         // Opaque movables that came or went: only those in the tiles read, in x/y on any level (PERF-19)
         layer.LevelGrid = IsLevelGrid(gridUid);
-        var marked = MarksPending(layer, tileBox);
+        var marked = MarksRead(layer, fieldBox, tileBox);
         layer.MarkSeen = OpacityMarks.End;
         var fullScan = tileBox != layer.TileBox || layer.ScanEpoch != _lightOpacityEpoch || layer.Tiles.Length < w * h ||
                        marked;
@@ -552,6 +555,7 @@ internal sealed partial class DreamViewOverlay {
             EnsureOpaqueMovables();
             var region = new Box2i(0, 0, w - 1, h - 1);
             if (fullScan) {
+                layer.StaleTiles.Clear();
                 layer.TileBox = tileBox;
                 layer.ScanEpoch = _lightOpacityEpoch;
                 layer.OwnVersion++;
@@ -1193,6 +1197,74 @@ internal sealed partial class DreamViewOverlay {
         return -1;
     }
 
+    private const int MaxStaleTiles = 256;
+
+    // The boxes of tiles the layer's light reads now: the field and each source's reach (pixel window)
+    private readonly List<Box2i> _readBoxes = new();
+
+    /// <summary>Test probe "opmarks reach off": a mark anywhere in the tile box makes a full scan</summary>
+    public static bool MarksByReachOff;
+
+    /// <summary>Test probe "opmarks stale off": tiles made stale are forgotten (shows the case finds the old tile)</summary>
+    public static bool MarksStaleBreak;
+
+    /// <summary>
+    /// Marks the layer has not read that its light reads now: in the field or in the reach of a source (x/y, any
+    /// level). A mark in the tile box past every reach makes that tile stale; a source that reaches a stale tile later
+    /// makes the full scan then. A layer of a grid that is not a level's takes any mark.
+    /// </summary>
+    private bool MarksRead(LightLayer layer, Box2i fieldBox, Box2i tileBox) {
+        if (!layer.LevelGrid)
+            return OpacityMarks.Any(layer.MarkSeen);
+        if (OpacityMarks.Cut(layer.MarkSeen) || MarksByReachOff)
+            return MarksPending(layer, tileBox);
+
+        _readBoxes.Clear();
+        _readBoxes.Add(new Box2i(fieldBox.Left - 1, fieldBox.Bottom - 1, fieldBox.Right + 1, fieldBox.Top + 1));
+        foreach (var candidate in layer.Candidates) {
+            var s = candidate.Input;
+            var n = Math.Max(DreamLightComponent.Reach(s.Range, s.Offset), PixelReach(s)) + 1;
+            _readBoxes.Add(new Box2i(s.Tile.X - n, s.Tile.Y - n, s.Tile.X + n, s.Tile.Y + n));
+        }
+
+        var outer = new Box2i(tileBox.Left - 1, tileBox.Bottom - 1, tileBox.Right + 1, tileBox.Top + 1);
+        var read = false;
+        for (var seq = layer.MarkSeen; seq < OpacityMarks.End; seq++) {
+            var t = OpacityMarks.At(seq);
+            if (!InBox(outer, t))
+                continue;
+            if (InRead(t)) {
+                read = true;
+                break;
+            }
+
+            if (!MarksStaleBreak)
+                layer.StaleTiles.Add(t);
+        }
+
+        if (!read) {
+            foreach (var t in layer.StaleTiles) {
+                if (InRead(t)) {
+                    read = true;
+                    break;
+                }
+            }
+        }
+
+        return read || layer.StaleTiles.Count > MaxStaleTiles;
+
+        static bool InBox(Box2i b, Vector2i t) => t.X >= b.Left && t.X <= b.Right && t.Y >= b.Bottom && t.Y <= b.Top;
+
+        bool InRead(Vector2i t) {
+            foreach (var b in _readBoxes) {
+                if (InBox(b, t))
+                    return true;
+            }
+
+            return false;
+        }
+    }
+
     /// <summary>A mark the layer has not read in its tiles (with a tile of margin), or any for a grid not a level's</summary>
     private static bool MarksPending(LightLayer layer, Box2i tileBox) {
         if (!layer.LevelGrid)
@@ -1278,7 +1350,7 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>A grid's layer whose own tiles were scanned since the last opacity change</summary>
     private LightLayer? ScannedLayer(EntityUid uid) =>
         _lightLayers.TryGetValue(uid, out var layer) && layer.ScanEpoch == _lightOpacityEpoch &&
-        !MarksPending(layer, layer.TileBox) &&
+        !MarksPending(layer, layer.TileBox) && layer.StaleTiles.Count == 0 &&
         layer.OwnTiles.Length >= (layer.TileBox.Width + 1) * (layer.TileBox.Height + 1) ? layer : null;
 
     /// <summary>A grid's own tile kind: from its layer's scan when the tile is in it (the same answer, no lookups)</summary>

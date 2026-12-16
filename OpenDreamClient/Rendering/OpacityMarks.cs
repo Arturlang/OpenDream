@@ -54,6 +54,12 @@ internal static class OpacityMarks {
         return Tiles.GetRange(from, Tiles.Count - from);
     }
 
+    /// <summary>The log was cut past <paramref name="seen"/>: the marks after it are not all there</summary>
+    public static bool Cut(long seen) => seen < _base;
+
+    /// <summary>The mark with sequence number <paramref name="seq"/> (not cut, before End)</summary>
+    public static Vector2i At(long seq) => Tiles[(int)(seq - _base)];
+
     /// <summary>Any mark after <paramref name="seen"/> (a reader that is not a level grid's)</summary>
     public static bool Any(long seen) => seen < End;
 }
