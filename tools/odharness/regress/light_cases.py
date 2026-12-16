@@ -569,6 +569,42 @@ def run_lightlaunch(case, golden, odh, Probe, ProbeError, server_log):
             fails.append(f"{case}: light stayed where the ship launched from (frame mean {mean_after:.1f})")
         if lum_after != 0:
             fails.append(f"{case}: od_lumcount at the lamp's old host turf {lum_after} after the flight (want 0)")
+
+        # The ship's tiles marked lit (od_light_tile, as tg's lighting objects mark them) while docked: the marks go
+        # with the turfs. Before: they stayed on the host where the ship launched from, so the host's light was drawn
+        # on the empty dock in the ship's shape.
+        p.command("pose 0")  # the exact dock pose again (nudges add up rounding)
+        start = log.stat().st_size
+        p.command("docked 1")
+        if not log_wait(log, start, r"docked 1 "):
+            fails.append(f"{case}: the ship did not dock again")
+        p.command(f"goto_xy {lx - 4} {ly}")
+        start = log.stat().st_size
+        p.command("masktiles")
+        log_wait(log, start, r"masktiles \d+")
+        start = log.stat().st_size
+        p.command("docked 0")
+        log_wait(log, start, r"docked 0")
+        p.command("nudge 0 8 0")  # off the dock, its south rows still in view (its light layer is made)
+        settled(p)
+        rows = p.send("lights")["lines"]
+        dock_lit, ship_lit = -1, -1
+        for row in rows:
+            if not row.startswith("M "):
+                continue
+            tiles = [t.split(",") for t in re.search(r"lit=(\S*)", row).group(1).split(";") if t]
+            lines.append(row[:300])
+            if " z=1 " in row:
+                dock_lit = sum(1 for tx, ty in tiles if abs(int(tx) - lx) <= 4 and abs(int(ty) - ly) <= 4)
+            else:
+                ship_lit = len(tiles)
+        line = f"light marks: on the empty dock {dock_lit}, on the flying ship's tiles in view {ship_lit}"
+        lines.append(line)
+        print(f"  {case}: {line}")
+        if dock_lit != 0:
+            fails.append(f"{case}: {dock_lit} light marks (od_light_tile) stayed on the dock the ship left")
+        if ship_lit < 1:
+            fails.append(f"{case}: the flying ship's tiles have no light marks ({ship_lit})")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     (LAUNCH_OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")

@@ -156,8 +156,59 @@ public sealed class ServerEngineLightSystem : EntitySystem {
     }
 
     /// <summary>od_light_tile(): the light is drawn on the turf or not. The first call on a level makes its mask (all off).</summary>
-    public void SetTileLit(DreamObjectTurf turf, bool lit) {
-        var level = _mapManager.GetZLevelEntity(turf.Z);
+    public void SetTileLit(DreamObjectTurf turf, bool lit) => SetTileLit(turf.X, turf.Y, turf.Z, lit);
+
+    private bool IsTileLit(int x, int y, int z) {
+        if (z < 1 || z > _mapManager.Levels || !TryComp<DreamLightMaskComponent>(_mapManager.GetZLevelEntity(z), out var mask) ||
+            !mask.HasMask)
+            return false;
+        var i = (y - 1) * mask.Width + (x - 1);
+        return i >= 0 && (i >> 3) < mask.Bits.Length && (mask.Bits[i >> 3] & (1 << (i & 7))) != 0;
+    }
+
+    private readonly List<bool> _movedLit = new();
+    private readonly HashSet<DreamObjectTurf> _movedTurfSet = new();
+
+    /// <summary>
+    /// A ship moved turf objects to other cells (DreamMapManager.PutCells): each turf's od_light_tile mark goes with it.
+    /// The game marks a turf once, when its lighting object is made, and that object moves with the turf.
+    /// </summary>
+    public void TurfsMoved(List<(int X, int Y, int Z, DreamObjectTurf Turf)> moves) {
+        _movedLit.Clear();
+        var any = false;
+        foreach (var (x, y, z, _) in moves) {
+            var lit = IsTileLit(x, y, z);
+            _movedLit.Add(lit);
+            any |= lit;
+        }
+
+        // Lights given these turfs go now, not at the next Update: drawn with the moved turfs in the same state
+        _movedTurfSet.Clear();
+        foreach (var move in moves)
+            _movedTurfSet.Add(move.Turf);
+        foreach (var (atom, source) in _sources) {
+            if (source.FixedTurf is { } fixedTurf && _movedTurfSet.Contains(fixedTurf))
+                Place(atom, source, true);
+        }
+
+        _movedTurfSet.Clear();
+        if (!any)
+            return;
+        // All old places first: moves can swap two places
+        for (var i = 0; i < moves.Count; i++) {
+            if (_movedLit[i])
+                SetTileLit(moves[i].X, moves[i].Y, moves[i].Z, false);
+        }
+
+        for (var i = 0; i < moves.Count; i++) {
+            var turf = moves[i].Turf;
+            if (_movedLit[i] || IsTileLit(turf.X, turf.Y, turf.Z))
+                SetTileLit(turf.X, turf.Y, turf.Z, _movedLit[i]);
+        }
+    }
+
+    private void SetTileLit(int x, int y, int z, bool lit) {
+        var level = _mapManager.GetZLevelEntity(z);
         var mask = EnsureComp<DreamLightMaskComponent>(level);
         var width = _mapManager.Size.X;
         var count = (width * _mapManager.Size.Y + 7) / 8;
@@ -171,7 +222,7 @@ public sealed class ServerEngineLightSystem : EntitySystem {
             Dirty(level, mask);
         }
 
-        var i = (turf.Y - 1) * width + (turf.X - 1);
+        var i = (y - 1) * width + (x - 1);
         if (i < 0 || (i >> 3) >= count)
             return;
         var bit = (byte)(1 << (i & 7));
