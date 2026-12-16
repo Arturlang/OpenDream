@@ -3,6 +3,8 @@ using OpenDreamShared.Rendering;
 using Robust.Client.GameObjects;
 using Robust.Client.Graphics;
 using Robust.Shared.GameStates;
+using Robust.Shared.Map;
+using Robust.Shared.Map.Components;
 using Robust.Shared.Timing;
 
 namespace OpenDreamClient.Rendering;
@@ -17,6 +19,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     [Dependency] private EntityLookupSystem _lookupSystem = default!;
     [Dependency] private TransformSystem _transformSystem = default!;
     [Dependency] private ClientScreenOverlaySystem _screenOverlaySystem = default!;
+    [Dependency] private OpenDreamShared.Dream.DreamLevelSystem _levelSystem = default!;
 
     public RenderTargetPool RenderTargetPool = default!;
 
@@ -166,8 +169,10 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         // The eye's own moves (a glide moves it in each frame) count by its tile (CalculateTileVisibility)
         // A glide step moves only where it is drawn: sight and light read the logical place, marked at the real move
         if (sprite.Icon.Appearance?.Opacity is true && !AtomGlideSystem.DrawnMove && !AtomGlideSystem.DrawnMoveBreak) {
-            _mapOverlay.DirtyTileVisibility();
-            DreamViewOverlay.DirtyLightOpacity();
+            // Sight and light read only atoms on a grid: a level grid's place goes to the marks (read by area),
+            // another grid's marks all
+            MarkPlace(args.OldPosition);
+            MarkPlace(args.NewPosition);
             Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_move", 1);
             if (Robust.Shared.Timing.LoopStats.DipOn) {
                 var look = sprite.Icon.Appearance;
@@ -177,10 +182,39 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         }
     }
 
-    private void HandleTileChanged(ref TileChangedEvent ev) {
+    private bool IsLevelGrid(EntityUid grid) =>
+        _levelSystem.TryGetGrid(_levelSystem.GetZ(grid), out var levelGrid) && levelGrid == grid &&
+        !_levelSystem.IsHosted(grid);
+
+    private void MarkPlace(EntityCoordinates place) {
+        var parent = place.EntityId;
+        if (!parent.IsValid() || !HasComp<MapGridComponent>(parent))
+            return;
+        if (!OpacityMarks.AreaOff && IsLevelGrid(parent)) {
+            var p = place.Position;
+            OpacityMarks.Add(new Vector2i((int)MathF.Floor(p.X + 0.001f), (int)MathF.Floor(p.Y + 0.001f)));
+            return;
+        }
+
         _mapOverlay.DirtyTileVisibility();
         DreamViewOverlay.DirtyLightOpacity();
+    }
+
+    private void HandleTileChanged(ref TileChangedEvent ev) {
         Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_tile", 1);
+        // A level's tiles go to the marks by place, as opaque movables' moves: the server's PVS sends far chunks of
+        // tiles again while the player walks (thousands a step at a multi-z hole)
+        if (!OpacityMarks.AreaOff && !OpacityMarks.TilesOff && IsLevelGrid(ev.Entity)) {
+            foreach (var change in ev.Changes) {
+                if (change.NewTile != change.OldTile)
+                    OpacityMarks.Add(change.GridIndices);
+            }
+
+            return;
+        }
+
+        _mapOverlay.DirtyTileVisibility();
+        DreamViewOverlay.DirtyLightOpacity();
     }
 
     private void HandleComponentRemove(EntityUid uid, DMISpriteComponent component, ref ComponentRemove args) {

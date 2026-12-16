@@ -1,0 +1,3 @@
+// PERF-19: opaque movables' moves mark sight and light only where those read
+#include "skin.dmf"
+#include "scene.dm"
