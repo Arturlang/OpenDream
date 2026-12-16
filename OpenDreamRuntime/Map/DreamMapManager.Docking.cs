@@ -41,7 +41,7 @@ public sealed partial class DreamMapManager {
             : null;
 
         foreach (var move in moves)
-            move.Level.Cells[move.Pos.X - 1, move.Pos.Y - 1] = move.Cell;
+            move.Level[move.Pos.X, move.Pos.Y] = move.Cell;
         GridProbe.Add("put.images_cells", t);
         GridProbe.Count("put.cells", moves.Count);
 
@@ -450,10 +450,10 @@ public sealed partial class DreamMapManager {
         // Host movables under the ship stay where they are: on the ship turf there
         t = GridProbe.Start();
         foreach (var (h, slot) in stash) {
-            var hostCell = host.Cells[h.X - 1, h.Y - 1];
+            var hostCell = host[h.X, h.Y];
             if (hostCell.Movables.Count == 0)
                 continue;
-            var shipTurf = ship.Cells[slot.X - 1, slot.Y - 1].Turf;
+            var shipTurf = ship[slot.X, slot.Y].Turf;
             foreach (var movable in hostCell.Movables.ToArray())
                 movable.SetLoc(shipTurf);
         }
@@ -461,9 +461,32 @@ public sealed partial class DreamMapManager {
         GridProbe.Add("dock.host_movables", t);
         ship.TileBounds = new Box2i(1, 1, 0, 0);
         _cellMoves.Clear();
-        foreach (var (h, slot) in stash) {
-            _cellMoves.Add(new CellMove(ship.Cells[slot.X - 1, slot.Y - 1], host, h));
-            _cellMoves.Add(new CellMove(host.Cells[h.X - 1, h.Y - 1], ship, slot));
+        if (ship.Sparse) {
+            // A sized ship level keeps the covered host cells at their own places: its window becomes the footprint,
+            // the filler round the ship goes. Undock then swaps the same places back.
+            t = GridProbe.Start();
+            var shipCells = new List<Cell>(stash.Count);
+            foreach (var (_, slot) in stash) {
+                shipCells.Add(ship[slot.X, slot.Y]);
+                ship[slot.X, slot.Y] = null!;
+                ship.QueuedTileUpdates.Add((slot, Tile.Empty));
+            }
+
+            SetShipWindow(ship, null);
+            SetShipWindow(ship, footprint);
+            for (var i = 0; i < stash.Count; i++) {
+                var h = stash[i].Host;
+                _cellMoves.Add(new CellMove(shipCells[i], host, h));
+                _cellMoves.Add(new CellMove(host[h.X, h.Y], ship, h));
+                stash[i] = (h, h);
+            }
+
+            GridProbe.Add("dock.window", t);
+        } else {
+            foreach (var (h, slot) in stash) {
+                _cellMoves.Add(new CellMove(ship[slot.X, slot.Y], host, h));
+                _cellMoves.Add(new CellMove(host[h.X, h.Y], ship, slot));
+            }
         }
 
         t = GridProbe.Start();
@@ -534,6 +557,13 @@ public sealed partial class DreamMapManager {
             }
         }
 
+        if (ship.Sparse) {
+            // The window: the ship's box and a margin. Covered host cells (at their own places) stay in it.
+            SetShipWindow(ship, Grow(b, ShipLevelMargin));
+            if (filler)
+                FillShipWindow(ship);
+        }
+
         // The ship goes to its level at its host places. Level cells there that are not the stashed ones go to the
         // stash slots that the ship does not take.
         var slots = new HashSet<Vector2i>(stash.Count);
@@ -552,10 +582,10 @@ public sealed partial class DreamMapManager {
 
         var nextFree = 0;
         foreach (var (h, slot) in stash) {
-            _cellMoves.Add(new CellMove(host.Cells[h.X - 1, h.Y - 1], ship, h));
-            _cellMoves.Add(new CellMove(ship.Cells[slot.X - 1, slot.Y - 1], host, h));
+            _cellMoves.Add(new CellMove(host[h.X, h.Y], ship, h));
+            _cellMoves.Add(new CellMove(ship[slot.X, slot.Y], host, h));
             if (!slots.Contains(h))
-                _cellMoves.Add(new CellMove(ship.Cells[h.X - 1, h.Y - 1], ship, freeSlots[nextFree++]));
+                _cellMoves.Add(new CellMove(ship[h.X, h.Y], ship, freeSlots[nextFree++]));
         }
 
         GridProbe.Add("undock.stash", t);
@@ -567,12 +597,17 @@ public sealed partial class DreamMapManager {
         PutCells(_cellMoves);
         GridProbe.Add("undock.put_cells", t);
         _cellMoves.Clear();
+        if (ship.Sparse && !filler) {
+            t = GridProbe.Start();
+            FillShipWindow(ship); // The margin and the gaps
+            GridProbe.Add("undock.window", t);
+        }
 
         t = GridProbe.Start();
         if (filler) { // New space where the ship was
             var defaultTurf = _objectTree.GetTreeEntry(_defaultTurf.Type).ObjectDefinition;
             foreach (var (h, _) in stash)
-                ClearCell(host.Cells[h.X - 1, h.Y - 1], defaultTurf);
+                ClearCell(host[h.X, h.Y], defaultTurf);
         }
 
         GridProbe.Add("undock.filler", t);
@@ -606,7 +641,7 @@ public sealed partial class DreamMapManager {
             for (var x = box.Left; x <= box.Right; x++) {
                 if (members != null && !members.Contains(new Vector2i(x, y)))
                     continue;
-                var cell = level.Cells[x - 1, y - 1];
+                var cell = level[x, y];
                 TurnAtom(cell.Turf, quarter);
                 movables.AddRange(cell.Movables);
             }

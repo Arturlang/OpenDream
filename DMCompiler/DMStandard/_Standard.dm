@@ -232,6 +232,9 @@ proc/od_step_dir(atom/Ref, Dir)
 // Trail = 1 (a walk with no momentum, PHYS-3): the client draws it behind the server (never ahead), so a slower speed
 // and od_drift_stop(M, Now = 1) take effect at once with no run-on.
 proc/od_drift(atom/movable/Movable, VelX = 0, VelY = 0, Trail = 0)
+// OpenDream only (ship grids): a new level for a ship, world.maxz + 1, with no turfs: locate() and block() on it find
+// none until a ship flies there (its turfs and a margin of world.turf round them). Give it to /datum/od_grid use_level().
+proc/od_new_ship_level()
 // od_drift_stop(M, Centre = 1): on at its speed to its loc's centre, then it halts (onto the grid). A slower velocity
 // the same way: on at the old speed to its loc's centre first (as a step's glide ends there). A stop against a block
 // keeps its place across the way it moved. Now = 1 on a Trail drift: it halts where it is this tick.

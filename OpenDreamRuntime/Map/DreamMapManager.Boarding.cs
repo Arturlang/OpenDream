@@ -227,7 +227,7 @@ public sealed partial class DreamMapManager {
         _nearScratch.Clear();
         for (var y = y0; y <= y1; y++) {
             for (var x = x0; x <= x1; x++) {
-                var cell = host.Cells[x - 1, y - 1];
+                var cell = host[x, y];
                 if (cell.Movables.Count == 0)
                     continue;
                 if (!IsHull(grid, Round(HostToShip(grid, new Vector2(x, y))), out _)) {

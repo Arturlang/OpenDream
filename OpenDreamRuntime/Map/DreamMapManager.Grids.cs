@@ -53,12 +53,14 @@ public sealed partial class DreamMapManager {
             return;
 
         level.TileBounds = bounds;
-        var cells = level.Cells;
-        for (var x = 1; x <= cells.GetLength(0); x++) {
-            for (var y = 1; y <= cells.GetLength(1); y++) {
+        var w = level.Window;
+        for (var x = w.Left; x <= w.Right; x++) {
+            for (var y = w.Bottom; y <= w.Top; y++) {
                 var pos = new Vector2i(x, y);
                 var inside = bounds is not { } b || InBounds(b, pos);
-                var turf = cells[x - 1, y - 1].Turf;
+                if (level.CellOrNull(x, y) is not { } cell)
+                    continue;
+                var turf = cell.Turf;
                 level.QueuedTileUpdates.Add((pos, inside && turf.Appearance is { } look ? new Tile((int)look.MustGetId()) : Tile.Empty));
             }
         }
@@ -196,11 +198,115 @@ public sealed partial class DreamMapManager {
         if (_freeShipLevels.TryPop(out var z) && _levels.TryGetValue(z - 1, out var level) && level.HostZ == 0)
             return z;
 
-        // A new level has a tile for each turf. A ship's level shows only the ship's.
-        SetZLevels(Levels + 1);
-        SetLevelTileBounds(Levels, new Box2i(1, 1, 0, 0));
-        return Levels;
+        if (LegacyShipLevels) {
+            // A new level has a tile for each turf. A ship's level shows only the ship's.
+            SetZLevels(Levels + 1);
+            SetLevelTileBounds(Levels, new Box2i(1, 1, 0, 0));
+            return Levels;
+        }
+
+        return NewShipLevel();
     }
+
+    /// <summary>Env OPENDREAM_SHIP_LEVEL_FULL=1: a ship gets a map-size level, as before ship levels were sized (to compare)</summary>
+    private static readonly bool LegacyShipLevels = Environment.GetEnvironmentVariable("OPENDREAM_SHIP_LEVEL_FULL") == "1";
+
+    /// <summary>Turfs of world.turf round a flying ship's tiles on its level (holders beside the hull, steps off it)</summary>
+    private const int ShipLevelMargin = 2;
+
+    /// <summary>A new level with no cells (od_new_ship_level()); a ship sets its window when it flies</summary>
+    public int NewShipLevel() {
+        ViewCache.OpacityChanged();
+        var z = Levels + 1;
+        var mapId = new MapId(z);
+        _mapSystem.CreateMap(mapId);
+        var grid = _mapSystem.CreateGridEntity(mapId);
+        _levelSystem.SetLevel(grid, z, 0);
+        _levels.Add(new Level(z, grid, mapId));
+        _dreamManager.StallLog?.Event($"z levels {z - 1} -> {z} (a ship level)");
+        return z;
+    }
+
+    /// <summary>
+    /// A ship level's window becomes window (clamped to the map): cells inside it stay, places with none stay empty
+    /// (FillShipWindow), cells outside go. A cell that goes should be world.turf's filler; another one is kept alive
+    /// off the map (as host cells a released ship held).
+    /// </summary>
+    private void SetShipWindow(Level level, Box2i? to) {
+        if (!level.Sparse)
+            return;
+
+        // Box2i makes min over max one tile: null is "no cells"
+        int left = 1, bottom = 1, width = 0, height = 0;
+        if (to is { } w) {
+            left = Math.Max(1, w.Left);
+            bottom = Math.Max(1, w.Bottom);
+            width = Math.Max(0, Math.Min(Size.X, w.Right) - left + 1);
+            height = Math.Max(0, Math.Min(Size.Y, w.Top) - bottom + 1);
+        }
+
+        var window = new Box2i(left, bottom, left + Math.Max(0, width - 1), bottom + Math.Max(0, height - 1));
+        var old = level.Window;
+        var oldCells = level.Cells;
+        var cells = new Cell[width, height];
+        for (var i = 0; i < oldCells.GetLength(0); i++) {
+            for (var j = 0; j < oldCells.GetLength(1); j++) {
+                var cell = oldCells[i, j];
+                if (cell == null)
+                    continue;
+                int x = old.Left + i, y = old.Bottom + j;
+                if (width > 0 && height > 0 && InBounds(window, new Vector2i(x, y))) {
+                    cells[x - window.Left, y - window.Bottom] = cell;
+                    continue;
+                }
+
+                level.QueuedTileUpdates.Add((new Vector2i(x, y), Tile.Empty));
+                DropFiller(cell);
+            }
+        }
+
+        level.Window = window;
+        level.Cells = cells;
+        ViewCache.OpacityChanged();
+    }
+
+    /// <summary>A ship level's cell that leaves its window: world.turf filler is deleted</summary>
+    private void DropFiller(Cell cell) {
+        var turf = cell.Turf;
+        if (cell.Movables.Count > 0 || cell.Covering is { Count: > 0 } || !IsSpace(turf) || cell.Area != DefaultArea) {
+            Logger.GetSawmill("grids").Warning($"ship level cell {turf.X},{turf.Y},{turf.Z} left its window with things on it; kept off the map");
+            return;
+        }
+
+        cell.Area.Turfs.Remove(turf);
+        cell.Area.ResetCoordinateCache();
+        turf.DecRef();
+        turf.HardDelete();
+    }
+
+    /// <summary>Each place of a ship level's window with no cell gets world.turf and world.area (New() is called)</summary>
+    private void FillShipWindow(Level level) {
+        var w = level.Window;
+        DreamObjectDefinition? def = null;
+        for (var i = 0; i < level.Cells.GetLength(0); i++) {
+            for (var j = 0; j < level.Cells.GetLength(1); j++) {
+                if (level.Cells[i, j] != null)
+                    continue;
+                int x = w.Left + i, y = w.Bottom + j;
+                def ??= _objectTree.GetTreeEntry(_defaultTurf.Type).ObjectDefinition;
+                var turf = new DreamObjectTurf(def, x, y, level.Z);
+                var cell = new Cell(DefaultArea, turf);
+                turf.Cell = cell;
+                level[x, y] = cell;
+                SetTurf(new Vector2i(x, y), level.Z, def, new());
+                turf.DecRef();
+            }
+        }
+
+        TurfStamp++;
+    }
+
+    private static Box2i Grow(Box2i b, int by) => new(b.Left - by, b.Bottom - by, b.Right + by, b.Top + by);
 
     private DreamObjectGrid? FindGrid(int shipZ) {
         foreach (var grid in _grids) {

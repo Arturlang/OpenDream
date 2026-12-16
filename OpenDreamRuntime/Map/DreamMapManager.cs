@@ -172,7 +172,7 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         if (IsInvalidCoordinate(pos, z))
             throw new ArgumentException("Invalid coordinates");
 
-        var cell = _levels[z - 1].Cells[pos.X - 1, pos.Y - 1];
+        var cell = _levels[z - 1].CellOrNull(pos.X, pos.Y) ?? throw new ArgumentException("No turf there");
 
         cell.Turf.SetTurfType(type);
         TurfStamp++;
@@ -236,8 +236,8 @@ public sealed partial class DreamMapManager : IDreamMapManager {
             return false;
         }
 
-        cell = level.Cells[pos.X - 1, pos.Y - 1];
-        return true;
+        cell = level.CellOrNull(pos.X, pos.Y);
+        return cell != null;
     }
 
     public bool TryGetTurfAt(Vector2i pos, int z, [NotNullWhen(true)] out DreamObjectTurf? turf) {
@@ -258,15 +258,18 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         var valueIndex = 0;
 
         for (int z = startZ; z <= endZ; z++) {
-            var cells = _levels[z - 1].Cells;
+            var level = _levels[z - 1];
 
             for (int y = startY; y <= endY; y++) {
                 for (int x = startX; x <= endX; x++) {
-                    valueSpan[valueIndex++] = new(cells[x - 1, y - 1].Turf);
+                    if (level.CellOrNull(x, y) is { } cell) // A ship level has turfs only round its ship
+                        valueSpan[valueIndex++] = new(cell.Turf);
                 }
             }
         }
 
+        if (valueIndex < valueCount)
+            values.RemoveRange(valueIndex, valueCount - valueIndex);
         return new DreamList(_objectTree.List.ObjectDefinition, values, null);
     }
 
@@ -295,9 +298,12 @@ public sealed partial class DreamMapManager : IDreamMapManager {
 
         if(Size.X > oldSize.X || Size.Y > oldSize.Y) {
             foreach (Level existingLevel in _levels) {
+                if (existingLevel.Sparse) // A ship level keeps its window
+                    continue;
                 var oldCells = existingLevel.Cells;
 
                 existingLevel.Cells = new Cell[Size.X, Size.Y];
+                existingLevel.Window = new Box2i(1, 1, Size.X, Size.Y);
                 for (var x = 1; x <= Size.X; x++) {
                     for (var y = 1; y <= Size.Y; y++) {
                         if (x <= oldSize.X && y <= oldSize.Y) {
@@ -321,9 +327,12 @@ public sealed partial class DreamMapManager : IDreamMapManager {
             Size = size;
 
             foreach (Level existingLevel in _levels) {
+                if (existingLevel.Sparse)
+                    continue;
                 var oldCells = existingLevel.Cells;
 
                 existingLevel.Cells = new Cell[size.X, size.Y];
+                existingLevel.Window = new Box2i(1, 1, size.X, size.Y);
                 for (var x = 1; x <= oldSize.X; x++) {
                     for (var y = 1; y <= oldSize.Y; y++) {
                         if (x > size.X || y > size.Y) {
@@ -498,10 +507,12 @@ public sealed partial class DreamMapManager : IDreamMapManager {
             return [];
 
         var mobs = new List<DreamObjectMob>();
-        int maxX = level.Cells.GetLength(0), maxY = level.Cells.GetLength(1);
-        for (int x = Math.Max(1, loc.X - distance); x <= Math.Min(maxX, loc.X + distance); x++) {
-            for (int y = Math.Max(1, loc.Y - distance); y <= Math.Min(maxY, loc.Y + distance); y++) {
-                foreach (var movable in level.Cells[x - 1, y - 1].Movables) {
+        var w = level.Window;
+        for (int x = Math.Max(w.Left, loc.X - distance); x <= Math.Min(w.Right, loc.X + distance); x++) {
+            for (int y = Math.Max(w.Bottom, loc.Y - distance); y <= Math.Min(w.Top, loc.Y + distance); y++) {
+                if (level.CellOrNull(x, y) is not { } cell)
+                    continue;
+                foreach (var movable in cell.Movables) {
                     if (movable is DreamObjectMob mob)
                         mobs.Add(mob);
                     movable.CollectContainedMobs(mobs);
@@ -530,8 +541,36 @@ public interface IDreamMapManager {
         public int HostZ;
         /// <summary>When set, only turfs in these bounds (inclusive) have grid tiles</summary>
         public Box2i? TileBounds;
+        /// <summary>The places that may hold a cell (inclusive). A normal level: all of the map. A ship level (Sparse):
+        /// only the ship's box and a margin; places outside have no turf, and so may places inside.</summary>
+        public Box2i Window;
+        public bool Sparse;
+        /// <summary>Indexed from the window's corner: use the indexer or <see cref="CellOrNull"/></summary>
         public Cell[,] Cells;
         public readonly List<(Vector2i, Tile)> QueuedTileUpdates = new();
+
+        public Cell this[int x, int y] {
+            get => Cells[x - Window.Left, y - Window.Bottom];
+            set => Cells[x - Window.Left, y - Window.Bottom] = value;
+        }
+
+        public Cell? CellOrNull(int x, int y) {
+            int i = x - Window.Left, j = y - Window.Bottom;
+            if (i < 0 || j < 0 || i >= Cells.GetLength(0) || j >= Cells.GetLength(1))
+                return null;
+            return Cells[i, j];
+        }
+
+        /// <summary>A ship level with no cells yet</summary>
+        public Level(int z, Entity<MapGridComponent> grid, MapId mapId) {
+            Z = z;
+            Grid = grid;
+            OwnMap = mapId;
+            MapId = mapId;
+            Sparse = true;
+            Window = new Box2i(1, 1, 0, 0);
+            Cells = new Cell[0, 0];
+        }
 
         public Level(int z, Entity<MapGridComponent> grid, MapId mapId, DreamObjectDefinition turfType, DreamObjectArea area, Vector2i size) {
             Z = z;
@@ -539,6 +578,7 @@ public interface IDreamMapManager {
             OwnMap = mapId;
             MapId = mapId;
 
+            Window = new Box2i(1, 1, size.X, size.Y);
             Cells = new Cell[size.X, size.Y];
             for (int x = 0; x < size.X; x++) {
                 for (int y = 0; y < size.Y; y++) {

@@ -41,7 +41,7 @@ public sealed partial class DreamMapManager {
     private bool IsSolidHostTile(Level host, int x, int y, DreamObjectGrid? ship, bool objs, out DreamObjectAtom? what, out DreamObjectGrid? docked) {
         what = null;
         docked = null;
-        var cell = host.Cells[x - 1, y - 1];
+        var cell = host[x, y];
         foreach (var grid in _grids) {
             if (grid.Mode == GridMode.Docked && grid.HostZ == host.Z && IsMember(grid, new Vector2i(x, y)) && IsHullTurf(cell.Turf)) {
                 docked = grid;
@@ -119,7 +119,7 @@ public sealed partial class DreamMapManager {
             for (var y = b.Bottom; y <= b.Top; y++) {
                 for (var x = b.Left; x <= b.Right; x++) {
                     var pos = new Vector2i(x, y);
-                    if (IsHullTurf(level.Cells[x - 1, y - 1].Turf) && (z == grid.ShipZ || IsMember(grid, pos)))
+                    if (IsHullTurf(level[x, y].Turf) && (z == grid.ShipZ || IsMember(grid, pos)))
                         _tileScratch.Add(pos);
                 }
             }

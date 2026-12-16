@@ -3161,6 +3161,12 @@ internal static class DreamProcNativeRoot {
         return new DreamValue(list);
     }
 
+    /// <summary>A new ship level with no turfs (world.maxz goes up by one); its z. For /datum/od_grid/use_level().</summary>
+    [DreamProc("od_new_ship_level")]
+    public static DreamValue NativeProc_od_new_ship_level(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        return bundle.MapManager is DreamMapManager maps ? new DreamValue(maps.NewShipLevel()) : DreamValue.Null;
+    }
+
     /// <summary>PERF-11 (engine lighting, _Standard.dm): the atom's engine light. Range 0 or power 0 removes it.</summary>
     [DreamProc("od_set_light")]
     [DreamProcParameter("Atom", Type = DreamValueTypeFlag.DreamObject)]
