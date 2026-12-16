@@ -7,12 +7,40 @@ light_mode unshaded;
 uniform highp vec2 eye; // the eye as drawn now, view tiles
 uniform highp vec4 area; // the quad: first corner and size, view tiles
 uniform highp float maskOut; // 1: what is seen as grey, white seen (for the feather passes)
+// Beside a wall's corner the eye also looks from just past it (RaySight.LeanDirs): up to 4 points, view tiles
+uniform highp vec4 lean01;
+uniform highp vec4 lean23;
+uniform highp float leanCount;
+// Tiles BYOND's rule shows within 2 of the eye's tile (nearEye): bit (dy + 2) * 5 + dx + 2, bits 0-14 in x, 15-24 in y
+uniform highp vec2 nearBits;
+uniform highp vec2 nearEye;
 #include "/Shaders/engine_walls.swsl"
+
+bool nearByond(highp vec2 p) {
+    highp vec2 d = floor(p + 0.5) - nearEye;
+    if (abs(d.x) > 2.0 || abs(d.y) > 2.0)
+        return false;
+    highp float bit = (d.y + 2.0) * 5.0 + d.x + 2.0;
+    highp float word = bit < 15.0 ? nearBits.x : nearBits.y;
+    highp float shift = bit < 15.0 ? bit : bit - 15.0;
+    return mod(floor(word / exp2(shift)), 2.0) > 0.5;
+}
 
 void fragment() {
     // UV.y goes up the map here (the quad is drawn into a flipped render target)
     highp vec2 p = area.xy + UV * area.zw;
+    if (nearByond(p))
+        discard;
     highp float seen = seenArea(eye, p);
+    if (seen < 0.999 && leanCount > 0.5) {
+        seen = max(seen, seenPoint(lean01.xy, p));
+        if (leanCount > 1.5)
+            seen = max(seen, seenPoint(lean01.zw, p));
+        if (leanCount > 2.5)
+            seen = max(seen, seenPoint(lean23.xy, p));
+        if (leanCount > 3.5)
+            seen = max(seen, seenPoint(lean23.zw, p));
+    }
     if (seen >= 0.999)
         discard;
     if (maskOut > 0.5)
