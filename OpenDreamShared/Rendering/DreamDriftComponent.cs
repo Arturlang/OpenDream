@@ -26,4 +26,8 @@ public sealed partial class DreamDriftComponent : Component {
     [ViewVariables, AutoNetworkedField] public bool HasBend;
     [ViewVariables, AutoNetworkedField] public Vector2 Bend;
     [ViewVariables, AutoNetworkedField] public Vector2 Then;
+
+    /// <summary>Drawn behind the server: from the drawn place to Place over one tick, never ahead of it. A walk that
+    /// stops at once (no run-on) then never steps back.</summary>
+    [ViewVariables, AutoNetworkedField] public bool Trail;
 }

@@ -3092,6 +3092,7 @@ internal static class DreamProcNativeRoot {
     [DreamProcParameter("Movable", Type = DreamValueTypeFlag.DreamObject)]
     [DreamProcParameter("VelX", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
     [DreamProcParameter("VelY", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    [DreamProcParameter("Trail", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
     public static DreamValue NativeProc_od_drift(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         if (!bundle.GetArgument(0, "Movable").TryGetValueAsDreamObject<DreamObjectMovable>(out var movable) ||
             bundle.MapManager is not DreamMapManager maps)
@@ -3101,16 +3102,18 @@ internal static class DreamProcNativeRoot {
         bundle.GetArgument(2, "VelY").TryGetValueAsFloat(out var vy);
         if (!float.IsFinite(vx) || !float.IsFinite(vy))
             return DreamValue.False;
-        return maps.StartDrift(movable, new Vector2(vx, vy)) ? DreamValue.True : DreamValue.False;
+        var trail = bundle.GetArgument(3, "Trail").IsTruthy();
+        return maps.StartDrift(movable, new Vector2(vx, vy), trail) ? DreamValue.True : DreamValue.False;
     }
 
     [DreamProc("od_drift_stop")]
     [DreamProcParameter("Movable", Type = DreamValueTypeFlag.DreamObject)]
     [DreamProcParameter("Centre", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    [DreamProcParameter("Now", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
     public static DreamValue NativeProc_od_drift_stop(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         if (bundle.GetArgument(0, "Movable").TryGetValueAsDreamObject<DreamObjectMovable>(out var movable) &&
             bundle.MapManager is DreamMapManager maps)
-            maps.StopDrift(movable, bundle.GetArgument(1, "Centre").IsTruthy());
+            maps.StopDrift(movable, bundle.GetArgument(1, "Centre").IsTruthy(), bundle.GetArgument(2, "Now").IsTruthy());
         return DreamValue.Null;
     }
 

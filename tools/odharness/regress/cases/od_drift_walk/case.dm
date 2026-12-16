@@ -102,3 +102,35 @@
 	sleep(world.tick_lag * 2)
 	regress_log("slower past centre, 4 ticks", place(P))
 	od_drift_stop(P)
+
+	// PHYS-3, a walk with no momentum (Trail: drawn behind the server): od_drift_stop(M, 0, 1) halts it where it is in
+	// that tick (a plain stop runs on two ticks), a slower speed the same way is taken at once (plain: carried on at the
+	// old speed to its loc's centre)
+	var/obj/body/T = new(locate(5, 38, 1))
+	od_drift(T, 4, 0, 1)
+	sleep(world.tick_lag * 4)
+	od_drift_stop(T, 0, 1)
+	sleep(world.tick_lag * 3)
+	regress_log("trail, stop now", place(T))
+	var/obj/body/U = new(locate(10, 38, 1))
+	od_drift(U, 4, 0, 1)
+	sleep(world.tick_lag * 3)
+	od_drift(U, 1, 0, 1)
+	sleep(world.tick_lag)
+	regress_log("trail, slower at once", place(U))
+	od_drift_stop(U, 0, 1)
+
+	// PHYS-3: the body is a tile wide. At rest 0.4 north of its row, then east under a dense obj (x 30, y 31): the
+	// offset is cut before it is over the obj (was: drawn over it, then slid back by the rest check). Then a rest
+	// beside it with the offset toward it: cut too.
+	new /obj/body(locate(30, 31, 1))
+	var/obj/body/V = new(locate(26, 30, 1))
+	od_drift(V, 0, 2)
+	sleep(world.tick_lag * 2)
+	od_drift_stop(V)
+	sleep(world.tick_lag * 4)
+	regress_log("side, rest north", place(V))
+	od_drift(V, 4, 0)
+	sleep(world.tick_lag * 18)
+	regress_log("side, under the obj", place(V))
+	od_drift_stop(V)

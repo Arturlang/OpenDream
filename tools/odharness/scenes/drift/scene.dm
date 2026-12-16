@@ -70,6 +70,26 @@ var/hitching = 0
 		world.log << "DRIFTEND [y] [M.x]"
 		sleep(world.tick_lag * 6)
 
+/// PHYS-3: a walk with no momentum (od_drift Trail, drawn behind the server) at 10 t/s along y, a stop at once at x 9
+/// (od_drift_stop Now), on after 5 ticks, a stop at once at x 20
+/proc/trail_walker(y)
+	set waitfor = 0
+	var/obj/walker/M = new(locate(2, y, 1))
+	while(M)
+		M.loc = locate(2, y, 1)
+		sleep(world.tick_lag * 6)
+		od_drift(M, 10, 0, 1)
+		while(M.x < 9)
+			sleep(world.tick_lag)
+		od_drift_stop(M, 0, 1)
+		sleep(world.tick_lag * 5)
+		od_drift(M, 10, 0, 1)
+		while(M.x < 20)
+			sleep(world.tick_lag)
+		od_drift_stop(M, 0, 1)
+		// A rest between tiles keeps od_drift_info: no wait on it
+		sleep(world.tick_lag * 8)
+
 /world/New()
 	..()
 	for(var/turf/T in block(locate(11, 1, 1), locate(30, 10, 1)))
@@ -85,6 +105,7 @@ var/hitching = 0
 	walker(9, 4, 25)
 	walker(11, 4, 0)
 	walker(13, 2, 0)
+	trail_walker(15)
 
 /mob/watcher/Login()
 	..()
