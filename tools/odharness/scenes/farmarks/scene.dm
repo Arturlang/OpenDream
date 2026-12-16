@@ -5,6 +5,7 @@
 //   far N:   opaque objs at 28,8 on both levels go to nullspace and back N times (outside all light and sight)
 //   b2 in/out: an opaque obj at 10,13,2 between the lamp at 13,13,2 (off screen) and the seen tile 9,13
 //   b1 in/out: an opaque obj at 10,8,1 between the lamp at 11,8,1 and the hole tile 9,8 (level below)
+//   wall far|near 1/0: the turf at 36,12,2 (far) or 10,11,2 (on screen, in the upper lamp's reach) made a wall
 //   mid in/out: an opaque obj at 22,3,2: in the light's tile box, past every source's reach (no scan)
 //   lamp3 1/0: a lamp at 19,3,2 whose reach takes 22,3: the tile the mid obj made stale is read again
 // (The client's light takes opaque movables from the entities in view only: one off screen casts no shadow.)
@@ -21,6 +22,12 @@
 	icon = 'tiles.dmi'
 	icon_state = "floor"
 	plane = -6
+
+/turf/wall
+	icon = 'tiles.dmi'
+	icon_state = "crate"
+	plane = -6
+	opacity = 1
 
 /turf/below
 	icon = 'tiles.dmi'
@@ -178,6 +185,15 @@ var/obj/lamp/lamp3
 	set hidden = 1
 	b2.loc = state == "in" ? locate(10, 13, 2) : locate(30, 3, 2)
 	world.log << "FARMARKS b2 [state]"
+
+/mob/verb/wall(where as text, on as num)
+	set hidden = 1
+	var/turf/T = where == "far" ? locate(36, 12, 2) : locate(10, 11, 2)
+	if(on)
+		new /turf/wall(T)
+	else
+		new /turf/floor(T)
+	world.log << "FARMARKS wall [where] [on]"
 
 // A mark in the light's tile box past every source's reach, then a lamp that reaches that tile
 /mob/verb/mid(state as text)
