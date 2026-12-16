@@ -83,8 +83,11 @@ public sealed partial class DreamMapManager : IDreamMapManager {
             if (level.QueuedTileUpdates.Count == 0)
                 continue;
 
+            var t = GridProbe.Start();
+            GridProbe.Count("tiles.set_count", level.QueuedTileUpdates.Count);
             _mapSystem.SetTiles(level.Grid, level.QueuedTileUpdates);
             level.QueuedTileUpdates.Clear();
+            GridProbe.Add("tiles.set", t);
         }
     }
 

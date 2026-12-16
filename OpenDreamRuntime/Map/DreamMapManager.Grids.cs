@@ -181,6 +181,7 @@ public sealed partial class DreamMapManager {
     /// <summary>One flight step of each ship. After DM ran this tick (its input counts now), before tiles and PVS.</summary>
     public void UpdateGrids(float dt) {
         var start = GridTiming ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        var t = GridProbe.Start();
         for (var i = 0; i < _grids.Count; i++) {
             var grid = _grids[i];
             if (grid.Mode == DreamObjectGrid.GridMode.Approach)
@@ -188,6 +189,7 @@ public sealed partial class DreamMapManager {
         }
 
         StepFlight(dt);
+        GridProbe.Add("flight.update_grids", t);
         if (GridTiming)
             NoteGridTime(start);
     }

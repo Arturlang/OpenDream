@@ -3037,6 +3037,34 @@ internal static class DreamProcNativeRoot {
         return maps.PlaceLevel((int)z, (int)hostZ, new Vector2(x, y), angle) ? DreamValue.True : DreamValue.False;
     }
 
+    /// <summary>
+    /// Test-only, measure: "on" clears and starts the ship part times and the tick lines, "off" stops, "get" (or
+    /// none) gives list(parts = list("name ms count max", ...), ticks = list("tick work input engine content state
+    /// flush sent_bytes", ...)) since "on".
+    /// </summary>
+    [DreamProc("__od_grid_stats")]
+    [DreamProcParameter("cmd", Type = DreamValueTypeFlag.String)]
+    public static DreamValue NativeProc___od_grid_stats(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        bundle.GetArgument(0, "cmd").TryGetValueAsString(out var cmd);
+        if (cmd == "on") {
+            Map.GridProbe.Reset();
+            Map.GridProbe.On = true;
+        } else if (cmd == "off") {
+            Map.GridProbe.On = false;
+        }
+
+        var parts = bundle.ObjectTree.CreateList();
+        foreach (var line in Map.GridProbe.PartLines())
+            parts.AddValue(new DreamValue(line));
+        var ticks = bundle.ObjectTree.CreateList();
+        foreach (var line in Map.GridProbe.Ticks())
+            ticks.AddValue(new DreamValue(line));
+        var result = bundle.ObjectTree.CreateList();
+        result.SetValue(new DreamValue("parts"), new DreamValue(parts));
+        result.SetValue(new DreamValue("ticks"), new DreamValue(ticks));
+        return new DreamValue(result);
+    }
+
     /// <summary>Test-only (shuttle grids, stage 2): only turfs x1,y1 to x2,y2 of level z have grid tiles</summary>
     [DreamProc("__od_level_bounds")]
     [DreamProcParameter("z", Type = DreamValueTypeFlag.Float)]
