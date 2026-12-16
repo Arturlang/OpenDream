@@ -169,6 +169,11 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
             _mapOverlay.DirtyTileVisibility();
             DreamViewOverlay.DirtyLightOpacity();
             Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_move", 1);
+            if (Robust.Shared.Timing.LoopStats.DipOn) {
+                var look = sprite.Icon.Appearance;
+                var what = args.ParentChanged ? "parent" : args.OldPosition.Position == args.NewPosition.Position ? "same" : "moved";
+                Robust.Shared.Timing.LoopStats.DipAdd($"light_dirty_move_by {look?.Name} {look?.IconState} {what}", 1);
+            }
         }
     }
 
