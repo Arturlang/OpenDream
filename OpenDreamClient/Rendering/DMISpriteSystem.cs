@@ -20,6 +20,12 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
 
     public RenderTargetPool RenderTargetPool = default!;
 
+    /// <summary>Test probe "tilevis samelook off": each sprite state marks sight and light tiles again, as before</summary>
+    public static bool SameLookSkip = true;
+
+    /// <summary>Test probe "tilevis samelookbreak on": every state counts as the same look (shows the case fails)</summary>
+    public static bool SameLookBreak;
+
     private EntityQuery<DMISpriteComponent> _spriteQuery;
     private DreamViewOverlay _mapOverlay = default!;
 
@@ -119,16 +125,32 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         if (state == null)
             return;
 
-        if (DreamViewOverlay.TileStateDirtyOn)
+        // A state with the look already drawn (a move, bounds) cannot change opacity: sight and light keep their tiles.
+        // At a multi-z hole each opacity mark rebuilt the light field (4-11 ms).
+        var wasLook = component.Icon.Appearance;
+        var sameLook = SameLookSkip && wasLook != null && component.Icon.ServerAppearanceId == state.AppearanceId &&
+                       wasLook.MustGetId() == state.AppearanceId;
+        sameLook |= SameLookBreak;
+        if (sameLook)
+            Robust.Shared.Timing.LoopStats.DipAdd("sprite_state_same_look", 1);
+        if (DreamViewOverlay.TileStateDirtyOn && !sameLook)
             _mapOverlay.DirtyTileVisibility(); // Our icon's opacity may have changed
         component.ScreenLocation = state.ScreenLocation;
         component.BoundOffset = state.BoundOffset;
         component.BoundSize = state.BoundSize;
-        var wasOpaque = component.Icon.Appearance?.Opacity;
+        var wasOpaque = wasLook?.Opacity;
         component.Icon.SetAppearance(state.AppearanceId);
         // PERF-11: the engine's light scans tiles again only when an opacity can have changed
-        if (wasOpaque is not false || component.Icon.Appearance?.Opacity is not false)
+        if (!sameLook && (wasOpaque is not false || component.Icon.Appearance?.Opacity is not false)) {
             DreamViewOverlay.DirtyLightOpacity();
+            if (Robust.Shared.Timing.LoopStats.DipOn) {
+                Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_state", 1);
+                if (wasLook == null)
+                    Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_state_no_look", 1);
+                else if (state.AppearanceId == wasLook.MustGetId())
+                    Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_state_same_look", 1);
+            }
+        }
         _appearanceSystem.SpriteArrived(uid); // animations that came before the atom
     }
 
@@ -140,17 +162,21 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         if (sprite.Icon.Appearance?.Opacity is true) {
             _mapOverlay.DirtyTileVisibility();
             DreamViewOverlay.DirtyLightOpacity();
+            Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_move", 1);
         }
     }
 
     private void HandleTileChanged(ref TileChangedEvent ev) {
         _mapOverlay.DirtyTileVisibility();
         DreamViewOverlay.DirtyLightOpacity();
+        Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_tile", 1);
     }
 
     private void HandleComponentRemove(EntityUid uid, DMISpriteComponent component, ref ComponentRemove args) {
-        if (component.Icon.Appearance?.Opacity is true)
+        if (component.Icon.Appearance?.Opacity is true) {
             DreamViewOverlay.DirtyLightOpacity();
+            Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_remove", 1);
+        }
         if (!_screenOverlaySystem.KeepRemoved(uid, component) && !_mapOverlay.KeepRemovedEye(uid, component))
             component.Icon.Dispose();
     }

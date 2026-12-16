@@ -933,6 +933,9 @@ def run_tilevis(case, golden, odh, Probe, ProbeError, server_log):
         p.send("tilevis", "verify", "on")
         for part in filter(None, os.environ.get("TILEVIS_BREAK", "").split(",")):
             p.send("tilevis", part, "off")
+        # TILEVIS_ON=samelookbreak: every sprite state taken as the same look (no opacity marks)
+        for part in filter(None, os.environ.get("TILEVIS_ON", "").split(",")):
+            p.send("tilevis", part, "on")
         names = {1: "eye step", 2: "opacity", 3: "see_invisible", 4: "deleted", 5: "moved", 6: "turf wall",
                  7: "late icon"}
         for n in (0, 1, 2, 3, 4, 5, 6, 7):
