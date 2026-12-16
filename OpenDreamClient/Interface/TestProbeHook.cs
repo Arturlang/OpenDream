@@ -1228,6 +1228,60 @@ internal static partial class TestProbeHook {
                         Write(resources, root, id, result);
                         break;
                     }
+                    case "states": {
+                        // states on [kinds] | off | get [FROM]: the game state recorder (engine LoopStats.States):
+                        // each applied state's entities, bytes and apply ms by phase; kinds also times component
+                        // states and entity starts by kind
+                        var what = parts.Length > 2 ? parts[2] : "get";
+                        if (what == "on") {
+                            Robust.Shared.Timing.LoopStats.StateReset();
+                            Robust.Shared.Timing.LoopStats.StateKindsOn = parts.Length > 3 && parts[3] == "kinds";
+                            Robust.Shared.Timing.LoopStats.StateOn = true;
+                        } else if (what == "off") {
+                            Robust.Shared.Timing.LoopStats.StateOn = false;
+                        }
+
+                        var result = new Dictionary<string, object?>();
+                        var recs = new List<object?>();
+                        // FROM counts all states since on; the list keeps the last ones
+                        var all = Robust.Shared.Timing.LoopStats.States;
+                        var applied = Robust.Shared.Timing.LoopStats.StatesApplied;
+                        var from = what == "get" && parts.Length > 3 ? long.Parse(parts[3], CultureInfo.InvariantCulture) : applied;
+                        for (var i = (int)Math.Max(0, from - (applied - all.Count)); i < all.Count; i++) {
+                            var s = all[i];
+                            recs.Add(new List<object?> {
+                                s.Tick, Math.Round(s.Seconds, 3), s.Entities, s.Created, s.Entered, s.Updated, s.Detached,
+                                s.Deleted, s.Bytes, s.TileChunks, s.TilesChanged, Math.Round(s.ApplyMs, 3),
+                                Math.Round(s.CreateMs, 3), Math.Round(s.DepartMs, 3), Math.Round(s.SortMs, 3),
+                                Math.Round(s.HandleMs, 3), Math.Round(s.InitMs, 3), Math.Round(s.BroadphaseMs, 3),
+                                Math.Round(s.DeleteMs, 3)
+                            });
+                        }
+
+                        var kinds = new Dictionary<string, object?>();
+                        var usTick = 1_000_000.0 / System.Diagnostics.Stopwatch.Frequency;
+                        foreach (var (k, v) in Robust.Shared.Timing.LoopStats.StateKinds)
+                            kinds[k] = new List<object?> { v.Count, Math.Round(v.Ticks * usTick), Math.Round(v.Worst * usTick, 1) };
+
+                        result["on"] = Robust.Shared.Timing.LoopStats.StateOn;
+                        result["count"] = applied;
+                        result["fields"] = "tick t entities created entered updated detached deleted bytes tile_chunks " +
+                                           "tiles_changed apply_ms create_ms depart_ms sort_ms handle_ms init_ms broadphase_ms delete_ms";
+                        result["states"] = recs;
+                        result["totals"] = new Dictionary<string, object?> {
+                            ["states"] = Robust.Shared.Timing.LoopStats.StatesApplied,
+                            ["created"] = Robust.Shared.Timing.LoopStats.EntCreated,
+                            ["entered"] = Robust.Shared.Timing.LoopStats.EntEntered,
+                            ["detached"] = Robust.Shared.Timing.LoopStats.EntDetached,
+                            ["deleted"] = Robust.Shared.Timing.LoopStats.EntDeleted,
+                            ["bytes"] = Robust.Shared.Timing.LoopStats.StateBytes,
+                            ["tile_chunks"] = Robust.Shared.Timing.LoopStats.TileChunks,
+                            ["tiles_changed"] = Robust.Shared.Timing.LoopStats.TilesChanged
+                        };
+                        result["kinds"] = kinds;
+                        Write(resources, root, id, result);
+                        break;
+                    }
                     case "tilevis": {
                         // tilevis [verify|key|seevis|force on|off | get]: the tiles of sight kept while the eye stays on
                         // its tile; verify compares the kept tiles' inputs with ones gathered again
