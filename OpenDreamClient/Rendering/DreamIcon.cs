@@ -41,6 +41,15 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         }
     }
 
+    /// <summary>Test probe "turfbake": frames of the state drawn now (0 or 1 = a still picture)</summary>
+    public int StateFrames {
+        get {
+            if (DMI == null || Appearance == null)
+                return 0;
+            return CurrentParsedState(out _)?.GetFrames(_direction).Length ?? 0;
+        }
+    }
+
     /// <summary>animate() steps are running on this icon</summary>
     public bool AnimatesValues => _appearanceAnimations is { Count: > 0 };
 

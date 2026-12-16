@@ -1290,6 +1290,19 @@ internal static partial class TestProbeHook {
                         Write(resources, root, id, DreamViewOverlay.PlaneReuseReport());
                         break;
                     }
+                    case "turfbake": {
+                        // turfbake on|off|get: still turfs a chunk bake could draw; "on" starts the counts again.
+                        // turfbake skip 0|1|2: leave such turfs out of the frame (wrong picture, measure only)
+                        if (parts.Length > 3 && parts[2] == "skip") {
+                            DreamViewOverlay.TurfBakeSkip = int.Parse(parts[3], System.Globalization.CultureInfo.InvariantCulture);
+                        } else if (parts.Length > 2 && parts[2] != "get") {
+                            DreamViewOverlay.TurfBakeWanted = parts[2] == "on";
+                            DreamViewOverlay.TurfBake = new DreamViewOverlay.TurfBakeStats();
+                        }
+
+                        Write(resources, root, id, DreamViewOverlay.TurfBakeReport());
+                        break;
+                    }
                     case "particles": {
                         // Each particle system: live particles, mean and highest y (pixels, y up, from the atom centre)
                         Write(resources, root, id, ClientStateDump.Particles());
