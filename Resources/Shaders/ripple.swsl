@@ -9,6 +9,7 @@ uniform highp float radius;
 uniform highp float falloff;
 uniform highp int flags; // WAVE_BOUNDED = 2
 uniform highp vec2 pad; // Room added each side, from DreamFilter.CalculateRequiredRenderSpace
+uniform bool premultiplied; // The image is a render target (KEEP_TOGETHER group, plane): in and out are premultiplied
 
 // One texel, premultiplied. Transparent outside the texture.
 highp vec4 texel(highp vec2 i, highp vec2 texSize) {
@@ -16,6 +17,9 @@ highp vec4 texel(highp vec2 i, highp vec2 texSize) {
         return vec4(0.0);
 
     highp vec4 c = zTexture((i + 0.5) / texSize);
+    // Edge bleed leaves colour in clear texels of a premultiplied image
+    if (premultiplied)
+        return vec4(min(c.rgb, vec3(c.a)), c.a);
     return vec4(c.rgb * c.a, c.a);
 }
 
@@ -53,5 +57,8 @@ void fragment() {
     if (abs(fromIcon.x) > edge.x || abs(fromIcon.y) > edge.y)
         c = (bounded || size < 0.0) ? vec4(0.0) : c;
 
-    COLOR = c.a > 0.0 ? vec4(c.rgb / c.a, c.a) : vec4(0.0);
+    if (premultiplied)
+        COLOR = c;
+    else
+        COLOR = c.a > 0.0 ? vec4(c.rgb / c.a, c.a) : vec4(0.0);
 }
