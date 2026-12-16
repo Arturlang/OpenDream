@@ -295,6 +295,11 @@ highp float seenArea(highp vec2 a, highp vec2 b) {
     return seenAreaSized(a, b, softEdge);
 }
 
+// What one line from a reaches at b, past the walls near it
+highp float seenPoint(highp vec2 a, highp vec2 b) {
+    return seenAreaSized(a, b, 0.0);
+}
+
 // Moving lights: what reaches b from a past every grid's walls (seenIn: a wall's pixel takes its tile's corners)
 highp float seenInAll(highp vec2 a, highp vec2 b) {
     highp float seen = 1.0;

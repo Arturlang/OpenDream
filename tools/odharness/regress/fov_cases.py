@@ -155,12 +155,17 @@ def run_fovglide(case, golden, odh, Probe, ProbeError):
                 continue
             Image.fromarray(on.astype(np.uint8)).save(OUT / f"rays_still_{eye[0]}_{eye[1]}.png")
             eyes = [(eye[0] + dx, eye[1] + dy) for dx in (-0.3, 0, 0.3) for dy in (-0.3, 0, 0.3)]
+            # SIGHT-25: beside a wall's corner the eye also looks from 0.55 tile into the diagonal tile (lean)
+            lean = [(eye[0] + 0.55 * sx, eye[1] + 0.55 * sy) for sx in (-1, 1) for sy in (-1, 1)
+                    if (eye[0] + sx, eye[1] + sy) not in WALLS
+                    and ((eye[0] + sx, eye[1]) in WALLS) != ((eye[0], eye[1] + sy) in WALLS)]
             for x in range(eye[0] - 5, 12):
                 for y in range(eye[1] - 5, eye[1] + 6):
-                    if (x, y) in WALLS:
+                    # Walls, and the tiles BYOND's rule may show next to the viewer (SIGHT-25: not shaded)
+                    if (x, y) in WALLS or max(abs(x - eye[0]), abs(y - eye[1])) <= 2:
                         continue
-                    share = reached_share(x, y, [eye], eye)
-                    soft = reached_share(x, y, eyes, eye)
+                    share = max(reached_share(x, y, [eye], eye), reached_share(x, y, lean, eye) if lean else 0)
+                    soft = reached_share(x, y, eyes + lean, eye)
                     box = tile_box(on, x, y, eye).max(axis=2)
                     got, mean, top = float((box > LIT).mean()), float(box.mean()), int(box.max())
                     if soft == 0:
@@ -490,6 +495,73 @@ def run_fovfeather(case, golden, odh, Probe, ProbeError):
         p.command("lightonly 0")
         p.command("column 0")
         p.command("rays 0")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+SL_OUT = Path(__file__).resolve().parent.parent / "out" / "sightlean"
+
+
+def tile_means(img, rows, t):
+    """Per tile of probe "tiles" rows (eye '@'): (dx, dy, char, mean brightness of the tile's middle) on the frame"""
+    h, w = img.shape[:2]
+    g = img.max(axis=2)
+    er = next(i for i, r in enumerate(rows) if "@" in r)
+    ec = rows[er].index("@")
+    out = []
+    for r, row in enumerate(rows):
+        for c, ch in enumerate(row):
+            dx, dy = c - ec, er - r
+            x, y = w / 2 + dx * t, h / 2 - dy * t
+            if x - t / 4 < 2 or y - t / 4 < 2 or x + t / 4 > w - 2 or y + t / 4 > h - 2:
+                continue
+            out.append((dx, dy, ch, float(g[int(y - t / 4):int(y + t / 4), int(x - t / 4):int(x + t / 4)].mean())))
+    return out
+
+
+def run_sightlean(case, golden, odh, Probe, ProbeError):
+    """SIGHT-25 fault 1: scenes/sightwalls (/tg/ NebulaStation's engine corridor), the viewer at 13,13 with a wall
+    west of it, beside the mouth of a passage. A white plate under the light plane, no light: the frame is the Line of
+    sight shading alone. Floor tiles BYOND's rule shows (rays 0 tile rows) within 2 tiles of the viewer must be lit
+    (before: the shading hid the tiles past the corner of the wall beside the viewer); clear tiles BYOND hides must stay
+    dark."""
+    SL_OUT.mkdir(parents=True, exist_ok=True)
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "sightwalls", 600, 600, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.engine_lighting", "false")
+        p.set_cvar("opendream.sight_feather", "0")
+        p.command("lamps_on 0")
+        p.command("lightonly 1")
+        for spot in ((13, 13), (13, 12), (13, 11), (16, 12)):
+            p.command(f"goto_xy {spot[0]} {spot[1]}")
+            p.command("rays 0")
+            time.sleep(0.3)  # The verb's change reaches the client; then the tiles settle
+            settled(p)
+            byond = p.tiles()["rows"]
+            p.command("rays 1")
+            time.sleep(0.3)
+            img = settled(p)
+            if img is None:
+                fails.append(f"{case}: {spot}: no frame")
+                continue
+            Image.fromarray(img.astype(np.uint8)).save(SL_OUT / f"rays_{spot[0]}_{spot[1]}.png")
+            t = img.shape[0] / 15
+            tiles = tile_means(img, byond, t)
+            near_dark = [(dx, dy) for dx, dy, ch, m in tiles if ch == "." and max(abs(dx), abs(dy)) <= 2 and m < 128]
+            hidden_lit = [(dx, dy) for dx, dy, ch, m in tiles if ch == " " and m > 20]
+            print(f"  {case}: eye {spot}: BYOND-seen floor within 2 tiles dark: {near_dark}; BYOND-hidden floor lit: "
+                  f"{hidden_lit}")
+            if near_dark:
+                fails.append(f"{case}: eye {spot}: {len(near_dark)} floor tiles BYOND shows near the viewer are dark "
+                             f"{near_dark}")
+            if hidden_lit:
+                fails.append(f"{case}: eye {spot}: {len(hidden_lit)} floor tiles BYOND hides are lit {hidden_lit}")
+        p.command("lightonly 0")
+        p.set_cvar("opendream.sight_feather", "1")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails

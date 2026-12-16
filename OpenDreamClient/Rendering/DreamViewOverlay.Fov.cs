@@ -1,4 +1,5 @@
 using OpenDreamShared;
+using OpenDreamShared.Dream;
 using OpenDreamShared.Rendering;
 using Robust.Client.Graphics;
 using Robust.Shared.Map;
@@ -66,8 +67,31 @@ internal sealed partial class DreamViewOverlay {
         _probeFovTile = eyeTile.GridIndices;
         var low = eyeTile.GridIndices - _tileInfoEyeIndex;
         _fovArea = Box2.FromDimensions(new Vector2(low.X - 0.5f, low.Y - 0.5f), new Vector2(_tileInfo.GetLength(0), _tileInfo.GetLength(1)));
+        // The lean points of the tiles' eye (RaySight.SetEyePoint), so the shading and the tiles drawn agree
+        _fovLeanCount = 0;
+        _fovNear = Vector2.Zero;
+        if (_raySightReady && _tileInfoRays && _rayPart) {
+            _fovNear = new Vector2(_nearByondBits & 0x7FFF, _nearByondBits >> 15);
+            _fovNearEye = _nearByondEye;
+        }
+
+        if (_raySightReady && _tileInfoRays) {
+            var (ex, ey) = _raySight.EyeTile;
+            for (var i = 0; i < 4; i++) {
+                if ((_raySight.LeanDirs & (1 << i)) == 0)
+                    continue;
+                _fovLean[_fovLeanCount++] = new Vector2(ex + ((i & 1) == 0 ? -1 : 1) * (float)RaySight.LeanReach,
+                    ey + ((i & 2) == 0 ? -1 : 1) * (float)RaySight.LeanReach);
+            }
+        }
+
         _fovReady = true;
     }
+
+    private Vector2 _fovNear;
+    private Vector2i _fovNearEye;
+    private readonly Vector2[] _fovLean = new Vector2[4];
+    private int _fovLeanCount;
 
     private void AddFovSprite(Dictionary<int, DreamPlane> planes, Vector2i viewportSize) {
         FovDrawn = false;
@@ -181,6 +205,11 @@ internal sealed partial class DreamViewOverlay {
         _fovShader.SetParameter("maskOut", _fovMask ? 1f : 0f);
         _fovShader.SetParameter("softSamples", _configManager.GetCVar(OpenDreamCVars.EngineLightSoftEdge) ? 1f : 0f);
         _fovShader.SetParameter("eye", _fovEye);
+        _fovShader.SetParameter("leanCount", (float)_fovLeanCount);
+        _fovShader.SetParameter("nearBits", _fovNear);
+        _fovShader.SetParameter("nearEye", (Vector2)_fovNearEye);
+        _fovShader.SetParameter("lean01", new Vector4(_fovLean[0].X, _fovLean[0].Y, _fovLean[1].X, _fovLean[1].Y));
+        _fovShader.SetParameter("lean23", new Vector4(_fovLean[2].X, _fovLean[2].Y, _fovLean[3].X, _fovLean[3].Y));
         _fovShader.SetParameter("area", new Vector4(_fovArea.Left, _fovArea.Bottom, _fovArea.Width, _fovArea.Height));
         handle.SetTransform(ToTarget(CameraPixels(positionOffset) * CreateRenderTargetFlipMatrix(targetSize, Vector2.Zero)));
         handle.UseShader(_fovShader);

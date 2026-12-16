@@ -397,6 +397,33 @@ internal partial class DreamViewOverlay {
     private bool _rayPart;
     private bool[,] _rayPartSeen = new bool[0, 0];
 
+    /// <summary>Line of sight shows what BYOND's rule shows this many tiles round the eye (SIGHT-25: one stands by a
+    /// wall and sees along it, round its corner)</summary>
+    public const int NearByondReach = 2;
+
+    /// <summary>The tiles BYOND's rule shows within <see cref="NearByondReach"/> of the eye's tile, bit
+    /// (dy + 2) * 5 + (dx + 2); the eye's tile (for the shading)</summary>
+    private int _nearByondBits;
+    private Vector2i _nearByondEye;
+
+    private void NearByondTiles(int eyeIndex, Vector2i origin, int width, int height) {
+        var (ex, ey) = _raySight.EyeTile;
+        _nearByondEye = new Vector2i(ex, ey);
+        _nearByondBits = 0;
+        const int r = NearByondReach;
+        _raySight.ByondAcross(ex - r, ey - r, ex + r, ey + r);
+        for (var dx = -r; dx <= r; dx++) {
+            for (var dy = -r; dy <= r; dy++) {
+                if (!_raySight.ByondSeen(eyeIndex, ex + dx, ey + dy))
+                    continue;
+                _nearByondBits |= 1 << ((dy + r) * (2 * r + 1) + dx + r);
+                int i = ex + dx - origin.X, j = ey + dy - origin.Y;
+                if (i >= 0 && j >= 0 && i < width && j < height)
+                    _rayPartSeen[i, j] = true;
+            }
+        }
+    }
+
     private bool RaySeen(int grid, int x, int y) =>
         _rayPart ? _raySight.PartSeen(grid, x, y) : _raySight.Seen(grid, x, y);
     /// <summary>BYOND's mode, the eye's ship moves: every tile seen, of every grid</summary>
@@ -487,6 +514,7 @@ internal partial class DreamViewOverlay {
             if (_rayPartSeen.GetLength(0) != width || _rayPartSeen.GetLength(1) != height)
                 _rayPartSeen = new bool[width, height];
             _raySight.PartSeenFill(origin.X, origin.Y, _rayPartSeen);
+            NearByondTiles(eyeIndex, origin, width, height);
             for (var i = 0; i < width; i++) {
                 for (var j = 0; j < height; j++) {
                     if (tiles[i, j] is { } tile)
