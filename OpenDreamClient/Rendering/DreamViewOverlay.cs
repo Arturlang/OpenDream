@@ -3868,11 +3868,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private void AddGridChildren(EntityUid gridUid, Box2 worldBox) {
         // Only those near the view, in the grid's frame: a big ship has far more than are seen
         var local = BoundsOf(worldBox, _transformSystem.GetInvWorldMatrix(gridUid)).Enlarged(GridChildMargin);
+        var all = _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.GridChildrenAll);
         using var children = _xformQuery.GetComponent(gridUid).ChildEnumerator;
         while (children.MoveNext(out var child)) {
             if (!_spriteQuery.HasComponent(child))
                 continue;
-            if (!GridChildrenAll && !local.Contains(_xformQuery.GetComponent(child).LocalPosition))
+            if (!all && !local.Contains(_xformQuery.GetComponent(child).LocalPosition))
                 continue;
             EntitiesInView.Add(child);
         }
@@ -3880,9 +3881,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     /// <summary>Tiles round the view box: sprites larger than a tile or drawn off their tile</summary>
     private const float GridChildMargin = 4;
-
-    /// <summary>Env OPENDREAM_GRID_CHILDREN_ALL=1: every child of a ship grid is looked at, as before (to compare)</summary>
-    private static readonly bool GridChildrenAll = Environment.GetEnvironmentVariable("OPENDREAM_GRID_CHILDREN_ALL") == "1";
 
     private static Box2 BoundsOf(Box2 box, Matrix3x2 matrix) {
         var a = Vector2.Transform(box.BottomLeft, matrix);

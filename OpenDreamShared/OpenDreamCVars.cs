@@ -24,6 +24,10 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> DriftDebug =
         CVarDef.Create("opendream.drift_debug", false, CVar.CLIENTONLY);
 
+    /// <summary>Test only: each frame looks at every sprite of a ship grid, not only those near the view (to compare)</summary>
+    public static readonly CVarDef<bool> GridChildrenAll =
+        CVarDef.Create("opendream.grid_children_all", false, CVar.CLIENTONLY);
+
     /// <summary>
     /// Server: how many network channels resource files are sent on (1 to 8; 0: the old shared channel). Each
     /// channel has 64 packets (about 44 KB) in flight per round trip, so more channels download faster over
