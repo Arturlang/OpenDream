@@ -7,7 +7,7 @@ namespace OpenDreamClient.Rendering;
 /// keeps the sequence number it read up to; a reader behind the cut log takes it as changed.
 /// </summary>
 internal static class OpacityMarks {
-    private const int MaxMarks = 4096;
+    private const int MaxMarks = 32768;
     private static readonly List<Vector2i> Tiles = new();
     private static long _base;
 
@@ -16,6 +16,9 @@ internal static class OpacityMarks {
 
     /// <summary>Test probe "opmarks area off": every mark counts everywhere (as before)</summary>
     public static bool AreaOff;
+
+    /// <summary>Test probe "opmarks tiles off": tile changes mark everything (as before)</summary>
+    public static bool TilesOff;
 
     /// <summary>Test probe "opmarks break on": marks are dropped (shows the cases find a stale picture)</summary>
     public static bool Break;

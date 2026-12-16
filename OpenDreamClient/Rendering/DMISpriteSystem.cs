@@ -182,12 +182,15 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         }
     }
 
+    private bool IsLevelGrid(EntityUid grid) =>
+        _levelSystem.TryGetGrid(_levelSystem.GetZ(grid), out var levelGrid) && levelGrid == grid &&
+        !_levelSystem.IsHosted(grid);
+
     private void MarkPlace(EntityCoordinates place) {
         var parent = place.EntityId;
         if (!parent.IsValid() || !HasComp<MapGridComponent>(parent))
             return;
-        if (!OpacityMarks.AreaOff && _levelSystem.TryGetGrid(_levelSystem.GetZ(parent), out var levelGrid) &&
-            levelGrid == parent && !_levelSystem.IsHosted(parent)) {
+        if (!OpacityMarks.AreaOff && IsLevelGrid(parent)) {
             var p = place.Position;
             OpacityMarks.Add(new Vector2i((int)MathF.Floor(p.X + 0.001f), (int)MathF.Floor(p.Y + 0.001f)));
             return;
@@ -198,9 +201,20 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     }
 
     private void HandleTileChanged(ref TileChangedEvent ev) {
+        Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_tile", 1);
+        // A level's tiles go to the marks by place, as opaque movables' moves: the server's PVS sends far chunks of
+        // tiles again while the player walks (thousands a step at a multi-z hole)
+        if (!OpacityMarks.AreaOff && !OpacityMarks.TilesOff && IsLevelGrid(ev.Entity)) {
+            foreach (var change in ev.Changes) {
+                if (change.NewTile != change.OldTile)
+                    OpacityMarks.Add(change.GridIndices);
+            }
+
+            return;
+        }
+
         _mapOverlay.DirtyTileVisibility();
         DreamViewOverlay.DirtyLightOpacity();
-        Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_tile", 1);
     }
 
     private void HandleComponentRemove(EntityUid uid, DMISpriteComponent component, ref ComponentRemove args) {
