@@ -238,7 +238,8 @@ public sealed partial class DreamMapManager {
             var w = x1 - x0 + 1;
             var area = w * (y1 - y0 + 1);
             var ang = MathF.Abs(grid.State.AngularVelocity * MathF.PI / 180);
-            var r = 2.5f + (grid.State.Velocity.Length() + ang * body.Radius) * _flightDt * 2;
+            // A tile round the hull (near_hull, 8 ways) and twice the most any hull point moves in a tick
+            var r = 1.5f + (grid.State.Velocity.Length() + ang * body.Radius) * _flightDt * 2;
             if (LegacyBumpBox || body.Outline.Count == 0) {
                 for (var y = y0; y <= y1; y++) {
                     for (var x = x0; x <= x1; x++) {
