@@ -69,6 +69,11 @@ public sealed class StallLog {
 
     public void OnTick(ServerTickTimes times) {
         var start = Stopwatch.GetTimestamp();
+        if (Map.GridProbe.On) {
+            Map.GridProbe.Tick(times.Tick, times.WorkMs, times.InputMs, times.EngineMs, times.ContentMs, times.StateMs,
+                times.FlushMs, _net.Statistics.SentBytes);
+        }
+
         _work.Add((float)times.WorkMs);
         _loops.Add((float)times.SinceLastMs);
         _gc0 += times.Gc0;

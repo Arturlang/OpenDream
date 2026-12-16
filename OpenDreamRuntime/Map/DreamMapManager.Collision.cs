@@ -166,11 +166,15 @@ public sealed partial class DreamMapManager {
                 StepHost(host, dt);
         }
 
+        var t = GridProbe.Start();
         for (var i = 0; i < _stepGrids.Count; i++)
             AfterShipMoved(_stepGrids[i]);
+        GridProbe.Add("flight.after_moved", t);
 
         FinishImpacts();
+        t = GridProbe.Start();
         UpdateSightPoses(dt);
+        GridProbe.Add("flight.sight_poses", t);
     }
 
     private void StepHost(Level host, float dt) {
@@ -178,7 +182,9 @@ public sealed partial class DreamMapManager {
         foreach (var grid in _stepGrids) {
             if (grid.HostZ != host.Z || !grid.Collide || grid.Deleted || grid.Mode is not (GridMode.Flying or GridMode.Approach))
                 continue;
+            var tb = GridProbe.Start();
             RefreshBody(grid);
+            GridProbe.Add("flight.refresh_body", tb);
             grid.Body.State = grid.State;
             grid.Body.Static = grid.Mode == GridMode.Approach;
             _stepBodies.Add(grid.Body);
@@ -193,7 +199,9 @@ public sealed partial class DreamMapManager {
         foreach (var body in _stepBodies)
             before.Add(body.State);
 
+        var ts = GridProbe.Start();
         _physics.Step(_stepBodies, _gridWorld, dt, _gridWorld);
+        GridProbe.Add("flight.physics_step", ts);
 
         for (var i = 0; i < _stepBodies.Count; i++) {
             var body = _stepBodies[i];

@@ -375,7 +375,9 @@ public sealed partial class DreamManager {
                 UpdateStat();
                 if (_dreamMapManager is DreamMapManager maps) {
                     maps.UpdateGrids((float)_gameTiming.TickPeriod.TotalSeconds);
+                    var t = Map.GridProbe.Start();
                     maps.UpdateDrifts((float)_gameTiming.TickPeriod.TotalSeconds);
+                    Map.GridProbe.Add("drift.update", t);
                 }
                 _dreamMapManager.UpdateTiles();
             }

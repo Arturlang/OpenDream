@@ -29,6 +29,7 @@ public sealed partial class DreamMapManager {
     /// place (client.images on turfs, vis_contents turfs, a turf eye).
     /// </summary>
     private void PutCells(List<CellMove> moves) {
+        var t = GridProbe.Start();
         _movedTurfs.Clear();
         foreach (var move in moves)
             _movedTurfs.Add(move.Cell.Turf);
@@ -40,7 +41,11 @@ public sealed partial class DreamMapManager {
 
         foreach (var move in moves)
             move.Level.Cells[move.Pos.X - 1, move.Pos.Y - 1] = move.Cell;
+        GridProbe.Add("put.images_cells", t);
+        GridProbe.Count("put.cells", moves.Count);
 
+        t = GridProbe.Start();
+        long movablesTicks = 0, movablesCount = 0;
         _movedAreas.Clear();
         _coverMovables.Clear();
         _lightMoves.Clear();
@@ -52,12 +57,17 @@ public sealed partial class DreamMapManager {
             QueueTile(level, pos, turf);
             _movedAreas.Add(cell.Area);
 
+            var tm = GridProbe.On && cell.Movables.Count > 0 ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+            movablesCount += GridProbe.On ? cell.Movables.Count : 0;
             foreach (var movable in cell.Movables) {
                 if (movable.FollowTurf())
                     _coverMovables.Add(movable);
                 if (oldZ != level.Z)
                     movable.VisContentsIfMade?.OwnerMoved();
             }
+
+            if (tm != 0)
+                movablesTicks += System.Diagnostics.Stopwatch.GetTimestamp() - tm;
 
             if (cell.Covering != null) {
                 foreach (var movable in cell.Covering)
@@ -73,14 +83,24 @@ public sealed partial class DreamMapManager {
                 turf.VisContentsIfMade?.OwnerMoved();
         }
 
+        if (t != 0) {
+            // Turf loop less the movables' entity moves inside it
+            GridProbe.Add("put.turfs_and_movables", t);
+            GridProbe.AddTicks("put.movables_entities", movablesTicks, movablesCount);
+        }
+
+        t = GridProbe.Start();
         foreach (var area in _movedAreas)
             area.ResetCoordinateCache();
         foreach (var movable in _coverMovables)
             movable.UpdateCoveredTurfs();
         ViewCache.OpacityChanged();
+        GridProbe.Add("put.areas_cover_view", t);
+        t = GridProbe.Start();
         if (_entitySystemManager.TryGetEntitySystem<ServerEngineLightSystem>(out var lightSystem))
             lightSystem.TurfsMoved(_lightMoves);
         _lightMoves.Clear();
+        GridProbe.Add("put.lights", t);
 
         if (images != null) {
             foreach (var (connection, image) in images)
@@ -370,8 +390,17 @@ public sealed partial class DreamMapManager {
     /// ship turf would be off the host.
     /// </summary>
     private bool DockNow(DreamObjectGrid grid, int quarter, Vector2i origin, DreamObjectTurf? port, bool hooks) {
+        var tDock = GridProbe.Start();
+        var ok = DockNowInner(grid, quarter, origin, port, hooks);
+        GridProbe.Add("dock.total", tDock);
+        return ok;
+    }
+
+    private bool DockNowInner(DreamObjectGrid grid, int quarter, Vector2i origin, DreamObjectTurf? port, bool hooks) {
+        var t = GridProbe.Start();
         if (OverDockedShip(grid, quarter, origin))
             return false;
+        GridProbe.Add("dock.over_check", t);
 
         // Holders go to the host where they are: their place is a host tile once the ship is docked
         if (grid.Holders.Count > 0)
@@ -395,6 +424,7 @@ public sealed partial class DreamMapManager {
         }
 
         // Host movables under the ship stay where they are: on the ship turf there
+        t = GridProbe.Start();
         foreach (var (h, slot) in stash) {
             var hostCell = host.Cells[h.X - 1, h.Y - 1];
             if (hostCell.Movables.Count == 0)
@@ -404,6 +434,7 @@ public sealed partial class DreamMapManager {
                 movable.SetLoc(shipTurf);
         }
 
+        GridProbe.Add("dock.host_movables", t);
         ship.TileBounds = new Box2i(1, 1, 0, 0);
         _cellMoves.Clear();
         foreach (var (h, slot) in stash) {
@@ -411,9 +442,13 @@ public sealed partial class DreamMapManager {
             _cellMoves.Add(new CellMove(host.Cells[h.X - 1, h.Y - 1], ship, slot));
         }
 
+        t = GridProbe.Start();
         PutCells(_cellMoves);
+        GridProbe.Add("dock.put_cells", t);
         _cellMoves.Clear();
+        t = GridProbe.Start();
         PlaceLevel(grid.ShipZ, 0, Vector2.Zero, 0); // The ship's grid, now empty, goes back to its own map
+        GridProbe.Add("dock.place_level", t);
 
         grid.Mode = GridMode.Docked;
         grid.Riders.Clear();
@@ -426,8 +461,10 @@ public sealed partial class DreamMapManager {
         grid.AtEdge = false;
 
         if (quarter != 0) {
+            t = GridProbe.Start();
             if (grid.TurnAtomsOnDock)
                 TurnAtoms(host, footprint, quarter);
+            GridProbe.Add("dock.turn_atoms", t);
             if (!grid.Deleting)
                 grid.SpawnProc("on_rotate", null, new DreamValue(quarter)).Dispose();
         }
@@ -443,9 +480,17 @@ public sealed partial class DreamMapManager {
     /// the same pose, at rest.
     /// </summary>
     public bool UndockGrid(DreamObjectGrid grid) {
+        var tUndock = GridProbe.Start();
+        var ok = UndockGridInner(grid);
+        GridProbe.Add("undock.total", tUndock);
+        return ok;
+    }
+
+    private bool UndockGridInner(DreamObjectGrid grid) {
         if (grid.Mode != GridMode.Docked)
             return false;
 
+        var t = GridProbe.Start();
         if (grid.ShipZ == 0)
             grid.ShipZ = TakeShipLevel();
 
@@ -486,16 +531,24 @@ public sealed partial class DreamMapManager {
                 _cellMoves.Add(new CellMove(ship.Cells[h.X - 1, h.Y - 1], ship, freeSlots[nextFree++]));
         }
 
+        GridProbe.Add("undock.stash", t);
         ship.TileBounds = b;
+        t = GridProbe.Start();
         PlaceLevel(grid.ShipZ, grid.HostZ, Vector2.Zero, 0); // Ship frame is host frame: no offset, no turn
+        GridProbe.Add("undock.place_level", t);
+        t = GridProbe.Start();
         PutCells(_cellMoves);
+        GridProbe.Add("undock.put_cells", t);
         _cellMoves.Clear();
 
+        t = GridProbe.Start();
         if (filler) { // New space where the ship was
             var defaultTurf = _objectTree.GetTreeEntry(_defaultTurf.Type).ObjectDefinition;
             foreach (var (h, _) in stash)
                 ClearCell(host.Cells[h.X - 1, h.Y - 1], defaultTurf);
         }
+
+        GridProbe.Add("undock.filler", t);
 
         grid.Mode = GridMode.Flying;
         grid.Stash = null;
@@ -503,7 +556,9 @@ public sealed partial class DreamMapManager {
         grid.Input = default;
         grid.AtEdge = false;
         grid.State = new GridFlightState { Position = grid.Pivot };
+        t = GridProbe.Start();
         PlaceGrid(grid);
+        GridProbe.Add("undock.place_grid", t);
         grid.SpawnProc("on_undock").Dispose();
         return true;
     }
