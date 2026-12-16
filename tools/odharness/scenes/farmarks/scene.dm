@@ -5,6 +5,8 @@
 //   far N:   opaque objs at 28,8 on both levels go to nullspace and back N times (outside all light and sight)
 //   b2 in/out: an opaque obj at 10,13,2 between the lamp at 13,13,2 (off screen) and the seen tile 9,13
 //   b1 in/out: an opaque obj at 10,8,1 between the lamp at 11,8,1 and the hole tile 9,8 (level below)
+//   mid in/out: an opaque obj at 22,3,2: in the light's tile box, past every source's reach (no scan)
+//   lamp3 1/0: a lamp at 19,3,2 whose reach takes 22,3: the tile the mid obj made stale is read again
 // (The client's light takes opaque movables from the entities in view only: one off screen casts no shadow.)
 /world
 	view = 5
@@ -121,6 +123,8 @@ var/obj/block/far2
 var/obj/block/low/far1
 var/obj/block/b2
 var/obj/block/low/b1
+var/obj/block/mid
+var/obj/lamp/lamp3
 
 /world/New()
 	..()
@@ -156,6 +160,8 @@ var/obj/block/low/b1
 	far1 = new(locate(28, 8, 1))
 	b2 = new(locate(30, 3, 2))
 	b1 = new(locate(30, 3, 1))
+	mid = new(locate(30, 4, 2))
+	lamp3 = new(locate(19, 3, 2))
 
 /mob/verb/far(n as num)
 	set hidden = 1
@@ -172,6 +178,17 @@ var/obj/block/low/b1
 	set hidden = 1
 	b2.loc = state == "in" ? locate(10, 13, 2) : locate(30, 3, 2)
 	world.log << "FARMARKS b2 [state]"
+
+// A mark in the light's tile box past every source's reach, then a lamp that reaches that tile
+/mob/verb/mid(state as text)
+	set hidden = 1
+	mid.loc = state == "in" ? locate(22, 3, 2) : locate(30, 4, 2)
+	world.log << "FARMARKS mid [state]"
+
+/mob/verb/lamp3(on as num)
+	set hidden = 1
+	od_set_light(lamp3, on ? 6 : 0, on ? 2 : 0, "#FFFFFF")
+	world.log << "FARMARKS lamp3 [on]"
 
 /mob/verb/b1(state as text)
 	set hidden = 1
