@@ -9336,6 +9336,11 @@ import beam_cases  # noqa: E402
 CASES["beamdupes"] = lambda case, golden: beam_cases.run_beamdupes(case, golden, odh, Probe, ProbeError, server_log)
 import area_cases  # noqa: E402
 CASES["areaweather"] = lambda case, golden: area_cases.run_areaweather(case, golden, odh, Probe, ProbeError)
+import cefthread_cases  # noqa: E402
+CASES["cefthread"] = lambda case, golden: cefthread_cases.run_cefthread(case, golden, odh, Probe, ProbeError,
+                                                                        server_log, scene_state)
+CASES["cefquit"] = lambda case, golden: cefthread_cases.run_cefquit(case, golden, odh, Probe, ProbeError,
+                                                                    server_log, scene_state)
 import windpi_cases  # noqa: E402
 CASES["windpi"] = lambda case, golden: windpi_cases.run_windpi(case, golden, odh, Probe, ProbeError)
 CASES["listresize"] = lambda case, golden: windpi_cases.run_listresize(case, golden, odh, Probe, ProbeError)

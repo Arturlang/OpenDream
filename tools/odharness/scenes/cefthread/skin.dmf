@@ -1,0 +1,19 @@
+window "mainwindow"
+	elem "mainwindow"
+		type = MAIN
+		pos = 0,0
+		size = 640x480
+		is-default = true
+	elem "map"
+		type = MAP
+		pos = 0,0
+		size = 384x480
+		anchor1 = 0,0
+		anchor2 = 60,100
+		is-default = true
+	elem "pagebrowser"
+		type = BROWSER
+		pos = 384,0
+		size = 256x480
+		anchor1 = 60,0
+		anchor2 = 100,100
