@@ -1099,6 +1099,8 @@ internal static partial class TestProbeHook {
                             Robust.Shared.Timing.LoopStats.DipReset();
                             Robust.Shared.Timing.LoopStats.DipOn = true;
                             DreamViewOverlay.SplitOn = true;
+                        } else if (what == "gcmode" && parts.Length > 3) {
+                            Robust.Shared.Timing.LoopStats.GcLatencyMode = parts[3];
                         } else if (what == "off") {
                             Robust.Shared.Timing.LoopStats.DipOn = false;
                             DreamViewOverlay.SplitOn = false;
@@ -1140,12 +1142,15 @@ internal static partial class TestProbeHook {
                                     ["gc"] = new List<object?> { d.Gc0, d.Gc1, d.Gc2 },
                                     ["gc_pause"] = Math.Round(d.GcPauseMs, 3), ["jit"] = d.JitMethods,
                                     ["jit_ms"] = Math.Round(d.JitMs, 3), ["alloc"] = d.AllocBytes,
+                                    ["gc_blocking"] = d.GcFullBlocking, ["gc_background"] = d.GcBackground,
+                                    ["mem_load"] = d.MemoryLoadPct,
                                     ["c"] = counters, ["before"] = before
                                 });
                             }
                         }
 
                         result["on"] = Robust.Shared.Timing.LoopStats.DipOn;
+                        result["gc_mode"] = Robust.Shared.Timing.LoopStats.GcLatencyMode;
                         result["frames"] = Robust.Shared.Timing.LoopStats.IntervalCount;
                         result["dip_count"] = Robust.Shared.Timing.LoopStats.Dips.Count;
                         result["dips"] = dips;
@@ -1170,6 +1175,10 @@ internal static partial class TestProbeHook {
                                 DreamViewOverlay.TileSeeVisOn = on;
                             } else if (parts[2] == "state") {
                                 DreamViewOverlay.TileStateDirtyOn = on;
+                            } else if (parts[2] == "samelook") {
+                                DMISpriteSystem.SameLookSkip = on;
+                            } else if (parts[2] == "samelookbreak") {
+                                DMISpriteSystem.SameLookBreak = on;
                             }
                         }
 
