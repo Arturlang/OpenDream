@@ -702,6 +702,15 @@ internal static partial class TestProbeHook {
                         // getcvar NAME: a client cvar's value as text
                         Write(resources, root, id, new() { ["value"] = cfg.GetCVar<object>(parts[2])?.ToString() });
                         break;
+                    case "lights":
+                        // Every engine light entity and light layer (DreamViewOverlay.ProbeLights)
+                        if (!overlayManager.TryGetOverlay<DreamViewOverlay>(out var lightsOverlay)) {
+                            Write(resources, root, id, Error("no map overlay"));
+                            break;
+                        }
+
+                        Write(resources, root, id, new() { ["lines"] = lightsOverlay.ProbeLights() });
+                        break;
                     case "tiles":
                         // Tile visibility around the eye, north row first: @ eye, . seen, # seen opaque,
                         // % hidden opaque, space hidden, ? no tile
