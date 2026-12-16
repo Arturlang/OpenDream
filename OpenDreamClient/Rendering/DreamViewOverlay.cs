@@ -625,11 +625,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
             // The atoms of a grid on another level's map are its children. The client's lookup did not find them
             // after the grid came to this map.
+            var near = lookupBox.Scale(1.2f);
             if (_viewGridRank > 0)
-                AddGridChildren(gridUid);
+                AddGridChildren(gridUid, near);
             foreach (var other in _otherGrids) {
                 if (_otherGridFrames[other.Owner].Rank > 0)
-                    AddGridChildren(other.Owner);
+                    AddGridChildren(other.Owner, near);
             }
         }
 
@@ -3864,13 +3865,24 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// <summary>No turn other than whole quarter turns (tiles then fall on whole pixels)</summary>
     private static bool IsUpright(Matrix3x2 m) => (MathF.Abs(m.M12) < 1e-4f && MathF.Abs(m.M21) < 1e-4f) || (MathF.Abs(m.M11) < 1e-4f && MathF.Abs(m.M22) < 1e-4f);
 
-    private void AddGridChildren(EntityUid gridUid) {
+    private void AddGridChildren(EntityUid gridUid, Box2 worldBox) {
+        // Only those near the view, in the grid's frame: a big ship has far more than are seen
+        var local = BoundsOf(worldBox, _transformSystem.GetInvWorldMatrix(gridUid)).Enlarged(GridChildMargin);
         using var children = _xformQuery.GetComponent(gridUid).ChildEnumerator;
         while (children.MoveNext(out var child)) {
-            if (_spriteQuery.HasComponent(child))
-                EntitiesInView.Add(child);
+            if (!_spriteQuery.HasComponent(child))
+                continue;
+            if (!GridChildrenAll && !local.Contains(_xformQuery.GetComponent(child).LocalPosition))
+                continue;
+            EntitiesInView.Add(child);
         }
     }
+
+    /// <summary>Tiles round the view box: sprites larger than a tile or drawn off their tile</summary>
+    private const float GridChildMargin = 4;
+
+    /// <summary>Env OPENDREAM_GRID_CHILDREN_ALL=1: every child of a ship grid is looked at, as before (to compare)</summary>
+    private static readonly bool GridChildrenAll = Environment.GetEnvironmentVariable("OPENDREAM_GRID_CHILDREN_ALL") == "1";
 
     private static Box2 BoundsOf(Box2 box, Matrix3x2 matrix) {
         var a = Vector2.Transform(box.BottomLeft, matrix);

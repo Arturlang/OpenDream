@@ -1,5 +1,5 @@
 // OpenDream only (golden by hand): a ship's level is sized to the ship (SS14 grid stage 2), not the map. A 5x5 ship
-// on a 40x40 map: its level has turfs only in the ship's box and 2 tiles round it; locate() and block() find none
+// on a 40x40 map: its level has turfs only in the ship's box and 3 tiles round it; locate() and block() find none
 // outside, get_step() of a turf at the window's edge gives null; world.maxx/maxy stay the map's. A dock elsewhere and an
 // undock move the window with the ship (things on board kept). od_new_ship_level() makes an empty level for use_level().
 
@@ -39,11 +39,11 @@
 	regress_log("maxz maxx maxy", "[world.maxz] [world.maxx] [world.maxy]")
 	regress_log("turfs on ship level", turfs_on(z))
 	regress_log("turfs in world", count_turfs())
-	regress_log("window corner", t2(locate(8, 8, z)))
-	regress_log("past the window", "[t2(locate(7, 8, z))] [t2(locate(8, 17, z))] [t2(locate(1, 1, z))]")
-	regress_log("block at the edge", length(block(7, 7, z, 9, 9, z)))
-	regress_log("block corner to corner", length(block(locate(8, 8, z), locate(16, 16, z))))
-	regress_log("step off the window", t2(get_step(locate(8, 8, z), WEST)))
+	regress_log("window corner", t2(locate(7, 7, z)))
+	regress_log("past the window", "[t2(locate(6, 7, z))] [t2(locate(7, 18, z))] [t2(locate(1, 1, z))]")
+	regress_log("block at the edge", length(block(6, 6, z, 8, 8, z)))
+	regress_log("block corner to corner", length(block(locate(7, 7, z), locate(17, 17, z))))
+	regress_log("step off the window", t2(get_step(locate(7, 7, z), WEST)))
 	regress_log("crate", t2(C.loc))
 
 	// Dock far away and fly again: the window goes with the ship
@@ -52,7 +52,7 @@
 	regress_log("ship level while docked", turfs_on(z))
 	regress_log("undock far", G.undock())
 	regress_log("turfs on ship level far", turfs_on(z))
-	regress_log("old window gone", t2(locate(8, 8, z)))
+	regress_log("old window gone", t2(locate(7, 7, z)))
 	regress_log("crate far", "[C.loc.z == z] [C.loc.type]")
 	regress_log("port far", "[t2(port)] [port.type]")
 	var/turf/under = locate(32, 30, 1)

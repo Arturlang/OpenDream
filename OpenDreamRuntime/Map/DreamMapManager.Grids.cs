@@ -211,8 +211,9 @@ public sealed partial class DreamMapManager {
     /// <summary>Env OPENDREAM_SHIP_LEVEL_FULL=1: a ship gets a map-size level, as before ship levels were sized (to compare)</summary>
     private static readonly bool LegacyShipLevels = Environment.GetEnvironmentVariable("OPENDREAM_SHIP_LEVEL_FULL") == "1";
 
-    /// <summary>Turfs of world.turf round a flying ship's tiles on its level (holders beside the hull, steps off it)</summary>
-    private const int ShipLevelMargin = 2;
+    /// <summary>Turfs of world.turf round a flying ship's tiles on its level (holders beside the hull and a step or
+    /// two from there, which lets go)</summary>
+    private const int ShipLevelMargin = 3;
 
     /// <summary>A new level with no cells (od_new_ship_level()); a ship sets its window when it flies</summary>
     public int NewShipLevel() {

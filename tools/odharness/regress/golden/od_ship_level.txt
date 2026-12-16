@@ -1,25 +1,25 @@
 undock	1
 maxz maxx maxy	2 40 40
-turfs on ship level	81
-turfs in world	1681
-window corner	8,8,2
+turfs on ship level	121
+turfs in world	1721
+window corner	7,7,2
 past the window	null null null
 block at the edge	4
-block corner to corner	81
+block corner to corner	121
 step off the window	null
 crate	12,12,2
 dock far	1
 docked crate	32,30,1
 ship level while docked	25
 undock far	1
-turfs on ship level far	81
+turfs on ship level far	121
 old window gone	null
 crate far	1 /turf/shipfloor
 port far	30,30,2 /turf/shipwall
 host under the ship back	/turf/space
-turfs in world far	1681
+turfs in world far	1721
 new ship level	3 3 0
 use_level	1
 undock 2	1
-turfs on level 2	49
+turfs on level 2	72
 ship 2 turf	4,31,3 /turf/shipfloor
