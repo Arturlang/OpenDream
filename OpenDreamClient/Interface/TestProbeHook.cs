@@ -1061,6 +1061,36 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "tilevis": {
+                        // tilevis [verify|key|seevis|force on|off | get]: the tiles of sight kept while the eye stays on
+                        // its tile; verify compares the kept tiles' inputs with ones gathered again
+                        if (parts.Length > 3) {
+                            var on = parts[3] == "on";
+                            if (parts[2] == "verify") {
+                                DreamViewOverlay.TileVerifyOn = on;
+                                DreamViewOverlay.TileVerified = 0;
+                                DreamViewOverlay.TileDiffer = 0;
+                                DreamViewOverlay.TileDifferFirst = null;
+                            } else if (parts[2] == "key") {
+                                DreamViewOverlay.TileKeyOn = on;
+                            } else if (parts[2] == "force") {
+                                DreamViewOverlay.TileForceOn = on;
+                            } else if (parts[2] == "seevis") {
+                                DreamViewOverlay.TileSeeVisOn = on;
+                            } else if (parts[2] == "state") {
+                                DreamViewOverlay.TileStateDirtyOn = on;
+                            }
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["verify"] = DreamViewOverlay.TileVerifyOn, ["key"] = DreamViewOverlay.TileKeyOn,
+                            ["verified"] = DreamViewOverlay.TileVerified,
+                            ["differ"] = DreamViewOverlay.TileDiffer, ["first"] = DreamViewOverlay.TileDifferFirst,
+                            ["worked_out"] = DreamViewOverlay.TileWorkedOut, ["ray_runs"] = DreamViewOverlay.RayRuns,
+                            ["frames"] = DreamViewOverlay.FramesRendered + DreamViewOverlay.FramesHeld
+                        });
+                        break;
+                    }
                     case "keepcount": {
                         // keepcount on|off|get: entities in view (and their sprites) that could keep their sprites
                         // from the last frame, by reason (PERF-16 item 1, measure only)

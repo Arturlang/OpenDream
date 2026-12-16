@@ -2,7 +2,6 @@
 using OpenDreamShared.Rendering;
 using Robust.Client.GameObjects;
 using Robust.Client.Graphics;
-using Robust.Client.Player;
 using Robust.Shared.GameStates;
 using Robust.Shared.Timing;
 
@@ -15,7 +14,6 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     [Dependency] private ClientAppearanceSystem _appearanceSystem = default!;
     [Dependency] private IOverlayManager _overlayManager = default!;
     [Dependency] private IClyde _clyde = default!;
-    [Dependency] private IPlayerManager _playerManager = default!;
     [Dependency] private EntityLookupSystem _lookupSystem = default!;
     [Dependency] private TransformSystem _transformSystem = default!;
     [Dependency] private ClientScreenOverlaySystem _screenOverlaySystem = default!;
@@ -121,7 +119,8 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         if (state == null)
             return;
 
-        _mapOverlay.DirtyTileVisibility(); // Our icon's opacity may have changed
+        if (DreamViewOverlay.TileStateDirtyOn)
+            _mapOverlay.DirtyTileVisibility(); // Our icon's opacity may have changed
         component.ScreenLocation = state.ScreenLocation;
         component.BoundOffset = state.BoundOffset;
         component.BoundSize = state.BoundSize;
@@ -137,10 +136,11 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         if (!_spriteQuery.TryGetComponent(uid, out var sprite))
             return;
 
-        if (sprite.Icon.Appearance?.Opacity is true || uid == _playerManager.LocalSession?.AttachedEntity)
-            _mapOverlay.DirtyTileVisibility(); // A movable with opacity=TRUE, or our eye, has moved
-        if (sprite.Icon.Appearance?.Opacity is true)
+        // The eye's own moves (a glide moves it in each frame) count by its tile (CalculateTileVisibility)
+        if (sprite.Icon.Appearance?.Opacity is true) {
+            _mapOverlay.DirtyTileVisibility();
             DreamViewOverlay.DirtyLightOpacity();
+        }
     }
 
     private void HandleTileChanged(ref TileChangedEvent ev) {

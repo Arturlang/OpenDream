@@ -174,6 +174,12 @@ internal partial class DreamViewOverlay {
 
         _tileInfoEyeIndex = new Vector2i(viewRange.CenterX + 1 + padX, viewRange.CenterY + 1 + padY);
 
+        // A glide moves the eye in each frame; the tiles change only with its tile and see_invisible (opacity changes
+        // mark them dirty)
+        var key = (gridUid, eyeTile.GridIndices, TileSeeVisOn ? seeVis : 0);
+        if ((key != _tileInfoKey && TileKeyOn) || TileForceOn)
+            _tileInfoDirty = true;
+
         // Another grid came or went: the places with no tile of the eye's grid change. Other grids move.
         if (fillEmpty != _tileInfoFilled || fillEmpty)
             _tileInfoDirty = true;
@@ -183,6 +189,8 @@ internal partial class DreamViewOverlay {
             _tileInfoDirty = true;
         }
         if (!_tileInfoDirty) {
+            if (TileVerifyOn)
+                VerifyTiles(gridUid, grid, eyeTile, seeVis, fillEmpty);
             // SS14 vision: the tiles follow the drawn eye in each frame of a glide
             if (raysNow && _raySightReady && (_drawnEyePoint != _rayEyePoint ||
                                               _rayPart != (_configManager.GetCVar(OpenDreamCVars.EngineLightPlane) != 0)))
@@ -192,12 +200,97 @@ internal partial class DreamViewOverlay {
 
         var oldTileInfo = _tileInfo;
         var newTileInfo = TakeTileArray(width, height);
-        var populatedTiles = 0;
+        var populatedTiles = GatherTiles(newTileInfo, gridUid, grid, eyeTile, seeVis, fillEmpty, true);
 
+        var centerTile = newTileInfo[_tileInfoEyeIndex.X, _tileInfoEyeIndex.Y];
+        if ((populatedTiles == 0 || centerTile == null) && oldTileInfo != null) {
+            SpareTileArray(newTileInfo);
+            return oldTileInfo;
+        }
+
+        var rays = SightRaysOn;
+        _raySightReady = false;
+        _raySeeAll = !rays && _levelSystem.IsHosted(gridUid) && _levelSystem.IsSightMoving(gridUid);
+        // With other grids round, BYOND's rule runs across them all (RayTileVisibility)
+        if (_raySeeAll) {
+            foreach (var tile in newTileInfo) {
+                if (tile != null)
+                    tile.Visibility = ViewAlgorithm.VisibilityFlags.LineOfSight | ViewAlgorithm.VisibilityFlags.Normal;
+            }
+
+            ByondCellsLast = 0;
+        } else if (!rays && !fillEmpty) {
+            ViewAlgorithm.CalculateVisibility(newTileInfo);
+        } else {
+            RayTileVisibility(newTileInfo, gridUid, eyeTile, seeVis, rays);
+        }
+
+        _tileInfo = newTileInfo;
+        if (oldTileInfo != null && oldTileInfo != newTileInfo)
+            SpareTileArray(oldTileInfo);
+        _tileInfoFilled = fillEmpty;
+        _tileInfoDirty = false;
+        _tileInfoKey = key;
+        return _tileInfo;
+    }
+
+    private (EntityUid, Vector2i, int) _tileInfoKey;
+
+    /// <summary>Test probe "tilevis key|seevis|state off": the key, its see_invisible part, or the mark of each sprite
+    /// state is not looked at (to show the tests find a stale tile)</summary>
+    public static bool TileKeyOn = true, TileSeeVisOn = true, TileStateDirtyOn = true;
+
+    /// <summary>Test probe "tilevis force on": the tiles worked out in each frame (as each walking frame before; A/B)</summary>
+    public static bool TileForceOn;
+
+    /// <summary>Test probe "tilevis verify": each frame that uses the kept tiles, the tiles' inputs are gathered again
+    /// and compared (the visibility is a function of them)</summary>
+    public static bool TileVerifyOn;
+
+    public static long TileVerified, TileDiffer, TileWorkedOut, RayRuns;
+    public static string? TileDifferFirst;
+
+    private void VerifyTiles(EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, int seeVis, bool fillEmpty) {
+        if (_tileInfo == null)
+            return;
+        var fresh = TakeTileArray(_tileInfo.GetLength(0), _tileInfo.GetLength(1));
+        GatherTiles(fresh, gridUid, grid, eyeTile, seeVis, fillEmpty, false);
+        TileVerified++;
+        var differ = false;
+        for (var x = 0; x < fresh.GetLength(0) && !differ; x++) {
+            for (var y = 0; y < fresh.GetLength(1); y++) {
+                var a = _tileInfo[x, y];
+                var b = fresh[x, y];
+                var same = a == null ? b == null
+                    : b != null && a.Opaque == b.Opaque && a.NoTile == b.NoTile && a.DeltaX == b.DeltaX && a.DeltaY == b.DeltaY;
+                if (same)
+                    continue;
+                differ = true;
+                TileDifferFirst ??= $"{x - _tileInfoEyeIndex.X},{y - _tileInfoEyeIndex.Y} kept {Describe(a)} now {Describe(b)}";
+                break;
+            }
+        }
+
+        if (differ)
+            TileDiffer++;
+        SpareTileArray(fresh);
+
+        static string Describe(ViewAlgorithm.Tile? t) =>
+            t == null ? "none" : $"{(t.Opaque ? "opaque" : "clear")}{(t.NoTile ? " notile" : "")} d{t.DeltaX},{t.DeltaY}";
+    }
+
+    /// <summary>The tiles' inputs of sight: each turf's opacity and the opaque atoms on it (and places of no tile
+    /// when other grids show)</summary>
+    private int GatherTiles(ViewAlgorithm.Tile?[,] newTileInfo, EntityUid gridUid, MapGridComponent grid, TileRef eyeTile,
+        int seeVis, bool fillEmpty, bool probe) {
+        TileWorkedOut += probe ? 1 : 0;
+        var width = newTileInfo.GetLength(0);
+        var height = newTileInfo.GetLength(1);
+        var populatedTiles = 0;
         var eyeWorldPos = _mapSystem.GridTileToWorld(gridUid, grid, eyeTile.GridIndices);
         var eyeZ = _levelSystem.GetZ(gridUid);
         var tileRefs = _mapSystem.GetTilesEnumerator(gridUid, grid,
-            Box2.CenteredAround(eyeWorldPos.Position, new Vector2(newTileInfo.GetLength(0), newTileInfo.GetLength(1))));
+            Box2.CenteredAround(eyeWorldPos.Position, new Vector2(width, height)));
 
         // Gather up all the data the view algorithm needs
         while (tileRefs.MoveNext(out var tileRef)) {
@@ -210,7 +303,7 @@ internal partial class DreamViewOverlay {
 
             int xIndex = delta.X + _tileInfoEyeIndex.X;
             int yIndex = delta.Y + _tileInfoEyeIndex.Y;
-            if (xIndex < 0 || yIndex < 0 || xIndex >= newTileInfo.GetLength(0) || yIndex >= newTileInfo.GetLength(1))
+            if (xIndex < 0 || yIndex < 0 || xIndex >= width || yIndex >= height)
                 continue;
 
             var tile = RentTile();
@@ -222,14 +315,12 @@ internal partial class DreamViewOverlay {
             populatedTiles++;
         }
 
-        var centerTile = newTileInfo[_tileInfoEyeIndex.X, _tileInfoEyeIndex.Y];
-        if ((populatedTiles == 0 || centerTile == null) && oldTileInfo != null) {
-            SpareTileArray(newTileInfo);
-            return oldTileInfo;
-        }
+        if (populatedTiles == 0 || newTileInfo[_tileInfoEyeIndex.X, _tileInfoEyeIndex.Y] == null)
+            return populatedTiles;
 
         // Apply entities' opacity
-        ProbeOpaqueEntities.Clear();
+        if (probe)
+            ProbeOpaqueEntities.Clear();
         foreach (EntityUid entity in EntitiesInView) {
             // TODO use a sprite tree.
             if (!_spriteQuery.TryGetComponent(entity, out var sprite))
@@ -252,13 +343,12 @@ internal partial class DreamViewOverlay {
             var tile = newTileInfo[tilePos.X, tilePos.Y];
             if (tile != null) {
                 tile.Opaque |= sprite.Icon.Appearance.Opacity;
-                if (sprite.Icon.Appearance.Opacity)
+                if (probe && sprite.Icon.Appearance.Opacity)
                     ProbeOpaqueEntities.Add($"{_entityManager.GetNetEntity(entity).Id} map {transform.MapID} " +
                                             $"grid {transform.GridUid} eye grid {gridUid} tile {tilePos - _tileInfoEyeIndex}");
             }
         }
 
-        var rays = SightRaysOn;
         // Other grids on the map: places with no tile of this grid are clear; other grids' walls are lines (RaySight)
         if (fillEmpty) {
             for (var x = 0; x < width; x++) {
@@ -274,28 +364,7 @@ internal partial class DreamViewOverlay {
             }
         }
 
-        _raySightReady = false;
-        _raySeeAll = !rays && _levelSystem.IsHosted(gridUid) && _levelSystem.IsSightMoving(gridUid);
-        // With other grids round, BYOND's rule runs across them all (RayTileVisibility)
-        if (_raySeeAll) {
-            foreach (var tile in newTileInfo) {
-                if (tile != null)
-                    tile.Visibility = ViewAlgorithm.VisibilityFlags.LineOfSight | ViewAlgorithm.VisibilityFlags.Normal;
-            }
-
-            ByondCellsLast = 0;
-        } else if (!rays && !fillEmpty) {
-            ViewAlgorithm.CalculateVisibility(newTileInfo);
-        } else {
-            RayTileVisibility(newTileInfo, gridUid, eyeTile, seeVis, rays);
-        }
-
-        _tileInfo = newTileInfo;
-        if (oldTileInfo != null && oldTileInfo != newTileInfo)
-            SpareTileArray(oldTileInfo);
-        _tileInfoFilled = fillEmpty;
-        _tileInfoDirty = false;
-        return _tileInfo;
+        return populatedTiles;
     }
 
     private readonly HashSet<Vector2i> _opaqueOnGrid = new();
@@ -330,6 +399,7 @@ internal partial class DreamViewOverlay {
     /// (RaySight.ByondAcross), as the server's. Tiles of other grids: ViewPointSeen asks the same RaySight.
     /// </summary>
     private void RayTileVisibility(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, TileRef eyeTile, int seeVis, bool rays) {
+        RayRuns++;
         _raySight.Clear();
         _rayGridIndex.Clear();
         foreach (var set in _rayOpaque.Values) {
