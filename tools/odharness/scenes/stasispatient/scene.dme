@@ -1,0 +1,3 @@
+// /tg/ stasis patient ripple on a KEEP_TOGETHER human (case "stasispatient")
+#include "skin.dmf"
+#include "scene.dm"
