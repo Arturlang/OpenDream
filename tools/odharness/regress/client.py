@@ -3275,6 +3275,57 @@ def run_premultmask(case, golden):
     return []
 
 
+def run_rtstencil(case, golden):
+    """Render target passes skip the stencil clear of a pass exit while the target's stencil is still all set
+    (engine cvar display.rt_pass_skip bit 2). Probe stenciltest: in a target a pass with no stencil, a draw that
+    writes 1 to the left half's stencil, a second pass, then a red draw where the stencil is 0xFF: all red, as each
+    exit cleared it. Run with the skip on, off, and on with the test break (the stencil test turned on marks
+    nothing): the break must leave the left half green, else the probe cannot see a stale stencil.
+    RTPASS_BREAK=1: the break also in the first run (failing first). Also the scene's own passes: clears and
+    uniform buffer uploads skipped. Scene premultmask (plane master, alpha mask)."""
+    p = Probe("odprobe")
+    odh("scene", "premultmask", 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    first_break = os.environ.get("RTPASS_BREAK") == "1"
+    runs = [("skip on", 3, first_break, True), ("skip off", 0, False, True), ("break", 3, True, False)]
+    try:
+        p.wait_ready()
+        a = p.send("rtpass")
+        time.sleep(0.3)  # frames of the scene's own passes; no event to wait on
+        b = p.send("rtpass")
+        if b["rt_passes"] - a["rt_passes"] < 2:
+            fails.append(f"{case}: no render target passes counted ({a} -> {b})")
+        elif b["stencil_skipped"] == 0 or b["ubo_skipped"] == 0:
+            fails.append(f"{case}: no stencil clear or uniform upload skipped ({b})")
+        for name, skip, brk, want_all in runs:
+            p.set_cvar("display.rt_pass_skip", str(skip))
+            p.set_cvar("display.rt_pass_skip_break", "true" if brk else "false")
+            start = p.send("stenciltest")["runs"]
+            p.send("stenciltest", "run")
+            deadline, got = time.time() + 5, None
+            while time.time() < deadline:
+                got = p.send("stenciltest")
+                if got["runs"] > start and got["left_red"] >= 0:
+                    break
+                time.sleep(0.05)
+            if not got or got["left_red"] < 0:
+                fails.append(f"{case} {name}: no probe result ({got})")
+                continue
+            half = 16 * 32
+            all_red = got["left_red"] == half and got["right_red"] == half
+            if want_all and not all_red:
+                fails.append(f"{case} {name}: stale stencil, red px left {got['left_red']} right {got['right_red']} of {half}")
+            if not want_all and (got["left_red"] != 0 or got["right_red"] != half):
+                fails.append(f"{case} {name}: the break should leave the left half green: {got}")
+    finally:
+        try:
+            p.set_cvar("display.rt_pass_skip", "3")
+            p.set_cvar("display.rt_pass_skip_break", "false")
+        except Exception:
+            pass
+    return fails
+
+
 def run_tgparallax(case, golden):
     """TG-4 (/tg/: space black for a living mob, 15 % as a ghost): scenes/tgparallax, tg's plane chain with its
     filters set as add_filter() does (filters = filter_cache). Space on the left of the map, floor on the right; the
@@ -9262,6 +9313,7 @@ CASES["hudcache"] = lambda case, golden: batch_cases.run_hudcache(case, golden, 
 CASES["animcache"] = lambda case, golden: batch_cases.run_animcache(case, golden, odh, Probe, ProbeError)
 CASES["turfcache"] = lambda case, golden: batch_cases.run_turfcache(case, golden, odh, Probe, ProbeError, server_log)
 CASES["tilevis"] = lambda case, golden: batch_cases.run_tilevis(case, golden, odh, Probe, ProbeError, server_log)
+CASES["rtstencil"] = run_rtstencil
 CASES["keptsort"] = lambda case, golden: batch_cases.run_keptsort(case, golden, odh, Probe, ProbeError, server_log)
 CASES["cachejumps"] = lambda case, golden: batch_cases.run_cachejumps(
     case, golden, odh, Probe, ProbeError, server_log, lambda: scene_state().get("scene_od_port"))
