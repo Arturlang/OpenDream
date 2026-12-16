@@ -33,7 +33,7 @@ from probe import Probe, ProbeError  # noqa: E402
 
 OUT = odh.OUT / f"tgdrift{odh.SLOT or ''}"
 FILM_MS = 19000
-FILM_MS_OF = {"film": FILM_MS, "zgfilm": 28000, "holdfilm": 15000, "tapfilm": 12000}
+FILM_MS_OF = {"film": FILM_MS, "zgfilm": 28000, "holdfilm": 15000, "tapfilm": 12000, "slidefilm": 34000}
 MIN_FREE_GB = 6.0
 MAX_BACK = 1.0
 MAX_SPIKE = 1.6
@@ -305,6 +305,151 @@ def analyse_taps(label, rows, lines, fails):
         fails.append(f"{label}: pick on: taps rest only on tile centres {on}")
 
 
+SLIDE_RX = re.compile(r"ODDRIFT slide part=(.+?) keys=(\S+) start=(\d+),(\d+) path=(.*)$")
+# Contact place (x) of the parts into a block: the centre of the tile before it
+SLIDE_INTO = {"gr into wall": 21, "gr into grille": 21, "gr into thin window": 20, "zg jet into wall": 21,
+              "zg jet into grille": 21, "zg drift into wall": 21}
+
+
+def slide_parts(text):
+    """(bx, by, tiles a tick of the walk, parts: name -> (keys, start, [(x, y)] per tick)) from the round log"""
+    m = re.search(r"ODDRIFT slide area bx=(\d+) by=(\d+) speed=([\d.]+) tick=([\d.]+)", text)
+    if not m:
+        return None
+    parts = {}
+    for ln in text.splitlines():
+        p = SLIDE_RX.search(ln)
+        if p:
+            path = [tuple(float(v) for v in xy.split(",")) for xy in p[5].split()]
+            parts[p[1]] = (p[2], (int(p[3]), int(p[4])), path)
+    return int(m[1]), int(m[2]), float(m[3]) * float(m[4]) / 10, parts
+
+
+def judge_slide_server(sp, lines, fails):
+    """The server's place each tick: diagonal along a wall against the straight key, the wall's end, an inner
+    corner, a gravity walk's start / stop / turn, and moves into blocks"""
+    bx, by, per_tick, parts = sp
+    lines.append(f"slide: walk {per_tick:.3f} tiles a tick; parts {len(parts)}")
+    for mode in ("zg", "gr"):
+        s, d = parts.get(f"{mode} straight"), parts.get(f"{mode} diagonal")
+        if not s or not d:
+            fails.append(f"slide: {mode}: straight or diagonal part missing")
+            continue
+        sx = [p[0] - s[1][0] for p in s[2][:12]]
+        dx = [p[0] - d[1][0] for p in d[2][:12]]
+        rise = max(p[1] - d[1][1] for p in d[2])
+        steps_s = [b - a for a, b in zip([0] + sx, sx)]
+        steps_d = [b - a for a, b in zip([0] + dx, dx)]
+        short = max(a - b for a, b in zip(steps_s, steps_d))
+        ratio = dx[-1] / sx[-1] if sx[-1] else 0
+        lines.append(f"slide: {mode}: 12 key ticks along the wall: straight {sx[-1]:.3f}, diagonal {dx[-1]:.3f} tiles "
+                     f"({ratio:.2f} x); diagonal into the wall {rise:.3f}; most a tick behind the straight key {short:.3f}")
+        lines.append(f"slide: {mode}: per tick straight {[round(v, 3) for v in steps_s]}")
+        lines.append(f"slide: {mode}: per tick diagonal {[round(v, 3) for v in steps_d]}")
+        if ratio < 0.97 or short > 0.02:
+            fails.append(f"slide: {mode}: diagonal along a wall {ratio:.2f} x the straight key (a tick up to {short:.3f} behind)")
+        if rise > 0.01:
+            fails.append(f"slide: {mode}: diagonal went {rise:.3f} tiles into the wall above")
+        e = parts.get(f"{mode} wall end")
+        if e:
+            free = bx + 15
+            clip = max([p[1] - e[1][1] for p in e[2] if p[0] < free - 0.01] or [0])
+            first = next((i for i, p in enumerate(e[2]) if p[0] >= free - 0.01), None)
+            up = next((i for i, p in enumerate(e[2]) if p[1] - e[1][1] > 0.05), None)
+            lag = up - first if first is not None and up is not None else None
+            lines.append(f"slide: {mode}: wall end: past it at tick {first}, up at tick {up}; into the corner {clip:.3f}")
+            if clip > 0.01:
+                fails.append(f"slide: {mode}: wall end: went {clip:.3f} tiles into the wall's corner")
+            if lag is None or lag > 2:
+                fails.append(f"slide: {mode}: wall end: the diagonal did not go on at once (tick {first} -> {up})")
+        c = parts.get(f"{mode} corner")
+        if c:
+            xs = [p[0] for p in c[2]]
+            turns = sum(1 for a, b, cc in zip(xs, xs[1:], xs[2:]) if (b - a) * (cc - b) < -1e-6)
+            rise = max(p[1] - c[1][1] for p in c[2])
+            lines.append(f"slide: {mode}: corner: rest x {xs[-1]:.3f} (flush {bx + 2}), into the wall above {rise:.3f}, turns {turns}")
+            if abs(xs[-1] - (bx + 2)) > 0.02 or rise > 0.01 or turns:
+                fails.append(f"slide: {mode}: inner corner: rest {xs[-1]:.3f} (want {bx + 2}), up {rise:.3f}, back and forth {turns}")
+    g = parts.get("gr start stop")
+    if g:
+        xs = [p[0] - g[1][0] for p in g[2]]
+        steps = [b - a for a, b in zip([0] + xs, xs)]
+        run_on = xs[-1] - xs[8]
+        lines.append(f"slide: gr: start, per tick {[round(v, 3) for v in steps[:4]]} (full {per_tick:.3f}); after the "
+                     f"release tick it moved {run_on:.3f} (key 8 ticks, at tick 9 {xs[8]:.3f})")
+        if steps[0] < per_tick * 0.9:
+            fails.append(f"slide: gr: the first tick moved {steps[0]:.3f}, full speed is {per_tick:.3f}")
+        if run_on > 0.01:
+            fails.append(f"slide: gr: moved {run_on:.3f} tiles after the tick that read the release")
+    t = parts.get("gr turn")
+    if t:
+        xs = [p[0] for p in t[2]]
+        carry = max(xs[7:]) - xs[6]
+        lines.append(f"slide: gr: turn east -> south: east {carry:.3f} after the south key was read")
+        if carry > 0.01:
+            fails.append(f"slide: gr: turn: went on east {carry:.3f} tiles after the turn")
+    for name, cx in SLIDE_INTO.items():
+        p = parts.get(name)
+        if not p:
+            fails.append(f"slide: {name}: part missing")
+            continue
+        xs = [q[0] for q in p[2]]
+        top = max(xs)
+        back = max([a - b for a, b in zip(xs, xs[1:])] + [0])
+        lines.append(f"slide: {name}: server: farthest {top:.3f}, rest {xs[-1]:.3f} (contact {bx + cx}), back {back:.3f}")
+        if top > bx + cx + 0.01 or back > 0.001 or abs(xs[-1] - (bx + cx)) > 0.02:
+            fails.append(f"slide: {name}: server: farthest {top:.3f}, rest {xs[-1]:.3f}, contact {bx + cx}, back {back:.3f}")
+
+
+def analyse_slide(label, rows, lines, fails, text):
+    """Slide film (PHYS-3): the server's places (log) and the drawn place per frame. The film is split where the
+    probe put the mob at a part's start (a jump of 1.5 tiles or more)."""
+    sp = slide_parts(text)
+    if not sp:
+        fails.append(f"{label}: no slide lines")
+        return
+    judge_slide_server(sp, lines, fails)
+    bx, by, per_tick, parts = sp
+    pts = [(when(r), r[5], r[6]) for i, r in enumerate(rows) if len(r) > 12 and i + 1 < len(rows) and rows[i + 1][2] > r[2]]
+    (OUT / f"path_{label.replace(' ', '_')}.txt").write_text("\n".join(f"{t} {x:.4f} {y:.4f}" for t, x, y in pts), "utf-8")
+    segs = [[]]
+    for a, b in zip(pts, pts[1:]):
+        if abs(b[1] - a[1]) + abs(b[2] - a[2]) >= 1.5:
+            segs.append([])
+        segs[-1].append(b)
+    names = list(parts)
+    lines.append(f"{label}: {len(segs)} parts filmed, {len(names)} logged")
+    if len(segs) < len(names):
+        fails.append(f"{label}: {len(segs)} parts filmed, {len(names)} logged")
+    for name, seg in zip(names, segs):
+        if len(seg) < 5:
+            continue
+        keys, start, _path = parts[name]
+        xs = [p[1] for p in seg]
+        back = 0.0 if "corner" in name else max([(a - b) * 32 for a, b in zip(xs, xs[1:])] + [0])
+        rise = max(p[2] - start[1] for p in seg)
+        cx = SLIDE_INTO.get(name)
+        past = max(xs) - (bx + cx) if cx is not None else 0
+        lines.append(f"{label}: {name}: drawn farthest x {max(xs):.3f}, step back {back:.2f} px, up {rise:.3f}" +
+                     (f", past the contact {past * 32:.2f} px" if cx is not None else ""))
+        if cx is not None and past > 0.01:
+            fails.append(f"{label}: {name}: drawn {past * 32:.2f} px into the block")
+        if back > MAX_BACK:
+            fails.append(f"{label}: {name}: drawn {back:.2f} px back against the key")
+        if name in ("zg straight", "gr straight", "zg diagonal", "gr diagonal"):
+            # Smooth: frame speed against the walk, still frames between moving ones
+            speeds = [(b[1] - a[1]) / ((b[0] - a[0]) / 1000) for a, b in zip(seg, seg[1:]) if b[0] > a[0]]
+            walk = per_tick * 20
+            top = max(speeds) / walk if speeds and walk else 0
+            still = sum(1 for a, b, c in zip(speeds, speeds[1:], speeds[2:]) if abs(b) < 1e-3 and a > 0.05 * walk and c > 0.05 * walk)
+            lines.append(f"{label}: {name}: top frame speed {top:.2f} x the walk, still frames {still}")
+            if top > MAX_SPIKE or still > MAX_EXTRA_STALLS:
+                fails.append(f"{label}: {name}: top frame {top:.2f} x the walk, {still} still frames")
+        wall_above = name in ("zg diagonal", "gr diagonal", "zg corner", "gr corner", "zg straight", "gr straight")
+        if wall_above and rise > 0.01:
+            fails.append(f"{label}: {name}: drawn {rise * 32:.2f} px into the wall above")
+
+
 CAP = None  # runcap, set when run as a script
 RUN_S = 900.0  # a whole run (compile cached) when none was measured yet
 END_S = 90.0  # stop, round logs, analysis
@@ -340,6 +485,8 @@ def main(a):
         only.write_text(f"zg {tground.opt(a, '--only-zg', '1')}" + (" early" if "--zgpick-early" in a else ""), "utf-8")
     elif "--only-diag" in a:
         only.write_text("diag", "utf-8")
+    elif "--only-slide" in a:
+        only.write_text("slide", "utf-8")
     elif only.exists():
         only.unlink()
     defines = ["CBT"] + [a[i + 1] for i, x in enumerate(a) if x == "--define"]
@@ -380,7 +527,7 @@ def main(a):
         odh.cmd_od_client(client)
         seen, x0, films_got = 0, None, []
         others_start = other_od()
-        film_rx = re.compile(r"ODDRIFT (film|zgfilm|holdfilm|tapfilm) fps=(\d+) walk_delay=([\d.]+)")
+        film_rx = re.compile(r"ODDRIFT (film|zgfilm|holdfilm|tapfilm|slidefilm) fps=(\d+) walk_delay=([\d.]+)")
         watch_s = min(1500, (CAP.remaining() - END_S) if CAP else 1500)
         while time.time() - t_start < watch_s:
             text = log.read_text("utf-8", "replace") if log.exists() else ""
@@ -391,7 +538,7 @@ def main(a):
             if len(films) > seen:
                 kind, fps, delay = films[seen]
                 seen += 1
-                label = {"film": "", "zgfilm": "zero-g ", "holdfilm": "hold ", "tapfilm": "taps "}[kind] + f"{fps} fps" + (", lag 50+-20 ms" if lag else "")
+                label = {"film": "", "zgfilm": "zero-g ", "holdfilm": "hold ", "tapfilm": "taps ", "slidefilm": "slide "}[kind] + f"{fps} fps" + (", lag 50+-20 ms" if lag else "")
                 # Films repeated in one round (--only-zg N): each its own label and files
                 repeat = sum(1 for f in films_got if f[3] == kind and f[4] == fps)
                 if repeat:
@@ -422,7 +569,7 @@ def main(a):
     # The places the game stopped the drift (a wall in reach, gravity): a rest there is a stop, not a stall
     stops, film_n = {}, -1
     for ln in text.splitlines():
-        if re.search(r"ODDRIFT (film|zgfilm|holdfilm|tapfilm) ", ln):
+        if re.search(r"ODDRIFT (film|zgfilm|holdfilm|tapfilm|slidefilm) ", ln):
             film_n += 1
         m = re.search(r"ODDRIFT (?:stopped|landed|zstop) x=(\d+) info=\[([^\]]*)\]", ln)
         if m and film_n >= 0:
@@ -460,6 +607,8 @@ def main(a):
             noted(label, analyse_hold, rows, delay, lines, fails)
         elif kind == "tapfilm":
             noted(label, analyse_taps, rows, lines, fails)
+        elif kind == "slidefilm":
+            noted(label, analyse_slide, rows, lines, fails, text)
     for ln in text.splitlines():
         if "ODDRIFT" in ln or "ODROUND" in ln or "DRIFTTIME" in ln:
             lines.append(ln.split("world.log: ", 1)[-1])
@@ -478,7 +627,7 @@ def main(a):
     for ln in lines:
         print("  " + ln)
     (OUT / ("metrics_lag.txt" if lag else "metrics.txt")).write_text("\n".join(lines) + "\n", "utf-8")
-    if "no ODDRIFT DONE in time" not in fails and "--only-diag" not in a:
+    if "no ODDRIFT DONE in time" not in fails and "--only-diag" not in a and "--only-slide" not in a:
         odh.write_state(run_state, {**rs, "total_s": round(time.time() - t_run, 1)})
     if fails:
         for f in fails:

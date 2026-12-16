@@ -90,6 +90,16 @@
 	ADD_TRAIT(M, TRAIT_NOBREATH, "tgdrift")
 	log_line("area x0=[x0] y=[y0] z=[z0] floor [x0 + 1]-[x0 + 10] wall [x0 + 21] define=[OD_SPACE_DRIFT_ON]")
 	var/only = fexists("tgdrift_only.txt") ? file2text("tgdrift_only.txt") : ""
+	// tgdrift.py --only-slide: only the slide film (PHYS-3), after tg's spawn freeze
+	if(only == "slide")
+		M.set_move_intent(MOVE_INTENT_RUN)
+		var/t_wait = world.time
+		while(world.time < t_wait + 200 && (HAS_TRAIT(M, TRAIT_NO_TRANSFORM) || !(M.mobility_flags & MOBILITY_MOVE)))
+			sleep(world.tick_lag)
+		__odround_zg_pick(C, TRUE)
+		run_slidefilm(C, M)
+		log_line("DONE")
+		return
 	// The menu pick, then on for every film: they test the walk
 	run_zgpick(C, M)
 	if(only == "diag")
@@ -99,6 +109,7 @@
 	// tgdrift.py --only-zg N: only the zero-g films, N rounds of them in this one /tg/ round
 	if(findtext(only, "zg") == 1)
 		run_tapfilm(C, M)
+		run_slidefilm(C, M)
 		for(var/n in 1 to max(1, text2num(copytext(only, 4)) || 1))
 			run_zerog(C, M)
 		log_line("DONE")
@@ -124,6 +135,7 @@
 		sleep(max(0, t0 + 200 - world.time))
 	run_zerog(C, M)
 	run_tapfilm(C, M)
+	run_slidefilm(C, M)
 	run_hold(C, M)
 	run_items(M)
 	log_line("DONE")
@@ -370,6 +382,143 @@
 		log_line("FAIL gravfine: pick on: a held key with gravity is not a walk that stops on let go")
 	__odround_grav_pick(C, FALSE)
 	to_centre(M, locate(x0 + 3, y0, z0))
+#endif
+
+/// A clear block of space w x h on level z away from the first area (x0, y0): list(x, y) of its low corner, or null
+/datum/odround_extra/drift/proc/find_block(z, w, h)
+	for(var/y in 20 to world.maxy - h - 20 step 5)
+		for(var/x in 20 to world.maxx - w - 20 step 7)
+			if(x <= x0 + 34 && x + w >= x0 - 1 && y <= y0 + 4 && y + h >= y0 - 4)
+				continue
+			var/clear = TRUE
+			for(var/turf/T as anything in block(locate(x, y, z), locate(x + w - 1, y + h - 1, z)))
+				if(!isspaceturf(T) || length(T.contents))
+					clear = FALSE
+					break
+			if(clear)
+				return list(x, y)
+	return null
+
+/// PHYS-3 slide film (60 fps). The user: "going diagonal near walls does not smoothly move you along it, there should
+/// be no speedloss", "pixel movement isn't instant in gravity situations, there should be no momentum", "sometimes you
+/// bounce into objects ... and then it brings you back". A zero-g lane (wall above) and a gravity lane (wall above):
+/// straight and diagonal keys along the wall, off the wall's end, into an inner corner; a gravity walk's start, stop
+/// and turn; at full speed into a wall, a grille and a thin window (jetpack and a fast drift in zero g). Each part
+/// starts at least 3 tiles from where the last ended (tgdrift.py splits the film there). Lines "ODDRIFT slide ..."
+/// carry the server's place each tick; tgdrift.py judges them and the drawn place per frame.
+/datum/odround_extra/drift/proc/run_slidefilm(client/C, mob/living/carbon/human/M)
+#ifdef OPENDREAM_SPACE_DRIFT
+	var/list/b = find_block(z0, 32, 10)
+	if(!b)
+		log_line("FAIL slide: no clear block")
+		return
+	var/bx = b[1]
+	var/by = b[2]
+	// Zero-g lane by+1: above it station windows (plating and a full-tile window, objs: bx+2..8) then walls (bx+9..14),
+	// a wall at its west end; walls / a grille at bx+22 in open space
+	for(var/x in bx + 2 to bx + 14)
+		var/turf/T = locate(x, by + 2, z0)
+		if(x <= bx + 8)
+			T = T.ChangeTurf(/turf/open/floor/plating/airless)
+			new /obj/structure/window/reinforced/fulltile(T)
+		else
+			T.ChangeTurf(/turf/closed/wall/r_wall)
+	var/turf/W = locate(bx + 1, by + 1, z0)
+	W.ChangeTurf(/turf/closed/wall/r_wall)
+	W = locate(bx + 22, by + 3, z0)
+	W.ChangeTurf(/turf/closed/wall/r_wall)
+	new /obj/structure/grille(locate(bx + 22, by + 4, z0))
+	// Gravity block by+5..by+8: lane by+6, walls above (by+7, bx+2..14), at its west end and at bx+22; a grille
+	// (by+5) and a thin window on the east side of bx+20 (by+8)
+	for(var/turf/T as anything in block(locate(bx + 1, by + 5, z0), locate(bx + 30, by + 8, z0)))
+		T = T.ChangeTurf(/turf/open/floor/plating/airless)
+		T.AddElement(/datum/element/forced_gravity, 1)
+	for(var/x in bx + 2 to bx + 14)
+		var/turf/T = locate(x, by + 7, z0)
+		if(x <= bx + 8)
+			new /obj/structure/window/reinforced/fulltile(T)
+		else
+			T.ChangeTurf(/turf/closed/wall/r_wall)
+	W = locate(bx + 1, by + 6, z0)
+	W.ChangeTurf(/turf/closed/wall/r_wall)
+	W = locate(bx + 22, by + 6, z0)
+	W.ChangeTurf(/turf/closed/wall/r_wall)
+	new /obj/structure/grille(locate(bx + 22, by + 5, z0))
+	var/obj/structure/window/reinforced/thin = new(locate(bx + 20, by + 8, z0))
+	thin.setDir(EAST)
+	var/zg = by + 1
+	var/gr = by + 6
+	__odround_zg_pick(C, TRUE)
+	__odround_grav_pick(C, TRUE)
+	C.fps = 60
+	to_centre(M, locate(bx + 3, zg, z0))
+	sleep(10)
+	log_line("slide area bx=[bx] by=[by] speed=[10 / M.cached_multiplicative_slowdown] tick=[world.tick_lag]")
+	log_line("slidefilm fps=60 walk_delay=[M.cached_multiplicative_slowdown] t=[world.time]")
+	sleep(20) // tgdrift.py starts the film
+	slide_part(C, M, "zg straight", locate(bx + 3, zg, z0), list(EAST), list(12))
+	slide_part(C, M, "gr straight", locate(bx + 3, gr, z0), list(EAST), list(12))
+	slide_part(C, M, "zg diagonal", locate(bx + 3, zg, z0), list(NORTHEAST), list(12))
+	slide_part(C, M, "gr diagonal", locate(bx + 3, gr, z0), list(NORTHEAST), list(12))
+	// Zero g eases up to speed: longer, to get past the wall's end with the key still held
+	slide_part(C, M, "zg wall end", locate(bx + 11, zg, z0), list(NORTHEAST), list(20))
+	slide_part(C, M, "gr wall end", locate(bx + 11, gr, z0), list(NORTHEAST), list(14))
+	slide_part(C, M, "zg corner", locate(bx + 4, zg, z0), list(NORTHWEST), list(12))
+	slide_part(C, M, "gr corner", locate(bx + 4, gr, z0), list(NORTHWEST), list(12))
+	slide_part(C, M, "zg straight 2", locate(bx + 6, zg, z0), list(EAST), list(4))
+	slide_part(C, M, "gr start stop", locate(bx + 3, gr, z0), list(EAST), list(8))
+	slide_part(C, M, "gr turn", locate(bx + 3, gr, z0), list(EAST, SOUTH), list(6, 2))
+	slide_part(C, M, "gr into wall", locate(bx + 14, gr, z0), list(EAST), list(24))
+	slide_part(C, M, "gr into grille", locate(bx + 14, by + 5, z0), list(EAST), list(24))
+	slide_part(C, M, "gr into thin window", locate(bx + 14, by + 8, z0), list(EAST), list(24))
+	var/obj/item/tank/jetpack/J = new(M.loc)
+	if(M.back)
+		M.dropItemToGround(M.back, force = TRUE)
+	M.equip_to_slot_if_possible(J, ITEM_SLOT_BACK, disable_warning = TRUE)
+	J.configure_jetpack(TRUE, M)
+	J.turn_on(M)
+	slide_part(C, M, "zg jet into wall", locate(bx + 14, by + 3, z0), list(EAST), list(24))
+	slide_part(C, M, "zg jet into grille", locate(bx + 14, by + 4, z0), list(EAST), list(24))
+	J.turn_off(M)
+	qdel(J)
+	// tg's strongest drift (force cap: a tile a tick) into the wall
+	to_centre(M, locate(bx + 16, by + 3, z0))
+	sleep(4)
+	var/list/path = list()
+	M.newtonian_move(90, instant = TRUE, drift_force = INERTIA_FORCE_CAP, controlled_cap = INERTIA_FORCE_CAP)
+	for(var/k in 1 to 24)
+		sleep(world.tick_lag)
+		var/list/p = place(M)
+		path += "[round(p[1], 0.001)],[round(p[2], 0.001)]"
+	QDEL_NULL(M.drift_handler)
+	log_line("slide part=zg drift into wall keys=none start=[bx + 16],[by + 3] path=[jointext(path, " ")]")
+	__odround_grav_pick(C, FALSE)
+	sleep(10)
+#endif
+
+#ifdef OPENDREAM_SPACE_DRIFT
+/// One part of the slide film: from T's centre, dirs[i] held ticks[i] ticks through keyLoop, then 14 ticks still.
+/// Logs the server's place each tick.
+/datum/odround_extra/drift/proc/slide_part(client/C, mob/living/carbon/human/M, name, turf/T, list/dirs, list/ticks)
+	to_centre(M, T)
+	sleep(4)
+	QDEL_NULL(M.drift_handler)
+	var/list/path = list()
+	var/list/keys = list()
+	for(var/i in 1 to length(dirs))
+		C.intended_direction = dirs[i]
+		keys += "[dirs[i]]x[ticks[i]]"
+		for(var/k in 1 to ticks[i])
+			sleep(world.tick_lag)
+			var/list/p = place(M)
+			path += "[round(p[1], 0.001)],[round(p[2], 0.001)]"
+	C.intended_direction = NONE
+	for(var/k in 1 to 14)
+		sleep(world.tick_lag)
+		var/list/p = place(M)
+		path += "[round(p[1], 0.001)],[round(p[2], 0.001)]"
+	QDEL_NULL(M.drift_handler)
+	log_line("slide part=[name] keys=[jointext(keys, "+")] start=[T.x],[T.y] path=[jointext(path, " ")]")
 #endif
 
 /// PHYS-3 film (60 fps): taps of 1, 2, 3 key ticks east beside the zero-g wall, one second apart, first with the pick
