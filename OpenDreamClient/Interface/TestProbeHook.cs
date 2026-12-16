@@ -1179,6 +1179,12 @@ internal static partial class TestProbeHook {
                                 DMISpriteSystem.SameLookSkip = on;
                             } else if (parts[2] == "samelookbreak") {
                                 DMISpriteSystem.SameLookBreak = on;
+                            } else if (parts[2] == "drawnmove") {
+                                AtomGlideSystem.DrawnMoveSkip = on;
+                            } else if (parts[2] == "drawnmovebreak") {
+                                AtomGlideSystem.DrawnMoveBreak = on;
+                            } else if (parts[2] == "sounddecode") {
+                                OpenDreamClient.Resources.ResourceTypes.ResourceSound.AsyncDecode = on;
                             }
                         }
 
