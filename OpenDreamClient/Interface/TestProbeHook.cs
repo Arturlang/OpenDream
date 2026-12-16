@@ -400,6 +400,21 @@ internal static partial class TestProbeHook {
                         Write(resources, root, id, new() { ["loops"] = busySink });
                         break;
                     }
+                    case "cefguards": {
+                        // cefguards on|off|get: off = the browser's handlers do their game work on the browser's own
+                        // thread (web.cef_thread), as unguarded code would (test of the guards)
+                        if (parts.Length > 2 && parts[2] != "get") {
+                            var guardsOff = parts[2] == "off";
+                            Robust.Client.WebView.WebViewControl.GuardsOffForTests = guardsOff;
+                            Controls.ControlBrowser.CefGuardsOff = guardsOff;
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["threaded"] = Robust.Client.WebView.WebViewControl.BrowserThreaded,
+                            ["guards_off"] = Controls.ControlBrowser.CefGuardsOff
+                        });
+                        break;
+                    }
                     case "quit": {
                         // quit: the client shuts down as by its window's close (browsers closed, CEF shut down)
                         Write(resources, root, id, new() { ["done"] = "quit" });

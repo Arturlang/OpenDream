@@ -1122,6 +1122,10 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         return new Vector2i(1920, 1080);
     }
 
+    /// <summary>Test probe "cefguards off": a page's byond:// navigation runs its game work on the browser's thread,
+    /// as with no guard (shows the cefthread case fails)</summary>
+    public static bool CefGuardsOff;
+
     private void BeforeBrowseHandler(IBeforeBrowseContext context) {
         // An exception in here will freeze up / crash CEF, so catch any
         try {
@@ -1137,7 +1141,12 @@ internal sealed partial class ControlBrowser : InterfaceControl {
 
             if (newUri.Scheme == "byond" || isLocalTopicNavigation) {
                 context.DoCancel();
-                HandleByondNavigation(newUri, context.Url);
+                // With the browser on its own thread this runs there: the game work goes to the game thread, in order
+                var url = context.Url;
+                if (WebViewControl.BrowserThreaded && !CefGuardsOff)
+                    _taskManager.RunOnMainThread(() => HandleByondNavigation(newUri, url));
+                else
+                    HandleByondNavigation(newUri, url);
             }
         } catch (Exception e) {
             _sawmill.Error($"Exception in BeforeBrowseHandler: {e}");
