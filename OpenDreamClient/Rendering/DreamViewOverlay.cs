@@ -334,6 +334,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     protected override void Draw(in OverlayDrawArgs args) {
         using var _ = _prof.Group("Dream View Overlay");
+        if (StencilProbeRequested)
+            RunStencilProbe(args.WorldHandle);
 
         EntityUid? eye = _playerManager.LocalSession?.AttachedEntity;
         if (eye == null) {

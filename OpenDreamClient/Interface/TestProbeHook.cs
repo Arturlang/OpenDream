@@ -915,6 +915,30 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "rtpass": {
+                        // rtpass: render target passes and the GL work they skipped, since start (cvar display.rt_pass_skip)
+                        var fs = IoCManager.Resolve<IClyde>().GetFrameStats(false);
+                        Write(resources, root, id, new() {
+                            ["clyde_frames"] = fs.Frames, ["rt_passes"] = fs.RtPasses, ["ubo_uploads"] = fs.UboUploads,
+                            ["ubo_skipped"] = fs.UboSkipped, ["stencil_clears"] = fs.StencilClears,
+                            ["stencil_skipped"] = fs.StencilClearsSkipped
+                        });
+                        break;
+                    }
+                    case "stenciltest": {
+                        // stenciltest run|get: a stencil user after render target passes (DreamViewOverlay.StencilProbe)
+                        if (parts.Length > 2 && parts[2] == "run") {
+                            DreamViewOverlay.StencilProbeLeftRed = -1;
+                            DreamViewOverlay.StencilProbeRightRed = -1;
+                            DreamViewOverlay.StencilProbeRequested = true;
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["runs"] = DreamViewOverlay.StencilProbeRuns, ["left_red"] = DreamViewOverlay.StencilProbeLeftRed,
+                            ["right_red"] = DreamViewOverlay.StencilProbeRightRed
+                        });
+                        break;
+                    }
                     case "coloratlas": {
                         // coloratlas on|off|get: colour frames on atlas pages or each in its own target (PERF-14)
                         if (parts.Length > 2 && parts[2] != "get") {
