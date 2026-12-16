@@ -1254,7 +1254,7 @@ internal static partial class TestProbeHook {
                                 s.Deleted, s.Bytes, s.TileChunks, s.TilesChanged, Math.Round(s.ApplyMs, 3),
                                 Math.Round(s.CreateMs, 3), Math.Round(s.DepartMs, 3), Math.Round(s.SortMs, 3),
                                 Math.Round(s.HandleMs, 3), Math.Round(s.InitMs, 3), Math.Round(s.BroadphaseMs, 3),
-                                Math.Round(s.DeleteMs, 3)
+                                Math.Round(s.DeleteMs, 3), Math.Round(s.GcMs, 3)
                             });
                         }
 
@@ -1266,7 +1266,7 @@ internal static partial class TestProbeHook {
                         result["on"] = Robust.Shared.Timing.LoopStats.StateOn;
                         result["count"] = applied;
                         result["fields"] = "tick t entities created entered updated detached deleted bytes tile_chunks " +
-                                           "tiles_changed apply_ms create_ms depart_ms sort_ms handle_ms init_ms broadphase_ms delete_ms";
+                                           "tiles_changed apply_ms create_ms depart_ms sort_ms handle_ms init_ms broadphase_ms delete_ms gc_ms";
                         result["states"] = recs;
                         result["totals"] = new Dictionary<string, object?> {
                             ["states"] = Robust.Shared.Timing.LoopStats.StatesApplied,
