@@ -934,6 +934,8 @@ internal static partial class TestProbeHook {
                                 OpacityMarks.Break = parts[i + 1] == "on";
                             else if (parts[i] == "reach")
                                 DreamViewOverlay.MarksByReachOff = parts[i + 1] == "off";
+                            else if (parts[i] == "tiles")
+                                OpacityMarks.TilesOff = parts[i + 1] == "off";
                             else if (parts[i] == "stale")
                                 DreamViewOverlay.MarksStaleBreak = parts[i + 1] == "off";
                         }

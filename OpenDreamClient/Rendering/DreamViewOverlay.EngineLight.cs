@@ -105,7 +105,7 @@ internal sealed partial class DreamViewOverlay {
         public bool LevelGrid;
         /// <summary>Marked tiles in the tile box that no source read when they came: Tiles is old there until the next
         /// full scan, which a source that comes to read one makes</summary>
-        public readonly List<Vector2i> StaleTiles = new();
+        public readonly HashSet<Vector2i> StaleTiles = new();
         /// <summary>The turfs seen from a tile (another grid's sources, between this grid's tiles, light from there)</summary>
         public readonly Dictionary<(Vector2i Tile, int N, bool Own), SeenTurfs> Seen = new();
     }
@@ -1197,7 +1197,7 @@ internal sealed partial class DreamViewOverlay {
         return -1;
     }
 
-    private const int MaxStaleTiles = 256;
+    private const int MaxStaleTiles = 4096;
 
     // The boxes of tiles the layer's light reads now: the field and each source's reach (pixel window)
     private readonly List<Box2i> _readBoxes = new();
