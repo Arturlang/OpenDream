@@ -61,6 +61,22 @@ public sealed partial class AtomGlideSystem : EntitySystem {
     /// </summary>
     private bool _ignoreMoveEvent;
 
+    /// <summary>True while a glide moves a transform to where it is drawn (not a move of its tile): sight and light,
+    /// which read the logical place, do not mark their tiles for it</summary>
+    public static bool DrawnMove;
+
+    /// <summary>Test probe "tilevis drawnmove off": glide moves mark sight and light tiles, as before</summary>
+    public static bool DrawnMoveSkip = true;
+
+    /// <summary>Test probe "tilevis drawnmovebreak on": every move taken as a glide step (shows the case fails)</summary>
+    public static bool DrawnMoveBreak;
+
+    private void SetDrawnPlace(EntityUid uid, System.Numerics.Vector2 pos, TransformComponent transform) {
+        DrawnMove = DrawnMoveSkip;
+        _transformSystem.SetLocalPositionNoLerp(uid, pos, transform);
+        DrawnMove = false;
+    }
+
     public override void Initialize() {
         UpdatesBefore.Add(typeof(SharedTransformSystem));
 
@@ -149,7 +165,7 @@ public sealed partial class AtomGlideSystem : EntitySystem {
             }
 
             _ignoreMoveEvent = true;
-            _transformSystem.SetLocalPositionNoLerp(glide.Uid, newPos, glide.Transform);
+            SetDrawnPlace(glide.Uid, newPos, glide.Transform);
             _ignoreMoveEvent = false;
         }
     }
@@ -269,7 +285,7 @@ public sealed partial class AtomGlideSystem : EntitySystem {
         }
 
         // Move the transform to our starting point
-        _transformSystem.SetLocalPositionNoLerp(e.Sender, startingFrom, e.Component);
+        SetDrawnPlace(e.Sender, startingFrom, e.Component);
 
         glide.EndPos = glidingTo;
         glide.SpeedScale = speedScale;
@@ -321,7 +337,7 @@ public sealed partial class AtomGlideSystem : EntitySystem {
         }
 
         _ignoreMoveEvent = true;
-        _transformSystem.SetLocalPositionNoLerp(e.Sender, startingFrom, e.Component);
+        SetDrawnPlace(e.Sender, startingFrom, e.Component);
         _ignoreMoveEvent = false;
         glide.EndPos = glidingTo;
         glide.SpeedScale = 1f;
@@ -364,7 +380,7 @@ public sealed partial class AtomGlideSystem : EntitySystem {
         var glide = new Glide(uid, transform, sprite) { EndPos = to };
         _currentGlides.Add(glide);
         _ignoreMoveEvent = true;
-        _transformSystem.SetLocalPositionNoLerp(uid, from, transform);
+        SetDrawnPlace(uid, from, transform);
         _ignoreMoveEvent = false;
         sprite.Icon.Moving = true;
     }
