@@ -914,3 +914,55 @@ def run_turfcache(case, golden, odh, Probe, ProbeError, server_log):
     finally:
         odh("stop", "all")
     return fails
+
+
+def run_tilevis(case, golden, odh, Probe, ProbeError, server_log):
+    """scenes/tilevis: the tiles of sight are kept while the eye stays on its tile. After each change (eye step,
+    opacity, see_invisible, an opaque atom deleted, moved, a turf made a wall, an opaque atom whose icon comes late)
+    the tiles must be worked out again: probe tilevis verify compares the kept tiles' inputs with ones gathered again
+    in each frame that uses them (0 differ), and the count of tiles worked out must go up. Env TILEVIS_BREAK=key, seevis
+    or state (comma list) turns that part off (to show the case fails without it: "key,state" at the eye step, as a
+    sprite state of the moved eye also marks the tiles; "seevis" at see_invisible)."""
+    import os
+    p = Probe("odprobe", timeout=20)
+    odh("scene", case, 352, 352, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.perf_display", 0)
+        p.send("tilevis", "verify", "on")
+        for part in filter(None, os.environ.get("TILEVIS_BREAK", "").split(",")):
+            p.send("tilevis", part, "off")
+        names = {1: "eye step", 2: "opacity", 3: "see_invisible", 4: "deleted", 5: "moved", 6: "turf wall",
+                 7: "late icon"}
+        for n in (0, 1, 2, 3, 4, 5, 6, 7):
+            before = p.send("tilevis", "get")
+            log = server_log()
+            start = log.stat().st_size if log.exists() else 0
+            p.command(f"tstep {n}")
+            deadline = time.time() + 5
+            while time.time() < deadline:
+                with open(log, "rb") as f:
+                    f.seek(start)
+                    if f"TILEVIS step {n}" in f.read().decode("utf-8", "replace"):
+                        break
+                time.sleep(0.05)
+            # Frames until a glide (32 px at 4 px a tick, 20 fps world: 0.4 s) and a run-time icon's load are over
+            p.framewatch(30)
+            after = p.send("tilevis", "get")
+            if n == 0:
+                continue
+            verified = after["verified"] - before["verified"]
+            worked = after["worked_out"] - before["worked_out"]
+            print(f"  {case}: step {n} {names[n]}: worked out {worked}, kept frames verified {verified}, "
+                  f"differ {after['differ']}")
+            if after["differ"]:
+                fails.append(f"{case}: step {n} ({names[n]}): {after['differ']} kept frames differ, first: {after['first']}")
+                break
+            if worked < 1:
+                fails.append(f"{case}: step {n} ({names[n]}): the tiles were not worked out again")
+            if verified < 10:
+                fails.append(f"{case}: step {n} ({names[n]}): only {verified} kept frames verified")
+    except ProbeError as e:
+        return fails + [f"{case}: probe: {e}"]
+    return fails

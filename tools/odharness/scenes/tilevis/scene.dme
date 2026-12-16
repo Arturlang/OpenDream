@@ -1,0 +1,3 @@
+// The tiles of sight are kept while the eye stays on its tile; each change must work them out again (see scene.dm)
+#include "skin.dmf"
+#include "scene.dm"
