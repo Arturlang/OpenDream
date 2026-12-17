@@ -599,7 +599,7 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
                 _resourceCache[message.ResourceId].UpdateData(message.ResourceData); //we update instead of replacing so we don't have to replace the handle in everything that uses it
                 OpenDreamClient.Rendering.DreamIcon.SharedColorFrames.Clear();
                 foreach (var cb in _resourceCache[message.ResourceId].OnUpdateCallbacks)
-                    cb.Invoke();
+                    cb.ResourceUpdated();
                 resource = _resourceCache[message.ResourceId];
             } else {
                 resource = LoadResourceFromData(
