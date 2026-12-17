@@ -2466,14 +2466,18 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (bakeProbe)
             TurfBakeFrameStart();
 
-        // Visible turf sprites
+        // Visible turf sprites; with Line of sight, the hidden ones dim
+        StartDimHidden(gridUid, mapControlId == null);
         foreach (var tile in tiles) {
             if (tile == null)
                 continue;
-            if (!tile.IsVisible && (sight & SightFlags.SeeTurfs) == 0)
-                continue;
             if (tile.NoTile)
                 continue;
+            if (!tile.IsVisible && (sight & SightFlags.SeeTurfs) == 0) {
+                if (_dimPlane != 0)
+                    DrawDimTurf(gridUid, grid, eyeTile.GridIndices + (tile.DeltaX, tile.DeltaY), eyeZ, seeVis);
+                continue;
+            }
 
             Vector2i tilePos = eyeTile.GridIndices + (tile.DeltaX, tile.DeltaY);
             TileRef tileRef = _mapSystem.GetTileRef(gridUid, grid, tilePos);
@@ -3912,12 +3916,23 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var viewPos = Vector2.Transform((Vector2)tilePos, toView);
             if (!shown.Contains(viewPos))
                 continue;
-            if ((sight & SightFlags.SeeTurfs) == 0 && !ViewPointSeen(other.Owner, tilePos, toView, tiles, eyeTile))
-                continue;
-
+            var dim = (sight & SightFlags.SeeTurfs) == 0 && !ViewPointSeen(other.Owner, tilePos, toView, tiles, eyeTile);
             var tValue = 0;
             var first = _spriteContainer.Count;
             var turfIcon = TurfIconToDraw(tilePos, z, (uint)tileRef.Tile.TypeId);
+            if (dim) {
+                // Hidden: dim under Line of sight (SIGHT-25), else not drawn
+                if (!DimTurfAllowed(turfIcon))
+                    continue;
+                _turfSortId = TurfSortId(tilePos.X, tilePos.Y, turfIcon.Appearance?.Layer ?? 0);
+                ProcessIconComponents(turfIcon, (Vector2)tilePos - new Vector2(0.5f), EntityUid.Invalid, false,
+                    ref tValue, _spriteContainer, seeVis);
+                AddAreaSprites(tilePos, z, (Vector2)tilePos - new Vector2(0.5f), seeVis);
+                FinishDimTurf(first);
+                TagGrid(first, other.Owner, toView, rank);
+                continue;
+            }
+
             _turfSortId = TurfSortId(tilePos.X, tilePos.Y, turfIcon.Appearance?.Layer ?? 0);
             ProcessIconComponents(turfIcon, (Vector2)tilePos - new Vector2(0.5f), EntityUid.Invalid, false,
                 ref tValue, _spriteContainer, seeVis, turfCoords: new Vector3(tilePos.X, tilePos.Y, z),

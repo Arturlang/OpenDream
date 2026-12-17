@@ -4,6 +4,7 @@ light_mode unshaded;
 
 uniform sampler2D featherTex;
 uniform highp float feather;
+uniform highp float hiddenShow; // the share of the lit picture left where nothing is seen (SIGHT-25)
 
 void fragment() {
     highp float sharp = texture(TEXTURE, UV).r;
@@ -11,5 +12,5 @@ void fragment() {
     highp float seen = mix(sharp, soft, feather);
     if (seen >= 0.999)
         discard;
-    COLOR = vec4(0.0, 0.0, 0.0, 1.0 - seen);
+    COLOR = vec4(0.0, 0.0, 0.0, (1.0 - seen) * (1.0 - hiddenShow));
 }

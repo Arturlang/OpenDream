@@ -130,6 +130,18 @@ var/list/lamps = list()
 	loc = locate(x, y, 1)
 	animate_movement = old
 
+// A green mob on host x, y (sightdim: a mob on a hidden tile must stay unseen)
+/mob/marker
+	icon = 'light.dmi'
+	icon_state = "white"
+	color = "#00FF00"
+
+/mob/verb/marker(x as num, y as num)
+	for(var/mob/marker/M in world)
+		M.loc = locate(x, y, 1)
+		return
+	new /mob/marker(locate(x, y, 1))
+
 /mob/verb/rays(on as num)
 	od_sight_rays(on)
 

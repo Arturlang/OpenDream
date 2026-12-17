@@ -93,11 +93,71 @@ internal sealed partial class DreamViewOverlay {
     private readonly Vector2[] _fovLean = new Vector2[4];
     private int _fovLeanCount;
 
+    /// <summary>The eye level's own light plane (tg: each level of a stack has its plane offset); 0: none</summary>
+    private int FovPlane(EntityUid eyeGrid) {
+        _entityManager.TryGetComponent<DreamLightMaskComponent>(eyeGrid, out var levelMask);
+        return levelMask is { HasPlane: true } ? levelMask.Plane : _configManager.GetCVar(OpenDreamCVars.EngineLightPlane);
+    }
+
+    // SIGHT-25: where Line of sight hides, the turfs are drawn and the shading leaves this share of the lit picture
+    // (the light under it), so the map shows dim, never brighter than the seen part. Turfs only: no movables, no turf in
+    // vis_contents (open space shows the level below), no client images, nothing above the light plane, no clicks.
+    private float HiddenShow => _configManager.GetCVar(OpenDreamCVars.SightHiddenOn)
+        ? Math.Clamp(_configManager.GetCVar(OpenDreamCVars.SightHiddenShow), 0f, 1f)
+        : 0f;
+
+    /// <summary>The turfs of hidden tiles are drawn dim this frame, under the light plane of this index</summary>
+    private int _dimPlane;
+
+    /// <summary>Hidden turfs drawn dim in the last frame (test probe)</summary>
+    public static int DimTurfs;
+
+    private void StartDimHidden(EntityUid eyeGrid, bool mainMap) {
+        DimTurfs = 0;
+        _dimPlane = 0;
+        if (mainMap && _tileInfoRays && _rayPart && HiddenShow > 0)
+            _dimPlane = FovPlane(eyeGrid);
+    }
+
+    /// <summary>A hidden tile's turf may be drawn dim: not one that shows another level (open space)</summary>
+    private bool DimTurfAllowed(DreamIcon turfIcon) =>
+        _dimPlane != 0 && turfIcon.Appearance is { } look && look.VisContents.Length == 0;
+
+    /// <summary>The sprites of a dim turf (from first): none above the light plane, none takes a click</summary>
+    private void FinishDimTurf(int first) {
+        for (var i = _spriteContainer.Count - 1; i >= first; i--) {
+            var sprite = _spriteContainer[i];
+            if (sprite.Plane > _dimPlane) {
+                _spriteContainer.RemoveAt(i);
+                continue;
+            }
+
+            sprite.MouseOpacity = MouseOpacity.Transparent;
+        }
+
+        DimTurfs++;
+    }
+
+    /// <summary>A hidden tile's turf of the eye's grid, dim (not kept: a kept list of a seen turf has its images)</summary>
+    private void DrawDimTurf(EntityUid gridUid, Robust.Shared.Map.Components.MapGridComponent grid, Vector2i tilePos, int z, sbyte seeVis) {
+        var tileRef = _mapSystem.GetTileRef(gridUid, grid, tilePos);
+        var turfIcon = TurfIconToDraw(tilePos, z, (uint)tileRef.Tile.TypeId);
+        if (!DimTurfAllowed(turfIcon))
+            return;
+
+        var position = ToView(_mapSystem.GridTileToWorld(gridUid, grid, tilePos).Position) - Vector2.One;
+        _turfSortId = TurfSortId(tileRef.X, tileRef.Y, turfIcon.Appearance?.Layer ?? 0);
+        var first = _spriteContainer.Count;
+        var tValue = 0;
+        ProcessIconComponents(turfIcon, position, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis);
+        AddAreaSprites(tilePos, z, position, seeVis);
+        FinishDimTurf(first);
+        TagGrid(first, gridUid, null, _viewGridRank);
+    }
+
     private void AddFovSprite(Dictionary<int, DreamPlane> planes, Vector2i viewportSize) {
         FovDrawn = false;
-        // The eye level's own light plane (tg: each level of a stack has its plane offset), as its light layer
-        _entityManager.TryGetComponent<DreamLightMaskComponent>(_currentLightEyeGrid, out var levelMask);
-        var planeIndex = levelMask is { HasPlane: true } ? levelMask.Plane : _configManager.GetCVar(OpenDreamCVars.EngineLightPlane);
+        var planeIndex = FovPlane(_currentLightEyeGrid);
         if (!_fovReady || planeIndex == 0)
             return;
 
@@ -190,6 +250,7 @@ internal sealed partial class DreamViewOverlay {
 
         _fovCombine.SetParameter("featherTex", q.Texture);
         _fovCombine.SetParameter("feather", feather);
+        _fovCombine.SetParameter("hiddenShow", HiddenShow);
         BlitInto(handle, target, _fovCombine, CreateRenderTargetFlipMatrix(size, Vector2.Zero), mask.Texture,
             new Box2(Vector2.Zero, size), null);
 
@@ -203,6 +264,7 @@ internal sealed partial class DreamViewOverlay {
         _fovShader ??= _protoManager.Index<ShaderPrototype>("engine_fov").InstanceUnique();
         SetDynamicWalls(_fovShader, sides: true);
         _fovShader.SetParameter("maskOut", _fovMask ? 1f : 0f);
+        _fovShader.SetParameter("hiddenShow", HiddenShow);
         _fovShader.SetParameter("softSamples", _configManager.GetCVar(OpenDreamCVars.EngineLightSoftEdge) ? 1f : 0f);
         _fovShader.SetParameter("eye", _fovEye);
         _fovShader.SetParameter("leanCount", (float)_fovLeanCount);
