@@ -1,0 +1,3 @@
+// /tg/ walk switching between straight and diagonal keys (MOVE-27)
+#include "skin.dmf"
+#include "scene.dm"
