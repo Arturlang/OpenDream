@@ -4,6 +4,8 @@
     chunk centre crosses the full-send distance while pacing: with the margin 0 3840 entities leave and come back).
 (b) The player goes to level 2 (three objs a turf): the enter is spread over states (client net.pvs_budget /
     net.pvs_enter_budget), no state over MAX_ENTER entities, all in within MAX_FILL s.
+(c) Level 2's objs are made again and entered again: the client allocates at most MAX_BYTES for each new entity
+    (probe states alloc; after the first use, so JIT and first loads are out).
 Switches: PVSCHURN_MARGIN=N (server margin for (a)), PVSCHURN_BUDGET=NEW,ENTER (client budgets for (b)): the old
 values (0; 4096,8192) fail."""
 import os
@@ -11,6 +13,7 @@ import time
 
 MAX_ENTER = 1100
 MAX_FILL = 2.0
+MAX_BYTES = 2100  # was 2585 for this scene's objs (live after: nearly all of it)
 F = ("tick t entities created entered updated detached deleted bytes tile_chunks tiles_changed apply_ms create_ms "
      "depart_ms sort_ms handle_ms init_ms broadphase_ms delete_ms gc_ms").split()
 
@@ -76,6 +79,19 @@ def run_pvschurn(case, golden, odh, Probe, ProbeError, server_log):
         p.command("zgo 2")
         settle(p, 1.0, 10)
         recs = [dict(zip(F, r)) for r in p.send("states", "get", n0)["states"]]
+
+        # (c) bytes for each new entity, after the first use: level 2's objs made again and seen again
+        p.command("zgo 1")
+        settle(p, 0.5, 5)
+        p.command("renew")
+        time.sleep(1.0)
+        n1 = p.send("states")["count"]
+        p.command("zgo 2")
+        settle(p, 1.0, 10)
+        got_c = p.send("states", "get", n1)
+        fields = got_c["fields"].split()
+        new_recs = [dict(zip(fields, r)) for r in got_c["states"]]
+        new_recs = [r for r in new_recs if r["created"] >= 256]
     except ProbeError as e:
         return fails + [f"{case}: probe: {e}"]
     big = [r for r in recs if r["created"] + r["entered"] > 0]
@@ -93,4 +109,16 @@ def run_pvschurn(case, golden, odh, Probe, ProbeError, server_log):
                      f"over ticks)")
     if fill > MAX_FILL:
         fails.append(f"{case}: (b) the level took {fill:.2f} s to fill (want at most {MAX_FILL})")
+
+    made = sum(r["created"] for r in new_recs)
+    if not made:
+        return fails + [f"{case}: (c) no new entities after renew"]
+    each = sum(r["alloc"] for r in new_recs) / made
+    print(f"  {case}: (c) {made} new entities: {each:.0f} bytes each (create "
+          f"{sum(r['alloc_create'] for r in new_recs) / made:.0f}, component states "
+          f"{sum(r['alloc_handle'] for r in new_recs) / made:.0f}, start {sum(r['alloc_init'] for r in new_recs) / made:.0f});"
+          f" GC in apply {sum(r['gc_ms'] for r in new_recs):.1f} of {sum(r['apply_ms'] for r in new_recs):.1f} ms")
+    if each > MAX_BYTES:
+        fails.append(f"{case}: (c) {each:.0f} bytes made for each new entity (want at most {MAX_BYTES}: shared event "
+                     f"tables, no delegates or empty lists per sprite)")
     return fails
