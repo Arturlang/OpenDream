@@ -142,21 +142,16 @@ public sealed partial class AtomGlideSystem : EntitySystem {
             var movementSpeed = CalculateMovementSpeed(_interfaceManager.IconSize, glideSize) * glide.SpeedScale;
             var movement = movementSpeed * frameDt;
 
-            // Move X towards the end position at a constant speed
-            if (!MathHelper.CloseTo(currentPos.X, glide.EndPos.X)) {
-                if (currentPos.X < glide.EndPos.X)
-                    newPos.X = Math.Min(glide.EndPos.X, newPos.X + movement);
-                else if (currentPos.X > glide.EndPos.X)
-                    newPos.X = Math.Max(glide.EndPos.X, newPos.X - movement);
-            }
-
-            // Move Y towards the end position at a constant speed
-            if (!MathHelper.CloseTo(currentPos.Y, glide.EndPos.Y)) {
-                if (currentPos.Y < glide.EndPos.Y)
-                    newPos.Y = Math.Min(glide.EndPos.Y, newPos.Y + movement);
-                else if (currentPos.Y > glide.EndPos.Y)
-                    newPos.Y = Math.Max(glide.EndPos.Y, newPos.Y - movement);
-            }
+            // On a straight line to the end: the longer axis at the glide speed, the other in proportion, so both get
+            // there together. Each axis on its own (as before) ended one axis first when the drawn place was behind on
+            // one axis only (a straight step, then a diagonal): that axis stood still a frame or more, then the
+            // other went on alone: a stutter at each switch between straight and diagonal keys (MOVE-27).
+            var remaining = glide.EndPos - currentPos;
+            var longest = ChebyshevLength(remaining);
+            if (longest <= movement)
+                newPos = glide.EndPos;
+            else if (longest > 0)
+                newPos = currentPos + remaining * (movement / longest);
 
             if (newPos.EqualsApprox(glide.EndPos)) { // Glide is finished
                 newPos = glide.EndPos;
