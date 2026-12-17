@@ -11,17 +11,20 @@ using OpenDreamClient.Interface;
 
 namespace OpenDreamClient.Rendering;
 
-internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfaceManager interfaceManager, IGameTiming gameTiming, IClyde clyde, ClientAppearanceSystem appearanceSystem) : IDisposable {
+internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfaceManager interfaceManager, IGameTiming gameTiming, IClyde clyde, ClientAppearanceSystem appearanceSystem) : IDisposable, IResourceUpdated {
     public delegate void SizeChangedEventHandler();
 
-    public List<DreamIcon> Overlays { get; } = new();
-    public List<DreamIcon> Underlays { get; } = new();
+    // Made at the first overlay: most atoms have none. The shared empty list is only read.
+    public List<DreamIcon> Overlays => _overlays ?? NoIcons;
+    public List<DreamIcon> Underlays => _underlays ?? NoIcons;
+    private List<DreamIcon>? _overlays, _underlays;
+    private static readonly List<DreamIcon> NoIcons = new();
     public event SizeChangedEventHandler? SizeChanged;
 
     public DMIResource? DMI {
         get => _dmi;
         private set {
-            _dmi?.OnUpdateCallbacks.Remove(DirtyTextureAction);
+            _dmi?.OnUpdateCallbacks.Remove(this);
             _dmi = value;
             CheckSizeChange();
         }
@@ -29,9 +32,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
     private DMIResource? _dmi;
 
-    // One delegate, so the file's callback set finds it
-    private Action? _dirtyTextureAction;
-    private Action DirtyTextureAction => _dirtyTextureAction ??= DirtyTexture;
+    void IResourceUpdated.ResourceUpdated() => DirtyTexture();
+
     private bool _disposed;
 
     public int AnimationFrame {
@@ -1609,7 +1611,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             IoCManager.Resolve<IDreamResourceManager>().LoadResourceAsync<DMIResource>(icon.Value, dmi => {
                 if (dmi.Id != _effectiveIcon || _disposed) return; //Icon changed while resource was loading
                 DMI = dmi;
-                dmi.OnUpdateCallbacks.Add(DirtyTextureAction);
+                dmi.OnUpdateCallbacks.Add(this);
                 if (!restart)
                     return;
 
@@ -1622,24 +1624,22 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         OverlayIconsMade += Appearance.Overlays.Length + Appearance.Underlays.Length;
         foreach (var old in Overlays)
             old.Dispose();
-        Overlays.Clear();
+        _overlays?.Clear();
         foreach (var overlayAppearance in Appearance.Overlays) {
             DreamIcon overlay = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem, overlayAppearance.MustGetId(), _direction, _iconState, _effectiveIcon);
-            overlay.SizeChanged += CheckSizeChange;
             overlay._clockParent = this;
 
-            Overlays.Add(overlay);
+            (_overlays ??= new()).Add(overlay);
         }
 
         foreach (var old in Underlays)
             old.Dispose();
-        Underlays.Clear();
+        _underlays?.Clear();
         foreach (var underlayAppearance in Appearance.Underlays) {
             DreamIcon underlay = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem, underlayAppearance.MustGetId(), _direction, _iconState, _effectiveIcon);
-            underlay.SizeChanged += CheckSizeChange;
             underlay._clockParent = this;
 
-            Underlays.Add(underlay);
+            (_underlays ??= new()).Add(underlay);
         }
     }
 
@@ -1776,8 +1776,17 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         if (aabb != _cachedAABB) {
             _cachedAABB = aabb;
             SizeChanged?.Invoke();
+            // An overlay's parent and an atom's sprite are told without a delegate each (bytes per new atom)
+            _clockParent?.CheckSizeChange();
+            if (SizeOwner.IsValid())
+                OwnerSizeChanged?.Invoke(SizeOwner);
         }
     }
+
+    /// <summary>The atom whose sprite this icon is: <see cref="OwnerSizeChanged"/> gets its size changes</summary>
+    public EntityUid SizeOwner;
+
+    public static Action<EntityUid>? OwnerSizeChanged;
 
     private void DirtyTexture() {
         _textureDirty = true;

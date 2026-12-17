@@ -42,6 +42,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         SubscribeLocalEvent<TransformComponent, MoveEvent>(HandleTransformMove);
         SubscribeLocalEvent<TileChangedEvent>(HandleTileChanged);
 
+        DreamIcon.OwnerSizeChanged = OnIconSizeChanged;
         RenderTargetPool = new(_clyde);
         _spriteQuery = _entityManager.GetEntityQuery<DMISpriteComponent>();
         _mapOverlay = new DreamViewOverlay(RenderTargetPool);
@@ -49,6 +50,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     }
 
     public override void Shutdown() {
+        DreamIcon.OwnerSizeChanged = null;
         RenderTargetPool = default!;
         _overlayManager.RemoveOverlay<DreamViewOverlay>();
         _mapOverlay = default!;
@@ -122,8 +124,9 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     }
 
     private void HandleComponentAdd(EntityUid uid, DMISpriteComponent component, ref ComponentAdd args) {
-        component.Icon = new DreamIcon(RenderTargetPool, _interfaceManager, _gameTiming, _clyde, _appearanceSystem);
-        component.Icon.SizeChanged += () => OnIconSizeChanged(uid);
+        component.Icon = new DreamIcon(RenderTargetPool, _interfaceManager, _gameTiming, _clyde, _appearanceSystem) {
+            SizeOwner = uid
+        };
     }
 
     private void HandleComponentState(EntityUid uid, DMISpriteComponent component, ref ComponentHandleState args) {

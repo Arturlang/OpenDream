@@ -3,11 +3,17 @@ using JetBrains.Annotations;
 
 namespace OpenDreamClient.Resources.ResourceTypes;
 
+/// <summary>Told when the data of a resource it uses is sent again</summary>
+public interface IResourceUpdated {
+    void ResourceUpdated();
+}
+
 [Virtual]
 public class DreamResource {
     public readonly int Id;
-    // A set: an icon removes its own callback when it goes, and thousands of icons can share one file
-    public HashSet<Action> OnUpdateCallbacks = new(ReferenceEqualityComparer.Instance);
+    // A set: an icon removes itself when it goes, and thousands of icons can share one file. The icons themselves,
+    // not a delegate each (bytes per new atom).
+    public HashSet<IResourceUpdated> OnUpdateCallbacks = new(ReferenceEqualityComparer.Instance);
 
     protected byte[] Data;
 
