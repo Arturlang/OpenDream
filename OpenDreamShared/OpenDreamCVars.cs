@@ -11,7 +11,7 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<int> DownloadTimeout =
         CVarDef.Create("opendream.download_timeout", 30, CVar.CLIENTONLY);
 
-    /// <summary>Icon files are parsed and decoded on a worker; false: in the frame that loads them (as before)</summary>
+    /// <summary>Icon files sent ahead (or read from the cache) are decoded on workers as they come; the load stays in its frame and waits for its own decode. False: decoded in the frame that loads them</summary>
     public static readonly CVarDef<bool> DmiDecodeAsync =
         CVarDef.Create("opendream.dmi_decode_async", true, CVar.CLIENTONLY);
 
