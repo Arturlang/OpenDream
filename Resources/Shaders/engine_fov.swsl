@@ -7,6 +7,7 @@ light_mode unshaded;
 uniform highp vec2 eye; // the eye as drawn now, view tiles
 uniform highp vec4 area; // the quad: first corner and size, view tiles
 uniform highp float maskOut; // 1: what is seen as grey, white seen (for the feather passes)
+uniform highp float hiddenShow; // the share of the lit picture left where nothing is seen (SIGHT-25)
 // Beside a wall's corner the eye also looks from just past it (RaySight.LeanDirs): up to 4 points, view tiles
 uniform highp vec4 lean01;
 uniform highp vec4 lean23;
@@ -46,5 +47,5 @@ void fragment() {
     if (maskOut > 0.5)
         COLOR = vec4(seen, seen, seen, 1.0);
     else
-        COLOR = vec4(0.0, 0.0, 0.0, 1.0 - seen);
+        COLOR = vec4(0.0, 0.0, 0.0, (1.0 - seen) * (1.0 - hiddenShow));
 }

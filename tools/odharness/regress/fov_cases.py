@@ -123,6 +123,8 @@ def run_fovglide(case, golden, odh, Probe, ProbeError):
         p.wait_ready()
         # The tile rule against the sharp shading: feathering blurs thin lit slivers (fovfeather tests it)
         p.set_cvar("opendream.sight_feather", 0)
+        # Visibility checks: hidden tiles black, not the dim map (SIGHT-25)
+        p.set_cvar("opendream.sight_hidden_on", "false")
         p.command("lamps 0 0 0")
         p.command("column 1")
         p.command("rays 0")
@@ -240,6 +242,7 @@ def run_fovglide(case, golden, odh, Probe, ProbeError):
         p.command("goto_xy 14 30")
         p.command("column 0")
         p.set_cvar("opendream.sight_feather", 1)
+        p.set_cvar("opendream.sight_hidden_on", "true")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     (OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
@@ -422,6 +425,7 @@ def run_fovfeather(case, golden, odh, Probe, ProbeError):
         p.command("rays 1")
         p.command("lightonly 1")
         p.command("goto_xy 13 30")
+        p.set_cvar("opendream.sight_hidden_on", "false")  # Hidden pixels black (SIGHT-25 dim off)
         default = None
         try:
             default = p.get_cvar("opendream.sight_feather")
@@ -493,6 +497,7 @@ def run_fovfeather(case, golden, odh, Probe, ProbeError):
                 print(f"  {case}: cost feather {name}: {n} frames, map CPU {total:.3f} ms, GPU {gpu:.2f} ms a frame ({gf} timed)")
             p.set_cvar("opendream.perf_display", "0")
         p.command("lightonly 0")
+        p.set_cvar("opendream.sight_hidden_on", "true")
         p.command("column 0")
         p.command("rays 0")
     except ProbeError as e:
@@ -534,6 +539,8 @@ def run_sightlean(case, golden, odh, Probe, ProbeError):
         p.wait_ready()
         p.set_cvar("opendream.engine_lighting", "false")
         p.set_cvar("opendream.sight_feather", "0")
+        # Visibility checks: hidden tiles black, not the dim map (SIGHT-25)
+        p.set_cvar("opendream.sight_hidden_on", "false")
         p.command("lamps_on 0")
         p.command("lightonly 1")
         for spot in ((13, 13), (13, 12), (13, 11), (16, 12)):
@@ -561,6 +568,81 @@ def run_sightlean(case, golden, odh, Probe, ProbeError):
             if hidden_lit:
                 fails.append(f"{case}: eye {spot}: {len(hidden_lit)} floor tiles BYOND hides are lit {hidden_lit}")
         p.command("lightonly 0")
+        p.set_cvar("opendream.sight_feather", "1")
+        p.set_cvar("opendream.sight_hidden_on", "true")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+SD_OUT = Path(__file__).resolve().parent.parent / "out" / "sightdim"
+
+
+def run_sightdim(case, golden, odh, Probe, ProbeError):
+    """SIGHT-25 hidden map dim: scenes/sightwalls, the viewer at 13,12, no light (the light plane carries only the
+    shading), no feather. Hidden floor tiles at least 2 tiles from any seen tile: black with opendream.sight_hidden_on
+    off and with sight_hidden_show 0; with the default (0.15) about 15 % of a seen floor tile. A green mob on such a
+    tile is never drawn."""
+    SD_OUT.mkdir(parents=True, exist_ok=True)
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "sightwalls", 600, 600, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.engine_lighting", "false")
+        p.set_cvar("opendream.sight_feather", "0")
+        p.command("lamps_on 0")
+        p.command("lightonly 0")
+        p.command("rays 1")
+        p.command("goto_xy 13 12")
+        time.sleep(0.3)  # The verbs' changes reach the client; then the frame settles
+        settled(p)
+        rows = p.tiles()["rows"]
+        er = next(i for i, r in enumerate(rows) if "@" in r)
+        ec = rows[er].index("@")
+        seen = {(c - ec, er - r) for r, row in enumerate(rows) for c, ch in enumerate(row) if ch not in " %?_"}
+        far = [(c - ec, er - r) for r, row in enumerate(rows) for c, ch in enumerate(row)
+               if ch == " " and all(max(abs(c - ec - sx), abs(er - r - sy)) >= 2 for sx, sy in seen)]
+        far = [d for d in far if max(abs(d[0]), abs(d[1])) <= 6]
+        if not far:
+            fails.append(f"{case}: no hidden floor tile 2 tiles from what is seen")
+            return fails
+        mark = far[0]
+        p.command(f"marker {13 + mark[0]} {12 + mark[1]}")
+        frames = {}
+        for name, on, show in (("off", "false", None), ("zero", "true", "0"), ("dim", "true", "0.15")):
+            try:  # Not there before SIGHT-25's dim (the failing-first run)
+                p.set_cvar("opendream.sight_hidden_on", on)
+                if show is not None:
+                    p.set_cvar("opendream.sight_hidden_show", show)
+            except ProbeError:
+                pass
+            time.sleep(0.3)
+            img = settled(p)
+            if img is None:
+                fails.append(f"{case}: {name}: no frame")
+                return fails
+            Image.fromarray(img.astype(np.uint8)).save(SD_OUT / f"{name}.png")
+            frames[name] = img
+        t = frames["dim"].shape[0] / 15
+
+        def tile(img, d):
+            h, w = img.shape[:2]
+            x, y = w / 2 + d[0] * t, h / 2 - d[1] * t
+            return img[int(y - t / 4):int(y + t / 4), int(x - t / 4):int(x + t / 4)].astype(float)
+
+        floor = float(np.mean([tile(frames["dim"], (0, 0)).max(axis=2).mean()]))
+        for name, img in frames.items():
+            means = [tile(img, d).max(axis=2).mean() for d in far]
+            green = float((tile(img, mark)[:, :, 1] - tile(img, mark)[:, :, 0]).max())
+            print(f"  {case}: {name}: {len(far)} far hidden floor tiles, mean {np.mean(means):.1f} (seen floor {floor:.0f}); "
+                  f"marker tile green over red {green:.0f}")
+            if green > 10:
+                fails.append(f"{case}: {name}: the mob on a hidden tile is drawn (green {green:.0f})")
+            if name in ("off", "zero") and max(means) > 3:
+                fails.append(f"{case}: {name}: hidden floor not black ({max(means):.1f})")
+            if name == "dim" and not (0.08 * floor < np.mean(means) < 0.25 * floor):
+                fails.append(f"{case}: dim: hidden floor {np.mean(means):.1f}, want about 15 % of {floor:.0f}")
         p.set_cvar("opendream.sight_feather", "1")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
