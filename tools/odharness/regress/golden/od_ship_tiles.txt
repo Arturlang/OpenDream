@@ -2,7 +2,7 @@ turfs docked	9
 ship turf of gap docked	null
 undock	1
 ship_z	2
-turfs flying	9
+turfs flying	8
 station wall stays	7,7,1 /turf/stationwall 1
 station floor stays	6,8,1 6,8,1
 corner moved	8,4,2
@@ -20,11 +20,11 @@ mass hole again	6400
 dock	1
 docked port	3,6,1
 station wall after dock	7,7,1 1
-turfs after dock	9
+turfs after dock	8
 undock 2	1
 station wall after undock 2	7,7,1 1
 dock turned	1
-turned places	13,13 14,13 15,13 16,13 17,13 17,14 17,15 17,16 17,17
+turned places	14,13 15,13 16,13 17,13 17,14 17,15 17,16 17,17
 station wall after turned dock	7,7,1 1 /turf/stationwall
 undock 3	1
-turfs 3	9
+turfs 3	8

@@ -139,9 +139,12 @@ public sealed partial class DreamMapManager {
 
         var list = _objectTree.CreateList();
         var b = grid.Bounds;
+        var flying = grid.Mode != DreamObjectGrid.GridMode.Docked;
         for (var y = b.Bottom; y <= b.Top; y++) {
             for (var x = b.Left; x <= b.Right; x++) {
-                if (grid.Members.Contains(new Vector2i(x, y)) && TryGetTurfAt(new Vector2i(x, y), z, out var turf))
+                var pos = new Vector2i(x, y);
+                var mine = flying ? WillDock(grid, pos) : grid.Members.Contains(pos);
+                if (mine && TryGetTurfAt(pos, z, out var turf))
                     list.AddValue(new DreamValue(turf));
             }
         }
@@ -350,6 +353,7 @@ public sealed partial class DreamMapManager {
                 StepApproach(grid, dt);
         }
 
+        CheckShipTiles();
         StepFlight(dt);
         GridProbe.Add("flight.update_grids", t);
         if (GridTiming)

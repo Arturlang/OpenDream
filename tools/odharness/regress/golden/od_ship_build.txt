@@ -1,0 +1,9 @@
+start	20000 25 0 0
+built 15,12	20800 26 1 0
+step onto it	15,12,2
+built 16,12	21600 27 2
+destroyed 12,12	20800 26 1 12,12,1
+dock	1
+docked turfs	26
+host at the hole	/turf/space 0
+built tiles docked	/turf/shipfloor /turf/shipfloor

@@ -22,6 +22,9 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
     /// <summary>The places in <see cref="Bounds"/> (same frame) that are the ship's; null: all of them. The others
     /// stay on the host at undock and dock.</summary>
     public HashSet<Vector2i>? Members;
+    /// <summary>In flight: the hull tiles at the last look (DreamMapManager.CheckShipTiles), null until the first</summary>
+    public HashSet<Vector2i>? Hull;
+    public int HullStamp = -1;
     /// <summary>What <see cref="Body"/>'s tiles were built from (DreamMapManager.TurfStamp, level, bounds)</summary>
     public int BodyStamp = -1, BodyZ;
     public Box2i BodyBounds;

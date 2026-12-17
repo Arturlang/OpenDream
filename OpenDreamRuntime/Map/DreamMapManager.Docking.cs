@@ -280,6 +280,10 @@ public sealed partial class DreamMapManager {
 
     /// <summary>A ship place that a dock puts on the host: a member, or a hull tile built in flight (it joins)</summary>
     private bool WillDock(DreamObjectGrid grid, Vector2i pos) {
+        // A ship of listed tiles is its hull tiles now (built ones joined, destroyed ones left); the old block ships
+        // take their whole box
+        if (grid.Members != null && grid.Mode != GridMode.Docked && grid.ShipZ != 0 && !FixedShipTiles)
+            return InBounds(grid.Bounds, pos) && TryGetTurfAt(pos, grid.ShipZ, out var hull) && IsHullTurf(hull);
         if (IsMember(grid, pos))
             return true;
         return grid.Mode != GridMode.Docked && grid.ShipZ != 0 && TryGetTurfAt(pos, grid.ShipZ, out var turf) && IsHullTurf(turf);
@@ -617,6 +621,8 @@ public sealed partial class DreamMapManager {
         grid.Mode = GridMode.Flying;
         grid.Stash = null;
         grid.DockedTo = null;
+        grid.Hull = null;
+        grid.HullStamp = -1;
         grid.Input = default;
         grid.AtEdge = false;
         grid.State = new GridFlightState { Position = grid.Pivot };

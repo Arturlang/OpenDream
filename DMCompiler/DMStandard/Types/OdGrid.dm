@@ -244,6 +244,11 @@
 // Called after undock()
 /datum/od_grid/proc/on_undock()
 
+// In flight, once a tick at most: hull turfs built on the ship's level joined the ship (joined, also next to its box:
+// the box grows), hull turfs destroyed left it (left; what stood there went to the turf at that place in the world).
+// A ship made from a list of turfs is its hull tiles from then on (a dock takes those). Default: nothing.
+/datum/od_grid/proc/on_tiles_changed(list/joined, list/left)
+
 // Called when a dock or landing turned the ship's layout, after its atoms were turned (quarter_turns: 1 to 3,
 // counterclockwise), so the game can turn what it knows of (smoothing, wall mounts; /tg/ shuttleRotate)
 /datum/od_grid/proc/on_rotate(quarter_turns)
