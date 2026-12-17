@@ -1333,6 +1333,9 @@ internal static partial class TestProbeHook {
                             ["dmi_decodes_worker"] = OpenDreamClient.Resources.ResourceTypes.DMIResource.DecodesWorker,
                             ["res_loading"] = (IoCManager.Resolve<OpenDreamClient.Resources.IDreamResourceManager>()
                                 as OpenDreamClient.Resources.DreamResourceManager)?.LoadingCount,
+                            ["prefetch_used"] = OpenDreamClient.Resources.DreamResourceManager.PrefetchUsed,
+                            ["prefetch_wait_ms"] = Math.Round(OpenDreamClient.Resources.DreamResourceManager.PrefetchWaitTicks
+                                * 1000.0 / System.Diagnostics.Stopwatch.Frequency, 2),
                             ["dmi_decoded_waiting"] = (IoCManager.Resolve<OpenDreamClient.Resources.IDreamResourceManager>()
                                 as OpenDreamClient.Resources.DreamResourceManager)?.DecodedWaiting,
                             ["verify"] = DreamViewOverlay.TileVerifyOn, ["key"] = DreamViewOverlay.TileKeyOn,

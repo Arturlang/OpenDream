@@ -473,8 +473,11 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
 
     private void RxResourceHash(MsgResourceHash message) {
         if (!_loadingResources.ContainsKey(message.ResourceId)) {
-            if (!_resourceCache.ContainsKey(message.ResourceId))
+            if (!_resourceCache.ContainsKey(message.ResourceId)) {
                 _sentHashes[message.ResourceId] = message.Hash;
+                Prefetch(message.ResourceId, null, message.Hash);
+            }
+
             return;
         }
 
@@ -487,10 +490,17 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         // the main thread's path (a preload may be writing it now).
         var id = message.ResourceId;
         var hash = message.Hash;
+        var decode = AsyncDmiDecode;
         System.Threading.Tasks.Task.Run(() => {
             var data = ReadCachedFile(id, hash, false);
+            // The load comes a frame or more later anyway (the read): its icon decode too
+            var decoded = decode && data != null ? DecodeDmi(data) : null;
             // Not there or bad: the main thread's read deletes a bad file, then asks for a download
-            _taskManager.RunOnMainThread(() => CachedFileRead(id, data ?? ReadCachedFile(id, hash)));
+            _taskManager.RunOnMainThread(() => {
+                if (decoded != null && _loadingResources.ContainsKey(id))
+                    _decodedDmis[id] = decoded;
+                CachedFileRead(id, data ?? ReadCachedFile(id, hash));
+            });
         });
     }
 
@@ -568,8 +578,11 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         }
 
         if (!_loadingResources.ContainsKey(message.ResourceId)) {
-            if (!_resourceCache.ContainsKey(message.ResourceId))
+            if (!_resourceCache.ContainsKey(message.ResourceId)) {
                 _sentData[message.ResourceId] = message.ResourceData;
+                Prefetch(message.ResourceId, message.ResourceData, null);
+            }
+
             return;
         }
 
@@ -591,29 +604,13 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         ResourceReceived(message.ResourceId, message.ResourceData);
     }
 
-    private void ResourceReceived(int resourceId, byte[] resourceData) {
-        // A new icon file (downloaded, read from the cache): parsed and decoded on a worker, loaded a frame or more
-        // later
-        if (AsyncDmiDecode && !_decodedDmis.ContainsKey(resourceId) && !_resourceCache.ContainsKey(resourceId) &&
-            _loadingResources.TryGetValue(resourceId, out var loading) && loading.ResourceType == typeof(DMIResource)) {
-            System.Threading.Tasks.Task.Run(() => {
-                var decoded = DecodeDmi(resourceData);
-                _taskManager.RunOnMainThread(() => {
-                    if (!_loadingResources.ContainsKey(resourceId) || _resourceCache.ContainsKey(resourceId))
-                        return;
-                    if (decoded != null)
-                        _decodedDmis[resourceId] = decoded;
-                    ResourceReceivedNow(resourceId, resourceData);
-                });
-            });
-            return;
-        }
-
-        ResourceReceivedNow(resourceId, resourceData);
-    }
-
-    /// <summary>On a worker; null if it fails (the main thread decodes it again and reports the error there)</summary>
+    /// <summary>On a worker; null if not an image or it fails (the main thread decodes it again and reports the error
+    /// there)</summary>
     private static DMIResource.Decoded? DecodeDmi(byte[] data) {
+        // Icon files are PNG; sounds and others are not decoded
+        if (data.Length < 8 || data[0] != 0x89 || data[1] != 0x50 || data[2] != 0x4E || data[3] != 0x47)
+            return null;
+
         try {
             var decoded = DMIResource.Decode(data);
             System.Threading.Interlocked.Increment(ref DMIResource.DecodesWorker);
@@ -623,7 +620,7 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         }
     }
 
-    private void ResourceReceivedNow(int resourceId, byte[] resourceData) {
+    private void ResourceReceived(int resourceId, byte[] resourceData) {
         var message = (ResourceId: resourceId, ResourceData: resourceData);
         // A file can change the picture with no change of look (an icon file updated in place)
         OpenDreamClient.Rendering.DreamViewOverlay.RequestRedraw();
@@ -664,6 +661,7 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         ResourceUpdated?.Invoke();
         _sentHashes.Remove(message.ResourceId);
         _sentData.Remove(message.ResourceId);
+        _prefetch.Remove(message.ResourceId);
         if (!_loadingResources.ContainsKey(message.ResourceId) && _resourceCache.TryGetValue(message.ResourceId, out var cached)) { //either we're already requesting it, or we don't have it so don't need to update
             _sawmill.Debug($"Resource id {message.ResourceId} was updated, reloading");
             _loadingResources[message.ResourceId] = new LoadingResourceEntry(cached.GetType());
@@ -694,12 +692,6 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             return;
         }
 
-        if (AsyncDmiDecode && typeof(T) == typeof(DMIResource) && !_loadingResources.ContainsKey(resourceId) &&
-            TryDecodeDmiOffThread(resourceId)) {
-            _loadingResources[resourceId].LoadCallbacks.Add(loaded => onLoadCallback.Invoke((T)loaded));
-            return;
-        }
-
         // Check if file exists in local Robust resources.
         if (_resourceManager.TryContentFileRead($"/Rsc/{resourceId}", out var stream)) {
             byte[] data;
@@ -717,13 +709,16 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
 
         // Sent before it was asked for
         if (_sentData.Remove(resourceId, out var sentData)) {
+            TakePrefetch(resourceId);
             onLoadCallback((T)LoadResourceFromData(typeof(T), resourceId, sentData));
             return;
         }
 
         var download = false;
         if (_sentHashes.Remove(resourceId, out var sentHash) && !_loadingResources.ContainsKey(resourceId)) {
-            var cached = ReadCachedFile(resourceId, sentHash);
+            // The prefetch's read when it had the file; else (none, not there, bad) the main thread's read, which
+            // deletes a bad file
+            var cached = TakePrefetch(resourceId) ?? ReadCachedFile(resourceId, sentHash);
             if (cached != null) {
                 onLoadCallback((T)LoadResourceFromData(typeof(T), resourceId, cached));
                 return;
@@ -755,47 +750,59 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
 
     private bool AsyncDmiDecode => _cfg.GetCVar(OpenDreamCVars.DmiDecodeAsync);
 
-    // Icon files decoded on a worker, for the main thread's load
+    // Icon files decoded on a worker, for the main thread's load (taken by LoadResourceFromData)
     private readonly Dictionary<int, DMIResource.Decoded> _decodedDmis = new();
 
+    // Files sent ahead (a hash, small data): read and decoded on workers as they come
+    private readonly Dictionary<int, System.Threading.Tasks.Task<(byte[]? Data, DMIResource.Decoded? Decoded)>>
+        _prefetch = new();
+
+    private readonly Queue<(int Id, DateTime At)> _prefetchOrder = new();
+    private static readonly TimeSpan PrefetchKeep = TimeSpan.FromSeconds(60);
+
+    /// <summary>Prefetched files a load used, and Stopwatch ticks the main thread waited for them (test probe)</summary>
+    public static long PrefetchUsed, PrefetchWaitTicks;
+
     /// <summary>
-    /// An icon file whose data is here (a content file, sent ahead) or on disk (its hash sent ahead): the read, parse
-    /// and image decode go to a worker (/tg/'s join: 290 icon files, hundreds of ms in the frames of the first
-    /// states); the texture upload and the load callbacks run on the main thread a frame or more later.
+    /// A file sent ahead (the icons of new appearances, before the states that use them): read and decoded on a
+    /// worker now, many at once. The load stays in the same frame as before (a new atom is drawn whole at once); it
+    /// waits only for what is left of its own file's decode (/tg/'s join: 290 icon files decoded one by one in the
+    /// frame took 436 ms).
     /// </summary>
-    private bool TryDecodeDmiOffThread(int resourceId) {
-        byte[]? data = null, hash = null;
-        if (_resourceManager.TryContentFileRead($"/Rsc/{resourceId}", out var stream)) {
-            using (stream)
-                data = stream.CopyToArray();
-        } else if (_sentData.Remove(resourceId, out var sentData)) {
-            data = sentData;
-        } else if (_sentHashes.Remove(resourceId, out var sentHash)) {
-            hash = sentHash;
-        } else {
-            return false;
+    private void Prefetch(int resourceId, byte[]? data, byte[]? hash) {
+        if (!AsyncDmiDecode || _prefetch.ContainsKey(resourceId))
+            return;
+
+        // A decoded image not loaded in a while is dropped (memory): its load decodes it in the frame
+        var now = DateTime.UtcNow;
+        while (_prefetchOrder.TryPeek(out var old) && now - old.At > PrefetchKeep) {
+            _prefetchOrder.Dequeue();
+            if (_prefetch.TryGetValue(old.Id, out var stale) && stale.IsCompleted) {
+                _prefetch.Remove(old.Id);
+                stale.GetAwaiter().GetResult().Decoded?.Image.Dispose();
+            }
         }
 
-        _loadingResources[resourceId] = new LoadingResourceEntry(typeof(DMIResource));
-        System.Threading.Tasks.Task.Run(() => {
+        _prefetchOrder.Enqueue((resourceId, now));
+        _prefetch[resourceId] = System.Threading.Tasks.Task.Run(() => {
             var bytes = data ?? ReadCachedFile(resourceId, hash!, false);
-            var decoded = bytes != null ? DecodeDmi(bytes) : null;
-            _taskManager.RunOnMainThread(() => {
-                if (!_loadingResources.ContainsKey(resourceId))
-                    return;
-                if (bytes == null) {
-                    // Not on disk or bad: the main thread's read deletes a bad file, then asks for a download
-                    CachedFileRead(resourceId, ReadCachedFile(resourceId, hash!));
-                    return;
-                }
-
-                if (decoded != null)
-                    _decodedDmis[resourceId] = decoded;
-                ResourceReceivedNow(resourceId, bytes);
-            });
+            return (bytes, bytes != null ? DecodeDmi(bytes) : null);
         });
+    }
 
-        return true;
+    /// <summary>The prefetch of a file: waits for it, keeps its decode for the load, gives its data (null: none or
+    /// not read)</summary>
+    private byte[]? TakePrefetch(int resourceId) {
+        if (!_prefetch.Remove(resourceId, out var task))
+            return null;
+
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+        var (data, decoded) = task.GetAwaiter().GetResult();
+        PrefetchWaitTicks += System.Diagnostics.Stopwatch.GetTimestamp() - start;
+        PrefetchUsed++;
+        if (decoded != null)
+            _decodedDmis[resourceId] = decoded;
+        return data;
     }
 
     private DreamResource LoadResourceFromData(Type resourceType, int resourceId, byte[] data) {
