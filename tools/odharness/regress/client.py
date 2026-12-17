@@ -9321,6 +9321,8 @@ CASES["lightpace"] = lambda case, golden: lightpace_cases.run_lightpace(case, go
                                                                        server_log)
 import pvs_cases  # noqa: E402
 CASES["pvschurn"] = lambda case, golden: pvs_cases.run_pvschurn(case, golden, odh, Probe, ProbeError, server_log)
+import zup_cases  # noqa: E402
+CASES["zup"] = lambda case, golden: zup_cases.run_zup(case, golden, odh, Probe, ProbeError, server_log)
 CASES["keptsort"] = lambda case, golden: batch_cases.run_keptsort(case, golden, odh, Probe, ProbeError, server_log)
 CASES["cachejumps"] = lambda case, golden: batch_cases.run_cachejumps(
     case, golden, odh, Probe, ProbeError, server_log, lambda: scene_state().get("scene_od_port"))
