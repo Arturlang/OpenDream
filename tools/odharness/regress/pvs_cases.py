@@ -16,6 +16,7 @@ import time
 MAX_ENTER = 1100
 MAX_FILL = 2.0
 MAX_BYTES = 2100  # was 2585 for this scene's objs (live after: nearly all of it)
+MAX_JIT = 35  # 46 without the warm-up, 24 with it
 F = ("tick t entities created entered updated detached deleted bytes tile_chunks tiles_changed apply_ms create_ms "
      "depart_ms sort_ms handle_ms init_ms broadphase_ms delete_ms gc_ms").split()
 
@@ -77,10 +78,16 @@ def run_pvschurn(case, golden, odh, Probe, ProbeError, server_log):
             p.set_cvar("net.pvs_enter_budget", enter)
             time.sleep(0.3)
         settle(p, 0.5, 5)
+        # (e) needs the JIT warm-up over (2-3 s from the client's start), if it is on
+        end = time.time() + 15
+        while time.time() < end and p.send("states")["jit_warm"]["methods"] and not p.send("states")["jit_warm"]["done"]:
+            time.sleep(0.2)
+        warm = p.send("states")["jit_warm"]
         n0 = p.send("states")["count"]
         p.command("zgo 2")
         settle(p, 1.0, 10)
-        recs = [dict(zip(F, r)) for r in p.send("states", "get", n0)["states"]]
+        got_b = p.send("states", "get", n0)
+        recs = [dict(zip(got_b["fields"].split(), r)) for r in got_b["states"]]
 
         # (c) bytes for each new entity, after the first use: level 2's objs made again and seen again
         p.command("zgo 1")
@@ -124,6 +131,13 @@ def run_pvschurn(case, golden, odh, Probe, ProbeError, server_log):
     if each > MAX_BYTES:
         fails.append(f"{case}: (c) {each:.0f} bytes made for each new entity (want at most {MAX_BYTES}: shared event "
                      f"tables, no delegates or empty lists per sprite)")
+
+    jit = sum(r["jit_methods"] for r in big)
+    print(f"  {case}: (e) methods compiled on the main thread in the first level change's states: {jit} "
+          f"({sum(r['jit_ms'] for r in big):.1f} ms); warm-up {warm}")
+    if jit > MAX_JIT:
+        fails.append(f"{case}: (e) {jit} methods compiled on the main thread while the new entities came (want at most "
+                     f"{MAX_JIT}: the start's warm-up compiles them)")
 
     main, worker = decodes.get("dmi_decodes_main"), decodes.get("dmi_decodes_worker")
     print(f"  {case}: (d) icon files decoded on the main thread {main}, on workers {worker}")
