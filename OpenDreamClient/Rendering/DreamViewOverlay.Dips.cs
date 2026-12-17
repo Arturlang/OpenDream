@@ -9,14 +9,15 @@ internal sealed partial class DreamViewOverlay {
         "sprite_cache_misses", "sprite_cache_refreshes", "turf_cache_misses", "screen_cache_misses", "tiles_worked_out",
         "light_scans", "light_builds", "light_source_builds", "light_textures_made", "kept_sort_full", "planes_made",
         "vis_turf_lists_made", "animated_looks_made", "overlay_icons_made", "icon_updates", "frames_held", "dmi_uploads",
-        "dmi_upload_ticks"
+        "dmi_upload_ticks", "dmi_decodes_main", "dmi_decode_main_ticks"
     };
 
     private static long[] DipCounters() => new long[] {
         SpriteCacheMisses, SpriteCacheRefreshes, TurfCacheMisses, ScreenCacheMisses, TileWorkedOut,
         LightScans, EngineLightBuilds, LightSourceBuilds, LightTexturesMade, KeptSortFull, PlanesMade,
         VisTurfListsMade, DreamIcon.AnimatedLooksMade, DreamIcon.OverlayIconsMade, DreamIcon.IconUpdates, FramesHeld,
-        Resources.ResourceTypes.DMIResource.Uploads, Resources.ResourceTypes.DMIResource.UploadTicks
+        Resources.ResourceTypes.DMIResource.Uploads, Resources.ResourceTypes.DMIResource.UploadTicks,
+        Resources.ResourceTypes.DMIResource.DecodesMain, Resources.ResourceTypes.DMIResource.DecodeMainTicks
     };
 
     private static long[]? _dipLast;
