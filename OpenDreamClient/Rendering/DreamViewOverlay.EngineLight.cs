@@ -534,6 +534,18 @@ internal sealed partial class DreamViewOverlay {
         maxRange = Math.Max(maxRange, 8);
         var tileBox = new Box2i(Snap(fieldBox.Left - maxRange, false), Snap(fieldBox.Bottom - maxRange, false),
             Snap(fieldBox.Right + maxRange, true), Snap(fieldBox.Top + maxRange, true));
+        // PERF-19: the box is kept while it holds the tiles needed, and a new one has a step of margin each side, so
+        // pacing over a step's edge does not scan the tiles and check every source's window again each step
+        if (LightBoxHold) {
+            var need = new Box2i(fieldBox.Left - maxRange, fieldBox.Bottom - maxRange, fieldBox.Right + maxRange,
+                fieldBox.Top + maxRange);
+            var old = layer.TileBox;
+            var holds = old.Left <= need.Left && old.Bottom <= need.Bottom && old.Right >= need.Right &&
+                        old.Top >= need.Top && old.Width <= tileBox.Width + 2 * HoldMargin &&
+                        old.Height <= tileBox.Height + 2 * HoldMargin;
+            tileBox = holds ? old : new Box2i(tileBox.Left - HoldMargin, tileBox.Bottom - HoldMargin,
+                tileBox.Right + HoldMargin, tileBox.Top + HoldMargin);
+        }
         var w = tileBox.Width + 1;
         var h = tileBox.Height + 1;
 
@@ -550,6 +562,14 @@ internal sealed partial class DreamViewOverlay {
         var fullScan = tileBox != layer.TileBox || layer.ScanEpoch != _lightOpacityEpoch || layer.Tiles.Length < w * h ||
                        marked;
         var partScan = !fullScan && others && RelativeFramesChanged(layer, gridUid, toView, rank, tileBox);
+        if (tileBox != layer.TileBox)
+            LightWhy[0]++;
+        else if (layer.ScanEpoch != _lightOpacityEpoch)
+            LightWhy[1]++;
+        else if (marked)
+            LightWhy[2]++;
+        else if (partScan)
+            LightWhy[3]++;
         var tilesChanged = false;
         if (fullScan || partScan) {
             EnsureOpaqueMovables();
@@ -623,6 +643,16 @@ internal sealed partial class DreamViewOverlay {
         var same = !tilesChanged && !levelsChanged && fieldBox == layer.LastFieldBox && layer.Pos != null && SameSources(layer) &&
                    maskVersion == layer.LastMaskVersion && layer.Plane == layer.Sprite.Plane && rank == layer.LastRank;
         if (!same) {
+            if (tilesChanged)
+                LightWhy[4]++;
+            else if (levelsChanged)
+                LightWhy[5]++;
+            else if (fieldBox != layer.LastFieldBox)
+                LightWhy[6]++;
+            else if (!SameSources(layer))
+                LightWhy[7]++;
+            else
+                LightWhy[8]++;
             var fw = fieldBox.Width;
             var fh = fieldBox.Height;
             if (layer.MaskBits.Length < fw * fh)
@@ -1427,6 +1457,20 @@ internal sealed partial class DreamViewOverlay {
         return true;
     }
 
+    /// <summary>Test probe "lightparts": Stopwatch ticks of field builds by part (0 window checks of this level's
+    /// sources, 1 of other levels', 2 / 3 their rebuilds, 4 the sum, textures and mask), and counts (0 / 1 window
+    /// checks, 4 / 5 new sources, 6 / 7 windows that differed)</summary>
+    public static readonly long[] LightPartTicks = new long[5];
+    public static readonly long[] LightPartCounts = new long[8];
+
+    /// <summary>Test probe "lightparts": why a layer scanned (0 tile box moved, 1 opacity epoch, 2 marks, 3 other grids
+    /// moved) and why its field was built (4 tiles changed, 5 levels, 6 field box moved, 7 sources, 8 other)</summary>
+    public static readonly long[] LightWhy = new long[9];
+
+    /// <summary>Test probe "lightrule hold off": a light layer's tile box follows the field in steps of 8 (as before)</summary>
+    public static bool LightBoxHold = true;
+    private const int HoldMargin = 8;
+
     private void BuildLightField(LightLayer layer, int w, int h, bool tilesChanged, bool levelsChanged) {
         var start = _lightWatch.Elapsed.TotalMilliseconds;
         var tiles = layer.Tiles;
@@ -1467,15 +1511,28 @@ internal sealed partial class DreamViewOverlay {
                 changed = levelsChanged;
             }
 
+            var level = s.Dz != 0 ? 1 : 0;
+            var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             if (!layer.SourceCache.TryGetValue(s, out var light)) {
                 light = TakeSourceLight();
                 layer.SourceCache[s] = light;
+                LightPartCounts[4 + level]++;
             } else if (!changed || SameWindow(light.Window, s.Tile, n, windowAt)) {
+                if (changed) {
+                    LightPartTicks[level] += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
+                    LightPartCounts[level]++;
+                }
+
                 light.Used = true;
                 AddInto(field, light.Field);
                 continue;
+            } else {
+                LightPartTicks[level] += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
+                LightPartCounts[level]++;
+                LightPartCounts[6 + level]++;
             }
 
+            t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             light.Used = true;
             if (light.Window.Length < side * side)
                 light.Window = new byte[side * side];
@@ -1487,7 +1544,10 @@ internal sealed partial class DreamViewOverlay {
                 s.Height, s.Offset.X, s.Offset.Y, s.Angle, s.DirAngle, s.Dz, reachAt);
             LightSourceBuilds++;
             AddInto(field, light.Field);
+            LightPartTicks[2 + level] += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
         }
+
+        var tFinish = System.Diagnostics.Stopwatch.GetTimestamp();
 
         _sourceCacheGone.Clear();
         foreach (var (key, cached) in layer.SourceCache) {
@@ -1613,6 +1673,7 @@ internal sealed partial class DreamViewOverlay {
         return;
 
         void FinishBuild() {
+            LightPartTicks[4] += System.Diagnostics.Stopwatch.GetTimestamp() - tFinish;
             EngineLightBuilds++;
             EngineLightSources = layer.Sources.Count;
             EngineLightBuildMs = _lightWatch.Elapsed.TotalMilliseconds - start;

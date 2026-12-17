@@ -1347,6 +1347,31 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "lightrule": {
+                        // lightrule hold on|off: the light tile box kept while it holds the tiles needed (PERF-19)
+                        if (parts.Length > 3 && parts[2] == "hold")
+                            DreamViewOverlay.LightBoxHold = parts[3] == "on";
+                        Write(resources, root, id, new() { ["hold"] = DreamViewOverlay.LightBoxHold });
+                        break;
+                    }
+                    case "lightparts": {
+                        // lightparts: engine light field builds by part, since start (DreamViewOverlay.LightPartTicks)
+                        var lpFreq = System.Diagnostics.Stopwatch.Frequency / 1000.0;
+                        var lpMs = new List<object?>();
+                        foreach (var t in DreamViewOverlay.LightPartTicks)
+                            lpMs.Add(Math.Round(t / lpFreq, 3));
+                        var lpCounts = new List<object?>();
+                        foreach (var c in DreamViewOverlay.LightPartCounts)
+                            lpCounts.Add(c);
+                        var lpWhy = new List<object?>();
+                        foreach (var c in DreamViewOverlay.LightWhy)
+                            lpWhy.Add(c);
+                        Write(resources, root, id, new() {
+                            ["ms"] = lpMs, ["counts"] = lpCounts, ["why"] = lpWhy,
+                            ["builds"] = DreamViewOverlay.EngineLightBuilds, ["scans"] = DreamViewOverlay.LightScans
+                        });
+                        break;
+                    }
                     case "mapsplit": {
                         // mapsplit on|off|get: map draw ms by part since "on", and engine batch submit ms in each
                         if (parts.Length > 2 && parts[2] != "get") {
