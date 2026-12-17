@@ -91,13 +91,16 @@
 	log_line("area x0=[x0] y=[y0] z=[z0] floor [x0 + 1]-[x0 + 10] wall [x0 + 21] define=[OD_SPACE_DRIFT_ON]")
 	var/only = fexists("tgdrift_only.txt") ? file2text("tgdrift_only.txt") : ""
 	// tgdrift.py --only-slide: only the slide film (PHYS-3), after tg's spawn freeze
-	if(only == "slide")
+	if(only == "slide" || only == "diagonal")
 		M.set_move_intent(MOVE_INTENT_RUN)
 		var/t_wait = world.time
 		while(world.time < t_wait + 200 && (HAS_TRAIT(M, TRAIT_NO_TRANSFORM) || !(M.mobility_flags & MOBILITY_MOVE)))
 			sleep(world.tick_lag)
-		__odround_zg_pick(C, TRUE)
-		run_slidefilm(C, M)
+		if(only == "slide")
+			__odround_zg_pick(C, TRUE)
+			run_slidefilm(C, M)
+		else
+			run_diagfilm(C, M)
 		log_line("DONE")
 		return
 	// The menu pick, then on for every film: they test the walk
@@ -383,6 +386,46 @@
 	__odround_grav_pick(C, FALSE)
 	to_centre(M, locate(x0 + 3, y0, z0))
 #endif
+
+/// MOVE-27, the user: "sometimes when moving diagonally (switching to diagonal, just moving straight is fine) has a bit
+/// of a stutter". A plating floor with gravity, no walls; tg's tile walk (the gravity pixel pick off, as the user plays).
+/// Films at client fps 60, 120, 240: keys east, then north-east, east, south-east, east, north, north-east, ...
+/// through keyLoop. Lines "ODDRIFT diagstep ..." give the server's tile each tick it changes (time, place, glide).
+/datum/odround_extra/drift/proc/run_diagfilm(client/C, mob/living/carbon/human/M)
+#ifdef OPENDREAM_SPACE_DRIFT
+	__odround_grav_pick(C, FALSE)
+	__odround_zg_pick(C, FALSE)
+#endif
+	var/list/b = find_block(z0, 32, 12)
+	if(!b)
+		log_line("FAIL diag: no clear block")
+		return
+	var/bx = b[1]
+	var/by = b[2]
+	for(var/turf/T as anything in block(locate(bx, by, z0), locate(bx + 31, by + 11, z0)))
+		T = T.ChangeTurf(/turf/open/floor/plating/airless)
+		T.AddElement(/datum/element/forced_gravity, 1)
+	var/list/keys = list(EAST, NORTHEAST, EAST, SOUTHEAST, EAST, NORTHEAST, NORTH, NORTHEAST, EAST, SOUTHEAST, SOUTH, SOUTHEAST)
+	log_line("diag area bx=[bx] by=[by] walk_delay=[M.cached_multiplicative_slowdown] tick=[world.tick_lag]")
+	for(var/fps in list(60, 120, 240))
+		M.forceMove(locate(bx + 2, by + 5, z0))
+		C.fps = fps
+		sleep(10)
+		log_line("diagfilm fps=[fps] walk_delay=[M.cached_multiplicative_slowdown] t=[world.time]")
+		sleep(20) // tgdrift.py starts the film
+		var/turf/last = M.loc
+		var/list/steps = list()
+		for(var/i in 1 to length(keys))
+			C.intended_direction = keys[i]
+			// Holds of 5, 6, 7 ticks: the switch comes at a different point of the step each time
+			for(var/k in 1 to 5 + (i % 3))
+				sleep(world.tick_lag)
+				if(M.loc != last)
+					steps += "[world.time]:[M.x],[M.y]:[M.glide_size]:[keys[i]]"
+					last = M.loc
+		C.intended_direction = NONE
+		sleep(10)
+		log_line("diagsteps fps=[fps] [jointext(steps, " ")]")
 
 /// A clear block of space w x h on level z away from the first area (x0, y0): list(x, y) of its low corner, or null
 /datum/odround_extra/drift/proc/find_block(z, w, h)
