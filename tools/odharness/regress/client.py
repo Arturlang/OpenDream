@@ -9316,6 +9316,9 @@ CASES["tilevis"] = lambda case, golden: batch_cases.run_tilevis(case, golden, od
 CASES["rtstencil"] = run_rtstencil
 import marks_cases  # noqa: E402
 CASES["farmarks"] = lambda case, golden: marks_cases.run_farmarks(case, golden, odh, Probe, ProbeError, server_log)
+import lightpace_cases  # noqa: E402
+CASES["lightpace"] = lambda case, golden: lightpace_cases.run_lightpace(case, golden, odh, Probe, ProbeError,
+                                                                       server_log)
 import pvs_cases  # noqa: E402
 CASES["pvschurn"] = lambda case, golden: pvs_cases.run_pvschurn(case, golden, odh, Probe, ProbeError, server_log)
 CASES["keptsort"] = lambda case, golden: batch_cases.run_keptsort(case, golden, odh, Probe, ProbeError, server_log)
