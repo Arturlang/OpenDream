@@ -1254,19 +1254,24 @@ internal static partial class TestProbeHook {
                                 s.Deleted, s.Bytes, s.TileChunks, s.TilesChanged, Math.Round(s.ApplyMs, 3),
                                 Math.Round(s.CreateMs, 3), Math.Round(s.DepartMs, 3), Math.Round(s.SortMs, 3),
                                 Math.Round(s.HandleMs, 3), Math.Round(s.InitMs, 3), Math.Round(s.BroadphaseMs, 3),
-                                Math.Round(s.DeleteMs, 3), Math.Round(s.GcMs, 3)
+                                Math.Round(s.DeleteMs, 3), Math.Round(s.GcMs, 3), Math.Round(s.JitMs, 3), s.Alloc,
+                                s.AllocCreate, s.AllocHandle, s.AllocInit
                             });
                         }
 
                         var kinds = new Dictionary<string, object?>();
                         var usTick = 1_000_000.0 / System.Diagnostics.Stopwatch.Frequency;
-                        foreach (var (k, v) in Robust.Shared.Timing.LoopStats.StateKinds)
-                            kinds[k] = new List<object?> { v.Count, Math.Round(v.Ticks * usTick), Math.Round(v.Worst * usTick, 1) };
+                        foreach (var (k, v) in Robust.Shared.Timing.LoopStats.StateKinds) {
+                            kinds[k] = new List<object?> {
+                                v.Count, Math.Round(v.Ticks * usTick), Math.Round(v.Worst * usTick, 1), v.Bytes
+                            };
+                        }
 
                         result["on"] = Robust.Shared.Timing.LoopStats.StateOn;
                         result["count"] = applied;
                         result["fields"] = "tick t entities created entered updated detached deleted bytes tile_chunks " +
-                                           "tiles_changed apply_ms create_ms depart_ms sort_ms handle_ms init_ms broadphase_ms delete_ms gc_ms";
+                                           "tiles_changed apply_ms create_ms depart_ms sort_ms handle_ms init_ms broadphase_ms delete_ms gc_ms " +
+                                           "jit_ms alloc alloc_create alloc_handle alloc_init";
                         result["states"] = recs;
                         result["totals"] = new Dictionary<string, object?> {
                             ["states"] = Robust.Shared.Timing.LoopStats.StatesApplied,
