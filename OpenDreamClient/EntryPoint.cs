@@ -86,6 +86,9 @@ public sealed partial class EntryPoint : GameClient {
         // A movable moved to null (qdel) leaves the client only by the PVS leave message. At Robust's 75 leaves a
         // tick a /tg/ chunk edge (1642 leaves) held them a second: old beam segments stayed drawn (TG-16).
         _configurationManager.OverrideDefault(CVars.NetPVSEntityExitBudget, 8192);
+        // The first states of a join compiled thousands of methods on the main thread (/tg/: 130-140 ms of JIT in each
+        // of its first two frames): they are compiled on a background thread from the start
+        _configurationManager.OverrideDefault(CVars.SysJitWarmup, true);
 
         IoCManager.Resolve<DreamUserInterfaceStateManager>().Initialize();
 

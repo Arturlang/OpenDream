@@ -1255,7 +1255,7 @@ internal static partial class TestProbeHook {
                                 Math.Round(s.CreateMs, 3), Math.Round(s.DepartMs, 3), Math.Round(s.SortMs, 3),
                                 Math.Round(s.HandleMs, 3), Math.Round(s.InitMs, 3), Math.Round(s.BroadphaseMs, 3),
                                 Math.Round(s.DeleteMs, 3), Math.Round(s.GcMs, 3), Math.Round(s.JitMs, 3), s.Alloc,
-                                s.AllocCreate, s.AllocHandle, s.AllocInit
+                                s.AllocCreate, s.AllocHandle, s.AllocInit, s.JitMethods
                             });
                         }
 
@@ -1268,10 +1268,16 @@ internal static partial class TestProbeHook {
                         }
 
                         result["on"] = Robust.Shared.Timing.LoopStats.StateOn;
+                        result["jit_warm"] = new Dictionary<string, object?> {
+                            ["methods"] = Robust.Shared.Timing.LoopStats.JitWarmMethods,
+                            ["failed"] = Robust.Shared.Timing.LoopStats.JitWarmFailed,
+                            ["ms"] = Math.Round(Robust.Shared.Timing.LoopStats.JitWarmMs),
+                            ["done"] = Robust.Shared.Timing.LoopStats.JitWarmDone
+                        };
                         result["count"] = applied;
                         result["fields"] = "tick t entities created entered updated detached deleted bytes tile_chunks " +
                                            "tiles_changed apply_ms create_ms depart_ms sort_ms handle_ms init_ms broadphase_ms delete_ms gc_ms " +
-                                           "jit_ms alloc alloc_create alloc_handle alloc_init";
+                                           "jit_ms alloc alloc_create alloc_handle alloc_init jit_methods";
                         result["states"] = recs;
                         result["totals"] = new Dictionary<string, object?> {
                             ["states"] = Robust.Shared.Timing.LoopStats.StatesApplied,
