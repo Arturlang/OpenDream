@@ -14,5 +14,6 @@ turned 40	0 too turned
 dock turned	1
 turned held	1 90 8 0 20,22,2 21,22,2
 world turf at the port	1
+second ship on the held one	0 other ship
 release	1
 landed	1 1

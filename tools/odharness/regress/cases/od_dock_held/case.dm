@@ -78,6 +78,12 @@
 	regress_log("turned held", "[G.docked] [G.angle] [P.dir] [G.rotations] [t2(P)] [t2(C.loc)]")
 	regress_log("world turf at the port", locate_world(30, 11, 1) == P)
 
+	// A second ship may not dock onto a held one
+	var/turf/shipfloor/Q = new(locate(35, 35, 1))
+	var/datum/od_grid/held/G3 = new(Q, Q, list(Q))
+	G3.undock()
+	regress_log("second ship on the held one", "[G3.dock(Q, WEST, H2, NORTH, TRUE)] [G3.dock_reason]")
+
 	// release(): lands into the host level as before
 	regress_log("release", G.release())
 	regress_log("landed", "[P.z] [C.z]")

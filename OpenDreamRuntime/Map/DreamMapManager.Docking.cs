@@ -263,6 +263,8 @@ public sealed partial class DreamMapManager {
         var c2 = ToHost(new Vector2i(b.Right, b.Top), quarter, origin);
         var footprint = new Box2i(Vector2i.ComponentMin(c1, c2), Vector2i.ComponentMax(c1, c2));
         foreach (var other in _grids) {
+            if (other != grid && other.Mode == GridMode.Held && other.HostZ == grid.HostZ && OverHeldShip(grid, other, quarter, origin))
+                return true;
             if (other == grid || other.Mode != GridMode.Docked || other.HostZ != grid.HostZ || !other.Bounds.Intersects(footprint))
                 continue;
             if (grid.Members == null && other.Members == null)
@@ -274,6 +276,22 @@ public sealed partial class DreamMapManager {
                     if (WillDock(grid, new Vector2i(x, y)) && IsMember(other, ToHost(new Vector2i(x, y), quarter, origin)))
                         return true;
                 }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>A hull tile of this ship at the dock pose would be on a hull tile of a ship held there</summary>
+    private bool OverHeldShip(DreamObjectGrid grid, DreamObjectGrid other, int quarter, Vector2i origin) {
+        var b = grid.Bounds;
+        for (var y = b.Bottom; y <= b.Top; y++) {
+            for (var x = b.Left; x <= b.Right; x++) {
+                if (!WillDock(grid, new Vector2i(x, y)))
+                    continue;
+                var h = ToHost(new Vector2i(x, y), quarter, origin);
+                if (IsHull(other, Round(HostToShip(other, new Vector2(h.X, h.Y))), out _))
+                    return true;
             }
         }
 
