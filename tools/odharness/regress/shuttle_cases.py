@@ -916,6 +916,37 @@ def run_shuttledock(case, golden, odh, Probe, ProbeError):
     return fails
 
 
+def run_shuttleheld(case, golden, odh, Probe, ProbeError):
+    """scenes/shuttledock with dock_merge 0 (SS14 grids stage 4, the user's Q2 b): a dock holds the ship as its own
+    grid, drawn as it is turned. From the station and on board, a dock at 0 and at 90 degrees and the undock change no
+    pixel (on board at 90 the view does not turn: nothing is re-laid), and the server reports the ship held at its angle
+    on its own level."""
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "shuttledock", 624, 647, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        p.command("held 1")
+        for where in ("leave", "board"):
+            p.command(where)
+            for q in (0, 1):
+                p.command(f"dockpose {q}")
+                time.sleep(0.6)
+                fails += check_same(case, f"held_{where}_dock{q}", dock_frames(p, f"forcedock {q}"))
+                mark = len(fly_log(0))
+                p.command("report")
+                tokens = wait_log("report ", mark, 3)
+                print(f"  {case}: {where} dock at {q * 90}: report {tokens}")
+                # report: x y angle speed angular_velocity docked ship_z (held: its own level, not 1)
+                if not tokens or abs(float(tokens[2]) - q * 90) > 0.01 or tokens[5] != "1" or tokens[6] == "1":
+                    fails.append(f"{case}: {where} dock at {q * 90}: not held turned on its own level: {tokens}")
+                fails += check_same(case, f"held_{where}_undock{q}", dock_frames(p, "undock"))
+        p.command("leave")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def check_docked_view(case, p):
     """Docked at 0 degrees (the ship x 16-22, y 20-24, its west door at 16,22 by the station door at 15,22): the
     station player sees into the ship through the doors and not through its walls. Each tile of a box round the ship
