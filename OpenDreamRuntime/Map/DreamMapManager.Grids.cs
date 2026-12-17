@@ -492,7 +492,8 @@ public sealed partial class DreamMapManager {
         } else if (land) {
             var quarter = ((int)Math.Round(grid.State.Angle / 90) % 4 + 4) % 4;
             var origin = GridOrigin(grid.State.Position, grid.Pivot, quarter * 90);
-            if (!DockNow(grid, quarter, new Vector2i((int)Math.Round(origin.X), (int)Math.Round(origin.Y)), null, hooks: false))
+            // Lands into the host level (also a held ship: the turfs are the host's after a release)
+            if (!DockNow(grid, quarter, new Vector2i((int)Math.Round(origin.X), (int)Math.Round(origin.Y)), null, hooks: false, merge: true))
                 return false;
             _freeShipLevels.Push(shipZ);
         } else {

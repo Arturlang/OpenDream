@@ -19,7 +19,8 @@ public sealed partial class DreamMapManager {
         }
     }
 
-    private static bool IsMoving(DreamObjectGrid grid) => grid.Mode is GridMode.Flying or GridMode.Approach;
+    /// <summary>Its own grid in the host's world: flying, in its final approach, or docked as a grid (Held)</summary>
+    private static bool IsMoving(DreamObjectGrid grid) => grid.Mode is GridMode.Flying or GridMode.Approach or GridMode.Held;
 
     private DreamObjectGrid? MovingGridOfShipZ(int z) {
         foreach (var grid in _grids) {

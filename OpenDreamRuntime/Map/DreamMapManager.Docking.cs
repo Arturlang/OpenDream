@@ -200,7 +200,9 @@ public sealed partial class DreamMapManager {
     /// </summary>
     public DockCheck CanDock(DreamObjectGrid grid, DreamObjectTurf? shipPort, int shipDir, DreamObjectTurf? hostPort, int hostDir, bool checkPose = true) {
         switch (grid.Mode) {
-            case GridMode.Docked: return new(false, "docked", null, 0, default);
+            case GridMode.Docked:
+            case GridMode.Held:
+                return new(false, "docked", null, 0, default);
             case GridMode.Approach: return new(false, "docking", null, 0, default);
             case GridMode.None: return new(false, "no ship", null, 0, default);
         }
@@ -413,11 +415,38 @@ public sealed partial class DreamMapManager {
     /// its atoms (dir, pixel and step offsets, bounds) and calls on_rotate(quarter). False, and no change, if a
     /// ship turf would be off the host.
     /// </summary>
-    private bool DockNow(DreamObjectGrid grid, int quarter, Vector2i origin, DreamObjectTurf? port, bool hooks) {
+    private bool DockNow(DreamObjectGrid grid, int quarter, Vector2i origin, DreamObjectTurf? port, bool hooks, bool? merge = null) {
         var tDock = GridProbe.Start();
-        var ok = DockNowInner(grid, quarter, origin, port, hooks);
+        var ok = merge ?? grid.DockMerge
+            ? DockNowInner(grid, quarter, origin, port, hooks)
+            : DockHeld(grid, quarter, origin, port, hooks);
         GridProbe.Add("dock.total", tDock);
         return ok;
+    }
+
+    /// <summary>
+    /// The SS14 dock (dock_merge 0): the ship stays its own grid on its own level, held at the dock pose (whole tiles,
+    /// turned quarter times as it came in: it is drawn as it is turned, nothing is re-laid). Its turfs keep x, y, z.
+    /// </summary>
+    private bool DockHeld(DreamObjectGrid grid, int quarter, Vector2i origin, DreamObjectTurf? port, bool hooks) {
+        if (grid.ShipZ == 0)
+            return false;
+        if (grid.Holders.Count > 0)
+            ReleaseHolders(grid);
+
+        grid.State = new GridFlightState {
+            Position = (Vector2)origin + TurnQuarter(grid.Pivot, quarter),
+            Angle = quarter * 90
+        };
+        grid.Input = default;
+        grid.Mode = GridMode.Held;
+        grid.DockedTo = port;
+        grid.AtEdge = false;
+        PlaceGrid(grid);
+        CarryRiders(grid);
+        if (hooks && grid.Mode == GridMode.Held)
+            grid.SpawnProc("on_dock").Dispose();
+        return true;
     }
 
     private bool DockNowInner(DreamObjectGrid grid, int quarter, Vector2i origin, DreamObjectTurf? port, bool hooks) {
@@ -539,6 +568,16 @@ public sealed partial class DreamMapManager {
     }
 
     private bool UndockGridInner(DreamObjectGrid grid) {
+        if (grid.Mode == GridMode.Held) { // Nothing moves: it flies from where it is held, at rest
+            grid.Mode = GridMode.Flying;
+            grid.DockedTo = null;
+            grid.Input = default;
+            grid.State.Velocity = Vector2.Zero;
+            grid.State.AngularVelocity = 0;
+            grid.SpawnProc("on_undock").Dispose();
+            return true;
+        }
+
         if (grid.Mode != GridMode.Docked)
             return false;
 

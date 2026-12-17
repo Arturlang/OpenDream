@@ -86,6 +86,11 @@
 	var/dock_max_turn = 20 // Degrees a second
 	var/dock_time = 0.5 // Seconds of the final approach
 	var/turn_atoms = 1 // 0: a quarter-turn dock does not turn dir and offsets itself; on_rotate() is still called
+	// 0 (SS14): a dock holds the ship as its own grid at the dock pose; its turfs stay on its level (x, y, z do not
+	// change), drawn as it is turned (no re-lay, no on_rotate()); docked is TRUE, ship_z stays its level, undock() is
+	// instant. Each place in the world is still one turf: steps, view, lines and the rest cross the seam as in flight.
+	// release() or del lands it into the host level as before. 1: the old merge into the host level.
+	var/dock_merge = 1
 
 	// Collision (stage 6)
 	var/mass // Read-only: 800 for each tile (turf not of world.turf's type), SS14 units

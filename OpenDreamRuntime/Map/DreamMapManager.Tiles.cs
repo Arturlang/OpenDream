@@ -24,7 +24,7 @@ public sealed partial class DreamMapManager {
 
         for (var i = 0; i < _grids.Count; i++) {
             var grid = _grids[i];
-            if (grid.Deleted || grid.Mode is not (GridMode.Flying or GridMode.Approach) || grid.ShipZ == 0 ||
+            if (grid.Deleted || grid.Mode is not (GridMode.Flying or GridMode.Approach or GridMode.Held) || grid.ShipZ == 0 ||
                 grid.HullStamp == TurfStamp || !_levels.TryGetValue(grid.ShipZ - 1, out var level))
                 continue;
 

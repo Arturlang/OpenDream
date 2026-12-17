@@ -9,7 +9,14 @@ namespace OpenDreamRuntime.Objects.Types;
 /// vars can be set. See DMStandard/Types/OdGrid.dm.
 /// </summary>
 public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : DreamObject(objectDefinition) {
-    public enum GridMode { None, Flying, Approach, Docked }
+    /// <summary>Docked: merged into the host level (dock_merge). Held: docked but still its own grid on its own level,
+    /// held at the dock pose (SS14).</summary>
+    public enum GridMode { None, Flying, Approach, Docked, Held }
+
+    /// <summary>dock_merge: a dock moves the ship's cells into the host level (1, the old way) or holds the grid (0)</summary>
+    public bool DockMerge = true;
+
+    public bool IsDocked => Mode is GridMode.Docked or GridMode.Held;
 
     public GridMode Mode;
     /// <summary>The level the ship flies on (its cells are there in flight). 0 before the first undock and after
@@ -112,6 +119,7 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
         BoardMaxSpeed = DefinitionFloat("board_max_speed", BoardMaxSpeed);
         AttachMaxSpeed = DefinitionFloat("attach_max_speed", AttachMaxSpeed);
         HoldOnGrid = DefinitionFloat("hold_on_grid", 0) != 0;
+        DockMerge = DefinitionFloat("dock_merge", 1) != 0;
 
         var first = args.GetArgument(0);
         var second = args.GetArgument(1);
@@ -168,9 +176,10 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
             case "speed": value = new(State.Velocity.Length()); return true;
             case "host_z": value = new(Mode == GridMode.None ? 0 : HostZ); return true;
             case "ship_z": value = new(TurfZ); return true;
-            case "docked": value = Mode == GridMode.Docked ? DreamValue.True : DreamValue.False; return true;
+            case "docked": value = IsDocked ? DreamValue.True : DreamValue.False; return true;
             case "docking": value = Mode == GridMode.Approach ? DreamValue.True : DreamValue.False; return true;
-            case "docked_to": value = Mode == GridMode.Docked && DockedTo != null ? new(DockedTo) : DreamValue.Null; return true;
+            case "docked_to": value = IsDocked && DockedTo != null ? new(DockedTo) : DreamValue.Null; return true;
+            case "dock_merge": value = DockMerge ? DreamValue.True : DreamValue.False; return true;
             case "dock_reason": value = new(DockReason); return true;
             case "dock_blockers":
                 DockBlockers ??= ObjectTree.CreateList();
@@ -260,6 +269,7 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
             case "board_max_speed": BoardMaxSpeed = Math.Max(0, Float(value)); break;
             case "attach_max_speed": AttachMaxSpeed = Math.Max(0, Float(value)); break;
             case "hold_on_grid": HoldOnGrid = value.IsTruthy(); break;
+            case "dock_merge": DockMerge = value.IsTruthy(); break;
             case "attached":
                 throw new DMException("/datum/od_grid: attached is read-only (use attach() and detach())");
             case "fly_over":

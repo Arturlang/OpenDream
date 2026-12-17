@@ -29,7 +29,7 @@ public sealed partial class DreamMapManager {
 
         public bool StillActive(GridBody body) =>
             body.Owner is DreamObjectGrid { Deleted: false } grid &&
-            grid.Mode == (body.Static ? GridMode.Approach : GridMode.Flying);
+            (body.Static ? grid.Mode is GridMode.Approach or GridMode.Held : grid.Mode == GridMode.Flying);
     }
 
     /// <summary>
@@ -147,7 +147,7 @@ public sealed partial class DreamMapManager {
         _stepGrids.Clear();
         var anyMoving = false;
         foreach (var grid in _grids) {
-            if (grid.Mode is not (GridMode.Flying or GridMode.Approach))
+            if (grid.Mode is not (GridMode.Flying or GridMode.Approach or GridMode.Held))
                 continue;
             _stepGrids.Add(grid);
             if (grid.Mode == GridMode.Flying && !(grid.Input.IsZero && grid.State.AtRest))
@@ -203,13 +203,13 @@ public sealed partial class DreamMapManager {
     private void StepHost(Level host, float dt) {
         _stepBodies.Clear();
         foreach (var grid in _stepGrids) {
-            if (grid.HostZ != host.Z || !grid.Collide || grid.Deleted || grid.Mode is not (GridMode.Flying or GridMode.Approach))
+            if (grid.HostZ != host.Z || !grid.Collide || grid.Deleted || grid.Mode is not (GridMode.Flying or GridMode.Approach or GridMode.Held))
                 continue;
             var tb = GridProbe.Start();
             RefreshBody(grid);
             GridProbe.Add("flight.refresh_body", tb);
             grid.Body.State = grid.State;
-            grid.Body.Static = grid.Mode == GridMode.Approach;
+            grid.Body.Static = grid.Mode is GridMode.Approach or GridMode.Held;
             _stepBodies.Add(grid.Body);
         }
 
