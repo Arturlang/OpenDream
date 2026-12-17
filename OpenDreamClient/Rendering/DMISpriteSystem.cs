@@ -136,9 +136,12 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
 
         // A state with the look already drawn (a move, bounds) cannot change opacity: sight and light keep their tiles.
         // At a multi-z hole each opacity mark rebuilt the light field (4-11 ms).
+        // A look in an animation is a copy with no id: a throw here made the engine ask for a full state
         var wasLook = component.Icon.Appearance;
-        var sameLook = SameLookSkip && wasLook != null && component.Icon.ServerAppearanceId == state.AppearanceId &&
-                       wasLook.MustGetId() == state.AppearanceId;
+        uint? wasId = null;
+        wasLook?.TryGetId(out wasId);
+        var sameLook = SameLookSkip && wasId != null && component.Icon.ServerAppearanceId == state.AppearanceId &&
+                       wasId == state.AppearanceId;
         sameLook |= SameLookBreak;
         if (sameLook)
             Robust.Shared.Timing.LoopStats.DipAdd("sprite_state_same_look", 1);
@@ -158,7 +161,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
                 Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_state", 1);
                 if (wasLook == null)
                     Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_state_no_look", 1);
-                else if (state.AppearanceId == wasLook.MustGetId())
+                else if (wasId != null && state.AppearanceId == wasId)
                     Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_state_same_look", 1);
             }
         }
