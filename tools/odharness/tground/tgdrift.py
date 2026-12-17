@@ -33,7 +33,7 @@ from probe import Probe, ProbeError  # noqa: E402
 
 OUT = odh.OUT / f"tgdrift{odh.SLOT or ''}"
 FILM_MS = 19000
-FILM_MS_OF = {"film": FILM_MS, "zgfilm": 28000, "holdfilm": 15000, "tapfilm": 12000, "slidefilm": 34000}
+FILM_MS_OF = {"film": FILM_MS, "zgfilm": 28000, "holdfilm": 15000, "tapfilm": 12000, "slidefilm": 34000, "diagfilm": 5500}
 MIN_FREE_GB = 6.0
 MAX_BACK = 1.0
 MAX_SPIKE = 1.6
@@ -272,6 +272,52 @@ def analyse_hold(label, rows, walk_delay, lines, fails):
         fails.append(f"{label}: {still} still frames while carried")
 
 
+def diag_metrics(pts, walk_delay):
+    """pts [(ms, x, y)] of drawn frames: per axis the top frame speed against that axis's glide speed, and still
+    frames (no motion on an axis that moved the frame before and after). A straight step glides one axis at
+    32 / delay px a tick, a diagonal one each axis at 32 / (delay * 1.41, floored to a tick) (tg's move delay)."""
+    straight = 10 / walk_delay
+    gaps = sorted(b[0] - a[0] for a, b in zip(pts, pts[1:]) if b[0] > a[0])
+    frame = gaps[len(gaps) // 2] / 1000 if gaps else 0
+    top, where, still, still_at = 0.0, None, 0, []
+    for i in range(1, len(pts) - 2):
+        p, a, b, c = pts[i - 1], pts[i], pts[i + 1], pts[i + 2]
+        if any(abs(q[k] - r[k]) > 1.5 for q, r in ((p, a), (a, b), (b, c)) for k in (1, 2)):
+            continue  # put back by the probe
+        dt = max((b[0] - a[0]) / 1000, frame / 2)
+        for k in (1, 2):
+            s = abs(b[k] - a[k]) / dt / straight if dt > 0 else 0
+            if s > top:
+                top, where = s, (round(b[1], 2), round(b[2], 2), round(b[0]))
+            # Still on this axis between frames that move it the same way
+            # Moves under 0.1 px (an axis closing a tiny lag in proportion) round to still rows: not counted
+            if abs(b[k] - a[k]) < 1e-4 and min(abs(a[k] - p[k]), abs(c[k] - b[k])) > 0.002 and (a[k] - p[k]) * (c[k] - b[k]) > 0:
+                still += 1
+                still_at.append((round(b[1], 2), round(b[2], 2), round(b[0])))
+    return top, where, still, still_at
+
+
+def analyse_diag(label, rows, walk_delay, lines, fails):
+    """Diagonal film (MOVE-27): tg's tile walk with keys switching between straight and diagonal. The own mob's
+    drawn place (r[5], r[6]) and the camera (r[3], r[4]) per drawn frame."""
+    drawn_rows = [r for i, r in enumerate(rows) if len(r) > 12 and r[5] is not None and i + 1 < len(rows) and rows[i + 1][2] > r[2]]
+    if len(drawn_rows) < 50:
+        fails.append(f"{label}: {len(drawn_rows)} frames filmed")
+        return
+    tag = label.replace(" ", "_").replace(",", "")
+    (OUT / f"rows_{tag}.json").write_text(json.dumps(rows), "utf-8")
+    for name, ix, iy in (("mob", 5, 6), ("camera", 3, 4)):
+        pts = [(when(r), r[ix], r[iy]) for r in drawn_rows]
+        top, where, still, still_at = diag_metrics(pts, walk_delay)
+        lines.append(f"{label}: {name}: top frame speed on an axis {top:.2f} x the straight walk at {where}; still frames "
+                     f"{still} at {still_at[:8]}")
+        if top > MAX_SPIKE or still > MAX_EXTRA_STALLS:
+            fails.append(f"{label}: {name}: a frame at {top:.2f} x the straight walk, {still} still frames")
+    times = sorted(b[0] - a[0] for a, b in zip(drawn_rows, drawn_rows[1:]))
+    if times:
+        lines.append(f"{label}: frame time median {times[len(times) // 2]:.1f} ms, longest {times[-1]:.1f} ms")
+
+
 def analyse_taps(label, rows, lines, fails):
     """Tap film (PHYS-3): taps east, pick off then on (a jump west between). Where the drawn mob rests (still 250 ms
     or more): offset from the tile centre; step back px."""
@@ -485,6 +531,8 @@ def main(a):
         only.write_text(f"zg {tground.opt(a, '--only-zg', '1')}" + (" early" if "--zgpick-early" in a else ""), "utf-8")
     elif "--only-diag" in a:
         only.write_text("diag", "utf-8")
+    elif "--only-diagonal" in a:
+        only.write_text("diagonal", "utf-8")
     elif "--only-slide" in a:
         only.write_text("slide", "utf-8")
     elif only.exists():
@@ -527,7 +575,7 @@ def main(a):
         odh.cmd_od_client(client)
         seen, x0, films_got = 0, None, []
         others_start = other_od()
-        film_rx = re.compile(r"ODDRIFT (film|zgfilm|holdfilm|tapfilm|slidefilm) fps=(\d+) walk_delay=([\d.]+)")
+        film_rx = re.compile(r"ODDRIFT (film|zgfilm|holdfilm|tapfilm|slidefilm|diagfilm) fps=(\d+) walk_delay=([\d.]+)")
         watch_s = min(1500, (CAP.remaining() - END_S) if CAP else 1500)
         while time.time() - t_start < watch_s:
             text = log.read_text("utf-8", "replace") if log.exists() else ""
@@ -538,7 +586,7 @@ def main(a):
             if len(films) > seen:
                 kind, fps, delay = films[seen]
                 seen += 1
-                label = {"film": "", "zgfilm": "zero-g ", "holdfilm": "hold ", "tapfilm": "taps ", "slidefilm": "slide "}[kind] + f"{fps} fps" + (", lag 50+-20 ms" if lag else "")
+                label = {"film": "", "zgfilm": "zero-g ", "holdfilm": "hold ", "tapfilm": "taps ", "slidefilm": "slide ", "diagfilm": "diag "}[kind] + f"{fps} fps" + (", lag 50+-20 ms" if lag else "")
                 # Films repeated in one round (--only-zg N): each its own label and files
                 repeat = sum(1 for f in films_got if f[3] == kind and f[4] == fps)
                 if repeat:
@@ -569,7 +617,7 @@ def main(a):
     # The places the game stopped the drift (a wall in reach, gravity): a rest there is a stop, not a stall
     stops, film_n = {}, -1
     for ln in text.splitlines():
-        if re.search(r"ODDRIFT (film|zgfilm|holdfilm|tapfilm|slidefilm) ", ln):
+        if re.search(r"ODDRIFT (film|zgfilm|holdfilm|tapfilm|slidefilm|diagfilm) ", ln):
             film_n += 1
         m = re.search(r"ODDRIFT (?:stopped|landed|zstop) x=(\d+) info=\[([^\]]*)\]", ln)
         if m and film_n >= 0:
@@ -609,6 +657,8 @@ def main(a):
             noted(label, analyse_taps, rows, lines, fails)
         elif kind == "slidefilm":
             noted(label, analyse_slide, rows, lines, fails, text)
+        elif kind == "diagfilm":
+            noted(label, analyse_diag, rows, delay, lines, fails)
     for ln in text.splitlines():
         if "ODDRIFT" in ln or "ODROUND" in ln or "DRIFTTIME" in ln:
             lines.append(ln.split("world.log: ", 1)[-1])
@@ -627,7 +677,7 @@ def main(a):
     for ln in lines:
         print("  " + ln)
     (OUT / ("metrics_lag.txt" if lag else "metrics.txt")).write_text("\n".join(lines) + "\n", "utf-8")
-    if "no ODDRIFT DONE in time" not in fails and "--only-diag" not in a and "--only-slide" not in a:
+    if "no ODDRIFT DONE in time" not in fails and "--only-diag" not in a and "--only-slide" not in a and "--only-diagonal" not in a:
         odh.write_state(run_state, {**rs, "total_s": round(time.time() - t_run, 1)})
     if fails:
         for f in fails:

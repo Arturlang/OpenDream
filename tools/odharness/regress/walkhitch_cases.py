@@ -176,7 +176,8 @@ def diag_metrics(pts, straight):
             s = abs(b[k] - a[k]) / dt / straight if dt > 0 else 0
             if s > top:
                 top, where = s, (round(b[1], 2), round(b[2], 2))
-            if abs(b[k] - a[k]) < 1e-4 and (a[k] - p[k]) * (c[k] - b[k]) > 0:
+            # Moves under 0.1 px (an axis closing a tiny lag in proportion) round to still rows: not counted
+            if abs(b[k] - a[k]) < 1e-4 and min(abs(a[k] - p[k]), abs(c[k] - b[k])) > 0.002 and (a[k] - p[k]) * (c[k] - b[k]) > 0:
                 still += 1
                 still_at.append((round(b[1], 2), round(b[2], 2)))
     return top, where, still, still_at
