@@ -1367,6 +1367,31 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "iconinfo": {
+                        // iconinfo ICON_STATE: each map entity with that icon_state (in its server look): animate()
+                        // steps running, the drawn look's transform, place, glide, and the visibility test (ANIM-29)
+                        var infoEntities = IoCManager.Resolve<IEntityManager>();
+                        var infoSprites = infoEntities.System<DMISpriteSystem>();
+                        var infoXforms = infoEntities.System<SharedTransformSystem>();
+                        var infos = new List<object?>();
+                        var infoQuery = infoEntities.AllEntityQueryEnumerator<DMISpriteComponent, TransformComponent>();
+                        while (infoQuery.MoveNext(out var infoUid, out var infoSprite, out var infoXform)) {
+                            var infoLook = infoSprite.Icon.Appearance;
+                            if (infoLook?.IconState != parts[2] && infoSprite.Icon.IconState != parts[2])
+                                continue;
+                            var infoPos = infoXforms.GetWorldPosition(infoXform);
+                            infos.Add(new Dictionary<string, object?> {
+                                ["uid"] = infoUid.Id, ["net"] = infoEntities.GetNetEntity(infoUid).Id,
+                                ["parent"] = infoXform.ParentUid.Id, ["look"] = infoLook != null, ["animating"] = infoSprite.Icon.Animating,
+                                ["transform"] = infoLook?.Transform, ["x"] = infoPos.X, ["y"] = infoPos.Y,
+                                ["visible"] = infoSprite.Icon.Appearance != null &&
+                                              infoSprites.IsVisible(infoSprite, infoXform, 100, null)
+                            });
+                        }
+
+                        Write(resources, root, id, new() { ["icons"] = infos });
+                        break;
+                    }
                     case "lightrule": {
                         // lightrule hold on|off: the light tile box kept while it holds the tiles needed (PERF-19)
                         if (parts.Length > 3 && parts[2] == "hold")
