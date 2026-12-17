@@ -8,6 +8,9 @@
     (probe states alloc; after the first use, so JIT and first loads are out).
 (d) No icon file was parsed and decoded on the main thread since the client started (a worker does it; client cvar
     opendream.dmi_decode_async false, e.g. ODH_CLIENT_CVARS=opendream.dmi_decode_async=false, gives the old way).
+(e) The client's JIT warm-up (sys.jit_warmup) ran before the level change: done, at least MIN_WARM methods, none
+    failed (sys.jit_warmup=false fails). The main thread's JIT in (b) is printed only: 46 methods off, 24 on is too
+    near to bound.
 Switches: PVSCHURN_MARGIN=N (server margin for (a)), PVSCHURN_BUDGET=NEW,ENTER (client budgets for (b)): the old
 values (0; 4096,8192) fail."""
 import os
@@ -16,7 +19,7 @@ import time
 MAX_ENTER = 1100
 MAX_FILL = 2.0
 MAX_BYTES = 2100  # was 2585 for this scene's objs (live after: nearly all of it)
-MAX_JIT = 35  # 46 without the warm-up, 24 with it
+MIN_WARM = 20000  # 27562 now (engine and content assemblies)
 F = ("tick t entities created entered updated detached deleted bytes tile_chunks tiles_changed apply_ms create_ms "
      "depart_ms sort_ms handle_ms init_ms broadphase_ms delete_ms gc_ms").split()
 
@@ -135,9 +138,9 @@ def run_pvschurn(case, golden, odh, Probe, ProbeError, server_log):
     jit = sum(r["jit_methods"] for r in big)
     print(f"  {case}: (e) methods compiled on the main thread in the first level change's states: {jit} "
           f"({sum(r['jit_ms'] for r in big):.1f} ms); warm-up {warm}")
-    if jit > MAX_JIT:
-        fails.append(f"{case}: (e) {jit} methods compiled on the main thread while the new entities came (want at most "
-                     f"{MAX_JIT}: the start's warm-up compiles them)")
+    if not warm["done"] or warm["methods"] < MIN_WARM or warm["failed"]:
+        fails.append(f"{case}: (e) the JIT warm-up did not run whole before the level change: {warm} (want done, at "
+                     f"least {MIN_WARM} methods, 0 failed)")
 
     main, worker = decodes.get("dmi_decodes_main"), decodes.get("dmi_decodes_worker")
     print(f"  {case}: (d) icon files decoded on the main thread {main}, on workers {worker}")
