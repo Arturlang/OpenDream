@@ -462,6 +462,25 @@ public sealed partial class DreamMapManager {
         grid.AtEdge = false;
         PlaceGrid(grid);
         CarryRiders(grid);
+
+        // Host things under the hull (loose litter in space) go onto the ship turf over them, as the merge did: none
+        // is left hidden under the ship
+        if (grid.HostZ >= 1 && grid.HostZ <= _levels.Count) {
+            var host = _levels[grid.HostZ - 1];
+            var b = grid.Bounds;
+            for (var y = b.Bottom; y <= b.Top; y++) {
+                for (var x = b.Left; x <= b.Right; x++) {
+                    if (!IsHull(grid, new Vector2i(x, y), out var shipTurf))
+                        continue;
+                    var h = ToHost(new Vector2i(x, y), quarter, origin);
+                    if (host.CellOrNull(h.X, h.Y) is not { Movables.Count: > 0 } cell)
+                        continue;
+                    foreach (var movable in cell.Movables.ToArray())
+                        movable.SetLoc(shipTurf);
+                }
+            }
+        }
+
         if (hooks && grid.Mode == GridMode.Held)
             grid.SpawnProc("on_dock").Dispose();
         return true;
