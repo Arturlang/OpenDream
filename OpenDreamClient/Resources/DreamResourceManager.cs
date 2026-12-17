@@ -589,6 +589,38 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     }
 
     private void ResourceReceived(int resourceId, byte[] resourceData) {
+        // A new icon file (downloaded, read from the cache): parsed and decoded on a worker, loaded a frame or more
+        // later
+        if (AsyncDmiDecode && !_decodedDmis.ContainsKey(resourceId) && !_resourceCache.ContainsKey(resourceId) &&
+            _loadingResources.TryGetValue(resourceId, out var loading) && loading.ResourceType == typeof(DMIResource)) {
+            System.Threading.Tasks.Task.Run(() => {
+                var decoded = DecodeDmi(resourceData);
+                _taskManager.RunOnMainThread(() => {
+                    if (!_loadingResources.ContainsKey(resourceId) || _resourceCache.ContainsKey(resourceId))
+                        return;
+                    if (decoded != null)
+                        _decodedDmis[resourceId] = decoded;
+                    ResourceReceivedNow(resourceId, resourceData);
+                });
+            });
+            return;
+        }
+
+        ResourceReceivedNow(resourceId, resourceData);
+    }
+
+    /// <summary>On a worker; null if it fails (the main thread decodes it again and reports the error there)</summary>
+    private static DMIResource.Decoded? DecodeDmi(byte[] data) {
+        try {
+            var decoded = DMIResource.Decode(data);
+            System.Threading.Interlocked.Increment(ref DMIResource.DecodesWorker);
+            return decoded;
+        } catch (Exception) {
+            return null;
+        }
+    }
+
+    private void ResourceReceivedNow(int resourceId, byte[] resourceData) {
         var message = (ResourceId: resourceId, ResourceData: resourceData);
         // A file can change the picture with no change of look (an icon file updated in place)
         OpenDreamClient.Rendering.DreamViewOverlay.RequestRedraw();
@@ -659,6 +691,12 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             return;
         }
 
+        if (AsyncDmiDecode && typeof(T) == typeof(DMIResource) && !_loadingResources.ContainsKey(resourceId) &&
+            TryDecodeDmiOffThread(resourceId)) {
+            _loadingResources[resourceId].LoadCallbacks.Add(loaded => onLoadCallback.Invoke((T)loaded));
+            return;
+        }
+
         // Check if file exists in local Robust resources.
         if (_resourceManager.TryContentFileRead($"/Rsc/{resourceId}", out var stream)) {
             byte[] data;
@@ -712,9 +750,55 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         });
     }
 
+    private bool AsyncDmiDecode => _cfg.GetCVar(OpenDreamCVars.DmiDecodeAsync);
+
+    // Icon files decoded on a worker, for the main thread's load
+    private readonly Dictionary<int, DMIResource.Decoded> _decodedDmis = new();
+
+    /// <summary>
+    /// An icon file whose data is here (a content file, sent ahead) or on disk (its hash sent ahead): the read, parse
+    /// and image decode go to a worker (/tg/'s join: 290 icon files, hundreds of ms in the frames of the first
+    /// states); the texture upload and the load callbacks run on the main thread a frame or more later.
+    /// </summary>
+    private bool TryDecodeDmiOffThread(int resourceId) {
+        byte[]? data = null, hash = null;
+        if (_resourceManager.TryContentFileRead($"/Rsc/{resourceId}", out var stream)) {
+            using (stream)
+                data = stream.CopyToArray();
+        } else if (_sentData.Remove(resourceId, out var sentData)) {
+            data = sentData;
+        } else if (_sentHashes.Remove(resourceId, out var sentHash)) {
+            hash = sentHash;
+        } else {
+            return false;
+        }
+
+        _loadingResources[resourceId] = new LoadingResourceEntry(typeof(DMIResource));
+        System.Threading.Tasks.Task.Run(() => {
+            var bytes = data ?? ReadCachedFile(resourceId, hash!, false);
+            var decoded = bytes != null ? DecodeDmi(bytes) : null;
+            _taskManager.RunOnMainThread(() => {
+                if (!_loadingResources.ContainsKey(resourceId))
+                    return;
+                if (bytes == null) {
+                    // Not on disk or bad: the main thread's read deletes a bad file, then asks for a download
+                    CachedFileRead(resourceId, ReadCachedFile(resourceId, hash!));
+                    return;
+                }
+
+                if (decoded != null)
+                    _decodedDmis[resourceId] = decoded;
+                ResourceReceivedNow(resourceId, bytes);
+            });
+        });
+
+        return true;
+    }
+
     private DreamResource LoadResourceFromData(Type resourceType, int resourceId, byte[] data) {
+        _decodedDmis.Remove(resourceId, out var decoded);
         object[] args = resourceType == typeof(DMIResource)
-            ? new object[] { resourceId, data, _clyde, _taskManager, _mainThreadId }
+            ? new object[] { resourceId, data, _clyde, _taskManager, _mainThreadId, decoded! }
             : new object[] { resourceId, data };
 
         var dipAt = Robust.Shared.Timing.LoopStats.DipOn ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;

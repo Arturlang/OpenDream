@@ -26,11 +26,17 @@ public sealed class DMIResource : DreamResource {
     private Dictionary<string, State> _states;
     private Dictionary<string, State> _movementStates;
 
-    public DMIResource(int id, byte[] data, IClyde clyde, ITaskManager taskManager, int mainThreadId) : base(id, data) {
+    public DMIResource(int id, byte[] data, IClyde clyde, ITaskManager taskManager, int mainThreadId)
+        : this(id, data, clyde, taskManager, mainThreadId, null) {
+    }
+
+    /// <param name="decoded">The file parsed and its image decoded on a worker; null: done here</param>
+    public DMIResource(int id, byte[] data, IClyde clyde, ITaskManager taskManager, int mainThreadId, Decoded? decoded)
+        : base(id, data) {
         _clyde = clyde;
         _taskManager = taskManager;
         _mainThreadId = mainThreadId;
-        var processedData = ProcessDMIData();
+        var processedData = ProcessDMIData(decoded);
         Texture = processedData.Texture;
         IconSize = processedData.IconSize;
         Description = processedData.Description;
@@ -40,17 +46,33 @@ public sealed class DMIResource : DreamResource {
 
     public override void UpdateData(byte[] data) {
         base.UpdateData(data);
-        ApplyDMIData(ProcessDMIData());
+        ApplyDMIData(ProcessDMIData(null));
     }
 
-    private ProcessedDMIData ProcessDMIData() {
-        using Stream dmiStream = new MemoryStream(Data);
-        DMIParser.ParsedDMIDescription description = DMIParser.ParseDMI(dmiStream);
+    public sealed record Decoded(DMIParser.ParsedDMIDescription Description, Image<Rgba32> Image);
 
+    /// <summary>Icon files parsed and decoded on the main thread, and on workers (test probe)</summary>
+    public static long DecodesMain, DecodesWorker, DecodeMainTicks;
+
+    /// <summary>Parses the file and decodes its image: any thread</summary>
+    public static Decoded Decode(byte[] data) {
+        using Stream dmiStream = new MemoryStream(data);
+        var description = DMIParser.ParseDMI(dmiStream);
         dmiStream.Seek(0, SeekOrigin.Begin);
+        return new Decoded(description, Image.Load<Rgba32>(dmiStream));
+    }
 
-        Image<Rgba32> image = Image.Load<Rgba32>(dmiStream);
-        return LoadTextureOnMainThread(image, description);
+    private ProcessedDMIData ProcessDMIData(Decoded? decoded) {
+        if (decoded == null) {
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
+            decoded = Decode(Data);
+            if (Environment.CurrentManagedThreadId == _mainThreadId) {
+                DecodesMain++;
+                DecodeMainTicks += System.Diagnostics.Stopwatch.GetTimestamp() - start;
+            }
+        }
+
+        return LoadTextureOnMainThread(decoded.Image, decoded.Description);
     }
 
     /// <summary>Stopwatch ticks of icon file texture uploads (main thread), for the test probe</summary>

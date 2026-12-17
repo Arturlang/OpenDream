@@ -1323,6 +1323,8 @@ internal static partial class TestProbeHook {
                         }
 
                         Write(resources, root, id, new() {
+                            ["dmi_decodes_main"] = OpenDreamClient.Resources.ResourceTypes.DMIResource.DecodesMain,
+                            ["dmi_decodes_worker"] = OpenDreamClient.Resources.ResourceTypes.DMIResource.DecodesWorker,
                             ["verify"] = DreamViewOverlay.TileVerifyOn, ["key"] = DreamViewOverlay.TileKeyOn,
                             ["verified"] = DreamViewOverlay.TileVerified,
                             ["differ"] = DreamViewOverlay.TileDiffer, ["first"] = DreamViewOverlay.TileDifferFirst,

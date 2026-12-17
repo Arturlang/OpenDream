@@ -11,6 +11,10 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<int> DownloadTimeout =
         CVarDef.Create("opendream.download_timeout", 30, CVar.CLIENTONLY);
 
+    /// <summary>Icon files are parsed and decoded on a worker; false: in the frame that loads them (as before)</summary>
+    public static readonly CVarDef<bool> DmiDecodeAsync =
+        CVarDef.Create("opendream.dmi_decode_async", true, CVar.CLIENTONLY);
+
     /// <summary>PHYS-2 test switch: false draws drifting bodies by glide_size as other moves (as before)</summary>
     public static readonly CVarDef<bool> DriftGlide =
         CVarDef.Create("opendream.drift_glide", true, CVar.CLIENTONLY);
