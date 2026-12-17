@@ -351,6 +351,17 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<float> SightFeather =
         CVarDef.Create("opendream.sight_feather", 1f, CVar.CLIENTONLY | CVar.ARCHIVE);
 
+    /// <summary>
+    /// Line of sight (0..1): where nothing is seen, the turfs are drawn and this share of the lit picture is left (0.15:
+    /// 85 % dark); 0: black. Turfs only, never movables. Menu OpenDream > Dim hidden map turns it on and off.
+    /// </summary>
+    public static readonly CVarDef<float> SightHiddenShow =
+        CVarDef.Create("opendream.sight_hidden_show", 0.15f, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>Menu OpenDream > Dim hidden map (saved): sight_hidden_show is used, else black</summary>
+    public static readonly CVarDef<bool> SightHiddenOn =
+        CVarDef.Create("opendream.sight_hidden_on", true, CVar.CLIENTONLY | CVar.ARCHIVE);
+
     /// <summary>Line of sight feathering: the blur's sigma in tiles (0.02..1)</summary>
     public static readonly CVarDef<float> SightFeatherWidth =
         CVarDef.Create("opendream.sight_feather_width", 0.15f, CVar.CLIENTONLY | CVar.ARCHIVE);

@@ -8706,7 +8706,7 @@ def run_odmenu(case, golden):
         start()
         shown, menus = bar()
         od = menus.get("OpenDream", [])
-        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Engine lighting", "(off) Line of sight", "(off) Cast shadows", "Light effects>", "(off) Zero-g pixel movement",
+        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Engine lighting", "(off) Line of sight", "Dim hidden map", "(off) Cast shadows", "Light effects>", "(off) Zero-g pixel movement",
                 "(off) Pixel movement with gravity", "Shuttle camera>", "Performance display>", "Volume>", "Bug reports>", "Debug>"]
         if not shown or list(menus) != ["File", "OpenDream"] or \
                 [e.replace(" ☑", "") for e in od if not e.startswith("  ")] != want:
@@ -9316,6 +9316,8 @@ CASES["tilevis"] = lambda case, golden: batch_cases.run_tilevis(case, golden, od
 CASES["rtstencil"] = run_rtstencil
 import marks_cases  # noqa: E402
 CASES["farmarks"] = lambda case, golden: marks_cases.run_farmarks(case, golden, odh, Probe, ProbeError, server_log)
+import pvs_cases  # noqa: E402
+CASES["pvschurn"] = lambda case, golden: pvs_cases.run_pvschurn(case, golden, odh, Probe, ProbeError, server_log)
 CASES["keptsort"] = lambda case, golden: batch_cases.run_keptsort(case, golden, odh, Probe, ProbeError, server_log)
 CASES["cachejumps"] = lambda case, golden: batch_cases.run_cachejumps(
     case, golden, odh, Probe, ProbeError, server_log, lambda: scene_state().get("scene_od_port"))
@@ -9366,6 +9368,8 @@ CASES["fovworldup"] = lambda case, golden: fov_cases.run_fovworldup(case, golden
 CASES["fovlevels"] = lambda case, golden: fov_cases.run_fovlevels(case, golden, odh, Probe, ProbeError)
 CASES["zlight"] = lambda case, golden: fov_cases.run_zlight(case, golden, odh, Probe, ProbeError)
 CASES["fovfeather"] = lambda case, golden: fov_cases.run_fovfeather(case, golden, odh, Probe, ProbeError)
+CASES["sightlean"] = lambda case, golden: fov_cases.run_sightlean(case, golden, odh, Probe, ProbeError)
+CASES["sightdim"] = lambda case, golden: fov_cases.run_sightdim(case, golden, odh, Probe, ProbeError)
 import lightfx_cases  # noqa: E402
 CASES["lightfx"] = lambda case, golden: lightfx_cases.run_lightfx(case, golden, odh, Probe, ProbeError)
 import walkhitch_cases  # noqa: E402

@@ -845,7 +845,8 @@ def run_lightlook(case, golden, odh, Probe, ProbeError):
             line = f"SS14 vision on board: host past the hull wall {a:.1f} -> {b:.1f}; shading drawn {drawn}"
             lines.append(line)
             print(f"  {case}: {line}")
-            if not drawn or b > 2 or a < 20:
+            # The hidden host is the dim map (SIGHT-25: 15 % of the lit picture), black with the dim off
+            if not drawn or b > 0.2 * a + 2 or a < 20:
                 fails.append(f"{case}: {line}")
         p.command("lightonly 0")
         verify_end(p, case, fails, lines)

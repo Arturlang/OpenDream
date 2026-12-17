@@ -136,6 +136,7 @@ public sealed partial class RaySight {
         _clearSeen.Clear();
         _clearPartSeen.Clear();
         _eyeSamples = 0;
+        LeanDirs = 0;
         _eyeX = x;
         _eyeY = y;
         (_eyeWX, _eyeWY) = ToWorld(_grids[grid], x, y);
@@ -162,6 +163,34 @@ public sealed partial class RaySight {
             (_sampleWX[_eyeSamples], _sampleWY[_eyeSamples]) = ToWorld(g, sx, sy);
             _eyeSamples++;
         }
+
+        // Beside the corner of a wall the eye looks past it, as BYOND's rule sees the tiles round a wall one stands by
+        LeanDirs = 0;
+        for (var i = 0; i < 4; i++) {
+            int dx = (i & 1) == 0 ? -1 : 1, dy = (i & 2) == 0 ? -1 : 1;
+            if (!LeanCorner(g, _eyeX, _eyeY, dx, dy))
+                continue;
+            LeanDirs |= 1 << i;
+            (_sampleWX[_eyeSamples], _sampleWY[_eyeSamples]) = ToWorld(g, _eyeX + dx * LeanReach, _eyeY + dy * LeanReach);
+            _eyeSamples++;
+        }
+    }
+
+    /// <summary>How far from the eye tile's centre the eye looks past a wall's corner (just into the diagonal tile)</summary>
+    public const double LeanReach = 0.55;
+
+    /// <summary>Diagonals the eye looks past a wall corner to, bit i: dx = i &amp; 1 ? 1 : -1, dy = i &amp; 2 ? 1 : -1
+    /// (the vision shader's lean points)</summary>
+    public int LeanDirs { get; private set; }
+
+    /// <summary>The eye's tile (of the eye's grid)</summary>
+    public (int X, int Y) EyeTile => (_eyeX, _eyeY);
+
+    /// <summary>The diagonal tile is clear and one of the two tiles beside it on the way is a wall</summary>
+    private static bool LeanCorner(Grid g, int x, int y, int dx, int dy) {
+        if (g.Opaque(x + dx, y + dy))
+            return false;
+        return g.Opaque(x + dx, y) != g.Opaque(x, y + dy);
     }
 
     /// <summary>Points near a tile's edge for <see cref="PartSeen"/>, in its own frame</summary>
@@ -170,7 +199,7 @@ public sealed partial class RaySight {
     /// <summary>The eye's sample square for <see cref="PartSeen"/>: as the vision shader's softEdge</summary>
     public const double EyeSpread = 0.3;
 
-    private readonly double[] _sampleWX = new double[4], _sampleWY = new double[4];
+    private readonly double[] _sampleWX = new double[8], _sampleWY = new double[8];
     private int _eyeSamples;
 
     /// <summary>
