@@ -6,6 +6,8 @@
     net.pvs_enter_budget), no state over MAX_ENTER entities, all in within MAX_FILL s.
 (c) Level 2's objs are made again and entered again: the client allocates at most MAX_BYTES for each new entity
     (probe states alloc; after the first use, so JIT and first loads are out).
+(d) No icon file was parsed and decoded on the main thread since the client started (a worker does it; client cvar
+    opendream.dmi_decode_async false, e.g. ODH_CLIENT_CVARS=opendream.dmi_decode_async=false, gives the old way).
 Switches: PVSCHURN_MARGIN=N (server margin for (a)), PVSCHURN_BUDGET=NEW,ENTER (client budgets for (b)): the old
 values (0; 4096,8192) fail."""
 import os
@@ -92,6 +94,7 @@ def run_pvschurn(case, golden, odh, Probe, ProbeError, server_log):
         fields = got_c["fields"].split()
         new_recs = [dict(zip(fields, r)) for r in got_c["states"]]
         new_recs = [r for r in new_recs if r["created"] >= 256]
+        decodes = p.send("tilevis", "get")
     except ProbeError as e:
         return fails + [f"{case}: probe: {e}"]
     big = [r for r in recs if r["created"] + r["entered"] > 0]
@@ -121,4 +124,10 @@ def run_pvschurn(case, golden, odh, Probe, ProbeError, server_log):
     if each > MAX_BYTES:
         fails.append(f"{case}: (c) {each:.0f} bytes made for each new entity (want at most {MAX_BYTES}: shared event "
                      f"tables, no delegates or empty lists per sprite)")
+
+    main, worker = decodes.get("dmi_decodes_main"), decodes.get("dmi_decodes_worker")
+    print(f"  {case}: (d) icon files decoded on the main thread {main}, on workers {worker}")
+    if main != 0 or not worker:
+        fails.append(f"{case}: (d) {main} icon files decoded on the main thread, {worker} on workers (want 0 and some: "
+                     f"the decode is off the frame)")
     return fails
