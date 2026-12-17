@@ -56,6 +56,9 @@ public interface IDreamResourceManager {
 
 internal sealed partial class DreamResourceManager : IDreamResourceManager {
     private readonly Dictionary<int, LoadingResourceEntry> _loadingResources = new();
+
+    /// <summary>Icon files decoded and not yet loaded (test probe)</summary>
+    public int DecodedWaiting => _decodedDmis.Count;
     private readonly Dictionary<int, DreamResource> _resourceCache = new();
 
     /// <summary>Resources asked of the server and not here yet (performance display)</summary>
