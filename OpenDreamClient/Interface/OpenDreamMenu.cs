@@ -17,7 +17,8 @@ namespace OpenDreamClient.Interface;
 /// index, parent=none), and a skin element with one of these ids is used in place of the client's copy.
 /// It goes in the main window's menu. A main window with no menu gets no bar (BYOND shows none there): the parts go
 /// in menu "opendream_menu", which a game can show with winset(mainwindow, "menu=opendream_menu"), and while no bar
-/// shows them they are in the title bar menu (Windows: the window icon, as BYOND's). Ctrl+Shift+F11 opens them as a
+/// shows them they are in the title bar menu (Windows: the window icon, as BYOND's); where the OS has none (Linux,
+/// macOS), in a bar of their own (UI-40). Ctrl+Shift+F11 opens them as a
 /// dropdown at the window's top left on every OS.
 /// The user's own picks are saved (cvars, the client config); a change by the game or a page is for this session.
 /// To add an entry: one Add... call in Register().
@@ -171,11 +172,36 @@ public sealed class OpenDreamMenu {
         shown.Append(_skinLoads).Append('|');
         foreach (var entry in entries)
             Describe(entry, shown);
-        if (shown.ToString() == _systemMenuShown)
-            return;
+        var changed = shown.ToString() != _systemMenuShown;
+        if (changed) {
+            _systemMenuShown = shown.ToString();
+            // False where the OS has no such menu (Linux, macOS)
+            _hasSystemMenu = _clyde.MainWindow.SetSystemMenuItems(entries);
+        }
 
-        _systemMenuShown = shown.ToString();
-        _clyde.MainWindow.SetSystemMenuItems(entries);
+        // No title bar menu: the window shows a bar with ours (UI-40)
+        if (top == null || inBar || !(TestNoSystemMenu || !_hasSystemMenu)) {
+            window?.SetMenuFallback(null);
+            return;
+        }
+
+        if (changed || _fallbackBar == null)
+            _fallbackBar = BarOf(top);
+        window?.SetMenuFallback(_fallbackBar);
+    }
+
+    private bool _hasSystemMenu;
+    private MenuBar? _fallbackBar;
+
+    /// <summary>A menu bar with one menu: the element's entries</summary>
+    private static MenuBar BarOf(InterfaceMenu.MenuElement top) {
+        var menu = new MenuBar.Menu { Title = top.MenuElementDescriptor.Name.AsRaw().Replace("&", string.Empty) };
+        foreach (var child in InterfaceMenu.Ordered(top.Children))
+            menu.Entries.Add(child.CreateMenuEntry());
+
+        var bar = new MenuBar();
+        bar.Menus.Add(menu);
+        return bar;
     }
 
     private static SystemMenuEntry ToSystemMenuEntry(InterfaceMenu.MenuElement element) {
