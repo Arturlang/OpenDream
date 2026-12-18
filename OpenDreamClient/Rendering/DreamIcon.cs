@@ -354,8 +354,14 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     public DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfaceManager interfaceManager, IGameTiming gameTiming, IClyde clyde, ClientAppearanceSystem appearanceSystem, uint appearanceId,
         AtomDirection? parentDir = null, string? parentIconState = null, int? parentIcon = null) : this(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem) {
         _parentIcon = parentIcon;
+        _madeParentDir = parentDir;
+        _madeParentIconState = parentIconState;
         SetAppearance(appearanceId, parentDir, parentIconState);
     }
+
+    // What the parent gave this overlay icon when it was made (RebuildLayer keeps it only for the same)
+    private AtomDirection? _madeParentDir;
+    private string? _madeParentIconState;
 
     /// <summary>
     /// Makes an icon for a vis_contents member that uses the icon, icon_state or dir of its parent.
@@ -1739,27 +1745,59 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             });
         }
 
-        OverlayIconsMade += Appearance.Overlays.Length + Appearance.Underlays.Length;
-        foreach (var old in Overlays)
-            old.Dispose();
-        _overlays?.Clear();
-        foreach (var overlayAppearance in Appearance.Overlays) {
-            DreamIcon overlay = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem, overlayAppearance.MustGetId(), _direction, _iconState, _effectiveIcon);
-            overlay._clockParent = this;
-
-            (_overlays ??= new()).Add(overlay);
-        }
-
-        foreach (var old in Underlays)
-            old.Dispose();
-        _underlays?.Clear();
-        foreach (var underlayAppearance in Appearance.Underlays) {
-            DreamIcon underlay = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem, underlayAppearance.MustGetId(), _direction, _iconState, _effectiveIcon);
-            underlay._clockParent = this;
-
-            (_underlays ??= new()).Add(underlay);
-        }
+        OverlayIconsMade += RebuildLayer(ref _overlays, Appearance.Overlays);
+        OverlayIconsMade += RebuildLayer(ref _underlays, Appearance.Underlays);
     }
+
+    /// <summary>
+    /// The overlay (or underlay) icons for the looks of a new look. An icon of the old list with the same look made
+    /// with the same parent dir, icon_state and icon is kept: a /tg/ blast's thousands of new looks a frame (alpha,
+    /// colour, a fire overlay) made all of an atom's 20-30 overlay icons again (PERF-44: GC pauses). Returns those made.
+    /// </summary>
+    private int RebuildLayer(ref List<DreamIcon>? list, ImmutableAppearance[] looks) {
+        if (looks.Length == 0 && list == null)
+            return 0;
+
+        list ??= new();
+        var made = 0;
+        for (var i = 0; i < looks.Length; i++) {
+            var id = looks[i].MustGetId();
+            var found = -1;
+            for (var j = i; j < list.Count; j++) {
+                if (Reusable(list[j], id)) {
+                    found = j;
+                    break;
+                }
+            }
+
+            if (found >= 0) {
+                if (found != i)
+                    (list[i], list[found]) = (list[found], list[i]);
+                continue;
+            }
+
+            var icon = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem, id,
+                _direction, _iconState, _effectiveIcon) {
+                _clockParent = this
+            };
+            made++;
+            if (i < list.Count)
+                list.Insert(i, icon);
+            else
+                list.Add(icon);
+        }
+
+        for (var k = list.Count - 1; k >= looks.Length; k--) {
+            list[k].Dispose();
+            list.RemoveAt(k);
+        }
+
+        return made;
+    }
+
+    private bool Reusable(DreamIcon icon, uint id) =>
+        !icon._disposed && icon._wantedAppearance == id && icon._madeParentDir == _direction &&
+        icon._madeParentIconState == _iconState && icon._parentIcon == _effectiveIcon;
 
     /// <summary>
     /// Perform a full (slower) render of this icon's texture, including filters and color
