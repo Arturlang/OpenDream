@@ -35,4 +35,11 @@ public sealed partial class ConnectingControl : Control {
         var logoTexture = resCache.GetResource<TextureResource>("/OpenDream/Logo/logo.png");
         Logo.Texture = logoTexture;
     }
+
+    /// <summary>A world.Reboot(): the text says so, and a button stops the reconnect</summary>
+    public void ShowReboot(System.Action cancel) {
+        ConnectingLabel.Text = "The server is restarting. Reconnecting...";
+        CancelButton.Visible = true;
+        CancelButton.OnPressed += _ => cancel();
+    }
 }

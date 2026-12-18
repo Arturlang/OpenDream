@@ -1,4 +1,5 @@
 using JetBrains.Annotations;
+using OpenDreamClient.Interface;
 using OpenDreamClient.States.Connecting;
 using OpenDreamClient.States.MainMenu;
 using Robust.Client;
@@ -14,6 +15,7 @@ public sealed partial class DreamUserInterfaceStateManager {
     [Dependency] private IGameController _gameController = default!;
     [Dependency] private IStateManager _stateManager = default!;
     [Dependency] private IBaseClient _client = default!;
+    [Dependency] private IDreamInterfaceManager _dreamInterfaceManager = default!;
 
     public void Initialize() {
         _client.RunLevelChanged += ((_, args) => {
@@ -24,6 +26,11 @@ public sealed partial class DreamUserInterfaceStateManager {
                     _stateManager.RequestStateChange<InGameState>();
                     break;
 
+                // A try to join the rebooting server failed: the next comes
+                case ClientRunLevel.Initialize when args.OldLevel < ClientRunLevel.Connected && _dreamInterfaceManager.RebootReconnecting:
+                    _stateManager.RequestStateChange<ConnectingState>();
+                    break;
+
                 case ClientRunLevel.Initialize when args.OldLevel < ClientRunLevel.Connected:
                     _stateManager.RequestStateChange<MainMenuState>();
                     break;
@@ -31,6 +38,12 @@ public sealed partial class DreamUserInterfaceStateManager {
                 // When we disconnect from the server:
                 case ClientRunLevel.Error:
                 case ClientRunLevel.Initialize when args.OldLevel >= ClientRunLevel.Connected:
+                    // A world.Reboot(): this client joins the server again when it is back
+                    if (args.NewLevel == ClientRunLevel.Initialize && _dreamInterfaceManager.StartRebootReconnect()) {
+                        _stateManager.RequestStateChange<ConnectingState>();
+                        break;
+                    }
+
                     // TODO: Reconnect without returning to the launcher
                     // The client currently believes its still connected at this point and will refuse
                     if (_gameController.LaunchState is {

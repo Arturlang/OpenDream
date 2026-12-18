@@ -202,6 +202,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 _mapTextRenderer.Reset();
             }
             if (args.NewLevel == ClientRunLevel.Connected) {
+                RebootReconnecting = false;
                 TestProbeHook.Connects++;
                 // Reconnect after a lost connection goes here
                 if (_netManager.ServerChannel?.RemoteEndPoint is { } endPoint)
@@ -948,6 +949,51 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     /// <summary>The server of the last connection: .reconnect after the connection was lost goes there</summary>
     private (string Host, ushort Port)? _lastServer;
 
+    public bool RebootReconnecting { get; private set; }
+    private TimeSpan _rebootGiveUpAt, _rebootNextTry;
+    private static readonly TimeSpan RebootWaitMax = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan RebootTryEvery = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// The server left for a world.Reboot() (the reason of the disconnect says so): join it again, a try each 2 s for
+    /// at most 3 minutes, with the same name. A shutdown(), kick or ban gives another reason: no reconnect.
+    /// </summary>
+    public bool StartRebootReconnect() {
+        if (_client.LastDisconnectReason?.Contains(ServerReboot.DisconnectReason) is not true || _lastServer == null)
+            return false;
+
+        _sawmill.Info($"The server is rebooting ({_client.LastDisconnectReason}): joining it again when it is back");
+        RebootReconnecting = true;
+        _rebootGiveUpAt = _timing.RealTime + RebootWaitMax;
+        _rebootNextTry = _timing.RealTime + TimeSpan.FromSeconds(1);
+        return true;
+    }
+
+    public void StopRebootReconnect() {
+        if (!RebootReconnecting)
+            return;
+
+        RebootReconnecting = false;
+        if (_client.RunLevel == ClientRunLevel.Connecting)
+            _client.DisconnectFromServer("Reconnect stopped");
+        IoCManager.Resolve<Robust.Client.State.IStateManager>().RequestStateChange<OpenDreamClient.States.MainMenu.MainMenuState>();
+    }
+
+    private void RebootReconnectStep() {
+        if (!RebootReconnecting || _client.RunLevel != ClientRunLevel.Initialize || _timing.RealTime < _rebootNextTry)
+            return;
+
+        if (_timing.RealTime >= _rebootGiveUpAt) {
+            _sawmill.Warning($"The server did not come back within {RebootWaitMax.TotalMinutes} minutes: reconnect stopped");
+            StopRebootReconnect();
+            return;
+        }
+
+        _rebootNextTry = _timing.RealTime + RebootTryEvery;
+        var (host, port) = _lastServer!.Value;
+        _client.ConnectToServer(host, port);
+    }
+
     /// <summary>A .quit before this time is the second half of a relaunch: this client stays (see Reconnect)</summary>
     private TimeSpan _relaunchQuitUntil;
 
@@ -1002,6 +1048,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             _client.ConnectToServer(reconnectHost, reconnectPort);
         }
 
+        RebootReconnectStep();
         TestResizeStep();
         var held = MainResizeHeld();
         if (held || _resizeHeldLastFrame) {
@@ -2270,6 +2317,15 @@ public sealed class CursorHolder(IClyde clyde) {
 public interface IDreamInterfaceManager {
     /// <summary>Leave the server and join it, or the address ("host:port"), again in this client</summary>
     void Reconnect(string? address, bool relaunch);
+
+    /// <summary>The server went away for a world.Reboot(): this client joins it again when it is back</summary>
+    bool RebootReconnecting { get; }
+
+    /// <summary>Starts the reconnect when the last disconnect was a reboot; false if it was not</summary>
+    bool StartRebootReconnect();
+
+    /// <summary>The player gives up waiting for the rebooted server: the main menu</summary>
+    void StopRebootReconnect();
 
     Dictionary<string, ControlWindow> Windows { get; }
     Dictionary<string, InterfaceMenu> Menus { get; }
