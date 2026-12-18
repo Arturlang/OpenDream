@@ -233,7 +233,7 @@ public sealed partial class DreamMapManager {
                 if (!IsHull(grid, Round(HostToShip(grid, new Vector2(x, y))), out _)) {
                     if (NextToHull(grid, new Vector2(x, y))) {
                         foreach (var movable in cell.Movables) {
-                            if (movable is DreamObjectMob && !IsRider(grid, movable) && !PassesHull(movable))
+                            if (movable is DreamObjectMob && !IsRider(grid, movable) && HullRule(movable) == HullBump)
                                 _nearScratch.Add(movable);
                         }
                     }
@@ -242,7 +242,8 @@ public sealed partial class DreamMapManager {
                 }
 
                 foreach (var movable in cell.Movables) {
-                    if (IsRider(grid, movable) || PassesHull(movable))
+                    // A blocking one under the hull (it came there, or the hull turned onto it) is left as it is
+                    if (IsRider(grid, movable) || HullRule(movable) != HullBump)
                         continue;
                     if (IsAnchored(movable))
                         _runOverScratch.Add(movable);
@@ -316,12 +317,20 @@ public sealed partial class DreamMapManager {
         return false;
     }
 
-    /// <summary>od_hull_pass: a ghost or an eye; a moving hull does not bump it (SHUTTLE-41)</summary>
-    private static bool PassesHull(DreamObjectMovable movable) {
+    private const int HullBump = 0, HullPass = 1, HullBlock = 2;
+
+    /// <summary>
+    /// od_hull_pass: 0 the normal rule, 1 the hull passes through it (a ghost, an eye; SHUTTLE-41), 2 it stops the
+    /// hull as a wall (a solid crush-proof thing)
+    /// </summary>
+    private static int HullRule(DreamObjectMovable movable) {
         if (!movable.TryGetVariable("od_hull_pass", out var pass))
-            return false;
-        using (pass)
-            return pass.IsTruthy();
+            return HullBump;
+        using (pass) {
+            if (!pass.TryGetValueAsInteger(out var rule))
+                return pass.IsTruthy() ? HullPass : HullBump;
+            return rule is HullPass or HullBlock ? rule : HullBump;
+        }
     }
 
     private static bool IsAnchored(DreamObjectMovable movable) {
