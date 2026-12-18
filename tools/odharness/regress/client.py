@@ -6888,7 +6888,7 @@ def run_healthlog(case, golden):
         return [f"{case}: {len(lines)} health lines in the run, want 2 or more (every 2 s)"]
     pattern = (r"Health \d+ s: ticks \d+, work ms median [\d.]+ p99 [\d.]+ max [\d.]+, loop max \d+ ms, slow \d+; "
                r"GC \+\d+/\+\d+/\+\d+ pause \d+ ms; heap \d+ MB, committed \d+ MB, memory load \d+ %; entities \d+, "
-               r"appearances \d+, players \d+, sent \d+ KB/s; this log [\d.]+ us a tick")
+               r"appearances \d+, players \d+, sent \d+ KB/s, entities re-sent \d+; this log [\d.]+ us a tick")
     bad = [l for l in lines if not re.search(pattern, l)]
     if bad:
         fails.append(f"{case}: a health line not in the format: {bad[0]}")
