@@ -122,6 +122,9 @@ public sealed class OpenDreamMenu {
     /// <summary>Test probe: the title bar menu would hold the entries (also where the OS has no such menu)</summary>
     public bool InSystemMenu { get; private set; }
 
+    /// <summary>Test probe: act as on an OS with no title bar menu (Linux, macOS)</summary>
+    public static bool TestNoSystemMenu;
+
     /// <summary>The menus changed: the title bar menu is made again next frame</summary>
     internal void MarkDirty() {
         _dirty = true;

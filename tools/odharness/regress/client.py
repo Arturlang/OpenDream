@@ -9280,6 +9280,17 @@ def run_odmenu(case, golden):
             fails.append(f"{case}: Ctrl+Shift+F11 dropdown: {pop}")
         if p.send("odpopup", "close")["open"]:
             fails.append(f"{case}: the dropdown did not close")
+
+        # UI-40: Linux and macOS have no title bar menu of ours: players there had no OpenDream menu to click. With no
+        # title bar menu, a main window with no bar shows a bar with the OpenDream menu, and a click on it opens it.
+        p.send("odpopup", "nosys")
+        try:
+            if wait_for(lambda: bar()[0] and list(bar()[1]) == ["OpenDream"], f"no title bar menu: bar {bar()}"):
+                p.send("mouseat", "menubar:0", 8, 6, "left")
+                wait_for(lambda: p.send("menubar").get("open"), "no title bar menu: a click on OpenDream opened nothing")
+        finally:
+            p.send("odpopup", "sys")
+        wait_for(lambda: not bar()[0], "the title bar menu back: the bar stays")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     finally:
