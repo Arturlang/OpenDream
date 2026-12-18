@@ -40,11 +40,12 @@ internal static class Program {
             firstString = firstString.TrimStart('-');
             var split = firstString.Split('=');
             if(split.Length == 1) { // If it's a name-only argument
-                if(firstString == "define" && i + 1 < args.Length) { // Weird snowflaking to make our define syntax work
+                // "--define NAME": the next arg is its value. Not one that starts with "--": that is the next option,
+                // and the define without a value is reported
+                if(firstString == "define" && i + 1 < args.Length && !args[i + 1].StartsWith("--")) {
                     i+=1;
-                    if(!args[i].StartsWith("--")) { // To make the error make a schmidge more sense
-                        retArgs.Add(new Argument {Name = firstString, Value = args[i] });
-                    }
+                    retArgs.Add(new Argument {Name = firstString, Value = args[i] });
+                    continue;
                 }
 
                 retArgs.Add(new Argument { Name = firstString });
