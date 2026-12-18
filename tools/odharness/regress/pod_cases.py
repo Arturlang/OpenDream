@@ -1,0 +1,65 @@
+"""ICON-36: /tg/ supply pods that land with no picture (scenes/podfall)."""
+import os
+import re
+import time
+
+import numpy as np
+from PIL import Image
+
+
+def run_podfall(case, golden, odh, Probe, ProbeError, server_log):
+    """Rounds of 8 pods made, launched and landed as /tg/'s express console does (see scenes/podfall/scene.dm). After
+    each landing the pod's tile must not show the bare floor, and the probe must list no pod sprite without a texture.
+    PODFALL_ROUNDS (default 4) rounds; PODFALL_CVARS="k=v,..." more client cvars (a cold cache:
+    opendream.rsc_cache=RscCacheNew, lag: net.fakelagmin=0.06)."""
+    p = Probe("odprobe", timeout=30)
+    log = server_log()
+    extra = sum((["--cvar", c] for c in filter(None, os.environ.get("PODFALL_CVARS", "").split(","))), [])
+    rounds = int(os.environ.get("PODFALL_ROUNDS", "4"))
+    odh("scene", case, 496, 520, "--od-only", "--wait", 0, "--cvar", p.cvar, *extra)
+    fails = []
+    missing_total, pods_total = 0, 0
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.perf_display", 0)
+        for r in range(rounds):
+            start = log.stat().st_size
+            p.command("pods 8")
+            landed = []
+            end = time.time() + 20
+            while time.time() < end and len(landed) < 8:
+                text = log.read_bytes()[start:].decode("utf-8", "replace")
+                landed = [tuple(map(int, m)) for m in re.findall(r"POD landed (\d+) (\d+)", text)]
+                time.sleep(0.2)
+            time.sleep(0.6)
+            d = p.dir / "framedump"
+            for f in d.glob("*.png"):
+                f.unlink()
+            p.framedump(1, 1)
+            img = np.asarray(Image.open(sorted(d.glob("*.png"))[-1]).convert("RGB"), dtype=np.int16)
+            tile_w, tile_h = img.shape[1] / 15, img.shape[0] / 15
+            missing = []
+            for x, y in landed:
+                px = int((x - 1 + 0.5) * tile_w)
+                py = int((15 - y + 0.5) * tile_h)
+                cell = img[py - 3:py + 4, px - 3:px + 4]
+                if (abs(cell - 0x20) < 12).all():
+                    missing.append((x, y))
+            screen = p.screen()
+            blank = [s for s in screen["sprites"] if s.get("icon_state") in ("pod", "pod_door", "decal") and not s.get("w")]
+            print(f"  {case}: round {r}: landed {len(landed)}, bare floor at {missing}, pod sprites with no texture "
+                  f"{len(blank)}")
+            missing_total += len(missing)
+            pods_total += len(landed)
+            if len(landed) < 8:
+                fails.append(f"{case}: round {r}: only {len(landed)} of 8 pods landed")
+            if missing:
+                fails.append(f"{case}: round {r}: landed pods not drawn at {missing}")
+            if blank:
+                fails.append(f"{case}: round {r}: {len(blank)} pod sprites with no texture")
+            p.command("clearpods")
+            time.sleep(float(os.environ.get("PODFALL_GAP", "0.5")))
+        print(f"  {case}: {missing_total} of {pods_total} pods not drawn")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails

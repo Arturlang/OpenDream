@@ -1,0 +1,134 @@
+// ICON-36: /tg/'s supply pod (code/modules/cargo/supplypod.dm), its creation and fall as the express console sends it
+// ("sometimes supply pods don't render their icons"). The pod: KEEP_TOGETHER, made in nullspace, set_style() and
+// update_appearance() there (overlays: a door icon masked at run time by Blend/MapColors/SwapColor, and a decal),
+// then begin_launch(): a glow obj in vis_contents, update_appearance() again, forceMove() to the landing turf,
+// pixel_x/pixel_z on a circle, a turn transform, FLY_LAYER and a higher plane, animate() down over 4 ds; at the
+// end plane and layer back, and opened: the overlays again (a masked decal). Colours: pod magenta, door cyan.
+// Verb pods N: N pods, one each 3 ds, on tiles round the middle; each logs "POD landed X Y".
+#define POD_PLANE 5
+
+/world
+	view = 7
+	maxx = 15
+	maxy = 15
+	maxz = 2
+	fps = 20
+	turf = /turf/floor
+	mob = /mob/player
+
+/turf/floor
+	icon = 'tiles.dmi'
+	icon_state = "floor"
+
+/mob/player
+	icon = null
+
+/mob/player/Login()
+	..()
+	loc = locate(8, 8, 1)
+	world.log << "PODFALL ready"
+
+/obj/effect/engineglow
+	icon = 'pods.dmi'
+	icon_state = "pod_glow_green"
+	plane = POD_PLANE
+	appearance_flags = KEEP_APART
+
+/obj/effect/pod_landingzone
+	icon = 'lz.dmi'
+	icon_state = "LZ"
+
+/obj/structure/supplypod
+	name = "supply pod"
+	icon = 'pods.dmi'
+	icon_state = "pod"
+	pixel_x = -16
+	layer = 2.9
+	appearance_flags = KEEP_TOGETHER | PIXEL_SCALE | LONG_GLIDE
+	var/door = "pod_door"
+	var/decal = "decal"
+	var/opened = FALSE
+	var/obj/effect/engineglow/glow_effect
+
+/obj/structure/supplypod/New()
+	..()
+	set_style()
+
+/obj/structure/supplypod/proc/set_style()
+	icon_state = "pod"
+	update_appearance()
+
+/obj/structure/supplypod/proc/update_appearance()
+	overlays.Cut()
+	if(opened)
+		var/icon/masked_decal = new(icon, decal)
+		var/icon/door_masker = new(icon, door)
+		door_masker.MapColors(0,0,0,1, 0,0,0,1, 0,0,0,1, 1,1,1,0, 0,0,0,1)
+		door_masker.SwapColor("#ffffffff", null)
+		door_masker.Blend("#000000", ICON_SUBTRACT)
+		masked_decal.Blend(door_masker, ICON_ADD)
+		overlays += masked_decal
+		return
+	var/icon/masked_door = new(icon, door)
+	var/icon/fin_masker = new(icon, "mask_bottomfin")
+	fin_masker.MapColors(0,0,0,1, 0,0,0,1, 0,0,0,1, 1,1,1,0, 0,0,0,1)
+	fin_masker.SwapColor("#ffffffff", null)
+	fin_masker.Blend("#000000", ICON_SUBTRACT)
+	masked_door.Blend(fin_masker, ICON_ADD)
+	overlays += masked_door
+	overlays += decal
+
+/obj/structure/supplypod/proc/add_glow()
+	glow_effect = new()
+	vis_contents += glow_effect
+
+/obj/structure/supplypod/proc/end_glow()
+	vis_contents -= glow_effect
+	glow_effect = null
+
+/proc/launch_pod(turf/T)
+	var/obj/structure/supplypod/pod = new()
+	var/obj/effect/pod_landingzone/lz = new(T)
+	animate(lz, transform = matrix().Turn(90), time = 30)
+	sleep(30) // POD_TRANSIT
+	pod.add_glow()
+	pod.update_appearance()
+	pod.loc = T
+	var/angle = rand(70, 110)
+	pod.pixel_x = cos(angle) * 32 * 4
+	pod.pixel_z = sin(angle) * 32 * 4
+	var/rotation = arctan(pod.pixel_z, pod.pixel_x)
+	pod.transform = matrix().Turn(rotation)
+	pod.layer = 5
+	pod.plane = POD_PLANE
+	animate(pod, pixel_z = -1 * abs(sin(rotation)) * 4, pixel_x = -16 + (sin(rotation) * 20), time = 4, easing = LINEAR_EASING)
+	sleep(4) // POD_FALLING
+	pod.layer = initial(pod.layer)
+	pod.plane = initial(pod.plane)
+	pod.end_glow()
+	del(lz)
+	pod.transform = matrix()
+	pod.opened = TRUE
+	pod.update_appearance()
+	world.log << "POD landed [T.x] [T.y]"
+
+/mob/verb/pods(n as num)
+	set hidden = 1
+	var/list/spots = list()
+	for(var/turf/T in range(5, locate(8, 8, 1)))
+		spots += T
+	for(var/i in 1 to n)
+		var/turf/T = pick_n_take(spots)
+		spawn(0)
+			launch_pod(T)
+		sleep(3)
+
+/proc/pick_n_take(list/L)
+	var/i = rand(1, L.len)
+	. = L[i]
+	L.Cut(i, i + 1)
+
+/mob/verb/clearpods()
+	set hidden = 1
+	for(var/obj/structure/supplypod/P in world)
+		del(P)
