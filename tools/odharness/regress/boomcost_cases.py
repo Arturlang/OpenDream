@@ -53,3 +53,44 @@ def run_bigicons(case, golden, odh, Probe, ProbeError, server_log):
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
+
+
+def run_lookchurn(case, golden, odh, Probe, ProbeError, server_log):
+    """scenes/lookchurn: 60 atoms of 20 overlays each change alpha each tick for 3 s (a /tg/ blast's state burst:
+    2-4k new looks a frame). Bytes allocated by state apply per updated entity (game state recorder) and overlay
+    icons made per icon update must stay low. Before: each new look of an atom made all its overlay icons again
+    (DreamIcon.UpdateIcon), though the overlays were the same."""
+    p = Probe("odprobe", timeout=30)
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    log = server_log()
+    fails = []
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.perf_display", 0)
+        time.sleep(1)
+        p.send("states", "on")
+        n0 = p.send("states")["count"]
+        s0 = p.send("status")
+        start = log.stat().st_size
+        p.command("churn 3")
+        end = time.time() + 10
+        while time.time() < end and "CHURN end" not in log.read_bytes()[start:].decode("utf-8", "replace"):
+            time.sleep(0.1)
+        time.sleep(0.5)
+        s1 = p.send("status")
+        recs = p.send("states", "get", n0)["states"]
+        p.send("states", "off")
+        # Fields: tick t entities created entered updated ... alloc (index 21)
+        t = {"updated": sum(r[5] for r in recs), "alloc": sum(r[21] for r in recs)}
+        updated = max(1, t["updated"])
+        updates = max(1, s1["icon_updates"] - s0["icon_updates"])
+        made = s1["overlay_icons_made"] - s0["overlay_icons_made"]
+        per_update = t["alloc"] / updated
+        print(f"  {case}: {len(recs)} states, {t['updated']} entity updates, {t['alloc'] / 1e6:.1f} MB allocated in apply "
+              f"({per_update:.0f} B an update), {updates} icon updates, {made} overlay icons made "
+              f"({made / updated:.1f} an entity update)")
+        if made / updated > 2:
+            fails.append(f"{case}: {made / updated:.1f} overlay icons made a look change, want at most 2")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails

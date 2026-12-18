@@ -9947,6 +9947,8 @@ CASES["podhigh"] = lambda case, golden: pod_cases.run_podhigh(case, golden, odh,
 import boomcost_cases  # noqa: E402
 CASES["bigicons"] = lambda case, golden: boomcost_cases.run_bigicons(case, golden, odh, Probe, ProbeError,
                                                                      server_log)
+CASES["lookchurn"] = lambda case, golden: boomcost_cases.run_lookchurn(case, golden, odh, Probe, ProbeError,
+                                                                       server_log)
 CASES["dragclick"] = lambda case, golden: drag_cases.run_dragclick(case, golden, odh, Probe, ProbeError, server_log)
 CASES["sendbuf"] = lambda case, golden: net_cases.run_sendbuf(case, golden, odh, Probe, ProbeError, server_log)
 CASES["pvschurn"] = lambda case, golden: pvs_cases.run_pvschurn(case, golden, odh, Probe, ProbeError, server_log)
