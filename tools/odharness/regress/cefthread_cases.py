@@ -184,6 +184,15 @@ def run_cefthread(case, golden, odh, Probe, ProbeError, server_log, scene_state)
         if nums != list(range(1, 21)):
             fails.append(f"{case}: page topics came as {nums}, want 1..20 in order")
 
+        # 3b. Relative topic links: the before-browse handler, not the page shim, takes these
+        start = log_size(server_log)
+        p.send("js", "pagebrowser", "relnavs(10)")
+        got = wait_log(server_log, start, "NAVREL 10", 10) or ""
+        nums = [int(x) for x in re.findall(r"NAVREL (\d+)", got)]
+        print(f"  {case}: relative page topics at the server: {nums}")
+        if nums != list(range(1, 11)):
+            fails.append(f"{case}: relative page topics came as {nums}, want 1..10 in order")
+
         # 4. winset and winget from the page
         p.send("js", "pagebrowser", "ww()")
         wg = None
