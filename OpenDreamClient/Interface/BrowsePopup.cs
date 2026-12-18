@@ -457,11 +457,11 @@ internal sealed class BrowsePopup {
             return;
         }
 
+        // Shown already: a new page or is-visible=true keeps the keys where they are (BYOND: only an opened window
+        // is activated; TGMC's sleeper sends its page again on each update)
         _showPending = false;
         _window.Visible = visible;
         UpdateBrowserGeometry();
-        if (visible)
-            FocusBrowser();
     }
 
     private void ShowNow() {
