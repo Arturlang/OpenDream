@@ -1,0 +1,26 @@
+window "mainwindow"
+	elem "mainwindow"
+		type = MAIN
+		pos = 0,0
+		size = 640x480
+		is-default = true
+	elem "map"
+		type = MAP
+		pos = 0,0
+		size = 640x400
+		anchor1 = 0,0
+		anchor2 = 100,80
+		is-default = true
+	elem "saybrowser"
+		type = BROWSER
+		pos = 0,400
+		size = 320x56
+		anchor1 = 0,80
+		anchor2 = 50,100
+	elem "input"
+		type = INPUT
+		pos = 320,456
+		size = 320x24
+		anchor1 = 50,100
+		anchor2 = 100,100
+		is-default = true
