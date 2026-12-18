@@ -1,0 +1,47 @@
+// PERF-47: atoms that make no sprites must keep their (empty) sprite lists. /tg/ has a lighting object on each turf;
+// with engine lighting on their icon file is hidden (od_light_hide), so each made no sprite, was never kept and was
+// made again each frame: ~1200 misses a frame for a ghost with a 34x30 view. Here: a "light" obj (lights.dmi, hidden
+// when engine lighting is on) on each of the 40x30 turfs, and a few visible crates. The eye stands at 20,15.
+/world
+	view = "34x30"
+	maxx = 40
+	maxy = 30
+	maxz = 1
+	fps = 20
+	turf = /turf/floor
+	mob = /mob/eye
+
+/turf/floor
+	icon = 'tiles.dmi'
+	icon_state = "floor"
+
+/mob/eye
+	icon = null
+
+/mob/eye/Login()
+	..()
+	loc = locate(20, 15, 1)
+	client.fps = 60
+
+/obj/light
+	icon = 'lights.dmi'
+	icon_state = "crate"
+	layer = 5
+
+/obj/crate
+	icon = 'tiles.dmi'
+	icon_state = "crate"
+
+/world/New()
+	..()
+	// The engine light on (full ambient: the picture stays bright); its light objects hidden for who turned it on
+	od_light_plane(10, 1)
+	od_light_hide('lights.dmi')
+	for(var/turf/T in world)
+		new /obj/light(T)
+	for(var/x in list(5, 15, 25, 35))
+		new /obj/crate(locate(x, 10, 1))
+	// Each frame is drawn (not held): a crate whose alpha moves by one level
+	var/obj/crate/C = new(locate(20, 20, 1))
+	animate(C, alpha = 254, time = 5, loop = -1)
+	animate(alpha = 255, time = 5)
