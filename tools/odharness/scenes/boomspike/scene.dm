@@ -4,6 +4,7 @@
 //   burstfar N: the same, 60 to 90 tiles away (not heard)
 //   fly N: N gliding objects, each a step a tick for 3 s (thrown debris); "FLY done" at the end
 //   probe X Y: a gliding object at X,Y that walks east 1 tile a tick; "FLY probe" at the start
+//   music: a 20 s sound on channel 1024 (as /tg/'s lobby music); few K: K short sounds (a quiet scene)
 /world
 	view = "15x15"
 	maxx = 31
@@ -68,6 +69,20 @@
 	sleep(40)
 	for(var/obj/debris/D in made)
 		D.loc = null
+
+/mob/viewer/verb/music()
+	set hidden = TRUE
+	src << sound('long8k.wav', channel = 1024, volume = 50)
+	world.log << "MUSIC"
+
+/mob/viewer/verb/few(k as num)
+	set hidden = TRUE
+	for(var/i in 1 to k)
+		var/sound/S = sound('tone44k.wav', channel = 0, volume = 50)
+		S.x = rand(-3, 3)
+		S.z = rand(-3, 3)
+		src << S
+	world.log << "FEW [k]"
 
 /mob/viewer/verb/stopall()
 	set hidden = TRUE

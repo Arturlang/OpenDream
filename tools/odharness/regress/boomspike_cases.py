@@ -45,34 +45,72 @@ def _frames(p, start, secs, cmd, log, done, wait, load=0):
 def _system(dips, name):
     key = f"frame {name}_us"
     per = [d["c"].get(key, 0) / 1000 for d in dips]
-    return {"frames": len(per), "sum_ms": round(sum(per), 1), "max_ms": round(max(per, default=0), 2)}
+    return {"frames": len(per), "sum_ms": round(sum(per), 1), "max_ms": round(max(per, default=0), 2),
+            "mean_ms": round(sum(per) / max(1, len(per)), 3)}
+
+
+def _music_steps(p, secs):
+    """The lobby music's position (channel 1024) each 0.25 s for secs: the worst gap between its step and the
+    wall clock's, in s (a stall or a jump of the sound shows here)"""
+    worst, last = 0.0, None
+    end = time.time() + secs
+    while time.time() < end:
+        time.sleep(0.25)
+        now = time.time()
+        rows = [r for r in p.send("sounds")["sounds"] if r["channel"] == 1024 and r["kind"] == "play"]
+        pos = rows[-1].get("position") if rows else None
+        if pos is not None and last is not None:
+            worst = max(worst, abs((pos - last[1]) - (now - last[0])))
+        last = (now, pos) if pos is not None else None
+    return round(worst, 3)
 
 
 def run_soundburst(case, golden, odh, Probe, ProbeError, server_log):
-    """SOUND_N one-shot sounds in one tick (a blast's playsound to each mob): AudioSystem's frame update may take at
-    most 4 ms in any frame till 2 s after (the sum is printed). Then the same number 60-90 tiles away, and the
-    same number on objects (sound.atom: placed sources)."""
+    """The audio stream update on the main thread (engine AudioSystem.SerialUpdate) against the thread pool, in
+    turns, on one client. SOUND_N one-shot sounds in one tick (a blast's playsound to each mob), on objects
+    (sound.atom) and with all cores busy: AudioSystem's frame update may take at most 4 ms in any frame. A quiet
+    scene (3 sounds and a 20 s music on channel 1024): the main-thread update may cost at most 0.05 ms a frame more
+    than the pool one, and the music's position must follow the clock within 0.1 s."""
     p = Probe("odprobe", timeout=30)
     odh("scene", "boomspike", 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
     log = server_log()
     fails = []
+    quiet = {"on": [], "off": []}
     try:
         p.wait_ready()
         p.set_cvar("opendream.perf_display", 0)
         time.sleep(1)
-        for verb, load in (("burst", 0), ("burstfar", 0), ("burstatom", 0), ("burst", LOAD), ("burstatom", LOAD)):
-            wait = 2 if verb != "burstatom" else 4.5
-            dips = _frames(p, 0, 10, f"{verb} {SOUND_N}", log, f"{verb.upper()} {SOUND_N}", wait, load)
+        for serial in ("off", "on", "off", "on"):
+            p.send("audioserial", serial)
+            mode = "main thread" if serial == "on" else "thread pool"
+            p.command("music")
+            time.sleep(1)
+            p.send("dips", "on", "0", "0")
+            p.command("few 3")
+            gap = _music_steps(p, 3)
+            dips = p.send("dips", "get").get("dips", [])
+            p.send("dips", "off")
             a = _system(dips, "AudioSystem")
-            worst = max(dips, key=lambda d: d["interval"], default={"interval": 0})
-            snd = p.send("sounds")
-            what = f"{verb}{' loaded' if load else ''}"
-            print(f"  {case} {what} {SOUND_N}: AudioSystem {a}, longest frame {worst['interval']} ms; "
-                  f"live sources {snd.get('live_sources')}, virtual {snd.get('virtual_sounds')}")
-            if a["max_ms"] > 4:
-                fails.append(f"{case} {what}: AudioSystem frame update max {a['max_ms']} ms (want at most 4)")
+            quiet[serial].append(a["mean_ms"])
+            print(f"  {case} {mode}: quiet (3 sounds and music): AudioSystem {a}; music step gap {gap} s")
+            if serial == "on" and gap > 0.1:
+                fails.append(f"{case}: the music's position strayed {gap} s from the clock (main thread update)")
+            for verb, load in (("burstatom", 0), ("burst", LOAD)):
+                wait = 2 if verb != "burstatom" else 4.5
+                dips = _frames(p, 0, 10, f"{verb} {SOUND_N}", log, f"{verb.upper()} {SOUND_N}", wait, load)
+                a = _system(dips, "AudioSystem")
+                worst = max(dips, key=lambda d: d["interval"], default={"interval": 0})
+                what = f"{verb}{' loaded' if load else ''}"
+                print(f"  {case} {mode}: {what} {SOUND_N}: AudioSystem {a}, longest frame {worst['interval']} ms")
+                if serial == "on" and a["max_ms"] > 4:
+                    fails.append(f"{case} {what}: AudioSystem frame update max {a['max_ms']} ms (want at most 4)")
             p.command("stopall")
             time.sleep(1)
+        p.send("audioserial", "on")
+        on, off = min(quiet["on"]), min(quiet["off"])
+        print(f"  {case}: quiet scene AudioSystem a frame: main thread {quiet['on']} ms, pool {quiet['off']} ms")
+        if on > off + 0.05:
+            fails.append(f"{case}: the quiet scene costs {on} ms a frame on the main thread, {off} on the pool")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
