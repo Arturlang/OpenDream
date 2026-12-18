@@ -137,6 +137,10 @@ public sealed class IconResource : DreamResource {
     }
 
     private static void Touch(IconResource icon) {
+        // The frames of one icon read its pixels one after another: no lock while it is already the newest
+        if (Lru.First == icon._lruNode)
+            return;
+
         lock (LruLock) {
             var node = icon._lruNode;
             if (node == null || node == Lru.First)
