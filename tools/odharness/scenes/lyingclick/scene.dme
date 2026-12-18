@@ -1,0 +1,3 @@
+// CLICK-31: clicks on lying (turned) mobs
+#include "skin.dmf"
+#include "scene.dm"
