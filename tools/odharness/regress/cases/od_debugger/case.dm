@@ -48,6 +48,12 @@ var/global/logged_in = 0
 	var/w = v + 1 // BP:spawned
 	regress_log("spawned", w)
 
+/proc/dbg_sleepstep()
+	var/a = 1 // BP:before_sleep
+	sleep(2) // BP:sleep_line
+	a = 2 // BP:after_sleep
+	regress_log("sleepstep", a)
+
 /mob/Login()
 	..()
 	logged_in++
@@ -80,6 +86,8 @@ var/global/logged_in = 0
 			sleep(3)
 		if("cond")
 			regress_log("cond", dbg_inner(5) + dbg_inner(7))
+		if("sleepstep")
+			dbg_sleepstep()
 	regress_log("cmd done", c)
 
 /proc/regress_run()

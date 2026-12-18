@@ -232,6 +232,21 @@ class Run:
         dap.request("continue", {"threadId": body["threadId"]})
         self.wait_log("outer\t111", count=4)
 
+        # Step over a sleep: the step stops on the next line when the proc wakes, ticks later
+        self.set_bps("before_sleep")
+        self.cmd("sleepstep")
+        body = self.stopped("breakpoint")
+        self.set_bps()
+        lines = []
+        for _ in range(2):
+            dap.request("next", {"threadId": body["threadId"]})
+            body = self.stopped("step")
+            frames = self.top(body)
+            lines.append(f"{self.where(frames[0])} a={self.evaluate('a', frames[0])}")
+        self.say("step over sleep", " -> ".join(lines))
+        dap.request("continue", {"threadId": body["threadId"]})
+        self.check("sleepstep result", self.wait_log("sleepstep\t2"))
+
         # Runtime errors: off (no stop), on (stop with the message and the stack), off again
         self.cmd("runtime")
         self.check("runtime off: no stop", self.wait_log("runtime\tafter") and dap.no_event("stopped", 0.2))

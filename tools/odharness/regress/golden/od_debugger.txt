@@ -23,6 +23,8 @@ condition result	ok
 log points	x is 10,x is 14
 hit count stop	a	7
 function breakpoint	dbg_inner:inner_first
+step over sleep	dbg_sleepstep:sleep_line a=1 -> dbg_sleepstep:after_sleep a=1
+sleepstep result	ok
 runtime off: no stop	ok
 runtime stop	dbg_runtime:runtime_line	L	null	info has message	True	info has stack	True
 runtime on: proc ended	ok
