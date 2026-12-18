@@ -1299,6 +1299,82 @@ def run_statusbubble(case, golden):
     return fails
 
 
+def run_titlescreen(case, golden):
+    """Bubberstation's HTML title screen (scenes/titlescreen, the game's sequence): a skin browser over the map shows
+    the loading page (its in-load byond:// title_is_ready, output() lines), then a second browse() gives the lobby
+    page with its buttons, OBSERVE hides it, and a late browse() to the hidden control must not show it again.
+    The game sends its title picture by browse(ICON, "file=loading_screen.gif;display=0"): OD threw "Invalid browse()
+    body ... got /icon" for an /icon, which ended the proc before its lobby browse() (no buttons, the screen never
+    left). The page's pictures (the /icon one and a plain file sent the same way) must load."""
+    p = Probe("odprobe")
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    events.unlink(missing_ok=True)
+    log = server_log()
+    start = log.stat().st_size if log.exists() else 0
+    odh("scene", case, 640, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+
+    def ev():
+        return events.read_text("utf-8", "replace").split() if events.exists() else []
+
+    def page(script):
+        p.send("jsreplies")
+        p.send("js", "title_browser", "(new Image()).src='byond://odlog?text='+encodeURIComponent('probe:pg '+(" +
+               script + "))")
+        end = time.time() + 3
+        while time.time() < end:
+            for x in p.send("jsreplies")["replies"]:
+                if "pg " in str(x):
+                    return str(x).split("pg ", 1)[1]
+            time.sleep(0.05)
+        return None
+
+    def shown():
+        b = [x for x in p.send("browsers")["browsers"] if x["name"] == "title_browser"]
+        return (b[0]["visible"] if b else None), p.winget("title_browser", "is-visible")
+
+    pictures = "['bg','plain'].map(function(i){var e=document.getElementById(i);return e&&e.complete?e.naturalWidth:-1;}).join(',')"
+    try:
+        p.wait_ready()
+        time.sleep(1.5)
+        loading = page("document.getElementById('terminal') ? document.getElementById('terminal').innerText : 'none'")
+        print(f"  {case}: loading page: {str(loading)[:60]!r}, events {ev()}, shown {shown()}")
+        if "ready" not in ev():
+            fails.append(f"{case}: title_is_ready (a byond:// navigation while the page loads) never came")
+        if not loading or "Initialized step" not in loading:
+            fails.append(f"{case}: the loading page got no output() lines: {str(loading)[:80]!r}")
+        p.command("initdone")
+        time.sleep(3)
+        lobby = page("document.querySelectorAll('a.menu_button').length")
+        pics = page(pictures)
+        print(f"  {case}: lobby page: buttons {lobby}, pictures (natural widths) {pics}, shown {shown()}")
+        if lobby != "2":
+            fails.append(f"{case}: the lobby page (second browse) has {lobby} buttons, want 2")
+        if not pics or any(w in ("0", "-1") for w in pics.split(",")):
+            fails.append(f"{case}: the page's pictures sent by browse(file=...;display=0) did not load: widths {pics}")
+        page("Array.from(document.querySelectorAll('a')).find(function(a){return /observe=1/.test("
+             "a.getAttribute('href'))}).click(), 'clicked'")
+        time.sleep(2)
+        if "observe" not in ev():
+            fails.append(f"{case}: the OBSERVE link gave no topic")
+        if shown() != (False, "false"):
+            fails.append(f"{case}: after observe the title browser is still shown: {shown()}")
+        p.command("latebrowse")
+        time.sleep(2.5)
+        print(f"  {case}: after observe and a late browse(): shown {shown()}")
+        if shown() != (False, "false"):
+            fails.append(f"{case}: a browse() to the hidden title browser showed it again: {shown()}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    with open(log, "rb") as f:
+        f.seek(start)
+        text = f.read().decode("utf-8", "replace")
+    bad = [l for l in text.splitlines() if "Invalid browse() body" in l]
+    if bad:
+        fails.append(f"{case}: the server log has {len(bad)} 'Invalid browse() body' lines: {bad[0][:160]}")
+    return fails
+
+
 def run_relnav(case, golden):
     """Relative "?query" links in browse() pages are topics in BYOND at any moment (scenes/relnav). OD took one as a
     topic only when its path matched the browser's live main-frame URL: else the navigation went on, the page
@@ -9636,7 +9712,7 @@ CASES = {"ghostedge": run_ghostedge, "tgwalk": run_tgwalk, "fpscap": run_fpscap,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "spancrowd": run_spancrowd, "zholes": run_zholes, "zcover": run_zcover, "planehold": run_planehold, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
-         "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus, "browsefocus": run_browsefocus, "sayfullscreen": run_sayfullscreen, "fsfit": run_fsfit, "relnav": run_relnav, "promptfullscreen": run_promptfullscreen,
+         "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus, "browsefocus": run_browsefocus, "sayfullscreen": run_sayfullscreen, "fsfit": run_fsfit, "relnav": run_relnav, "titlescreen": run_titlescreen, "promptfullscreen": run_promptfullscreen,
          "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
          "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "podmenu": run_podmenu, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax, "tgnightvis": run_tgnightvis, "visinherit": run_visinherit, "visshared": run_visshared, "thermals": run_thermals, "overrideimg": run_overrideimg, "eyesight": run_eyesight, "invisimage": run_invisimage,
          "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "bubberchat": run_bubberchat, "maptexticon": run_maptexticon, "fontcache": run_fontcache, "heightfx": run_heightfx, "ktshadow": run_ktshadow, "mugshot": run_mugshot,
