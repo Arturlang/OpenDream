@@ -83,6 +83,7 @@ internal static partial class TestProbeHook {
     private static readonly HashSet<string> _sightNow = new(), _sightLast = new();
     private static long _sightFrames;
     private static List<EntityUid>? _trackUids;
+    private static int _missWhyFrames;
     private static readonly List<object?> _trackRows = new();
     private static readonly List<object?> _trackTimes = new();
     private static readonly System.Diagnostics.Stopwatch _trackClock = new();
@@ -1062,6 +1063,29 @@ internal static partial class TestProbeHook {
                         Write(resources, root, id, new() {
                             ["passes"] = passes, ["copy_why"] = why, ["frames_rendered"] = DreamViewOverlay.FramesRendered,
                             ["frames_held"] = DreamViewOverlay.FramesHeld
+                        });
+                        break;
+                    }
+                    case "missreasons": {
+                        // missreasons on|off|get [N]: kept sprite list misses by "kind reason | icon_state", top N, and
+                        // the map frames drawn since "on" (PERF-47)
+                        if (parts.Length > 3 && parts[2] == "empty") {
+                            DreamViewOverlay.KeepEmptyLists = parts[3] == "on";
+                        } else if (parts.Length > 2 && parts[2] != "get") {
+                            DreamViewOverlay.MissWhyOn = parts[2] == "on";
+                            DreamViewOverlay.MissWhy.Clear();
+                            _missWhyFrames = DreamViewOverlay.FramesRendered;
+                        }
+
+                        var top = parts.Length > 3 && parts[2] == "get" ? int.Parse(parts[3], CultureInfo.InvariantCulture) : 40;
+                        var whyList = new List<KeyValuePair<string, long>>(DreamViewOverlay.MissWhy);
+                        whyList.Sort((a, b) => b.Value.CompareTo(a.Value));
+                        var whyOut = new List<object?>();
+                        for (var i = 0; i < whyList.Count && i < top; i++)
+                            whyOut.Add(new List<object?> { whyList[i].Key, whyList[i].Value });
+                        Write(resources, root, id, new() {
+                            ["on"] = DreamViewOverlay.MissWhyOn, ["frames"] = DreamViewOverlay.FramesRendered - _missWhyFrames,
+                            ["top"] = whyOut
                         });
                         break;
                     }

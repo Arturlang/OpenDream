@@ -267,6 +267,9 @@ internal sealed partial class DreamViewOverlay {
             foreach (var part in text.Split(','))
                 if (int.TryParse(part, out var id))
                     _engineLightHidden.Add(id);
+            // Kept lists hold what was hidden or drawn with the old set
+            _keptSprites.Clear();
+            _keptTurfs.Clear();
         }
 
         var hiding = EngineLightChosen && _engineLightHidden.Count > 0 &&

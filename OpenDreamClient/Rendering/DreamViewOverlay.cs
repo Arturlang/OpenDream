@@ -2523,6 +2523,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             // PERF-16 part 5: the turf's sprites of the last frame while its icon tree is the same
             var firstSortIndex = _sortIndex;
             var turfCacheable = false;
+            if (MissWhyOn && flick != null)
+                NoteMiss("turf", "not kept: flick", turfIcon.Appearance);
             if (flick != null || !TryKeptTurf(turfIcon, turfKey, turfCoords, turfPosition, seeVis, out turfCacheable)) {
                 var visTurfsAt = VisTurfsDrawn;
                 ProcessIconComponents(turfIcon, turfPosition, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis, turfCoords: turfCoords, flick: flick);
@@ -2606,6 +2608,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 // PERF-16: the sprites of the last frame, moved, while the icon tree is the same
                 var firstSortIndex = _sortIndex;
                 var cacheable = false;
+                if (MissWhyOn && (imagesOnly || flick != null))
+                    NoteMiss("entity", imagesOnly ? "not kept: images only" : "not kept: flick", sprite.Icon.Appearance);
                 if (imagesOnly || flick != null || !TryKeptSprites(entity, sprite, drawPos, sortPos, seeVis, out cacheable)) {
                     if (cacheable)
                         StartRecording();
