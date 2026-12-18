@@ -469,6 +469,8 @@ internal static partial class TestProbeHook {
                             target = atPopup.Browser.UIElement;
                         else if (parts[2] == "completion")
                             target = Controls.ControlInput.OpenList?.TestListControl;
+                        else if (parts[2].StartsWith("menubar:", StringComparison.Ordinal)) // the main window bar's Nth menu
+                            target = MenuBarButton(interfaceManager.DefaultWindow?.TestMenuBar, int.Parse(parts[2].Substring(8), CultureInfo.InvariantCulture));
                         else if (interfaceManager.FindElementWithId(parts[2]) is Controls.InterfaceControl atElement)
                             target = atElement.UIElement;
 
@@ -638,17 +640,22 @@ internal static partial class TestProbeHook {
                             }
                         }
 
-                        Write(resources, root, id, new() { ["shown"] = bar != null, ["menus"] = menus });
+                        Write(resources, root, id, new() { ["shown"] = bar != null, ["menus"] = menus, ["open"] = bar?.IsMenuOpen ?? false });
                         break;
                     }
                     case "odpopup": {
                         // odpopup [open|close]: the OpenDream dropdown (Ctrl+Shift+F11) is open, its entries as
                         // menubar gives them; insystemmenu: the title bar menu holds the entries
+                        // (odpopup nosys|sys: act as on an OS with no title bar menu, or not)
                         var odMenu = ((DreamInterfaceManager)interfaceManager).OpenDreamMenu;
                         if (parts.Length > 2 && parts[2] == "open")
                             odMenu.OpenPopup();
                         else if (parts.Length > 2 && parts[2] == "close")
                             odMenu.ClosePopup();
+                        else if (parts.Length > 2 && parts[2] is "nosys" or "sys") {
+                            OpenDreamMenu.TestNoSystemMenu = parts[2] == "nosys";
+                            odMenu.MarkDirty();
+                        }
                         var (popupOpen, popupEntries) = odMenu.TestPopup();
                         var listed = new List<object?>();
                         void AddPopupEntries(IEnumerable<Robust.Client.UserInterface.Controls.MenuBar.MenuEntry> entries, string indent) {
@@ -1959,6 +1966,25 @@ internal static partial class TestProbeHook {
                 Write(resources, root, id, Error(e.Message));
             }
         }
+    }
+
+    /// <summary>The Nth top button of a menu bar, in order, or null</summary>
+    private static Robust.Client.UserInterface.Control? MenuBarButton(Robust.Client.UserInterface.Controls.MenuBar? bar, int index) {
+        if (bar == null)
+            return null;
+
+        var found = new List<Robust.Client.UserInterface.Control>();
+        void Walk(Robust.Client.UserInterface.Control c) {
+            foreach (var child in c.Children) {
+                if (child is Robust.Client.UserInterface.Controls.MenuBar.MenuTopButton)
+                    found.Add(child);
+                else
+                    Walk(child);
+            }
+        }
+
+        Walk(bar);
+        return index < found.Count ? found[index] : null;
     }
 
     private static void DumpFrame(IResourceManager resources, ResPath root) {
