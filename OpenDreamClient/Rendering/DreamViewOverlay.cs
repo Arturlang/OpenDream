@@ -2558,57 +2558,45 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // Visible entities
         using (var _ = _prof.Group("process entities")) {
             ProbeHeldEye = 0;
-            foreach (EntityUid entity in EntitiesInView) {
-                // TODO use a sprite tree.
-                if (!_spriteQuery.TryGetComponent(entity, out var sprite))
-                    continue;
+            // Which entities are drawn and where: on workers with opendream.parallel_collect (PERF-47)
+            LookAtEntities(gridUid, grid, eyeTile, seeVis, sight, lookupBox, tiles, mapControlId == null);
+            for (var preIndex = 0; preIndex < _preCount; preIndex++) {
+                if (_pre[preIndex].Kind == PreKind.Serial) {
+                    LookAtEntity(preIndex, false);
+                    PreOnMain++;
+                } else {
+                    PreOnWorkers++;
+                }
 
-                // A light object the engine light hides draws nothing, its overlays and images too
-                // (ProcessIconComponents): about 1250 a frame on /tg/ with a wide view (PERF-47)
-                if (_engineLightHiding && SkipHiddenLights && sprite.Icon.Appearance is { } hiddenLook &&
-                    EngineLightHides(hiddenLook) && entity != _currentEye && entity != _drawnEye) {
+                ref var pre = ref _pre[preIndex];
+                var entity = pre.Uid;
+                if (pre.Kind == PreKind.Skip && pre.Sprite == null)
+                    continue;
+                if (pre.Kind == PreKind.Hidden) {
                     HiddenLightsSkipped++;
                     continue;
                 }
 
                 EntitiesWorked++;
-                var transform = _xformQuery.GetComponent(entity);
-                var imagesOnly = false;
-                if (!_spriteSystem.IsVisible(sprite, transform, seeVis, lookupBox)) {
-                    // Over see_invisible: its client images are still drawn (TG-29)
-                    if (!_spriteSystem.IsVisible(sprite, transform, null, lookupBox) || !_imagesSystem.TryGetClientImages(entity, null, out var _))
-                        continue;
-                    imagesOnly = true;
-                }
+                if (pre.Kind == PreKind.Skip)
+                    continue;
 
-                if (_otherGrids.Count > 0 && transform.GridUid != gridUid) {
+                var sprite = pre.Sprite!;
+                var transform = pre.Transform!;
+                var imagesOnly = pre.ImagesOnly;
+                if (pre.Kind == PreKind.OtherGrid) {
                     if (!imagesOnly)
                         CollectOtherGridEntity(entity, sprite, transform, tiles, eyeTile, seeVis, sight);
                     continue;
                 }
 
-                var worldPos = _transformSystem.GetWorldPosition(transform);
-                // Sorting uses the visual (glide-interpolated) position: side-map rows
-                // are derived from where the sprite is drawn, so a gliding mob stays in
-                // its departure row (and above that row's floor objects) until it has
-                // visually arrived. The logical position would snap it to the
-                // destination row the moment the move commits.
-                var sortPos = worldPos;
-
-                // On a hidden tile a mob needs SEE_MOBS, any other movable SEE_OBJS (TG-7: thermals drew objs too)
-                if ((sight & SeeFlagFor(entity)) == 0 && _tileInfo != null) {
-                    var tilePos = ViewTile(gridUid, grid, worldPos) - eyeTile.GridIndices + _tileInfoEyeIndex;
-                    if (tilePos.X < 0 || tilePos.Y < 0 || tilePos.X >= _tileInfo.GetLength(0) || tilePos.Y >= _tileInfo.GetLength(1))
-                        continue;
-
-                    var tile = tiles[tilePos.X, tilePos.Y];
-                    if (tile?.IsVisible is not true)
-                        continue;
-                }
-
-                var flick = _appearanceSystem.GetMovableFlick(entity);
+                // Sorting uses the visual (glide-interpolated) position: side-map rows are derived from where the
+                // sprite is drawn, so a gliding mob stays in its departure row (and above that row's floor objects)
+                // until it has visually arrived.
+                var worldPos = pre.WorldPos;
+                var flick = pre.Flick;
                 var viewPos = ToView(worldPos);
-                sortPos = viewPos;
+                var sortPos = viewPos;
 
                 tValue = 0;
                 var firstSprite = _spriteContainer.Count;
@@ -2622,7 +2610,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 var cacheable = false;
                 if (MissWhyOn && (imagesOnly || flick != null))
                     NoteMiss("entity", imagesOnly ? "not kept: images only" : "not kept: flick", sprite.Icon.Appearance);
-                if (imagesOnly || flick != null || !TryKeptSprites(entity, sprite, drawPos, sortPos, seeVis, out cacheable)) {
+                var keptHit = !imagesOnly && flick == null && (pre.KeptSame
+                    ? TryKeptSame(entity, sprite, drawPos, sortPos, seeVis, out cacheable)
+                    : TryKeptSprites(entity, sprite, drawPos, sortPos, seeVis, out cacheable));
+                if (!keptHit) {
                     if (cacheable)
                         StartRecording();
                     ProcessIconComponents(sprite.Icon, drawPos - new Vector2(0.5f), entity, false, ref tValue, _spriteContainer, seeVis, flick: flick, boundOffset: sprite.BoundOffset, sortPosition: sortPos - new Vector2(0.5f), footprintRows: BoundRows(sprite.BoundSize), imagesOnly: imagesOnly);
@@ -2661,9 +2652,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
         SplitMark(4);
 
         using (_prof.Group("sort sprites")) {
+            var sortStart = System.Diagnostics.Stopwatch.GetTimestamp();
             SortSprites(mapControlId == null);
+            var placeStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            SortTicks += placeStart - sortStart;
             if (_interfaceManager.MapFormat == MapFormat.Side)
                 PlaceSpanningSprites(_spriteContainer);
+            PlaceTicks += System.Diagnostics.Stopwatch.GetTimestamp() - placeStart;
         _perfSprites = _spriteContainer.Count;
         }
 
@@ -2672,6 +2667,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     /// <summary>Since start: sprites of more than one row looked at, and orders changed (test probe)</summary>
     public static long PlaceSpans, PlaceReorders, PlaceRows, PlacePairs, PlaceWindows, PlaceBigs, PlaceQueries, PlaceCalls, PlaceSprites;
+    /// <summary>Stopwatch ticks since start: the sort, the place pass, keep-together group lists and keys (PERF-47)</summary>
+    public static long SortTicks, PlaceTicks, KtPrepTicks;
 
     private static bool InPlaceRun(RendererMetaData a, RendererMetaData b) =>
         a.Plane == b.Plane && a.GridRank == b.GridRank && !b.IsScreen && !b.IsPlaneMaster &&
@@ -4120,6 +4117,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     private Texture ProcessKeepTogether(DrawingHandleWorld handle, RendererMetaData iconMetaData, Vector2i size, Vector2 ktOffset) {
+        var ktStart = System.Diagnostics.Stopwatch.GetTimestamp();
         var ktItems = RendererMetaData.RentGroup();
         ktItems.Add(iconMetaData);
         ktItems.AddRange(iconMetaData.KeepTogetherGroup!);
@@ -4133,8 +4131,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (cache is { Same: true, Target: { } kept } && kept.Size == size && cache.Offset == ktOffset &&
             cache.Epoch == _redrawEpoch) {
             RendererMetaData.ReturnGroup(ktItems);
+            KtPrepTicks += System.Diagnostics.Stopwatch.GetTimestamp() - ktStart;
             return kept.Texture;
         }
+
+        KtPrepTicks += System.Diagnostics.Stopwatch.GetTimestamp() - ktStart;
 
         //store the parent's transform, color, blend, and alpha - then clear them for drawing to the render target
         Matrix3x2 ktParentTransform = iconMetaData.TransformToApply;

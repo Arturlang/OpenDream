@@ -170,6 +170,28 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     /// <summary>The id of the newest look the server gave (an animated or ended animation's look has none)</summary>
     public uint? ServerAppearanceId => _wantedAppearance;
 
+    /// <summary>
+    /// Appearance and the boxes (AnyBoxMeets, GetWorldAABB) of this icon and its under/overlays read with no writes (no animation
+    /// running or ending, not a vis_contents copy): a worker may read them while the main thread waits (PERF-47)
+    /// </summary>
+    internal bool TreeReadIsPure() {
+        if (_visSource != null ||
+            (_appearanceAnimations != null && (_appearanceAnimations.Count > 0 || _additiveVars != AnimatedVars.None)))
+            return false;
+
+        foreach (var underlay in Underlays) {
+            if (!underlay.TreeReadIsPure())
+                return false;
+        }
+
+        foreach (var overlay in Overlays) {
+            if (!overlay.TreeReadIsPure())
+                return false;
+        }
+
+        return true;
+    }
+
     private ImmutableAppearance? VisSourceLook() {
         if (_visSource!.Animating)
             _textureDirty = true;

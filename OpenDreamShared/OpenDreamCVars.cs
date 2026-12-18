@@ -87,6 +87,17 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> KeptSort =
         CVarDef.Create("opendream.kept_sort", true, CVar.CLIENTONLY);
 
+    /// <summary>
+    /// Client: the map's entities are looked at on worker threads before the sprite pass (PERF-47): visibility, place,
+    /// sight, and whether the kept sprite list fits. The main thread waits, then makes the list in the same order.
+    /// </summary>
+    public static readonly CVarDef<bool> ParallelCollect =
+        CVarDef.Create("opendream.parallel_collect", false, CVar.CLIENTONLY);
+
+    /// <summary>Client, tests: each worker's look is worked out again on the main thread and compared (slow)</summary>
+    public static readonly CVarDef<bool> ParallelCollectVerify =
+        CVarDef.Create("opendream.parallel_collect_verify", false, CVar.CLIENTONLY);
+
     /// <summary>Client, tests: each kept sort is compared with a full sort of the same list; a difference is logged (slow)</summary>
     public static readonly CVarDef<bool> KeptSortVerify =
         CVarDef.Create("opendream.kept_sort_verify", false, CVar.CLIENTONLY);

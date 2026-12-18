@@ -843,7 +843,14 @@ internal static partial class TestProbeHook {
                             ["kept_sort_frames"] = DreamViewOverlay.KeptSortFrames, ["kept_sort_full"] = DreamViewOverlay.KeptSortFull,
                             ["kept_sort_placed"] = DreamViewOverlay.KeptSortPlaced, ["kept_sort_loose"] = DreamViewOverlay.KeptSortLoose,
                             ["kept_sort_moved"] = DreamViewOverlay.KeptSortMoved,
-                            ["kt_draws"] = DreamViewOverlay.KeepTogetherDraws, ["kt_groups"] = DreamViewOverlay.KeepTogetherGroups, ["kt_members"] = DreamViewOverlay.KeepTogetherMembers, ["anim_reads"] = DreamIcon.AnimationReads, ["anim_reads_multi"] = DreamIcon.AnimationReadsMulti, ["maptext_draws"] = DreamViewOverlay.MaptextDraws,
+                            ["kt_draws"] = DreamViewOverlay.KeepTogetherDraws, ["kt_groups"] = DreamViewOverlay.KeepTogetherGroups, ["kt_members"] = DreamViewOverlay.KeepTogetherMembers, ["anim_reads"] = DreamIcon.AnimationReads, ["anim_reads_multi"] = DreamIcon.AnimationReadsMulti,
+                            ["sort_ms"] = DreamViewOverlay.SortTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency,
+                            ["place_ms"] = DreamViewOverlay.PlaceTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency,
+                            ["kt_prep_ms"] = DreamViewOverlay.KtPrepTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency,
+                            ["gc0"] = Robust.Shared.Timing.LoopStats.GcCount(0), ["gc1"] = Robust.Shared.Timing.LoopStats.GcCount(1),
+                            ["gc2"] = Robust.Shared.Timing.LoopStats.GcCount(2),
+                            ["main_alloc_bytes"] = Robust.Shared.Timing.LoopStats.ThreadAllocatedBytes,
+                            ["maptext_draws"] = DreamViewOverlay.MaptextDraws,
                             ["vis_turfs"] = DreamViewOverlay.VisTurfsDrawn, ["vis_turf_lists_made"] = DreamViewOverlay.VisTurfListsMade,
                             ["planes_made"] = DreamViewOverlay.PlanesMade,
                             // PERF-11: engine light field builds (since start), sources and ms of the last build
@@ -1096,6 +1103,27 @@ internal static partial class TestProbeHook {
                         Write(resources, root, id, new() {
                             ["on"] = DreamIcon.MemoStates, ["lookups"] = DreamIcon.StateLookups,
                             ["reads"] = DreamIcon.AnimationReads, ["frames_rendered"] = DreamViewOverlay.FramesRendered
+                        });
+                        break;
+                    }
+                    case "parallelcollect": {
+                        // parallelcollect [reset]: entities looked at on workers / on the main thread, kept lists the
+                        // workers found to fit, frames with workers, verify compares and differences (PERF-47; cvars
+                        // opendream.parallel_collect, opendream.parallel_collect_verify)
+                        if (parts.Length > 2 && parts[2] == "reset") {
+                            DreamViewOverlay.PreOnWorkers = DreamViewOverlay.PreOnMain = DreamViewOverlay.PreKeptSame = 0;
+                            DreamViewOverlay.PreFrames = DreamViewOverlay.PreVerified = DreamViewOverlay.PreDiffer = 0;
+                            DreamViewOverlay.PreLastDiffer = null;
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["verified"] = DreamViewOverlay.PreVerified, ["differ"] = DreamViewOverlay.PreDiffer,
+                            ["last"] = DreamViewOverlay.PreLastDiffer,
+                            ["on"] = cfg.GetCVar(OpenDreamCVars.ParallelCollect),
+                            ["workers"] = DreamViewOverlay.PreOnWorkers, ["main"] = DreamViewOverlay.PreOnMain,
+                            ["kept_same"] = DreamViewOverlay.PreKeptSame, ["frames"] = DreamViewOverlay.PreFrames,
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered,
+                            ["sprite_cache_hits"] = DreamViewOverlay.SpriteCacheHits
                         });
                         break;
                     }
