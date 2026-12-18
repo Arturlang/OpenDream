@@ -91,6 +91,56 @@ def run_emptylists(case, golden, odh, Probe, ProbeError):
     return fails
 
 
+def run_statememo(case, golden, odh, Probe, ProbeError):
+    """scenes/emptylists, engine lighting off: 1200 turfs, 1200 light objs, 4 crates, still. Each icon keeps its parsed
+    icon state: lookups of a state by name a drawn frame under 20 (before: one for each frame read, ~4500;
+    STATEMEMO_OLD=1, probe "statememo off", fails). The picture equals the one with the memo off; the animating crate
+    keeps each frame drawn. Frame and movement states: cases animations, animrestart, movestate, stateguard."""
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "emptylists", 560, 520, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    old = os.environ.get("STATEMEMO_OLD") == "1"
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.perf_display", 0)
+        p.set_cvar("opendream.engine_lighting", "false")
+        p.send("statememo", "off" if old else "on")
+        p.framewatch(30)
+        a = p.send("statememo", "get")
+        p.framewatch(60)
+        b = p.send("statememo", "get")
+        drawn = max(1, b["frames_rendered"] - a["frames_rendered"])
+        per = (b["lookups"] - a["lookups"]) / drawn
+        reads = (b["reads"] - a["reads"]) / drawn
+        print(f"  {case}: {per:.1f} state lookups, {reads:.1f} frame reads a drawn frame ({drawn} drawn)")
+        if per >= 20:
+            fails.append(f"{case}: {per:.1f} state lookups by name a drawn frame (want under 20)")
+        on = _frame(p)
+        p.send("statememo", "off")
+        p.framewatch(5)
+        off = _frame(p)
+        p.send("statememo", "off" if old else "on")
+        if on is None or off is None:
+            fails.append(f"{case}: no frame")
+        else:
+            diff = int(np.abs(on - off).max())
+            print(f"  {case}: picture memo on / off: largest difference {diff}")
+            if diff > 2:
+                Image.fromarray(np.uint8(on)).save(OUT / f"{case}_on.png")
+                fails.append(f"{case}: the picture with the memo differs from the one without (largest {diff})")
+        # The animating crate keeps each frame drawn (none held)
+        if drawn < 50:
+            fails.append(f"{case}: {drawn} of 60 frames drawn: the animation stopped")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            p.send("statememo", "on")
+        except Exception:
+            pass
+    return fails
+
+
 def _worked(p, frames):
     a = p.send("hiddenlights", "get")
     p.framewatch(frames)

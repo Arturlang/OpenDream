@@ -9908,6 +9908,7 @@ CASES["rtstencil"] = run_rtstencil
 import cache_cases  # noqa: E402
 CASES["emptylists"] = lambda case, golden: cache_cases.run_emptylists(case, golden, odh, Probe, ProbeError)
 CASES["hiddenlights"] = lambda case, golden: cache_cases.run_hiddenlights(case, golden, odh, Probe, ProbeError)
+CASES["statememo"] = lambda case, golden: cache_cases.run_statememo(case, golden, odh, Probe, ProbeError)
 import marks_cases  # noqa: E402
 CASES["farmarks"] = lambda case, golden: marks_cases.run_farmarks(case, golden, odh, Probe, ProbeError, server_log)
 import lightpace_cases  # noqa: E402
