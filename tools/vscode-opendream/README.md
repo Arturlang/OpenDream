@@ -80,6 +80,10 @@ clients stay connected (checked with a 5 minute stop) and their windows work, bu
 After continue the server does not catch up: world.time moves one tick, sleeps resume as if no time passed.
 A breakpoint in DM code that runs off the game thread (a Byondapi call from another thread) does not stop.
 
+Cost: the server checks one flag before each DM instruction (about 2-4 % on a tight arithmetic DM loop in a
+Release build, also without a debugger); attaching the debugger with no breakpoints adds nothing measurable.
+A breakpoint costs only when hit (its opcode is patched into the proc).
+
 ## Tests
 
 - `tools/odharness/regress/cases/od_debugger` (regress, OD only): the adapter in the server, through DAP.
