@@ -53,11 +53,18 @@ public sealed partial class DreamMapManager {
             return;
 
         level.TileBounds = bounds;
+        // No tiles sent yet (a level made this tick): drop its queue and send only the turfs inside
+        var unsent = !LegacyShipLevelTiles && level.Grid.Comp.ChunkCount == 0;
+        if (unsent)
+            level.QueuedTileUpdates.Clear();
+
         var cells = level.Cells;
         for (var x = 1; x <= cells.GetLength(0); x++) {
             for (var y = 1; y <= cells.GetLength(1); y++) {
                 var pos = new Vector2i(x, y);
                 var inside = bounds is not { } b || InBounds(b, pos);
+                if (unsent && !inside)
+                    continue;
                 var turf = cells[x - 1, y - 1].Turf;
                 level.QueuedTileUpdates.Add((pos, inside && turf.Appearance is { } look ? new Tile((int)look.MustGetId()) : Tile.Empty));
             }
@@ -145,11 +152,19 @@ public sealed partial class DreamMapManager {
         if (_freeShipLevels.TryPop(out var z) && _levels.TryGetValue(z - 1, out var level) && level.HostZ == 0)
             return z;
 
-        // A new level has a tile for each turf. A ship's level shows only the ship's.
-        SetZLevels(Levels + 1);
-        SetLevelTileBounds(Levels, new Box2i(1, 1, 0, 0));
+        // A ship's level shows only the ship's tiles: made with empty tile bounds, it sends none of its turfs
+        if (LegacyShipLevelTiles) {
+            SetZLevels(Levels + 1);
+            SetLevelTileBounds(Levels, new Box2i(1, 1, 0, 0));
+        } else {
+            SetZLevels(Levels + 1, new Box2i(1, 1, 0, 0));
+        }
+
         return Levels;
     }
+
+    /// <summary>Env OPENDREAM_SHIP_LEVEL_TILES=1: a new ship level sets a tile for each turf and clears them (as before)</summary>
+    private static readonly bool LegacyShipLevelTiles = Environment.GetEnvironmentVariable("OPENDREAM_SHIP_LEVEL_TILES") == "1";
 
     private DreamObjectGrid? FindGrid(int shipZ) {
         foreach (var grid in _grids) {
