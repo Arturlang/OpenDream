@@ -677,6 +677,10 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.compress_messages", true, CVar.SERVERONLY);
 
     /// <summary>PERF-28: the server logs the size and time of other compressions of each join's appearance table</summary>
+    /// <summary>PERF-28: the join's appearance table goes in zstd, not deflate (/tg/: 2.3-2.5 MB, not 3.1-3.45 MB)</summary>
+    public static readonly CVarDef<bool> AppearanceTableZstd =
+        CVarDef.Create("opendream.appearance_table_zstd", true, CVar.SERVERONLY);
+
     public static readonly CVarDef<bool> AppearanceTableStats =
         CVarDef.Create("opendream.appearance_table_stats", false, CVar.SERVERONLY);
 }
