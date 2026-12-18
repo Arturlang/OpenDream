@@ -185,7 +185,7 @@ public sealed partial class ServerVerbSystem : VerbSystem {
         using var _ = Profiler.BeginZone("DM Execution", color: (uint)Color.LightPink.ToArgb());
 
         DreamThread.Run($"Execute {name} by {usr.Session!.Name}", async state => {
-            await state.Call(verb, src, usr.Mob, arguments);
+            (await state.Call(verb, src, usr.Mob, arguments)).Dispose();
             return DreamValue.Null;
         }).Dispose();
     }

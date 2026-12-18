@@ -260,7 +260,7 @@ public sealed partial class DreamConnection {
             try {
                 var statProc = Client.GetProc("Stat");
 
-                await state.Call(statProc, Client, Mob);
+                (await state.Call(statProc, Client, Mob)).Dispose();
                 if (Session.Status == SessionStatus.InGame) {
                     var msg = new MsgUpdateStatPanels(_statPanels);
                     Send(msg);

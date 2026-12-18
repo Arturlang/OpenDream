@@ -98,6 +98,9 @@ namespace OpenDreamRuntime.Procs {
 
             public override void ReturnedInto(DreamValue value) {
                 // We don't call `_callTcs.SetResult` here because we're about to be resumed and can do it there.
+                // The awaiting code owns the result and disposes it: the thread lets go of its own reference next,
+                // and a list made in the proc was deleted before the caller read it
+                value.IncRef();
                 _callResult = value;
             }
 
