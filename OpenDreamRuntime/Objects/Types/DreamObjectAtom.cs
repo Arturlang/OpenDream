@@ -3,16 +3,31 @@
 [Virtual]
 public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObject(objectDefinition) {
     private DreamOverlaysList Overlays => _overlays ??= new(ObjectTree.List.ObjectDefinition, this, AppearanceSystem, false);
-    private DreamOverlaysList Underlays => _underlays ??= new(ObjectTree.List.ObjectDefinition, this, AppearanceSystem, true);
+    private DreamOverlaysList Underlays => Rare.Underlays ??= new(ObjectTree.List.ObjectDefinition, this, AppearanceSystem, true);
     private DreamVisContentsList VisContents => _visContents ??= new(ObjectTree.List.ObjectDefinition, PvsOverrideSystem, this);
-    private DreamFilterList Filters => _filters ??= new(ObjectTree.List.ObjectDefinition, this);
-    private DreamVisLocsList VisLocs => _visLocs ??= new(ObjectTree.List.ObjectDefinition, this);
+    private DreamFilterList Filters => Rare.Filters ??= new(ObjectTree.List.ObjectDefinition, this);
+    private DreamVisLocsList VisLocs => Rare.VisLocs ??= new(ObjectTree.List.ObjectDefinition, this);
 
     private DreamOverlaysList? _overlays;
-    private DreamOverlaysList? _underlays;
     private DreamVisContentsList? _visContents;
-    private DreamFilterList? _filters;
-    private DreamVisLocsList? _visLocs;
+
+    /// <summary>
+    /// Fields that few atoms use, made on first use: on a /tg/ map 1.07M atoms, so 48 bytes less each is 50 MB.
+    /// Overlays and vis_contents stay on the atom: tg gives them to many atoms.
+    /// </summary>
+    private sealed class AtomRare {
+        public DreamOverlaysList? Underlays;
+        public DreamFilterList? Filters;
+        public DreamVisLocsList? VisLocs;
+        public List<DreamVisContentsList>? VisHolders;
+        public int VisGlobalHolders;
+        public EntityUid EngineLight;
+        public (byte Kind, float Speed, float Depth, float Phase) EngineLightAnim;
+    }
+
+    private AtomRare? _rareAtom;
+
+    private AtomRare Rare => _rareAtom ??= new();
 
     /// <summary>The vis_contents list, if one was made</summary>
     public DreamVisContentsList? VisContentsIfMade => _visContents;
@@ -20,16 +35,40 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
     /// <summary>
     /// The vis_contents lists that hold this atom (vis_locs). A turf's hold its place, so a move tells them.
     /// </summary>
-    public List<DreamVisContentsList>? VisHolders;
+    public List<DreamVisContentsList>? VisHolders {
+        get => _rareAtom?.VisHolders;
+        set {
+            if (value != null || _rareAtom != null)
+                Rare.VisHolders = value;
+        }
+    }
 
     /// <summary>Holders that are not movables (turfs, images): for them the atom is sent to every client</summary>
-    public int VisGlobalHolders;
+    public int VisGlobalHolders {
+        get => _rareAtom?.VisGlobalHolders ?? 0;
+        set {
+            if (value != 0 || _rareAtom != null)
+                Rare.VisGlobalHolders = value;
+        }
+    }
 
     /// <summary>PERF-11: the entity of this atom's engine light (od_set_light), or invalid</summary>
-    public EntityUid EngineLight;
+    public EntityUid EngineLight {
+        get => _rareAtom?.EngineLight ?? EntityUid.Invalid;
+        set {
+            if (value.IsValid() || _rareAtom != null)
+                Rare.EngineLight = value;
+        }
+    }
 
     /// <summary>od_light_anim: kind, speed, depth, phase of this atom's engine light (kept while the light is off)</summary>
-    public (byte Kind, float Speed, float Depth, float Phase) EngineLightAnim;
+    public (byte Kind, float Speed, float Depth, float Phase) EngineLightAnim {
+        get => _rareAtom?.EngineLightAnim ?? default;
+        set {
+            if (!value.Equals(default((byte, float, float, float))) || _rareAtom != null)
+                Rare.EngineLightAnim = value;
+        }
+    }
 
     protected string GetRTEntityDesc() {
         if (AtomManager.TryGetAppearance(this, out var appearance) && appearance.Desc != null)
@@ -40,11 +79,11 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
 
     protected override void HandleDeletion() {
         _overlays?.DecRef();
-        _underlays?.DecRef();
+        _rareAtom?.Underlays?.DecRef();
         _visContents?.ClearVisContentsRefs(); // Also when the list is still referenced: its items leave
         _visContents?.DecRef();
-        _filters?.DecRef();
-        _visLocs?.DecRef();
+        _rareAtom?.Filters?.DecRef();
+        _rareAtom?.VisLocs?.DecRef();
         if (EngineLight.IsValid())
             EntityManager.System<Rendering.ServerEngineLightSystem>().Forget(this);
 
