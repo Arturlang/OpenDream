@@ -78,15 +78,35 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         _defaultTurf = new MapObjectJson(defaultTurfValue.Id);
     }
 
+    private readonly Dictionary<Vector2i, Tile> _lastTile = new();
+
     public void UpdateTiles() {
         foreach (Level level in _levels) {
             if (level.QueuedTileUpdates.Count == 0)
                 continue;
 
             var t = GridProbe.Start();
-            GridProbe.Count("tiles.set_count", level.QueuedTileUpdates.Count);
-            _mapSystem.SetTiles(level.Grid, level.QueuedTileUpdates);
-            level.QueuedTileUpdates.Clear();
+            var queued = level.QueuedTileUpdates;
+            // A grid with no tiles yet: an empty tile is no change (and an empty grid is deleted)
+            var noTiles = level.Grid.Comp.ChunkCount == 0;
+            if ((queued.Count > 4096 || noTiles) && !LegacyShipLevelTiles) {
+                // A place set more than once in a tick: the last counts (a new ship level sets and clears each turf)
+                _lastTile.Clear();
+                foreach (var (pos, tile) in queued)
+                    _lastTile[pos] = tile;
+                queued.Clear();
+                foreach (var (pos, tile) in _lastTile) {
+                    if (!noTiles || !tile.IsEmpty)
+                        queued.Add((pos, tile));
+                }
+
+                if (queued.Count == 0)
+                    continue;
+            }
+
+            GridProbe.Count("tiles.set_count", queued.Count);
+            _mapSystem.SetTiles(level.Grid, queued);
+            queued.Clear();
             GridProbe.Add("tiles.set", t);
         }
     }
@@ -166,7 +186,13 @@ public sealed partial class DreamMapManager : IDreamMapManager {
             // No longer needed
             _jsonMaps = null;
         }
+
+        _atomsInitialized = true;
     }
+
+    /// <summary>After the map load a new level's tiles wait for the tick's UpdateTiles(): a ship takes the level in the
+    /// same tick (use_level) and its tile bounds clear them before any is sent</summary>
+    private bool _atomsInitialized;
 
     private void SetTurf(Vector2i pos, int z, DreamObjectDefinition type, DreamProcArguments creationArguments) {
         if (IsInvalidCoordinate(pos, z))
@@ -355,7 +381,11 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         ViewCache.OpacityChanged(); // New turfs ran DM code, which can look at views
     }
 
-    public void SetZLevels(int levels) {
+    public void SetZLevels(int levels) => SetZLevels(levels, null);
+
+    /// <summary>New levels get these tile bounds before their turfs are made: a ship's level then queues no tile for
+    /// each of its map-size turfs (PERF-44: 130,000 tiles set and cleared at a ship's first undock on /tg/)</summary>
+    private void SetZLevels(int levels, Box2i? tileBounds) {
         ViewCache.OpacityChanged(); // Tiles that exist change
         levels = Math.Max(levels, 0);
         if (levels != Levels)
@@ -371,6 +401,7 @@ public sealed partial class DreamMapManager : IDreamMapManager {
                 var grid = _mapSystem.CreateGridEntity(mapId);
                 _levelSystem.SetLevel(grid, z, 0);
                 Level level = new Level(z, grid, mapId, defaultTurfDef, DefaultArea, Size);
+                level.TileBounds = tileBounds;
                 _levels.Add(level);
 
                 for (int x = 1; x <= Size.X; x++) {
@@ -382,7 +413,8 @@ public sealed partial class DreamMapManager : IDreamMapManager {
                 }
             }
 
-            UpdateTiles();
+            if (!_atomsInitialized || LegacyShipLevelTiles)
+                UpdateTiles();
         } else if (levels < Levels) {
             // TODO: the maps and grids of the removed levels stay (they always did: this loop ran from the new count)
             _levels.RemoveRange(levels, Levels - levels);

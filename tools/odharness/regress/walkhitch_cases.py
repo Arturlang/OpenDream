@@ -153,3 +153,66 @@ def run_walkhitch(case, golden, odh, Probe, ProbeError):
     (OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
     (OUT / "results.json").write_text(json.dumps({f"{a}|{b}": v for (a, b), v in results.items()}), "utf-8")
     return fails
+
+
+DIAG_OUT = Path(__file__).resolve().parent.parent / "out" / "diagwalk"
+DIAG_FPS = (60, 120, 240)
+DIAG_FILM_MS = 5000
+DIAG_MAX_STILL = 0
+
+
+def diag_metrics(pts, straight):
+    """pts [(ms, x, y)]: (top frame speed on an axis / straight walk speed, where, still frames, where). A still frame:
+    an axis that moved the same way the frame before and after did not move in this one."""
+    gaps = sorted(b[0] - a[0] for a, b in zip(pts, pts[1:]) if b[0] > a[0])
+    frame = gaps[len(gaps) // 2] / 1000 if gaps else 0
+    top, where, still, still_at = 0.0, None, 0, []
+    for i in range(1, len(pts) - 2):
+        p, a, b, c = pts[i - 1], pts[i], pts[i + 1], pts[i + 2]
+        if any(abs(q[k] - r[k]) > 1.5 for q, r in ((p, a), (a, b), (b, c)) for k in (1, 2)):
+            continue  # put back at the start
+        dt = max((b[0] - a[0]) / 1000, frame / 2)
+        for k in (1, 2):
+            s = abs(b[k] - a[k]) / dt / straight if dt > 0 else 0
+            if s > top:
+                top, where = s, (round(b[1], 2), round(b[2], 2))
+            # Moves under 0.1 px (an axis closing a tiny lag in proportion) round to still rows: not counted
+            if abs(b[k] - a[k]) < 1e-4 and min(abs(a[k] - p[k]), abs(c[k] - b[k])) > 0.002 and (a[k] - p[k]) * (c[k] - b[k]) > 0:
+                still += 1
+                still_at.append((round(b[1], 2), round(b[2], 2)))
+    return top, where, still, still_at
+
+
+def run_diagwalk(case, golden, odh, Probe, ProbeError):
+    """MOVE-27, the user: "sometimes when moving diagonally (switching to diagonal, just moving straight is fine) has a
+    bit of a stutter". Scene diagwalk: the eye walks as /tg/'s client/Move (3 ticks a straight step, 4 a diagonal one,
+    glide_size 32 / delay), switching between straight and diagonal keys. Films (track eye) at fps 60, 120, 240: the
+    own mob's drawn place and the camera per frame. Fails on a still frame on an axis that moves the same way before
+    and after (the stutter), or a frame over MAX_SPIKE x the straight walk."""
+    DIAG_OUT.mkdir(parents=True, exist_ok=True)
+    fails, lines = [], []
+    p = Probe("odprobe", timeout=DIAG_FILM_MS / 1000 + 10)
+    odh("scene", "diagwalk", 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar, "--cvar", "display.vsync=false")
+    try:
+        p.wait_ready()
+        for fps in DIAG_FPS:
+            p.command(f"setfps {fps}")
+            label = f"{fps} fps"
+            reply = p.send("track", "-", DIAG_FILM_MS, "eye")
+            rows = frame_rows(reply, 15)
+            (DIAG_OUT / f"rows_{fps}.json").write_text(json.dumps(rows), "utf-8")
+            for name, ix, iy in (("mob", 5, 6), ("camera", 3, 4)):
+                pts = [(r[0], r[ix], r[iy]) for r in rows]
+                top, where, still, still_at = diag_metrics(pts, 20 / 3)
+                lines.append(f"{label}: {name}: top frame on an axis {top:.2f} x the straight walk at {where}, "
+                             f"still frames {still} at {still_at[:6]}")
+                if top > MAX_SPIKE:
+                    fails.append(f"{case}: {label}: {name}: a frame at {top:.2f} x the straight walk")
+                if still > DIAG_MAX_STILL:
+                    fails.append(f"{case}: {label}: {name}: {still} still frames on an axis at a switch")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    for line in lines:
+        print(f"  {case}: {line}")
+    (DIAG_OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
+    return fails

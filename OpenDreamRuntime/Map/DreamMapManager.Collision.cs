@@ -61,9 +61,15 @@ public sealed partial class DreamMapManager {
             return false;
 
         // Objs only (mobs are moved, not walls). anchored is not built in (SS13 code has it): with no such var a dense
-        // obj counts.
+        // obj counts. od_hull_pass 2: any movable stops it; 1: none.
         foreach (var movable in cell.Movables) {
-            if (movable is DreamObjectMob)
+            var rule = HullRule(movable);
+            if (rule == HullBlock) {
+                what = movable;
+                return true;
+            }
+
+            if (rule == HullPass || movable is DreamObjectMob)
                 continue;
             using (var density = movable.GetVariable("density")) {
                 if (!density.IsTruthy())

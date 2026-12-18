@@ -306,8 +306,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             button1, button2, button3,
             onClose);
 
-        alert.Owner = _clyde.MainWindow;
-        alert.Show();
+        ShowPrompt(alert);
     }
 
     private void RxPrompt(MsgPrompt pPrompt) {
@@ -509,11 +508,84 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             return;
 
         MainFullscreen = fullscreen;
-        if (!string.IsNullOrEmpty(_cfg.GetCVar(OpenDreamCVars.TestProbeDir)))
+        if (!string.IsNullOrEmpty(_cfg.GetCVar(OpenDreamCVars.TestProbeDir))) {
+            TestFullscreenResize(fullscreen);
             return;
+        }
 
+        HoldWingetsForMainResize(null);
         // Borderless on the window's screen (SDL); the old size and place come back after
         _cfg.SetCVar(Robust.Shared.CVars.DisplayWindowMode, (int)(fullscreen ? WindowMode.Fullscreen : WindowMode.Windowed));
+    }
+
+    // UI-45: a winset that resizes the main window (is-fullscreen, size) takes effect some frames later, on the window
+    // thread (a fullscreen switch more so). The games read the sizes at once after it (tg fit_viewport): wingets wait
+    // until the window has its new size and the UI is laid out at it, or MainResizeWaitMs.
+    private const double MainResizeWaitMs = 1500;
+    private (Vector2i From, Vector2i? To, TimeSpan Until)? _mainResizeHold;
+    private bool _resizeHeldLastFrame;
+
+    /// <summary>Hold winget answers until the main window's size changes (or becomes `to`)</summary>
+    public void HoldWingetsForMainResize(Vector2i? to) {
+        var size = _clyde.MainWindow.Size;
+        if (to == size)
+            return;
+        _mainResizeHold = (size, to, _timing.RealTime + TimeSpan.FromMilliseconds(MainResizeWaitMs));
+    }
+
+    /// <summary>Whether wingets wait for a main window resize; ends the wait when the size came or the time is up</summary>
+    private bool MainResizeHeld() {
+        if (_mainResizeHold is not var (from, to, until))
+            return false;
+
+        var size = _clyde.MainWindow.Size;
+        var came = size != from || size == to;
+        if (!came && _timing.RealTime < until)
+            return true;
+
+        if (!came)
+            _sawmill.Info($"Main window resize did not come in {MainResizeWaitMs} ms (still {size}): wingets answered");
+        _mainResizeHold = null;
+        return false;
+    }
+
+    private Vector2i? _testWindowedSize;
+    private Vector2i? _testResizeTo;
+    private int _testResizeFrames;
+
+    /// <summary>Test (opendream.test_fullscreen_size): the probe client's OS window takes a size for fullscreen,
+    /// opendream.test_fullscreen_delay frames later</summary>
+    private void TestFullscreenResize(bool fullscreen) {
+        var setting = _cfg.GetCVar(OpenDreamCVars.TestFullscreenSize);
+        if (string.IsNullOrEmpty(setting))
+            return;
+
+        var main = _clyde.MainWindow;
+        Vector2i to;
+        if (fullscreen) {
+            _testWindowedSize ??= main.Size;
+            to = (Vector2i)new DMFPropertySize(setting).Vector;
+        } else if (_testWindowedSize is { } old) {
+            to = old;
+            _testWindowedSize = null;
+        } else {
+            return;
+        }
+
+        HoldWingetsForMainResize(null);
+        _testResizeTo = to;
+        _testResizeFrames = _cfg.GetCVar(OpenDreamCVars.TestFullscreenDelay);
+        TestResizeStep();
+    }
+
+    private void TestResizeStep() {
+        if (_testResizeTo is not { } to)
+            return;
+        if (_testResizeFrames-- > 0)
+            return;
+
+        _testResizeTo = null;
+        _clyde.MainWindow.Size = to;
     }
 
     /// <summary>The menu with this id; made (shown in no window) if the skin has none</summary>
@@ -753,7 +825,38 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
     private void ShowPrompt(PromptWindow prompt) {
         prompt.Owner = _clyde.MainWindow;
+        if (MainFullscreen) {
+            ShowPromptInClient(prompt);
+            return;
+        }
+
         prompt.Show();
+    }
+
+    /// <summary>
+    /// UI-45: while the main window is fullscreen, an input() / alert() prompt is drawn inside it with a title bar of
+    /// its own, centred, over the map and popups: no second OS window (as the say box, UI-38). Not moved if
+    /// fullscreen changes while it is open.
+    /// </summary>
+    private void ShowPromptInClient(PromptWindow prompt) {
+        var title = new Label {
+            Text = prompt.Title, FontColorOverride = Robust.Shared.Maths.Color.White, Margin = new Thickness(8, 3, 8, 3)
+        };
+        var bar = new PanelContainer {
+            PanelOverride = new StyleBoxFlat(Robust.Shared.Maths.Color.FromHex("#202020")), Children = { title }
+        };
+        var box = new BoxContainer { Orientation = BoxContainer.LayoutOrientation.Vertical, Children = { bar } };
+        var host = new PanelContainer {
+            PanelOverride = new StyleBoxFlat(PromptWindow.DialogFace), MouseFilter = Control.MouseFilterMode.Stop,
+            Children = { box }
+        };
+        prompt.EmbedParent = box;
+        prompt.Closed += () => host.Orphan();
+        _uiManager.WindowRoot.AddChild(host);
+        prompt.Show();
+        host.Measure(new System.Numerics.Vector2(float.PositiveInfinity, float.PositiveInfinity));
+        var place = (_uiManager.WindowRoot.Size - host.DesiredSize) / 2;
+        LayoutContainer.SetPosition(host, System.Numerics.Vector2.Max(place, System.Numerics.Vector2.Zero));
     }
 
     /// <inheritdoc/>
@@ -899,12 +1002,19 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             _client.ConnectToServer(reconnectHost, reconnectPort);
         }
 
-        if (_wingetsDue.Count > 0) {
+        TestResizeStep();
+        var held = MainResizeHeld();
+        if (held || _resizeHeldLastFrame) {
+            // Held, or the size just came: they wait a frame more, for the UI laid out at the new size
+            _wingetsQueued.InsertRange(0, _wingetsDue);
+            _wingetsDue.Clear();
+        } else if (_wingetsDue.Count > 0) {
             foreach (var winget in _wingetsDue)
                 winget();
             _wingetsDue.Clear();
         }
 
+        _resizeHeldLastFrame = held;
         (_wingetsDue, _wingetsQueued) = (_wingetsQueued, _wingetsDue);
 
         var currentEye = _eyeManager.CurrentEye;
@@ -916,6 +1026,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                     controlMap.Viewport.Eye = currentEye;
             }
 
+            window.SyncHost();
             window.UpdatePageGeometry();
         }
 

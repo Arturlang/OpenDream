@@ -30,3 +30,21 @@
 /mob/verb/zclose()
 	src << browse(null, "window=zslow")
 	src << browse(null, "window=zfast")
+
+// WEB-35: TGUI keeps its windows: hidden by winset when a UI closes, shown again by winset for the next UI (a
+// tgui_alert from the VV window). A window made visible comes to the front, as BYOND (Windows shows it activated).
+/mob/verb/zpoolmake()
+	src << browse("<html><body style='background:#204020;color:#fff'>Pooled window (TGUI).</body></html>", "window=zpool;size=240x140;titlebar=0")
+
+/mob/verb/zpoolhide()
+	winset(src, "zpool", "is-visible=false")
+
+/mob/verb/zpoolshow()
+	winset(src, "zpool", "is-visible=true")
+
+/mob/verb/zvv()
+	src << browse("<html><head><title>VV</title></head><body>View variables window.</body></html>", "window=zvv;size=300x200")
+
+/mob/verb/zpoolclose()
+	src << browse(null, "window=zpool")
+	src << browse(null, "window=zvv")

@@ -53,11 +53,18 @@ public sealed partial class DreamMapManager {
             return;
 
         level.TileBounds = bounds;
+        // No tiles sent yet (a level made this tick): drop its queue and send only the turfs inside
+        var unsent = !LegacyShipLevelTiles && level.Grid.Comp.ChunkCount == 0;
+        if (unsent)
+            level.QueuedTileUpdates.Clear();
+
         var w = level.Window;
         for (var x = w.Left; x <= w.Right; x++) {
             for (var y = w.Bottom; y <= w.Top; y++) {
                 var pos = new Vector2i(x, y);
                 var inside = bounds is not { } b || InBounds(b, pos);
+                if (unsent && !inside)
+                    continue;
                 if (level.CellOrNull(x, y) is not { } cell)
                     continue;
                 var turf = cell.Turf;
@@ -210,6 +217,9 @@ public sealed partial class DreamMapManager {
 
         return NewShipLevel();
     }
+
+    /// <summary>Env OPENDREAM_SHIP_LEVEL_TILES=1: a new level sets a tile for each turf and clears them (as before)</summary>
+    private static readonly bool LegacyShipLevelTiles = Environment.GetEnvironmentVariable("OPENDREAM_SHIP_LEVEL_TILES") == "1";
 
     /// <summary>Env OPENDREAM_SHIP_LEVEL_FULL=1: a ship gets a map-size level, as before ship levels were sized (to compare)</summary>
     private static readonly bool LegacyShipLevels = Environment.GetEnvironmentVariable("OPENDREAM_SHIP_LEVEL_FULL") == "1";

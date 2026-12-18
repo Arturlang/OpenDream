@@ -281,6 +281,16 @@ internal sealed class BrowsePopup {
         ShowNow();
     }
 
+    /// <summary>winset focus=true: a shown popup comes to the front and takes the keys, as BYOND activates it</summary>
+    private void Raise() {
+        if (_closed || !_window.IsOpen || !_window.Visible)
+            return;
+
+        _openOrder = ++_openCount;
+        _window.MoveToFront();
+        FocusBrowser();
+    }
+
     /// <summary>Focuses the page, for a popup that was already visible.</summary>
     public void Focus() => FocusBrowser();
 
@@ -343,9 +353,19 @@ internal sealed class BrowsePopup {
                 SetSize(PixelsToUnits((Vector2i)new DMFPropertySize(value).Vector, UIScale));
                 break;
             }
-            case "is-visible":
+            case "is-visible": {
                 _visibilitySet = true;
-                SetVisible(new DMFPropertyBool(value).Value);
+                var visible = new DMFPropertyBool(value).Value;
+                // A window shown again (TGUI's kept windows) comes over the others, as a new one
+                if (visible && !(_window.Visible && _window.IsOpen))
+                    _openOrder = ++_openCount;
+                SetVisible(visible);
+                break;
+            }
+            case "focus":
+                if (new DMFPropertyBool(value).Value)
+                    Raise();
+                WindowElement.SetProperty(property, value, manualWinset: true);
                 break;
             case "can-resize":
                 _window.Resizable = new DMFPropertyBool(value).Value;
@@ -437,11 +457,11 @@ internal sealed class BrowsePopup {
             return;
         }
 
+        // Shown already: a new page or is-visible=true keeps the keys where they are (BYOND: only an opened window
+        // is activated; TGMC's sleeper sends its page again on each update)
         _showPending = false;
         _window.Visible = visible;
         UpdateBrowserGeometry();
-        if (visible)
-            FocusBrowser();
     }
 
     private void ShowNow() {

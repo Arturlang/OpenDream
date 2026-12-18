@@ -59,7 +59,11 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     private IRenderTexture PlaneTarget(DreamPlane plane, Vector2i size) {
         if (!_planeHoldOn || MapScale != 1) {
-            plane.DropHeldTarget();
+            // At another map scale (smooth rotations, for a short time) the held target is kept for scale 1
+            if (_planeHoldOn)
+                plane.SkipHeldTarget();
+            else
+                plane.DropHeldTarget();
             var rented = _renderTargetPool.Rent(size);
             _renderTargetPool.ReturnAtEndOfFrame(rented);
             return rented;

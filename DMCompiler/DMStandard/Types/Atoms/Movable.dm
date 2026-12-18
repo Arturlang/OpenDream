@@ -13,7 +13,13 @@
 	//Undocumented var. "[x],[y]" or "[x],[y] to [x2],[y2]" based on bound_* vars
 	var/bounds
 
-	var/tmp/particles/particles 
+	var/tmp/particles/particles
+
+	// OpenDream only (/datum/od_grid): what a moving hull does with this. 0: the normal rule (bumped ahead, or run over
+	// when anchored; a dense anchored obj stops the hull). 1: passes through it (not bumped, not run over, no
+	// near_hull()): ghosts, camera eyes, incorporeal things. 2: it stops the hull as a wall does, and is not moved.
+	// Things on the ship's own turfs still go with it.
+	var/od_hull_pass = 0
 
 	proc/Bump(atom/Obstacle)
 

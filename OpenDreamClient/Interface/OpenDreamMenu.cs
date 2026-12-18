@@ -17,7 +17,8 @@ namespace OpenDreamClient.Interface;
 /// index, parent=none), and a skin element with one of these ids is used in place of the client's copy.
 /// It goes in the main window's menu. A main window with no menu gets no bar (BYOND shows none there): the parts go
 /// in menu "opendream_menu", which a game can show with winset(mainwindow, "menu=opendream_menu"), and while no bar
-/// shows them they are in the title bar menu (Windows: the window icon, as BYOND's). Ctrl+Shift+F11 opens them as a
+/// shows them they are in the title bar menu (Windows: the window icon, as BYOND's); where the OS has none (Linux,
+/// macOS), in a bar of their own (UI-40). Ctrl+Shift+F11 opens them as a
 /// dropdown at the window's top left on every OS.
 /// The user's own picks are saved (cvars, the client config); a change by the game or a page is for this session.
 /// To add an entry: one Add... call in Register().
@@ -122,6 +123,9 @@ public sealed class OpenDreamMenu {
     /// <summary>Test probe: the title bar menu would hold the entries (also where the OS has no such menu)</summary>
     public bool InSystemMenu { get; private set; }
 
+    /// <summary>Test probe: act as on an OS with no title bar menu (Linux, macOS)</summary>
+    public static bool TestNoSystemMenu;
+
     /// <summary>The menus changed: the title bar menu is made again next frame</summary>
     internal void MarkDirty() {
         _dirty = true;
@@ -168,11 +172,36 @@ public sealed class OpenDreamMenu {
         shown.Append(_skinLoads).Append('|');
         foreach (var entry in entries)
             Describe(entry, shown);
-        if (shown.ToString() == _systemMenuShown)
-            return;
+        var changed = shown.ToString() != _systemMenuShown;
+        if (changed) {
+            _systemMenuShown = shown.ToString();
+            // False where the OS has no such menu (Linux, macOS)
+            _hasSystemMenu = _clyde.MainWindow.SetSystemMenuItems(entries);
+        }
 
-        _systemMenuShown = shown.ToString();
-        _clyde.MainWindow.SetSystemMenuItems(entries);
+        // No title bar menu: the window shows a bar with ours (UI-40)
+        if (top == null || inBar || !(TestNoSystemMenu || !_hasSystemMenu)) {
+            window?.SetMenuFallback(null);
+            return;
+        }
+
+        if (changed || _fallbackBar == null)
+            _fallbackBar = BarOf(top);
+        window?.SetMenuFallback(_fallbackBar);
+    }
+
+    private bool _hasSystemMenu;
+    private MenuBar? _fallbackBar;
+
+    /// <summary>A menu bar with one menu: the element's entries</summary>
+    private static MenuBar BarOf(InterfaceMenu.MenuElement top) {
+        var menu = new MenuBar.Menu { Title = top.MenuElementDescriptor.Name.AsRaw().Replace("&", string.Empty) };
+        foreach (var child in InterfaceMenu.Ordered(top.Children))
+            menu.Entries.Add(child.CreateMenuEntry());
+
+        var bar = new MenuBar();
+        bar.Menus.Add(menu);
+        return bar;
     }
 
     private static SystemMenuEntry ToSystemMenuEntry(InterfaceMenu.MenuElement element) {
@@ -256,6 +285,9 @@ public sealed class OpenDreamMenu {
     /// rule shown, disabled</summary>
     public const string SightRaysId = "opendream_sightrays";
 
+    /// <summary>Browser pages rasterized on the CPU (web.software_raster, saved; read at client start)</summary>
+    public const string SoftwarePagesId = "opendream_softwarepages";
+
     /// <summary>Zero-g pixel movement: this player's pick (saved, off by default) when the game offers it</summary>
     public const string ZeroGWalkId = "opendream_zerogwalk";
 
@@ -270,6 +302,12 @@ public sealed class OpenDreamMenu {
         AddSeparator("opendream_sep1");
         AddToggle("opendream_vsync", "VSync", Robust.Shared.CVars.DisplayVSync);
         AddToggle("opendream_smoothrotate", "Smooth rotations", OpenDreamCVars.SmoothRotate);
+        // UI-43: wrong letters from the GPU glyph cache on some drivers (an AMD card); the engine's web cvar, by name
+        AddToggle(SoftwarePagesId, "Draw pages without GPU (after restart)",
+            () => _cfg.GetCVar<bool>("web.software_raster"), on => {
+                _cfg.SetCVar("web.software_raster", on);
+                _cfg.SaveToFile();
+            });
         AddToggle(EngineLightId, "Engine lighting", OpenDreamCVars.EngineLightClient);
         _cfg.OnValueChanged(OpenDreamCVars.EngineLightForced, _ => SyncMarks());
         // The rule this player's picture is drawn by: a pick only when the server lets players pick

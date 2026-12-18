@@ -118,6 +118,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     private IRenderTexture? _mouseMapRenderTarget;
     private IRenderTexture? _baseRenderTarget;
+    /// <summary>The base image of the other map scale (smooth rotations), kept while the option is on</summary>
+    private IRenderTexture? _spareBaseRenderTarget;
     private readonly Dictionary<string, MapControlRenderState> _mapControlRenderStates = new();
     private readonly RenderTargetPool _renderTargetPool;
     private readonly Stack<RendererMetaData> _rendererMetaDataRental = new();
@@ -862,6 +864,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     /// <summary>Drawn render targets of KEEP_TOGETHER groups: the main icon's corner in the target is at -origin (px)</summary>
     private readonly Dictionary<string, Vector2> _drawnTargetOrigins = new();
+
+    /// <summary>Where a drawn render target's texture goes from its atom's place (px), as DrawIcon puts it</summary>
+    public bool TryDrawnTargetOrigin(RendererMetaData sprite, out Vector2 origin) {
+        origin = default;
+        return sprite.HasRenderSource && _drawnTargetOrigins.TryGetValue(sprite.RenderSource!, out origin);
+    }
 
     private void ClearRenderTargetNames() {
         RenderSourceLookup.Clear();
@@ -2043,13 +2051,26 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private void RefreshRenderTargets(DrawingHandleWorld handle, Vector2i size, Dictionary<int, DreamPlane> planes, ref IRenderTexture? baseRenderTarget, ref IRenderTexture? mouseMapRenderTarget) {
         // Smooth rotations: the images MapScale times larger; the mouse map stays in map pixels
         if (baseRenderTarget == null || baseRenderTarget.Size != size * MapScale) {
-            baseRenderTarget?.Dispose();
-            mouseMapRenderTarget?.Dispose();
-            baseRenderTarget = _clyde.CreateRenderTarget(size * MapScale, new(RenderTargetColorFormat.Rgba8), name: "Base Render Target");
-            mouseMapRenderTarget = _clyde.CreateRenderTarget(size, new(RenderTargetColorFormat.Rgba8), name: "MouseMap");
+            // A switch of the map scale and back keeps the images of the other scale (PERF-44)
+            var want = size * MapScale;
+            if (_spareBaseRenderTarget?.Size == want) {
+                (baseRenderTarget, _spareBaseRenderTarget) = (_spareBaseRenderTarget, baseRenderTarget);
+            } else {
+                _spareBaseRenderTarget?.Dispose();
+                _spareBaseRenderTarget = baseRenderTarget;
+                baseRenderTarget = _clyde.CreateRenderTarget(want, new(RenderTargetColorFormat.Rgba8), name: "Base Render Target");
+            }
+
+            if (mouseMapRenderTarget == null || mouseMapRenderTarget.Size != size) {
+                mouseMapRenderTarget?.Dispose();
+                mouseMapRenderTarget = _clyde.CreateRenderTarget(size, new(RenderTargetColorFormat.Rgba8), name: "MouseMap");
+            } else {
+                MouseMapLookup.Clear();
+            }
 
             foreach (var (planeId, plane) in planes) {
-                plane.SetMainRenderTarget(_clyde.CreateRenderTarget(PlaneSize(size) * MapScale, new(RenderTargetColorFormat.Rgba8), name: $"Plane {planeId}"));
+                plane.SwitchMainRenderTarget(PlaneSize(size) * MapScale,
+                    s => _clyde.CreateRenderTarget(s, new(RenderTargetColorFormat.Rgba8), name: $"Plane {planeId}"));
             }
         } else {
             // Clear the mouse map lookup dictionary

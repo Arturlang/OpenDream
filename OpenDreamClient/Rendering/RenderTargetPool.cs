@@ -14,6 +14,12 @@ public sealed class RenderTargetPool(IClyde clyde) {
     // (maptext, filters, keep-together groups) would hold its VRAM for the rest of the session. Time, not frames:
     // a held map is drawn once a second, hundreds of frames apart when the frame rate is high (TG-42).
     private static readonly TimeSpan IdleBeforeFree = TimeSpan.FromSeconds(10);
+    // Smooth rotations on: the map at scale only while a turned sprite is in view; its targets are kept between turns
+    // (each turn made them again: PERF-44)
+    private static readonly TimeSpan IdleBeforeFreeLong = TimeSpan.FromMinutes(2);
+
+    /// <summary>Keep idle targets for <see cref="IdleBeforeFreeLong"/></summary>
+    public bool KeepLonger;
     private readonly Dictionary<Vector2i, TimeSpan> _lastRented = new();
     private readonly Dictionary<Vector2i, TimeSpan> _lastRentedFiltered = new();
     private int _frame;
@@ -88,8 +94,9 @@ public sealed class RenderTargetPool(IClyde clyde) {
 
     private void FreeIdle(Dictionary<Vector2i, List<IRenderTexture>> store, Dictionary<Vector2i, TimeSpan> lastRented) {
         List<Vector2i>? idle = null;
+        var keep = KeepLonger ? IdleBeforeFreeLong : IdleBeforeFree;
         foreach (var (size, last) in lastRented) {
-            if (_now - last > IdleBeforeFree)
+            if (_now - last > keep)
                 (idle ??= new()).Add(size);
         }
 

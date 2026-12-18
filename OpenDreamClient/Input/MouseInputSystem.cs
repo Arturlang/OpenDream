@@ -45,7 +45,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         public readonly ScreenCoordinates InitialMousePos = initialMousePos;
         public readonly ClickParams ClickParams = clickParams;
         public bool IsDrag; // If the current click is considered a drag (if the mouse has moved after the click)
-        // Where the press was in the viewport; a move 3 px or more from it makes the press a drag
+        // Where the press was in the viewport; a move over 3 px from it onto another atom makes the press a drag
         public Vector2 PressRelative;
         // The last MouseDrag sent, so one is sent only when the atom or the place under the mouse changes
         public ClientObjectReference? LastDragOver;
@@ -296,7 +296,9 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     public void HandleDragMove(ScalingViewport viewport, Vector2 relativePos, ClientObjectReference? over, Vector2i iconPos, Vector2i? vis = null) {
         if (_selectedEntity is not { } selected)
             return;
-        if (!selected.IsDrag && (relativePos - selected.PressRelative).Length() > 3f) {
+        // BYOND: a drag starts over another atom. A move inside the pressed one (a HUD button, an item) is still a
+        // click; TGMC turns a drop on itself into ClickOn(), which does nothing for a HUD slot (UI-37).
+        if (!selected.IsDrag && (relativePos - selected.PressRelative).Length() > 3f && !Equals(over, selected.Atom)) {
             selected.IsDrag = true;
             UpdateMouseCursor(viewport, selected.Atom);
         }

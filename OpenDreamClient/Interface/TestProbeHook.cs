@@ -469,6 +469,8 @@ internal static partial class TestProbeHook {
                             target = atPopup.Browser.UIElement;
                         else if (parts[2] == "completion")
                             target = Controls.ControlInput.OpenList?.TestListControl;
+                        else if (parts[2].StartsWith("menubar:", StringComparison.Ordinal)) // the main window bar's Nth menu
+                            target = MenuBarButton(interfaceManager.DefaultWindow?.TestMenuBar, int.Parse(parts[2].Substring(8), CultureInfo.InvariantCulture));
                         else if (interfaceManager.FindElementWithId(parts[2]) is Controls.InterfaceControl atElement)
                             target = atElement.UIElement;
 
@@ -524,7 +526,17 @@ internal static partial class TestProbeHook {
                     }
                     case "oswindows": {
                         // Each OS window: title, OS size (px), shown, the size of its UI root and of the root's children
-                        Write(resources, root, id, new() { ["windows"] = ClientStateDump.OsWindows() });
+                        // in_client: skin windows drawn inside the main window (UI-38: main window fullscreen)
+                        var inClient = new List<object?>();
+                        foreach (var (name, skinWindow) in interfaceManager.Windows) {
+                            if (skinWindow.InClient)
+                                inClient.Add(name);
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["windows"] = ClientStateDump.OsWindows(), ["in_client"] = inClient,
+                            ["fullscreen"] = (interfaceManager as DreamInterfaceManager)?.MainFullscreen ?? false
+                        });
                         break;
                     }
                     case "state":
@@ -628,17 +640,22 @@ internal static partial class TestProbeHook {
                             }
                         }
 
-                        Write(resources, root, id, new() { ["shown"] = bar != null, ["menus"] = menus });
+                        Write(resources, root, id, new() { ["shown"] = bar != null, ["menus"] = menus, ["open"] = bar?.IsMenuOpen ?? false });
                         break;
                     }
                     case "odpopup": {
                         // odpopup [open|close]: the OpenDream dropdown (Ctrl+Shift+F11) is open, its entries as
                         // menubar gives them; insystemmenu: the title bar menu holds the entries
+                        // (odpopup nosys|sys: act as on an OS with no title bar menu, or not)
                         var odMenu = ((DreamInterfaceManager)interfaceManager).OpenDreamMenu;
                         if (parts.Length > 2 && parts[2] == "open")
                             odMenu.OpenPopup();
                         else if (parts.Length > 2 && parts[2] == "close")
                             odMenu.ClosePopup();
+                        else if (parts.Length > 2 && parts[2] is "nosys" or "sys") {
+                            OpenDreamMenu.TestNoSystemMenu = parts[2] == "nosys";
+                            odMenu.MarkDirty();
+                        }
                         var (popupOpen, popupEntries) = odMenu.TestPopup();
                         var listed = new List<object?>();
                         void AddPopupEntries(IEnumerable<Robust.Client.UserInterface.Controls.MenuBar.MenuEntry> entries, string indent) {
@@ -687,8 +704,14 @@ internal static partial class TestProbeHook {
 
                         foreach (var (windowId, window) in interfaceManager.Windows) {
                             AddRect(windowId, window.UIElement);
-                            foreach (var control in window.ChildControls)
+                            foreach (var control in window.ChildControls) {
                                 AddRect($"{windowId}.{control.Id}", control.UIElement);
+                                // A map: the box its picture is drawn in, in the control (zoom, letterbox)
+                                if (control is Controls.ControlMap { Viewport: { } viewport }) {
+                                    var box = viewport.GetDrawBox();
+                                    rects.Add($"{windowId}.{control.Id}.draw at={box.Left},{box.Top} size={box.Width}x{box.Height}");
+                                }
+                            }
                         }
 
                         Write(resources, root, id, new() { ["rects"] = rects });
@@ -1254,19 +1277,30 @@ internal static partial class TestProbeHook {
                                 s.Deleted, s.Bytes, s.TileChunks, s.TilesChanged, Math.Round(s.ApplyMs, 3),
                                 Math.Round(s.CreateMs, 3), Math.Round(s.DepartMs, 3), Math.Round(s.SortMs, 3),
                                 Math.Round(s.HandleMs, 3), Math.Round(s.InitMs, 3), Math.Round(s.BroadphaseMs, 3),
-                                Math.Round(s.DeleteMs, 3), Math.Round(s.GcMs, 3)
+                                Math.Round(s.DeleteMs, 3), Math.Round(s.GcMs, 3), Math.Round(s.JitMs, 3), s.Alloc,
+                                s.AllocCreate, s.AllocHandle, s.AllocInit, s.JitMethods
                             });
                         }
 
                         var kinds = new Dictionary<string, object?>();
                         var usTick = 1_000_000.0 / System.Diagnostics.Stopwatch.Frequency;
-                        foreach (var (k, v) in Robust.Shared.Timing.LoopStats.StateKinds)
-                            kinds[k] = new List<object?> { v.Count, Math.Round(v.Ticks * usTick), Math.Round(v.Worst * usTick, 1) };
+                        foreach (var (k, v) in Robust.Shared.Timing.LoopStats.StateKinds) {
+                            kinds[k] = new List<object?> {
+                                v.Count, Math.Round(v.Ticks * usTick), Math.Round(v.Worst * usTick, 1), v.Bytes
+                            };
+                        }
 
                         result["on"] = Robust.Shared.Timing.LoopStats.StateOn;
+                        result["jit_warm"] = new Dictionary<string, object?> {
+                            ["methods"] = Robust.Shared.Timing.LoopStats.JitWarmMethods,
+                            ["failed"] = Robust.Shared.Timing.LoopStats.JitWarmFailed,
+                            ["ms"] = Math.Round(Robust.Shared.Timing.LoopStats.JitWarmMs),
+                            ["done"] = Robust.Shared.Timing.LoopStats.JitWarmDone
+                        };
                         result["count"] = applied;
                         result["fields"] = "tick t entities created entered updated detached deleted bytes tile_chunks " +
-                                           "tiles_changed apply_ms create_ms depart_ms sort_ms handle_ms init_ms broadphase_ms delete_ms gc_ms";
+                                           "tiles_changed apply_ms create_ms depart_ms sort_ms handle_ms init_ms broadphase_ms delete_ms gc_ms " +
+                                           "jit_ms alloc alloc_create alloc_handle alloc_init jit_methods";
                         result["states"] = recs;
                         result["totals"] = new Dictionary<string, object?> {
                             ["states"] = Robust.Shared.Timing.LoopStats.StatesApplied,
@@ -1318,6 +1352,15 @@ internal static partial class TestProbeHook {
                         }
 
                         Write(resources, root, id, new() {
+                            ["dmi_decodes_main"] = OpenDreamClient.Resources.ResourceTypes.DMIResource.DecodesMain,
+                            ["dmi_decodes_worker"] = OpenDreamClient.Resources.ResourceTypes.DMIResource.DecodesWorker,
+                            ["res_loading"] = (IoCManager.Resolve<OpenDreamClient.Resources.IDreamResourceManager>()
+                                as OpenDreamClient.Resources.DreamResourceManager)?.LoadingCount,
+                            ["prefetch_used"] = OpenDreamClient.Resources.DreamResourceManager.PrefetchUsed,
+                            ["prefetch_wait_ms"] = Math.Round(OpenDreamClient.Resources.DreamResourceManager.PrefetchWaitTicks
+                                * 1000.0 / System.Diagnostics.Stopwatch.Frequency, 2),
+                            ["dmi_decoded_waiting"] = (IoCManager.Resolve<OpenDreamClient.Resources.IDreamResourceManager>()
+                                as OpenDreamClient.Resources.DreamResourceManager)?.DecodedWaiting,
                             ["verify"] = DreamViewOverlay.TileVerifyOn, ["key"] = DreamViewOverlay.TileKeyOn,
                             ["verified"] = DreamViewOverlay.TileVerified,
                             ["differ"] = DreamViewOverlay.TileDiffer, ["first"] = DreamViewOverlay.TileDifferFirst,
@@ -1345,6 +1388,31 @@ internal static partial class TestProbeHook {
                             ["on"] = DreamViewOverlay.KeepCountOn, ["entities"] = entities, ["sprites"] = sprites,
                             ["frames_rendered"] = DreamViewOverlay.FramesRendered, ["frames_held"] = DreamViewOverlay.FramesHeld
                         });
+                        break;
+                    }
+                    case "iconinfo": {
+                        // iconinfo ICON_STATE: each map entity with that icon_state (in its server look): animate()
+                        // steps running, the drawn look's transform, place, glide, and the visibility test (ANIM-29)
+                        var infoEntities = IoCManager.Resolve<IEntityManager>();
+                        var infoSprites = infoEntities.System<DMISpriteSystem>();
+                        var infoXforms = infoEntities.System<SharedTransformSystem>();
+                        var infos = new List<object?>();
+                        var infoQuery = infoEntities.AllEntityQueryEnumerator<DMISpriteComponent, TransformComponent>();
+                        while (infoQuery.MoveNext(out var infoUid, out var infoSprite, out var infoXform)) {
+                            var infoLook = infoSprite.Icon.Appearance;
+                            if (infoLook?.IconState != parts[2] && infoSprite.Icon.IconState != parts[2])
+                                continue;
+                            var infoPos = infoXforms.GetWorldPosition(infoXform);
+                            infos.Add(new Dictionary<string, object?> {
+                                ["uid"] = infoUid.Id, ["net"] = infoEntities.GetNetEntity(infoUid).Id,
+                                ["parent"] = infoXform.ParentUid.Id, ["look"] = infoLook != null, ["animating"] = infoSprite.Icon.Animating,
+                                ["transform"] = infoLook?.Transform, ["x"] = infoPos.X, ["y"] = infoPos.Y,
+                                ["visible"] = infoSprite.Icon.Appearance != null &&
+                                              infoSprites.IsVisible(infoSprite, infoXform, 100, null)
+                            });
+                        }
+
+                        Write(resources, root, id, new() { ["icons"] = infos });
                         break;
                     }
                     case "lightrule": {
@@ -1882,6 +1950,45 @@ internal static partial class TestProbeHook {
                             float.Parse(parts[2], CultureInfo.InvariantCulture), float.Parse(parts[3], CultureInfo.InvariantCulture),
                             command == "hover"));
                         break;
+                    case "statethrow": {
+                        // statethrow [NET N]: the next N sprite states of entity NET throw in the handler (-1: until
+                        // "statethrow 0 0"); gives the counts and the entities the client has
+                        // (statethrow full: ask the server for a full state, as the engine does on a missing entity)
+                        if (parts.Length > 2 && parts[2] == "full")
+                            IoCManager.Resolve<Robust.Client.GameStates.IClientGameStateManager>().RequestFullState();
+                        else if (parts.Length > 3) {
+                            Rendering.DMISpriteSystem.TestThrowEntity = int.Parse(parts[2], CultureInfo.InvariantCulture);
+                            Rendering.DMISpriteSystem.TestThrowsLeft = int.Parse(parts[3], CultureInfo.InvariantCulture);
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["thrown"] = Rendering.DMISpriteSystem.TestThrown,
+                            ["left"] = Rendering.DMISpriteSystem.TestThrowsLeft,
+                            ["sprites_removed"] = Rendering.DMISpriteSystem.SpritesRemoved,
+                            ["entities"] = IoCManager.Resolve<IEntityManager>().EntityCount,
+                            ["state_exceptions"] = Robust.Client.GameStates.ClientGameStateManager.StateExceptions,
+                            ["resends_asked"] = Robust.Client.GameStates.ClientGameStateManager.ResendsAsked,
+                            ["resends_held"] = Robust.Client.GameStates.ClientGameStateManager.ResendsHeld,
+                            ["full_requests"] = Robust.Client.GameStates.ClientGameStateManager.FullRequests,
+                            ["full_cut"] = Robust.Client.GameStates.ClientGameStateManager.FullStatesCut,
+                            ["full_deleted"] = Robust.Client.GameStates.ClientGameStateManager.FullStateDeleted
+                        });
+                        break;
+                    }
+                    case "pickgrid": {
+                        // left top right bottom step: the name under each point, rows top to bottom, in one command
+                        var g = new int[5];
+                        for (var i = 0; i < 5; i++)
+                            g[i] = int.Parse(parts[2 + i], CultureInfo.InvariantCulture);
+                        var names = new List<object?>();
+                        for (var py = g[1]; py < g[3]; py += g[4]) {
+                            for (var px = g[0]; px < g[2]; px += g[4])
+                                names.Add(Point(interfaceManager, systems, px, py, false).GetValueOrDefault("name"));
+                        }
+
+                        Write(resources, root, id, new() { ["names"] = names });
+                        break;
+                    }
                     default:
                         Write(resources, root, id, Error($"unknown command '{command}'"));
                         break;
@@ -1890,6 +1997,25 @@ internal static partial class TestProbeHook {
                 Write(resources, root, id, Error(e.Message));
             }
         }
+    }
+
+    /// <summary>The Nth top button of a menu bar, in order, or null</summary>
+    private static Robust.Client.UserInterface.Control? MenuBarButton(Robust.Client.UserInterface.Controls.MenuBar? bar, int index) {
+        if (bar == null)
+            return null;
+
+        var found = new List<Robust.Client.UserInterface.Control>();
+        void Walk(Robust.Client.UserInterface.Control c) {
+            foreach (var child in c.Children) {
+                if (child is Robust.Client.UserInterface.Controls.MenuBar.MenuTopButton)
+                    found.Add(child);
+                else
+                    Walk(child);
+            }
+        }
+
+        Walk(bar);
+        return index < found.Count ? found[index] : null;
     }
 
     private static void DumpFrame(IResourceManager resources, ResPath root) {

@@ -89,6 +89,8 @@ namespace OpenDreamRuntime {
             // fourth Reconnect for minutes. Now 30, one forgotten each 10 s.
             _configManager.OverrideDefault(CVars.NetMaxRapidConnections, 30);
             _configManager.OverrideDefault(CVars.NetRapidConnectionWindow, 10.0);
+            // Each z-level is a grid for all of the round: a ship level with no tiles yet (or docked) stays
+            _configManager.OverrideDefault(CVars.GameDeleteEmptyGrids, false);
             // Chunks at the view edge kept their entities only while inside the line: each step to and fro sent
             // hundreds out and back (/tg/ walking: 700 a second)
             _configManager.OverrideDefault(CVars.NetPvsLeaveMargin, 8f);

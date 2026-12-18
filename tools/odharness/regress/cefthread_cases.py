@@ -184,6 +184,15 @@ def run_cefthread(case, golden, odh, Probe, ProbeError, server_log, scene_state)
         if nums != list(range(1, 21)):
             fails.append(f"{case}: page topics came as {nums}, want 1..20 in order")
 
+        # 3b. Relative topic links: the before-browse handler, not the page shim, takes these
+        start = log_size(server_log)
+        p.send("js", "pagebrowser", "relnavs(10)")
+        got = wait_log(server_log, start, "NAVREL 10", 10) or ""
+        nums = [int(x) for x in re.findall(r"NAVREL (\d+)", got)]
+        print(f"  {case}: relative page topics at the server: {nums}")
+        if nums != list(range(1, 11)):
+            fails.append(f"{case}: relative page topics came as {nums}, want 1..10 in order")
+
         # 4. winset and winget from the page
         p.send("js", "pagebrowser", "ww()")
         wg = None
@@ -258,7 +267,8 @@ def run_cefquit(case, golden, odh, Probe, ProbeError, server_log, scene_state):
         wait_log(server_log, start, "HANGPAGE", 5)
         time.sleep(1.5)  # The busy page's script starts after 300 ms; the hanging page waits on its image
         pid = client_pid(scene_state)
-        kids = children(pid)
+        # Browser processes only: a parent id can be one a dead process had (grep.exe was counted once)
+        kids = [k for k in children(pid) if "WebView" in k[1]]
         t0 = time.time()
         try:
             p.send("quit")

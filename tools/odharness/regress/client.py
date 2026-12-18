@@ -1299,6 +1299,367 @@ def run_statusbubble(case, golden):
     return fails
 
 
+def run_relnav(case, golden):
+    """Relative "?query" links in browse() pages are topics in BYOND at any moment (scenes/relnav). OD took one as a
+    topic only when its path matched the browser's live main-frame URL: else the navigation went on, the page
+    reloaded and no topic came (cefthread's relative topics step came as [] now and then). Each way must give its
+    topic and must not reload the page (its marker stays)."""
+    import shutil
+    p = Probe("odprobe")
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    events.unlink(missing_ok=True)
+    odh("scene", case, 640, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+
+    def rels():
+        return re.findall(r"rel=(\S+)", events.read_text("utf-8", "replace")) if events.exists() else []
+
+    def wait_rel(tag, secs=4):
+        end = time.time() + secs
+        while time.time() < end:
+            if tag in rels():
+                return True
+            time.sleep(0.05)
+        return False
+
+    def marker():
+        p.send("jsreplies")
+        p.send("js", "pagebrowser", "mark()")
+        end = time.time() + 3
+        while time.time() < end:
+            for r in p.send("jsreplies")["replies"]:
+                if "marker " in str(r):
+                    return str(r).split("marker ", 1)[1]
+            time.sleep(0.05)
+        return None
+
+    def keep_log(step):
+        log = HERE.parent / "out" / "scene_od_client.log"
+        if log.exists():
+            shutil.copy(log, HERE.parent / "out" / f"relnav_fail_{step}.log")
+
+    try:
+        p.wait_ready()
+        time.sleep(1.5)
+        start = marker()
+        # Two in one script task: Chromium starts the first, the second cancels it; that went wrong now and then
+        # (the page reloaded), so it is done 10 times
+        steps = [("now", "now('n1')", ["n1"]), ("again", "now('n2')", ["n2"])] + \
+            [(f"two{i}", f"two('t{i}')", [f"t{i}b"]) for i in range(10)] + \
+            [("hash", "hashthen('h')", ["h"]), ("frame", "framego('f')", ["f"])]
+        for name, script, want in steps:
+            p.send("js", "pagebrowser", script)
+            got = all(wait_rel(t) for t in want)
+            time.sleep(0.3)
+            now = marker()
+            print(f"  {case}: {name}: topics {rels()}, page kept {now == start}")
+            if not got or now != start:
+                keep_log(name)
+                fails.append(f"{case}: {name}: want topics {want}, got {rels()}; page reloaded {now != start}")
+        # The page browse()d again, and the new page navigates "?rel=load" while it still loads
+        p.command("loadnav")
+        got = wait_rel("load", 6)
+        time.sleep(1)
+        # The page must still load to its end (a navigation while it loads stopped the load, even when cancelled)
+        p.send("jsreplies")
+        p.send("js", "pagebrowser", "whole()")
+        whole = None
+        end = time.time() + 3
+        while time.time() < end and whole is None:
+            whole = next((str(r).split("whole ", 1)[1] for r in p.send("jsreplies")["replies"] if "whole " in str(r)), None)
+            time.sleep(0.05)
+        print(f"  {case}: during load: topics {rels()}; page (end text, iframe, state) {whole}")
+        if not got:
+            keep_log("load")
+            fails.append(f"{case}: a ?link while the page loads: no topic (got {rels()})")
+        if whole != "true true complete":
+            keep_log("whole")
+            fails.append(f"{case}: a ?link while the page loads: the page did not load to its end ({whole}, want "
+                         f"'true true complete')")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def run_fsfit(case, golden):
+    """UI-45: the games set is-fullscreen and read the window's sizes in the same proc (tg fit_viewport); BYOND has the
+    window at its new size when the winset returns. OD's window took its size some frames later, so those wingets
+    gave the old sizes (a wrong splitter, black bars). A probe client cannot go fullscreen in the background: with
+    opendream.test_fullscreen_size its window takes that size instead, as late as a real switch. Want: the wingets
+    right after the winset equal the settled ones (1 s later), on entering and on leaving, and leaving gives the old
+    sizes back."""
+    p = Probe("odprobe")
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    events.unlink(missing_ok=True)
+    odh("scene", case, 640, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        time.sleep(1)
+        # The scene's client/New sets is-fullscreen=true before the skin is there (TGMC's start with the preference on)
+        early = (p.send("oswindows").get("fullscreen"), p.winget("mainwindow", "is-fullscreen"))
+        print(f"  {case}: after a winset is-fullscreen=true in client/New: client fullscreen, winget {early}")
+        if early != (True, "true"):
+            fails.append(f"{case}: is-fullscreen=true sent in client/New (before the skin): client fullscreen, winget "
+                         f"{early}, want (True, 'true')")
+        p.command(".winset mainwindow.is-fullscreen=false")
+        time.sleep(0.5)
+        p.set_cvar("opendream.test_fullscreen_size", "900x640")  # A scene client is reused: set at run time
+        time.sleep(0.5)
+        windowed = p.winget("mainwindow", "size")
+        # Then with the window's resize 30 frames late (opendream.test_fullscreen_delay: a slow real switch, a loaded
+        # PC): the race shows each time if wingets do not wait for it
+        for n, delay in ((1, 0), (0, 0), (1, 30), (0, 30), (1, 30), (0, 30)):
+            p.set_cvar("opendream.test_fullscreen_delay", str(delay))
+            before = events.read_text("utf-8", "replace").count("fsfit") if events.exists() else 0
+            p.command(f"fsfit {n}")
+            end = time.time() + 15
+            lines = []
+            while time.time() < end:
+                lines = [l for l in (events.read_text("utf-8", "replace") if events.exists() else "").splitlines()
+                         if l.startswith("fsfit")]
+                if len(lines) > before:
+                    break
+                time.sleep(0.1)
+            if len(lines) <= before:
+                return fails + [f"{case}: no answer to fsfit {n}"]
+            _, first, settled = lines[-1].split("|")
+            # The map's picture box at the settled size: fit in the control (one side full, centred)
+            rects = p.send("skinrects")["rects"]
+            ctrl = next((r for r in rects if r.startswith("mapwindow.map ")), "")
+            draw = next((r for r in rects if r.startswith("mapwindow.map.draw ")), "")
+            cw, ch = (int(v) for v in re.search(r"size=(\d+)x(\d+)", ctrl).groups())
+            dx, dy, dw, dh = (int(v) for v in re.search(r"at=(-?\d+),(-?\d+) size=(\d+)x(\d+)", draw).groups())
+            fits = (dw == cw or dh == ch) and dw <= cw and dh <= ch and abs((cw - dw) - 2 * dx) <= 1 \
+                and abs((ch - dh) - 2 * dy) <= 1
+            print(f"  {case}: is-fullscreen={n} (resize {delay} frames late): at once {first!r}, settled {settled!r}; "
+                  f"map {cw}x{ch}, picture {dw}x{dh} at {dx},{dy}")
+            if first != settled:
+                fails.append(f"{case}: is-fullscreen={n} (resize {delay} frames late): the sizes read at once were "
+                             f"{first!r}, settled {settled!r}: the games' fit-viewport reads the old size")
+            if not fits:
+                fails.append(f"{case}: is-fullscreen={n}: map {cw}x{ch} but its picture {dw}x{dh} at {dx},{dy} "
+                             f"(not fitted to the new size)")
+            if n == 0 and settled.split()[0] != windowed:
+                fails.append(f"{case}: is-fullscreen=0: window {settled.split()[0]}, want the old {windowed}")
+            if n == 1 and settled.split()[0] == windowed:
+                fails.append(f"{case}: is-fullscreen=1: the window kept its size {windowed} (test switch not working)")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def run_browsefocus(case, golden):
+    """UI-39 (TGMC sleeper console vs the say box): a browse() window that is open and gets its page again (the
+    sleeper re-sends it on each update) took the keys from the control the player typed in. BYOND: a browse() that
+    opens a window activates it (keys to the page); one to an open window only changes its page. Steps: a new window
+    takes the keys; then with the input bar focused, then the say box page focused, the window gets 8 pages (2 ticks
+    apart) while the probe types: the focus stays and every key arrives."""
+    p = Probe("odprobe")
+    odh("scene", case, 640, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+
+    def focus():
+        return p.focus().get("focus")
+
+    def wait_focus(want, secs=4):
+        end = time.time() + secs
+        while time.time() < end and focus() != want:
+            time.sleep(0.05)
+        return focus()
+
+    def shown(name, secs=6):
+        end = time.time() + secs
+        while time.time() < end:
+            if any(x["name"] == name and x.get("visible") for x in p.popups()):
+                return True
+            time.sleep(0.05)
+        return False
+
+    def type_during_refresh(text):
+        """refresh 8 (about 1.6 s of page re-sends) while the keys go one at a time; then the focus"""
+        p.command("refresh 8")
+        time.sleep(0.2)
+        foci = set()
+        for ch in text:
+            p.send("keys", ch)
+            foci.add(focus())
+            time.sleep(0.15)
+        time.sleep(1.0)
+        foci.add(focus())
+        return foci
+
+    try:
+        p.wait_ready()
+        # 1. A browse() that opens the window gives it the keys
+        p.command("sleeper")
+        if not shown("sleeper"):
+            return [f"{case}: the sleeper window did not show"]
+        got = wait_focus("sleeper.browser")
+        print(f"  {case}: new window: focus {got}")
+        if got != "sleeper.browser":
+            fails.append(f"{case}: a browse() that opened a window left the keys on {got}, BYOND gives them to it")
+
+        # 2. The input bar keeps the keys while the window gets new pages
+        p.command(".winset input.focus=true")
+        start = wait_focus("mainwindow.input")
+        # Words with no space: the probe splits its arguments on spaces
+        foci = type_during_refresh("helloworld")
+        text = p.send("winget", "input", "text").get("value")
+        print(f"  {case}: input bar: focus {start} then {sorted(map(str, foci))}, text {text!r}")
+        if foci != {"mainwindow.input"} or "helloworld" not in str(text):
+            fails.append(f"{case}: typing in the input bar while the window updated: focus went to "
+                         f"{sorted(map(str, foci))}, text {text!r}, want the input bar to keep it and 'helloworld'")
+
+        # 3. The say box page keeps the keys while the window gets new pages
+        p.command(".winset input.text=")
+        p.command(".winset saybrowser.focus=true")
+        start = wait_focus("mainwindow.saybrowser")
+        p.send("js", "saybrowser", "document.getElementById('t').focus()")  # The text box in the page, as TGUI say does
+        time.sleep(0.3)
+        foci = type_during_refresh("sayagain")
+        p.send("jsreplies")
+        p.send("js", "saybrowser", "(new Image()).src = 'byond://odlog?text=' + "
+                                   "encodeURIComponent('probe:say ' + document.getElementById('t').value)")
+        said = ""
+        end = time.time() + 3
+        while time.time() < end and not said:
+            said = next((str(r) for r in p.send("jsreplies")["replies"] if "say " in str(r)), "")
+            time.sleep(0.1)
+        print(f"  {case}: say box: focus {start} then {sorted(map(str, foci))}, page text {said!r}")
+        if foci != {"mainwindow.saybrowser"} or "sayagain" not in said:
+            fails.append(f"{case}: typing in the say box while the window updated: focus went to "
+                         f"{sorted(map(str, foci))}, page text {said!r}, want the say box to keep it and 'sayagain'")
+
+        # 4. A window closed by browse(null) and opened again by browse() takes the keys again
+        p.command("sleeperclose")
+        time.sleep(0.5)
+        p.command("sleeper")
+        shown("sleeper")
+        got = wait_focus("sleeper.browser")
+        print(f"  {case}: reopened window: focus {got}")
+        if got != "sleeper.browser":
+            fails.append(f"{case}: a browse() that opened the closed window again left the keys on {got}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def run_sayfullscreen(case, golden):
+    """UI-38: with the main window fullscreen, the say box (scenes/sayfocus, TGMC's tgui_say: a window of its own)
+    showed as a second OS window over the game; Windows then stopped presenting the fullscreen game directly and the
+    screen flashed black at each open and close. Now it is drawn inside the main window. A probe client keeps its OS
+    window windowed, but takes is-fullscreen (the rule works on it). Checks: no OS window but the main one at any step;
+    the box takes the keys, gets the typed text, Enter sends it and Esc closes, the keys go back to the map; leaving
+    and entering fullscreen while the box is open moves it between the two kinds with its text and the keys kept."""
+    p = Probe("odprobe")
+    events = HERE.parent / "scenes" / "sayfocus" / "events_od.txt"
+    events.unlink(missing_ok=True)
+    odh("scene", "sayfocus", 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    fails = []
+
+    def state():
+        got = p.send("oswindows")
+        others = [w for w in got["windows"] if w["id"] != 1]
+        return got.get("fullscreen"), got.get("in_client", []), others
+
+    def wait(test, secs=4):
+        end = time.time() + secs
+        while time.time() < end:
+            if test():
+                return True
+            time.sleep(0.05)
+        return False
+
+    def focus():
+        return p.focus().get("focus")
+
+    def page_text():
+        p.send("jsreplies")
+        p.send("js", "saywin.browser", "(new Image()).src='byond://odlog?text='+encodeURIComponent('probe:text '+"
+                                       "document.getElementById('t').value)")
+        end = time.time() + 3
+        while time.time() < end:
+            for r in p.send("jsreplies")["replies"]:
+                if "text " in str(r):
+                    return str(r).split("text ", 1)[1]
+            time.sleep(0.05)
+        return None
+
+    def type_word(word):
+        for ch in word:
+            p.send("keys", ch)
+            time.sleep(0.05)
+
+    try:
+        p.wait_ready()
+        time.sleep(1)
+        p.command(".winset mainwindow.is-fullscreen=true")
+        wait(lambda: "saywin" in state()[1])
+        full, inside, others = state()
+        print(f"  {case}: fullscreen {full}: in-client {inside}, other OS windows {[w.get('title') for w in others]}")
+        if not full or "saywin" not in inside or others:
+            return [f"{case}: fullscreen {full}: say window in-client {inside}, other OS windows {others}, want it "
+                    f"in-client and no OS window but the main one"]
+
+        # Open (T), type, Enter sends
+        p.command("sayopen")
+        got = wait(lambda: focus() == "saywin.browser")
+        shown = p.winget("saywin", "is-visible")
+        _, inside, others = state()
+        print(f"  {case}: opened: shown {shown}, focus {focus()}, in-client {inside}, other OS windows {len(others)}")
+        if not got or shown != "true" or others or "saywin" not in inside:
+            fails.append(f"{case}: opened in fullscreen: shown {shown}, focus {focus()}, other OS windows {others}")
+        type_word("hello")
+        text = page_text()
+        p.send("keys", "{ENTER}")
+        wait(lambda: events.exists() and "said_hello" in events.read_text("utf-8", "replace"))
+        said = events.read_text("utf-8", "replace") if events.exists() else ""
+        wait(lambda: p.winget("saywin", "is-visible") == "false")
+        after = (p.winget("saywin", "is-visible"), focus())
+        print(f"  {case}: typed {text!r}, sent {said.strip()!r}, after Enter (shown, focus) {after}")
+        if text != "hello" or "said_hello" not in said or after != ("false", None):
+            fails.append(f"{case}: typing and Enter in fullscreen: page text {text!r}, server got {said.strip()!r}, "
+                         f"after (shown, focus) {after}, want 'hello', said_hello, ('false', None)")
+
+        # Open, Esc closes, keys back to the map
+        p.command("sayopen")
+        wait(lambda: focus() == "saywin.browser")
+        p.send("keys", "{ESC}")
+        wait(lambda: p.winget("saywin", "is-visible") == "false")
+        after = (p.winget("saywin", "is-visible"), focus())
+        if after != ("false", None):
+            fails.append(f"{case}: Esc in fullscreen: (shown, focus) {after}, want ('false', None)")
+
+        # Open, type, leave fullscreen with the box open: an OS window again, text and keys kept; then back
+        p.command("sayopen")
+        wait(lambda: focus() == "saywin.browser")
+        type_word("abc")
+        p.command(".winset mainwindow.is-fullscreen=false")
+        wait(lambda: not state()[1] and any(w["visible"] for w in state()[2]))
+        _, inside, others = state()
+        text, keys = page_text(), focus()
+        print(f"  {case}: fullscreen off while open: in-client {inside}, shown OS windows "
+              f"{len([w for w in others if w['visible']])}, text {text!r}, focus {keys}")
+        if inside or not any(w["visible"] for w in others) or text != "abc" or keys != "saywin.browser":
+            fails.append(f"{case}: fullscreen left with the box open: in-client {inside}, OS windows {others}, text "
+                         f"{text!r}, focus {keys}, want a shown OS window with 'abc' and the keys")
+        p.command(".winset mainwindow.is-fullscreen=true")
+        wait(lambda: "saywin" in state()[1])
+        type_word("d")
+        _, inside, others = state()
+        text, keys = page_text(), focus()
+        print(f"  {case}: fullscreen on while open: in-client {inside}, other OS windows {len(others)}, text {text!r}, "
+              f"focus {keys}")
+        if "saywin" not in inside or others or text != "abcd" or keys != "saywin.browser":
+            fails.append(f"{case}: fullscreen entered with the box open: in-client {inside}, OS windows {others}, "
+                         f"text {text!r}, focus {keys}, want it in-client with 'abcd' and the keys")
+        p.command(".winset mainwindow.is-fullscreen=false")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def run_sayfocus(case, golden):
     """A hidden skin window shown with winset takes keyboard focus, as BYOND (scenes/sayfocus, TGMC's say box). OD
     showed the window but left focus on the map: T opened the say box, but keys still moved the mob and Esc did
@@ -2794,7 +3155,69 @@ def browsepopup_places(case, p):
                              f"({got.get('w')}x{got.get('h')}) in a {room_w}x{room_h} game window: not reachable")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
-    return fails + browsepopup_order(case, p)
+    return fails + browsepopup_order(case, p) + browsepopup_pool(case, p)
+
+
+def browsepopup_pool(case, p):
+    """WEB-35: TGUI keeps its windows hidden and shows one again by winset for the next UI (tgui_alert from the VV
+    window). A window made visible, or given focus by winset, comes to the front, as BYOND (Windows shows a window
+    activated). OD put it under any popup that browse() had opened after the hidden window's first page. Checked by
+    the probe's front flag and by a pixel of the overlap in the client's own frame."""
+    from PIL import Image
+    fails = []
+
+    def pops():
+        return {x["name"]: x for x in p.popups()}
+
+    def wait(test, secs=5):
+        end = time.time() + secs
+        while time.time() < end:
+            got = pops()
+            if test(got):
+                return got
+            time.sleep(0.05)
+        return pops()
+
+    def shown(name):
+        return lambda g: g.get(name, {}).get("visible")
+
+    def front_and_pixel(step, want):
+        got = wait(lambda g: g.get(want, {}).get("front"), 2)
+        front = [n for n in ("zpool", "zvv") if got.get(n, {}).get("front")]
+        a, b = got.get("zpool", {}), got.get("zvv", {})
+        # A point in both: zpool's lower right part, inside zvv's page
+        x, y = a.get("x", 0) + a.get("w", 0) - 20, a.get("y", 0) + a.get("h", 0) - 20
+        inside = b.get("x", 0) < x < b.get("x", 0) + b.get("w", 0) and b.get("y", 0) + 30 < y < b.get("y", 0) + b.get("h", 0)
+        res = p.send("winshot", "")
+        with Image.open(p.dir / res["file"]) as im:
+            px = im.convert("RGB").getpixel((x, y))
+        top = "zpool" if px[1] > px[0] + 15 and px[1] > px[2] + 15 else "zvv"
+        print(f"  {case}: WEB-35 {step}: in front {front}, pixel at {x},{y} {px} ({top}); overlap {inside}")
+        if front != [want] or top != want or not inside:
+            fails.append(f"{case}: WEB-35 {step}: in front {front}, overlap pixel {px} from {top} (overlap {inside}), "
+                         f"want {want}")
+
+    try:
+        p.command("zpoolmake")
+        wait(shown("zpool"))
+        p.command(".winset zpool.pos=60,60")
+        p.command("zpoolhide")
+        wait(lambda g: not g.get("zpool", {}).get("visible"))
+        p.command("zvv")
+        wait(shown("zvv"))
+        p.command(".winset zvv.pos=150,110")
+        time.sleep(0.3)
+        p.command("zpoolshow")  # The server shows the kept window, as TGUI's next UI
+        wait(shown("zpool"))
+        front_and_pixel("shown by winset", "zpool")
+        p.send("mouseat", "zvv", 200, 150, "left")  # zvv's lower right: not under zpool
+        wait(lambda g: g.get("zvv", {}).get("front"), 2)
+        p.command(".winset zpool.focus=true")
+        front_and_pixel("focus by winset", "zpool")
+        p.command("zpoolclose")
+    except ProbeError as e:
+        fails.append(f"{case}: WEB-35: probe: {e}")
+    return fails
 
 
 def browsepopup_order(case, p, rounds=4):
@@ -6465,7 +6888,7 @@ def run_healthlog(case, golden):
         return [f"{case}: {len(lines)} health lines in the run, want 2 or more (every 2 s)"]
     pattern = (r"Health \d+ s: ticks \d+, work ms median [\d.]+ p99 [\d.]+ max [\d.]+, loop max \d+ ms, slow \d+; "
                r"GC \+\d+/\+\d+/\+\d+ pause \d+ ms; heap \d+ MB, committed \d+ MB, memory load \d+ %; entities \d+, "
-               r"appearances \d+, players \d+, sent \d+ KB/s; this log [\d.]+ us a tick")
+               r"appearances \d+, players \d+, sent \d+ KB/s, entities re-sent \d+; this log [\d.]+ us a tick")
     bad = [l for l in lines if not re.search(pattern, l)]
     if bad:
         fails.append(f"{case}: a health line not in the format: {bad[0]}")
@@ -7001,6 +7424,85 @@ def run_goonskin(case, golden):
             fails.append(f"{case}: verb commands with arguments ran as {got}, want {want}")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def run_promptfullscreen(case, golden):
+    """UI-45: input() and alert() prompts were OS windows also in fullscreen: each one over the fullscreen game made
+    Windows stop presenting it directly (the black flash of UI-38). Now drawn inside the main window while it is
+    fullscreen. scenes/promptclose's prompts after is-fullscreen=true (a probe client takes it without changing its
+    window): no OS window but the main one while a prompt is open; the prompt has the keys; its answers (double click,
+    X / Cancel, OK) work as in a window."""
+    prompt_dir = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / slot_name("odprompt")
+    results = HERE.parent / "scenes" / "promptclose" / "events_od.txt"
+    results.unlink(missing_ok=True)
+    p = Probe("odprobe")
+    odh("scene", "promptclose", 300, 300, "--od-only", "--wait", 0, "--cvar", p.cvar)
+
+    def wait(fn, timeout):
+        end = time.time() + timeout
+        while time.time() < end:
+            v = fn()
+            if v:
+                return v
+            time.sleep(0.05)
+        return None
+
+    def prompt(title):
+        return next((q for q in prompts_now() if q.get("title") == title), None)
+
+    def answer(q, action, arg=""):
+        (prompt_dir / "answer.txt").write_text(f"{q['id']}\t{action}\t{arg}\n", "utf-8")
+        wait(lambda: not (prompt_dir / "answer.txt").exists(), 3)
+
+    def result(n, timeout=2.0):
+        def get():
+            text = results.read_text("utf-8", "replace") if results.exists() else ""
+            m = re.search(rf"^{n} result=(.*)$", text, re.M)
+            return m.group(1).strip() if m else None
+        return wait(get, timeout)
+
+    def other_os_windows():
+        return [w.get("title") for w in p.send("oswindows")["windows"] if w["id"] != 1]
+
+    fails = []
+    q = wait(lambda: prompt("P1"), 15)
+    if not q:
+        return [f"{case}: popup P1 did not open"]
+    p.command(".winset mainwindow.is-fullscreen=true")
+    time.sleep(0.3)
+    answer(q, "close")  # The first prompt opened before fullscreen: an OS window; the next ones come in fullscreen
+    steps = [(2, "dblclick", "2", "c"), (3, "close", "", "null"), (4, "close", "", None)]
+    for n, action, arg, want in steps:
+        q = wait(lambda: prompt(f"P{n}"), 5)
+        if not q:
+            fails.append(f"{case}: popup P{n} did not open")
+            break
+        time.sleep(0.3)
+        others = other_os_windows()
+        keys = p.focus().get("focus")
+        print(f"  {case}: P{n} open in fullscreen: other OS windows {others}, focus {keys}")
+        if others:
+            fails.append(f"{case}: P{n} in fullscreen: other OS windows {others}, want none (in-client)")
+        if not str(keys).startswith("Prompt"):
+            fails.append(f"{case}: P{n} in fullscreen: keys on {keys}, want the prompt")
+        answer(q, action, arg)
+        got = result(n, 1.0 if want is None else 2.0)
+        if want is None:
+            still = wait(lambda: prompt(f"P{n}"), 0.3)
+            if got is not None or not still:
+                fails.append(f"{case}: P{n}: X with no Cancel gave {got}, open {bool(still)} (want no result, open)")
+            answer(prompt(f"P{n}") or q, "submit")
+            if result(n) != "b":
+                fails.append(f"{case}: P{n}: OK gave {result(n, 0.1)} (want b)")
+            continue
+        if got != want:
+            fails.append(f"{case}: P{n} ({action}): result {got}, want {want}")
+    left = wait(lambda: not prompts_now() and not other_os_windows(), 3)
+    if not left:
+        fails.append(f"{case}: after the answers: prompts {[x.get('title') for x in prompts_now()]}, other OS windows "
+                     f"{other_os_windows()}")
+    p.command(".winset mainwindow.is-fullscreen=false")
     return fails
 
 
@@ -8706,7 +9208,8 @@ def run_odmenu(case, golden):
         start()
         shown, menus = bar()
         od = menus.get("OpenDream", [])
-        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Engine lighting", "(off) Line of sight", "Dim hidden map", "(off) Cast shadows", "Light effects>", "(off) Zero-g pixel movement",
+        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations",
+                "Draw pages without GPU (after restart)", "Engine lighting", "(off) Line of sight", "Dim hidden map", "(off) Cast shadows", "Light effects>", "(off) Zero-g pixel movement",
                 "(off) Pixel movement with gravity", "Shuttle camera>", "Performance display>", "Volume>", "Bug reports>", "Debug>"]
         if not shown or list(menus) != ["File", "OpenDream"] or \
                 [e.replace(" ☑", "") for e in od if not e.startswith("  ")] != want:
@@ -9007,6 +9510,17 @@ def run_odmenu(case, golden):
             fails.append(f"{case}: Ctrl+Shift+F11 dropdown: {pop}")
         if p.send("odpopup", "close")["open"]:
             fails.append(f"{case}: the dropdown did not close")
+
+        # UI-40: Linux and macOS have no title bar menu of ours: players there had no OpenDream menu to click. With no
+        # title bar menu, a main window with no bar shows a bar with the OpenDream menu, and a click on it opens it.
+        p.send("odpopup", "nosys")
+        try:
+            if wait_for(lambda: bar()[0] and list(bar()[1]) == ["OpenDream"], f"no title bar menu: bar {bar()}"):
+                p.send("mouseat", "menubar:0", 8, 6, "left")
+                wait_for(lambda: p.send("menubar").get("open"), "no title bar menu: a click on OpenDream opened nothing")
+        finally:
+            p.send("odpopup", "sys")
+        wait_for(lambda: not bar()[0], "the title bar menu back: the bar stays")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     finally:
@@ -9122,7 +9636,7 @@ CASES = {"ghostedge": run_ghostedge, "tgwalk": run_tgwalk, "fpscap": run_fpscap,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "spancrowd": run_spancrowd, "zholes": run_zholes, "zcover": run_zcover, "planehold": run_planehold, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
-         "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus,
+         "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus, "browsefocus": run_browsefocus, "sayfullscreen": run_sayfullscreen, "fsfit": run_fsfit, "relnav": run_relnav, "promptfullscreen": run_promptfullscreen,
          "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
          "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "podmenu": run_podmenu, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax, "tgnightvis": run_tgnightvis, "visinherit": run_visinherit, "visshared": run_visshared, "thermals": run_thermals, "overrideimg": run_overrideimg, "eyesight": run_eyesight, "invisimage": run_invisimage,
          "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "bubberchat": run_bubberchat, "maptexticon": run_maptexticon, "fontcache": run_fontcache, "heightfx": run_heightfx, "ktshadow": run_ktshadow, "mugshot": run_mugshot,
@@ -9302,6 +9816,7 @@ import walk_cases  # noqa: E402
 CASES["shuttlewalk"] = lambda case, golden: walk_cases.run_shuttlewalk(case, golden, odh, Probe, ProbeError)
 import smooth_cases  # noqa: E402
 CASES["smoothrot"] = lambda case, golden: smooth_cases.run_smoothrot(case, golden, odh, Probe, ProbeError)
+CASES["smoothturns"] = lambda case, golden: smooth_cases.run_smoothturns(case, golden, odh, Probe, ProbeError)
 import perf_cases  # noqa: E402
 CASES["perfdisplay"] = lambda case, golden: perf_cases.run_perfdisplay(case, golden, odh, Probe, ProbeError)
 CASES["vsyncswap"] = lambda case, golden: perf_cases.run_vsyncswap(case, golden, odh, Probe, ProbeError)
@@ -9318,10 +9833,19 @@ CASES["rtstencil"] = run_rtstencil
 import marks_cases  # noqa: E402
 CASES["farmarks"] = lambda case, golden: marks_cases.run_farmarks(case, golden, odh, Probe, ProbeError, server_log)
 import lightpace_cases  # noqa: E402
+import throw_cases  # noqa: E402
+CASES["throwspin"] = lambda case, golden: throw_cases.run_throwspin(case, golden, odh, Probe, ProbeError,
+                                                                   lambda: OUT / "scene_od_client.log")
 CASES["lightpace"] = lambda case, golden: lightpace_cases.run_lightpace(case, golden, odh, Probe, ProbeError,
                                                                        server_log)
 import pvs_cases  # noqa: E402
+import net_cases  # noqa: E402
+import drag_cases  # noqa: E402
+CASES["dragclick"] = lambda case, golden: drag_cases.run_dragclick(case, golden, odh, Probe, ProbeError, server_log)
+CASES["sendbuf"] = lambda case, golden: net_cases.run_sendbuf(case, golden, odh, Probe, ProbeError, server_log)
 CASES["pvschurn"] = lambda case, golden: pvs_cases.run_pvschurn(case, golden, odh, Probe, ProbeError, server_log)
+import zup_cases  # noqa: E402
+CASES["zup"] = lambda case, golden: zup_cases.run_zup(case, golden, odh, Probe, ProbeError, server_log)
 CASES["keptsort"] = lambda case, golden: batch_cases.run_keptsort(case, golden, odh, Probe, ProbeError, server_log)
 CASES["cachejumps"] = lambda case, golden: batch_cases.run_cachejumps(
     case, golden, odh, Probe, ProbeError, server_log, lambda: scene_state().get("scene_od_port"))
@@ -9370,6 +9894,13 @@ import fov_cases  # noqa: E402
 CASES["fovglide"] = lambda case, golden: fov_cases.run_fovglide(case, golden, odh, Probe, ProbeError)
 CASES["fovworldup"] = lambda case, golden: fov_cases.run_fovworldup(case, golden, odh, Probe, ProbeError)
 CASES["fovlevels"] = lambda case, golden: fov_cases.run_fovlevels(case, golden, odh, Probe, ProbeError)
+import click_cases  # noqa: E402
+CASES["xenoclick"] = lambda case, golden: click_cases.run_xenoclick(case, golden, odh, Probe, ProbeError)
+CASES["lyingclick"] = lambda case, golden: click_cases.run_lyingclick(case, golden, odh, Probe, ProbeError)
+import state_cases  # noqa: E402
+CASES["stateguard"] = lambda case, golden: state_cases.run_stateguard(case, golden, odh, Probe, ProbeError)
+import tooltip_cases  # noqa: E402
+CASES["tooltip"] = lambda case, golden: tooltip_cases.run_tooltip(case, golden, odh, Probe, ProbeError)
 CASES["zlight"] = lambda case, golden: fov_cases.run_zlight(case, golden, odh, Probe, ProbeError)
 CASES["fovfeather"] = lambda case, golden: fov_cases.run_fovfeather(case, golden, odh, Probe, ProbeError)
 CASES["sightlean"] = lambda case, golden: fov_cases.run_sightlean(case, golden, odh, Probe, ProbeError)
@@ -9378,6 +9909,7 @@ import lightfx_cases  # noqa: E402
 CASES["lightfx"] = lambda case, golden: lightfx_cases.run_lightfx(case, golden, odh, Probe, ProbeError)
 import walkhitch_cases  # noqa: E402
 CASES["walkhitch"] = lambda case, golden: walkhitch_cases.run_walkhitch(case, golden, odh, Probe, ProbeError)
+CASES["diagwalk"] = lambda case, golden: walkhitch_cases.run_diagwalk(case, golden, odh, Probe, ProbeError)
 
 
 def _cap_sleep(case, golden):
@@ -9397,7 +9929,7 @@ if os.environ.get("ODH_CAP_SELFTEST") == "1":
 
 # --shards: run after the parallel phase, one at a time (films, frame times, wall-clock limits): SOLO and the drift and
 # walk films
-TIMED = SOLO | {"driftfilm", "driftship", "walkhitch", "shuttlewalk"}
+TIMED = SOLO | {"driftfilm", "driftship", "walkhitch", "diagwalk", "shuttlewalk"}
 # --shards: kept in one shard. The mobswap cases write and delete the same 16 files in the shared RscCache.
 SHARD_GROUPS = [{"coldrsc", "iconwait", "preload", "preloadbusy", "preloadtotal", "preloadslow", "preloadresume",
                  "mobswap", "bodyswap", "agentswap"}]

@@ -11,6 +11,10 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<int> DownloadTimeout =
         CVarDef.Create("opendream.download_timeout", 30, CVar.CLIENTONLY);
 
+    /// <summary>Icon files sent ahead (or read from the cache) are decoded on workers as they come; the load stays in its frame and waits for its own decode. False: decoded in the frame that loads them</summary>
+    public static readonly CVarDef<bool> DmiDecodeAsync =
+        CVarDef.Create("opendream.dmi_decode_async", true, CVar.CLIENTONLY);
+
     /// <summary>PHYS-2 test switch: false draws drifting bodies by glide_size as other moves (as before)</summary>
     public static readonly CVarDef<bool> DriftGlide =
         CVarDef.Create("opendream.drift_glide", true, CVar.CLIENTONLY);
@@ -411,6 +415,18 @@ public abstract class OpenDreamCVars {
 
     public static readonly CVarDef<bool> DebugMouseMap =
         CVarDef.Create("opendream.debug_mousemap", false, CVar.CLIENTONLY);
+
+    /// <summary>
+    /// Test: "WxH". A probe client does not go fullscreen; with this set, is-fullscreen=true makes its OS window this
+    /// size instead (and false puts the old size back), so the size change comes some frames later, as a real switch.
+    /// </summary>
+    public static readonly CVarDef<string> TestFullscreenSize =
+        CVarDef.Create("opendream.test_fullscreen_size", string.Empty, CVar.CLIENTONLY);
+
+    /// <summary>Test: with opendream.test_fullscreen_size, the window takes its new size this many frames later (a
+    /// slow mode switch, or a loaded PC)</summary>
+    public static readonly CVarDef<int> TestFullscreenDelay =
+        CVarDef.Create("opendream.test_fullscreen_delay", 0, CVar.CLIENTONLY);
 
     /// <summary>
     /// Folder for the test probe (TestProbeSystem). Empty: probe off. Test tools write probe_cmd.txt there and read
