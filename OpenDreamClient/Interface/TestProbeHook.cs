@@ -524,7 +524,17 @@ internal static partial class TestProbeHook {
                     }
                     case "oswindows": {
                         // Each OS window: title, OS size (px), shown, the size of its UI root and of the root's children
-                        Write(resources, root, id, new() { ["windows"] = ClientStateDump.OsWindows() });
+                        // in_client: skin windows drawn inside the main window (UI-38: main window fullscreen)
+                        var inClient = new List<object?>();
+                        foreach (var (name, skinWindow) in interfaceManager.Windows) {
+                            if (skinWindow.InClient)
+                                inClient.Add(name);
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["windows"] = ClientStateDump.OsWindows(), ["in_client"] = inClient,
+                            ["fullscreen"] = (interfaceManager as DreamInterfaceManager)?.MainFullscreen ?? false
+                        });
                         break;
                     }
                     case "state":

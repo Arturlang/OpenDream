@@ -43,6 +43,26 @@ public sealed partial class ControlWindow : InterfaceControl {
 
     private (OSWindow? osWindow, IClydeWindow? clydeWindow) _myWindow;
 
+    /// <summary>
+    /// UI-38: with the main window fullscreen, a window of its own (TGMC / tg say box, prompts) is drawn inside the
+    /// main window, not as a second OS window: a window over a fullscreen game window made Windows stop presenting it
+    /// directly, and the screen flashed black on each open and close. Null when the window is an OS window or none.
+    /// </summary>
+    private PanelContainer? _inClient;
+
+    /// <summary>The OS window is closed to move the contents in-client or back: no on-close command</summary>
+    private bool _switchingHost;
+
+    /// <summary>A winset gave the window a place (desktop pixels, in ControlDescriptor.Pos)</summary>
+    private bool _posByWinset;
+
+    /// <summary>A window of its own (not a pane, not the main window) goes in-client while the main is fullscreen</summary>
+    private bool WantsInClient => !WindowDescriptor.IsPane.Value && !WindowDescriptor.IsDefault.Value &&
+                                  InterfaceManager is DreamInterfaceManager { MainFullscreen: true };
+
+    /// <summary>Test probe: the window is drawn inside the main window (UI-38)</summary>
+    public bool InClient => _inClient != null;
+
     /// <summary>The size the controls' pos and size are measured from, kept when a winset changes the size</summary>
     private Vector2i? _anchorBase;
 
@@ -95,6 +115,112 @@ public sealed partial class ControlWindow : InterfaceControl {
     public void CloseChildWindow() {
         if(_myWindow.osWindow is not null)
             _myWindow.osWindow.Close();
+
+        if (_inClient != null) {
+            RemoveInClient();
+            if (!string.IsNullOrWhiteSpace(WindowDescriptor.OnClose.Value))
+                InterfaceManager.RunCommand(WindowDescriptor.OnClose.Value);
+            _wasVisible = false;
+        }
+    }
+
+    /// <summary>
+    /// Each frame: a window of its own moves in-client when the main window went fullscreen, and back to an OS
+    /// window when it left fullscreen. The contents (a browser's page among them) are moved, not made again.
+    /// </summary>
+    public void SyncHost() {
+        if (WindowDescriptor.IsPane.Value || WindowDescriptor.IsDefault.Value)
+            return;
+
+        var wants = WantsInClient;
+        if (wants == (_inClient != null))
+            return;
+
+        var hadKeys = false;
+        for (var focused = _uiMgr.KeyboardFocused; focused != null; focused = focused.Parent) {
+            if (focused == UIElement)
+                hadKeys = true;
+        }
+
+        try {
+            MoveHost(wants);
+        } finally {
+            _switchingHost = false;
+        }
+
+        if (hadKeys && WindowDescriptor.IsVisible.Value)
+            FocusFirstControl();
+    }
+
+    private void MoveHost(bool wants) {
+        if (wants) {
+            if (_myWindow.osWindow is not { } osWindow)
+                return; // Made when the window is next updated
+            _switchingHost = true;
+            UIElement.Orphan();
+            osWindow.Close();
+            _switchingHost = false;
+            _myWindow = (null, _myWindow.clydeWindow);
+            UpdateWindowAttributes(_myWindow);
+        } else {
+            RemoveInClient();
+            _switchingHost = true;
+            UpdateWindowAttributes(_myWindow); // Makes the OS window
+            _switchingHost = false;
+        }
+    }
+
+    private void RemoveInClient() {
+        if (_inClient == null)
+            return;
+
+        UIElement.Orphan();
+        _inClient.Orphan();
+        _inClient = null;
+    }
+
+    /// <summary>The in-client host: in the main window's window layer, over the map, at the window's place</summary>
+    private void UpdateInClientAttributes() {
+        var scale = _uiMgr.RootControl.UIScale;
+        if (_inClient == null) {
+            _inClient = new PanelContainer { MouseFilter = Control.MouseFilterMode.Stop };
+            UIElement.Orphan();
+            _inClient.AddChild(UIElement);
+            LetParentControlSizeWindow();
+            _uiMgr.WindowRoot.AddChild(_inClient);
+            _placed = false;
+        }
+
+        var background = WindowDescriptor.BackgroundColor.Value != Color.Transparent
+            ? WindowDescriptor.BackgroundColor.Value
+            : DreamStylesheet.DefaultBackgroundColor;
+        _inClient.PanelOverride = new StyleBoxFlat(background);
+
+        var size = (Vector2i)ControlDescriptor.Size.Vector;
+        if (size is { X: > 0, Y: > 0 })
+            _inClient.SetSize = size / scale;
+
+        var visible = WindowDescriptor.IsVisible.Value;
+        if (visible && !_placed) {
+            // As the OS window: at its winset place (desktop pixels) on the main window, else centred on it
+            _placed = true;
+            var main = _clyde.MainWindow;
+            Vector2 pixels;
+            if (_posByWinset)
+                pixels = ControlDescriptor.Pos.Vector - main.Position;
+            else
+                pixels = (main.Size - size) / 2;
+            LayoutContainer.SetPosition(_inClient, Vector2.Max(pixels / scale, Vector2.Zero));
+        }
+
+        if (visible && !_inClient.Visible)
+            _inClient.SetPositionLast(); // Over other windows and popups, as a window that is shown
+
+        _inClient.Visible = visible;
+        foreach (var control in ChildControls) {
+            if (control is ControlBrowser browser)
+                browser.SetWindowShown(visible);
+        }
     }
 
     public OSWindow CreateWindow(IClydeWindow? owner = null, WindowStartupLocation? startupLocation = null, bool useMainWindowOwner = true) {
@@ -122,6 +248,9 @@ public sealed partial class ControlWindow : InterfaceControl {
             window.SetHeight = ControlDescriptor.Size.Y / scale;
 
         window.Closing += _ => {
+            if (_switchingHost)
+                return;
+
             // A window can have a command set to be run when it's closed
             if (!string.IsNullOrWhiteSpace(WindowDescriptor.OnClose.Value)) {
                 InterfaceManager.RunCommand(WindowDescriptor.OnClose.Value);
@@ -136,6 +265,12 @@ public sealed partial class ControlWindow : InterfaceControl {
         _myWindow = (window, _myWindow.clydeWindow);
         _placed = false;
         window.Create();
+        // Back from in-client (fullscreen left): the place a winset gave it
+        if (_switchingHost && _posByWinset && window.ClydeWindow != null) {
+            window.ClydeWindow.Position = (Vector2i)ControlDescriptor.Pos.Vector;
+            _placed = true;
+        }
+
         UpdateWindowAttributes(_myWindow);
         return window;
     }
@@ -283,6 +418,21 @@ public sealed partial class ControlWindow : InterfaceControl {
         // TODO: this would probably be cleaner if an OSWindow for MainWindow was available.
         var (osWindow, clydeWindow) = windowRoot;
 
+        if (osWindow == null && clydeWindow == null && (WantsInClient || _inClient != null)) {
+            if (!WantsInClient) { // Fullscreen left before SyncHost ran
+                RemoveInClient();
+                CreateWindow();
+                return;
+            }
+
+            UpdateInClientAttributes();
+            var shown = WindowDescriptor.IsVisible.Value;
+            if (shown && !_wasVisible)
+                FocusFirstControl();
+            _wasVisible = shown;
+            return;
+        }
+
         //if our window is null or closed, we need to create a new one. Otherwise we need to update the existing one.
         if(osWindow == null && clydeWindow == null) {
             CreateWindow();
@@ -357,6 +507,16 @@ public sealed partial class ControlWindow : InterfaceControl {
     /// move in the page. Each frame; a page gets the new place only when it changed.
     /// </summary>
     public void UpdatePageGeometry() {
+        if (_inClient is { Visible: true }) {
+            var origin = _clyde.MainWindow.Position;
+            foreach (var control in ChildControls) {
+                if (control is ControlBrowser browser && browser.UIElement.IsInsideTree)
+                    browser.SetGeometryOrigin(origin + browser.UIElement.GlobalPixelPosition, onlyIfChanged: true);
+            }
+
+            return;
+        }
+
         if (_myWindow.osWindow?.ClydeWindow is not { IsVisible: true } window)
             return;
 
@@ -376,7 +536,7 @@ public sealed partial class ControlWindow : InterfaceControl {
     }
 
     /// <summary>Whether this is an OS window (the main one or a child), not a pane</summary>
-    private bool IsOsWindow => _myWindow.osWindow != null || _myWindow.clydeWindow != null;
+    private bool IsOsWindow => _myWindow.osWindow != null || _myWindow.clydeWindow != null || _inClient != null;
 
     /// <summary>Sizes an OS window to a skin size in display pixels; its contents get the size in UI units</summary>
     private void SetOsWindowSize(OSWindow osWindow, Vector2i pixels) {
@@ -506,6 +666,10 @@ public sealed partial class ControlWindow : InterfaceControl {
             case "inner-size":
                 value = IsOsWindow ? ToPixels(_canvas.Size, WindowScale) : new DMFPropertySize((int)_canvas.Width, (int)_canvas.Height);
                 return true;
+            case "pos" when _inClient != null:
+                // Desktop pixels, as for an OS window
+                value = new DMFPropertyPos(_clyde.MainWindow.Position + _inClient.GlobalPixelPosition);
+                return true;
             case "pos" when GetClydeWindow() is { } posWindow:
                 value = new DMFPropertyPos(posWindow.Position);
                 return true;
@@ -550,6 +714,12 @@ public sealed partial class ControlWindow : InterfaceControl {
                 ControlDescriptor.Size = size;
                 UpdateAnchors();
 
+                if (_inClient != null) {
+                    if (size is { X: > 0, Y: > 0 })
+                        _inClient.SetSize = size.Vector / _uiMgr.RootControl.UIScale;
+                    return;
+                }
+
                 if (_myWindow.osWindow == null && _myWindow.clydeWindow == null)
                     UIElement.SetSize = size.Vector;
 
@@ -571,8 +741,14 @@ public sealed partial class ControlWindow : InterfaceControl {
             case "pos":
                 // Display pixels on the desktop. The skin's pos is not used: a new window is centred on the main one.
                 ControlDescriptor.Pos = new DMFPropertyPos(value);
+                if (manualWinset)
+                    _posByWinset = true;
                 if (manualWinset && _myWindow.osWindow?.ClydeWindow is { } movedWindow) {
                     movedWindow.Position = (Vector2i)ControlDescriptor.Pos.Vector;
+                    _placed = true;
+                } else if (manualWinset && _inClient != null) {
+                    var pixels = ControlDescriptor.Pos.Vector - _clyde.MainWindow.Position;
+                    LayoutContainer.SetPosition(_inClient, Vector2.Max(pixels / _uiMgr.RootControl.UIScale, Vector2.Zero));
                     _placed = true;
                 }
                 return;
