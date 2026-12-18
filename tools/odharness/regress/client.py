@@ -1325,7 +1325,10 @@ def run_fsfit(case, golden):
         p.set_cvar("opendream.test_fullscreen_size", "900x640")  # A scene client is reused: set at run time
         time.sleep(0.5)
         windowed = p.winget("mainwindow", "size")
-        for n in (1, 0, 1, 0):
+        # Then with the window's resize 30 frames late (opendream.test_fullscreen_delay: a slow real switch, a loaded
+        # PC): the race shows each time if wingets do not wait for it
+        for n, delay in ((1, 0), (0, 0), (1, 30), (0, 30), (1, 30), (0, 30)):
+            p.set_cvar("opendream.test_fullscreen_delay", str(delay))
             before = events.read_text("utf-8", "replace").count("fsfit") if events.exists() else 0
             p.command(f"fsfit {n}")
             end = time.time() + 15
@@ -1339,10 +1342,22 @@ def run_fsfit(case, golden):
             if len(lines) <= before:
                 return fails + [f"{case}: no answer to fsfit {n}"]
             _, first, settled = lines[-1].split("|")
-            print(f"  {case}: is-fullscreen={n}: at once {first!r}, settled {settled!r}")
+            # The map's picture box at the settled size: fit in the control (one side full, centred)
+            rects = p.send("skinrects")["rects"]
+            ctrl = next((r for r in rects if r.startswith("mapwindow.map ")), "")
+            draw = next((r for r in rects if r.startswith("mapwindow.map.draw ")), "")
+            cw, ch = (int(v) for v in re.search(r"size=(\d+)x(\d+)", ctrl).groups())
+            dx, dy, dw, dh = (int(v) for v in re.search(r"at=(-?\d+),(-?\d+) size=(\d+)x(\d+)", draw).groups())
+            fits = (dw == cw or dh == ch) and dw <= cw and dh <= ch and abs((cw - dw) - 2 * dx) <= 1 \
+                and abs((ch - dh) - 2 * dy) <= 1
+            print(f"  {case}: is-fullscreen={n} (resize {delay} frames late): at once {first!r}, settled {settled!r}; "
+                  f"map {cw}x{ch}, picture {dw}x{dh} at {dx},{dy}")
             if first != settled:
-                fails.append(f"{case}: is-fullscreen={n}: the sizes read at once were {first!r}, settled {settled!r}: "
-                             f"the games' fit-viewport reads the old size")
+                fails.append(f"{case}: is-fullscreen={n} (resize {delay} frames late): the sizes read at once were "
+                             f"{first!r}, settled {settled!r}: the games' fit-viewport reads the old size")
+            if not fits:
+                fails.append(f"{case}: is-fullscreen={n}: map {cw}x{ch} but its picture {dw}x{dh} at {dx},{dy} "
+                             f"(not fitted to the new size)")
             if n == 0 and settled.split()[0] != windowed:
                 fails.append(f"{case}: is-fullscreen=0: window {settled.split()[0]}, want the old {windowed}")
             if n == 1 and settled.split()[0] == windowed:
