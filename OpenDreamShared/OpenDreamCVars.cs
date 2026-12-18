@@ -675,4 +675,8 @@ public abstract class OpenDreamCVars {
     /// </summary>
     public static readonly CVarDef<bool> CompressMessages =
         CVarDef.Create("opendream.compress_messages", true, CVar.SERVERONLY);
+
+    /// <summary>PERF-28: the server logs the size and time of other compressions of each join's appearance table</summary>
+    public static readonly CVarDef<bool> AppearanceTableStats =
+        CVarDef.Create("opendream.appearance_table_stats", false, CVar.SERVERONLY);
 }

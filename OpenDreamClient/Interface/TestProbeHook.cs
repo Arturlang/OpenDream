@@ -1950,6 +1950,40 @@ internal static partial class TestProbeHook {
                             float.Parse(parts[2], CultureInfo.InvariantCulture), float.Parse(parts[3], CultureInfo.InvariantCulture),
                             command == "hover"));
                         break;
+                    case "viewcount": {
+                        // viewcount: PERF-28, what a smaller sent area would hold. The client's entities: all, those on
+                        // the eye's map, and those whose place is in the view (client.view) widened by 0, 1, 2, 4, 8 tiles
+                        var em = IoCManager.Resolve<IEntityManager>();
+                        var eyePos = IoCManager.Resolve<IEyeManager>().CurrentEye.Position;
+                        var viewport = interfaceManager.DefaultMap?.Viewport;
+                        var iconSize = Math.Max(interfaceManager.IconSize, 1);
+                        var half = viewport != null ? (Vector2)viewport.ViewportSize / iconSize / 2 : new Vector2(7.5f, 7.5f);
+                        var margins = new[] { 0, 1, 2, 4, 8 };
+                        var within = new int[margins.Length];
+                        int all = 0, onMap = 0;
+                        var xformSys = em.System<SharedTransformSystem>();
+                        var q = em.AllEntityQueryEnumerator<TransformComponent>();
+                        while (q.MoveNext(out var xform)) {
+                            all++;
+                            if (xform.MapID != eyePos.MapId)
+                                continue;
+                            onMap++;
+                            var d = xformSys.GetWorldPosition(xform) - eyePos.Position;
+                            for (var m = 0; m < margins.Length; m++) {
+                                if (Math.Abs(d.X) <= half.X + margins[m] && Math.Abs(d.Y) <= half.Y + margins[m])
+                                    within[m]++;
+                            }
+                        }
+
+                        var withinList = new List<object?>();
+                        foreach (var v in within)
+                            withinList.Add(v);
+                        Write(resources, root, id, new() {
+                            ["all"] = all, ["on_map"] = onMap, ["view_tiles"] = $"{half.X * 2}x{half.Y * 2}",
+                            ["within"] = withinList, ["margins"] = "0 1 2 4 8"
+                        });
+                        break;
+                    }
                     case "statethrow": {
                         // statethrow [NET N]: the next N sprite states of entity NET throw in the handler (-1: until
                         // "statethrow 0 0"); gives the counts and the entities the client has

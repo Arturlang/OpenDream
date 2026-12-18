@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using Lidgren.Network;
@@ -51,12 +52,40 @@ public sealed class MsgAllAppearances(Dictionary<uint, ImmutableAppearance> allA
             appearance.WriteToBuffer(raw, serializer);
         }
 
+        var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         using var output = new MemoryStream(raw.LengthBytes / 4 + 256);
         using (var deflate = new DeflateStream(output, CompressionMode.Compress, leaveOpen: true)) {
             deflate.Write(raw.Data, 0, raw.LengthBytes);
         }
 
+        if (TableStats)
+            LastTableStats = CompareCompression(raw.Data, raw.LengthBytes, output.Length, t0);
         return output.ToArray();
+    }
+
+    /// <summary>Server (opendream.appearance_table_stats): sizes and times of other compressions of the table</summary>
+    public static bool TableStats;
+
+    public static string? LastTableStats;
+
+    private static string CompareCompression(byte[] raw, int length, long deflated, long t0) {
+        static double Ms(long from) => System.Diagnostics.Stopwatch.GetElapsedTime(from).TotalMilliseconds;
+        var text = $"raw {length / 1024} KB, deflate optimal {deflated / 1024} KB {Ms(t0):0} ms";
+        var t = System.Diagnostics.Stopwatch.GetTimestamp();
+        using (var smallest = new MemoryStream()) {
+            using (var deflate = new DeflateStream(smallest, CompressionLevel.SmallestSize, leaveOpen: true))
+                deflate.Write(raw, 0, length);
+            text += $", deflate smallest {smallest.Length / 1024} KB {Ms(t):0} ms";
+        }
+
+        var into = new byte[ZStd.CompressBound(length)];
+        foreach (var level in new[] { 3, 9, 15, 19 }) {
+            t = System.Diagnostics.Stopwatch.GetTimestamp();
+            var n = ZStd.Compress(into, raw.AsSpan(0, length), level);
+            text += $", zstd {level} {n / 1024} KB {Ms(t):0} ms";
+        }
+
+        return text;
     }
 
     public static NetBuffer DecompressAppearances(MemoryStream data) {
