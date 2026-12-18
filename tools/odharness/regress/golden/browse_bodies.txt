@@ -1,0 +1,5 @@
+icon object	ok
+icon file	ok
+file	ok
+text	ok
+null	ok
