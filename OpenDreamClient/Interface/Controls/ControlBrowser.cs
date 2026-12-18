@@ -195,10 +195,18 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             // while the page loads stops the load, also when it is cancelled: TGUI's Byond.call does
             // location.href = "byond://..." and a page that did it before its first paint stayed white.
             var navCount = 0;
+            // A relative "?..." link of the page (VV, admin panels, datum/browser UIs) is a topic in BYOND. As a
+            // navigation it went to the browser, which took it as a topic only when it matched the page's address
+            // at that moment: two in one task, or one at a bad moment, reloaded the page instead.
+            function isTopicLink(url) {
+                var u = new URL(url);
+                return u.origin == location.origin && u.search.length > 1 &&
+                    (u.pathname == location.pathname || u.pathname == "/" || /\.html?$/i.test(u.pathname));
+            }
             if (window.navigation && window.navigation.addEventListener) {
                 window.navigation.addEventListener("navigate", function(e) {
                     var url = e.destination && e.destination.url;
-                    if (!e.cancelable || !url || !/^byond:/i.test(url))
+                    if (!e.cancelable || !url || !(/^byond:/i.test(url) || isTopicLink(url)))
                         return;
                     e.preventDefault();
                     if (window.__odSelfSize)
@@ -1247,15 +1255,15 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     private void BeforeBrowseHandler(IBeforeBrowseContext context) {
         // An exception in here will freeze up / crash CEF, so catch any
         try {
-            if (string.IsNullOrEmpty(_webView.Url))
-                return;
-
-            Uri oldUri = new Uri(_webView.Url);
             Uri newUri = new Uri(context.Url);
 
+            // A "?..." link to a page of ours is a topic (the shim takes most first, see isTopicLink). Not by the
+            // browser's live address: it can lag behind or be another frame's, and the page then reloaded.
+            var path = newUri.AbsolutePath;
             bool isLocalTopicNavigation = newUri is { Scheme: "http", Host: "127.0.0.1" } &&
-                newUri.Query != string.Empty &&
-                (newUri.AbsolutePath == oldUri.AbsolutePath || newUri.AbsolutePath == "/");
+                newUri.Query.Length > 1 &&
+                (path == "/" || path.EndsWith(".html", StringComparison.OrdinalIgnoreCase) ||
+                 path.EndsWith(".htm", StringComparison.OrdinalIgnoreCase));
 
             if (newUri.Scheme == "byond" || isLocalTopicNavigation) {
                 context.DoCancel();
