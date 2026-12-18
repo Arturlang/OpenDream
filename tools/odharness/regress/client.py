@@ -1395,6 +1395,121 @@ def run_browsefocus(case, golden):
     return fails
 
 
+def run_sayfullscreen(case, golden):
+    """UI-38: with the main window fullscreen, the say box (scenes/sayfocus, TGMC's tgui_say: a window of its own)
+    showed as a second OS window over the game; Windows then stopped presenting the fullscreen game directly and the
+    screen flashed black at each open and close. Now it is drawn inside the main window. A probe client keeps its OS
+    window windowed, but takes is-fullscreen (the rule works on it). Checks: no OS window but the main one at any step;
+    the box takes the keys, gets the typed text, Enter sends it and Esc closes, the keys go back to the map; leaving
+    and entering fullscreen while the box is open moves it between the two kinds with its text and the keys kept."""
+    p = Probe("odprobe")
+    events = HERE.parent / "scenes" / "sayfocus" / "events_od.txt"
+    events.unlink(missing_ok=True)
+    odh("scene", "sayfocus", 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    fails = []
+
+    def state():
+        got = p.send("oswindows")
+        others = [w for w in got["windows"] if w["id"] != 1]
+        return got.get("fullscreen"), got.get("in_client", []), others
+
+    def wait(test, secs=4):
+        end = time.time() + secs
+        while time.time() < end:
+            if test():
+                return True
+            time.sleep(0.05)
+        return False
+
+    def focus():
+        return p.focus().get("focus")
+
+    def page_text():
+        p.send("jsreplies")
+        p.send("js", "saywin.browser", "(new Image()).src='byond://odlog?text='+encodeURIComponent('probe:text '+"
+                                       "document.getElementById('t').value)")
+        end = time.time() + 3
+        while time.time() < end:
+            for r in p.send("jsreplies")["replies"]:
+                if "text " in str(r):
+                    return str(r).split("text ", 1)[1]
+            time.sleep(0.05)
+        return None
+
+    def type_word(word):
+        for ch in word:
+            p.send("keys", ch)
+            time.sleep(0.05)
+
+    try:
+        p.wait_ready()
+        time.sleep(1)
+        p.command(".winset mainwindow.is-fullscreen=true")
+        wait(lambda: "saywin" in state()[1])
+        full, inside, others = state()
+        print(f"  {case}: fullscreen {full}: in-client {inside}, other OS windows {[w.get('title') for w in others]}")
+        if not full or "saywin" not in inside or others:
+            return [f"{case}: fullscreen {full}: say window in-client {inside}, other OS windows {others}, want it "
+                    f"in-client and no OS window but the main one"]
+
+        # Open (T), type, Enter sends
+        p.command("sayopen")
+        got = wait(lambda: focus() == "saywin.browser")
+        shown = p.winget("saywin", "is-visible")
+        _, inside, others = state()
+        print(f"  {case}: opened: shown {shown}, focus {focus()}, in-client {inside}, other OS windows {len(others)}")
+        if not got or shown != "true" or others or "saywin" not in inside:
+            fails.append(f"{case}: opened in fullscreen: shown {shown}, focus {focus()}, other OS windows {others}")
+        type_word("hello")
+        text = page_text()
+        p.send("keys", "{ENTER}")
+        wait(lambda: events.exists() and "said_hello" in events.read_text("utf-8", "replace"))
+        said = events.read_text("utf-8", "replace") if events.exists() else ""
+        wait(lambda: p.winget("saywin", "is-visible") == "false")
+        after = (p.winget("saywin", "is-visible"), focus())
+        print(f"  {case}: typed {text!r}, sent {said.strip()!r}, after Enter (shown, focus) {after}")
+        if text != "hello" or "said_hello" not in said or after != ("false", None):
+            fails.append(f"{case}: typing and Enter in fullscreen: page text {text!r}, server got {said.strip()!r}, "
+                         f"after (shown, focus) {after}, want 'hello', said_hello, ('false', None)")
+
+        # Open, Esc closes, keys back to the map
+        p.command("sayopen")
+        wait(lambda: focus() == "saywin.browser")
+        p.send("keys", "{ESC}")
+        wait(lambda: p.winget("saywin", "is-visible") == "false")
+        after = (p.winget("saywin", "is-visible"), focus())
+        if after != ("false", None):
+            fails.append(f"{case}: Esc in fullscreen: (shown, focus) {after}, want ('false', None)")
+
+        # Open, type, leave fullscreen with the box open: an OS window again, text and keys kept; then back
+        p.command("sayopen")
+        wait(lambda: focus() == "saywin.browser")
+        type_word("abc")
+        p.command(".winset mainwindow.is-fullscreen=false")
+        wait(lambda: not state()[1] and any(w["visible"] for w in state()[2]))
+        _, inside, others = state()
+        text, keys = page_text(), focus()
+        print(f"  {case}: fullscreen off while open: in-client {inside}, shown OS windows "
+              f"{len([w for w in others if w['visible']])}, text {text!r}, focus {keys}")
+        if inside or not any(w["visible"] for w in others) or text != "abc" or keys != "saywin.browser":
+            fails.append(f"{case}: fullscreen left with the box open: in-client {inside}, OS windows {others}, text "
+                         f"{text!r}, focus {keys}, want a shown OS window with 'abc' and the keys")
+        p.command(".winset mainwindow.is-fullscreen=true")
+        wait(lambda: "saywin" in state()[1])
+        type_word("d")
+        _, inside, others = state()
+        text, keys = page_text(), focus()
+        print(f"  {case}: fullscreen on while open: in-client {inside}, other OS windows {len(others)}, text {text!r}, "
+              f"focus {keys}")
+        if "saywin" not in inside or others or text != "abcd" or keys != "saywin.browser":
+            fails.append(f"{case}: fullscreen entered with the box open: in-client {inside}, OS windows {others}, "
+                         f"text {text!r}, focus {keys}, want it in-client with 'abcd' and the keys")
+        p.command(".winset mainwindow.is-fullscreen=false")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def run_sayfocus(case, golden):
     """A hidden skin window shown with winset takes keyboard focus, as BYOND (scenes/sayfocus, TGMC's say box). OD
     showed the window but left focus on the map: T opened the say box, but keys still moved the mob and Esc did
@@ -9280,7 +9395,7 @@ CASES = {"ghostedge": run_ghostedge, "tgwalk": run_tgwalk, "fpscap": run_fpscap,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "spancrowd": run_spancrowd, "zholes": run_zholes, "zcover": run_zcover, "planehold": run_planehold, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
-         "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus, "browsefocus": run_browsefocus,
+         "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus, "browsefocus": run_browsefocus, "sayfullscreen": run_sayfullscreen,
          "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
          "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "podmenu": run_podmenu, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax, "tgnightvis": run_tgnightvis, "visinherit": run_visinherit, "visshared": run_visshared, "thermals": run_thermals, "overrideimg": run_overrideimg, "eyesight": run_eyesight, "invisimage": run_invisimage,
          "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "bubberchat": run_bubberchat, "maptexticon": run_maptexticon, "fontcache": run_fontcache, "heightfx": run_heightfx, "ktshadow": run_ktshadow, "mugshot": run_mugshot,

@@ -37,6 +37,16 @@ function openSay() {
 	document.getElementById("t").focus();
 }
 document.getElementById("t").onkeydown = function(e) {
+	if (e.key == "Enter")
+	{
+		// as tgui-say: the text to the server, the box hidden, focus to the map
+		e.preventDefault();
+		var t = document.getElementById("t");
+		call("?saysend=said_" + encodeURIComponent(t.value));
+		t.value = "";
+		call("winset?saywin.is-visible=false&id=");
+		call("winset?focus=true&id=map");
+	}
 	if (e.key == "Escape")
 	{
 		// as tgui windowClose(): three calls in one go
@@ -49,6 +59,13 @@ document.getElementById("t").onkeydown = function(e) {
 	winset(src, "saywin", "is-visible=false")
 	// TGMC at login (admin F3/F4 macros): focus on the hidden box. BYOND leaves focus on the map.
 	winset(src, "saywin.browser", "focus=true")
+
+// The page's sends (open, close, said_TEXT): said ones to events_od.txt (UI-38 case sayfullscreen)
+/client/Topic(href, href_list)
+	if(findtext(href_list["saysend"], "said_") == 1)
+		text2file(href_list["saysend"], "events_od.txt")
+		return
+	..()
 
 // TGMC's T key does winset(tgui_say.browser, focus=true) each time: it must take focus back from the map
 /client/verb/sayagain()
