@@ -141,6 +141,66 @@ def run_statememo(case, golden, odh, Probe, ProbeError):
     return fails
 
 
+def run_parallelcollect(case, golden, odh, Probe, ProbeError):
+    """scenes/emptylists, engine lighting off: 1200 light objs and 4 crates drawn, one crate animating. With
+    opendream.parallel_collect the entities are looked at on worker threads: over 1000 a drawn frame there, and over
+    1000 kept lists found the same tree there (before: none; PARALLEL_OLD=1 leaves the cvar off and fails). The
+    animating crate is left to the main thread. Verify (each worker look worked out again on the main thread): 0
+    differ. The picture is the same, bit for bit, as with the cvar off."""
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "emptylists", 560, 520, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    old = os.environ.get("PARALLEL_OLD") == "1"
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.perf_display", 0)
+        p.set_cvar("opendream.engine_lighting", "false")
+        p.set_cvar("opendream.parallel_collect", "false" if old else "true")
+        p.set_cvar("opendream.parallel_collect_verify", "true")
+        p.framewatch(30)
+        a = p.send("parallelcollect", "get")
+        p.framewatch(60)
+        b = p.send("parallelcollect", "get")
+        drawn = max(1, b["frames_rendered"] - a["frames_rendered"])
+        workers = (b["workers"] - a["workers"]) / drawn
+        main = (b["main"] - a["main"]) / drawn
+        same = (b["kept_same"] - a["kept_same"]) / drawn
+        differ = b["differ"] - a["differ"]
+        print(f"  {case}: a drawn frame: {workers:.1f} entities on workers, {main:.1f} on the main thread, {same:.1f} "
+              f"kept lists found the same; verify {b['verified'] - a['verified']} compared, {differ} differ "
+              f"({drawn} drawn)")
+        if workers < 1000 or same < 1000:
+            fails.append(f"{case}: {workers:.1f} entities on workers, {same:.1f} kept lists found the same a drawn "
+                         f"frame (want over 1000 each)")
+        if main < 1:
+            fails.append(f"{case}: no entity on the main thread (the animating crate must be)")
+        if differ:
+            fails.append(f"{case}: {differ} worker looks differ from the main thread's, last: {b['last']}")
+        p.set_cvar("opendream.parallel_collect_verify", "false")
+        p.framewatch(5)
+        on = _frame(p)
+        p.set_cvar("opendream.parallel_collect", "false")
+        p.framewatch(5)
+        off = _frame(p)
+        if on is None or off is None:
+            fails.append(f"{case}: no frame")
+        else:
+            diff = int(np.abs(on - off).max())
+            print(f"  {case}: picture threads on / off: largest difference {diff}")
+            if diff != 0:
+                Image.fromarray(np.uint8(on)).save(OUT / f"{case}_on.png")
+                fails.append(f"{case}: the picture with worker threads differs from the one without (largest {diff})")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            p.set_cvar("opendream.parallel_collect", "false")
+            p.set_cvar("opendream.parallel_collect_verify", "false")
+        except Exception:
+            pass
+    return fails
+
+
 def _worked(p, frames):
     a = p.send("hiddenlights", "get")
     p.framewatch(frames)

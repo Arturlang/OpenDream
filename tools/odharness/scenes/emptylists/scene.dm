@@ -41,7 +41,21 @@
 		new /obj/light(T)
 	for(var/x in list(5, 15, 25, 35))
 		new /obj/crate(locate(x, 10, 1))
+	new /obj/crate/pulse(locate(20, 20, 1))
+	new /obj/crate/still_anim(locate(10, 20, 1))
+
+// An animate() reaches only the clients that are there: started at each login
+/obj/crate/pulse
+/obj/crate/still_anim
+
+/mob/eye/Login()
+	..()
 	// Each frame is drawn (not held): a crate whose alpha moves by one level
-	var/obj/crate/C = new(locate(20, 20, 1))
-	animate(C, alpha = 254, time = 5, loop = -1)
-	animate(alpha = 255, time = 5)
+	for(var/obj/crate/pulse/C in world)
+		animate(C, alpha = 254, time = 5, loop = -1)
+		animate(alpha = 255, time = 5)
+	// A running animation that changes nothing seen: its icon's look is worked out each frame (parallelcollect: left
+	// to the main thread)
+	for(var/obj/crate/still_anim/D in world)
+		animate(D, transform = matrix(), time = 10, loop = -1)
+		animate(transform = matrix(), time = 10)

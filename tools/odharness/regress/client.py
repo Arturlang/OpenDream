@@ -50,6 +50,24 @@ if os.environ.get("CACHE_VERIFY"):
 # compared; a difference is a client log warning ("Plane hold changed the picture")
 if os.environ.get("PLANE_VERIFY"):
     SCENE_CVARS += ["--cvar", "opendream.plane_hold_verify=true"]
+# PARALLEL_COLLECT=1: the map's entities are looked at on worker threads (opendream.parallel_collect), and each
+# worker's result is worked out again on the main thread and compared (opendream.parallel_collect_verify)
+if os.environ.get("PARALLEL_COLLECT"):
+    SCENE_CVARS += ["--cvar", "opendream.parallel_collect=true", "--cvar", "opendream.parallel_collect_verify=true"]
+
+
+def parallel_verify_result(case):
+    """PARALLEL_COLLECT=1: worker results compared with the main thread's in this case; counts start again"""
+    try:
+        p = Probe("odprobe", timeout=5)
+        v = p.send("parallelcollect", "get")
+        p.send("parallelcollect", "reset")
+    except ProbeError as e:
+        print(f"  {case}: parallel verify not read ({e})")
+        return []
+    print(f"  {case}: parallel verify: {v['workers']} looked at on workers, {v['verified']} compared, "
+          f"{v['differ']} differ, kept lists found same {v['kept_same']}")
+    return [f"{case}: {v['differ']} worker looks differ, last: {v['last']}"] if v["differ"] else []
 
 
 def plane_verify_result(case):
@@ -9909,6 +9927,7 @@ import cache_cases  # noqa: E402
 CASES["emptylists"] = lambda case, golden: cache_cases.run_emptylists(case, golden, odh, Probe, ProbeError)
 CASES["hiddenlights"] = lambda case, golden: cache_cases.run_hiddenlights(case, golden, odh, Probe, ProbeError)
 CASES["statememo"] = lambda case, golden: cache_cases.run_statememo(case, golden, odh, Probe, ProbeError)
+CASES["parallelcollect"] = lambda case, golden: cache_cases.run_parallelcollect(case, golden, odh, Probe, ProbeError)
 import marks_cases  # noqa: E402
 CASES["farmarks"] = lambda case, golden: marks_cases.run_farmarks(case, golden, odh, Probe, ProbeError, server_log)
 import lightpace_cases  # noqa: E402
@@ -10063,6 +10082,8 @@ def main(a):
                 fails += cache_verify_result(name)
             if os.environ.get("PLANE_VERIFY"):
                 fails += plane_verify_result(name)
+            if os.environ.get("PARALLEL_COLLECT"):
+                fails += parallel_verify_result(name)
             dt = time.time() - t0
             print(f"{'FAIL' if fails else 'PASS'} {name} ({dt:.0f}s)")
             for f in fails:
