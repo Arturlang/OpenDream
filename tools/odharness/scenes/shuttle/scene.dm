@@ -77,6 +77,10 @@ var/ship_step = 0
 
 var/datum/od_grid/ship
 
+// The SS14 hull rules (set before the grid takes its level): the breach (od_ship_block 0) is a hole
+/datum/od_grid/ss14
+	ss14 = 1
+
 /proc/ship_place(cx, cy, a)
 	ship_cx = cx
 	ship_cy = cy
@@ -152,5 +156,5 @@ var/datum/od_grid/ship
 	new /turf/ship/c(locate(2, 5, 2))
 	new /turf/ship/wall(locate(5, 4, 2))
 	new /obj/crate(locate(4, 3, 2))
-	ship = new /datum/od_grid(2, 1)
+	ship = new /datum/od_grid/ss14(2, 1)
 	ship_place(12, 7.5, 0)

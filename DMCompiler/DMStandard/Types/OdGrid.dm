@@ -93,7 +93,8 @@
 	var/dock_merge = 1
 	// 1: the SS14 model's hull rules. Hull tiles join and leave in flight (on_tiles_changed()), a level the engine makes
 	// for the ship is sized to it (and a margin), and od_ship_block 0 turfs on its level are not hull. Set it before
-	// undock() or use_level(). 0 (default): as before. A game of the SS14 model sets this and dock_merge = 0.
+	// undock() or use_level() (new(z, host_z) flies at once: there as the type's value). 0 (default): as before. A
+	// game of the SS14 model sets this and dock_merge = 0.
 	var/ss14 = 0
 
 	// Collision (stage 6)
