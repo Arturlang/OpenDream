@@ -67,6 +67,17 @@ def run_stateguard(case, golden, odh, Probe, ProbeError):
         least3, after3 = watch(1.0)
         pic1 = frame()
 
+        # A full state asked by the engine itself (a missing entity): the budget cuts it; the client keeps the rest
+        full0 = p.send("statethrow")
+        p.send("statethrow", "full")
+        least4, full1 = watch(3.0)
+        print(f"  {case}: full state: entities least {least4}, cut {full1.get('full_cut', 0) - full0.get('full_cut', 0)}, "
+              f"deleted {full1.get('full_deleted', 0) - full0.get('full_deleted', 0)}, sprites removed "
+              f"{full1['sprites_removed'] - full0['sprites_removed']}")
+        if least4 < full0["entities"] - 3 or full1["sprites_removed"] - full0["sprites_removed"] > 3:
+            fails.append(f"{case}: a full state: entities {full0['entities']} down to {least4}, "
+                         f"{full1['sprites_removed'] - full0['sprites_removed']} sprites removed")
+
         removed = after3["sprites_removed"] - before["sprites_removed"]
         least = min(least1, least2, least3)
         print(f"  {case}: thrown {after3['thrown']}, sprites removed {removed}, entities {before['entities']} -> "
