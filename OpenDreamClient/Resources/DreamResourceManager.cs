@@ -601,7 +601,26 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             }
         }
 
-        ResourceReceived(message.ResourceId, message.ResourceData);
+        // An icon file that was asked for: its parse and decode on a worker, its load a frame or more later. Until then
+        // its looks wait as for a file still on the way (PERF-44: a blast's new files decoded in one frame).
+        var id = message.ResourceId;
+        var data = message.ResourceData;
+        if (AsyncDmiDecode && _loadingResources[id].ResourceType == typeof(DMIResource) &&
+            !_resourceCache.ContainsKey(id) && !_decodedDmis.ContainsKey(id)) {
+            System.Threading.Tasks.Task.Run(() => {
+                var decoded = DecodeDmi(data);
+                _taskManager.RunOnMainThread(() => {
+                    if (!_loadingResources.ContainsKey(id) || _resourceCache.ContainsKey(id))
+                        return;
+                    if (decoded != null)
+                        _decodedDmis[id] = decoded;
+                    ResourceReceived(id, data);
+                });
+            });
+            return;
+        }
+
+        ResourceReceived(id, data);
     }
 
     /// <summary>On a worker; null if not an image or it fails (the main thread decodes it again and reports the error
