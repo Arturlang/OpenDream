@@ -18,8 +18,9 @@ public sealed partial class DMTests {
         if (!OperatingSystem.IsWindows() || !Environment.Is64BitProcess)
             Assert.Ignore("Windows x64 only");
 
-        // A 32-bit system DLL in the game folder, loaded by name as call_ext("version32", ...) does
-        var dir = Path.Join(Directory.GetCurrentDirectory(), TestsDirectory, "ByondApi");
+        // A 32-bit system DLL in the game folder, loaded by name as call_ext("version32", ...) does. The folder is
+        // not under the tests: TestFiles' list of .dm files took the world in as a test of its own.
+        var dir = Path.Join(Path.GetTempPath(), $"od_dll32_{Environment.ProcessId}_{Guid.NewGuid():N}");
         Directory.CreateDirectory(dir);
         var file = Path.Join(dir, "dll32_world.dm");
         File.WriteAllText(file, "/proc/RunTest()\n\treturn 1\n");
@@ -44,6 +45,7 @@ public sealed partial class DMTests {
             Cleanup(compiledFile);
             File.Delete(file);
             File.Delete(dll);
+            Directory.Delete(dir, true);
         }
     }
 }
