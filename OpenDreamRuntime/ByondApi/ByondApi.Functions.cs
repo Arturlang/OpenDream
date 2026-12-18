@@ -202,32 +202,40 @@ public static unsafe partial class ByondApi {
         if (loc == null || result == null)
             return SetLastError("loc or result argument was a null pointer");
 
-        return RunOnMainThread<byte>(calledFromMain => {
-            try {
-                using var varNameVal = _refManager!.LocateRef((uint)RefType.String | varname);
-                if (!varNameVal.TryGetValueAsString(out var varName))
-                    return SetLastError("varname argument was an invalid string ID");
+        // PERF-29: on the main thread no closure (tg's navmap DLL reads vars by the million: 465 MB in 6 min)
+        if (OnMainThread())
+            return ReadVarByStrIdNow(loc, varname, result, true);
+        return ReadVarByStrIdQueued(loc, varname, result);
+    }
 
-                if (IsGlobalRef(loc))
-                    return ReadGlobalInto(varName, result, calledFromMain);
+    private static byte ReadVarByStrIdQueued(CByondValue* loc, uint varname, CByondValue* result) =>
+        RunOnMainThread(calledFromMain => ReadVarByStrIdNow(loc, varname, result, calledFromMain));
 
-                using var srcValue = ValueFromDreamApi(*loc);
-                if (!srcValue.TryGetValueAsDreamObject(out var srcObj))
-                    return SetLastError("loc argument was not a DreamObject");
-                if (srcObj == null)
-                    return SetLastError("loc argument was null");
+    private static byte ReadVarByStrIdNow(CByondValue* loc, uint varname, CByondValue* result, bool calledFromMain) {
+        try {
+            using var varNameVal = _refManager!.LocateRef((uint)RefType.String | varname);
+            if (!varNameVal.TryGetValueAsString(out var varName))
+                return SetLastError("varname argument was an invalid string ID");
 
-                var srcVar = srcObj.GetVariable(varName);
-                var cSrcVar = ValueToByondApi(srcVar);
-                *result = cSrcVar;
-                if (!calledFromMain)
-                    AddTemporaryReference(srcVar);
-            } catch (Exception e) {
-                return SetLastError(e.Message);
-            }
+            if (IsGlobalRef(loc))
+                return ReadGlobalInto(varName, result, calledFromMain);
 
-            return 1;
-        });
+            using var srcValue = ValueFromDreamApi(*loc);
+            if (!srcValue.TryGetValueAsDreamObject(out var srcObj))
+                return SetLastError("loc argument was not a DreamObject");
+            if (srcObj == null)
+                return SetLastError("loc argument was null");
+
+            var srcVar = srcObj.GetVariable(varName);
+            var cSrcVar = ValueToByondApi(srcVar);
+            *result = cSrcVar;
+            if (!calledFromMain)
+                AddTemporaryReference(srcVar);
+        } catch (Exception e) {
+            return SetLastError(e.Message);
+        }
+
+        return 1;
     }
 
     /** byondapi.h comment:
@@ -502,21 +510,28 @@ public static unsafe partial class ByondApi {
         if (loc == null || cIdx == null || cVal == null)
             return SetLastError("loc, cIdx, or cVal argument was a null pointer");
 
-        return RunOnMainThread<byte>(_ => {
-            try {
-                using var idx = ValueFromDreamApi(*cIdx);
-                using var listValue = ValueFromDreamApi(*loc);
-                if (!listValue.TryGetValueAsDreamList(out var dstList))
-                    return SetLastError("loc argument was not a list");
+        if (OnMainThread())
+            return WriteListIndexNow(loc, cIdx, cVal);
+        return WriteListIndexQueued(loc, cIdx, cVal);
+    }
 
-                using var val = ValueFromDreamApi(*cVal);
-                dstList.SetValue(idx, val, true);
-            } catch (Exception e) {
-                return SetLastError(e.Message);
-            }
+    private static byte WriteListIndexQueued(CByondValue* loc, CByondValue* cIdx, CByondValue* cVal) =>
+        RunOnMainThread(_ => WriteListIndexNow(loc, cIdx, cVal));
 
-            return 1;
-        });
+    private static byte WriteListIndexNow(CByondValue* loc, CByondValue* cIdx, CByondValue* cVal) {
+        try {
+            using var idx = ValueFromDreamApi(*cIdx);
+            using var listValue = ValueFromDreamApi(*loc);
+            if (!listValue.TryGetValueAsDreamList(out var dstList))
+                return SetLastError("loc argument was not a list");
+
+            using var val = ValueFromDreamApi(*cVal);
+            dstList.SetValue(idx, val, true);
+        } catch (Exception e) {
+            return SetLastError(e.Message);
+        }
+
+        return 1;
     }
 
     /** byondapi.h comment:
@@ -935,22 +950,29 @@ public static unsafe partial class ByondApi {
             return 1;
         }
 
-        return RunOnMainThread<byte>(calledFromMain => {
-            try {
-                if (_dreamMapManager!.TryGetTurfAt(new Vector2i(xyz->x, xyz->y), xyz->z, out var turf)) {
-                    DreamValue val = new(turf);
-                    *result = ValueToByondApi(val);
-                    if (!calledFromMain)
-                        AddTemporaryReference(val);
-                } else {
-                    *result = ValueToByondApi(DreamValue.Null);
-                }
-            } catch (Exception) {
-                // ignored
-            }
+        if (OnMainThread())
+            return LocateXYZNow(xyz, result, true);
+        return LocateXYZQueued(xyz, result);
+    }
 
-            return 1;
-        });
+    private static byte LocateXYZQueued(CByondXYZ* xyz, CByondValue* result) =>
+        RunOnMainThread(calledFromMain => LocateXYZNow(xyz, result, calledFromMain));
+
+    private static byte LocateXYZNow(CByondXYZ* xyz, CByondValue* result, bool calledFromMain) {
+        try {
+            if (_dreamMapManager!.TryGetTurfAt(new Vector2i(xyz->x, xyz->y), xyz->z, out var turf)) {
+                DreamValue val = new(turf);
+                *result = ValueToByondApi(val);
+                if (!calledFromMain)
+                    AddTemporaryReference(val);
+            } else {
+                *result = ValueToByondApi(DreamValue.Null);
+            }
+        } catch (Exception) {
+            // ignored
+        }
+
+        return 1;
     }
 
     /** byondapi.h comment:
@@ -1177,13 +1199,21 @@ public static unsafe partial class ByondApi {
         if (src == null)
             return;
 
-        RunOnMainThread(_ => {
-            using var srcValue = ValueFromDreamApi(*src);
-            if (srcValue.TryGetValueAsDreamObject<DreamObject>(out var dreamObject) && dreamObject != null)
-                ApiIncRef(dreamObject);
+        if (OnMainThread())
+            IncRefNow(src);
+        else
+            IncRefQueued(src);
+    }
 
-            return 0;
-        });
+    private static void IncRefQueued(CByondValue* src) => RunOnMainThread(_ => {
+        IncRefNow(src);
+        return 0;
+    });
+
+    private static void IncRefNow(CByondValue* src) {
+        using var srcValue = ValueFromDreamApi(*src);
+        if (srcValue.TryGetValueAsDreamObject<DreamObject>(out var dreamObject) && dreamObject != null)
+            ApiIncRef(dreamObject);
     }
 
     /** byondapi.h comment:
@@ -1198,14 +1228,22 @@ public static unsafe partial class ByondApi {
         if (src == null)
             return;
 
-        RunOnMainThread(_ => {
-            using var srcValue = ValueFromDreamApi(*src);
-            // Only a reference the library was given goes back (BYOND keeps Byondapi's count apart)
-            if (srcValue.TryGetValueAsDreamObject<DreamObject>(out var dreamObject) && dreamObject != null)
-                ApiDecRef(dreamObject);
+        if (OnMainThread())
+            DecRefNow(src);
+        else
+            DecRefQueued(src);
+    }
 
-            return 0;
-        });
+    private static void DecRefQueued(CByondValue* src) => RunOnMainThread(_ => {
+        DecRefNow(src);
+        return 0;
+    });
+
+    private static void DecRefNow(CByondValue* src) {
+        using var srcValue = ValueFromDreamApi(*src);
+        // Only a reference the library was given goes back (BYOND keeps Byondapi's count apart)
+        if (srcValue.TryGetValueAsDreamObject<DreamObject>(out var dreamObject) && dreamObject != null)
+            ApiDecRef(dreamObject);
     }
 
     /** byondapi.h comment:
