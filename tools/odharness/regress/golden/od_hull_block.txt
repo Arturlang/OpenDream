@@ -1,0 +1,5 @@
+blocked ship stopped before it	1
+solid stays	30,30,1
+other ship flew on	1
+effect stays	24,40,1
+crate bumped	1
