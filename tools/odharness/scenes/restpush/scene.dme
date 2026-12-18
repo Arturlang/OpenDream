@@ -1,0 +1,3 @@
+// A pixel walk at rest between tiles, something dense comes beside it (MOVE-28)
+#include "skin.dmf"
+#include "scene.dm"

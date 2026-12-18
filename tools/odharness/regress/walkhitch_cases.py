@@ -216,3 +216,73 @@ def run_diagwalk(case, golden, odh, Probe, ProbeError):
         print(f"  {case}: {line}")
     (DIAG_OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
     return fails
+
+
+REST_OUT = Path(__file__).resolve().parent.parent / "out" / "restpush"
+REST_ROWS = {4: "a dense obj comes beside", 8: "a dense mob comes beside", 12: "nothing comes (reference)"}
+REST_MAX = 0.02  # tiles a body at rest may be drawn moving with no key
+
+
+def rest_pushes(pts):
+    """pts [(ms, x)] of one walker: per cycle (stop x, most it was drawn away from there before the reset, ms of it).
+    A stop: the first place it stays at for 150 ms after moving."""
+    out, cycle = [], []
+    for a, b in zip(pts, pts[1:]):
+        cycle.append(a)
+        if abs(b[1] - a[1]) > 1.5:  # put back at the start (through a far tile)
+            out.append(cycle)
+            cycle = []
+    out.append(cycle + pts[-1:])
+    res = []
+    for c in out:
+        stop = None
+        for i in range(len(c)):
+            j = i
+            while j + 1 < len(c) and abs(c[j + 1][1] - c[i][1]) < 1e-4:
+                j += 1
+            if c[i][1] > 3.2 and c[j][0] - c[i][0] >= 150:
+                stop = i
+                break
+        if stop is None:
+            continue
+        after = c[stop:]
+        far = max(abs(p[1] - c[stop][1]) for p in after)
+        moving = [p[0] for p in after if abs(p[1] - c[stop][1]) > 1e-3]
+        res.append((round(c[stop][1], 3), far, (moving[-1] - moving[0]) if moving else 0))
+    return res
+
+
+def run_restpush(case, golden, odh, Probe, ProbeError):
+    """MOVE-28, the user: "you being slowly pushed to the center of the tile for no reason". Scene restpush: walkers
+    with no momentum (od_drift Trail, /tg/'s gravity pixel walk) stop between tiles (x 4.33); then a dense obj or mob
+    comes into the tile east of it. Film (track xy) at 60 fps: after the stop, with no key, it must not be drawn moving
+    (it slid back to its tile's centre at 2 tiles a second)."""
+    REST_OUT.mkdir(parents=True, exist_ok=True)
+    fails, lines = [], []
+    p = Probe("odprobe", timeout=8)
+    odh("scene", "restpush", 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar, "--cvar", "display.vsync=false")
+    try:
+        p.wait_ready()
+        p.command("setfps 60")
+        reply = p.send("track", "bullet", 5000, "xy")
+        (REST_OUT / "raw.json").write_text(json.dumps(reply), "utf-8")
+        paths = {}
+        for row in frame_rows(reply, None):
+            for _nid, wx, wy, px, py in row[1:]:
+                y = round(wy + py / 32)
+                if y in REST_ROWS:
+                    paths.setdefault(y, []).append((row[0], wx + px / 32))
+        for y, name in REST_ROWS.items():
+            res = rest_pushes(paths.get(y, []))
+            lines.append(f"{name}: per stop (x, drawn moved after it, ms) {[(s, round(f, 3), round(t)) for s, f, t in res]}")
+            if not res:
+                fails.append(f"{case}: {name}: no stop filmed")
+            for s, f, t in res:
+                if f > REST_MAX:
+                    fails.append(f"{case}: {name}: at rest at {s}, then drawn {f:.3f} tiles away over {t:.0f} ms with no key")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    for line in lines:
+        print(f"  {case}: {line}")
+    (REST_OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
+    return fails
