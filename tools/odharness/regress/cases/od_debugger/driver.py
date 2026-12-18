@@ -298,10 +298,11 @@ class Run:
         self.set_bps("time_stop")
         self.cmd("sleepstop")
         body = self.stopped("breakpoint")
-        cpu0, w0 = cpu_seconds(self.server), time.time()
+        server = odh.server_pid(self.server)  # the host's server child
+        cpu0, w0 = cpu_seconds(server), time.time()
         time.sleep(STOP_S)
         threads = dap.request("threads")["threads"]  # served while stopped
-        cpu = (cpu_seconds(self.server) - cpu0) / (time.time() - w0)
+        cpu = (cpu_seconds(server) - cpu0) / (time.time() - w0)
         self.note(f"server CPU while stopped {STOP_S:.0f} s: {cpu * 100:.2f}% of one core; threads {threads}")
         self.check("no CPU while stopped", cpu < 0.05, f"{cpu * 100:.2f}%")
         dap.request("continue", {"threadId": body["threadId"]})

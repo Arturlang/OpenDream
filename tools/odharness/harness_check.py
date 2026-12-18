@@ -1,5 +1,7 @@
 """Checks of the harness itself. python -I harness_check.py [case ...]   (ODH_SLOT; prints PASS/FAIL, exit 0 or 1)
   capcut       runcap: a hung case is cut at the cap with a report and exit 124; a cap above 30 min is refused
+  hostchild    server host and child: samples read the child, a reboot makes a new child, stop ends both and bin
+               can be written at once (2026-12-18)
   failed_play  play whose client start fails stops the server it started (HARNESS-2)
   logcap       a server whose log passes ODH_LOG_CAP_MB is stopped (HARNESS-6)
   slots        stop all on one slot stops all of that slot (--reuse scenes too) and nothing of another (HARNESS-8)
@@ -867,7 +869,60 @@ def case_capcut():
     return "; ".join(errs)
 
 
-CASES = {"capcut": case_capcut, "userconfig": case_userconfig, "resetclient": case_resetclient, "failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots, "badjson": case_badjson,
+def case_hostchild():
+    """Since world.Reboot() support OpenDreamServer.exe is a host with the server as its child, a new one at each
+    reboot. A server that holds ~400 MB (its end takes a while, as a /tg/ server's) reboots once; samples read the
+    child (hundreds of MB, not the host's few tens); odh stop returns only when host and child are gone, and bin can
+    be written at once (a child that lived on kept its dlls locked: copies over bin failed)."""
+    import procmem
+    scene = HERE / "scenes" / "hostchild"
+    fresh, record = odh.scene_compiled(scene / "scene.dme", [])
+    if not fresh:
+        r = subprocess.run([str(odh.OD / "bin/DMCompiler/DMCompiler.exe"), "--suppress-unimplemented", "scene.dme"],
+                           cwd=scene, capture_output=True, text=True)
+        if r.returncode:
+            return "compile failed: " + r.stdout[-500:]
+        record()
+    marker = scene / "hostchild_rebooted.txt"
+    marker.unlink(missing_ok=True)
+    log = odh.OUT / "od_server.log"
+    errs = []
+    try:
+        odh.cmd_od_server([str(scene), "--json", "scene.json", "--wait", "HOSTCHILD ready first"])
+        host = odh.load()["od_server"]
+        first = odh.server_pid(host)
+        if first == host:
+            return f"host {host} has no server child"
+        mb, host_mb = procmem.private_mb(first) or 0, procmem.private_mb(host) or 0
+        print(f"  host {host} {host_mb:.0f} MB, server {first} {mb:.0f} MB")
+        if mb < 300:
+            errs.append(f"server child sample {mb:.0f} MB, expected hundreds")
+        odh.wait_log(log, "HOSTCHILD ready after reboot", 60, host)
+        second = odh.server_pid(host)
+        if second in (first, host) or odh.alive(first):
+            errs.append(f"after the reboot: child {second} (before {first}, alive {odh.alive(first)})")
+        t0 = time.time()
+        odh.cmd_stop(["od-server"])
+        took = time.time() - t0
+        left = [p for p in (host, first, second) if odh.alive(p)]
+        print(f"  stop took {took:.1f} s, left {left}")
+        if left:
+            errs.append(f"left after stop: {left}")
+        if took > 15:
+            errs.append(f"stop took {took:.1f} s")
+        dll = odh.OD / "bin/Content.Server/OpenDreamRuntime.dll"
+        try:
+            with open(dll, "r+b"):
+                pass
+        except OSError as e:
+            errs.append(f"bin still locked right after stop: {e}")
+    finally:
+        odh.cmd_stop(["od-server"])
+        marker.unlink(missing_ok=True)
+    return "; ".join(errs) or None
+
+
+CASES = {"capcut": case_capcut, "hostchild": case_hostchild, "userconfig": case_userconfig, "resetclient": case_resetclient, "failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots, "badjson": case_badjson,
          "oldjson": case_oldjson, "zerostate": case_zerostate, "gatecrash": case_gatecrash, "gateknown": case_gateknown,
          "noserver": case_noserver, "blackshot": case_blackshot, "lockedshot": case_lockedshot, "smokegame": case_smokegame, "storedzoom": case_storedzoom,
          "sceneimports": case_sceneimports, "stalecheck": case_stalecheck, "gamedefines": case_gamedefines}

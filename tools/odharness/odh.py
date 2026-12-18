@@ -106,15 +106,60 @@ def alive(pid):
     return bool(ok) and code.value == 259  # STILL_ACTIVE
 
 
+def children(pid):
+    """The processes whose parent is pid, newest last (a toolhelp snapshot: no names, no tasklist)"""
+    if not pid:
+        return []
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_wchar * 260)]
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k.Process32FirstW.argtypes = k.Process32NextW.argtypes = (wintypes.HANDLE, ctypes.POINTER(Entry))
+    k.CloseHandle.argtypes = (wintypes.HANDLE,)
+    snap = k.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    found = []
+    e = Entry()
+    e.dwSize = ctypes.sizeof(Entry)
+    ok = k.Process32FirstW(snap, ctypes.byref(e))
+    while ok:
+        if e.th32ParentProcessID == int(pid) and e.th32ProcessID != int(pid):
+            found.append(e.th32ProcessID)
+        ok = k.Process32NextW(snap, ctypes.byref(e))
+    k.CloseHandle(snap)
+    return [c for c in found if alive(c)]
+
+
+def server_pid(pid):
+    """The process that runs the server: since world.Reboot() support (2026-12-18) OpenDreamServer.exe is a small host
+    that runs the server as its child, a new child at each reboot. The recorded (host) pid when it has no child."""
+    kids = children(pid) if alive(pid) else []
+    return kids[-1] if kids else pid
+
+
 def kill(pid):
-    """Stop one process (not its children, as taskkill /F without /T) and wait until it is gone"""
+    """Stop a process and its child processes, each waited for until it is gone. A server's host kills its child
+    through a job object when it dies, but a /tg/ server then takes seconds to end and keeps its dlls locked: waited
+    for here, so a copy over bin right after a stop works (2026-12-18). The children are read before the kill."""
+    kids = children(pid)
+    _kill_one(pid)
+    for kid in kids:
+        _kill_one(kid)
+
+
+def _kill_one(pid):
     k, _, _ = _kernel32()
     h = k.OpenProcess(0x0001 | 0x00100000 | 0x1000, False, int(pid))  # TERMINATE, SYNCHRONIZE, QUERY_LIMITED
     if not h:
         subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
         return
     k.TerminateProcess(h, 1)
-    k.WaitForSingleObject(h, 10000)
+    k.WaitForSingleObject(h, 30000)
     k.CloseHandle(h)
 
 
@@ -717,6 +762,8 @@ def cmd_perf(a):
     secs = float(a[0]) if a else 30
     s = load()
     pids = [s.get(PREFIX + k) for k in ("od_server", "od_client", "by_server", "by_client") if alive(s.get(PREFIX + k))]
+    # The OD server's numbers are its child's (the host is a small process)
+    pids = [server_pid(p) if p == s.get(PREFIX + "od_server") else p for p in pids]
     log = str(OUT / "scene_od_client.log") if PREFIX else s.get("od_client_log")
     log_start = Path(log).stat().st_size if log and Path(log).exists() else 0
     wv = byond_webview_root() if alive(s.get(PREFIX + "by_client")) else None
@@ -759,6 +806,8 @@ def cmd_threads(a):
     pid = load().get(PREFIX + which.replace("-", "_"))
     if not alive(pid):
         raise SystemExit(f"{which} not running")
+    if which == "od-server":
+        pid = server_pid(pid)
     r = subprocess.run(["pwsh", "-NoProfile", "-File", str(HERE / "threads.ps1"), "-ProcessId", str(pid), "-Seconds", secs],
                        capture_output=True, text=True)
     print((r.stdout + r.stderr).strip())
@@ -769,6 +818,8 @@ def cmd_trace(a):
     pid = load().get(which.replace("-", "_"))
     if not alive(pid):
         raise SystemExit(f"{which} not running")
+    if which == "od-server":
+        pid = server_pid(pid)
     OUT.mkdir(exist_ok=True)
     base = OUT / f"{which}_{int(time.time())}.nettrace"
     subprocess.run(["dotnet-trace", "collect", "-p", str(pid), "--profile", "dotnet-sampled-thread-time",

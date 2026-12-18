@@ -67,6 +67,8 @@ def other_od():
     """OpenDream processes of other slots or the user (not this run's)"""
     st = odh.load()
     mine = {v for v in st.values() if isinstance(v, int)}
+    # A server host's child (the server itself) is this run's too
+    mine |= {c for v in list(mine) for c in odh.children(v)}
     r = subprocess.run(["powershell", "-NoProfile", "-Command",
                         "Get-Process OpenDreamServer,OpenDreamClient -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }"],
                        capture_output=True, text=True)

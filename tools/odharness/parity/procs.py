@@ -51,11 +51,12 @@ def stop():
     s = load()
     for p in {s.pop(k, None) for k in KEYS} | STARTED:
         if p and odh.alive(p):
-            subprocess.run(["taskkill", "/PID", str(p), "/F"], capture_output=True)
+            odh.kill(p)  # a server's child too, waited for
     STARTED.clear()
     odh.write_state(STATE, s)
     for p in orphans():
-        subprocess.run(["taskkill", "/PID", str(p), "/F"], capture_output=True)
+        if odh.alive(p):
+            odh.kill(p)
 
 
 def orphans():
