@@ -49,17 +49,38 @@ public sealed class DMIResource : DreamResource {
         ApplyDMIData(ProcessDMIData(null));
     }
 
-    public sealed record Decoded(DMIParser.ParsedDMIDescription Description, Image<Rgba32> Image);
+    /// <param name="Opaque">Frames with no texel under full alpha, by state, dir and index (NoteOpaqueFrames)</param>
+    public sealed record Decoded(DMIParser.ParsedDMIDescription Description, Image<Rgba32> Image,
+        HashSet<(string State, AtomDirection Dir, int Index)> Opaque);
 
     /// <summary>Icon files parsed and decoded on the main thread, and on workers (test probe)</summary>
     public static long DecodesMain, DecodesWorker, DecodeMainTicks;
 
-    /// <summary>Parses the file and decodes its image: any thread</summary>
+    /// <summary>Parses the file, decodes its image and finds its opaque frames: any thread</summary>
     public static Decoded Decode(byte[] data) {
         using Stream dmiStream = new MemoryStream(data);
         var description = DMIParser.ParseDMI(dmiStream);
         dmiStream.Seek(0, SeekOrigin.Begin);
-        return new Decoded(description, Image.Load<Rgba32>(dmiStream));
+        var image = Image.Load<Rgba32>(dmiStream);
+        return new Decoded(description, image, FindOpaqueFrames(image, description));
+    }
+
+    // A scan of all texels: on the decode worker, not in the frame of the load (PERF-44)
+    private static HashSet<(string, AtomDirection, int)> FindOpaqueFrames(Image<Rgba32> image,
+        DMIParser.ParsedDMIDescription description) {
+        var opaque = new HashSet<(string, AtomDirection, int)>();
+        var pixels = ImageOps.GetPixelSpan(image);
+        foreach (var parsedState in description.States.Values) {
+            foreach (var (dir, parsedFrames) in parsedState.Directions) {
+                for (var i = 0; i < parsedFrames.Length; i++) {
+                    if (FrameOpaque(pixels, image.Width, image.Height, parsedFrames[i].X, parsedFrames[i].Y,
+                            description.Width, description.Height))
+                        opaque.Add((parsedState.Name, dir, i));
+                }
+            }
+        }
+
+        return opaque;
     }
 
     private ProcessedDMIData ProcessDMIData(Decoded? decoded) {
@@ -72,13 +93,15 @@ public sealed class DMIResource : DreamResource {
             }
         }
 
-        return LoadTextureOnMainThread(decoded.Image, decoded.Description);
+        return LoadTextureOnMainThread(decoded);
     }
 
     /// <summary>Stopwatch ticks of icon file texture uploads (main thread), for the test probe</summary>
     public static long UploadTicks, Uploads;
 
-    private ProcessedDMIData FinalizeDMIData(Image<Rgba32> image, DMIParser.ParsedDMIDescription description) {
+    private ProcessedDMIData FinalizeDMIData(Decoded decoded) {
+        var image = decoded.Image;
+        var description = decoded.Description;
         // Non-sRGB: the world pipeline does all math and blending on raw sRGB bytes,
         // matching BYOND's byte-space arithmetic (see docs/byond-parity-notes.md).
         // A sheet on a shared atlas page (PERF-14), or a texture of its own
@@ -110,7 +133,7 @@ public sealed class DMIResource : DreamResource {
         foreach (var (name, parsedState) in description.MovementStates)
             movementStates.Add(name, new State(source, offset, parsedState, description.Width, description.Height));
 
-        NoteOpaqueFrames(image, description, states);
+        NoteOpaqueFrames(decoded.Opaque, states);
         return new ProcessedDMIData(texture, iconSize, description, states, movementStates);
     }
 
@@ -120,23 +143,12 @@ public sealed class DMIResource : DreamResource {
     /// </summary>
     public static readonly HashSet<AtlasTexture> OpaqueFrames = new();
 
-    private static void NoteOpaqueFrames(Image<Rgba32> image, DMIParser.ParsedDMIDescription description,
+    private static void NoteOpaqueFrames(HashSet<(string State, AtomDirection Dir, int Index)> opaque,
         Dictionary<string, State> states) {
-        var pixels = ImageOps.GetPixelSpan(image);
-        foreach (var parsedState in description.States.Values) {
-            if (!states.TryGetValue(parsedState.Name, out var state))
-                continue;
-
-            foreach (var (dir, parsedFrames) in parsedState.Directions) {
-                if (!state.Frames.TryGetValue(dir, out var frames))
-                    continue;
-
-                for (var i = 0; i < parsedFrames.Length && i < frames.Length; i++) {
-                    if (FrameOpaque(pixels, image.Width, image.Height, parsedFrames[i].X, parsedFrames[i].Y,
-                            description.Width, description.Height))
-                        OpaqueFrames.Add(frames[i]);
-                }
-            }
+        foreach (var (name, dir, index) in opaque) {
+            if (states.TryGetValue(name, out var state) && state.Frames.TryGetValue(dir, out var frames) &&
+                index < frames.Length)
+                OpaqueFrames.Add(frames[index]);
         }
     }
 
@@ -155,16 +167,16 @@ public sealed class DMIResource : DreamResource {
         return true;
     }
 
-    private ProcessedDMIData LoadTextureOnMainThread(Image<Rgba32> image, DMIParser.ParsedDMIDescription description) {
+    private ProcessedDMIData LoadTextureOnMainThread(Decoded decoded) {
         if (Environment.CurrentManagedThreadId == _mainThreadId) {
-            return FinalizeDMIData(image, description);
+            return FinalizeDMIData(decoded);
         }
 
         TaskCompletionSource<ProcessedDMIData> finished = new();
 
         _taskManager.RunOnMainThread(() => {
             try {
-                finished.SetResult(FinalizeDMIData(image, description));
+                finished.SetResult(FinalizeDMIData(decoded));
             } catch (Exception e) {
                 finished.SetException(e);
             }
