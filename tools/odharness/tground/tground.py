@@ -122,8 +122,12 @@ def main(a):
     result = {}
     init_s = None
     try:
-        odh.cmd_od_server([str(WORK), "--json", (WORK / DME).with_suffix(".json").name, "--wait", "-> Ready"])
-        odh.cmd_od_client([str(WORK), "--no-wait"])
+        # TGROUND_SERVER_CVARS / TGROUND_CVARS="k=v,k=v": more server / client cvars (measures, A/B runs)
+        def env_cvars(name):
+            return sum((["--cvar", c] for c in filter(None, os.environ.get(name, "").split(","))), [])
+        odh.cmd_od_server([str(WORK), "--json", (WORK / DME).with_suffix(".json").name, "--wait", "-> Ready",
+                           *env_cvars("TGROUND_SERVER_CVARS")])
+        odh.cmd_od_client([str(WORK), "--no-wait", *env_cvars("TGROUND_CVARS")])
         rx_end = re.compile(r"ODROUND (DONE|FAIL.*)")
         while time.time() - t_start < timeout:
             text = log.read_text("utf-8", "replace") if log.exists() else ""
