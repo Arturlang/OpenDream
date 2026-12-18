@@ -78,6 +78,20 @@ byte-identical frames and then a partial one, so per-frame flicker measured from
 screenshots is a capture artifact. Judge motion by eye, or instrument the
 renderer.
 
+### Round restarts
+
+`world.Reboot()` (round end, admin restart) starts the world again from
+scratch, as BYOND does. `OpenDreamServer.exe` runs the world in a child
+process and starts a new one at each reboot, in the same terminal and with the
+same arguments. A new `.json` on disk is read then. Clients show "The server is
+restarting" and join again by themselves. `shutdown()` and Ctrl+C stop the
+server for good.
+
+A watchdog that restarts the server itself (TGS) can turn this off with
+`--no-reboot-host` (one process) or `--cvar opendream.reboot_exit=true`: a
+reboot then ends the server process with exit code 0. The clients still join
+again when the watchdog brings the server back.
+
 ## Gotchas that cost real time
 
 - **Restarting only the client reconnects on the same ckey** and leaves a
