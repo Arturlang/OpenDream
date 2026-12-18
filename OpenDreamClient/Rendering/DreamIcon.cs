@@ -1194,6 +1194,40 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     /// <summary>Test probe "status": AnimationFrame reads, and those of an icon with more than one frame</summary>
     public static long AnimationReads, AnimationReadsMulti;
 
+    /// <summary>Test probe "loopframes on|off|get": looping frames of the one clock taken from another icon this
+    /// frame, and worked out (PERF-47)</summary>
+    public static bool ShareLoopFrames = true;
+    public static long LoopFramesShared, LoopFramesWorked;
+    // Main thread only (UpdateAnimation is never run on a worker)
+    private static readonly Dictionary<DMIParser.ParsedDMIFrame[], (TimeSpan Time, int Frame)> LoopFrames =
+        new(ReferenceEqualityComparer.Instance);
+
+    private static TimeSpan SequenceDuration(DMIParser.ParsedDMIFrame[] frames) {
+        var total = TimeSpan.Zero;
+        foreach (var frame in frames)
+            total += frame.Delay;
+        return total;
+    }
+
+    /// <summary>The frame of a looping state on the one clock at <paramref name="now"/>; -1 for no time</summary>
+    private static int LoopFrameAt(DMIParser.ParsedDMIFrame[] frames, TimeSpan now) {
+        var sequenceDuration = SequenceDuration(frames);
+        if (sequenceDuration.Ticks <= 0)
+            return -1;
+
+        var elapsed = now < TimeSpan.Zero ? TimeSpan.Zero : now;
+        var durationDiff = new TimeSpan(elapsed.Ticks % sequenceDuration.Ticks);
+        var frame = 0;
+        while (durationDiff >= frames[frame].Delay && frames[frame].Delay.Ticks > 0) {
+            durationDiff -= frames[frame].Delay;
+            frame++;
+            if (frame == frames.Length)
+                frame = 0;
+        }
+
+        return frame;
+    }
+
     private void UpdateAnimation() {
         AnimationReads++;
         if(DMI == null || Appearance == null || _animationComplete)
@@ -1208,7 +1242,28 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         AnimationReadsMulti++;
 
         var oldFrame = _animationFrame;
-        var sequenceDuration = frames.Aggregate(TimeSpan.Zero, (duration, frame) => duration + frame.Delay);
+        // A looping state on the one clock of all atoms (BYOND: a looping state of an atom shows the same frame on all
+        // of them): the frame depends only on the frames and the time, so it is worked out once a frame for all icons
+        // that show these frames now (PERF-47)
+        if (dmiState.Loop && !movement && AnimationClockGlobal && ShareLoopFrames) {
+            var now = gameTiming.CurTime;
+            if (LoopFrames.TryGetValue(frames, out var shared) && shared.Time == now) {
+                LoopFramesShared++;
+            } else {
+                shared = (now, LoopFrameAt(frames, now));
+                LoopFrames[frames] = shared;
+                LoopFramesWorked++;
+            }
+
+            if (shared.Frame < 0)
+                return;
+            _animationFrame = shared.Frame;
+            if (oldFrame != _animationFrame)
+                DirtyTexture();
+            return;
+        }
+
+        var sequenceDuration = SequenceDuration(frames);
         if (sequenceDuration.Ticks <= 0)
             return;
 

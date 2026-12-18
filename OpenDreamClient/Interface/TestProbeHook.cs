@@ -1096,6 +1096,18 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "loopframes": {
+                        // loopframes on|off|get: looping frames of the one clock shared between icons in a frame /
+                        // worked out, since start (PERF-47)
+                        if (parts.Length > 2 && parts[2] != "get")
+                            DreamIcon.ShareLoopFrames = parts[2] == "on";
+                        Write(resources, root, id, new() {
+                            ["on"] = DreamIcon.ShareLoopFrames, ["shared"] = DreamIcon.LoopFramesShared,
+                            ["worked"] = DreamIcon.LoopFramesWorked, ["multi_reads"] = DreamIcon.AnimationReadsMulti,
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered
+                        });
+                        break;
+                    }
                     case "statememo": {
                         // statememo on|off|get: each icon keeps its parsed icon state (PERF-47); lookups by name since start
                         if (parts.Length > 2 && parts[2] != "get")
