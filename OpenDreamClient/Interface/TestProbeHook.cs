@@ -1119,14 +1119,18 @@ internal static partial class TestProbeHook {
                         break;
                     }
                     case "keptlooks": {
-                        // keptlooks on|off|get: the map's looks at entities used again / made, frame input changes,
-                        // since start (PERF-47; also cvar opendream.kept_looks)
-                        if (parts.Length > 2 && parts[2] != "get")
+                        // keptlooks on|off|get|eyekey on|off: the map's looks at entities used again / made, frame
+                        // input changes, since start (PERF-47; also cvar opendream.kept_looks). eyekey on: an eye move
+                        // makes every look again (as before the world-keyed looks)
+                        if (parts.Length > 3 && parts[2] == "eyekey")
+                            DreamViewOverlay.LooksKeyEye = parts[3] == "on";
+                        else if (parts.Length > 2 && parts[2] != "get")
                             DreamViewOverlay.KeepLooks = parts[2] == "on";
                         Write(resources, root, id, new() {
                             ["on"] = DreamViewOverlay.KeepLooks && cfg.GetCVar(OpenDreamCVars.KeptLooks),
                             ["reused"] = DreamViewOverlay.LooksReused, ["full"] = DreamViewOverlay.LooksFull,
-                            ["epochs"] = DreamViewOverlay.LookEpochs, ["frames_rendered"] = DreamViewOverlay.FramesRendered
+                            ["epochs"] = DreamViewOverlay.LookEpochs, ["box_moves"] = DreamViewOverlay.LookBoxMoves,
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered
                         });
                         break;
                     }
