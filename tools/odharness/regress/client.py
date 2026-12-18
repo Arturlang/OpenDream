@@ -9654,6 +9654,8 @@ CASES["fovlevels"] = lambda case, golden: fov_cases.run_fovlevels(case, golden, 
 import click_cases  # noqa: E402
 CASES["xenoclick"] = lambda case, golden: click_cases.run_xenoclick(case, golden, odh, Probe, ProbeError)
 CASES["lyingclick"] = lambda case, golden: click_cases.run_lyingclick(case, golden, odh, Probe, ProbeError)
+import tooltip_cases  # noqa: E402
+CASES["tooltip"] = lambda case, golden: tooltip_cases.run_tooltip(case, golden, odh, Probe, ProbeError)
 CASES["zlight"] = lambda case, golden: fov_cases.run_zlight(case, golden, odh, Probe, ProbeError)
 CASES["fovfeather"] = lambda case, golden: fov_cases.run_fovfeather(case, golden, odh, Probe, ProbeError)
 CASES["sightlean"] = lambda case, golden: fov_cases.run_sightlean(case, golden, odh, Probe, ProbeError)
