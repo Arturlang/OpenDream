@@ -6975,7 +6975,7 @@ def run_stategap(case, golden):
 def run_healthlog(case, golden):
     """PERF-12: a health line in the server log each opendream.health_log_secs (60 by default; 2 here): tick work
     median / p99 / max, longest loop, slow ticks, GC counts and pause, heap, committed, memory load, entities,
-    appearances, players, KB/s sent. The interval with the two slow ticks must count them."""
+    appearances, players, KB/s sent, icon decodes (PERF-48). The whole line must match, so a new field is noticed. The interval with the two slow ticks must count them."""
     text, _ = slowtick_scene()
     lines = [l for l in text.splitlines() if "opendream.health: Health" in l]
     print(f"  {case}: {len(lines)} lines; " + (lines[-1] if lines else ""))
@@ -6984,7 +6984,8 @@ def run_healthlog(case, golden):
         return [f"{case}: {len(lines)} health lines in the run, want 2 or more (every 2 s)"]
     pattern = (r"Health \d+ s: ticks \d+, work ms median [\d.]+ p99 [\d.]+ max [\d.]+, loop max \d+ ms, slow \d+; "
                r"GC \+\d+/\+\d+/\+\d+ pause \d+ ms; heap \d+ MB, committed \d+ MB, memory load \d+ %; entities \d+, "
-               r"appearances \d+, players \d+, sent \d+ KB/s, entities re-sent \d+; this log [\d.]+ us a tick")
+               r"appearances \d+, players \d+, sent \d+ KB/s, entities re-sent \d+; "
+               r"icons decoded \d+ \(again \d+\), held \d+ MB; this log [\d.]+ us a tick$")
     bad = [l for l in lines if not re.search(pattern, l)]
     if bad:
         fails.append(f"{case}: a health line not in the format: {bad[0]}")
