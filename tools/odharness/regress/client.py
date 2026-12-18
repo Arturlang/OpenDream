@@ -9928,6 +9928,7 @@ CASES["emptylists"] = lambda case, golden: cache_cases.run_emptylists(case, gold
 CASES["hiddenlights"] = lambda case, golden: cache_cases.run_hiddenlights(case, golden, odh, Probe, ProbeError)
 CASES["statememo"] = lambda case, golden: cache_cases.run_statememo(case, golden, odh, Probe, ProbeError)
 CASES["parallelcollect"] = lambda case, golden: cache_cases.run_parallelcollect(case, golden, odh, Probe, ProbeError)
+CASES["loopframes"] = lambda case, golden: cache_cases.run_loopframes(case, golden, odh, Probe, ProbeError)
 import marks_cases  # noqa: E402
 CASES["farmarks"] = lambda case, golden: marks_cases.run_farmarks(case, golden, odh, Probe, ProbeError, server_log)
 import lightpace_cases  # noqa: E402

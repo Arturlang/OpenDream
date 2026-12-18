@@ -201,6 +201,53 @@ def run_parallelcollect(case, golden, odh, Probe, ProbeError):
     return fails
 
 
+def run_loopframes(case, golden, odh, Probe, ProbeError):
+    """scenes/loopframes: 1200 water turfs (2 frames) and 40 lamps (3 frames) loop on the one clock. Each such frame is
+    worked out once a frame and shared: frames worked out a drawn frame under 10 (before: one for each read, ~1300;
+    LOOPFRAMES_OLD=1, probe "loopframes off", fails). The picture is the same, bit for bit, with sharing off."""
+    p = Probe("odprobe", timeout=20)
+    odh("scene", case, 560, 520, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    old = os.environ.get("LOOPFRAMES_OLD") == "1"
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.perf_display", 0)
+        p.send("loopframes", "off" if old else "on")
+        p.framewatch(30)
+        a = p.send("loopframes", "get")
+        p.framewatch(60)
+        b = p.send("loopframes", "get")
+        drawn = max(1, b["frames_rendered"] - a["frames_rendered"])
+        multi = (b["multi_reads"] - a["multi_reads"]) / drawn
+        shared = (b["shared"] - a["shared"]) / drawn
+        worked = multi - shared
+        print(f"  {case}: a drawn frame: {multi:.1f} reads of animated states, {shared:.1f} shared, {worked:.1f} "
+              f"worked out ({drawn} drawn)")
+        if worked >= 10 or multi < 1000:
+            fails.append(f"{case}: {worked:.1f} loop frames worked out of {multi:.1f} reads a drawn frame (want under "
+                         f"10 of over 1000)")
+        on = _frame(p)
+        p.send("loopframes", "off")
+        p.framewatch(5)
+        off = _frame(p)
+        if on is None or off is None:
+            fails.append(f"{case}: no frame")
+        else:
+            diff = int(np.abs(on - off).max())
+            print(f"  {case}: picture sharing on / off: largest difference {diff}")
+            if diff != 0:
+                Image.fromarray(np.uint8(on)).save(OUT / f"{case}_on.png")
+                fails.append(f"{case}: the picture with shared frames differs from the one without (largest {diff})")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            p.send("loopframes", "on")
+        except Exception:
+            pass
+    return fails
+
+
 def _worked(p, frames):
     a = p.send("hiddenlights", "get")
     p.framewatch(frames)
