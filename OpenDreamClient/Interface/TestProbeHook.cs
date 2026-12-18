@@ -1442,7 +1442,9 @@ internal static partial class TestProbeHook {
                         var infoSprites = infoEntities.System<DMISpriteSystem>();
                         var infoXforms = infoEntities.System<SharedTransformSystem>();
                         var infos = new List<object?>();
-                        var infoQuery = infoEntities.AllEntityQueryEnumerator<DMISpriteComponent, TransformComponent>();
+                        overlayManager.TryGetOverlay<DreamViewOverlay>(out var infoView);
+                        var infoLookup = infoEntities.System<EntityLookupSystem>();
+                        var infoQuery =infoEntities.AllEntityQueryEnumerator<DMISpriteComponent, TransformComponent>();
                         while (infoQuery.MoveNext(out var infoUid, out var infoSprite, out var infoXform)) {
                             var infoLook = infoSprite.Icon.Appearance;
                             if (infoLook?.IconState != parts[2] && infoSprite.Icon.IconState != parts[2])
@@ -1453,7 +1455,11 @@ internal static partial class TestProbeHook {
                                 ["parent"] = infoXform.ParentUid.Id, ["look"] = infoLook != null, ["animating"] = infoSprite.Icon.Animating,
                                 ["transform"] = infoLook?.Transform, ["x"] = infoPos.X, ["y"] = infoPos.Y,
                                 ["visible"] = infoSprite.Icon.Appearance != null &&
-                                              infoSprites.IsVisible(infoSprite, infoXform, 100, null)
+                                              infoSprites.IsVisible(infoSprite, infoXform, 100, null),
+                                // In the map's last view query, its lookup box, its map and grid (DEV-50)
+                                ["inview"] = infoView?.EntitiesInView.Contains(infoUid),
+                                ["aabb"] = infoLookup.GetWorldAABB(infoUid).ToString(),
+                                ["map"] = infoXform.MapID.ToString(), ["grid"] = infoXform.GridUid?.Id
                             });
                         }
 
