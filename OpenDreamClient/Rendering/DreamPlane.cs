@@ -435,6 +435,11 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 }
             }
 
+            if (sprite.BakedLayer != null) {
+                overlay.DrawBakedChunk(handle, targetSize, positionOffset, sprite);
+                continue;
+            }
+
             if (sprite.EngineLight) {
                 // Shadow fill and feathering work on the light drawn so far; the sight shading comes after them
                 if (overlay.IsFovSprite(sprite) && (_fillAfter || overlay.FovFeathered)) {
@@ -530,6 +535,12 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             // in one image: a host sprite there can cover the ship. The mouse then takes the ship's own mouse map.
             if (shipOnly && (sprite.GridRank == 0 || sprite.IsScreen))
                 continue;
+
+            if (sprite.BakedLayer != null) {
+                if (!shipOnly)
+                    overlay.DrawBakedChunkMouse(handle, renderTargetSize, worldAABB, sprite);
+                continue;
+            }
 
             var texture = sprite.RenderedTexture;
             if (texture == null) {

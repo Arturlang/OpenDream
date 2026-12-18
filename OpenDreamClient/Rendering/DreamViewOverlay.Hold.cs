@@ -354,7 +354,7 @@ internal sealed partial class DreamViewOverlay {
         key.RepeatX = sprite.RepeatX;
         key.RepeatY = sprite.RepeatY;
         key.Moving = icon?.ShowsMovementState ?? false;
-        key.Sources = 0;
+        key.Sources = sprite.BakeVersion;
         key.Filters = null;
 
         return sprite.Particles == null && sprite.Flick == null;

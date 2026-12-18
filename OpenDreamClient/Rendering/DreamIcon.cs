@@ -1983,7 +1983,12 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     }
 
     /// <summary>Each frame the icon can show now (its state and dir, no flick, no movement state) has no clear texel</summary>
-    public bool AllFramesOpaque() {
+    public bool AllFramesOpaque() => AllFramesIn(DMIResource.OpaqueFrames);
+
+    /// <summary>Each frame the icon can show now has no see-through texel (only clear or opaque ones)</summary>
+    public bool AllFramesHard() => AllFramesIn(DMIResource.HardFrames);
+
+    private bool AllFramesIn(HashSet<AtlasTexture> set) {
         if (Appearance == null || DMI == null || IsMoving)
             return false;
 
@@ -1992,7 +1997,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             return false;
 
         foreach (var frame in frames) {
-            if (!DMIResource.OpaqueFrames.Contains(frame))
+            if (!set.Contains(frame))
                 return false;
         }
 

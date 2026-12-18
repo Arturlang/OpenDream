@@ -1166,6 +1166,33 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "chunkbake": {
+                        // chunkbake on|off|default|get: turf chunk images (DEV-51); counters since start
+                        // chunkbake why: count from now why turfs stay live (looks judged again)
+                        var bakeView = IoCManager.Resolve<IOverlayManager>().TryGetOverlay<DreamViewOverlay>(out var bv) ? bv : null;
+                        if (parts.Length > 2 && parts[2] == "why") {
+                            DreamViewOverlay.BakeWhy = true;
+                            DreamViewOverlay.BakeWhyCounts.Clear();
+                            bakeView?.ForgetBakeLooks();
+                        } else if (parts.Length > 2 && parts[2] != "get") {
+                            DreamViewOverlay.ChunkBakeForced = parts[2] == "default" ? null : parts[2] == "on";
+                        }
+
+                        var why = new Dictionary<string, object?>();
+                        foreach (var (k, v) in DreamViewOverlay.BakeWhyCounts)
+                            why[k] = v;
+                        Write(resources, root, id, new() {
+                            ["forced"] = DreamViewOverlay.ChunkBakeForced, ["frames"] = DreamViewOverlay.BakeFrames,
+                            ["tiles_baked"] = DreamViewOverlay.BakeTilesBaked, ["tiles_live"] = DreamViewOverlay.BakeTilesLive,
+                            ["chunks_drawn"] = DreamViewOverlay.BakeChunksDrawn, ["rebuilds"] = DreamViewOverlay.BakeRebuilds,
+                            ["over_budget"] = DreamViewOverlay.BakeOverBudget, ["layer_draws"] = DreamViewOverlay.BakeLayerDraws,
+                            ["partial_draws"] = DreamViewOverlay.BakePartialDraws,
+                            ["chunks_kept"] = bakeView?.BakeChunkCount ?? 0, ["bytes"] = bakeView?.BakeBytes() ?? 0,
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered, ["sprites_drawn"] = DreamViewOverlay.SpritesDrawn,
+                            ["why"] = why
+                        });
+                        break;
+                    }
                     case "spritecache": {
                         // spritecache verify on|off|get: kept sprite lists compared with lists made again (PERF-16)
                         if (parts.Length > 3 && parts[2] == "verify" && parts[3] is "on" or "off") {

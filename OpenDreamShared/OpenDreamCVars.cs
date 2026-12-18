@@ -380,6 +380,13 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> SightHiddenOn =
         CVarDef.Create("opendream.sight_hidden_on", true, CVar.CLIENTONLY | CVar.ARCHIVE);
 
+    /// <summary>
+    /// Client (DEV-51): still turfs of the eye's grid are drawn from images of 8 x 8 tiles (one for each plane and
+    /// layer), made again only when a tile in them changes; the same picture with fewer sprites a frame.
+    /// </summary>
+    public static readonly CVarDef<bool> TurfBake =
+        CVarDef.Create("opendream.turf_bake", false, CVar.CLIENTONLY);
+
     /// <summary>Line of sight feathering: the blur's sigma in tiles (0.02..1)</summary>
     public static readonly CVarDef<float> SightFeatherWidth =
         CVarDef.Create("opendream.sight_feather_width", 0.15f, CVar.CLIENTONLY | CVar.ARCHIVE);

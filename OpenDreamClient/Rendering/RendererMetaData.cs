@@ -44,6 +44,9 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     // The texture this sprite drew this frame. The mouse map uses it. Not on MainIcon: a maptext sprite shares the
     // icon of its atom, and its text texture made the atom clickable only on the letters.
     public Texture? RenderedTexture;
+    /// <summary>A baked turf chunk image this sprite draws (DreamViewOverlay.ChunkBake), and its version</summary>
+    public DreamViewOverlay.BakedLayer? BakedLayer;
+    public int BakeVersion;
     public bool TextureOverridePremultiplied;
     /// <summary>Texels of TextureOverride for each map pixel: more than 1 for a plane image (smooth rotations, MISC-50)</summary>
     public float TexelScale = 1;
@@ -157,6 +160,8 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         MouseOpacity = MouseOpacity.Transparent;
         TextureOverride = null;
         RenderedTexture = null;
+        BakedLayer = null;
+        BakeVersion = 0;
         TextureOverridePremultiplied = false;
         TexelScale = 1;
         FrameIsShared = false;
@@ -215,6 +220,8 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         MouseOpacity = o.MouseOpacity;
         TextureOverride = o.TextureOverride;
         RenderedTexture = o.RenderedTexture;
+        BakedLayer = o.BakedLayer;
+        BakeVersion = o.BakeVersion;
         TextureOverridePremultiplied = o.TextureOverridePremultiplied;
         TexelScale = o.TexelScale;
         FrameIsShared = o.FrameIsShared;

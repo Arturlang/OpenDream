@@ -2126,6 +2126,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     private void ProcessSprites(DrawingHandleWorld handle, Vector2i viewportSize, Box2 worldAABB) {
+        RenderBakedChunks(handle);
         ProcessSprites(handle, viewportSize, worldAABB, Planes);
         AddEngineLightSprite(Planes, viewportSize);
         AddLight14Sprite(Planes, viewportSize);
@@ -2492,6 +2493,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         // Visible turf sprites; with Line of sight, the hidden ones dim
         StartDimHidden(gridUid, mapControlId == null);
+        PlanTurfBake(tiles, gridUid, grid, eyeTile, eyeZ, seeVis, sight, mapControlId);
         foreach (var tile in tiles) {
             if (tile == null)
                 continue;
@@ -2506,6 +2508,15 @@ internal sealed partial class DreamViewOverlay : Overlay {
             Vector2i tilePos = eyeTile.GridIndices + (tile.DeltaX, tile.DeltaY);
             TileRef tileRef = _mapSystem.GetTileRef(gridUid, grid, tilePos);
             MapCoordinates worldPos = _mapSystem.GridTileToWorld(gridUid, grid, tilePos);
+            if (TileBaked(tilePos)) {
+                var areaAt = _spriteContainer.Count;
+                AddAreaSprites(tilePos, eyeZ, ToView(worldPos.Position) - Vector2.One, seeVis);
+                TagGrid(areaAt, gridUid, null, _viewGridRank);
+                continue;
+            }
+
+            if (_bakeOn)
+                BakeTilesLive++;
             var flick = _appearanceSystem.GetTurfFlick(tilePos.X, tilePos.Y, eyeZ);
 
             tValue = 0;
@@ -2545,6 +2556,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         if (bakeProbe)
             TurfBakeFrameEnd();
+        AddBakedChunkSprites(gridUid);
 
         // Turfs of the other grids on the map, each in its own frame
         foreach (var other in _otherGrids)
