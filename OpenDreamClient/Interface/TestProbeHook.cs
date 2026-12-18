@@ -1096,6 +1096,21 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "shaderboxes": {
+                        // shaderboxes on|off|get: shader parameters set again with the same value keep their box
+                        // (engine ShaderInstance.KeepEqualBoxes); boxes kept / made since start, and the bytes the
+                        // engine light draw allocated (mapsplit lightdraw) since start (PERF-47)
+                        if (parts.Length > 2 && parts[2] != "get")
+                            Robust.Client.Graphics.ShaderInstance.KeepEqualBoxes = parts[2] == "on";
+                        Write(resources, root, id, new() {
+                            ["on"] = Robust.Client.Graphics.ShaderInstance.KeepEqualBoxes,
+                            ["kept"] = Robust.Client.Graphics.ShaderInstance.BoxesKept,
+                            ["made"] = Robust.Client.Graphics.ShaderInstance.BoxesMade,
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered,
+                            ["main_alloc_bytes"] = Robust.Shared.Timing.LoopStats.ThreadAllocatedBytes
+                        });
+                        break;
+                    }
                     case "loopframes": {
                         // loopframes on|off|get: looping frames of the one clock shared between icons in a frame /
                         // worked out, since start (PERF-47)
