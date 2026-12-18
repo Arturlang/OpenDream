@@ -1937,6 +1937,20 @@ internal static partial class TestProbeHook {
                             float.Parse(parts[2], CultureInfo.InvariantCulture), float.Parse(parts[3], CultureInfo.InvariantCulture),
                             command == "hover"));
                         break;
+                    case "pickgrid": {
+                        // left top right bottom step: the name under each point, rows top to bottom, in one command
+                        var g = new int[5];
+                        for (var i = 0; i < 5; i++)
+                            g[i] = int.Parse(parts[2 + i], CultureInfo.InvariantCulture);
+                        var names = new List<object?>();
+                        for (var py = g[1]; py < g[3]; py += g[4]) {
+                            for (var px = g[0]; px < g[2]; px += g[4])
+                                names.Add(Point(interfaceManager, systems, px, py, false).GetValueOrDefault("name"));
+                        }
+
+                        Write(resources, root, id, new() { ["names"] = names });
+                        break;
+                    }
                     default:
                         Write(resources, root, id, Error($"unknown command '{command}'"));
                         break;

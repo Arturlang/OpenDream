@@ -145,6 +145,10 @@ class Probe:
     def pick(self, x, y):
         return self.send("pick", x, y)
 
+    def pickgrid(self, left, top, right, bottom, step):
+        """The name (None: nothing) under each point of a grid, rows top to bottom, in one command"""
+        return self.send("pickgrid", left, top, right, bottom, step).get("names") or []
+
     def hover(self, x, y):
         return self.send("hover", x, y)
 
