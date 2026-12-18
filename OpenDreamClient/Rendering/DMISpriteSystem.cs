@@ -49,6 +49,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         SubscribeLocalEvent<TileChangedEvent>(HandleTileChanged);
 
         DreamIcon.OwnerSizeChanged = OnIconSizeChanged;
+        DreamIcon.OwnerBoxAnimates = uid => _boxAnimating.Add(uid);
         RenderTargetPool = new(_clyde);
         _spriteQuery = _entityManager.GetEntityQuery<DMISpriteComponent>();
         _mapOverlay = new DreamViewOverlay(RenderTargetPool);
@@ -57,6 +58,8 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
 
     public override void Shutdown() {
         DreamIcon.OwnerSizeChanged = null;
+        DreamIcon.OwnerBoxAnimates = null;
+        _boxAnimating.Clear();
         RenderTargetPool = default!;
         _overlayManager.RemoveOverlay<DreamViewOverlay>();
         _mapOverlay = default!;
@@ -109,7 +112,33 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     /// A new world icon size (the client info) changes each atom's box. The client info can come after the first map
     /// state and the icons (read from disk at once on a rejoin): the boxes are made again for all (MISC-46).
     /// </summary>
+    // Atoms whose animate() moves their box: their lookup tree box follows each frame while it runs
+    private readonly HashSet<EntityUid> _boxAnimating = new();
+    private readonly List<EntityUid> _boxAnimationDone = new();
+
+    private void RefreshAnimatedBoxes() {
+        if (_boxAnimating.Count == 0)
+            return;
+
+        foreach (var uid in _boxAnimating) {
+            if (!_spriteQuery.TryGetComponent(uid, out var sprite)) {
+                _boxAnimationDone.Add(uid);
+                continue;
+            }
+
+            // One last time after it ends: the box at the end look
+            sprite.Icon.RefreshBox();
+            if (!sprite.Icon.Animating)
+                _boxAnimationDone.Add(uid);
+        }
+
+        foreach (var uid in _boxAnimationDone)
+            _boxAnimating.Remove(uid);
+        _boxAnimationDone.Clear();
+    }
+
     public override void FrameUpdate(float frameTime) {
+        RefreshAnimatedBoxes();
         var iconSize = _interfaceManager.IconSize;
         if (iconSize == _treeIconSize)
             return;

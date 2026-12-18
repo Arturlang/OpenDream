@@ -1004,7 +1004,17 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         _appearanceAnimations.Add(new AppearanceAnimation(start, duration, endingAppearance, easing, flags, delay, true, tag,
             command, commandRunner, vars, sequence) { FromPixel = from.PixelOffset, FromPixel2 = from.PixelOffset2 });
         _lookVersion++;
+        // An animated offset moves the atom's box: the lookup tree must follow it, or an atom that starts out of the
+        // view (a /tg/ supply pod falling in from far above) is never found to draw (DEV-50)
+        if ((vars & PixelVars) != AnimatedVars.None && SizeOwner.IsValid())
+            OwnerBoxAnimates?.Invoke(SizeOwner);
     }
+
+    /// <summary>The atom of <see cref="SizeOwner"/> runs an animate() of its pixel offsets</summary>
+    public static Action<EntityUid>? OwnerBoxAnimates;
+
+    /// <summary>Works out the box again with the look now (an animation step): <see cref="OwnerSizeChanged"/> if it moved</summary>
+    public void RefreshBox() => CheckSizeChange();
 
     public void StopAppearanceAnimation(string? tag) {
         // animate(Object) alone: every animation jumps to its end; the vars set after it in the tick stay
