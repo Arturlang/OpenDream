@@ -130,5 +130,10 @@ internal sealed partial class ControlBrowser {
         protected override void Draw(DrawingHandleScreen handle) {
             _owner.WatchFrame(_view.PixelSize);
         }
+
+        protected override void FrameUpdate(Robust.Shared.Timing.FrameEventArgs args) {
+            base.FrameUpdate(args);
+            _owner.UpdateShowHold();
+        }
     }
 }
