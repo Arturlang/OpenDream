@@ -1,4 +1,5 @@
 ﻿using Lidgren.Network;
+using OpenDreamShared.Network;
 using Robust.Shared.Maths;
 using Robust.Shared.Network;
 using Robust.Shared.Serialization;
@@ -35,13 +36,11 @@ namespace OpenDreamShared.Network.Messages {
             if (hasWindow)
                 Window = buffer.ReadString();
             if (hasHtml)
-                HtmlSource = buffer.ReadString();
+                HtmlSource = System.Text.Encoding.UTF8.GetString(PayloadCompression.Read(buffer));
             if (hasFile)
                 File = buffer.ReadString();
-            if (hasBodyData) {
-                var bytes = buffer.ReadVariableInt32();
-                BodyData = buffer.ReadBytes(bytes);
-            }
+            if (hasBodyData)
+                BodyData = PayloadCompression.Read(buffer);
 
             Size = (buffer.ReadUInt16(), buffer.ReadUInt16());
         }
@@ -60,14 +59,14 @@ namespace OpenDreamShared.Network.Messages {
 
             if (Window != null)
                 buffer.Write(Window);
-            if (HtmlSource != null)
-                buffer.Write(HtmlSource);
+            if (HtmlSource != null) {
+                var html = System.Text.Encoding.UTF8.GetBytes(HtmlSource);
+                PayloadCompression.Write(buffer, html, 0, html.Length);
+            }
             if (File != null)
                 buffer.Write(File);
-            if (BodyData != null) {
-                buffer.WriteVariableInt32(BodyData.Length);
-                buffer.Write(BodyData);
-            }
+            if (BodyData != null)
+                PayloadCompression.Write(buffer, BodyData, 0, BodyData.Length);
 
             buffer.Write((ushort) Size.X);
             buffer.Write((ushort) Size.Y);

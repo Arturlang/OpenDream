@@ -668,4 +668,11 @@ public abstract class OpenDreamCVars {
     /// </summary>
     public static readonly CVarDef<string> LastConnectAddress =
         CVarDef.Create("opendream.last_connect_address", "127.0.0.1:26400", CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// PERF-28: the server deflates large text payloads (browse() pages, output() batches) on the wire. The client
+    /// reads either way.
+    /// </summary>
+    public static readonly CVarDef<bool> CompressMessages =
+        CVarDef.Create("opendream.compress_messages", true, CVar.SERVERONLY);
 }
