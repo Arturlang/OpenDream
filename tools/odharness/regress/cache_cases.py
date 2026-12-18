@@ -44,6 +44,8 @@ def run_emptylists(case, golden, odh, Probe, ProbeError):
         p.wait_ready()
         p.set_cvar("opendream.perf_display", 0)
         p.send("missreasons", "empty", "off" if old else "on")
+        # The light objs must reach the cache: left out before it (hiddenlights) they would not count
+        p.send("hiddenlights", "off")
         p.set_cvar("opendream.sprite_cache", "false")
         p.framewatch(3)
         p.set_cvar("opendream.sprite_cache", "true")
@@ -82,6 +84,67 @@ def run_emptylists(case, golden, odh, Probe, ProbeError):
     finally:
         try:
             p.send("missreasons", "empty", "on")
+            p.send("hiddenlights", "on")
+            p.set_cvar("opendream.engine_lighting", "false")
+        except Exception:
+            pass
+    return fails
+
+
+def _worked(p, frames):
+    a = p.send("hiddenlights", "get")
+    p.framewatch(frames)
+    b = p.send("hiddenlights", "get")
+    drawn = max(1, b["frames_rendered"] - a["frames_rendered"])
+    return (b["worked"] - a["worked"]) / drawn, (b["skipped"] - a["skipped"]) / drawn, drawn
+
+
+def run_hiddenlights(case, golden, odh, Probe, ProbeError):
+    """scenes/emptylists: 1200 light objs whose icon the engine light hides, 4 crates (one animating), the eye mob.
+    With engine lighting on, the light objs are left out before any work (no IsVisible, no kept list): entities worked
+    a drawn frame under 20 (before: ~1205; HIDDENLIGHTS_OLD=1, probe "hiddenlights off", fails). The picture equals the
+    one with the skip off; engine lighting off shows the light objs (nothing left out then)."""
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "emptylists", 560, 520, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    old = os.environ.get("HIDDENLIGHTS_OLD") == "1"
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.perf_display", 0)
+        p.send("hiddenlights", "off" if old else "on")
+        p.set_cvar("opendream.engine_lighting", "true")
+        p.framewatch(30)
+        worked, skipped, drawn = _worked(p, 60)
+        print(f"  {case}: engine lighting on: {worked:.1f} entities worked, {skipped:.1f} left out a drawn frame "
+              f"({drawn} drawn)")
+        if worked >= 20:
+            fails.append(f"{case}: {worked:.1f} entities worked a drawn frame (want under 20: light objs left out)")
+        on = _frame(p)
+        p.send("hiddenlights", "off")
+        p.framewatch(5)
+        off = _frame(p)
+        p.send("hiddenlights", "off" if old else "on")
+        if on is None or off is None:
+            fails.append(f"{case}: no frame")
+        else:
+            diff = int(np.abs(on - off).max())
+            print(f"  {case}: picture skip on / off: largest difference {diff}")
+            if diff > 2:
+                Image.fromarray(np.uint8(on)).save(OUT / f"{case}_on.png")
+                fails.append(f"{case}: the picture with the skip differs from the one without (largest {diff})")
+        p.set_cvar("opendream.engine_lighting", "false")
+        p.framewatch(5)
+        shown = _frame(p)
+        worked, skipped, _ = _worked(p, 10)
+        gs = _green(shown) if shown is not None else 0
+        print(f"  {case}: engine lighting off: green px {gs}, {skipped:.1f} left out a drawn frame")
+        if gs < 50000 or skipped > 0:
+            fails.append(f"{case}: engine lighting off: {gs} green px, {skipped:.1f} left out (want many, 0)")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            p.send("hiddenlights", "on")
             p.set_cvar("opendream.engine_lighting", "false")
         except Exception:
             pass
