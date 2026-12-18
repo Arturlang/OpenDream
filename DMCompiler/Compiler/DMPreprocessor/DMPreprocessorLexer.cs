@@ -37,7 +37,10 @@ internal sealed class DMPreprocessorLexer {
         IncludeDirectory = includeDirectory;
         File = file;
 
-        _source = new StreamReader(Path.Combine(includeDirectory ?? string.Empty, file), Encoding.UTF8);
+        // Read whole: a reader on the file was never closed, and it held the file (no delete, no write) until the GC
+        // finalized it
+        var bytes = System.IO.File.ReadAllBytes(Path.Combine(includeDirectory ?? string.Empty, file));
+        _source = new StreamReader(new MemoryStream(bytes), Encoding.UTF8);
         _isDMStandard = isDMStandard;
         Advance();
     }

@@ -40,4 +40,30 @@ public sealed class CompilerArgsTests {
             ("define", null), ("verbose", null), (null, "game.dme")
         }));
     }
+
+    /// <summary>
+    /// The compiler lets go of its source files: a reader on each stayed open until the GC finalized it, so a file
+    /// could not be deleted or written just after a compile (DllOf32BitsSaysSo failed in its cleanup in full runs)
+    /// </summary>
+    [Test]
+    public void CompileLeavesNoSourceFileOpen() {
+        var dir = System.IO.Path.Join(System.IO.Path.GetTempPath(), $"od_compile_{System.Environment.ProcessId}_{System.Guid.NewGuid():N}");
+        System.IO.Directory.CreateDirectory(dir);
+        try {
+            var file = System.IO.Path.Join(dir, "open_world.dm");
+            var included = System.IO.Path.Join(dir, "open_inc.dm");
+            System.IO.File.WriteAllText(included, "/proc/helper()\n\treturn 2\n");
+            System.IO.File.WriteAllText(file, "#include \"open_inc.dm\"\n/proc/RunTest()\n\treturn helper()\n");
+            var ok = new DMCompiler.DMCompiler().Compile(new() { Files = [file] });
+            Assert.That(ok, Is.True);
+            Assert.DoesNotThrow(() => System.IO.File.Delete(file));
+            Assert.DoesNotThrow(() => System.IO.File.Delete(included));
+        } finally {
+            try {
+                System.IO.Directory.Delete(dir, true);
+            } catch (System.IO.IOException) {
+                // The old reader: the GC lets go of it later
+            }
+        }
+    }
 }
