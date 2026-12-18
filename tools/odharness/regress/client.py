@@ -9886,6 +9886,7 @@ import drift_cases  # noqa: E402
 CASES["driftfilm"] = lambda case, golden: drift_cases.run_driftfilm(case, golden, odh, Probe, ProbeError)
 CASES["lightseam"] = lambda case, golden: light_cases.run_lightseam(case, golden, odh, Probe, ProbeError)
 CASES["lightdock"] = lambda case, golden: light_cases.run_lightdock(case, golden, odh, Probe, ProbeError)
+CASES["lightheld"] = lambda case, golden: light_cases.run_lightheld(case, golden, odh, Probe, ProbeError)
 CASES["lightlaunch"] = lambda case, golden: light_cases.run_lightlaunch(case, golden, odh, Probe, ProbeError, server_log)
 CASES["lightlook"] = lambda case, golden: light_cases.run_lightlook(case, golden, odh, Probe, ProbeError)
 CASES["lightwalls"] = lambda case, golden: light_cases.run_lightwalls(case, golden, odh, Probe, ProbeError)

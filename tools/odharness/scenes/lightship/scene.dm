@@ -171,6 +171,10 @@ var/on_board = 1
 		ship.undock()
 	world.log << "docked [ship.docked] reason [ship.dock_reason]"
 
+// The next docked(1) holds the ship as its own grid (1, SS14 stage 4, dock_merge 0) or merges it (0, as before)
+/mob/verb/held(on as num)
+	ship.dock_merge = on ? 0 : 1
+
 // The "in" lamp's light given its turf (od_set_light Turf, as tg's source_turf), set once: on (1) or off (0)
 /mob/verb/fixlamp(on as num)
 	od_set_light(in_lamp, on ? 5 : 0, on ? 1 : 0, "#FFFFFF", 1, 360, NORTH, 0, 0, in_lamp.loc)

@@ -714,6 +714,59 @@ def run_lightdock(case, golden, odh, Probe, ProbeError):
     return fails
 
 
+HELD_OUT = Path(__file__).resolve().parent.parent / "out" / "lightheld"
+HELD_DIFF = 8       # of 255: a pixel the held dock may change against the same pose in flight
+HELD_SHARE = 0.002  # of the frame's pixels
+
+
+def run_lightheld(case, golden, odh, Probe, ProbeError):
+    """SHUTTLE-24 stage 4: scenes/lightship, all 3 lamps, pose 0, the light alone. A dock held as its own grid
+    (dock_merge 0) keeps the ship a grid, so engine light, cast shadows (light_look 1) and line of sight (rays) across
+    the seam must draw as in flight at the same pose, from the host (eye 0, 2) and on board (eye 1). Frames flying and
+    held: at most HELD_SHARE of the pixels differ by more than HELD_DIFF."""
+    HELD_OUT.mkdir(parents=True, exist_ok=True)
+    fails, lines = [], []
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "lightship", 420, 440, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.engine_lighting", "true")
+        p.set_cvar("opendream.engine_light_dock_fade", "false")
+        p.command("lightonly 1")
+        p.command("pose 0")
+        p.command("lamps 1 1 1")
+        # LIGHTHELD_MERGE=1: the old merge dock (the ship's walls become host tiles), to show what the case catches
+        p.command("held 0" if os.environ.get("LIGHTHELD_MERGE") == "1" else "held 1")
+        for look, rays in ((0, 0), (1, 0), (1, 1)):
+            p.set_cvar("opendream.light_look", str(look))
+            p.command(f"rays {rays}")
+            for eye in (0, 1, 2):
+                p.command(f"eye {eye}")
+                time.sleep(1.0)
+                flying = settled(p)
+                p.command("docked 1")
+                time.sleep(1.5)
+                held = settled(p)
+                p.command("docked 0")
+                time.sleep(1.0)
+                label = f"look {look} rays {rays} eye {eye}"
+                if flying is None or held is None or flying.shape != held.shape:
+                    fails.append(f"{case}: {label}: no frame")
+                    continue
+                Image.fromarray(flying.astype(np.uint8)).save(HELD_OUT / f"l{look}r{rays}e{eye}_flying.png")
+                Image.fromarray(held.astype(np.uint8)).save(HELD_OUT / f"l{look}r{rays}e{eye}_held.png")
+                off = int((np.abs(flying - held).max(axis=2) > HELD_DIFF).sum())
+                share = off / (flying.shape[0] * flying.shape[1])
+                lines.append(f"{label}: {off} px off ({share:.4f}), mean flying {flying.mean():.1f} held {held.mean():.1f}")
+                if share > HELD_SHARE:
+                    fails.append(f"{case}: {label}: held dock draws {off} px ({share:.4f}) off the same pose in flight")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    for l in lines:
+        print(f"  {case}: {l}")
+    return fails
+
+
 LOOK_OUT = Path(__file__).resolve().parent.parent / "out" / "lightlook"
 LOOK_CORNER = 6     # of 255: the SS14 look against the tg look at tile corners away from walls
 

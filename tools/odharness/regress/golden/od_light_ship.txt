@@ -8,3 +8,13 @@
 33 host lamp east: behind the wall dark	1
 33 host lamp east: host by it lit	1
 33 ship lamp: host out of the hole lit	1
+held 0: docked	1  0
+held 0 none: inside dark	1
+held 0 host lamp: inside lit	1
+held 0 host lamp east: behind the wall dark	1
+held 0 ship lamp: host out of the hole lit	1
+held 90: docked	1  90
+held 90 none: inside dark	1
+held 90 host lamp: inside lit	1
+held 90 host lamp east: behind the wall dark	1
+held 90 ship lamp: host out of the hole lit	1
