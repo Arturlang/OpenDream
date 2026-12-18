@@ -9958,6 +9958,11 @@ CASES["lookchurn"] = lambda case, golden: boomcost_cases.run_lookchurn(case, gol
 import isbanned_cases  # noqa: E402
 CASES["isbanned"] = lambda case, golden: isbanned_cases.run_isbanned(case, golden, odh, Probe, ProbeError, server_log,
                                                                      scene_state)
+import boomspike_cases  # noqa: E402
+CASES["soundburst"] = lambda case, golden: boomspike_cases.run_soundburst(case, golden, odh, Probe, ProbeError,
+                                                                          server_log)
+CASES["glideburst"] = lambda case, golden: boomspike_cases.run_glideburst(case, golden, odh, Probe, ProbeError,
+                                                                          server_log)
 import reboot_cases  # noqa: E402
 CASES["reboot"] = lambda case, golden: reboot_cases.run_reboot(case, golden, odh, Probe, ProbeError, server_log,
                                                                scene_state)
