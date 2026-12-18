@@ -267,7 +267,8 @@ def run_cefquit(case, golden, odh, Probe, ProbeError, server_log, scene_state):
         wait_log(server_log, start, "HANGPAGE", 5)
         time.sleep(1.5)  # The busy page's script starts after 300 ms; the hanging page waits on its image
         pid = client_pid(scene_state)
-        kids = children(pid)
+        # Browser processes only: a parent id can be one a dead process had (grep.exe was counted once)
+        kids = [k for k in children(pid) if "WebView" in k[1]]
         t0 = time.time()
         try:
             p.send("quit")
