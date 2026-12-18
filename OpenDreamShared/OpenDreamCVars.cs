@@ -396,6 +396,13 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.sight_hidden_on", true, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
+    /// The engine updates its audio streams on the main thread (true) or hands them to the thread pool (false, as
+    /// before). On the pool, a blast's 200 sounds took 10-65 ms in a frame: each update takes OpenAL's one lock.
+    /// </summary>
+    public static readonly CVarDef<bool> AudioSerial =
+        CVarDef.Create("opendream.audio_serial", true, CVar.CLIENTONLY);
+
+    /// <summary>
     /// Client (DEV-51): still turfs of the eye's grid are drawn from images of 8 x 8 tiles (one for each plane and
     /// layer), made again only when a tile in them changes; the same picture with fewer sprites a frame.
     /// </summary>

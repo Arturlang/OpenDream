@@ -20,6 +20,7 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
     [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private IAudioManager _audioManager = default!;
     [Dependency] private Robust.Shared.Timing.IGameTiming _timing = default!;
+    [Dependency] private Robust.Shared.Configuration.IConfigurationManager _cfg = default!;
     private AudioSystem? _audioSystem;
 
     // The one environment reverb (BYOND has one for all 3D sounds): its slot, its effect, and what it is now
@@ -42,6 +43,7 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
         _netManager.RegisterNetMessage<MsgSoundQueryResponse>();
 
         _netManager.Disconnect += DisconnectedFromServer;
+        _cfg.OnValueChanged(OpenDreamShared.OpenDreamCVars.AudioSerial, on => AudioSystem.SerialUpdate = on, true);
     }
 
     public void PlaySound(SoundData soundData, MsgSound.FormatType format, ResourceSound sound) {
