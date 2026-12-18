@@ -43,3 +43,65 @@ def run_xenoclick(case, golden, odh, Probe, ProbeError):
         fails.append(f"{case}: xenoD (a drawn render target) takes clicks at other points than xenoB: {differ} of "
                      f"{len(got['xenoB'])} differ")
     return fails
+
+
+LYING = {"A": (2, 10), "B": (4, 10), "C": (6, 10), "D": (8, 10), "E": (2, 6), "F": (4, 6), "G": (6, 6), "H": (8, 6),
+          "I": (2, 8), "J": (8, 8)}
+LYING_GRID = 3
+
+
+def run_lyingclick(case, golden, odh, Probe, ProbeError):
+    """scenes/lyingclick (CLICK-31: TGMC "zombies when horizontal have weird click hitboxes"). Eight bodies (lying at
+    90 / 270 with pixel_y -6, at once and by animate, KEEP_TOGETHER or not, an overlay, scaled, flipped, standing). A
+    frame of the map gives where each body is drawn (red); a probe pick grid over each body's 64x64 box: every point
+    inside the body (its 3x3 all body) must take the mob, every point clear of it (3x3 none) must not."""
+    from PIL import Image
+    p = Probe("odprobe")
+    odh("scene", case, 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    dump_dir = p.dir / "framedump"
+    try:
+        p.wait_ready()
+        time.sleep(1.0)  # the animations (2 ticks) over
+        for f in dump_dir.glob("*.png"):
+            f.unlink()
+        p.framedump(1, 1)
+        frames = sorted(dump_dir.glob("*.png"))
+        if not frames:
+            return [f"{case}: no frame"]
+        im = Image.open(frames[-1]).convert("RGB")
+        ox, oy = (im.width - 352) // 2, (im.height - 352) // 2
+
+        def red(x, y):
+            if not (0 <= x < 352 and 0 <= y < 352):
+                return False
+            r, g, b = im.getpixel((ox + x, oy + y))
+            return r > 150 and g < 110 and b < 110
+
+        result = {}
+        for who, (tx, ty) in LYING.items():
+            left, top = tx * 32 - 16, (13 - ty) * 32 - 16
+            missed, stray, body = [], [], 0
+            for y in range(top + 1, top + 64, LYING_GRID):
+                for x in range(left + 1, left + 64, LYING_GRID):
+                    near = [red(x + dx, y + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
+                    if any(near) and not all(near):
+                        continue  # an edge pixel: either is fine
+                    hit = p.pick(x, y).get("name") == who
+                    if all(near):
+                        body += 1
+                        if not hit:
+                            missed.append((x - left - 16, y - top - 16))
+                    elif hit:
+                        stray.append((x - left - 16, y - top - 16))
+            result[who] = (body, missed, stray)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    fails = []
+    for who, (body, missed, stray) in result.items():
+        print(f"  {case}: {who}: body points {body}, missed {len(missed)}, off the body but taken {len(stray)}")
+        if not body:
+            fails.append(f"{case}: {who}: not drawn (no body pixels in its box)")
+        if missed or stray:
+            fails.append(f"{case}: {who}: {len(missed)} of {body} body points do not take it (e.g. {missed[:3]}), "
+                         f"{len(stray)} points off it take it (e.g. {stray[:3]}; px from its tile's corner)")
+    return fails
