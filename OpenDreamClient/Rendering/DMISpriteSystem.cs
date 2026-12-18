@@ -32,7 +32,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     /// <summary>Test probe "tilevis nolook on": a state of an atom with no look yet marks the light, as before</summary>
     public static bool NoLookOld;
 
-    /// <summary>Test probe "statethrow NET N": the next N sprite states of that entity throw (-1: until off)</summary>
+    /// <summary>Test probe "statethrow NET N": the next N sprite states of that entity (-1: of any) throw (N -1: until off)</summary>
     public static int TestThrowEntity, TestThrowsLeft;
 
     /// <summary>Test probe: sprite states that threw for the switch; sprites removed (entities deleted)</summary>
@@ -140,7 +140,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         if (state == null)
             return;
 
-        if (TestThrowsLeft != 0 && GetNetEntity(uid).Id == TestThrowEntity) {
+        if (TestThrowsLeft != 0 && (TestThrowEntity == -1 || GetNetEntity(uid).Id == TestThrowEntity)) {
             if (TestThrowsLeft > 0)
                 TestThrowsLeft--;
             TestThrown++;
