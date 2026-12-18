@@ -1055,18 +1055,13 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     public static Action<EntityUid>? OwnerBoxAnimates;
 
     /// <summary>
-    /// Works out the box again with the look now (an animation step): true if it moved. The caller moves the atom in
-    /// the lookup tree (without its contents: a human's items cost ms each frame).
+    /// The box with the look now (an animation step), from the atom's place. The caller moves the atom in the lookup
+    /// tree when it moved far enough (without its contents: a human's items cost ms each frame).
     /// </summary>
-    public bool RefreshBox() {
+    public Box2? CurrentBox() {
         Box2? aabb = null;
         GetWorldAABB(Vector2.Zero, ref aabb);
-        if (aabb == _cachedAABB)
-            return false;
-
-        _cachedAABB = aabb;
-        SizeChanged?.Invoke();
-        return true;
+        return aabb;
     }
 
     public void StopAppearanceAnimation(string? tag) {

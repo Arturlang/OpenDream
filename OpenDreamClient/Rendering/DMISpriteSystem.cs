@@ -60,6 +60,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         DreamIcon.OwnerSizeChanged = null;
         DreamIcon.OwnerBoxAnimates = null;
         _boxAnimating.Clear();
+        _boxInTree.Clear();
         RenderTargetPool = default!;
         _overlayManager.RemoveOverlay<DreamViewOverlay>();
         _mapOverlay = default!;
@@ -108,13 +109,13 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     // The world icon size the lookup tree boxes were made with
     private int _treeIconSize;
 
-    /// <summary>
-    /// A new world icon size (the client info) changes each atom's box. The client info can come after the first map
-    /// state and the icons (read from disk at once on a rejoin): the boxes are made again for all (MISC-46).
-    /// </summary>
-    // Atoms whose animate() moves their box: their lookup tree box follows each frame while it runs
+    // Atoms whose animate() moves their box: their lookup tree box follows while it runs
     private readonly HashSet<EntityUid> _boxAnimating = new();
     private readonly List<EntityUid> _boxAnimationDone = new();
+    // The box last put in the tree for each. Moved again only half a tile away: a blast shakes tens of atoms by a few
+    // pixels each frame, and each tree move cost (PERF-44: up to 17 ms in a frame)
+    private readonly Dictionary<EntityUid, Box2> _boxInTree = new();
+    private const float BoxSlack = 0.5f;
 
     private void RefreshAnimatedBoxes() {
         if (_boxAnimating.Count == 0)
@@ -129,19 +130,37 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
             }
 
             // One last time after it ends: the box at the end look
-            if (sprite.Icon.RefreshBox() && TryComp<TransformComponent>(uid, out var xform))
-                _lookupSystem.FindAndAddToEntityTree(uid, recursive: false, xform: xform);
-            if (!sprite.Icon.Animating)
+            var ended = !sprite.Icon.Animating;
+            if (sprite.Icon.CurrentBox() is { } box) {
+                var had = _boxInTree.TryGetValue(uid, out var inTree);
+                var far = !had || MathF.Abs(box.Left - inTree.Left) > BoxSlack ||
+                          MathF.Abs(box.Bottom - inTree.Bottom) > BoxSlack ||
+                          MathF.Abs(box.Right - inTree.Right) > BoxSlack || MathF.Abs(box.Top - inTree.Top) > BoxSlack;
+                if ((far || ended) && !(had && box.Equals(inTree)) && TryComp<TransformComponent>(uid, out var xform)) {
+                    _lookupSystem.FindAndAddToEntityTree(uid, recursive: false, xform: xform);
+                    _boxInTree[uid] = box;
+                    Robust.Shared.Timing.LoopStats.DipAdd("box_tree_moves", 1);
+                }
+            }
+
+            if (ended)
                 _boxAnimationDone.Add(uid);
         }
 
-        foreach (var uid in _boxAnimationDone)
+        foreach (var uid in _boxAnimationDone) {
             _boxAnimating.Remove(uid);
+            _boxInTree.Remove(uid);
+        }
+
         _boxAnimationDone.Clear();
         Robust.Shared.Timing.LoopStats.DipAdd("box_animating_us",
             (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1_000_000 / System.Diagnostics.Stopwatch.Frequency);
     }
 
+    /// <summary>
+    /// A new world icon size (the client info) changes each atom's box. The client info can come after the first map
+    /// state and the icons (read from disk at once on a rejoin): the boxes are made again for all (MISC-46).
+    /// </summary>
     public override void FrameUpdate(float frameTime) {
         RefreshAnimatedBoxes();
         var iconSize = _interfaceManager.IconSize;
