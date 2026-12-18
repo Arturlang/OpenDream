@@ -113,8 +113,11 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
                 logEntry.Mode = "atom";
             }
 
-            if (source != null)
+            if (source != null) {
                 _audioSystem.SetSpatialize(source.Value.Component, true);
+                // BYOND has no occlusion: no ray to the listener each audio update (OD's mask hits nothing anyway)
+                source.Value.Component.Flags |= AudioFlags.NoOcclusion;
+            }
         } else if (soundData.OffsetPosition != default) {
             // A 3D sound without an atom: x/y/z from the listener, on the listener's axes. TGMC plays nearly all
             // sounds this way. Not placed on the map: the engine's listener is 5 units under the map.
