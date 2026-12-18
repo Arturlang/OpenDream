@@ -1,0 +1,3 @@
+// CLICK-31: clicks on TGMC-like xenos (large offset KEEP_TOGETHER sprites)
+#include "skin.dmf"
+#include "scene.dm"
