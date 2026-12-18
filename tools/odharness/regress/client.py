@@ -2794,7 +2794,69 @@ def browsepopup_places(case, p):
                              f"({got.get('w')}x{got.get('h')}) in a {room_w}x{room_h} game window: not reachable")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
-    return fails + browsepopup_order(case, p)
+    return fails + browsepopup_order(case, p) + browsepopup_pool(case, p)
+
+
+def browsepopup_pool(case, p):
+    """WEB-35: TGUI keeps its windows hidden and shows one again by winset for the next UI (tgui_alert from the VV
+    window). A window made visible, or given focus by winset, comes to the front, as BYOND (Windows shows a window
+    activated). OD put it under any popup that browse() had opened after the hidden window's first page. Checked by
+    the probe's front flag and by a pixel of the overlap in the client's own frame."""
+    from PIL import Image
+    fails = []
+
+    def pops():
+        return {x["name"]: x for x in p.popups()}
+
+    def wait(test, secs=5):
+        end = time.time() + secs
+        while time.time() < end:
+            got = pops()
+            if test(got):
+                return got
+            time.sleep(0.05)
+        return pops()
+
+    def shown(name):
+        return lambda g: g.get(name, {}).get("visible")
+
+    def front_and_pixel(step, want):
+        got = wait(lambda g: g.get(want, {}).get("front"), 2)
+        front = [n for n in ("zpool", "zvv") if got.get(n, {}).get("front")]
+        a, b = got.get("zpool", {}), got.get("zvv", {})
+        # A point in both: zpool's lower right part, inside zvv's page
+        x, y = a.get("x", 0) + a.get("w", 0) - 20, a.get("y", 0) + a.get("h", 0) - 20
+        inside = b.get("x", 0) < x < b.get("x", 0) + b.get("w", 0) and b.get("y", 0) + 30 < y < b.get("y", 0) + b.get("h", 0)
+        res = p.send("winshot", "")
+        with Image.open(p.dir / res["file"]) as im:
+            px = im.convert("RGB").getpixel((x, y))
+        top = "zpool" if px[1] > px[0] + 15 and px[1] > px[2] + 15 else "zvv"
+        print(f"  {case}: WEB-35 {step}: in front {front}, pixel at {x},{y} {px} ({top}); overlap {inside}")
+        if front != [want] or top != want or not inside:
+            fails.append(f"{case}: WEB-35 {step}: in front {front}, overlap pixel {px} from {top} (overlap {inside}), "
+                         f"want {want}")
+
+    try:
+        p.command("zpoolmake")
+        wait(shown("zpool"))
+        p.command(".winset zpool.pos=60,60")
+        p.command("zpoolhide")
+        wait(lambda g: not g.get("zpool", {}).get("visible"))
+        p.command("zvv")
+        wait(shown("zvv"))
+        p.command(".winset zvv.pos=150,110")
+        time.sleep(0.3)
+        p.command("zpoolshow")  # The server shows the kept window, as TGUI's next UI
+        wait(shown("zpool"))
+        front_and_pixel("shown by winset", "zpool")
+        p.send("mouseat", "zvv", 200, 150, "left")  # zvv's lower right: not under zpool
+        wait(lambda g: g.get("zvv", {}).get("front"), 2)
+        p.command(".winset zpool.focus=true")
+        front_and_pixel("focus by winset", "zpool")
+        p.command("zpoolclose")
+    except ProbeError as e:
+        fails.append(f"{case}: WEB-35: probe: {e}")
+    return fails
 
 
 def browsepopup_order(case, p, rounds=4):
