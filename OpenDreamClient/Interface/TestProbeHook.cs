@@ -843,7 +843,7 @@ internal static partial class TestProbeHook {
                             ["kept_sort_frames"] = DreamViewOverlay.KeptSortFrames, ["kept_sort_full"] = DreamViewOverlay.KeptSortFull,
                             ["kept_sort_placed"] = DreamViewOverlay.KeptSortPlaced, ["kept_sort_loose"] = DreamViewOverlay.KeptSortLoose,
                             ["kept_sort_moved"] = DreamViewOverlay.KeptSortMoved,
-                            ["kt_draws"] = DreamViewOverlay.KeepTogetherDraws, ["maptext_draws"] = DreamViewOverlay.MaptextDraws,
+                            ["kt_draws"] = DreamViewOverlay.KeepTogetherDraws, ["kt_groups"] = DreamViewOverlay.KeepTogetherGroups, ["kt_members"] = DreamViewOverlay.KeepTogetherMembers, ["maptext_draws"] = DreamViewOverlay.MaptextDraws,
                             ["vis_turfs"] = DreamViewOverlay.VisTurfsDrawn, ["vis_turf_lists_made"] = DreamViewOverlay.VisTurfListsMade,
                             ["planes_made"] = DreamViewOverlay.PlanesMade,
                             // PERF-11: engine light field builds (since start), sources and ms of the last build
@@ -1086,6 +1086,17 @@ internal static partial class TestProbeHook {
                         Write(resources, root, id, new() {
                             ["on"] = DreamViewOverlay.MissWhyOn, ["frames"] = DreamViewOverlay.FramesRendered - _missWhyFrames,
                             ["top"] = whyOut
+                        });
+                        break;
+                    }
+                    case "hiddenlights": {
+                        // hiddenlights on|off|get: hidden light objects left out before any work, and the view's
+                        // entities worked on, since start (PERF-47)
+                        if (parts.Length > 2 && parts[2] != "get")
+                            DreamViewOverlay.SkipHiddenLights = parts[2] == "on";
+                        Write(resources, root, id, new() {
+                            ["on"] = DreamViewOverlay.SkipHiddenLights, ["skipped"] = DreamViewOverlay.HiddenLightsSkipped,
+                            ["worked"] = DreamViewOverlay.EntitiesWorked, ["frames_rendered"] = DreamViewOverlay.FramesRendered
                         });
                         break;
                     }

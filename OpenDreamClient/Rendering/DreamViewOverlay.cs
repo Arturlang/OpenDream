@@ -232,7 +232,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// <summary>Since start, for the test probe: sprites of drawn map frames, bilinear copies made, full renders</summary>
     public static long SpritesDrawn, SmoothPasses, FullRenders, FloatOrderLists;
     /// <summary>Since start, for the test probe: keep-together group textures drawn, maptext texts laid out and drawn</summary>
-    public static long KeepTogetherDraws, MaptextDraws;
+    public static long KeepTogetherDraws, MaptextDraws, KeepTogetherGroups, KeepTogetherMembers;
+    /// <summary>Test probe "hiddenlights": entities of the view worked on, hidden light objects left out at once</summary>
+    public static long EntitiesWorked, HiddenLightsSkipped;
+    public static bool SkipHiddenLights = true;
     /// <summary>Since start, for the test probe: turfs in vis_contents looked at (multi-z holes show the level below)</summary>
     public static long VisTurfsDrawn;
     /// <summary>Since start, for the test probe: planes made (each a full size render target)</summary>
@@ -2560,6 +2563,15 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 if (!_spriteQuery.TryGetComponent(entity, out var sprite))
                     continue;
 
+                // A light object the engine light hides draws nothing, its overlays and images too
+                // (ProcessIconComponents): about 1250 a frame on /tg/ with a wide view (PERF-47)
+                if (_engineLightHiding && SkipHiddenLights && sprite.Icon.Appearance is { } hiddenLook &&
+                    EngineLightHides(hiddenLook) && entity != _currentEye && entity != _drawnEye) {
+                    HiddenLightsSkipped++;
+                    continue;
+                }
+
+                EntitiesWorked++;
                 var transform = _xformQuery.GetComponent(entity);
                 var imagesOnly = false;
                 if (!_spriteSystem.IsVisible(sprite, transform, seeVis, lookupBox)) {
@@ -4113,6 +4125,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         ktItems.AddRange(iconMetaData.KeepTogetherGroup!);
         iconMetaData.KeepTogetherGroup.Clear();
         ktItems.Sort();
+        KeepTogetherGroups++;
+        KeepTogetherMembers += ktItems.Count;
 
         // The members are as when the group was last drawn: its texture is used again
         var cache = GetGroupTexture(iconMetaData, ktItems);
