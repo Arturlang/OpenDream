@@ -1147,7 +1147,11 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         }
     }
 
+    /// <summary>Test probe "status": AnimationFrame reads, and those of an icon with more than one frame</summary>
+    public static long AnimationReads, AnimationReadsMulti;
+
     private void UpdateAnimation() {
+        AnimationReads++;
         if(DMI == null || Appearance == null || _animationComplete)
             return;
 
@@ -1157,6 +1161,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         DMIParser.ParsedDMIFrame[] frames = dmiState.GetFrames(_direction);
 
         if (frames.Length <= 1) return;
+        AnimationReadsMulti++;
 
         var oldFrame = _animationFrame;
         var sequenceDuration = frames.Aggregate(TimeSpan.Zero, (duration, frame) => duration + frame.Delay);
@@ -1861,10 +1866,35 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
     /// <summary>The state drawn now: the movement version of the icon_state while moving, if the file has one</summary>
     private DMIParser.ParsedDMIState? CurrentParsedState(out bool movement) {
-        var state = IsMoving ? DMI!.Description.GetMovementState(_iconState) : null;
+        var moving = IsMoving;
+        var description = DMI!.Description;
+        // Read once a frame or more for each sprite: the string lookups were most of UpdateAnimation (PERF-47).
+        // A description is never changed after parsing; a new file load is a new object.
+        if (MemoStates && ReferenceEquals(description, _stateMemoDescription) &&
+            ReferenceEquals(_iconState, _stateMemoName) && moving == _stateMemoMoving) {
+            movement = _stateMemoMovement;
+            return _stateMemo;
+        }
+
+        StateLookups++;
+        var state = moving ? description.GetMovementState(_iconState) : null;
         movement = state != null;
-        return state ?? DMI!.Description.GetStateOrDefault(_iconState);
+        state ??= description.GetStateOrDefault(_iconState);
+        _stateMemoDescription = description;
+        _stateMemoName = _iconState;
+        _stateMemoMoving = moving;
+        _stateMemoMovement = movement;
+        _stateMemo = state;
+        return state;
     }
+
+    /// <summary>Test probe "statememo on|off|get": the memo on, and state lookups by name since start</summary>
+    public static bool MemoStates = true;
+    public static long StateLookups;
+    private DMIParser.ParsedDMIDescription? _stateMemoDescription;
+    private string? _stateMemoName;
+    private bool _stateMemoMoving, _stateMemoMovement;
+    private DMIParser.ParsedDMIState? _stateMemo;
 
     /// <summary>
     /// A transform between two, as BYOND: "interpolated in a way that preserves size during rotation, by pulling the
