@@ -306,8 +306,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             button1, button2, button3,
             onClose);
 
-        alert.Owner = _clyde.MainWindow;
-        alert.Show();
+        ShowPrompt(alert);
     }
 
     private void RxPrompt(MsgPrompt pPrompt) {
@@ -509,11 +508,31 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             return;
 
         MainFullscreen = fullscreen;
-        if (!string.IsNullOrEmpty(_cfg.GetCVar(OpenDreamCVars.TestProbeDir)))
+        if (!string.IsNullOrEmpty(_cfg.GetCVar(OpenDreamCVars.TestProbeDir))) {
+            TestFullscreenResize(fullscreen);
             return;
+        }
 
         // Borderless on the window's screen (SDL); the old size and place come back after
         _cfg.SetCVar(Robust.Shared.CVars.DisplayWindowMode, (int)(fullscreen ? WindowMode.Fullscreen : WindowMode.Windowed));
+    }
+
+    private Vector2i? _testWindowedSize;
+
+    /// <summary>Test (opendream.test_fullscreen_size): the probe client's OS window takes a size for fullscreen</summary>
+    private void TestFullscreenResize(bool fullscreen) {
+        var setting = _cfg.GetCVar(OpenDreamCVars.TestFullscreenSize);
+        if (string.IsNullOrEmpty(setting))
+            return;
+
+        var main = _clyde.MainWindow;
+        if (fullscreen) {
+            _testWindowedSize = main.Size;
+            main.Size = (Vector2i)new DMFPropertySize(setting).Vector;
+        } else if (_testWindowedSize is { } old) {
+            main.Size = old;
+            _testWindowedSize = null;
+        }
     }
 
     /// <summary>The menu with this id; made (shown in no window) if the skin has none</summary>
@@ -753,7 +772,38 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
     private void ShowPrompt(PromptWindow prompt) {
         prompt.Owner = _clyde.MainWindow;
+        if (MainFullscreen) {
+            ShowPromptInClient(prompt);
+            return;
+        }
+
         prompt.Show();
+    }
+
+    /// <summary>
+    /// UI-45: while the main window is fullscreen, an input() / alert() prompt is drawn inside it with a title bar of
+    /// its own, centred, over the map and popups: no second OS window (as the say box, UI-38). Not moved if
+    /// fullscreen changes while it is open.
+    /// </summary>
+    private void ShowPromptInClient(PromptWindow prompt) {
+        var title = new Label {
+            Text = prompt.Title, FontColorOverride = Robust.Shared.Maths.Color.White, Margin = new Thickness(8, 3, 8, 3)
+        };
+        var bar = new PanelContainer {
+            PanelOverride = new StyleBoxFlat(Robust.Shared.Maths.Color.FromHex("#202020")), Children = { title }
+        };
+        var box = new BoxContainer { Orientation = BoxContainer.LayoutOrientation.Vertical, Children = { bar } };
+        var host = new PanelContainer {
+            PanelOverride = new StyleBoxFlat(PromptWindow.DialogFace), MouseFilter = Control.MouseFilterMode.Stop,
+            Children = { box }
+        };
+        prompt.EmbedParent = box;
+        prompt.Closed += () => host.Orphan();
+        _uiManager.WindowRoot.AddChild(host);
+        prompt.Show();
+        host.Measure(new System.Numerics.Vector2(float.PositiveInfinity, float.PositiveInfinity));
+        var place = (_uiManager.WindowRoot.Size - host.DesiredSize) / 2;
+        LayoutContainer.SetPosition(host, System.Numerics.Vector2.Max(place, System.Numerics.Vector2.Zero));
     }
 
     /// <inheritdoc/>

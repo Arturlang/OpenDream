@@ -416,6 +416,13 @@ public abstract class OpenDreamCVars {
     /// Folder for the test probe (TestProbeSystem). Empty: probe off. Test tools write probe_cmd.txt there and read
     /// probe_out.txt, so tests need no real mouse and no window focus.
     /// </summary>
+    /// <summary>
+    /// Test: "WxH". A probe client does not go fullscreen; with this set, is-fullscreen=true makes its OS window this
+    /// size instead (and false puts the old size back), so the size change comes some frames later, as a real switch.
+    /// </summary>
+    public static readonly CVarDef<string> TestFullscreenSize =
+        CVarDef.Create("opendream.test_fullscreen_size", string.Empty, CVar.CLIENTONLY);
+
     public static readonly CVarDef<string> TestProbeDir =
         CVarDef.Create("opendream.test_probe_dir", string.Empty, CVar.CLIENTONLY);
 
