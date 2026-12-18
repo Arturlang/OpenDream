@@ -22,6 +22,31 @@ def run_podfall(case, golden, odh, Probe, ProbeError, server_log):
     try:
         p.wait_ready()
         p.set_cvar("opendream.perf_display", 0)
+        # PODFALL_FALL=N: N single pods filmed from launch to landing; a frame with no pod after it first shows
+        for t in range(int(os.environ.get("PODFALL_FALL", "0"))):
+            d = p.dir / "framedump"
+            for f in d.glob("*.png"):
+                f.unlink()
+            p.framedump(1400, 400, "pods 1")
+            files = sorted(d.glob("*.png"), key=lambda f: int(f.stem.split("_")[0]))
+            seen, gaps = None, []
+            for f in files:
+                img = np.asarray(Image.open(f).convert("RGB"), dtype=np.int16)
+                # The pod magenta; closed, its cyan door under the yellow decal shows light green
+                magenta = (img[:, :, 0] > 200) & (img[:, :, 1] < 60) & (img[:, :, 2] > 200)
+                green = (img[:, :, 1] > 200) & (img[:, :, 0] > 90) & (img[:, :, 0] < 180) & (img[:, :, 2] < 180)
+                pod = (magenta | green).any()
+                if pod and seen is None:
+                    seen = f.stem
+                elif not pod and seen is not None:
+                    gaps.append(f.stem)
+            print(f"  {case}: fall {t}: {len(files)} frames kept, pod first at {seen}, missing after that {gaps[:10]}")
+            if seen is None:
+                fails.append(f"{case}: fall {t}: the pod never showed")
+            if gaps:
+                fails.append(f"{case}: fall {t}: pod not drawn in {len(gaps)} frames after it showed")
+            p.command("clearpods")
+            time.sleep(0.5)
         for r in range(rounds):
             start = log.stat().st_size
             p.command("pods 8")
@@ -29,7 +54,7 @@ def run_podfall(case, golden, odh, Probe, ProbeError, server_log):
             end = time.time() + 20
             while time.time() < end and len(landed) < 8:
                 text = log.read_bytes()[start:].decode("utf-8", "replace")
-                landed = [tuple(map(int, m)) for m in re.findall(r"POD landed (\d+) (\d+)", text)]
+                landed = [tuple(map(int, m)) for m in re.findall(r"POD opened (\d+) (\d+)", text)]
                 time.sleep(0.2)
             time.sleep(0.6)
             d = p.dir / "framedump"

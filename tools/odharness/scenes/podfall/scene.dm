@@ -49,6 +49,13 @@
 	var/decal = "decal"
 	var/opened = FALSE
 	var/obj/effect/engineglow/glow_effect
+	var/obj/effect/supplypod_rubble/rubble
+
+/obj/effect/supplypod_rubble
+	icon = 'pods.dmi'
+	icon_state = "rubble_bg"
+	pixel_x = -16
+	layer = 2.8
 
 /obj/structure/supplypod/New()
 	..()
@@ -60,6 +67,16 @@
 
 /obj/structure/supplypod/proc/update_appearance()
 	overlays.Cut()
+	// try_make_rubble(): the rubble's foreground, KEEP_APART|RESET_TRANSFORM, in the (still turned) pod
+	if(rubble)
+		var/mutable_appearance/rubble_overlay = new()
+		rubble_overlay.icon = 'pods.dmi'
+		rubble_overlay.icon_state = "rubble_fg"
+		rubble_overlay.plane = FLOAT_PLANE
+		rubble_overlay.layer = FLOAT_LAYER
+		rubble_overlay.appearance_flags = KEEP_APART|RESET_TRANSFORM
+		rubble_overlay.transform = matrix().Translate(-16 - pixel_x, 0)
+		overlays += rubble_overlay
 	if(opened)
 		var/icon/masked_decal = new(icon, decal)
 		var/icon/door_masker = new(icon, door)
@@ -103,14 +120,18 @@
 	pod.plane = POD_PLANE
 	animate(pod, pixel_z = -1 * abs(sin(rotation)) * 4, pixel_x = -16 + (sin(rotation) * 20), time = 4, easing = LINEAR_EASING)
 	sleep(4) // POD_FALLING
+	// end_launch(): rubble (new obj and the pod's overlays), plane and layer back, glow out; open 3 s later
+	pod.rubble = new /obj/effect/supplypod_rubble(T)
+	pod.update_appearance()
 	pod.layer = initial(pod.layer)
 	pod.plane = initial(pod.plane)
 	pod.end_glow()
 	del(lz)
-	pod.transform = matrix()
+	world.log << "POD landed [T.x] [T.y]"
+	sleep(30) // POD_OPENING
 	pod.opened = TRUE
 	pod.update_appearance()
-	world.log << "POD landed [T.x] [T.y]"
+	world.log << "POD opened [T.x] [T.y]"
 
 /mob/verb/pods(n as num)
 	set hidden = 1
