@@ -1,0 +1,213 @@
+{
+  "name": "opendream-od-debug",
+  "displayName": "OpenDream Launch and Debug",
+  "description": "F5 for DM games on OpenDream: compile with DMCompiler, start the server and clients, debug DM code. Works beside the DreamMaker Language Client.",
+  "version": "0.1.0",
+  "publisher": "opendream-local",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Debuggers"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onDebugResolve:opendream-od",
+    "onDebugDynamicConfigurations:opendream-od",
+    "onDebugInitialConfigurations",
+    "workspaceContains:*.dme"
+  ],
+  "contributes": {
+    "configuration": {
+      "title": "OpenDream Launch and Debug",
+      "properties": {
+        "opendreamDebug.path": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Folder with the OpenDream programs: a built OpenDream checkout (with `bin/Content.Server`, `bin/Content.Client`, `bin/DMCompiler`) or a release folder (with `server/` and `client/`)."
+        },
+        "opendreamDebug.dme": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "The .dme to compile and run, relative to the workspace folder. Empty: the first .dme in the folder."
+        },
+        "opendreamDebug.compilerArgs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["--suppress-unimplemented", "--define", "CBT"],
+          "description": "DMCompiler arguments before the .dme."
+        },
+        "opendreamDebug.serverPort": {
+          "type": "number",
+          "default": 25566,
+          "description": "Game port of the server (UDP). Clients connect to 127.0.0.1 on it."
+        },
+        "opendreamDebug.startClient": {
+          "type": "boolean",
+          "default": true,
+          "description": "Start game clients once the world is up."
+        },
+        "opendreamDebug.clientCount": {
+          "type": "number",
+          "default": 1,
+          "minimum": 0,
+          "description": "How many clients to start."
+        },
+        "opendreamDebug.serverCvars": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "markdownDescription": "Extra server cvars, each `name=value` (passed as `--cvar name=value`)."
+        },
+        "opendreamDebug.clientCvars": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "markdownDescription": "Extra client cvars, each `name=value`."
+        },
+        "opendreamDebug.breakOnRuntime": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Default of the **Runtime errors** check box in the Breakpoints view (VS Code keeps your later choice per workspace)."
+        },
+        "opendreamDebug.endWhenClientsClose": {
+          "type": "boolean",
+          "default": true,
+          "description": "End the session when every client window started by it is closed."
+        }
+      }
+    },
+    "breakpoints": [
+      { "language": "dm" }
+    ],
+    "debuggers": [
+      {
+        "type": "opendream-od",
+        "label": "OpenDream (OD)",
+        "languages": ["dm"],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "dme": {
+                "type": "string",
+                "description": "The .dme to compile and run. Default: the opendreamDebug.dme setting, else the first .dme in the workspace folder."
+              },
+              "compile": {
+                "type": "boolean",
+                "default": true,
+                "description": "Compile before the start. Errors and warnings go to the Problems panel."
+              },
+              "openDreamPath": {
+                "type": "string",
+                "description": "Overrides the opendreamDebug.path setting."
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "default": false,
+                "description": "Stop in the first proc that runs."
+              },
+              "clients": {
+                "type": "number",
+                "description": "Overrides opendreamDebug.clientCount (0: server only)."
+              },
+              "serverCvars": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Added to opendreamDebug.serverCvars."
+              },
+              "clientCvars": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Added to opendreamDebug.clientCvars."
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "opendream-od",
+            "request": "launch",
+            "name": "OpenDream: compile and run"
+          }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "OpenDream: compile and run",
+            "description": "Compile the .dme with DMCompiler, start the server with the debugger and a client",
+            "body": {
+              "type": "opendream-od",
+              "request": "launch",
+              "name": "OpenDream: compile and run"
+            }
+          },
+          {
+            "label": "OpenDream: run without compiling",
+            "body": {
+              "type": "opendream-od",
+              "request": "launch",
+              "name": "OpenDream: run (no compile)",
+              "compile": false
+            }
+          }
+        ]
+      }
+    ],
+    "taskDefinitions": [
+      {
+        "type": "opendream-od",
+        "required": ["action"],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["compile", "build-engine"],
+            "description": "compile: DMCompiler on the .dme. build-engine: dotnet build of the OpenDream checkout."
+          },
+          "dme": {
+            "type": "string",
+            "description": "For compile: the .dme (default as the launch)."
+          }
+        }
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "opendream-dmcompiler",
+        "owner": "opendream-od",
+        "source": "DMCompiler",
+        "fileLocation": ["autoDetect", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^(Error|Warning) (OD\\d+) at (.+):(\\d+):(\\d+): (.*)$",
+          "severity": 1,
+          "code": 2,
+          "file": 3,
+          "line": 4,
+          "column": 5,
+          "message": 6
+        }
+      }
+    ],
+    "commands": [
+      {
+        "command": "opendreamDebug.compile",
+        "title": "Compile",
+        "category": "OpenDream"
+      },
+      {
+        "command": "opendreamDebug.run",
+        "title": "Run Without Debugging",
+        "category": "OpenDream"
+      },
+      {
+        "command": "opendreamDebug.debug",
+        "title": "Compile and Debug",
+        "category": "OpenDream"
+      },
+      {
+        "command": "opendreamDebug.buildEngine",
+        "title": "Build OpenDream (engine source)",
+        "category": "OpenDream"
+      }
+    ]
+  }
+}
