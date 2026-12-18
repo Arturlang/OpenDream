@@ -48,6 +48,16 @@
 /obj/crate/pulse
 /obj/crate/still_anim
 
+// keptlooks: changes a kept look must see at once (a move; a new look: a state the file lacks draws nothing)
+/mob/eye/verb/moveacrate()
+	for(var/obj/crate/C in locate(5, 10, 1))
+		C.loc = locate(6, 11, 1)
+		return
+
+/mob/eye/verb/relight()
+	for(var/obj/light/L in locate(8, 8, 1))
+		L.icon_state = "lit"
+
 /mob/eye/Login()
 	..()
 	// Each frame is drawn (not held): a crate whose alpha moves by one level

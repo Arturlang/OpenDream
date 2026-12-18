@@ -201,6 +201,78 @@ def run_parallelcollect(case, golden, odh, Probe, ProbeError):
     return fails
 
 
+def run_keptlooks(case, golden, odh, Probe, ProbeError):
+    """scenes/emptylists, engine lighting off, the eye still: 1200 light objs, 6 crates (2 animate). The map's look at
+    an entity (visibility, place, sight, kept list fits) is used again while the entity and the view are the same:
+    entities looked at in full a drawn frame under 20 (before: all, ~1290; KEPTLOOKS_OLD=1, probe "keptlooks off",
+    fails). The animating crates are looked at each frame. Verify (each kept look worked out again): 0 differ. A crate
+    moved and a light obj's look changed are seen at once (verify and picture). The picture is the same, bit for bit,
+    as with kept looks off."""
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "emptylists", 560, 520, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    old = os.environ.get("KEPTLOOKS_OLD") == "1"
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.perf_display", 0)
+        p.set_cvar("opendream.engine_lighting", "false")
+        # Verify (PARALLEL_COLLECT=1 turns it on) makes each look again: off while counting
+        p.set_cvar("opendream.parallel_collect_verify", "false")
+        p.send("keptlooks", "off" if old else "on")
+        p.framewatch(30)
+        a = p.send("keptlooks", "get")
+        p.framewatch(60)
+        b = p.send("keptlooks", "get")
+        drawn = max(1, b["frames_rendered"] - a["frames_rendered"])
+        full = (b["full"] - a["full"]) / drawn
+        reused = (b["reused"] - a["reused"]) / drawn
+        print(f"  {case}: a drawn frame: {full:.1f} entities looked at in full, {reused:.1f} kept looks used "
+              f"({drawn} drawn, {b['epochs'] - a['epochs']} view changes)")
+        if full >= 20 or (not old and reused < 1000):
+            fails.append(f"{case}: {full:.1f} entities looked at in full, {reused:.1f} kept a drawn frame (want under "
+                         f"20 and over 1000)")
+        if full < 1:
+            fails.append(f"{case}: no entity looked at in full (the animating crates must be)")
+        # Verify while things change: a crate moves, a light obj gets a new look
+        p.set_cvar("opendream.parallel_collect_verify", "true")
+        p.send("parallelcollect", "reset")
+        p.framewatch(10)
+        p.command("moveacrate")
+        p.framewatch(20)
+        p.command("relight")
+        p.framewatch(20)
+        v = p.send("parallelcollect", "get")
+        p.set_cvar("opendream.parallel_collect_verify", "false")
+        print(f"  {case}: verify: {v['verified']} compared, {v['differ']} differ")
+        if v["differ"]:
+            fails.append(f"{case}: {v['differ']} kept looks differ from looks made again, last: {v['last']}")
+        if v["verified"] < 1000:
+            fails.append(f"{case}: verify compared only {v['verified']}")
+        p.framewatch(10)
+        on = _frame(p)
+        p.send("keptlooks", "off")
+        p.framewatch(5)
+        off = _frame(p)
+        if on is None or off is None:
+            fails.append(f"{case}: no frame")
+        else:
+            diff = int(np.abs(on - off).max())
+            print(f"  {case}: picture kept looks on / off: largest difference {diff}")
+            if diff != 0:
+                Image.fromarray(np.uint8(on)).save(OUT / f"{case}_on.png")
+                fails.append(f"{case}: the picture with kept looks differs from the one without (largest {diff})")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            p.send("keptlooks", "on")
+            p.set_cvar("opendream.parallel_collect_verify", "false")
+            p.set_cvar("opendream.engine_lighting", "false")
+        except Exception:
+            pass
+    return fails
+
+
 def run_loopframes(case, golden, odh, Probe, ProbeError):
     """scenes/loopframes: 1200 water turfs (2 frames) and 40 lamps (3 frames) loop on the one clock. Each such frame is
     worked out once a frame and shared: frames worked out a drawn frame under 10 (before: one for each read, ~1300;
