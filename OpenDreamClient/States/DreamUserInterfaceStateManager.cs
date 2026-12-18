@@ -16,8 +16,19 @@ public sealed partial class DreamUserInterfaceStateManager {
     [Dependency] private IStateManager _stateManager = default!;
     [Dependency] private IBaseClient _client = default!;
     [Dependency] private IDreamInterfaceManager _dreamInterfaceManager = default!;
+    [Dependency] private Robust.Shared.Network.IClientNetManager _netManager = default!;
 
     public void Initialize() {
+        // A denied join (world.IsBanned(), a full server): the main menu shows why, also when the join came from
+        // the command line or a reboot
+        _netManager.ConnectFailed += (_, args) => {
+            if (_dreamInterfaceManager.RebootReconnecting && !args.Reason.Contains("Connect denied"))
+                return;
+            if (_dreamInterfaceManager.RebootReconnecting)
+                _dreamInterfaceManager.StopRebootReconnect();
+            MainMenuState.ShowMessage(args.Reason);
+        };
+
         _client.RunLevelChanged += ((_, args) => {
             switch (args.NewLevel) {
                 case ClientRunLevel.InGame:
@@ -55,6 +66,9 @@ public sealed partial class DreamUserInterfaceStateManager {
                         break;
                     }
 
+                    // Kicked or the server stopped: the menu says why
+                    if (_client.LastDisconnectReason is { Length: > 0 } reason)
+                        MainMenuState.ShowMessage(reason);
                     _stateManager.RequestStateChange<MainMenuState>();
                     break;
 

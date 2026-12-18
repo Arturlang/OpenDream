@@ -821,6 +821,8 @@ internal static partial class TestProbeHook {
                         var status = new Dictionary<string, object?> {
                             ["runlevel"] = IoCManager.Resolve<IBaseClient>().RunLevel.ToString(), ["frames"] = FramesDrawn,
                             ["connects"] = Connects,
+                            // Why the last join failed or the server let go, as the main menu showed it
+                            ["menu_message"] = OpenDreamClient.States.MainMenu.MainMenuState.LastMessage,
                             // Map frames drawn in full and frames that showed the last image again (since start)
                             ["frames_rendered"] = DreamViewOverlay.FramesRendered, ["frames_held"] = DreamViewOverlay.FramesHeld,
                             // The same for second map controls (all of them)
