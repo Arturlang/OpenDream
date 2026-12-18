@@ -862,6 +862,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// <summary>Drawn render targets of KEEP_TOGETHER groups: the main icon's corner in the target is at -origin (px)</summary>
     private readonly Dictionary<string, Vector2> _drawnTargetOrigins = new();
 
+    /// <summary>Where a drawn render target's texture goes from its atom's place (px), as DrawIcon puts it</summary>
+    public bool TryDrawnTargetOrigin(RendererMetaData sprite, out Vector2 origin) {
+        origin = default;
+        return sprite.HasRenderSource && _drawnTargetOrigins.TryGetValue(sprite.RenderSource!, out origin);
+    }
+
     private void ClearRenderTargetNames() {
         RenderSourceLookup.Clear();
         _drawnTargetOrigins.Clear();
