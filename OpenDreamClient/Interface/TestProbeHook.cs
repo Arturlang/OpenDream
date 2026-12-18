@@ -704,8 +704,14 @@ internal static partial class TestProbeHook {
 
                         foreach (var (windowId, window) in interfaceManager.Windows) {
                             AddRect(windowId, window.UIElement);
-                            foreach (var control in window.ChildControls)
+                            foreach (var control in window.ChildControls) {
                                 AddRect($"{windowId}.{control.Id}", control.UIElement);
+                                // A map: the box its picture is drawn in, in the control (zoom, letterbox)
+                                if (control is Controls.ControlMap { Viewport: { } viewport }) {
+                                    var box = viewport.GetDrawBox();
+                                    rects.Add($"{windowId}.{control.Id}.draw at={box.Left},{box.Top} size={box.Width}x{box.Height}");
+                                }
+                            }
                         }
 
                         Write(resources, root, id, new() { ["rects"] = rects });
