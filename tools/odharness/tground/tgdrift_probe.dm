@@ -91,7 +91,7 @@
 	log_line("area x0=[x0] y=[y0] z=[z0] floor [x0 + 1]-[x0 + 10] wall [x0 + 21] define=[OD_SPACE_DRIFT_ON]")
 	var/only = fexists("tgdrift_only.txt") ? file2text("tgdrift_only.txt") : ""
 	// tgdrift.py --only-slide: only the slide film (PHYS-3), after tg's spawn freeze
-	if(only == "slide" || only == "diagonal")
+	if(only == "slide" || only == "diagonal" || only == "gwalk")
 		M.set_move_intent(MOVE_INTENT_RUN)
 		var/t_wait = world.time
 		while(world.time < t_wait + 200 && (HAS_TRAIT(M, TRAIT_NO_TRANSFORM) || !(M.mobility_flags & MOBILITY_MOVE)))
@@ -99,6 +99,8 @@
 		if(only == "slide")
 			__odround_zg_pick(C, TRUE)
 			run_slidefilm(C, M)
+		else if(only == "gwalk")
+			run_gwalkfilm(C, M)
 		else
 			run_diagfilm(C, M)
 		log_line("DONE")
@@ -426,6 +428,100 @@
 		C.intended_direction = NONE
 		sleep(10)
 		log_line("diagsteps fps=[fps] [jointext(steps, " ")]")
+
+/// MOVE-28, the user: "did we fix the issue where ... movement stuttered and forces you into the center of a tile too
+/// much", "not tile based but pixel movement", "issue is while walking in gravity", "usually stopping". A room with
+/// gravity: lane A (open floor, an airlock at its east end), lane B (a wall row above), lane C (a table above and a
+/// table ahead), a standing mob beside lane A. Films at 60 fps with the gravity pixel pick on, then the same lane A
+/// parts with it off (tg's tile steps, for comparison). Each part: keys through keyLoop, the server's place each tick
+/// in a line "ODDRIFT gwalk part=...". Parts start at least 3 tiles from where the last ended (the film is split there).
+/datum/odround_extra/drift/proc/run_gwalkfilm(client/C, mob/living/carbon/human/M)
+#ifdef OPENDREAM_SPACE_DRIFT
+	var/list/b = find_block(z0, 32, 12)
+	if(!b)
+		log_line("FAIL gwalk: no clear block")
+		return
+	var/bx = b[1]
+	var/by = b[2]
+	for(var/turf/T as anything in block(locate(bx, by, z0), locate(bx + 31, by + 11, z0)))
+		T = T.ChangeTurf(/turf/open/floor/plating)
+		T.AddElement(/datum/element/forced_gravity, 1)
+	var/la = by + 2
+	var/lb = by + 5
+	var/lc = by + 8
+	for(var/x in bx + 2 to bx + 20)
+		var/turf/T = locate(x, lb + 1, z0)
+		T.ChangeTurf(/turf/closed/wall/r_wall)
+	// An airlock in a wall across lane A
+	for(var/y in la - 1 to la + 1)
+		if(y != la)
+			var/turf/T = locate(bx + 26, y, z0)
+			T.ChangeTurf(/turf/closed/wall/r_wall)
+	new /obj/machinery/door/airlock/public/glass(locate(bx + 26, la, z0))
+	new /obj/structure/table(locate(bx + 9, lc + 1, z0))
+	new /obj/structure/table(locate(bx + 16, lc, z0))
+	var/mob/living/carbon/human/other = new(locate(bx + 12, la - 1, z0))
+	other.name = "gwalk dummy"
+	__odround_zg_pick(C, TRUE)
+	__odround_grav_pick(C, TRUE)
+	C.fps = 60
+	to_centre(M, locate(bx + 2, la, z0))
+	sleep(10)
+	log_line("gwalk area bx=[bx] by=[by] speed=[10 / M.cached_multiplicative_slowdown] tick=[world.tick_lag] pick=[od_grav_walk(C)]")
+	log_line("gwalkfilm fps=60 walk_delay=[M.cached_multiplicative_slowdown] t=[world.time]")
+	sleep(20) // tgdrift.py starts the film
+	gwalk_part(C, M, "hold 6 tiles", locate(bx + 2, la, z0), list(EAST), list(18))
+	gwalk_part(C, M, "release mid-tile", locate(bx + 2, lb, z0), list(EAST), list(4))
+	gwalk_part(C, M, "tap", locate(bx + 2, lc, z0), list(EAST), list(1))
+	gwalk_part(C, M, "reverse", locate(bx + 6, la, z0), list(EAST, WEST), list(5, 5))
+	gwalk_part(C, M, "along the wall", locate(bx + 3, lb, z0), list(EAST), list(12))
+	gwalk_part(C, M, "turn mid-tile", locate(bx + 3, la, z0), list(EAST, SOUTH), list(4, 4))
+	gwalk_part(C, M, "diagonal", locate(bx + 3, lc - 1, z0), list(NORTHEAST), list(8))
+	gwalk_part(C, M, "diagonal along the wall", locate(bx + 6, lb, z0), list(NORTHEAST), list(10))
+	gwalk_part(C, M, "release beside a table", locate(bx + 6, lc, z0), list(EAST), list(7))
+	gwalk_part(C, M, "walk into a table", locate(bx + 12, lc, z0), list(EAST), list(9))
+	gwalk_part(C, M, "release beside a mob", locate(bx + 8, la, z0), list(EAST), list(10))
+	gwalk_part(C, M, "stop at the wall", locate(bx + 14, lb - 2, z0), list(NORTH), list(6))
+	gwalk_part(C, M, "through the airlock", locate(bx + 21, la, z0), list(EAST), list(30))
+	// At rest a little east of its tile's centre, then a mob / a crate comes into the tile east of it
+	gwalk_part(C, M, "mob comes beside", locate(bx + 3, lc, z0), list(EAST), list(4), other, EAST)
+	var/obj/structure/closet/crate/crate = new(locate(bx + 30, by + 11, z0))
+	gwalk_part(C, M, "crate comes beside", locate(bx + 3, lb, z0), list(EAST), list(4), crate, EAST)
+	qdel(crate)
+	// The pick off: tg's tile steps (BYOND's walk), the same parts
+	__odround_grav_pick(C, FALSE)
+	gwalk_part(C, M, "tile: hold 6 tiles", locate(bx + 2, la, z0), list(EAST), list(18))
+	gwalk_part(C, M, "tile: release mid-tile", locate(bx + 2, lb, z0), list(EAST), list(4))
+	qdel(other)
+#endif
+
+#ifdef OPENDREAM_SPACE_DRIFT
+/// One part of the gravity walk film: from T's centre, dirs[i] held ticks[i] ticks through keyLoop, then 20 ticks
+/// still. The server's place each tick (to 3 decimals) and the tick the key went up.
+/datum/odround_extra/drift/proc/gwalk_part(client/C, mob/living/carbon/human/M, name, turf/T, list/dirs, list/ticks, atom/movable/comer, comer_dir)
+	to_centre(M, T)
+	sleep(6)
+	var/list/path = list()
+	var/list/keys = list()
+	var/up = 0
+	for(var/i in 1 to length(dirs))
+		C.intended_direction = dirs[i]
+		keys += "[dirs[i]]x[ticks[i]]"
+		for(var/k in 1 to ticks[i])
+			sleep(world.tick_lag)
+			var/list/p = place(M)
+			path += "[round(p[1], 0.001)],[round(p[2], 0.001)]"
+	C.intended_direction = NONE
+	up = length(path)
+	for(var/k in 1 to 20)
+		// 4 ticks after the key is up: something comes into the tile beside it
+		if(comer && k == 5)
+			comer.forceMove(get_step(M, comer_dir))
+		sleep(world.tick_lag)
+		var/list/p = place(M)
+		path += "[round(p[1], 0.001)],[round(p[2], 0.001)]"
+	log_line("gwalk part=[name] keys=[jointext(keys, "+")] up=[up] start=[T.x],[T.y] path=[jointext(path, " ")]")
+#endif
 
 /// A clear block of space w x h on level z away from the first area (x0, y0): list(x, y) of its low corner, or null
 /datum/odround_extra/drift/proc/find_block(z, w, h)

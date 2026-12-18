@@ -9,6 +9,9 @@
                 <BoxContainer Orientation="Vertical"
                               SetWidth="371"
                               HorizontalAlignment="Center">
+                    <RichTextLabel Name="MessageLabelProtected"
+                                   Visible="False"
+                                   HorizontalAlignment="Center" />
                     <BoxContainer Orientation="Horizontal"
                                   SeparationOverride="4">
                         <Label Text="Username: " FontColorOverride="#FFFFFF"/>

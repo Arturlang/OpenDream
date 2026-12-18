@@ -33,7 +33,7 @@ from probe import Probe, ProbeError  # noqa: E402
 
 OUT = odh.OUT / f"tgdrift{odh.SLOT or ''}"
 FILM_MS = 19000
-FILM_MS_OF = {"film": FILM_MS, "zgfilm": 28000, "holdfilm": 15000, "tapfilm": 12000, "slidefilm": 34000, "diagfilm": 5500}
+FILM_MS_OF = {"film": FILM_MS, "zgfilm": 28000, "holdfilm": 15000, "tapfilm": 12000, "slidefilm": 34000, "diagfilm": 5500, "gwalkfilm": 46000}
 MIN_FREE_GB = 6.0
 MAX_BACK = 1.0
 MAX_SPIKE = 1.6
@@ -318,6 +318,82 @@ def analyse_diag(label, rows, walk_delay, lines, fails):
         lines.append(f"{label}: frame time median {times[len(times) // 2]:.1f} ms, longest {times[-1]:.1f} ms")
 
 
+GWALK_RX = re.compile(r"ODDRIFT gwalk part=(.+?) keys=(\S+) up=(\d+) start=(\d+),(\d+) path=(.*)$")
+# Limit of the gravity pixel walk (MOVE-28): from the tick after the key is up (keyLoop reads the release in it) it
+# moves at most GWALK_RUNON tiles with no key (the user: "you being slowly pushed to the center of the tile for no
+# reason"). Frame steps are reported, not judged.
+GWALK_RUNON = 0.01
+
+
+def gwalk_parts(text):
+    parts = []
+    for ln in text.splitlines():
+        p = GWALK_RX.search(ln)
+        if p:
+            path = [tuple(float(v) for v in xy.split(",")) for xy in p[6].split()]
+            parts.append((p[1], p[2], int(p[3]), (int(p[4]), int(p[5])), path))
+    return parts
+
+
+def frame_motion(seg):
+    """seg [(ms, x, y)]: (median moving step px, worst step px, still frames, backward frames)"""
+    steps = [((b[1] - a[1]) * 32, (b[2] - a[2]) * 32) for a, b in zip(seg, seg[1:])]
+    lengths = [(dx * dx + dy * dy) ** 0.5 for dx, dy in steps]
+    moving = sorted(v for v in lengths if v > 0.064)
+    med = moving[len(moving) // 2] if moving else 0
+    still = sum(1 for a, b, c in zip(lengths, lengths[1:], lengths[2:]) if a > 0.064 and b <= 0.064 and c > 0.064)
+    back = sum(1 for (ax, ay), (bx, by) in zip(steps, steps[1:])
+               if (ax * ax + ay * ay) ** 0.5 > 0.064 and (bx * bx + by * by) ** 0.5 > 0.064 and ax * bx + ay * by < 0)
+    return med, max(lengths or [0]), still, back
+
+
+def analyse_gwalk(label, rows, lines, fails, text):
+    """Gravity pixel walk film (MOVE-28): per part the server's place each tick (evenness, how far and how long it
+    goes on after the key is up, where it rests) and the drawn mob and camera per frame (step evenness, still frames,
+    frames that go back)."""
+    m = re.search(r"ODDRIFT gwalk area bx=(\d+) by=(\d+) speed=([\d.]+) tick=([\d.]+) pick=(\d)", text)
+    parts = gwalk_parts(text)
+    if not m or not parts:
+        fails.append(f"{label}: no gwalk lines")
+        return
+    per_tick = float(m[3]) * float(m[4]) / 10
+    lines.append(f"{label}: walk {per_tick:.3f} tiles a tick, gravity pick read {m[5]}, parts {len(parts)}")
+    for name, keys, up, start, path in parts:
+        steps = [((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5 for a, b in zip([start] + path, path)]
+        held = [s for s in steps[1:up]]
+        last = path[up - 1] if up else start
+        after = path[up:]
+        moved_after = max([((p[0] - last[0]) ** 2 + (p[1] - last[1]) ** 2) ** 0.5 for p in after] or [0])
+        ticks_after = max([i + 1 for i, (a, b) in enumerate(zip([last] + after, after)) if a != b] or [0])
+        # From the tick after the key went up: no key, so no motion
+        read = after[0] if after else last
+        late = max([((p[0] - read[0]) ** 2 + (p[1] - read[1]) ** 2) ** 0.5 for p in after] or [0])
+        rest = path[-1]
+        off = (round(rest[0] - round(rest[0]), 3), round(rest[1] - round(rest[1]), 3))
+        lines.append(f"{label}: {name} [{keys}]: server a tick while held {min(held or [0]):.3f}-{max(held or [0]):.3f}; "
+                     f"after the key is up {moved_after:.3f} tiles over {ticks_after} ticks ({late:.3f} after the release "
+                     f"tick); rest {rest[0]:.3f},{rest[1]:.3f} (offset {off[0]},{off[1]})")
+        if not name.startswith("tile:") and late > GWALK_RUNON:
+            fails.append(f"{label}: {name}: moved {late:.3f} tiles over {ticks_after} ticks with no key")
+    drawn_rows = [r for i, r in enumerate(rows) if len(r) > 12 and r[5] is not None and i + 1 < len(rows) and rows[i + 1][2] > r[2]]
+    tag = label.replace(" ", "_").replace(",", "")
+    (OUT / f"rows_{tag}.json").write_text(json.dumps(rows), "utf-8")
+    for who, ix, iy in (("mob", 5, 6), ("camera", 3, 4)):
+        pts = [(when(r), r[ix], r[iy]) for r in drawn_rows]
+        segs = [[]]
+        for a, b in zip(pts, pts[1:]):
+            if abs(b[1] - a[1]) + abs(b[2] - a[2]) >= 1.5:
+                segs.append([])
+            segs[-1].append(b)
+        if len(segs) < len(parts):
+            fails.append(f"{label}: {who}: {len(segs)} parts filmed, {len(parts)} logged")
+        for (name, keys, up, start, path), seg in zip(parts, segs):
+            med, worst, still, back = frame_motion(seg)
+            lines.append(f"{label}: {name}: {who}: step a frame median {med:.2f} px, worst {worst:.2f} px "
+                         f"({worst / med if med else 0:.2f} x), still frames {still}, frames going back {back}; rest "
+                         f"{seg[-1][1]:.3f},{seg[-1][2]:.3f}")
+
+
 def analyse_taps(label, rows, lines, fails):
     """Tap film (PHYS-3): taps east, pick off then on (a jump west between). Where the drawn mob rests (still 250 ms
     or more): offset from the tile centre; step back px."""
@@ -533,6 +609,8 @@ def main(a):
         only.write_text("diag", "utf-8")
     elif "--only-diagonal" in a:
         only.write_text("diagonal", "utf-8")
+    elif "--only-gwalk" in a:
+        only.write_text("gwalk", "utf-8")
     elif "--only-slide" in a:
         only.write_text("slide", "utf-8")
     elif only.exists():
@@ -575,7 +653,7 @@ def main(a):
         odh.cmd_od_client(client)
         seen, x0, films_got = 0, None, []
         others_start = other_od()
-        film_rx = re.compile(r"ODDRIFT (film|zgfilm|holdfilm|tapfilm|slidefilm|diagfilm) fps=(\d+) walk_delay=([\d.]+)")
+        film_rx = re.compile(r"ODDRIFT (film|zgfilm|holdfilm|tapfilm|slidefilm|diagfilm|gwalkfilm) fps=(\d+) walk_delay=([\d.]+)")
         watch_s = min(1500, (CAP.remaining() - END_S) if CAP else 1500)
         while time.time() - t_start < watch_s:
             text = log.read_text("utf-8", "replace") if log.exists() else ""
@@ -586,7 +664,7 @@ def main(a):
             if len(films) > seen:
                 kind, fps, delay = films[seen]
                 seen += 1
-                label = {"film": "", "zgfilm": "zero-g ", "holdfilm": "hold ", "tapfilm": "taps ", "slidefilm": "slide ", "diagfilm": "diag "}[kind] + f"{fps} fps" + (", lag 50+-20 ms" if lag else "")
+                label = {"film": "", "zgfilm": "zero-g ", "holdfilm": "hold ", "tapfilm": "taps ", "slidefilm": "slide ", "diagfilm": "diag ", "gwalkfilm": "gwalk "}[kind] + f"{fps} fps" + (", lag 50+-20 ms" if lag else "")
                 # Films repeated in one round (--only-zg N): each its own label and files
                 repeat = sum(1 for f in films_got if f[3] == kind and f[4] == fps)
                 if repeat:
@@ -617,7 +695,7 @@ def main(a):
     # The places the game stopped the drift (a wall in reach, gravity): a rest there is a stop, not a stall
     stops, film_n = {}, -1
     for ln in text.splitlines():
-        if re.search(r"ODDRIFT (film|zgfilm|holdfilm|tapfilm|slidefilm|diagfilm) ", ln):
+        if re.search(r"ODDRIFT (film|zgfilm|holdfilm|tapfilm|slidefilm|diagfilm|gwalkfilm) ", ln):
             film_n += 1
         m = re.search(r"ODDRIFT (?:stopped|landed|zstop) x=(\d+) info=\[([^\]]*)\]", ln)
         if m and film_n >= 0:
@@ -659,6 +737,8 @@ def main(a):
             noted(label, analyse_slide, rows, lines, fails, text)
         elif kind == "diagfilm":
             noted(label, analyse_diag, rows, delay, lines, fails)
+        elif kind == "gwalkfilm":
+            noted(label, analyse_gwalk, rows, lines, fails, text)
     for ln in text.splitlines():
         if "ODDRIFT" in ln or "ODROUND" in ln or "DRIFTTIME" in ln:
             lines.append(ln.split("world.log: ", 1)[-1])
@@ -677,7 +757,7 @@ def main(a):
     for ln in lines:
         print("  " + ln)
     (OUT / ("metrics_lag.txt" if lag else "metrics.txt")).write_text("\n".join(lines) + "\n", "utf-8")
-    if "no ODDRIFT DONE in time" not in fails and "--only-diag" not in a and "--only-slide" not in a and "--only-diagonal" not in a:
+    if "no ODDRIFT DONE in time" not in fails and "--only-diag" not in a and "--only-slide" not in a and "--only-diagonal" not in a and "--only-gwalk" not in a:
         odh.write_state(run_state, {**rs, "total_s": round(time.time() - t_run, 1)})
     if fails:
         for f in fails:

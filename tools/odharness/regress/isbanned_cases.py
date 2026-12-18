@@ -40,10 +40,16 @@ def run_isbanned(case, golden, odh, Probe, ProbeError, server_log, scene_state):
         p.send("connect", scene_state().get("scene_od_port"))
         return since
 
+    def windows():
+        # Windows on the UI root (a popup is one): their lines in the probe's UI tree
+        return [l.split(" vis=")[0].strip() for l in p.send("ui")["tree"]
+                if "Window" in l.split(" vis=")[0] and "vis=True" in l]
+
     name0 = None
     try:
         p.wait_ready()
         name0 = p.get_cvar("player.name")
+        fresh_windows = windows()
         first = text(0)
         ask = re.search(r"BAN ask key=(\S+) address=(\S*) cid=(\S*) type=(\S*)", first)
         new = re.search(r"BAN client new key=(\S+) address=(\S*) cid=(\S*) connection=(\S*)", first)
@@ -117,6 +123,16 @@ def run_isbanned(case, golden, odh, Probe, ProbeError, server_log, scene_state):
         ok = wait(lambda: re.search(r"BAN login key=\S*After1", text(since)) is not None, 15)
         if not ok:
             fails.append(f"{case} After1: a player could not join after the others")
+        # Back in a game after refusals and a disconnect with a reason: no window or text of them is left over the
+        # game (a popup stayed drawn over the next scene's map)
+        time.sleep(1)
+        now_windows = windows()
+        msg = runlevel().get("menu_message")
+        print(f"  {case} After1: windows {now_windows} (fresh join {fresh_windows}), menu text {msg!r}")
+        if sorted(now_windows) != sorted(fresh_windows):
+            fails.append(f"{case} After1: windows over the game {now_windows}, a fresh join had {fresh_windows}")
+        if msg:
+            fails.append(f"{case} After1: the menu's text {msg!r} is still kept in game")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     finally:

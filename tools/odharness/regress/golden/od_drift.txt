@@ -9,8 +9,9 @@ wall fast	17,28 still bumps 1
 walk off fast	27,30 still bumps 1
 moved	21,35 loc 21,35
 refused	25,5 still
+rest, obj comes beside	25.4,21 loc 25,21
 rest	25.4,15 loc 25,15
-rest, wall beside	25,15 still
+rest, wall beside	25.4,15 loc 25,15
 rest 2	25,18.4 loc 25,18
 rest, stepped	26,18 still
 contained	1 0

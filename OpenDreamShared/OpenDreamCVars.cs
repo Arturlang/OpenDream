@@ -328,6 +328,14 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.grav_walk", false, CVar.CLIENT | CVar.ARCHIVE | CVar.REPLICATED);
 
     /// <summary>
+    /// MOVE-28: a body at rest between tiles that something dense comes beside (a mob, a crate, a door, a wall) slides
+    /// back to its tile's centre (the rule before; the user: "you being slowly pushed to the center of the tile for no
+    /// reason"). Off (default): it stays where it stopped; the game's rules are by turf, only the sprites overlap.
+    /// </summary>
+    public static readonly CVarDef<bool> DriftRestSlide =
+        CVarDef.Create("opendream.drift_rest_slide", false, CVar.SERVERONLY);
+
+    /// <summary>
     /// PERF-11 C: how this client draws the engine's static light (menu OpenDream > SS14 light look, checked = 1): 0 tg's look (corner
     /// sums, tg's lighting objects' gradients; the default), 1 the SS14 look (each light per pixel, soft shadows of every
     /// grid's walls). The same sources either way; the server's light level is the same.

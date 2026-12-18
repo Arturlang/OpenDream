@@ -10037,6 +10037,7 @@ CASES["lightfx"] = lambda case, golden: lightfx_cases.run_lightfx(case, golden, 
 import walkhitch_cases  # noqa: E402
 CASES["walkhitch"] = lambda case, golden: walkhitch_cases.run_walkhitch(case, golden, odh, Probe, ProbeError)
 CASES["diagwalk"] = lambda case, golden: walkhitch_cases.run_diagwalk(case, golden, odh, Probe, ProbeError)
+CASES["restpush"] = lambda case, golden: walkhitch_cases.run_restpush(case, golden, odh, Probe, ProbeError)
 
 
 def _cap_sleep(case, golden):
@@ -10056,7 +10057,7 @@ if os.environ.get("ODH_CAP_SELFTEST") == "1":
 
 # --shards: run after the parallel phase, one at a time (films, frame times, wall-clock limits): SOLO and the drift and
 # walk films
-TIMED = SOLO | {"driftfilm", "driftship", "walkhitch", "diagwalk", "shuttlewalk"}
+TIMED = SOLO | {"driftfilm", "driftship", "walkhitch", "diagwalk", "restpush", "shuttlewalk"}
 # --shards: kept in one shard. The mobswap cases write and delete the same 16 files in the shared RscCache.
 SHARD_GROUPS = [{"coldrsc", "iconwait", "preload", "preloadbusy", "preloadtotal", "preloadslow", "preloadresume",
                  "mobswap", "bodyswap", "agentswap"}]

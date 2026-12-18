@@ -824,15 +824,17 @@ public sealed partial class DreamMapManager {
     }
 
     /// <summary>
-    /// Resting bodies: one with no offset any more (a step, a pick-up) leaves the list; one with a block now in a tile
-    /// it is over (a door shut beside it) slides back to its tile's centre.
+    /// Resting bodies: one with no offset any more (a step, a pick-up) leaves the list. With opendream.drift_rest_slide
+    /// one with a block now in a tile it is over (a door shut beside it) slides back to its tile's centre.
     /// </summary>
     private void CheckResting() {
         for (var i = 0; i < _resting.Count; i++) {
             var movable = _resting[i];
             var remove = movable.Deleted || movable.Drift != null || movable.RestOffset == Vector2.Zero ||
                          movable.Loc is not DreamObjectTurf;
-            if (!remove && movable.Loc is DreamObjectTurf turf && OverBlock(movable, turf)) {
+            // MOVE-28: off by default: it stays where it stopped (all game rules go by its turf)
+            if (!remove && _cfg.GetCVar(OpenDreamShared.OpenDreamCVars.DriftRestSlide) &&
+                movable.Loc is DreamObjectTurf turf && OverBlock(movable, turf)) {
                 var body = NewBody(movable, turf);
                 Block(body);
                 remove = true;

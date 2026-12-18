@@ -27,30 +27,28 @@ public sealed partial class MainMenuState : State {
     private static readonly Regex IPv6Regex = new(@"\[(.*:.*:.*)](?::(\d+))?");
 
     private static MainMenuState? _shown;
-    private static string? _pendingMessage;
 
-    /// <summary>For the test probe: the last text shown on why a join failed or the server let go</summary>
+    /// <summary>
+    /// Why the last join failed or the connection ended (a ban's text), shown in the menu itself; null when there is
+    /// none. Not a popup window: a window stayed drawn over the game after the next join. Cleared when a join starts.
+    /// </summary>
     public static string? LastMessage { get; private set; }
 
-    /// <summary>Why a join failed or the connection ended (a ban's text): a popup on the menu, now or when it opens</summary>
     public static void ShowMessage(string text) {
         LastMessage = text;
-        if (_shown != null) {
-            _shown._userInterfaceManager.Popup(text, "Disconnected");
-            _pendingMessage = null;
-        } else {
-            _pendingMessage = text;
-        }
+        _shown?._mainMenuControl.SetMessage(text);
+    }
+
+    public static void ClearMessage() {
+        LastMessage = null;
+        _shown?._mainMenuControl.SetMessage(null);
     }
 
     protected override void Startup() {
         _mainMenuControl = new MainMenuControl(_resourceCache, _configurationManager);
         _userInterfaceManager.StateRoot.AddChild(_mainMenuControl);
         _shown = this;
-        if (_pendingMessage is { } pending) {
-            _pendingMessage = null;
-            _userInterfaceManager.Popup(pending, "Disconnected");
-        }
+        _mainMenuControl.SetMessage(LastMessage);
 
         _mainMenuControl.QuitButton.OnPressed += QuitButtonPressed;
         _mainMenuControl.ConnectButton.OnPressed += ConnectButtonPressed;

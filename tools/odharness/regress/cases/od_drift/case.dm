@@ -127,7 +127,20 @@
 	sleep(world.tick_lag * 20)
 	regress_log("refused", "[place(E)]")
 
-	// At rest between tiles: a wall made in the tile its edge is over: it slides back to its tile's centre
+	// MOVE-28: at rest between tiles, a dense obj comes into the tile its edge is over: it stays where it stopped (the
+	// user: "you being slowly pushed to the center of the tile for no reason"; it slid back at 2 tiles a second)
+	var/obj/body/R = new(locate(25, 21, 1))
+	od_drift(R, 2, 0)
+	sleep(world.tick_lag * 2)
+	od_drift_stop(R)
+	sleep(world.tick_lag * 3)
+	var/obj/body/Q = new(locate(29, 21, 1))
+	Q.loc = locate(26, 21, 1)
+	sleep(world.tick_lag * 12)
+	regress_log("rest, obj comes beside", place(R))
+
+	// At rest between tiles: a wall made in the tile its edge is over: it stays too (the old rule, server cvar
+	// opendream.drift_rest_slide, slid it back to its tile's centre)
 	var/obj/body/G = new(locate(25, 15, 1))
 	od_drift(G, 2, 0)
 	sleep(world.tick_lag * 2)
