@@ -1,0 +1,3 @@
+// Fullscreen and the games' fit-viewport (UI-45, see scene.dm)
+#include "skin.dmf"
+#include "scene.dm"

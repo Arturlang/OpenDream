@@ -1299,6 +1299,59 @@ def run_statusbubble(case, golden):
     return fails
 
 
+def run_fsfit(case, golden):
+    """UI-45: the games set is-fullscreen and read the window's sizes in the same proc (tg fit_viewport); BYOND has the
+    window at its new size when the winset returns. OD's window took its size some frames later, so those wingets
+    gave the old sizes (a wrong splitter, black bars). A probe client cannot go fullscreen in the background: with
+    opendream.test_fullscreen_size its window takes that size instead, as late as a real switch. Want: the wingets
+    right after the winset equal the settled ones (1 s later), on entering and on leaving, and leaving gives the old
+    sizes back."""
+    p = Probe("odprobe")
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    events.unlink(missing_ok=True)
+    odh("scene", case, 640, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        time.sleep(1)
+        # The scene's client/New sets is-fullscreen=true before the skin is there (TGMC's start with the preference on)
+        early = (p.send("oswindows").get("fullscreen"), p.winget("mainwindow", "is-fullscreen"))
+        print(f"  {case}: after a winset is-fullscreen=true in client/New: client fullscreen, winget {early}")
+        if early != (True, "true"):
+            fails.append(f"{case}: is-fullscreen=true sent in client/New (before the skin): client fullscreen, winget "
+                         f"{early}, want (True, 'true')")
+        p.command(".winset mainwindow.is-fullscreen=false")
+        time.sleep(0.5)
+        p.set_cvar("opendream.test_fullscreen_size", "900x640")  # A scene client is reused: set at run time
+        time.sleep(0.5)
+        windowed = p.winget("mainwindow", "size")
+        for n in (1, 0, 1, 0):
+            before = events.read_text("utf-8", "replace").count("fsfit") if events.exists() else 0
+            p.command(f"fsfit {n}")
+            end = time.time() + 15
+            lines = []
+            while time.time() < end:
+                lines = [l for l in (events.read_text("utf-8", "replace") if events.exists() else "").splitlines()
+                         if l.startswith("fsfit")]
+                if len(lines) > before:
+                    break
+                time.sleep(0.1)
+            if len(lines) <= before:
+                return fails + [f"{case}: no answer to fsfit {n}"]
+            _, first, settled = lines[-1].split("|")
+            print(f"  {case}: is-fullscreen={n}: at once {first!r}, settled {settled!r}")
+            if first != settled:
+                fails.append(f"{case}: is-fullscreen={n}: the sizes read at once were {first!r}, settled {settled!r}: "
+                             f"the games' fit-viewport reads the old size")
+            if n == 0 and settled.split()[0] != windowed:
+                fails.append(f"{case}: is-fullscreen=0: window {settled.split()[0]}, want the old {windowed}")
+            if n == 1 and settled.split()[0] == windowed:
+                fails.append(f"{case}: is-fullscreen=1: the window kept its size {windowed} (test switch not working)")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def run_browsefocus(case, golden):
     """UI-39 (TGMC sleeper console vs the say box): a browse() window that is open and gets its page again (the
     sleeper re-sends it on each update) took the keys from the control the player typed in. BYOND: a browse() that
@@ -7277,6 +7330,85 @@ def run_goonskin(case, golden):
     return fails
 
 
+def run_promptfullscreen(case, golden):
+    """UI-45: input() and alert() prompts were OS windows also in fullscreen: each one over the fullscreen game made
+    Windows stop presenting it directly (the black flash of UI-38). Now drawn inside the main window while it is
+    fullscreen. scenes/promptclose's prompts after is-fullscreen=true (a probe client takes it without changing its
+    window): no OS window but the main one while a prompt is open; the prompt has the keys; its answers (double click,
+    X / Cancel, OK) work as in a window."""
+    prompt_dir = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / slot_name("odprompt")
+    results = HERE.parent / "scenes" / "promptclose" / "events_od.txt"
+    results.unlink(missing_ok=True)
+    p = Probe("odprobe")
+    odh("scene", "promptclose", 300, 300, "--od-only", "--wait", 0, "--cvar", p.cvar)
+
+    def wait(fn, timeout):
+        end = time.time() + timeout
+        while time.time() < end:
+            v = fn()
+            if v:
+                return v
+            time.sleep(0.05)
+        return None
+
+    def prompt(title):
+        return next((q for q in prompts_now() if q.get("title") == title), None)
+
+    def answer(q, action, arg=""):
+        (prompt_dir / "answer.txt").write_text(f"{q['id']}\t{action}\t{arg}\n", "utf-8")
+        wait(lambda: not (prompt_dir / "answer.txt").exists(), 3)
+
+    def result(n, timeout=2.0):
+        def get():
+            text = results.read_text("utf-8", "replace") if results.exists() else ""
+            m = re.search(rf"^{n} result=(.*)$", text, re.M)
+            return m.group(1).strip() if m else None
+        return wait(get, timeout)
+
+    def other_os_windows():
+        return [w.get("title") for w in p.send("oswindows")["windows"] if w["id"] != 1]
+
+    fails = []
+    q = wait(lambda: prompt("P1"), 15)
+    if not q:
+        return [f"{case}: popup P1 did not open"]
+    p.command(".winset mainwindow.is-fullscreen=true")
+    time.sleep(0.3)
+    answer(q, "close")  # The first prompt opened before fullscreen: an OS window; the next ones come in fullscreen
+    steps = [(2, "dblclick", "2", "c"), (3, "close", "", "null"), (4, "close", "", None)]
+    for n, action, arg, want in steps:
+        q = wait(lambda: prompt(f"P{n}"), 5)
+        if not q:
+            fails.append(f"{case}: popup P{n} did not open")
+            break
+        time.sleep(0.3)
+        others = other_os_windows()
+        keys = p.focus().get("focus")
+        print(f"  {case}: P{n} open in fullscreen: other OS windows {others}, focus {keys}")
+        if others:
+            fails.append(f"{case}: P{n} in fullscreen: other OS windows {others}, want none (in-client)")
+        if not str(keys).startswith("Prompt"):
+            fails.append(f"{case}: P{n} in fullscreen: keys on {keys}, want the prompt")
+        answer(q, action, arg)
+        got = result(n, 1.0 if want is None else 2.0)
+        if want is None:
+            still = wait(lambda: prompt(f"P{n}"), 0.3)
+            if got is not None or not still:
+                fails.append(f"{case}: P{n}: X with no Cancel gave {got}, open {bool(still)} (want no result, open)")
+            answer(prompt(f"P{n}") or q, "submit")
+            if result(n) != "b":
+                fails.append(f"{case}: P{n}: OK gave {result(n, 0.1)} (want b)")
+            continue
+        if got != want:
+            fails.append(f"{case}: P{n} ({action}): result {got}, want {want}")
+    left = wait(lambda: not prompts_now() and not other_os_windows(), 3)
+    if not left:
+        fails.append(f"{case}: after the answers: prompts {[x.get('title') for x in prompts_now()]}, other OS windows "
+                     f"{other_os_windows()}")
+    p.command(".winset mainwindow.is-fullscreen=false")
+    return fails
+
+
 def run_promptclose(case, golden):
     """T58 (TGMC: the Spawn verb's popup does not close with its X) and T49 (a double click on a type in the list
     does not pick it). scenes/promptclose opens TGMC's pick_closest_path popups. The X of a popup with Cancel is
@@ -9407,7 +9539,7 @@ CASES = {"ghostedge": run_ghostedge, "tgwalk": run_tgwalk, "fpscap": run_fpscap,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "spancrowd": run_spancrowd, "zholes": run_zholes, "zcover": run_zcover, "planehold": run_planehold, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
-         "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus, "browsefocus": run_browsefocus, "sayfullscreen": run_sayfullscreen,
+         "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus, "browsefocus": run_browsefocus, "sayfullscreen": run_sayfullscreen, "fsfit": run_fsfit, "promptfullscreen": run_promptfullscreen,
          "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
          "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "podmenu": run_podmenu, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax, "tgnightvis": run_tgnightvis, "visinherit": run_visinherit, "visshared": run_visshared, "thermals": run_thermals, "overrideimg": run_overrideimg, "eyesight": run_eyesight, "invisimage": run_invisimage,
          "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "bubberchat": run_bubberchat, "maptexticon": run_maptexticon, "fontcache": run_fontcache, "heightfx": run_heightfx, "ktshadow": run_ktshadow, "mugshot": run_mugshot,
