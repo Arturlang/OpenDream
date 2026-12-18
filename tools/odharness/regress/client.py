@@ -9953,6 +9953,11 @@ CASES["bigicons"] = lambda case, golden: boomcost_cases.run_bigicons(case, golde
                                                                      server_log)
 CASES["lookchurn"] = lambda case, golden: boomcost_cases.run_lookchurn(case, golden, odh, Probe, ProbeError,
                                                                        server_log)
+import reboot_cases  # noqa: E402
+CASES["reboot"] = lambda case, golden: reboot_cases.run_reboot(case, golden, odh, Probe, ProbeError, server_log,
+                                                               scene_state)
+CASES["rebootstop"] = lambda case, golden: reboot_cases.run_rebootstop(case, golden, odh, Probe, ProbeError,
+                                                                       server_log, scene_state)
 CASES["dragclick"] = lambda case, golden: drag_cases.run_dragclick(case, golden, odh, Probe, ProbeError, server_log)
 CASES["sendbuf"] = lambda case, golden: net_cases.run_sendbuf(case, golden, odh, Probe, ProbeError, server_log)
 CASES["pvschurn"] = lambda case, golden: pvs_cases.run_pvschurn(case, golden, odh, Probe, ProbeError, server_log)
