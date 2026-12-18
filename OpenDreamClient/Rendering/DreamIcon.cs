@@ -1013,8 +1013,20 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     /// <summary>The atom of <see cref="SizeOwner"/> runs an animate() of its pixel offsets</summary>
     public static Action<EntityUid>? OwnerBoxAnimates;
 
-    /// <summary>Works out the box again with the look now (an animation step): <see cref="OwnerSizeChanged"/> if it moved</summary>
-    public void RefreshBox() => CheckSizeChange();
+    /// <summary>
+    /// Works out the box again with the look now (an animation step): true if it moved. The caller moves the atom in
+    /// the lookup tree (without its contents: a human's items cost ms each frame).
+    /// </summary>
+    public bool RefreshBox() {
+        Box2? aabb = null;
+        GetWorldAABB(Vector2.Zero, ref aabb);
+        if (aabb == _cachedAABB)
+            return false;
+
+        _cachedAABB = aabb;
+        SizeChanged?.Invoke();
+        return true;
+    }
 
     public void StopAppearanceAnimation(string? tag) {
         // animate(Object) alone: every animation jumps to its end; the vars set after it in the tick stay

@@ -120,6 +120,8 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         if (_boxAnimating.Count == 0)
             return;
 
+        var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        Robust.Shared.Timing.LoopStats.DipAdd("box_animating", _boxAnimating.Count);
         foreach (var uid in _boxAnimating) {
             if (!_spriteQuery.TryGetComponent(uid, out var sprite)) {
                 _boxAnimationDone.Add(uid);
@@ -127,7 +129,8 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
             }
 
             // One last time after it ends: the box at the end look
-            sprite.Icon.RefreshBox();
+            if (sprite.Icon.RefreshBox() && TryComp<TransformComponent>(uid, out var xform))
+                _lookupSystem.FindAndAddToEntityTree(uid, recursive: false, xform: xform);
             if (!sprite.Icon.Animating)
                 _boxAnimationDone.Add(uid);
         }
@@ -135,6 +138,8 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         foreach (var uid in _boxAnimationDone)
             _boxAnimating.Remove(uid);
         _boxAnimationDone.Clear();
+        Robust.Shared.Timing.LoopStats.DipAdd("box_animating_us",
+            (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1_000_000 / System.Diagnostics.Stopwatch.Frequency);
     }
 
     public override void FrameUpdate(float frameTime) {
