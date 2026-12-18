@@ -131,6 +131,30 @@ public sealed class MsgAllAppearances(Dictionary<uint, ImmutableAppearance> allA
         };
     }
 
+    /// <summary>
+    /// The client's new appearances of each tick, into a buffer kept for the next call (read before then). The copy
+    /// above made 2-3 arrays of the data's size each time: 8% of what a /tg/ blast allocated on the client.
+    /// </summary>
+    public static NetBuffer DecompressAppearances(MemoryStream data, ref byte[]? reuse) {
+        using var decompressStream = new DeflateStream(data, CompressionMode.Decompress);
+        reuse ??= new byte[64 * 1024];
+        var length = 0;
+        while (true) {
+            if (length == reuse.Length)
+                Array.Resize(ref reuse, reuse.Length * 2);
+            var read = decompressStream.Read(reuse, length, reuse.Length - length);
+            if (read == 0)
+                break;
+            length += read;
+        }
+
+        return new NetBuffer {
+            Data = reuse,
+            LengthBytes = length,
+            Position = 0
+        };
+    }
+
     public static MemoryStream CompressAppearances(IEnumerable<ImmutableAppearance> appearances, int count, IRobustSerializer serializer) {
         var beforeCompress = new NetBuffer();
         beforeCompress.Write(count);
