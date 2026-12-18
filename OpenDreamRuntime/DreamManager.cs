@@ -41,6 +41,8 @@ public sealed partial class DreamManager {
     public ByondRandom Random { get; } = new();
     public DreamProc ImageConstructor = default!, ImageFactoryProc = default!;
     public int ListPoolThreshold, ListPoolSize;
+    /// <summary>opendream.list_pool_max_mb in list items (16 bytes each)</summary>
+    public long ListPoolMaxItems;
     public Dictionary<WarningCode, ErrorLevel> OptionalErrors { get; private set; } = new();
     public bool Initialized { get; private set; }
     public GameTick InitializedTick { get; private set; }
@@ -80,6 +82,7 @@ public sealed partial class DreamManager {
         _sawmill = Logger.GetSawmill("opendream");
         ListPoolThreshold = _config.GetCVar(OpenDreamCVars.ListPoolThreshold);
         ListPoolSize = _config.GetCVar(OpenDreamCVars.ListPoolSize);
+        ListPoolMaxItems = Math.Max(0, _config.GetCVar(OpenDreamCVars.ListPoolMaxMb)) * 1024L * 1024L / 16;
         ByondApi.ByondApi.Initialize(this, _refManager, _atomManager, _dreamMapManager, _objectTree);
 
         InitializeConnectionManager();

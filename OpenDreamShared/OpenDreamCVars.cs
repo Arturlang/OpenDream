@@ -619,6 +619,10 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<int> ListPoolSize =
         CVarDef.Create("opendream.list_pool_size", 256, CVar.SERVERONLY);
 
+    /// <summary>MB of list storage the list pool holds in all; a list of more than a quarter of it is not kept</summary>
+    public static readonly CVarDef<int> ListPoolMaxMb =
+        CVarDef.Create("opendream.list_pool_max_mb", 8, CVar.SERVERONLY);
+
     /// <summary>
     /// MB of decoded icon pixels the server keeps for icons it can decode again from their PNG (least recently used
     /// dropped first). Icons with no PNG yet keep theirs. Read at start.
