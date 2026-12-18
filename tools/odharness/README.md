@@ -234,6 +234,10 @@ suite or the gate:
 
 ## Things that bite
 
+- **The recorded OD server pid is a host** (since world.Reboot() support): OpenDreamServer.exe runs the server as its
+  child, a new one at each reboot. Sample CPU, memory, dotnet-trace or dumps on `odh.server_pid(pid)`, never on the
+  recorded pid (17 MB, no CPU). `odh.kill` stops a process and its children and waits for each: a big server's
+  child ends seconds after its host and keeps the bin dlls locked until then. `harness_check.py hostchild` checks it.
 - **Clicks are real mouse input** (SDL ignores posted button messages). `click` hit-tests the target
   pixel first and refuses if another app's window covers it, so it can never click into something else.
 - Popups: `windows by` lists them; `--title "<empty>"` targets BYOND's untitled tgui popups.

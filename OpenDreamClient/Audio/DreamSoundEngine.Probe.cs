@@ -84,7 +84,9 @@ public sealed partial class DreamSoundEngine {
                 ["atom"] = d.Atom.IsValid(), ["mode"] = entry.Mode, ["replaced"] = entry.Replaced,
                 ["alive"] = now != null, ["start_ms"] = entry.StartMs >= 0 ? (float)entry.StartMs : null,
                 ["frame"] = entry.Frame, ["start_frame"] = entry.StartFrame >= 0 ? entry.StartFrame : null,
-                ["al_start"] = Describe(entry.AtStart, listener), ["al"] = Describe(entry.Last, listener)
+                ["al_start"] = Describe(entry.AtStart, listener), ["al"] = Describe(entry.Last, listener),
+                // Seconds into the sound now (OpenAL's offset): a long sound must go on at the speed of time
+                ["position"] = now != null ? entry.Source!.Value.Component.PlaybackPosition : null
             };
             sounds.Add(row);
         }

@@ -107,6 +107,9 @@ public sealed partial class DreamMapManager : IDreamMapManager {
             GridProbe.Count("tiles.set_count", queued.Count);
             _mapSystem.SetTiles(level.Grid, queued);
             queued.Clear();
+            // The map load queues every tile of a level once (14 MB on /tg/); later changes are a few a tick
+            if (queued.Capacity > 16384)
+                queued.TrimExcess();
             GridProbe.Add("tiles.set", t);
         }
     }

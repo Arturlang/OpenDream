@@ -39,8 +39,9 @@ public sealed partial class DreamResourceManager {
     private readonly List<DreamResource> _resourceCache = new();
     private readonly Dictionary<string, int> _resourcePathToId = new();
     private readonly Dictionary<string, IconResource> _md5ToGeneratedIcon = new();
-    // Generated icons by a hash of their atlas pixels and description. The texture is the one the PNG was made from.
-    private readonly Dictionary<ulong, (IconResource Icon, Image<Rgba32> Texture, string Description)> _pixelsToGeneratedIcon = new();
+    // Generated icons by a hash of their atlas pixels and description. The icon's pixels are read to compare, and
+    // decoded again if they were dropped: the cache does not hold them.
+    private readonly Dictionary<ulong, (IconResource Icon, string Description)> _pixelsToGeneratedIcon = new();
     private readonly Dictionary<(string, string), DreamResource> _cacheCopies = new();
     private readonly Dictionary<string, string[]> _listingCache = new();
     private readonly List<string> _queuedResourceLoads = new();
@@ -50,6 +51,13 @@ public sealed partial class DreamResourceManager {
     public void PreInitialize() {
         // Icon files can come from players: no decoders that no icon needs
         ImageFormats.RestrictToGameFormats();
+        // Before any image is loaded. ImageSharp's pool kept up to 1/8 of RAM of freed 4 MB blocks; the server's
+        // images are few and kept (see IconResource.BudgetBytes). Server process only: the client is another one.
+        SixLabors.ImageSharp.Configuration.Default.MemoryAllocator = SixLabors.ImageSharp.Memory.MemoryAllocator.Create(
+            new SixLabors.ImageSharp.Memory.MemoryAllocatorOptions {
+                MaximumPoolSizeMegabytes = Math.Max(0, _cfg.GetCVar(OpenDreamCVars.ImagePoolMb))
+            });
+        IconResource.BudgetBytes = Math.Max(0, _cfg.GetCVar(OpenDreamCVars.IconPixelsBudgetMb)) * 1024L * 1024L;
         _sawmill = Logger.GetSawmill("opendream.res");
         _netManager.RegisterNetMessage<MsgRequestResource>(RxRequestResource);
         _netManager.RegisterNetMessage<MsgResource>();
@@ -321,10 +329,11 @@ public sealed partial class DreamResourceManager {
 
         var bytes = MemoryMarshal.AsBytes(memory.Span);
         pixelKey = PixelKey(bytes, texture.Width, description);
-        if (!_pixelsToGeneratedIcon.TryGetValue(pixelKey, out var known))
+        if (!_pixelsToGeneratedIcon.TryGetValue(pixelKey, out var known) || known.Description != description)
             return false;
-        if (known.Description != description || known.Texture.Width != texture.Width ||
-            known.Texture.Height != texture.Height || !known.Texture.DangerousTryGetSinglePixelMemory(out var knownMemory) ||
+        var knownTexture = known.Icon.Texture;
+        if (knownTexture.Width != texture.Width || knownTexture.Height != texture.Height ||
+            !knownTexture.DangerousTryGetSinglePixelMemory(out var knownMemory) ||
             !MemoryMarshal.AsBytes(knownMemory.Span).SequenceEqual(bytes))
             return false;
 
@@ -351,7 +360,7 @@ public sealed partial class DreamResourceManager {
         string description, Func<byte[]> encode) {
         var resource = new IconResource(_resourceCache.Count, texture, dmi, encode);
         _resourceCache.Add(resource);
-        _pixelsToGeneratedIcon[pixelKey] = (resource, texture, description);
+        _pixelsToGeneratedIcon[pixelKey] = (resource, description);
         _aczProvider.AddLazyResource(resource.Id, () => resource.ResourceData!, texture.Width * texture.Height);
         return resource;
     }
@@ -361,7 +370,7 @@ public sealed partial class DreamResourceManager {
         ulong pixelKey, string description) {
         var resource = CreateIconResource(data, texture, dmi);
         if (pixelKey != 0)
-            _pixelsToGeneratedIcon[pixelKey] = (resource, texture, description);
+            _pixelsToGeneratedIcon[pixelKey] = (resource, description);
 
         return resource;
     }

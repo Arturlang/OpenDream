@@ -1,0 +1,2 @@
+// harness_check hostchild (see scene.dm)
+#include "scene.dm"

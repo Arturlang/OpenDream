@@ -88,7 +88,9 @@ class Live:
         def loop():
             while not self._mem_stop.wait(1.0):
                 for name, watch in self._mem.items():
-                    watch.note(procs.pid(name))
+                    pid = procs.pid(name)
+                    # The OD server's memory is its child's (the host is a small process)
+                    watch.note(odh.server_pid(pid) if name == "od_server" else pid)
 
         threading.Thread(target=loop, daemon=True).start()
 

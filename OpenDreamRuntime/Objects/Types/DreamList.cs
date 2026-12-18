@@ -278,10 +278,7 @@ public class DreamList : DreamObject, IDreamList {
             if (holed == null) {
                 // Once per long list: the old array goes to the pool or to the GC
                 _store = holed = new HoledStore(store);
-                if (store.Capacity > DreamManager.ListPoolThreshold && ListPool.Count < DreamManager.ListPoolSize) {
-                    store.Clear();
-                    ListPool.Push(store);
-                }
+                TryPool(store);
             }
 
             holed.MakeHole(index, countable);
@@ -336,6 +333,7 @@ public class DreamList : DreamObject, IDreamList {
 
     public DreamList(DreamObjectDefinition listDef, int size) : base(listDef) {
         if (size >= DreamManager.ListPoolThreshold && ListPool.TryPop(out var poppedValues)) {
+            _pooledItems -= poppedValues.Capacity;
             _values = poppedValues;
             _values.EnsureCapacity(size);
         } else if (size > 0) {
@@ -411,16 +409,37 @@ public class DreamList : DreamObject, IDreamList {
                 value.DecRef();
         _associativeValues?.ForEachValue(static assocValue => assocValue.DecRef());
 
-        if (_values != null && _values.Capacity > DreamManager.ListPoolThreshold && ListPool.Count < DreamManager.ListPoolSize) {
-            _values.Clear();
+        if (_values != null && TryPool(_values)) {
             _valueCounts = null;
-            ListPool.Push(_values);
             // The pool owns it now. Do not let this deleted list share it with the next list.
             _values = null;
         }
 
         base.HandleDeletion();
     }
+
+    private static long _pooledItems;
+
+    /// <summary>
+    /// Keeps a large list's storage for the next large list, within opendream.list_pool_size lists and
+    /// opendream.list_pool_max_mb in all. A list of more than a quarter of that goes to the GC: on /tg/ the pool
+    /// held 80 MB of idle storage, lists of up to 16 MB, as big lists are seldom made with a size.
+    /// </summary>
+    private bool TryPool(List<DreamValue> store) {
+        long capacity = store.Capacity;
+        long max = DreamManager.ListPoolMaxItems;
+        if (capacity <= DreamManager.ListPoolThreshold || ListPool.Count >= DreamManager.ListPoolSize ||
+            capacity > max / 4 || _pooledItems + capacity > max)
+            return false;
+
+        store.Clear();
+        ListPool.Push(store);
+        _pooledItems += capacity;
+        return true;
+    }
+
+    /// <summary>For tests: items of storage the pool holds</summary>
+    public static long PooledItems => _pooledItems;
 
     public IDreamList CreateCopy(int start = 1, int end = 0) {
         if (start == 0) ++start; //start being 0 and start being 1 are equivalent

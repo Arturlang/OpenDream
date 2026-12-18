@@ -312,8 +312,11 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     /// <summary>For the test probe: the last NewAppearancesEvent, as "client tick/count"</summary>
     public string LastNewAppearances = string.Empty;
 
+    private byte[]? _newAppearancesBuffer;
+
     private void OnNewAppearances(NewAppearancesEvent e) {
-        var decompressed = MsgAllAppearances.DecompressAppearances(new(e.Data));
+        using var data = new System.IO.MemoryStream(e.Data);
+        var decompressed = MsgAllAppearances.DecompressAppearances(data, ref _newAppearancesBuffer);
         var count = decompressed.ReadInt32();
         Robust.Shared.Timing.LoopStats.DipAdd("appearances_new", count);
 

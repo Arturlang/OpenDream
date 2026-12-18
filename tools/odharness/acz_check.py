@@ -8,7 +8,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 OD = Path(os.environ.get("OD_ROOT", HERE.parents[1]))
 sys.path.insert(0, str(HERE / "parity"))
+sys.path.insert(0, str(HERE))
 from topic import topic  # noqa: E402
+import odh  # noqa: E402
 
 SLOT = int(os.environ.get("ODH_SLOT", "0"))
 PORT, STATUS, TOPIC = (p + 40 * SLOT for p in (26415, 26416, 26417))
@@ -72,6 +74,8 @@ try:
             fail(f"Rsc/{rid}: manifest {got[:16]}.., file {want[:16]}..")
     print(f"PASS acz_check: {len(ids)} made icons in the package with the right bytes ({time.time() - t0:.1f} s)")
 finally:
-    server.kill()
+    # The host and its server child, waited for
+    odh.kill(server.pid)
+    server.wait()
     for f in list(scene.glob("acz_*")):
         f.unlink()

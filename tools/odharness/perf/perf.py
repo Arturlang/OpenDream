@@ -33,8 +33,9 @@ class Sampler:
     """Samples private memory and CPU time of one process on a thread, so slow work in the caller does not
     leave gaps. mark() names the current step; each sample is kept with the step it was taken in."""
 
-    def __init__(self, pid, interval=SAMPLE_SECS, before=None):
-        self.pid, self.interval, self.before = pid, interval, before
+    def __init__(self, pid, interval=SAMPLE_SECS, before=None, server=False):
+        # server: pid is a server as recorded (OD: the host); each sample reads its server child (new at a reboot)
+        self.pid, self.interval, self.before, self.server = pid, interval, before, server
         self.samples = []  # (time, step, MB, cpu s)
         self.step = None
         self._stop = threading.Event()
@@ -45,9 +46,10 @@ class Sampler:
         while not self._stop.is_set():
             if self.before:
                 self.before(self)
-            mb = procmem.private_mb(self.pid)
+            pid = odh.server_pid(self.pid) if self.server else self.pid
+            mb = procmem.private_mb(pid)
             if mb is not None:
-                self.samples.append((time.time(), self.step, mb, procmem.cpu_seconds(self.pid) or 0.0))
+                self.samples.append((time.time(), self.step, mb, procmem.cpu_seconds(pid) or 0.0))
             self._stop.wait(self.interval)
 
     def mark(self, step):
@@ -178,7 +180,7 @@ def micro_run(engine, d):
     t0 = time.time()
     pid = spawn_server(engine, d, d / ("scene.json" if engine == "od" else "scene.dmb"), OUT / f"micro_{engine}.log")
     progress = Progress(prog)
-    s = Sampler(pid, before=progress)
+    s = Sampler(pid, before=progress, server=True)
     res = {"time": {}, "mem": {}}
     try:
         while not any(f[0] == "#DONE" for _, _, f in progress.lines):
@@ -297,7 +299,7 @@ def cmd_profile(a):
             time.sleep(0.1)
         time.sleep(1)  # past the first tick and the JIT
         out = OUT / f"profile_{re.sub(r'[^a-z0-9]+', '_', case.lower())}.nettrace"
-        subprocess.run(["dotnet-trace", "collect", "-p", str(pid), "--profile", opt(a, "--mode", "dotnet-sampled-thread-time"),
+        subprocess.run(["dotnet-trace", "collect", "-p", str(odh.server_pid(pid)), "--profile", opt(a, "--mode", "dotnet-sampled-thread-time"),
                         "--duration", f"00:00:00:{secs:02d}", "--format", "speedscope", "-o", str(out)],
                        check=True, capture_output=True)
     finally:
@@ -353,7 +355,7 @@ def tgmc_run(engine, game, dme, idle, dump, trace=0):
     t0 = time.time()
     pid = spawn_server(engine, game, game / (f"{stem}.json" if engine == "od" else f"{stem}.dmb"), log,
                        f"log-directory=odperf_{engine}")
-    s = Sampler(pid, 0.25)
+    s = Sampler(pid, 0.25, server=True)
     s.mark("init")
     res = {}
     try:
@@ -396,7 +398,7 @@ def tgmc_run(engine, game, dme, idle, dump, trace=0):
 def trace_server(pid, secs, name):
     """Samples the OD server's threads for secs (dotnet-trace) and writes a speedscope file and a summary."""
     out = OUT / f"{name}.nettrace"
-    subprocess.run(["dotnet-trace", "collect", "-p", str(pid), "--profile", "dotnet-sampled-thread-time",
+    subprocess.run(["dotnet-trace", "collect", "-p", str(odh.server_pid(pid)), "--profile", "dotnet-sampled-thread-time",
                     "--duration", f"00:00:00:{secs:02d}", "--format", "speedscope", "-o", str(out)],
                    check=True, capture_output=True)
     ss = out.with_suffix(".speedscope.json")
@@ -409,7 +411,7 @@ def trace_server(pid, secs, name):
 
 def threads_server(pid, secs, name):
     """Exact CPU of each OD server thread for secs (OS thread times, with names): out/perf/<name>_threads.txt"""
-    r = subprocess.run(["pwsh", "-NoProfile", "-File", str(HERE.parent / "threads.ps1"), "-ProcessId", str(pid),
+    r = subprocess.run(["pwsh", "-NoProfile", "-File", str(HERE.parent / "threads.ps1"), "-ProcessId", str(odh.server_pid(pid)),
                         "-Seconds", str(secs), "-Top", "25"], capture_output=True, text=True)
     (OUT / f"{name}_threads.txt").write_text(r.stdout + r.stderr, encoding="utf-8")
 
@@ -420,7 +422,7 @@ def heap_audit(pid):
     if dmp.exists():
         dmp.unlink()
     print("od: writing a process dump for DMHeapAudit", flush=True)
-    subprocess.run(["dotnet-dump", "collect", "-p", str(pid), "-o", str(dmp)], check=True, capture_output=True)
+    subprocess.run(["dotnet-dump", "collect", "-p", str(odh.server_pid(pid)), "-o", str(dmp)], check=True, capture_output=True)
     procs.stop()
     print("od: running DMHeapAudit (about a minute)", flush=True)
     subprocess.run([str(odh.OD / "bin/DMHeapAudit/DMHeapAudit.exe"), str(dmp), str(report)], check=True)
@@ -460,11 +462,11 @@ def cmd_heap(a):
     pid = spawn_server("od", d, d / (dme[:-4] + ".json"), log)
     try:
         line, secs = odh.wait_log(log, re.escape(wait), 300, pid)
-        print(f"ready in {secs:.0f}s at {procmem.private_mb(pid):.0f} MB private", flush=True)
+        print(f"ready in {secs:.0f}s at {procmem.private_mb(odh.server_pid(pid)):.0f} MB private", flush=True)
         dmp = OUT / "heap_od.dmp"
         if dmp.exists():
             dmp.unlink()
-        subprocess.run(["dotnet-dump", "collect", "-p", str(pid), "-o", str(dmp)], check=True, capture_output=True)
+        subprocess.run(["dotnet-dump", "collect", "-p", str(odh.server_pid(pid)), "-o", str(dmp)], check=True, capture_output=True)
     finally:
         procs.stop()
     lines = clr_stats(dmp, OUT / "heap_od_clr.txt", top)
@@ -602,7 +604,7 @@ def alloc_server(pid, secs, name):
     """Captures the OD server's allocations for secs (dotnet-trace gc-verbose: one sample for each ~100 KB
     allocated, with its type and stack). Rank it with: dotnet run --project alloctop -- <file> [topN] [frames]"""
     out = OUT / f"{name}.nettrace"
-    subprocess.run(["dotnet-trace", "collect", "-p", str(pid), "--profile", "gc-verbose",
+    subprocess.run(["dotnet-trace", "collect", "-p", str(odh.server_pid(pid)), "--profile", "gc-verbose",
                     "--duration", f"00:00:00:{secs:02d}", "-o", str(out)], check=True, capture_output=True)
     return out
 
@@ -621,7 +623,8 @@ def load_run(engine, game, dme, trace_phases=(), clients=1, alloc_phases=(), thr
         while True:
             lines = plog.read_text("utf-8", "replace").splitlines() if plog.exists() else []
             for line in lines[seen:]:
-                now, cpu, mb = time.time(), procmem.cpu_seconds(pid) or 0.0, procmem.private_mb(pid) or 0.0
+                spid = odh.server_pid(pid)  # the host's server child
+                now, cpu, mb = time.time(), procmem.cpu_seconds(spid) or 0.0, procmem.private_mb(spid) or 0.0
                 parts = line.split(" ")
                 if parts[0] == "WAITCLIENT":
                     extra_clients = load_client(engine, game, clients)
@@ -663,7 +666,7 @@ def load_run(engine, game, dme, trace_phases=(), clients=1, alloc_phases=(), thr
         procs.stop()
         for p in extra_clients:  # PIDs this run started
             if odh.alive(p):
-                subprocess.run(["taskkill", "/PID", str(p), "/F"], capture_output=True)
+                odh.kill(p)
     return {"phases": phases, "notes": notes, "total_s": time.time() - t0}
 
 
