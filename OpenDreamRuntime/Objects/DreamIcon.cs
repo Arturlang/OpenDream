@@ -59,7 +59,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
     private readonly List<(int AppliedFrames, IDreamIconOperation Operation)> _operations = new();
 
     // The file this icon's states came from, while they are as new /icon(file) made them
-    private (IconResource Source, Image<Rgba32> Texture)? _origin;
+    private IconResource? _origin;
 
     /// <summary>
     /// What the icon is made of: its file and its operations. Equal recipes give equal pixels, so a made icon is
@@ -67,7 +67,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
     /// </summary>
     public IconRecipe? Recipe {
         get {
-            if (_origin is not { } origin)
+            if (_origin is not { } source)
                 return null;
 
             var operations = new (int, object)[_operations.Count];
@@ -77,24 +77,24 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
                 operations[i] = (_operations[i].AppliedFrames, key);
             }
 
-            return new IconRecipe(origin.Source, origin.Texture, Width, Height, operations);
+            return new IconRecipe(source, Width, Height, operations);
         }
     }
 
-    public sealed class IconRecipe(IconResource source, Image<Rgba32> texture, int width, int height, (int, object)[] operations) {
-        private readonly int _hash = HashCode.Combine(source, texture, width, height, operations.Length,
+    /// <summary>A file's pixels come from its bytes, so the file is enough: no decoded image is kept for this</summary>
+    public sealed class IconRecipe(IconResource source, int width, int height, (int, object)[] operations) {
+        private readonly int _hash = HashCode.Combine(source, width, height, operations.Length,
             operations.Length > 0 ? operations[^1].GetHashCode() : 0);
 
         public override int GetHashCode() => _hash;
 
         public override bool Equals(object? obj) {
             return obj is IconRecipe other && _hash == other._hash && ReferenceEquals(source, other.Source) &&
-                   ReferenceEquals(texture, other.Texture) && width == other.Width && height == other.Height &&
+                   width == other.Width && height == other.Height &&
                    operations.AsSpan().SequenceEqual(other.Operations);
         }
 
         private IconResource Source => source;
-        private Image<Rgba32> Texture => texture;
         private int Width => width;
         private int Height => height;
         private (int, object)[] Operations => operations;
@@ -125,11 +125,21 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
     /// </summary>
     public sealed class IconFrame {
         private Image<Rgba32>? _image;
+        // A frame of a file's state: the file's pixels are decoded when first read, not when icon(file) is made.
+        // tg makes many icons only to read their size (get_icon_dimensions) or to copy them (spritesheets).
+        private IconResource? _source;
         private ParsedDMIFrame _dmiFrame;
         private LazyTransform? _lazy;
 
         public IconFrame(Image<Rgba32>? image, ParsedDMIFrame dmiFrame, int width, int height) {
             _image = image;
+            _dmiFrame = dmiFrame;
+            Width = width;
+            Height = height;
+        }
+
+        public IconFrame(IconResource source, ParsedDMIFrame dmiFrame, int width, int height) {
+            _source = source;
             _dmiFrame = dmiFrame;
             Width = width;
             Height = height;
@@ -150,7 +160,15 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         public Image<Rgba32>? Image {
             get {
                 _lazy?.Run();
-                return _image;
+                return _image ?? _source?.Texture;
+            }
+        }
+
+        /// <summary>What the pixels come from (the file or the image), with no decode: frames of one sheet share it</summary>
+        public object? PixelSource {
+            get {
+                _lazy?.Run();
+                return (object?)_source ?? _image;
             }
         }
 
@@ -174,6 +192,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
 
         internal void SetMade(Image<Rgba32> image, int x, int y) {
             _image = image;
+            _source = null;
             _dmiFrame = new ParsedDMIFrame { X = x, Y = y, Delay = _dmiFrame.Delay };
             _lazy = null;
         }
@@ -871,7 +890,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         // new /icon(file): the file and the operations after are all the icon is made of
         _origin = isConstructor && icon.Id >= 0 && copyingAllStates && copyingAllDirs && copyingAllFrames && States.Count == 0 &&
                   _operations.Count == 0 && Width == 0 && Height == 0
-            ? (icon, icon.Texture)
+            ? icon
             : null;
 
         // The size of every state will be resized to match the largest state
@@ -919,7 +938,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
             List<IconFrame> iconFrames = new(insertingPair.Value.Length);
 
             foreach (var dmiFrame in insertingPair.Value) {
-                iconFrames.Add(new IconFrame(icon.Texture, dmiFrame, icon.DMI.Width, icon.DMI.Height));
+                iconFrames.Add(new IconFrame(icon, dmiFrame, icon.DMI.Width, icon.DMI.Height));
             }
 
             iconState.Directions[insertingPair.Key] = iconFrames;
@@ -1219,7 +1238,7 @@ public sealed class DreamIconOperationBlendImage : DreamIconOperationBlend {
                 } else {
                     newFrames = new List<DreamIcon.IconFrame>(state.Frames);
                     for (int i = 0; i < state.Frames; i++)
-                        newFrames.Add(new(null, new ParsedDMIFrame(), icon.Width, icon.Height));
+                        newFrames.Add(new((Image<Rgba32>?)null, new ParsedDMIFrame(), icon.Width, icon.Height));
                 }
 
                 state.Directions.Add(dir, newFrames);

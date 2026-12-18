@@ -620,6 +620,17 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.list_pool_size", 256, CVar.SERVERONLY);
 
     /// <summary>
+    /// MB of decoded icon pixels the server keeps for icons it can decode again from their PNG (least recently used
+    /// dropped first). Icons with no PNG yet keep theirs. Read at start.
+    /// </summary>
+    public static readonly CVarDef<int> IconPixelsBudgetMb =
+        CVarDef.Create("opendream.icon_pixels_budget_mb", 64, CVar.SERVERONLY);
+
+    /// <summary>MB of freed image buffers ImageSharp keeps for reuse on the server. Read at start.</summary>
+    public static readonly CVarDef<int> ImagePoolMb =
+        CVarDef.Create("opendream.image_pool_mb", 16, CVar.SERVERONLY);
+
+    /// <summary>
     /// If Tracy should be enabled. ONLY FUNCTIONS IN TOOLS BUILD.
     /// </summary>
     public static readonly CVarDef<bool> TracyEnable =

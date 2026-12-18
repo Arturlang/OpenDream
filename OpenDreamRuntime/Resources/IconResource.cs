@@ -1,4 +1,5 @@
 ﻿using System.IO;
+using System.Threading;
 using OpenDreamShared.Resources;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
@@ -6,11 +7,38 @@ using SixLabors.ImageSharp.PixelFormats;
 namespace OpenDreamRuntime.Resources;
 
 public sealed class IconResource : DreamResource {
-    public Image<Rgba32> Texture => _texture ??= Image.Load<Rgba32>(ResourceData ?? throw new InvalidOperationException("Icon resource has no data"));
+    /// <summary>
+    /// The pixels, decoded on first use. An icon whose bytes are known can drop them again: the decoded icons
+    /// that can be decoded again are kept up to <see cref="BudgetBytes"/>, the least recently used go first.
+    /// They were 500 MB on a /tg/ server, kept for good.
+    /// </summary>
+    public Image<Rgba32> Texture {
+        get {
+            var texture = _texture;
+            if (texture != null) {
+                if (_lruNode != null)
+                    Touch(this);
+                return texture;
+            }
+
+            texture = Image.Load<Rgba32>(ResourceData ?? throw new InvalidOperationException("Icon resource has no data"));
+            Interlocked.Increment(ref _decodes);
+            if (_decodedBefore)
+                Interlocked.Increment(ref _redecodes);
+            _decodedBefore = true;
+            _texture = texture;
+            Track(this);
+            return texture;
+        }
+    }
+
     public DMIParser.ParsedDMIDescription DMI => _dmi ??= DMIParser.ParseDMI(new MemoryStream(ResourceData ?? throw new InvalidOperationException("Icon resource has no data")));
 
     private Image<Rgba32>? _texture;
     private DMIParser.ParsedDMIDescription? _dmi;
+    private bool _decodedBefore;
+    private LinkedListNode<IconResource>? _lruNode;
+    private long _textureBytes;
 
     public IconResource(int id, string? filePath, string? resourcePath) : base(id, filePath, resourcePath) { }
 
@@ -34,6 +62,8 @@ public sealed class IconResource : DreamResource {
         base(id, data) {
         _texture = texture;
         _dmi = dmi;
+        _decodedBefore = true;
+        Track(this);
     }
 
     /// <summary>
@@ -45,6 +75,7 @@ public sealed class IconResource : DreamResource {
         _texture = texture;
         _dmi = dmi;
         _encode = encode;
+        _decodedBefore = true;
     }
 
     private Func<byte[]>? _encode;
@@ -60,6 +91,8 @@ public sealed class IconResource : DreamResource {
             if (_encode != null) {
                 _encoded = _encode();
                 _encode = null;
+                // Its PNG is known now: its pixels can be dropped and decoded again
+                Track(this);
             }
 
             return _encoded;
@@ -67,4 +100,52 @@ public sealed class IconResource : DreamResource {
     }
 
     public override bool HasData => _encode != null || _encoded != null || base.HasData;
+
+    #region Decoded pixels kept
+
+    private static readonly object LruLock = new();
+    private static readonly LinkedList<IconResource> Lru = new(); // most recently used first
+    private static long _heldBytes, _decodes, _redecodes;
+
+    /// <summary>opendream.icon_pixels_budget_mb, set by the resource manager</summary>
+    public static long BudgetBytes = 64L << 20;
+
+    /// <summary>Icons decoded, and how many of them were decoded before (dropped for the budget)</summary>
+    public static (long Decodes, long Again, long HeldBytes) Counters => (_decodes, _redecodes, _heldBytes);
+
+    private static void Track(IconResource icon) {
+        // Only an icon whose bytes are known can be decoded again. Others (made icons with no PNG yet, pixels-only
+        // icons) keep their pixels.
+        if (icon.Id < 0 || icon._encode != null || icon._texture is not { } texture)
+            return;
+
+        lock (LruLock) {
+            if (icon._lruNode != null)
+                return;
+
+            icon._textureBytes = (long)texture.Width * texture.Height * 4;
+            icon._lruNode = Lru.AddFirst(icon);
+            _heldBytes += icon._textureBytes;
+            while (_heldBytes > BudgetBytes && Lru.Last is { } last && last.Value != icon) {
+                var old = last.Value;
+                Lru.RemoveLast();
+                old._lruNode = null;
+                old._texture = null;
+                _heldBytes -= old._textureBytes;
+            }
+        }
+    }
+
+    private static void Touch(IconResource icon) {
+        lock (LruLock) {
+            var node = icon._lruNode;
+            if (node == null || node == Lru.First)
+                return;
+
+            Lru.Remove(node);
+            Lru.AddFirst(node);
+        }
+    }
+
+    #endregion
 }
