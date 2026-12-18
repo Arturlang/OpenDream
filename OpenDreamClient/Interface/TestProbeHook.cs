@@ -1000,6 +1000,8 @@ internal static partial class TestProbeHook {
                                 DreamViewOverlay.MarksByReachOff = parts[i + 1] == "off";
                             else if (parts[i] == "tiles")
                                 OpacityMarks.TilesOff = parts[i + 1] == "off";
+                            else if (parts[i] == "look")
+                                DMISpriteSystem.LookToMarks = parts[i + 1] == "on";
                             else if (parts[i] == "stale")
                                 DreamViewOverlay.MarksStaleBreak = parts[i + 1] == "off";
                         }
@@ -1093,6 +1095,31 @@ internal static partial class TestProbeHook {
                         Write(resources, root, id, new() {
                             ["on"] = DreamViewOverlay.MissWhyOn, ["frames"] = DreamViewOverlay.FramesRendered - _missWhyFrames,
                             ["top"] = whyOut
+                        });
+                        break;
+                    }
+                    case "levelreaders": {
+                        // levelreaders on|off|get: the light readers of a pair of levels kept; sets made and light
+                        // field builds since start (PERF-47)
+                        if (parts.Length > 2 && parts[2] != "get")
+                            DreamViewOverlay.KeepLevelReaders = parts[2] == "on";
+                        Write(resources, root, id, new() {
+                            ["on"] = DreamViewOverlay.KeepLevelReaders, ["made"] = DreamViewOverlay.LevelReadersMade,
+                            ["field_builds"] = DreamViewOverlay.LightStageCounts[3],
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered
+                        });
+                        break;
+                    }
+                    case "premultcopies": {
+                        // premultcopies on|off|get: premultiplied filter shader copies kept / made since start (PERF-47)
+                        if (parts.Length > 2 && parts[2] != "get")
+                            ClientAppearanceSystem.KeepPremultCopies = parts[2] == "on";
+                        Write(resources, root, id, new() {
+                            ["on"] = ClientAppearanceSystem.KeepPremultCopies,
+                            ["kept"] = ClientAppearanceSystem.PremultCopiesKept,
+                            ["made"] = ClientAppearanceSystem.PremultCopiesMade,
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered,
+                            ["main_alloc_bytes"] = Robust.Shared.Timing.LoopStats.ThreadAllocatedBytes
                         });
                         break;
                     }
@@ -1583,9 +1610,21 @@ internal static partial class TestProbeHook {
                         var lpWhy = new List<object?>();
                         foreach (var c in DreamViewOverlay.LightWhy)
                             lpWhy.Add(c);
+                        var lpStages = new List<object?>();
+                        foreach (var t in DreamViewOverlay.LightStageTicks)
+                            lpStages.Add(Math.Round(t / lpFreq, 3));
+                        var lpStageCounts = new List<object?>();
+                        foreach (var c in DreamViewOverlay.LightStageCounts)
+                            lpStageCounts.Add(c);
                         Write(resources, root, id, new() {
                             ["ms"] = lpMs, ["counts"] = lpCounts, ["why"] = lpWhy,
-                            ["builds"] = DreamViewOverlay.EngineLightBuilds, ["scans"] = DreamViewOverlay.LightScans
+                            ["builds"] = DreamViewOverlay.EngineLightBuilds, ["scans"] = DreamViewOverlay.LightScans,
+                            ["stage_ms"] = lpStages, ["stage_counts"] = lpStageCounts,
+                            ["epoch_by"] = new List<object?> {
+                                DMISpriteSystem.LightEpochBy[0], DMISpriteSystem.LightEpochBy[1],
+                                DMISpriteSystem.LightEpochBy[2], DMISpriteSystem.LightEpochBy[3]
+                            },
+                            ["marks_by_look"] = DMISpriteSystem.LightMarksByLook
                         });
                         break;
                     }

@@ -154,6 +154,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         _animatedTurfs.Clear();
         _waitingTurfAnimations.Clear();
         _filterShaders.Clear();
+        _premultFilterShaders.Clear();
         _iconFrames.Clear();
         _turfFlicks.Clear();
         _movableFlicks.Clear();
@@ -620,6 +621,11 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
             if (!_usedFilters.Contains(key))
                 _filterShaders.Remove(key);
         }
+
+        foreach (DreamFilter key in _premultFilterShaders.Keys) {
+            if (!_usedFilters.Contains(key))
+                _premultFilterShaders.Remove(key);
+        }
     }
 
     /// <summary>False while a resource the filter needs is still loading. Its result must be drawn again later.</summary>
@@ -666,10 +672,29 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         if (!premultiplied || filter is not (DreamFilterAlpha or DreamFilterDropShadow or DreamFilterOutline or DreamFilterRays or DreamFilterRipple))
             return shader;
 
-        shader = shader.Duplicate();
-        shader.SetParameter("premultiplied", true);
-        return shader;
+        // The copy is kept with its base: a new copy each draw was a quarter of a walking /tg/ client's garbage
+        // (PERF-47). The base's values are set once, but its mask (an alpha mask) is set at each use: the copy takes
+        // it again here, so it holds what a new copy would. Each filter pass is its own render target pass
+        // (BlitInto), so a value set on the copy for one draw does not reach another's.
+        if (KeepPremultCopies && _premultFilterShaders.TryGetValue(filter, out var kept) &&
+            ReferenceEquals(kept.Base, shader)) {
+            SetFrameValues(filter, kept.Copy, renderSourceLookup);
+            PremultCopiesKept++;
+            return kept.Copy;
+        }
+
+        var copy = shader.Duplicate();
+        copy.SetParameter("premultiplied", true);
+        PremultCopiesMade++;
+        if (KeepPremultCopies)
+            _premultFilterShaders[filter] = (shader, copy);
+        return copy;
     }
+
+    /// <summary>Test probe "premultcopies on|off|get": premultiplied filter shader copies kept / made (PERF-47)</summary>
+    public static bool KeepPremultCopies = true;
+    public static long PremultCopiesKept, PremultCopiesMade;
+    private readonly Dictionary<DreamFilter, (ShaderInstance Base, ShaderInstance Copy)> _premultFilterShaders = new();
 
     public ShaderInstance GetFilterShader(DreamFilter filter, Dictionary<string, IRenderTexture> renderSourceLookup) {
         if (!_filterShaders.TryGetValue(filter, out var instance)) {
@@ -786,6 +811,19 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
             }
         }
 
+        SetFrameValues(filter, instance, renderSourceLookup);
+
+        // Set even when false: a uniform not set keeps the last draw's value (a plane master's true)
+        if (filter.FilterType is "alpha" or "drop_shadow" or "outline" or "rays" or "ripple")
+            instance.SetParameter("premultiplied", false);
+
+        _usedFilters.Add(filter);
+        _filterShaders[filter] = instance;
+        return instance;
+    }
+
+    /// <summary>The values a filter's shader takes again at each use: its mask, layer or map image</summary>
+    private void SetFrameValues(DreamFilter filter, ShaderInstance instance, Dictionary<string, IRenderTexture> renderSourceLookup) {
         // Texture parameters need reset because different render targets can be used each frame
         switch (filter) {
             case DreamFilterAlpha alpha:
@@ -842,14 +880,6 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
 
                 break;
         }
-
-        // Set even when false: a uniform not set keeps the last draw's value (a plane master's true)
-        if (filter.FilterType is "alpha" or "drop_shadow" or "outline" or "rays" or "ripple")
-            instance.SetParameter("premultiplied", false);
-
-        _usedFilters.Add(filter);
-        _filterShaders[filter] = instance;
-        return instance;
     }
 
     public override ImmutableAppearance MustGetAppearanceById(uint appearanceId) {

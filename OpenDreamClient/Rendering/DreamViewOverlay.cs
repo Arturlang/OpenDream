@@ -2277,6 +2277,23 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
     }
 
+    // The planes in order, in kept lists (a ring: the draw, the mouse map and a ship's mouse map each take one). Keys
+    // .Order() made an array each time (PERF-47).
+    private readonly List<int>[] _planeOrders = {
+        new List<int>(), new List<int>(), new List<int>(), new List<int>(), new List<int>(), new List<int>(),
+        new List<int>(), new List<int>()
+    };
+    private int _planeOrderNext;
+
+    private List<int> PlaneOrder(Dictionary<int, DreamPlane> planes) {
+        var list = _planeOrders[_planeOrderNext++ & 7];
+        list.Clear();
+        foreach (var key in planes.Keys)
+            list.Add(key);
+        list.Sort();
+        return list;
+    }
+
     private void DrawPlanes(DrawingHandleWorld handle, Box2 worldAABB, Dictionary<int, DreamPlane> planes, IRenderTexture? baseRenderTarget, IRenderTexture? mouseMapRenderTarget, bool drawMouseMap) {
         if (baseRenderTarget == null)
             return;
@@ -2284,7 +2301,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         using (var _ = _prof.Group("draw planes map")) {
             handle.RenderInRenderTarget(baseRenderTarget, () => {
                 var baseSize = NativeSize(baseRenderTarget.Size);
-                foreach (int planeIndex in planes.Keys.Order()) {
+                foreach (int planeIndex in PlaneOrder(planes)) {
                     var plane = planes[planeIndex];
 
                     var drawStart = PlaneReuseWanted ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
@@ -2342,7 +2359,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
                 MouseMapBoxes.Clear();
                 handle.RenderInRenderTarget(mouseMapRenderTarget, () => {
-                    foreach (int planeIndex in planes.Keys.Order())
+                    foreach (int planeIndex in PlaneOrder(planes))
                         planes[planeIndex].DrawMouseMap(handle, this, mouseMapRenderTarget.Size, worldAABB, mouseStats, planeIndex);
                 }, new Color());
                 DrawShipMouseMap(handle, worldAABB, planes, mouseMapRenderTarget.Size);
@@ -2780,14 +2797,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 _placeMove.Add(m);
         }
 
-        // Those after it nearest first, then those before it nearest first
-        var at = u.PlaceIndex;
-        _placeMove.Sort((x, y) => {
-            var xAfter = x.PlaceIndex > at;
-            if (xAfter != (y.PlaceIndex > at))
-                return xAfter ? -1 : 1;
-            return xAfter ? x.PlaceIndex.CompareTo(y.PlaceIndex) : y.PlaceIndex.CompareTo(x.PlaceIndex);
-        });
+        // Those after it nearest first, then those before it nearest first (a kept comparer: a closure each call was
+        // a tenth of a walking /tg/ client's garbage, PERF-47)
+        if (_placeMove.Count > 1) {
+            _nearestFirst.At = u.PlaceIndex;
+            // A kept delegate: Sort(IComparer) makes a new one from the comparer each call
+            _placeMove.Sort(_nearestFirstCompare ??= _nearestFirst.Compare);
+        }
 
         var moved = false;
         foreach (var m in _placeMove) {
@@ -2801,6 +2817,19 @@ internal sealed partial class DreamViewOverlay : Overlay {
         return moved;
     }
 
+    private sealed class NearestFirst : IComparer<RendererMetaData> {
+        public int At;
+
+        public int Compare(RendererMetaData? x, RendererMetaData? y) {
+            var xAfter = x!.PlaceIndex > At;
+            if (xAfter != (y!.PlaceIndex > At))
+                return xAfter ? -1 : 1;
+            return xAfter ? x.PlaceIndex.CompareTo(y.PlaceIndex) : y.PlaceIndex.CompareTo(x.PlaceIndex);
+        }
+    }
+
+    private readonly NearestFirst _nearestFirst = new();
+    private Comparison<RendererMetaData>? _nearestFirstCompare;
     private readonly List<RendererMetaData> _placeChain = new();
     private int _placeMark;
 
@@ -3717,7 +3746,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
 
         handle.RenderInRenderTarget(_shipMouseMapRenderTarget, () => {
-            foreach (int planeIndex in planes.Keys.Order())
+            foreach (int planeIndex in PlaneOrder(planes))
                 planes[planeIndex].DrawMouseMap(handle, this, size, worldAABB, null, planeIndex, shipOnly: true);
         }, new Color());
 
