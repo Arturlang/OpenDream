@@ -14,7 +14,7 @@ eval	nosuch	error
 stepIn	dbg_inner:inner_first	depth	5
 next	dbg_inner:inner_return	x	10
 stepOut	dbg_outer:outer_after	total	11
-next	dbg_outer:20
+next	dbg_outer:outer_return
 outer result	ok
 set while running	dbg_outer:outer_call	dbg_inner:inner_first
 cleared: no stop	ok

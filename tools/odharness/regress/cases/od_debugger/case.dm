@@ -2,6 +2,10 @@
 // by the BP: marks below and drives this world with commands in cmd.txt. Lines with a mark must keep their
 // code: the driver finds them by the mark, not by number.
 
+// As /tg/ after init: with no player the game pauses, and a paused game must still serve the debugger
+/world
+	sleep_offline = 1
+
 /datum/thing
 	var/name = "thing"
 	var/list/items = list(1, 2, "three")
@@ -17,7 +21,7 @@ var/global/logged_in = 0
 	var/total = 0
 	total += dbg_inner(n) // BP:outer_call
 	total += 100 // BP:outer_after
-	return total + (t ? 0 : 1)
+	return total + (t ? 0 : 1) // BP:outer_return
 
 /proc/dbg_runtime()
 	var/list/L = null
