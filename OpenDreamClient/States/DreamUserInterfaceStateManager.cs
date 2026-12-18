@@ -34,6 +34,7 @@ public sealed partial class DreamUserInterfaceStateManager {
                 case ClientRunLevel.InGame:
                 case ClientRunLevel.Connected:
                 case ClientRunLevel.SinglePlayerGame:
+                    MainMenuState.ClearMessage();
                     _stateManager.RequestStateChange<InGameState>();
                     break;
 
@@ -73,6 +74,8 @@ public sealed partial class DreamUserInterfaceStateManager {
                     break;
 
                 case ClientRunLevel.Connecting:
+                    // A new join: the last one's reason is old news
+                    MainMenuState.ClearMessage();
                     _stateManager.RequestStateChange<ConnectingState>();
                     break;
             }

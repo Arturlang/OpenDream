@@ -16,6 +16,13 @@ public sealed partial class MainMenuControl : Control {
     public Button ConnectButton => ConnectButtonProtected;
     public Button QuitButton => QuitButtonProtected;
 
+    /// <summary>Why the last join failed or the connection ended, above the fields; hidden when null</summary>
+    public void SetMessage(string? text) {
+        MessageLabelProtected.Visible = text != null;
+        if (text != null)
+            MessageLabelProtected.SetMessage(Robust.Shared.Utility.FormattedMessage.FromUnformatted(text), defaultColor: Color.OrangeRed);
+    }
+
     public MainMenuControl(IResourceCache resCache, IConfigurationManager configMan) {
         RobustXamlLoader.Load(this);
 
