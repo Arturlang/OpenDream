@@ -16,6 +16,7 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
     [Dependency] private DreamResourceManager _resourceManager = default!;
     [Dependency] private ProcScheduler _procScheduler = default!;
     [Dependency] private IBaseServer _server = default!;
+    [Dependency] private Robust.Shared.Configuration.IConfigurationManager _cfg = default!;
 
     /// <summary>Read by DMProcState before each instruction: a step, a pause or a queued request needs the game thread</summary>
     public static volatile bool InstructionHooks;
@@ -105,6 +106,8 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
     public void Initialize(int port) {
         _sawmill = Logger.GetSawmill("opendream.debugger");
         _gameThread = System.Threading.Thread.CurrentThread;
+        // A paused game (world.sleep_offline with no players, /tg/ after init) runs no ticks, so no request would be served
+        _cfg.SetCVar(Robust.Shared.CVars.GameAutoPauseEmpty, false);
         _adapter = new DebugAdapter();
 
         _adapter.OnClientConnected += OnClientConnected;
