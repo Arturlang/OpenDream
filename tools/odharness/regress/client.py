@@ -1299,6 +1299,88 @@ def run_statusbubble(case, golden):
     return fails
 
 
+def run_relnav(case, golden):
+    """Relative "?query" links in browse() pages are topics in BYOND at any moment (scenes/relnav). OD took one as a
+    topic only when its path matched the browser's live main-frame URL: else the navigation went on, the page
+    reloaded and no topic came (cefthread's relative topics step came as [] now and then). Each way must give its
+    topic and must not reload the page (its marker stays)."""
+    import shutil
+    p = Probe("odprobe")
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    events.unlink(missing_ok=True)
+    odh("scene", case, 640, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+
+    def rels():
+        return re.findall(r"rel=(\S+)", events.read_text("utf-8", "replace")) if events.exists() else []
+
+    def wait_rel(tag, secs=4):
+        end = time.time() + secs
+        while time.time() < end:
+            if tag in rels():
+                return True
+            time.sleep(0.05)
+        return False
+
+    def marker():
+        p.send("jsreplies")
+        p.send("js", "pagebrowser", "mark()")
+        end = time.time() + 3
+        while time.time() < end:
+            for r in p.send("jsreplies")["replies"]:
+                if "marker " in str(r):
+                    return str(r).split("marker ", 1)[1]
+            time.sleep(0.05)
+        return None
+
+    def keep_log(step):
+        log = HERE.parent / "out" / "scene_od_client.log"
+        if log.exists():
+            shutil.copy(log, HERE.parent / "out" / f"relnav_fail_{step}.log")
+
+    try:
+        p.wait_ready()
+        time.sleep(1.5)
+        start = marker()
+        # Two in one script task: Chromium starts the first, the second cancels it; that went wrong now and then
+        # (the page reloaded), so it is done 10 times
+        steps = [("now", "now('n1')", ["n1"]), ("again", "now('n2')", ["n2"])] + \
+            [(f"two{i}", f"two('t{i}')", [f"t{i}b"]) for i in range(10)] + \
+            [("hash", "hashthen('h')", ["h"]), ("frame", "framego('f')", ["f"])]
+        for name, script, want in steps:
+            p.send("js", "pagebrowser", script)
+            got = all(wait_rel(t) for t in want)
+            time.sleep(0.3)
+            now = marker()
+            print(f"  {case}: {name}: topics {rels()}, page kept {now == start}")
+            if not got or now != start:
+                keep_log(name)
+                fails.append(f"{case}: {name}: want topics {want}, got {rels()}; page reloaded {now != start}")
+        # The page browse()d again, and the new page navigates "?rel=load" while it still loads
+        p.command("loadnav")
+        got = wait_rel("load", 6)
+        time.sleep(1)
+        # The page must still load to its end (a navigation while it loads stopped the load, even when cancelled)
+        p.send("jsreplies")
+        p.send("js", "pagebrowser", "whole()")
+        whole = None
+        end = time.time() + 3
+        while time.time() < end and whole is None:
+            whole = next((str(r).split("whole ", 1)[1] for r in p.send("jsreplies")["replies"] if "whole " in str(r)), None)
+            time.sleep(0.05)
+        print(f"  {case}: during load: topics {rels()}; page (end text, iframe, state) {whole}")
+        if not got:
+            keep_log("load")
+            fails.append(f"{case}: a ?link while the page loads: no topic (got {rels()})")
+        if whole != "true true complete":
+            keep_log("whole")
+            fails.append(f"{case}: a ?link while the page loads: the page did not load to its end ({whole}, want "
+                         f"'true true complete')")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def run_fsfit(case, golden):
     """UI-45: the games set is-fullscreen and read the window's sizes in the same proc (tg fit_viewport); BYOND has the
     window at its new size when the winset returns. OD's window took its size some frames later, so those wingets
@@ -9554,7 +9636,7 @@ CASES = {"ghostedge": run_ghostedge, "tgwalk": run_tgwalk, "fpscap": run_fpscap,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "spancrowd": run_spancrowd, "zholes": run_zholes, "zcover": run_zcover, "planehold": run_planehold, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
-         "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus, "browsefocus": run_browsefocus, "sayfullscreen": run_sayfullscreen, "fsfit": run_fsfit, "promptfullscreen": run_promptfullscreen,
+         "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus, "browsefocus": run_browsefocus, "sayfullscreen": run_sayfullscreen, "fsfit": run_fsfit, "relnav": run_relnav, "promptfullscreen": run_promptfullscreen,
          "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
          "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "podmenu": run_podmenu, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax, "tgnightvis": run_tgnightvis, "visinherit": run_visinherit, "visshared": run_visshared, "thermals": run_thermals, "overrideimg": run_overrideimg, "eyesight": run_eyesight, "invisimage": run_invisimage,
          "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "bubberchat": run_bubberchat, "maptexticon": run_maptexticon, "fontcache": run_fontcache, "heightfx": run_heightfx, "ktshadow": run_ktshadow, "mugshot": run_mugshot,
