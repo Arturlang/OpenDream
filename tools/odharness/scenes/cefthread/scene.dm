@@ -2,6 +2,8 @@
 //   a timer every 20 ms, a report each 50 ticks ("probe:tick N TIME");
 //   keydown and mousedown reports ("probe:key CODE TIME", "probe:click X Y TIME");
 //   navs(K): K byond:// topic navigations 10 ms apart (the server logs NAVTEST i);
+//   relnavs(K): K relative "?navrel=i" navigations 50 ms apart: not byond://, so the page shim lets them go and the
+//   browser's before-browse handler takes them (the server logs NAVREL i);
 //   ww(): a byond://winset of the control's background, then a byond://winget of it ("probe:winget VALUE");
 //   a CSS animation (paints all the time).
 // Verbs: popups N (a browse() popup made and closed N times), resizes N (the control resized N times),
@@ -33,6 +35,11 @@ function navs(k) {
 	function step() { i++; location.href = "byond://?navtest=" + i; if (i < k) setTimeout(step, 10); }
 	step();
 }
+function relnavs(k) {
+	var i = 0;
+	function step() { i++; location.href = "?navrel=" + i; if (i < k) setTimeout(step, 50); }
+	step();
+}
 function wgot(v) { rep("winget " + JSON.stringify(v)); }
 function ww() {
 	location.href = "byond://winset?id=pagebrowser&background-color=%23123456";
@@ -54,6 +61,9 @@ function ww() {
 /client/Topic(href, href_list)
 	if(href_list["navtest"])
 		world.log << "NAVTEST [href_list["navtest"]]"
+		return
+	if(href_list["navrel"])
+		world.log << "NAVREL [href_list["navrel"]]"
 		return
 	..()
 
