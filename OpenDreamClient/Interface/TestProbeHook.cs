@@ -1346,6 +1346,13 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "audioserial": {
+                        // audioserial on|off: the engine's audio stream update on the main thread, or on the pool
+                        if (parts.Length > 2)
+                            Robust.Client.Audio.AudioSystem.SerialUpdate = parts[2] == "on";
+                        Write(resources, root, id, new() { ["serial"] = Robust.Client.Audio.AudioSystem.SerialUpdate });
+                        break;
+                    }
                     case "dips": {
                         // dips on [MIN_MS FACTOR] | off | get [FROM_DIP] | intervals FROM: the dip recorder (engine
                         // LoopStats.Dips); on also starts the map split (its parts go into each frame's counters)
