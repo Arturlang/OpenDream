@@ -92,7 +92,7 @@ public abstract class OpenDreamCVars {
     /// sight, and whether the kept sprite list fits. The main thread waits, then makes the list in the same order.
     /// </summary>
     public static readonly CVarDef<bool> ParallelCollect =
-        CVarDef.Create("opendream.parallel_collect", false, CVar.CLIENTONLY);
+        CVarDef.Create("opendream.parallel_collect", true, CVar.CLIENTONLY);
 
     /// <summary>Client, tests: each worker's look is worked out again on the main thread and compared (slow)</summary>
     public static readonly CVarDef<bool> ParallelCollectVerify =
