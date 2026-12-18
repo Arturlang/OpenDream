@@ -9323,6 +9323,8 @@ CASES["throwspin"] = lambda case, golden: throw_cases.run_throwspin(case, golden
 CASES["lightpace"] = lambda case, golden: lightpace_cases.run_lightpace(case, golden, odh, Probe, ProbeError,
                                                                        server_log)
 import pvs_cases  # noqa: E402
+import net_cases  # noqa: E402
+CASES["sendbuf"] = lambda case, golden: net_cases.run_sendbuf(case, golden, odh, Probe, ProbeError, server_log)
 CASES["pvschurn"] = lambda case, golden: pvs_cases.run_pvschurn(case, golden, odh, Probe, ProbeError, server_log)
 import zup_cases  # noqa: E402
 CASES["zup"] = lambda case, golden: zup_cases.run_zup(case, golden, odh, Probe, ProbeError, server_log)
