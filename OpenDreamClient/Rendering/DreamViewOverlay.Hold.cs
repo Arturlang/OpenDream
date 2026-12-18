@@ -91,10 +91,11 @@ internal sealed partial class DreamViewOverlay {
         public SpriteKey[] Items = new SpriteKey[256];
         public int Count;
 
-        public ref SpriteKey Add() {
+        /// <summary>The index of a new entry. Not a ref return: the client sandbox's IL check rejects it in Debug builds</summary>
+        public int Add() {
             if (Count == Items.Length)
                 Array.Resize(ref Items, Count * 2);
-            return ref Items[Count++];
+            return Count++;
         }
     }
 
@@ -323,7 +324,8 @@ internal sealed partial class DreamViewOverlay {
     private bool AddKey(RendererMetaData sprite, bool groupMember) {
         HoldKeysMade++;
         var icon = sprite.MainIcon;
-        ref var key = ref _frameKeys.Add();
+        var at = _frameKeys.Add();
+        ref var key = ref _frameKeys.Items[at];
         key.Icon = icon;
         key.Appearance = icon?.Appearance;
         key.Dmi = icon?.DMI;
