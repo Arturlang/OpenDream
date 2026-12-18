@@ -17,6 +17,22 @@
 
 /mob/eye
 	icon = null
+	var/pacing = 0
+
+// keptlooks: the eye walks (with its glide) between x 17 and 23 while on: the view moves over a still scene
+/mob/eye/verb/pace()
+	pacing = !pacing
+	if(!pacing)
+		return
+	spawn()
+		var/d = EAST
+		while(pacing)
+			if(x >= 23)
+				d = WEST
+			else if(x <= 17)
+				d = EAST
+			step(src, d)
+			sleep(3)
 
 /mob/eye/Login()
 	..()

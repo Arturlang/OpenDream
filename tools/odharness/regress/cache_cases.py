@@ -201,6 +201,61 @@ def run_parallelcollect(case, golden, odh, Probe, ProbeError):
     return fails
 
 
+def run_keptglide(case, golden, odh, Probe, ProbeError):
+    """scenes/emptylists, engine lighting off: the eye walks (gliding) back and forth over 1200 still light objs.
+    The world part of each look is kept across eye motion; only the eye part (view box, hidden tile) is made each
+    frame: looks made a drawn frame under 60 (entering columns and the animating crates; before: all, ~1300, as an
+    eye move changed the frame key; KEPTGLIDE_OLD=1, probe "keptlooks eyekey on", fails). Verify while the eye
+    walks (each look made again as with kept looks off, IsVisible): 0 differ."""
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "emptylists", 560, 520, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    old = os.environ.get("KEPTGLIDE_OLD") == "1"
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.perf_display", 0)
+        p.set_cvar("opendream.engine_lighting", "false")
+        p.set_cvar("opendream.parallel_collect_verify", "false")
+        p.send("keptlooks", "on")
+        p.send("keptlooks", "eyekey", "on" if old else "off")
+        p.framewatch(10)
+        p.command("pace")
+        p.framewatch(30)
+        a = p.send("keptlooks", "get")
+        p.framewatch(90)
+        b = p.send("keptlooks", "get")
+        drawn = max(1, b["frames_rendered"] - a["frames_rendered"])
+        full = (b["full"] - a["full"]) / drawn
+        reused = (b["reused"] - a["reused"]) / drawn
+        moves = b["box_moves"] - a["box_moves"]
+        print(f"  {case}: eye walking, a drawn frame: {full:.1f} looks made, {reused:.1f} kept ({drawn} drawn, view "
+              f"box moved in {moves})")
+        if full >= 60:
+            fails.append(f"{case}: {full:.1f} looks made a drawn frame while the eye walks (want under 60)")
+        if moves < drawn // 2:
+            fails.append(f"{case}: the view moved in only {moves} of {drawn} drawn frames")
+        p.set_cvar("opendream.parallel_collect_verify", "true")
+        p.send("parallelcollect", "reset")
+        p.framewatch(60)
+        v = p.send("parallelcollect", "get")
+        p.set_cvar("opendream.parallel_collect_verify", "false")
+        print(f"  {case}: verify while walking: {v['verified']} compared, {v['differ']} differ")
+        if v["differ"]:
+            fails.append(f"{case}: {v['differ']} kept looks differ from looks made again, last: {v['last']}")
+        if v["verified"] < 1000:
+            fails.append(f"{case}: verify compared only {v['verified']}")
+        p.command("pace")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            p.send("keptlooks", "eyekey", "off")
+            p.set_cvar("opendream.parallel_collect_verify", "false")
+        except Exception:
+            pass
+    return fails
+
+
 def run_keptlooks(case, golden, odh, Probe, ProbeError):
     """scenes/emptylists, engine lighting off, the eye still: 1200 light objs, 6 crates (2 animate). The map's look at
     an entity (visibility, place, sight, kept list fits) is used again while the entity and the view are the same:
