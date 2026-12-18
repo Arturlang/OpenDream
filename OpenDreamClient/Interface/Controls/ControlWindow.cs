@@ -750,6 +750,8 @@ public sealed partial class ControlWindow : InterfaceControl {
                 if (manualWinset && _myWindow.clydeWindow != null && size is { X: > 0, Y: > 0 }) {
                     var mainSize = (Vector2i)size.Vector;
                     _appliedSize = mainSize;
+                    // UI-45: wingets after this winset see the new size
+                    (InterfaceManager as DreamInterfaceManager)?.HoldWingetsForMainResize(mainSize);
                     _myWindow.clydeWindow.Size = mainSize;
                 }
 
