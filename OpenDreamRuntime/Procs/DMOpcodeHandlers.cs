@@ -2283,6 +2283,9 @@ namespace OpenDreamRuntime.Procs {
                 browseValue = null;
             } else if (bodyStack.TryGetValueAsString(out browseValue) || bodyStack.IsNull) {
                 // Got it.
+            } else if (bodyStack.TryGetValueAsDreamObject<DreamObjectIcon>(out var icon)) {
+                // BYOND sends an /icon as its file
+                browseResource = icon.Icon.GenerateDMI();
             } else {
                 throw new DMException($"Invalid browse() body: expected resource or string, got {bodyStack}");
             }
