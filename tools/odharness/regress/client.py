@@ -9733,6 +9733,7 @@ import walk_cases  # noqa: E402
 CASES["shuttlewalk"] = lambda case, golden: walk_cases.run_shuttlewalk(case, golden, odh, Probe, ProbeError)
 import smooth_cases  # noqa: E402
 CASES["smoothrot"] = lambda case, golden: smooth_cases.run_smoothrot(case, golden, odh, Probe, ProbeError)
+CASES["smoothturns"] = lambda case, golden: smooth_cases.run_smoothturns(case, golden, odh, Probe, ProbeError)
 import perf_cases  # noqa: E402
 CASES["perfdisplay"] = lambda case, golden: perf_cases.run_perfdisplay(case, golden, odh, Probe, ProbeError)
 CASES["vsyncswap"] = lambda case, golden: perf_cases.run_vsyncswap(case, golden, odh, Probe, ProbeError)

@@ -310,3 +310,49 @@ def run_smoothrot(case, golden, odh, Probe, ProbeError):
     if abs(on["blur"] - off["blur"]) > SCALE:
         fails.append(f"{case}: blur band {on['blur']} px with the option on, {off['blur']} off")
     return fails
+
+
+# PERF-44: render targets made for each turn after the first (a map scale switch and back). Plane images were made
+# again at each switch (73-244 Mpx in one frame on /tg/).
+TURN_TARGETS_MAX = 1  # Before: 6 a turn in this scene (base, mouse map, 2 planes; made again at each switch)
+
+
+def run_smoothturns(case, golden, odh, Probe, ProbeError):
+    """smoothturns: scenes/smoothrot, option on. Turned sprites in view (map at scale), then none (back to 1 after
+    the 2 s hold), 3 times. Render targets made (since start, probe status rt_made) in turns 2 and 3: at most
+    TURN_TARGETS_MAX each."""
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "smoothrot", 880, 711, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+
+    def wait_scale(check, timeout=8.0):
+        end = time.time() + timeout
+        while time.time() < end:
+            if check(p.send("perf").get("map_scale", 0)):
+                return True
+            time.sleep(0.1)
+        return False
+
+    try:
+        p.wait_ready()
+        p.set_cvar(CVAR, "true")
+        p.command("toplain")
+        wait_scale(lambda s: s == 1)
+        made = []
+        for turn in range(3):
+            before = p.send("status").get("rt_made", 0)
+            p.command("tosprites")
+            ok = wait_scale(lambda s: s > 1)
+            p.command("toplain")
+            ok = wait_scale(lambda s: s == 1) and ok
+            time.sleep(0.5)  # Frames at scale 1 again
+            if not ok:
+                fails.append(f"{case}: turn {turn + 1}: the map scale did not switch")
+            made.append(p.send("status").get("rt_made", 0) - before)
+        print(f"  {case}: render targets made each turn {made}")
+        for turn, n in enumerate(made[1:], 2):
+            if n > TURN_TARGETS_MAX:
+                fails.append(f"{case}: turn {turn}: {n} render targets made (at most {TURN_TARGETS_MAX}); all turns {made}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
