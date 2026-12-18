@@ -21,7 +21,7 @@ public sealed class IconResource : DreamResource {
                 return texture;
             }
 
-            texture = Image.Load<Rgba32>(ResourceData ?? throw new InvalidOperationException("Icon resource has no data"));
+            texture = Image.Load<Rgba32>(PixelData);
             Interlocked.Increment(ref _decodes);
             if (_decodedBefore)
                 Interlocked.Increment(ref _redecodes);
@@ -32,8 +32,16 @@ public sealed class IconResource : DreamResource {
         }
     }
 
-    public DMIParser.ParsedDMIDescription DMI => _dmi ??= DMIParser.ParseDMI(new MemoryStream(ResourceData ?? throw new InvalidOperationException("Icon resource has no data")));
+    public DMIParser.ParsedDMIDescription DMI => _dmi ??= DMIParser.ParseDMI(new MemoryStream(PixelData));
 
+    /// <summary>
+    /// The bytes this icon's states and pixels come from, kept from their first read. As in BYOND, icon(file) holds
+    /// what the file was: tg's spritesheets make icon("data/spritesheets/x.png") and then delete the file. The pixels
+    /// are decoded from these bytes, also again after the budget dropped them.
+    /// </summary>
+    private byte[] PixelData => _pixelData ??= ResourceData ?? throw new InvalidOperationException("Icon resource has no data");
+
+    private byte[]? _pixelData;
     private Image<Rgba32>? _texture;
     private DMIParser.ParsedDMIDescription? _dmi;
     private bool _decodedBefore;
