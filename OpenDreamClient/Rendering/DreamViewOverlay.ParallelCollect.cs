@@ -41,6 +41,8 @@ internal sealed partial class DreamViewOverlay {
         public TransformComponent? Transform;
         public Vector2 WorldPos;
         public ClientAppearanceSystem.Flick? Flick;
+        /// <summary>Taken from the entity's kept look (no look this frame)</summary>
+        public bool Reused;
     }
 
     private PreEntity[] _pre = Array.Empty<PreEntity>();
@@ -87,28 +89,158 @@ internal sealed partial class DreamViewOverlay {
         _preSight = sight;
         _preLookupBox = lookupBox;
         _preTiles = tiles;
-        if (!mainView || !_configManager.GetCVar(OpenDreamShared.OpenDreamCVars.ParallelCollect))
+        StartKeptLooks(mainView);
+        var parallel = mainView && _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.ParallelCollect);
+        if (parallel) {
+            PreFrames++;
+            _parallel ??= IoCManager.Resolve<IParallelManager>();
+            _preJob ??= new PreJob { Overlay = this };
+            _parallel.ProcessNow(_preJob, _preCount);
+        } else if (_looksKept) {
+            // Kept looks with no workers: all looked at here first, so each can be checked below
+            for (var j = 0; j < _preCount; j++)
+                LookAtEntity(j, false);
+        } else {
             return;
+        }
 
-        PreFrames++;
-        _parallel ??= IoCManager.Resolve<IParallelManager>();
-        _preJob ??= new PreJob { Overlay = this };
-        _parallel.ProcessNow(_preJob, _preCount);
         if (_configManager.GetCVar(OpenDreamShared.OpenDreamCVars.ParallelCollectVerify))
             VerifyLooks();
+    }
+
+    /// <summary>
+    /// A kept look at an entity (PERF-47): its result last frame and the entity's inputs it came from. Used again
+    /// while each is the same and the frame's inputs (<see cref="LookKey"/>) did not change since; never for an icon
+    /// tree that animates (TreeReadIsPure), a flick, or a frame that skipped the entity.
+    /// </summary>
+    internal sealed class KeptLook {
+        public DreamViewOverlay? Owner;
+        public uint Frame;
+        public int Epoch;
+        public DreamIcon? Icon;
+        public int TreeVersion;
+        public TransformComponent? Transform;
+        public Vector2 LocalPosition;
+        public EntityUid ParentUid, GridUid;
+        public bool Images, Particles, MobSight;
+        public object? Kept;
+        public int KeptVersion;
+        public byte Kind;
+        public bool ImagesOnly, KeptSame;
+        public Vector2 WorldPos;
+    }
+
+    /// <summary>The frame's inputs every look depends on; any change makes all looks again</summary>
+    private readonly record struct LookKey(EntityUid Grid, Vector2i EyeTile, sbyte SeeVis, SightFlags Sight, Box2 LookupBox,
+        object? Tiles, long TileVersion, Vector2i TileEyeIndex, bool ViewIsWorld, Matrix3x2 ViewFromWorld,
+        Matrix3x2 GridWorld, bool Hiding, bool SkipHidden, EntityUid CurrentEye, EntityUid DrawnEye, int IconSize,
+        bool CacheOn, bool CacheVerify, bool MissWhy);
+
+    /// <summary>Test probe "keptlooks on|off|get" (with cvar opendream.kept_looks)</summary>
+    public static bool KeepLooks = true;
+    public static long LooksReused, LooksFull, LookEpochs;
+    private bool _looksKept;
+    private uint _lookFrame = 1, _lookFramePrev;
+    private int _lookEpoch;
+    private LookKey _lookKey;
+
+    private void StartKeptLooks(bool mainView) {
+        _looksKept = mainView && KeepLooks && _otherGrids.Count == 0 &&
+                     _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.KeptLooks);
+        if (!mainView)
+            return;
+
+        _lookFramePrev = _looksKept ? _lookFrame : 0;
+        _lookFrame++;
+        var key = new LookKey(_preGridUid, _preEyeTile.GridIndices, _preSeeVis, _preSight, _preLookupBox, _tileInfo,
+            _tileVersion, _tileInfoEyeIndex, _viewIsWorld, _viewFromWorld, _transformSystem.GetWorldMatrix(_preGridUid),
+            _engineLightHiding, SkipHiddenLights, _currentEye, _drawnEye, _interfaceManager.IconSize, _spriteCacheOn,
+            SpriteCacheVerify, MissWhyOn);
+        if (key != _lookKey) {
+            _lookKey = key;
+            _lookEpoch++;
+            LookEpochs++;
+        }
+    }
+
+    /// <summary>The kept look at the entity, when each of its inputs is the same; false: look again</summary>
+    private bool TryKeptLook(ref PreEntity pre, DMISpriteComponent sprite) {
+        var k = sprite.KeptLook;
+        if (k == null || k.Owner != this || k.Frame != _lookFramePrev || k.Epoch != _lookEpoch ||
+            !ReferenceEquals(k.Icon, sprite.Icon) || k.TreeVersion != sprite.Icon.TreeVersion)
+            return false;
+
+        var entity = pre.Uid;
+        if ((PreKind)k.Kind != PreKind.Hidden) {
+            if (!_xformQuery.TryGetComponent(entity, out var transform) || !ReferenceEquals(transform, k.Transform) ||
+                transform.LocalPosition != k.LocalPosition || transform.ParentUid != k.ParentUid ||
+                (transform.GridUid ?? EntityUid.Invalid) != k.GridUid)
+                return false;
+            if (_imagesSystem.TryGetClientImages(entity, null, out _) != k.Images ||
+                _particlesManager.TryGetParticleSystem(entity, out _) != k.Particles ||
+                _mobSightQuery.HasComponent(entity) != k.MobSight || _appearanceSystem.GetMovableFlick(entity) != null)
+                return false;
+            _keptSprites.TryGetValue(entity, out var kept);
+            if (!ReferenceEquals(kept, k.Kept) || (kept != null && kept.Version != k.KeptVersion))
+                return false;
+            pre.Transform = transform;
+        }
+
+        pre.Sprite = sprite;
+        pre.Kind = (PreKind)k.Kind;
+        pre.ImagesOnly = k.ImagesOnly;
+        pre.WorldPos = k.WorldPos;
+        pre.Flick = null;
+        pre.KeptSame = k.KeptSame;
+        pre.Reused = true;
+        k.Frame = _lookFrame;
+        return true;
+    }
+
+    private void StoreLook(ref PreEntity pre, DMISpriteComponent sprite) {
+        var k = sprite.KeptLook ??= new KeptLook();
+        if (pre.Flick != null) {
+            k.Frame = 0;
+            return;
+        }
+
+        var entity = pre.Uid;
+        k.Owner = this;
+        k.Frame = _lookFrame;
+        k.Epoch = _lookEpoch;
+        k.Icon = sprite.Icon;
+        k.TreeVersion = sprite.Icon.TreeVersion;
+        k.Kind = (byte)pre.Kind;
+        k.ImagesOnly = pre.ImagesOnly;
+        k.KeptSame = pre.KeptSame;
+        k.WorldPos = pre.WorldPos;
+        if (pre.Kind == PreKind.Hidden)
+            return;
+
+        var transform = pre.Transform ?? _xformQuery.GetComponent(entity);
+        k.Transform = transform;
+        k.LocalPosition = transform.LocalPosition;
+        k.ParentUid = transform.ParentUid;
+        k.GridUid = transform.GridUid ?? EntityUid.Invalid;
+        k.Images = _imagesSystem.TryGetClientImages(entity, null, out _);
+        k.Particles = _particlesManager.TryGetParticleSystem(entity, out _);
+        k.MobSight = _mobSightQuery.HasComponent(entity);
+        _keptSprites.TryGetValue(entity, out var kept);
+        k.Kept = kept;
+        k.KeptVersion = kept?.Version ?? 0;
     }
 
     public static long PreVerified, PreDiffer;
     public static string? PreLastDiffer;
 
-    /// <summary>Each worker's look worked out again here and compared; the main thread's look is used</summary>
+    /// <summary>Each look from a worker or a kept look worked out again here and compared; the main thread's is used</summary>
     private void VerifyLooks() {
         for (var i = 0; i < _preCount; i++) {
             if (_pre[i].Kind == PreKind.Serial)
                 continue;
 
             var w = _pre[i];
-            LookAtEntity(i, false);
+            LookAtEntity(i, false, true);
             ref var m = ref _pre[i];
             PreVerified++;
             string? why = null;
@@ -135,7 +267,7 @@ internal sealed partial class DreamViewOverlay {
             if (why == null)
                 continue;
             PreDiffer++;
-            PreLastDiffer = $"entity {m.Uid} {m.Sprite?.Icon.Appearance?.IconState}: {why}";
+            PreLastDiffer = $"{(w.Reused ? "kept look" : "worker")} entity {m.Uid} {m.Sprite?.Icon.Appearance?.IconState}: {why}";
             if (PreDiffer % 100 == 1)
                 _sawmill.Warning($"PARALLEL COLLECT DIFFER {PreDiffer}: {PreLastDiffer}");
         }
@@ -145,19 +277,34 @@ internal sealed partial class DreamViewOverlay {
     /// Looks at entity <paramref name="index"/> of the frame: kind, place, flick, and on a worker whether its kept
     /// list fits. On a worker an entity whose icon tree writes when read is left as Serial.
     /// </summary>
-    private void LookAtEntity(int index, bool worker) {
+    private void LookAtEntity(int index, bool worker, bool fresh = false) {
         ref var pre = ref _pre[index];
-        var entity = pre.Uid;
-        if (!_spriteQuery.TryGetComponent(entity, out var sprite)) {
+        if (!_spriteQuery.TryGetComponent(pre.Uid, out var sprite)) {
             pre.Kind = PreKind.Skip;
             return;
         }
 
-        if (worker && !sprite.Icon.TreeReadIsPure())
+        var pure = sprite.Icon.TreeReadIsPure();
+        if (worker && !pure)
             return;
 
+        var keep = pure && _looksKept;
+        if (keep && !fresh && TryKeptLook(ref pre, sprite))
+            return;
+
+        pre.Reused = false;
+        LookFresh(ref pre, sprite, worker || keep);
+        if (keep)
+            StoreLook(ref pre, sprite);
+        else if (sprite.KeptLook != null)
+            sprite.KeptLook.Frame = 0;
+    }
+
+    private void LookFresh(ref PreEntity pre, DMISpriteComponent sprite, bool deep) {
+        var entity = pre.Uid;
         pre.Sprite = sprite;
         pre.KeptSame = false;
+        pre.Flick = null;
         // A light object the engine light hides draws nothing, its overlays and images too
         // (ProcessIconComponents): about 1250 a frame on /tg/ with a wide view
         if (_engineLightHiding && SkipHiddenLights && sprite.Icon.Appearance is { } hiddenLook &&
@@ -202,7 +349,7 @@ internal sealed partial class DreamViewOverlay {
 
         pre.Flick = _appearanceSystem.GetMovableFlick(entity);
         pre.Kind = PreKind.Draw;
-        if (worker && !pre.ImagesOnly && pre.Flick == null && _spriteCacheOn && !SpriteCacheVerify && !MissWhyOn &&
+        if (deep && !pre.ImagesOnly && pre.Flick == null && _spriteCacheOn && !SpriteCacheVerify && !MissWhyOn &&
             !_imagesSystem.TryGetClientImages(entity, null, out _) && !_particlesManager.TryGetParticleSystem(entity, out _) &&
             _keptSprites.TryGetValue(entity, out var kept)) {
             var pos = 0;

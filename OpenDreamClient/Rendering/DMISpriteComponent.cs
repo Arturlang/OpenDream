@@ -9,4 +9,6 @@ internal sealed partial class DMISpriteComponent : SharedDMISpriteComponent {
     [ViewVariables] public Vector2i BoundOffset { get; set; }
     /// <summary>bound_width and bound_height in pixels</summary>
     [ViewVariables] public Vector2i BoundSize { get; set; }
+    /// <summary>The map view's look at this entity in the last frame and what it was made from (PERF-47)</summary>
+    internal DreamViewOverlay.KeptLook? KeptLook;
 }

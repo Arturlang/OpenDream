@@ -94,7 +94,14 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> ParallelCollect =
         CVarDef.Create("opendream.parallel_collect", true, CVar.CLIENTONLY);
 
-    /// <summary>Client, tests: each worker's look is worked out again on the main thread and compared (slow)</summary>
+    /// <summary>
+    /// Client: the map's look at an entity (visibility, place, sight, kept list fits) is used again in the next frame
+    /// while the entity and the view did not change (PERF-47). Off: each entity is looked at in each frame.
+    /// </summary>
+    public static readonly CVarDef<bool> KeptLooks =
+        CVarDef.Create("opendream.kept_looks", true, CVar.CLIENTONLY);
+
+    /// <summary>Client, tests: each worker's or kept look is worked out again on the main thread and compared (slow)</summary>
     public static readonly CVarDef<bool> ParallelCollectVerify =
         CVarDef.Create("opendream.parallel_collect_verify", false, CVar.CLIENTONLY);
 

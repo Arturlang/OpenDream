@@ -1118,6 +1118,18 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "keptlooks": {
+                        // keptlooks on|off|get: the map's looks at entities used again / made, frame input changes,
+                        // since start (PERF-47; also cvar opendream.kept_looks)
+                        if (parts.Length > 2 && parts[2] != "get")
+                            DreamViewOverlay.KeepLooks = parts[2] == "on";
+                        Write(resources, root, id, new() {
+                            ["on"] = DreamViewOverlay.KeepLooks && cfg.GetCVar(OpenDreamCVars.KeptLooks),
+                            ["reused"] = DreamViewOverlay.LooksReused, ["full"] = DreamViewOverlay.LooksFull,
+                            ["epochs"] = DreamViewOverlay.LookEpochs, ["frames_rendered"] = DreamViewOverlay.FramesRendered
+                        });
+                        break;
+                    }
                     case "parallelcollect": {
                         // parallelcollect [reset]: entities looked at on workers / on the main thread, kept lists the
                         // workers found to fit, frames with workers, verify compares and differences (PERF-47; cvars

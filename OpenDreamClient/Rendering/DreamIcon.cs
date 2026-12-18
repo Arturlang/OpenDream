@@ -26,8 +26,21 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         private set {
             _dmi?.OnUpdateCallbacks.Remove(this);
             _dmi = value;
+            BumpTree();
             CheckSizeChange();
         }
+    }
+
+    /// <summary>
+    /// Steps when a look is put on this icon or an icon under it (overlays, underlays) or its icon file changes: the
+    /// map's kept look at the entity holds for one version (PERF-47). Animations are not counted: an icon with one
+    /// running is never kept (TreeReadIsPure).
+    /// </summary>
+    public int TreeVersion { get; private set; }
+
+    private void BumpTree() {
+        for (var icon = this; icon != null; icon = icon._clockParent)
+            icon.TreeVersion++;
     }
 
     private DMIResource? _dmi;
@@ -1686,6 +1699,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
     private void UpdateIcon() {
         IconUpdates++;
+        BumpTree();
         DirtyTexture();
 
         if (Appearance == null) {

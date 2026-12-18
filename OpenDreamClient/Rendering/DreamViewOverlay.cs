@@ -2569,6 +2569,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 }
 
                 ref var pre = ref _pre[preIndex];
+                if (pre.Reused)
+                    LooksReused++;
+                else if (pre.Sprite != null)
+                    LooksFull++;
                 var entity = pre.Uid;
                 if (pre.Kind == PreKind.Skip && pre.Sprite == null)
                     continue;

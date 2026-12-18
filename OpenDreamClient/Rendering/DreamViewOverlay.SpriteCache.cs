@@ -29,6 +29,8 @@ internal sealed partial class DreamViewOverlay {
         public uint LastUsed;
         /// <summary>Frames in a row it was made again; its own objects, used again on each store</summary>
         public int Misses;
+        /// <summary>Steps on each store and refresh: a kept look's "same tree" holds for one version (PERF-47)</summary>
+        public int Version;
         /// <summary>Turfs in vis_contents it draws (the probe counts them as drawn each frame)</summary>
         public long VisTurfs;
         /// <summary>Drawn render targets (no "*"): the sprite, its placeholder (Member -1: an item, else a member of
@@ -734,6 +736,7 @@ internal sealed partial class DreamViewOverlay {
 
         kept.Tree.Clear();
         kept.Tree.AddRange(_treeScratch);
+        kept.Version++;
     }
 
     /// <summary>Starts noting the sprites ProcessIconComponents makes (for <see cref="StoreKeptSprites"/>)</summary>
@@ -765,6 +768,7 @@ internal sealed partial class DreamViewOverlay {
     /// <param name="visTurfsAt">The below-turf counter before the sprites were made: the list counts those after</param>
     private bool StoreKept(KeptSprites kept, int firstSprite, int firstSortIndex, Vector2 drawPos, Vector2 sortPos,
         Vector2i boundOffset, int footprintRows, sbyte seeVis, long visTurfsAt) {
+        kept.Version++;
         // No sprites (a look not here yet, a tg lighting object the engine light hides) is kept too: the tree has the
         // look, and a change of the hiding clears all lists. Before, ~1200 such atoms were made again each frame.
         if (_spriteContainer.Count == firstSprite) {
