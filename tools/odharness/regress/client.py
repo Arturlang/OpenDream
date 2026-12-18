@@ -8979,7 +8979,8 @@ def run_odmenu(case, golden):
         start()
         shown, menus = bar()
         od = menus.get("OpenDream", [])
-        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Engine lighting", "(off) Line of sight", "Dim hidden map", "(off) Cast shadows", "Light effects>", "(off) Zero-g pixel movement",
+        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations",
+                "Draw pages without GPU (after restart)", "Engine lighting", "(off) Line of sight", "Dim hidden map", "(off) Cast shadows", "Light effects>", "(off) Zero-g pixel movement",
                 "(off) Pixel movement with gravity", "Shuttle camera>", "Performance display>", "Volume>", "Bug reports>", "Debug>"]
         if not shown or list(menus) != ["File", "OpenDream"] or \
                 [e.replace(" ☑", "") for e in od if not e.startswith("  ")] != want:
