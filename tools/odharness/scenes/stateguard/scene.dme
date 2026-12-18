@@ -1,0 +1,3 @@
+// NET-46: an entity state that throws on the client (see scene.dm)
+#include "skin.dmf"
+#include "scene.dm"

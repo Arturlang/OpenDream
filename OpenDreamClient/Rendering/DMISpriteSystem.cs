@@ -32,6 +32,12 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     /// <summary>Test probe "tilevis nolook on": a state of an atom with no look yet marks the light, as before</summary>
     public static bool NoLookOld;
 
+    /// <summary>Test probe "statethrow NET N": the next N sprite states of that entity throw (-1: until off)</summary>
+    public static int TestThrowEntity, TestThrowsLeft;
+
+    /// <summary>Test probe: sprite states that threw for the switch; sprites removed (entities deleted)</summary>
+    public static int TestThrown, SpritesRemoved;
+
     private EntityQuery<DMISpriteComponent> _spriteQuery;
     private DreamViewOverlay _mapOverlay = default!;
 
@@ -134,6 +140,13 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         if (state == null)
             return;
 
+        if (TestThrowsLeft != 0 && GetNetEntity(uid).Id == TestThrowEntity) {
+            if (TestThrowsLeft > 0)
+                TestThrowsLeft--;
+            TestThrown++;
+            throw new InvalidOperationException("test probe statethrow");
+        }
+
         // A state with the look already drawn (a move, bounds) cannot change opacity: sight and light keep their tiles.
         // At a multi-z hole each opacity mark rebuilt the light field (4-11 ms).
         // A look in an animation is a copy with no id: a throw here made the engine ask for a full state
@@ -224,6 +237,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     }
 
     private void HandleComponentRemove(EntityUid uid, DMISpriteComponent component, ref ComponentRemove args) {
+        SpritesRemoved++;
         if (component.Icon.Appearance?.Opacity is true) {
             DreamViewOverlay.DirtyLightOpacity();
             Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_remove", 1);

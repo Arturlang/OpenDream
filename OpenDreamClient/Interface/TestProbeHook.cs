@@ -1944,6 +1944,22 @@ internal static partial class TestProbeHook {
                             float.Parse(parts[2], CultureInfo.InvariantCulture), float.Parse(parts[3], CultureInfo.InvariantCulture),
                             command == "hover"));
                         break;
+                    case "statethrow": {
+                        // statethrow [NET N]: the next N sprite states of entity NET throw in the handler (-1: until
+                        // "statethrow 0 0"); gives the counts and the entities the client has
+                        if (parts.Length > 3) {
+                            Rendering.DMISpriteSystem.TestThrowEntity = int.Parse(parts[2], CultureInfo.InvariantCulture);
+                            Rendering.DMISpriteSystem.TestThrowsLeft = int.Parse(parts[3], CultureInfo.InvariantCulture);
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["thrown"] = Rendering.DMISpriteSystem.TestThrown,
+                            ["left"] = Rendering.DMISpriteSystem.TestThrowsLeft,
+                            ["sprites_removed"] = Rendering.DMISpriteSystem.SpritesRemoved,
+                            ["entities"] = IoCManager.Resolve<IEntityManager>().EntityCount
+                        });
+                        break;
+                    }
                     case "pickgrid": {
                         // left top right bottom step: the name under each point, rows top to bottom, in one command
                         var g = new int[5];
