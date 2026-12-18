@@ -13,7 +13,7 @@ public interface IDreamList {
     public int GetLength();
     public void Cut(int start = 1, int end = 0);
     public List<DreamValue> GetValues();
-    public Dictionary<DreamValue, DreamValue> GetAssociativeValues();
+    public IReadOnlyDictionary<DreamValue, DreamValue> GetAssociativeValues();
     public void RemoveValue(DreamValue value);
     public IEnumerable<KeyValuePair<DreamValue, DreamValue>> EnumerateAssocValues();
     public void AddValue(DreamValue value);
