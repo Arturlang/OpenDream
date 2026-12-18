@@ -47,7 +47,8 @@ def run_xenoclick(case, golden, odh, Probe, ProbeError):
 
 
 LYING = {"A": (2, 10), "B": (4, 10), "C": (6, 10), "D": (8, 10), "E": (2, 6), "F": (4, 6), "G": (6, 6), "H": (8, 6),
-          "I": (2, 8), "J": (8, 8)}
+          "I": (2, 8), "J": (8, 8), "K": (4, 12), "L": (6, 12), "M": (8, 12), "N": (2, 4), "O": (10, 10),
+          "P": (6, 13)}
 LYING_GRID = 3
 
 
@@ -75,18 +76,20 @@ def run_lyingclick(case, golden, odh, Probe, ProbeError):
         p.wait_ready()
         if zoom is not None:
             p.command(f".winset map.icon-size={zoom}")
+        # LYINGCLICK_CVARS: client cvars "name=value,..." (opendream.smooth_rotate=true, opendream.shuttle_camera=1)
+        for pair in filter(None, os.environ.get("LYINGCLICK_CVARS", "").split(",")):
+            p.set_cvar(*pair.split("=", 1))
         time.sleep(1.0)  # the animations (2 ticks) over
         im = frame()
         if im is None:
             return [f"{case}: no frame"]
-        # The map's place and scale in the frame: where the mouse map drawn in its place differs from it
-        p.send("mousemap")
-        time.sleep(0.3)
-        mm = frame()
-        p.send("mousemap")
-        box = ImageChops.difference(im, mm).getbbox()
-        ox, oy = box[0], box[1]
-        sx, sy = (box[2] - box[0]) / 352, (box[3] - box[1]) / 352
+        # The map's place and scale in the frame: the box of its floor (#303030; every tile has it)
+        floor = Image.new("RGB", im.size, (0x30, 0x30, 0x30))
+        box = ImageChops.difference(im, floor).convert("L").point(lambda v: 255 if v < 8 else 0).getbbox()
+        # The view's left column is x = 0, off the map: it is black. Use the height and the right edge.
+        sy = (box[3] - box[1]) / 352
+        sx = sy if zoom != "0" else (box[2] - box[0]) / 320
+        ox, oy = box[2] - 352 * sx, box[1]
         print(f"  {case}: map at {ox},{oy} scale {sx:.3f} {sy:.3f} in a {im.width}x{im.height} frame")
 
         def red(x, y):
@@ -99,12 +102,13 @@ def run_lyingclick(case, golden, odh, Probe, ProbeError):
         for who, (tx, ty) in LYING.items():
             left, top = tx * 32 - 16, (13 - ty) * 32 - 16
             missed, stray, body = [], [], 0
+            names = iter(p.pickgrid(left + 1, top + 1, left + 64, top + 64, LYING_GRID))
             for y in range(top + 1, top + 64, LYING_GRID):
                 for x in range(left + 1, left + 64, LYING_GRID):
+                    hit = next(names, None) == who
                     near = [red(x + dx, y + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
                     if any(near) and not all(near):
                         continue  # an edge pixel: either is fine
-                    hit = p.pick(x, y).get("name") == who
                     if all(near):
                         body += 1
                         if not hit:
