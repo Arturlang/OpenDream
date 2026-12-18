@@ -4,6 +4,7 @@ KEEP_TOGETHER, D as a TGMC carbon (render_target = ref(src), an emissive blocker
 (probe "pick", every 8 px) over each sprite: each must take at least MIN_HITS points (the drone's body covers 7-8 of
 64), the rest the floor; D's points must be B's (the same icon at the same place in its tile). Before the fix D took
 none: the copy of its drawn render target had its click area a group margin (128 px) off."""
+import os
 import time
 
 GRID = 8
@@ -55,26 +56,43 @@ def run_lyingclick(case, golden, odh, Probe, ProbeError):
     90 / 270 with pixel_y -6, at once and by animate, KEEP_TOGETHER or not, an overlay, scaled, flipped, standing). A
     frame of the map gives where each body is drawn (red); a probe pick grid over each body's 64x64 box: every point
     inside the body (its 3x3 all body) must take the mob, every point clear of it (3x3 none) must not."""
-    from PIL import Image
+    from PIL import Image, ImageChops
     p = Probe("odprobe")
-    odh("scene", case, 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    # LYINGCLICK_ZOOM: the map's icon-size (48: 1.5x, 64: 2x, 0: stretched) in a larger window
+    zoom = os.environ.get("LYINGCLICK_ZOOM")
+    size = 900 if zoom is not None else 480
+    odh("scene", case, size, size, "--od-only", "--wait", 0, "--cvar", p.cvar)
     dump_dir = p.dir / "framedump"
-    try:
-        p.wait_ready()
-        time.sleep(1.0)  # the animations (2 ticks) over
+
+    def frame():
         for f in dump_dir.glob("*.png"):
             f.unlink()
         p.framedump(1, 1)
         frames = sorted(dump_dir.glob("*.png"))
-        if not frames:
+        return Image.open(frames[-1]).convert("RGB") if frames else None
+
+    try:
+        p.wait_ready()
+        if zoom is not None:
+            p.command(f".winset map.icon-size={zoom}")
+        time.sleep(1.0)  # the animations (2 ticks) over
+        im = frame()
+        if im is None:
             return [f"{case}: no frame"]
-        im = Image.open(frames[-1]).convert("RGB")
-        ox, oy = (im.width - 352) // 2, (im.height - 352) // 2
+        # The map's place and scale in the frame: where the mouse map drawn in its place differs from it
+        p.send("mousemap")
+        time.sleep(0.3)
+        mm = frame()
+        p.send("mousemap")
+        box = ImageChops.difference(im, mm).getbbox()
+        ox, oy = box[0], box[1]
+        sx, sy = (box[2] - box[0]) / 352, (box[3] - box[1]) / 352
+        print(f"  {case}: map at {ox},{oy} scale {sx:.3f} {sy:.3f} in a {im.width}x{im.height} frame")
 
         def red(x, y):
             if not (0 <= x < 352 and 0 <= y < 352):
                 return False
-            r, g, b = im.getpixel((ox + x, oy + y))
+            r, g, b = im.getpixel((int(ox + (x + 0.5) * sx), int(oy + (y + 0.5) * sy)))
             return r > 150 and g < 110 and b < 110
 
         result = {}
