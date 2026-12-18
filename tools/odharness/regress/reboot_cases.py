@@ -67,6 +67,14 @@ def run_reboot(case, golden, odh, Probe, ProbeError, server_log, state):
                 fails.append(f"{case}: the browse() popup was not open before the reboot")
             if "rebootpop" in popups_after:
                 fails.append(f"{case}: the old world's browse() popup is still open after the reboot")
+            # Nothing of the reconnect screen or of a disconnect text is left over the game
+            ui = [l.split(" vis=")[0].strip() for l in p.send("ui")["tree"]
+                  if "Window" in l.split(" vis=")[0] and "vis=True" in l]
+            extra = [w for w in ui if w not in ("WindowRoot MainWindowRoot", "BoxContainer MainWindow",
+                                                "LayoutContainer WindowRoot")]
+            msg = p.send("status").get("menu_message")
+            if extra or msg:
+                fails.append(f"{case}: after the rejoin, windows {extra} and menu text {msg!r} are left over the game")
             if shown != "true":
                 fails.append(f"{case}: the cloned window was not shown before the reboot ({shown!r})")
             if gone == "true":
