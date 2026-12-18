@@ -9922,6 +9922,7 @@ import net_cases  # noqa: E402
 import drag_cases  # noqa: E402
 import pod_cases  # noqa: E402
 CASES["podfall"] = lambda case, golden: pod_cases.run_podfall(case, golden, odh, Probe, ProbeError, server_log)
+CASES["podhigh"] = lambda case, golden: pod_cases.run_podhigh(case, golden, odh, Probe, ProbeError, server_log)
 CASES["dragclick"] = lambda case, golden: drag_cases.run_dragclick(case, golden, odh, Probe, ProbeError, server_log)
 CASES["sendbuf"] = lambda case, golden: net_cases.run_sendbuf(case, golden, odh, Probe, ProbeError, server_log)
 CASES["pvschurn"] = lambda case, golden: pvs_cases.run_pvschurn(case, golden, odh, Probe, ProbeError, server_log)

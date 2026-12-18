@@ -96,7 +96,7 @@
 	overlays += decal
 
 /obj/structure/supplypod/proc/add_glow()
-	glow_effect = new()
+	glow_effect = new(src) // tg: in the pod, and in its vis_contents
 	vis_contents += glow_effect
 
 /obj/structure/supplypod/proc/end_glow()
@@ -104,7 +104,8 @@
 	glow_effect = null
 
 /proc/launch_pod(turf/T)
-	var/obj/structure/supplypod/pod = new()
+	// The launcher clones its pod into a holding area on the CentCom level (another z), not nullspace
+	var/obj/structure/supplypod/pod = new(pod_holding ? locate(3, 3, 2) : null)
 	var/obj/effect/pod_landingzone/lz = new(T)
 	animate(lz, transform = matrix().Turn(90), time = 30)
 	sleep(30) // POD_TRANSIT
@@ -112,14 +113,19 @@
 	pod.update_appearance()
 	pod.loc = T
 	var/angle = rand(70, 110)
-	pod.pixel_x = cos(angle) * 32 * 4
-	pod.pixel_z = sin(angle) * 32 * 4
+	pod.pixel_x = cos(angle) * 32 * pod_height
+	pod.pixel_z = sin(angle) * 32 * pod_height
 	var/rotation = arctan(pod.pixel_z, pod.pixel_x)
 	pod.transform = matrix().Turn(rotation)
 	pod.layer = 5
 	pod.plane = POD_PLANE
-	animate(pod, pixel_z = -1 * abs(sin(rotation)) * 4, pixel_x = -16 + (sin(rotation) * 20), time = 4, easing = LINEAR_EASING)
-	sleep(4) // POD_FALLING
+	animate(pod, pixel_z = -1 * abs(sin(rotation)) * 4, pixel_x = -16 + (sin(rotation) * 20), time = pod_fall, easing = LINEAR_EASING)
+	sleep(pod_fall) // POD_FALLING
+	if(pod_missile) // effectMissile: deleted the moment it lands
+		del(lz)
+		del(pod)
+		world.log << "POD opened [T.x] [T.y]"
+		return
 	// end_launch(): rubble (new obj and the pod's overlays), plane and layer back, glow out; open 3 s later
 	pod.rubble = new /obj/effect/supplypod_rubble(T)
 	pod.update_appearance()
@@ -132,6 +138,20 @@
 	pod.opened = TRUE
 	pod.update_appearance()
 	world.log << "POD opened [T.x] [T.y]"
+
+// DEV-50: the admin pod launcher's pods (missile mode, its fall delay): start HEIGHT tiles up on the circle (the
+// /tg/ pod_landingzone uses 32 px times its smoke count), fall in FALL ds, deleted on landing when MISSILE
+var/pod_height = 4
+var/pod_fall = 4
+var/pod_missile = 0
+var/pod_holding = 0
+
+/mob/verb/podmode(height as num, fall as num, missile as num, holding as num)
+	set hidden = 1
+	pod_height = height
+	pod_fall = fall
+	pod_missile = missile
+	pod_holding = holding
 
 /mob/verb/pods(n as num)
 	set hidden = 1
