@@ -9955,6 +9955,9 @@ CASES["bigicons"] = lambda case, golden: boomcost_cases.run_bigicons(case, golde
                                                                      server_log)
 CASES["lookchurn"] = lambda case, golden: boomcost_cases.run_lookchurn(case, golden, odh, Probe, ProbeError,
                                                                        server_log)
+import isbanned_cases  # noqa: E402
+CASES["isbanned"] = lambda case, golden: isbanned_cases.run_isbanned(case, golden, odh, Probe, ProbeError, server_log,
+                                                                     scene_state)
 import reboot_cases  # noqa: E402
 CASES["reboot"] = lambda case, golden: reboot_cases.run_reboot(case, golden, odh, Probe, ProbeError, server_log,
                                                                scene_state)
