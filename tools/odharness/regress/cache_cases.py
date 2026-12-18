@@ -9,6 +9,62 @@ from PIL import Image
 OUT = Path(__file__).resolve().parent.parent / "out"
 
 
+def run_shaderboxes(case, golden, odh, Probe, ProbeError):
+    """scenes/lightship, engine light with the SS14 look (a shader instance per lamp quad, its values set each drawn
+    frame): a value set again the same keeps its box in the engine (ShaderInstance.KeepEqualBoxes): shader boxes made a
+    drawn frame under 10 and the main thread under 40 KB a drawn frame (before: a box for each value each frame;
+    SHADERBOXES_OLD=1, probe "shaderboxes off", fails). The picture is the same, bit for bit, with the switch off."""
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "lightship", 420, 440, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    old = os.environ.get("SHADERBOXES_OLD") == "1"
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.perf_display", 0)
+        p.set_cvar("opendream.engine_light_grids", "true")
+        p.set_cvar("opendream.engine_lighting", "true")
+        p.set_cvar("opendream.light_look", "1")
+        p.command("lamps 1 1 1")
+        p.send("shaderboxes", "off" if old else "on")
+        p.framewatch(30)
+        a = p.send("shaderboxes", "get")
+        p.framewatch(60)
+        b = p.send("shaderboxes", "get")
+        drawn = b["frames_rendered"] - a["frames_rendered"]
+        made = (b["made"] - a["made"]) / max(1, drawn)
+        kept = (b["kept"] - a["kept"]) / max(1, drawn)
+        kb = (b["main_alloc_bytes"] - a["main_alloc_bytes"]) / max(1, drawn) / 1024
+        lights = p.send("status").get("lights14")
+        print(f"  {case}: a drawn frame: {made:.1f} shader boxes made, {kept:.1f} kept, main thread {kb:.1f} KB "
+              f"({drawn} drawn, {lights} lamps per pixel)")
+        if drawn < 30:
+            fails.append(f"{case}: only {drawn} frames drawn")
+        if made >= 10 or kb >= 40:
+            fails.append(f"{case}: {made:.1f} shader boxes made and {kb:.1f} KB a drawn frame (want under 10 and 40)")
+        on = _frame(p)
+        p.send("shaderboxes", "off" if not old else "on")
+        p.framewatch(5)
+        off = _frame(p)
+        if on is None or off is None:
+            fails.append(f"{case}: no frame")
+        else:
+            diff = int(np.abs(on - off).max())
+            print(f"  {case}: picture boxes kept / made: largest difference {diff}")
+            if diff != 0:
+                Image.fromarray(np.uint8(on)).save(OUT / f"{case}_on.png")
+                fails.append(f"{case}: the picture with kept boxes differs from the one without (largest {diff})")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            p.send("shaderboxes", "on")
+            p.set_cvar("opendream.light_look", "0")
+            p.set_cvar("opendream.engine_lighting", "false")
+        except Exception:
+            pass
+    return fails
+
+
 def _frame(p):
     d = p.dir / "framedump"
     for f in d.glob("*.png"):

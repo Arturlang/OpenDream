@@ -9933,6 +9933,7 @@ CASES["parallelcollect"] = lambda case, golden: cache_cases.run_parallelcollect(
 CASES["loopframes"] = lambda case, golden: cache_cases.run_loopframes(case, golden, odh, Probe, ProbeError)
 CASES["keptlooks"] = lambda case, golden: cache_cases.run_keptlooks(case, golden, odh, Probe, ProbeError)
 CASES["keptglide"] = lambda case, golden: cache_cases.run_keptglide(case, golden, odh, Probe, ProbeError)
+CASES["shaderboxes"] = lambda case, golden: cache_cases.run_shaderboxes(case, golden, odh, Probe, ProbeError)
 import marks_cases  # noqa: E402
 CASES["farmarks"] = lambda case, golden: marks_cases.run_farmarks(case, golden, odh, Probe, ProbeError, server_log)
 import lightpace_cases  # noqa: E402
