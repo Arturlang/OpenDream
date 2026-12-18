@@ -518,7 +518,13 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             }
 
             var pos = (sprite.Position - worldAABB.BottomLeft) * overlay.IconSize;
-            if (sprite.MainIcon != null)
+            // Match DrawIcon: the copy of an atom's drawn render target (TGMC carbons: render_target = ref(src) for
+            // their emissive blocker) is its keep-together texture, placed by that target's origin. With the icon's
+            // offset instead, every xeno's click area was a group margin (128 px) off and clicks took the floor.
+            var drawnTarget = overlay.TryDrawnTargetOrigin(sprite, out var targetOrigin);
+            if (drawnTarget)
+                pos += targetOrigin;
+            else if (sprite.MainIcon != null)
                 pos += sprite.MainIcon.TextureRenderOffset / sprite.TexelScale;
 
             // Match DrawIcon: a keep-together group is drawn into an oversized buffer
@@ -546,8 +552,10 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             Color targetColor = new Color(colorR, colorG, colorB); //TODO - this could result in mis-clicks due to hash-collision since we ditch a whole byte.
             overlay.MouseMapLookup[targetColor] = sprite;
             var frameSize = sprite.MainIcon?.DMI?.IconSize ?? new Vector2i(overlay.IconSize, overlay.IconSize);
-            var frame = Box2.FromDimensions(sprite.KeepTogetherPixelOffset - (sprite.MainIcon?.TextureRenderOffset ?? Vector2.Zero) / sprite.TexelScale,
-                frameSize);
+            var frameStart = drawnTarget
+                ? -targetOrigin
+                : sprite.KeepTogetherPixelOffset - (sprite.MainIcon?.TextureRenderOffset ?? Vector2.Zero) / sprite.TexelScale;
+            var frame = Box2.FromDimensions(frameStart, frameSize);
             Matrix3x2? gridPixels = sprite.GridToView is { } toView
                 ? DreamViewOverlay.GridPixelMatrix(toView, -worldAABB.BottomLeft, overlay.IconSize)
                 : null;
