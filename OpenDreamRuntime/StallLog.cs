@@ -181,7 +181,7 @@ public sealed class StallLog {
                       $"max {At(_work, 1):0.0}, loop max {At(_loops, 1):0} ms, slow {_slow}; GC +{_gc0}/+{_gc1}/+{_gc2} pause {_pause:0} ms; " +
                       $"heap {GC.GetTotalMemory(false) / 1048576} MB, committed {info.TotalCommittedBytes / 1048576} MB, memory load {load:0} %; " +
                       $"entities {_entities.EntityCount}, appearances {_appearances()}, players {_players.PlayerCount}, " +
-                      $"sent {(sent - _sentAtStart) / 1024.0 / elapsed:0} KB/s; this log {_ownTicks * 1e6 / Stopwatch.Frequency / Math.Max(_ownCount, 1):0.00} us a tick");
+                      $"sent {(sent - _sentAtStart) / 1024.0 / elapsed:0} KB/s, entities re-sent {Robust.Server.GameStates.PvsResends.Served}; this log {_ownTicks * 1e6 / Stopwatch.Frequency / Math.Max(_ownCount, 1):0.00} us a tick");
         _sentAtStart = sent;
         ResetInterval();
     }

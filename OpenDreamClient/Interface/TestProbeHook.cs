@@ -1947,7 +1947,10 @@ internal static partial class TestProbeHook {
                     case "statethrow": {
                         // statethrow [NET N]: the next N sprite states of entity NET throw in the handler (-1: until
                         // "statethrow 0 0"); gives the counts and the entities the client has
-                        if (parts.Length > 3) {
+                        // (statethrow full: ask the server for a full state, as the engine does on a missing entity)
+                        if (parts.Length > 2 && parts[2] == "full")
+                            IoCManager.Resolve<Robust.Client.GameStates.IClientGameStateManager>().RequestFullState();
+                        else if (parts.Length > 3) {
                             Rendering.DMISpriteSystem.TestThrowEntity = int.Parse(parts[2], CultureInfo.InvariantCulture);
                             Rendering.DMISpriteSystem.TestThrowsLeft = int.Parse(parts[3], CultureInfo.InvariantCulture);
                         }
@@ -1956,7 +1959,13 @@ internal static partial class TestProbeHook {
                             ["thrown"] = Rendering.DMISpriteSystem.TestThrown,
                             ["left"] = Rendering.DMISpriteSystem.TestThrowsLeft,
                             ["sprites_removed"] = Rendering.DMISpriteSystem.SpritesRemoved,
-                            ["entities"] = IoCManager.Resolve<IEntityManager>().EntityCount
+                            ["entities"] = IoCManager.Resolve<IEntityManager>().EntityCount,
+                            ["state_exceptions"] = Robust.Client.GameStates.ClientGameStateManager.StateExceptions,
+                            ["resends_asked"] = Robust.Client.GameStates.ClientGameStateManager.ResendsAsked,
+                            ["resends_held"] = Robust.Client.GameStates.ClientGameStateManager.ResendsHeld,
+                            ["full_requests"] = Robust.Client.GameStates.ClientGameStateManager.FullRequests,
+                            ["full_cut"] = Robust.Client.GameStates.ClientGameStateManager.FullStatesCut,
+                            ["full_deleted"] = Robust.Client.GameStates.ClientGameStateManager.FullStateDeleted
                         });
                         break;
                     }
