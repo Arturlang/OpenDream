@@ -916,6 +916,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                     controlMap.Viewport.Eye = currentEye;
             }
 
+            window.SyncHost();
             window.UpdatePageGeometry();
         }
 
