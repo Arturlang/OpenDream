@@ -623,7 +623,8 @@ public sealed partial class DreamMapManager {
 
         var t = GridProbe.Start();
         if (grid.ShipZ == 0)
-            grid.ShipZ = TakeShipLevel();
+            grid.ShipZ = TakeShipLevel(grid);
+        NoteShipModel(grid);
 
         var host = _levels[grid.HostZ - 1];
         var ship = _levels[grid.ShipZ - 1];

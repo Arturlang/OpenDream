@@ -1,6 +1,7 @@
 using Robust.Shared.Utility;
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
+using OpenDreamRuntime.Procs.Native;
 using Level = OpenDreamRuntime.Map.IDreamMapManager.Level;
 using GridMode = OpenDreamRuntime.Objects.Types.DreamObjectGrid.GridMode;
 
@@ -93,14 +94,25 @@ public sealed partial class DreamMapManager {
     private bool IsSpace(DreamObjectTurf turf) => turf.ObjectDefinition.TreeEntry == _objectTree.GetTreeEntry(_defaultTurf.Type);
 
     /// <summary>
-    /// A ship tile (SS14: a tile of the grid). od_ship_block 1 is, 0 is not (a game's space, lava, open space); null:
-    /// all but world.turf's type.
+    /// A ship tile (SS14: a tile of the grid). On a level of an SS14-model ship (ss14): od_ship_block 1 is, 0 is not (a
+    /// game's space, lava, open space), null: all but world.turf's type. Elsewhere, as before: all but world.turf's type.
     /// </summary>
-    public bool IsHullTurf(DreamObjectTurf turf) => turf.ShipBlock switch {
-        1 => true,
-        0 => false,
-        _ => !IsSpace(turf)
-    };
+    public bool IsHullTurf(DreamObjectTurf turf) {
+        if (turf.ShipBlock is 0 or 1 && _levels.TryGetValue(turf.Z - 1, out var level) && level.ShipModel)
+            return turf.ShipBlock == 1;
+        return !IsSpace(turf);
+    }
+
+    /// <summary>The ship's own level follows its model (ss14, read when it takes the level): the hull rule on it</summary>
+    private void NoteShipModel(DreamObjectGrid grid) {
+        if (grid.ShipZ == 0 || grid.ShipZ == grid.HostZ || !_levels.TryGetValue(grid.ShipZ - 1, out var level))
+            return;
+        if (level.ShipModel == grid.Ss14)
+            return;
+        level.ShipModel = grid.Ss14;
+        TurfStamp++;
+        ViewCache.OpacityChanged();
+    }
 
     /// <summary>Changes of any turf's type or od_ship_block and of cell places: kept ship bodies are built again</summary>
     public static int TurfStamp;

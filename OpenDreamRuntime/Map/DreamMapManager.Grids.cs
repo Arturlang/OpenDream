@@ -182,6 +182,7 @@ public sealed partial class DreamMapManager {
         grid.AtEdge = false;
         grid.IncRef(); // Held while it flies; del lands it
         _grids.Add(grid);
+        NoteShipModel(grid);
         PlaceGrid(grid);
     }
 
@@ -200,22 +201,32 @@ public sealed partial class DreamMapManager {
         }
 
         grid.ShipZ = z;
+        NoteShipModel(grid);
         SetLevelTileBounds(z, new Box2i(1, 1, 0, 0));
         return true;
     }
 
-    private int TakeShipLevel() {
-        if (_freeShipLevels.TryPop(out var z) && _levels.TryGetValue(z - 1, out var level) && level.HostZ == 0)
+    private int TakeShipLevel(DreamObjectGrid grid) {
+        // A level sized to the ship only for the SS14 model (ss14); else a map-size level, as before
+        var sized = grid.Ss14 && !LegacyShipLevels;
+        if (_freeShipLevels.TryPeek(out var z) && _levels.TryGetValue(z - 1, out var level) && level.HostZ == 0 &&
+            level.Sparse == sized) {
+            _freeShipLevels.Pop();
             return z;
-
-        if (LegacyShipLevels) {
-            // A new level has a tile for each turf. A ship's level shows only the ship's.
-            SetZLevels(Levels + 1);
-            SetLevelTileBounds(Levels, new Box2i(1, 1, 0, 0));
-            return Levels;
         }
 
-        return NewShipLevel();
+        if (sized)
+            return NewShipLevel();
+
+        // A ship's level shows only the ship's tiles: made with empty tile bounds, it sends none of its turfs
+        if (LegacyShipLevelTiles) {
+            SetZLevels(Levels + 1);
+            SetLevelTileBounds(Levels, new Box2i(1, 1, 0, 0));
+        } else {
+            SetZLevels(Levels + 1, new Box2i(1, 1, 0, 0));
+        }
+
+        return Levels;
     }
 
     /// <summary>Env OPENDREAM_SHIP_LEVEL_TILES=1: a new level sets a tile for each turf and clears them (as before)</summary>

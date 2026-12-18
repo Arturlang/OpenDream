@@ -34,6 +34,7 @@
 	var/turf/shipwall/port = new(locate(10, 12, 1))
 	var/obj/crate/C = new(locate(12, 12, 1))
 	var/datum/od_grid/G = new(locate(10, 10, 1), locate(14, 14, 1))
+	G.ss14 = 1 // The SS14 model: a level sized to the ship
 	regress_log("undock", G.undock())
 	var/z = G.ship_z
 	regress_log("maxz maxx maxy", "[world.maxz] [world.maxx] [world.maxy]")
@@ -65,6 +66,7 @@
 	for(var/turf/T in block(locate(3, 30, 1), locate(5, 32, 1)))
 		new /turf/shipfloor(T)
 	var/datum/od_grid/G2 = new(locate(3, 30, 1), locate(5, 32, 1))
+	G2.ss14 = 1
 	regress_log("use_level", G2.use_level(new_z))
 	regress_log("undock 2", G2.undock())
 	regress_log("turfs on level 2", turfs_on(new_z))

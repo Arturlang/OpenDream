@@ -91,6 +91,10 @@
 	// instant. Each place in the world is still one turf: steps, view, lines and the rest cross the seam as in flight.
 	// release() or del lands it into the host level as before. 1: the old merge into the host level.
 	var/dock_merge = 1
+	// 1: the SS14 model's hull rules. Hull tiles join and leave in flight (on_tiles_changed()), a level the engine makes
+	// for the ship is sized to it (and a margin), and od_ship_block 0 turfs on its level are not hull. Set it before
+	// undock() or use_level(). 0 (default): as before. A game of the SS14 model sets this and dock_merge = 0.
+	var/ss14 = 0
 
 	// Collision (stage 6)
 	var/mass // Read-only: 800 for each tile (turf not of world.turf's type), SS14 units

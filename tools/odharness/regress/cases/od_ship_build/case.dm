@@ -17,6 +17,7 @@
 /mob/walker
 
 /datum/od_grid/build
+	ss14 = 1 // The SS14 model: tiles join and leave in flight
 	var/joined = 0
 	var/left = 0
 

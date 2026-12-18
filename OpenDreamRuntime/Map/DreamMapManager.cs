@@ -573,6 +573,8 @@ public interface IDreamMapManager {
         public int HostZ;
         /// <summary>When set, only turfs in these bounds (inclusive) have grid tiles</summary>
         public Box2i? TileBounds;
+        /// <summary>The level of a ship of the SS14 model (od_grid ss14): od_ship_block 0 turfs on it are not hull</summary>
+        public bool ShipModel;
         /// <summary>The places that may hold a cell (inclusive). A normal level: all of the map. A ship level (Sparse):
         /// only the ship's box and a margin; places outside have no turf, and so may places inside.</summary>
         public Box2i Window;

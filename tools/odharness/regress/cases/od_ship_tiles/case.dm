@@ -41,6 +41,7 @@
 	var/turf/shipfloor/corner = locate(8, 4, 1)
 
 	var/datum/od_grid/G = new(locate(4, 4, 1), locate(8, 8, 1), members)
+	G.ss14 = 1 // The SS14 model's hull rules (od_ship_block 0 is not hull)
 	regress_log("turfs docked", length(G.turfs))
 	regress_log("ship turf of gap docked", t2(G.get_ship_turf(W)))
 	regress_log("undock", G.undock())

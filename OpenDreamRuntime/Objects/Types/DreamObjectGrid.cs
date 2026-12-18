@@ -16,6 +16,10 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
     /// <summary>dock_merge: a dock moves the ship's cells into the host level (1, the old way) or holds the grid (0)</summary>
     public bool DockMerge = true;
 
+    /// <summary>ss14: the SS14 model's hull rules (tiles join and leave in flight, a sized level, od_ship_block 0 not
+    /// hull). Off: as before.</summary>
+    public bool Ss14;
+
     public bool IsDocked => Mode is GridMode.Docked or GridMode.Held;
 
     public GridMode Mode;
@@ -120,6 +124,7 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
         AttachMaxSpeed = DefinitionFloat("attach_max_speed", AttachMaxSpeed);
         HoldOnGrid = DefinitionFloat("hold_on_grid", 0) != 0;
         DockMerge = DefinitionFloat("dock_merge", 1) != 0;
+        Ss14 = DefinitionFloat("ss14", 0) != 0;
 
         var first = args.GetArgument(0);
         var second = args.GetArgument(1);
@@ -180,6 +185,7 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
             case "docking": value = Mode == GridMode.Approach ? DreamValue.True : DreamValue.False; return true;
             case "docked_to": value = IsDocked && DockedTo != null ? new(DockedTo) : DreamValue.Null; return true;
             case "dock_merge": value = DockMerge ? DreamValue.True : DreamValue.False; return true;
+            case "ss14": value = Ss14 ? DreamValue.True : DreamValue.False; return true;
             case "dock_reason": value = new(DockReason); return true;
             case "dock_blockers":
                 DockBlockers ??= ObjectTree.CreateList();
@@ -270,6 +276,7 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
             case "attach_max_speed": AttachMaxSpeed = Math.Max(0, Float(value)); break;
             case "hold_on_grid": HoldOnGrid = value.IsTruthy(); break;
             case "dock_merge": DockMerge = value.IsTruthy(); break;
+            case "ss14": Ss14 = value.IsTruthy(); break;
             case "attached":
                 throw new DMException("/datum/od_grid: attached is read-only (use attach() and detach())");
             case "fly_over":
