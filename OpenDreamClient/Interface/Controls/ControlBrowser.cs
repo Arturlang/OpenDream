@@ -121,6 +121,66 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         </script>
         """;
 
+    // UI-42: a page that sizes its own control by a byond://winset navigation and measures itself next (/tg/'s and
+    // TGMC's tooltip.html: size=999x999, measure the box, size to the box). BYOND resized the control before the
+    // script went on; here the resize comes frames later, so the page measured at the old size: each tooltip came out
+    // 2 px wider than the last (its "+ 2" hack), wrapped and tall. Until the real resize, the page is laid out at the
+    // size it set (the root element as its box).
+    private const string BrowserSelfSizeShimTemplate = """
+        <script>
+        (function() {
+            if (window.__odSelfSize)
+                return;
+            var ids = __OPENDREAM_SELF_IDS__;
+            var want = null, saved = null;
+            function clear() {
+                if (want === null)
+                    return;
+                document.documentElement.style.cssText = saved;
+                want = null;
+            }
+            window.addEventListener("resize", function() {
+                if (want === null)
+                    return;
+                if (Math.abs(window.innerWidth - want[0]) <= 1 && Math.abs(window.innerHeight - want[1]) <= 1)
+                    clear();
+            });
+            window.__odSelfSize = function(url) {
+                var m = /^byond:\/\/winset\?(.*)$/i.exec(url);
+                if (!m)
+                    return;
+                var id = null, size = null;
+                var parts = m[1].split(/[;&]/);
+                for (var i = 0; i < parts.length; i++) {
+                    var kv = parts[i].split("=");
+                    var key = decodeURIComponent(kv[0] || "");
+                    var value = decodeURIComponent(kv.slice(1).join("="));
+                    if (key === "id")
+                        id = value;
+                    else if (key === "size")
+                        size = value;
+                }
+                if (id === null || size === null || ids.indexOf(id) < 0)
+                    return;
+                var wh = /^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/.exec(size);
+                if (!wh)
+                    return;
+                var dpr = window.devicePixelRatio || 1;
+                var w = parseFloat(wh[1]) / dpr, h = parseFloat(wh[2]) / dpr;
+                if (Math.abs(window.innerWidth - w) < 1 && Math.abs(window.innerHeight - h) < 1) {
+                    clear();
+                    return;
+                }
+                var root = document.documentElement;
+                if (want === null)
+                    saved = root.style.cssText;
+                want = [w, h];
+                root.style.cssText = saved + ";position:relative;width:" + w + "px;height:" + h + "px";
+            };
+        })();
+        </script>
+        """;
+
     // BYOND 516's window.BYOND API. Requests go as image loads: unlike navigations, they do not cancel each other.
     private const string BrowserByondApiShim = """
         <script>
@@ -141,6 +201,8 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                     if (!e.cancelable || !url || !/^byond:/i.test(url))
                         return;
                     e.preventDefault();
+                    if (window.__odSelfSize)
+                        window.__odSelfSize(url);
                     // A new address each time: an image of an address loaded before comes from the cache, no request
                     (new Image()).src = "byond://odnav?n=" + (++navCount) + "_" + Date.now() + "&url=" + encodeURIComponent(url);
                 });
@@ -855,6 +917,16 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         _sawmill.Error($"[{ControlDescriptor.Id.Value}] {text}");
     }
 
+    /// <summary>The ids a page names this control by in a winset: "tooltip", "mainwindow.tooltip"</summary>
+    private string SelfIdsJson() {
+        static string Quote(string s) => "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+        var id = ControlDescriptor.Id.Value;
+        var json = Quote(id);
+        if (Window?.Id.Value is { Length: > 0 } window)
+            json += "," + Quote(window + "." + id);
+        return "[" + json + "]";
+    }
+
     private Stream AddBrowserShims(Stream stream) {
         using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: false);
         var html = reader.ReadToEnd();
@@ -875,6 +947,8 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             shims += BrowserLoadShim;
         if (!html.Contains("window.__opendreamByondApi", StringComparison.Ordinal))
             shims += BrowserByondApiShim;
+        if (!html.Contains("window.__odSelfSize", StringComparison.Ordinal))
+            shims += BrowserSelfSizeShimTemplate.Replace("__OPENDREAM_SELF_IDS__", SelfIdsJson(), StringComparison.Ordinal);
         if (!skipStorageShim && !html.Contains("window.__opendreamStorageShim", StringComparison.Ordinal))
             shims += BrowserStorageShim;
         if (!_cfg.GetCVar(OpenDreamCVars.DisableBrowserGeometryShim) &&
@@ -954,9 +1028,50 @@ internal sealed partial class ControlBrowser : InterfaceControl {
 
         // BYOND: none is white, transparent shows what is under the control (the page's own clear parts too)
         var inner = ((ControlDescriptorBrowser)ControlDescriptor).InnerBackgroundColor;
-        _panel.PanelOverride = inner.IsTransparent ? new StyleBoxEmpty()
+        _panelStyle = inner.IsTransparent ? new StyleBoxEmpty()
             : new StyleBoxFlat(inner.Value == Color.Transparent ? Color.White : inner.Value);
         _webView.PageBackground = PageBackgroundFor(); // Used when the browser starts next
+
+        var visible = ControlDescriptor.IsVisible.Value;
+        if (visible && !_descriptorVisible && _webView.PaintCount > 0)
+            StartShowHold();
+        _descriptorVisible = visible;
+        _panel.PanelOverride = _showHold ? new StyleBoxEmpty() : _panelStyle;
+    }
+
+    private StyleBox? _panelStyle;
+    private bool _descriptorVisible;
+    private bool _showHold;
+    private int _showHoldMark;
+    private readonly System.Diagnostics.Stopwatch _showHoldClock = new();
+    private const long ShowHoldMaxMs = 300, ShowHoldSameMs = 100;
+
+    /// <summary>
+    /// UI-42: a hidden browser shown again (/tg/'s and TGMC's tooltip, at a new size for its new text) drew its last
+    /// frame first, of the old text and size, scaled to the new size, on the white panel: a flash each mouse-over.
+    /// It now shows nothing until the page paints at the control's size (at most ShowHoldMaxMs).
+    /// </summary>
+    private void StartShowHold() {
+        _showHold = true;
+        _showHoldMark = _webView.PaintCount;
+        _showHoldClock.Restart();
+        _webView.SkipStaleFrames = true;
+    }
+
+    /// <summary>Each frame while shown: ends the hold once a frame at the control's size was painted</summary>
+    private void UpdateShowHold() {
+        if (!_showHold)
+            return;
+
+        // A page that did not change paints no new frame: its last frame at this size is then the right one
+        var ms = _showHoldClock.ElapsedMilliseconds;
+        var painted = PaintedAtViewSize && (_webView.PaintCount > _showHoldMark || ms >= ShowHoldSameMs);
+        if (!painted && ms < ShowHoldMaxMs)
+            return;
+
+        _showHold = false;
+        _webView.SkipStaleFrames = false;
+        _panel.PanelOverride = _panelStyle;
     }
 
     /// <summary>The browser's opaque page background (BYOND: none is white), or null (clear) for transparent</summary>
