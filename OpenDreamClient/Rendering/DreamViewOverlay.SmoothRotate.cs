@@ -39,6 +39,15 @@ internal sealed partial class DreamViewOverlay {
 
         SmoothRotate = on;
         RequestRedraw();
+        _renderTargetPool.KeepLonger = on;
+        if (on)
+            return;
+
+        // Off: the map stays at scale 1, the images kept for the other scale go
+        _spareBaseRenderTarget?.Dispose();
+        _spareBaseRenderTarget = null;
+        foreach (var plane in Planes.Values)
+            plane.FreeSpareRenderTarget();
     }
 
     /// <summary>
