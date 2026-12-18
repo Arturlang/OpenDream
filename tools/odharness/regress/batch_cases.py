@@ -847,6 +847,7 @@ def run_turfcache(case, golden, odh, Probe, ProbeError, server_log):
         p.set_cvar("opendream.perf_display", 0)
         p.set_cvar("opendream.sprite_cache", "true")
         p.set_cvar("opendream.turf_cache", "true")
+        p.send("chunkbake", "off")  # The turf cache is what is tested (DEV-51 images have case turfbake)
         p.send("spritecache", "verify", "on")
         st0 = p.send("status")
         for rnd, n in enumerate((0, 1, 2, 3, 0, 1, 2, 3)):
@@ -909,6 +910,7 @@ def run_turfcache(case, golden, odh, Probe, ProbeError, server_log):
                          f"again (last: {v['last']})")
         if hits < 1000:
             fails.append(f"{case}: {hits} turfs from the turf cache, want 1000 or more")
+        p.send("chunkbake", "default")
     except ProbeError as e:
         return fails + [f"{case}: probe: {e}"]
     finally:

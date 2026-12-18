@@ -853,10 +853,12 @@ PLACE_ROWS_MAX, PLACE_PAIRS_MAX = 2000, 1000
 def cover_check(p, label, want_culled):
     """TG-43 cover cull: sprites left out a drawn frame, and frames drawn both ways (verify) with 0 pixels apart"""
     p.set_cvar("opendream.cover_cull", "true")
+    p.send("chunkbake", "off")  # The turf sprites are the cull's candidates (DEV-51 draws them from images)
     p.send("cover", "verify", "on")
     p.framewatch(8)
     v = p.send("cover", "verify", "get")
     p.send("cover", "verify", "off")
+    p.send("chunkbake", "default")
     print(f"  {label}: cover cull {v['last_culled']} of {v['last_candidates']} sprites left out; frames compared "
           f"{v['compared']}, differ {v['differ']} ({v['differ_pixels']} px)")
     fails = []
@@ -10003,6 +10005,9 @@ import fov_cases  # noqa: E402
 CASES["fovglide"] = lambda case, golden: fov_cases.run_fovglide(case, golden, odh, Probe, ProbeError)
 CASES["fovworldup"] = lambda case, golden: fov_cases.run_fovworldup(case, golden, odh, Probe, ProbeError)
 CASES["fovlevels"] = lambda case, golden: fov_cases.run_fovlevels(case, golden, odh, Probe, ProbeError)
+import bake_cases  # noqa: E402
+CASES["turfbake"] = lambda case, golden: bake_cases.run_turfbake(case, golden, odh, Probe, ProbeError)
+CASES["turfbakecount"] = lambda case, golden: bake_cases.run_turfbakecount(case, golden, odh, Probe, ProbeError)
 import click_cases  # noqa: E402
 CASES["xenoclick"] = lambda case, golden: click_cases.run_xenoclick(case, golden, odh, Probe, ProbeError)
 CASES["lyingclick"] = lambda case, golden: click_cases.run_lyingclick(case, golden, odh, Probe, ProbeError)
