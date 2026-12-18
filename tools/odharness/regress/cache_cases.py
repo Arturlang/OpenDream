@@ -9,6 +9,102 @@ from PIL import Image
 OUT = Path(__file__).resolve().parent.parent / "out"
 
 
+def run_lookmarks(case, golden, odh, Probe, ProbeError):
+    """scenes/lookmarks: an opaque obj 38 tiles from the eye (in its PVS, past the engine light's tiles) changes its
+    look every 3 ticks. Its tile goes to the opacity marks: light tile scans a second under 0.5 (before: one for each
+    look change, ~6 a second, each scanning all light tiles of every level; LOOKMARKS_OLD=1, probe "opmarks look off",
+    fails). The look changes do arrive (marks by look). The picture is the same, bit for bit, with it off."""
+    p = Probe("odprobe", timeout=20)
+    # A wide PVS: the blinker is past the light's tiles but in view range of the server
+    odh("scene", case, 560, 480, "--od-only", "--wait", 0, "--cvar", p.cvar, "--server-cvar", "net.pvs_range=60")
+    fails = []
+    old = os.environ.get("LOOKMARKS_OLD") == "1"
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.perf_display", 0)
+        p.set_cvar("opendream.engine_lighting", "true")
+        p.send("opmarks", "look", "off" if old else "on")
+        time.sleep(1)
+        a = p.send("lightparts")
+        t0 = time.time()
+        time.sleep(4)
+        b = p.send("lightparts")
+        secs = time.time() - t0
+        scans = (b["scans"] - a["scans"]) / secs
+        marks = (b["marks_by_look"] - a["marks_by_look"]) / secs
+        epochs = (b["epoch_by"][0] - a["epoch_by"][0]) / secs
+        print(f"  {case}: a second: {scans:.1f} light tile scans, {epochs:.1f} epochs by look, {marks:.1f} marks by look")
+        if scans >= 0.5:
+            fails.append(f"{case}: {scans:.1f} light tile scans a second (want under 0.5)")
+        if marks + epochs < 2:
+            fails.append(f"{case}: the look changes did not arrive ({marks + epochs:.1f} a second)")
+        p.framewatch(5)
+        on = _frame(p)
+        p.send("opmarks", "look", "on" if old else "off")
+        p.framewatch(5)
+        off = _frame(p)
+        if on is None or off is None:
+            fails.append(f"{case}: no frame")
+        else:
+            diff = int(np.abs(on - off).max())
+            print(f"  {case}: picture marks / epoch: largest difference {diff}")
+            if diff != 0:
+                fails.append(f"{case}: the picture with look marks differs from the one with epochs (largest {diff})")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            p.send("opmarks", "look", "on")
+            p.set_cvar("opendream.engine_lighting", "false")
+        except Exception:
+            pass
+    return fails
+
+
+def run_alloccuts(case, golden, odh, Probe, ProbeError):
+    """Garbage cut from a walking /tg/ client (PERF-47 d), exact (picture bit for bit the same with it off):
+    scenes/premultmask (a plane master with an alpha mask: a premultiplied filter shader): the premultiplied copy is
+    kept, copies made a drawn frame under 0.1 (before: one a draw; ALLOCCUTS_OLD=1, probe premultcopies off, fails).
+    The kept light readers of a pair of levels (probe levelreaders) need sources on other levels: measured on /tg/
+    (clientcpu/lightwalk.py), no scene here has them."""
+    fails = []
+    old = os.environ.get("ALLOCCUTS_OLD") == "1"
+    want = "off" if old else "on"
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "premultmask", 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.perf_display", 0)
+        p.send("premultcopies", want)
+        p.framewatch(20)
+        a = p.send("premultcopies", "get")
+        p.framewatch(40)
+        b = p.send("premultcopies", "get")
+        drawn = max(1, b["frames_rendered"] - a["frames_rendered"])
+        made = (b["made"] - a["made"]) / drawn
+        kept = (b["kept"] - a["kept"]) / drawn
+        print(f"  {case}: premultmask: {made:.2f} premultiplied copies made, {kept:.2f} kept a drawn frame ({drawn})")
+        if kept + made < 0.5:
+            fails.append(f"{case}: premultmask drew no premultiplied filter ({kept + made:.2f} a frame)")
+        if made >= 0.1:
+            fails.append(f"{case}: {made:.2f} premultiplied copies made a drawn frame (want under 0.1)")
+        on = _frame(p)
+        p.send("premultcopies", "off" if not old else "on")
+        p.framewatch(5)
+        off = _frame(p)
+        if on is None or off is None or int(np.abs(on - off).max()) != 0:
+            fails.append(f"{case}: premultmask picture with kept copies differs from new copies")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            p.send("premultcopies", "on")
+        except Exception:
+            pass
+
+    return fails
+
+
 def run_shaderboxes(case, golden, odh, Probe, ProbeError):
     """scenes/lightship, engine light with the SS14 look (a shader instance per lamp quad, its values set each drawn
     frame): a value set again the same keeps its box in the engine (ShaderInstance.KeepEqualBoxes): shader boxes made a
