@@ -1,0 +1,7 @@
+ship	34 30
+ghost stays	30,30,1
+eye stays	32,30,1 0
+ghost no near_hull	1
+walker bumped	1
+item bumped	1
+rider on board	1 7,6,2

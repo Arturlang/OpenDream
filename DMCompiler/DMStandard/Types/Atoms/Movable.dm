@@ -13,7 +13,11 @@
 	//Undocumented var. "[x],[y]" or "[x],[y] to [x2],[y2]" based on bound_* vars
 	var/bounds
 
-	var/tmp/particles/particles 
+	var/tmp/particles/particles
+
+	// OpenDream only (/datum/od_grid): a moving hull passes through this (not bumped out from under the hull, not run
+	// over, not near_hull()): ghosts, camera eyes, incorporeal things. Things on the ship's own turfs still go with it.
+	var/od_hull_pass = 0
 
 	proc/Bump(atom/Obstacle)
 
