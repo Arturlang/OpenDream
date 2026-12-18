@@ -1299,6 +1299,102 @@ def run_statusbubble(case, golden):
     return fails
 
 
+def run_browsefocus(case, golden):
+    """UI-39 (TGMC sleeper console vs the say box): a browse() window that is open and gets its page again (the
+    sleeper re-sends it on each update) took the keys from the control the player typed in. BYOND: a browse() that
+    opens a window activates it (keys to the page); one to an open window only changes its page. Steps: a new window
+    takes the keys; then with the input bar focused, then the say box page focused, the window gets 8 pages (2 ticks
+    apart) while the probe types: the focus stays and every key arrives."""
+    p = Probe("odprobe")
+    odh("scene", case, 640, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+
+    def focus():
+        return p.focus().get("focus")
+
+    def wait_focus(want, secs=4):
+        end = time.time() + secs
+        while time.time() < end and focus() != want:
+            time.sleep(0.05)
+        return focus()
+
+    def shown(name, secs=6):
+        end = time.time() + secs
+        while time.time() < end:
+            if any(x["name"] == name and x.get("visible") for x in p.popups()):
+                return True
+            time.sleep(0.05)
+        return False
+
+    def type_during_refresh(text):
+        """refresh 8 (about 1.6 s of page re-sends) while the keys go one at a time; then the focus"""
+        p.command("refresh 8")
+        time.sleep(0.2)
+        foci = set()
+        for ch in text:
+            p.send("keys", ch)
+            foci.add(focus())
+            time.sleep(0.15)
+        time.sleep(1.0)
+        foci.add(focus())
+        return foci
+
+    try:
+        p.wait_ready()
+        # 1. A browse() that opens the window gives it the keys
+        p.command("sleeper")
+        if not shown("sleeper"):
+            return [f"{case}: the sleeper window did not show"]
+        got = wait_focus("sleeper.browser")
+        print(f"  {case}: new window: focus {got}")
+        if got != "sleeper.browser":
+            fails.append(f"{case}: a browse() that opened a window left the keys on {got}, BYOND gives them to it")
+
+        # 2. The input bar keeps the keys while the window gets new pages
+        p.command(".winset input.focus=true")
+        start = wait_focus("mainwindow.input")
+        # Words with no space: the probe splits its arguments on spaces
+        foci = type_during_refresh("helloworld")
+        text = p.send("winget", "input", "text").get("value")
+        print(f"  {case}: input bar: focus {start} then {sorted(map(str, foci))}, text {text!r}")
+        if foci != {"mainwindow.input"} or "helloworld" not in str(text):
+            fails.append(f"{case}: typing in the input bar while the window updated: focus went to "
+                         f"{sorted(map(str, foci))}, text {text!r}, want the input bar to keep it and 'helloworld'")
+
+        # 3. The say box page keeps the keys while the window gets new pages
+        p.command(".winset input.text=")
+        p.command(".winset saybrowser.focus=true")
+        start = wait_focus("mainwindow.saybrowser")
+        p.send("js", "saybrowser", "document.getElementById('t').focus()")  # The text box in the page, as TGUI say does
+        time.sleep(0.3)
+        foci = type_during_refresh("sayagain")
+        p.send("jsreplies")
+        p.send("js", "saybrowser", "(new Image()).src = 'byond://odlog?text=' + "
+                                   "encodeURIComponent('probe:say ' + document.getElementById('t').value)")
+        said = ""
+        end = time.time() + 3
+        while time.time() < end and not said:
+            said = next((str(r) for r in p.send("jsreplies")["replies"] if "say " in str(r)), "")
+            time.sleep(0.1)
+        print(f"  {case}: say box: focus {start} then {sorted(map(str, foci))}, page text {said!r}")
+        if foci != {"mainwindow.saybrowser"} or "sayagain" not in said:
+            fails.append(f"{case}: typing in the say box while the window updated: focus went to "
+                         f"{sorted(map(str, foci))}, page text {said!r}, want the say box to keep it and 'sayagain'")
+
+        # 4. A window closed by browse(null) and opened again by browse() takes the keys again
+        p.command("sleeperclose")
+        time.sleep(0.5)
+        p.command("sleeper")
+        shown("sleeper")
+        got = wait_focus("sleeper.browser")
+        print(f"  {case}: reopened window: focus {got}")
+        if got != "sleeper.browser":
+            fails.append(f"{case}: a browse() that opened the closed window again left the keys on {got}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def run_sayfocus(case, golden):
     """A hidden skin window shown with winset takes keyboard focus, as BYOND (scenes/sayfocus, TGMC's say box). OD
     showed the window but left focus on the map: T opened the say box, but keys still moved the mob and Esc did
@@ -9184,7 +9280,7 @@ CASES = {"ghostedge": run_ghostedge, "tgwalk": run_tgwalk, "fpscap": run_fpscap,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "spancrowd": run_spancrowd, "zholes": run_zholes, "zcover": run_zcover, "planehold": run_planehold, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
-         "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus,
+         "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus, "browsefocus": run_browsefocus,
          "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
          "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "podmenu": run_podmenu, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax, "tgnightvis": run_tgnightvis, "visinherit": run_visinherit, "visshared": run_visshared, "thermals": run_thermals, "overrideimg": run_overrideimg, "eyesight": run_eyesight, "invisimage": run_invisimage,
          "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "bubberchat": run_bubberchat, "maptexticon": run_maptexticon, "fontcache": run_fontcache, "heightfx": run_heightfx, "ktshadow": run_ktshadow, "mugshot": run_mugshot,
