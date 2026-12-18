@@ -233,7 +233,7 @@ public sealed partial class DreamMapManager {
                 if (!IsHull(grid, Round(HostToShip(grid, new Vector2(x, y))), out _)) {
                     if (NextToHull(grid, new Vector2(x, y))) {
                         foreach (var movable in cell.Movables) {
-                            if (movable is DreamObjectMob && !IsRider(grid, movable))
+                            if (movable is DreamObjectMob && !IsRider(grid, movable) && !PassesHull(movable))
                                 _nearScratch.Add(movable);
                         }
                     }
@@ -242,7 +242,7 @@ public sealed partial class DreamMapManager {
                 }
 
                 foreach (var movable in cell.Movables) {
-                    if (IsRider(grid, movable))
+                    if (IsRider(grid, movable) || PassesHull(movable))
                         continue;
                     if (IsAnchored(movable))
                         _runOverScratch.Add(movable);
@@ -314,6 +314,14 @@ public sealed partial class DreamMapManager {
         }
 
         return false;
+    }
+
+    /// <summary>od_hull_pass: a ghost or an eye; a moving hull does not bump it (SHUTTLE-41)</summary>
+    private static bool PassesHull(DreamObjectMovable movable) {
+        if (!movable.TryGetVariable("od_hull_pass", out var pass))
+            return false;
+        using (pass)
+            return pass.IsTruthy();
     }
 
     private static bool IsAnchored(DreamObjectMovable movable) {
