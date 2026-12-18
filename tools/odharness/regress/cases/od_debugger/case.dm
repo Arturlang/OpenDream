@@ -92,6 +92,8 @@ var/global/logged_in = 0
 			regress_log("cond", dbg_inner(5) + dbg_inner(7))
 		if("sleepstep")
 			dbg_sleepstep()
+		if("reboot")
+			world.Reboot()
 	regress_log("cmd done", c)
 
 /proc/regress_run()

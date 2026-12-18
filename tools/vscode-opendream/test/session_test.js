@@ -94,6 +94,13 @@ function cmd(c) {
     fs.renameSync(path.join(scratch, 'cmd.tmp'), path.join(scratch, 'cmd.txt'));
 }
 
+/** The server's child processes (OpenDreamServer runs the world in a child, new after each world.Reboot()) */
+function childPids(pid) {
+    const ps = `Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid}' | ForEach-Object { $_.ProcessId }`;
+    const r = cp.spawnSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8', windowsHide: true });
+    return (r.stdout || '').split(/\s+/).filter(Boolean).map(Number);
+}
+
 async function allGone(pids, ms = 10000) {
     return until(() => pids.every(p => !alive(p)), ms, 100);
 }
@@ -184,6 +191,31 @@ async function main() {
         cp.spawnSync('taskkill', ['/PID', String(v.session.clients[0].pid), '/F']);
         await v.event('terminated', 10000);
         check('closing the client ends the session', await allGone(pids));
+    }
+
+    // 6. world.Reboot(): the session goes on with the new server process, the breakpoints set before still hit,
+    // and Stop then ends the host and its new child
+    {
+        const { v } = await startDebug(bins, json, port);
+        await configure(v, [bpLine('outer_call')]);
+        if (withClient)
+            await until(() => v.session.clients.length === 1, 60000);
+        const host = v.session.server.pid;
+        const first = childPids(host);
+        cmd('reboot');
+        const back = await until(() => v.session.connects === 2 && v.session.sock && !v.session.replaying, 60000);
+        const now = childPids(host);
+        check('reboot: the debugger connects to the new server', back && !v.session.ended,
+            `connects ${v.session.connects}, server children ${JSON.stringify(first)} then ${JSON.stringify(now)}`);
+        check('reboot: no second initialized event', !v.events.some(e => e.event === 'initialized'));
+        cmd('outer');
+        const stop = await v.event('stopped', 30000);
+        const st = await v.request('stackTrace', { threadId: stop.body.threadId });
+        check('reboot: a breakpoint set before the reboot hits', st.stackFrames[0].line === bpLine('outer_call'));
+        const pids = [...v.session.pids(), ...now];
+        await v.request('disconnect', { terminateDebuggee: true });
+        check('reboot: stop ends every process', await allGone(pids), JSON.stringify(pids));
+        await v.event('terminated', 5000);
     }
 
     // 5. The extension host dies (VS Code killed): the guard kills the server and client

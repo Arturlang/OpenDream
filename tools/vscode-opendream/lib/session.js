@@ -30,6 +30,13 @@ class OdSession {
         this.clientsStarted = false;
         this.guard = new Guard();  // starts with the first process
         this.timers = [];
+        // world.Reboot(): a new server process connects again; it gets the setup VS Code gave the first one
+        this.setup = { launch: null, breakpoints: new Map(), functionBreakpoints: null, exceptions: null, done: null };
+        this.replaySeq = 1000000000;
+        this.replayed = new Set();
+        this.replaying = false;
+        this.connects = 0;
+        this.reconnectTimer = null;
     }
 
     // --- to VS Code ---
@@ -90,6 +97,16 @@ class OdSession {
             this.startServer(true);
         } else if (req.command === 'launch') {
             req.arguments = Object.assign({}, req.arguments, { json_path: this.cfg.json, stopOnEntry: !!this.cfg.stopOnEntry });
+            this.setup.launch = req;
+        } else if (req.command === 'setBreakpoints') {
+            const source = req.arguments && req.arguments.source;
+            this.setup.breakpoints.set(source && (source.path || source.name), req);
+        } else if (req.command === 'setFunctionBreakpoints') {
+            this.setup.functionBreakpoints = req;
+        } else if (req.command === 'setExceptionBreakpoints') {
+            this.setup.exceptions = req;
+        } else if (req.command === 'configurationDone') {
+            this.setup.done = req;
         } else if ((req.command === 'disconnect' || req.command === 'terminate') && !this.sock) {
             this.respond(req);
             this.stop('stopped');
@@ -117,6 +134,16 @@ class OdSession {
 
     // --- from the server's adapter ---
     fromServer(msg) {
+        // The answers to a replayed setup: VS Code had its own from the first server
+        if (msg.type === 'response' && this.replayed.delete(msg.request_seq)) {
+            if (this.replayed.size === 0)
+                this.replaying = false;
+            if (!msg.success)
+                this.output(`After world.Reboot(): ${msg.command} failed: ${msg.message}`, 'important');
+            return;
+        }
+        if (msg.type === 'event' && msg.event === 'initialized' && this.replaying)
+            return;
         if (msg.type === 'response' && msg.command === 'initialize' && msg.success && msg.body) {
             for (const f of msg.body.exceptionBreakpointFilters || []) {
                 if (f.filter === 'runtimes')
@@ -169,23 +196,25 @@ class OdSession {
 
     startServer(debug) {
         if (debug) {
+            // Open for the whole session: after a world.Reboot() the new server process connects to the same port
             this.listener = net.createServer(sock => {
-                if (this.sock) {
+                if (this.sock || this.ended) {
                     sock.destroy();
                     return;
                 }
                 this.sock = sock;
+                this.connects++;
                 sock.setNoDelay(true);
-                this.listener.close();
                 this.readFrom(sock);
-                // A reset when the server dies; 'close' follows and ends the session
+                // A reset when the server dies; 'close' follows
                 sock.on('error', e => this.log(`[adapter] ${e.message}`));
-                sock.on('close', () => {
-                    this.sock = null;
-                    this.stop(this.stopping ? 'stopped' : 'the server closed the debugger connection');
-                });
-                const req = this.initializeRequest;
-                req.arguments = Object.assign({}, req.arguments, { adapterID: 'opendream' });
+                sock.on('close', () => this.serverClosed(sock));
+                if (this.connects > 1) {
+                    this.replaySetup();
+                } else {
+                    const req = this.initializeRequest;
+                    req.arguments = Object.assign({}, req.arguments, { adapterID: 'opendream' });
+                }
                 for (const m of this.pending.splice(0))
                     this.toServer(m);
             });
@@ -199,6 +228,48 @@ class OdSession {
         } else {
             this.spawnServer(0);
         }
+    }
+
+    serverClosed(sock) {
+        if (this.sock === sock)
+            this.sock = null;
+        if (this.stopping || this.ended || !this.server || this.server.exitCode !== null) {
+            this.stop(this.stopping ? 'stopped' : 'the server closed the debugger connection');
+            return;
+        }
+        // The server process (OpenDreamServer's reboot host) lives on: a world.Reboot(). A crash ends it, and
+        // its 'exit' ends the session.
+        this.output('The server closed the debugger connection (world.Reboot()?): waiting for the new world.', 'console');
+        clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = setTimeout(() => {
+            if (!this.sock && !this.ended)
+                this.fail('The server did not connect to the debugger again within 120 s; see the OpenDream output.');
+        }, 120000);
+        this.timers.push(this.reconnectTimer);
+    }
+
+    /** The new server after a reboot: the same initialize, launch, breakpoints and configurationDone */
+    replaySetup() {
+        clearTimeout(this.reconnectTimer);
+        this.replaying = true;
+        const send = (req, args) => {
+            if (!req)
+                return;
+            const seq = this.replaySeq++;
+            this.replayed.add(seq);
+            this.toServer({ seq, type: 'request', command: req.command, arguments: args || req.arguments });
+        };
+        send(this.initializeRequest);
+        // No stop on entry again: BYOND's reboot does not pause
+        if (this.setup.launch)
+            send(this.setup.launch, Object.assign({}, this.setup.launch.arguments, { stopOnEntry: false }));
+        for (const req of this.setup.breakpoints.values())
+            send(req);
+        send(this.setup.functionBreakpoints);
+        send(this.setup.exceptions);
+        send(this.setup.done);
+        this.log(`[session] world.Reboot(): the new server connected (connection ${this.connects}); setup sent again`);
+        this.output('The world rebooted: the debugger is connected to the new world.', 'console');
     }
 
     spawnServer(debugPort) {
