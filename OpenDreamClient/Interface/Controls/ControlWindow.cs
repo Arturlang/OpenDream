@@ -83,6 +83,35 @@ public sealed partial class ControlWindow : InterfaceControl {
         IoCManager.InjectDependencies(this);
     }
 
+    /// <summary>The bar shown when the window has no menu (see OpenDreamMenu), or null</summary>
+    private MenuBar? _menuFallback;
+
+    /// <summary>
+    /// UI-40: Linux and macOS have no title bar menu of ours: with no bar, the OpenDream menu had no place to click.
+    /// There the main window shows a bar with it.
+    /// </summary>
+    public void SetMenuFallback(MenuBar? bar) {
+        if (bar == _menuFallback)
+            return;
+
+        _menuFallback = bar;
+        UpdateMenuBar();
+    }
+
+    private void UpdateMenuBar() {
+        _menuContainer.RemoveAllChildren();
+        if (InterfaceManager.Menus.TryGetValue(WindowDescriptor.Menu.Value, out var menu)) {
+            _menuContainer.AddChild(menu.MenuBar);
+            _menuContainer.Visible = true;
+        } else if (_menuFallback != null) {
+            _menuFallback.Orphan(); // (it may be in the window of the last skin)
+            _menuContainer.AddChild(_menuFallback);
+            _menuContainer.Visible = true;
+        } else {
+            _menuContainer.Visible = false;
+        }
+    }
+
     public IClydeWindow? GetClydeWindow() {
         return _myWindow.osWindow is null ? _myWindow.clydeWindow : _myWindow.osWindow.ClydeWindow;
     }
@@ -90,13 +119,7 @@ public sealed partial class ControlWindow : InterfaceControl {
     protected override void UpdateElementDescriptor() {
         // Don't call base.UpdateElementDescriptor();
 
-        _menuContainer.RemoveAllChildren();
-        if (InterfaceManager.Menus.TryGetValue(WindowDescriptor.Menu.Value, out var menu)) {
-            _menuContainer.AddChild(menu.MenuBar);
-            _menuContainer.Visible = true;
-        } else {
-            _menuContainer.Visible = false;
-        }
+        UpdateMenuBar();
 
         // A main window with no bar has the OpenDream menu in its title bar menu
         (InterfaceManager as DreamInterfaceManager)?.OpenDreamMenu?.MarkDirty();
