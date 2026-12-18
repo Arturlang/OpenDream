@@ -116,6 +116,7 @@ namespace OpenDreamRuntime {
             _prototypeManager.LoadDirectory(new ResPath("/Resources/Prototypes"));
 
             _serverInfoManager.Initialize();
+            ServerRebooter.WatchHost();
         }
 
         public override void PostInit() {

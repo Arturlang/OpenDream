@@ -184,9 +184,8 @@ internal static class DreamProcNativeWorld {
     [DreamProc("Reboot")]
     [DreamProcParameter("reason", Type = DreamValue.DreamValueTypeFlag.Float)]
     public static DreamValue NativeProc_Reboot(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
-        var server = IoCManager.Resolve<IBaseServer>();
-
-        server.Shutdown("/world.Reboot() was called but restarting is very broken");
+        bundle.GetArgument(0, "reason").TryGetValueAsFloat(out var reason);
+        ServerRebooter.Reboot((int)reason);
         return DreamValue.Null;
     }
 

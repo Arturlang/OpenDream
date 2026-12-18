@@ -1,11 +1,124 @@
-﻿using Robust.Server;
+﻿using System;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using OpenDreamShared;
+using Robust.Server;
 
 namespace OpenDreamServer;
 
 internal static class Program {
-    private static void Main(string[] args) {
-        ContentStart.StartLibrary(args, new ServerOptions {
-            ContentModulePrefix = "OpenDream"
-        });
+    private static int Main(string[] args) {
+        // The server itself: started by the host below, or with --no-reboot-host (a watchdog such as TGS restarts it)
+        if (Environment.GetEnvironmentVariable(ServerReboot.ChildEnv) == "1" || Array.IndexOf(args, "--no-reboot-host") >= 0) {
+            var serverArgs = Array.FindAll(args, a => a != "--no-reboot-host");
+            ContentStart.StartLibrary(serverArgs, new ServerOptions {
+                ContentModulePrefix = "OpenDream"
+            });
+            return Environment.ExitCode;
+        }
+
+        return Host(args);
     }
+
+    /// <summary>
+    /// Runs the server as a child with the same arguments, in this console, and again each time it ends for a
+    /// world.Reboot() (exit code <see cref="ServerReboot.ExitCode"/>): a terminal keeps its server, and a new game
+    /// json on disk is read, as BYOND reads a new dmb at a reboot. Any other end ends this process with its code.
+    /// </summary>
+    private static int Host(string[] args) {
+        // Ctrl+C goes to all processes of the console: the server stops itself, this waits for it
+        Console.CancelKeyPress += (_, e) => e.Cancel = true;
+        var job = KillOnCloseJob();
+        while (true) {
+            var info = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
+            // Started as "dotnet OpenDreamServer.dll": the dll goes first again
+            if (System.IO.Path.GetFileNameWithoutExtension(Environment.ProcessPath!) == "dotnet")
+                info.ArgumentList.Add(typeof(Program).Assembly.Location);
+            foreach (var arg in args)
+                info.ArgumentList.Add(arg);
+            info.Environment[ServerReboot.ChildEnv] = "1";
+            info.Environment[ServerReboot.HostPidEnv] = Environment.ProcessId.ToString();
+            // A console is shared as it is; output to a file or pipe (a test harness, an editor) is not handed to the
+            // child by Windows: copied from it here
+            var pipeOut = Console.IsOutputRedirected;
+            var pipeErr = Console.IsErrorRedirected;
+            info.RedirectStandardOutput = pipeOut;
+            info.RedirectStandardError = pipeErr;
+            using var child = Process.Start(info)!;
+            if (job != IntPtr.Zero)
+                AssignProcessToJobObject(job, child.Handle);
+            var copies = new System.Collections.Generic.List<System.Threading.Tasks.Task>();
+            if (pipeOut)
+                copies.Add(child.StandardOutput.BaseStream.CopyToAsync(Console.OpenStandardOutput()));
+            if (pipeErr)
+                copies.Add(child.StandardError.BaseStream.CopyToAsync(Console.OpenStandardError()));
+            child.WaitForExit();
+            System.Threading.Tasks.Task.WaitAll(copies.ToArray());
+            if (child.ExitCode != ServerReboot.ExitCode)
+                return child.ExitCode;
+            Console.WriteLine($"[OpenDream] world.Reboot(): starting the server again (the last one was process {child.Id})");
+        }
+    }
+
+    // Windows: the server dies with this process, also when this one is killed (no server left on the port)
+    private static IntPtr KillOnCloseJob() {
+        if (!OperatingSystem.IsWindows())
+            return IntPtr.Zero;
+
+        var job = CreateJobObject(IntPtr.Zero, null!);
+        if (job == IntPtr.Zero)
+            return IntPtr.Zero;
+
+        var limits = new JobObjectExtendedLimitInformation();
+        limits.BasicLimitInformation.LimitFlags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        var size = Marshal.SizeOf<JobObjectExtendedLimitInformation>();
+        var ptr = Marshal.AllocHGlobal(size);
+        try {
+            Marshal.StructureToPtr(limits, ptr, false);
+            if (!SetInformationJobObject(job, 9, ptr, (uint)size)) // JobObjectExtendedLimitInformation
+                return IntPtr.Zero;
+        } finally {
+            Marshal.FreeHGlobal(ptr);
+        }
+
+        return job;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JobObjectBasicLimitInformation {
+        public long PerProcessUserTimeLimit;
+        public long PerJobUserTimeLimit;
+        public uint LimitFlags;
+        public UIntPtr MinimumWorkingSetSize;
+        public UIntPtr MaximumWorkingSetSize;
+        public uint ActiveProcessLimit;
+        public UIntPtr Affinity;
+        public uint PriorityClass;
+        public uint SchedulingClass;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IoCounters {
+        public ulong ReadOperationCount, WriteOperationCount, OtherOperationCount;
+        public ulong ReadTransferCount, WriteTransferCount, OtherTransferCount;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JobObjectExtendedLimitInformation {
+        public JobObjectBasicLimitInformation BasicLimitInformation;
+        public IoCounters IoInfo;
+        public UIntPtr ProcessMemoryLimit;
+        public UIntPtr JobMemoryLimit;
+        public UIntPtr PeakProcessMemoryUsed;
+        public UIntPtr PeakJobMemoryUsed;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr CreateJobObject(IntPtr attributes, string name);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool SetInformationJobObject(IntPtr job, int infoClass, IntPtr info, uint length);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
 }

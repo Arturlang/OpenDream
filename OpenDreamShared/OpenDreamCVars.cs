@@ -8,6 +8,13 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<string> JsonPath =
         CVarDef.Create("opendream.json_path", string.Empty, CVar.SERVERONLY);
 
+    /// <summary>
+    /// Server: world.Reboot() ends the process (exit code 0) as before, for a host whose watchdog (TGS) starts it
+    /// again. False: OpenDreamServer's host starts the server again and the players join again.
+    /// </summary>
+    public static readonly CVarDef<bool> RebootExit =
+        CVarDef.Create("opendream.reboot_exit", false, CVar.SERVERONLY);
+
     public static readonly CVarDef<int> DownloadTimeout =
         CVarDef.Create("opendream.download_timeout", 30, CVar.CLIENTONLY);
 
