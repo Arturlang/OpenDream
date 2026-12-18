@@ -463,8 +463,7 @@ public sealed partial class DreamMapManager {
         PlaceGrid(grid);
         CarryRiders(grid);
 
-        // Host things under the hull (loose litter in space) go onto the ship turf over them, as the merge did: none
-        // is left hidden under the ship
+        // Loose host things under the hull (litter in space) go onto the ship turf over them, as the merge did
         if (grid.HostZ >= 1 && grid.HostZ <= _levels.Count) {
             var host = _levels[grid.HostZ - 1];
             var b = grid.Bounds;
@@ -475,8 +474,12 @@ public sealed partial class DreamMapManager {
                     var h = ToHost(new Vector2i(x, y), quarter, origin);
                     if (host.CellOrNull(h.X, h.Y) is not { Movables.Count: > 0 } cell)
                         continue;
-                    foreach (var movable in cell.Movables.ToArray())
-                        movable.SetLoc(shipTurf);
+                    // Anchored ones (a game's dock marker: tg's stationary docking port) and od_hull_pass ones (ghosts,
+                    // solid crush-proof things) stay on the host turf, as tg's landing leaves them
+                    foreach (var movable in cell.Movables.ToArray()) {
+                        if (!IsAnchored(movable) && HullRule(movable) == HullBump)
+                            movable.SetLoc(shipTurf);
+                    }
                 }
             }
         }

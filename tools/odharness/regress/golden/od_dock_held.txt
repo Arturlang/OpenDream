@@ -1,5 +1,6 @@
 dock	1
 litter under the hull	22,21,2
+anchored and ghost stay under	17,22,1 18,23,1
 held	1 1 0 1 1
 port keeps its place	20,22,2
 host under the port	/turf/space

@@ -16,6 +16,7 @@
 /turf/shipfloor
 /turf/shipdoor
 
+/obj/var/anchored = 0 // As SS13 code has it
 /obj/crate
 /mob/walker
 
@@ -48,10 +49,16 @@
 	var/z = G.ship_z
 	G.place(30, 30, 0)
 	var/obj/crate/litter = new(locate(18, 21, 1)) // Loose in space where the ship will sit
+	// Anchored (a game's dock marker, as tg's stationary docking port) and a ghost: they stay on the host turf
+	var/obj/marker = new(locate(17, 22, 1))
+	marker.anchored = 1
+	var/mob/ghost = new(locate(18, 23, 1))
+	ghost.od_hull_pass = 1
 
 	// Dock square at the station door
 	regress_log("dock", G.dock(P, WEST, H, EAST, TRUE))
 	regress_log("litter under the hull", t2(litter.loc))
+	regress_log("anchored and ghost stay under", "[t2(marker.loc)] [t2(ghost.loc)]")
 	regress_log("held", "[G.docked] [G.ship_z == z] [G.angle] [G.docks] [G.docked_to == H]")
 	regress_log("port keeps its place", t2(P))
 	var/turf/under = locate(16, 22, 1)
