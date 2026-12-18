@@ -1,5 +1,6 @@
 using System.IO;
 using System.Linq;
+using System.Text;
 using DMCompiler.Bytecode;
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
@@ -16,16 +17,27 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
     [Dependency] private ProcScheduler _procScheduler = default!;
     [Dependency] private IBaseServer _server = default!;
 
+    /// <summary>Read by DMProcState before each instruction: a step, a pause or a queued request needs the game thread</summary>
+    public static volatile bool InstructionHooks;
+
+    /// <summary>Read by DMProcState when a proc starts: function breakpoints or stop on entry</summary>
+    public static volatile bool FirstResumeHooks;
+
     private ISawmill _sawmill = default!;
 
     // Setup
     private DebugAdapter? _adapter;
+    private System.Threading.Thread? _gameThread;
     private string RootPath => _resourceManager.RootPath ?? throw new Exception("No RootPath yet!");
     private bool _stopOnEntry;
 
     // State
     private bool _stopped;
     private bool _terminated;
+    private bool _pauseRequested;
+    private bool _pauseWaitedTick;
+    private readonly HashSet<DreamThread> _steppingThreads = new();
+    private (DMProcState? State, int Pc) _stoppedAt;
 
     public enum StepMode {
         StepOver,  // aka "next"
@@ -35,60 +47,46 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
 
     public struct ThreadStepMode {
         public StepMode Mode;
+        public int Depth;
         public int FrameId;
+        public int StartPc;
+        public int StartLine;
         public string? Granularity;
     }
 
     // Breakpoint storage
     private const string ExceptionFilterRuntimes = "runtimes";
-    private bool _breakOnRuntimes = true;
+    private bool _breakOnRuntimes;
 
-    private sealed class FileBreakpointSlot(DMProc proc) {
-        public IReadOnlyList<ActiveBreakpoint> Breakpoints => _breakpoints;
-        public readonly DMProc Proc = proc;
-
-        private readonly List<ActiveBreakpoint> _breakpoints = new();
-
-        public void ClearBreakpoints() {
-            // Set all the opcodes back to their original
-            foreach (var breakpoint in _breakpoints) {
-                Proc.Bytecode[breakpoint.BytecodeOffset] = breakpoint.OriginalOpcode;
-            }
-
-            _breakpoints.Clear();
-        }
-
-        public void AddBreakpoint(int offset, ActiveBreakpoint breakpoint) {
-            breakpoint.BytecodeOffset = offset;
-            breakpoint.OriginalOpcode = Proc.Bytecode[offset];
-            _breakpoints.Add(breakpoint);
-
-            // Replace the opcode with DebuggerBreakpoint so we know when we trip it
-            Proc.Bytecode[offset] = (byte)DreamProcOpcode.DebuggerBreakpoint;
-        }
-    }
-
-    private sealed class FunctionBreakpointSlot {
-        public readonly List<ActiveBreakpoint> Breakpoints = new();
-    }
-
-    private struct ActiveBreakpoint {
+    private sealed class ActiveBreakpoint {
         public int Id;
-        public int BytecodeOffset;
-        public byte OriginalOpcode;
         public string? Condition;
         public string? HitCondition;
         public string? LogMessage;
+        public int Hits;
+    }
+
+    /// <summary>A breakpoint opcode written into a proc</summary>
+    private sealed class Patch(DMProc proc, int offset, ActiveBreakpoint breakpoint) {
+        public readonly DMProc Proc = proc;
+        public readonly int Offset = offset;
+        public readonly byte OriginalOpcode = proc.Bytecode[offset];
+        public readonly ActiveBreakpoint Breakpoint = breakpoint;
     }
 
     private int _breakpointIdCounter = 1;
 
-    private Dictionary<string, Dictionary<int, FileBreakpointSlot>>? _possibleBreakpoints;
-    private Dictionary<(string Type, string Proc), FunctionBreakpointSlot>? _possibleFunctionBreakpoints;
+    /// <summary>Normalized file -> line -> the procs with code that starts on it, at their first offset there</summary>
+    private Dictionary<string, Dictionary<int, List<(DMProc Proc, int Offset)>>>? _lineCode;
+    private readonly Dictionary<(DMProc, int), Patch> _patches = new();
+    private readonly Dictionary<string, List<Patch>> _patchesByFile = new();
+    private Dictionary<(string Type, string Proc), List<ActiveBreakpoint>>? _functionBreakpoints;
+    private readonly Dictionary<DMProc, bool[]> _lineStarts = new();
     private readonly Dictionary<int, DMProc> _disassemblyProcs = new();
 
     // Temporary data for a given Stop
     private Exception? _exception;
+    private string? _exceptionStack;
 
     private readonly Dictionary<int, WeakReference<ProcState>> _stackFramesById = new();
 
@@ -101,9 +99,12 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
         return id;
     }
 
+    private bool OnGameThread => System.Threading.Thread.CurrentThread == _gameThread;
+
     // Lifecycle
     public void Initialize(int port) {
         _sawmill = Logger.GetSawmill("opendream.debugger");
+        _gameThread = System.Threading.Thread.CurrentThread;
         _adapter = new DebugAdapter();
 
         _adapter.OnClientConnected += OnClientConnected;
@@ -111,16 +112,75 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
     }
 
     public void Update() {
-        _adapter?.HandleMessages();
+        if (_adapter == null)
+            return;
+
+        _adapter.HandleMessages();
+        CheckLost();
+
+        // A step that ran off the end of its thread becomes a continue
+        _steppingThreads.RemoveWhere(t => {
+            if (t.StackDepth != 0)
+                return false;
+            t.StepMode = null;
+            return true;
+        });
+
+        if (_pauseRequested) {
+            // No DM code ran for a whole tick since the pause: stop between ticks
+            if (_pauseWaitedTick) {
+                _pauseRequested = false;
+                _pauseWaitedTick = false;
+                Stop(null, new StoppedEvent {
+                    Reason = StoppedEvent.ReasonPause,
+                    Description = "Paused between ticks",
+                });
+            } else {
+                _pauseWaitedTick = true;
+            }
+        }
+
         if (!CanStop()) {
             _stopped = false;
         }
+
+        UpdateHooks();
     }
 
     public void Shutdown() {
         _breakpointIdCounter = 0;
+        InstructionHooks = false;
+        FirstResumeHooks = false;
         _adapter?.Shutdown();
     }
+
+    /// <summary>The debugger went away (VS Code stopped or crashed): a launched server ends with it</summary>
+    private void CheckLost() {
+        if (_adapter is not { Lost: true } || _terminated)
+            return;
+
+        _sawmill.Info("The debug adapter disconnected; shutting down");
+        Terminate("The debug adapter disconnected");
+    }
+
+    private void Terminate(string reason) {
+        _terminated = true;
+        _stopped = false;
+        _pauseRequested = false;
+        foreach (var thread in _steppingThreads)
+            thread.StepMode = null;
+        _steppingThreads.Clear();
+        UpdateHooks();
+        _server.Shutdown(reason);
+    }
+
+    private void UpdateHooks() {
+        InstructionHooks = !_terminated && (_pauseRequested || _steppingThreads.Count > 0 ||
+                                            (_adapter?.HasQueuedMessages() ?? false));
+        FirstResumeHooks = !_terminated && (_stopOnEntry || _functionBreakpoints is { Count: > 0 } && _anyFunctionBreakpoints);
+    }
+
+    private bool _anyFunctionBreakpoints;
 
     // Callbacks from the runtime
     public void HandleOutput(LogLevel logLevel, string message) {
@@ -133,25 +193,27 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
     }
 
     public void HandleFirstResume(DMProcState state) {
+        if (!OnGameThread)
+            return;
+
         if (_stopOnEntry) {
             _stopOnEntry = false;
+            UpdateHooks();
             Stop(state.Thread, new StoppedEvent {
                 Reason = StoppedEvent.ReasonEntry,
             });
             return;
         }
 
-        if (_possibleFunctionBreakpoints == null)
+        if (_functionBreakpoints == null ||
+            !_functionBreakpoints.TryGetValue((state.Proc.OwningType.Path, state.Proc.Name), out var list) || list.Count == 0)
             return;
 
-        // Check for a function breakpoint
         List<int>? hit = null;
-        if (_possibleFunctionBreakpoints.TryGetValue((state.Proc.OwningType.Path, state.Proc.Name), out var slot)) {
-            foreach (var bp in slot.Breakpoints) {
-                if (TestBreakpoint(bp)) {
-                    hit ??= new(1);
-                    hit.Add(bp.Id);
-                }
+        foreach (var bp in list) {
+            if (TestBreakpoint(bp, state)) {
+                hit ??= new(1);
+                hit.Add(bp.Id);
             }
         }
 
@@ -165,94 +227,171 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
     }
 
     public void HandleInstruction(DMProcState state) {
-        if (state.Thread.StepMode == null)
+        if (!OnGameThread || _adapter == null)
             return;
 
-        bool stoppedOnStep = false;
-
-        switch (state.Thread.StepMode.Value.Granularity) {
-            case SteppingGranularity.Instruction:
-                switch (state.Thread.StepMode) {
-                    case { Mode: StepMode.StepIn }:
-                        stoppedOnStep = true;
-                        break;
-                    case { Mode: StepMode.StepOut, FrameId: var whenNotInStack }:
-                        stoppedOnStep = !state.Thread.InspectStack().Select(p => p.Id).Contains(whenNotInStack);
-                        break;
-                    case { Mode: StepMode.StepOver, FrameId: var whenTop }:
-                        stoppedOnStep = state.Id == whenTop || !state.Thread.InspectStack().Select(p => p.Id).Contains(whenTop);
-                        break;
-                }
-
-                break;
-            case null:
-            case SteppingGranularity.Line:
-            case SteppingGranularity.Statement:
-                if (!state.Proc.IsOnLineChange(state.ProgramCounter))
-                    return;
-
-                switch (state.Thread.StepMode) {
-                    case { Mode: StepMode.StepIn }:
-                        stoppedOnStep = true;
-                        break;
-                    case { Mode: StepMode.StepOut, FrameId: var whenNotInStack }:
-                        stoppedOnStep = whenNotInStack == -1 || !state.Thread.InspectStack().Select(p => p.Id).Contains(whenNotInStack);
-                        break;
-                    case { Mode: StepMode.StepOver, FrameId: var whenTop }:
-                        stoppedOnStep = state.Id == whenTop || whenTop == -1 || !state.Thread.InspectStack().Select(p => p.Id).Contains(whenTop);
-                        break;
-                }
-
-                break;
+        // Requests that came in while DM code runs (a long loop never reaches the tick's Update)
+        if (_adapter.HasQueuedMessages()) {
+            _adapter.HandleMessages();
+            CheckLost();
         }
 
-        if (stoppedOnStep) {
+        if (_pauseRequested) {
+            _pauseRequested = false;
+            _pauseWaitedTick = false;
+            UpdateHooks();
+            _stoppedAt = (state, state.ProgramCounter);
+            Stop(state.Thread, new StoppedEvent {
+                Reason = StoppedEvent.ReasonPause,
+                Description = "Paused",
+            });
+            return;
+        }
+
+        if (state.Thread.StepMode is { } step && ShouldStopOnStep(state, step)) {
             state.Thread.StepMode = null;
+            _steppingThreads.Remove(state.Thread);
+            UpdateHooks();
+            _stoppedAt = (state, state.ProgramCounter);
             Stop(state.Thread, new StoppedEvent {
                 Reason = StoppedEvent.ReasonStep,
             });
+            return;
         }
+
+        UpdateHooks();
+    }
+
+    private bool ShouldStopOnStep(DMProcState state, ThreadStepMode step) {
+        // Where the step started: a stop before that line's first opcode must not stop there again
+        if (state.Id == step.FrameId && state.ProgramCounter == step.StartPc)
+            return false;
+
+        bool instruction = step.Granularity == SteppingGranularity.Instruction;
+        if (!instruction) {
+            if (!IsLineStart(state.Proc, state.ProgramCounter))
+                return false;
+            // A line can have several source entries; the step goes on to another line
+            if (state.Id == step.FrameId && state.Proc.GetSourceAtOffset(state.ProgramCounter).Line == step.StartLine)
+                return false;
+        }
+
+        int depth = state.Thread.StackDepth;
+        return step.Mode switch {
+            StepMode.StepIn => true,
+            StepMode.StepOver => depth <= step.Depth,
+            StepMode.StepOut => depth < step.Depth,
+            _ => false
+        };
+    }
+
+    /// <summary>
+    /// The line a stopped frame is on. A step or pause stops before the line's first opcode; a breakpoint, a
+    /// call or a runtime after the opcode at ProgramCounter - 1.
+    /// </summary>
+    private (string Source, int Line) CurrentSource(DMProcState state) {
+        int pc = state.ProgramCounter;
+        bool beforeOpcode = _stoppedAt.State == state && _stoppedAt.Pc == pc;
+        return state.Proc.GetSourceAtOffset(beforeOpcode ? pc : Math.Max(pc - 1, 0));
+    }
+
+    private bool IsLineStart(DMProc proc, int offset) {
+        if (!_lineStarts.TryGetValue(proc, out var starts)) {
+            starts = new bool[proc.Bytecode.Length + 1];
+            foreach (var info in proc.SourceInfo) {
+                if (info.Offset >= 0 && info.Offset < starts.Length)
+                    starts[info.Offset] = true;
+            }
+
+            _lineStarts[proc] = starts;
+        }
+
+        return offset >= 0 && offset < starts.Length && starts[offset];
     }
 
     public ProcStatus HandleBreakpoint(DMProcState state) {
         // Subtract 1 because it was advanced before running the opcode
-        var sourceLocation = state.Proc.GetSourceAtOffset(state.ProgramCounter - 1);
+        int offset = state.ProgramCounter - 1;
+        if (!_patches.TryGetValue((state.Proc, offset), out var patch))
+            throw new Exception($"No breakpoint at {state.Proc} offset {offset}");
 
-        if (_possibleBreakpoints == null)
-            throw new Exception("Breakpoints not initialized");
-        if (!_possibleBreakpoints.TryGetValue(sourceLocation.Source, out var slots) ||
-            !slots.TryGetValue(sourceLocation.Line, out var slot))
-            throw new Exception($"No breakpoint slot at {sourceLocation.Source}:{sourceLocation.Line}");
-        if (slot.Breakpoints.Count != 1)
-            throw new Exception($"Either no breakpoints or more than 1 breakpoint at {sourceLocation.Source}:{sourceLocation.Line}");
+        // A step or pause that stopped just before this opcode already showed this line
+        bool alreadyStopped = _stoppedAt.State == state && _stoppedAt.Pc == offset;
+        _stoppedAt = default;
 
-        var breakpoint = slot.Breakpoints[0];
-
-        if (TestBreakpoint(breakpoint)) {
-            Output($"Breakpoint hit at {sourceLocation.Source}:{sourceLocation.Line}");
+        if (!alreadyStopped && OnGameThread && TestBreakpoint(patch.Breakpoint, state)) {
+            var source = state.Proc.GetSourceAtOffset(offset);
+            Output($"Breakpoint hit at {source.Source}:{source.Line}");
             Stop(state.Thread, new StoppedEvent {
                 Reason = StoppedEvent.ReasonBreakpoint,
-                HitBreakpointIds = new[] { breakpoint.Id }
+                HitBreakpointIds = new[] { patch.Breakpoint.Id }
             });
         }
 
         // Execute the original opcode
         unsafe {
-            return DMProcState.OpcodeHandlersTable[breakpoint.OriginalOpcode](state);
+            return DMProcState.OpcodeHandlersTable[patch.OriginalOpcode](state);
         }
     }
 
     public void HandleException(DreamThread thread, Exception exception) {
-        if (_breakOnRuntimes) {
-            _exception = exception;
-            Output("Stopped on exception");
-            Stop(thread, new StoppedEvent {
-                Reason = StoppedEvent.ReasonException,
-            });
-        }
+        if (!_breakOnRuntimes || !CanStop() || !OnGameThread)
+            return;
+
+        _exception = exception;
+        var stack = new StringBuilder();
+        thread.AppendStackTrace(stack);
+        _exceptionStack = stack.ToString();
+        Output($"Runtime error: {exception.Message}", OutputEvent.CategoryStderr);
+        Stop(thread, new StoppedEvent {
+            Reason = StoppedEvent.ReasonException,
+            Description = "Runtime error",
+            Text = exception.Message,
+        });
+        _exception = null;
+        _exceptionStack = null;
     }
 
-    private bool TestBreakpoint(ActiveBreakpoint bp) => bp.Condition is null && bp.HitCondition is null;
+    private bool TestBreakpoint(ActiveBreakpoint bp, DMProcState state) {
+        if (bp.Condition is { Length: > 0 } condition) {
+            try {
+                if (!EvaluateCondition(condition, state))
+                    return false;
+            } catch (Exception e) {
+                Output($"Breakpoint condition \"{condition}\" failed: {e.Message}", OutputEvent.CategoryStderr);
+                return true;
+            }
+        }
+
+        bp.Hits++;
+        if (bp.HitCondition is { Length: > 0 } hitCondition && !TestHitCondition(hitCondition, bp.Hits))
+            return false;
+
+        if (bp.LogMessage is { } logMessage) {
+            Output(InterpolateLogMessage(logMessage, state));
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>"5" or ">= 5": from the 5th hit on; "== 5": the 5th only; "% 5": every 5th; "> 5": after the 5th</summary>
+    private static bool TestHitCondition(string text, int hits) {
+        text = text.Trim();
+        string op = new string(text.TakeWhile(c => c is '<' or '>' or '=' or '%' or '!').ToArray());
+        if (!int.TryParse(text[op.Length..].Trim(), out int n))
+            return true;
+
+        return op switch {
+            "" or ">=" => hits >= n,
+            "==" or "=" => hits == n,
+            ">" => hits > n,
+            "<" => hits < n,
+            "<=" => hits <= n,
+            "%" => n > 0 && hits % n == 0,
+            _ => true
+        };
+    }
 
     // Utilities
     private void Output(string message, string category = OutputEvent.CategoryConsole) {
@@ -262,36 +401,52 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
     private bool CanStop() => _adapter != null && _adapter.AnyClientsConnected() && !_terminated;
 
     private void Stop(DreamThread? thread, StoppedEvent stoppedEvent) {
-        if (_adapter == null || !CanStop())
+        if (_adapter == null || !CanStop() || !OnGameThread)
             return;
 
-        stoppedEvent.ThreadId = thread?.Id;
+        stoppedEvent.ThreadId = thread?.Id ?? 0;
         stoppedEvent.AllThreadsStopped = true;
         _adapter.SendAll(stoppedEvent);
 
         _stopped = true;
 
-        // We have to block the DM runtime no matter where we are in its call
-        // stack. Unfortunately this also blocks the Robust engine.
+        // Only the game thread waits here: the network, PVS and DAP reader threads go on.
+        // Requests are served from this loop; no time passes for DM (world.time is the tick count).
         while (_stopped) {
-            Update();
-            System.Threading.Thread.Sleep(50);
+            DebugAdapterClient.MessageArrived.WaitOne(250);
+            _adapter.HandleMessages();
+            CheckLost();
+            if (_terminated)
+                break;
         }
+
+        _stackFramesById.Clear();
+        _variableReferences.Clear();
+        UpdateHooks();
     }
 
     private void Resume() {
         _stopped = false;
-        _stackFramesById.Clear();
-        _variableReferences.Clear();
     }
+
+    private static string NormalizePath(string path) => path.Replace('\\', '/').ToLowerInvariant();
 
     // DAP request handlers
     private void OnClientConnected(DebugAdapterClient client) {
         client.OnRequest += OnRequest;
+        client.OnMessageQueued = () => InstructionHooks = true;
     }
 
     private void OnRequest(DebugAdapterClient client, Request req) {
-        // TODO: try/catch here?
+        try {
+            DispatchRequest(client, req);
+        } catch (Exception e) {
+            _sawmill.Error($"Debug adapter request \"{req.Command}\" failed: {e}");
+            req.RespondError(client, $"{req.Command} failed: {e.Message}");
+        }
+    }
+
+    private void DispatchRequest(DebugAdapterClient client, Request req) {
         switch (req) {
             case RequestInitialize reqInit:
                 HandleRequestInitialize(client, reqInit);
@@ -300,7 +455,12 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
                 HandleRequestLaunch(client, reqLaunch);
                 break;
             case RequestDisconnect reqDisconnect:
-                HandleRequestDisconnect(client, reqDisconnect);
+                reqDisconnect.Respond(client);
+                Terminate("A shutdown was initiated by the debug adapter");
+                break;
+            case RequestTerminate reqTerminate:
+                reqTerminate.Respond(client);
+                Terminate("The debug adapter asked to terminate");
                 break;
             case RequestSetBreakpoints reqSetBreakpoints:
                 HandleRequestSetBreakpoints(client, reqSetBreakpoints);
@@ -309,7 +469,8 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
                 HandleRequestSetFunctionBreakpoints(client, reqFuncBreakpoints);
                 break;
             case RequestSetExceptionBreakpoints requestSetExceptionBreakpoints:
-                HandleRequestSetExceptionBreakpoints(client, requestSetExceptionBreakpoints);
+                _breakOnRuntimes = requestSetExceptionBreakpoints.Arguments.Filters.Contains(ExceptionFilterRuntimes);
+                requestSetExceptionBreakpoints.Respond(client, null);
                 break;
             case RequestConfigurationDone reqConfigDone:
                 HandleRequestConfigurationDone(client, reqConfigDone);
@@ -318,10 +479,17 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
                 HandleRequestThreads(client, reqThreads);
                 break;
             case RequestContinue reqContinue:
-                HandleRequestContinue(client, reqContinue);
+                Resume();
+                reqContinue.Respond(client, allThreadsContinued: true);
                 break;
             case RequestPause reqPause:
-                HandleRequestPause(client, reqPause);
+                // "The debug adapter first sends the response and then a stopped event (with reason pause)"
+                reqPause.Respond(client);
+                if (!_stopped) {
+                    _pauseRequested = true;
+                    _pauseWaitedTick = false;
+                }
+
                 break;
             case RequestStackTrace requestStackTrace:
                 HandleRequestStackTrace(client, requestStackTrace);
@@ -332,17 +500,23 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
             case RequestVariables requestVariables:
                 HandleRequestVariables(client, requestVariables);
                 break;
+            case RequestEvaluate requestEvaluate:
+                HandleRequestEvaluate(client, requestEvaluate);
+                break;
             case RequestExceptionInfo requestExceptionInfo:
                 HandleRequestExceptionInfo(client, requestExceptionInfo);
                 break;
             case RequestStepIn requestStepIn:
-                HandleRequestStepIn(client, requestStepIn);
+                StartStep(requestStepIn.Arguments.ThreadId, StepMode.StepIn, requestStepIn.Arguments.Granularity);
+                requestStepIn.Respond(client);
                 break;
             case RequestNext requestNext:
-                HandleRequestNext(client, requestNext);
+                StartStep(requestNext.Arguments.ThreadId, StepMode.StepOver, requestNext.Arguments.Granularity);
+                requestNext.Respond(client);
                 break;
             case RequestStepOut requestStepOut:
-                HandleRequestStepOut(client, requestStepOut);
+                StartStep(requestStepOut.Arguments.ThreadId, StepMode.StepOut, requestStepOut.Arguments.Granularity);
+                requestStepOut.Respond(client);
                 break;
             case RequestDisassemble requestDisassemble:
                 HandleRequestDisassemble(client, requestDisassemble);
@@ -357,6 +531,8 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
                 req.RespondError(client, $"Unknown request \"{req.Command}\"");
                 break;
         }
+
+        UpdateHooks();
     }
 
     private void HandleRequestInitialize(DebugAdapterClient client, RequestInitialize reqInit) {
@@ -372,9 +548,15 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
         reqInit.Respond(client, new Capabilities {
             SupportsConfigurationDoneRequest = true,
             SupportsFunctionBreakpoints = true,
+            SupportsConditionalBreakpoints = true,
+            SupportsHitConditionalBreakpoints = true,
+            SupportsLogPoints = true,
+            SupportsEvaluateForHovers = true,
             SupportsExceptionInfoRequest = true,
+            SupportsTerminateRequest = true,
+            // As the DreamMaker extension: one filter, off until the user ticks it
             ExceptionBreakpointFilters = new[] {
-                new ExceptionBreakpointsFilter(ExceptionFilterRuntimes, "Runtime errors") { Default = true },
+                new ExceptionBreakpointsFilter(ExceptionFilterRuntimes, "Runtime errors") { Default = false },
             },
             SupportsDisassembleRequest = true,
             SupportsSteppingGranularity = true,
@@ -396,57 +578,51 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
             return;
         }
 
-        InitializePossibleBreakpoints();
-        _possibleFunctionBreakpoints = IterateProcs()
-            .Distinct()
-            .ToDictionary(t => t, _ => new FunctionBreakpointSlot());
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        InitializeLineCode();
+        _functionBreakpoints = new();
+        foreach (var proc in _objectTree.Procs)
+            _functionBreakpoints.TryAdd((proc.OwningType.Path, proc.Name), new List<ActiveBreakpoint>());
+        _sawmill.Info($"Breakpoint tables built in {watch.ElapsedMilliseconds} ms ({_lineCode!.Count} files)");
 
         _stopOnEntry = reqLaunch.Arguments.StopOnEntry is true;
         reqLaunch.Respond(client);
     }
 
-    private void InitializePossibleBreakpoints() {
-        _possibleBreakpoints = new();
+    private void InitializeLineCode() {
+        _lineCode = new();
 
         foreach (var proc in _objectTree.Procs.Concat(new[] { _objectTree.GlobalInitProc }).OfType<DMProc>()) {
             string? source = null;
             foreach (var sourceInfo in proc.SourceInfo) {
                 if (sourceInfo.File != null)
-                    source = _objectTree.Strings[sourceInfo.File.Value];
+                    source = NormalizePath(_objectTree.Strings[sourceInfo.File.Value]);
                 if (source == null)
                     continue;
 
-                if (!_possibleBreakpoints.TryGetValue(source, out var slots)) {
-                    slots = new();
-                    _possibleBreakpoints.Add(source, slots);
+                if (!_lineCode.TryGetValue(source, out var lines)) {
+                    lines = new();
+                    _lineCode.Add(source, lines);
                 }
 
-                // TryAdd() because multiple procs can be defined on one line
-                slots.TryAdd(sourceInfo.Line, new(proc));
+                if (!lines.TryGetValue(sourceInfo.Line, out var code)) {
+                    code = new(1);
+                    lines.Add(sourceInfo.Line, code);
+                }
+
+                // The first offset of the line in each proc
+                if (!code.Exists(c => c.Proc == proc))
+                    code.Add((proc, sourceInfo.Offset));
             }
         }
     }
 
-    private IEnumerable<(string Type, string Proc)> IterateProcs() {
-        foreach (var proc in _objectTree.Procs) {
-            yield return (proc.OwningType.Path, proc.Name);
-        }
-    }
-
     private void HandleRequestConfigurationDone(DebugAdapterClient client, RequestConfigurationDone reqConfigDone) {
-        _dreamManager.StartWorld();
         reqConfigDone.Respond(client);
+        _dreamManager.StartWorld();
         if (!_terminated) {
             client.SendMessage(new ODReadyEvent(IoCManager.Resolve<Robust.Shared.Network.IServerNetManager>().Port));
         }
-    }
-
-    private void HandleRequestDisconnect(DebugAdapterClient client, RequestDisconnect reqDisconnect) {
-        // TODO: Don't terminate if launch type was "attach"
-        reqDisconnect.Respond(client);
-        _server.Shutdown("A shutdown was initiated by the debug adapter");
-        _terminated = true;
-        _stopped = false;
     }
 
     private void HandleRequestSetBreakpoints(DebugAdapterClient client, RequestSetBreakpoints reqSetBreakpoints) {
@@ -460,41 +636,64 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
         var setBreakpoints = reqSetBreakpoints.Arguments.Breakpoints;
         var responseBreakpoints = new Breakpoint[setBreakpoints?.Length ?? 0];
 
-        sourcePath = Path.GetRelativePath(RootPath, sourcePath).Replace("\\", "/");
-        if (_possibleBreakpoints is null || !_possibleBreakpoints.TryGetValue(sourcePath, out var fileSlots)) {
+        string file = NormalizePath(Path.IsPathRooted(sourcePath) ? Path.GetRelativePath(RootPath, sourcePath) : sourcePath);
+
+        // Remove this file's breakpoints
+        if (_patchesByFile.Remove(file, out var oldPatches)) {
+            foreach (var patch in oldPatches) {
+                patch.Proc.Bytecode[patch.Offset] = patch.OriginalOpcode;
+                _patches.Remove((patch.Proc, patch.Offset));
+            }
+        }
+
+        if (_lineCode is null || !_lineCode.TryGetValue(file, out var lines)) {
             // File isn't known - every breakpoint is invalid.
             for (int i = 0; i < responseBreakpoints.Length; ++i) {
-                responseBreakpoints[i] = new Breakpoint(message: $"Unknown file \"{sourcePath}\"");
+                responseBreakpoints[i] = new Breakpoint(message: $"No compiled code in \"{file}\"") { Line = setBreakpoints![i].Line };
             }
 
             reqSetBreakpoints.Respond(client, responseBreakpoints);
             return;
         }
 
-        // Remove all the current breakpoints
-        foreach (var slot in fileSlots.Values) {
-            slot.ClearBreakpoints();
-        }
-
-        // We've unset old breakpoints, so set new ones if needed.
         if (setBreakpoints != null) {
+            var newPatches = new List<Patch>();
             for (int i = 0; i < setBreakpoints.Length; i++) {
                 SourceBreakpoint setBreakpoint = setBreakpoints[i];
-                if (fileSlots.TryGetValue(setBreakpoint.Line, out var slot) && slot.Proc.TryGetOffsetAtSource(sourcePath, setBreakpoint.Line, out var offset)) {
-                    int id = ++_breakpointIdCounter;
 
-                    slot.AddBreakpoint(offset, new ActiveBreakpoint {
-                        Id = id,
-                        Condition = setBreakpoint.Condition,
-                        HitCondition = setBreakpoint.HitCondition,
-                        LogMessage = setBreakpoint.LogMessage,
-                    });
+                // A line with no code (comment, var block, blank) moves down to the next line with code
+                int line = setBreakpoint.Line;
+                List<(DMProc Proc, int Offset)>? code = null;
+                for (int l = line; l < line + 20 && !lines.TryGetValue(l, out code); l++) { }
 
-                    responseBreakpoints[i] = new(id, source, setBreakpoint.Line);
-                } else {
+                if (code == null) {
                     responseBreakpoints[i] = new(message: $"No code on line {setBreakpoint.Line}") { Line = setBreakpoint.Line };
+                    continue;
                 }
+
+                line = code[0].Proc.GetSourceAtOffset(code[0].Offset).Line;
+                var bp = new ActiveBreakpoint {
+                    Id = ++_breakpointIdCounter,
+                    Condition = setBreakpoint.Condition,
+                    HitCondition = setBreakpoint.HitCondition,
+                    LogMessage = setBreakpoint.LogMessage,
+                };
+
+                foreach (var (proc, offset) in code) {
+                    if (_patches.ContainsKey((proc, offset)))
+                        continue;
+
+                    var patch = new Patch(proc, offset, bp);
+                    _patches.Add((proc, offset), patch);
+                    newPatches.Add(patch);
+                    // Replace the opcode with DebuggerBreakpoint so we know when we trip it
+                    proc.Bytecode[offset] = (byte)DreamProcOpcode.DebuggerBreakpoint;
+                }
+
+                responseBreakpoints[i] = new(bp.Id, source, line);
             }
+
+            _patchesByFile[file] = newPatches;
         }
 
         reqSetBreakpoints.Respond(client, responseBreakpoints);
@@ -503,9 +702,15 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
     private void HandleRequestSetFunctionBreakpoints(DebugAdapterClient client, RequestSetFunctionBreakpoints reqFuncBreakpoints) {
         var input = reqFuncBreakpoints.Arguments.Breakpoints;
         var output = new Breakpoint[input.Length];
+        _anyFunctionBreakpoints = false;
 
-        foreach (var v in _possibleFunctionBreakpoints!.Values) {
-            v.Breakpoints.Clear();
+        if (_functionBreakpoints == null) {
+            reqFuncBreakpoints.RespondError(client, "The world is not loaded yet");
+            return;
+        }
+
+        foreach (var v in _functionBreakpoints.Values) {
+            v.Clear();
         }
 
         for (int i = 0; i < input.Length; ++i) {
@@ -513,20 +718,18 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
 
             string name = bp.Name.Replace("/proc/", "/").Replace("/verb/", "/");
             int last = name.LastIndexOf('/');
-            string type = name[..last];
+            string type = last > 0 ? name[..last] : "/";
             string proc = name[(last + 1)..];
-            if (type == "") {
-                type = "/";
-            }
 
-            if (_possibleFunctionBreakpoints.GetValueOrDefault((type, proc)) is FunctionBreakpointSlot slot) {
+            if (_functionBreakpoints.GetValueOrDefault((type, proc)) is { } list) {
                 int id = ++_breakpointIdCounter;
                 output[i] = new(id, verified: true);
-                slot.Breakpoints.Add(new ActiveBreakpoint {
+                list.Add(new ActiveBreakpoint {
                     Id = id,
                     Condition = bp.Condition,
                     HitCondition = bp.HitCondition,
                 });
+                _anyFunctionBreakpoints = true;
             } else {
                 output[i] = new(message: $"No proc {type}::{proc}");
             }
@@ -535,72 +738,41 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
         reqFuncBreakpoints.Respond(client, output);
     }
 
-    private void HandleRequestSetExceptionBreakpoints(DebugAdapterClient client, RequestSetExceptionBreakpoints requestSetExceptionBreakpoints) {
-        _breakOnRuntimes = requestSetExceptionBreakpoints.Arguments.Filters.Contains(ExceptionFilterRuntimes);
-        requestSetExceptionBreakpoints.Respond(client, null);
-    }
-
     private IEnumerable<DreamThread> InspectThreads() {
         return DreamThread.InspectExecutingThreads().Concat(_procScheduler.InspectThreads());
     }
 
     private void HandleRequestThreads(DebugAdapterClient client, RequestThreads reqThreads) {
         var threads = new List<Thread>();
-        foreach (var thread in InspectThreads().Distinct()) {
+        foreach (var thread in DreamThread.InspectExecutingThreads().Distinct()) {
             threads.Add(new Thread(thread.Id, thread.Name));
         }
 
-        if (!threads.Any()) {
-            threads.Add(new Thread(0, "Nothing"));
+        if (threads.Count == 0) {
+            threads.Add(new Thread(0, "Between ticks"));
         }
 
         reqThreads.Respond(client, threads);
     }
 
-    private void HandleRequestPause(DebugAdapterClient client, RequestPause reqPause) {
-        // "The debug adapter first sends the response and then a stopped event (with reason pause) after the thread has been paused successfully."
-        reqPause.Respond(client);
-        Stop(null, new StoppedEvent {
-            Reason = StoppedEvent.ReasonPause,
-            Description = "Paused by request",
-        });
-    }
+    private void StartStep(int threadId, StepMode mode, string? granularity) {
+        var thread = InspectThreads().FirstOrDefault(t => t.Id == threadId);
+        if (thread != null) {
+            var top = thread.InspectStack().FirstOrDefault();
+            var topDm = top as DMProcState;
+            int startLine = topDm != null ? CurrentSource(topDm).Line : -1;
+            thread.StepMode = new ThreadStepMode {
+                Mode = mode,
+                Depth = thread.StackDepth,
+                FrameId = top?.Id ?? -1,
+                StartPc = topDm?.ProgramCounter ?? -1,
+                StartLine = startLine,
+                Granularity = granularity,
+            };
+            _steppingThreads.Add(thread);
+        }
 
-    private void HandleRequestContinue(DebugAdapterClient client, RequestContinue reqContinue) {
         Resume();
-        reqContinue.Respond(client, allThreadsContinued: true);
-    }
-
-    private void HandleRequestStepIn(DebugAdapterClient client, RequestStepIn requestStepIn) {
-        var thread = InspectThreads().First(t => t.Id == requestStepIn.Arguments.ThreadId);
-        thread.StepMode = new ThreadStepMode {
-            Mode = StepMode.StepIn,
-            Granularity = requestStepIn.Arguments.Granularity,
-        };
-        Resume();
-        requestStepIn.Respond(client);
-    }
-
-    private void HandleRequestNext(DebugAdapterClient client, RequestNext requestNext) {
-        var thread = InspectThreads().First(t => t.Id == requestNext.Arguments.ThreadId);
-        thread.StepMode = new ThreadStepMode {
-            Mode = StepMode.StepOver,
-            FrameId = thread.InspectStack().FirstOrDefault()?.Id ?? -1,
-            Granularity = requestNext.Arguments.Granularity,
-        };
-        Resume();
-        requestNext.Respond(client);
-    }
-
-    private void HandleRequestStepOut(DebugAdapterClient client, RequestStepOut requestStepOut) {
-        var thread = InspectThreads().First(t => t.Id == requestStepOut.Arguments.ThreadId);
-        thread.StepMode = new ThreadStepMode {
-            Mode = StepMode.StepOut,
-            FrameId = thread.InspectStack().FirstOrDefault()?.Id ?? -1,
-            Granularity = requestStepOut.Arguments.Granularity,
-        };
-        Resume();
-        requestStepOut.Respond(client);
     }
 
     private void HandleRequestExceptionInfo(DebugAdapterClient client, RequestExceptionInfo requestExceptionInfo) {
@@ -611,20 +783,27 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
 
         // VSC shows exceptionId, description, stackTrace in that order.
         requestExceptionInfo.Respond(client, new RequestExceptionInfo.ExceptionInfoResponse {
-            ExceptionId = _exception.Message,
+            ExceptionId = "Runtime error",
+            Description = _exception.Message,
             BreakMode = RequestExceptionInfo.ExceptionInfoResponse.BreakModeAlways,
+            Details = new ExceptionDetails {
+                Message = _exception.Message,
+                TypeName = _exception.GetType().Name,
+                StackTrace = _exceptionStack,
+            },
         });
     }
 
     private void HandleRequestStackTrace(DebugAdapterClient client, RequestStackTrace reqStackTrace) {
         var thread = InspectThreads().FirstOrDefault(t => t.Id == reqStackTrace.Arguments.ThreadId);
         if (thread is null) {
-            reqStackTrace.RespondError(client, $"No thread with ID {reqStackTrace.Arguments.ThreadId}");
+            // Paused between ticks: no DM code runs
+            reqStackTrace.Respond(client, Array.Empty<StackFrame>(), 0);
             return;
         }
 
         var output = new List<StackFrame>();
-        var nameBuilder = new System.Text.StringBuilder();
+        var nameBuilder = new StringBuilder();
         foreach (var frame in thread.InspectStack()) {
             nameBuilder.Clear();
             frame.AppendStackFrame(nameBuilder);
@@ -635,7 +814,7 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
             };
 
             if (frame is DMProcState dm) {
-                var sourceInfo = dm.Proc.GetSourceAtOffset(dm.ProgramCounter);
+                var sourceInfo = CurrentSource(dm);
 
                 outputFrame.InstructionPointerReference = EncodeInstructionPointer(dm.Proc, dm.ProgramCounter);
                 outputFrame.Source = TranslateSource(sourceInfo.Source);
@@ -646,7 +825,9 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
             _stackFramesById[frame.Id] = new WeakReference<ProcState>(frame);
         }
 
-        reqStackTrace.Respond(client, output, output.Count);
+        int start = reqStackTrace.Arguments.StartFrame ?? 0;
+        int levels = reqStackTrace.Arguments.Levels is > 0 ? reqStackTrace.Arguments.Levels.Value : output.Count;
+        reqStackTrace.Respond(client, output.Skip(start).Take(levels).ToList(), output.Count);
     }
 
     private Source? TranslateSource(string? source) {
@@ -657,7 +838,7 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
         if (Path.IsPathRooted(source)) {
             return new Source(fName, source);
         } else {
-            return new Source(fName, Path.Join(RootPath, source));
+            return new Source(fName, Path.GetFullPath(Path.Join(RootPath, source)));
         }
     }
 
@@ -697,6 +878,7 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
         scopes.Add(new Scope {
             Name = "Globals",
             VariablesReference = AllocVariableRef(req => ExpandGlobals(req)),
+            Expensive = true,
         });
 
         requestScopes.Respond(client, scopes);
@@ -704,25 +886,25 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
 
     private IEnumerable<Variable> ExpandArguments(RequestVariables req, DMProcState dmFrame) {
         if (dmFrame.Proc.OwningType != _objectTree.Root) {
-            yield return DescribeValue("src", new(dmFrame.Instance));
+            yield return DescribeValue("src", new(dmFrame.Instance), "src");
         }
 
-        yield return DescribeValue("usr", new(dmFrame.Usr));
+        yield return DescribeValue("usr", new(dmFrame.Usr), "usr");
 
         foreach (var (name, value) in dmFrame.DebugArguments()) {
-            yield return DescribeValue(name, value);
+            yield return DescribeValue(name, value, name);
         }
     }
 
     private IEnumerable<Variable> ExpandLocals(RequestVariables req, DMProcState dmFrame) {
         foreach (var (name, value) in dmFrame.DebugLocals()) {
-            yield return DescribeValue(name, value);
+            yield return DescribeValue(name, value, name);
         }
     }
 
     private IEnumerable<Variable> ExpandGlobals(RequestVariables req) {
         foreach ((string name, DreamValue value) in _dreamManager.GlobalNames.Zip(_dreamManager.Globals).OrderBy(kv => kv.First)) {
-            yield return DescribeValue(name, value);
+            yield return DescribeValue(name, value, $"global.{name}");
         }
     }
 
@@ -732,45 +914,48 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
         }
     }
 
-    private Variable DescribeValue(string name, DreamValue value) {
-        var varDesc = new Variable { Name = name, Value = value.ToString() };
+    private Variable DescribeValue(string name, DreamValue value, string? evaluateName = null) {
+        var varDesc = new Variable { Name = name, Value = value.ToString(), EvaluateName = evaluateName };
 
         if (value.TryGetValueAsDreamList(out var list)) {
             if (list.GetLength() > 0) {
-                varDesc.VariablesReference = AllocVariableRef(req => ExpandList(req, list));
+                varDesc.VariablesReference = AllocVariableRef(req => ExpandList(req, list, evaluateName));
                 varDesc.IndexedVariables = list.GetLength() * (list.IsAssociative ? 2 : 1);
             }
         } else if (value.TryGetValueAsDreamObject(out var obj) && obj != null) {
-            varDesc.VariablesReference = AllocVariableRef(req => ExpandObject(req, obj));
+            varDesc.VariablesReference = AllocVariableRef(req => ExpandObject(req, obj, evaluateName));
             varDesc.NamedVariables = obj.ObjectDefinition?.Variables.Count;
         }
 
         return varDesc;
     }
 
-    private IEnumerable<Variable> ExpandList(RequestVariables req, DreamList list) {
+    private IEnumerable<Variable> ExpandList(RequestVariables req, DreamList list, string? parentName) {
         if (list.IsAssociative) {
             var assoc = list.GetAssociativeValues();
-            foreach (var (i, key) in list.EnumerateValues().Select((v, i) => (i + 1, v)).Skip(req.Arguments.Start ?? 0).Take((req.Arguments.Count ?? int.MaxValue) / 2)) {
+            foreach (var (i, key) in list.EnumerateValues().Select((v, i) => (i + 1, v)).Skip((req.Arguments.Start ?? 0) / 2).Take((req.Arguments.Count ?? int.MaxValue) / 2)) {
                 assoc.TryGetValue(key, out var value);
-                yield return DescribeValue($"keys[{i}]", key);
+                yield return DescribeValue($"keys[{i}]", key, parentName != null ? $"{parentName}[{i}]" : null);
                 yield return DescribeValue($"vals[{i}]", value);
             }
         } else {
             foreach (var (i, value) in list.EnumerateValues().Select((v, i) => (i + 1, v)).Skip(req.Arguments.Start ?? 0).Take(req.Arguments.Count ?? int.MaxValue)) {
-                yield return DescribeValue($"[{i}]", value);
+                yield return DescribeValue($"[{i}]", value, parentName != null ? $"{parentName}[{i}]" : null);
             }
         }
     }
 
-    private IEnumerable<Variable> ExpandObject(RequestVariables req, DreamObject obj) {
+    private IEnumerable<Variable> ExpandObject(RequestVariables req, DreamObject obj, string? parentName) {
+        if (obj.Deleted)
+            yield break;
+
         foreach (var name in obj.GetVariableNames().OrderBy(k => k)) {
             Variable described;
 
             try {
                 using var value = obj.GetVariable(name);
 
-                described = DescribeValue(name, value);
+                described = DescribeValue(name, value, parentName != null ? $"{parentName}.{name}" : null);
             } catch (Exception ex) {
                 _sawmill.Log(LogLevel.Error, ex, $"Error in GetVariable({name})");
 
@@ -792,7 +977,7 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
             return;
         }
 
-        requestVariables.Respond(client, varFunc(requestVariables));
+        requestVariables.Respond(client, varFunc(requestVariables).ToList());
     }
 
     private void HandleRequestDisassemble(DebugAdapterClient client, RequestDisassemble requestDisassemble) {
@@ -810,29 +995,18 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
 
         // Just disassemble the whole function...
         List<DisassembledInstruction> output = new();
-        DisassembledInstruction? previousInstruction = null;
-        int previousOffset = 0;
         foreach (var (offset, instruction) in new ProcDecoder(_objectTree.Strings, proc.Bytecode).Disassemble()) {
-            /*if (previousInstruction != null) {
-                previousInstruction.InstructionBytes = BitConverter.ToString(proc.Bytecode, previousOffset, offset - previousOffset).Replace("-", " ").ToLowerInvariant();
-            }*/
-
-            previousOffset = offset;
-            previousInstruction = new DisassembledInstruction {
+            var disassembled = new DisassembledInstruction {
                 Address = EncodeInstructionPointer(proc, offset),
                 Instruction = ProcDecoder.Format(instruction, type => _objectTree.Types[type].Path.ToString()),
             };
 
-            var sourceInfo = proc.GetSourceAtOffset(previousOffset);
-            previousInstruction.Location = TranslateSource(sourceInfo.Source);
-            previousInstruction.Line = sourceInfo.Line;
+            var sourceInfo = proc.GetSourceAtOffset(offset);
+            disassembled.Location = TranslateSource(sourceInfo.Source);
+            disassembled.Line = sourceInfo.Line;
 
-            output.Add(previousInstruction);
+            output.Add(disassembled);
         }
-
-        /*if (previousInstruction != null) {
-            previousInstruction.InstructionBytes = BitConverter.ToString(proc.Bytecode, previousOffset).Replace("-", " ").ToLowerInvariant();
-        }*/
 
         // ... and THEN strip everything outside the requested range.
         int requestedPoint = output.FindIndex(di => di.Address == requestDisassemble.Arguments.MemoryReference);

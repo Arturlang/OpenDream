@@ -5,7 +5,7 @@ namespace OpenDreamRuntime.Procs.DebugAdapter.Protocol;
 
 [UsedImplicitly]
 public sealed class RequestDisconnect : Request {
-    [JsonPropertyName("arguments")] public required RequestDisconnectArguments Arguments { get; set; }
+    [JsonPropertyName("arguments")] public RequestDisconnectArguments? Arguments { get; set; }
 
     [UsedImplicitly]
     public sealed class RequestDisconnectArguments {

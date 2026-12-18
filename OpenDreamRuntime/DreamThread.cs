@@ -226,6 +226,9 @@ namespace OpenDreamRuntime {
         /// <summary>The proc that runs now. In a synchronous native proc, this is its caller.</summary>
         public ProcState? Current => _current;
 
+        /// <summary>Procs on this thread, the running one included</summary>
+        public int StackDepth => _stack.Count + (_current != null ? 1 : 0);
+
         /// <summary>The threads running on the calling OS thread, innermost on top (StallSampler keeps the game thread's)</summary>
         public static Stack<DreamThread> ExecutingHere => CurrentlyExecuting.Value!;
 
@@ -342,8 +345,10 @@ namespace OpenDreamRuntime {
                             return default;
                         }
 
+                        // The debugger stops before the cancel, while the stack can still be read
+                        IoCManager.Resolve<IDreamDebugManager>().HandleException(this, dmError);
                         CancelAll();
-                        HandleException(dmError);
+                        HandleException(dmError, debuggerDone: true);
                         status = ProcStatus.Cancelled;
                     } catch (Exception exception) {
                         if (TryCatchException(exception)) continue;
@@ -635,7 +640,9 @@ namespace OpenDreamRuntime {
             }
         }
 
-        private void HandleException(Exception exception) {
+        private void HandleException(Exception exception, bool debuggerDone = false) {
+            if (!debuggerDone)
+                IoCManager.Resolve<IDreamDebugManager>().HandleException(this, exception);
             _current?.Cancel();
 
             var dreamMan = IoCManager.Resolve<DreamManager>();
@@ -679,7 +686,6 @@ namespace OpenDreamRuntime {
             }
 
             dreamMan.HandleException(exception, msg, file, line, inWorldError: inWorldError);
-            IoCManager.Resolve<IDreamDebugManager>().HandleException(this, exception);
         }
 
         public IEnumerable<ProcState> InspectStack() {
