@@ -27,7 +27,11 @@ internal static class Program {
     /// </summary>
     private static int Host(string[] args) {
         // Ctrl+C goes to all processes of the console: the server stops itself, this waits for it
-        Console.CancelKeyPress += (_, e) => e.Cancel = true;
+        var stopping = false;
+        Console.CancelKeyPress += (_, e) => {
+            e.Cancel = true;
+            stopping = true;
+        };
         var job = KillOnCloseJob();
         while (true) {
             var info = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
@@ -56,6 +60,9 @@ internal static class Program {
             System.Threading.Tasks.Task.WaitAll(copies.ToArray());
             if (child.ExitCode != ServerReboot.ExitCode)
                 return child.ExitCode;
+            // Ctrl+C in a reboot: no new server
+            if (stopping)
+                return 0;
             Console.WriteLine($"[OpenDream] world.Reboot(): starting the server again (the last one was process {child.Id})");
         }
     }
