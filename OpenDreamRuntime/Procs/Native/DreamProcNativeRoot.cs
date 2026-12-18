@@ -4634,7 +4634,8 @@ internal static class DreamProcNativeRoot {
                 }
             }
 
-            foreach (var (key,value) in assocValues) {
+            // A copy: RemoveValue changes the table
+            foreach (var (key,value) in assocValues.ToArray()) {
                 if (value.TryGetValueAsFloat(out var valFloat)) {
                     switch (inclusive) {
                         case true when under && valFloat <= min:

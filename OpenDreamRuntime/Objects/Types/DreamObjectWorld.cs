@@ -160,7 +160,8 @@ public sealed partial class DreamObjectWorld : DreamObject {
         var isServerWorld = (this == DreamManager.WorldInstance);
 
         base.HandleDeletion();
-        if (isServerWorld)
+        // In a reboot's shutdown the world goes too: its reason (the clients join again) must stay
+        if (isServerWorld && !ServerRebooter.Rebooting)
             _server.Shutdown("world was deleted");
     }
 

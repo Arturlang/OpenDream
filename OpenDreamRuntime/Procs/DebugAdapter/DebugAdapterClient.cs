@@ -1,152 +1,160 @@
-﻿using System.IO;
+﻿using System.Collections.Concurrent;
+using System.IO;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using OpenDreamRuntime.Procs.DebugAdapter.Protocol;
 
 namespace OpenDreamRuntime.Procs.DebugAdapter;
 
+/// <summary>
+/// One DAP connection. A reader thread parses messages into a queue, so the game thread never blocks on the
+/// socket and a request reaches the runtime while DM code runs or the debugger holds the game stopped.
+/// </summary>
 public sealed class DebugAdapterClient {
     public delegate void OnRequestHandler(DebugAdapterClient client, Request req);
 
     public event OnRequestHandler? OnRequest;
 
-    public bool Connected => _client.Connected;
+    public bool Connected => !_closed;
+
+    /// <summary>Set by the reader thread for each new message and when the connection ends.</summary>
+    public static readonly AutoResetEvent MessageArrived = new(false);
+
+    /// <summary>Called on the reader thread when a message is queued or the connection ends. Must be thread safe.</summary>
+    public Action? OnMessageQueued;
 
     private readonly TcpClient _client;
     private readonly NetworkStream _netStream;
-    private readonly StreamReader _netReader;
-    private readonly StreamWriter _netWriter;
+    private readonly ConcurrentQueue<Request> _queue = new();
+    private readonly object _writeLock = new();
     private readonly ISawmill _sawmill;
+    private volatile bool _closed;
 
     private int _seqCounter;
 
     public DebugAdapterClient(TcpClient client) {
         _client = client;
+        _client.NoDelay = true;
         _netStream = _client.GetStream();
-        _netReader = new StreamReader(_netStream, Encoding.ASCII);
-        _netWriter = new StreamWriter(_netStream, Encoding.ASCII);
 
         _sawmill = Logger.GetSawmill("opendream.debug_adapter");
-        _sawmill.Info($"Accepted debug adapter client {_client.Client.RemoteEndPoint?.Serialize()}");
+        _sawmill.Info($"Accepted debug adapter client {_client.Client.RemoteEndPoint}");
     }
 
+    public void StartReading() {
+        var reader = new System.Threading.Thread(ReadLoop) { IsBackground = true, Name = "DAP reader" };
+        reader.Start();
+    }
+
+    public bool HasQueuedMessages => !_queue.IsEmpty;
+
+    /// <summary>Handles the queued requests. Game thread only.</summary>
     public void HandleMessages() {
-        // `_netStream.DataAvailable` goes to false as soon as there is one Read call.
-        // `_client` and `_netReader` each keep buffers and we have to loop until they are all drained.
-        try {
-            _netReader.BaseStream.ReadTimeout = 1; //1ms is lowest possible value
-            if(_client.Connected && (_netStream.DataAvailable || _client.Available > 0)) //check for buffered messages only once per tick
-                while (ReadRequest() is { } message) { //then process each message sequentially until there are none left
-                    _sawmill.Log(LogLevel.Verbose, $"Parsed {message}");
-                    _seqCounter = message.Seq + 1;
-                    switch (message) {
-                        case Request req:
-                            OnRequest?.Invoke(this, req);
-                            break;
-                    }
-                }
-        } catch (IOException) {} //ignore timeouts
+        while (_queue.TryDequeue(out var req)) {
+            _sawmill.Log(LogLevel.Verbose, $"Handling {req.Command}");
+            OnRequest?.Invoke(this, req);
+        }
     }
 
     public void Close() {
+        _closed = true;
         _client.Close();
     }
 
     public void SendMessage<T>(T message) where T : ProtocolMessage {
-        message.Seq = _seqCounter++;
+        if (_closed)
+            return;
 
-        string body = JsonSerializer.Serialize(message);
-        string header = $"Content-Length: {body.Length}\r\n\r\n";
+        lock (_writeLock) {
+            message.Seq = ++_seqCounter;
+            byte[] body = JsonSerializer.SerializeToUtf8Bytes(message, message.GetType());
+            // Content-Length counts bytes, not characters
+            byte[] header = Encoding.ASCII.GetBytes($"Content-Length: {body.Length}\r\n\r\n");
 
-        _sawmill.Log(LogLevel.Verbose, $"Sending {body.Length} {body}");
-        _netWriter.BaseStream.Write(Encoding.ASCII.GetBytes(header));
-        _netWriter.BaseStream.Write(Encoding.UTF8.GetBytes(body));
+            try {
+                _netStream.Write(header);
+                _netStream.Write(body);
+            } catch (Exception e) when (e is IOException or ObjectDisposedException or SocketException) {
+                _closed = true;
+                MessageArrived.Set();
+            }
+        }
     }
 
     public void SendMessage(IEvent evt) => SendMessage(evt.ToEvent());
 
-    private ProtocolMessage? ReadRequest() {
-        ProtocolHeader? header = ReadProtocolMessageHeader();
-        if (header == null)
-            return null;
+    private void ReadLoop() {
+        try {
+            while (!_closed) {
+                int length = ReadHeader();
+                if (length < 0)
+                    break;
 
-        string? body = ReadProtocolMessageBody(header.ContentLength);
-        if (body == null)
-            return null;
+                byte[] body = new byte[length];
+                _netStream.ReadExactly(body);
+                var req = Parse(body);
+                if (req == null)
+                    continue;
 
-        using var messageJson = JsonSerializer.Deserialize<JsonDocument>(body);
-        if (messageJson == null) {
-            _sawmill.Error($"Failed to deserialize message");
-            return null;
+                _queue.Enqueue(req);
+                OnMessageQueued?.Invoke();
+                MessageArrived.Set();
+            }
+        } catch (Exception e) when (e is IOException or ObjectDisposedException or SocketException or EndOfStreamException) {
+            // The other end went away
         }
 
+        _closed = true;
+        OnMessageQueued?.Invoke();
+        MessageArrived.Set();
+    }
+
+    /// <returns>The Content-Length, or -1 at the end of the stream</returns>
+    private int ReadHeader() {
+        int contentLength = -1;
+        var line = new StringBuilder();
+
+        while (true) {
+            line.Clear();
+            while (true) {
+                int b = _netStream.ReadByte();
+                if (b < 0)
+                    return -1;
+                if (b == '\n')
+                    break;
+                if (b != '\r')
+                    line.Append((char)b);
+            }
+
+            if (line.Length == 0)
+                break;
+
+            string text = line.ToString();
+            int colon = text.IndexOf(':');
+            if (colon > 0 && text[..colon].Trim() == "Content-Length" && int.TryParse(text[(colon + 1)..].Trim(), out var len))
+                contentLength = len;
+        }
+
+        if (contentLength < 0)
+            _sawmill.Error("Header did not contain a \"Content-Length\" field");
+        return Math.Max(contentLength, 0);
+    }
+
+    private Request? Parse(byte[] body) {
         try {
+            using var messageJson = JsonDocument.Parse(body);
             var message = messageJson.Deserialize<ProtocolMessage>();
-            if (message == null) {
-                _sawmill.Error($"Failed to deserialize message");
+            if (message?.Type != "request") {
+                _sawmill.Error($"Unrecognized \"type\" field: {message?.Type}");
                 return null;
             }
 
-            switch (message.Type) {
-                case "request": return Request.DeserializeRequest(messageJson);
-                default:
-                    _sawmill.Error($"Unrecognized \"type\" field: {message.Type}");
-                    return null;
-            }
+            return Request.DeserializeRequest(messageJson);
         } catch (Exception e) {
-            _sawmill.Error($"Exception while deserializing message: {e.Message}\n{e.StackTrace}");
+            _sawmill.Error($"Exception while deserializing message: {e.Message}");
             return null;
         }
-    }
-
-    private sealed class ProtocolHeader {
-        public int ContentLength;
-    }
-
-    private ProtocolHeader? ReadProtocolMessageHeader() {
-        int contentLength = -1;
-
-        string? headerLine;
-        while ((headerLine = _netReader.ReadLine()) != string.Empty && headerLine != null) {
-            string[] split = headerLine.Split(": ");
-            string field = split[0];
-            string value = split[1];
-
-            if (field == "Content-Length") {
-                if (!int.TryParse(value, out contentLength)) {
-                    _sawmill.Error($"Invalid Content-Length field: {value}");
-                    return null;
-                }
-            }
-        }
-
-        if (headerLine == null) {
-            _sawmill.Error("Reached the end of the stream while reading the header");
-            return null;
-        }
-
-        if (contentLength == -1) {
-            _sawmill.Error("Header did not contain a \"Content-Length\" field");
-            return null;
-        }
-
-        return new ProtocolHeader {
-            ContentLength = contentLength
-        };
-    }
-
-    private string? ReadProtocolMessageBody(int contentLength) {
-        char[] buffer = new char[contentLength];
-        int read = _netReader.Read(buffer, 0, contentLength);
-        if (read != contentLength) {
-            _sawmill.Error($"Expected to read {contentLength} bytes but got {read} instead");
-            return null;
-        }
-
-        string content = new string(buffer);
-        _sawmill.Log(LogLevel.Verbose, $"Received {contentLength} {content}");
-
-        return content;
     }
 }

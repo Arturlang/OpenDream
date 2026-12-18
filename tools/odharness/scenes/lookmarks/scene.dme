@@ -1,0 +1,3 @@
+// PERF-47: a look change of an opaque atom far from the light's tiles scans no light tiles (see scene.dm)
+#include "skin.dmf"
+#include "scene.dm"

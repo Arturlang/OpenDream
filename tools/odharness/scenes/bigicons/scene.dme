@@ -1,0 +1,2 @@
+// PERF-44 c: big icon files at once (see scene.dm)
+#include "scene.dm"

@@ -1,0 +1,2 @@
+// world.IsBanned() on connect (see scene.dm)
+#include "scene.dm"

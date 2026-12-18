@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using Lidgren.Network;
@@ -16,8 +17,10 @@ public sealed class MsgAllAppearances(Dictionary<uint, ImmutableAppearance> allA
     public MsgAllAppearances() : this(new()) { }
 
     public override void ReadFromBuffer(NetIncomingMessage buffer, IRobustSerializer serializer) {
-        using var compressed = new MemoryStream(buffer.Data, buffer.PositionInBytes, buffer.LengthBytes - buffer.PositionInBytes);
-        var decompressed = DecompressAppearances(compressed);
+        // A byte for the format: 0 deflate, 1 zstd
+        var format = buffer.Data[buffer.PositionInBytes];
+        using var compressed = new MemoryStream(buffer.Data, buffer.PositionInBytes + 1, buffer.LengthBytes - buffer.PositionInBytes - 1);
+        var decompressed = format == 1 ? DecompressZstd(compressed) : DecompressAppearances(compressed);
         var count = decompressed.ReadInt32();
         AllAppearances = new(count);
 
@@ -40,7 +43,26 @@ public sealed class MsgAllAppearances(Dictionary<uint, ImmutableAppearance> allA
 
         using var compressed = CompressAppearances(AllAppearances.Values, AllAppearances.Count, serializer);
 
+        buffer.Write((byte)0);
         buffer.Write(compressed.GetBuffer(), 0, (int)compressed.Position);
+    }
+
+    /// <summary>
+    /// Server (opendream.appearance_table_zstd): the join's table in zstd (level 9) in place of deflate. /tg/:
+    /// 14.6-15.9 MB raw, deflate 3.1-3.45 MB in 190 ms, zstd 9 2.3-2.5 MB in 230-300 ms (PERF-28).
+    /// </summary>
+    public static bool UseZstd = true;
+
+    public const int ZstdLevel = 9;
+
+    private static NetBuffer DecompressZstd(MemoryStream data) {
+        using var zstd = new ZStdDecompressStream(data, ownStream: false);
+        var decompressedData = zstd.CopyToArray();
+        return new NetBuffer {
+            Data = decompressedData,
+            LengthBytes = decompressedData.Length,
+            Position = 0
+        };
     }
 
     /// <summary>The data of the message, as <see cref="CompressAppearances"/> with fewer copies of the large buffers</summary>
@@ -51,12 +73,51 @@ public sealed class MsgAllAppearances(Dictionary<uint, ImmutableAppearance> allA
             appearance.WriteToBuffer(raw, serializer);
         }
 
+        var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (UseZstd) {
+            var into = new byte[ZStd.CompressBound(raw.LengthBytes) + 1];
+            into[0] = 1;
+            var n = ZStd.Compress(into.AsSpan(1), raw.Data.AsSpan(0, raw.LengthBytes), ZstdLevel);
+            if (TableStats)
+                LastTableStats = $"zstd {ZstdLevel}: {n / 1024} KB in {System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds:0} ms; " +
+                                 CompareCompression(raw.Data, raw.LengthBytes, -1, t0);
+            return into.AsSpan(0, n + 1).ToArray();
+        }
+
         using var output = new MemoryStream(raw.LengthBytes / 4 + 256);
+        output.WriteByte(0);
         using (var deflate = new DeflateStream(output, CompressionMode.Compress, leaveOpen: true)) {
             deflate.Write(raw.Data, 0, raw.LengthBytes);
         }
 
+        if (TableStats)
+            LastTableStats = CompareCompression(raw.Data, raw.LengthBytes, output.Length, t0);
         return output.ToArray();
+    }
+
+    /// <summary>Server (opendream.appearance_table_stats): sizes and times of other compressions of the table</summary>
+    public static bool TableStats;
+
+    public static string? LastTableStats;
+
+    private static string CompareCompression(byte[] raw, int length, long deflated, long t0) {
+        static double Ms(long from) => System.Diagnostics.Stopwatch.GetElapsedTime(from).TotalMilliseconds;
+        var text = $"raw {length / 1024} KB, deflate optimal {deflated / 1024} KB {Ms(t0):0} ms";
+        var t = System.Diagnostics.Stopwatch.GetTimestamp();
+        using (var smallest = new MemoryStream()) {
+            using (var deflate = new DeflateStream(smallest, CompressionLevel.SmallestSize, leaveOpen: true))
+                deflate.Write(raw, 0, length);
+            text += $", deflate smallest {smallest.Length / 1024} KB {Ms(t):0} ms";
+        }
+
+        var into = new byte[ZStd.CompressBound(length)];
+        foreach (var level in new[] { 3, 9, 15, 19 }) {
+            t = System.Diagnostics.Stopwatch.GetTimestamp();
+            var n = ZStd.Compress(into, raw.AsSpan(0, length), level);
+            text += $", zstd {level} {n / 1024} KB {Ms(t):0} ms";
+        }
+
+        return text;
     }
 
     public static NetBuffer DecompressAppearances(MemoryStream data) {

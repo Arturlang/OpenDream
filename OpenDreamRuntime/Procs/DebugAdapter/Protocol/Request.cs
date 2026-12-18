@@ -35,6 +35,8 @@ public class Request : ProtocolMessage {
             "stepIn" => json.Deserialize<RequestStepIn>(),
             "stepOut" => json.Deserialize<RequestStepOut>(),
             "disassemble" => json.Deserialize<RequestDisassemble>(),
+            "evaluate" => json.Deserialize<RequestEvaluate>(),
+            "terminate" => json.Deserialize<RequestTerminate>(),
             "hotreloadinterface" => json.Deserialize<RequestHotReloadInterface>(),
             "hotreloadresource" => json.Deserialize<RequestHotReloadResource>(),
             // Caller will fail to recognize it and can respond with `success: false`.

@@ -67,8 +67,9 @@
 	proc/OpenPort(port)
 	proc/IsSubscribed(player, type)
 		set opendream_unsupported = "OpenDream does not have a premium tier"
+	// BYOND reads the host's "ban" file here; OpenDream has none: null, not banned
 	proc/IsBanned(key,address,computer_id,type)
-		return FALSE;
+		return null
 
 	proc/Error(exception)
 

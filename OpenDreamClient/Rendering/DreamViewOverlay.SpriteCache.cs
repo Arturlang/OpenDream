@@ -29,6 +29,8 @@ internal sealed partial class DreamViewOverlay {
         public uint LastUsed;
         /// <summary>Frames in a row it was made again; its own objects, used again on each store</summary>
         public int Misses;
+        /// <summary>Steps on each store and refresh: a kept look's "same tree" holds for one version (PERF-47)</summary>
+        public int Version;
         /// <summary>Turfs in vis_contents it draws (the probe counts them as drawn each frame)</summary>
         public long VisTurfs;
         /// <summary>Drawn render targets (no "*"): the sprite, its placeholder (Member -1: an item, else a member of
@@ -136,8 +138,9 @@ internal sealed partial class DreamViewOverlay {
         var on = _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.SpriteCache);
         if (_configManager.GetCVar(OpenDreamShared.OpenDreamCVars.SpriteCacheVerify))
             SpriteCacheVerify = true;
-        if (on != _spriteCacheOn) {
+        if (on != _spriteCacheOn || _emptyListsKept != KeepEmptyLists) {
             _spriteCacheOn = on;
+            _emptyListsKept = KeepEmptyLists;
             _keptSprites.Clear();
         }
 
@@ -313,19 +316,30 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>0: the same tree; 1: the same structure, other values; 2: another tree</summary>
     private int CompareTree(KeptSprites kept) {
         _changedIcons.Clear();
-        if (_treeScratch.Count != kept.Tree.Count)
+        _compareWhy = "";
+        if (_treeScratch.Count != kept.Tree.Count) {
+            _compareWhy = "tree size";
             return 2;
+        }
 
         var result = 0;
         for (var i = 0; i < _treeScratch.Count; i++) {
             var (icon, look, under, over) = _treeScratch[i];
             var k = kept.Tree[i];
-            if (!ReferenceEquals(icon, k.Icon) || under != k.Under || over != k.Over)
+            if (!ReferenceEquals(icon, k.Icon) || under != k.Under || over != k.Over) {
+                if (!ReferenceEquals(icon, k.Icon))
+                    _compareWhy = i == 0 ? "root icon object" : "icon object";
+                else
+                    _compareWhy = under < 0 ? $"tree entry {under}" : "overlay/underlay count";
                 return 2;
+            }
+
             if (ReferenceEquals(look, k.Look))
                 continue;
-            if (look == null || k.Look == null || !SameStructure(look, k.Look))
+            if (look == null || k.Look == null || !SameStructure(look, k.Look)) {
+                _compareWhy = look == null || k.Look == null ? "no look" : "look " + StructureWhy(look, k.Look);
                 return 2;
+            }
 
             result = 1;
             _changedIcons.Add(icon);
@@ -359,6 +373,48 @@ internal sealed partial class DreamViewOverlay {
         return true;
     }
 
+    /// <summary>The first look var that makes two looks not the same structure (test probe "missreasons")</summary>
+    private static string StructureWhy(ImmutableAppearance a, ImmutableAppearance b) {
+        if (a.Icon != b.Icon) return "icon";
+        if (a.IconState != b.IconState) return "icon_state";
+        if (a.Plane != b.Plane) return "plane";
+        if (!a.Layer.Equals(b.Layer)) return "layer";
+        if (a.AppearanceFlags != b.AppearanceFlags) return "flags";
+        if (a.BlendMode != b.BlendMode) return "blend";
+        if (a.Invisibility != b.Invisibility) return "invisibility";
+        if (a.RenderTarget != b.RenderTarget || a.RenderSource != b.RenderSource) return "render target/source";
+        if (a.Maptext != b.Maptext || a.MaptextSize != b.MaptextSize || a.MaptextOffset != b.MaptextOffset) return "maptext";
+        if (a.Override != b.Override || a.MouseOpacity != b.MouseOpacity || a.VisFlags != b.VisFlags) return "other flags";
+        if (a.Filters.Length != b.Filters.Length) return "filter count";
+        if (a.Overlays.Length != b.Overlays.Length || a.Underlays.Length != b.Underlays.Length) return "overlay count";
+        return "vis_contents";
+    }
+
+    /// <summary>Test probe "missreasons on|off|get": kept list misses by "kind reason | icon_state" since "on"</summary>
+    public static bool MissWhyOn;
+
+    /// <summary>Test probe "missreasons empty off": lists with no sprites are not kept (as before)</summary>
+    public static bool KeepEmptyLists = true;
+    private bool _emptyListsKept = true;
+    public static readonly Dictionary<string, long> MissWhy = new();
+    // CompareTree's reason for a 2
+    private string _compareWhy = "";
+
+    private void NoteMiss(string kind, string why, ImmutableAppearance? look) {
+        if (!MissWhyOn)
+            return;
+        var key = $"{kind} {why} | {look?.IconState}";
+        MissWhy[key] = MissWhy.GetValueOrDefault(key) + 1;
+    }
+
+    private string FitWhy(KeptSprites kept, sbyte seeVis, DMISpriteComponent? sprite) {
+        if (kept.SeeVis != seeVis) return "see_invisible";
+        if (sprite != null && kept.BoundOffset != sprite.BoundOffset) return "bound offset";
+        if (sprite != null && kept.FootprintRows != BoundRows(sprite.BoundSize)) return "footprint";
+        if (kept.Format != _interfaceManager.MapFormat) return "map format";
+        return "client colour";
+    }
+
     /// <summary>
     /// Adds the entity's kept sprites to the sprite list, moved to its place now (and with their values made again
     /// when looks changed). False: not kept, make them; <paramref name="cacheable"/> says if they may be kept after.
@@ -370,29 +426,43 @@ internal sealed partial class DreamViewOverlay {
             return false;
         if (_imagesSystem.TryGetClientImages(uid, null, out _)) {
             SpriteCacheSkips[0]++;
+            NoteMiss("entity", "not kept: client images", sprite.Icon.Appearance);
             return false;
         }
 
         if (_particlesManager.TryGetParticleSystem(uid, out _)) {
             SpriteCacheSkips[1]++;
+            NoteMiss("entity", "not kept: particles", sprite.Icon.Appearance);
             return false;
         }
 
         _treeScratch.Clear();
-        if (!ReadTree(sprite.Icon, _treeScratch, seeVis))
+        if (!ReadTree(sprite.Icon, _treeScratch, seeVis)) {
+            NoteMiss("entity", "not kept: vis_contents item", sprite.Icon.Appearance);
             return false;
+        }
 
         cacheable = true;
         var same = 2;
-        if (_keptSprites.TryGetValue(uid, out var kept) && kept.SeeVis == seeVis && kept.BoundOffset == sprite.BoundOffset &&
-            kept.FootprintRows == BoundRows(sprite.BoundSize) && kept.Format == _interfaceManager.MapFormat &&
-            kept.ClientColor.Equals(_interfaceManager.ClientColor))
-            same = CompareTree(kept);
-        if (same == 1 && kept!.Records.Count == 0)
+        string why;
+        var fits = _keptSprites.TryGetValue(uid, out var kept) && kept.SeeVis == seeVis &&
+                   kept.BoundOffset == sprite.BoundOffset && kept.FootprintRows == BoundRows(sprite.BoundSize) &&
+                   kept.Format == _interfaceManager.MapFormat && kept.ClientColor.Equals(_interfaceManager.ClientColor);
+        if (fits) {
+            same = CompareTree(kept!);
+            why = _compareWhy;
+        } else {
+            why = kept == null ? "none kept" : "fit " + FitWhy(kept, seeVis, sprite);
+        }
+
+        if (same == 1 && kept!.Records.Count == 0) {
             same = 2;
+            why = "looks changed, not refreshable";
+        }
 
         if (same == 2) {
             SpriteCacheMisses++;
+            NoteMiss("entity", why, sprite.Icon.Appearance);
             // Made again in each of the last frames: stored one frame in 16
             if (kept != null && ++kept.Misses > 2 && kept.Misses % 16 != 0)
                 cacheable = false;
@@ -402,6 +472,7 @@ internal sealed partial class DreamViewOverlay {
         kept!.Misses = 0;
         kept.LastUsed = _spriteCacheFrame;
         if (same == 1) {
+            NoteMiss("entity refresh", "looks changed", sprite.Icon.Appearance);
             var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             RefreshKept(kept, sprite);
             RefreshTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
@@ -423,18 +494,35 @@ internal sealed partial class DreamViewOverlay {
         cacheable = false;
         if (!_turfCacheOn)
             return false;
-        if (_imagesSystem.TryGetClientImages(EntityUid.Invalid, turfCoords, out _))
+        if (_imagesSystem.TryGetClientImages(EntityUid.Invalid, turfCoords, out _)) {
+            NoteMiss("turf", "not kept: client images", turfIcon.Appearance);
             return false;
+        }
 
         _treeScratch.Clear();
-        if (!ReadTree(turfIcon, _treeScratch, seeVis))
+        if (!ReadTree(turfIcon, _treeScratch, seeVis)) {
+            NoteMiss("turf", "not kept: vis_contents item", turfIcon.Appearance);
             return false;
+        }
 
         cacheable = true;
         if (!_keptTurfs.TryGetValue(key, out var kept) || kept.SeeVis != seeVis ||
             kept.Format != _interfaceManager.MapFormat || !kept.ClientColor.Equals(_interfaceManager.ClientColor) ||
             CompareTree(kept) != 0) {
             TurfCacheMisses++;
+            if (MissWhyOn) {
+                string why;
+                if (kept == null)
+                    why = "none kept";
+                else if (kept.SeeVis != seeVis || kept.Format != _interfaceManager.MapFormat ||
+                         !kept.ClientColor.Equals(_interfaceManager.ClientColor))
+                    why = "fit " + FitWhy(kept, seeVis, null);
+                else if (_changedIcons.Count > 0 && _compareWhy == "")
+                    why = "looks changed (turfs are not refreshed)";
+                else
+                    why = _compareWhy;
+                NoteMiss("turf", why, turfIcon.Appearance);
+            }
             if (kept != null && ++kept.Misses > 2 && kept.Misses % 16 != 0)
                 cacheable = false;
             return false;
@@ -648,6 +736,7 @@ internal sealed partial class DreamViewOverlay {
 
         kept.Tree.Clear();
         kept.Tree.AddRange(_treeScratch);
+        kept.Version++;
     }
 
     /// <summary>Starts noting the sprites ProcessIconComponents makes (for <see cref="StoreKeptSprites"/>)</summary>
@@ -679,8 +768,14 @@ internal sealed partial class DreamViewOverlay {
     /// <param name="visTurfsAt">The below-turf counter before the sprites were made: the list counts those after</param>
     private bool StoreKept(KeptSprites kept, int firstSprite, int firstSortIndex, Vector2 drawPos, Vector2 sortPos,
         Vector2i boundOffset, int footprintRows, sbyte seeVis, long visTurfsAt) {
-        if (_spriteContainer.Count == firstSprite)
-            return false;
+        kept.Version++;
+        // No sprites (a look not here yet, a tg lighting object the engine light hides) is kept too: the tree has the
+        // look, and a change of the hiding clears all lists. Before, ~1200 such atoms were made again each frame.
+        if (_spriteContainer.Count == firstSprite) {
+            NoteMiss("store", "no sprites made", _treeScratch.Count > 0 ? _treeScratch[0].Item2 : null);
+            if (!KeepEmptyLists)
+                return false;
+        }
 
         for (var i = firstSprite; i < _spriteContainer.Count; i++) {
             var keepable = Keepable(_spriteContainer[i]);
@@ -691,6 +786,7 @@ internal sealed partial class DreamViewOverlay {
 
             if (!keepable) {
                 SpriteCacheSkips[4]++;
+                NoteMiss("store", "flick or particles in sprites", _spriteContainer[firstSprite].MainIcon?.Appearance);
                 return false;
             }
         }
@@ -724,6 +820,7 @@ internal sealed partial class DreamViewOverlay {
 
         if (!FindDrawnTargets(kept)) {
             SpriteCacheSkips[3]++;
+            NoteMiss("store", "drawn render target placeholder not found", _spriteContainer[firstSprite].MainIcon?.Appearance);
             kept.Clear();
             return false;
         }

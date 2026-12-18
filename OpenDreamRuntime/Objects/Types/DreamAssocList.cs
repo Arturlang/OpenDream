@@ -81,7 +81,7 @@ public sealed class DreamAssocList(DreamObjectDefinition aListDef, int size) : D
         return _values.Keys.ToList();
     }
 
-    public Dictionary<DreamValue, DreamValue> GetAssociativeValues() {
+    public IReadOnlyDictionary<DreamValue, DreamValue> GetAssociativeValues() {
         return _values;
     }
 

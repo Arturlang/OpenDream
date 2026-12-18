@@ -1,0 +1,39 @@
+runtime filter off by default	ok
+breakpoints verified	ok
+stop	dbg_outer:outer_call	frames	dbg_outer < dbg_command < regress_run < New
+frame source is case.dm	ok
+vars	n=5 total=0	t has ref	True
+t.name	"thing"	t.items	1,2,"three"
+eval	n	5
+eval	t.name	"thing"
+eval	t.items[3]	"three"
+eval	n == 5	1
+eval	n > 7	0
+eval	!total	1
+eval	nosuch	error
+stepIn	dbg_inner:inner_first	depth	5
+next	dbg_inner:inner_return	x	10
+stepOut	dbg_outer:outer_after	total	11
+next	dbg_outer:outer_return
+outer result	ok
+set while running	dbg_outer:outer_call	dbg_inner:inner_first
+cleared: no stop	ok
+condition stop	dbg_inner:inner_first	a	7
+condition result	ok
+log points	x is 10,x is 14
+hit count stop	a	7
+function breakpoint	dbg_inner:inner_first
+step over sleep	dbg_sleepstep:sleep_line a=1 -> dbg_sleepstep:after_sleep a=1
+sleepstep result	ok
+runtime off: no stop	ok
+runtime stop	dbg_runtime:runtime_line	L	null	info has message	True	info has stack	True
+runtime on: proc ended	ok
+runtime off again: no stop	ok
+spawned stop	dbg_spawned:spawned	v	41
+spawned result	ok
+pause in busy loop	dbg_busy
+busy loop ended	ok
+no CPU while stopped	ok
+sleepers woke	ok
+no catch-up after the stop	ok
+server exits on disconnect	ok

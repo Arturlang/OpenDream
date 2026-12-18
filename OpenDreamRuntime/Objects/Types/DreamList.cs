@@ -34,7 +34,7 @@ public class DreamList : DreamObject, IDreamList {
     // Null until the first value comes. Most lists stay empty or small, so do not pay for an empty List.
     // On a long list, L -= x may leave holes in it (see HoledStore): read it through _values, which closes them.
     private List<DreamValue>? _store;
-    private Dictionary<DreamValue, DreamValue>? _associativeValues;
+    private AssocTable? _associativeValues;
 
     private List<DreamValue>? _values {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -352,18 +352,14 @@ public class DreamList : DreamObject, IDreamList {
     /// <summary>
     /// Create a new DreamList using an existing list of values (does not copy them)
     /// </summary>
-    public DreamList(DreamObjectDefinition listDef, List<DreamValue> values, Dictionary<DreamValue, DreamValue>? associativeValues) : base(listDef) {
+    public DreamList(DreamObjectDefinition listDef, List<DreamValue> values, AssocTable? associativeValues) : base(listDef) {
         _values = values;
         _associativeValues = associativeValues;
 
         foreach (var value in _values)
             value.IncRef();
 
-        if (_associativeValues != null) {
-            foreach (var assocValue in _associativeValues.Values) {
-                assocValue.IncRef();
-            }
-        }
+        _associativeValues?.ForEachValue(static assocValue => assocValue.IncRef());
 
 #if TOOLS
         TracyMemoryId = Profiler.BeginMemoryZone(1, "/list instance");
@@ -413,9 +409,7 @@ public class DreamList : DreamObject, IDreamList {
         if (_values != null)
             foreach (var value in _values)
                 value.DecRef();
-        if (_associativeValues != null)
-            foreach (var assocValue in _associativeValues.Values)
-                assocValue.DecRef();
+        _associativeValues?.ForEachValue(static assocValue => assocValue.DecRef());
 
         if (_values != null && _values.Capacity > DreamManager.ListPoolThreshold && ListPool.Count < DreamManager.ListPoolSize) {
             _values.Clear();
@@ -441,7 +435,7 @@ public class DreamList : DreamObject, IDreamList {
 
         List<DreamValue> copyValues = values!.GetRange(start - 1, end - start);
 
-        Dictionary<DreamValue, DreamValue>? associativeValues = null;
+        AssocTable? associativeValues = null;
         if (_associativeValues is { Count: > 0 }) {
             foreach (var key in copyValues) {
                 if (_associativeValues.TryGetValue(key, out var value)) {
@@ -487,10 +481,9 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     public Dictionary<DreamValue, DreamValue> CopyAssocValues() {
-        if (_associativeValues is null)
-            return new();
-
-        return new(_associativeValues);
+        var copy = new Dictionary<DreamValue, DreamValue>();
+        CopyAssocValuesTo(copy);
+        return copy;
     }
 
     /// <summary>
@@ -523,9 +516,15 @@ public class DreamList : DreamObject, IDreamList {
             target.TryAdd(key, value);
     }
 
-    public Dictionary<DreamValue, DreamValue> GetAssociativeValues() {
-        return _associativeValues ??= new Dictionary<DreamValue, DreamValue>();
+    private static readonly Dictionary<DreamValue, DreamValue> NoAssociations = new();
+
+    /// <summary>The associations, read only: change them through the list</summary>
+    public IReadOnlyDictionary<DreamValue, DreamValue> GetAssociativeValues() {
+        return (IReadOnlyDictionary<DreamValue, DreamValue>?)_associativeValues ?? NoAssociations;
     }
+
+    /// <summary>For tests: null without associations, else if they are in the small form</summary>
+    public bool? AssocIsSmall => _associativeValues?.IsSmall;
 
     [MustDisposeResource]
     public virtual DreamValue GetValue(DreamValue key) {
@@ -600,7 +599,7 @@ public class DreamList : DreamObject, IDreamList {
                         hint.Score--;
                 }
 
-                _associativeValues = new Dictionary<DreamValue, DreamValue>(capacity);
+                _associativeValues = new AssocTable(capacity);
             }
 
             // When each item has an association, a key that is not in the table is not in the list: no search

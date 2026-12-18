@@ -536,12 +536,11 @@ public sealed class DMProcState : ProcState {
             return ProcStatus.Returned;
         }
 
-#if TOOLS
         if (_firstResume) {
-            DebugManager.HandleFirstResume(this);
             _firstResume = false;
+            if (DebugAdapter.DreamDebugManager.FirstResumeHooks)
+                DebugManager.HandleFirstResume(this);
         }
-#endif
 
         var procBytecode = _proc.Bytecode;
 
@@ -553,11 +552,9 @@ public sealed class DMProcState : ProcState {
                 var l = procBytecode.Length; // The length never changes so we stick it in a register.
 
                 while (_pc < l) {
-#if TOOLS
-                    // HandleInstruction does nothing without a step mode. Check here to skip the interface call.
-                    if (Thread.StepMode != null)
+                    // One static read an instruction: true only while a debugger steps, pauses or has a request queued
+                    if (DebugAdapter.DreamDebugManager.InstructionHooks)
                         DebugManager.HandleInstruction(this);
-#endif
 
                     int opcode = bytecode[_pc];
                     _pc += 1;

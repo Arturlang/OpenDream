@@ -26,9 +26,31 @@ public sealed partial class MainMenuState : State {
     // ReSharper disable once InconsistentNaming
     private static readonly Regex IPv6Regex = new(@"\[(.*:.*:.*)](?::(\d+))?");
 
+    private static MainMenuState? _shown;
+    private static string? _pendingMessage;
+
+    /// <summary>For the test probe: the last text shown on why a join failed or the server let go</summary>
+    public static string? LastMessage { get; private set; }
+
+    /// <summary>Why a join failed or the connection ended (a ban's text): a popup on the menu, now or when it opens</summary>
+    public static void ShowMessage(string text) {
+        LastMessage = text;
+        if (_shown != null) {
+            _shown._userInterfaceManager.Popup(text, "Disconnected");
+            _pendingMessage = null;
+        } else {
+            _pendingMessage = text;
+        }
+    }
+
     protected override void Startup() {
         _mainMenuControl = new MainMenuControl(_resourceCache, _configurationManager);
         _userInterfaceManager.StateRoot.AddChild(_mainMenuControl);
+        _shown = this;
+        if (_pendingMessage is { } pending) {
+            _pendingMessage = null;
+            _userInterfaceManager.Popup(pending, "Disconnected");
+        }
 
         _mainMenuControl.QuitButton.OnPressed += QuitButtonPressed;
         _mainMenuControl.ConnectButton.OnPressed += ConnectButtonPressed;
@@ -39,6 +61,8 @@ public sealed partial class MainMenuState : State {
     }
 
     protected override void Shutdown() {
+        if (_shown == this)
+            _shown = null;
         _client.RunLevelChanged -= RunLevelChanged;
         _netManager.ConnectFailed -= _onConnectFailed;
 
@@ -148,8 +172,8 @@ public sealed partial class MainMenuState : State {
     }
 
 
+    // The popup comes from DreamUserInterfaceStateManager (for joins from the command line too)
     private void _onConnectFailed(object? _, NetConnectFailArgs args) {
-        _userInterfaceManager.Popup($"Failed to connect: {args.Reason}");
         _netManager.ConnectFailed -= _onConnectFailed;
         _setConnectingState(false);
     }

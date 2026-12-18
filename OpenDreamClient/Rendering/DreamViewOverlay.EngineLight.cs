@@ -267,6 +267,9 @@ internal sealed partial class DreamViewOverlay {
             foreach (var part in text.Split(','))
                 if (int.TryParse(part, out var id))
                     _engineLightHidden.Add(id);
+            // Kept lists hold what was hidden or drawn with the old set
+            _keptSprites.Clear();
+            _keptTurfs.Clear();
         }
 
         var hiding = EngineLightChosen && _engineLightHidden.Count > 0 &&
@@ -442,6 +445,8 @@ internal sealed partial class DreamViewOverlay {
             MakeTileReaders(layer);
         }
 
+        var stageAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        LightStageCounts[0]++;
         layer.UsedThisFrame = true;
         layer.ToView = toView;
         layer.Rank = rank;
@@ -525,6 +530,7 @@ internal sealed partial class DreamViewOverlay {
             return a.Tile.X != b.Tile.X ? a.Tile.X.CompareTo(b.Tile.X) : a.Tile.Y != b.Tile.Y ? a.Tile.Y.CompareTo(b.Tile.Y) :
                 a.Dz != b.Dz ? a.Dz.CompareTo(b.Dz) : a.Power.CompareTo(b.Power);
         });
+        Stage(0, ref stageAt);
 
         // Opacity of the tiles a source can see: the field and the reach round it. A tile of this grid keeps its own
         // and takes a wall of a grid drawn over it (a ship over the host); a place with no tile of this grid takes the
@@ -629,7 +635,9 @@ internal sealed partial class DreamViewOverlay {
         }
 
         InnerMark(SplitLightScan, splitAlloc, splitTicks);
+        Stage(1, ref stageAt);
         SplitPixelSources(layer, others && _lightGrids && (_otherGrids.Count > 0 || gridUid != _currentLightEyeGrid), w, h);
+        Stage(2, ref stageAt);
 
         // The tiles the light is drawn on (od_light_tile) and the plane
         _entityManager.TryGetComponent<DreamLightMaskComponent>(gridUid, out var mask);
@@ -681,9 +689,11 @@ internal sealed partial class DreamViewOverlay {
             RequestRedraw();
         }
 
+        stageAt = System.Diagnostics.Stopwatch.GetTimestamp();
         splitAlloc = InnerStart();
         splitTicks = InnerTicks();
         UpdatePixelSources(layer, w, h, tilesChanged);
+        Stage(7, ref stageAt);
         DropUnusedSeen(layer);
         InnerMark(SplitLightPixel, splitAlloc, splitTicks);
 
@@ -1416,6 +1426,34 @@ internal sealed partial class DreamViewOverlay {
         return true;
     }
 
+    private readonly Dictionary<(int, int), (TgLightField.TileAt, TgLightField.ReachAt, TgLightField.TileAt)> _levelReaders = new();
+
+    /// <summary>A source on level sourceZ lighting level targetZ: its level's tiles, whether a turf passes the light
+    /// down, and the window bits (tile kind | 4 when it passes)</summary>
+    private (TgLightField.TileAt, TgLightField.ReachAt, TgLightField.TileAt) LevelReaders(int sourceZ, int targetZ) {
+        if (KeepLevelReaders && _levelReaders.TryGetValue((sourceZ, targetZ), out var readers))
+            return readers;
+
+        LevelReadersMade++;
+        readers = MakeLevelReaders(sourceZ, targetZ);
+        if (KeepLevelReaders)
+            _levelReaders[(sourceZ, targetZ)] = readers;
+        return readers;
+    }
+
+    /// <summary>Test probe "levelreaders on|off|get": the readers of a pair of levels kept; sets made since start</summary>
+    public static bool KeepLevelReaders = true;
+    public static long LevelReadersMade;
+
+    // Apart from LevelReaders: a method whose lambdas take its arguments makes their closure on each call
+    private (TgLightField.TileAt, TgLightField.ReachAt, TgLightField.TileAt) MakeLevelReaders(int sourceZ, int targetZ) {
+        TgLightField.TileAt tileAt = (x, y) => LightLevelTile(x, y, sourceZ);
+        TgLightField.ReachAt reachAt = (x, y) =>
+            TgLightField.Reaches(x, y, sourceZ, targetZ, _lightLevelTileAt, _lightOpenAt, _lightLinkedDown);
+        TgLightField.TileAt windowAt = (x, y) => (byte)(tileAt(x, y) | (reachAt(x, y) ? 4 : 0));
+        return (tileAt, reachAt, windowAt);
+    }
+
     /// <summary>Adds a source's raw corner sums into a field where their corners meet</summary>
     private static void AddInto(TgLightField field, TgLightField source) {
         int dx = source.MinX - field.MinX, dy = source.MinY - field.MinY;
@@ -1463,6 +1501,18 @@ internal sealed partial class DreamViewOverlay {
     public static readonly long[] LightPartTicks = new long[5];
     public static readonly long[] LightPartCounts = new long[8];
 
+    /// <summary>Test probe "lightparts" stages: Stopwatch ticks of a layer update by stage (0 candidates and sort,
+    /// 1 tile scan, 2 pixel source split, 3 field sum of the sources, 4 finish / pixels / upload, 5 tile mask, 6 walls,
+    /// 7 pixel sources), and counts (0 layer updates, 3 field builds, 5 mask builds, 6 wall builds) (PERF-47)</summary>
+    public static readonly long[] LightStageTicks = new long[8];
+    public static readonly long[] LightStageCounts = new long[8];
+
+    private static void Stage(int i, ref long at) {
+        var now = System.Diagnostics.Stopwatch.GetTimestamp();
+        LightStageTicks[i] += now - at;
+        at = now;
+    }
+
     /// <summary>Test probe "lightparts": why a layer scanned (0 tile box moved, 1 opacity epoch, 2 marks, 3 other grids
     /// moved) and why its field was built (4 tiles changed, 5 levels, 6 field box moved, 7 sources, 8 other)</summary>
     public static readonly long[] LightWhy = new long[9];
@@ -1473,6 +1523,8 @@ internal sealed partial class DreamViewOverlay {
 
     private void BuildLightField(LightLayer layer, int w, int h, bool tilesChanged, bool levelsChanged) {
         var start = _lightWatch.Elapsed.TotalMilliseconds;
+        var stageAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        LightStageCounts[3]++;
         var tiles = layer.Tiles;
         var tileBox = layer.TileBox;
         var field = layer.Field;
@@ -1501,13 +1553,9 @@ internal sealed partial class DreamViewOverlay {
             TgLightField.ReachAt? reachAt = null;
             var changed = tilesChanged;
             if (s.Dz != 0) {
-                var sourceZ = layer.Z - s.Dz;
-                var targetZ = layer.Z;
-                sourceTileAt = (x, y) => LightLevelTile(x, y, sourceZ);
-                reachAt = (x, y) => TgLightField.Reaches(x, y, sourceZ, targetZ, _lightLevelTileAt, _lightOpenAt, _lightLinkedDown);
-                var levelTileAt = sourceTileAt;
-                var levelReachAt = reachAt;
-                windowAt = (x, y) => (byte)(levelTileAt(x, y) | (levelReachAt(x, y) ? 4 : 0));
+                // The readers of a pair of levels are kept: three new delegates for each source of another level at
+                // each build were a fifth of a walking /tg/ client's garbage (PERF-47)
+                (sourceTileAt, reachAt, windowAt) = LevelReaders(layer.Z - s.Dz, layer.Z);
                 changed = levelsChanged;
             }
 
@@ -1548,6 +1596,7 @@ internal sealed partial class DreamViewOverlay {
         }
 
         var tFinish = System.Diagnostics.Stopwatch.GetTimestamp();
+        Stage(3, ref stageAt);
 
         _sourceCacheGone.Clear();
         foreach (var (key, cached) in layer.SourceCache) {
@@ -1603,11 +1652,13 @@ internal sealed partial class DreamViewOverlay {
         // The tile mask and the walls change only with the tiles of this grid, the mask or the box: not each frame a
         // ship moves
         var maskKey = (fieldBox, tileBox, layer.OwnVersion, layer.BuildMaskVersion, layer.UseMask, layer.Rank > 0);
+        Stage(4, ref stageAt);
         if (layer.Mask != null && layer.Occ != null && maskKey == layer.MaskKey) {
             FinishBuild();
             return;
         }
 
+        LightStageCounts[5]++;
         layer.MaskKey = maskKey;
         // The tile mask, rows from the north (white: drawn)
         var fw = field.Width;
@@ -1639,6 +1690,8 @@ internal sealed partial class DreamViewOverlay {
         }
 
         layer.Mask.SetSubImage<Rgba32>(new Vector2i(0, maskCap.Y - fh), maskSize, layer.MaskPixels.AsSpan(0, fw * fh));
+        Stage(5, ref stageAt);
+        LightStageCounts[6]++;
 
         // The grid's own opaque tiles over the tile box, rows from the north (white: opaque)
         var occSize = new Vector2i(w, h);
@@ -1669,6 +1722,7 @@ internal sealed partial class DreamViewOverlay {
         }
 
         layer.Occ.SetSubImage<Rgba32>(Vector2i.Zero, occSize, layer.OccPixels.AsSpan(0, w * h));
+        Stage(6, ref stageAt);
         FinishBuild();
         return;
 

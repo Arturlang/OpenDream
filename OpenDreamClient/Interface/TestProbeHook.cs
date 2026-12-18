@@ -83,6 +83,7 @@ internal static partial class TestProbeHook {
     private static readonly HashSet<string> _sightNow = new(), _sightLast = new();
     private static long _sightFrames;
     private static List<EntityUid>? _trackUids;
+    private static int _missWhyFrames;
     private static readonly List<object?> _trackRows = new();
     private static readonly List<object?> _trackTimes = new();
     private static readonly System.Diagnostics.Stopwatch _trackClock = new();
@@ -820,6 +821,8 @@ internal static partial class TestProbeHook {
                         var status = new Dictionary<string, object?> {
                             ["runlevel"] = IoCManager.Resolve<IBaseClient>().RunLevel.ToString(), ["frames"] = FramesDrawn,
                             ["connects"] = Connects,
+                            // Why the last join failed or the server let go, as the main menu showed it
+                            ["menu_message"] = OpenDreamClient.States.MainMenu.MainMenuState.LastMessage,
                             // Map frames drawn in full and frames that showed the last image again (since start)
                             ["frames_rendered"] = DreamViewOverlay.FramesRendered, ["frames_held"] = DreamViewOverlay.FramesHeld,
                             // The same for second map controls (all of them)
@@ -842,7 +845,14 @@ internal static partial class TestProbeHook {
                             ["kept_sort_frames"] = DreamViewOverlay.KeptSortFrames, ["kept_sort_full"] = DreamViewOverlay.KeptSortFull,
                             ["kept_sort_placed"] = DreamViewOverlay.KeptSortPlaced, ["kept_sort_loose"] = DreamViewOverlay.KeptSortLoose,
                             ["kept_sort_moved"] = DreamViewOverlay.KeptSortMoved,
-                            ["kt_draws"] = DreamViewOverlay.KeepTogetherDraws, ["maptext_draws"] = DreamViewOverlay.MaptextDraws,
+                            ["kt_draws"] = DreamViewOverlay.KeepTogetherDraws, ["kt_groups"] = DreamViewOverlay.KeepTogetherGroups, ["kt_members"] = DreamViewOverlay.KeepTogetherMembers, ["anim_reads"] = DreamIcon.AnimationReads, ["anim_reads_multi"] = DreamIcon.AnimationReadsMulti,
+                            ["sort_ms"] = DreamViewOverlay.SortTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency,
+                            ["place_ms"] = DreamViewOverlay.PlaceTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency,
+                            ["kt_prep_ms"] = DreamViewOverlay.KtPrepTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency,
+                            ["gc0"] = Robust.Shared.Timing.LoopStats.GcCount(0), ["gc1"] = Robust.Shared.Timing.LoopStats.GcCount(1),
+                            ["gc2"] = Robust.Shared.Timing.LoopStats.GcCount(2),
+                            ["main_alloc_bytes"] = Robust.Shared.Timing.LoopStats.ThreadAllocatedBytes,
+                            ["maptext_draws"] = DreamViewOverlay.MaptextDraws,
                             ["vis_turfs"] = DreamViewOverlay.VisTurfsDrawn, ["vis_turf_lists_made"] = DreamViewOverlay.VisTurfListsMade,
                             ["planes_made"] = DreamViewOverlay.PlanesMade,
                             // PERF-11: engine light field builds (since start), sources and ms of the last build
@@ -992,6 +1002,8 @@ internal static partial class TestProbeHook {
                                 DreamViewOverlay.MarksByReachOff = parts[i + 1] == "off";
                             else if (parts[i] == "tiles")
                                 OpacityMarks.TilesOff = parts[i + 1] == "off";
+                            else if (parts[i] == "look")
+                                DMISpriteSystem.LookToMarks = parts[i + 1] == "on";
                             else if (parts[i] == "stale")
                                 DreamViewOverlay.MarksStaleBreak = parts[i + 1] == "off";
                         }
@@ -1062,6 +1074,166 @@ internal static partial class TestProbeHook {
                         Write(resources, root, id, new() {
                             ["passes"] = passes, ["copy_why"] = why, ["frames_rendered"] = DreamViewOverlay.FramesRendered,
                             ["frames_held"] = DreamViewOverlay.FramesHeld
+                        });
+                        break;
+                    }
+                    case "missreasons": {
+                        // missreasons on|off|get [N]: kept sprite list misses by "kind reason | icon_state", top N, and
+                        // the map frames drawn since "on" (PERF-47)
+                        if (parts.Length > 3 && parts[2] == "empty") {
+                            DreamViewOverlay.KeepEmptyLists = parts[3] == "on";
+                        } else if (parts.Length > 2 && parts[2] != "get") {
+                            DreamViewOverlay.MissWhyOn = parts[2] == "on";
+                            DreamViewOverlay.MissWhy.Clear();
+                            _missWhyFrames = DreamViewOverlay.FramesRendered;
+                        }
+
+                        var top = parts.Length > 3 && parts[2] == "get" ? int.Parse(parts[3], CultureInfo.InvariantCulture) : 40;
+                        var whyList = new List<KeyValuePair<string, long>>(DreamViewOverlay.MissWhy);
+                        whyList.Sort((a, b) => b.Value.CompareTo(a.Value));
+                        var whyOut = new List<object?>();
+                        for (var i = 0; i < whyList.Count && i < top; i++)
+                            whyOut.Add(new List<object?> { whyList[i].Key, whyList[i].Value });
+                        Write(resources, root, id, new() {
+                            ["on"] = DreamViewOverlay.MissWhyOn, ["frames"] = DreamViewOverlay.FramesRendered - _missWhyFrames,
+                            ["top"] = whyOut
+                        });
+                        break;
+                    }
+                    case "levelreaders": {
+                        // levelreaders on|off|get: the light readers of a pair of levels kept; sets made and light
+                        // field builds since start (PERF-47)
+                        if (parts.Length > 2 && parts[2] != "get")
+                            DreamViewOverlay.KeepLevelReaders = parts[2] == "on";
+                        Write(resources, root, id, new() {
+                            ["on"] = DreamViewOverlay.KeepLevelReaders, ["made"] = DreamViewOverlay.LevelReadersMade,
+                            ["field_builds"] = DreamViewOverlay.LightStageCounts[3],
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered
+                        });
+                        break;
+                    }
+                    case "premultcopies": {
+                        // premultcopies on|off|get: premultiplied filter shader copies kept / made since start (PERF-47)
+                        if (parts.Length > 2 && parts[2] != "get")
+                            ClientAppearanceSystem.KeepPremultCopies = parts[2] == "on";
+                        Write(resources, root, id, new() {
+                            ["on"] = ClientAppearanceSystem.KeepPremultCopies,
+                            ["kept"] = ClientAppearanceSystem.PremultCopiesKept,
+                            ["made"] = ClientAppearanceSystem.PremultCopiesMade,
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered,
+                            ["main_alloc_bytes"] = Robust.Shared.Timing.LoopStats.ThreadAllocatedBytes
+                        });
+                        break;
+                    }
+                    case "shaderboxes": {
+                        // shaderboxes on|off|get: shader parameters set again with the same value keep their box
+                        // (engine ShaderInstance.KeepEqualBoxes); boxes kept / made since start, and the bytes the
+                        // engine light draw allocated (mapsplit lightdraw) since start (PERF-47)
+                        if (parts.Length > 2 && parts[2] != "get")
+                            Robust.Client.Graphics.ShaderInstance.KeepEqualBoxes = parts[2] == "on";
+                        Write(resources, root, id, new() {
+                            ["on"] = Robust.Client.Graphics.ShaderInstance.KeepEqualBoxes,
+                            ["kept"] = Robust.Client.Graphics.ShaderInstance.BoxesKept,
+                            ["made"] = Robust.Client.Graphics.ShaderInstance.BoxesMade,
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered,
+                            ["main_alloc_bytes"] = Robust.Shared.Timing.LoopStats.ThreadAllocatedBytes
+                        });
+                        break;
+                    }
+                    case "loopframes": {
+                        // loopframes on|off|get: looping frames of the one clock shared between icons in a frame /
+                        // worked out, since start (PERF-47)
+                        if (parts.Length > 2 && parts[2] != "get")
+                            DreamIcon.ShareLoopFrames = parts[2] == "on";
+                        Write(resources, root, id, new() {
+                            ["on"] = DreamIcon.ShareLoopFrames, ["shared"] = DreamIcon.LoopFramesShared,
+                            ["worked"] = DreamIcon.LoopFramesWorked, ["multi_reads"] = DreamIcon.AnimationReadsMulti,
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered
+                        });
+                        break;
+                    }
+                    case "statememo": {
+                        // statememo on|off|get: each icon keeps its parsed icon state (PERF-47); lookups by name since start
+                        if (parts.Length > 2 && parts[2] != "get")
+                            DreamIcon.MemoStates = parts[2] == "on";
+                        Write(resources, root, id, new() {
+                            ["on"] = DreamIcon.MemoStates, ["lookups"] = DreamIcon.StateLookups,
+                            ["reads"] = DreamIcon.AnimationReads, ["frames_rendered"] = DreamViewOverlay.FramesRendered
+                        });
+                        break;
+                    }
+                    case "keptlooks": {
+                        // keptlooks on|off|get|eyekey on|off: the map's looks at entities used again / made, frame
+                        // input changes, since start (PERF-47; also cvar opendream.kept_looks). eyekey on: an eye move
+                        // makes every look again (as before the world-keyed looks)
+                        if (parts.Length > 3 && parts[2] == "eyekey")
+                            DreamViewOverlay.LooksKeyEye = parts[3] == "on";
+                        else if (parts.Length > 2 && parts[2] != "get")
+                            DreamViewOverlay.KeepLooks = parts[2] == "on";
+                        Write(resources, root, id, new() {
+                            ["on"] = DreamViewOverlay.KeepLooks && cfg.GetCVar(OpenDreamCVars.KeptLooks),
+                            ["reused"] = DreamViewOverlay.LooksReused, ["full"] = DreamViewOverlay.LooksFull,
+                            ["epochs"] = DreamViewOverlay.LookEpochs, ["box_moves"] = DreamViewOverlay.LookBoxMoves,
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered
+                        });
+                        break;
+                    }
+                    case "parallelcollect": {
+                        // parallelcollect [reset]: entities looked at on workers / on the main thread, kept lists the
+                        // workers found to fit, frames with workers, verify compares and differences (PERF-47; cvars
+                        // opendream.parallel_collect, opendream.parallel_collect_verify)
+                        if (parts.Length > 2 && parts[2] == "reset") {
+                            DreamViewOverlay.PreOnWorkers = DreamViewOverlay.PreOnMain = DreamViewOverlay.PreKeptSame = 0;
+                            DreamViewOverlay.PreFrames = DreamViewOverlay.PreVerified = DreamViewOverlay.PreDiffer = 0;
+                            DreamViewOverlay.PreLastDiffer = null;
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["verified"] = DreamViewOverlay.PreVerified, ["differ"] = DreamViewOverlay.PreDiffer,
+                            ["last"] = DreamViewOverlay.PreLastDiffer,
+                            ["on"] = cfg.GetCVar(OpenDreamCVars.ParallelCollect),
+                            ["workers"] = DreamViewOverlay.PreOnWorkers, ["main"] = DreamViewOverlay.PreOnMain,
+                            ["kept_same"] = DreamViewOverlay.PreKeptSame, ["frames"] = DreamViewOverlay.PreFrames,
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered,
+                            ["sprite_cache_hits"] = DreamViewOverlay.SpriteCacheHits
+                        });
+                        break;
+                    }
+                    case "hiddenlights": {
+                        // hiddenlights on|off|get: hidden light objects left out before any work, and the view's
+                        // entities worked on, since start (PERF-47)
+                        if (parts.Length > 2 && parts[2] != "get")
+                            DreamViewOverlay.SkipHiddenLights = parts[2] == "on";
+                        Write(resources, root, id, new() {
+                            ["on"] = DreamViewOverlay.SkipHiddenLights, ["skipped"] = DreamViewOverlay.HiddenLightsSkipped,
+                            ["worked"] = DreamViewOverlay.EntitiesWorked, ["frames_rendered"] = DreamViewOverlay.FramesRendered
+                        });
+                        break;
+                    }
+                    case "chunkbake": {
+                        // chunkbake on|off|default|get: turf chunk images (DEV-51); counters since start
+                        // chunkbake why: count from now why turfs stay live (looks judged again)
+                        var bakeView = IoCManager.Resolve<IOverlayManager>().TryGetOverlay<DreamViewOverlay>(out var bv) ? bv : null;
+                        if (parts.Length > 2 && parts[2] == "why") {
+                            DreamViewOverlay.BakeWhy = true;
+                            DreamViewOverlay.BakeWhyCounts.Clear();
+                            bakeView?.ForgetBakeLooks();
+                        } else if (parts.Length > 2 && parts[2] != "get") {
+                            DreamViewOverlay.ChunkBakeForced = parts[2] == "default" ? null : parts[2] == "on";
+                        }
+
+                        var why = new Dictionary<string, object?>();
+                        foreach (var (k, v) in DreamViewOverlay.BakeWhyCounts)
+                            why[k] = v;
+                        Write(resources, root, id, new() {
+                            ["forced"] = DreamViewOverlay.ChunkBakeForced, ["frames"] = DreamViewOverlay.BakeFrames,
+                            ["tiles_baked"] = DreamViewOverlay.BakeTilesBaked, ["tiles_live"] = DreamViewOverlay.BakeTilesLive,
+                            ["chunks_drawn"] = DreamViewOverlay.BakeChunksDrawn, ["rebuilds"] = DreamViewOverlay.BakeRebuilds,
+                            ["over_budget"] = DreamViewOverlay.BakeOverBudget, ["layer_draws"] = DreamViewOverlay.BakeLayerDraws,
+                            ["partial_draws"] = DreamViewOverlay.BakePartialDraws,
+                            ["chunks_kept"] = bakeView?.BakeChunkCount ?? 0, ["bytes"] = bakeView?.BakeBytes() ?? 0,
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered, ["sprites_drawn"] = DreamViewOverlay.SpritesDrawn,
+                            ["why"] = why
                         });
                         break;
                     }
@@ -1397,7 +1569,9 @@ internal static partial class TestProbeHook {
                         var infoSprites = infoEntities.System<DMISpriteSystem>();
                         var infoXforms = infoEntities.System<SharedTransformSystem>();
                         var infos = new List<object?>();
-                        var infoQuery = infoEntities.AllEntityQueryEnumerator<DMISpriteComponent, TransformComponent>();
+                        overlayManager.TryGetOverlay<DreamViewOverlay>(out var infoView);
+                        var infoLookup = infoEntities.System<EntityLookupSystem>();
+                        var infoQuery =infoEntities.AllEntityQueryEnumerator<DMISpriteComponent, TransformComponent>();
                         while (infoQuery.MoveNext(out var infoUid, out var infoSprite, out var infoXform)) {
                             var infoLook = infoSprite.Icon.Appearance;
                             if (infoLook?.IconState != parts[2] && infoSprite.Icon.IconState != parts[2])
@@ -1408,7 +1582,11 @@ internal static partial class TestProbeHook {
                                 ["parent"] = infoXform.ParentUid.Id, ["look"] = infoLook != null, ["animating"] = infoSprite.Icon.Animating,
                                 ["transform"] = infoLook?.Transform, ["x"] = infoPos.X, ["y"] = infoPos.Y,
                                 ["visible"] = infoSprite.Icon.Appearance != null &&
-                                              infoSprites.IsVisible(infoSprite, infoXform, 100, null)
+                                              infoSprites.IsVisible(infoSprite, infoXform, 100, null),
+                                // In the map's last view query, its lookup box, its map and grid (DEV-50)
+                                ["inview"] = infoView?.EntitiesInView.Contains(infoUid),
+                                ["aabb"] = infoLookup.GetWorldAABB(infoUid).ToString(),
+                                ["map"] = infoXform.MapID.ToString(), ["grid"] = infoXform.GridUid?.Id
                             });
                         }
 
@@ -1434,9 +1612,21 @@ internal static partial class TestProbeHook {
                         var lpWhy = new List<object?>();
                         foreach (var c in DreamViewOverlay.LightWhy)
                             lpWhy.Add(c);
+                        var lpStages = new List<object?>();
+                        foreach (var t in DreamViewOverlay.LightStageTicks)
+                            lpStages.Add(Math.Round(t / lpFreq, 3));
+                        var lpStageCounts = new List<object?>();
+                        foreach (var c in DreamViewOverlay.LightStageCounts)
+                            lpStageCounts.Add(c);
                         Write(resources, root, id, new() {
                             ["ms"] = lpMs, ["counts"] = lpCounts, ["why"] = lpWhy,
-                            ["builds"] = DreamViewOverlay.EngineLightBuilds, ["scans"] = DreamViewOverlay.LightScans
+                            ["builds"] = DreamViewOverlay.EngineLightBuilds, ["scans"] = DreamViewOverlay.LightScans,
+                            ["stage_ms"] = lpStages, ["stage_counts"] = lpStageCounts,
+                            ["epoch_by"] = new List<object?> {
+                                DMISpriteSystem.LightEpochBy[0], DMISpriteSystem.LightEpochBy[1],
+                                DMISpriteSystem.LightEpochBy[2], DMISpriteSystem.LightEpochBy[3]
+                            },
+                            ["marks_by_look"] = DMISpriteSystem.LightMarksByLook
                         });
                         break;
                     }
@@ -1950,6 +2140,40 @@ internal static partial class TestProbeHook {
                             float.Parse(parts[2], CultureInfo.InvariantCulture), float.Parse(parts[3], CultureInfo.InvariantCulture),
                             command == "hover"));
                         break;
+                    case "viewcount": {
+                        // viewcount: PERF-28, what a smaller sent area would hold. The client's entities: all, those on
+                        // the eye's map, and those whose place is in the view (client.view) widened by 0, 1, 2, 4, 8 tiles
+                        var em = IoCManager.Resolve<IEntityManager>();
+                        var eyePos = IoCManager.Resolve<IEyeManager>().CurrentEye.Position;
+                        var viewport = interfaceManager.DefaultMap?.Viewport;
+                        var iconSize = Math.Max(interfaceManager.IconSize, 1);
+                        var half = viewport != null ? (Vector2)viewport.ViewportSize / iconSize / 2 : new Vector2(7.5f, 7.5f);
+                        var margins = new[] { 0, 1, 2, 4, 8 };
+                        var within = new int[margins.Length];
+                        int all = 0, onMap = 0;
+                        var xformSys = em.System<SharedTransformSystem>();
+                        var q = em.AllEntityQueryEnumerator<TransformComponent>();
+                        while (q.MoveNext(out var xform)) {
+                            all++;
+                            if (xform.MapID != eyePos.MapId)
+                                continue;
+                            onMap++;
+                            var d = xformSys.GetWorldPosition(xform) - eyePos.Position;
+                            for (var m = 0; m < margins.Length; m++) {
+                                if (Math.Abs(d.X) <= half.X + margins[m] && Math.Abs(d.Y) <= half.Y + margins[m])
+                                    within[m]++;
+                            }
+                        }
+
+                        var withinList = new List<object?>();
+                        foreach (var v in within)
+                            withinList.Add(v);
+                        Write(resources, root, id, new() {
+                            ["all"] = all, ["on_map"] = onMap, ["view_tiles"] = $"{half.X * 2}x{half.Y * 2}",
+                            ["within"] = withinList, ["margins"] = "0 1 2 4 8"
+                        });
+                        break;
+                    }
                     case "statethrow": {
                         // statethrow [NET N]: the next N sprite states of entity NET throw in the handler (-1: until
                         // "statethrow 0 0"); gives the counts and the entities the client has

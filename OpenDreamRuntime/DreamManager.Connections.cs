@@ -46,6 +46,7 @@ public sealed partial class DreamManager {
 
     private void InitializeConnectionManager() {
         _netManager.AssignUserIdCallback = AssignGuestIdTask;
+        _netManager.Connecting += OnConnecting;
         _playerManager.PlayerStatusChanged += OnPlayerStatusChanged;
 
         _netManager.RegisterNetMessage<MsgUpdateStatPanels>();

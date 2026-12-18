@@ -8,6 +8,13 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<string> JsonPath =
         CVarDef.Create("opendream.json_path", string.Empty, CVar.SERVERONLY);
 
+    /// <summary>
+    /// Server: world.Reboot() ends the process (exit code 0) as before, for a host whose watchdog (TGS) starts it
+    /// again. False: OpenDreamServer's host starts the server again and the players join again.
+    /// </summary>
+    public static readonly CVarDef<bool> RebootExit =
+        CVarDef.Create("opendream.reboot_exit", false, CVar.SERVERONLY);
+
     public static readonly CVarDef<int> DownloadTimeout =
         CVarDef.Create("opendream.download_timeout", 30, CVar.CLIENTONLY);
 
@@ -90,6 +97,24 @@ public abstract class OpenDreamCVars {
     /// </summary>
     public static readonly CVarDef<bool> KeptSort =
         CVarDef.Create("opendream.kept_sort", true, CVar.CLIENTONLY);
+
+    /// <summary>
+    /// Client: the map's entities are looked at on worker threads before the sprite pass (PERF-47): visibility, place,
+    /// sight, and whether the kept sprite list fits. The main thread waits, then makes the list in the same order.
+    /// </summary>
+    public static readonly CVarDef<bool> ParallelCollect =
+        CVarDef.Create("opendream.parallel_collect", true, CVar.CLIENTONLY);
+
+    /// <summary>
+    /// Client: the map's look at an entity (visibility, place, sight, kept list fits) is used again in the next frame
+    /// while the entity and the view did not change (PERF-47). Off: each entity is looked at in each frame.
+    /// </summary>
+    public static readonly CVarDef<bool> KeptLooks =
+        CVarDef.Create("opendream.kept_looks", true, CVar.CLIENTONLY);
+
+    /// <summary>Client, tests: each worker's or kept look is worked out again on the main thread and compared (slow)</summary>
+    public static readonly CVarDef<bool> ParallelCollectVerify =
+        CVarDef.Create("opendream.parallel_collect_verify", false, CVar.CLIENTONLY);
 
     /// <summary>Client, tests: each kept sort is compared with a full sort of the same list; a difference is logged (slow)</summary>
     public static readonly CVarDef<bool> KeptSortVerify =
@@ -365,6 +390,13 @@ public abstract class OpenDreamCVars {
     /// <summary>Menu OpenDream > Dim hidden map (saved): sight_hidden_show is used, else black</summary>
     public static readonly CVarDef<bool> SightHiddenOn =
         CVarDef.Create("opendream.sight_hidden_on", true, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// Client (DEV-51): still turfs of the eye's grid are drawn from images of 8 x 8 tiles (one for each plane and
+    /// layer), made again only when a tile in them changes; the same picture with fewer sprites a frame.
+    /// </summary>
+    public static readonly CVarDef<bool> TurfBake =
+        CVarDef.Create("opendream.turf_bake", false, CVar.CLIENTONLY);
 
     /// <summary>Line of sight feathering: the blur's sigma in tiles (0.02..1)</summary>
     public static readonly CVarDef<float> SightFeatherWidth =
@@ -672,4 +704,19 @@ public abstract class OpenDreamCVars {
     /// </summary>
     public static readonly CVarDef<string> LastConnectAddress =
         CVarDef.Create("opendream.last_connect_address", "127.0.0.1:26400", CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// PERF-28: the server deflates large text payloads (browse() pages, output() batches) on the wire. The client
+    /// reads either way.
+    /// </summary>
+    public static readonly CVarDef<bool> CompressMessages =
+        CVarDef.Create("opendream.compress_messages", true, CVar.SERVERONLY);
+
+    /// <summary>PERF-28: the server logs the size and time of other compressions of each join's appearance table</summary>
+    /// <summary>PERF-28: the join's appearance table goes in zstd, not deflate (/tg/: 2.3-2.5 MB, not 3.1-3.45 MB)</summary>
+    public static readonly CVarDef<bool> AppearanceTableZstd =
+        CVarDef.Create("opendream.appearance_table_zstd", true, CVar.SERVERONLY);
+
+    public static readonly CVarDef<bool> AppearanceTableStats =
+        CVarDef.Create("opendream.appearance_table_stats", false, CVar.SERVERONLY);
 }

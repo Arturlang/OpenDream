@@ -49,6 +49,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         SubscribeLocalEvent<TileChangedEvent>(HandleTileChanged);
 
         DreamIcon.OwnerSizeChanged = OnIconSizeChanged;
+        DreamIcon.OwnerBoxAnimates = uid => _boxAnimating.Add(uid);
         RenderTargetPool = new(_clyde);
         _spriteQuery = _entityManager.GetEntityQuery<DMISpriteComponent>();
         _mapOverlay = new DreamViewOverlay(RenderTargetPool);
@@ -57,6 +58,9 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
 
     public override void Shutdown() {
         DreamIcon.OwnerSizeChanged = null;
+        DreamIcon.OwnerBoxAnimates = null;
+        _boxAnimating.Clear();
+        _boxInTree.Clear();
         RenderTargetPool = default!;
         _overlayManager.RemoveOverlay<DreamViewOverlay>();
         _mapOverlay = default!;
@@ -105,11 +109,60 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     // The world icon size the lookup tree boxes were made with
     private int _treeIconSize;
 
+    // Atoms whose animate() moves their box: their lookup tree box follows while it runs
+    private readonly HashSet<EntityUid> _boxAnimating = new();
+    private readonly List<EntityUid> _boxAnimationDone = new();
+    // The box last put in the tree for each. Moved again only half a tile away: a blast shakes tens of atoms by a few
+    // pixels each frame, and each tree move cost (PERF-44: up to 17 ms in a frame)
+    private readonly Dictionary<EntityUid, Box2> _boxInTree = new();
+    private const float BoxSlack = 0.5f;
+
+    private void RefreshAnimatedBoxes() {
+        if (_boxAnimating.Count == 0)
+            return;
+
+        var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        Robust.Shared.Timing.LoopStats.DipAdd("box_animating", _boxAnimating.Count);
+        foreach (var uid in _boxAnimating) {
+            if (!_spriteQuery.TryGetComponent(uid, out var sprite)) {
+                _boxAnimationDone.Add(uid);
+                continue;
+            }
+
+            // One last time after it ends: the box at the end look
+            var ended = !sprite.Icon.Animating;
+            if (sprite.Icon.CurrentBox() is { } box) {
+                var had = _boxInTree.TryGetValue(uid, out var inTree);
+                var far = !had || MathF.Abs(box.Left - inTree.Left) > BoxSlack ||
+                          MathF.Abs(box.Bottom - inTree.Bottom) > BoxSlack ||
+                          MathF.Abs(box.Right - inTree.Right) > BoxSlack || MathF.Abs(box.Top - inTree.Top) > BoxSlack;
+                if ((far || ended) && !(had && box.Equals(inTree)) && TryComp<TransformComponent>(uid, out var xform)) {
+                    _lookupSystem.FindAndAddToEntityTree(uid, recursive: false, xform: xform);
+                    _boxInTree[uid] = box;
+                    Robust.Shared.Timing.LoopStats.DipAdd("box_tree_moves", 1);
+                }
+            }
+
+            if (ended)
+                _boxAnimationDone.Add(uid);
+        }
+
+        foreach (var uid in _boxAnimationDone) {
+            _boxAnimating.Remove(uid);
+            _boxInTree.Remove(uid);
+        }
+
+        _boxAnimationDone.Clear();
+        Robust.Shared.Timing.LoopStats.DipAdd("box_animating_us",
+            (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1_000_000 / System.Diagnostics.Stopwatch.Frequency);
+    }
+
     /// <summary>
     /// A new world icon size (the client info) changes each atom's box. The client info can come after the first map
     /// state and the icons (read from disk at once on a rejoin): the boxes are made again for all (MISC-46).
     /// </summary>
     public override void FrameUpdate(float frameTime) {
+        RefreshAnimatedBoxes();
         var iconSize = _interfaceManager.IconSize;
         if (iconSize == _treeIconSize)
             return;
@@ -169,7 +222,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         // An atom with no look yet blocks nothing (sight and light skip it): only its new look can matter
         var wasBlocking = NoLookOld ? wasOpaque is not false : wasOpaque is true;
         if (!sameLook && (wasBlocking || component.Icon.Appearance?.Opacity is not false)) {
-            DreamViewOverlay.DirtyLightOpacity();
+            DirtyOpacityAt(uid, 0);
             if (Robust.Shared.Timing.LoopStats.DipOn) {
                 Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_state", 1);
                 if (wasLook == null)
@@ -217,6 +270,36 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
 
         _mapOverlay.DirtyTileVisibility();
         DreamViewOverlay.DirtyLightOpacity();
+        LightEpochBy[1]++;
+    }
+
+    /// <summary>Test probe "lightparts": light opacity epochs stepped by a look change, a move off a level grid, a
+    /// tile change off a level grid, an opaque sprite removed (PERF-47)</summary>
+    public static readonly long[] LightEpochBy = new long[4];
+
+    /// <summary>Test probe "lightparts": look changes and removals put in the marks instead (PERF-47)</summary>
+    public static long LightMarksByLook;
+
+    /// <summary>Test probe "opacitymarks look on|off": a look change of an atom on a level grid marks its tile</summary>
+    public static bool LookToMarks = true;
+
+    /// <summary>
+    /// An atom's opacity may have changed: on a level grid its tile goes to the marks (sight and light read them by
+    /// area, as a move's), else all light tiles are scanned again. At a /tg/ multi-z hole each look change of an
+    /// opaque atom anywhere in view range (an airlock, a machine) rebuilt the light of every level (4-6 ms). A move
+    /// or new parent marks its places itself (HandleTransformMove), so the place now is the one to mark.
+    /// </summary>
+    private void DirtyOpacityAt(EntityUid uid, int why) {
+        if (LookToMarks && !OpacityMarks.AreaOff && TryComp<TransformComponent>(uid, out var xform) &&
+            xform.GridUid is { } grid && xform.ParentUid == grid && IsLevelGrid(grid)) {
+            var p = xform.LocalPosition;
+            OpacityMarks.Add(new Vector2i((int)MathF.Floor(p.X + 0.001f), (int)MathF.Floor(p.Y + 0.001f)));
+            LightMarksByLook++;
+            return;
+        }
+
+        DreamViewOverlay.DirtyLightOpacity();
+        LightEpochBy[why]++;
     }
 
     private void HandleTileChanged(ref TileChangedEvent ev) {
@@ -234,12 +317,13 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
 
         _mapOverlay.DirtyTileVisibility();
         DreamViewOverlay.DirtyLightOpacity();
+        LightEpochBy[2]++;
     }
 
     private void HandleComponentRemove(EntityUid uid, DMISpriteComponent component, ref ComponentRemove args) {
         SpritesRemoved++;
         if (component.Icon.Appearance?.Opacity is true) {
-            DreamViewOverlay.DirtyLightOpacity();
+            DirtyOpacityAt(uid, 3);
             Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_remove", 1);
         }
         if (!_screenOverlaySystem.KeepRemoved(uid, component) && !_mapOverlay.KeepRemovedEye(uid, component))

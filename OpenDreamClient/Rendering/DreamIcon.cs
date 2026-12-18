@@ -26,8 +26,21 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         private set {
             _dmi?.OnUpdateCallbacks.Remove(this);
             _dmi = value;
+            BumpTree();
             CheckSizeChange();
         }
+    }
+
+    /// <summary>
+    /// Steps when a look is put on this icon or an icon under it (overlays, underlays) or its icon file changes: the
+    /// map's kept look at the entity holds for one version (PERF-47). Animations are not counted: an icon with one
+    /// running is never kept (TreeReadIsPure).
+    /// </summary>
+    public int TreeVersion { get; private set; }
+
+    private void BumpTree() {
+        for (var icon = this; icon != null; icon = icon._clockParent)
+            icon.TreeVersion++;
     }
 
     private DMIResource? _dmi;
@@ -169,6 +182,28 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
     /// <summary>The id of the newest look the server gave (an animated or ended animation's look has none)</summary>
     public uint? ServerAppearanceId => _wantedAppearance;
+
+    /// <summary>
+    /// Appearance and the boxes (AnyBoxMeets, GetWorldAABB) of this icon and its under/overlays read with no writes (no animation
+    /// running or ending, not a vis_contents copy): a worker may read them while the main thread waits (PERF-47)
+    /// </summary>
+    internal bool TreeReadIsPure() {
+        if (_visSource != null ||
+            (_appearanceAnimations != null && (_appearanceAnimations.Count > 0 || _additiveVars != AnimatedVars.None)))
+            return false;
+
+        foreach (var underlay in Underlays) {
+            if (!underlay.TreeReadIsPure())
+                return false;
+        }
+
+        foreach (var overlay in Overlays) {
+            if (!overlay.TreeReadIsPure())
+                return false;
+        }
+
+        return true;
+    }
 
     private ImmutableAppearance? VisSourceLook() {
         if (_visSource!.Animating)
@@ -319,8 +354,14 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     public DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfaceManager interfaceManager, IGameTiming gameTiming, IClyde clyde, ClientAppearanceSystem appearanceSystem, uint appearanceId,
         AtomDirection? parentDir = null, string? parentIconState = null, int? parentIcon = null) : this(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem) {
         _parentIcon = parentIcon;
+        _madeParentDir = parentDir;
+        _madeParentIconState = parentIconState;
         SetAppearance(appearanceId, parentDir, parentIconState);
     }
+
+    // What the parent gave this overlay icon when it was made (RebuildLayer keeps it only for the same)
+    private AtomDirection? _madeParentDir;
+    private string? _madeParentIconState;
 
     /// <summary>
     /// Makes an icon for a vis_contents member that uses the icon, icon_state or dir of its parent.
@@ -1004,6 +1045,23 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         _appearanceAnimations.Add(new AppearanceAnimation(start, duration, endingAppearance, easing, flags, delay, true, tag,
             command, commandRunner, vars, sequence) { FromPixel = from.PixelOffset, FromPixel2 = from.PixelOffset2 });
         _lookVersion++;
+        // An animated offset moves the atom's box: the lookup tree must follow it, or an atom that starts out of the
+        // view (a /tg/ supply pod falling in from far above) is never found to draw (DEV-50)
+        if ((vars & PixelVars) != AnimatedVars.None && SizeOwner.IsValid())
+            OwnerBoxAnimates?.Invoke(SizeOwner);
+    }
+
+    /// <summary>The atom of <see cref="SizeOwner"/> runs an animate() of its pixel offsets</summary>
+    public static Action<EntityUid>? OwnerBoxAnimates;
+
+    /// <summary>
+    /// The box with the look now (an animation step), from the atom's place. The caller moves the atom in the lookup
+    /// tree when it moved far enough (without its contents: a human's items cost ms each frame).
+    /// </summary>
+    public Box2? CurrentBox() {
+        Box2? aabb = null;
+        GetWorldAABB(Vector2.Zero, ref aabb);
+        return aabb;
     }
 
     public void StopAppearanceAnimation(string? tag) {
@@ -1147,7 +1205,45 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         }
     }
 
+    /// <summary>Test probe "status": AnimationFrame reads, and those of an icon with more than one frame</summary>
+    public static long AnimationReads, AnimationReadsMulti;
+
+    /// <summary>Test probe "loopframes on|off|get": looping frames of the one clock taken from another icon this
+    /// frame, and worked out (PERF-47)</summary>
+    public static bool ShareLoopFrames = true;
+    public static long LoopFramesShared, LoopFramesWorked;
+    // Main thread only (UpdateAnimation is never run on a worker)
+    private static readonly Dictionary<DMIParser.ParsedDMIFrame[], (TimeSpan Time, int Frame)> LoopFrames =
+        new(ReferenceEqualityComparer.Instance);
+
+    private static TimeSpan SequenceDuration(DMIParser.ParsedDMIFrame[] frames) {
+        var total = TimeSpan.Zero;
+        foreach (var frame in frames)
+            total += frame.Delay;
+        return total;
+    }
+
+    /// <summary>The frame of a looping state on the one clock at <paramref name="now"/>; -1 for no time</summary>
+    private static int LoopFrameAt(DMIParser.ParsedDMIFrame[] frames, TimeSpan now) {
+        var sequenceDuration = SequenceDuration(frames);
+        if (sequenceDuration.Ticks <= 0)
+            return -1;
+
+        var elapsed = now < TimeSpan.Zero ? TimeSpan.Zero : now;
+        var durationDiff = new TimeSpan(elapsed.Ticks % sequenceDuration.Ticks);
+        var frame = 0;
+        while (durationDiff >= frames[frame].Delay && frames[frame].Delay.Ticks > 0) {
+            durationDiff -= frames[frame].Delay;
+            frame++;
+            if (frame == frames.Length)
+                frame = 0;
+        }
+
+        return frame;
+    }
+
     private void UpdateAnimation() {
+        AnimationReads++;
         if(DMI == null || Appearance == null || _animationComplete)
             return;
 
@@ -1157,9 +1253,31 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         DMIParser.ParsedDMIFrame[] frames = dmiState.GetFrames(_direction);
 
         if (frames.Length <= 1) return;
+        AnimationReadsMulti++;
 
         var oldFrame = _animationFrame;
-        var sequenceDuration = frames.Aggregate(TimeSpan.Zero, (duration, frame) => duration + frame.Delay);
+        // A looping state on the one clock of all atoms (BYOND: a looping state of an atom shows the same frame on all
+        // of them): the frame depends only on the frames and the time, so it is worked out once a frame for all icons
+        // that show these frames now (PERF-47)
+        if (dmiState.Loop && !movement && AnimationClockGlobal && ShareLoopFrames) {
+            var now = gameTiming.CurTime;
+            if (LoopFrames.TryGetValue(frames, out var shared) && shared.Time == now) {
+                LoopFramesShared++;
+            } else {
+                shared = (now, LoopFrameAt(frames, now));
+                LoopFrames[frames] = shared;
+                LoopFramesWorked++;
+            }
+
+            if (shared.Frame < 0)
+                return;
+            _animationFrame = shared.Frame;
+            if (oldFrame != _animationFrame)
+                DirtyTexture();
+            return;
+        }
+
+        var sequenceDuration = SequenceDuration(frames);
         if (sequenceDuration.Ticks <= 0)
             return;
 
@@ -1582,6 +1700,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
     private void UpdateIcon() {
         IconUpdates++;
+        BumpTree();
         DirtyTexture();
 
         if (Appearance == null) {
@@ -1621,27 +1740,59 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             });
         }
 
-        OverlayIconsMade += Appearance.Overlays.Length + Appearance.Underlays.Length;
-        foreach (var old in Overlays)
-            old.Dispose();
-        _overlays?.Clear();
-        foreach (var overlayAppearance in Appearance.Overlays) {
-            DreamIcon overlay = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem, overlayAppearance.MustGetId(), _direction, _iconState, _effectiveIcon);
-            overlay._clockParent = this;
-
-            (_overlays ??= new()).Add(overlay);
-        }
-
-        foreach (var old in Underlays)
-            old.Dispose();
-        _underlays?.Clear();
-        foreach (var underlayAppearance in Appearance.Underlays) {
-            DreamIcon underlay = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem, underlayAppearance.MustGetId(), _direction, _iconState, _effectiveIcon);
-            underlay._clockParent = this;
-
-            (_underlays ??= new()).Add(underlay);
-        }
+        OverlayIconsMade += RebuildLayer(ref _overlays, Appearance.Overlays);
+        OverlayIconsMade += RebuildLayer(ref _underlays, Appearance.Underlays);
     }
+
+    /// <summary>
+    /// The overlay (or underlay) icons for the looks of a new look. An icon of the old list with the same look made
+    /// with the same parent dir, icon_state and icon is kept: a /tg/ blast's thousands of new looks a frame (alpha,
+    /// colour, a fire overlay) made all of an atom's 20-30 overlay icons again (PERF-44: GC pauses). Returns those made.
+    /// </summary>
+    private int RebuildLayer(ref List<DreamIcon>? list, ImmutableAppearance[] looks) {
+        if (looks.Length == 0 && list == null)
+            return 0;
+
+        list ??= new();
+        var made = 0;
+        for (var i = 0; i < looks.Length; i++) {
+            var id = looks[i].MustGetId();
+            var found = -1;
+            for (var j = i; j < list.Count; j++) {
+                if (Reusable(list[j], id)) {
+                    found = j;
+                    break;
+                }
+            }
+
+            if (found >= 0) {
+                if (found != i)
+                    (list[i], list[found]) = (list[found], list[i]);
+                continue;
+            }
+
+            var icon = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem, id,
+                _direction, _iconState, _effectiveIcon) {
+                _clockParent = this
+            };
+            made++;
+            if (i < list.Count)
+                list.Insert(i, icon);
+            else
+                list.Add(icon);
+        }
+
+        for (var k = list.Count - 1; k >= looks.Length; k--) {
+            list[k].Dispose();
+            list.RemoveAt(k);
+        }
+
+        return made;
+    }
+
+    private bool Reusable(DreamIcon icon, uint id) =>
+        !icon._disposed && icon._wantedAppearance == id && icon._madeParentDir == _direction &&
+        icon._madeParentIconState == _iconState && icon._parentIcon == _effectiveIcon;
 
     /// <summary>
     /// Perform a full (slower) render of this icon's texture, including filters and color
@@ -1832,7 +1983,12 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     }
 
     /// <summary>Each frame the icon can show now (its state and dir, no flick, no movement state) has no clear texel</summary>
-    public bool AllFramesOpaque() {
+    public bool AllFramesOpaque() => AllFramesIn(DMIResource.OpaqueFrames);
+
+    /// <summary>Each frame the icon can show now has no see-through texel (only clear or opaque ones)</summary>
+    public bool AllFramesHard() => AllFramesIn(DMIResource.HardFrames);
+
+    private bool AllFramesIn(HashSet<AtlasTexture> set) {
         if (Appearance == null || DMI == null || IsMoving)
             return false;
 
@@ -1841,7 +1997,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             return false;
 
         foreach (var frame in frames) {
-            if (!DMIResource.OpaqueFrames.Contains(frame))
+            if (!set.Contains(frame))
                 return false;
         }
 
@@ -1861,10 +2017,35 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
     /// <summary>The state drawn now: the movement version of the icon_state while moving, if the file has one</summary>
     private DMIParser.ParsedDMIState? CurrentParsedState(out bool movement) {
-        var state = IsMoving ? DMI!.Description.GetMovementState(_iconState) : null;
+        var moving = IsMoving;
+        var description = DMI!.Description;
+        // Read once a frame or more for each sprite: the string lookups were most of UpdateAnimation (PERF-47).
+        // A description is never changed after parsing; a new file load is a new object.
+        if (MemoStates && ReferenceEquals(description, _stateMemoDescription) &&
+            ReferenceEquals(_iconState, _stateMemoName) && moving == _stateMemoMoving) {
+            movement = _stateMemoMovement;
+            return _stateMemo;
+        }
+
+        StateLookups++;
+        var state = moving ? description.GetMovementState(_iconState) : null;
         movement = state != null;
-        return state ?? DMI!.Description.GetStateOrDefault(_iconState);
+        state ??= description.GetStateOrDefault(_iconState);
+        _stateMemoDescription = description;
+        _stateMemoName = _iconState;
+        _stateMemoMoving = moving;
+        _stateMemoMovement = movement;
+        _stateMemo = state;
+        return state;
     }
+
+    /// <summary>Test probe "statememo on|off|get": the memo on, and state lookups by name since start</summary>
+    public static bool MemoStates = true;
+    public static long StateLookups;
+    private DMIParser.ParsedDMIDescription? _stateMemoDescription;
+    private string? _stateMemoName;
+    private bool _stateMemoMoving, _stateMemoMovement;
+    private DMIParser.ParsedDMIState? _stateMemo;
 
     /// <summary>
     /// A transform between two, as BYOND: "interpolated in a way that preserves size during rotation, by pulling the

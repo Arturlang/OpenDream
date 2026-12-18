@@ -50,6 +50,24 @@ if os.environ.get("CACHE_VERIFY"):
 # compared; a difference is a client log warning ("Plane hold changed the picture")
 if os.environ.get("PLANE_VERIFY"):
     SCENE_CVARS += ["--cvar", "opendream.plane_hold_verify=true"]
+# PARALLEL_COLLECT=1: the map's entities are looked at on worker threads (opendream.parallel_collect), and each
+# worker's result is worked out again on the main thread and compared (opendream.parallel_collect_verify)
+if os.environ.get("PARALLEL_COLLECT"):
+    SCENE_CVARS += ["--cvar", "opendream.parallel_collect=true", "--cvar", "opendream.parallel_collect_verify=true"]
+
+
+def parallel_verify_result(case):
+    """PARALLEL_COLLECT=1: worker results compared with the main thread's in this case; counts start again"""
+    try:
+        p = Probe("odprobe", timeout=5)
+        v = p.send("parallelcollect", "get")
+        p.send("parallelcollect", "reset")
+    except ProbeError as e:
+        print(f"  {case}: parallel verify not read ({e})")
+        return []
+    print(f"  {case}: parallel verify: {v['workers']} looked at on workers, {v['verified']} compared, "
+          f"{v['differ']} differ, kept lists found same {v['kept_same']}")
+    return [f"{case}: {v['differ']} worker looks differ, last: {v['last']}"] if v["differ"] else []
 
 
 def plane_verify_result(case):
@@ -835,10 +853,12 @@ PLACE_ROWS_MAX, PLACE_PAIRS_MAX = 2000, 1000
 def cover_check(p, label, want_culled):
     """TG-43 cover cull: sprites left out a drawn frame, and frames drawn both ways (verify) with 0 pixels apart"""
     p.set_cvar("opendream.cover_cull", "true")
+    p.send("chunkbake", "off")  # The turf sprites are the cull's candidates (DEV-51 draws them from images)
     p.send("cover", "verify", "on")
     p.framewatch(8)
     v = p.send("cover", "verify", "get")
     p.send("cover", "verify", "off")
+    p.send("chunkbake", "default")
     print(f"  {label}: cover cull {v['last_culled']} of {v['last_candidates']} sprites left out; frames compared "
           f"{v['compared']}, differ {v['differ']} ({v['differ_pixels']} px)")
     fails = []
@@ -1296,6 +1316,82 @@ def run_statusbubble(case, golden):
                 fails.append(f"{case}: mouse on the {want}: status_bar.text {got!r}, want {want!r}")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def run_titlescreen(case, golden):
+    """Bubberstation's HTML title screen (scenes/titlescreen, the game's sequence): a skin browser over the map shows
+    the loading page (its in-load byond:// title_is_ready, output() lines), then a second browse() gives the lobby
+    page with its buttons, OBSERVE hides it, and a late browse() to the hidden control must not show it again.
+    The game sends its title picture by browse(ICON, "file=loading_screen.gif;display=0"): OD threw "Invalid browse()
+    body ... got /icon" for an /icon, which ended the proc before its lobby browse() (no buttons, the screen never
+    left). The page's pictures (the /icon one and a plain file sent the same way) must load."""
+    p = Probe("odprobe")
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    events.unlink(missing_ok=True)
+    log = server_log()
+    start = log.stat().st_size if log.exists() else 0
+    odh("scene", case, 640, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+
+    def ev():
+        return events.read_text("utf-8", "replace").split() if events.exists() else []
+
+    def page(script):
+        p.send("jsreplies")
+        p.send("js", "title_browser", "(new Image()).src='byond://odlog?text='+encodeURIComponent('probe:pg '+(" +
+               script + "))")
+        end = time.time() + 3
+        while time.time() < end:
+            for x in p.send("jsreplies")["replies"]:
+                if "pg " in str(x):
+                    return str(x).split("pg ", 1)[1]
+            time.sleep(0.05)
+        return None
+
+    def shown():
+        b = [x for x in p.send("browsers")["browsers"] if x["name"] == "title_browser"]
+        return (b[0]["visible"] if b else None), p.winget("title_browser", "is-visible")
+
+    pictures = "['bg','plain'].map(function(i){var e=document.getElementById(i);return e&&e.complete?e.naturalWidth:-1;}).join(',')"
+    try:
+        p.wait_ready()
+        time.sleep(1.5)
+        loading = page("document.getElementById('terminal') ? document.getElementById('terminal').innerText : 'none'")
+        print(f"  {case}: loading page: {str(loading)[:60]!r}, events {ev()}, shown {shown()}")
+        if "ready" not in ev():
+            fails.append(f"{case}: title_is_ready (a byond:// navigation while the page loads) never came")
+        if not loading or "Initialized step" not in loading:
+            fails.append(f"{case}: the loading page got no output() lines: {str(loading)[:80]!r}")
+        p.command("initdone")
+        time.sleep(3)
+        lobby = page("document.querySelectorAll('a.menu_button').length")
+        pics = page(pictures)
+        print(f"  {case}: lobby page: buttons {lobby}, pictures (natural widths) {pics}, shown {shown()}")
+        if lobby != "2":
+            fails.append(f"{case}: the lobby page (second browse) has {lobby} buttons, want 2")
+        if not pics or any(w in ("0", "-1") for w in pics.split(",")):
+            fails.append(f"{case}: the page's pictures sent by browse(file=...;display=0) did not load: widths {pics}")
+        page("Array.from(document.querySelectorAll('a')).find(function(a){return /observe=1/.test("
+             "a.getAttribute('href'))}).click(), 'clicked'")
+        time.sleep(2)
+        if "observe" not in ev():
+            fails.append(f"{case}: the OBSERVE link gave no topic")
+        if shown() != (False, "false"):
+            fails.append(f"{case}: after observe the title browser is still shown: {shown()}")
+        p.command("latebrowse")
+        time.sleep(2.5)
+        print(f"  {case}: after observe and a late browse(): shown {shown()}")
+        if shown() != (False, "false"):
+            fails.append(f"{case}: a browse() to the hidden title browser showed it again: {shown()}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    with open(log, "rb") as f:
+        f.seek(start)
+        text = f.read().decode("utf-8", "replace")
+    bad = [l for l in text.splitlines() if "Invalid browse() body" in l]
+    if bad:
+        fails.append(f"{case}: the server log has {len(bad)} 'Invalid browse() body' lines: {bad[0][:160]}")
     return fails
 
 
@@ -9636,7 +9732,7 @@ CASES = {"ghostedge": run_ghostedge, "tgwalk": run_tgwalk, "fpscap": run_fpscap,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "spancrowd": run_spancrowd, "zholes": run_zholes, "zcover": run_zcover, "planehold": run_planehold, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
-         "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus, "browsefocus": run_browsefocus, "sayfullscreen": run_sayfullscreen, "fsfit": run_fsfit, "relnav": run_relnav, "promptfullscreen": run_promptfullscreen,
+         "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus, "browsefocus": run_browsefocus, "sayfullscreen": run_sayfullscreen, "fsfit": run_fsfit, "relnav": run_relnav, "titlescreen": run_titlescreen, "promptfullscreen": run_promptfullscreen,
          "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,
          "zsight": run_zsight, "skinbools": run_skinbools, "mappreview": run_mappreview, "podmenu": run_podmenu, "planescale": run_planescale, "planemargin": run_planemargin, "premultmask": run_premultmask, "tgparallax": run_tgparallax, "tgnightvis": run_tgnightvis, "visinherit": run_visinherit, "visshared": run_visshared, "thermals": run_thermals, "overrideimg": run_overrideimg, "eyesight": run_eyesight, "invisimage": run_invisimage,
          "goonlight": run_goonlight, "ktvis": run_ktvis, "rtshadow": run_rtshadow, "outlines": run_outlines, "bubberchat": run_bubberchat, "maptexticon": run_maptexticon, "fontcache": run_fontcache, "heightfx": run_heightfx, "ktshadow": run_ktshadow, "mugshot": run_mugshot,
@@ -9830,6 +9926,17 @@ CASES["animcache"] = lambda case, golden: batch_cases.run_animcache(case, golden
 CASES["turfcache"] = lambda case, golden: batch_cases.run_turfcache(case, golden, odh, Probe, ProbeError, server_log)
 CASES["tilevis"] = lambda case, golden: batch_cases.run_tilevis(case, golden, odh, Probe, ProbeError, server_log)
 CASES["rtstencil"] = run_rtstencil
+import cache_cases  # noqa: E402
+CASES["emptylists"] = lambda case, golden: cache_cases.run_emptylists(case, golden, odh, Probe, ProbeError)
+CASES["hiddenlights"] = lambda case, golden: cache_cases.run_hiddenlights(case, golden, odh, Probe, ProbeError)
+CASES["statememo"] = lambda case, golden: cache_cases.run_statememo(case, golden, odh, Probe, ProbeError)
+CASES["parallelcollect"] = lambda case, golden: cache_cases.run_parallelcollect(case, golden, odh, Probe, ProbeError)
+CASES["loopframes"] = lambda case, golden: cache_cases.run_loopframes(case, golden, odh, Probe, ProbeError)
+CASES["keptlooks"] = lambda case, golden: cache_cases.run_keptlooks(case, golden, odh, Probe, ProbeError)
+CASES["keptglide"] = lambda case, golden: cache_cases.run_keptglide(case, golden, odh, Probe, ProbeError)
+CASES["shaderboxes"] = lambda case, golden: cache_cases.run_shaderboxes(case, golden, odh, Probe, ProbeError)
+CASES["alloccuts"] = lambda case, golden: cache_cases.run_alloccuts(case, golden, odh, Probe, ProbeError)
+CASES["lookmarks"] = lambda case, golden: cache_cases.run_lookmarks(case, golden, odh, Probe, ProbeError)
 import marks_cases  # noqa: E402
 CASES["farmarks"] = lambda case, golden: marks_cases.run_farmarks(case, golden, odh, Probe, ProbeError, server_log)
 import lightpace_cases  # noqa: E402
@@ -9841,6 +9948,22 @@ CASES["lightpace"] = lambda case, golden: lightpace_cases.run_lightpace(case, go
 import pvs_cases  # noqa: E402
 import net_cases  # noqa: E402
 import drag_cases  # noqa: E402
+import pod_cases  # noqa: E402
+CASES["podfall"] = lambda case, golden: pod_cases.run_podfall(case, golden, odh, Probe, ProbeError, server_log)
+CASES["podhigh"] = lambda case, golden: pod_cases.run_podhigh(case, golden, odh, Probe, ProbeError, server_log)
+import boomcost_cases  # noqa: E402
+CASES["bigicons"] = lambda case, golden: boomcost_cases.run_bigicons(case, golden, odh, Probe, ProbeError,
+                                                                     server_log)
+CASES["lookchurn"] = lambda case, golden: boomcost_cases.run_lookchurn(case, golden, odh, Probe, ProbeError,
+                                                                       server_log)
+import isbanned_cases  # noqa: E402
+CASES["isbanned"] = lambda case, golden: isbanned_cases.run_isbanned(case, golden, odh, Probe, ProbeError, server_log,
+                                                                     scene_state)
+import reboot_cases  # noqa: E402
+CASES["reboot"] = lambda case, golden: reboot_cases.run_reboot(case, golden, odh, Probe, ProbeError, server_log,
+                                                               scene_state)
+CASES["rebootstop"] = lambda case, golden: reboot_cases.run_rebootstop(case, golden, odh, Probe, ProbeError,
+                                                                       server_log, scene_state)
 CASES["dragclick"] = lambda case, golden: drag_cases.run_dragclick(case, golden, odh, Probe, ProbeError, server_log)
 CASES["sendbuf"] = lambda case, golden: net_cases.run_sendbuf(case, golden, odh, Probe, ProbeError, server_log)
 CASES["pvschurn"] = lambda case, golden: pvs_cases.run_pvschurn(case, golden, odh, Probe, ProbeError, server_log)
@@ -9895,6 +10018,9 @@ import fov_cases  # noqa: E402
 CASES["fovglide"] = lambda case, golden: fov_cases.run_fovglide(case, golden, odh, Probe, ProbeError)
 CASES["fovworldup"] = lambda case, golden: fov_cases.run_fovworldup(case, golden, odh, Probe, ProbeError)
 CASES["fovlevels"] = lambda case, golden: fov_cases.run_fovlevels(case, golden, odh, Probe, ProbeError)
+import bake_cases  # noqa: E402
+CASES["turfbake"] = lambda case, golden: bake_cases.run_turfbake(case, golden, odh, Probe, ProbeError)
+CASES["turfbakecount"] = lambda case, golden: bake_cases.run_turfbakecount(case, golden, odh, Probe, ProbeError)
 import click_cases  # noqa: E402
 CASES["xenoclick"] = lambda case, golden: click_cases.run_xenoclick(case, golden, odh, Probe, ProbeError)
 CASES["lyingclick"] = lambda case, golden: click_cases.run_lyingclick(case, golden, odh, Probe, ProbeError)
@@ -9982,6 +10108,8 @@ def main(a):
                 fails += cache_verify_result(name)
             if os.environ.get("PLANE_VERIFY"):
                 fails += plane_verify_result(name)
+            if os.environ.get("PARALLEL_COLLECT"):
+                fails += parallel_verify_result(name)
             dt = time.time() - t0
             print(f"{'FAIL' if fails else 'PASS'} {name} ({dt:.0f}s)")
             for f in fails:

@@ -13,7 +13,6 @@ namespace OpenDreamClient.Resources.ResourceTypes;
 internal static class DmiAtlas {
     public const int PageSize = 4096;
     public const int MaxSheet = 2048;
-    private const int ClearRows = 256;
 
     private sealed class Shelf(int y, int height) {
         public readonly int Y = y;
@@ -47,12 +46,10 @@ internal static class DmiAtlas {
                 return Upload(page, image, at);
         }
 
+        // Not set texels of a blank texture are not defined. Only a sheet and its ring are ever sampled: the ring is
+        // cleared with the sheet (Upload). Clearing the whole page was 64 MB of uploads in one frame (PERF-44).
         var made = new Page(clyde.CreateBlankTexture<Rgba32>(new Vector2i(PageSize, PageSize), $"DMI atlas {Pages.Count}",
             new TextureLoadParameters { Srgb = false }));
-        // Not set texels of a blank texture are not defined: all transparent first
-        _clear ??= new Rgba32[PageSize * ClearRows];
-        for (var y = 0; y < PageSize; y += ClearRows)
-            made.Texture.SetSubImage<Rgba32>(new Vector2i(0, y), new Vector2i(PageSize, ClearRows), _clear);
         Pages.Add(made);
         PagesMade++;
         TryPlace(made, w, h, out var first);
@@ -62,6 +59,14 @@ internal static class DmiAtlas {
     private static (Texture, Vector2i) Upload(Page page, Image<Rgba32> image, Vector2i at) {
         var topLeft = at + new Vector2i(1, 1);
         page.Texture.SetSubImage(topLeft, image);
+        // The transparent ring round the sheet (linear sampling at its edge reads it)
+        var w = image.Width + 2;
+        var h = image.Height + 2;
+        _clear ??= new Rgba32[MaxSheet + 2];
+        page.Texture.SetSubImage<Rgba32>(at, new Vector2i(w, 1), _clear.AsSpan(0, w));
+        page.Texture.SetSubImage<Rgba32>(at + new Vector2i(0, h - 1), new Vector2i(w, 1), _clear.AsSpan(0, w));
+        page.Texture.SetSubImage<Rgba32>(at + new Vector2i(0, 1), new Vector2i(1, h - 2), _clear.AsSpan(0, h - 2));
+        page.Texture.SetSubImage<Rgba32>(at + new Vector2i(w - 1, 1), new Vector2i(1, h - 2), _clear.AsSpan(0, h - 2));
         SheetsPlaced++;
         TexelsPlaced += (long)image.Width * image.Height;
         return (page.Texture, topLeft);

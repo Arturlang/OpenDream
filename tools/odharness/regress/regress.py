@@ -34,13 +34,34 @@ def build(case):
             shutil.rmtree(f) if f.is_dir() else f.unlink()
     shutil.copy(HERE / "lib.dm", d / "lib.dm")
     for f in (HERE / "cases" / case).iterdir():  # case.dm plus any icons it uses
-        shutil.copy(f, d / f.name)
+        if f.is_file():
+            shutil.copy(f, d / f.name)
     if not (d / "scene.dme").exists():  # a case can give its own (include order matters to it)
         (d / "scene.dme").write_text('#include "lib.dm"\n#include "case.dm"\n')
     return d
 
 
+def run_driver(d):
+    """A case with a driver.py (OD only, e.g. od_debugger) runs the server itself and returns its lines"""
+    import importlib.util
+    sys.dont_write_bytecode = True  # no __pycache__ in cases/
+    (d / "regress_od.txt").unlink(missing_ok=True)
+    fresh, _, record = perf.fingerprint.check(d / "scene.json", d / "scene.dme", perf.odh.od_compile_args([], "scene.dme"))
+    if not fresh:
+        perf.compile_od(d, "scene.dme")
+        record()
+    spec = importlib.util.spec_from_file_location(f"driver_{d.name}", HERE / "cases" / d.name / "driver.py")
+    driver = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(driver)
+    try:
+        return driver.run(d)
+    finally:
+        procs.stop()
+
+
 def run(engine, d):
+    if engine == "od" and (HERE / "cases" / d.name / "driver.py").exists():
+        return run_driver(d)
     res = d / f"regress_{engine}.txt"
     if res.exists():
         res.unlink()

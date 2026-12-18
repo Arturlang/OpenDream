@@ -335,6 +335,9 @@ public sealed partial class DreamManager {
             }
 
             _config.OnValueChanged(OpenDreamCVars.GcLatency, SetGcLatency, true);
+            _config.OnValueChanged(OpenDreamCVars.CompressMessages, on => OpenDreamShared.Network.PayloadCompression.On = on, true);
+            _config.OnValueChanged(OpenDreamCVars.AppearanceTableZstd, on => OpenDreamShared.Network.Messages.MsgAllAppearances.UseZstd = on, true);
+            _config.OnValueChanged(OpenDreamCVars.AppearanceTableStats, on => OpenDreamShared.Network.Messages.MsgAllAppearances.TableStats = on, true);
         }
 
         _tickLog.Open(_config.GetCVar(OpenDreamCVars.TickLog));

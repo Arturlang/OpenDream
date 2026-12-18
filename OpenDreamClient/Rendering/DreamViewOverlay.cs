@@ -232,7 +232,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// <summary>Since start, for the test probe: sprites of drawn map frames, bilinear copies made, full renders</summary>
     public static long SpritesDrawn, SmoothPasses, FullRenders, FloatOrderLists;
     /// <summary>Since start, for the test probe: keep-together group textures drawn, maptext texts laid out and drawn</summary>
-    public static long KeepTogetherDraws, MaptextDraws;
+    public static long KeepTogetherDraws, MaptextDraws, KeepTogetherGroups, KeepTogetherMembers;
+    /// <summary>Test probe "hiddenlights": entities of the view worked on, hidden light objects left out at once</summary>
+    public static long EntitiesWorked, HiddenLightsSkipped;
+    public static bool SkipHiddenLights = true;
     /// <summary>Since start, for the test probe: turfs in vis_contents looked at (multi-z holes show the level below)</summary>
     public static long VisTurfsDrawn;
     /// <summary>Since start, for the test probe: planes made (each a full size render target)</summary>
@@ -2124,6 +2127,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     private void ProcessSprites(DrawingHandleWorld handle, Vector2i viewportSize, Box2 worldAABB) {
+        RenderBakedChunks(handle);
         ProcessSprites(handle, viewportSize, worldAABB, Planes);
         AddEngineLightSprite(Planes, viewportSize);
         AddLight14Sprite(Planes, viewportSize);
@@ -2274,6 +2278,23 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
     }
 
+    // The planes in order, in kept lists (a ring: the draw, the mouse map and a ship's mouse map each take one). Keys
+    // .Order() made an array each time (PERF-47).
+    private readonly List<int>[] _planeOrders = {
+        new List<int>(), new List<int>(), new List<int>(), new List<int>(), new List<int>(), new List<int>(),
+        new List<int>(), new List<int>()
+    };
+    private int _planeOrderNext;
+
+    private List<int> PlaneOrder(Dictionary<int, DreamPlane> planes) {
+        var list = _planeOrders[_planeOrderNext++ & 7];
+        list.Clear();
+        foreach (var key in planes.Keys)
+            list.Add(key);
+        list.Sort();
+        return list;
+    }
+
     private void DrawPlanes(DrawingHandleWorld handle, Box2 worldAABB, Dictionary<int, DreamPlane> planes, IRenderTexture? baseRenderTarget, IRenderTexture? mouseMapRenderTarget, bool drawMouseMap) {
         if (baseRenderTarget == null)
             return;
@@ -2281,7 +2302,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         using (var _ = _prof.Group("draw planes map")) {
             handle.RenderInRenderTarget(baseRenderTarget, () => {
                 var baseSize = NativeSize(baseRenderTarget.Size);
-                foreach (int planeIndex in planes.Keys.Order()) {
+                foreach (int planeIndex in PlaneOrder(planes)) {
                     var plane = planes[planeIndex];
 
                     var drawStart = PlaneReuseWanted ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
@@ -2339,7 +2360,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
                 MouseMapBoxes.Clear();
                 handle.RenderInRenderTarget(mouseMapRenderTarget, () => {
-                    foreach (int planeIndex in planes.Keys.Order())
+                    foreach (int planeIndex in PlaneOrder(planes))
                         planes[planeIndex].DrawMouseMap(handle, this, mouseMapRenderTarget.Size, worldAABB, mouseStats, planeIndex);
                 }, new Color());
                 DrawShipMouseMap(handle, worldAABB, planes, mouseMapRenderTarget.Size);
@@ -2490,6 +2511,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         // Visible turf sprites; with Line of sight, the hidden ones dim
         StartDimHidden(gridUid, mapControlId == null);
+        PlanTurfBake(tiles, gridUid, grid, eyeTile, eyeZ, seeVis, sight, mapControlId);
         foreach (var tile in tiles) {
             if (tile == null)
                 continue;
@@ -2504,6 +2526,15 @@ internal sealed partial class DreamViewOverlay : Overlay {
             Vector2i tilePos = eyeTile.GridIndices + (tile.DeltaX, tile.DeltaY);
             TileRef tileRef = _mapSystem.GetTileRef(gridUid, grid, tilePos);
             MapCoordinates worldPos = _mapSystem.GridTileToWorld(gridUid, grid, tilePos);
+            if (TileBaked(tilePos)) {
+                var areaAt = _spriteContainer.Count;
+                AddAreaSprites(tilePos, eyeZ, ToView(worldPos.Position) - Vector2.One, seeVis);
+                TagGrid(areaAt, gridUid, null, _viewGridRank);
+                continue;
+            }
+
+            if (_bakeOn)
+                BakeTilesLive++;
             var flick = _appearanceSystem.GetTurfFlick(tilePos.X, tilePos.Y, eyeZ);
 
             tValue = 0;
@@ -2524,6 +2555,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             // PERF-16 part 5: the turf's sprites of the last frame while its icon tree is the same
             var firstSortIndex = _sortIndex;
             var turfCacheable = false;
+            if (MissWhyOn && flick != null)
+                NoteMiss("turf", "not kept: flick", turfIcon.Appearance);
             if (flick != null || !TryKeptTurf(turfIcon, turfKey, turfCoords, turfPosition, seeVis, out turfCacheable)) {
                 var visTurfsAt = VisTurfsDrawn;
                 ProcessIconComponents(turfIcon, turfPosition, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis, turfCoords: turfCoords, flick: flick);
@@ -2541,6 +2574,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         if (bakeProbe)
             TurfBakeFrameEnd();
+        AddBakedChunkSprites(gridUid);
 
         // Turfs of the other grids on the map, each in its own frame
         foreach (var other in _otherGrids)
@@ -2554,48 +2588,49 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // Visible entities
         using (var _ = _prof.Group("process entities")) {
             ProbeHeldEye = 0;
-            foreach (EntityUid entity in EntitiesInView) {
-                // TODO use a sprite tree.
-                if (!_spriteQuery.TryGetComponent(entity, out var sprite))
-                    continue;
-
-                var transform = _xformQuery.GetComponent(entity);
-                var imagesOnly = false;
-                if (!_spriteSystem.IsVisible(sprite, transform, seeVis, lookupBox)) {
-                    // Over see_invisible: its client images are still drawn (TG-29)
-                    if (!_spriteSystem.IsVisible(sprite, transform, null, lookupBox) || !_imagesSystem.TryGetClientImages(entity, null, out var _))
-                        continue;
-                    imagesOnly = true;
+            // Which entities are drawn and where: on workers with opendream.parallel_collect (PERF-47)
+            LookAtEntities(gridUid, grid, eyeTile, seeVis, sight, lookupBox, tiles, mapControlId == null);
+            for (var preIndex = 0; preIndex < _preCount; preIndex++) {
+                if (_pre[preIndex].Kind == PreKind.Serial) {
+                    LookAtEntity(preIndex, false);
+                    PreOnMain++;
+                } else {
+                    PreOnWorkers++;
                 }
 
-                if (_otherGrids.Count > 0 && transform.GridUid != gridUid) {
+                ref var pre = ref _pre[preIndex];
+                if (pre.Reused)
+                    LooksReused++;
+                else if (pre.Sprite != null)
+                    LooksFull++;
+                var entity = pre.Uid;
+                if (pre.Kind == PreKind.Skip && pre.Sprite == null)
+                    continue;
+                if (pre.Kind == PreKind.Hidden) {
+                    HiddenLightsSkipped++;
+                    continue;
+                }
+
+                EntitiesWorked++;
+                if (pre.Kind == PreKind.Skip)
+                    continue;
+
+                var sprite = pre.Sprite!;
+                var transform = pre.Transform!;
+                var imagesOnly = pre.ImagesOnly;
+                if (pre.Kind == PreKind.OtherGrid) {
                     if (!imagesOnly)
                         CollectOtherGridEntity(entity, sprite, transform, tiles, eyeTile, seeVis, sight);
                     continue;
                 }
 
-                var worldPos = _transformSystem.GetWorldPosition(transform);
-                // Sorting uses the visual (glide-interpolated) position: side-map rows
-                // are derived from where the sprite is drawn, so a gliding mob stays in
-                // its departure row (and above that row's floor objects) until it has
-                // visually arrived. The logical position would snap it to the
-                // destination row the moment the move commits.
-                var sortPos = worldPos;
-
-                // On a hidden tile a mob needs SEE_MOBS, any other movable SEE_OBJS (TG-7: thermals drew objs too)
-                if ((sight & SeeFlagFor(entity)) == 0 && _tileInfo != null) {
-                    var tilePos = ViewTile(gridUid, grid, worldPos) - eyeTile.GridIndices + _tileInfoEyeIndex;
-                    if (tilePos.X < 0 || tilePos.Y < 0 || tilePos.X >= _tileInfo.GetLength(0) || tilePos.Y >= _tileInfo.GetLength(1))
-                        continue;
-
-                    var tile = tiles[tilePos.X, tilePos.Y];
-                    if (tile?.IsVisible is not true)
-                        continue;
-                }
-
-                var flick = _appearanceSystem.GetMovableFlick(entity);
+                // Sorting uses the visual (glide-interpolated) position: side-map rows are derived from where the
+                // sprite is drawn, so a gliding mob stays in its departure row (and above that row's floor objects)
+                // until it has visually arrived.
+                var worldPos = pre.WorldPos;
+                var flick = pre.Flick;
                 var viewPos = ToView(worldPos);
-                sortPos = viewPos;
+                var sortPos = viewPos;
 
                 tValue = 0;
                 var firstSprite = _spriteContainer.Count;
@@ -2607,7 +2642,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 // PERF-16: the sprites of the last frame, moved, while the icon tree is the same
                 var firstSortIndex = _sortIndex;
                 var cacheable = false;
-                if (imagesOnly || flick != null || !TryKeptSprites(entity, sprite, drawPos, sortPos, seeVis, out cacheable)) {
+                if (MissWhyOn && (imagesOnly || flick != null))
+                    NoteMiss("entity", imagesOnly ? "not kept: images only" : "not kept: flick", sprite.Icon.Appearance);
+                var keptHit = !imagesOnly && flick == null && (pre.KeptSame
+                    ? TryKeptSame(entity, sprite, drawPos, sortPos, seeVis, out cacheable)
+                    : TryKeptSprites(entity, sprite, drawPos, sortPos, seeVis, out cacheable));
+                if (!keptHit) {
                     if (cacheable)
                         StartRecording();
                     ProcessIconComponents(sprite.Icon, drawPos - new Vector2(0.5f), entity, false, ref tValue, _spriteContainer, seeVis, flick: flick, boundOffset: sprite.BoundOffset, sortPosition: sortPos - new Vector2(0.5f), footprintRows: BoundRows(sprite.BoundSize), imagesOnly: imagesOnly);
@@ -2646,9 +2686,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
         SplitMark(4);
 
         using (_prof.Group("sort sprites")) {
+            var sortStart = System.Diagnostics.Stopwatch.GetTimestamp();
             SortSprites(mapControlId == null);
+            var placeStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            SortTicks += placeStart - sortStart;
             if (_interfaceManager.MapFormat == MapFormat.Side)
                 PlaceSpanningSprites(_spriteContainer);
+            PlaceTicks += System.Diagnostics.Stopwatch.GetTimestamp() - placeStart;
         _perfSprites = _spriteContainer.Count;
         }
 
@@ -2657,6 +2701,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     /// <summary>Since start: sprites of more than one row looked at, and orders changed (test probe)</summary>
     public static long PlaceSpans, PlaceReorders, PlaceRows, PlacePairs, PlaceWindows, PlaceBigs, PlaceQueries, PlaceCalls, PlaceSprites;
+    /// <summary>Stopwatch ticks since start: the sort, the place pass, keep-together group lists and keys (PERF-47)</summary>
+    public static long SortTicks, PlaceTicks, KtPrepTicks;
 
     private static bool InPlaceRun(RendererMetaData a, RendererMetaData b) =>
         a.Plane == b.Plane && a.GridRank == b.GridRank && !b.IsScreen && !b.IsPlaneMaster &&
@@ -2752,14 +2798,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 _placeMove.Add(m);
         }
 
-        // Those after it nearest first, then those before it nearest first
-        var at = u.PlaceIndex;
-        _placeMove.Sort((x, y) => {
-            var xAfter = x.PlaceIndex > at;
-            if (xAfter != (y.PlaceIndex > at))
-                return xAfter ? -1 : 1;
-            return xAfter ? x.PlaceIndex.CompareTo(y.PlaceIndex) : y.PlaceIndex.CompareTo(x.PlaceIndex);
-        });
+        // Those after it nearest first, then those before it nearest first (a kept comparer: a closure each call was
+        // a tenth of a walking /tg/ client's garbage, PERF-47)
+        if (_placeMove.Count > 1) {
+            _nearestFirst.At = u.PlaceIndex;
+            // A kept delegate: Sort(IComparer) makes a new one from the comparer each call
+            _placeMove.Sort(_nearestFirstCompare ??= _nearestFirst.Compare);
+        }
 
         var moved = false;
         foreach (var m in _placeMove) {
@@ -2773,6 +2818,19 @@ internal sealed partial class DreamViewOverlay : Overlay {
         return moved;
     }
 
+    private sealed class NearestFirst : IComparer<RendererMetaData> {
+        public int At;
+
+        public int Compare(RendererMetaData? x, RendererMetaData? y) {
+            var xAfter = x!.PlaceIndex > At;
+            if (xAfter != (y!.PlaceIndex > At))
+                return xAfter ? -1 : 1;
+            return xAfter ? x.PlaceIndex.CompareTo(y.PlaceIndex) : y.PlaceIndex.CompareTo(x.PlaceIndex);
+        }
+    }
+
+    private readonly NearestFirst _nearestFirst = new();
+    private Comparison<RendererMetaData>? _nearestFirstCompare;
     private readonly List<RendererMetaData> _placeChain = new();
     private int _placeMark;
 
@@ -3693,7 +3751,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
 
         handle.RenderInRenderTarget(_shipMouseMapRenderTarget, () => {
-            foreach (int planeIndex in planes.Keys.Order())
+            foreach (int planeIndex in PlaneOrder(planes))
                 planes[planeIndex].DrawMouseMap(handle, this, size, worldAABB, null, planeIndex, shipOnly: true);
         }, new Color());
 
@@ -4153,19 +4211,25 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     private Texture ProcessKeepTogether(DrawingHandleWorld handle, RendererMetaData iconMetaData, Vector2i size, Vector2 ktOffset) {
+        var ktStart = System.Diagnostics.Stopwatch.GetTimestamp();
         var ktItems = RendererMetaData.RentGroup();
         ktItems.Add(iconMetaData);
         ktItems.AddRange(iconMetaData.KeepTogetherGroup!);
         iconMetaData.KeepTogetherGroup.Clear();
         ktItems.Sort();
+        KeepTogetherGroups++;
+        KeepTogetherMembers += ktItems.Count;
 
         // The members are as when the group was last drawn: its texture is used again
         var cache = GetGroupTexture(iconMetaData, ktItems);
         if (cache is { Same: true, Target: { } kept } && kept.Size == size && cache.Offset == ktOffset &&
             cache.Epoch == _redrawEpoch) {
             RendererMetaData.ReturnGroup(ktItems);
+            KtPrepTicks += System.Diagnostics.Stopwatch.GetTimestamp() - ktStart;
             return kept.Texture;
         }
+
+        KtPrepTicks += System.Diagnostics.Stopwatch.GetTimestamp() - ktStart;
 
         //store the parent's transform, color, blend, and alpha - then clear them for drawing to the render target
         Matrix3x2 ktParentTransform = iconMetaData.TransformToApply;

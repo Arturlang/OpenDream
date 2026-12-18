@@ -170,6 +170,7 @@ internal partial class DreamViewOverlay {
                 SpareTileArray(_tileInfo);
             _tileInfo = TakeTileArray(width, height);
             _tileInfoDirty = true;
+            _tileVersion++;
         }
 
         _tileInfoEyeIndex = new Vector2i(viewRange.CenterX + 1 + padX, viewRange.CenterY + 1 + padY);
@@ -200,8 +201,11 @@ internal partial class DreamViewOverlay {
                 VerifyTiles(gridUid, grid, eyeTile, seeVis, fillEmpty);
             // SS14 vision: the tiles follow the drawn eye in each frame of a glide
             if (raysNow && _raySightReady && (_drawnEyePoint != _rayEyePoint ||
-                                              _rayPart != (_configManager.GetCVar(OpenDreamCVars.EngineLightPlane) != 0)))
+                                              _rayPart != (_configManager.GetCVar(OpenDreamCVars.EngineLightPlane) != 0))) {
                 RayTileVisibility(_tileInfo, gridUid, eyeTile, seeVis, true);
+                _tileVersion++;
+            }
+
             return _tileInfo;
         }
 
@@ -234,6 +238,7 @@ internal partial class DreamViewOverlay {
         }
 
         _tileInfo = newTileInfo;
+        _tileVersion++;
         if (oldTileInfo != null && oldTileInfo != newTileInfo)
             SpareTileArray(oldTileInfo);
         _tileInfoFilled = fillEmpty;
@@ -243,6 +248,8 @@ internal partial class DreamViewOverlay {
     }
 
     private (EntityUid, Vector2i, int) _tileInfoKey;
+    /// <summary>Steps on each change of the sight tiles (kept looks, PERF-47)</summary>
+    private long _tileVersion;
     private long _sightMarkSeen;
 
     /// <summary>Sight tiles worked out since start (test probe)</summary>

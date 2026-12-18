@@ -94,6 +94,9 @@ namespace OpenDreamRuntime {
             // Chunks at the view edge kept their entities only while inside the line: each step to and fro sent
             // hundreds out and back (/tg/ walking: 700 a second)
             _configManager.OverrideDefault(CVars.NetPvsLeaveMargin, 8f);
+            // The client takes names from the looks: entity names and descriptions were 45 % of a /tg/ join's state
+            // bytes (PERF-28)
+            _configManager.OverrideDefault(CVars.NetMetaText, false);
             _configManager.SetCVar(CVars.GridSplitting, false); // Grid splitting should never be used
             _configManager.SetCVar(CVars.GameDeleteEmptyGrids, false); // A ship level's grid is empty while it is docked
             if(string.IsNullOrEmpty(_configManager.GetCVar(OpenDreamCVars.JsonPath))) //if you haven't set the jsonpath cvar, set it to the first valid file path passed as an arg
@@ -114,6 +117,7 @@ namespace OpenDreamRuntime {
             _prototypeManager.LoadDirectory(new ResPath("/Resources/Prototypes"));
 
             _serverInfoManager.Initialize();
+            ServerRebooter.WatchHost();
         }
 
         public override void PostInit() {

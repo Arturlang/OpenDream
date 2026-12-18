@@ -222,6 +222,8 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
 
             Logger.GetSawmill("appearance").Info($"Sent {table.Count} appearances to new player {table.Session.Name}: {msg.Compressed?.Length / 1024 ?? -1} KB, " +
                                                  $"{Stopwatch.GetElapsedTime(table.Started).TotalMilliseconds:0} ms after the join, send {Stopwatch.GetElapsedTime(t0).TotalMilliseconds:0.0} ms; {table.Removed.Count} removed since");
+            if (MsgAllAppearances.TableStats)
+                Logger.GetSawmill("appearance").Info($"Table compression: {MsgAllAppearances.LastTableStats}");
         }
     }
 

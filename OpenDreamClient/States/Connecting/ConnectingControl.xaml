@@ -11,6 +11,7 @@
                               SeparationOverride="4">
                     <Label Name="ConnectingLabel" Text="Connecting... " FontColorOverride="#FFFFFF"/>
                 </BoxContainer>
+                <Button Name="CancelButton" Text="Stop reconnecting" Visible="False" HorizontalAlignment="Center"/>
                 <Control MinHeight="128"></Control>
                 <BoxContainer Name="WIP" Orientation="Horizontal"
                               SeparationOverride="4">

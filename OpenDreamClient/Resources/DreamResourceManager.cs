@@ -601,7 +601,26 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             }
         }
 
-        ResourceReceived(message.ResourceId, message.ResourceData);
+        // An icon file that was asked for: its parse and decode on a worker, its load a frame or more later. Until then
+        // its looks wait as for a file still on the way (PERF-44: a blast's new files decoded in one frame).
+        var id = message.ResourceId;
+        var data = message.ResourceData;
+        if (AsyncDmiDecode && _loadingResources[id].ResourceType == typeof(DMIResource) &&
+            !_resourceCache.ContainsKey(id) && !_decodedDmis.ContainsKey(id)) {
+            System.Threading.Tasks.Task.Run(() => {
+                var decoded = DecodeDmi(data);
+                _taskManager.RunOnMainThread(() => {
+                    if (!_loadingResources.ContainsKey(id) || _resourceCache.ContainsKey(id))
+                        return;
+                    if (decoded != null)
+                        _decodedDmis[id] = decoded;
+                    ResourceReceived(id, data);
+                });
+            });
+            return;
+        }
+
+        ResourceReceived(id, data);
     }
 
     /// <summary>On a worker; null if not an image or it fails (the main thread decodes it again and reports the error
@@ -707,8 +726,18 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             return;
         }
 
+        // An icon file sent ahead whose worker decode is not there (dropped after 60 s unused, as a /tg/ blast's
+        // effect icons sent at join): read and decoded on a worker, loaded a frame or more later (PERF-44)
+        var onWorker = typeof(T) == typeof(DMIResource) && AsyncDmiDecode && !_loadingResources.ContainsKey(resourceId) &&
+                       !_prefetch.ContainsKey(resourceId) && !_decodedDmis.ContainsKey(resourceId);
+
         // Sent before it was asked for
         if (_sentData.Remove(resourceId, out var sentData)) {
+            if (onWorker) {
+                LoadOnWorker(resourceId, typeof(T), sentData, null, loaded => onLoadCallback((T)loaded));
+                return;
+            }
+
             TakePrefetch(resourceId);
             onLoadCallback((T)LoadResourceFromData(typeof(T), resourceId, sentData));
             return;
@@ -716,6 +745,11 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
 
         var download = false;
         if (_sentHashes.Remove(resourceId, out var sentHash) && !_loadingResources.ContainsKey(resourceId)) {
+            if (onWorker) {
+                LoadOnWorker(resourceId, typeof(T), null, sentHash, loaded => onLoadCallback((T)loaded));
+                return;
+            }
+
             // The prefetch's read when it had the file; else (none, not there, bad) the main thread's read, which
             // deletes a bad file
             var cached = TakePrefetch(resourceId) ?? ReadCachedFile(resourceId, sentHash);
@@ -749,6 +783,28 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     }
 
     private bool AsyncDmiDecode => _cfg.GetCVar(OpenDreamCVars.DmiDecodeAsync);
+
+    /// <summary>
+    /// An icon file loaded as one still on the way: its data (or its cache file, by hash) read and decoded on a worker,
+    /// then loaded on the main thread. Its looks wait meanwhile, as for a file not received yet.
+    /// </summary>
+    private void LoadOnWorker(int id, Type type, byte[]? data, byte[]? hash, Action<DreamResource> callback) {
+        var entry = new LoadingResourceEntry(type);
+        entry.LoadCallbacks.Add(callback);
+        _loadingResources[id] = entry;
+        System.Threading.Tasks.Task.Run(() => {
+            var bytes = data ?? ReadCachedFile(id, hash!, false);
+            var decoded = bytes != null ? DecodeDmi(bytes) : null;
+            _taskManager.RunOnMainThread(() => {
+                if (!_loadingResources.ContainsKey(id) || _resourceCache.ContainsKey(id))
+                    return;
+                if (decoded != null)
+                    _decodedDmis[id] = decoded;
+                // Not on disk or bad: the main thread's read deletes a bad file, then asks for a download
+                CachedFileRead(id, bytes ?? ReadCachedFile(id, hash!));
+            });
+        });
+    }
 
     // Icon files decoded on a worker, for the main thread's load (taken by LoadResourceFromData)
     private readonly Dictionary<int, DMIResource.Decoded> _decodedDmis = new();

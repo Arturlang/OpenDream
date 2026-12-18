@@ -23,6 +23,17 @@ public sealed class DreamObjectClient : DreamObject {
     /// <summary>client.color as a color matrix, applied to the whole view</summary>
     public ColorMatrix Color { get; private set; } = ColorMatrix.Identity;
 
+    /// <summary>
+    /// client.computer_id, and the computer_id world.IsBanned() gets: a number from the key, as text. Not secure: a
+    /// player who types another name gets another id (RT's HWId is Windows only and not trusted either).
+    /// </summary>
+    public static string ComputerIdOf(string key) {
+        var hash = MD5.HashData(Encoding.UTF8.GetBytes(key));
+        // The first 15 hex digits fit in a 64-bit number; decimal text, as BYOND's
+        var hex = Convert.ToHexString(hash).ToLowerInvariant().Substring(0, 15);
+        return long.Parse(hex, System.Globalization.NumberStyles.HexNumber).ToString();
+    }
+
     public DreamObjectClient(DreamObjectDefinition objectDefinition, DreamConnection connection, ServerScreenOverlaySystem? screenOverlaySystem, ServerClientImagesSystem? clientImagesSystem) : base(objectDefinition) {
         Connection = connection;
         Screen = new(ObjectTree, screenOverlaySystem, Connection);
@@ -130,15 +141,8 @@ public sealed class DreamObjectClient : DreamObject {
                 }
 
                 return true;
-            case "computer_id": // FIXME: This is not secure! Whenever RT implements a more robust (heh) method of uniquely identifying computers, replace this impl with that.
-                MD5 md5 = MD5.Create();
-                // Check on Robust.Shared.Network.NetUserData.HWId" if you want to seed from how RT does user identification.
-                // We don't use it here because it is probably not enough to ensure security, and (as of time of writing) only works on Windows machines.
-                byte[] brown = Encoding.UTF8.GetBytes(Connection.Key);
-                byte[] hash = md5.ComputeHash(brown);
-                string hashStr = BitConverter.ToString(hash).Replace("-", "").ToLower().Substring(0,15); // Extracting the first 15 digits to ensure it'll fit in a 64-bit number
-
-                value = new(long.Parse(hashStr, System.Globalization.NumberStyles.HexNumber).ToString()); // Converts from hex to decimal. Output is in analogous format to BYOND's.
+            case "computer_id":
+                value = new(ComputerIdOf(Connection.Key));
                 return true;
             case "address":
                 // TODO: Session could be null if this is gotten from /mob/Logout() or /client/Del()

@@ -16,6 +16,13 @@ public sealed class MsgBatch : NetMessage {
     public NetMessage[] Messages = Array.Empty<NetMessage>();
 
     public override void ReadFromBuffer(NetIncomingMessage buffer, IRobustSerializer serializer) {
+        // The messages are one payload, maybe deflated (PERF-28): read on from its bytes
+        buffer.ReadPadBits();
+        var payload = PayloadCompression.Read(buffer);
+        buffer.Data = payload;
+        buffer.LengthBytes = payload.Length;
+        buffer.Position = 0;
+
         var count = buffer.ReadVariableInt32();
         Messages = new NetMessage[count];
         for (var i = 0; i < count; i++) {
@@ -32,11 +39,20 @@ public sealed class MsgBatch : NetMessage {
     }
 
     public override void WriteToBuffer(NetOutgoingMessage buffer, IRobustSerializer serializer) {
+        // Written in place, then taken back out and put in again as one payload, deflated when that pays
+        buffer.WritePadBits();
+        var start = buffer.LengthBits;
         buffer.WriteVariableInt32(Messages.Length);
         foreach (var message in Messages) {
             buffer.Write(Kind(message));
             message.WriteToBuffer(buffer, serializer);
         }
+
+        buffer.WritePadBits();
+        var raw = new byte[(buffer.LengthBits - start) / 8];
+        Array.Copy(buffer.Data, start / 8, raw, 0, raw.Length);
+        buffer.LengthBits = start;
+        PayloadCompression.Write(buffer, raw, 0, raw.Length);
     }
 
     public static bool CanHold(NetMessage message) => message is MsgOutput or MsgSound;
