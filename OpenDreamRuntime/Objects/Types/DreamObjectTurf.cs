@@ -110,6 +110,7 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
                 break;
             case "od_ship_block":
                 ShipBlock = ShipBlockOf(value);
+                OpenDreamRuntime.Map.DreamMapManager.TurfStamp++;
                 base.SetVar(varName, value);
                 break;
             case "contents":

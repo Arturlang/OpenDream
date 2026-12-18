@@ -281,7 +281,7 @@ var/last_throw = -1
 	ship.set_input()
 	ship.place(x, y, a)
 	ship.set_velocity(vx, vy)
-	crew.loc = locate(32, 23, ship.ship_z)
+	crew.loc = locate(seat.x - 1, seat.y + 1, seat.z) // On board where the ship's frame is now (a dock can move it)
 	world.log << "crash [x] [y] [a] [vx] [vy] [world.time]"
 
 // Ship pose for a dock of q quarter turns at the station door (its port at 16,22), not docked

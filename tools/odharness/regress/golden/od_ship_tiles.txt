@@ -1,0 +1,30 @@
+turfs docked	9
+ship turf of gap docked	null
+undock	1
+ship_z	2
+turfs flying	8
+station wall stays	7,7,1 /turf/stationwall 1
+station floor stays	6,8,1 6,8,1
+corner moved	8,4,2
+gap on ship level	/turf/space
+mass	6400
+ship turf of gap	null
+step onto hole	4,8,1
+hole stays on ship	4,8,2
+gap litter in view	1
+gap litter in range	1
+north 1 s	1
+north stopped at the wall	1
+mass rebuilt	7200
+mass hole again	6400
+dock	1
+docked port	3,6,1
+station wall after dock	7,7,1 1
+turfs after dock	8
+undock 2	1
+station wall after undock 2	7,7,1 1
+dock turned	1
+turned places	14,13 15,13 16,13 17,13 17,14 17,15 17,16 17,17
+station wall after turned dock	7,7,1 1 /turf/stationwall
+undock 3	1
+turfs 3	8

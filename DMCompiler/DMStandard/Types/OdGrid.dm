@@ -6,6 +6,13 @@
 //
 // new /datum/od_grid(turf/corner1, turf/corner2): the block of turfs is a ship, docked where it is. Nothing moves
 // until undock(). (A /tg/ shuttle at the station.)
+// new /datum/od_grid(turf/corner1, turf/corner2, list/turfs): only these turfs of the block are the ship (any shape,
+// with gaps, as SS14 grids). The other turfs of the block stay on the host at undock() and dock(). A hull tile built
+// on the ship's level in flight joins the ship at the next dock.
+//
+// Hull tiles: a ship turf is a tile when its od_ship_block is 1, or when that is null and it is not world.turf's
+// type. Other ship turfs (a hole, a destroyed floor, a game's space type) are plain space: no collision, no mass, drawn
+// see-through, and a thing that goes there goes to the turf at that place in the world.
 // new /datum/od_grid(z, host_z): an existing level flies over host_z (all its turfs, or the bounds the test proc
 // __od_level_bounds set).
 //
@@ -79,6 +86,16 @@
 	var/dock_max_turn = 20 // Degrees a second
 	var/dock_time = 0.5 // Seconds of the final approach
 	var/turn_atoms = 1 // 0: a quarter-turn dock does not turn dir and offsets itself; on_rotate() is still called
+	// 0 (SS14): a dock holds the ship as its own grid at the dock pose; its turfs stay on its level (x, y, z do not
+	// change), drawn as it is turned (no re-lay, no on_rotate()); docked is TRUE, ship_z stays its level, undock() is
+	// instant. Each place in the world is still one turf: steps, view, lines and the rest cross the seam as in flight.
+	// release() or del lands it into the host level as before. 1: the old merge into the host level.
+	var/dock_merge = 1
+	// 1: the SS14 model's hull rules. Hull tiles join and leave in flight (on_tiles_changed()), a level the engine makes
+	// for the ship is sized to it (and a margin), and od_ship_block 0 turfs on its level are not hull. Set it before
+	// undock() or use_level() (new(z, host_z) flies at once: there as the type's value). 0 (default): as before. A
+	// game of the SS14 model sets this and dock_merge = 0.
+	var/ss14 = 0
 
 	// Collision (stage 6)
 	var/mass // Read-only: 800 for each tile (turf not of world.turf's type), SS14 units
@@ -236,6 +253,11 @@
 
 // Called after undock()
 /datum/od_grid/proc/on_undock()
+
+// In flight, once a tick at most: hull turfs built on the ship's level joined the ship (joined, also next to its box:
+// the box grows), hull turfs destroyed left it (left; what stood there went to the turf at that place in the world).
+// A ship made from a list of turfs is its hull tiles from then on (a dock takes those). Default: nothing.
+/datum/od_grid/proc/on_tiles_changed(list/joined, list/left)
 
 // Called when a dock or landing turned the ship's layout, after its atoms were turned (quarter_turns: 1 to 3,
 // counterclockwise), so the game can turn what it knows of (smoothing, wall mounts; /tg/ shuttleRotate)

@@ -9,7 +9,18 @@ namespace OpenDreamRuntime.Objects.Types;
 /// vars can be set. See DMStandard/Types/OdGrid.dm.
 /// </summary>
 public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : DreamObject(objectDefinition) {
-    public enum GridMode { None, Flying, Approach, Docked }
+    /// <summary>Docked: merged into the host level (dock_merge). Held: docked but still its own grid on its own level,
+    /// held at the dock pose (SS14).</summary>
+    public enum GridMode { None, Flying, Approach, Docked, Held }
+
+    /// <summary>dock_merge: a dock moves the ship's cells into the host level (1, the old way) or holds the grid (0)</summary>
+    public bool DockMerge = true;
+
+    /// <summary>ss14: the SS14 model's hull rules (tiles join and leave in flight, a sized level, od_ship_block 0 not
+    /// hull). Off: as before.</summary>
+    public bool Ss14;
+
+    public bool IsDocked => Mode is GridMode.Docked or GridMode.Held;
 
     public GridMode Mode;
     /// <summary>The level the ship flies on (its cells are there in flight). 0 before the first undock and after
@@ -19,6 +30,15 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
     /// <summary>The ship's turfs (inclusive) in its own frame. Docked, the frame is the host's: these are host
     /// places.</summary>
     public Box2i Bounds;
+    /// <summary>The places in <see cref="Bounds"/> (same frame) that are the ship's; null: all of them. The others
+    /// stay on the host at undock and dock.</summary>
+    public HashSet<Vector2i>? Members;
+    /// <summary>In flight: the hull tiles at the last look (DreamMapManager.CheckShipTiles), null until the first</summary>
+    public HashSet<Vector2i>? Hull;
+    public int HullStamp = -1;
+    /// <summary>What <see cref="Body"/>'s tiles were built from (DreamMapManager.TurfStamp, level, bounds)</summary>
+    public int BodyStamp = -1, BodyZ;
+    public Box2i BodyBounds;
     /// <summary>The point of the ship that <see cref="State"/> places and turns about: the centre of its turfs</summary>
     public Vector2 Pivot;
     public GridFlightState State;
@@ -103,13 +123,24 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
         BoardMaxSpeed = DefinitionFloat("board_max_speed", BoardMaxSpeed);
         AttachMaxSpeed = DefinitionFloat("attach_max_speed", AttachMaxSpeed);
         HoldOnGrid = DefinitionFloat("hold_on_grid", 0) != 0;
+        DockMerge = DefinitionFloat("dock_merge", 1) != 0;
+        Ss14 = DefinitionFloat("ss14", 0) != 0;
 
         var first = args.GetArgument(0);
         var second = args.GetArgument(1);
         if (first.TryGetValueAsDreamObject<DreamObjectTurf>(out var start)) {
             if (!second.TryGetValueAsDreamObject<DreamObjectTurf>(out var end))
                 end = start;
-            Maps.MakeGridFromBlock(this, start, end);
+            List<DreamObjectTurf>? members = null;
+            if (args.Count > 2 && args.GetArgument(2).TryGetValueAsDreamList(out var list)) {
+                members = new List<DreamObjectTurf>();
+                foreach (var value in list.EnumerateValues()) {
+                    if (value.TryGetValueAsDreamObject<DreamObjectTurf>(out var turf))
+                        members.Add(turf);
+                }
+            }
+
+            Maps.MakeGridFromBlock(this, start, end, members);
         } else if (first.TryGetValueAsInteger(out var z)) {
             second.TryGetValueAsInteger(out var hostZ);
             Maps.MakeGridFromLevel(this, z, hostZ);
@@ -150,9 +181,11 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
             case "speed": value = new(State.Velocity.Length()); return true;
             case "host_z": value = new(Mode == GridMode.None ? 0 : HostZ); return true;
             case "ship_z": value = new(TurfZ); return true;
-            case "docked": value = Mode == GridMode.Docked ? DreamValue.True : DreamValue.False; return true;
+            case "docked": value = IsDocked ? DreamValue.True : DreamValue.False; return true;
             case "docking": value = Mode == GridMode.Approach ? DreamValue.True : DreamValue.False; return true;
-            case "docked_to": value = Mode == GridMode.Docked && DockedTo != null ? new(DockedTo) : DreamValue.Null; return true;
+            case "docked_to": value = IsDocked && DockedTo != null ? new(DockedTo) : DreamValue.Null; return true;
+            case "dock_merge": value = DockMerge ? DreamValue.True : DreamValue.False; return true;
+            case "ss14": value = Ss14 ? DreamValue.True : DreamValue.False; return true;
             case "dock_reason": value = new(DockReason); return true;
             case "dock_blockers":
                 DockBlockers ??= ObjectTree.CreateList();
@@ -160,9 +193,7 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
                 value = new(DockBlockers);
                 return true;
             case "turfs":
-                value = TurfZ == 0
-                    ? new(ObjectTree.CreateList())
-                    : new(DreamMapManager.CreateTurfsBlock(Bounds.Left, Bounds.Bottom, TurfZ, Bounds.Right, Bounds.Top, TurfZ));
+                value = new(Maps.GridTurfs(this));
                 return true;
             case "thrust": value = new(Tuning.Thrust); return true;
             case "turn_thrust": value = new(Tuning.TurnThrust); return true;
@@ -244,6 +275,8 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
             case "board_max_speed": BoardMaxSpeed = Math.Max(0, Float(value)); break;
             case "attach_max_speed": AttachMaxSpeed = Math.Max(0, Float(value)); break;
             case "hold_on_grid": HoldOnGrid = value.IsTruthy(); break;
+            case "dock_merge": DockMerge = value.IsTruthy(); break;
+            case "ss14": Ss14 = value.IsTruthy(); break;
             case "attached":
                 throw new DMException("/datum/od_grid: attached is read-only (use attach() and detach())");
             case "fly_over":

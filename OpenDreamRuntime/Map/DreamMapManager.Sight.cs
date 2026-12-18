@@ -181,7 +181,7 @@ public sealed partial class DreamMapManager {
                 bool exists = false, opaque = false, covered = false;
                 var h = new Vector2(c.X, c.Y);
                 TryGetCellAt(c, eye.Z, out var own);
-                if (eyeShip != null && !InBounds(eyeShip.Bounds, c))
+                if (eyeShip != null && !IsHull(eyeShip, c, out _))
                     own = null;
 
                 // BYOND's rule runs on the eye grid's own walls; other grids' walls are lines (WorldSightRule)
@@ -200,7 +200,7 @@ public sealed partial class DreamMapManager {
                 if (eyeShip == null) {
                     foreach (var (ship, fromHost, _) in _sightShips) {
                         var p = RoundTile(Vector2.Transform(h, fromHost));
-                        if (InBounds(ship.Bounds, p) && TryGetCellAt(p, ship.ShipZ, out _))
+                        if (IsHull(ship, p, out _))
                             covered = true;
                     }
                 }
@@ -225,7 +225,7 @@ public sealed partial class DreamMapManager {
             var b = ship.Bounds;
             for (var sx = b.Left; sx <= b.Right; sx++) {
                 for (var sy = b.Bottom; sy <= b.Top; sy++) {
-                    if (TryGetCellAt(new Vector2i(sx, sy), ship.ShipZ, out var cell))
+                    if (TryGetCellAt(new Vector2i(sx, sy), ship.ShipZ, out var cell) && IsHullTurf(cell.Turf))
                         ws.AddOther(cell, false, new Vector2(sx, sy), toEye, shipIndex);
                 }
             }
@@ -233,7 +233,6 @@ public sealed partial class DreamMapManager {
 
         // On board: the host's turfs
         if (eyeShip != null) {
-            var eyeBounds = eyeShip.Bounds;
             int x0 = Math.Max(1, (int)MathF.Floor(lo.X)), x1 = Math.Min(Size.X, (int)MathF.Ceiling(hi.X));
             int y0 = Math.Max(1, (int)MathF.Floor(lo.Y)), y1 = Math.Min(Size.Y, (int)MathF.Ceiling(hi.Y));
             for (var hx = x0; hx <= x1; hx++) {
@@ -242,9 +241,9 @@ public sealed partial class DreamMapManager {
                         continue;
 
                     var h = new Vector2(hx, hy);
-                    var covered = InBounds(eyeBounds, RoundTile(Vector2.Transform(h, hostToEye)));
+                    var covered = IsHull(eyeShip, RoundTile(Vector2.Transform(h, hostToEye)), out _);
                     for (var i = 0; i < _sightShips.Count && !covered; i++)
-                        covered = InBounds(_sightShips[i].Ship.Bounds, RoundTile(Vector2.Transform(h, _sightShips[i].HostToShip)));
+                        covered = IsHull(_sightShips[i].Ship, RoundTile(Vector2.Transform(h, _sightShips[i].HostToShip)), out _);
                     ws.AddOther(cell, covered, h, hostToEye);
                 }
             }
@@ -278,6 +277,7 @@ public sealed partial class DreamMapManager {
         var key = cache.Scratch;
         key.Clear();
         key.Add(ViewCache.Stamp);
+        key.Add(TurfStamp); // Hull tiles
         key.Add(eye.X);
         key.Add(eye.Y);
         key.Add(eye.Z);

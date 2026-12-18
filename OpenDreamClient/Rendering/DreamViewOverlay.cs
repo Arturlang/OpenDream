@@ -630,11 +630,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
             // The atoms of a grid on another level's map are its children. The client's lookup did not find them
             // after the grid came to this map.
+            var near = lookupBox.Scale(1.2f);
             if (_viewGridRank > 0)
-                AddGridChildren(gridUid);
+                AddGridChildren(gridUid, near);
             foreach (var other in _otherGrids) {
                 if (_otherGridFrames[other.Owner].Rank > 0)
-                    AddGridChildren(other.Owner);
+                    AddGridChildren(other.Owner, near);
             }
         }
 
@@ -3715,6 +3716,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         public readonly HashSet<Vector2i> ShapedTiles = new();
         public readonly Dictionary<Vector2i, int> TileTypes = new();
         public EntityUid Uid;
+        /// <summary>Counts rebuilds of the tile shape</summary>
+        public int Version;
     }
 
     /// <summary>The main view's shuttle footprints as the mouse map was drawn (other map controls reuse _footprints)</summary>
@@ -3723,6 +3726,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         public Matrix3x2 FromView;
         public readonly HashSet<Vector2i> Tiles = new();
         public readonly HashSet<Vector2i> ShapedTiles = new();
+        public GridFootprint? Source;
+        public int SourceVersion;
     }
 
     private readonly List<MouseFootprint> _mouseFootprints = new();
@@ -3758,6 +3763,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var to = _mouseFootprints[_mouseFootprintCount++];
             to.Uid = from.Uid;
             to.FromView = from.FromView;
+            if (to.Source == from && to.SourceVersion == from.Version)
+                continue;
+            to.Source = from;
+            to.SourceVersion = from.Version;
             to.Tiles.Clear();
             to.Tiles.UnionWith(from.Tiles);
             to.ShapedTiles.Clear();
@@ -3804,6 +3813,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     private readonly List<GridFootprint> _footprints = new();
+    private readonly Dictionary<EntityUid, (GridFootprint Footprint, Robust.Shared.Timing.GameTick Tick, int Frame)> _footprintCache = new();
+    private int _footprintFrame;
+    private const int FootprintRebuildFrames = 60;
     private int _footprintCount;
 
     /// <summary>If shuttle grids cover the host in this view: their footprints hide the host under them</summary>
@@ -3812,12 +3824,30 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private void AddFootprint(EntityUid uid, MapGridComponent grid, Matrix3x2 toView) {
         if (!Matrix3x2.Invert(toView, out var fromView))
             return;
-        if (_footprintCount == _footprints.Count)
-            _footprints.Add(new GridFootprint());
 
-        var footprint = _footprints[_footprintCount++];
+        // The tile shape is kept while the grid's tiles stay (a big ship has tens of thousands); made again now and
+        // then for turf icons that load later
+        _footprintFrame++;
+        if (!_footprintCache.TryGetValue(uid, out var kept)) {
+            if (_footprintCache.Count > 64)
+                _footprintCache.Clear();
+            kept = (new GridFootprint(), Robust.Shared.Timing.GameTick.Zero, _footprintFrame - FootprintRebuildFrames);
+        }
+
+        var footprint = kept.Footprint;
         footprint.ToView = toView;
         footprint.FromView = fromView;
+        footprint.Uid = uid;
+        if (_footprintCount == _footprints.Count)
+            _footprints.Add(footprint);
+        else
+            _footprints[_footprintCount] = footprint;
+        _footprintCount++;
+        if (kept.Tick == grid.LastTileModifiedTick && _footprintFrame - kept.Frame < FootprintRebuildFrames && !_configManager.GetCVar(OpenDreamShared.OpenDreamCVars.GridChildrenAll))
+            return;
+
+        _footprintCache[uid] = (footprint, grid.LastTileModifiedTick, _footprintFrame);
+        footprint.Version++;
         footprint.Tiles.Clear();
         footprint.Rows.Clear();
         footprint.Shaped.Clear();
@@ -3947,13 +3977,32 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// <summary>No turn other than whole quarter turns (tiles then fall on whole pixels)</summary>
     private static bool IsUpright(Matrix3x2 m) => (MathF.Abs(m.M12) < 1e-4f && MathF.Abs(m.M21) < 1e-4f) || (MathF.Abs(m.M11) < 1e-4f && MathF.Abs(m.M22) < 1e-4f);
 
-    private void AddGridChildren(EntityUid gridUid) {
+    private void AddGridChildren(EntityUid gridUid, Box2 worldBox) {
+        // Only those near the view, in the grid's frame: a big ship has far more than are seen
+        var local = BoundsOf(worldBox, _transformSystem.GetInvWorldMatrix(gridUid)).Enlarged(GridChildMargin);
+        if (!_configManager.GetCVar(OpenDreamShared.OpenDreamCVars.GridChildrenAll)) {
+            // The grid's own broadphase, in its frame: only what is near the view is visited
+            _gridLookup.Clear();
+            _lookupSystem.GetLocalEntitiesIntersecting(gridUid, local, _gridLookup, MapLookupFlags);
+            foreach (var uid in _gridLookup) {
+                if (_spriteQuery.HasComponent(uid))
+                    EntitiesInView.Add(uid);
+            }
+
+            return;
+        }
+
         using var children = _xformQuery.GetComponent(gridUid).ChildEnumerator;
         while (children.MoveNext(out var child)) {
             if (_spriteQuery.HasComponent(child))
                 EntitiesInView.Add(child);
         }
     }
+
+    /// <summary>Tiles round the view box: sprites larger than a tile or drawn off their tile</summary>
+    private const float GridChildMargin = 4;
+
+    private readonly HashSet<EntityUid> _gridLookup = new();
 
     private static Box2 BoundsOf(Box2 box, Matrix3x2 matrix) {
         var a = Vector2.Transform(box.BottomLeft, matrix);

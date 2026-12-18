@@ -119,7 +119,9 @@
 	regress_log("landed 7,5", "[L.type] [L.mark]")
 	regress_log("box landed", "[box.x],[box.y],[box.z] [box.note]")
 	regress_log("pilot landed", "[pilot.x],[pilot.y],[pilot.z]")
-	regress_log("ship level", "[locate(4, 3, 2):type]")
+	// A ship level is sized to its ship: once landed it holds only the host cells the ship covered
+	var/turf/left = locate(4, 3, 2)
+	regress_log("ship level", left ? "[left.type]" : "none")
 
 	// A second ship takes the freed level; del lands it
 	var/datum/od_grid/G2 = new(locate(6, 6, 1), locate(7, 7, 1))

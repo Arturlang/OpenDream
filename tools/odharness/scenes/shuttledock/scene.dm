@@ -268,3 +268,8 @@ var/list/held = list()
 /mob/verb/forcedock(q as num)
 	var/turf/ship/door/D = port_for(q)
 	world.log << "forcedock [q] [world.time] [ship.dock(D, D.dir, host_port, EAST, TRUE)]"
+
+// dock_merge: 1 the old merge into the station level, 0 the ship is held as its own grid (SS14, drawn as turned)
+/mob/verb/held(on as num)
+	ship.dock_merge = on ? 0 : 1
+	world.log << "held [on] [world.time]"

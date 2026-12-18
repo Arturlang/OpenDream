@@ -100,6 +100,7 @@ public sealed class GridBody {
             Mass = Inertia = Radius = 0;
             Com = Pivot;
             MaskWidth = 0;
+            Outline.Clear();
             return;
         }
 
@@ -135,7 +136,23 @@ public sealed class GridBody {
             Array.Clear(TileMask, 0, size);
         foreach (var t in tiles)
             TileMask[(t.Y - min.Y) * MaskWidth + t.X - min.X] = true;
+
+        // Tiles with a place that is not a tile among their 8 neighbours: all that can touch a thing outside
+        Outline.Clear();
+        foreach (var t in tiles) {
+            var inside = true;
+            for (var dy = -1; dy <= 1 && inside; dy++) {
+                for (var dx = -1; dx <= 1 && inside; dx++)
+                    inside = HasTile(t.X + dx, t.Y + dy);
+            }
+
+            if (!inside)
+                Outline.Add(t);
+        }
     }
+
+    /// <summary>The tiles next to a place that is no tile (outer edge, holes, gaps)</summary>
+    public readonly List<Vector2i> Outline = new();
 
     public bool HasTile(int x, int y) {
         if (MaskWidth == 0 || x < TileMin.X || x > TileMax.X || y < TileMin.Y || y > TileMax.Y)
@@ -460,7 +477,7 @@ public sealed class GridPhysics {
         var u = new Vector2(a.Cos, a.Sin) * 0.5f;
         var v = new Vector2(-a.Sin, a.Cos) * 0.5f;
         Span<Vector2> corners = stackalloc Vector2[4];
-        foreach (var tile in a.Tiles) {
+        foreach (var tile in ContactTiles(a)) {
             var c = a.ToHost(new Vector2(tile.X, tile.Y));
             if (c.X - TileHalfDiagonal - margin > lo.X && c.X + TileHalfDiagonal + margin < hi.X &&
                 c.Y - TileHalfDiagonal - margin > lo.Y && c.Y + TileHalfDiagonal + margin < hi.Y)
@@ -503,7 +520,7 @@ public sealed class GridPhysics {
         var reach = 2 * TileHalfDiagonal + margin;
         var ua = new Vector2(a.Cos, a.Sin);
         var ub = new Vector2(b.Cos, b.Sin);
-        foreach (var tile in a.Tiles) {
+        foreach (var tile in ContactTiles(a)) {
             var ca = a.ToHost(new Vector2(tile.X, tile.Y));
             var local = b.ToShip(ca);
             if (local.X < b.TileMin.X - reach || local.X > b.TileMax.X + reach || local.Y < b.TileMin.Y - reach || local.Y > b.TileMax.Y + reach)
@@ -940,6 +957,15 @@ public sealed class GridPhysics {
 
     #endregion
 
+    /// <summary>Env OPENDREAM_SHIP_OUTLINE=0: every tile takes part in host, edge and ship contacts (to compare)</summary>
+    public static readonly bool OutlineOnly = Environment.GetEnvironmentVariable("OPENDREAM_SHIP_OUTLINE") != "0";
+
+    /// <summary>The tiles that can touch something: all, or only the outline (a thing inside the hull is not reached)</summary>
+    private static List<Vector2i> ContactTiles(GridBody b) => OutlineOnly ? b.Outline : b.Tiles;
+
+    [ThreadStatic] private static int[]? _seenStamp;
+    [ThreadStatic] private static int _seenGen;
+
     /// <summary>Host tiles that stop the body in the box it can sweep in two ticks (this one and the next)</summary>
     private static void GatherSolids(GridBody b, IGridHost host, float dt, float maxReach) {
         b.Solids.Clear();
@@ -956,10 +982,46 @@ public sealed class GridPhysics {
         var y0 = Math.Max(1, (int)MathF.Floor(min.Y));
         var x1 = Math.Min(size.X, (int)MathF.Ceiling(max.X));
         var y1 = Math.Min(size.Y, (int)MathF.Ceiling(max.Y));
-        for (var y = y0; y <= y1; y++) {
-            for (var x = x0; x <= x1; x++) {
-                if (host.IsSolid(x, y, b))
-                    b.Solids.Add(new Vector2i(x, y));
+        if (x0 > x1 || y0 > y1)
+            return;
+
+        var w = x1 - x0 + 1;
+        var area = w * (y1 - y0 + 1);
+        // Only host tiles within reach of the outline: one under the hull's inside would be in it already
+        if (!OutlineOnly || b.Outline.Count * (2 * reach + 2) * (2 * reach + 2) >= area) {
+            for (var y = y0; y <= y1; y++) {
+                for (var x = x0; x <= x1; x++) {
+                    if (host.IsSolid(x, y, b))
+                        b.Solids.Add(new Vector2i(x, y));
+                }
+            }
+
+            return;
+        }
+
+        if (_seenStamp == null || _seenStamp.Length < area)
+            _seenStamp = new int[Math.Max(area, (_seenStamp?.Length ?? 0) * 2)];
+        if (++_seenGen == int.MaxValue) {
+            Array.Clear(_seenStamp);
+            _seenGen = 1;
+        }
+
+        var r = reach + TileHalfDiagonal;
+        foreach (var tile in b.Outline) {
+            var c = b.ToHost(new Vector2(tile.X, tile.Y));
+            var tx0 = Math.Max(x0, (int)MathF.Floor(c.X - r));
+            var tx1 = Math.Min(x1, (int)MathF.Ceiling(c.X + r));
+            var ty0 = Math.Max(y0, (int)MathF.Floor(c.Y - r));
+            var ty1 = Math.Min(y1, (int)MathF.Ceiling(c.Y + r));
+            for (var y = ty0; y <= ty1; y++) {
+                for (var x = tx0; x <= tx1; x++) {
+                    var i = (y - y0) * w + x - x0;
+                    if (_seenStamp[i] == _seenGen)
+                        continue;
+                    _seenStamp[i] = _seenGen;
+                    if (host.IsSolid(x, y, b))
+                        b.Solids.Add(new Vector2i(x, y));
+                }
             }
         }
     }

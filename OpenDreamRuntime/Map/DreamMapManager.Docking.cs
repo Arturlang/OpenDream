@@ -30,6 +30,7 @@ public sealed partial class DreamMapManager {
     /// </summary>
     private void PutCells(List<CellMove> moves) {
         var t = GridProbe.Start();
+        TurfStamp++;
         _movedTurfs.Clear();
         foreach (var move in moves)
             _movedTurfs.Add(move.Cell.Turf);
@@ -40,7 +41,7 @@ public sealed partial class DreamMapManager {
             : null;
 
         foreach (var move in moves)
-            move.Level.Cells[move.Pos.X - 1, move.Pos.Y - 1] = move.Cell;
+            move.Level[move.Pos.X, move.Pos.Y] = move.Cell;
         GridProbe.Add("put.images_cells", t);
         GridProbe.Count("put.cells", moves.Count);
 
@@ -199,7 +200,9 @@ public sealed partial class DreamMapManager {
     /// </summary>
     public DockCheck CanDock(DreamObjectGrid grid, DreamObjectTurf? shipPort, int shipDir, DreamObjectTurf? hostPort, int hostDir, bool checkPose = true) {
         switch (grid.Mode) {
-            case GridMode.Docked: return new(false, "docked", null, 0, default);
+            case GridMode.Docked:
+            case GridMode.Held:
+                return new(false, "docked", null, 0, default);
             case GridMode.Approach: return new(false, "docking", null, 0, default);
             case GridMode.None: return new(false, "no ship", null, 0, default);
         }
@@ -236,6 +239,8 @@ public sealed partial class DreamMapManager {
         List<DreamObjectAtom>? blockers = null;
         for (var y = b.Bottom; y <= b.Top; y++) {
             for (var x = b.Left; x <= b.Right; x++) {
+                if (!WillDock(grid, new Vector2i(x, y)))
+                    continue;
                 var h = ToHost(new Vector2i(x, y), pose.Quarter, pose.Origin);
                 if (!TryGetTurfAt(h, grid.HostZ, out var hostTurf))
                     return new(false, "off host", null, pose.Quarter, pose.Origin);
@@ -258,11 +263,50 @@ public sealed partial class DreamMapManager {
         var c2 = ToHost(new Vector2i(b.Right, b.Top), quarter, origin);
         var footprint = new Box2i(Vector2i.ComponentMin(c1, c2), Vector2i.ComponentMax(c1, c2));
         foreach (var other in _grids) {
-            if (other != grid && other.Mode == GridMode.Docked && other.HostZ == grid.HostZ && other.Bounds.Intersects(footprint))
+            if (other != grid && other.Mode == GridMode.Held && other.HostZ == grid.HostZ && OverHeldShip(grid, other, quarter, origin))
                 return true;
+            if (other == grid || other.Mode != GridMode.Docked || other.HostZ != grid.HostZ || !other.Bounds.Intersects(footprint))
+                continue;
+            if (grid.Members == null && other.Members == null)
+                return true;
+
+            // Ships with gaps may sit in each other's box
+            for (var y = b.Bottom; y <= b.Top; y++) {
+                for (var x = b.Left; x <= b.Right; x++) {
+                    if (WillDock(grid, new Vector2i(x, y)) && IsMember(other, ToHost(new Vector2i(x, y), quarter, origin)))
+                        return true;
+                }
+            }
         }
 
         return false;
+    }
+
+    /// <summary>A hull tile of this ship at the dock pose would be on a hull tile of a ship held there</summary>
+    private bool OverHeldShip(DreamObjectGrid grid, DreamObjectGrid other, int quarter, Vector2i origin) {
+        var b = grid.Bounds;
+        for (var y = b.Bottom; y <= b.Top; y++) {
+            for (var x = b.Left; x <= b.Right; x++) {
+                if (!WillDock(grid, new Vector2i(x, y)))
+                    continue;
+                var h = ToHost(new Vector2i(x, y), quarter, origin);
+                if (IsHull(other, Round(HostToShip(other, new Vector2(h.X, h.Y))), out _))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>A ship place that a dock puts on the host: a member, or a hull tile built in flight (it joins)</summary>
+    private bool WillDock(DreamObjectGrid grid, Vector2i pos) {
+        // A ship of listed tiles is its hull tiles now (built ones joined, destroyed ones left); the old block ships
+        // take their whole box
+        if (grid.Members != null && grid.Mode != GridMode.Docked && grid.ShipZ != 0 && !FixedShipTiles)
+            return InBounds(grid.Bounds, pos) && TryGetTurfAt(pos, grid.ShipZ, out var hull) && IsHullTurf(hull);
+        if (IsMember(grid, pos))
+            return true;
+        return grid.Mode != GridMode.Docked && grid.ShipZ != 0 && TryGetTurfAt(pos, grid.ShipZ, out var turf) && IsHullTurf(turf);
     }
 
     private static double AngleDiff(double a, double b) {
@@ -389,11 +433,60 @@ public sealed partial class DreamMapManager {
     /// its atoms (dir, pixel and step offsets, bounds) and calls on_rotate(quarter). False, and no change, if a
     /// ship turf would be off the host.
     /// </summary>
-    private bool DockNow(DreamObjectGrid grid, int quarter, Vector2i origin, DreamObjectTurf? port, bool hooks) {
+    private bool DockNow(DreamObjectGrid grid, int quarter, Vector2i origin, DreamObjectTurf? port, bool hooks, bool? merge = null) {
         var tDock = GridProbe.Start();
-        var ok = DockNowInner(grid, quarter, origin, port, hooks);
+        var ok = merge ?? grid.DockMerge
+            ? DockNowInner(grid, quarter, origin, port, hooks)
+            : DockHeld(grid, quarter, origin, port, hooks);
         GridProbe.Add("dock.total", tDock);
         return ok;
+    }
+
+    /// <summary>
+    /// The SS14 dock (dock_merge 0): the ship stays its own grid on its own level, held at the dock pose (whole tiles,
+    /// turned quarter times as it came in: it is drawn as it is turned, nothing is re-laid). Its turfs keep x, y, z.
+    /// </summary>
+    private bool DockHeld(DreamObjectGrid grid, int quarter, Vector2i origin, DreamObjectTurf? port, bool hooks) {
+        if (grid.ShipZ == 0)
+            return false;
+        if (grid.Holders.Count > 0)
+            ReleaseHolders(grid);
+
+        grid.State = new GridFlightState {
+            Position = (Vector2)origin + TurnQuarter(grid.Pivot, quarter),
+            Angle = quarter * 90
+        };
+        grid.Input = default;
+        grid.Mode = GridMode.Held;
+        grid.DockedTo = port;
+        grid.AtEdge = false;
+        PlaceGrid(grid);
+        CarryRiders(grid);
+
+        // Loose host things under the hull (litter in space) go onto the ship turf over them, as the merge did
+        if (grid.HostZ >= 1 && grid.HostZ <= _levels.Count) {
+            var host = _levels[grid.HostZ - 1];
+            var b = grid.Bounds;
+            for (var y = b.Bottom; y <= b.Top; y++) {
+                for (var x = b.Left; x <= b.Right; x++) {
+                    if (!IsHull(grid, new Vector2i(x, y), out var shipTurf))
+                        continue;
+                    var h = ToHost(new Vector2i(x, y), quarter, origin);
+                    if (host.CellOrNull(h.X, h.Y) is not { Movables.Count: > 0 } cell)
+                        continue;
+                    // Anchored ones (a game's dock marker: tg's stationary docking port) and od_hull_pass ones (ghosts,
+                    // solid crush-proof things) stay on the host turf, as tg's landing leaves them
+                    foreach (var movable in cell.Movables.ToArray()) {
+                        if (!IsAnchored(movable) && HullRule(movable) == HullBump)
+                            movable.SetLoc(shipTurf);
+                    }
+                }
+            }
+        }
+
+        if (hooks && grid.Mode == GridMode.Held)
+            grid.SpawnProc("on_dock").Dispose();
+        return true;
     }
 
     private bool DockNowInner(DreamObjectGrid grid, int quarter, Vector2i origin, DreamObjectTurf? port, bool hooks) {
@@ -411,11 +504,15 @@ public sealed partial class DreamMapManager {
         var b = grid.Bounds;
         var count = (b.Right - b.Left + 1) * (b.Top - b.Bottom + 1);
         var stash = new List<(Vector2i Host, Vector2i Slot)>(count);
+        HashSet<Vector2i>? members = grid.Members != null ? new HashSet<Vector2i>(grid.Members.Count) : null;
         Box2i footprint = default;
         for (var y = b.Bottom; y <= b.Top; y++) {
             for (var x = b.Left; x <= b.Right; x++) {
                 var slot = new Vector2i(x, y);
+                if (members != null && !WillDock(grid, slot))
+                    continue;
                 var h = ToHost(slot, quarter, origin);
+                members?.Add(h);
                 if (h.X < 1 || h.Y < 1 || h.X > Size.X || h.Y > Size.Y)
                     return false;
                 footprint = stash.Count == 0 ? new Box2i(h, h) : footprint.Union(new Box2i(h, h));
@@ -426,10 +523,10 @@ public sealed partial class DreamMapManager {
         // Host movables under the ship stay where they are: on the ship turf there
         t = GridProbe.Start();
         foreach (var (h, slot) in stash) {
-            var hostCell = host.Cells[h.X - 1, h.Y - 1];
+            var hostCell = host[h.X, h.Y];
             if (hostCell.Movables.Count == 0)
                 continue;
-            var shipTurf = ship.Cells[slot.X - 1, slot.Y - 1].Turf;
+            var shipTurf = ship[slot.X, slot.Y].Turf;
             foreach (var movable in hostCell.Movables.ToArray())
                 movable.SetLoc(shipTurf);
         }
@@ -437,9 +534,32 @@ public sealed partial class DreamMapManager {
         GridProbe.Add("dock.host_movables", t);
         ship.TileBounds = new Box2i(1, 1, 0, 0);
         _cellMoves.Clear();
-        foreach (var (h, slot) in stash) {
-            _cellMoves.Add(new CellMove(ship.Cells[slot.X - 1, slot.Y - 1], host, h));
-            _cellMoves.Add(new CellMove(host.Cells[h.X - 1, h.Y - 1], ship, slot));
+        if (ship.Sparse) {
+            // A sized ship level keeps the covered host cells at their own places: its window becomes the footprint,
+            // the filler round the ship goes. Undock then swaps the same places back.
+            t = GridProbe.Start();
+            var shipCells = new List<Cell>(stash.Count);
+            foreach (var (_, slot) in stash) {
+                shipCells.Add(ship[slot.X, slot.Y]);
+                ship[slot.X, slot.Y] = null!;
+                ship.QueuedTileUpdates.Add((slot, Tile.Empty));
+            }
+
+            SetShipWindow(ship, null);
+            SetShipWindow(ship, footprint);
+            for (var i = 0; i < stash.Count; i++) {
+                var h = stash[i].Host;
+                _cellMoves.Add(new CellMove(shipCells[i], host, h));
+                _cellMoves.Add(new CellMove(host[h.X, h.Y], ship, h));
+                stash[i] = (h, h);
+            }
+
+            GridProbe.Add("dock.window", t);
+        } else {
+            foreach (var (h, slot) in stash) {
+                _cellMoves.Add(new CellMove(ship[slot.X, slot.Y], host, h));
+                _cellMoves.Add(new CellMove(host[h.X, h.Y], ship, slot));
+            }
         }
 
         t = GridProbe.Start();
@@ -454,6 +574,7 @@ public sealed partial class DreamMapManager {
         grid.Riders.Clear();
         grid.Stash = stash;
         grid.DockedTo = port;
+        grid.Members = members;
         grid.Bounds = footprint;
         grid.Pivot = BoundsCentre(footprint);
         grid.State = new GridFlightState { Position = grid.Pivot };
@@ -463,7 +584,7 @@ public sealed partial class DreamMapManager {
         if (quarter != 0) {
             t = GridProbe.Start();
             if (grid.TurnAtomsOnDock)
-                TurnAtoms(host, footprint, quarter);
+                TurnAtoms(host, footprint, quarter, members);
             GridProbe.Add("dock.turn_atoms", t);
             if (!grid.Deleting)
                 grid.SpawnProc("on_rotate", null, new DreamValue(quarter)).Dispose();
@@ -487,12 +608,23 @@ public sealed partial class DreamMapManager {
     }
 
     private bool UndockGridInner(DreamObjectGrid grid) {
+        if (grid.Mode == GridMode.Held) { // Nothing moves: it flies from where it is held, at rest
+            grid.Mode = GridMode.Flying;
+            grid.DockedTo = null;
+            grid.Input = default;
+            grid.State.Velocity = Vector2.Zero;
+            grid.State.AngularVelocity = 0;
+            grid.SpawnProc("on_undock").Dispose();
+            return true;
+        }
+
         if (grid.Mode != GridMode.Docked)
             return false;
 
         var t = GridProbe.Start();
         if (grid.ShipZ == 0)
-            grid.ShipZ = TakeShipLevel();
+            grid.ShipZ = TakeShipLevel(grid);
+        NoteShipModel(grid);
 
         var host = _levels[grid.HostZ - 1];
         var ship = _levels[grid.ShipZ - 1];
@@ -502,9 +634,20 @@ public sealed partial class DreamMapManager {
         if (stash == null) {
             stash = new List<(Vector2i, Vector2i)>((b.Right - b.Left + 1) * (b.Top - b.Bottom + 1));
             for (var y = b.Bottom; y <= b.Top; y++) {
-                for (var x = b.Left; x <= b.Right; x++)
-                    stash.Add((new Vector2i(x, y), new Vector2i(x, y)));
+                for (var x = b.Left; x <= b.Right; x++) {
+                    if (IsMember(grid, new Vector2i(x, y)))
+                        stash.Add((new Vector2i(x, y), new Vector2i(x, y)));
+                }
             }
+        }
+
+        if (ship.Sparse) {
+            // The window: the ship's box and a margin. Covered host cells (at their own places) stay in it. Tile
+            // bounds first: the margin's filler gets no grid tile.
+            ship.TileBounds = b;
+            SetShipWindow(ship, Grow(b, ShipLevelMargin));
+            if (filler)
+                FillShipWindow(ship);
         }
 
         // The ship goes to its level at its host places. Level cells there that are not the stashed ones go to the
@@ -525,10 +668,10 @@ public sealed partial class DreamMapManager {
 
         var nextFree = 0;
         foreach (var (h, slot) in stash) {
-            _cellMoves.Add(new CellMove(host.Cells[h.X - 1, h.Y - 1], ship, h));
-            _cellMoves.Add(new CellMove(ship.Cells[slot.X - 1, slot.Y - 1], host, h));
+            _cellMoves.Add(new CellMove(host[h.X, h.Y], ship, h));
+            _cellMoves.Add(new CellMove(ship[slot.X, slot.Y], host, h));
             if (!slots.Contains(h))
-                _cellMoves.Add(new CellMove(ship.Cells[h.X - 1, h.Y - 1], ship, freeSlots[nextFree++]));
+                _cellMoves.Add(new CellMove(ship[h.X, h.Y], ship, freeSlots[nextFree++]));
         }
 
         GridProbe.Add("undock.stash", t);
@@ -540,12 +683,17 @@ public sealed partial class DreamMapManager {
         PutCells(_cellMoves);
         GridProbe.Add("undock.put_cells", t);
         _cellMoves.Clear();
+        if (ship.Sparse && !filler) {
+            t = GridProbe.Start();
+            FillShipWindow(ship); // The margin and the gaps
+            GridProbe.Add("undock.window", t);
+        }
 
         t = GridProbe.Start();
         if (filler) { // New space where the ship was
             var defaultTurf = _objectTree.GetTreeEntry(_defaultTurf.Type).ObjectDefinition;
             foreach (var (h, _) in stash)
-                ClearCell(host.Cells[h.X - 1, h.Y - 1], defaultTurf);
+                ClearCell(host[h.X, h.Y], defaultTurf);
         }
 
         GridProbe.Add("undock.filler", t);
@@ -553,6 +701,8 @@ public sealed partial class DreamMapManager {
         grid.Mode = GridMode.Flying;
         grid.Stash = null;
         grid.DockedTo = null;
+        grid.Hull = null;
+        grid.HullStamp = -1;
         grid.Input = default;
         grid.AtEdge = false;
         grid.State = new GridFlightState { Position = grid.Pivot };
@@ -572,12 +722,14 @@ public sealed partial class DreamMapManager {
     /// looks the same drawn upright: dir, pixel_x/y and pixel_w/z of turfs and movables on them; step_x/y and the
     /// bound box of movables (a box that then starts on another turf moves its loc there).
     /// </summary>
-    private void TurnAtoms(Level level, Box2i box, int quarter) {
+    private void TurnAtoms(Level level, Box2i box, int quarter, HashSet<Vector2i>? members) {
         var iconSize = _dreamManager.WorldInstance.IconSize;
         var movables = new List<DreamObjectMovable>();
         for (var y = box.Bottom; y <= box.Top; y++) {
             for (var x = box.Left; x <= box.Right; x++) {
-                var cell = level.Cells[x - 1, y - 1];
+                if (members != null && !members.Contains(new Vector2i(x, y)))
+                    continue;
+                var cell = level[x, y];
                 TurnAtom(cell.Turf, quarter);
                 movables.AddRange(cell.Movables);
             }

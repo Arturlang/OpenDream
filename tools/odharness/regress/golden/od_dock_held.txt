@@ -1,0 +1,21 @@
+dock	1
+litter under the hull	22,21,2
+anchored and ghost stay under	17,22,1 18,23,1
+held	1 1 0 1 1
+port keeps its place	20,22,2
+host under the port	/turf/space
+world turf there	1
+on the station door	15,22,1
+dist to the ship door	1
+crate in view	1
+crate in range	1
+step into the ship	20,22,2 1 20,22,2
+step back out	1 15,22,1
+undock	1 0 0 20,22,2
+turned 40	0 too turned
+dock turned	1
+turned held	1 90 8 0 20,22,2 21,22,2
+world turf at the port	1
+second ship on the held one	0 other ship
+release	1
+landed	1 1

@@ -9902,6 +9902,7 @@ CASES["shuttlehole"] = lambda case, golden: shuttle_cases.run_shuttlehole(case, 
 CASES["shuttleboard"] = lambda case, golden: shuttle_cases.run_shuttleboard(case, golden, odh, Probe, ProbeError)
 CASES["shuttlefly"] = lambda case, golden: shuttle_cases.run_shuttlefly(case, golden, odh, Probe, ProbeError)
 CASES["shuttledock"] = lambda case, golden: shuttle_cases.run_shuttledock(case, golden, odh, Probe, ProbeError)
+CASES["shuttleheld"] = lambda case, golden: shuttle_cases.run_shuttleheld(case, golden, odh, Probe, ProbeError)
 CASES["shuttlebounce"] = lambda case, golden: shuttle_cases.run_shuttlebounce(case, golden, odh, Probe, ProbeError)
 CASES["shuttlecorner"] = lambda case, golden: shuttle_cases.run_shuttlecorner(case, golden, odh, Probe, ProbeError)
 import camera_cases  # noqa: E402
@@ -10014,6 +10015,7 @@ import drift_cases  # noqa: E402
 CASES["driftfilm"] = lambda case, golden: drift_cases.run_driftfilm(case, golden, odh, Probe, ProbeError)
 CASES["lightseam"] = lambda case, golden: light_cases.run_lightseam(case, golden, odh, Probe, ProbeError)
 CASES["lightdock"] = lambda case, golden: light_cases.run_lightdock(case, golden, odh, Probe, ProbeError)
+CASES["lightheld"] = lambda case, golden: light_cases.run_lightheld(case, golden, odh, Probe, ProbeError)
 CASES["lightlaunch"] = lambda case, golden: light_cases.run_lightlaunch(case, golden, odh, Probe, ProbeError, server_log)
 CASES["lightlook"] = lambda case, golden: light_cases.run_lightlook(case, golden, odh, Probe, ProbeError)
 CASES["lightwalls"] = lambda case, golden: light_cases.run_lightwalls(case, golden, odh, Probe, ProbeError)
