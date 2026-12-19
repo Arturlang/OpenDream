@@ -10,17 +10,35 @@
     <Nullable>enable</Nullable>
     <NoWarn>NU1507</NoWarn>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(OdStockEngine)' == 'true'">
+    <OutputPath>..\bin\Content.Client.Stock\</OutputPath>
+  </PropertyGroup>
+  <!-- Launcher build (see Directory.Build.props): StockEngine/ holds the stand-ins for engine members only our fork
+       has; test hooks, the perf overlay and diagnostics need fork members and are left out. -->
+  <ItemGroup Condition="'$(OdStockEngine)' != 'true'">
+    <Compile Remove="StockEngine\**" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(OdStockEngine)' == 'true'">
+    <Compile Remove="**\*.Fork.cs" />
+    <Compile Remove="Interface\TestProbeHook*.cs" />
+    <Compile Remove="Interface\Prompts\PromptTestHook.cs" />
+    <Compile Remove="Interface\PerfDisplay.cs" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\OpenDreamShared\OpenDreamShared.csproj" />
     <PackageReference Include="SpaceWizards.Sodium" />
     <PackageReference Include="SixLabors.ImageSharp" />
   </ItemGroup>
 
-  <Import Project="..\RobustToolbox\Imports\Lidgren.props" />
-  <Import Project="..\RobustToolbox\Imports\Client.props" />
-  <Import Project="..\RobustToolbox\Imports\WebView.props" />
-  <Import Project="..\RobustToolbox\Imports\Shared.props" />
+  <Import Project="$(OdRobustDir)Imports\Lidgren.props" />
+  <Import Project="$(OdRobustDir)Imports\Client.props" />
+  <Import Project="$(OdRobustDir)Imports\WebView.props" />
+  <Import Project="$(OdRobustDir)Imports\Shared.props" />
 
-  <Import Project="..\RobustToolbox\MSBuild\Robust.Properties.targets" />
-  <Import Project="..\RobustToolbox\MSBuild\XamlIL.targets" />
+  <Import Project="$(OdRobustDir)MSBuild\Robust.Properties.targets" />
+  <Import Project="$(OdRobustDir)MSBuild\XamlIL.targets" />
+  <!-- XamlIL.targets resets the excludes -->
+  <PropertyGroup>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;obj.stock/**</DefaultItemExcludes>
+  </PropertyGroup>
 </Project>

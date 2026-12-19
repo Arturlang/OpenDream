@@ -4,8 +4,10 @@ known failures by name (not by count): the committed gate_known.json. See README
     python -I gate.py [--checks a,b] [--all] [--accept] [--no-build] [--force]
     python -I gate.py bisect <good> [<bad>] --checks a,b --case TEXT
 
-Checks: regress, client, smoke, render, parity:<suite> (default suites: geometry global text vars types), tground
-(opt-in only: /tg/ round start with a readied player, MC health; env TGROUND_GAME for the tg copy).
+Checks: sandbox, regress, client, smoke, render, parity:<suite> (default suites: geometry global text vars types),
+tground (opt-in only: /tg/ round start with a readied player, MC health; env TGROUND_GAME for the tg copy).
+sandbox: the engine's load check over the client (normal build on our engine, launcher build on the official one;
+tools/stockengine/stock.py), about 15 s.
 A check runs again only when one of its inputs (built binaries, its own tool files) is newer than at its last
 run; otherwise its last result is reused. --force runs every selected check. Exit 1 when a case fails that
 is not in gate_known.json (no entry for a check: every failing case is new). --accept writes the current
@@ -212,6 +214,15 @@ def check_render():
     return fails | runner_error(r, summary(r, r"^\S+: (\d+)/(\d+) cells pass")[1], fails, codes=(0,))
 
 
+def check_sandbox():
+    """tools/stockengine/stock.py check: the engine's load check over the normal and the launcher client build"""
+    r = run_py([OD / "tools" / "stockengine" / "stock.py", "check"], OD / "tools" / "stockengine")
+    out = (r.stdout or "").splitlines()
+    fails = {re.sub(r"  @ .*$", "", ln[6:].strip()) for ln in out if ln.startswith("ERROR ")}
+    m = re.search(r"^SANDBOX CHECK: (\d+) errors", r.stdout or "", re.M)
+    return fails | runner_error(r, 1 if m else None, fails)
+
+
 # Checks that run only when named in --checks
 OPT_IN = {"tground"}
 TGROUND_GAME = Path(os.environ.get("TGROUND_GAME", r"E:\GithubRepos\_agent-copies\tg-mcqueue"))
@@ -236,6 +247,8 @@ def checks():
         "client": (["compiler", "server", "client"], [HERE / "regress" / "client.py", HERE / "probe.py", HERE / "clientshot.py",
                                                      HERE / "scenes"], check_client),
         "render": (["compiler", "server", "client"], [HERE / "parity" / "specs" / "render"], check_render),
+        "sandbox": (["client"], [OD / "tools" / "stockengine", OD / "tools" / "SandboxCheck",
+                                 OD / "OpenDreamClient" / "StockEngine"], check_sandbox),
         # Opt-in (not in the default set): a tg compile and init take minutes
         "tground": (["compiler", "server", "client"], [HERE / "tground", TGROUND_GAME / "code",
                                                        TGROUND_GAME / "tgstation.dme"], check_tground),
@@ -268,7 +281,7 @@ def opt(a, name, default=None):
 def gate(a):
     all_checks = checks()
     names = opt(a, "--checks", "").split(",") if "--checks" in a else (
-        [n for n in all_checks if n not in OPT_IN] if "--all" in a else ["regress", "client", "smoke", *[f"parity:{s}" for s in PARITY_SUITES]])
+        [n for n in all_checks if n not in OPT_IN] if "--all" in a else ["sandbox", "regress", "client", "smoke", *[f"parity:{s}" for s in PARITY_SUITES]])
     unknown = [n for n in names if n not in all_checks]
     if unknown:
         raise SystemExit(f"unknown checks {unknown}; known: {', '.join(all_checks)}")

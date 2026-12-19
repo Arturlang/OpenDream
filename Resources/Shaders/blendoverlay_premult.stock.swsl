@@ -1,0 +1,61 @@
+// Launcher build (official engine, no 'premultiplied' blend_mode): packaged as blendoverlay_premult.swsl.
+light_mode unshaded;
+
+// Overlay/Default blending for PREMULTIPLIED sources: plane masters,
+// render-source relays and keep-together groups draw render-target textures,
+// whose content already carries its alpha (drawing a straight source into a
+// transparent target with the default SrcAlpha blend leaves Cs*a behind).
+// Compositing that with a SrcAlpha factor would apply alpha a second time and
+// darken every translucent RT hop, so this variant blends (One, 1-SrcAlpha)
+// and applies a group's own alpha as a uniform scale.
+//
+// The colour matrix has to run on STRAIGHT colour, so the source is
+// un-premultiplied first and re-premultiplied afterwards. BYOND's matrices are
+// defined over straight RGBA, and their constant row routinely sets RGB while
+// leaving alpha at zero - SS13 builds the specular mask exactly that way
+// (relay_color constant (1,1,1,0): "map [blue] onto alpha so we can use the
+// mask plate in an alpha mask filter"). Adding that constant straight onto
+// premultiplied content breaks the rgb <= a invariant, and the (One, ...) blend
+// then paints solid colour where alpha is zero - which opened the specular mask
+// everywhere and blew out lighting across the whole station.
+
+uniform lowp mat4 colorMatrix;
+uniform lowp vec4 offsetVector; // The final row of the 4x5 matrix it kinda is
+uniform lowp float premultAlpha; // The group's own alpha (plane master / KT)
+#include "/Shaders/pixelart.swsl"
+
+void fragment() {
+    // The world pipeline stores raw sRGB bytes: no conversion on sample or write.
+    highp vec4 src = blendSample(UV);
+
+    // Un-premultiply. Guarded: fully transparent texels carry no colour.
+    highp vec4 oldColor = vec4(0.0, 0.0, 0.0, src.a);
+    if (src.a > 0.0001) {
+        oldColor.rgb = src.rgb / src.a;
+    }
+
+    COLOR[0] =  oldColor[0] * colorMatrix[0][0] +
+                oldColor[1] * colorMatrix[0][1] +
+                oldColor[2] * colorMatrix[0][2] +
+                oldColor[3] * colorMatrix[0][3];
+
+    COLOR[1] =  oldColor[0] * colorMatrix[1][0] +
+                oldColor[1] * colorMatrix[1][1] +
+                oldColor[2] * colorMatrix[1][2] +
+                oldColor[3] * colorMatrix[1][3];
+
+    COLOR[2] =  oldColor[0] * colorMatrix[2][0] +
+                oldColor[1] * colorMatrix[2][1] +
+                oldColor[2] * colorMatrix[2][2] +
+                oldColor[3] * colorMatrix[2][3];
+
+    COLOR[3] =  oldColor[0] * colorMatrix[3][0] +
+                oldColor[1] * colorMatrix[3][1] +
+                oldColor[2] * colorMatrix[3][2] +
+                oldColor[3] * colorMatrix[3][3];
+    COLOR = COLOR + offsetVector;
+
+    // Group alpha; colour stays straight for the default blend (SrcAlpha, 1-SrcAlpha; alpha One, 1-SrcAlpha),
+    // which gives the same result as (One, 1-SrcAlpha) on premultiplied colour.
+    COLOR.a *= premultAlpha;
+}

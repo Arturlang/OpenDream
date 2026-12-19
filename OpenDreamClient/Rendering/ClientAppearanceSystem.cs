@@ -318,7 +318,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         using var data = new System.IO.MemoryStream(e.Data);
         var decompressed = MsgAllAppearances.DecompressAppearances(data, ref _newAppearancesBuffer);
         var count = decompressed.ReadInt32();
-        Robust.Shared.Timing.LoopStats.DipAdd("appearances_new", count);
+        LoopStats.DipAdd("appearances_new", count);
 
         for (int i = 0; i < count; i++) {
             var appearance = new ImmutableAppearance(decompressed, _serializer);

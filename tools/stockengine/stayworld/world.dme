@@ -1,0 +1,78 @@
+// stock.py stay: a world that works an official-engine client's game state handling with no input from it.
+// Level 1: 64x64, two objs a turf, so the join's full state is cut by the entity budget (1024 a tick). The player
+// walks east and west each tick. Each cycle: to level 2 (three objs a turf: a big enter), level 2's objs made again
+// under the player (new entities), back to level 1. A server log line per step and a "still connected" every 5 s.
+/world
+	maxx = 64
+	maxy = 64
+	maxz = 2
+	view = 7
+	fps = 20
+	mob = /mob/player
+
+/turf
+	icon = 'turf.dmi'
+	icon_state = "turf"
+
+/obj/thing
+	icon = 'mob.dmi'
+	icon_state = "mob"
+	mouse_opacity = 0
+
+/mob/player
+	icon = 'mob.dmi'
+	icon_state = "mob"
+
+/world/New()
+	..()
+	for(var/turf/T in block(locate(1, 1, 1), locate(world.maxx, world.maxy, 1)))
+		new /obj/thing(T)
+		new /obj/thing(T)
+	MakeLevel2()
+
+/proc/MakeLevel2()
+	for(var/turf/T in block(locate(1, 1, 2), locate(world.maxx, world.maxy, 2)))
+		for(var/obj/thing/O in T)
+			del(O)
+		new /obj/thing(T)
+		new /obj/thing(T)
+		new /obj/thing(T)
+
+/mob/player/Login()
+	..()
+	loc = locate(32, 32, 1)
+	world.log << "STAY login [key]"
+	spawn(0)
+		Walk()
+	spawn(0)
+		Cycle()
+	spawn(0)
+		while(client)
+			world.log << "STAY still connected [key]"
+			sleep(50)
+
+/mob/player/proc/Walk()
+	var/dir = EAST
+	while(client)
+		for(var/i in 1 to 6)
+			step(src, dir)
+			sleep(1)
+		dir = dir == EAST ? WEST : EAST
+
+/mob/player/proc/Cycle()
+	var/n = 0
+	while(client)
+		sleep(100)
+		n++
+		loc = locate(32, 32, 2)
+		world.log << "STAY cycle [n] big enter"
+		sleep(60)
+		MakeLevel2()
+		world.log << "STAY cycle [n] renew"
+		sleep(60)
+		loc = locate(32, 32, 1)
+		world.log << "STAY cycle [n] z change back"
+
+/mob/player/Logout()
+	world.log << "STAY logout [key]"
+	..()

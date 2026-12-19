@@ -30,6 +30,9 @@ public sealed partial class EntryPoint : GameClient {
     private const string IEUserAgent =
         "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; WOW64; Trident/7.0; .NET4.0C; .NET4.0E; .NET CLR 2.0.50727; .NET CLR 3.0.30729; .NET CLR 3.5.30729)";
 
+    partial void PreInitForkCVars(IConfigurationManager config);
+    partial void InitForkCVars(IConfigurationManager config);
+
     public override void PreInit() {
         var config = IoCManager.Resolve<IConfigurationManager>();
 
@@ -39,13 +42,7 @@ public sealed partial class EntryPoint : GameClient {
 
         config.SetCVar(CVars.RenderTileEdges, false);
 
-        // Our pages come from a resource handler at http://127.0.0.1, so Chromium does not see them as loopback pages
-        // and asks a Local Network Access permission (CEF shows no prompt: the request waits) for a localhost or LAN
-        // address, e.g. tgui's storage iframe on a local webroot. A page from a real loopback server needs none.
-        config.OverrideDefault(WCVars.WebLocalNetworkOrigins, "http://127.0.0.1");
-
-        // Page work must not stall game frames. The engine reads this after PreInit.
-        config.OverrideDefault(WCVars.WebCefThread, true);
+        PreInitForkCVars(config);
 
         if (config.GetCVar(OpenDreamCVars.SpoofIEUserAgent)) {
             config.OverrideDefault(WCVars.WebUserAgentOverride, IEUserAgent);
@@ -72,9 +69,6 @@ public sealed partial class EntryPoint : GameClient {
         // the mob ~270 ms later at 20 fps, 130 ms with this. OD glides atoms itself, so interp gave nothing.
         _configurationManager.OverrideDefault(CVars.NetInterp, false);
         _configurationManager.OverrideDefault(CVars.NetBufferSize, 0);
-        // A tick with no state moved the clock on and the late state set it back: a slow glide was drawn 1 px back
-        // now and then (MISC-18, client case slowball). The time of frames now does not go back.
-        _configurationManager.OverrideDefault(CVars.NetMonotonicFrameTime, true);
         _configurationManager.OverrideDefault(CVars.ResAutoScaleEnabled, false); // Fixes weird scaling when sizing windows too small
 
         // DM worlds assume the client knows about everything BYOND would send it. Large
@@ -89,9 +83,7 @@ public sealed partial class EntryPoint : GameClient {
         // A movable moved to null (qdel) leaves the client only by the PVS leave message. At Robust's 75 leaves a
         // tick a /tg/ chunk edge (1642 leaves) held them a second: old beam segments stayed drawn (TG-16).
         _configurationManager.OverrideDefault(CVars.NetPVSEntityExitBudget, 8192);
-        // The first states of a join compiled thousands of methods on the main thread (/tg/: 130-140 ms of JIT in each
-        // of its first two frames): they are compiled on a background thread from the start
-        _configurationManager.OverrideDefault(CVars.SysJitWarmup, true);
+        InitForkCVars(_configurationManager);
 
         IoCManager.Resolve<DreamUserInterfaceStateManager>().Initialize();
 

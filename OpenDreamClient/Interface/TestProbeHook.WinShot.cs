@@ -3,6 +3,7 @@ using Robust.Client.Graphics;
 using Robust.Shared.ContentPack;
 using Robust.Shared.IoC;
 using Robust.Shared.Utility;
+using Robust.Client.Utility;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 
@@ -97,7 +98,7 @@ internal static partial class TestProbeHook {
 
                 _filmGot++;
                 if (_filmLast != null && _filmLast.Width == image.Width && _filmLast.Height == image.Height &&
-                    ImageOps.GetPixelSpan(_filmLast).SequenceEqual(ImageOps.GetPixelSpan(image))) {
+                    _filmLast.GetPixelSpan().SequenceEqual(image.GetPixelSpan())) {
                     FilmIndex.Add($"{stamp} same");
                     image.Dispose();
                     return;

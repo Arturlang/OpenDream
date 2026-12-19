@@ -852,6 +852,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             Children = { box }
         };
         prompt.EmbedParent = box;
+        if (prompt.EmbedParent == null) { // An engine with no embedded OS windows (launcher build)
+            prompt.Show();
+            return;
+        }
+
         prompt.Closed += () => host.Orphan();
         _uiManager.WindowRoot.AddChild(host);
         prompt.Show();

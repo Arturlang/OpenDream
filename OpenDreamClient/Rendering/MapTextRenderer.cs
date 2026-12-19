@@ -23,7 +23,7 @@ public sealed class MapTextRenderer {
     [Dependency] private IResourceCache _resourceCache = default!;
     [Dependency] private MarkupTagManager _tagManager = default!;
     [Dependency] private IDreamResourceManager _dreamResourceManager = default!;
-    [Dependency] private readonly IResourceManagerInternal _resourceManager = default!;
+    [Dependency] private readonly IResourceManager _resourceManager = default!;
     [Dependency] private readonly IPrototypeManager _prototypeManager = default!;
     private ShaderInstance? _outlineShader;
 
@@ -1030,7 +1030,7 @@ public sealed class MapTextRenderer {
 
         // A game font has no bold or italic file: made from the regular face, as GDI does for BYOND
         var font = resource != null
-            ? new VectorFont(resource, size, false, Synthesis(bold, italic))
+            ? NewFont(resource, size, false, Synthesis(bold, italic))
             : MakeDefaultFont(size, bold, italic);
 
         // Only cache a settled answer. Caching the fallback while a lookup is still in
@@ -1046,7 +1046,7 @@ public sealed class MapTextRenderer {
     }
 
     private Font MakeDefaultFont(int size, bool bold, bool italic) {
-        var fallback = new VectorFont(_resourceCache.GetResource<FontResource>(GlyphFallbackFontPath), size, false,
+        var fallback = NewFont(_resourceCache.GetResource<FontResource>(GlyphFallbackFontPath), size, false,
             Synthesis(bold, italic));
         // A client with no Liberation Sans file draws in NotoSans
         var path = DefaultFontPaths[(bold ? 1 : 0) + (italic ? 2 : 0)];
@@ -1054,7 +1054,31 @@ public sealed class MapTextRenderer {
             return fallback;
 
         // Full hinting, as BYOND's GDI: the advances of Arial (FreeType's default made lines 3% wider) and sharper stems
-        return new StackedFont(new VectorFont(main, size, fullHinting: true), fallback);
+        return new StackedFont(NewFont(main, size, true, FontSynthesis.None), fallback);
+    }
+
+    private static readonly ResPath MapFontRootPath = new("/OpenDream/MapFonts");
+    private MemoryContentRoot? _mapFontRoot;
+
+    /// <summary>DM font files, readable at MapFontRootPath by the resource cache</summary>
+    private MemoryContentRoot MapFontRoot {
+        get {
+            if (_mapFontRoot == null) {
+                _mapFontRoot = new MemoryContentRoot();
+                _resourceManager.AddRoot(MapFontRootPath, _mapFontRoot);
+            }
+
+            return _mapFontRoot;
+        }
+    }
+
+    /// <summary>Hinting and synthesis need our engine fork: the official engine has neither</summary>
+    private static VectorFont NewFont(FontResource resource, int size, bool fullHinting, FontSynthesis synthesis) {
+#if OD_STOCK_ENGINE
+        return new VectorFont(resource, size);
+#else
+        return new VectorFont(resource, size, fullHinting, synthesis);
+#endif
     }
 
     private int SizeOf(Font font) {
@@ -1119,8 +1143,9 @@ public sealed class MapTextRenderer {
                     // resource's bytes are mounted into the VFS rather than written to
                     // the download cache, which lives outside it.
                     // One path per server: the resource cache keeps a font by its path
-                    var mountPath = new ResPath($"/OpenDream/MapFonts/{generation}_{SanitizeFileName(family)}.ttf");
-                    _resourceManager.MountStreamAt(new MemoryStream(resource.CopyData()), mountPath);
+                    var fileName = new ResPath($"{generation}_{SanitizeFileName(family)}.ttf");
+                    MapFontRoot.AddOrUpdateFile(fileName, resource.CopyData());
+                    var mountPath = MapFontRootPath / fileName;
                     _fontFamilies[family] = _resourceCache.GetResource<FontResource>(mountPath);
                     // A family resolving mid-session invalidates every fallback font
                     // handed out while the lookup was in flight.

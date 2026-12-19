@@ -23,7 +23,7 @@ internal sealed partial class ControlBrowser {
 
     public bool FindBarOpen => _findBar is { Visible: true };
 
-    private void SetUpFind() {
+    partial void SetUpFind() {
         _webView.FindShortcutPressed += OnFindShortcut;
         _webView.FindResultReceived += OnFindResult;
     }

@@ -986,6 +986,9 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         IoCManager.InjectDependencies(this);
     }
 
+    /// <summary>Find in page (ControlBrowser.Find.Fork.cs) needs our engine fork</summary>
+    partial void SetUpFind();
+
     protected override Control CreateUIElement() {
         _panel = new PanelContainer {
             Children = {

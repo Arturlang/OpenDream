@@ -45,8 +45,9 @@ public abstract class PromptWindow : OSWindow {
     protected PromptWindow(string? title, string? message, Action<DreamValueType, object?>? onClose) {
         _closeAction = onClose;
         _message = message;
-        // BYOND: an older prompt with the keyboard keeps it, so this one opens behind it in keyboard terms
-        ActivateOnShow = !OpenPrompts.Exists(p => p.HasKeyboard());
+        // BYOND: an older prompt with the keyboard keeps it, so this one opens behind it in keyboard terms.
+        // "this.": the launcher build has it as an extension property (StockEngine/Windows.cs).
+        this.ActivateOnShow = !OpenPrompts.Exists(p => p.HasKeyboard());
         OpenPrompts.Add(this);
         Closed += PromptWindow_Closed;
         PromptTestHook.Register(this);
@@ -171,7 +172,7 @@ public abstract class PromptWindow : OSWindow {
 
     protected override void Shown() {
         base.Shown();
-        if (ActivateOnShow)
+        if (this.ActivateOnShow)
             TakeKeyboard();
     }
 
