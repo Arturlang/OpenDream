@@ -109,7 +109,8 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     }
 
     public void HandleAtomMouseMove(ScalingViewport viewport, Vector2 relativePos, ClientObjectReference atomRef, Vector2i iconPos, Vector2i? vis = null) {
-        if (!HasMouseEventEnabled(atomRef, AtomMouseEvents.Move))
+        // DM reference: MouseMove is called "with no buttons pressed"; a held button sends MouseDrag
+        if (_selectedEntity != null || !HasMouseEventEnabled(atomRef, AtomMouseEvents.Move))
             return;
 
         RaiseNetworkEvent(new MouseMoveEvent(atomRef, CreateClickParams(viewport, relativePos, iconPos, vis)));
