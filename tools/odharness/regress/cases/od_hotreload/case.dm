@@ -9,6 +9,16 @@
 /datum/hr_thing
 	var/level = 1 // MARK:level
 
+// hr.dmi is written by the driver: an icon edited alone must reach a client that had it cached
+/obj/hr_icon
+	icon = 'hr.dmi'
+	icon_state = "a"
+
+/mob/Login()
+	..()
+	loc = locate(5, 5, 1)
+	regress_log("login", 1)
+
 /proc/hr_value()
 	return "old" // MARK:value
 
@@ -30,6 +40,7 @@
 	regress_log("cmd done", c)
 
 /proc/regress_run()
+	new /obj/hr_icon(locate(5, 5, 1))
 	while(TRUE)
 		if(fexists("cmd.txt"))
 			var/c = trimtext(file2text("cmd.txt"))

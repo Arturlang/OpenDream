@@ -13,8 +13,30 @@ ODH = HERE.parents[2]
 sys.path.insert(0, str(ODH))
 sys.path.insert(0, str(ODH / "parity"))
 import dap as dapmod  # noqa: E402
+import mkdmi  # noqa: E402
 import odh  # noqa: E402
 import procs  # noqa: E402
+from probe import Probe  # noqa: E402
+
+
+def write_icon(path, size, colour):
+    """A DMI of one state "a", padded past MsgResourceHash.MinCachedSize so it is hashed at start and sent by hash"""
+    mkdmi.write_dmi(str(path), size, size, [("a", colour)])
+    data = path.read_bytes()
+    pad = mkdmi.chunk(b"tEXt", b"pad\x00" + bytes(65 + i % 26 for i in range(9000)))
+    path.write_bytes(data[:-12] + pad + data[-12:])
+
+
+def colour_pixels(png):
+    from PIL import Image
+    im = Image.open(png).convert("RGB")
+    red = blue = 0
+    for r, g, b in im.getdata():
+        if r > 180 and g < 80 and b < 80:
+            red += 1
+        elif b > 180 and r < 80 and g < 80:
+            blue += 1
+    return red, blue
 
 
 class Run:
@@ -25,6 +47,8 @@ class Run:
         self.case = d / "case.dm"
         self.dap = dapmod.Dap()
         self.server = None
+        self.client = None
+        self.probe = Probe("odhotreload", timeout=20)
 
     def say(self, *parts):
         self.out.append("\t".join(str(p) for p in parts))
@@ -85,6 +109,15 @@ class Run:
         self.note(f"hotreload body: {body}")
         return body
 
+    def pixels(self):
+        """Red and blue pixels of one frame the client drew"""
+        dump = self.probe.dir / "framedump"
+        for f in dump.glob("*.png"):
+            f.unlink()
+        self.probe.framedump(1, 1)
+        frames = sorted(dump.glob("*.png"))
+        return colour_pixels(frames[-1]) if frames else (0, 0)
+
     def setup(self, first):
         dap = self.dap
         dap.request("initialize", {"adapterID": "opendream", "linesStartAt1": True, "columnsStartAt1": True, "pathFormat": "path"})
@@ -105,6 +138,14 @@ class Run:
         procs.started(self.server)
         dap.accept(120)
         self.setup(True)
+        self.client = odh.spawn([str(odh.OD / "bin/Content.Client/OpenDreamClient.exe"), "--connect", "--connect-address",
+                                 f"udp://127.0.0.1:{procs.OD_PORT}", *odh.NO_FILE_LOG, "--cvar", self.probe.cvar],
+                                self.d / "client_od.log", self.d)
+        procs.started(self.client)
+        self.say("client logged in", self.wait_log("login\t1", 120))
+        self.probe.wait_ready()
+        red, _ = self.pixels()
+        self.say("old icon drawn", red > 0)
 
         self.cmd("value", 1)
         self.say("value", self.last("value"))
@@ -166,6 +207,24 @@ class Run:
         self.cmd("level", 2)
         self.cmd("value", 5)
         self.say("after reboot", "level", self.last("level", count=2), "value", self.last("value", count=5))
+
+        # The client is back with hr.dmi from its disk cache: this server only hashed the file. Saved alone, bigger
+        # and blue, it must reach the client and be drawn.
+        self.say("client back", self.wait_log("login\t1", 120, count=2))
+        self.probe.wait_ready()
+        red_before, _ = self.pixels()
+        write_icon(self.d / "hr.dmi", 64, (0, 0, 255, 255))
+        body = self.reload()
+        self.say("icon alone", "applied", body.get("applied"), "resources", body.get("counts", {}).get("resources"))
+        red = blue = 0
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            red, blue = self.pixels()
+            if blue > 0 and red == 0:
+                break
+            time.sleep(0.3)
+        self.note(f"icon pixels: red before {red_before}, after red {red} blue {blue}")
+        self.say("new icon drawn", red == 0 and blue > 0, "bigger", blue >= red_before * 3)
 
         dap.request("disconnect", {"terminateDebuggee": True})
         t0 = time.time()
