@@ -148,3 +148,53 @@ def run_pvschurn(case, golden, odh, Probe, ProbeError, server_log):
         fails.append(f"{case}: (d) {main} icon files decoded on the main thread, {worker} on workers (want 0 and some: "
                      f"the decode is off the frame)")
     return fails
+
+
+LOSSY_LOSS = 0.1  # server-to-client packet loss (net.fakeloss is CHEAT: the client does not apply its own)
+LOSSY_LAG = 0.1
+LOSSY_MAX_GAP = 2.0  # s with no game state applied, in a big enter over the lossy link. main (v288) 0.7-1.2 s
+LOSSY_WINDOW = 5.0  # s watched after each step
+
+
+def run_lossyenter(case, golden, odh, Probe, ProbeError):
+    """COMPAT-52: big enters over a lossy link (server net.fakeloss 0.1, lag 0.1 s each way): zgo 2, renew (level
+    2's objs made again under the player), zgo 1, zgo 2, renew; LOSSY_WINDOW s watched after each. The longest time
+    with no game state applied must stay under LOSSY_MAX_GAP in each. Engine 299 sends states unreliably: the renew's
+    state of 4096 unacked entering entities (about 30 fragments) arrived whole only once in many tries, 3.4-3.8 s
+    with no state (main 0.5-1.4 s). LOSSYENTER_CVARS=net.state_reliable_bytes=0 (stock) gives that again."""
+    p = Probe("odprobe")
+    net = ["--server-cvar", f"net.fakeloss={LOSSY_LOSS}", "--server-cvar", f"net.fakelagmin={LOSSY_LAG}",
+           "--cvar", f"net.fakelagmin={LOSSY_LAG}"]
+    extra = sum((["--server-cvar", c] for c in filter(None, os.environ.get("LOSSYENTER_CVARS", "").split(","))), [])
+    odh("scene", "pvschurn", 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar, *net, *extra)
+    fails = []
+    try:
+        p.wait_ready()
+        p.send("states", "on")
+        if not settle(p):
+            return [f"{case}: the scene's load did not settle in 20 s"]
+        skipped_all = 0
+        # renew: level 2's 6912 objs made again while the player stands there (the stall came here)
+        for n, step in enumerate(("zgo 2", "renew", "zgo 1", "zgo 2", "renew")):
+            start = p.send("states", "get", 0)["count"]
+            p.command(step)
+            # A fixed window: a stall applies no state, so "nothing new for a while" would end the window early
+            time.sleep(LOSSY_WINDOW)
+            got = p.send("states", "get", start)
+            recs = got["states"]
+            secs = [r[1] for r in recs]
+            ticks = [r[0] for r in recs]
+            gap = max([b - a for a, b in zip(secs, secs[1:])] or [LOSSY_WINDOW])
+            skipped = sum(max(0, b - a - 1) for a, b in zip(ticks, ticks[1:]))
+            skipped_all += skipped
+            made = sum(r[3] + r[4] for r in recs)
+            print(f"  {case}: step {n + 1} ({step}): {len(recs)} states, {made} entities in, {skipped} ticks skipped, "
+                  f"longest gap {gap:.2f} s")
+            if gap > LOSSY_MAX_GAP:
+                fails.append(f"{case}: step {n + 1} ({step}): no game state for {gap:.2f} s (want at most "
+                             f"{LOSSY_MAX_GAP} s; main about 1 s)")
+        if skipped_all == 0:
+            fails.append(f"{case}: no state was lost: the server's net.fakeloss did not take effect")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails

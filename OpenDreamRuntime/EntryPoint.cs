@@ -97,6 +97,14 @@ namespace OpenDreamRuntime {
             // The client takes names from the looks: entity names and descriptions were 45 % of a /tg/ join's state
             // bytes (PERF-28)
             _configManager.OverrideDefault(CVars.NetMetaText, false);
+            // The client asks for 1024 entering entities a tick; the engine's cap of 250 unacked ones held a body
+            // swap's new HUD and image back by ticks. Four ticks of that budget still bound a burst on high ping.
+            _configManager.OverrideDefault(CVars.NetPvsUnackedEnterBudget, 4096);
+            // States over 512 bytes (those with entering entities) go reliably and count as acked when sent. Sent
+            // unreliably, their entering entities went again in each state until the ack (3x the entities at 100 ms
+            // lag, +25% bytes in play), and a 30-fragment state on a lossy link arrived whole once in many tries
+            // (3.6 s stalls). Small delta states stay unreliable.
+            _configManager.OverrideDefault(CVars.NetStateReliableBytes, 512);
             _configManager.SetCVar(CVars.GridSplitting, false); // Grid splitting should never be used
             _configManager.SetCVar(CVars.GameDeleteEmptyGrids, false); // A ship level's grid is empty while it is docked
             if(string.IsNullOrEmpty(_configManager.GetCVar(OpenDreamCVars.JsonPath))) //if you haven't set the jsonpath cvar, set it to the first valid file path passed as an arg

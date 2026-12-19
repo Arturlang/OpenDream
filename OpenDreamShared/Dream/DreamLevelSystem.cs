@@ -137,7 +137,7 @@ public sealed partial class DreamLevelSystem : EntitySystem {
             _gridOfZ[comp.Z] = uid;
     }
 
-    private void OnShutdown(EntityUid uid, DreamLevelComponent comp, ComponentShutdown args) {
+    private void OnShutdown(EntityUid uid, DreamLevelComponent comp, ref ComponentShutdown args) {
         if (_gridOfZ.TryGetValue(comp.Z, out var grid) && grid == uid)
             _gridOfZ.Remove(comp.Z);
     }
