@@ -5,7 +5,7 @@ The driver edits case.dm in the case's out folder, compiles it to hot.json besid
 proc, breakpoints on the moved lines, a held change (a var default) applies nothing and comes in after "reboot",
 which makes a new server process that connects again ("$opendream/rebooting", then "$opendream/ready" boot 1).
 """
-import subprocess, sys, time
+import os, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -19,6 +19,10 @@ import procs  # noqa: E402
 from probe import Probe  # noqa: E402
 
 
+def colour_pixels_empty():
+    return {"red": 0, "blue": 0, "green": 0, "magenta": 0}
+
+
 def write_icon(path, size, colour):
     """A DMI of one state "a", padded past MsgResourceHash.MinCachedSize so it is hashed at start and sent by hash"""
     mkdmi.write_dmi(str(path), size, size, [("a", colour)])
@@ -28,15 +32,20 @@ def write_icon(path, size, colour):
 
 
 def colour_pixels(png):
+    """Pixels of the four test colours: red, blue, green, magenta"""
     from PIL import Image
     im = Image.open(png).convert("RGB")
-    red = blue = 0
+    counts = {"red": 0, "blue": 0, "green": 0, "magenta": 0}
     for r, g, b in im.getdata():
         if r > 180 and g < 80 and b < 80:
-            red += 1
+            counts["red"] += 1
         elif b > 180 and r < 80 and g < 80:
-            blue += 1
-    return red, blue
+            counts["blue"] += 1
+        elif g > 180 and r < 80 and b < 80:
+            counts["green"] += 1
+        elif r > 180 and b > 180 and g < 80:
+            counts["magenta"] += 1
+    return counts
 
 
 class Run:
@@ -111,12 +120,16 @@ class Run:
 
     def pixels(self):
         """Red and blue pixels of one frame the client drew"""
+        c = self.colours()
+        return c["red"], c["blue"]
+
+    def colours(self):
         dump = self.probe.dir / "framedump"
         for f in dump.glob("*.png"):
             f.unlink()
         self.probe.framedump(1, 1)
         frames = sorted(dump.glob("*.png"))
-        return colour_pixels(frames[-1]) if frames else (0, 0)
+        return colour_pixels(frames[-1]) if frames else colour_pixels_empty()
 
     def setup(self, first):
         dap = self.dap
@@ -146,6 +159,23 @@ class Run:
         self.probe.wait_ready()
         red, _ = self.pixels()
         self.say("old icon drawn", red > 0)
+
+        # Soon after start, with the client there all the time: a small icon replaced by a file with an old write
+        # time (what a copy, a checkout or an unzip leaves), saved alone
+        small = self.d / "hr_small.dmi"
+        mkdmi.write_dmi(str(small), 32, 32, [("a", (255, 0, 255, 255))])
+        os.utime(small, (1577836800, 1577836800))
+        body = self.reload()
+        self.say("small icon alone", "applied", body.get("applied"), "resources", body.get("counts", {}).get("resources"))
+        c = {}
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            c = self.colours()
+            if c["magenta"] > 0 and c["green"] == 0:
+                break
+            time.sleep(0.3)
+        self.note(f"small icon pixels: {c}")
+        self.say("small icon drawn", c.get("magenta", 0) > 0 and c.get("green", 1) == 0)
 
         self.cmd("value", 1)
         self.say("value", self.last("value"))
