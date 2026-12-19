@@ -109,12 +109,12 @@ public sealed class IconResource : DreamResource {
 
     public override bool HasData => _encode != null || _encoded != null || base.HasData;
 
-    /// <summary>The file changed: its bytes, states and pixels are read again on next use</summary>
-    public override void ReloadFromDisk() {
+    /// <summary>The file was edited: its bytes, states and pixels are read again on next use</summary>
+    public override void FileChanged() {
         if (FilePath == null)
             return;
 
-        base.ReloadFromDisk();
+        base.FileChanged();
         lock (LruLock) {
             if (_lruNode != null) {
                 Lru.Remove(_lruNode);

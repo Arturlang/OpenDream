@@ -123,8 +123,13 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
     /// Invalidates any caching this resource may have, causing it to be re-read from disk.
     /// Calling this alone will not update what clients are holding.
     /// </summary>
-    public virtual void ReloadFromDisk() {
+    public void ReloadFromDisk() {
         _resourceDataBacking = null;
+    }
+
+    /// <summary>The file was edited (hot reload): everything read from it is read again</summary>
+    public virtual void FileChanged() {
+        ReloadFromDisk();
     }
 
     public virtual string? ReadAsString() {
