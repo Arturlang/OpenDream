@@ -9977,6 +9977,7 @@ CASES["rebootstop"] = lambda case, golden: reboot_cases.run_rebootstop(case, gol
 CASES["dragclick"] = lambda case, golden: drag_cases.run_dragclick(case, golden, odh, Probe, ProbeError, server_log)
 CASES["sendbuf"] = lambda case, golden: net_cases.run_sendbuf(case, golden, odh, Probe, ProbeError, server_log)
 CASES["pvschurn"] = lambda case, golden: pvs_cases.run_pvschurn(case, golden, odh, Probe, ProbeError, server_log)
+CASES["lossyenter"] = lambda case, golden: pvs_cases.run_lossyenter(case, golden, odh, Probe, ProbeError)
 import zup_cases  # noqa: E402
 CASES["zup"] = lambda case, golden: zup_cases.run_zup(case, golden, odh, Probe, ProbeError, server_log)
 CASES["keptsort"] = lambda case, golden: batch_cases.run_keptsort(case, golden, odh, Probe, ProbeError, server_log)
