@@ -3,6 +3,7 @@ using OpenDreamClient.Interface;
 using OpenDreamClient.Interface.Controls.UI;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamClient.Rendering;
+using OpenDreamShared;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Input;
 using Robust.Client.GameObjects;
@@ -15,6 +16,7 @@ using Robust.Shared.Input;
 using Robust.Shared.Input.Binding;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
+using Robust.Shared.Timing;
 
 namespace OpenDreamClient.Input;
 
@@ -31,7 +33,16 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     [Dependency] private IClyde _clyde = default!;
     [Dependency] private ILogManager _logManager = default!;
     [Dependency] private DreamLevelSystem _levelSystem = default!;
+    [Dependency] private IGameTiming _timing = default!;
     private ISawmill _sawmill = default!;
+
+    // Moves and drags go at most once a server tick, newest wins (PERF-50). One per frame filled the one reliable
+    // channel, and a press after them waited behind any lost one. A held one goes out before any other input.
+    private MouseMoveEvent? _pendingMove;
+    private MouseDragEvent? _pendingDrag;
+    private TimeSpan _lastMoveSent, _lastDragSent;
+    private bool _mergeMoves;
+    private static MouseInputSystem? _instance;
 
     private DreamViewOverlay? _dreamViewOverlay;
     private ContextMenuPopup _contextMenu = default!;
@@ -59,6 +70,78 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         _contextMenu = new ContextMenuPopup();
         _userInterfaceManager.ModalRoot.AddChild(_contextMenu);
         _clyde.OnWindowFocused += OnWindowFocused;
+        Subs.CVar(_configurationManager, OpenDreamCVars.MouseMoveMerge, OnMergeChanged, true);
+        _instance = this;
+    }
+
+    private void OnMergeChanged(bool merge) {
+        _mergeMoves = merge;
+        if (!merge)
+            FlushMoves();
+    }
+
+    /// <summary>Send a held MouseMove/MouseDrag now: call before any other input goes to the server, so the server
+    /// sees the last mouse place first, as with no merge</summary>
+    public static void FlushPendingInput() => _instance?.FlushMoves();
+
+    private void FlushMoves() {
+        if (_pendingMove is { } move) {
+            _pendingMove = null;
+            _lastMoveSent = _timing.RealTime;
+            RaiseNetworkEvent(move);
+        }
+
+        if (_pendingDrag is { } drag) {
+            _pendingDrag = null;
+            _lastDragSent = _timing.RealTime;
+            RaiseNetworkEvent(drag);
+        }
+    }
+
+    public override void FrameUpdate(float frameTime) {
+        if (_pendingMove == null && _pendingDrag == null)
+            return;
+
+        var now = _timing.RealTime;
+        if (_pendingMove is { } move && now - _lastMoveSent >= _timing.TickPeriod) {
+            _pendingMove = null;
+            _lastMoveSent = now;
+            RaiseNetworkEvent(move);
+        }
+
+        if (_pendingDrag is { } drag && now - _lastDragSent >= _timing.TickPeriod) {
+            _pendingDrag = null;
+            _lastDragSent = now;
+            RaiseNetworkEvent(drag);
+        }
+    }
+
+    private void SendMove(MouseMoveEvent move) {
+        var now = _timing.RealTime;
+        if (!_mergeMoves || now - _lastMoveSent >= _timing.TickPeriod) {
+            _pendingMove = null;
+            _lastMoveSent = now;
+            RaiseNetworkEvent(move);
+        } else {
+            _pendingMove = move;
+        }
+    }
+
+    private void SendDrag(MouseDragEvent drag) {
+        var now = _timing.RealTime;
+        if (!_mergeMoves || now - _lastDragSent >= _timing.TickPeriod) {
+            _pendingDrag = null;
+            _lastDragSent = now;
+            RaiseNetworkEvent(drag);
+        } else {
+            _pendingDrag = drag;
+        }
+    }
+
+    /// <summary>Any other input event: the held moves first</summary>
+    private void Send(EntityEventArgs ev) {
+        FlushMoves();
+        RaiseNetworkEvent(ev);
     }
 
     /// <summary>The right-click menu closes when its window loses focus, as a Windows menu does</summary>
@@ -71,6 +154,10 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     public override void Shutdown() {
         CommandBinds.Unregister<MouseInputSystem>();
         _clyde.OnWindowFocused -= OnWindowFocused;
+        _pendingMove = null;
+        _pendingDrag = null;
+        if (_instance == this)
+            _instance = null;
         // Each connection makes a new map overlay (DMISpriteSystem); the old one's mouse map found nothing after a
         // reconnect, so no click reached the world
         _dreamViewOverlay = null;
@@ -78,6 +165,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     }
 
     public bool HandleViewportEvent(ScalingViewport viewport, GUIBoundKeyEventArgs args, ControlDescriptor descriptor) {
+        FlushMoves();
         if (args.State == BoundKeyState.Down)
             return OnPress(viewport, args, descriptor);
         else
@@ -89,23 +177,25 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         bool ctrl = _inputManager.IsKeyDown(Keyboard.Key.Control);
         bool alt = _inputManager.IsKeyDown(Keyboard.Key.Alt);
 
-        RaiseNetworkEvent(new StatClickedEvent(atomRef, button, shift, ctrl, alt));
+        Send(new StatClickedEvent(atomRef, button, shift, ctrl, alt));
     }
 
     public void HandleAtomMouseEntered(ScalingViewport viewport, Vector2 relativePos, ClientObjectReference atomRef, Vector2i iconPos, Vector2i? vis = null) {
+        FlushMoves(); // the moves over the atom before go first, also when it sends no MouseEntered
         UpdateMouseCursor(viewport, atomRef);
         if (!HasMouseEventEnabled(atomRef, AtomMouseEvents.Enter))
             return;
 
-        RaiseNetworkEvent(new MouseEnteredEvent(atomRef, CreateClickParams(viewport, relativePos, iconPos, vis)));
+        Send(new MouseEnteredEvent(atomRef, CreateClickParams(viewport, relativePos, iconPos, vis)));
     }
 
     public void HandleAtomMouseExited(ScalingViewport viewport, ClientObjectReference atomRef) {
+        FlushMoves();
         UpdateMouseCursor(viewport, null);
         if (!HasMouseEventEnabled(atomRef, AtomMouseEvents.Exit))
             return;
 
-        RaiseNetworkEvent(new MouseExitedEvent(atomRef, CreateClickParams(viewport, Vector2.Zero, Vector2i.Zero)));
+        Send(new MouseExitedEvent(atomRef, CreateClickParams(viewport, Vector2.Zero, Vector2i.Zero)));
     }
 
     public void HandleAtomMouseMove(ScalingViewport viewport, Vector2 relativePos, ClientObjectReference atomRef, Vector2i iconPos, Vector2i? vis = null) {
@@ -113,7 +203,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         if (_selectedEntity != null || !HasMouseEventEnabled(atomRef, AtomMouseEvents.Move))
             return;
 
-        RaiseNetworkEvent(new MouseMoveEvent(atomRef, CreateClickParams(viewport, relativePos, iconPos, vis)));
+        SendMove(new MouseMoveEvent(atomRef, CreateClickParams(viewport, relativePos, iconPos, vis)));
     }
 
     /// <summary>The wheel turned over the viewport. Delta is Robust's (1 a notch, + up). Null keys: as held now.</summary>
@@ -128,7 +218,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         p = new(p.ScreenLoc, p.Button, shift ?? _inputManager.IsKeyDown(Keyboard.Key.Shift),
             ctrl ?? _inputManager.IsKeyDown(Keyboard.Key.Control), alt ?? _inputManager.IsKeyDown(Keyboard.Key.Alt),
             p.IconX, p.IconY, p.Control, p.VisX, p.VisY);
-        RaiseNetworkEvent(new MouseWheelEvent(under.Atom, (int)MathF.Round(delta.X * 120), (int)MathF.Round(delta.Y * 120), p));
+        Send(new MouseWheelEvent(under.Atom, (int)MathF.Round(delta.X * 120), (int)MathF.Round(delta.Y * 120), p));
     }
 
     /// <summary>The atom under a point, with BYOND's icon-x/icon-y (1-based, through the transform) and vis-x/vis-y
@@ -286,7 +376,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
 
         _selectedEntity = new(atom, args.PointerLocation, clickParams) { PressRelative = args.RelativePixelPosition };
         if (HasMouseEventEnabled(atom, AtomMouseEvents.Down))
-            RaiseNetworkEvent(new MouseDownEvent(atom, clickParams));
+            Send(new MouseDownEvent(atom, clickParams));
         return true;
     }
 
@@ -318,7 +408,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         selected.LastDragLoc = loc;
         var dragParams = new ClickParams(now.ScreenLoc, held.Button, held.Shift, held.Ctrl, held.Alt, now.IconX,
             now.IconY, now.Control, now.VisX, now.VisY);
-        RaiseNetworkEvent(new MouseDragEvent(selected.Atom, over, held.Control, dragParams));
+        SendDrag(new MouseDragEvent(selected.Atom, over, held.Control, dragParams));
     }
 
     private bool OnRelease(ScalingViewport viewport, GUIBoundKeyEventArgs args) {
@@ -337,9 +427,9 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
             : null;
 
         if (!_selectedEntity.IsDrag) {
-            RaiseNetworkEvent(new AtomClickedEvent(_selectedEntity.Atom, _selectedEntity.ClickParams) { Up = up });
+            Send(new AtomClickedEvent(_selectedEntity.Atom, _selectedEntity.ClickParams) { Up = up });
         } else {
-            RaiseNetworkEvent(new AtomDraggedEvent(_selectedEntity.Atom, overAtom?.Atom, _selectedEntity.ClickParams) { Up = up });
+            Send(new AtomDraggedEvent(_selectedEntity.Atom, overAtom?.Atom, _selectedEntity.ClickParams) { Up = up });
         }
 
         _selectedEntity = null;

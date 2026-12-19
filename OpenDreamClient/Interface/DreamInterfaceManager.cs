@@ -625,6 +625,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 Value = popupType ?? element?.TypeName ?? (pendingBrowseWindow ? "MAIN" : string.Empty)
             };
 
+            OpenDreamClient.Input.MouseInputSystem.FlushPendingInput();
             _netManager.ClientSendMessage(response);
         });
     }
@@ -654,6 +655,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 Value = value
             };
 
+            OpenDreamClient.Input.MouseInputSystem.FlushPendingInput();
             _netManager.ClientSendMessage(response);
         }));
     }
@@ -676,6 +678,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             }
 
             _mapTextRenderer.MeasureWhenReady(text, width, size => {
+                OpenDreamClient.Input.MouseInputSystem.FlushPendingInput();
                 _netManager.ClientSendMessage(new MsgPromptResponse {
                     PromptId = promptId,
                     Type = DreamValueType.Text,
@@ -2290,6 +2293,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             Value = response
         };
 
+        OpenDreamClient.Input.MouseInputSystem.FlushPendingInput();
         _netManager.ClientSendMessage(msg);
     }
 }

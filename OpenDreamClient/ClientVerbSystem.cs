@@ -51,6 +51,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
         if (arguments == null)
             return; // Cancelled
 
+        OpenDreamClient.Input.MouseInputSystem.FlushPendingInput();
         RaiseNetworkEvent(new ExecuteVerbEvent(src, verbId, arguments));
     }
 
@@ -62,14 +63,17 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     /// <param name="arguments">Arguments to the verb</param>
     /// <remarks>The server will not execute the verb if the arguments are invalid</remarks> // TODO: I think the server actually just errors, fix that
     public void ExecuteVerb(ClientObjectReference src, int verbId, object?[] arguments) {
+        OpenDreamClient.Input.MouseInputSystem.FlushPendingInput();
         RaiseNetworkEvent(new ExecuteVerbEvent(src, verbId, arguments));
     }
 
     public void StartRepeatingVerb(ClientObjectReference src, int verbId) {
+        OpenDreamClient.Input.MouseInputSystem.FlushPendingInput();
         RaiseNetworkEvent(new RegisterRepeatVerbEvent(src, verbId));
     }
 
     public void StopRepeatingVerb(ClientObjectReference src, int verbId) {
+        OpenDreamClient.Input.MouseInputSystem.FlushPendingInput();
         RaiseNetworkEvent(new UnregisterRepeatVerbEvent(src, verbId));
     }
 

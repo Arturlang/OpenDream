@@ -483,6 +483,13 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.test_probe_dir", string.Empty, CVar.CLIENTONLY);
 
     /// <summary>
+    /// MouseMove and MouseDrag at most once a server tick, newest wins; a held one goes before any other input.
+    /// False: one per mouse move, as before (PERF-50).
+    /// </summary>
+    public static readonly CVarDef<bool> MouseMoveMerge =
+        CVarDef.Create("opendream.mouse_move_merge", true, CVar.CLIENTONLY);
+
+    /// <summary>
     /// Bug report (.bugreport, Ctrl+Shift+F12, the OpenDream menu): the GitHub repository "owner/name" whose new-issue
     /// page opens with the report filled in. Empty: no browser, the files only.
     /// </summary>

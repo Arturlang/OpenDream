@@ -1312,6 +1312,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
 
                 var queryStart = url.IndexOf('?');
                 var msg = new MsgTopic { Query = queryStart >= 0 ? url[queryStart..] : newUri.Query };
+                OpenDreamClient.Input.MouseInputSystem.FlushPendingInput();
                 _netManager.ClientSendMessage(msg);
                 return;
             }
@@ -1367,7 +1368,10 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                     }
                     case "odtopic": {
                         var query = newUri.Query;
-                        _taskManager.RunOnMainThread(() => _netManager.ClientSendMessage(new MsgTopic { Query = query }));
+                        _taskManager.RunOnMainThread(() => {
+                            OpenDreamClient.Input.MouseInputSystem.FlushPendingInput();
+                            _netManager.ClientSendMessage(new MsgTopic { Query = query });
+                        });
                         context.DoCancel();
                         return;
                     }

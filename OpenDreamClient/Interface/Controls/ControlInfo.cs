@@ -382,6 +382,7 @@ public sealed partial class ControlInfo : InterfaceControl {
                 StatPanel = _tabControl.GetActualTabTitle(0)
             };
 
+            OpenDreamClient.Input.MouseInputSystem.FlushPendingInput();
             _netManager.ClientSendMessage(msg);
             _defaultPanelSent = true;
         }
@@ -442,6 +443,7 @@ public sealed partial class ControlInfo : InterfaceControl {
             StatPanel = panel.PanelName
         };
 
+        OpenDreamClient.Input.MouseInputSystem.FlushPendingInput();
         _netManager.ClientSendMessage(msg);
     }
 
