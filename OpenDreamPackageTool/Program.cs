@@ -7,6 +7,11 @@ public static class Program {
         public string OutputDir = "release/";
         public bool SkipBuild;
         public string BuildConfiguration = "Release";
+        /// <summary>
+        /// The client content is the launcher build (official engine, tools/stockengine), for the stock SS14
+        /// launcher. The server keeps our engine fork.
+        /// </summary>
+        public bool StockEngine;
     }
 
     public class ServerOptions : Options {
@@ -126,6 +131,9 @@ public static class Program {
                     case "--hybrid-acz":
                         serverOptions.HybridAcz = true;
                         break;
+                    case "--stock-engine":
+                        serverOptions.StockEngine = true;
+                        break;
                     default:
                         Console.Error.WriteLine($"Invalid argument '{arg}'");
                         return false;
@@ -162,6 +170,9 @@ public static class Program {
                             return false;
                         }
 
+                        break;
+                    case "--stock-engine":
+                        clientOptions.StockEngine = true;
                         break;
                     default:
                         Console.Error.WriteLine($"Invalid argument '{arg}'");

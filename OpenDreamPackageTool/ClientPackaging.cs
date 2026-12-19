@@ -40,7 +40,7 @@ public static class ClientPackaging {
         Console.WriteLine("Building project...");
 
         if (!options.SkipBuild) {
-            ProcessHelpers.RunCheck(new ProcessStartInfo {
+            var build = new ProcessStartInfo {
                 FileName = "dotnet",
                 ArgumentList = {
                     "build",
@@ -52,15 +52,23 @@ public static class ClientPackaging {
                     "/p:FullRelease=True",
                     "/m"
                 }
-            }).Wait();
+            };
+
+            // The official engine in RobustToolbox.Stock (tools/stockengine/stock.py fetch), or env OdRobustDir
+            if (options.StockEngine)
+                build.ArgumentList.Add("/p:OdStockEngine=true");
+
+            ProcessHelpers.RunCheck(build).Wait();
         }
 
         DirectoryInfo releaseDir = new DirectoryInfo(Path.Combine(options.OutputDir, "OpenDreamClient"));
 
-        Console.WriteLine("Packaging client...");
+        Console.WriteLine(options.StockEngine ? "Packaging client (launcher build)..." : "Packaging client...");
         releaseDir.Create();
         CopyResources(releaseDir.FullName);
-        CopyContentAssemblies(Path.Combine(releaseDir.FullName, "Assemblies"));
+        LauncherBuild.ApplyResourceVariants(releaseDir.FullName, options.StockEngine);
+        CopyContentAssemblies(Path.Combine(releaseDir.FullName, "Assemblies"),
+            options.StockEngine ? "Content.Client.Stock" : "Content.Client");
     }
 
     private static void CopyResources(string dest) {
@@ -69,9 +77,9 @@ public static class ClientPackaging {
         Program.CopyDirectory("Resources", dest, ignoreSet);
     }
 
-    private static void CopyContentAssemblies(string dest) {
+    private static void CopyContentAssemblies(string dest, string binDir) {
         List<string> files = new();
-        string sourceDir = Path.Combine("bin", "Content.Client");
+        string sourceDir = Path.Combine("bin", binDir);
         string[] baseAssemblies = ClientContentAssemblies;
 
         // Include content assemblies.

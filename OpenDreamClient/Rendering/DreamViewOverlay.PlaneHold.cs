@@ -1,5 +1,6 @@
 using OpenDreamShared.Dream;
 using Robust.Client.Graphics;
+using Robust.Client.Utility;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 
@@ -336,8 +337,8 @@ internal sealed partial class DreamViewOverlay {
                     return;
                 }
 
-                var a = Robust.Shared.Utility.ImageOps.GetPixelSpan(withHold);
-                var b = Robust.Shared.Utility.ImageOps.GetPixelSpan(image);
+                var a = withHold.GetPixelSpan();
+                var b = image.GetPixelSpan();
                 long differ = 0;
                 var first = -1;
                 for (var i = 0; i < a.Length; i++) {

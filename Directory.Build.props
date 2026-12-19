@@ -1,0 +1,18 @@
+<Project>
+  <!-- Launcher build: -p:OdStockEngine=true builds OpenDreamClient (and OpenDreamShared) against the official engine
+       release OdStockEngineVersion in RobustToolbox.Stock (tools/stockengine/stock.py fetches it), so the stock SS14
+       launcher can load it. It leaves out what needs our engine fork. See tools/stockengine/README.md. -->
+  <PropertyGroup>
+    <OdStockEngineVersion>299.1.1</OdStockEngineVersion>
+    <!-- Never pick up the files of the other build -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;obj.stock/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(OdStockEngine)' == 'true'">
+    <OdRobustDir Condition="'$(OdRobustDir)' == ''">$(MSBuildThisFileDirectory)RobustToolbox.Stock\</OdRobustDir>
+    <BaseIntermediateOutputPath>obj.stock\</BaseIntermediateOutputPath>
+    <DefineConstants>$(DefineConstants);OD_STOCK_ENGINE</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup>
+    <OdRobustDir Condition="'$(OdRobustDir)' == ''">$(MSBuildThisFileDirectory)RobustToolbox\</OdRobustDir>
+  </PropertyGroup>
+</Project>

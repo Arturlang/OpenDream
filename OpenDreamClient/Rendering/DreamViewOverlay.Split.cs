@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using LoopStats = Robust.Shared.Timing.LoopStats;
 
 namespace OpenDreamClient.Rendering;
 

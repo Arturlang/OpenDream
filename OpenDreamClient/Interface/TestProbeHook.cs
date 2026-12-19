@@ -13,6 +13,7 @@ using Robust.Shared.ContentPack;
 using Robust.Shared.Map;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
+using Robust.Client.Utility;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 
@@ -2257,7 +2258,7 @@ internal static partial class TestProbeHook {
                 _dumpGot++;
                 var last = _dumpKept.Count > 0 ? _dumpKept[^1].Image : null;
                 if (last != null && last.Width == image.Width && last.Height == image.Height &&
-                    ImageOps.GetPixelSpan(last).SequenceEqual(ImageOps.GetPixelSpan(image))) {
+                    last.GetPixelSpan().SequenceEqual(image.GetPixelSpan())) {
                     _dumpIndex.Add($"{frame} {ms:F1} same");
                     image.Dispose();
                 } else if (_dumpKept.Count >= _dumpMaxKept) {

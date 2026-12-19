@@ -122,7 +122,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
             return;
 
         var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-        Robust.Shared.Timing.LoopStats.DipAdd("box_animating", _boxAnimating.Count);
+        LoopStats.DipAdd("box_animating", _boxAnimating.Count);
         foreach (var uid in _boxAnimating) {
             if (!_spriteQuery.TryGetComponent(uid, out var sprite)) {
                 _boxAnimationDone.Add(uid);
@@ -139,7 +139,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
                 if ((far || ended) && !(had && box.Equals(inTree)) && TryComp<TransformComponent>(uid, out var xform)) {
                     _lookupSystem.FindAndAddToEntityTree(uid, recursive: false, xform: xform);
                     _boxInTree[uid] = box;
-                    Robust.Shared.Timing.LoopStats.DipAdd("box_tree_moves", 1);
+                    LoopStats.DipAdd("box_tree_moves", 1);
                 }
             }
 
@@ -153,7 +153,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         }
 
         _boxAnimationDone.Clear();
-        Robust.Shared.Timing.LoopStats.DipAdd("box_animating_us",
+        LoopStats.DipAdd("box_animating_us",
             (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1_000_000 / System.Diagnostics.Stopwatch.Frequency);
     }
 
@@ -210,7 +210,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
                        wasId == state.AppearanceId;
         sameLook |= SameLookBreak;
         if (sameLook)
-            Robust.Shared.Timing.LoopStats.DipAdd("sprite_state_same_look", 1);
+            LoopStats.DipAdd("sprite_state_same_look", 1);
         if (DreamViewOverlay.TileStateDirtyOn && !sameLook)
             _mapOverlay.DirtyTileVisibility(); // Our icon's opacity may have changed
         component.ScreenLocation = state.ScreenLocation;
@@ -223,12 +223,12 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         var wasBlocking = NoLookOld ? wasOpaque is not false : wasOpaque is true;
         if (!sameLook && (wasBlocking || component.Icon.Appearance?.Opacity is not false)) {
             DirtyOpacityAt(uid, 0);
-            if (Robust.Shared.Timing.LoopStats.DipOn) {
-                Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_state", 1);
+            if (LoopStats.DipOn) {
+                LoopStats.DipAdd("light_dirty_state", 1);
                 if (wasLook == null)
-                    Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_state_no_look", 1);
+                    LoopStats.DipAdd("light_dirty_state_no_look", 1);
                 else if (wasId != null && state.AppearanceId == wasId)
-                    Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_state_same_look", 1);
+                    LoopStats.DipAdd("light_dirty_state_same_look", 1);
             }
         }
         _appearanceSystem.SpriteArrived(uid); // animations that came before the atom
@@ -245,11 +245,11 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
             // another grid's marks all
             MarkPlace(args.OldPosition);
             MarkPlace(args.NewPosition);
-            Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_move", 1);
-            if (Robust.Shared.Timing.LoopStats.DipOn) {
+            LoopStats.DipAdd("light_dirty_move", 1);
+            if (LoopStats.DipOn) {
                 var look = sprite.Icon.Appearance;
                 var what = args.ParentChanged ? "parent" : args.OldPosition.Position == args.NewPosition.Position ? "same" : "moved";
-                Robust.Shared.Timing.LoopStats.DipAdd($"light_dirty_move_by {look?.Name} {look?.IconState} {what}", 1);
+                LoopStats.DipAdd($"light_dirty_move_by {look?.Name} {look?.IconState} {what}", 1);
             }
         }
     }
@@ -303,7 +303,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     }
 
     private void HandleTileChanged(ref TileChangedEvent ev) {
-        Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_tile", 1);
+        LoopStats.DipAdd("light_dirty_tile", 1);
         // A level's tiles go to the marks by place, as opaque movables' moves: the server's PVS sends far chunks of
         // tiles again while the player walks (thousands a step at a multi-z hole)
         if (!OpacityMarks.AreaOff && !OpacityMarks.TilesOff && IsLevelGrid(ev.Entity)) {
@@ -324,7 +324,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         SpritesRemoved++;
         if (component.Icon.Appearance?.Opacity is true) {
             DirtyOpacityAt(uid, 3);
-            Robust.Shared.Timing.LoopStats.DipAdd("light_dirty_remove", 1);
+            LoopStats.DipAdd("light_dirty_remove", 1);
         }
         if (!_screenOverlaySystem.KeepRemoved(uid, component) && !_mapOverlay.KeepRemovedEye(uid, component))
             component.Icon.Dispose();

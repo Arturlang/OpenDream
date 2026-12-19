@@ -1,5 +1,3 @@
-using LoopStats = Robust.Shared.Timing.LoopStats;
-
 namespace OpenDreamClient.Rendering;
 
 // Dip recorder (test probe "dips"): each drawn map frame adds what happened in it to the engine's pass counters: the
