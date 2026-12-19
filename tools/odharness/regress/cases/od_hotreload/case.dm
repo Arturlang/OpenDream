@@ -14,6 +14,11 @@
 	icon = 'hr.dmi'
 	icon_state = "a"
 
+// Small (sent as data, not by hash); the driver copies another file over it, which keeps that file's old time
+/obj/hr_small
+	icon = 'hr_small.dmi'
+	icon_state = "a"
+
 /mob/Login()
 	..()
 	loc = locate(5, 5, 1)
@@ -41,6 +46,7 @@
 
 /proc/regress_run()
 	new /obj/hr_icon(locate(5, 5, 1))
+	new /obj/hr_small(locate(4, 5, 1))
 	while(TRUE)
 		if(fexists("cmd.txt"))
 			var/c = trimtext(file2text("cmd.txt"))
