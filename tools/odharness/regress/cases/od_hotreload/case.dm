@@ -4,6 +4,7 @@
 // As /tg/ after init: with no player the game pauses, and a paused game must still serve the debugger
 /world
 	sleep_offline = 1
+	fps = 10 // MARK:fps
 
 /datum/hr_thing
 	var/level = 1 // MARK:level

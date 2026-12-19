@@ -5,9 +5,11 @@ value	new!
 sleeper	old	then calls	new!
 breakpoint verified	True	on its line	True
 stopped at the new line	True	in	hr_value
-held	applied	False	needs	reboot	counts zero	True
+default	applied	True	defaults	1
+level	3
+held	applied	False	needs	reboot	counts zero	True	at the fps line	True
 value	new!
 rebooting event	reason	0
 ready	boot	1	json is scene.json	True
-after reboot	level	2	value	held
+after reboot	level	3	value	held
 server exits on disconnect	True

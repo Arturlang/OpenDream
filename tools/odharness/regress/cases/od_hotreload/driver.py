@@ -73,8 +73,8 @@ class Run:
 
     def reload(self):
         t0 = time.perf_counter()
-        p = subprocess.run([str(odh.OD / "bin/DMCompiler/DMCompiler.exe"), "--suppress-unimplemented", "--output",
-                            str(self.d / "hot.json"), "scene.dme"], cwd=self.d, capture_output=True, text=True,
+        p = subprocess.run([str(odh.OD / "bin/DMCompiler/DMCompiler.exe"), "--suppress-unimplemented", "--var-locations",
+                            "--output", str(self.d / "hot.json"), "scene.dme"], cwd=self.d, capture_output=True, text=True,
                            encoding="utf-8", errors="replace")
         compile_ms = (time.perf_counter() - t0) * 1000
         if p.returncode != 0:
@@ -137,13 +137,21 @@ class Run:
         dap.request("continue", {"threadId": stop["threadId"]})
         self.wait_log("cmd done\tvalue", count=3)
 
-        # A var default: held, nothing applied, it comes in with the reboot
-        self.edit("level", "\tvar/level = 2 // MARK:level")
+        # A var default: new objects get it
+        self.edit("level", "\tvar/level = 3 // MARK:level")
+        body = self.reload()
+        self.say("default", "applied", body.get("applied"), "defaults", body.get("counts", {}).get("defaults"))
+        self.cmd("level", 1)
+        self.say("level", self.last("level"))
+
+        # A world setting: held, nothing applied, it comes in with the reboot
+        self.edit("fps", "\tfps = 20 // MARK:fps")
         self.edit("value", '\treturn "held" // MARK:value')
         body = self.reload()
         problems = body.get("problems", [])
         self.say("held", "applied", body.get("applied"), "needs", ",".join(sorted({p["needs"] for p in problems})),
-                 "counts zero", all(v == 0 for v in body.get("counts", {}).values()))
+                 "counts zero", all(v == 0 for v in body.get("counts", {}).values()),
+                 "at the fps line", any(Path(p["file"]).name == "case.dm" and p["line"] == self.line_of("fps") for p in problems))
         self.cmd("value", 4)
         self.say("value", self.last("value", count=4))
 
@@ -155,9 +163,9 @@ class Run:
         dap.reconnect(120)
         self.setup(False)
         self.note(f"reboot to ready: {(time.perf_counter() - t0) * 1000:.0f} ms")
-        self.cmd("level", 1)
+        self.cmd("level", 2)
         self.cmd("value", 5)
-        self.say("after reboot", "level", self.last("level"), "value", self.last("value", count=5))
+        self.say("after reboot", "level", self.last("level", count=2), "value", self.last("value", count=5))
 
         dap.request("disconnect", {"terminateDebuggee": True})
         t0 = time.time()
