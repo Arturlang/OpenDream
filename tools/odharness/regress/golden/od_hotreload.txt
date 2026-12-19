@@ -1,0 +1,13 @@
+ready	boot	0	json is scene.json	True
+value	old
+reload	applied	True	procs	2	added	1	problems	0	nextBoot is scene.json	True
+value	new!
+sleeper	old	then calls	new!
+breakpoint verified	True	on its line	True
+stopped at the new line	True	in	hr_value
+held	applied	False	needs	reboot	counts zero	True
+value	new!
+rebooting event	reason	0
+ready	boot	1	json is scene.json	True
+after reboot	level	2	value	held
+server exits on disconnect	True
