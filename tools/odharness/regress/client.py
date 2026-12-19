@@ -615,21 +615,30 @@ def run_mousedown(case, golden):
     return fails
 
 
-def run_lossorder(case, golden):
-    """PERF-50: mouse event order on a lossy link (client 10 % loss, 50 ms lag). Each round: mouse moves over the
-    floor every frame (MouseMove, MouseEntered/Exited), then a press and release on an obj in the next frame. No
-    MouseMove() may run after the MouseDown() of a later press, and MouseEntered/MouseExited must pair up in order.
-    The engine's redundant predictive events (unreliable, repeated) broke both: moves ran up to seconds after the
-    click. Scene: scenes/unrel (shared with the PERF-50 tools)."""
-    p = Probe("odprobe")
-    events = SCENES / "unrel" / "events_od.txt"
-    odh("scene", "unrel", 600, 600, "--od-only", "--wait", 1, "--cvar", p.cvar)
-    fails = []
+class UnrelScene:
+    """scenes/unrel through the probe: floor turfs with MouseMove, /atom MouseEntered/Exited, client mouse procs, one
+    log line per call. a, b: row 8 ends (b = view pixel 272,48); box: the obj at 5,3; tile(x, y): a tile's centre."""
 
-    def text():
-        return events.read_text("utf-8", "replace") if events.exists() else ""
+    def __init__(self, p):
+        self.p = p
+        self.events = SCENES / "unrel" / "events_od.txt"
 
-    def wait_for(pred, timeout):
+    def start(self):
+        odh("scene", "unrel", 600, 600, "--od-only", "--wait", 1, "--cvar", self.p.cvar)
+        s = self.p.wait_ready()
+        self.w, self.h = s["width"], s["height"]
+        self.t = self.w / 9
+        self.a, self.b = (self.t * 0.5, self.t * 1.5), (self.w - self.t * 0.5, self.t * 1.5)
+        self.box = (self.t * 4.5, self.h - self.t * 2.5)
+        return self.wait_for(lambda: "ready" in self.text(), 10)
+
+    def tile(self, x, y):
+        return (self.t * (x - 0.5), self.h - self.t * (y - 0.5))
+
+    def text(self):
+        return self.events.read_text("utf-8", "replace") if self.events.exists() else ""
+
+    def wait_for(self, pred, timeout):
         deadline = time.time() + timeout
         while time.time() < deadline:
             if pred():
@@ -637,33 +646,116 @@ def run_lossorder(case, golden):
             time.sleep(0.02)
         return False
 
+
+def run_dragmove(case, golden):
+    """PERF-50: no MouseMove() while a mouse button is held. DM reference, MouseMove: "called when the mouse moves
+    over the object with no buttons pressed". OD sent MouseMove beside MouseDrag all through a drag (~84/s)."""
+    p = Probe("odprobe")
+    u = UnrelScene(p)
     try:
-        s = p.wait_ready()
-        if not wait_for(lambda: "ready" in text(), 10):
+        if not u.start():
             return [f"{case}: scene not ready"]
-        w, h = s["width"], s["height"]
-        tile = w / 9
-        a, b = (tile * 0.5, tile * 1.5), (w - tile * 0.5, tile * 1.5)
-        box = (tile * 4.5, h - tile * 2.5)
+        start = len(u.text())
+        p.press(*u.tile(1, 8))
+        p.send("wiggle", *u.a, *u.b, 31)
+        time.sleep(0.5)
+        p.release(*u.b)
+        if not u.wait_for(lambda: "MouseDrop" in u.text()[start:], 5):
+            return [f"{case}: no MouseDrop() in 5 s"]
+        lines = u.text()[start:].splitlines()
+        fails = []
+        if not any(ln.startswith("MouseDrag") for ln in lines):
+            fails.append(f"{case}: no MouseDrag() in the drag: {lines[:5]}")
+        moves = [ln for ln in lines if ln.startswith("MouseMove")]
+        if moves:
+            fails.append(f"{case}: {len(moves)} MouseMove() with the button held, first {moves[0]}")
+        return fails
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+
+
+def run_moverate(case, golden):
+    """PERF-50: MouseMove() and MouseDrag() at most once a server tick while the mouse moves every frame inside one
+    atom (the client merges moves, newest wins), still at least every other tick, at world.fps 20 and 40. OD sent
+    one per client frame (~86/s at 120 fps) on the one reliable channel, and a press after them waited behind lost
+    ones. No BYOND reference: DreamSeeker ignores posted mouse moves for hover (tgmouse/README.md)."""
+    p = Probe("odprobe")
+    u = UnrelScene(p)
+    fails = []
+
+    def rate(kind, run, secs=1.5):
+        start = len(u.text())
+        t0 = time.time()
+        run()
+        time.sleep(secs)
+        p.send("wiggle", 0, 0, 0, 0, 0)
+        took = time.time() - t0
+        time.sleep(0.3)
+        return sum(1 for ln in u.text()[start:].splitlines() if ln.startswith(kind)) / took
+
+    try:
+        if not u.start():
+            return [f"{case}: scene not ready"]
+        x, y = u.tile(3, 8)
+        inside = ((x - 12, y - 4), (x + 12, y + 4))  # inside turf 3,8: no enter or exit
+        for fps in (20, 40):
+            if fps != 20:
+                p.command(f"setfps {fps}")
+                if not u.wait_for(lambda: f"fps {fps}" in u.text(), 5):
+                    fails.append(f"{case}: setfps {fps} did not run")
+                    break
+                time.sleep(0.3)
+            move = rate("MouseMove", lambda: p.send("wiggle", *inside[0], *inside[1], 100000))
+            p.press(*u.tile(1, 8))
+            drag = rate("MouseDrag", lambda: p.send("wiggle", *inside[0], *inside[1], 100000))
+            p.release(x, y)
+            for kind, got in (("MouseMove", move), ("MouseDrag", drag)):
+                print(f"  {case}: world.fps {fps}: {kind} {got:.1f}/s")
+                if got > fps * 1.15 + 1.5 or got < fps * 0.5:
+                    fails.append(f"{case}: world.fps {fps}: {kind} {got:.1f}/s, want {fps * 0.5:.0f} to {fps} a second")
+        p.command("setfps 20")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def run_lossorder(case, golden):
+    """PERF-50: mouse event order on a lossy link (client 10 % loss, 50 ms lag). Each round: mouse moves over the
+    floor every frame (MouseMove, MouseEntered/Exited), then a press and release on an obj in the next frame. No
+    MouseMove() may run after the MouseDown() of a later press, and MouseEntered/MouseExited must pair up in order.
+    The engine's redundant predictive events (unreliable, repeated) broke both: moves ran up to seconds after the
+    click. Also the last move before each press must be the last place the mouse was (moves merged on the client
+    must be sent before the press). Scene: scenes/unrel (shared with the PERF-50 tools)."""
+    p = Probe("odprobe")
+    u = UnrelScene(p)
+    fails = []
+    try:
+        if not u.start():
+            return [f"{case}: scene not ready"]
+        a, b, box = u.a, u.b, u.box
         p.set_cvar("net.fakelagmin", 0.05)
         p.set_cvar("net.fakeloss", 0.1)
         for r in range(8):
-            start = len(text())
-            p.send("wiggle", *a, *b, 24, *box)
+            start = len(u.text())
+            # 31 frames: the last move is at b, view pixel 272,48 = screen-loc 9:17,8:17
+            p.send("wiggle", *a, *b, 31, *box)
             p.release(*box)
-            if not wait_for(lambda: "Click 5,3" in text()[start:], 5):
+            if not u.wait_for(lambda: "Click 5,3" in u.text()[start:], 5):
                 fails.append(f"{case}: round {r}: no Click() in 5 s")
                 break
             time.sleep(0.6)  # more than a resend at 50 ms lag: a late move shows up here
-            lines = text()[start:].splitlines()
+            lines = u.text()[start:].splitlines()
             down = lines.index("MouseDown 5,3") if "MouseDown 5,3" in lines else len(lines)
             late = [ln for ln in lines[down:] if ln.startswith(("MouseMove", "MouseEntered", "MouseExited"))]
             if late:
                 fails.append(f"{case}: round {r}: {len(late)} mouse events ran after the MouseDown() sent after them: {late[:3]}")
+            moves = [ln for ln in lines[:down] if ln.startswith("MouseMove")]
+            if not moves or not moves[-1].endswith(" 9:17,8:17"):
+                fails.append(f"{case}: round {r}: last move before the press {moves[-1:]}, want one at 9:17,8:17")
         p.set_cvar("net.fakeloss", 0)
         p.set_cvar("net.fakelagmin", 0)
         inside = None
-        for ln in text().splitlines():
+        for ln in u.text().splitlines():
             kind, _, rest = ln.partition(" ")
             if kind == "MouseEntered":
                 if inside is not None:
@@ -9796,7 +9888,7 @@ CASES = {"ghostedge": run_ghostedge, "tgwalk": run_tgwalk, "fpscap": run_fpscap,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "bigjoin": run_bigjoin, "dblclick": run_dblclick,
          "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "visfar": run_visfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload, "tguiwhite": run_tguiwhite, "slowtick": run_slowtick, "stallfile": run_stallfile, "gclog": run_gclog, "stategap": run_stategap, "healthlog": run_healthlog,
-         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "tabchat": run_tabchat,"loginmob": run_loginmob, "verbusage": run_verbusage, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "lossorder": run_lossorder, "mouseflags": run_mouseflags,"visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "stasispatient": run_stasispatient, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
+         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "tabchat": run_tabchat,"loginmob": run_loginmob, "verbusage": run_verbusage, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "lossorder": run_lossorder, "dragmove": run_dragmove, "moverate": run_moverate, "mouseflags": run_mouseflags,"visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "stasispatient": run_stasispatient, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "spancrowd": run_spancrowd, "zholes": run_zholes, "zcover": run_zcover, "planehold": run_planehold, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,

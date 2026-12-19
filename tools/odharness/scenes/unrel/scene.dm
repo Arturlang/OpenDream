@@ -78,3 +78,12 @@
 	set instant = TRUE
 	set hidden = TRUE
 	note("keyUp [_key]")
+
+/client/verb/setfps(n as num)
+	set hidden = TRUE
+	world.fps = n
+	note("fps [world.fps]")
+
+// For a hand-made BYOND reference: mark before and after moving the mouse; the lines between give the rate
+/client/verb/mark()
+	note("mark [world.time] [world.timeofday]")
