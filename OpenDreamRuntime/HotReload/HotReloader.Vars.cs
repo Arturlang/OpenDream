@@ -29,7 +29,8 @@ public sealed partial class HotReloader {
             var cOwner = new int[cCount];
             Array.Fill(cOwner, -1);
             for (int cid = 0; cid < Procs.Length; cid++) {
-                if (cExcluded.Contains(cid) || Procs[cid].Bytecode is not { } code)
+                // Only procs with a place own statics, as on the running side
+                if (cExcluded.Contains(cid) || _procKey[cid] == null || Procs[cid].Bytecode is not { } code)
                     continue;
                 int owner = cid;
                 BytecodeWalker.Walk(code, (kind, id) => {
@@ -40,6 +41,7 @@ public sealed partial class HotReloader {
             }
 
             ProcStaticKeys(cKeys, cOwner, cNames, owner => _procKey[owner]);
+            NumberKeyless(cKeys, cNames);
             _cGlobalKeys = cKeys;
 
             _liveGlobalKeys = LiveGlobalKeys();
@@ -50,7 +52,7 @@ public sealed partial class HotReloader {
             _globalMap = new int[cCount];
             int next = _dm.Globals.Length;
             for (int g = 0; g < cCount; g++) {
-                var key = cKeys[g] ?? $"G:{cNames[g]}";
+                var key = cKeys[g]!;
                 if (liveByKey.Remove(key, out var live)) {
                     _globalMap[g] = live;
                     _globalMapped.Add(live);
@@ -58,6 +60,18 @@ public sealed partial class HotReloader {
                     _globalMap[g] = next++;
                     _newGlobals.Add(g);
                 }
+            }
+        }
+
+        /// <summary>Globals with no type and no proc: by name and their order among those of that name</summary>
+        private static void NumberKeyless(string?[] keys, IReadOnlyList<string> names) {
+            var seen = new Dictionary<string, int>();
+            for (int g = 0; g < keys.Length; g++) {
+                if (keys[g] != null)
+                    continue;
+                seen.TryGetValue(names[g], out var n);
+                seen[names[g]] = n + 1;
+                keys[g] = $"G:{names[g]}#{n}";
             }
         }
 
@@ -102,9 +116,10 @@ public sealed partial class HotReloader {
 
             var byId = procKeys.ToDictionary(p => p.Key.Id, p => p.Value);
             ProcStaticKeys(keys, owners, _dm.GlobalNames, owner => byId.GetValueOrDefault(owner));
+            NumberKeyless(keys, _dm.GlobalNames);
             var result = new Dictionary<int, string>(count);
             for (int g = 0; g < count; g++)
-                result[g] = keys[g] ?? $"G:{_dm.GlobalNames[g]}";
+                result[g] = keys[g]!;
             return result;
         }
 
@@ -112,9 +127,12 @@ public sealed partial class HotReloader {
             var keys = new Dictionary<DMProc, string>();
             foreach (var type in _tree.Types) {
                 foreach (var name in reloader.LiveOwnProcNames(type)) {
-                    var list = reloader.LiveOwnProcs(type, name);
-                    for (int k = 0; k < list.Count; k++)
-                        keys[list[k]] = $"{type.Path}|{name}|{k}";
+                    // Counted with natives, as a native in place of the declaration stands for it
+                    var chain = reloader.LiveOwnChain(type, name);
+                    for (int k = 0; k < chain.Count; k++) {
+                        if (chain[k] is DMProc dm)
+                            keys[dm] = $"{type.Path}|{name}|{k}";
+                    }
                 }
 
                 if (OwnInitProc(type) is { } init)

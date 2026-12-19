@@ -1,3 +1,4 @@
+using System.Linq;
 using DMCompiler.Bytecode;
 using DMCompiler.DM;
 using DMCompiler.Json;
@@ -8,7 +9,10 @@ namespace OpenDreamRuntime.HotReload;
 public sealed partial class HotReloader {
     private sealed partial class Plan {
         /// <summary>The initializer code of one global in the global init proc: [Start, End), ending with its assignment</summary>
-        private sealed record Segment(int Global, int Start, int End, bool Shared);
+        private sealed record Segment(int Global, int Start, int End, List<int> Globals) {
+            public bool Shared => Globals.Count > 1;
+            public string Key => string.Join(",", Globals.Order());
+        }
 
         /// <summary>Procs made here (initializers of new globals), after the new compile's own new procs</summary>
         private readonly List<(int Id, ProcDefinitionJson Json)> _extraProcs = new();
@@ -24,11 +28,14 @@ public sealed partial class HotReloader {
         private void CompareGlobalInit() {
             var live = _tree.GlobalInitProc as DMProc;
             var cInit = json.GlobalInitProc;
-            var liveSegments = new Dictionary<int, byte[]>();
+            var liveSegments = new Dictionary<string, byte[]>();
+            var liveGlobals = new HashSet<int>();
             if (live != null) {
                 var code = reloader.Clean(live);
-                foreach (var segment in Split(code) ?? new List<Segment>())
-                    liveSegments[segment.Global] = Rebase(code, segment);
+                foreach (var segment in Split(code) ?? new List<Segment>()) {
+                    liveSegments[segment.Key] = Rebase(code, segment);
+                    liveGlobals.UnionWith(segment.Globals);
+                }
             }
 
             if (cInit == null)
@@ -54,16 +61,18 @@ public sealed partial class HotReloader {
             foreach (var segment in segments) {
                 var (file, line) = SourceAt(cInit, segment.Start);
                 var name = segment.Global < liveCount ? _dm.GlobalNames[segment.Global] : json.Globals?.Names[newGlobals.GetValueOrDefault(segment.Global)];
+                seen.UnionWith(segment.Globals);
+                var bytes = Rebase(newCode, segment);
+                // Constant initializers of several globals in one instruction: compared as one
                 if (segment.Shared) {
-                    Problem($"The initializers of several globals share code ({name}): they run again after a world reboot",
-                        HotReloadProblem.NeedsReboot, file, line);
+                    if (!liveSegments.TryGetValue(segment.Key, out var sharedBytes) || !sharedBytes.AsSpan().SequenceEqual(bytes))
+                        Problem($"The initializers of {name} and others changed: they run again after a world reboot",
+                            HotReloadProblem.NeedsReboot, file, line);
                     continue;
                 }
 
-                seen.Add(segment.Global);
-                var bytes = Rebase(newCode, segment);
                 if (segment.Global < liveCount) {
-                    if (!liveSegments.TryGetValue(segment.Global, out var liveBytes) || !liveBytes.AsSpan().SequenceEqual(bytes))
+                    if (!liveSegments.TryGetValue(segment.Key, out var liveBytes) || !liveBytes.AsSpan().SequenceEqual(bytes))
                         Problem($"The initializer of global {name} changed: it runs again after a world reboot", HotReloadProblem.NeedsReboot, file, line);
                     continue;
                 }
@@ -100,7 +109,7 @@ public sealed partial class HotReloader {
                 _newGlobalInitProcs[cGlobal] = id;
             }
 
-            foreach (var g in liveSegments.Keys) {
+            foreach (var g in liveGlobals) {
                 if (!seen.Contains(g) && _globalMapped.Contains(g))
                     Problem($"The initializer of global {_dm.GlobalNames[g]} was removed: it takes its new start after a world reboot");
             }
@@ -151,8 +160,7 @@ public sealed partial class HotReloader {
 
                 if (i + 1 < instructions.Count && instructions[i + 1].Opcode == DreamProcOpcode.Pop)
                     end = instructions[++i].End;
-                foreach (var global in globals)
-                    segments.Add(new Segment(global, start, end, globals.Count > 1));
+                segments.Add(new Segment(globals[0], start, end, globals));
                 start = end;
             }
 

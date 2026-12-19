@@ -303,8 +303,10 @@ public sealed partial class HotReloader {
                 names.Add(group.Name);
                 var type = _tree.GetTreeEntry(group.TypePath);
                 var def = type.ObjectDefinition;
-                var natives = reloader.LiveOwnChain(type, group.Name).Where(p => p is not DMProc).ToList();
-                var chain = group.NewIds.Select(cid => _tree.Procs[_procMap[cid]]).Concat(natives).ToList();
+                var old = reloader.LiveOwnChain(type, group.Name);
+                var bottom = group.NativeBottom ? old.Take(1).ToList() : new List<DreamProc>();
+                var natives = old.Skip(bottom.Count).Where(p => p is not DMProc).ToList();
+                var chain = bottom.Concat(group.NewIds.Select(cid => _tree.Procs[_procMap[cid]])).Concat(natives).ToList();
                 if (chain.Count == 0) {
                     def.HotReloadSetOwnProcs(group.Name, null, null);
                     continue;
@@ -314,7 +316,7 @@ public sealed partial class HotReloader {
                     chain[i].SuperProc = chain[i - 1];
 
                 int? declaration = null;
-                if (group.FirstIsDeclaration && group.NewIds.Count > 0) {
+                if (group.FirstIsDeclaration && (group.NewIds.Count > 0 || group.NativeBottom)) {
                     declaration = chain[0].Id;
                     chain[0].SuperProc = null;
                 }

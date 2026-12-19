@@ -286,4 +286,50 @@ public sealed partial class DMTests {
             Directory.SetCurrentDirectory(initialDirectory);
         }
     }
+
+    /// <summary>
+    /// Time of a reload on a big game: OD_HOTRELOAD_GAME is the folder with game.json (the loaded compile) and
+    /// OD_HOTRELOAD_NEXT the jsons to reload one after another (separated by ';'). Only run by hand.
+    /// </summary>
+    [Test, Explicit]
+    public void HotReloadTiming() {
+        var game = Environment.GetEnvironmentVariable("OD_HOTRELOAD_GAME");
+        var next = Environment.GetEnvironmentVariable("OD_HOTRELOAD_NEXT");
+        if (game == null || next == null)
+            Assert.Ignore("OD_HOTRELOAD_GAME and OD_HOTRELOAD_NEXT are not set");
+
+        // The test world cannot read a game's .dmf (no client serialization here): copies without it
+        static string NoInterface(string path) {
+            var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!;
+            node["Interface"] = "";
+            if (node["Resources"] is System.Text.Json.Nodes.JsonArray resources) {
+                var kept = resources.Select(r => r!.GetValue<string>()).Where(r => !r.EndsWith(".dmf")).ToArray();
+                node["Resources"] = new System.Text.Json.Nodes.JsonArray(kept.Select(r => (System.Text.Json.Nodes.JsonNode?)r).ToArray());
+            }
+
+            var copy = Path.Join(Path.GetDirectoryName(path), "notui_" + Path.GetFileName(path));
+            File.WriteAllText(copy, node.ToJsonString());
+            return copy;
+        }
+
+        game = NoInterface(game);
+        next = string.Join(';', next!.Split(';').Select(NoInterface));
+        var initialDirectory = Directory.GetCurrentDirectory();
+        try {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            Assert.That(_dreamMan.LoadJson(game));
+            TestContext.Out.WriteLine($"TIMING load {watch.ElapsedMilliseconds} ms");
+            var reloader = new HotReloader();
+            foreach (var path in next!.Split(';')) {
+                watch.Restart();
+                var r = reloader.Reload(path);
+                TestContext.Out.WriteLine($"TIMING {Path.GetFileName(path)}: total {watch.ElapsedMilliseconds} ms, ms " +
+                                          string.Join(" ", r.Ms.Select(m => $"{m.Key}={m.Value}")) + $", applied {r.Applied}, " +
+                                          string.Join(" ", r.Counts.Where(c => c.Value != 0).Select(c => $"{c.Key}={c.Value}")) +
+                                          $", problems {r.Problems.Count}: " + string.Join(" | ", r.Problems.Take(3)));
+            }
+        } finally {
+            Directory.SetCurrentDirectory(initialDirectory);
+        }
+    }
 }

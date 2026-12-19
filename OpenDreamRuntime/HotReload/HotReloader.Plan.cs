@@ -39,7 +39,7 @@ public sealed partial class HotReloader {
         private readonly HashSet<int> _globalVarInitProcs = new(); // new compile ids
 
         /// <summary>A type's definitions of one proc name whose list changed: added, removed or turned into an override</summary>
-        private sealed record Group(string TypePath, string Name, List<int> NewIds, bool FirstIsDeclaration);
+        private sealed record Group(string TypePath, string Name, List<int> NewIds, bool FirstIsDeclaration, bool NativeBottom = false);
 
         public void Build() {
             MapTypes();
@@ -172,6 +172,17 @@ public sealed partial class HotReloader {
             for (int k = 0; k < cIds.Count; k++)
                 _procKey[cIds[k]] = $"{type.Path}|{name}|{k}";
 
+            // A native that took the place of the type's DM declaration stands for the new compile's declaration
+            bool nativeBottom = false;
+            var chain = reloader.LiveOwnChain(type, name);
+            if (chain.Count > 0 && chain[0] is not DMProc && live.Count > 0 && cIds.Count > 0 &&
+                (Procs[cIds[0]].Attributes & ProcAttributes.IsOverride) == 0) {
+                _procMap[cIds[0]] = chain[0].Id;
+                _procNative[cIds[0]] = true;
+                cIds = cIds.Skip(1).ToList();
+                nativeBottom = true;
+            }
+
             // A native put in place of the DM stub: the stub's code never runs
             if (live.Count == 0 && cIds.Count > 0 && reloader.LiveOwnChain(type, name) is { Count: > 0 } natives) {
                 foreach (var cid in cIds) {
@@ -204,8 +215,9 @@ public sealed partial class HotReloader {
             bool liveDeclares = live.Count > 0 && type.ObjectDefinition.Procs.TryGetValue(name, out var declId) && declId == live[0].Id;
             bool cDeclares = cIds.Count > 0 && (Procs[cIds[0]].Attributes & ProcAttributes.IsOverride) == 0;
             bool added = paired.Count < cIds.Count;
-            if (added || removed > 0 || (cIds.Count > 0 && live.Count > 0 && cDeclares != liveDeclares)) {
-                _relinks.Add(new Group(type.Path, name, cIds, cDeclares));
+            bool declarationChanged = !nativeBottom && cIds.Count > 0 && live.Count > 0 && cDeclares != liveDeclares;
+            if (added || removed > 0 || declarationChanged) {
+                _relinks.Add(new Group(type.Path, name, cIds, nativeBottom || cDeclares, nativeBottom));
                 result.Count("procsRemoved", removed);
             }
         }
