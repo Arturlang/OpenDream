@@ -42,7 +42,7 @@ internal static class Program {
             if(split.Length == 1) { // If it's a name-only argument
                 // "--define NAME": the next arg is its value. Not one that starts with "--": that is the next option,
                 // and the define without a value is reported
-                if(firstString == "define" && i + 1 < args.Length && !args[i + 1].StartsWith("--")) {
+                if(firstString is "define" or "output" && i + 1 < args.Length && !args[i + 1].StartsWith("--")) {
                     i+=1;
                     retArgs.Add(new Argument {Name = firstString, Value = args[i] });
                     continue;
@@ -76,6 +76,7 @@ internal static class Program {
         Console.WriteLine("--dump-preprocessor       : This saves the result of preprocessing (#include, #if, defines, etc) in a file called preprocessor_dump.dm beside the given DME file.");
         Console.WriteLine("--no-standard             : This disables objects and procs that are usually built-into every DM program by not including DMStandard.dm.");
         Console.WriteLine("--define [KEY=VAL]        : Add extra defines to the compilation");
+        Console.WriteLine("--output [PATH]           : Write the json there instead of beside the .dme");
         Console.WriteLine("--verbose                 : Show verbose output during compile");
         Console.WriteLine("--notices-enabled         : Show notice output during compile");
         Console.WriteLine("--no-opts                 : Makes the compiler emit raw unoptimized bytecode. Mainly for debugging/testing purposes. User code will be slower at runtime.");
@@ -115,6 +116,14 @@ internal static class Program {
 
                     settings.MacroDefines ??= new Dictionary<string, string>();
                     settings.MacroDefines[parts[0]] = parts.Length > 1 ? parts[1] : "";
+                    break;
+                case "output":
+                    if (string.IsNullOrWhiteSpace(arg.Value)) {
+                        Console.WriteLine("Compiler arg 'output' requires a file path");
+                        return false;
+                    }
+
+                    settings.OutputFile = Path.GetFullPath(arg.Value);
                     break;
                 case "wall":
                 case "notices-enabled":

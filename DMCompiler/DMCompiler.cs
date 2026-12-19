@@ -88,7 +88,7 @@ public class DMCompiler {
         compiledDream = null;
         if (preprocessor is not null && Compile(preprocessor)) {
             //Output file is the first file with the extension changed to .json
-            string outputFile = Path.ChangeExtension(settings.Files[0], "json");
+            string outputFile = settings.OutputFile ?? Path.ChangeExtension(settings.Files[0], "json");
             BeginPhase("convert maps");
             List<DreamMapJson> maps = ConvertMaps(this, preprocessor.IncludedMaps);
 
@@ -473,6 +473,9 @@ public struct DMCompilerSettings {
     public bool StoreMessages = false;
 
     public Dictionary<string, string>? MacroDefines = null;
+
+    /// <summary>Where the json goes; null: beside the first file, with its name</summary>
+    public string? OutputFile = null;
 
     /// <summary> The value of the DM_VERSION macro </summary>
     public int DMVersion = 516;
