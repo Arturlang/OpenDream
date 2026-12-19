@@ -302,12 +302,15 @@ public sealed class OpenDreamMenu {
         AddSeparator("opendream_sep1");
         AddToggle("opendream_vsync", "VSync", Robust.Shared.CVars.DisplayVSync);
         AddToggle("opendream_smoothrotate", "Smooth rotations", OpenDreamCVars.SmoothRotate);
-        // UI-43: wrong letters from the GPU glyph cache on some drivers (an AMD card); the engine's web cvar, by name
-        AddToggle(SoftwarePagesId, "Draw pages without GPU (after restart)",
-            () => _cfg.GetCVar<bool>("web.software_raster"), on => {
-                _cfg.SetCVar("web.software_raster", on);
-                _cfg.SaveToFile();
-            });
+        // UI-43: wrong letters from the GPU glyph cache on some drivers (an AMD card); the engine's web cvar, by name.
+        // The official engine has no such cvar.
+        if (_cfg.IsCVarRegistered("web.software_raster")) {
+            AddToggle(SoftwarePagesId, "Draw pages without GPU (after restart)",
+                () => _cfg.GetCVar<bool>("web.software_raster"), on => {
+                    _cfg.SetCVar("web.software_raster", on);
+                    _cfg.SaveToFile();
+                });
+        }
         AddToggle(EngineLightId, "Engine lighting", OpenDreamCVars.EngineLightClient);
         _cfg.OnValueChanged(OpenDreamCVars.EngineLightForced, _ => SyncMarks());
         // The rule this player's picture is drawn by: a pick only when the server lets players pick
