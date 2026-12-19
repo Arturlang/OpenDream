@@ -6,6 +6,7 @@
     <IsPackable>false</IsPackable>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <OutputPath>../bin/Content.Shared</OutputPath>
+    <OutputPath Condition="'$(OdStockEngine)' == 'true'">../bin/Content.Shared.Stock</OutputPath>
     <AssemblyName>OpenDreamShared</AssemblyName>
     <Nullable>enable</Nullable>
     <NoWarn>NU1507</NoWarn>
@@ -37,8 +38,8 @@
       <Compile Include="$(OdBuildInfoFile)" />
     </ItemGroup>
   </Target>
-  <Import Project="..\RobustToolbox\Imports\Shared.props" />
+  <Import Project="$(OdRobustDir)Imports\Shared.props" />
 
-  <Import Project="..\RobustToolbox\MSBuild\Robust.Properties.targets" />
-  <Import Project="..\RobustToolbox\MSBuild\Robust.CompNetworkGenerator.targets" />
+  <Import Project="$(OdRobustDir)MSBuild\Robust.Properties.targets" />
+  <Import Project="$(OdRobustDir)MSBuild\Robust.CompNetworkGenerator.targets" />
 </Project>

@@ -229,6 +229,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     /// <summary>Engine GPU stats are on (cvar display.gpu_stats): mark the parts of the map drawing</summary>
     internal static bool GpuTags;
+    partial void ReadGpuTags();
     /// <summary>Since start, for the test probe: sprites of drawn map frames, bilinear copies made, full renders</summary>
     public static long SpritesDrawn, SmoothPasses, FullRenders, FloatOrderLists;
     /// <summary>Since start, for the test probe: keep-together group textures drawn, maptext texts laid out and drawn</summary>
@@ -357,7 +358,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         _perfWatch.Restart();
         GpuClyde = _clyde;
-        GpuTags = _configManager.GetCVar(Robust.Shared.CVars.DisplayGpuStats) > 0;
+        ReadGpuTags();
         ReadSmoothRotate();
 
         // The map's style each frame, not only at the first maptext: its fonts are fetched before a maptext needs them

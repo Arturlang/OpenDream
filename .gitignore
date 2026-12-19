@@ -336,3 +336,7 @@ TestGame/environment.dmd
 
 # Local OpenDreamByondApi builds (tools/odharness/byondapi)
 !nuget-local/*.nupkg
+
+# Launcher build: official engine copy and its intermediate files
+RobustToolbox.Stock/
+obj.stock/

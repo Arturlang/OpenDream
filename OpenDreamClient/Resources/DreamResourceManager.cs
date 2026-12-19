@@ -449,14 +449,14 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             if (!_resourceManager.UserData.Exists(path))
                 return null;
 
-            var dipAt = Robust.Shared.Timing.LoopStats.DipOn ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+            var dipAt = LoopStats.DipOn ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             var data = _resourceManager.UserData.ReadAllBytes(path);
             var dipRead = dipAt != 0 ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             // A file cut short by a crash
             var same = RscHash(data).SequenceEqual(hash);
             if (dipAt != 0) {
-                Robust.Shared.Timing.LoopStats.DipAddTicks("res_disk_read_us", dipRead - dipAt);
-                Robust.Shared.Timing.LoopStats.DipAddTicks("res_hash_us", System.Diagnostics.Stopwatch.GetTimestamp() - dipRead);
+                LoopStats.DipAddTicks("res_disk_read_us", dipRead - dipAt);
+                LoopStats.DipAddTicks("res_hash_us", System.Diagnostics.Stopwatch.GetTimestamp() - dipRead);
             }
 
             if (same)
@@ -867,12 +867,12 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             ? new object[] { resourceId, data, _clyde, _taskManager, _mainThreadId, decoded! }
             : new object[] { resourceId, data };
 
-        var dipAt = Robust.Shared.Timing.LoopStats.DipOn ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        var dipAt = LoopStats.DipOn ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         var resource = (DreamResource)_typeFactory.CreateInstance(resourceType, args);
         if (dipAt != 0) {
-            Robust.Shared.Timing.LoopStats.DipAddTicks("res_make " + resourceType.Name + "_us",
+            LoopStats.DipAddTicks("res_make " + resourceType.Name + "_us",
                 System.Diagnostics.Stopwatch.GetTimestamp() - dipAt);
-            Robust.Shared.Timing.LoopStats.DipAdd("res_kb " + resourceType.Name, data.Length / 1024);
+            LoopStats.DipAdd("res_kb " + resourceType.Name, data.Length / 1024);
         }
 
         _resourceCache[resourceId] = resource;
