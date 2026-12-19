@@ -3796,6 +3796,9 @@ internal static class DreamProcNativeRoot {
         startInfo.ArgumentList.Add(command);
 
         startInfo.UseShellExecute = false;
+        // A server with no console (started detached): cmd.exe got a console of its own, shown as a window on the
+        // desktop. BYOND runs it with none. With a console, cmd shares it, as before.
+        startInfo.CreateNoWindow = OperatingSystem.IsWindows() && GetConsoleProcessList(new uint[1], 1) == 0;
         using var process = Process.Start(startInfo);
         if (process is null)
             return DreamValue.False;
@@ -3803,6 +3806,9 @@ internal static class DreamProcNativeRoot {
         process.WaitForExit();
         return new DreamValue(process.ExitCode);
     }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern uint GetConsoleProcessList(uint[] processes, uint count);
 
     [DreamProc("shutdown")]
     [DreamProcParameter("Addr", Type = DreamValueTypeFlag.String | DreamValueTypeFlag.DreamObject)]
