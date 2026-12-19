@@ -68,6 +68,10 @@ internal static partial class TestProbeHook {
     private static string? _pendingTrackId;
     private static string _trackState = string.Empty;
     private static double _trackMs;
+    // wiggle: mouse moves over the map each frame between two points
+    private static int _wiggleLeft, _wiggleDone;
+    private static Vector2 _wiggleA, _wiggleB, _wigglePress;
+    private static string? _wigglePressId;
 
     /// <summary>track xy: the icon_state is one of the names between "|"; a name that ends with "*" is a prefix</summary>
     private static bool TrackMatches(string? state) {
@@ -232,6 +236,22 @@ internal static partial class TestProbeHook {
             } else if ((xform.LocalPosition - _moveFrom).Length() > 0.01f || ms > 3000) {
                 Write(resources, root, _pendingMoveId, new() { ["ms"] = ms, ["moved"] = ms <= 3000 });
                 _pendingMoveId = null;
+            }
+        }
+
+        if (_wiggleLeft > 0 && interfaceManager.DefaultMap is { } wiggleMap) {
+            // Back and forth between the two points, one mouse move a frame, as a hand on a real mouse
+            var step = _wiggleDone % 60;
+            var f = (step < 30 ? step : 60 - step) / 30f;
+            var p = _wiggleA + (_wiggleB - _wiggleA) * f;
+            if (MapPoint(interfaceManager, p.X, p.Y) is { } wp)
+                wiggleMap.MouseMoveTo(wp.Relative, wp.Global);
+            _wiggleDone++;
+            _wiggleLeft--;
+            // A press in the frame after the last move, as a hand that stops on the target and clicks
+            if (_wiggleLeft == 0 && _wigglePressId != null) {
+                Write(resources, root, _wigglePressId, Button(interfaceManager, _wigglePress.X, _wigglePress.Y, true));
+                _wigglePressId = null;
             }
         }
 
@@ -1821,6 +1841,24 @@ internal static partial class TestProbeHook {
                         Write(resources, root, id, new() { ["menus"] = open });
                         break;
                     }
+                    case "wiggle": {
+                        // wiggle x0 y0 x1 y1 frames [px py]: moves go on after the reply; frames 0 stops them. With
+                        // px py: a press there right after the last move, and the reply then (the press's reply)
+                        float W(int i) => float.Parse(parts[i], CultureInfo.InvariantCulture);
+                        _wiggleA = new Vector2(W(2), W(3));
+                        _wiggleB = new Vector2(W(4), W(5));
+                        var before = _wiggleDone;
+                        _wiggleLeft = int.Parse(parts[6], CultureInfo.InvariantCulture);
+                        _wiggleDone = 0;
+                        if (parts.Length > 8 && _wiggleLeft > 0) {
+                            _wigglePress = new Vector2(W(7), W(8));
+                            _wigglePressId = id;
+                        } else {
+                            Write(resources, root, id, new() { ["done"] = before });
+                        }
+
+                        break;
+                    }
                     case "press":
                     case "release":
                         Write(resources, root, id, Button(interfaceManager,
@@ -2521,7 +2559,8 @@ internal static partial class TestProbeHook {
             return Error("no default map");
 
         interfaceManager.DefaultMap!.MouseButtonAt(point.Relative, point.Global, down);
-        return new() { ["done"] = down ? "press" : "release" };
+        // Wall clock of the send, for latency taken against the server side's time of the same event
+        return new() { ["done"] = down ? "press" : "release", ["t"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
     }
 
     /// <summary>The background download of resource files: files and bytes left, done, seconds since it started</summary>
