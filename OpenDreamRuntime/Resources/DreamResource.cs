@@ -19,7 +19,7 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
                 // A join reads icons on another thread (ServerAppearanceSystem)
                 lock (_readLock) {
                     if (_resourceDataBacking == null) {
-                        ReadAtUtc = DateTime.UtcNow;
+                        NoteRead();
                         _resourceDataBacking = ReadFileShared(filePath);
 
                         #if TOOLS
@@ -45,10 +45,34 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
     private byte[]? _resourceDataBacking;
     private readonly object _readLock = new();
 
-    /// <summary>When the file was last read or hashed; a hot reload reads a file written after it again</summary>
-    public DateTime ReadAtUtc { get; private set; }
+    // The file's write time and length when it was last read or hashed (0: never). A hot reload reads a file that
+    // differs in either again. Not "newer than": a copy keeps the source's older write time.
+    private long _readStampTicks;
+    private long _readStampLength;
 
-    public void NoteRead() => ReadAtUtc = DateTime.UtcNow;
+    public bool WasRead => _readStampTicks != 0;
+
+    public void NoteRead() {
+        if (filePath == null)
+            return;
+        try {
+            var info = new FileInfo(filePath);
+            if (!info.Exists)
+                return;
+            _readStampLength = info.Length;
+            _readStampTicks = info.LastWriteTimeUtc.Ticks;
+        } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+            // Being written: no stamp, the next read takes one
+        }
+    }
+
+    /// <summary>The file on disk is not the one last read (another write time or length)</summary>
+    public bool FileDiffersFromRead() {
+        if (filePath == null || _readStampTicks == 0)
+            return false;
+        var info = new FileInfo(filePath);
+        return info.Exists && (info.LastWriteTimeUtc.Ticks != _readStampTicks || info.Length != _readStampLength);
+    }
 
     /// <summary>The data, read from the file if not held, and not kept: a preload does not keep all files in memory</summary>
     public byte[]? ReadDataUnheld() {

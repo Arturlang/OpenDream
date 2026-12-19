@@ -187,15 +187,15 @@ public sealed partial class DreamResourceManager {
         return resource;
     }
 
-    /// <summary>Resources read from a file that was written after: a hot reload reads them again</summary>
+    /// <summary>Resources whose file is not the one read or hashed (write time or length): a hot reload reads them again</summary>
     public List<DreamResource> HotReloadChangedResources() {
         var changed = new List<DreamResource>();
         foreach (var resource in _resourceCache) {
             // Never read nor hashed: no client has it, the next use reads the file
-            if (resource.FilePath is not { } path || resource.ReadAtUtc == default)
+            if (resource.FilePath == null || !resource.WasRead)
                 continue;
             try {
-                if (File.Exists(path) && File.GetLastWriteTimeUtc(path) > resource.ReadAtUtc)
+                if (resource.FileDiffersFromRead())
                     changed.Add(resource);
             } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
                 // Being written: the next reload sees it
