@@ -14,6 +14,9 @@ public static class ServerReboot {
     /// <summary>The host's process id, in its server's environment: the server stops when the host is gone</summary>
     public const string HostPidEnv = "OPENDREAM_SERVER_HOST_PID";
 
+    /// <summary>How many world reboots the host has done before this server: "0" for the first</summary>
+    public const string BootEnv = "OPENDREAM_SERVER_BOOT";
+
     /// <summary>In the disconnect reason of a reboot: the client joins again (not for shutdown(), a kick or a ban)</summary>
     public const string DisconnectReason = "The world is rebooting";
 }

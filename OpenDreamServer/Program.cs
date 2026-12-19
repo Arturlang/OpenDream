@@ -33,7 +33,7 @@ internal static class Program {
             stopping = true;
         };
         var job = KillOnCloseJob();
-        while (true) {
+        for (int boot = 0; ; boot++) {
             var info = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
             // Started as "dotnet OpenDreamServer.dll": the dll goes first again
             if (System.IO.Path.GetFileNameWithoutExtension(Environment.ProcessPath!) == "dotnet")
@@ -42,6 +42,7 @@ internal static class Program {
                 info.ArgumentList.Add(arg);
             info.Environment[ServerReboot.ChildEnv] = "1";
             info.Environment[ServerReboot.HostPidEnv] = Environment.ProcessId.ToString();
+            info.Environment[ServerReboot.BootEnv] = boot.ToString();
             // A console is shared as it is; output to a file or pipe (a test harness, an editor) is not handed to the
             // child by Windows: copied from it here
             var pipeOut = Console.IsOutputRedirected;

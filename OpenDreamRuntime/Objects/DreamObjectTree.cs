@@ -548,6 +548,13 @@ public sealed partial class DreamObjectTree {
         }
     }
 
+    public IReadOnlyDictionary<string, int> GlobalProcIds => _globalProcIds;
+
+    /// <summary>A hot reload added or removed global procs</summary>
+    public void HotReloadSetGlobalProcIds(Dictionary<string, int> ids) {
+        _globalProcIds = ids.ToFrozenDictionary();
+    }
+
     internal NativeProc CreateNativeProc(TreeEntry owningType, NativeProc.HandlerFn func) {
         var (name, defaultArgumentValues, argumentNames) = NativeProc.GetNativeInfo(func);
         var proc = new NativeProc(Procs.Count, owningType, name, argumentNames, defaultArgumentValues, func, _dreamManager, _refManager, _atomManager, _dreamMapManager, _dreamResourceManager, _walkManager, this);

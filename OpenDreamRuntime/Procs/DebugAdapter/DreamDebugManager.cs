@@ -81,6 +81,8 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
     private Dictionary<string, Dictionary<int, List<(DMProc Proc, int Offset)>>>? _lineCode;
     private readonly Dictionary<(DMProc, int), Patch> _patches = new();
     private readonly Dictionary<string, List<Patch>> _patchesByFile = new();
+    /// <summary>The last breakpoints asked for in each file, placed again after a hot reload</summary>
+    private readonly Dictionary<string, (Source Source, SourceBreakpoint[]? Breakpoints)> _requestedBreakpoints = new();
     private Dictionary<(string Type, string Proc), List<ActiveBreakpoint>>? _functionBreakpoints;
     private readonly Dictionary<DMProc, bool[]> _lineStarts = new();
     private readonly Dictionary<int, DMProc> _disassemblyProcs = new();
@@ -120,6 +122,11 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
 
         _adapter.HandleMessages();
         CheckLost();
+        FinishHotReload();
+        if (_rebootReason is { } reason) {
+            _rebootReason = null;
+            _dreamManager.WorldInstance.SpawnProc("Reboot", usr: null, new DreamValue(reason)).Dispose();
+        }
 
         // A step that ran off the end of its thread becomes a continue
         _steppingThreads.RemoveWhere(t => {
@@ -186,6 +193,10 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
     private bool _anyFunctionBreakpoints;
 
     // Callbacks from the runtime
+    public void HandleReboot(int reason) {
+        _adapter?.SendAll(new ODRebootingEvent(reason));
+    }
+
     public void HandleOutput(LogLevel logLevel, string message) {
         string category = logLevel switch {
             LogLevel.Fatal or LogLevel.Error => OutputEvent.CategoryStderr,
@@ -416,9 +427,10 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
         // Only the game thread waits here: the network, PVS and DAP reader threads go on.
         // Requests are served from this loop; no time passes for DM (world.time is the tick count).
         while (_stopped) {
-            DebugAdapterClient.MessageArrived.WaitOne(250);
+            DebugAdapterClient.MessageArrived.WaitOne(_pendingReload != null ? 20 : 250);
             _adapter.HandleMessages();
             CheckLost();
+            FinishHotReload();
             if (_terminated)
                 break;
         }
@@ -530,6 +542,18 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
             case RequestHotReloadResource requestHotReloadResource:
                 HandleRequestHotReloadResource(client, requestHotReloadResource);
                 break;
+            case RequestHotReload requestHotReload:
+                HandleRequestHotReload(client, requestHotReload);
+                break;
+            case RequestReboot requestReboot:
+                requestReboot.Respond(client);
+                // DM code runs between ticks, not inside the request (it can come in while DM code runs)
+                _rebootReason = requestReboot.Arguments?.Reason ?? 0;
+                Resume();
+                break;
+            case RequestReconnectClients requestReconnectClients:
+                requestReconnectClients.Respond(client, ReconnectClients());
+                break;
             default:
                 req.RespondError(client, $"Unknown request \"{req.Command}\"");
                 break;
@@ -624,7 +648,8 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
         reqConfigDone.Respond(client);
         _dreamManager.StartWorld();
         if (!_terminated) {
-            client.SendMessage(new ODReadyEvent(IoCManager.Resolve<Robust.Shared.Network.IServerNetManager>().Port));
+            client.SendMessage(new ODReadyEvent(IoCManager.Resolve<Robust.Shared.Network.IServerNetManager>().Port,
+                ServerRebooter.Boot, _dreamManager.JsonPath));
         }
     }
 
@@ -637,9 +662,15 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
         }
 
         var setBreakpoints = reqSetBreakpoints.Arguments.Breakpoints;
-        var responseBreakpoints = new Breakpoint[setBreakpoints?.Length ?? 0];
 
         string file = NormalizePath(Path.IsPathRooted(sourcePath) ? Path.GetRelativePath(RootPath, sourcePath) : sourcePath);
+        _requestedBreakpoints[file] = (source, setBreakpoints);
+        reqSetBreakpoints.Respond(client, PlaceBreakpoints(file, source, setBreakpoints));
+    }
+
+    /// <summary>The breakpoints of a file, placed on the code that starts on their lines (or the next line with code)</summary>
+    private Breakpoint[] PlaceBreakpoints(string file, Source source, SourceBreakpoint[]? setBreakpoints) {
+        var responseBreakpoints = new Breakpoint[setBreakpoints?.Length ?? 0];
 
         // Remove this file's breakpoints
         if (_patchesByFile.Remove(file, out var oldPatches)) {
@@ -655,8 +686,7 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
                 responseBreakpoints[i] = new Breakpoint(message: $"No compiled code in \"{file}\"") { Line = setBreakpoints![i].Line };
             }
 
-            reqSetBreakpoints.Respond(client, responseBreakpoints);
-            return;
+            return responseBreakpoints;
         }
 
         if (setBreakpoints != null) {
@@ -699,7 +729,7 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
             _patchesByFile[file] = newPatches;
         }
 
-        reqSetBreakpoints.Respond(client, responseBreakpoints);
+        return responseBreakpoints;
     }
 
     private void HandleRequestSetFunctionBreakpoints(DebugAdapterClient client, RequestSetFunctionBreakpoints reqFuncBreakpoints) {
@@ -1080,6 +1110,7 @@ public interface IDreamDebugManager {
     public void Shutdown();
 
     public void HandleOutput(LogLevel logLevel, string message);
+    public void HandleReboot(int reason);
     public void HandleFirstResume(DMProcState dMProcState);
     public void HandleInstruction(DMProcState dMProcState);
     public ProcStatus HandleBreakpoint(DMProcState state);

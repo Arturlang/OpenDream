@@ -22,12 +22,17 @@ public static class ServerRebooter {
     /// <summary>The server runs under OpenDreamServer's host, which starts it again</summary>
     public static bool UnderHost => System.Environment.GetEnvironmentVariable(ServerReboot.ChildEnv) == "1";
 
+    /// <summary>How many world reboots came before this server process (its host counts them)</summary>
+    public static int Boot => int.TryParse(System.Environment.GetEnvironmentVariable(ServerReboot.BootEnv), out var boot) ? boot : 0;
+
     public static void Reboot(int reason) {
         if (TestReboot != null) {
             TestReboot(reason);
             return;
         }
 
+        // The debugger learns that the connection ends for a reboot, not a crash
+        IoCManager.Resolve<Procs.DebugAdapter.IDreamDebugManager>().HandleReboot(reason);
         var cfg = IoCManager.Resolve<IConfigurationManager>();
         var server = IoCManager.Resolve<IBaseServer>();
         var restart = UnderHost && !cfg.GetCVar(OpenDreamCVars.RebootExit);

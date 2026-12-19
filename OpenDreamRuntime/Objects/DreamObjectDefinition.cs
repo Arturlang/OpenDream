@@ -653,6 +653,59 @@ public sealed class DreamObjectDefinition {
 
     #endregion
 
+    #region Hot reload
+
+    /// <summary>A hot reload sets this type's own procs of a name: its declaration and its last override (null: none)</summary>
+    public void HotReloadSetOwnProcs(string procName, int? declaration, int? lastOverride) {
+        _procVersion++;
+        _noConstructors = null;
+        if ((_owned & Owned.Procs) == 0) {
+            _procs = _procs is null ? new() : new(_procs);
+            _owned |= Owned.Procs;
+        }
+
+        if ((_owned & Owned.OverridingProcs) == 0) {
+            _overridingProcs = _overridingProcs is null ? new() : new(_overridingProcs);
+            _owned |= Owned.OverridingProcs;
+        }
+
+        if (declaration is { } decl)
+            _procs![procName] = decl;
+        else
+            _procs!.Remove(procName);
+
+        if (lastOverride is { } over)
+            _overridingProcs![procName] = over;
+        else
+            _overridingProcs!.Remove(procName);
+    }
+
+    /// <summary>A hot reload changed procs somewhere: every type resolves its procs again</summary>
+    public static void HotReloadProcsChanged() {
+        _procVersion++;
+    }
+
+    /// <summary>A hot reload changed procs or vars: constructors and var caches are worked out again</summary>
+    public void HotReloadReset() {
+        _noConstructors = null;
+        _gcDestroyedSlot = GcDestroyedUnknown;
+        InvalidateVarCaches();
+    }
+
+    public void HotReloadRemoveVerb(string name) {
+        if (Verbs is null || !Verbs.ContainsKey(name))
+            return;
+
+        if ((_owned & Owned.Verbs) == 0) {
+            Verbs = new Dictionary<string, int>(Verbs);
+            _owned |= Owned.Verbs;
+        }
+
+        Verbs.Remove(name);
+    }
+
+    #endregion
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool IsSubtypeOf(TreeEntry ancestor) {
         return TreeEntry.IsSubtypeOf(ancestor);

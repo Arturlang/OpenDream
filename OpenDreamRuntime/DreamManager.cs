@@ -427,6 +427,46 @@ public sealed partial class DreamManager {
 
     public bool LoadJson(string? jsonPath) => LoadJson(jsonPath, out _);
 
+    /// <summary>Full path of the json the world was made from; a hot reload writes the new json there for the next start</summary>
+    public string? JsonPath { get; private set; }
+
+    /// <summary>Initial values of the globals as the json gave them (type ids as paths), for hot reload to compare</summary>
+    public string?[] GlobalInitialJson { get; private set; } = Array.Empty<string?>();
+
+    public IReadOnlyList<int?> GlobalInitProcs => _globalInitProcs;
+
+    /// <summary>A hot reload replaced procs: the ones kept here are looked up again</summary>
+    public void HotReloadRefreshProcs() {
+        var tick = WorldInstance.GetProc("Tick");
+        _worldTick = tick is DMProc {Bytecode.Length: 0} ? null : tick;
+        ImageConstructor = _objectTree.Image.ObjectDefinition.GetProc("New");
+        _objectTree.TryGetGlobalProc("image", out ImageFactoryProc!);
+    }
+
+    /// <summary>A hot reload added globals: they start as the json gives them, or by their init proc</summary>
+    public void HotReloadAddGlobals(List<(string Name, string? InitialJson, int? InitProc)> added, Func<int, DreamValue> value) {
+        int start = Globals.Length;
+        int count = start + added.Count;
+        var globals = Globals;
+        Array.Resize(ref globals, count);
+        Globals = globals;
+        Array.Resize(ref _globalInitProcs, count);
+        Array.Resize(ref _globalInitialized, count);
+        Array.Resize(ref _globalInitializing, count);
+        var initial = GlobalInitialJson;
+        Array.Resize(ref initial, count);
+        GlobalInitialJson = initial;
+        for (int i = 0; i < added.Count; i++) {
+            int id = start + i;
+            GlobalNames.Add(added[i].Name);
+            GlobalInitialJson[id] = added[i].InitialJson;
+            _globalInitProcs[id] = added[i].InitProc;
+            using var initialValue = value(i);
+            SetGlobal(id, initialValue);
+            _globalInitialized[id] = added[i].InitProc == null;
+        }
+    }
+
     public bool LoadJson(string? jsonPath, out string error) {
         if (string.IsNullOrEmpty(jsonPath)) {
             error = "opendream.json_path is empty: give the path of the compiled .json";
@@ -461,6 +501,7 @@ public sealed partial class DreamManager {
         }
 
         error = string.Empty;
+        JsonPath = fullPath;
 
         OptionalErrors = json.OptionalErrors;
 
@@ -500,6 +541,7 @@ public sealed partial class DreamManager {
             _globalInitProcs = new int?[jsonGlobals.GlobalCount];
             _globalInitialized = new bool[jsonGlobals.GlobalCount];
             _globalInitializing = new bool[jsonGlobals.GlobalCount];
+            GlobalInitialJson = new string?[jsonGlobals.GlobalCount];
 
             if (jsonGlobals.InitProcs != null) {
                 foreach (var (globalId, procId) in jsonGlobals.InitProcs) {
@@ -510,6 +552,8 @@ public sealed partial class DreamManager {
             for (int i = 0; i < jsonGlobals.GlobalCount; i++) {
                 var globalJson = ((IReadOnlyDictionary<int, object?>) jsonGlobals.Globals).GetValueOrDefault(i, null);
                 using var globalValue = _objectTree.GetDreamValueFromJsonElement(globalJson);
+                if (globalJson is JsonElement globalElement)
+                    GlobalInitialJson[i] = HotReload.JsonValues.Canon(globalElement, json.Types, json.Procs);
 
                 SetGlobal(i, globalValue);
                 _globalInitialized[i] = _globalInitProcs[i] == null;
