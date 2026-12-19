@@ -99,6 +99,18 @@ public sealed class ByondRandom : IRobustRandom {
 
     public int Next() => (int)(NextUInt() >> 1);
 
+    // Two outputs of the same stream, so a seeded world stays reproducible
+    public long NextLong() => (long)((((ulong)NextUInt() << 32) | NextUInt()) >> 1);
+
+    public long NextLong(long maxValue) => NextLong(0, maxValue);
+
+    public long NextLong(long minValue, long maxValue) {
+        if (maxValue <= minValue)
+            return minValue;
+
+        return minValue + (long)((ulong)NextLong() % (ulong)(maxValue - minValue));
+    }
+
     public double NextDouble() => NextFloat();
 
     public TimeSpan Next(TimeSpan maxTime) => maxTime * NextDouble();
