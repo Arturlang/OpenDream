@@ -157,12 +157,12 @@ public sealed partial class DMTests {
         Assert.That(_objectTree.Mob.ObjectDefinition.Verbs!["hr_say"], Is.EqualTo(verb.Id));
     }
 
-    /// <summary>A change hot reload holds (a var default for now) applies nothing at all, not even the proc beside it</summary>
+    /// <summary>A change hot reload holds (a new parent type) applies nothing at all, not even the proc beside it</summary>
     [Test]
     public void HotReloadRefusedAppliesNothing() {
         var r = HotLoadAndReload(
-            "/datum/hr_a\n\tvar/v = 1\n/proc/hr_value()\n\treturn 1\n",
-            "/datum/hr_a\n\tvar/v = 2\n/proc/hr_value()\n\treturn 2\n");
+            "/datum/hr_p\n/datum/hr_a\n\tvar/v = 1\n/proc/hr_value()\n\treturn 1\n",
+            "/datum/hr_p\n/datum/hr_a\n\tparent_type = /datum/hr_p\n\tvar/v = 1\n/proc/hr_value()\n\treturn 2\n");
         Assert.That(r.Applied, Is.False);
         Assert.That(r.Problems.Any(p => p.Needs == HotReloadProblem.NeedsReboot), Problems(r));
         Assert.That(HotCall("hr_value").ToString(), Is.EqualTo("1"));
@@ -198,5 +198,66 @@ public sealed partial class DMTests {
         } finally {
             Directory.SetCurrentDirectory(initialDirectory);
         }
+    }
+
+    /// <summary>
+    /// A new var and a new default on a type with a subtype that has vars of its own: an object made before keeps
+    /// the old default and has the new var; a new object gets the new default
+    /// </summary>
+    [Test]
+    public void HotReloadNewVarAndDefault() {
+        const string procs = "var/global/datum/hr_a/hr_b/hr_obj\n/proc/hr_make()\n\thr_obj = new\n" +
+                             "/proc/hr_read(datum/hr_a/hr_b/o)\n\treturn \"[o.v] [o.vars[\"nv\"]] [o.w]\"\n" +
+                             "/proc/hr_old()\n\treturn hr_read(hr_obj)\n/proc/hr_new()\n\treturn hr_read(new /datum/hr_a/hr_b)\n";
+        var initialDirectory = Directory.GetCurrentDirectory();
+        try {
+            Assert.That(_dreamMan.LoadJson(HotCompile("game", "/datum/hr_a\n\tvar/v = 1\n/datum/hr_a/hr_b\n\tvar/w = 2\n" + procs)));
+            _dreamMan.StartWorld();
+            HotCall("hr_make").Dispose();
+            var r = new HotReloader().Reload(HotCompile("next",
+                "/datum/hr_a\n\tvar/v = 10\n\tvar/nv = 7\n/datum/hr_a/hr_b\n\tvar/w = 2\n" + procs));
+            Assert.That(r.Applied, Is.True, Problems(r));
+            Assert.That(r.Counts["vars"], Is.EqualTo(1));
+            Assert.That(r.Counts["defaults"], Is.EqualTo(1));
+            Assert.That(HotCall("hr_old").ToString(), Is.EqualTo("\"1 7 2\""));
+            Assert.That(HotCall("hr_new").ToString(), Is.EqualTo("\"10 7 2\""));
+        } finally {
+            Directory.SetCurrentDirectory(initialDirectory);
+        }
+    }
+
+    /// <summary>New types, a mob among them, with vars, procs, an override of a type that exists, and istype()</summary>
+    [Test]
+    public void HotReloadNewTypes() {
+        var r = HotLoadAndReload(
+            "/datum/hr_a/proc/f()\n\treturn \"a\"\n/proc/hr_run()\n\treturn 0\n",
+            "/datum/hr_a/proc/f()\n\treturn \"a\"\n/datum/hr_a/hr_new/var/x = 3\n/datum/hr_a/hr_new/f()\n\treturn ..() + \"[x]\"\n" +
+            "/mob/hr_mob\n\tvar/hp = 5\n\tproc/hit()\n\t\treturn hp - 1\n" +
+            "/proc/hr_run()\n\tvar/datum/hr_a/hr_new/d = new\n\tvar/mob/hr_mob/m = new\n" +
+            "\treturn \"[d.f()] [m.hit()] [istype(d, /datum/hr_a)] [istype(m, /mob)] [m.name]\"\n");
+        Assert.That(r.Applied, Is.True, Problems(r));
+        Assert.That(r.Counts["types"], Is.EqualTo(2));
+        Assert.That(HotCall("hr_run").ToString(), Is.EqualTo("\"a3 4 1 1 hr mob\""));
+    }
+
+    /// <summary>A new global and a new static local with list() initializers get their values</summary>
+    [Test]
+    public void HotReloadNewGlobalAndStatic() {
+        var r = HotLoadAndReload(
+            "var/global/hr_n = 1\n/proc/hr_run()\n\treturn hr_n\n",
+            "var/global/hr_n = 1\nvar/global/list/hr_gl = list(1, 2, 3)\n" +
+            "/proc/hr_run()\n\tvar/static/list/s = list(4)\n\ts += 5\n\treturn \"[hr_n] [hr_gl.len] [s.len]\"\n");
+        Assert.That(r.Applied, Is.True, Problems(r));
+        Assert.That(r.Counts["vars"], Is.EqualTo(2));
+        Assert.That(HotCall("hr_run").ToString(), Is.EqualTo("\"1 3 2\""));
+        Assert.That(HotCall("hr_run").ToString(), Is.EqualTo("\"1 3 3\""));
+    }
+
+    /// <summary>A world setting is read at the start: reboot</summary>
+    [Test]
+    public void HotReloadWorldSettingNeedsReboot() {
+        var r = HotLoadAndReload("/world\n\tfps = 10\n/proc/hr_run()\n\treturn 1\n", "/world\n\tfps = 20\n/proc/hr_run()\n\treturn 1\n");
+        Assert.That(r.Applied, Is.False);
+        Assert.That(r.Problems.Single().Needs, Is.EqualTo(HotReloadProblem.NeedsReboot), Problems(r));
     }
 }

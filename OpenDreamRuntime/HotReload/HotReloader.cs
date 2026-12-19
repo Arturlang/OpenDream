@@ -28,6 +28,7 @@ public sealed partial class HotReloader {
     [Dependency] private DreamObjectTree _objectTree = default!;
     [Dependency] private AtomManager _atomManager = default!;
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
+    [Dependency] private DreamRefManager _refManager = default!;
 
     /// <summary>The code of a proc without the debugger's breakpoint opcodes</summary>
     public Func<DMProc, byte[]>? CleanBytecode;

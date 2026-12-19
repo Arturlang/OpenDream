@@ -11,6 +11,7 @@ public sealed partial class HotReloader {
         // Globals: type and root statics by their type and name, proc statics by their proc and name
 
         private readonly List<int> _newGlobals = new(); // new compile ids, in the order of their new ids
+        private string?[]? _cGlobalKeys;
         private Dictionary<int, string> _liveGlobalKeys = default!;
 
         private void MapGlobals() {
@@ -39,6 +40,7 @@ public sealed partial class HotReloader {
             }
 
             ProcStaticKeys(cKeys, cOwner, cNames, owner => _procKey[owner]);
+            _cGlobalKeys = cKeys;
 
             _liveGlobalKeys = LiveGlobalKeys();
             var liveByKey = new Dictionary<string, int>();
@@ -51,6 +53,7 @@ public sealed partial class HotReloader {
                 var key = cKeys[g] ?? $"G:{cNames[g]}";
                 if (liveByKey.Remove(key, out var live)) {
                     _globalMap[g] = live;
+                    _globalMapped.Add(live);
                 } else {
                     _globalMap[g] = next++;
                     _newGlobals.Add(g);
@@ -145,6 +148,7 @@ public sealed partial class HotReloader {
             }
         }
 
+
         private void CompareGlobals() {
             if (json.Globals is not { } globals)
                 return;
@@ -163,10 +167,54 @@ public sealed partial class HotReloader {
                     Problem($"The initial value of global {globals.Names[g]} changed: it takes the new value after a world reboot");
             }
 
+            foreach (var g in _newGlobals) {
+                var key = CGlobalKey(g);
+                // A var that turned static: its objects hold it per object, the code now reads one global
+                if (key.StartsWith("T:") && TypeOfKey(key) is { } typePath && _tree.TryGetTreeEntry(typePath, out var type) &&
+                    type.ObjectDefinition.HasVariable(globals.Names[g]))
+                    Problem($"{typePath}: var {globals.Names[g]} became static; hot reload does not move a var into the global table");
+            }
+
+            foreach (var (id, key) in _liveGlobalKeys) {
+                if (!key.StartsWith("T:") || !_globalMapped.Add(id) || TypeOfKey(key) is not { } typePath)
+                    continue;
+                // A static that the new code has as an instance var
+                var name = key[(key.LastIndexOf(':') + 1)..];
+                if (_cTypeIndex.TryGetValue(typePath, out var ct) && Types[ct].Variables?.ContainsKey(name) == true)
+                    Problem($"{typePath}: var {name} is no longer static; hot reload does not move a global into objects");
+            }
+
             NewGlobals();
         }
 
-        // Vars of types that are in both
+        private readonly HashSet<int> _globalMapped = new();
+        private Dictionary<string, int>? _cTypeIndexCache;
+
+        private Dictionary<string, int> _cTypeIndex {
+            get {
+                if (_cTypeIndexCache == null) {
+                    _cTypeIndexCache = new Dictionary<string, int>(Types.Length);
+                    for (int i = 0; i < Types.Length; i++)
+                        _cTypeIndexCache[Types[i].Path] = i;
+                }
+
+                return _cTypeIndexCache;
+            }
+        }
+
+        private static string? TypeOfKey(string key) {
+            // T:<path>:<name>
+            int last = key.LastIndexOf(':');
+            return last > 2 ? key[2..last] : null;
+        }
+
+        private string CGlobalKey(int g) {
+            if (_cGlobalKeys != null && g < _cGlobalKeys.Length && _cGlobalKeys[g] is { } key)
+                return key;
+            return $"G:{json.Globals!.Names[g]}";
+        }
+
+        // Vars of types in both
 
         private readonly Dictionary<int, HashSet<string>> _cConsts = new();
         private readonly Dictionary<int, HashSet<string>> _cTmps = new();
@@ -181,6 +229,29 @@ public sealed partial class HotReloader {
             return set;
         }
 
+        /// <summary>The default the new compile gives a type: the nearest type up its chain that sets the var</summary>
+        private object? EffectiveDefault(int type, string name) {
+            for (int? t = type; t is { } i; t = Types[i].Parent) {
+                if (Types[i].Variables != null && Types[i].Variables!.TryGetValue(name, out var value))
+                    return value;
+            }
+
+            return null;
+        }
+
+        private enum VarChange {
+            NewVar,
+            Default,
+            Const,
+            Tmp,
+            RuntimeInit
+        }
+
+        /// <summary>A var of a type that exists changes; applied parents first. Value is a json value of the new compile.</summary>
+        private sealed record VarEdit(TreeEntry Type, int CType, string Name, VarChange Change, object? Value);
+
+        private readonly List<VarEdit> _varEdits = new();
+
         private void CompareVars() {
             for (int i = 0; i < Types.Length; i++) {
                 if (!_tree.TryGetTreeEntry(Types[i].Path, out var type))
@@ -194,6 +265,8 @@ public sealed partial class HotReloader {
                 bool atom = def.IsSubtypeOf(_tree.Atom);
                 if (ct.Variables != null) {
                     foreach (var (name, value) in ct.Variables) {
+                        if (ct.GlobalVariables?.ContainsKey(name) == true)
+                            continue;
                         if (!def.TryGetVariable(name, out var live)) {
                             VarChanged(i, type, name, VarChange.NewVar, value);
                             continue;
@@ -204,11 +277,11 @@ public sealed partial class HotReloader {
                         if (!JsonValues.Same(value, live, Types, Procs))
                             VarChanged(i, type, name, VarChange.Default, value);
                         else if ((ct.RuntimeInitVariables?.Contains(name) ?? false) != (def.RuntimeInitVariables?.Contains(name) ?? false))
-                            VarChanged(i, type, name, VarChange.Default, value);
+                            VarChanged(i, type, name, VarChange.RuntimeInit, value);
                     }
                 }
 
-                // An override that the new code no longer has: the type takes its parent's value
+                // An override that the new code no longer has: the type takes the value it inherits now
                 if (type.ParentEntry is { } parentType) {
                     var parentDef = parentType.ObjectDefinition;
                     int count = parentDef.VariableCount;
@@ -218,7 +291,7 @@ public sealed partial class HotReloader {
                         var name = def.GetVarSlotName(slot);
                         if (ct.Variables?.ContainsKey(name) == true || (atom && name is "name" or "text"))
                             continue;
-                        VarChanged(i, type, name, VarChange.OverrideRemoved, null);
+                        VarChanged(i, type, name, VarChange.Default, EffectiveDefault(i, name));
                     }
                 }
 
@@ -244,62 +317,47 @@ public sealed partial class HotReloader {
             return a.Equals(b);
         }
 
-        private enum VarChange {
-            NewVar,
-            Default,
-            OverrideRemoved,
-            Const,
-            Tmp
-        }
-
         private void VarChanged(int cType, TreeEntry type, string name, VarChange change, object? value) {
-            var what = change switch {
-                VarChange.NewVar => "is a new var",
-                VarChange.Default => "has a new default",
-                VarChange.OverrideRemoved => "no longer has its own default",
-                VarChange.Const => "changed const",
-                _ => "changed tmp"
-            };
+            // World settings are read when the world starts
+            if (type.ObjectDefinition.IsSubtypeOf(_tree.World) && change is VarChange.Default or VarChange.NewVar) {
+                Problem($"/world: var {name} changed; world settings are read at the start: it comes in after a world reboot");
+                return;
+            }
 
-            Problem($"{type.Path}: var {name} {what}; hot reload does not change vars yet", HotReloadProblem.NeedsReboot);
+            _varEdits.Add(new VarEdit(type, cType, name, change, value));
+            if (change == VarChange.NewVar)
+                result.Count("vars");
+            else
+                result.Count("defaults");
         }
 
         private void NewTypes() {
-            foreach (var i in _newTypes)
-                Problem($"{Types[i].Path} is a new type; hot reload does not add types yet");
+            result.Count("types", _newTypes.Count);
+            foreach (var i in _newTypes) {
+                if (Types[i].Parent == null)
+                    Problem($"{Types[i].Path} is a new type with no parent");
+            }
         }
 
         private void TypeParentChanged(int cType, TreeEntry type, string? parentPath) {
-            Problem($"The parent type of {type.Path} changed to {parentPath}; hot reload does not change parent_type yet");
+            Problem($"The parent type of {type.Path} changed to {parentPath}; hot reload does not move a type that has objects in the tree: it comes in after a world reboot");
         }
 
+        /// <summary>Types whose var initializer proc came or went: path, and the new compile's init proc (null: none)</summary>
+        private readonly List<(TreeEntry Type, int? CInit)> _initChanges = new();
+
         private void InitProcAddedOrRemoved(int cType, TreeEntry type, int? cInit, DMProc? liveInit) {
-            Problem($"{type.Path}: the var initializers changed (an init proc came or went); hot reload does not change vars yet");
+            _initChanges.Add((type, cInit));
+            if (cInit is { } c)
+                AddProc(c);
+            else if (liveInit != null)
+                result.Count("procsRemoved");
         }
 
         private void NewGlobals() {
+            result.Count("vars", _newGlobals.Count);
             foreach (var g in _newGlobals)
-                Problem($"{json.Globals!.Names[g]} is a new global or static var; hot reload does not add vars yet");
-        }
-
-        private void GlobalInitChanged(ProcDefinitionJson? cInit, byte[] liveCode, byte[] newCode) {
-            int at = 0;
-            while (at < liveCode.Length && at < newCode.Length && liveCode[at] == newCode[at])
-                at++;
-
-            string file = string.Empty;
-            int line = 0;
-            if (cInit != null) {
-                foreach (var info in cInit.SourceInfo) {
-                    if (info.Offset > at)
-                        break;
-                    if (info.File is { } f)
-                        file = json.Strings[f];
-                    line = info.Line;
-                }
-            }
-
-            Problem("A global or static var initializer changed: it runs again after a world reboot", HotReloadProblem.NeedsReboot, file, line);
+                reloader._sawmill.Debug($"Hot reload: new global {json.Globals!.Names[g]} ({CGlobalKey(g)})");
         }
     }
 }

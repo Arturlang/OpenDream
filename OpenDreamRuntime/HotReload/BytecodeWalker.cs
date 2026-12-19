@@ -9,7 +9,9 @@ public enum IdKind : byte {
     Proc,
     Global,
     /// <summary>The string of PushModifiedType: json of var overrides, with type and proc ids in it</summary>
-    ModifiedTypeJson
+    ModifiedTypeJson,
+    /// <summary>A jump target: an offset in the same code</summary>
+    Label
 }
 
 /// <summary>
@@ -24,51 +26,8 @@ public static class BytecodeWalker {
     public static bool Walk(byte[] code, Func<IdKind, int, int> map) {
         int pc = 0;
         try {
-            while (pc < code.Length) {
-                var opcode = (DreamProcOpcode)code[pc++];
-                var metadata = OpcodeMetadataCache.GetMetadata(opcode);
-                if (metadata.VariableArgs) {
-                    pc = WalkVariable(code, pc, opcode, map);
-                    continue;
-                }
-
-                var args = metadata.RequiredArgs;
-                if (args == null)
-                    continue;
-
-                foreach (var arg in args) {
-                    switch (arg) {
-                        case OpcodeArgType.ArgType:
-                            pc += 1;
-                            break;
-                        case OpcodeArgType.Reference:
-                            pc = WalkReference(code, pc, map);
-                            break;
-                        case OpcodeArgType.String:
-                        case OpcodeArgType.Resource:
-                            Id(code, pc, opcode == DreamProcOpcode.PushModifiedType ? IdKind.ModifiedTypeJson : IdKind.String, map);
-                            pc += 4;
-                            break;
-                        case OpcodeArgType.TypeId:
-                            // Prompt's operand is a set of value types, not a type
-                            if (opcode != DreamProcOpcode.Prompt)
-                                Id(code, pc, IdKind.Type, map);
-                            pc += 4;
-                            break;
-                        case OpcodeArgType.FilterId:
-                            Id(code, pc, IdKind.Type, map);
-                            pc += 4;
-                            break;
-                        case OpcodeArgType.ProcId:
-                            Id(code, pc, IdKind.Proc, map);
-                            pc += 4;
-                            break;
-                        default:
-                            pc += 4;
-                            break;
-                    }
-                }
-            }
+            while (pc < code.Length)
+                pc = Step(code, pc, map);
         } catch (IndexOutOfRangeException) {
             return false;
         } catch (ArgumentOutOfRangeException) {
@@ -78,6 +37,74 @@ public static class BytecodeWalker {
         }
 
         return pc == code.Length;
+    }
+
+    /// <summary>The instructions of the code: where each starts and ends, and its opcode</summary>
+    public static List<(int Start, int End, DreamProcOpcode Opcode)>? Instructions(byte[] code) {
+        var list = new List<(int, int, DreamProcOpcode)>();
+        int pc = 0;
+        try {
+            while (pc < code.Length) {
+                int next = Step(code, pc, (_, id) => id);
+                list.Add((pc, next, (DreamProcOpcode)code[pc]));
+                pc = next;
+            }
+        } catch (Exception e) when (e is IndexOutOfRangeException or ArgumentOutOfRangeException or InvalidOperationException) {
+            return null;
+        }
+
+        return pc == code.Length ? list : null;
+    }
+
+    /// <summary>One instruction at <paramref name="pc"/>; returns where the next one starts</summary>
+    public static int Step(byte[] code, int pc, Func<IdKind, int, int> map) {
+        var opcode = (DreamProcOpcode)code[pc++];
+        var metadata = OpcodeMetadataCache.GetMetadata(opcode);
+        if (metadata.VariableArgs)
+            return WalkVariable(code, pc, opcode, map);
+
+        var args = metadata.RequiredArgs;
+        if (args == null)
+            return pc;
+
+        foreach (var arg in args) {
+            switch (arg) {
+                case OpcodeArgType.ArgType:
+                    pc += 1;
+                    break;
+                case OpcodeArgType.Reference:
+                    pc = WalkReference(code, pc, map);
+                    break;
+                case OpcodeArgType.String:
+                case OpcodeArgType.Resource:
+                    Id(code, pc, opcode == DreamProcOpcode.PushModifiedType ? IdKind.ModifiedTypeJson : IdKind.String, map);
+                    pc += 4;
+                    break;
+                case OpcodeArgType.TypeId:
+                    // Prompt's operand is a set of value types, not a type
+                    if (opcode != DreamProcOpcode.Prompt)
+                        Id(code, pc, IdKind.Type, map);
+                    pc += 4;
+                    break;
+                case OpcodeArgType.FilterId:
+                    Id(code, pc, IdKind.Type, map);
+                    pc += 4;
+                    break;
+                case OpcodeArgType.ProcId:
+                    Id(code, pc, IdKind.Proc, map);
+                    pc += 4;
+                    break;
+                case OpcodeArgType.Label:
+                    Id(code, pc, IdKind.Label, map);
+                    pc += 4;
+                    break;
+                default:
+                    pc += 4;
+                    break;
+            }
+        }
+
+        return pc;
     }
 
     private static int WalkVariable(byte[] code, int pc, DreamProcOpcode opcode, Func<IdKind, int, int> map) {

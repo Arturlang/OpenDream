@@ -39,7 +39,7 @@ public sealed partial class HotReloader {
         private readonly HashSet<int> _globalVarInitProcs = new(); // new compile ids
 
         /// <summary>A type's definitions of one proc name whose list changed: added, removed or turned into an override</summary>
-        private sealed record Group(TreeEntry Type, string Name, List<int> NewIds, bool FirstIsDeclaration);
+        private sealed record Group(string TypePath, string Name, List<int> NewIds, bool FirstIsDeclaration);
 
         public void Build() {
             MapTypes();
@@ -136,6 +136,8 @@ public sealed partial class HotReloader {
                             _procKey[list[k]] = $"{Types[i].Path}|{name}|{k}";
                             AddProc(list[k]);
                         }
+
+                        _relinks.Add(new Group(Types[i].Path, name, list, (Procs[list[0]].Attributes & ProcAttributes.IsOverride) == 0));
                     }
 
                     continue;
@@ -186,7 +188,7 @@ public sealed partial class HotReloader {
             bool cDeclares = cIds.Count > 0 && (Procs[cIds[0]].Attributes & ProcAttributes.IsOverride) == 0;
             bool added = paired.Count < cIds.Count;
             if (added || removed > 0 || (cIds.Count > 0 && live.Count > 0 && cDeclares != liveDeclares)) {
-                _relinks.Add(new Group(type, name, cIds, cDeclares));
+                _relinks.Add(new Group(type.Path, name, cIds, cDeclares));
                 result.Count("procsRemoved", removed);
             }
         }
@@ -461,24 +463,6 @@ public sealed partial class HotReloader {
                     result.Count("lines");
                 }
             }
-        }
-
-        private void CompareGlobalInit() {
-            var live = _tree.GlobalInitProc as DMProc;
-            var cInit = json.GlobalInitProc;
-            if (cInit == null && live == null)
-                return;
-
-            var relocated = cInit != null ? Relocate(cInit, -1) : null;
-            if (cInit != null && relocated == null)
-                return;
-
-            var liveCode = live != null ? reloader.Clean(live) : Array.Empty<byte>();
-            var newCode = relocated?.Bytecode ?? Array.Empty<byte>();
-            if (liveCode.AsSpan().SequenceEqual(newCode))
-                return;
-
-            GlobalInitChanged(cInit, liveCode, newCode);
         }
 
         private bool SameCode(DMProc live, ProcDefinitionJson c) {

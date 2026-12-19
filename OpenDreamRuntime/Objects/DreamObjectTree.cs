@@ -550,6 +550,41 @@ public sealed partial class DreamObjectTree {
 
     public IReadOnlyDictionary<string, int> GlobalProcIds => _globalProcIds;
 
+    /// <summary>A hot reload adds a type under one that exists or was just added; its vars and procs come after</summary>
+    public TreeEntry HotReloadAddType(string path, TreeEntry parent) {
+        var type = new TreeEntry(path, Types.Length);
+        var types = Types;
+        Array.Resize(ref types, types.Length + 1);
+        types[^1] = type;
+        Types = types;
+        parent.InheritingTypes ??= new List<int>(1);
+        parent.InheritingTypes.Add(type.Id);
+        type.ParentEntry = parent;
+        var mapSystem = _entitySystemManager.GetEntitySystem<SharedMapSystem>();
+        type.ObjectDefinition = new DreamObjectDefinition(_dreamManager, _refManager, this, _atomManager, _dreamMapManager, mapSystem,
+            _dreamResourceManager, _walkManager, _entityManager, _serializationManager, _appearanceSystem, _transformSystem,
+            _pvsOverrideSystem, _metaDataSystem, _verbSystem, _particlesSystem, type);
+        var pathToType = new Dictionary<string, TreeEntry>(_pathToType) { [path] = type };
+        _pathToType = pathToType.ToFrozenDictionary();
+        return type;
+    }
+
+    public void HotReloadLoadVariables(TreeEntry type, DreamTypeJson json) => LoadVariablesFromJson(type.ObjectDefinition, json);
+
+    /// <summary>After types were added: the tree's indexes again</summary>
+    public void HotReloadFinishTypes() {
+        uint treeIndex = 0;
+        foreach (TreeEntry type in GetAllDescendants(Root)) {
+            type.TreeIndex = treeIndex++;
+            type.ChildCount = 0;
+        }
+
+        foreach (TreeEntry type in TraversePostOrder(Root)) {
+            if (type.ParentEntry != null)
+                type.ParentEntry.ChildCount += type.ChildCount + 1;
+        }
+    }
+
     /// <summary>A hot reload added or removed global procs</summary>
     public void HotReloadSetGlobalProcIds(Dictionary<string, int> ids) {
         _globalProcIds = ids.ToFrozenDictionary();
