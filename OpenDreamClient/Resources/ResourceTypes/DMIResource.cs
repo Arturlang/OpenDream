@@ -9,6 +9,7 @@ using Robust.Client.Graphics;
 using Robust.Shared.Graphics;
 using Robust.Shared.Asynchronous;
 using Robust.Shared.Utility;
+using Robust.Client.Utility;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
@@ -73,7 +74,7 @@ public sealed class DMIResource : DreamResource {
         Image<Rgba32> image, DMIParser.ParsedDMIDescription description) {
         var opaque = new HashSet<(string, AtomDirection, int)>();
         var hard = new HashSet<(string, AtomDirection, int)>();
-        var pixels = ImageOps.GetPixelSpan(image);
+        var pixels = image.GetPixelSpan();
         foreach (var parsedState in description.States.Values) {
             foreach (var (dir, parsedFrames) in parsedState.Directions) {
                 for (var i = 0; i < parsedFrames.Length; i++) {

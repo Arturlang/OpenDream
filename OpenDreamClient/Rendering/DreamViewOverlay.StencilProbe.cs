@@ -1,6 +1,7 @@
 using Robust.Client.Graphics;
 using Robust.Shared.Prototypes;
 using SixLabors.ImageSharp.PixelFormats;
+using Robust.Client.Utility;
 using Matrix3x2 = System.Numerics.Matrix3x2;
 
 namespace OpenDreamClient.Rendering;
@@ -49,7 +50,7 @@ internal sealed partial class DreamViewOverlay {
         StencilProbeRuns++;
         _stencilProbeTarget.CopyPixelsToMemory<Rgba32>(image => {
             using (image) {
-                var pixels = Robust.Shared.Utility.ImageOps.GetPixelSpan(image);
+                var pixels = image.GetPixelSpan();
                 int left = 0, right = 0;
                 for (var i = 0; i < pixels.Length; i++) {
                     var p = pixels[i];
