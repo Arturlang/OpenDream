@@ -1,6 +1,0 @@
-{
-    // Merge into <tgstation checkout>/.vscode/settings.json.
-    "opendreamDebug.path": "E:/GithubRepos/OpenDream",
-    "opendreamDebug.dme": "tgstation.dme",
-    "opendreamDebug.compilerArgs": ["--suppress-unimplemented", "--define", "CBT"]
-}

@@ -2,7 +2,7 @@
 
 The server connects out to us: listen() first, start OpenDreamServer with
 --cvar opendream.debug_adapter_launched=<port>, then accept(). Used by regress/cases/od_debugger/driver.py and
-by tools/vscode-opendream's tests. No dependencies beyond the standard library.
+by the tests of the VS Code extension (its own repository). No dependencies beyond the standard library.
 """
 import json, queue, socket, threading, time
 
