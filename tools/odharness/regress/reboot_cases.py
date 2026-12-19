@@ -115,3 +115,109 @@ def run_rebootstop(case, golden, odh, Probe, ProbeError, server_log, state):
 def odh_alive(_odh, pid):
     import odh as odh_module  # the harness module (its process checks), not the case's odh() runner
     return bool(pid) and odh_module.alive(pid)
+
+
+def _processes():
+    """{pid: (parent pid, exe name)} of all processes (Windows, toolhelp snapshot)"""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_wchar * 260)]
+
+    k = ctypes.windll.kernel32
+    k.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    snap = k.CreateToolhelp32Snapshot(2, 0)  # TH32CS_SNAPPROCESS
+    out = {}
+    e = Entry()
+    e.dwSize = ctypes.sizeof(Entry)
+    ok = k.Process32FirstW(snap, ctypes.byref(e))
+    while ok:
+        out[e.th32ProcessID] = (e.th32ParentProcessID, e.szExeFile.lower())
+        ok = k.Process32NextW(snap, ctypes.byref(e))
+    k.CloseHandle(snap)
+    return out
+
+
+def _visible_windows(pids):
+    """Titles of the visible top-level windows of these processes"""
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.windll.user32
+    titles = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(hwnd, _):
+        pid = wintypes.DWORD()
+        u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value in pids and u.IsWindowVisible(hwnd):
+            buf = ctypes.create_unicode_buffer(256)
+            u.GetWindowTextW(hwnd, buf, 256)
+            titles.append(f"{pid.value}: {buf.value!r}")
+        return True
+
+    u.EnumWindows(each, 0)
+    return titles
+
+
+def run_noconsole(case, golden, odh, Probe, ProbeError, server_log, state):
+    """The server started as the harness starts it (DETACHED_PROCESS: no console): its host starts the world as a
+    child, which must get no console of its own either (no conhost.exe under it, no visible window of the server
+    processes), also the new child after a world.Reboot(). Before: each child got a console, which Windows gave to
+    the user's terminal: a window on the desktop for each server start. Its log still has the world's lines."""
+    p = Probe("odprobe", timeout=15)
+    odh("scene", "reboot", 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    log = server_log()
+    fails = []
+
+    def check(when):
+        procs = _processes()
+        host = state().get("scene_od_server")
+        children = [pid for pid, (parent, exe) in procs.items() if parent == host and exe == "opendreamserver.exe"]
+        family = {host, *children}
+        consoles = [pid for pid, (parent, exe) in procs.items() if parent in family and exe == "conhost.exe"]
+        family |= set(consoles)
+        windows = _visible_windows(family)
+        print(f"  {case} {when}: host {host}, world {children}, conhost {consoles}, windows {windows}")
+        if not children:
+            fails.append(f"{case} {when}: the host {host} has no world process")
+        if consoles:
+            fails.append(f"{case} {when}: conhost.exe {consoles} under the server processes (a console of their own)")
+        if windows:
+            fails.append(f"{case} {when}: visible windows of the server processes: {windows}")
+        return children
+
+    try:
+        p.wait_ready()
+        first = check("start")
+        connects = p.send("status").get("connects", 0)
+        p.command("reboot 0")
+        _wait(lambda: p.send("status").get("connects", 0) > connects and p.send("status").get("runlevel") == "InGame", 30)
+        second = check("after reboot")
+        if first and second and first == second:
+            fails.append(f"{case}: no new world process after the reboot")
+        # shell(): its cmd.exe shows no window either (it may have a console with no window)
+        p.command("shellwait")
+        _wait(lambda: "REBOOT shell start" in log.read_bytes().decode("utf-8", "replace"), 10)
+        time.sleep(0.8)
+        procs = _processes()
+        cmds = [pid for pid, (parent, exe) in procs.items() if parent in second and exe == "cmd.exe"]
+        cmd_family = set(cmds) | {pid for pid, (parent, exe) in procs.items() if parent in cmds}
+        cmd_windows = _visible_windows(cmd_family)
+        done = _wait(lambda: "REBOOT shell done 0" in log.read_bytes().decode("utf-8", "replace"), 15)
+        print(f"  {case} shell(): cmd {cmds}, its processes {sorted(cmd_family)}, windows {cmd_windows}, done {done}")
+        if not cmds:
+            fails.append(f"{case}: shell() started no cmd.exe under the world process")
+        if cmd_windows:
+            fails.append(f"{case}: shell()'s processes have visible windows: {cmd_windows}")
+        if not done:
+            fails.append(f"{case}: shell() did not end with 0")
+        text = log.read_bytes().decode("utf-8", "replace")
+        if text.count("REBOOT world new") < 2:
+            fails.append(f"{case}: the server log has {text.count('REBOOT world new')} world starts, want 2")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
