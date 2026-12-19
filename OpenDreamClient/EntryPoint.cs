@@ -44,6 +44,9 @@ public sealed partial class EntryPoint : GameClient {
         // address, e.g. tgui's storage iframe on a local webroot. A page from a real loopback server needs none.
         config.OverrideDefault(WCVars.WebLocalNetworkOrigins, "http://127.0.0.1");
 
+        // Page work must not stall game frames. The engine reads this after PreInit.
+        config.OverrideDefault(WCVars.WebCefThread, true);
+
         if (config.GetCVar(OpenDreamCVars.SpoofIEUserAgent)) {
             config.OverrideDefault(WCVars.WebUserAgentOverride, IEUserAgent);
         }
