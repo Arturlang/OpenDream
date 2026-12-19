@@ -615,6 +615,71 @@ def run_mousedown(case, golden):
     return fails
 
 
+def run_lossorder(case, golden):
+    """PERF-50: mouse event order on a lossy link (client 10 % loss, 50 ms lag). Each round: mouse moves over the
+    floor every frame (MouseMove, MouseEntered/Exited), then a press and release on an obj in the next frame. No
+    MouseMove() may run after the MouseDown() of a later press, and MouseEntered/MouseExited must pair up in order.
+    The engine's redundant predictive events (unreliable, repeated) broke both: moves ran up to seconds after the
+    click. Scene: scenes/unrel (shared with the PERF-50 tools)."""
+    p = Probe("odprobe")
+    events = SCENES / "unrel" / "events_od.txt"
+    odh("scene", "unrel", 600, 600, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    fails = []
+
+    def text():
+        return events.read_text("utf-8", "replace") if events.exists() else ""
+
+    def wait_for(pred, timeout):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if pred():
+                return True
+            time.sleep(0.02)
+        return False
+
+    try:
+        s = p.wait_ready()
+        if not wait_for(lambda: "ready" in text(), 10):
+            return [f"{case}: scene not ready"]
+        w, h = s["width"], s["height"]
+        tile = w / 9
+        a, b = (tile * 0.5, tile * 1.5), (w - tile * 0.5, tile * 1.5)
+        box = (tile * 4.5, h - tile * 2.5)
+        p.set_cvar("net.fakelagmin", 0.05)
+        p.set_cvar("net.fakeloss", 0.1)
+        for r in range(8):
+            start = len(text())
+            p.send("wiggle", *a, *b, 24, *box)
+            p.release(*box)
+            if not wait_for(lambda: "Click 5,3" in text()[start:], 5):
+                fails.append(f"{case}: round {r}: no Click() in 5 s")
+                break
+            time.sleep(0.6)  # more than a resend at 50 ms lag: a late move shows up here
+            lines = text()[start:].splitlines()
+            down = lines.index("MouseDown 5,3") if "MouseDown 5,3" in lines else len(lines)
+            late = [ln for ln in lines[down:] if ln.startswith(("MouseMove", "MouseEntered", "MouseExited"))]
+            if late:
+                fails.append(f"{case}: round {r}: {len(late)} mouse events ran after the MouseDown() sent after them: {late[:3]}")
+        p.set_cvar("net.fakeloss", 0)
+        p.set_cvar("net.fakelagmin", 0)
+        inside = None
+        for ln in text().splitlines():
+            kind, _, rest = ln.partition(" ")
+            if kind == "MouseEntered":
+                if inside is not None:
+                    fails.append(f"{case}: MouseEntered {rest} while still in {inside}")
+                    break
+                inside = rest
+            elif kind == "MouseExited":
+                if inside != rest:
+                    fails.append(f"{case}: MouseExited {rest}, but the mouse was in {inside}")
+                    break
+                inside = None
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def run_mouseflags(case, golden):
     """MISC-56: objs that look the same, one type with MouseEntered()/MouseDown() (scenes/mouseflags). The server
     deduped appearances without their mouse event flags, so the obj with procs got the plain obj's appearance and
@@ -9731,7 +9796,7 @@ CASES = {"ghostedge": run_ghostedge, "tgwalk": run_tgwalk, "fpscap": run_fpscap,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "bigjoin": run_bigjoin, "dblclick": run_dblclick,
          "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "visfar": run_visfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload, "tguiwhite": run_tguiwhite, "slowtick": run_slowtick, "stallfile": run_stallfile, "gclog": run_gclog, "stategap": run_stategap, "healthlog": run_healthlog,
-         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "tabchat": run_tabchat,"loginmob": run_loginmob, "verbusage": run_verbusage, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "mouseflags": run_mouseflags,"visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "stasispatient": run_stasispatient, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
+         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "tabchat": run_tabchat,"loginmob": run_loginmob, "verbusage": run_verbusage, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "lossorder": run_lossorder, "mouseflags": run_mouseflags,"visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "stasispatient": run_stasispatient, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "spancrowd": run_spancrowd, "zholes": run_zholes, "zcover": run_zcover, "planehold": run_planehold, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,

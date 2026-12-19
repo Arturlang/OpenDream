@@ -1,0 +1,4 @@
+// Client input traffic and order under a lossy link: MouseEntered/Exited on every atom (tg, TGMC), MouseMove on the
+// floor (TGMC click catcher), client/MouseDrag (TGMC aim), Click. Log: events_<engine>.txt, one line per call.
+#include "skin.dmf"
+#include "scene.dm"
