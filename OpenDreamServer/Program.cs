@@ -11,6 +11,7 @@ internal static class Program {
         // The server itself: started by the host below, or with --no-reboot-host (a watchdog such as TGS restarts it)
         if (Environment.GetEnvironmentVariable(ServerReboot.ChildEnv) == "1" || Array.IndexOf(args, "--no-reboot-host") >= 0) {
             var serverArgs = Array.FindAll(args, a => a != "--no-reboot-host");
+            KeepTimerResolution();
             ContentStart.StartLibrary(serverArgs, new ServerOptions {
                 ContentModulePrefix = "OpenDream"
             });
@@ -254,4 +255,31 @@ internal static class Program {
 
     [DllImport("kernel32.dll")]
     private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+
+    // Windows 11 ignores timeBeginPeriod for a process with no visible window, and a detached server has none: its
+    // ticks then slept to the 15.6 ms timer and came unevenly
+    private static void KeepTimerResolution() {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var state = new PowerThrottlingState {
+            Version = 1, // PROCESS_POWER_THROTTLING_CURRENT_VERSION
+            ControlMask = 0x4, // PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION
+            StateMask = 0 // off: the resolution asked for is kept
+        };
+        // ProcessPowerThrottling = 4. Fails on Windows before 10 1709: nothing to keep there.
+        SetProcessInformation(GetCurrentProcess(), 4, ref state, (uint)Marshal.SizeOf<PowerThrottlingState>());
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PowerThrottlingState {
+        public uint Version, ControlMask, StateMask;
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll")]
+    private static extern bool SetProcessInformation(IntPtr process, int infoClass, ref PowerThrottlingState info,
+        uint size);
 }
