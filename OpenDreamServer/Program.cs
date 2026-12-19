@@ -39,9 +39,9 @@ internal static class Program {
         // the desktop at each start.
         // A console with no window (a shell started with CREATE_NO_WINDOW) is a console: the world shares it.
         var detached = OperatingSystem.IsWindows() && GetConsoleProcessList(new uint[1], 1) == 0;
-        while (true) {
+        for (int boot = 0; ; boot++) {
             if (detached) {
-                var code = RunDetached(args, job, out var pid);
+                var code = RunDetached(args, job, boot, out var pid);
                 if (code != ServerReboot.ExitCode)
                     return code;
                 if (stopping)
@@ -58,6 +58,7 @@ internal static class Program {
                 info.ArgumentList.Add(arg);
             info.Environment[ServerReboot.ChildEnv] = "1";
             info.Environment[ServerReboot.HostPidEnv] = Environment.ProcessId.ToString();
+            info.Environment[ServerReboot.BootEnv] = boot.ToString();
             // A console is shared as it is; output to a file or pipe (a test harness, an editor) is not handed to the
             // child by Windows: copied from it here
             var pipeOut = Console.IsOutputRedirected;
@@ -88,7 +89,7 @@ internal static class Program {
     /// its stdin/stdout/stderr this process's own (the harness's log file, an editor's pipe), as the server wrote
     /// before it had a host. The exit code of the child; its pid in <paramref name="pid"/>.
     /// </summary>
-    private static int RunDetached(string[] args, IntPtr job, out int pid) {
+    private static int RunDetached(string[] args, IntPtr job, int boot, out int pid) {
         var exe = Environment.ProcessPath!;
         var line = new System.Text.StringBuilder(Quote(exe));
         if (System.IO.Path.GetFileNameWithoutExtension(exe) == "dotnet")
@@ -99,12 +100,13 @@ internal static class Program {
         var env = new System.Text.StringBuilder();
         foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables()) {
             var key = (string)e.Key;
-            if (key != ServerReboot.ChildEnv && key != ServerReboot.HostPidEnv)
+            if (key != ServerReboot.ChildEnv && key != ServerReboot.HostPidEnv && key != ServerReboot.BootEnv)
                 env.Append(key).Append('=').Append(e.Value).Append('\0');
         }
 
         env.Append(ServerReboot.ChildEnv).Append("=1\0");
         env.Append(ServerReboot.HostPidEnv).Append('=').Append(Environment.ProcessId).Append('\0');
+        env.Append(ServerReboot.BootEnv).Append('=').Append(boot).Append('\0');
         env.Append('\0');
 
         var startup = new StartupInfo { cb = Marshal.SizeOf<StartupInfo>(), dwFlags = 0x100 }; // STARTF_USESTDHANDLES

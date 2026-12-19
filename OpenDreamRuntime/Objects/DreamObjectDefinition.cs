@@ -653,6 +653,136 @@ public sealed class DreamObjectDefinition {
 
     #endregion
 
+    #region Hot reload
+
+    /// <summary>A hot reload sets this type's own procs of a name: its declaration and its last override (null: none)</summary>
+    public void HotReloadSetOwnProcs(string procName, int? declaration, int? lastOverride) {
+        _procVersion++;
+        _noConstructors = null;
+        if ((_owned & Owned.Procs) == 0) {
+            _procs = _procs is null ? new() : new(_procs);
+            _owned |= Owned.Procs;
+        }
+
+        if ((_owned & Owned.OverridingProcs) == 0) {
+            _overridingProcs = _overridingProcs is null ? new() : new(_overridingProcs);
+            _owned |= Owned.OverridingProcs;
+        }
+
+        if (declaration is { } decl)
+            _procs![procName] = decl;
+        else
+            _procs!.Remove(procName);
+
+        if (lastOverride is { } over)
+            _overridingProcs![procName] = over;
+        else
+            _overridingProcs!.Remove(procName);
+    }
+
+    /// <summary>A hot reload changed procs somewhere: every type resolves its procs again</summary>
+    public static void HotReloadProcsChanged() {
+        _procVersion++;
+    }
+
+    /// <summary>A hot reload changed procs or vars: constructors and var caches are worked out again</summary>
+    public void HotReloadReset() {
+        _noConstructors = null;
+        _gcDestroyedSlot = GcDestroyedUnknown;
+        InvalidateVarCaches();
+    }
+
+    /// <summary>
+    /// A hot reload declares a var on a type that exists: every definition in <paramref name="subtree"/> gets it.
+    /// Slots are dense down each chain of layouts, so a layout that others build on cannot take a new name: the
+    /// definitions on it get a new layout on top. Slots already used keep their numbers, so objects keep their values.
+    /// </summary>
+    public static void HotReloadDeclareVar(List<DreamObjectDefinition> subtree, IEnumerable<DreamObjectDefinition> all, string name) {
+        var inSubtree = new HashSet<DreamObjectDefinition>(subtree);
+        var parents = new HashSet<VarLayout>();
+        var users = new Dictionary<VarLayout, List<DreamObjectDefinition>>();
+        foreach (var def in all) {
+            if (def._layout.Parent is { } parent)
+                parents.Add(parent);
+            if (!users.TryGetValue(def._layout, out var list))
+                users[def._layout] = list = new();
+            list.Add(def);
+        }
+
+        foreach (var def in subtree) {
+            var layout = def._layout;
+            if (layout.TryGetSlot(name, out _))
+                continue;
+
+            var onLayout = users[layout];
+            if (!parents.Contains(layout) && onLayout.TrueForAll(inSubtree.Contains)) {
+                layout.Add(name);
+                continue;
+            }
+
+            var fresh = new VarLayout(layout);
+            fresh.Add(name);
+            var moved = onLayout.FindAll(inSubtree.Contains);
+            foreach (var user in moved) {
+                user._layout = fresh;
+                user._owned |= Owned.Layout;
+            }
+
+            onLayout.RemoveAll(inSubtree.Contains);
+            parents.Add(layout);
+            users[fresh] = moved;
+        }
+
+        InvalidateVarCaches();
+    }
+
+    public void HotReloadSetConst(string name, bool isConst) {
+        if (isConst) {
+            AddConstVariable(name);
+        } else if (ConstVariables?.Contains(name) == true) {
+            ConstVariables = new HashSet<string>(ConstVariables);
+            _owned |= Owned.ConstVariables;
+            ConstVariables.Remove(name);
+            InvalidateVarCaches();
+        }
+    }
+
+    public void HotReloadSetTmp(string name, bool isTmp) {
+        if (isTmp) {
+            AddTmpVariable(name);
+        } else if (TmpVariables?.Contains(name) == true) {
+            TmpVariables = new HashSet<string>(TmpVariables);
+            _owned |= Owned.TmpVariables;
+            TmpVariables.Remove(name);
+        }
+    }
+
+    public void HotReloadAddStatic(string name, int globalId) {
+        if (GlobalVariables.TryGetValue(name, out var id) && id == globalId)
+            return;
+        if ((_owned & Owned.GlobalVariables) == 0) {
+            GlobalVariables = new Dictionary<string, int>(GlobalVariables);
+            _owned |= Owned.GlobalVariables;
+        }
+
+        GlobalVariables[name] = globalId;
+        InvalidateVarCaches();
+    }
+
+    public void HotReloadRemoveVerb(string name) {
+        if (Verbs is null || !Verbs.ContainsKey(name))
+            return;
+
+        if ((_owned & Owned.Verbs) == 0) {
+            Verbs = new Dictionary<string, int>(Verbs);
+            _owned |= Owned.Verbs;
+        }
+
+        Verbs.Remove(name);
+    }
+
+    #endregion
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool IsSubtypeOf(TreeEntry ancestor) {
         return TreeEntry.IsSubtypeOf(ancestor);

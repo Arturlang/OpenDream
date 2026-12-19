@@ -41,6 +41,35 @@ public sealed class CompilerArgsTests {
         }));
     }
 
+    /// <summary>"--output PATH" and "--output=PATH": the json goes there (hot reload compiles beside the running json)</summary>
+    [Test]
+    public void OutputTakesThePath() {
+        Assert.That(Parse("--output", "C:/w/.hot.json", "game.dme"), Is.EqualTo(new List<(string?, string?)> {
+            ("output", "C:/w/.hot.json"), (null, "game.dme")
+        }));
+        Assert.That(Parse("--output=x.json", "game.dme"), Is.EqualTo(new List<(string?, string?)> {
+            ("output", "x.json"), (null, "game.dme")
+        }));
+    }
+
+    /// <summary>The json is written to the output path, and nothing beside the .dme</summary>
+    [Test]
+    public void CompileWritesToTheOutputPath() {
+        var dir = System.IO.Path.Join(System.IO.Path.GetTempPath(), $"od_output_{System.Environment.ProcessId}_{System.Guid.NewGuid():N}");
+        System.IO.Directory.CreateDirectory(dir);
+        try {
+            var file = System.IO.Path.Join(dir, "out_world.dm");
+            var output = System.IO.Path.Join(dir, ".out_world.hot.json");
+            System.IO.File.WriteAllText(file, "/proc/RunTest()\n\treturn 2\n");
+            var ok = new DMCompiler.DMCompiler().Compile(new() { Files = [file], OutputFile = output });
+            Assert.That(ok, Is.True);
+            Assert.That(System.IO.File.Exists(output), Is.True);
+            Assert.That(System.IO.File.Exists(System.IO.Path.ChangeExtension(file, "json")), Is.False);
+        } finally {
+            System.IO.Directory.Delete(dir, true);
+        }
+    }
+
     /// <summary>
     /// The compiler lets go of its source files: a reader on each stayed open until the GC finalized it, so a file
     /// could not be deleted or written just after a compile (DllOf32BitsSaysSo failed in its cleanup in full runs)

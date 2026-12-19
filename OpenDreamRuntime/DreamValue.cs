@@ -403,6 +403,8 @@ public struct DreamValue : IDisposable, IEquatable<DreamValue> {
     public readonly bool TryGetValueAsProc([NotNullWhen(true)] out DreamProc? proc) {
         if (Type == DreamValueType.DreamProc) {
             proc = Unsafe.As<DreamProc>(_refValue)!;
+            if (proc.ReplacedBy != null)
+                proc = proc.Current;
 
             return true;
         }
@@ -413,7 +415,7 @@ public struct DreamValue : IDisposable, IEquatable<DreamValue> {
 
     public DreamProc MustGetValueAsProc() {
         if (Type == DreamValueType.DreamProc) {
-            return Unsafe.As<DreamProc>(_refValue)!;
+            return Unsafe.As<DreamProc>(_refValue)!.Current;
         }
 
         throw new InvalidCastException("Value " + this + " was not the expected type of DreamProc");

@@ -27,6 +27,19 @@ namespace OpenDreamRuntime {
         // This is currently publicly settable because the loading code doesn't know what our super is until after we are instantiated
         public DreamProc? SuperProc;
 
+        /// <summary>Set by a hot reload that gave this proc new code; calls already running keep this one</summary>
+        public DreamProc? ReplacedBy;
+
+        /// <summary>This proc, or the one a hot reload put in its place (a proc value kept in a var gets the new code)</summary>
+        public DreamProc Current {
+            get {
+                var proc = this;
+                while (proc.ReplacedBy != null)
+                    proc = proc.ReplacedBy;
+                return proc;
+            }
+        }
+
         public readonly ProcAttributes Attributes;
 
         public readonly List<string>? ArgumentNames;

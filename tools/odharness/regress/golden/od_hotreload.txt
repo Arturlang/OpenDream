@@ -1,0 +1,20 @@
+ready	boot	0	json is scene.json	True
+client logged in	True
+old icon drawn	True
+value	old
+reload	applied	True	procs	2	added	1	problems	0	nextBoot is scene.json	True
+value	new!
+sleeper	old	then calls	new!
+breakpoint verified	True	on its line	True
+stopped at the new line	True	in	hr_value
+default	applied	True	defaults	1
+level	3
+held	applied	False	needs	reboot	counts zero	True	at the fps line	True
+value	new!
+rebooting event	reason	0
+ready	boot	1	json is scene.json	True
+after reboot	level	3	value	held
+client back	True
+icon alone	applied	True	resources	1
+new icon drawn	True	bigger	True
+server exits on disconnect	True

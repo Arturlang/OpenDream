@@ -41,13 +41,31 @@ public sealed class StallSampler {
         Volatile.Write(ref _lastTickEnd, Stopwatch.GetTimestamp());
     }
 
+    private static readonly ManualResetEventSlim NotHeld = new(true);
+
+    /// <summary>
+    /// The debugger holds the world stopped (true) or lets it go on: a stop is no stall, so no samples, and this
+    /// thread waits with no wakeups. It woke each 10 ms through a stop and took a sample each time.
+    /// </summary>
+    public static void Hold(bool held) {
+        if (held)
+            NotHeld.Reset();
+        else
+            NotHeld.Set();
+    }
+
     private void Run() {
         while (true) {
-            Thread.Sleep(IntervalMs);
+            NotHeld.Wait();
             var last = Volatile.Read(ref _lastTickEnd);
             var now = Stopwatch.GetTimestamp();
-            if (last == 0 || now - last < _period * 3 / 2)
+            // Ticks on time: sleep till a stall could begin (1.5 periods after the last tick end), not each 10 ms
+            var due = last + _period * 3 / 2 - now;
+            if (last == 0 || due > 0) {
+                var ms = last == 0 ? 100 : (int)(due * 1000 / Stopwatch.Frequency);
+                Thread.Sleep(Math.Clamp(ms, 1, 1000));
                 continue;
+            }
 
             (DreamProc, int)[]? frames = null;
             try {
@@ -57,13 +75,16 @@ public sealed class StallSampler {
                 if (_scratch.Count > 0)
                     frames = _scratch.ToArray();
             } catch (Exception) {
-                continue; // The stack changed under us
+                Thread.Sleep(IntervalMs); // The stack changed under us
+                continue;
             }
 
             lock (_samples) {
                 if (_samples.Count < 2000)
                     _samples.Add((now, frames));
             }
+
+            Thread.Sleep(IntervalMs);
         }
     }
 

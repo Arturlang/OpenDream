@@ -101,15 +101,15 @@ public sealed partial class DreamResourceManager {
 
         // Hashed on another thread from the files, so the data of unused resources does not stay in memory.
         // Icons first: a preload sends them in this order.
-        var files = new List<(int Id, string Path)>();
+        var files = new List<DreamResource>();
         foreach (var resource in _resourceCache) {
             if (resource is IconResource && resource.FilePath != null)
-                files.Add((resource.Id, resource.FilePath));
+                files.Add(resource);
         }
 
         foreach (var resource in _resourceCache) {
             if (resource is not IconResource && resource.FilePath != null)
-                files.Add((resource.Id, resource.FilePath));
+                files.Add(resource);
         }
 
         _liveHashes = Task.Run(() => HashFiles(files));
@@ -185,6 +185,24 @@ public sealed partial class DreamResourceManager {
 
         ProcessQueuedResourceLoads();
         return resource;
+    }
+
+    /// <summary>Resources read from a file that was written after: a hot reload reads them again</summary>
+    public List<DreamResource> HotReloadChangedResources() {
+        var changed = new List<DreamResource>();
+        foreach (var resource in _resourceCache) {
+            // Never read nor hashed: no client has it, the next use reads the file
+            if (resource.FilePath is not { } path || resource.ReadAtUtc == default)
+                continue;
+            try {
+                if (File.Exists(path) && File.GetLastWriteTimeUtc(path) > resource.ReadAtUtc)
+                    changed.Add(resource);
+            } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                // Being written: the next reload sees it
+            }
+        }
+
+        return changed;
     }
 
     public void QueueResourceLoad(string resourcePath) {
@@ -413,16 +431,19 @@ public sealed partial class DreamResourceManager {
     private Task<(int[] Ids, int[] Sizes, byte[] Hashes)> _liveHashes =
         Task.FromResult((Array.Empty<int>(), Array.Empty<int>(), Array.Empty<byte>()));
 
-    private (int[], int[], byte[]) HashFiles(List<(int Id, string Path)> files) {
+    private (int[], int[], byte[]) HashFiles(List<DreamResource> files) {
         var ids = new List<int>();
         var sizes = new List<int>();
         using var hashes = new MemoryStream();
-        foreach (var (id, file) in files) {
+        foreach (var resource in files) {
+            var id = resource.Id;
+            var file = resource.FilePath!;
             try {
                 var info = new FileInfo(file);
                 if (!info.Exists || info.Length < MsgResourceHash.MinCachedSize)
                     continue;
 
+                resource.NoteRead();
                 var data = DreamResource.ReadFileShared(file);
                 hashes.Write(CryptoGenericHashBlake2B.Hash(MsgResourceHash.HashLength, data, ReadOnlySpan<byte>.Empty));
                 ids.Add(id);
@@ -440,7 +461,7 @@ public sealed partial class DreamResourceManager {
     /// not have (<see cref="MsgPreloadResources"/>)
     /// </summary>
     public void SendLiveHashes(INetChannel channel) {
-        var (ids, sizes, hashes) = _liveHashes.GetAwaiter().GetResult();
+        var (ids, sizes, hashes) = LiveHashes();
         channel.SendMessage(new MsgResourceHashes {
             Ids = ids, Sizes = sizes, Hashes = hashes,
             PreloadRate = Math.Max(0, _cfg.GetCVar(OpenDreamCVars.PreloadRate))
@@ -454,7 +475,7 @@ public sealed partial class DreamResourceManager {
         if (_cfg.GetCVar(OpenDreamCVars.PreloadRate) <= 0)
             return;
 
-        var (liveIds, liveSizes, _) = _liveHashes.GetAwaiter().GetResult();
+        var (liveIds, liveSizes, _) = LiveHashes();
         var sizes = new Dictionary<int, int>(liveIds.Length);
         for (var i = 0; i < liveIds.Length; i++)
             sizes[liveIds[i]] = liveSizes[i];
@@ -501,6 +522,7 @@ public sealed partial class DreamResourceManager {
             if (!File.Exists(path))
                 return resource.ReadDataUnheld();
 
+            resource.NoteRead();
             var buffer = DreamResource.ReadFileRented(path, out var length);
             if (buffer != null)
                 _pooledLengths.AddOrUpdate(buffer, new(length));
@@ -558,6 +580,8 @@ public sealed partial class DreamResourceManager {
         hash = null;
         if (resource.DataHeld || resource.FilePath == null || !_liveHashes.IsCompletedSuccessfully)
             return false;
+        if (_staleLiveHashes?.Contains(resource.Id) == true)
+            return false;
 
         if (_liveHashById == null) {
             // Done (checked above): this does not wait
@@ -568,6 +592,42 @@ public sealed partial class DreamResourceManager {
         }
 
         return _liveHashById.TryGetValue(resource.Id, out hash);
+    }
+
+    /// <summary>Ids whose file a hot reload read again: their hash from the start is wrong now</summary>
+    private HashSet<int>? _staleLiveHashes;
+
+    /// <summary>The start's hashes without the files edited since (no cost while there are none)</summary>
+    private (int[] Ids, int[] Sizes, byte[] Hashes) LiveHashes() {
+        var live = _liveHashes.GetAwaiter().GetResult();
+        if (_staleLiveHashes == null)
+            return live;
+
+        var ids = new List<int>();
+        var sizes = new List<int>();
+        var hashes = new List<byte>();
+        for (var i = 0; i < live.Ids.Length; i++) {
+            if (_staleLiveHashes.Contains(live.Ids[i]))
+                continue;
+            ids.Add(live.Ids[i]);
+            sizes.Add(live.Sizes[i]);
+            hashes.AddRange(live.Hashes.AsSpan(i * MsgResourceHash.HashLength, MsgResourceHash.HashLength).ToArray());
+        }
+
+        return (ids.ToArray(), sizes.ToArray(), hashes.ToArray());
+    }
+
+    /// <summary>
+    /// A hot reload read the file again: the hash from the start is not sent any more, and each client gets the
+    /// resource's new hash or data when it next needs it
+    /// </summary>
+    public void HotReloadForget(DreamResource resource) {
+        _staleLiveHashes ??= new();
+        _staleLiveHashes.Add(resource.Id);
+        _liveHashById?.Remove(resource.Id);
+        _hashes.Remove(resource.Id);
+        foreach (var sent in _sentUnasked.Values)
+            sent.Remove(resource.Id);
     }
 
     private byte[] ResourceHash(DreamResource resource, byte[] data) {

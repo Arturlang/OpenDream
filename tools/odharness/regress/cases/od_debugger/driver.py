@@ -300,11 +300,26 @@ class Run:
         body = self.stopped("breakpoint")
         server = odh.server_pid(self.server)  # the host's server child
         cpu0, w0 = cpu_seconds(server), time.time()
-        time.sleep(STOP_S)
+        # Each half second. .NET's tiered JIT goes on with the busy loop's hot code after the stop begins: 10-30%
+        # of a core in the first second and one burst of about 80 ms near 3 s (none of it with
+        # DOTNET_TieredCompilation=0, the same with and without a console). That is no cost of the stop, so the check
+        # is on the half seconds without the two largest: a loop that wakes all through the stop raises them, two
+        # bursts do not. Process times come in 15.6 ms steps (3.1% of a half second).
+        samples = []
+        while time.time() - w0 < STOP_S:
+            time.sleep(0.5)
+            samples.append((time.time(), cpu_seconds(server)))
         threads = dap.request("threads")["threads"]  # served while stopped
         cpu = (cpu_seconds(server) - cpu0) / (time.time() - w0)
-        self.note(f"server CPU while stopped {STOP_S:.0f} s: {cpu * 100:.2f}% of one core; threads {threads}")
-        self.check("no CPU while stopped", cpu < 0.05, f"{cpu * 100:.2f}%")
+        halves, last = [], (w0, cpu0)
+        for t, c in samples:
+            halves.append(round((c - last[1]) / (t - last[0]) * 100, 1))
+            last = (t, c)
+        rest = sorted(halves)[:-2]
+        steady = sum(rest) / max(1, len(rest))
+        self.note(f"server CPU while stopped {STOP_S:.0f} s: {cpu * 100:.2f}% of one core, {steady:.2f}% without the two "
+                  f"largest half seconds; each 0.5 s {halves}; threads {threads}")
+        self.check("no CPU while stopped", steady < 2.5 and cpu < 0.08, f"{steady:.2f}% steady, all {cpu * 100:.2f}%")
         dap.request("continue", {"threadId": body["threadId"]})
         self.set_bps()
         self.check("sleepers woke", all(self.wait_log(f"woke\t{i}") for i in (1, 2, 3)))

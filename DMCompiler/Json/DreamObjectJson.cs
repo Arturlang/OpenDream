@@ -22,6 +22,8 @@ public sealed class DreamTypeJson {
     public HashSet<string>? TmpVariables { get; set; }
     /// <summary>Vars this type initializes to a non-constant value, which initial() reports as a placeholder</summary>
     public HashSet<string>? RuntimeInitVariables { get; set; }
+    /// <summary>With --var-locations: var name to "file:line" where this type declares or sets it</summary>
+    public Dictionary<string, string>? VarLocations { get; set; }
 }
 
 public sealed class GlobalListJson {

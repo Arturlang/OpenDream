@@ -1131,6 +1131,12 @@ public sealed partial class AtomManager {
         }
     }
 
+    /// <summary>A hot reload changed procs or var defaults: what is kept per type is worked out again</summary>
+    public void HotReloadClearCaches() {
+        _enabledMouseEvents.Clear();
+        _definitionAppearanceCache.Clear();
+    }
+
     public AtomMouseEvents GetEnabledMouseEvents(DreamObjectDefinition def) {
         if (!_enabledMouseEvents.TryGetValue(def, out var mouseEvents)) {
             mouseEvents = ClientMouseEvents;

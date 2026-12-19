@@ -39,6 +39,9 @@ public class Request : ProtocolMessage {
             "terminate" => json.Deserialize<RequestTerminate>(),
             "hotreloadinterface" => json.Deserialize<RequestHotReloadInterface>(),
             "hotreloadresource" => json.Deserialize<RequestHotReloadResource>(),
+            "hotreload" or "hotReload" => json.Deserialize<RequestHotReload>(),
+            "reboot" => json.Deserialize<RequestReboot>(),
+            "reconnectclients" or "reconnectClients" => json.Deserialize<RequestReconnectClients>(),
             // Caller will fail to recognize it and can respond with `success: false`.
             _ => request,
         };

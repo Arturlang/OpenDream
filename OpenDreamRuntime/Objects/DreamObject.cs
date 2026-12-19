@@ -595,6 +595,12 @@ public class DreamObject {
         SetSlotValue(ObjectDefinition.GetOrCreateVarSlot(name), value);
     }
 
+    /// <summary>A hot reload changes the type's default: this object keeps the old one unless it set its own</summary>
+    public void HotReloadKeepDefault(int slot, DreamValue oldDefault) {
+        if (IndexOfSlot(slot) < 0)
+            SetSlotValue(slot, oldDefault);
+    }
+
     private void SetSlotValue(int slot, DreamValue value) {
         value.IncRef();
 
