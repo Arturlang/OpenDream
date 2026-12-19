@@ -109,6 +109,25 @@ public sealed class IconResource : DreamResource {
 
     public override bool HasData => _encode != null || _encoded != null || base.HasData;
 
+    /// <summary>The file changed: its bytes, states and pixels are read again on next use</summary>
+    public override void ReloadFromDisk() {
+        if (FilePath == null)
+            return;
+
+        base.ReloadFromDisk();
+        lock (LruLock) {
+            if (_lruNode != null) {
+                Lru.Remove(_lruNode);
+                _lruNode = null;
+                _heldBytes -= _textureBytes;
+            }
+        }
+
+        _pixelData = null;
+        _texture = null;
+        _dmi = null;
+    }
+
     #region Decoded pixels kept
 
     private static readonly object LruLock = new();

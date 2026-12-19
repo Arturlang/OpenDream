@@ -164,7 +164,7 @@ public sealed partial class HotReloader {
                     value = JsonValues.Canon(e, Types, Procs);
                 string? liveValue = live < initial.Length ? initial[live] : null;
                 if (value != liveValue)
-                    Problem($"The initial value of global {globals.Names[g]} changed: it takes the new value after a world reboot");
+                    GlobalProblem(g, $"The initial value of global {globals.Names[g]} changed: it takes the new value after a world reboot");
             }
 
             foreach (var g in _newGlobals) {
@@ -172,7 +172,7 @@ public sealed partial class HotReloader {
                 // A var that turned static: its objects hold it per object, the code now reads one global
                 if (key.StartsWith("T:") && TypeOfKey(key) is { } typePath && _tree.TryGetTreeEntry(typePath, out var type) &&
                     type.ObjectDefinition.HasVariable(globals.Names[g]))
-                    Problem($"{typePath}: var {globals.Names[g]} became static; hot reload does not move a var into the global table");
+                    GlobalProblem(g, $"{typePath}: var {globals.Names[g]} became static; hot reload does not move a var into the global table");
             }
 
             foreach (var (id, key) in _liveGlobalKeys) {
@@ -181,7 +181,7 @@ public sealed partial class HotReloader {
                 // A static that the new code has as an instance var
                 var name = key[(key.LastIndexOf(':') + 1)..];
                 if (_cTypeIndex.TryGetValue(typePath, out var ct) && Types[ct].Variables?.ContainsKey(name) == true)
-                    Problem($"{typePath}: var {name} is no longer static; hot reload does not move a global into objects");
+                    VarProblem(ct, name, $"{typePath}: var {name} is no longer static; hot reload does not move a global into objects");
             }
 
             NewGlobals();
@@ -320,7 +320,7 @@ public sealed partial class HotReloader {
         private void VarChanged(int cType, TreeEntry type, string name, VarChange change, object? value) {
             // World settings are read when the world starts
             if (type.ObjectDefinition.IsSubtypeOf(_tree.World) && change is VarChange.Default or VarChange.NewVar) {
-                Problem($"/world: var {name} changed; world settings are read at the start: it comes in after a world reboot");
+                VarProblem(cType, name, $"/world: var {name} changed; world settings are read at the start: it comes in after a world reboot");
                 return;
             }
 
@@ -340,7 +340,13 @@ public sealed partial class HotReloader {
         }
 
         private void TypeParentChanged(int cType, TreeEntry type, string? parentPath) {
-            Problem($"The parent type of {type.Path} changed to {parentPath}; hot reload does not move a type that has objects in the tree: it comes in after a world reboot");
+            var message = $"The parent type of {type.Path} changed to {parentPath}; hot reload does not move a type in the tree: it comes in after a world reboot";
+            if (Types[cType].VarLocations?.ContainsKey("parent_type") == true)
+                VarProblem(cType, "parent_type", message);
+            else if (Types[cType].Procs is { Count: > 0 } procs && procs[0].Count > 0)
+                ProcProblem(procs[0][0], message);
+            else
+                Problem(message);
         }
 
         /// <summary>Types whose var initializer proc came or went: path, and the new compile's init proc (null: none)</summary>
@@ -352,6 +358,29 @@ public sealed partial class HotReloader {
                 AddProc(c);
             else if (liveInit != null)
                 result.Count("procsRemoved");
+        }
+
+        /// <summary>A problem at the line that declares or sets the var: the type's, else the nearest parent's</summary>
+        private void VarProblem(int cType, string name, string message, string needs = HotReloadProblem.NeedsReboot) {
+            for (int? t = cType; t is { } i; t = Types[i].Parent) {
+                if (Types[i].VarLocations?.TryGetValue(name, out var location) != true)
+                    continue;
+                int colon = location!.LastIndexOf(':');
+                int.TryParse(location[(colon + 1)..], out var line);
+                Problem(message, needs, colon > 0 ? location[..colon] : location, line);
+                return;
+            }
+
+            Problem(message, needs);
+        }
+
+        /// <summary>A problem at a global's declaration when it is a type's or the root's</summary>
+        private void GlobalProblem(int g, string message) {
+            var key = CGlobalKey(g);
+            if (key.StartsWith("T:") && TypeOfKey(key) is { } path && _cTypeIndex.TryGetValue(path, out var type))
+                VarProblem(type, json.Globals!.Names[g], message);
+            else
+                Problem(message);
         }
 
         private void NewGlobals() {

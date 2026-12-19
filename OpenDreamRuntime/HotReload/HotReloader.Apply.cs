@@ -39,7 +39,19 @@ public sealed partial class HotReloader {
             _dm.HotReloadRefreshProcs();
             result.CodeChanged = replaced > 0 || _lineMoves.Count > 0 || _addedProcs.Count > 0 || _relinks.Count > 0;
 
+            ReloadResources();
             RunNewGlobalInitializers();
+        }
+
+        /// <summary>Changed files are read again and the clients told: appearances that use them draw them anew</summary>
+        private void ReloadResources() {
+            var resources = reloader._resourceManager;
+            foreach (var resource in _changedResources) {
+                if (resource == resources.InterfaceFile)
+                    _dm.HotReloadInterface();
+                else if (resource.FilePath is { } path)
+                    _dm.HotReloadResource(path);
+            }
         }
 
         private List<TreeEntry> AddTypes() {

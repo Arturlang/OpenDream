@@ -18,7 +18,7 @@ public sealed partial class DMTests {
         var file = Path.Join(_hotDir, "game.dm");
         File.WriteAllText(file, source);
         var output = Path.Join(_hotDir, name + ".json");
-        var ok = new DMCompiler.DMCompiler().Compile(new() { Files = [file], OutputFile = output });
+        var ok = new DMCompiler.DMCompiler().Compile(new() { Files = [file], OutputFile = output, VarLocations = true });
         Assert.That(ok, Is.True, $"{name} did not compile");
         return output;
     }
@@ -258,6 +258,32 @@ public sealed partial class DMTests {
     public void HotReloadWorldSettingNeedsReboot() {
         var r = HotLoadAndReload("/world\n\tfps = 10\n/proc/hr_run()\n\treturn 1\n", "/world\n\tfps = 20\n/proc/hr_run()\n\treturn 1\n");
         Assert.That(r.Applied, Is.False);
-        Assert.That(r.Problems.Single().Needs, Is.EqualTo(HotReloadProblem.NeedsReboot), Problems(r));
+        var problem = r.Problems.Single();
+        Assert.That(problem.Needs, Is.EqualTo(HotReloadProblem.NeedsReboot), Problems(r));
+        // --var-locations: the problem points at the line that sets the var
+        Assert.That(Path.GetFileName(problem.File), Is.EqualTo("game.dm"), Problems(r));
+        Assert.That(problem.Line, Is.EqualTo(2), Problems(r));
+    }
+
+    /// <summary>A resource file written after the server read it is read again by the same reload</summary>
+    [Test]
+    public void HotReloadChangedResource() {
+        var initialDirectory = Directory.GetCurrentDirectory();
+        try {
+            var text = Path.Join(_hotDir, "hr.txt");
+            File.WriteAllText(text, "one");
+            const string source = "/proc/hr_run()\n\treturn file2text('hr.txt')\n";
+            Assert.That(_dreamMan.LoadJson(HotCompile("game", source)));
+            _dreamMan.StartWorld();
+            Assert.That(HotCall("hr_run").ToString(), Is.EqualTo("\"one\""));
+            File.WriteAllText(text, "two");
+            File.SetLastWriteTimeUtc(text, DateTime.UtcNow.AddSeconds(5));
+            var r = new HotReloader().Reload(HotCompile("next", source));
+            Assert.That(r.Applied, Is.True, Problems(r));
+            Assert.That(r.Counts["resources"], Is.EqualTo(1));
+            Assert.That(HotCall("hr_run").ToString(), Is.EqualTo("\"two\""));
+        } finally {
+            Directory.SetCurrentDirectory(initialDirectory);
+        }
     }
 }

@@ -77,6 +77,7 @@ internal static class Program {
         Console.WriteLine("--no-standard             : This disables objects and procs that are usually built-into every DM program by not including DMStandard.dm.");
         Console.WriteLine("--define [KEY=VAL]        : Add extra defines to the compilation");
         Console.WriteLine("--output [PATH]           : Write the json there instead of beside the .dme");
+        Console.WriteLine("--var-locations           : Put the file and line of each var of each type in the json (for hot reload)");
         Console.WriteLine("--verbose                 : Show verbose output during compile");
         Console.WriteLine("--notices-enabled         : Show notice output during compile");
         Console.WriteLine("--no-opts                 : Makes the compiler emit raw unoptimized bytecode. Mainly for debugging/testing purposes. User code will be slower at runtime.");
@@ -124,6 +125,9 @@ internal static class Program {
                     }
 
                     settings.OutputFile = Path.GetFullPath(arg.Value);
+                    break;
+                case "var-locations":
+                    settings.VarLocations = true;
                     break;
                 case "wall":
                 case "notices-enabled":

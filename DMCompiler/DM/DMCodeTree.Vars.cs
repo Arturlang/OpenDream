@@ -174,6 +174,7 @@ internal partial class DMCodeTree {
                 varDef.IsFinal, varDef.ValType);
 
             dmObject.AddGlobalVariable(global, globalId);
+            dmObject.VarLocations[VarName] = varDef.Location;
             _defined = true;
 
             if (value.TryAsConstant(compiler, out var constant)) {
@@ -203,6 +204,7 @@ internal partial class DMCodeTree {
 
             var variable = new DMVariable(varDef.Type, VarName, false, varDef.IsConst, varDef.IsFinal, varDef.IsTmp, varDef.ValType);
             dmObject.AddVariable(variable);
+            dmObject.VarLocations[VarName] = varDef.Location;
             _defined = true;
 
             return TrySetVariableValue(compiler, dmObject, variable, value, false);
@@ -310,6 +312,7 @@ internal partial class DMCodeTree {
                     "var \"tag\" cannot be set to a value at compile-time");
 
             dmObject.VariableOverrides[variable.Name] = variable;
+            dmObject.VarLocations[VarName] = varOverride.Location;
             if (!varOverride.Location.InDMStandard)
                 dmObject.CodeOverrides.Add(VarName);
             _finished = TrySetVariableValue(compiler, dmObject, variable, value, true);

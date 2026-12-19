@@ -187,6 +187,23 @@ public sealed partial class DreamResourceManager {
         return resource;
     }
 
+    /// <summary>Resources read from a file that was written after: a hot reload reads them again</summary>
+    public List<DreamResource> HotReloadChangedResources() {
+        var changed = new List<DreamResource>();
+        foreach (var resource in _resourceCache) {
+            if (resource.FilePath is not { } path || !resource.DataHeld)
+                continue;
+            try {
+                if (File.Exists(path) && File.GetLastWriteTimeUtc(path) > resource.ReadAtUtc)
+                    changed.Add(resource);
+            } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                // Being written: the next reload sees it
+            }
+        }
+
+        return changed;
+    }
+
     public void QueueResourceLoad(string resourcePath) {
         _queuedResourceLoads.Add(NormalizeResourcePath(resourcePath)!);
     }

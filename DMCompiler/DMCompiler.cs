@@ -477,6 +477,9 @@ public struct DMCompilerSettings {
     /// <summary>Where the json goes; null: beside the first file, with its name</summary>
     public string? OutputFile = null;
 
+    /// <summary>The json says where each type's vars are declared or set (hot reload points at them)</summary>
+    public bool VarLocations = false;
+
     /// <summary> The value of the DM_VERSION macro </summary>
     public int DMVersion = 516;
 

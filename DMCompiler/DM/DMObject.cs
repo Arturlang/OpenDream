@@ -28,6 +28,8 @@ internal sealed class DMObject(DMCompiler compiler, int id, DreamPath path, DMOb
     /// constants that only go through the init proc to override a parent's runtime initializer.
     /// </summary>
     public readonly HashSet<string> RuntimeInitVariables = new();
+    /// <summary>Where this type declares or sets each var, with --var-locations</summary>
+    public readonly Dictionary<string, Location> VarLocations = new();
     public int? InitializationProc;
 
     /// <summary>The game's code declared a proc (proc/x()) on this type. DMStandard procs do not count.</summary>
@@ -267,6 +269,12 @@ internal sealed class DMObject(DMCompiler compiler, int id, DreamPath path, DMOb
 
         if (Procs.Count > 0) {
             typeJson.Procs = [..Procs.Values];
+        }
+
+        if (compiler.Settings.VarLocations && VarLocations.Count > 0) {
+            typeJson.VarLocations = new Dictionary<string, string>(VarLocations.Count);
+            foreach (var (name, location) in VarLocations)
+                typeJson.VarLocations[name] = $"{location.SourceFile.Replace('\\', '/')}:{location.Line ?? 0}";
         }
 
         if (_verbs != null) {

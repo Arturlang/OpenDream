@@ -67,6 +67,23 @@ public sealed partial class HotReloader {
             CompareGlobalInit();
             CompareVars();
             CompareGlobals();
+            CompareResources();
+        }
+
+        // Resources and the interface: files written since they were read
+
+        private List<Resources.DreamResource> _changedResources = new();
+
+        private void CompareResources() {
+            var resources = reloader._resourceManager;
+            var liveInterface = resources.InterfaceFile?.ResourcePath;
+            var newInterface = string.IsNullOrEmpty(json.Interface) ? null : json.Interface;
+            if (!string.Equals(JsonValues.NormalizeResource(liveInterface), JsonValues.NormalizeResource(newInterface), StringComparison.OrdinalIgnoreCase))
+                Problem($"The interface file is another one now ({newInterface}): it comes in after a world reboot", HotReloadProblem.NeedsReboot, newInterface ?? string.Empty);
+
+            _changedResources = resources.HotReloadChangedResources();
+            foreach (var resource in _changedResources)
+                result.Count(resource == resources.InterfaceFile ? "interface" : "resources");
         }
 
         private void Problem(string message, string needs = HotReloadProblem.NeedsReboot, string file = "", int line = 0) {
