@@ -33,7 +33,22 @@ internal static class Program {
             stopping = true;
         };
         var job = KillOnCloseJob();
+        // No console (the harness and editors start the server detached): the world gets none either. A console
+        // program started without one gets a new console, and Windows gave it to the user's terminal: a window on
+        // the desktop at each start.
+        // A console with no window (a shell started with CREATE_NO_WINDOW) is a console: the world shares it.
+        var detached = OperatingSystem.IsWindows() && GetConsoleProcessList(new uint[1], 1) == 0;
         for (int boot = 0; ; boot++) {
+            if (detached) {
+                var code = RunDetached(args, job, boot, out var pid);
+                if (code != ServerReboot.ExitCode)
+                    return code;
+                if (stopping)
+                    return 0;
+                Console.WriteLine($"[OpenDream] world.Reboot(): starting the server again (the last one was process {pid})");
+                continue;
+            }
+
             var info = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
             // Started as "dotnet OpenDreamServer.dll": the dll goes first again
             if (System.IO.Path.GetFileNameWithoutExtension(Environment.ProcessPath!) == "dotnet")
@@ -67,6 +82,118 @@ internal static class Program {
             Console.WriteLine($"[OpenDream] world.Reboot(): starting the server again (the last one was process {child.Id})");
         }
     }
+
+    /// <summary>
+    /// Windows, this process without a console: the world as a child with DETACHED_PROCESS (no console, no window),
+    /// its stdin/stdout/stderr this process's own (the harness's log file, an editor's pipe), as the server wrote
+    /// before it had a host. The exit code of the child; its pid in <paramref name="pid"/>.
+    /// </summary>
+    private static int RunDetached(string[] args, IntPtr job, int boot, out int pid) {
+        var exe = Environment.ProcessPath!;
+        var line = new System.Text.StringBuilder(Quote(exe));
+        if (System.IO.Path.GetFileNameWithoutExtension(exe) == "dotnet")
+            line.Append(' ').Append(Quote(typeof(Program).Assembly.Location));
+        foreach (var arg in args)
+            line.Append(' ').Append(Quote(arg));
+
+        var env = new System.Text.StringBuilder();
+        foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables()) {
+            var key = (string)e.Key;
+            if (key != ServerReboot.ChildEnv && key != ServerReboot.HostPidEnv && key != ServerReboot.BootEnv)
+                env.Append(key).Append('=').Append(e.Value).Append('\0');
+        }
+
+        env.Append(ServerReboot.ChildEnv).Append("=1\0");
+        env.Append(ServerReboot.HostPidEnv).Append('=').Append(Environment.ProcessId).Append('\0');
+        env.Append(ServerReboot.BootEnv).Append('=').Append(boot).Append('\0');
+        env.Append('\0');
+
+        var startup = new StartupInfo { cb = Marshal.SizeOf<StartupInfo>(), dwFlags = 0x100 }; // STARTF_USESTDHANDLES
+        startup.hStdInput = Inheritable(GetStdHandle(-10));
+        startup.hStdOutput = Inheritable(GetStdHandle(-11));
+        startup.hStdError = Inheritable(GetStdHandle(-12));
+        const uint flags = 0x8 | 0x400; // DETACHED_PROCESS | CREATE_UNICODE_ENVIRONMENT
+        if (!CreateProcess(null!, line, IntPtr.Zero, IntPtr.Zero, true, flags, env.ToString(), Environment.CurrentDirectory,
+                ref startup, out var info))
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "Cannot start the world process");
+
+        pid = info.dwProcessId;
+        if (job != IntPtr.Zero)
+            AssignProcessToJobObject(job, info.hProcess);
+        CloseHandle(info.hThread);
+        WaitForSingleObject(info.hProcess, 0xFFFFFFFF);
+        GetExitCodeProcess(info.hProcess, out var code);
+        CloseHandle(info.hProcess);
+        return unchecked((int)code);
+    }
+
+    // The child gets a std handle only when it can inherit it
+    private static IntPtr Inheritable(IntPtr handle) {
+        if (handle == IntPtr.Zero || handle == new IntPtr(-1))
+            return IntPtr.Zero;
+        SetHandleInformation(handle, 1, 1); // HANDLE_FLAG_INHERIT
+        return handle;
+    }
+
+    // One argument as the C runtime reads it back (CommandLineToArgvW rules)
+    private static string Quote(string arg) {
+        if (arg.Length > 0 && arg.IndexOfAny([' ', '\t', '"']) < 0)
+            return arg;
+
+        var s = new System.Text.StringBuilder("\"");
+        var slashes = 0;
+        foreach (var c in arg) {
+            if (c == '\\') {
+                slashes++;
+                continue;
+            }
+
+            s.Append('\\', c == '"' ? slashes * 2 + 1 : slashes);
+            slashes = 0;
+            s.Append(c);
+        }
+
+        s.Append('\\', slashes * 2).Append('"');
+        return s.ToString();
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct StartupInfo {
+        public int cb;
+        public string lpReserved, lpDesktop, lpTitle;
+        public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+        public short wShowWindow, cbReserved2;
+        public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessInformation {
+        public IntPtr hProcess, hThread;
+        public int dwProcessId, dwThreadId;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateProcess(string application, System.Text.StringBuilder commandLine, IntPtr processAttributes,
+        IntPtr threadAttributes, bool inheritHandles, uint flags, string environment, string currentDirectory,
+        ref StartupInfo startupInfo, out ProcessInformation processInformation);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetConsoleProcessList(uint[] processes, uint count);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetStdHandle(int which);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool SetHandleInformation(IntPtr handle, uint mask, uint flags);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool GetExitCodeProcess(IntPtr process, out uint code);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool CloseHandle(IntPtr handle);
 
     // Windows: the server dies with this process, also when this one is killed (no server left on the port)
     private static IntPtr KillOnCloseJob() {

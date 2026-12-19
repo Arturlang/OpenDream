@@ -61,6 +61,13 @@ var/boot_time
 	world.log << "REBOOT asking shutdown"
 	shutdown()
 
+// A shell command that runs about 3 s (the test looks for its window meanwhile)
+/mob/verb/shellwait()
+	set hidden = 1
+	world.log << "REBOOT shell start"
+	var/code = shell("ping -n 4 127.0.0.1 > nul")
+	world.log << "REBOOT shell done [code]"
+
 /mob/verb/status()
 	set hidden = 1
 	world.log << "REBOOT status counter=[counter] key=[usr.key]"

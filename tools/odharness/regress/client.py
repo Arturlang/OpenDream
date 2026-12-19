@@ -9966,6 +9966,8 @@ CASES["soundburst"] = lambda case, golden: boomspike_cases.run_soundburst(case, 
 CASES["glideburst"] = lambda case, golden: boomspike_cases.run_glideburst(case, golden, odh, Probe, ProbeError,
                                                                           server_log)
 import reboot_cases  # noqa: E402
+CASES["noconsole"] = lambda case, golden: reboot_cases.run_noconsole(case, golden, odh, Probe, ProbeError,
+                                                                     server_log, scene_state)
 CASES["reboot"] = lambda case, golden: reboot_cases.run_reboot(case, golden, odh, Probe, ProbeError, server_log,
                                                                scene_state)
 CASES["rebootstop"] = lambda case, golden: reboot_cases.run_rebootstop(case, golden, odh, Probe, ProbeError,
