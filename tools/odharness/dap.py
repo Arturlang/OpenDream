@@ -26,26 +26,46 @@ class Dap:
         self.outputs = []  # every output event's text
         self.log = []  # (time, direction, message) for a failing case's report
 
+    def relisten(self):
+        """Listen again on the same port: after a world.Reboot() the new server process connects to it"""
+        self.listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.listener.bind(("127.0.0.1", self.port))
+        self.listener.listen(1)
+
+    def reconnect(self, timeout=120):
+        """The next server's connection on the same port, with the replies and events of the old one gone"""
+        old, self.sock = self.sock, None
+        try:
+            old and old.close()
+        except OSError:
+            pass
+        self.events = queue.Queue()
+        with self.cond:
+            self.responses = {}
+            self.closed = False
+        self.accept(timeout)
+
     def accept(self, timeout=120):
         self.listener.settimeout(timeout)
         self.sock, _ = self.listener.accept()
         self.sock.settimeout(None)
         self.listener.close()
-        threading.Thread(target=self._read, daemon=True).start()
+        threading.Thread(target=self._read, args=(self.sock, self.events), daemon=True).start()
 
-    def _read(self):
+    def _read(self, sock, events):
         buf = b""
         try:
             while True:
                 while b"\r\n\r\n" not in buf:
-                    chunk = self.sock.recv(65536)
+                    chunk = sock.recv(65536)
                     if not chunk:
                         raise ConnectionError
                     buf += chunk
                 head, _, buf = buf.partition(b"\r\n\r\n")
                 length = next(int(x.split(b":")[1]) for x in head.split(b"\r\n") if x.lower().startswith(b"content-length"))
                 while len(buf) < length:
-                    chunk = self.sock.recv(65536)
+                    chunk = sock.recv(65536)
                     if not chunk:
                         raise ConnectionError
                     buf += chunk
@@ -59,13 +79,15 @@ class Dap:
                 elif msg.get("type") == "event":
                     if msg["event"] == "output":
                         self.outputs.append(msg["body"]["output"])
-                    self.events.put(msg)
+                    events.put(msg)
         except (ConnectionError, OSError, ValueError):
             pass
-        with self.cond:
-            self.closed = True
-            self.cond.notify_all()
-        self.events.put({"type": "event", "event": "__closed"})
+        # A connection replaced by reconnect() leaves the new one's state alone
+        if sock is self.sock:
+            with self.cond:
+                self.closed = True
+                self.cond.notify_all()
+        events.put({"type": "event", "event": "__closed"})
 
     def send(self, command, arguments=None):
         self.seq += 1

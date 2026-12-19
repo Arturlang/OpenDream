@@ -38,6 +38,29 @@ public sealed partial class ServerVerbSystem : VerbSystem {
         if (verb.VerbId != null) // Verb has already been registered
             return;
 
+        var verbInfo = MakeVerbInfo(verb);
+        verb.VerbId = _verbs.Count;
+        _verbs.Add(verbInfo);
+        _verbIdToProc.Add(verb.VerbId.Value, verb);
+
+        RaiseNetworkEvent(new RegisterVerbEvent(verb.VerbId.Value, verbInfo));
+    }
+
+    /// <summary>A hot reload gave a verb new code: the new proc takes the verb's id, and the clients get its info again</summary>
+    public void ReplaceVerb(DreamProc old, DreamProc verb) {
+        if (old.VerbId is not { } verbId) {
+            RegisterVerb(verb);
+            return;
+        }
+
+        var verbInfo = MakeVerbInfo(verb);
+        verb.VerbId = verbId;
+        _verbs[verbId] = verbInfo;
+        _verbIdToProc[verbId] = verb;
+        RaiseNetworkEvent(new RegisterVerbEvent(verbId, verbInfo));
+    }
+
+    private VerbInfo MakeVerbInfo(DreamProc verb) {
         var verbArguments = Array.Empty<VerbArg>();
         if (verb.ArgumentTypes != null) {
             verbArguments = new VerbArg[verb.ArgumentTypes.Count];
@@ -100,11 +123,7 @@ public sealed partial class ServerVerbSystem : VerbSystem {
             Arguments = verbArguments
         };
 
-        verb.VerbId = _verbs.Count;
-        _verbs.Add(verbInfo);
-        _verbIdToProc.Add(verb.VerbId.Value, verb);
-
-        RaiseNetworkEvent(new RegisterVerbEvent(verb.VerbId.Value, verbInfo));
+        return verbInfo;
     }
 
     public DreamProc GetVerb(int verbId) => _verbIdToProc[verbId];

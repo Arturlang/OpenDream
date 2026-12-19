@@ -19,6 +19,7 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
                 // A join reads icons on another thread (ServerAppearanceSystem)
                 lock (_readLock) {
                     if (_resourceDataBacking == null) {
+                        ReadAtUtc = DateTime.UtcNow;
                         _resourceDataBacking = ReadFileShared(filePath);
 
                         #if TOOLS
@@ -44,9 +45,19 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
     private byte[]? _resourceDataBacking;
     private readonly object _readLock = new();
 
+    /// <summary>When the file was last read or hashed; a hot reload reads a file written after it again</summary>
+    public DateTime ReadAtUtc { get; private set; }
+
+    public void NoteRead() => ReadAtUtc = DateTime.UtcNow;
+
     /// <summary>The data, read from the file if not held, and not kept: a preload does not keep all files in memory</summary>
     public byte[]? ReadDataUnheld() {
-        return _resourceDataBacking ?? (File.Exists(filePath) ? ReadFileShared(filePath) : MakeData());
+        if (_resourceDataBacking != null)
+            return _resourceDataBacking;
+        if (!File.Exists(filePath))
+            return MakeData();
+        NoteRead();
+        return ReadFileShared(filePath);
     }
 
     /// <summary>
@@ -121,6 +132,12 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
     /// </summary>
     public void ReloadFromDisk() {
         _resourceDataBacking = null;
+    }
+
+    /// <summary>The file was edited (hot reload): everything read from it is read again</summary>
+    public virtual void FileChanged() {
+        NoteRead();
+        ReloadFromDisk();
     }
 
     public virtual string? ReadAsString() {

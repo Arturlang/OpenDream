@@ -355,7 +355,8 @@ public sealed partial class DreamManager {
             ResourceId = resource.Id
         };
 
-        resource.ReloadFromDisk();
+        resource.FileChanged();
+        _dreamResourceManager.HotReloadForget(resource);
         foreach (var connection in _connections.Values) {
             connection.Session?.Channel.SendMessage(msgBrowseResource);
         }
