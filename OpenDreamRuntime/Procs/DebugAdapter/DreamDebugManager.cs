@@ -423,16 +423,21 @@ internal sealed partial class DreamDebugManager : IDreamDebugManager {
         _adapter.SendAll(stoppedEvent);
 
         _stopped = true;
+        StallSampler.Hold(true);
 
         // Only the game thread waits here: the network, PVS and DAP reader threads go on.
         // Requests are served from this loop; no time passes for DM (world.time is the tick count).
-        while (_stopped) {
-            DebugAdapterClient.MessageArrived.WaitOne(_pendingReload != null ? 20 : 250);
-            _adapter.HandleMessages();
-            CheckLost();
-            FinishHotReload();
-            if (_terminated)
-                break;
+        try {
+            while (_stopped) {
+                DebugAdapterClient.MessageArrived.WaitOne(_pendingReload != null ? 20 : 250);
+                _adapter.HandleMessages();
+                CheckLost();
+                FinishHotReload();
+                if (_terminated)
+                    break;
+            }
+        } finally {
+            StallSampler.Hold(false);
         }
 
         _stackFramesById.Clear();
