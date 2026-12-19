@@ -9,8 +9,9 @@ def run_dragclick(case, golden, odh, Probe, ProbeError, server_log):
     Onto another object it is MouseDrop(). Before: a move of more than 3 px was a drag, the HUD button got
     MouseDrop(itself) and no Click()."""
     p = Probe("odprobe")
-    log = server_log()
     odh("scene", case, 300, 300, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    # After the scene: the server log has two places, and before it the path is the previous scene's
+    log = server_log()
     fails = []
 
     def got_since(start):

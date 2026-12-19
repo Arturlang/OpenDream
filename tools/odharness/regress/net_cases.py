@@ -15,10 +15,11 @@ def run_sendbuf(case, golden, odh, Probe, ProbeError, server_log):
     p1, p2 = Probe("odprobe"), Probe("odprobeB")
     extra = sum((["--server-cvar", c] for c in filter(None, os.environ.get("SENDBUF_CVARS", "").split(","))), [])
     lag = ["--cvar", "net.fakelagmin=0.06"]
-    log_path = server_log()
     t0 = time.time()
     odh("scene", "bigjoin", 400, 400, "--od-only", "--wait", 0, "--cvar", p1.cvar, *lag,
         "--server-cvar", "net.send_burst_log=true", "--server-cvar", "net.fakesocketrate=1000", *extra)
+    # After the scene: the server log has two places, and before it the path is the previous scene's
+    log_path = server_log()
     fails = []
     try:
         odh("od-client", ".", "--scene", "--second", "--username", "Player2", "--no-wait", "--cvar", p2.cvar, *lag)

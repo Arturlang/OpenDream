@@ -1329,9 +1329,11 @@ def run_titlescreen(case, golden):
     p = Probe("odprobe")
     events = HERE.parent / "scenes" / case / "events_od.txt"
     events.unlink(missing_ok=True)
-    log = server_log()
-    start = log.stat().st_size if log.exists() else 0
     odh("scene", case, 640, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    # After the scene: the server log has two places (each new server's log starts empty), and before it the path
+    # is the previous scene's
+    log = server_log()
+    start = 0
     fails = []
 
     def ev():
