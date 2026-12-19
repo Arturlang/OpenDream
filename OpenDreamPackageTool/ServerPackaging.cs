@@ -105,7 +105,8 @@ public static class ServerPackaging {
             // which means that features such as automatic UPnP forwarding still work properly.
             ClientPackaging.Package(new Program.ClientOptions {
                 OutputDir = options.OutputDir,
-                SkipBuild = options.SkipBuild
+                SkipBuild = options.SkipBuild,
+                StockEngine = options.StockEngine
             });
         }
 
@@ -159,6 +160,9 @@ public static class ServerPackaging {
             // Hybrid ACZ expects "Content.Client.zip" (as it's not OpenDream-specific)
             ZipFile.CreateFromDirectory(Path.Combine(options.OutputDir, "OpenDreamClient"), Path.Combine(releaseDir, "Content.Client.zip"));
         }
+
+        if (options.StockEngine)
+            LauncherBuild.WriteServerBuildJson(releaseDir);
     }
 
     private static void PublishClientServer(string platformRId, string targetOs, string buildConfig) {
