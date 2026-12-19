@@ -32,6 +32,7 @@ scenes/mapfont/font.dm
 scenes/mapfont/fonts/
 scenes/browsersc/data/
 scenes/tguiload/data/
+scenes/ceflinux/data/
 scenes/screenrange/clicks_od.txt
 scenes/maptexticon/measure.txt
 scenes/iframestore/cdn.txt

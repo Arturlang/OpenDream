@@ -1,0 +1,4 @@
+// The browser thread on Linux (WEB-40): the cefthread page in a bigger browser, a page busy for seconds, a
+// TGUI-like popup (see scene.dm). Run by E:/ToolData/AI-tools/opendream/cefnix/cef_linux.py in WSL.
+#include "skin.dmf"
+#include "scene.dm"
