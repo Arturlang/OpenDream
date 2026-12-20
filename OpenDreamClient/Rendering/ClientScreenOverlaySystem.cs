@@ -6,8 +6,8 @@ using Robust.Shared.Timing;
 namespace OpenDreamClient.Rendering;
 
 internal sealed partial class ClientScreenOverlaySystem : SharedScreenOverlaySystem {
-    [Dependency] private readonly IGameTiming _timing = default!;
-    [Dependency] private readonly IConfigurationManager _cfg = default!;
+    [Dependency] private IGameTiming _timing = default!;
+    [Dependency] private IConfigurationManager _cfg = default!;
 
     /// <summary>
     /// A deleted screen object stays drawn at most this long for the screen change that removes it. The server sends

@@ -5,7 +5,7 @@ namespace OpenDreamClient.Rendering;
 /// probe stamps its film rows with it: the live clock read later in a slow frame (the previous frame's render ran
 /// long, systems before took long) is off by that delay, and a smooth move looked like a stop and a jump.
 /// </summary>
-public sealed class FrameClockSystem : EntitySystem {
+public sealed partial class FrameClockSystem : EntitySystem {
     [Dependency] private Robust.Shared.Timing.IGameTiming _gameTiming = default!;
 
     public static TimeSpan FrameStart { get; private set; }

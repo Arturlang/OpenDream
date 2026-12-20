@@ -19,12 +19,12 @@ namespace OpenDreamClient.Rendering;
 /// Helper for rendering maptext to a render target.
 /// Adapted from RobustToolbox's RichTextEntry.
 /// </summary>
-public sealed class MapTextRenderer {
+public sealed partial class MapTextRenderer {
     [Dependency] private IResourceCache _resourceCache = default!;
     [Dependency] private MarkupTagManager _tagManager = default!;
     [Dependency] private IDreamResourceManager _dreamResourceManager = default!;
-    [Dependency] private readonly IResourceManager _resourceManager = default!;
-    [Dependency] private readonly IPrototypeManager _prototypeManager = default!;
+    [Dependency] private IResourceManager _resourceManager = default!;
+    [Dependency] private IPrototypeManager _prototypeManager = default!;
     private ShaderInstance? _outlineShader;
 
     private const float Scale = 1f;

@@ -11,7 +11,7 @@ namespace OpenDreamClient;
 /// states a second before it, and the longest frame of this client in the gap. A long frame means this client was
 /// busy; short frames mean the server or the link stalled (PERF-12: a hosted round, sprites late on every client).
 /// </summary>
-internal sealed class StateGapLogSystem : EntitySystem {
+internal sealed partial class StateGapLogSystem : EntitySystem {
     [Dependency] private IClientGameStateManager _stateManager = default!;
     [Dependency] private IClientNetManager _net = default!;
     [Dependency] private IGameTiming _timing = default!;

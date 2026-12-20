@@ -5,7 +5,7 @@ using Robust.Shared.Configuration;
 namespace OpenDreamClient.Rendering;
 
 /// <summary>The area of each tile and each area's appearance (see <see cref="AreaMapEvent"/>)</summary>
-public sealed class ClientAreaSystem : EntitySystem {
+public sealed partial class ClientAreaSystem : EntitySystem {
     [Dependency] private ClientAppearanceSystem _appearanceSystem = default!;
     [Dependency] private IConfigurationManager _cfg = default!;
 

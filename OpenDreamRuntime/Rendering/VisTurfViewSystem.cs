@@ -14,14 +14,14 @@ namespace OpenDreamRuntime.Rendering;
 /// is on it, from its own copy of that level, so each client also gets the levels that its level shows: a view
 /// point at the eye's x and y on each of them (and on what those show, up to <see cref="MaxDepth"/> levels down).
 /// </summary>
-public sealed class VisTurfViewSystem : EntitySystem {
-    [Dependency] private readonly DreamManager _dreamManager = default!;
-    [Dependency] private readonly ViewSubscriberSystem _viewSubscriber = default!;
-    [Dependency] private readonly SharedTransformSystem _transform = default!;
-    [Dependency] private readonly Map.IDreamMapManager _mapManager = default!;
-    [Dependency] private readonly ServerEngineLightSystem _light = default!;
-    [Dependency] private readonly IConfigurationManager _cfg = default!;
-    [Dependency] private readonly INetConfigurationManager _netCfg = default!;
+public sealed partial class VisTurfViewSystem : EntitySystem {
+    [Dependency] private DreamManager _dreamManager = default!;
+    [Dependency] private ViewSubscriberSystem _viewSubscriber = default!;
+    [Dependency] private SharedTransformSystem _transform = default!;
+    [Dependency] private Map.IDreamMapManager _mapManager = default!;
+    [Dependency] private ServerEngineLightSystem _light = default!;
+    [Dependency] private IConfigurationManager _cfg = default!;
+    [Dependency] private INetConfigurationManager _netCfg = default!;
 
     private const int MaxDepth = 4;
 

@@ -16,11 +16,11 @@ namespace OpenDreamRuntime.Rendering;
 /// turf, or held by a movable on a turf (tg's top atom, one level), it is the child of that movable's entity, so it moves
 /// and glides with it; anywhere else it is off. The server keeps the sources for od_lumcount.
 /// </summary>
-public sealed class ServerEngineLightSystem : EntitySystem {
-    [Dependency] private readonly IDreamMapManager _mapManager = default!;
-    [Dependency] private readonly IConfigurationManager _cfg = default!;
-    [Dependency] private readonly AtomManager _atomManager = default!;
-    [Dependency] private readonly SharedTransformSystem _transform = default!;
+public sealed partial class ServerEngineLightSystem : EntitySystem {
+    [Dependency] private IDreamMapManager _mapManager = default!;
+    [Dependency] private IConfigurationManager _cfg = default!;
+    [Dependency] private AtomManager _atomManager = default!;
+    [Dependency] private SharedTransformSystem _transform = default!;
 
     private const int ChunkSize = 16;
 

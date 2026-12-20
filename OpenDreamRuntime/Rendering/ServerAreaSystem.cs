@@ -11,7 +11,7 @@ namespace OpenDreamRuntime.Rendering;
 /// Sends the area of each tile and the appearance of each area (see <see cref="AreaMapEvent"/>): a new player gets
 /// all, the players in the game get the changes of each tick.
 /// </summary>
-public sealed class ServerAreaSystem : EntitySystem {
+public sealed partial class ServerAreaSystem : EntitySystem {
     [Dependency] private IPlayerManager _playerManager = default!;
     [Dependency] private IDreamMapManager _dreamMapManager = default!;
 
