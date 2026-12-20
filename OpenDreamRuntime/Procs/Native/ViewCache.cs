@@ -57,7 +57,7 @@ public static class ViewCache {
             }
         }
 
-        Volatile.Write(ref cell.ViewOpacity, stampBits | 2 | (opaque ? 1 : 0));
+        Volatile.Write(ref cell.ViewOpacity, stampBits | 2 | (opaque ? 1L : 0L));
         return opaque;
     }
 
