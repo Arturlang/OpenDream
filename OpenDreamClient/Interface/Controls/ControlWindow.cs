@@ -10,6 +10,7 @@ namespace OpenDreamClient.Interface.Controls;
 public sealed partial class ControlWindow : InterfaceControl {
     [Dependency] private IClyde _clyde = default!;
     [Dependency] private IUserInterfaceManager _uiMgr = default!;
+    [Dependency] private Robust.Shared.Configuration.IConfigurationManager _cfg = default!;
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.window");
     private readonly HashSet<string> _warnedAnchors = new();
@@ -500,8 +501,9 @@ public sealed partial class ControlWindow : InterfaceControl {
         } else if (clydeWindow != null) {
             clydeWindow.IsVisible = WindowDescriptor.IsVisible.Value;
             // tg and TGMC: winset(mainwindow, "is-fullscreen=true"). Was kept in the skin only (MISC-47).
+            // BYOND: maximized with no title bar covers the whole monitor, as is-fullscreen (RW's login)
             if (WindowDescriptor.IsDefault.Value)
-                (InterfaceManager as DreamInterfaceManager)?.SetMainFullscreen(WindowDescriptor.IsFullscreen.Value);
+                (InterfaceManager as DreamInterfaceManager)?.SetMainFullscreen(WindowDescriptor.IsFullscreen.Value || MaximizedBorderless);
         }
 
         // As BYOND: a window that is shown gets keyboard focus (TGMC's say box is typed into at once, Esc closes it)
@@ -522,7 +524,20 @@ public sealed partial class ControlWindow : InterfaceControl {
             else if (clydeWindow != null)
                 clydeWindow.Size = size;
         }
+
+        // A maximized main window with a title bar is a plain OS maximize; a test probe client keeps its window
+        var maximize = WindowDescriptor.IsDefault.Value && WindowDescriptor.IsMaximized.Value && !MaximizedBorderless;
+        if (maximize && !_maximized && clydeWindow != null &&
+            string.IsNullOrEmpty(_cfg.GetCVar(OpenDreamShared.OpenDreamCVars.TestProbeDir)))
+            clydeWindow.Maximize();
+        _maximized = maximize;
     }
+
+    /// <summary>is-maximized with titlebar=false: BYOND covers the whole monitor with the window</summary>
+    private bool MaximizedBorderless => WindowDescriptor.IsMaximized.Value && !WindowDescriptor.TitleBar.Value;
+
+    /// <summary>The main window's is-maximized was last applied as a plain maximize</summary>
+    private bool _maximized;
 
     /// <summary>
     /// MISC-52: pages in a child OS window see its place on the desktop as screenLeft/screenTop and in their mouse
