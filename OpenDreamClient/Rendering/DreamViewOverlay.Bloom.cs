@@ -142,7 +142,7 @@ internal sealed partial class DreamViewOverlay {
         for (var i = 0; i < _glows.Count; i++) {
             // A shader instance a quad: draws with one instance are batched with its last uniforms
             while (_glowShaders.Count <= i)
-                _glowShaders.Add(_protoManager.Index<ShaderPrototype>("engine_glow").InstanceUnique());
+                _glowShaders.Add(_protoManager.Index<ShaderPrototype>(OdShaderId.EngineGlow).InstanceUnique());
             var shader = _glowShaders[i];
             var glow = _glows[i];
             shader.SetParameter("glowColor", new Vector3(glow.Color.R, glow.Color.G, glow.Color.B));

@@ -219,10 +219,10 @@ internal sealed partial class DreamViewOverlay {
         var mask = _renderTargetPool.Rent(size);
         var q = _renderTargetPool.RentFiltered(quarter);
         var q2 = _renderTargetPool.RentFiltered(quarter);
-        _fovDown ??= _protoManager.Index<ShaderPrototype>("engine_fill_down").InstanceUnique();
-        _fovBlurX ??= _protoManager.Index<ShaderPrototype>("engine_fill_blur").InstanceUnique();
-        _fovBlurY ??= _protoManager.Index<ShaderPrototype>("engine_fill_blur").InstanceUnique();
-        _fovCombine ??= _protoManager.Index<ShaderPrototype>("engine_fov_feather").InstanceUnique();
+        _fovDown ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFillDown).InstanceUnique();
+        _fovBlurX ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFillBlur).InstanceUnique();
+        _fovBlurY ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFillBlur).InstanceUnique();
+        _fovCombine ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFovFeather).InstanceUnique();
 
         // What is seen as white (1) to black (0); white where the shading's quad does not reach
         _fovMaskHandle = handle;
@@ -261,7 +261,7 @@ internal sealed partial class DreamViewOverlay {
     }
 
     private void DrawFov(DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset) {
-        _fovShader ??= _protoManager.Index<ShaderPrototype>("engine_fov").InstanceUnique();
+        _fovShader ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFov).InstanceUnique();
         SetDynamicWalls(_fovShader, sides: true);
         _fovShader.SetParameter("maskOut", _fovMask ? 1f : 0f);
         _fovShader.SetParameter("hiddenShow", HiddenShow);

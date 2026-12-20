@@ -70,14 +70,14 @@ internal sealed partial class DreamViewOverlay {
         var e = _renderTargetPool.RentFiltered(eighth);
         var e2 = _renderTargetPool.RentFiltered(eighth);
         var copy = _renderTargetPool.Rent(size);
-        _fillDown4 ??= _protoManager.Index<ShaderPrototype>("engine_fill_down").InstanceUnique();
-        _fillDown2 ??= _protoManager.Index<ShaderPrototype>("engine_fill_down").InstanceUnique();
-        _fillBlurX ??= _protoManager.Index<ShaderPrototype>("engine_fill_blur").InstanceUnique();
-        _fillBlurY ??= _protoManager.Index<ShaderPrototype>("engine_fill_blur").InstanceUnique();
-        _fillBlurX2 ??= _protoManager.Index<ShaderPrototype>("engine_fill_blur").InstanceUnique();
-        _fillBlurY2 ??= _protoManager.Index<ShaderPrototype>("engine_fill_blur").InstanceUnique();
-        _fillCopy ??= _protoManager.Index<ShaderPrototype>("engine_fill_combine").InstanceUnique();
-        _fillCombine ??= _protoManager.Index<ShaderPrototype>("engine_fill_combine").InstanceUnique();
+        _fillDown4 ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFillDown).InstanceUnique();
+        _fillDown2 ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFillDown).InstanceUnique();
+        _fillBlurX ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFillBlur).InstanceUnique();
+        _fillBlurY ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFillBlur).InstanceUnique();
+        _fillBlurX2 ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFillBlur).InstanceUnique();
+        _fillBlurY2 ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFillBlur).InstanceUnique();
+        _fillCopy ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFillCombine).InstanceUnique();
+        _fillCombine ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFillCombine).InstanceUnique();
 
         _fillDown4.SetParameter("taps", 4f);
         _fillDown4.SetParameter("square", 0f);

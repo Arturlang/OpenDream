@@ -26,6 +26,7 @@ public sealed partial class MapTextRenderer {
     [Dependency] private IResourceManager _resourceManager = default!;
     [Dependency] private IPrototypeManager _prototypeManager = default!;
     private ShaderInstance? _outlineShader;
+    private const string OutlineShaderId = "maptext_outline";
 
     private const float Scale = 1f;
 
@@ -463,7 +464,7 @@ public sealed partial class MapTextRenderer {
             // letter covered the edge of the letter before it.
             for (var pass = 0; pass < 2; pass++) {
             if (pass == 0) {
-                _outlineShader ??= _prototypeManager.Index<ShaderPrototype>("maptext_outline").Instance();
+                _outlineShader ??= _prototypeManager.Index<ShaderPrototype>(OutlineShaderId).Instance();
                 handle.UseShader(_outlineShader);
             } else {
                 handle.UseShader(null);

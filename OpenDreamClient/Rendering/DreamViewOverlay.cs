@@ -156,7 +156,16 @@ internal sealed partial class DreamViewOverlay : Overlay {
             BlendMultiply = "blend_multiply",
             BlendInsetOverlay = "blend_inset_overlay",
             GridErase = "grid_erase",
-            GridEraseShape = "grid_erase_shape";
+            GridEraseShape = "grid_erase_shape",
+            Unshaded = "unshaded",
+            EngineGlow = "engine_glow",
+            EngineLight = "engine_light",
+            EngineLightFade = "engine_light_fade",
+            EngineFov = "engine_fov",
+            EngineFovFeather = "engine_fov_feather",
+            EngineFillDown = "engine_fill_down",
+            EngineFillBlur = "engine_fill_blur",
+            EngineFillCombine = "engine_fill_combine";
     }
 
     /// <summary>Map overlays made since start: one a connection (test probe)</summary>

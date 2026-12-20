@@ -31,7 +31,7 @@ internal sealed partial class DreamViewOverlay {
         _stencilProbeInner ??= _clyde.CreateRenderTarget(new Vector2i(4, 4),
             new RenderTargetFormatParameters(RenderTargetColorFormat.Rgba8), name: "stencil probe inner");
         if (_stencilWriter == null) {
-            var proto = _protoManager.Index<ShaderPrototype>("unshaded");
+            var proto = _protoManager.Index<ShaderPrototype>(OdShaderId.Unshaded);
             _stencilWriter = proto.InstanceUnique();
             _stencilWriter.Stencil = new StencilParameters {
                 Enabled = true, Func = StencilFunc.Always, Op = StencilOp.Replace, Ref = 1, WriteMask = 0xFF

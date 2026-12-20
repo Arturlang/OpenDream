@@ -1851,8 +1851,8 @@ internal sealed partial class DreamViewOverlay {
         // drawn second is mixed over the first.
         var mixed = _ghostLayers.Count > 0 && layer.FadeSecond;
         var shader = mixed
-            ? layer.FadeShader ??= _protoManager.Index<ShaderPrototype>("engine_light_fade").InstanceUnique()
-            : layer.Shader ??= _protoManager.Index<ShaderPrototype>("engine_light").InstanceUnique();
+            ? layer.FadeShader ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineLightFade).InstanceUnique()
+            : layer.Shader ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineLight).InstanceUnique();
         shader.SetParameter("fadeAlpha", mixed ? _fadeShare : 1f);
         var field = layer.Field;
         var tiles = new Vector2(field.Width, field.Height);
