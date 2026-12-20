@@ -39,7 +39,7 @@ public interface IDreamResourceManager {
     event Action? ResourceUpdated;
 
     ResPath GetCacheFilePath(string filename);
-    public bool EnsureCacheFile(string filename, int timeoutSeconds = 5);
+    public bool EnsureCacheFile(string filename);
 
     /// <summary>If the resource is loaded: a load would give it at once</summary>
     bool IsLoaded(int resourceId);
@@ -92,8 +92,8 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     private readonly object _browseRscLock = new();
     /// <summary>browse_rsc() files coming in parts: the data so far, the parts got, bytes got</summary>
     private readonly Dictionary<string, (byte[] Data, HashSet<int> Offsets, int Got)> _browseRscParts = new();
-    /// <summary>When a part of the file last came (under _browseRscLock): a wait goes on while parts come</summary>
-    private readonly Dictionary<string, DateTime> _browseRscProgress = new();
+    /// <summary>browse_rsc() files whose first parts came (under _browseRscLock)</summary>
+    private readonly HashSet<string> _browseRscComing = new();
 
     private static string NormalizeCacheFilename(string filename) {
         // BYOND drops directory components for browse_rsc() cache filenames.
@@ -124,9 +124,11 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             _sentData.Clear();
             _pendingResourceLookups.Clear();
             _resourcePathToIdCache.Clear();
+            _browseRscParts.Clear();
             lock (_browseRscLock) {
                 _activeBrowseRscRequests.Clear();
                 _speculativeBrowseRscRequests.Clear();
+                _browseRscComing.Clear();
                 Monitor.PulseAll(_browseRscLock);
             }
 
@@ -204,12 +206,17 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             }
 
             // The file is on its way: a browser request for it waits for it (EnsureCacheFile)
+            bool askedAlready;
             lock (_browseRscLock) {
                 _activeBrowseRscRequests.Add(filename);
+                // The browser's ask before this message: the server sends it for that ask, now or at its browse_rsc().
+                // A second ask sent the whole file twice on the same link.
+                askedAlready = _speculativeBrowseRscRequests.Contains(filename);
                 Monitor.PulseAll(_browseRscLock);
             }
 
-            _netManager.ServerChannel?.SendMessage(new MsgBrowseResourceRequest { Filename = filename });
+            if (!askedAlready)
+                _netManager.ServerChannel?.SendMessage(new MsgBrowseResourceRequest { Filename = filename });
         }
     }
 
@@ -239,7 +246,7 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             if (parts.Got < message.Total) {
                 _browseRscParts[filename] = parts;
                 lock (_browseRscLock) {
-                    _browseRscProgress[filename] = DateTime.UtcNow;
+                    _browseRscComing.Add(filename);
                     Monitor.PulseAll(_browseRscLock);
                 }
 
@@ -256,7 +263,7 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         lock (_browseRscLock) {
             _activeBrowseRscRequests.Remove(filename);
             _speculativeBrowseRscRequests.Remove(filename);
-            _browseRscProgress.Remove(filename);
+            _browseRscComing.Remove(filename);
             Monitor.PulseAll(_browseRscLock);
         }
     }
@@ -919,14 +926,14 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     }
 
     /// <summary>
-    /// Blocking check for a cached file from `browse_rsc()`, on the browser's request thread.
-    /// A file sent with browse_rsc() whose data is on its way: wait up to timeoutSeconds, from its last part if parts
-    /// come.
+    /// Blocking check for a cached file from `browse_rsc()`, on a browser request's own thread.
+    /// A file sent with browse_rsc() whose data is on its way: wait until it is here or the connection is gone, as
+    /// BYOND's page waits for the files sent before it. A wait of 5 s from the last part gave up on files still
+    /// coming: on a slow link with drops no part came for 6 s, and the page's retries failed at once.
     /// A file not sent yet: ask the server once and wait up to 100 ms; later asks give false at once.
     /// </summary>
     /// <param name="filename">filepath of the cached resource (eg `./foo.png`)</param>
-    /// <param name="timeoutSeconds">how long to wait for a file on its way</param>
-    public bool EnsureCacheFile(string filename, int timeoutSeconds = 5) {
+    public bool EnsureCacheFile(string filename) {
         filename = NormalizeCacheFilename(filename);
         var actualPath = GetCacheFilePath(filename);
         if (_resourceManager.UserData.Exists(actualPath)) {
@@ -934,7 +941,6 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         }
 
         var start = DateTime.UtcNow;
-        var onWayEnd = start.AddSeconds(timeoutSeconds);
         var askEnd = start;
         lock (_browseRscLock) {
             if (!_activeBrowseRscRequests.Contains(filename) && _speculativeBrowseRscRequests.Add(filename)) {
@@ -949,10 +955,13 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
                 if (_resourceManager.UserData.Exists(actualPath))
                     return true;
 
-                // While its parts come, the wait goes on: timeoutSeconds from the last part
-                var end = _browseRscProgress.TryGetValue(filename, out var last) ? last.AddSeconds(timeoutSeconds)
-                    : _activeBrowseRscRequests.Contains(filename) ? onWayEnd : askEnd;
-                var left = end - DateTime.UtcNow;
+                // Reliable delivery: it comes, or the connection drops (Disconnect wakes this)
+                if (_activeBrowseRscRequests.Contains(filename) || _browseRscComing.Contains(filename)) {
+                    Monitor.Wait(_browseRscLock, 1000);
+                    continue;
+                }
+
+                var left = askEnd - DateTime.UtcNow;
                 if (left <= TimeSpan.Zero)
                     break;
 

@@ -1,3 +1,5 @@
+using System.IO;
+using System.Net;
 using Robust.Client.WebView;
 
 namespace OpenDreamClient.StockEngine;
@@ -44,5 +46,13 @@ public static class StockWebView {
         public Vector2i PaintedSize => view.PixelSize;
 
         public void RepaintPage() { }
+    }
+
+    /// <summary>Answered now, on the browser's IO thread</summary>
+    extension(IRequestHandlerContext context) {
+        public void DoRespondStreamLater(Func<(Stream Stream, string ContentType, HttpStatusCode Code)> respond) {
+            var (stream, contentType, code) = respond();
+            context.DoRespondStream(stream, contentType, code);
+        }
     }
 }

@@ -1379,51 +1379,63 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             }
 
             if (newUri is {Scheme: "http", Host: "127.0.0.1"}) {
-                Stream stream;
-                HttpStatusCode status;
                 var resource = new ResPath(newUri.AbsolutePath);
                 var path = HttpUtility.UrlDecode(resource.CanonPath); // files are saved in decoded form
-
-                if (resource.Filename.Equals("favicon.ico", StringComparison.OrdinalIgnoreCase)) {
-                    stream = Stream.Null;
-                    status = HttpStatusCode.NotFound;
-                } else if (TryServeIconResourceUrl(newUri, out stream)) {
-                    status = HttpStatusCode.OK;
-                } else if (!_dreamResource.EnsureCacheFile(path)) {
-                    stream = Stream.Null;
-                    status = HttpStatusCode.NotFound;
+                var iconUrl = newUri.Query != string.Empty && TryParseResourceRef(newUri.AbsolutePath, out _);
+                var now = resource.Filename.Equals("favicon.ico", StringComparison.OrdinalIgnoreCase) ||
+                          (!iconUrl && _resourceManager.UserData.Exists(_dreamResource.GetCacheFilePath(path)));
+                if (now) {
+                    var (stream, mimeType, status) = ServeLocalFile(newUri, resource, path, iconUrl);
+                    context.DoRespondStream(stream, mimeType, status);
                 } else {
-                    try {
-                        // Shared read: the cache file may be rewritten while a browser holds it open.
-                        stream = _resourceManager.UserData.Open(
-                            _dreamResource.GetCacheFilePath(path),
-                            FileMode.Open,
-                            FileAccess.Read,
-                            FileShare.ReadWrite | FileShare.Delete);
-                        status = HttpStatusCode.OK;
-                    } catch (FileNotFoundException) {
-                        stream = Stream.Null;
-                        status = HttpStatusCode.NotFound;
-                    } catch (Exception e) {
-                        _sawmill.Error($"Exception while loading file from {path}:\n{e}");
-                        stream = Stream.Null;
-                        status = HttpStatusCode.InternalServerError;
-                    }
+                    // On CEF's IO thread: a wait here for a file on its way held up every request of every page
+                    context.DoRespondStreamLater(() => ServeLocalFile(newUri, resource, path, iconUrl));
                 }
-
-                var mimeType = TryParseResourceRef(newUri.AbsolutePath, out _) && newUri.Query != string.Empty
-                    ? "image/png"
-                    : FileExtensionMimeTypes.GetValueOrDefault(resource.Extension, "application/octet-stream");
-                if (status == HttpStatusCode.OK && mimeType == "text/html")
-                    stream = AddBrowserShims(stream);
-
-
-                context.DoRespondStream(stream, mimeType, status);
             }
         } catch (Exception e) {
             _sawmill.Error($"Exception in RequestHandler: {e}");
             context.DoCancel();
         }
+    }
+
+    private (Stream Stream, string MimeType, HttpStatusCode Status) ServeLocalFile(Uri newUri, ResPath resource,
+        string path, bool iconUrl) {
+        Stream stream;
+        HttpStatusCode status;
+        if (resource.Filename.Equals("favicon.ico", StringComparison.OrdinalIgnoreCase)) {
+            stream = Stream.Null;
+            status = HttpStatusCode.NotFound;
+        } else if (TryServeIconResourceUrl(newUri, out stream)) {
+            status = HttpStatusCode.OK;
+        } else if (!_dreamResource.EnsureCacheFile(path)) {
+            stream = Stream.Null;
+            status = HttpStatusCode.NotFound;
+        } else {
+            try {
+                // Shared read: the cache file may be rewritten while a browser holds it open.
+                stream = _resourceManager.UserData.Open(
+                    _dreamResource.GetCacheFilePath(path),
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.ReadWrite | FileShare.Delete);
+                status = HttpStatusCode.OK;
+            } catch (FileNotFoundException) {
+                stream = Stream.Null;
+                status = HttpStatusCode.NotFound;
+            } catch (Exception e) {
+                _sawmill.Error($"Exception while loading file from {path}:\n{e}");
+                stream = Stream.Null;
+                status = HttpStatusCode.InternalServerError;
+            }
+        }
+
+        var mimeType = iconUrl
+            ? "image/png"
+            : FileExtensionMimeTypes.GetValueOrDefault(resource.Extension, "application/octet-stream");
+        if (status == HttpStatusCode.OK && mimeType == "text/html")
+            stream = AddBrowserShims(stream);
+
+        return (stream, mimeType, status);
     }
 
     private bool TryServeIconResourceUrl(Uri uri, out Stream stream) {
