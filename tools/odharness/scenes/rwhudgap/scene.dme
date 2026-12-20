@@ -1,0 +1,3 @@
+// RW's HUD frame outside a 15x15 view, RW's split skin
+#include "skin.dmf"
+#include "scene.dm"

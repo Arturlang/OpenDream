@@ -1,0 +1,11 @@
+{
+  "how": "BYOND 516, scenes/rwhudgap -D RWFULL on a hidden desktop (E:/ToolData/AI-tools/opendream/rwhud/by_hidden.py), monitor 2560x1440: RW's login winsets (is-maximized=false;can-resize=false;titlebar=false, then is-maximized=true), then left clicks posted into the map control; points are render pixels of the grown 640x480 map from its top-left",
+  "sizes": "size=640x480;inner-size=2560x1440;outer-size=2560x1440;is-maximized=true;titlebar=false | size=1738x1440;view-size=1738x1304",
+  "points": [
+    [48, 400, "panelbtn icon-x=16;icon-y=17;left=1;button=left;screen-loc=-3:16,3:17"],
+    [624, 16, "viewcorner icon-x=16;icon-y=17;left=1;button=left;screen-loc=15:16,15:17"],
+    [432, 240, "turf 21,15 icon-x=16;icon-y=16;left=1;button=left;screen-loc=9:16,8:16"],
+    [176, 464, "turf 13,8 icon-x=16;icon-y=17;left=1;button=left;screen-loc=1:16,1:17"],
+    [16, 16, "panelcorner icon-x=16;icon-y=17;left=1;button=left;screen-loc=-4:16,15:17"]
+  ]
+}
