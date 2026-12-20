@@ -6288,17 +6288,39 @@ def run_tguiload(case, golden):
     server and an uplink of 1500 KB/s (net.fakebandwidth). The file went in one message on the shared channel 0 (64
     packets in flight a round trip), and the browser gave up on it after 5 s: 404, then a second try. Ready after
     7.0-7.1 s, 2 tries (Linux client in WSL: 6.6 s, 2 tries). The warm open (the same files again) is a control.
-    tguiloadslow: a 300 KB/s uplink, the file takes about 10 s. The browser gave up after 5 s though the parts still
-    came: 404, more tries (18.1 s, 4 tries); want 1 try (ready after 13.2-14.7 s, once 24.3 s: drops at the 0.25 s uplink queue make the time vary; the limit is 30 s)."""
+    tguiloadslow: a 300 KB/s uplink. WEB-41: the client gave up 5 s after the last part of a file on its way (a
+    404; the page's tries after that failed at once until a part came), and the server's 8 resource channels of 64
+    packets each overfilled the uplink's 0.25 s queue (most packets dropped and sent again, no part for up to 6 s):
+    ready after 12-35 s, up to 41 tries. The bundle is 2,587,819 bytes: 8.4 s at 300 KB/s (307,200 B/s), so the
+    limit of 15 s is 1.8 times the link's time; now 9.9-10.7 s, 1 try. A file held up 7 s on its way (the client's
+    acks dropped) must take 1 try too. A side window opened during the cold load waited for the bundle (12-18 s:
+    the wait ran on CEF's IO thread, which serves every page); now 0.2-0.5 s, limit 3 s (popup and link time)."""
     slow = case == "tguiloadslow"
     events = HERE.parent / "scenes" / "tguiload" / "events_od.txt"
     events.unlink(missing_ok=True)
-    odh("scene", "tguiload", 400, 300, "--od-only", "--wait", 0, "--server-cvar", "net.fakelagmin=0.1",
+    p = Probe("odprobe")
+    odh("scene", "tguiload", 400, 300, "--od-only", "--wait", 0, "--cvar", p.cvar, "--server-cvar", "net.fakelagmin=0.1",
         "--server-cvar", f"net.fakebandwidth={300 if slow else 1500}")
-    deadline, text = time.time() + (45 if slow else 30), ""
-    while time.time() < deadline and text.count("open=") < 2:
-        text = events.read_text("utf-8", "replace") if events.exists() else ""
-        time.sleep(0.1)
+
+    def wait_opens(n, seconds):
+        deadline, text = time.time() + seconds, ""
+        while time.time() < deadline and text.count("open=") < n:
+            text = events.read_text("utf-8", "replace") if events.exists() else ""
+            time.sleep(0.1)
+        return text
+
+    text = wait_opens(2, 45 if slow else 30)
+    if slow and text.count("open=") >= 2:
+        # WEB-41: no part of a file on its way for 7 s (the client's acks dropped). The browser gave up 5 s after
+        # the last part: 404, and each try after failed at once until a part came.
+        p.command("stall")
+        time.sleep(1)
+        p.set_cvar("net.fakeloss", 1)
+        try:
+            time.sleep(7)
+        finally:
+            p.set_cvar("net.fakeloss", 0)
+        text = wait_opens(3, 30)
     print(f"  {case}: {' | '.join(text.split())}")
     opens = [dict(x.split("=", 1) for x in line.split(";")) for line in text.split() if line.startswith("open=")]
     if len(opens) < 2:
@@ -6309,11 +6331,22 @@ def run_tguiload(case, golden):
         fails.append(f"{case}: the bundle ran with the wrong data: {opens}")
     if cold.get("tries") != "1":
         fails.append(f"{case}: the cold bundle took {cold.get('tries')} tries: the browser gave up on a file on its way")
-    limit = 30000 if slow else 3500
+    limit = 15000 if slow else 3500
     if int(cold["ms"]) > limit:
         fails.append(f"{case}: the cold window was ready after {cold['ms']} ms, want {limit} or less")
     if int(warm["ms"]) > 1000:
         fails.append(f"{case}: the warm window was ready after {warm['ms']} ms, want 1000 or less")
+    if slow:
+        stalled = opens[2] if len(opens) > 2 else {}
+        if stalled.get("tries") != "1" or stalled.get("ok") != "true":
+            fails.append(f"{case}: the file held up 7 s on its way: {stalled or 'the page was not ready in 30 s'}, "
+                         "want 1 try: the browser gave up on it")
+    side = next((dict(x.split("=", 1) for x in line.split(";")) for line in text.split() if line.startswith("side=")), None)
+    if slow and (side is None or side.get("bundle") != "0"):
+        fails.append(f"{case}: the side window was not ready while the cold bundle came: {side}")
+    elif slow and (side.get("ok") != "true" or int(side["side"]) > 3000):
+        fails.append(f"{case}: the side window was ready after {side['side']} ms with ok={side.get('ok')} while the "
+                     "cold bundle came, want 3000 or less: its small file waited behind the bundle")
     return fails
 
 
