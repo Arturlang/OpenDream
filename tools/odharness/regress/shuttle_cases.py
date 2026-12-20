@@ -918,9 +918,10 @@ def run_shuttledock(case, golden, odh, Probe, ProbeError):
 
 def run_shuttleheld(case, golden, odh, Probe, ProbeError):
     """scenes/shuttledock with dock_merge 0 (SS14 grids stage 4, the user's Q2 b): a dock holds the ship as its own
-    grid, drawn as it is turned. From the station and on board, a dock at 0 and at 90 degrees and the undock change no
-    pixel (on board at 90 the view does not turn: nothing is re-laid), and the server reports the ship held at its angle
-    on its own level."""
+    grid, drawn as it is turned. From the station and on board, a dock at 0, 90, 180 and 270 degrees and the undock
+    change no pixel (on board the view does not turn: nothing is re-laid), and the server reports the ship held at its
+    angle on its own level. Held, from the station: clicks on its floor find the ship's turfs there, and a walk in
+    through the dock and back out has no jump."""
     p = Probe("odprobe", timeout=10)
     odh("scene", "shuttledock", 624, 647, "--od-only", "--wait", 0, "--cvar", p.cvar)
     fails = []
@@ -929,7 +930,7 @@ def run_shuttleheld(case, golden, odh, Probe, ProbeError):
         p.command("held 1")
         for where in ("leave", "board"):
             p.command(where)
-            for q in (0, 1):
+            for q in (0, 1, 2, 3):
                 p.command(f"dockpose {q}")
                 time.sleep(0.6)
                 fails += check_same(case, f"held_{where}_dock{q}", dock_frames(p, f"forcedock {q}"))
@@ -940,10 +941,61 @@ def run_shuttleheld(case, golden, odh, Probe, ProbeError):
                 # report: x y angle speed angular_velocity docked ship_z (held: its own level, not 1)
                 if not tokens or abs(float(tokens[2]) - q * 90) > 0.01 or tokens[5] != "1" or tokens[6] == "1":
                     fails.append(f"{case}: {where} dock at {q * 90}: not held turned on its own level: {tokens}")
+                if where == "leave":
+                    fails += held_picks(case, p, q)
+                    fails += held_walk(case, p, q)
+                    p.command("leave")
+                    time.sleep(0.6)  # The jump back is drawn before the undock's first frame
                 fails += check_same(case, f"held_{where}_undock{q}", dock_frames(p, "undock"))
         p.command("leave")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+HELD_PICKS = ((17, 22), (18, 21))  # Station places on the held ship's floor at every dock pose (no obj there)
+HELD_KEYS = (4, 1, 8, 2)  # East, north, west, south: counterclockwise quarter turns
+
+
+def shipat(p, x, y):
+    mark = len(fly_log(0))
+    p.command(f"shipat {x} {y}")
+    got = wait_log("shipat", mark, 3)
+    return got[0] if got else None
+
+
+def held_picks(case, p, q):
+    """From the station, a click on the held ship's floor finds the ship turf the server has at that place"""
+    fails = []
+    shot = last_dump(p)
+    for x, y in HELD_PICKS:
+        want = shipat(p, x, y)
+        got = pick_at(p, shot, shot.expect(DOCK_LEAVE, (x, y))).get("atom")
+        print(f"  {case}: held at {q * 90}: pick at station {x},{y}: {got}, server {want}")
+        if not want or want.endswith(",1") or got != f"turf:{want}":
+            fails.append(f"{case}: held at {q * 90}: pick at station {x},{y} gives {got}, want the ship's turf:{want}")
+    return fails
+
+
+def held_walk(case, p, q):
+    """A walk from the station through the dock onto the held ship and back: the drawn player stays on the server's
+    path with no jump (walk_cases.film_desync)"""
+    from walk_cases import film_desync, where, TURN_STEP_DEG
+    fails = []
+    inside = shipat(p, 18, 22)
+    key_out = HELD_KEYS[(2 - q) % 4]  # The station's west in the ship's frame
+    for label, put, key in (("in", "13 22 1", 4), ("out", (inside or "").replace(",", " "), key_out)):
+        p.command(f"put {put}")
+        where(p)
+        got = film_desync(p, f"hold {key} 4", label=f"held {q * 90} {label}")
+        w = where(p)
+        on_ship = bool(w) and int(w[2]) != 1
+        print(f"  {case}: held at {q * 90}: walk {label}: {got} px, ends at {w[:3] if w else None}")
+        if not got or max(got["off"], got["back"], got["jump"], got["end"]) > 8 or got["turn"] > TURN_STEP_DEG:
+            fails.append(f"{case}: held at {q * 90}: walk {label} across the seam: {got} px (want each at most 8, "
+                         f"turn at most {TURN_STEP_DEG})")
+        if on_ship != (label == "in"):
+            fails.append(f"{case}: held at {q * 90}: walk {label} ends at {w[:3] if w else None}")
     return fails
 
 

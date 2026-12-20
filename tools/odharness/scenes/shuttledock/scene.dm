@@ -273,3 +273,33 @@ var/list/held = list()
 /mob/verb/held(on as num)
 	ship.dock_merge = on ? 0 : 1
 	world.log << "held [on] [world.time]"
+
+// The turf at a station place in the world: the held ship's turf there, else the station's
+/mob/verb/shipat(x as num, y as num)
+	var/turf/T = locate_world(x, y, 1)
+	world.log << "shipat [T ? "[T.x],[T.y],[T.z]" : "-"]"
+
+/mob/verb/put(x as num, y as num, z as num)
+	loc = locate(x, y, z)
+
+/mob/verb/where()
+	world.log << "where [x] [y] [z] [ship.ship_z] [ship.x] [ship.y] [ship.angle] [world.time]"
+
+// The player's station place each tick for n ticks: "tr <tick> <x> <y> <z>"
+/mob/verb/trace(n as num)
+	set waitfor = FALSE
+	for(var/i in 1 to n)
+		var/turf/T = z == ship.ship_z ? ship.get_host_turf(loc) : loc
+		world.log << "tr [round(world.time / world.tick_lag)] [T ? T.x : 0] [T ? T.y : 0] [z]"
+		sleep(world.tick_lag)
+
+// A held key: a step each tick, as /tg/'s keyLoop does
+/mob/verb/hold(d as num, n as num)
+	var/list/path = list()
+	glide_size = 32
+	for(var/i in 1 to n)
+		step(src, d)
+		path += "[x],[y],[z]:[dir]"
+		sleep(world.tick_lag)
+	glide_size = 8
+	world.log << "hold [jointext(path, " ")]"
