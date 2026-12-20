@@ -707,7 +707,7 @@ public sealed class DreamObjectSavefile : DreamObject {
     }
 
     /// <summary>A proc saved by its path, such as "/proc/name" or "/datum/proc/name".</summary>
-    private bool TryGetProc(string path, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out DreamProc? proc) {
+    private new bool TryGetProc(string path, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out DreamProc? proc) {
         proc = null;
         int procAt = path.LastIndexOf("/proc/", StringComparison.Ordinal);
         if (procAt < 0)

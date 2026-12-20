@@ -1962,7 +1962,7 @@ public sealed class DreamVisContentsList : DreamList, DreamObject.IDropsDeleted 
 /// vis_locs: always empty on OD, so plastic flaps lost theirs (TG-12).
 /// </summary>
 public sealed class DreamVisLocsList(DreamObjectDefinition listDef, DreamObjectAtom atom) : DreamList(listDef, 0) {
-    private List<DreamVisContentsList> Holders => atom.VisHolders ?? NoHolders;
+    private new List<DreamVisContentsList> Holders => atom.VisHolders ?? NoHolders;
     private static readonly List<DreamVisContentsList> NoHolders = new();
 
     [Obsolete("Deprecated. Use EnumerateValues() instead.")]

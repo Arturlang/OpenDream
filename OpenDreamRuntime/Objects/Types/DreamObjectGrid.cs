@@ -91,7 +91,7 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
     /// <summary>hold_on_grid: attach() puts the movable on the ship's level beside the hull (turned and carried with it)</summary>
     public bool HoldOnGrid;
     /// <summary>Movables held on the ship's level on a tile beside the hull (not hull)</summary>
-    public readonly List<DreamObjectMovable> Holders = new();
+    public new readonly List<DreamObjectMovable> Holders = new();
 
     /// <summary>Last can_dock() result, for a console</summary>
     public string DockReason = "";

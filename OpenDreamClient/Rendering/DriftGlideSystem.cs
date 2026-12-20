@@ -444,5 +444,5 @@ public sealed partial class DriftGlideSystem : EntitySystem {
         from < to ? Math.Min(to, from + step) : Math.Max(to, from - step);
 
     /// <summary>For the probe: bodies drawn by this system now</summary>
-    public int Count => _glides.Count;
+    public new int Count => _glides.Count;
 }

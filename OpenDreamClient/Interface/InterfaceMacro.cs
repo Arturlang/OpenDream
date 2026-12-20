@@ -82,7 +82,7 @@ public sealed class InterfaceMacroSet : InterfaceElement {
     /// The skin goes (a new server). An Any macro left on the key event ran again beside the next skin's: each key
     /// was sent two times after a reconnect.
     /// </summary>
-    public void Shutdown() {
+    public override void Shutdown() {
         foreach (var macro in Macros.Values)
             macro.Shutdown();
     }
@@ -342,7 +342,7 @@ public sealed class InterfaceMacro : InterfaceElement {
         inputManager.SetInputCommand(function, InputCmdHandler.FromDelegate(OnMacroPress, OnMacroRelease, outsidePrediction: false));
     }
 
-    public void Shutdown() {
+    public override void Shutdown() {
         if (_isAny)
             _inputManager.FirstChanceOnKeyEvent -= FirstChanceKeyHandler;
     }
