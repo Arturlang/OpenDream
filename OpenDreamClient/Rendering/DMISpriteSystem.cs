@@ -136,7 +136,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
                 var far = !had || MathF.Abs(box.Left - inTree.Left) > BoxSlack ||
                           MathF.Abs(box.Bottom - inTree.Bottom) > BoxSlack ||
                           MathF.Abs(box.Right - inTree.Right) > BoxSlack || MathF.Abs(box.Top - inTree.Top) > BoxSlack;
-                if ((far || ended) && !(had && box.Equals(inTree)) && TryComp<TransformComponent>(uid, out var xform)) {
+                if ((far || ended) && !(had && box.Equals(inTree)) && TryComp(uid, out TransformComponent? xform)) {
                     _lookupSystem.FindAndAddToEntityTree(uid, recursive: false, xform: xform);
                     _boxInTree[uid] = box;
                     LoopStats.DipAdd("box_tree_moves", 1);
@@ -290,7 +290,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     /// or new parent marks its places itself (HandleTransformMove), so the place now is the one to mark.
     /// </summary>
     private void DirtyOpacityAt(EntityUid uid, int why) {
-        if (LookToMarks && !OpacityMarks.AreaOff && TryComp<TransformComponent>(uid, out var xform) &&
+        if (LookToMarks && !OpacityMarks.AreaOff && TryComp(uid, out TransformComponent? xform) &&
             xform.GridUid is { } grid && xform.ParentUid == grid && IsLevelGrid(grid)) {
             var p = xform.LocalPosition;
             OpacityMarks.Add(new Vector2i((int)MathF.Floor(p.X + 0.001f), (int)MathF.Floor(p.Y + 0.001f)));
