@@ -105,6 +105,9 @@ namespace OpenDreamRuntime {
             // lag, +25% bytes in play), and a 30-fragment state on a lossy link arrived whole once in many tries
             // (3.6 s stalls). Small delta states stay unreliable.
             _configManager.OverrideDefault(CVars.NetStateReliableBytes, 512);
+            // File downloads (resource and preload channels) by loss: 8 channels of full windows overfilled a
+            // 300 KB/s link's queue, and a 2.6 MB TGUI bundle took 12-30 s, not the link's 9 s
+            _configManager.OverrideDefault(CVars.NetCongestionFromChannel, OpenDreamShared.Network.Messages.MsgResource.FirstChannel);
             _configManager.SetCVar(CVars.GridSplitting, false); // Grid splitting should never be used
             _configManager.SetCVar(CVars.GameDeleteEmptyGrids, false); // A ship level's grid is empty while it is docked
             if(string.IsNullOrEmpty(_configManager.GetCVar(OpenDreamCVars.JsonPath))) //if you haven't set the jsonpath cvar, set it to the first valid file path passed as an arg
