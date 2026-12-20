@@ -57,7 +57,6 @@ public class DreamObjectMovable : DreamObjectAtom {
     private MovableContentsList? _contents;
     private MovableContentsList Contents => _contents ??= new(ObjectTree.List.ObjectDefinition, this);
     private string? _screenLoc;
-    private DreamObjectParticles? _particles;
     private double? _boundX;
     private double? _boundY;
     private double? _boundWidth;

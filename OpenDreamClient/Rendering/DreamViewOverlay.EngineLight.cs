@@ -50,7 +50,7 @@ internal sealed partial class DreamViewOverlay {
         public OwnedTexture? Occ;
         public Rgba32[] OccPixels = Array.Empty<Rgba32>();
         public byte[] MaskBits = Array.Empty<byte>(), LastMaskBits = Array.Empty<byte>();
-        public bool UseMask, LastUseMask;
+        public bool UseMask;
         public int ScanEpoch = -1, LastMaskVersion = -2;
         /// <summary>Other grids in this grid's frame at the last scan (grid to local, rank, bounds), and this grid's rank</summary>
         public readonly Dictionary<EntityUid, (Matrix3x2 Rel, int Rank, Box2 Bounds)> RelFrames = new();
