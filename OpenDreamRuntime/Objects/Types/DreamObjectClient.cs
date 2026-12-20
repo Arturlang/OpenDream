@@ -65,7 +65,7 @@ public sealed class DreamObjectClient : DreamObject {
         if (PixelSprite != null || AppearanceSystem == null)
             return PixelSprite;
 
-        PixelEntity = EntityManager.SpawnEntity(null, new MapCoordinates(0, 0, MapId.Nullspace));
+        PixelEntity = EntityManager.Spawn(null, new MapCoordinates(0, 0, MapId.Nullspace));
         PixelSprite = EntityManager.AddComponent<DMISpriteComponent>(PixelEntity);
         using (var appearance = MutableAppearance.Get()) {
             foreach (var name in PixelVars)

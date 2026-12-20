@@ -127,7 +127,7 @@ public static class JsonValues {
             return false;
 
         var items = value.TryGetProperty("values", out var values) ? values.EnumerateArray().ToList() : new List<JsonElement>();
-        var keys = list.GetValues();
+        var keys = list.EnumerateValues().ToList();
         if (keys.Count != items.Count)
             return false;
 

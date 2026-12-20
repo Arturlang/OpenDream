@@ -30,14 +30,14 @@ internal sealed partial class DreamViewOverlay {
             return;
 
         _light14Plane = _lightLayers.TryGetValue(_currentLightEyeGrid, out var eyeLayer) ? eyeLayer.Plane : 0;
-        foreach (var (light, xform) in LightCandidates(mapId)) {
+        foreach (var (light, xform, uid) in LightCandidates(mapId)) {
             if (light.Dynamic || light.Range <= 0 || light.Power == 0 || !StaticLightPlace(light, xform, out var center, out var origin, out var toView))
                 continue;
 
             // The fan's dir turned with its grid (clockwise from north)
             var dirAngle = light.DirAngle - MathF.Atan2(toView.M12, toView.M11) * 180 / MathF.PI;
             dirAngle = (dirAngle % 360 + 360) % 360;
-            var power = MathF.Abs(light.Power) * AnimFactor(light);
+            var power = MathF.Abs(light.Power) * AnimFactor(light, uid);
             _lights14.Add(new Light14(center, origin, light.Range, light.Height, light.Angle, dirAngle,
                 new Color(light.Color.R * power, light.Color.G * power, light.Color.B * power, 1), light.Power < 0));
         }

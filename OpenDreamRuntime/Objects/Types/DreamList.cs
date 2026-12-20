@@ -444,8 +444,8 @@ public class DreamList : DreamObject, IDreamList {
     public IDreamList CreateCopy(int start = 1, int end = 0) {
         if (start == 0) ++start; //start being 0 and start being 1 are equivalent
 
-        // Subtypes give their values through GetValues(). An empty plain list has none to give.
-        var values = _values == null && GetType() == typeof(DreamList) ? null : GetValues();
+        // Subtypes give their values through EnumerateValues(). An empty plain list has none to give.
+        var values = GetType() == typeof(DreamList) ? _values : EnumerateValues().ToList();
         var count = values?.Count ?? 0;
         if (end > count + 1 || start > count + 1) throw new DMException("list index out of bounds");
         if (end == 0) end = count + 1;

@@ -3864,7 +3864,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         footprint.ShapedTiles.Clear();
         footprint.TileTypes.Clear();
         footprint.Uid = uid;
-        var tiles = _mapSystem.GetAllTilesEnumerator(uid, grid);
+        var tiles = _mapSystem.GetAllTiles(uid, grid);
         while (tiles.MoveNext(out var tileRef)) {
             footprint.Tiles.Add(tileRef.Value.GridIndices);
             footprint.TileTypes[tileRef.Value.GridIndices] = tileRef.Value.Tile.TypeId;

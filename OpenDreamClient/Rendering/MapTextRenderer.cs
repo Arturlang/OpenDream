@@ -253,7 +253,7 @@ public sealed partial class MapTextRenderer {
     private sealed class MapTextContext {
         /// The icon of the last img node, for its IconChar
         public MapIcon? Icon;
-        public readonly MarkupDrawingContext Drawing = new();
+        public readonly MarkupDrawingContext Drawing = new(null);
         public readonly Stack<TextOutline?> Outline = new();
         /// Inherited font-family, so a nested span that only sets font-size keeps the face.
         public readonly Stack<string?> Family = new();

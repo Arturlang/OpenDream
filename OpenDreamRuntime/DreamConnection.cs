@@ -92,7 +92,7 @@ public sealed partial class DreamConnection {
         if (_turfEye.IsValid() && !_entityManager.Deleted(_turfEye))
             _entityManager.System<SharedTransformSystem>().SetCoordinates(_turfEye, place);
         else
-            _turfEye = _entityManager.SpawnEntity(null, place);
+            _turfEye = _entityManager.SpawnAttachedTo(null, place);
         return _turfEye;
     }
 
@@ -529,9 +529,9 @@ public sealed partial class DreamConnection {
         if (!value.TryGetValueAsDreamList(out var list))
             return null;
 
-        var values = list.GetValues();
-        var result = new float[values.Count];
-        for (var i = 0; i < values.Count; i++)
+        var values = list.CopyToArray();
+        var result = new float[values.Length];
+        for (var i = 0; i < values.Length; i++)
             result[i] = values[i].TryGetValueAsFloat(out var f) ? f : float.NaN;
         return result;
     }

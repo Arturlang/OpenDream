@@ -361,7 +361,7 @@ public sealed class DreamObjectImage : DreamObject {
         if (Entity != EntityUid.Invalid || IsMutableAppearance)
             return Entity;
 
-        Entity = EntityManager.SpawnEntity(null, new MapCoordinates(0, 0, MapId.Nullspace));
+        Entity = EntityManager.Spawn(null, new MapCoordinates(0, 0, MapId.Nullspace));
         SpriteComponent = EntityManager.AddComponent<DMISpriteComponent>(Entity);
 
         if (_entitylessAppearance != null) {

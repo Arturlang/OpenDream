@@ -385,12 +385,6 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         InvalidateViewport();
     }
 
-    protected override void Dispose(bool disposing) {
-        base.Dispose(disposing);
-        if (disposing)
-            InvalidateViewport();
-    }
-
     private void InvalidateViewport() {
         if (_viewport == null)
             return;

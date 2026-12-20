@@ -184,7 +184,7 @@ public sealed partial class AtomManager {
     }
 
     public EntityUid CreateMovableEntity(DreamObjectMovable movable) {
-        var entity = _entityManager.SpawnEntity(null, new MapCoordinates(0, 0, MapId.Nullspace));
+        var entity = _entityManager.Spawn(null, new MapCoordinates(0, 0, MapId.Nullspace));
         // The server finds atoms through the map cells, never through the lookup trees. Moves skip the tree work.
         LookupSystem?.ExcludeFromTrees(entity, _entityManager.GetComponent<TransformComponent>(entity));
 

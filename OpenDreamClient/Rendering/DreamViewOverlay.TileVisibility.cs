@@ -312,7 +312,7 @@ internal partial class DreamViewOverlay {
         var populatedTiles = 0;
         var eyeWorldPos = _mapSystem.GridTileToWorld(gridUid, grid, eyeTile.GridIndices);
         var eyeZ = _levelSystem.GetZ(gridUid);
-        var tileRefs = _mapSystem.GetTilesEnumerator(gridUid, grid,
+        var tileRefs = _mapSystem.GetTilesIntersecting(gridUid, grid,
             Box2.CenteredAround(eyeWorldPos.Position, new Vector2(width, height)));
 
         // Gather up all the data the view algorithm needs

@@ -92,7 +92,7 @@ internal sealed partial class DreamViewOverlay {
         UpdateCone();
         _entityManager.TryGetComponent<DreamLightMaskComponent>(_currentLightEyeGrid, out var levelMask);
         _dynamicPlane = levelMask is { HasDynamicPlane: true } ? levelMask.DynamicPlane : _configManager.GetCVar(OpenDreamCVars.EngineDynamicLightPlane);
-        foreach (var (light, xform) in LightCandidates(mapId)) {
+        foreach (var (light, xform, uid) in LightCandidates(mapId)) {
             if (!light.Dynamic || xform.GridUid is not { } lightGrid)
                 continue;
 
@@ -133,7 +133,7 @@ internal sealed partial class DreamViewOverlay {
             }
 
             // tg's alpha from the base power; an animation scales the light drawn
-            var anim = AnimFactor(light);
+            var anim = AnimFactor(light, uid);
             _dynamicLights.Add(new DynamicLight(center, origin, radius, axis, dir, light.Color,
                 anim * MathF.Min(230, power * 120 + 30) / 255f, anim * MathF.Min(120, power * 60 + 15) / 255f, cast,
                 light.Power < 0, light.Walls, NearestDir(dir)));

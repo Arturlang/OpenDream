@@ -28,13 +28,13 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>The factor on the light's power now; 1 with no animation or Animated lights off</summary>
-    private float AnimFactor(DreamLightComponent light) {
+    private float AnimFactor(DreamLightComponent light, EntityUid uid) {
         if (light.AnimKind == LightAnim.None)
             return 1f;
         _animSeen++;
         if (!AnimOn)
             return 1f;
-        var f = LightAnim.Factor(light.AnimKind, light.AnimSpeed, light.AnimDepth, light.AnimPhase, _animTime, light.Owner.Id);
+        var f = LightAnim.Factor(light.AnimKind, light.AnimSpeed, light.AnimDepth, light.AnimPhase, _animTime, uid.Id);
         // In 1/64 steps (tg's corner rounding): the tg look's field is not made again for a change it cannot show
         return MathF.Round(f * 64) / 64;
     }

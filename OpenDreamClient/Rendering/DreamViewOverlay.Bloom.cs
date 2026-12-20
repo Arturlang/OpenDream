@@ -44,10 +44,10 @@ internal sealed partial class DreamViewOverlay {
         _glows.Clear();
         if (BloomOn && EngineLightOn && _tileInfo != null) {
             var strength = Math.Clamp(_configManager.GetCVar(OpenDreamCVars.LightBloomStrength), 0f, 2f);
-            foreach (var (light, xform) in LightCandidates(_currentLightEyeMap)) {
+            foreach (var (light, xform, uid) in LightCandidates(_currentLightEyeMap)) {
                 if (light.Dynamic || light.Power <= 0 || light.Range <= 0 || !StaticLightPlace(light, xform, out var center, out var origin))
                     continue;
-                AddGlow(center, origin, light.Color, light.Power * AnimFactor(light), strength, tileMin);
+                AddGlow(center, origin, light.Color, light.Power * AnimFactor(light, uid), strength, tileMin);
             }
 
             foreach (var light in _dynamicLights) {
