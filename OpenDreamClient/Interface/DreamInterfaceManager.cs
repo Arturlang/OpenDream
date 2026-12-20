@@ -516,7 +516,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
         HoldWingetsForMainResize(null);
         // Borderless on the window's screen (SDL); the old size and place come back after
-        _cfg.SetCVar(Robust.Shared.CVars.DisplayWindowMode, (int)(fullscreen ? WindowMode.Fullscreen : WindowMode.Windowed));
+        MainWindowMode.Set(_cfg, fullscreen ? WindowMode.Fullscreen : WindowMode.Windowed);
     }
 
     // UI-45: a winset that resizes the main window (is-fullscreen, size) takes effect some frames later, on the window

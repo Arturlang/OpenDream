@@ -38,7 +38,7 @@ public sealed partial class EntryPoint : GameClient {
 
         // We share settings with other RT games, such as SS14. Start windowed: only the skin's is-fullscreen
         // (DreamInterfaceManager.SetMainFullscreen) makes the main window fullscreen.
-        config.SetCVar(CVars.DisplayWindowMode, 0);
+        MainWindowMode.Set(config, WindowMode.Windowed);
 
         config.SetCVar(CVars.RenderTileEdges, false);
 
