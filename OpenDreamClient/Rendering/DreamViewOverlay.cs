@@ -1270,7 +1270,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// <summary>The place of an icon's sprite: its pixel offset from the given place (PERF-16: also for kept sprites)</summary>
     private Vector2 LookOffset(DreamIcon icon, Vector2i boundOffset, bool root) {
         Vector2i iconSize = icon.DMI?.IconSize ?? new Vector2i(IconSize, IconSize);
-        Vector2i pixelOffset = AppearancePositioning.GetPixelOffset(icon.Appearance, _interfaceManager.MapFormat,
+        Vector2i pixelOffset = AppearancePositioning.GetPixelOffset(icon.Appearance!, _interfaceManager.MapFormat,
             iconSize, boundOffset, root);
         return pixelOffset / (float)IconSize;
     }
@@ -4224,8 +4224,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var ktStart = System.Diagnostics.Stopwatch.GetTimestamp();
         var ktItems = RendererMetaData.RentGroup();
         ktItems.Add(iconMetaData);
-        ktItems.AddRange(iconMetaData.KeepTogetherGroup!);
-        iconMetaData.KeepTogetherGroup.Clear();
+        var group = iconMetaData.KeepTogetherGroup!;
+        ktItems.AddRange(group);
+        group.Clear();
         ktItems.Sort();
         KeepTogetherGroups++;
         KeepTogetherMembers += ktItems.Count;

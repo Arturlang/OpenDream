@@ -1447,9 +1447,12 @@ internal sealed partial class DreamViewOverlay {
 
     // Apart from LevelReaders: a method whose lambdas take its arguments makes their closure on each call
     private (TgLightField.TileAt, TgLightField.ReachAt, TgLightField.TileAt) MakeLevelReaders(int sourceZ, int targetZ) {
+        var levelTileAt = _lightLevelTileAt ??= LightLevelTile;
+        var openAt = _lightOpenAt ??= LightOpenAt;
+        var linkedDown = _lightLinkedDown ??= LightLinkedDown;
         TgLightField.TileAt tileAt = (x, y) => LightLevelTile(x, y, sourceZ);
         TgLightField.ReachAt reachAt = (x, y) =>
-            TgLightField.Reaches(x, y, sourceZ, targetZ, _lightLevelTileAt, _lightOpenAt, _lightLinkedDown);
+            TgLightField.Reaches(x, y, sourceZ, targetZ, levelTileAt, openAt, linkedDown);
         TgLightField.TileAt windowAt = (x, y) => (byte)(tileAt(x, y) | (reachAt(x, y) ? 4 : 0));
         return (tileAt, reachAt, windowAt);
     }

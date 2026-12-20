@@ -713,7 +713,9 @@ internal static class DreamProcNativeRoot {
                 return new(icon);
 
             // The bytes only: the copy's pixels are decoded if something reads them (spritesheets only copy)
-            return new(bundle.ResourceManager.CreateIconResource(icon.ResourceData.ToArray()));
+            if (icon.ResourceData is not { } data)
+                return DreamValue.Null;
+            return new(bundle.ResourceManager.CreateIconResource(data.ToArray()));
         }
         if (!arg1.TryGetValueAsString(out var filePath))
             return DreamValue.Null;

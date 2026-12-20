@@ -275,7 +275,7 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
         foreach (var box in overlay.MouseMapBoxes) {
             if (box.IsScreen || !box.ClickUid.IsValid() || entities.Contains(box.ClickUid))
                 continue;
-            if (hostHidden && box.Sprite.GridRank == 0)
+            if (hostHidden && box.Sprite?.GridRank == 0)
                 continue;
 
             var local = Vector2.Transform(mousePos, box.FromMouseMap);

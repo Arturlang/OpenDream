@@ -694,7 +694,7 @@ public sealed class TreeEntry {
     public bool TryGetTypeVar(string field, out DreamValue value) {
         switch(field) {
             case "parent_type":
-                if(ParentEntry == ObjectDefinition.ObjectTree.Root)
+                if(ParentEntry == null || ParentEntry == ObjectDefinition.ObjectTree.Root)
                     value = DreamValue.Null;
                 else
                     value = new(ParentEntry);
