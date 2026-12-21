@@ -1,0 +1,3 @@
+// Sight of a mob at rest between tiles (od_drift Trail)
+#include "skin.dmf"
+#include "scene.dm"

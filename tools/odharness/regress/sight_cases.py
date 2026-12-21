@@ -104,6 +104,30 @@ def tiles_check(p, case, label, timeout=4.0, see_all=False):
         time.sleep(0.3)
 
 
+def run_driftsight(case, golden, odh, Probe, ProbeError):
+    """MOVE-67, the user: "pixel movement can let you see black tiles". Scene driftsight: the player rests in a gap of
+    a wall row, 0.3 tile north or south of the gap's centre (od_drift Trail). Its loc stays the gap: the client's
+    drawn turfs must be the server's view() from there (the client took the tile under the eye's place rounded
+    down, the tile south of the gap, and hid the north side)."""
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "driftsight", 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        fails += tiles_check(p, case, "at the gap's centre")
+        for vy, label in ((-2, "0.3 south"), (2, "0.3 north")):
+            p.command("home")
+            time.sleep(0.3)
+            mark = len(fly_log(0))
+            p.command(f"rest {vy} 3")
+            got = wait_log("rested", mark, 5)
+            print(f"  {case}: {label}: {got}")
+            fails += tiles_check(p, case, f"at rest {label} of the gap's centre")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 STILL_WAIT = 0.4  # s: a ship counts as moving for 0.25 s after its pose last changed (SightMotion.Hold)
 
 
