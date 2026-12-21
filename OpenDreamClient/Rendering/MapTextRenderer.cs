@@ -192,10 +192,15 @@ public sealed partial class MapTextRenderer {
             // in them, that maptext was drawn in the default face until the font came (TGMC's HUD after a swap).
             foreach (var declaration in body.Split(';')) {
                 var colon = declaration.IndexOf(':');
-                if (colon < 0 || !declaration[..colon].Trim().Equals("font-family", StringComparison.OrdinalIgnoreCase))
+                if (colon < 0)
                     continue;
 
-                var family = ParseFontFamily(declaration[(colon + 1)..]);
+                var property = declaration[..colon].Trim();
+                string? family = null;
+                if (property.Equals("font-family", StringComparison.OrdinalIgnoreCase))
+                    family = ParseFontFamily(declaration[(colon + 1)..]);
+                else if (property.Equals("font", StringComparison.OrdinalIgnoreCase))
+                    family = ParseFontShorthand(declaration[(colon + 1)..])?.Family;
                 if (family != null && !_fontFamilies.ContainsKey(family))
                     RequestFontFamily(family);
             }
@@ -948,6 +953,17 @@ public sealed partial class MapTextRenderer {
                         family = ParseFontFamily(parts[1]) ?? family;
                         styled = true;
                         break;
+                    case "font":
+                        if (ParseFontShorthand(parts[1]) is not { } shorthand)
+                            break;
+
+                        size = shorthand.Size;
+                        family = shorthand.Family;
+                        bold = shorthand.Bold;
+                        italic = shorthand.Italic;
+                        lineHeight = shorthand.LineHeight ?? lineHeight;
+                        styled = true;
+                        break;
                     case "line-height":
                         lineHeight = ParseLineHeight(parts[1]) ?? lineHeight;
                         break;
@@ -1191,6 +1207,52 @@ public sealed partial class MapTextRenderer {
 
         var name = first[0].Trim().Trim('\'', '"').Trim();
         return string.IsNullOrEmpty(name) ? null : name;
+    }
+
+    /// <summary>
+    /// CSS font shorthand: [style] [weight] size[/line-height] family. A quoted family ends at its closing quote: /tg/
+    /// writes "font:12pt 'TinyUnicode'text-align:right" (no ";") and BYOND uses TinyUnicode. Null if there is no size
+    /// or no family.
+    /// </summary>
+    private static (int Size, string Family, bool Bold, bool Italic, float? LineHeight)? ParseFontShorthand(string value) {
+        var rest = value.Trim();
+        bool bold = false, italic = false;
+        while (rest.Length > 0) {
+            var end = rest.IndexOfAny(new[] { ' ', '\t' });
+            var token = end < 0 ? rest : rest[..end];
+            var after = end < 0 ? string.Empty : rest[end..].TrimStart();
+            var lower = token.ToLowerInvariant();
+            if (lower is "italic" or "oblique") {
+                italic = true;
+            } else if (lower is "bold" or "bolder" or "lighter" ||
+                       (after.Length > 0 && int.TryParse(lower, NumberStyles.Integer, CultureInfo.InvariantCulture, out var weight) &&
+                        weight % 100 == 0 && weight is >= 100 and <= 900)) {
+                bold = ParseFontWeight(lower) ?? bold;
+            } else if (lower is not ("normal" or "small-caps")) {
+                var slash = token.IndexOf('/');
+                var sizeText = slash < 0 ? token : token[..slash];
+                if (ParseFontSize(sizeText) is not { } size)
+                    return null;
+
+                float? lineHeight = slash < 0 ? null : ParseLineHeight(token[(slash + 1)..]);
+                string? family;
+                if (after.Length > 0 && after[0] is '\'' or '"') {
+                    var close = after.IndexOf(after[0], 1);
+                    family = close < 0 ? after[1..] : after[1..close];
+                } else {
+                    family = ParseFontFamily(after);
+                }
+
+                family = family?.Trim();
+                if (string.IsNullOrEmpty(family))
+                    return null;
+                return (size, family, bold, italic, lineHeight);
+            }
+
+            rest = after;
+        }
+
+        return null;
     }
 
     private static int? ParseFontSize(string value) {
