@@ -69,14 +69,19 @@
 /obj/eyes/flat
 	appearance_flags = 0
 
+// Faces EAST, turns WEST after 1.5 s: the eyelid follows (VIS_INHERIT_DIR), lid4 is yellow east, magenta west
+/obj/eyes/turned
+	dir = EAST
+
 /obj/lid
 	icon = 'r.dmi'
 	icon_state = "lid"
 	vis_flags = VIS_INHERIT_DIR | VIS_INHERIT_PLANE | VIS_INHERIT_ID
 
-/obj/eyes/New(loc, n)
+/obj/eyes/New(loc, n, lid_state = "lid")
 	..()
 	var/obj/lid/L = new(null)
+	L.icon_state = lid_state
 	L.render_target = "*lid [n]"
 	vis_contents += L
 	animate(L, alpha = 0, time = 0, loop = -1)
@@ -95,3 +100,6 @@
 	new /obj/ray(locate(7, 7, 1))
 	new /obj/eyes(locate(5, 5, 1), 1)
 	new /obj/eyes/flat(locate(7, 5, 1), 2)
+	var/obj/eyes/turned/T = new(locate(5, 3, 1), 3, "lid4")
+	spawn(15)
+		T.dir = WEST
