@@ -1,0 +1,4 @@
+{
+  "how": "BYOND 516, scenes/cursorhot (-D START_HOT / START_SMALL for the others) on a hidden desktop; the map window's cursor read with GetCursor / GetIconInfo from its thread (E:/ToolData/AI-tools/opendream/rwhud/by_cursor.py): hotspot in pixels from the icon's top left",
+  "hotspots": {"plain": [32, 32], "hot": [10, 50], "small": [16, 16]}
+}

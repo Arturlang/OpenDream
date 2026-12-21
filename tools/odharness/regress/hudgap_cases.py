@@ -38,6 +38,33 @@ def _same_click(got, want):
     return True
 
 
+def run_cursorhot(case, golden, odh, Probe, ProbeError):
+    """RW's pointers (client.mouse_pointer_icon) are 64x64 with the tip drawn in the middle and no hotspot line. BYOND
+    puts the hotspot of such an icon in its middle and takes a DMI hotspot line as pixels from the top left. OD put
+    it at the bottom-left pixel (0, 63), so every click and hover landed 32 px left of and 31 px below the tip: on
+    the map and the HUD. Want each icon's hotspot as BYOND's (golden/client_cursorhot.json, read from DreamSeeker's
+    cursor)."""
+    want = json.loads((HERE / "golden" / f"client_{case}.json").read_text("utf-8"))["hotspots"]
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        for verb, (wx, wy) in want.items():
+            p.command(verb)
+            # The pointer is made when its icon has come: wait for BYOND's value, else report the last one
+            got, end = None, time.time() + 5
+            while time.time() < end and got != f"{wx},{wy}":
+                got = p.send("clientinfo").get("cursor_hotspot")
+                time.sleep(0.05)
+            print(f"  {case}: {verb}: hotspot {got}, BYOND {wx},{wy}")
+            if got != f"{wx},{wy}":
+                fails.append(f"{case}: {verb}: pointer hotspot {got}, BYOND {wx},{wy}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def run_rwhudgap(case, golden, odh, Probe, ProbeError):
     """RW's login sets mainwindow is-maximized=false;can-resize=false;titlebar=false, then is-maximized=true: BYOND
     covers the whole monitor (inner-size 2560x1440, map pane 1738x1440, the 20x15 grown map fitted in it). OD ignored

@@ -1,0 +1,2 @@
+// The hotspot of client.mouse_pointer_icon: DMIs with and without a hotspot line
+#include "scene.dm"
