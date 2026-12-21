@@ -2305,17 +2305,23 @@ public sealed class CursorHolder(IClyde clyde) {
     public readonly ICursor? DropCursor = OpenDreamClient.Input.ByondCursors.Drop(clyde);
     public readonly bool AllStateSet;
 
+    /// <summary>Test probe: the hotspot of the base pointer ("all" or "")</summary>
+    public readonly Vector2i? BaseHotspot;
+
     public CursorHolder(IClyde clyde, DMIResource resource) : this(clyde) {
-        var allCursor = resource.GetStateAsImage(clyde, "all");
+        var allCursor = resource.GetStateAsImage(clyde, "all", out var allHotspot);
 
         if (allCursor is not null) { //all overrides all possible states
+            BaseHotspot = allHotspot;
             BaseCursor = allCursor;
             DragCursor = BaseCursor;
             DropCursor = BaseCursor;
             OverCursor = BaseCursor;
             AllStateSet = true;
         } else {
-            BaseCursor = resource.GetStateAsImage(clyde, "");
+            BaseCursor = resource.GetStateAsImage(clyde, "", out var baseHotspot);
+            if (BaseCursor != null)
+                BaseHotspot = baseHotspot;
             OverCursor = resource.GetStateAsImage(clyde, "over");
             DragCursor = resource.GetStateAsImage(clyde, "drag") ?? DragCursor;
             DropCursor = resource.GetStateAsImage(clyde, "drop") ?? DropCursor;

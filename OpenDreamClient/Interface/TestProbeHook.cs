@@ -608,7 +608,8 @@ internal static partial class TestProbeHook {
                         Write(resources, root, id, new() {
                             ["received"] = info.ClientInfoReceived, ["cursor"] = info.CursorResource,
                             ["popups"] = info.ShowPopupMenus, ["fps"] = info.ClientFps ?? -1,
-                            ["view"] = info.View.Width + "x" + info.View.Height
+                            ["view"] = info.View.Width + "x" + info.View.Height,
+                            ["cursor_hotspot"] = info.Cursors?.BaseHotspot is { } hot ? $"{hot.X},{hot.Y}" : null
                         });
                         break;
                     }
@@ -2186,6 +2187,35 @@ internal static partial class TestProbeHook {
                             float.Parse(parts[2], CultureInfo.InvariantCulture), float.Parse(parts[3], CultureInfo.InvariantCulture),
                             command == "hover"));
                         break;
+                    case "pointer": {
+                        // pointer: read only. The real pointer as the UI has it, the map's last hover and its place
+                        // in render pixels, and the map's box (window pixels)
+                        var ui = IoCManager.Resolve<Robust.Client.UserInterface.IUserInterfaceManager>();
+                        var pointerMap = interfaceManager.DefaultMap;
+                        if (pointerMap == null) {
+                            Write(resources, root, id, Error("no default map"));
+                            break;
+                        }
+
+                        var pointerVp = pointerMap.Viewport;
+                        var pointerBox = pointerVp.GetDrawBox();
+                        var mouse = ui.MousePositionScaled;
+                        var hovered = pointerMap.TestAtomUnderMouse;
+                        Write(resources, root, id, new() {
+                            ["mouse"] = $"{mouse.Position.X:0.#},{mouse.Position.Y:0.#} window {mouse.Window}",
+                            ["ui_scale"] = pointerVp.UIScale,
+                            ["map_global"] = $"{pointerVp.GlobalPixelPosition.X},{pointerVp.GlobalPixelPosition.Y}",
+                            ["map_size"] = $"{pointerVp.PixelSize.X}x{pointerVp.PixelSize.Y}",
+                            ["draw_box"] = $"{pointerBox.Left},{pointerBox.Top} {pointerBox.Width}x{pointerBox.Height}",
+                            ["viewport"] = $"{pointerVp.ViewportSize.X}x{pointerVp.ViewportSize.Y}",
+                            ["hover_rel"] = $"{pointerMap.TestLastMouseRelative.X:0.#},{pointerMap.TestLastMouseRelative.Y:0.#}",
+                            ["hover"] = hovered == null ? null : Describe(hovered.Value),
+                            ["hover_name"] = hovered == null ? null
+                                : systems.GetEntitySystem<ClientAppearanceSystem>().GetNameUnformatted(hovered.Value),
+                            ["main_window"] = $"{IoCManager.Resolve<IClyde>().MainWindow.Size.X}x{IoCManager.Resolve<IClyde>().MainWindow.Size.Y}"
+                        });
+                        break;
+                    }
                     case "viewcount": {
                         // viewcount: PERF-28, what a smaller sent area would hold. The client's entities: all, those on
                         // the eye's map, and those whose place is in the view (client.view) widened by 0, 1, 2, 4, 8 tiles

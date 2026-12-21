@@ -26,6 +26,10 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
 
     private ClientObjectReference? _atomUnderMouse;
 
+    /// <summary>Test probe: the atom of the last mouse move and that move's place in the viewport (px)</summary>
+    public ClientObjectReference? TestAtomUnderMouse => _atomUnderMouse;
+    public Vector2 TestLastMouseRelative { get; private set; }
+
     protected override void UpdateElementDescriptor() {
         base.UpdateElementDescriptor();
 
@@ -122,6 +126,7 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
     public void MouseMoveTo(Vector2 relativePos, ScreenCoordinates globalPos) {
         // Resolved here too: it was only resolved on a click, so a map sent no MouseEntered() before its first click
         _entitySystemManager.Resolve(ref _mouseInput);
+        TestLastMouseRelative = relativePos;
 
         var underMouse = _mouseInput.GetAtomUnderMouse(Viewport, relativePos, globalPos);
         UpdateAtomUnderMouse(underMouse?.Atom, relativePos, underMouse?.IconPosition ?? Vector2i.Zero, underMouse?.VisPosition);

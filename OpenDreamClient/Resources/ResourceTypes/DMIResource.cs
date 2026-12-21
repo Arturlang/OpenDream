@@ -225,7 +225,11 @@ public sealed class DMIResource : DreamResource {
         return _states[stateName];
     }
 
-    public ICursor? GetStateAsImage(IClyde clyde, string? stateName) {
+    public ICursor? GetStateAsImage(IClyde clyde, string? stateName) => GetStateAsImage(clyde, stateName, out _);
+
+    /// <summary>The state as a mouse pointer; hotspot: its tip in image pixels from the top left</summary>
+    public ICursor? GetStateAsImage(IClyde clyde, string? stateName, out Vector2i hotspot) {
+        hotspot = default;
         using var dmiStream = new MemoryStream(Data);
         var description = DMIParser.ParseDMI(dmiStream);
 
@@ -242,7 +246,8 @@ public sealed class DMIResource : DreamResource {
             clone.Crop(new Rectangle(frame.X, frame.Y, frame.X + description.Width, frame.Y + description.Height));
         });
 
-        var hotspot = state.Hotspot ?? (0, stateImage.Height - 1); // Default to the top-left
+        // BYOND: the DMI's hotspot (from the top left), else the middle of the icon
+        hotspot = state.Hotspot ?? (stateImage.Width / 2, stateImage.Height / 2);
         var cursor = clyde.CreateCursor(stateImage, hotspot);
         return cursor;
     }
