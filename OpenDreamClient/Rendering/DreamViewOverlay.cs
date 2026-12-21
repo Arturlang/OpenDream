@@ -3608,11 +3608,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// <summary>The eye grid's tile at a world point. On a turned grid the point comes back a little off (3 as
     /// 2.9999998), so it is rounded first.</summary>
     private Vector2i ViewTile(EntityUid gridUid, MapGridComponent grid, Vector2 world) {
+        // Atoms sit at tile centres (whole numbers): a place between tiles (a drift body) is on the nearest tile, as
+        // its loc on the server
         if (_viewIsWorld)
-            return _mapSystem.WorldToTile(gridUid, grid, world);
+            return _mapSystem.WorldToTile(gridUid, grid, world + new Vector2(0.5f, 0.5f));
 
         var local = ToView(world);
-        return new Vector2i((int)MathF.Floor(local.X + 0.001f), (int)MathF.Floor(local.Y + 0.001f));
+        return new Vector2i((int)MathF.Floor(local.X + 0.5f), (int)MathF.Floor(local.Y + 0.5f));
     }
 
     /// <summary>A point of the engine's view of the default map (ScreenToMap) as a point of the drawn view</summary>
