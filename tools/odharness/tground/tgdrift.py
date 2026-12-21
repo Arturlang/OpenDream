@@ -13,6 +13,8 @@ must be as good as it. --lag: server net.fakelagmin 0.05, fakelagrand 0.02. The 
 Then the zero-g films (tgdrift_probe.dm run_zerog: along a wall with no gravity, let go, into gravity and back, off
 the wall's end, a jetpack) and a hull hold film on the mining shuttle (run_hold). Their "before":
 --define OPENDREAM_NO_ZEROG_WALK --define OPENDREAM_NO_HOLD_ON_GRID.
+--only-pt3: server checks only, no film (MOVE-67: diagonal gap to a wall, crate push at contact, thin windows, door
+offset, ninja dash in space); lines "ODDRIFT pt3 ..." and "ODDRIFT FAIL pt3 ...".
 --zgpick-early: the zero-g pick test starts at once after the spawn (tg still holds the mob: the failing-first case
 of its wait). --client-cvar NAME=VALUE: a client cvar for a comparison. Each film's fails carry the PC load (other
 OpenDream processes, CPU) and how late server states came; still frames that end on a late state are listed
@@ -615,6 +617,8 @@ def main(a):
         only.write_text("gwalk", "utf-8")
     elif "--only-slide" in a:
         only.write_text("slide", "utf-8")
+    elif "--only-pt3" in a:
+        only.write_text("pt3", "utf-8")
     elif only.exists():
         only.unlink()
     defines = ["CBT"] + [a[i + 1] for i, x in enumerate(a) if x == "--define"]
@@ -653,7 +657,7 @@ def main(a):
     try:
         odh.cmd_od_server(server)
         odh.cmd_od_client(client)
-        seen, x0, films_got = 0, None, []
+        seen, x0, films_got, clicked = 0, None, [], 0
         others_start = other_od()
         film_rx = re.compile(r"ODDRIFT (film|zgfilm|holdfilm|tapfilm|slidefilm|diagfilm|gwalkfilm) fps=(\d+) walk_delay=([\d.]+)")
         watch_s = min(1500, (CAP.remaining() - END_S) if CAP else 1500)
@@ -662,6 +666,19 @@ def main(a):
             m = re.search(r"ODDRIFT area x0=(\d+)", text)
             if m:
                 x0 = int(m[1])
+            # --only-pt3: a right click through the real client at the map pixel the probe asks for
+            clicks = re.findall(r"ODDRIFT pt3 click at=([\d.]+),([\d.]+) n=(\d+)", text)
+            if len(clicks) > clicked:
+                cx, cy, _n = clicks[clicked]
+                clicked += 1
+                try:
+                    picked = p.send("pick", cx, cy)
+                    p.send("mouse", cx, cy, "right")
+                    lines.append(f"pt3 click {clicked} at {cx},{cy}: picked {str(picked)[:300]}")
+                except ProbeError as e:
+                    fails.append(f"pt3 click: probe: {e}")
+                (work / "pt3_click_done.txt").write_text("1", "utf-8")
+                continue
             films = film_rx.findall(text)
             if len(films) > seen:
                 kind, fps, delay = films[seen]
@@ -759,7 +776,7 @@ def main(a):
     for ln in lines:
         print("  " + ln)
     (OUT / ("metrics_lag.txt" if lag else "metrics.txt")).write_text("\n".join(lines) + "\n", "utf-8")
-    if "no ODDRIFT DONE in time" not in fails and "--only-diag" not in a and "--only-slide" not in a and "--only-diagonal" not in a and "--only-gwalk" not in a:
+    if "no ODDRIFT DONE in time" not in fails and "--only-diag" not in a and "--only-slide" not in a and "--only-diagonal" not in a and "--only-gwalk" not in a and "--only-pt3" not in a:
         odh.write_state(run_state, {**rs, "total_s": round(time.time() - t_run, 1)})
     if fails:
         for f in fails:
