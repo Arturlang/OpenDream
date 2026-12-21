@@ -14,12 +14,14 @@ buflen)` in place of the old `Byond_LastError()`) are in:
 - `OpenDreamRuntime/ByondApi/ByondApi.Functions516.cs` and the Trampolines struct: the C# side. ByondValue_IncRef /
   DecRef keep Byondapi's own count of each object, as BYOND does: a library can take back only the references it
   was given (meowtonin gives back each value it drops).
-- `nuget-local/opendreambyondapi.1.0.1-od.1.nupkg` (repo root, package source "local" in nuget.config): win-x64
+- `nuget-local/opendreambyondapi.1.0.1-od.2.nupkg` (repo root, package source "local" in nuget.config): win-x64
   from the patched shim; linux-x64 is still 1.0.0's libbyond.so (no Rust toolchain in WSL here), so on Linux the
   new functions are absent and 516.1674 libraries still do not load.
 
 Make the package again: apply the patch to a clone, `cargo build --release` in it, then
 `python -I pack.py <clone> <version> [--linux <libbyond.so>]` and set the version in Directory.Packages.props.
+Give rustc a `--remap-path-prefix` for the home folder and for the clone (`.cargo/config.toml`, `[build] rustflags`),
+or the library holds local paths.
 
 Test: `python -I run.py [--byond]` (ODH_SLOT): builds `testlib` (meowtonin 0.3.5, a proc for each new function) and
 runs `test516.dm` on OpenDream through odtest.py, and with --byond the 32-bit build on BYOND 516 through byondtest.py
