@@ -10237,6 +10237,7 @@ CASES["zlight"] = lambda case, golden: fov_cases.run_zlight(case, golden, odh, P
 CASES["fovfeather"] = lambda case, golden: fov_cases.run_fovfeather(case, golden, odh, Probe, ProbeError)
 CASES["sightlean"] = lambda case, golden: fov_cases.run_sightlean(case, golden, odh, Probe, ProbeError)
 CASES["sightdim"] = lambda case, golden: fov_cases.run_sightdim(case, golden, odh, Probe, ProbeError)
+CASES["sightxray"] = lambda case, golden: fov_cases.run_sightxray(case, golden, odh, Probe, ProbeError)
 import lightfx_cases  # noqa: E402
 CASES["lightfx"] = lambda case, golden: lightfx_cases.run_lightfx(case, golden, odh, Probe, ProbeError)
 import walkhitch_cases  # noqa: E402

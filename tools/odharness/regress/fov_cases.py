@@ -647,3 +647,68 @@ def run_sightdim(case, golden, odh, Probe, ProbeError):
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
+
+
+SX_OUT = Path(__file__).resolve().parent.parent / "out" / "sightxray"
+SEE_MOBS, SEE_OBJS, SEE_TURFS = 4, 8, 16
+
+
+def run_sightxray(case, golden, odh, Probe, ProbeError):
+    """Ghosts and x-ray: scenes/sightwalls, the viewer at 13,12, no light, no feather, hidden map black. With SEE_TURFS
+    in the mob's sight (ghosts, x-ray, mesons) there is no Line of sight shading: hidden floor as bright as seen floor.
+    With SEE_MOBS alone (thermals) or no flags the shading stays: hidden floor black."""
+    SX_OUT.mkdir(parents=True, exist_ok=True)
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "sightwalls", 600, 600, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.engine_lighting", "false")
+        p.set_cvar("opendream.sight_feather", "0")
+        p.set_cvar("opendream.sight_hidden_on", "false")
+        p.command("lamps_on 0")
+        p.command("lightonly 0")
+        p.command("rays 1")
+        p.command("goto_xy 13 12")
+        time.sleep(0.3)  # The verbs' changes reach the client; then the frame settles
+        settled(p)
+        rows = p.tiles()["rows"]
+        er = next(i for i, r in enumerate(rows) if "@" in r)
+        ec = rows[er].index("@")
+        hidden = [(c - ec, er - r) for r, row in enumerate(rows) for c, ch in enumerate(row)
+                  if ch == " " and max(abs(c - ec), abs(er - r)) <= 6]
+        seen = [(c - ec, er - r) for r, row in enumerate(rows) for c, ch in enumerate(row)
+                if ch == "." and max(abs(c - ec), abs(er - r)) <= 6]
+        if len(hidden) < 5:
+            fails.append(f"{case}: only {len(hidden)} hidden floor tiles at sight 0")
+            return fails
+        for name, flags, want_bright in (("none", 0, False), ("thermal", SEE_MOBS, False), ("meson", SEE_TURFS, True),
+                                         ("xray", SEE_TURFS | SEE_MOBS | SEE_OBJS, True)):
+            p.command(f"sightflags {flags}")
+            time.sleep(0.3)
+            img = settled(p)
+            if img is None:
+                fails.append(f"{case}: {name}: no frame")
+                continue
+            Image.fromarray(img.astype(np.uint8)).save(SX_OUT / f"{name}.png")
+            t = img.shape[0] / 15
+            h, w = img.shape[:2]
+
+            def tile(d):
+                x, y = w / 2 + d[0] * t, h / 2 - d[1] * t
+                return float(img[int(y - t / 4):int(y + t / 4), int(x - t / 4):int(x + t / 4)].max(axis=2).mean())
+
+            floor = float(np.mean([tile(d) for d in seen]))
+            dark = float(np.mean([tile(d) for d in hidden]))
+            drawn = p.send("status").get("fov_drawn")
+            print(f"  {case}: {name} (sight {flags}): hidden floor {dark:.1f}, seen floor {floor:.1f}, shading {drawn}")
+            if want_bright and (dark < 0.8 * floor or drawn):
+                fails.append(f"{case}: {name}: hidden floor {dark:.1f} of {floor:.1f}, shading drawn {drawn}")
+            if not want_bright and (dark > 3 or not drawn):
+                fails.append(f"{case}: {name}: hidden floor {dark:.1f} (want black), shading drawn {drawn}")
+        p.command("sightflags 0")
+        p.set_cvar("opendream.sight_feather", "1")
+        p.set_cvar("opendream.sight_hidden_on", "true")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails

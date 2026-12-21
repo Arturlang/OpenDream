@@ -3,7 +3,7 @@
 // (L), lamps (*). Engine light on plane 10 (multiplied over the map); Line of sight on (od_sight_rays). The viewer
 // stands at 13,12 (/tg/ 120,95): beside a wall row to its west, the window and door column 3 tiles east, lockers
 // behind it. Verbs: goto_xy(x, y), rays(on), lightonly(on): a white plate under the light (the frame is the light
-// and the shading alone), lamps(on).
+// and the shading alone), lamps(on), sightflags(sight).
 #define LIGHTING_PLANE 10
 
 /world
@@ -144,6 +144,9 @@ var/list/lamps = list()
 
 /mob/verb/rays(on as num)
 	od_sight_rays(on)
+
+/mob/verb/sightflags(flags as num)
+	sight = flags
 
 /mob/verb/lamps_on(on as num)
 	relight(on)
