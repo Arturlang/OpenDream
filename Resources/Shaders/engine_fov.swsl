@@ -1,7 +1,7 @@
 // PERF-11 B, the SS14 vision mode's shading: black over the parts of the view that lines from the eye do not reach,
 // past the walls of every grid, each in its own frame (engine_walls.swsl); soft over a part of a tile. Shading only:
 // the tiles drawn are those some part of which is reached (RaySight.PartSeen). A wall is seen through its open sides
-// (seenThroughSides).
+// (seenIn with wallSides).
 light_mode unshaded;
 
 uniform highp vec2 eye; // the eye as drawn now, view tiles
@@ -32,15 +32,17 @@ void fragment() {
     highp vec2 p = area.xy + UV * area.zw;
     if (nearByond(p))
         discard;
-    highp float seen = seenArea(eye, p);
-    if (seen < 0.999 && leanCount > 0.5) {
-        seen = max(seen, seenPoint(lean01.xy, p));
-        if (leanCount > 1.5)
-            seen = max(seen, seenPoint(lean01.zw, p));
-        if (leanCount > 2.5)
-            seen = max(seen, seenPoint(lean23.xy, p));
-        if (leanCount > 3.5)
-            seen = max(seen, seenPoint(lean23.zw, p));
+    // The eye as a small square, then each lean point as one line (one seenAreaSized call: engine_walls.swsl)
+    highp float seen = 0.0;
+    bool leans = false;
+    for (int j = 0; j < 5; j++) {
+        if (j == 1)
+            leans = seen < 0.999 && leanCount > 0.5;
+        if (j > 0 && !(leans && leanCount > float(j) - 0.5))
+            break;
+        highp vec2 from = j == 0 ? eye : (j == 1 ? lean01.xy : (j == 2 ? lean01.zw : (j == 3 ? lean23.xy : lean23.zw)));
+        highp float v = seenAreaSized(from, p, j == 0 ? softEdge : 0.0);
+        seen = j == 0 ? v : max(seen, v);
     }
     if (seen >= 0.999)
         discard;

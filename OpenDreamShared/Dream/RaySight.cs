@@ -152,7 +152,7 @@ public sealed partial class RaySight {
         _eyeY = TileOf(y);
         var g = _grids[grid];
         (_eyeWX, _eyeWY) = ToWorld(g, x, y);
-        // The corners of the shader's eye square (engine_walls.swsl seenArea; it looks at the side points only when
+        // The corners of the shader's eye square (engine_walls.swsl seenAreaSized; it looks at the side points only when
         // the centre and the corners do not all agree, so a pixel they all miss stays black); a point in a wall is
         // left out (it sees through that wall)
         _eyeSamples = 0;

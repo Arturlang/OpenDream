@@ -134,59 +134,78 @@ bool walkClipped(highp float k, highp vec2 a, highp vec2 b) {
     return walkBlocked(k, a2, b2);
 }
 
-// 1 if the light reaches tile corner c from a: the line stops just short of c, on the light's side
-highp float cornerSeen(highp float k, highp vec2 a, highp vec2 c) {
+
+// The end of the line to tile corner c from a: just short of c, on the light's side
+highp vec2 cornerEnd(highp vec2 a, highp vec2 c) {
     highp vec2 back = a - c;
     highp float len = length(back);
-    highp vec2 b = len > 0.0001 ? c + back / len * 0.002 : c;
-    return walkClipped(k, a, b) ? 0.0 : 1.0;
+    return len > 0.0001 ? c + back / len * 0.002 : c;
 }
 
-// 1: a wall's pixel takes the light that reaches its open sides (seenThroughSides); 0: the mix of its corners
+// 1: a wall's pixel takes the light that reaches its open sides; 0: the mix of its corners
 uniform highp float wallSides;
-
-// A pixel b of opaque tile last of grid k: 1 if the light reaches the point of one of the tile's sides nearest b (just
-// out of the tile), on a side that faces the light with a clear tile past it. So a wall is lit as the floor in front of
-// it, all through its square: the lines to its far corners pass the walls beside it in a row, and the corner mix left
-// dark streaks down a lit wall row.
-highp float seenThroughSides(highp float k, highp vec2 a, highp vec2 b, highp vec2 last) {
-    if (floor(a) == last)
-        return 1.0;
-    highp vec2 q0 = clamp(b, last + 0.01, last + 0.99);
-    for (int i = 0; i < 4; i++) {
-        highp vec2 n = i == 0 ? vec2(-1.0, 0.0) : (i == 1 ? vec2(1.0, 0.0) : (i == 2 ? vec2(0.0, -1.0) : vec2(0.0, 1.0)));
-        highp vec2 q = q0;
-        if (i == 0)
-            q.x = last.x - 0.01;
-        else if (i == 1)
-            q.x = last.x + 1.01;
-        else if (i == 2)
-            q.y = last.y - 0.01;
-        else
-            q.y = last.y + 1.01;
-        if (dot(a - q, n) <= 0.0 || opaqueTile(k, last + n))
-            continue;
-        if (!walkClipped(k, a, q))
-            return 1.0;
-    }
-    return 0.0;
-}
 
 // How much of the light reaches b in grid k (0 to 1). A pixel of an opaque tile (a wall's face): the bilinear mix of
 // what reaches the tile's 4 corners (as tg's corners light a wall), so faces have no wedges and change smoothly from
-// one wall to the next; with wallSides, what reaches its open sides.
+// one wall to the next. With wallSides: 1 if the light reaches the point of one of the tile's sides nearest b (just
+// out of the tile), on a side that faces the light with a clear tile past it, so a wall is lit as the floor in front
+// of it (the corner mix left dark streaks down a lit wall row).
+// Each function calls the walk once, in a loop: compilers inline each call, and Mesa linked 1600 copies of it
 highp float seenIn(highp float k, highp vec2 a, highp vec2 b) {
     highp vec2 last = floor(b);
-    if (!opaqueTile(k, last))
-        return walkClipped(k, a, b) ? 0.0 : 1.0;
-    if (wallSides > 0.5)
-        return seenThroughSides(k, a, b, last);
+    bool wall = opaqueTile(k, last);
+    bool sides = wall && wallSides > 0.5;
+    if (sides && floor(a) == last)
+        return 1.0;
+    highp vec2 q0 = clamp(b, last + 0.01, last + 0.99);
+    highp vec4 corner = vec4(0.0);
+    for (int i = 0; i < 4; i++) {
+        highp vec2 end = b;
+        if (sides) {
+            highp vec2 n = i == 0 ? vec2(-1.0, 0.0) : (i == 1 ? vec2(1.0, 0.0) : (i == 2 ? vec2(0.0, -1.0) : vec2(0.0, 1.0)));
+            end = q0;
+            if (i == 0)
+                end.x = last.x - 0.01;
+            else if (i == 1)
+                end.x = last.x + 1.01;
+            else if (i == 2)
+                end.y = last.y - 0.01;
+            else
+                end.y = last.y + 1.01;
+            if (dot(a - end, n) <= 0.0 || opaqueTile(k, last + n))
+                continue;
+        } else if (wall) {
+            highp vec2 c = last + vec2(i == 1 || i == 3 ? 1.0 : 0.0, i >= 2 ? 1.0 : 0.0);
+            end = cornerEnd(a, c);
+        }
+        highp float s = walkClipped(k, a, end) ? 0.0 : 1.0;
+        if (!wall)
+            return s;
+        if (sides) {
+            if (s > 0.5)
+                return 1.0;
+        } else if (i == 0) {
+            corner.x = s;
+        } else if (i == 1) {
+            corner.y = s;
+        } else if (i == 2) {
+            corner.z = s;
+        } else {
+            corner.w = s;
+        }
+    }
+    if (sides)
+        return 0.0;
     highp vec2 f = b - last;
-    highp float sw = cornerSeen(k, a, last);
-    highp float se = cornerSeen(k, a, last + vec2(1.0, 0.0));
-    highp float nw = cornerSeen(k, a, last + vec2(0.0, 1.0));
-    highp float ne = cornerSeen(k, a, last + vec2(1.0, 1.0));
-    return mix(mix(sw, se, f.x), mix(nw, ne, f.x), f.y);
+    return mix(mix(corner.x, corner.y, f.x), mix(corner.z, corner.w, f.x), f.y);
+}
+
+highp vec4 linOf(highp float k) {
+    return k < 0.5 ? lin0 : (k < 1.5 ? lin1 : (k < 2.5 ? lin2 : lin3));
+}
+
+highp vec2 trOf(highp float k) {
+    return k < 0.5 ? tr0 : (k < 1.5 ? tr1 : (k < 2.5 ? tr2 : tr3));
 }
 
 uniform highp float softSamples; // 0: one point a pixel (test switch)
@@ -194,14 +213,12 @@ uniform highp float softSamples; // 0: one point a pixel (test switch)
 // walk: 1 for each grid whose walls are walked (k = 0 to 3)
 highp float seenFrom(highp vec2 a, highp vec2 b, highp vec4 walk) {
     highp float seen = 1.0;
-    if (walk.x > 0.5)
-        seen *= seenIn(0.0, gridAt(lin0, tr0, a), gridAt(lin0, tr0, b));
-    if (walk.y > 0.5 && seen > 0.0)
-        seen *= seenIn(1.0, gridAt(lin1, tr1, a), gridAt(lin1, tr1, b));
-    if (walk.z > 0.5 && seen > 0.0)
-        seen *= seenIn(2.0, gridAt(lin2, tr2, a), gridAt(lin2, tr2, b));
-    if (walk.w > 0.5 && seen > 0.0)
-        seen *= seenIn(3.0, gridAt(lin3, tr3, a), gridAt(lin3, tr3, b));
+    for (int i = 0; i < 4; i++) {
+        highp float k = float(i);
+        highp float on = i == 0 ? walk.x : (i == 1 ? walk.y : (i == 2 ? walk.z : walk.w));
+        if (on > 0.5 && seen > 0.0)
+            seen *= seenIn(k, gridAt(linOf(k), trOf(k), a), gridAt(linOf(k), trOf(k), b));
+    }
     return seen;
 }
 
@@ -209,6 +226,17 @@ highp float seenFrom(highp vec2 a, highp vec2 b, highp vec4 walk) {
 // their shadow edge fades over a part of a tile as tg's corners do, and moves smoothly with the grid. The 4 side points
 // only where the others differ (an edge).
 const highp float softEdge = 0.3;
+
+// Point i of the 3 x 3 grid r apart: the centre, the 4 corners, then the 4 sides
+highp vec2 ringPoint(highp int i, highp float r) {
+    if (i == 0)
+        return vec2(0.0, 0.0);
+    if (i < 5)
+        return vec2(i == 1 || i == 3 ? r : -r, i < 3 ? r : -r);
+    if (i < 7)
+        return vec2(i == 5 ? r : -r, 0.0);
+    return vec2(0.0, i == 7 ? r : -r);
+}
 
 // q is in a wall of a grid that is walked
 bool inWall(highp vec2 q, highp vec4 walk) {
@@ -218,44 +246,32 @@ bool inWall(highp vec2 q, highp vec4 walk) {
         (walk.w > 0.5 && opaqueTile(3.0, floor(gridAt(lin3, tr3, q))));
 }
 
-// A point round the pixel; one in a wall takes the pixel's own answer (no light through a wall, no dark rim on its lit side)
-highp float seenAround(highp vec2 a, highp vec2 b, highp vec2 d, highp vec4 walk, highp float centre) {
-    highp vec2 q = b + d;
-    return inWall(q, walk) ? centre : seenFrom(a, q, walk);
-}
-
 highp float near(highp float k, highp float n, highp float skip, highp vec4 lin, highp vec2 tr, highp vec2 a, highp vec2 b) {
     return occCount > n && skip != k && nearWalls(k, gridAt(lin, tr, a), gridAt(lin, tr, b), 0.5) ? 1.0 : 0.0;
 }
 
+// A point round the pixel in a wall takes the pixel's own answer (no light through a wall, no dark rim on its lit side)
 highp float seenSoft(highp vec2 a, highp vec2 b, highp float skip) {
     // Only grids whose walls are near the line (with the points round the pixel)
     highp vec4 walk = vec4(near(0.0, 0.5, skip, lin0, tr0, a, b), near(1.0, 1.5, skip, lin1, tr1, a, b),
         near(2.0, 2.5, skip, lin2, tr2, a, b), near(3.0, 3.5, skip, lin3, tr3, a, b));
     if (dot(walk, vec4(1.0)) < 0.5)
         return 1.0;
-    highp float c = seenFrom(a, b, walk);
-    if (softSamples < 0.5)
-        return c;
-    highp float s = c;
-    s += seenAround(a, b, vec2(softEdge, softEdge), walk, c);
-    s += seenAround(a, b, vec2(-softEdge, softEdge), walk, c);
-    s += seenAround(a, b, vec2(softEdge, -softEdge), walk, c);
-    s += seenAround(a, b, vec2(-softEdge, -softEdge), walk, c);
-    if (s < 0.001 || s > 4.999)
-        return s / 5.0;
-    s += seenAround(a, b, vec2(softEdge, 0.0), walk, c);
-    s += seenAround(a, b, vec2(-softEdge, 0.0), walk, c);
-    s += seenAround(a, b, vec2(0.0, softEdge), walk, c);
-    s += seenAround(a, b, vec2(0.0, -softEdge), walk, c);
+    highp float c = 0.0;
+    highp float s = 0.0;
+    for (int i = 0; i < 9; i++) {
+        highp vec2 q = b + ringPoint(i, softEdge);
+        highp float v = i > 0 && inWall(q, walk) ? c : seenFrom(a, q, walk);
+        if (i == 0) {
+            c = v;
+            if (softSamples < 0.5)
+                return c;
+        }
+        s += v;
+        if (i == 4 && (s < 0.001 || s > 4.999))
+            return s / 5.0;
+    }
     return s / 9.0;
-}
-
-// A point d from the light a; one in a wall when a is not takes a's answer (the walk leaves out its first tile: it
-// would see through that wall)
-highp float seenFromPart(highp vec2 a, highp vec2 d, highp vec2 b, highp vec4 walk, bool clear, highp float centre) {
-    highp vec2 p = a + d;
-    return clear && inWall(p, walk) ? centre : seenFrom(p, b, walk);
 }
 
 highp float nearArea(highp float k, highp float n, highp vec4 lin, highp vec2 tr, highp vec2 a, highp vec2 b, highp float size) {
@@ -266,79 +282,57 @@ highp float nearArea(highp float k, highp float n, highp vec4 lin, highp vec2 tr
 // lines reach b. The penumbra widens with the distance from the wall that casts it. Each line moves on with b, so a
 // shadow's soft edge is straight where the points round the pixel (seenSoft) stepped at each tile a point came into a
 // wall. The 4 side points only where the others differ (an edge). A light point never leaves a's tile by a whole tile
-// (size under 1, a within 0.45 of its tile's centre), so no point is past a wall.
+// (size under 1, a within 0.45 of its tile's centre), so no point is past a wall. A point in a wall when a is not
+// takes a's answer (the walk leaves out its first tile: it would see through that wall).
 highp float seenAreaSized(highp vec2 a, highp vec2 b, highp float size) {
     highp vec4 walk = vec4(nearArea(0.0, 0.5, lin0, tr0, a, b, size), nearArea(1.0, 1.5, lin1, tr1, a, b, size),
         nearArea(2.0, 2.5, lin2, tr2, a, b, size), nearArea(3.0, 3.5, lin3, tr3, a, b, size));
     if (dot(walk, vec4(1.0)) < 0.5)
         return 1.0;
-    highp float c = seenFrom(a, b, walk);
-    if (softSamples < 0.5 || size <= 0.0)
-        return c;
-    bool clear = !inWall(a, walk);
-    highp float s = c;
-    s += seenFromPart(a, vec2(size, size), b, walk, clear, c);
-    s += seenFromPart(a, vec2(-size, size), b, walk, clear, c);
-    s += seenFromPart(a, vec2(size, -size), b, walk, clear, c);
-    s += seenFromPart(a, vec2(-size, -size), b, walk, clear, c);
-    if (s < 0.001 || s > 4.999)
-        return s / 5.0;
-    s += seenFromPart(a, vec2(size, 0.0), b, walk, clear, c);
-    s += seenFromPart(a, vec2(-size, 0.0), b, walk, clear, c);
-    s += seenFromPart(a, vec2(0.0, size), b, walk, clear, c);
-    s += seenFromPart(a, vec2(0.0, -size), b, walk, clear, c);
+    bool clear = false;
+    highp float c = 0.0;
+    highp float s = 0.0;
+    for (int i = 0; i < 9; i++) {
+        highp vec2 p = a + ringPoint(i, size);
+        highp float v = i > 0 && clear && inWall(p, walk) ? c : seenFrom(p, b, walk);
+        if (i == 0) {
+            c = v;
+            if (softSamples < 0.5 || size <= 0.0)
+                return c;
+            clear = !inWall(a, walk);
+        }
+        s += v;
+        if (i == 4 && (s < 0.001 || s > 4.999))
+            return s / 5.0;
+    }
     return s / 9.0;
 }
 
-// The vision shading's eye: a fixed small square
-highp float seenArea(highp vec2 a, highp vec2 b) {
-    return seenAreaSized(a, b, softEdge);
-}
-
-// What one line from a reaches at b, past the walls near it
-highp float seenPoint(highp vec2 a, highp vec2 b) {
-    return seenAreaSized(a, b, 0.0);
-}
-
-// Moving lights: what reaches b from a past every grid's walls (seenIn: a wall's pixel takes its tile's corners)
-highp float seenInAll(highp vec2 a, highp vec2 b) {
-    highp float seen = 1.0;
-    if (occCount > 0.5)
-        seen *= seenIn(0.0, gridAt(lin0, tr0, a), gridAt(lin0, tr0, b));
-    if (occCount > 1.5 && seen > 0.0)
-        seen *= seenIn(1.0, gridAt(lin1, tr1, a), gridAt(lin1, tr1, b));
-    if (occCount > 2.5 && seen > 0.0)
-        seen *= seenIn(2.0, gridAt(lin2, tr2, a), gridAt(lin2, tr2, b));
-    if (occCount > 3.5 && seen > 0.0)
-        seen *= seenIn(3.0, gridAt(lin3, tr3, a), gridAt(lin3, tr3, b));
-    return seen;
-}
-
-highp float seenInPart(highp vec2 a, highp vec2 d, highp vec2 b, highp vec4 walk, bool clear, highp float centre) {
-    highp vec2 p = a + d;
-    return clear && inWall(p, walk) ? centre : seenInAll(p, b);
-}
-
-// seenInAll from a square of half side size round a (as seenAreaSized); only where a wall is near the line
+// Moving lights: seenAreaSized past every grid's walls (seenIn: a wall's pixel takes its tile's corners), with the
+// square's points only where a wall is near the line
 highp float seenInArea(highp vec2 a, highp vec2 b, highp float size) {
-    highp float c = seenInAll(a, b);
-    if (softSamples < 0.5 || size <= 0.0)
-        return c;
-    highp vec4 walk = vec4(nearArea(0.0, 0.5, lin0, tr0, a, b, size), nearArea(1.0, 1.5, lin1, tr1, a, b, size),
-        nearArea(2.0, 2.5, lin2, tr2, a, b, size), nearArea(3.0, 3.5, lin3, tr3, a, b, size));
-    if (dot(walk, vec4(1.0)) < 0.5)
-        return c;
-    bool clear = !inWall(a, walk);
-    highp float s = c;
-    s += seenInPart(a, vec2(size, size), b, walk, clear, c);
-    s += seenInPart(a, vec2(-size, size), b, walk, clear, c);
-    s += seenInPart(a, vec2(size, -size), b, walk, clear, c);
-    s += seenInPart(a, vec2(-size, -size), b, walk, clear, c);
-    if (s < 0.001 || s > 4.999)
-        return s / 5.0;
-    s += seenInPart(a, vec2(size, 0.0), b, walk, clear, c);
-    s += seenInPart(a, vec2(-size, 0.0), b, walk, clear, c);
-    s += seenInPart(a, vec2(0.0, size), b, walk, clear, c);
-    s += seenInPart(a, vec2(0.0, -size), b, walk, clear, c);
+    highp vec4 occWalk = vec4(occCount > 0.5 ? 1.0 : 0.0, occCount > 1.5 ? 1.0 : 0.0, occCount > 2.5 ? 1.0 : 0.0,
+        occCount > 3.5 ? 1.0 : 0.0);
+    highp vec4 walk = vec4(0.0);
+    bool clear = false;
+    highp float c = 0.0;
+    highp float s = 0.0;
+    for (int i = 0; i < 9; i++) {
+        highp vec2 p = a + ringPoint(i, size);
+        highp float v = i > 0 && clear && inWall(p, walk) ? c : seenFrom(p, b, occWalk);
+        if (i == 0) {
+            c = v;
+            if (softSamples < 0.5 || size <= 0.0)
+                return c;
+            walk = vec4(nearArea(0.0, 0.5, lin0, tr0, a, b, size), nearArea(1.0, 1.5, lin1, tr1, a, b, size),
+                nearArea(2.0, 2.5, lin2, tr2, a, b, size), nearArea(3.0, 3.5, lin3, tr3, a, b, size));
+            if (dot(walk, vec4(1.0)) < 0.5)
+                return c;
+            clear = !inWall(a, walk);
+        }
+        s += v;
+        if (i == 4 && (s < 0.001 || s > 4.999))
+            return s / 5.0;
+    }
     return s / 9.0;
 }
