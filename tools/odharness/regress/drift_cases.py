@@ -267,7 +267,6 @@ def run_driftship(case, golden, odh, Probe, ProbeError):
                 fails.append(f"{case}: {label}: a frame at {got[1]:.2f} x (deck walk {ref[1]:.2f}): a jump")
             if got[2] > ref[2] + MAX_EXTRA_STALLS:
                 fails.append(f"{case}: {label}: {got[2]} still frames (deck walk {ref[2]})")
-            time.sleep(1.2)
         # Floating onto the deck through the hole and stopping there (as /tg/'s gravity): the landing drawn with no
         # jump. Before: on a drifting ship the stop got minus the hull's velocity and was drawn half a tile off.
         # (Turning at 180 the straight float meets the turning west wall before the hole: no landing to film)
