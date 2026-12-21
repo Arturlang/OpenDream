@@ -56,10 +56,16 @@ internal sealed partial class DreamViewOverlay {
         return edge + (tile > edge ? 0.01f : -0.01f);
     }
 
+    /// <summary>The client mob's sight flags this frame</summary>
+    private SightFlags _viewSight;
+
     /// <summary>After the light layers (their walls): the eye and the view's tiles for the shading</summary>
     private void UpdateFov(TileRef eyeTile) {
         _fovReady = false;
         if (!SightRaysOn || _tileInfo == null || _wallLayers.Count == 0)
+            return;
+        // SEE_TURFS (ghosts, x-ray, mesons) shows every turf; movables stay hidden by the tile rule unless their flag
+        if ((_viewSight & SightFlags.SeeTurfs) != 0)
             return;
 
         _fovEye = _drawnEyePoint;

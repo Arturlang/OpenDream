@@ -580,6 +580,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var seeVis = Math.Min(mobSight?.SeeInvisibility ?? 0, (sbyte)100);
         _lightSeeVis = seeVis;
         var sight = mobSight?.Sight ?? 0;
+        _viewSight = sight;
 
         var worldHandle = args.WorldHandle;
         SplitStart();
