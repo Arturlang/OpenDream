@@ -10300,7 +10300,9 @@ if os.environ.get("ODH_CAP_SELFTEST") == "1":
 # walk films
 TIMED = SOLO | {"driftfilm", "driftship", "walkhitch", "diagwalk", "restpush", "shuttlewalk",
                 # a worst-frame limit of 3 ms (HARNESS-65: 3.37 ms beside two shards)
-                "glideburst"}
+                "glideburst",
+                # live tiles a frame, a mean over 1 s of sleeps: the frame rate changes the mix (87.4, limit 87)
+                "turfbakecount"}
 # --shards: kept in one shard. The mobswap cases write and delete the same 16 files in the shared RscCache
 # (screendel loads them there too: iconwait in another shard found them warm, HARNESS-65).
 SHARD_GROUPS = [{"coldrsc", "iconwait", "preload", "preloadbusy", "preloadtotal", "preloadslow", "preloadresume",
