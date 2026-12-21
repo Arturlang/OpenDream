@@ -144,6 +144,15 @@
 	regress_log("trail, asked at", W.asked_at)
 	regress_log("trail, stopped at", place(W))
 
+	// Leaving a tile it shares with a dense obj (a thin window on the tile's edge): past the crossing its back half
+	// is still over that tile, and it is not cut onto the next centre (a half-tile jump)
+	var/obj/body/X = new(locate(5, 25, 1))
+	new /obj/body(locate(5, 25, 1))
+	od_drift(X, 2, 0, 1)
+	sleep(world.tick_lag * 7)
+	regress_log("leaving a shared tile", place(X))
+	od_drift_stop(X, 0, 1)
+
 /obj/body/asker
 	var/asked_at
 

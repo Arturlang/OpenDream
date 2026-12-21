@@ -16,3 +16,4 @@ side, rest north	26,30.4 loc 26,30 v 0,0
 side, under the obj	29.6,30 loc 30,30 v 4,0
 trail, asked at	8.67
 trail, stopped at	9,3 still
+leaving a shared tile	5.7,25 loc 6,25 v 2,0
