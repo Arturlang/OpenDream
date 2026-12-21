@@ -10097,6 +10097,8 @@ CASES["shuttledock"] = lambda case, golden: shuttle_cases.run_shuttledock(case, 
 CASES["shuttleheld"] = lambda case, golden: shuttle_cases.run_shuttleheld(case, golden, odh, Probe, ProbeError)
 CASES["shuttlebounce"] = lambda case, golden: shuttle_cases.run_shuttlebounce(case, golden, odh, Probe, ProbeError)
 CASES["shuttlecorner"] = lambda case, golden: shuttle_cases.run_shuttlecorner(case, golden, odh, Probe, ProbeError)
+import shipsee_cases  # noqa: E402
+CASES["shuttlesee"] = lambda case, golden: shipsee_cases.run_shuttlesee(case, golden, odh, Probe, ProbeError)
 import camera_cases  # noqa: E402
 CASES["shuttlecam"] = lambda case, golden: camera_cases.run_shuttlecam(case, golden, odh, Probe, ProbeError)
 SOLO.add("shuttlecam")
