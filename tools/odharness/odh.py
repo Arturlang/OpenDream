@@ -1100,7 +1100,7 @@ def reuse_client(a):
     # probe and the bug report note go: each case starts as with a new client (MISC-51 follow-up)
     try:
         r = p.send("resetclient")
-        if r.get("changed") or r.get("note_closed") or r.get("cvars"):
+        if r.get("changed") or r.get("note_closed") or r.get("cvars") or r.get("switches"):
             SUB["reuse_reset"] = 1
     except ProbeError:
         pass  # an older client: no such verb

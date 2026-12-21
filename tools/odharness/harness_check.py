@@ -617,6 +617,9 @@ def case_resetclient():
         switch_start = {k: p.get_cvar(k) for k in switches}
         for k, v in switches.items():
             p.set_cvar(k, v)
+        # A static switch of a probe verb (HARNESS-65)
+        looks_start = p.send("keptlooks", "get")["on"]
+        p.send("keptlooks", "off")
         p.set_cvar("opendream.perf_display", 1)
         p.set_cvar("opendream.smooth_rotate", "true")
         p.set_cvar("opendream.bug_report_test", "true")
@@ -639,6 +642,9 @@ def case_resetclient():
         switch_after = {k: p.get_cvar(k) for k in switches}
         if switch_after != switch_start:
             errs.append(f"reused client cvars: {switch_after}, want the start values {switch_start}")
+        looks_after = p.send("keptlooks", "get")["on"]
+        if looks_after != looks_start:
+            errs.append(f"reused client: probe switch keptlooks {looks_after}, want {looks_start}")
     except (ProbeError, RuntimeError) as e:
         errs.append(f"probe: {e}")
     finally:
