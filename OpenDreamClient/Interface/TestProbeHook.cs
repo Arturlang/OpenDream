@@ -101,6 +101,13 @@ internal static partial class TestProbeHook {
     // Cvars set through the probe, with the value before the first set: a reused scene client puts them back between
     // cases (resetclient), as a new client would have them
     private static readonly Dictionary<string, object> _cvarStart = new();
+    // Static test switches set through the probe: how to put each back (resetclient)
+    private static readonly Dictionary<string, Action> _switchStart = new();
+
+    private static void SetSwitch<T>(string name, T now, Action<T> set, T value) {
+        _switchStart.TryAdd(name, () => set(now));
+        set(value);
+    }
     // Replies not written yet: the tool can hold probe_out.txt open while it reads it
     private static readonly StringBuilder PendingOut = new();
     /// <summary>"probe:" texts from browser pages (byond://odlog), "control text"; any thread adds</summary>
@@ -694,7 +701,7 @@ internal static partial class TestProbeHook {
                         else if (parts.Length > 2 && parts[2] == "close")
                             odMenu.ClosePopup();
                         else if (parts.Length > 2 && parts[2] is "nosys" or "sys") {
-                            OpenDreamMenu.TestNoSystemMenu = parts[2] == "nosys";
+                            SetSwitch("OpenDreamMenu.TestNoSystemMenu", OpenDreamMenu.TestNoSystemMenu, v => OpenDreamMenu.TestNoSystemMenu = v, parts[2] == "nosys");
                             odMenu.MarkDirty();
                         }
                         var (popupOpen, popupEntries) = odMenu.TestPopup();
@@ -954,8 +961,16 @@ internal static partial class TestProbeHook {
                         }
 
                         _cvarStart.Clear();
+                        var switchesBack = new List<object?>();
+                        foreach (var (name, restore) in _switchStart) {
+                            restore();
+                            switchesBack.Add(name);
+                        }
+
+                        _switchStart.Clear();
                         Write(resources, root, id, new() {
-                            ["changed"] = changed, ["note_closed"] = hadNote, ["cvars"] = cvarsBack
+                            ["changed"] = changed, ["note_closed"] = hadNote, ["cvars"] = cvarsBack,
+                            ["switches"] = switchesBack
                         });
                         break;
                     }
@@ -1002,8 +1017,8 @@ internal static partial class TestProbeHook {
                         // batchbreaks on|detail|off|get: engine draw batches ended by reason, since start (PERF-14)
                         var clyde = IoCManager.Resolve<IClyde>();
                         if (parts.Length > 2 && parts[2] != "get") {
-                            clyde.BatchBreakStats = parts[2] != "off";
-                            clyde.BatchBreakDetail = parts[2] == "detail";
+                            SetSwitch("clyde.BatchBreakStats", clyde.BatchBreakStats, v => clyde.BatchBreakStats = v, parts[2] != "off");
+                            SetSwitch("clyde.BatchBreakDetail", clyde.BatchBreakDetail, v => clyde.BatchBreakDetail = v, parts[2] == "detail");
                         }
 
                         var counts = new long[(int)BatchBreakReason.Count];
@@ -1035,17 +1050,17 @@ internal static partial class TestProbeHook {
                         // opmarks [area on|off] [break on|off]: opaque movables' moves read by area (OpacityMarks, PERF-19)
                         for (var i = 2; i + 1 < parts.Length; i += 2) {
                             if (parts[i] == "area")
-                                OpacityMarks.AreaOff = parts[i + 1] == "off";
+                                SetSwitch("OpacityMarks.AreaOff", OpacityMarks.AreaOff, v => OpacityMarks.AreaOff = v, parts[i + 1] == "off");
                             else if (parts[i] == "break")
-                                OpacityMarks.Break = parts[i + 1] == "on";
+                                SetSwitch("OpacityMarks.Break", OpacityMarks.Break, v => OpacityMarks.Break = v, parts[i + 1] == "on");
                             else if (parts[i] == "reach")
-                                DreamViewOverlay.MarksByReachOff = parts[i + 1] == "off";
+                                SetSwitch("DreamViewOverlay.MarksByReachOff", DreamViewOverlay.MarksByReachOff, v => DreamViewOverlay.MarksByReachOff = v, parts[i + 1] == "off");
                             else if (parts[i] == "tiles")
-                                OpacityMarks.TilesOff = parts[i + 1] == "off";
+                                SetSwitch("OpacityMarks.TilesOff", OpacityMarks.TilesOff, v => OpacityMarks.TilesOff = v, parts[i + 1] == "off");
                             else if (parts[i] == "look")
-                                DMISpriteSystem.LookToMarks = parts[i + 1] == "on";
+                                SetSwitch("DMISpriteSystem.LookToMarks", DMISpriteSystem.LookToMarks, v => DMISpriteSystem.LookToMarks = v, parts[i + 1] == "on");
                             else if (parts[i] == "stale")
-                                DreamViewOverlay.MarksStaleBreak = parts[i + 1] == "off";
+                                SetSwitch("DreamViewOverlay.MarksStaleBreak", DreamViewOverlay.MarksStaleBreak, v => DreamViewOverlay.MarksStaleBreak = v, parts[i + 1] == "off");
                         }
 
                         Write(resources, root, id, new() {
@@ -1083,7 +1098,7 @@ internal static partial class TestProbeHook {
                     case "coloratlas": {
                         // coloratlas on|off|get: colour frames on atlas pages or each in its own target (PERF-14)
                         if (parts.Length > 2 && parts[2] != "get") {
-                            DreamIcon.SharedColorFrames.UseAtlas = parts[2] == "on";
+                            SetSwitch("DreamIcon.SharedColorFrames.UseAtlas", DreamIcon.SharedColorFrames.UseAtlas, v => DreamIcon.SharedColorFrames.UseAtlas = v, parts[2] == "on");
                             DreamIcon.SharedColorFrames.Clear();
                             DreamViewOverlay.RequestRedraw();
                         }
@@ -1101,7 +1116,7 @@ internal static partial class TestProbeHook {
                     case "planepasses": {
                         // planepasses [why on|off]: full-view passes of planes since start, and why planes copy (PERF-16)
                         if (parts.Length > 3 && parts[2] == "why") {
-                            DreamPlane.CountWhy = parts[3] == "on";
+                            SetSwitch("DreamPlane.CountWhy", DreamPlane.CountWhy, v => DreamPlane.CountWhy = v, parts[3] == "on");
                             DreamPlane.CopyWhy.Clear();
                         }
 
@@ -1121,9 +1136,9 @@ internal static partial class TestProbeHook {
                         // missreasons on|off|get [N]: kept sprite list misses by "kind reason | icon_state", top N, and
                         // the map frames drawn since "on" (PERF-47)
                         if (parts.Length > 3 && parts[2] == "empty") {
-                            DreamViewOverlay.KeepEmptyLists = parts[3] == "on";
+                            SetSwitch("DreamViewOverlay.KeepEmptyLists", DreamViewOverlay.KeepEmptyLists, v => DreamViewOverlay.KeepEmptyLists = v, parts[3] == "on");
                         } else if (parts.Length > 2 && parts[2] != "get") {
-                            DreamViewOverlay.MissWhyOn = parts[2] == "on";
+                            SetSwitch("DreamViewOverlay.MissWhyOn", DreamViewOverlay.MissWhyOn, v => DreamViewOverlay.MissWhyOn = v, parts[2] == "on");
                             DreamViewOverlay.MissWhy.Clear();
                             _missWhyFrames = DreamViewOverlay.FramesRendered;
                         }
@@ -1144,7 +1159,7 @@ internal static partial class TestProbeHook {
                         // levelreaders on|off|get: the light readers of a pair of levels kept; sets made and light
                         // field builds since start (PERF-47)
                         if (parts.Length > 2 && parts[2] != "get")
-                            DreamViewOverlay.KeepLevelReaders = parts[2] == "on";
+                            SetSwitch("DreamViewOverlay.KeepLevelReaders", DreamViewOverlay.KeepLevelReaders, v => DreamViewOverlay.KeepLevelReaders = v, parts[2] == "on");
                         Write(resources, root, id, new() {
                             ["on"] = DreamViewOverlay.KeepLevelReaders, ["made"] = DreamViewOverlay.LevelReadersMade,
                             ["field_builds"] = DreamViewOverlay.LightStageCounts[3],
@@ -1155,7 +1170,7 @@ internal static partial class TestProbeHook {
                     case "premultcopies": {
                         // premultcopies on|off|get: premultiplied filter shader copies kept / made since start (PERF-47)
                         if (parts.Length > 2 && parts[2] != "get")
-                            ClientAppearanceSystem.KeepPremultCopies = parts[2] == "on";
+                            SetSwitch("ClientAppearanceSystem.KeepPremultCopies", ClientAppearanceSystem.KeepPremultCopies, v => ClientAppearanceSystem.KeepPremultCopies = v, parts[2] == "on");
                         Write(resources, root, id, new() {
                             ["on"] = ClientAppearanceSystem.KeepPremultCopies,
                             ["kept"] = ClientAppearanceSystem.PremultCopiesKept,
@@ -1170,7 +1185,7 @@ internal static partial class TestProbeHook {
                         // (engine ShaderInstance.KeepEqualBoxes); boxes kept / made since start, and the bytes the
                         // engine light draw allocated (mapsplit lightdraw) since start (PERF-47)
                         if (parts.Length > 2 && parts[2] != "get")
-                            Robust.Client.Graphics.ShaderInstance.KeepEqualBoxes = parts[2] == "on";
+                            SetSwitch("Robust.Client.Graphics.ShaderInstance.KeepEqualBoxes", Robust.Client.Graphics.ShaderInstance.KeepEqualBoxes, v => Robust.Client.Graphics.ShaderInstance.KeepEqualBoxes = v, parts[2] == "on");
                         Write(resources, root, id, new() {
                             ["on"] = Robust.Client.Graphics.ShaderInstance.KeepEqualBoxes,
                             ["kept"] = Robust.Client.Graphics.ShaderInstance.BoxesKept,
@@ -1184,7 +1199,7 @@ internal static partial class TestProbeHook {
                         // loopframes on|off|get: looping frames of the one clock shared between icons in a frame /
                         // worked out, since start (PERF-47)
                         if (parts.Length > 2 && parts[2] != "get")
-                            DreamIcon.ShareLoopFrames = parts[2] == "on";
+                            SetSwitch("DreamIcon.ShareLoopFrames", DreamIcon.ShareLoopFrames, v => DreamIcon.ShareLoopFrames = v, parts[2] == "on");
                         Write(resources, root, id, new() {
                             ["on"] = DreamIcon.ShareLoopFrames, ["shared"] = DreamIcon.LoopFramesShared,
                             ["worked"] = DreamIcon.LoopFramesWorked, ["multi_reads"] = DreamIcon.AnimationReadsMulti,
@@ -1195,7 +1210,7 @@ internal static partial class TestProbeHook {
                     case "statememo": {
                         // statememo on|off|get: each icon keeps its parsed icon state (PERF-47); lookups by name since start
                         if (parts.Length > 2 && parts[2] != "get")
-                            DreamIcon.MemoStates = parts[2] == "on";
+                            SetSwitch("DreamIcon.MemoStates", DreamIcon.MemoStates, v => DreamIcon.MemoStates = v, parts[2] == "on");
                         Write(resources, root, id, new() {
                             ["on"] = DreamIcon.MemoStates, ["lookups"] = DreamIcon.StateLookups,
                             ["reads"] = DreamIcon.AnimationReads, ["frames_rendered"] = DreamViewOverlay.FramesRendered
@@ -1207,9 +1222,9 @@ internal static partial class TestProbeHook {
                         // input changes, since start (PERF-47; also cvar opendream.kept_looks). eyekey on: an eye move
                         // makes every look again (as before the world-keyed looks)
                         if (parts.Length > 3 && parts[2] == "eyekey")
-                            DreamViewOverlay.LooksKeyEye = parts[3] == "on";
+                            SetSwitch("DreamViewOverlay.LooksKeyEye", DreamViewOverlay.LooksKeyEye, v => DreamViewOverlay.LooksKeyEye = v, parts[3] == "on");
                         else if (parts.Length > 2 && parts[2] != "get")
-                            DreamViewOverlay.KeepLooks = parts[2] == "on";
+                            SetSwitch("DreamViewOverlay.KeepLooks", DreamViewOverlay.KeepLooks, v => DreamViewOverlay.KeepLooks = v, parts[2] == "on");
                         Write(resources, root, id, new() {
                             ["on"] = DreamViewOverlay.KeepLooks && cfg.GetCVar(OpenDreamCVars.KeptLooks),
                             ["reused"] = DreamViewOverlay.LooksReused, ["full"] = DreamViewOverlay.LooksFull,
@@ -1243,7 +1258,7 @@ internal static partial class TestProbeHook {
                         // hiddenlights on|off|get: hidden light objects left out before any work, and the view's
                         // entities worked on, since start (PERF-47)
                         if (parts.Length > 2 && parts[2] != "get")
-                            DreamViewOverlay.SkipHiddenLights = parts[2] == "on";
+                            SetSwitch("DreamViewOverlay.SkipHiddenLights", DreamViewOverlay.SkipHiddenLights, v => DreamViewOverlay.SkipHiddenLights = v, parts[2] == "on");
                         Write(resources, root, id, new() {
                             ["on"] = DreamViewOverlay.SkipHiddenLights, ["skipped"] = DreamViewOverlay.HiddenLightsSkipped,
                             ["worked"] = DreamViewOverlay.EntitiesWorked, ["frames_rendered"] = DreamViewOverlay.FramesRendered
@@ -1255,11 +1270,11 @@ internal static partial class TestProbeHook {
                         // chunkbake why: count from now why turfs stay live (looks judged again)
                         var bakeView = IoCManager.Resolve<IOverlayManager>().TryGetOverlay<DreamViewOverlay>(out var bv) ? bv : null;
                         if (parts.Length > 2 && parts[2] == "why") {
-                            DreamViewOverlay.BakeWhy = true;
+                            SetSwitch("DreamViewOverlay.BakeWhy", DreamViewOverlay.BakeWhy, v => DreamViewOverlay.BakeWhy = v, true);
                             DreamViewOverlay.BakeWhyCounts.Clear();
                             bakeView?.ForgetBakeLooks();
                         } else if (parts.Length > 2 && parts[2] != "get") {
-                            DreamViewOverlay.ChunkBakeForced = parts[2] == "default" ? null : parts[2] == "on";
+                            SetSwitch("DreamViewOverlay.ChunkBakeForced", DreamViewOverlay.ChunkBakeForced, v => DreamViewOverlay.ChunkBakeForced = v, parts[2] == "default" ? null : parts[2] == "on");
                         }
 
                         var why = new Dictionary<string, object?>();
@@ -1280,7 +1295,7 @@ internal static partial class TestProbeHook {
                     case "spritecache": {
                         // spritecache verify on|off|get: kept sprite lists compared with lists made again (PERF-16)
                         if (parts.Length > 3 && parts[2] == "verify" && parts[3] is "on" or "off") {
-                            DreamViewOverlay.SpriteCacheVerify = parts[3] == "on";
+                            SetSwitch("DreamViewOverlay.SpriteCacheVerify", DreamViewOverlay.SpriteCacheVerify, v => DreamViewOverlay.SpriteCacheVerify = v, parts[3] == "on");
                             DreamViewOverlay.VerifyCompared = DreamViewOverlay.VerifyMismatches = 0;
                             DreamViewOverlay.VerifyLastMismatch = null;
                         }
@@ -1302,7 +1317,7 @@ internal static partial class TestProbeHook {
                     case "keptsort": {
                         // keptsort verify on|off|get: each kept sort compared with a full sort (PERF-16)
                         if (parts.Length > 3 && parts[2] == "verify" && parts[3] is "on" or "off") {
-                            DreamViewOverlay.KeptSortVerify = parts[3] == "on";
+                            SetSwitch("DreamViewOverlay.KeptSortVerify", DreamViewOverlay.KeptSortVerify, v => DreamViewOverlay.KeptSortVerify = v, parts[3] == "on");
                             DreamViewOverlay.KeptSortVerified = DreamViewOverlay.KeptSortDiffer = 0;
                             DreamViewOverlay.KeptSortLastDiffer = null;
                         }
@@ -1319,11 +1334,11 @@ internal static partial class TestProbeHook {
                     case "cover": {
                         // cover verify on|off|get: frames with hidden sprites drawn both ways and compared (TG-43)
                         if (parts.Length > 3 && parts[2] == "verify" && parts[3] is "on" or "off") {
-                            DreamViewOverlay.CoverVerify = parts[3] == "on";
+                            SetSwitch("DreamViewOverlay.CoverVerify", DreamViewOverlay.CoverVerify, v => DreamViewOverlay.CoverVerify = v, parts[3] == "on");
                             DreamViewOverlay.CoverVerified = DreamViewOverlay.CoverDiffer = DreamViewOverlay.CoverDifferPixels = 0;
                             DreamViewOverlay.CoverLastDiffer = null;
                         } else if (parts.Length > 3 && parts[2] == "why") {
-                            DreamViewOverlay.CoverWhyOn = parts[3] == "on";
+                            SetSwitch("DreamViewOverlay.CoverWhyOn", DreamViewOverlay.CoverWhyOn, v => DreamViewOverlay.CoverWhyOn = v, parts[3] == "on");
                             DreamViewOverlay.CoverWhy.Clear();
                         }
 
@@ -1346,7 +1361,7 @@ internal static partial class TestProbeHook {
                     case "emptyfx": {
                         // emptyfx on|off|get: an empty plane whose filters make nothing from nothing is skipped (PERF-16)
                         if (parts.Length > 2 && parts[2] != "get")
-                            DreamPlane.EmptyFiltersOn = parts[2] == "on";
+                            SetSwitch("DreamPlane.EmptyFiltersOn", DreamPlane.EmptyFiltersOn, v => DreamPlane.EmptyFiltersOn = v, parts[2] == "on");
                         Write(resources, root, id, new() {
                             ["on"] = DreamPlane.EmptyFiltersOn, ["empty_clear"] = DreamPlane.Passes[0],
                             ["frames_rendered"] = DreamViewOverlay.FramesRendered
@@ -1356,11 +1371,11 @@ internal static partial class TestProbeHook {
                     case "planehold": {
                         // planehold verify on|off | why on|off | get: planes kept from the last drawn frame (PERF-16)
                         if (parts.Length > 3 && parts[2] == "verify") {
-                            DreamViewOverlay.PlaneHoldVerify = parts[3] == "on";
+                            SetSwitch("DreamViewOverlay.PlaneHoldVerify", DreamViewOverlay.PlaneHoldVerify, v => DreamViewOverlay.PlaneHoldVerify = v, parts[3] == "on");
                             DreamViewOverlay.PlaneHoldVerified = DreamViewOverlay.PlaneHoldDiffer = DreamViewOverlay.PlaneHoldDifferPixels = 0;
                             DreamViewOverlay.PlaneHoldLastDiffer = null;
                         } else if (parts.Length > 3 && parts[2] == "why") {
-                            DreamViewOverlay.PlaneHoldWhyOn = parts[3] == "on";
+                            SetSwitch("DreamViewOverlay.PlaneHoldWhyOn", DreamViewOverlay.PlaneHoldWhyOn, v => DreamViewOverlay.PlaneHoldWhyOn = v, parts[3] == "on");
                             DreamViewOverlay.PlaneHoldWhy.Clear();
                         }
 
@@ -1379,7 +1394,7 @@ internal static partial class TestProbeHook {
                     case "holdskip": {
                         // holdskip on|off|get: hold keys skipped while the view moves (PERF-16; off: keys each frame)
                         if (parts.Length > 2 && parts[2] != "get")
-                            DreamViewOverlay.HoldKeysSkipOn = parts[2] == "on";
+                            SetSwitch("DreamViewOverlay.HoldKeysSkipOn", DreamViewOverlay.HoldKeysSkipOn, v => DreamViewOverlay.HoldKeysSkipOn = v, parts[2] == "on");
                         Write(resources, root, id, new() {
                             ["on"] = DreamViewOverlay.HoldKeysSkipOn, ["skipped"] = DreamViewOverlay.HoldKeysSkipped,
                             ["keys"] = DreamViewOverlay.HoldKeysMade
@@ -1389,7 +1404,7 @@ internal static partial class TestProbeHook {
                     case "audioserial": {
                         // audioserial on|off: the engine's audio stream update on the main thread, or on the pool
                         if (parts.Length > 2)
-                            Robust.Client.Audio.AudioSystem.SerialUpdate = parts[2] == "on";
+                            SetSwitch("Robust.Client.Audio.AudioSystem.SerialUpdate", Robust.Client.Audio.AudioSystem.SerialUpdate, v => Robust.Client.Audio.AudioSystem.SerialUpdate = v, parts[2] == "on");
                         Write(resources, root, id, new() { ["serial"] = Robust.Client.Audio.AudioSystem.SerialUpdate });
                         break;
                     }
@@ -1405,13 +1420,13 @@ internal static partial class TestProbeHook {
                             }
 
                             Robust.Shared.Timing.LoopStats.DipReset();
-                            Robust.Shared.Timing.LoopStats.DipOn = true;
-                            DreamViewOverlay.SplitOn = true;
+                            SetSwitch("Robust.Shared.Timing.LoopStats.DipOn", Robust.Shared.Timing.LoopStats.DipOn, v => Robust.Shared.Timing.LoopStats.DipOn = v, true);
+                            SetSwitch("DreamViewOverlay.SplitOn", DreamViewOverlay.SplitOn, v => DreamViewOverlay.SplitOn = v, true);
                         } else if (what == "gcmode" && parts.Length > 3) {
                             Robust.Shared.Timing.LoopStats.GcLatencyMode = parts[3];
                         } else if (what == "off") {
-                            Robust.Shared.Timing.LoopStats.DipOn = false;
-                            DreamViewOverlay.SplitOn = false;
+                            SetSwitch("Robust.Shared.Timing.LoopStats.DipOn", Robust.Shared.Timing.LoopStats.DipOn, v => Robust.Shared.Timing.LoopStats.DipOn = v, false);
+                            SetSwitch("DreamViewOverlay.SplitOn", DreamViewOverlay.SplitOn, v => DreamViewOverlay.SplitOn = v, false);
                         } else if (what == "intervals") {
                             var count = Robust.Shared.Timing.LoopStats.IntervalCount;
                             var start = parts.Length > 3 ? long.Parse(parts[3], CultureInfo.InvariantCulture) : 0;
@@ -1477,10 +1492,10 @@ internal static partial class TestProbeHook {
                         var what = parts.Length > 2 ? parts[2] : "get";
                         if (what == "on") {
                             Robust.Shared.Timing.LoopStats.StateReset();
-                            Robust.Shared.Timing.LoopStats.StateKindsOn = parts.Length > 3 && parts[3] == "kinds";
-                            Robust.Shared.Timing.LoopStats.StateOn = true;
+                            SetSwitch("Robust.Shared.Timing.LoopStats.StateKindsOn", Robust.Shared.Timing.LoopStats.StateKindsOn, v => Robust.Shared.Timing.LoopStats.StateKindsOn = v, parts.Length > 3 && parts[3] == "kinds");
+                            SetSwitch("Robust.Shared.Timing.LoopStats.StateOn", Robust.Shared.Timing.LoopStats.StateOn, v => Robust.Shared.Timing.LoopStats.StateOn = v, true);
                         } else if (what == "off") {
-                            Robust.Shared.Timing.LoopStats.StateOn = false;
+                            SetSwitch("Robust.Shared.Timing.LoopStats.StateOn", Robust.Shared.Timing.LoopStats.StateOn, v => Robust.Shared.Timing.LoopStats.StateOn = v, false);
                         }
 
                         var result = new Dictionary<string, object?>();
@@ -1541,32 +1556,32 @@ internal static partial class TestProbeHook {
                         if (parts.Length > 3) {
                             var on = parts[3] == "on";
                             if (parts[2] == "verify") {
-                                DreamViewOverlay.TileVerifyOn = on;
+                                SetSwitch("DreamViewOverlay.TileVerifyOn", DreamViewOverlay.TileVerifyOn, v => DreamViewOverlay.TileVerifyOn = v, on);
                                 DreamViewOverlay.TileVerified = 0;
                                 DreamViewOverlay.TileDiffer = 0;
                                 DreamViewOverlay.TileDifferFirst = null;
                             } else if (parts[2] == "key") {
-                                DreamViewOverlay.TileKeyOn = on;
+                                SetSwitch("DreamViewOverlay.TileKeyOn", DreamViewOverlay.TileKeyOn, v => DreamViewOverlay.TileKeyOn = v, on);
                             } else if (parts[2] == "force") {
-                                DreamViewOverlay.TileForceOn = on;
+                                SetSwitch("DreamViewOverlay.TileForceOn", DreamViewOverlay.TileForceOn, v => DreamViewOverlay.TileForceOn = v, on);
                             } else if (parts[2] == "seevis") {
-                                DreamViewOverlay.TileSeeVisOn = on;
+                                SetSwitch("DreamViewOverlay.TileSeeVisOn", DreamViewOverlay.TileSeeVisOn, v => DreamViewOverlay.TileSeeVisOn = v, on);
                             } else if (parts[2] == "state") {
-                                DreamViewOverlay.TileStateDirtyOn = on;
+                                SetSwitch("DreamViewOverlay.TileStateDirtyOn", DreamViewOverlay.TileStateDirtyOn, v => DreamViewOverlay.TileStateDirtyOn = v, on);
                             } else if (parts[2] == "samelook") {
-                                DMISpriteSystem.SameLookSkip = on;
+                                SetSwitch("DMISpriteSystem.SameLookSkip", DMISpriteSystem.SameLookSkip, v => DMISpriteSystem.SameLookSkip = v, on);
                             } else if (parts[2] == "samelookbreak") {
-                                DMISpriteSystem.SameLookBreak = on;
+                                SetSwitch("DMISpriteSystem.SameLookBreak", DMISpriteSystem.SameLookBreak, v => DMISpriteSystem.SameLookBreak = v, on);
                             } else if (parts[2] == "cacheread") {
-                                OpenDreamClient.Resources.DreamResourceManager.AsyncCacheRead = on;
+                                SetSwitch("OpenDreamClient.Resources.DreamResourceManager.AsyncCacheRead", OpenDreamClient.Resources.DreamResourceManager.AsyncCacheRead, v => OpenDreamClient.Resources.DreamResourceManager.AsyncCacheRead = v, on);
                             } else if (parts[2] == "nolook") {
-                                DMISpriteSystem.NoLookOld = on;
+                                SetSwitch("DMISpriteSystem.NoLookOld", DMISpriteSystem.NoLookOld, v => DMISpriteSystem.NoLookOld = v, on);
                             } else if (parts[2] == "drawnmove") {
-                                AtomGlideSystem.DrawnMoveSkip = on;
+                                SetSwitch("AtomGlideSystem.DrawnMoveSkip", AtomGlideSystem.DrawnMoveSkip, v => AtomGlideSystem.DrawnMoveSkip = v, on);
                             } else if (parts[2] == "drawnmovebreak") {
-                                AtomGlideSystem.DrawnMoveBreak = on;
+                                SetSwitch("AtomGlideSystem.DrawnMoveBreak", AtomGlideSystem.DrawnMoveBreak, v => AtomGlideSystem.DrawnMoveBreak = v, on);
                             } else if (parts[2] == "sounddecode") {
-                                OpenDreamClient.Resources.ResourceTypes.ResourceSound.AsyncDecode = on;
+                                SetSwitch("OpenDreamClient.Resources.ResourceTypes.ResourceSound.AsyncDecode", OpenDreamClient.Resources.ResourceTypes.ResourceSound.AsyncDecode, v => OpenDreamClient.Resources.ResourceTypes.ResourceSound.AsyncDecode = v, on);
                             }
                         }
 
@@ -1592,7 +1607,7 @@ internal static partial class TestProbeHook {
                         // keepcount on|off|get: entities in view (and their sprites) that could keep their sprites
                         // from the last frame, by reason (PERF-16 item 1, measure only)
                         if (parts.Length > 2 && parts[2] != "get") {
-                            DreamViewOverlay.KeepCountOn = parts[2] == "on";
+                            SetSwitch("DreamViewOverlay.KeepCountOn", DreamViewOverlay.KeepCountOn, v => DreamViewOverlay.KeepCountOn = v, parts[2] == "on");
                             DreamViewOverlay.KeepReset();
                         }
 
@@ -1643,7 +1658,7 @@ internal static partial class TestProbeHook {
                     case "lightrule": {
                         // lightrule hold on|off: the light tile box kept while it holds the tiles needed (PERF-19)
                         if (parts.Length > 3 && parts[2] == "hold")
-                            DreamViewOverlay.LightBoxHold = parts[3] == "on";
+                            SetSwitch("DreamViewOverlay.LightBoxHold", DreamViewOverlay.LightBoxHold, v => DreamViewOverlay.LightBoxHold = v, parts[3] == "on");
                         Write(resources, root, id, new() { ["hold"] = DreamViewOverlay.LightBoxHold });
                         break;
                     }
@@ -1680,7 +1695,7 @@ internal static partial class TestProbeHook {
                     case "mapsplit": {
                         // mapsplit on|off|get: map draw ms by part since "on", and engine batch submit ms in each
                         if (parts.Length > 2 && parts[2] != "get") {
-                            DreamViewOverlay.SplitOn = parts[2] == "on";
+                            SetSwitch("DreamViewOverlay.SplitOn", DreamViewOverlay.SplitOn, v => DreamViewOverlay.SplitOn = v, parts[2] == "on");
                             DreamViewOverlay.SplitReset();
                         }
 
@@ -1703,7 +1718,7 @@ internal static partial class TestProbeHook {
                     case "texkinds": {
                         // texkinds on|off|get: drawn sprites by texture kind, and changes of texture to each kind
                         if (parts.Length > 2 && parts[2] != "get") {
-                            DreamViewOverlay.TexKindWanted = parts[2] == "on";
+                            SetSwitch("DreamViewOverlay.TexKindWanted", DreamViewOverlay.TexKindWanted, v => DreamViewOverlay.TexKindWanted = v, parts[2] == "on");
                             DreamViewOverlay.ResetTexKinds();
                         }
 
@@ -1717,7 +1732,7 @@ internal static partial class TestProbeHook {
                     case "holdmiss": {
                         // holdmiss on|off|get: count why map frames were not held (first changed sprite key)
                         if (parts.Length > 2 && parts[2] != "get") {
-                            DreamViewOverlay.HoldMissWanted = parts[2] == "on";
+                            SetSwitch("DreamViewOverlay.HoldMissWanted", DreamViewOverlay.HoldMissWanted, v => DreamViewOverlay.HoldMissWanted = v, parts[2] == "on");
                             DreamViewOverlay.HoldMisses.Clear();
                         }
 
@@ -1730,7 +1745,7 @@ internal static partial class TestProbeHook {
                     case "planestats": {
                         // planestats on|off|get: the planes of the last drawn map frame
                         if (parts.Length > 2 && parts[2] != "get")
-                            DreamViewOverlay.PlaneStatsWanted = parts[2] == "on";
+                            SetSwitch("DreamViewOverlay.PlaneStatsWanted", DreamViewOverlay.PlaneStatsWanted, v => DreamViewOverlay.PlaneStatsWanted = v, parts[2] == "on");
                         Write(resources, root, id, new() { ["planes"] = DreamViewOverlay.PlaneStats.ConvertAll(s => (object?)s) });
                         break;
                     }
@@ -1738,7 +1753,7 @@ internal static partial class TestProbeHook {
                         // planereuse on|off|get: what a scrolling kept image of each plane could keep (PERF-16 part 5);
                         // "on" starts the counts again
                         if (parts.Length > 2 && parts[2] != "get") {
-                            DreamViewOverlay.PlaneReuseWanted = parts[2] == "on";
+                            SetSwitch("DreamViewOverlay.PlaneReuseWanted", DreamViewOverlay.PlaneReuseWanted, v => DreamViewOverlay.PlaneReuseWanted = v, parts[2] == "on");
                             DreamViewOverlay.PlaneReuse.Clear();
                         }
 
@@ -1751,7 +1766,7 @@ internal static partial class TestProbeHook {
                         if (parts.Length > 3 && parts[2] == "skip") {
                             DreamViewOverlay.TurfBakeSkip = int.Parse(parts[3], System.Globalization.CultureInfo.InvariantCulture);
                         } else if (parts.Length > 2 && parts[2] != "get") {
-                            DreamViewOverlay.TurfBakeWanted = parts[2] == "on";
+                            SetSwitch("DreamViewOverlay.TurfBakeWanted", DreamViewOverlay.TurfBakeWanted, v => DreamViewOverlay.TurfBakeWanted = v, parts[2] == "on");
                             DreamViewOverlay.TurfBake = new DreamViewOverlay.TurfBakeStats();
                         }
 
@@ -2047,9 +2062,9 @@ internal static partial class TestProbeHook {
                         var freqMs = System.Diagnostics.Stopwatch.Frequency / 1000.0;
                         var what = parts.Length > 2 ? parts[2] : "get";
                         if (what == "finish")
-                            Robust.Shared.Timing.LoopStats.FinishBeforeFrame = parts.Length > 3 && parts[3] == "on";
+                            SetSwitch("Robust.Shared.Timing.LoopStats.FinishBeforeFrame", Robust.Shared.Timing.LoopStats.FinishBeforeFrame, v => Robust.Shared.Timing.LoopStats.FinishBeforeFrame = v, parts.Length > 3 && parts[3] == "on");
                         else if (what == "calibrate")
-                            Robust.Shared.Timing.LoopStats.Calibrate = parts.Length > 3 && parts[3] == "on";
+                            SetSwitch("Robust.Shared.Timing.LoopStats.Calibrate", Robust.Shared.Timing.LoopStats.Calibrate, v => Robust.Shared.Timing.LoopStats.Calibrate = v, parts.Length > 3 && parts[3] == "on");
                         else if (what == "spin") {
                             var spinMs = parts.Length > 3 ? double.Parse(parts[3], CultureInfo.InvariantCulture) : 0;
                             Robust.Shared.Timing.LoopStats.LimitSpinTicks = spinMs < 0 ? long.MaxValue / 4 : (long)(spinMs * freqMs);
