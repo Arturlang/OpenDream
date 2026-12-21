@@ -439,6 +439,24 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "filedialog": {
+                        // filedialog PATH|cancel|off|get: a page's file dialog picks PATH, no OS dialog (cancel: each
+                        // dialog cancelled, as before; off: the real dialog)
+                        if (parts.Length > 2 && parts[2] != "get") {
+                            string? dialogPath = parts[2];
+                            if (parts[2] == "off")
+                                dialogPath = null;
+                            else if (parts[2] == "cancel")
+                                dialogPath = "";
+                            Robust.Client.WebView.WebViewControl.FileDialogPathForTests = dialogPath;
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["path"] = Robust.Client.WebView.WebViewControl.FileDialogPathForTests ?? "",
+                            ["dialogs"] = Robust.Client.WebView.WebViewControl.FileDialogsForTests
+                        });
+                        break;
+                    }
                     case "quit": {
                         // quit: the client shuts down as by its window's close (browsers closed, CEF shut down)
                         Write(resources, root, id, new() { ["done"] = "quit" });
