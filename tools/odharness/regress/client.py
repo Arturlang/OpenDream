@@ -10261,6 +10261,8 @@ CASES["moveonly"] = lambda case, golden: anim_cases.run_moveonly(case, golden, o
 SOLO.add("moveonly")
 CASES["rtanim"] = lambda case, golden: anim_cases.run_rtanim(case, golden, odh, Probe, ProbeError)
 SOLO.add("rtanim")
+CASES["statusmarquee"] = lambda case, golden: anim_cases.run_statusmarquee(case, golden, odh, Probe, ProbeError)
+SOLO.add("statusmarquee")
 
 
 def _cap_sleep(case, golden):

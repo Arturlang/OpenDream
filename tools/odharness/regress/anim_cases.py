@@ -42,6 +42,40 @@ def run_moveonly(case, golden, odh, Probe, ProbeError):
     return fails
 
 
+def run_statusmarquee(case, golden, odh, Probe, ProbeError):
+    """scenes/statusmarquee: /tg/ status display marquee (maptext 600 px wide, maptext_x looped by animate(), an alpha
+    mask filter with the display's screen icon, tg's style "font:12pt 'TinyUnicode'text-align:right"). BYOND (film,
+    scenes/statusmarquee/measure.py): TinyUnicode, in the screen box only (green outside it 3 % of inside, the box
+    edge), sliding left. OD put the mask in the middle of the 600 px text (no text at all; with no filter the text ran
+    across the map) and did not read the font shorthand (default font, wider: tg's loop jump was off)."""
+    measure = scene_module("statusmarquee", "measure")
+    p = Probe("odprobe")
+    odh("scene", "statusmarquee", 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        p.framedump(120, 120)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    rows = measure.rows(p.dir / "framedump")
+    inside = sum(r[1] for r in rows)
+    outside = sum(r[2] for r in rows)
+    shown = sum(1 for r in rows if r[1] > 10)
+    heights = [r[5] for r in rows if r[5] is not None]
+    height = max(heights) if heights else None
+    print(f"  {case}: {len(rows)} kept frames, text in the box in {shown}; green in {inside}, out {outside}; "
+          f"text height {height} icon px")
+    fails = []
+    if shown < 0.7 * len(rows):
+        fails.append(f"{case}: the text shows in the screen box in {shown} of {len(rows)} frames, want most")
+    if outside > 0.15 * max(1, inside):
+        fails.append(f"{case}: green outside the screen box {outside}, inside {inside} (BYOND: about 3 %)")
+    if height is None or height > 6.5:
+        fails.append(f"{case}: text {height} icon px high, want TinyUnicode 12pt from the font shorthand (BYOND 5.3)")
+    if len(rows) < 10:
+        fails.append(f"{case}: only {len(rows)} different frames: the text does not move")
+    return fails
+
+
 def run_rtanim(case, golden, odh, Probe, ProbeError):
     """scenes/rtanim: /tg/ hologram (alpha mask filter whose render source is an overlay with an animated scan line
     state, 4 bands) and /tg/ eyelids (a vis_contents obj in a render target, blinking by a looping animate(), shown by
