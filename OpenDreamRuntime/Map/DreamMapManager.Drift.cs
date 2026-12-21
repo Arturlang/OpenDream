@@ -870,13 +870,17 @@ public sealed partial class DreamMapManager {
             return;
         var forwardX = sx != 0 && MathF.Sign(motion.X) == sx;
         var forwardY = sy != 0 && MathF.Sign(motion.Y) == sy;
-        var cutX = sx != 0 && !forwardX && DenseStatic(body.Movable, turf, sx, 0);
-        var cutY = sy != 0 && !forwardY && DenseStatic(body.Movable, turf, 0, sy);
+        // Going back to its centre it leaves that side: the tile it came from may hold a dense thin window it was
+        // let past (cut, it jumped half a tile on)
+        var backX = sx != 0 && MathF.Sign(motion.X) == -sx;
+        var backY = sy != 0 && MathF.Sign(motion.Y) == -sy;
+        var cutX = sx != 0 && !forwardX && !backX && DenseStatic(body.Movable, turf, sx, 0);
+        var cutY = sy != 0 && !forwardY && !backY && DenseStatic(body.Movable, turf, 0, sy);
         // Over the corner tile only: the axis it does not move forward on, or the smaller offset
         if (!cutX && !cutY && sx != 0 && sy != 0 && DenseStatic(body.Movable, turf, sx, sy)) {
-            if (!forwardY && (forwardX || MathF.Abs(off.Y) <= MathF.Abs(off.X)))
+            if (!forwardY && !backY && (forwardX || MathF.Abs(off.Y) <= MathF.Abs(off.X)))
                 cutY = true;
-            else if (!forwardX)
+            else if (!forwardX && !backX)
                 cutX = true;
         }
 
