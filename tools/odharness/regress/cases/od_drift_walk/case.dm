@@ -134,3 +134,21 @@
 	sleep(world.tick_lag * 18)
 	regress_log("side, under the obj", place(V))
 	od_drift_stop(V)
+
+	// A walk with no momentum (Trail) asks the tile ahead at contact (its front edge at the tile's edge), not up to
+	// a tile before: a crate it bumps is pushed from too far
+	new /obj/body(locate(10, 3, 1))
+	var/obj/body/asker/W = new(locate(5, 3, 1))
+	od_drift(W, 6.67, 0, 1)
+	sleep(world.tick_lag * 20)
+	regress_log("trail, asked at", W.asked_at)
+	regress_log("trail, stopped at", place(W))
+
+/obj/body/asker
+	var/asked_at
+
+/obj/body/asker/od_drift_blocked(turf/T, Dir)
+	. = ..()
+	if(. && isnull(asked_at))
+		var/list/i = od_drift_info(src)
+		asked_at = "[r2(x + i[3])]"
