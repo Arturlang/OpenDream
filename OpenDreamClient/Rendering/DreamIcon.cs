@@ -226,6 +226,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     }
 
     public Vector2 TextureRenderOffset = Vector2.Zero;
+    private Vector2 _cachedTextureOffset;
     public Texture? LastRenderedTexture;
 
     /// <summary>Set by a menu: the next draw of this KEEP_TOGETHER atom copies its look into <see cref="MenuSnapshot"/></summary>
@@ -416,8 +417,11 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             }
 
             // A filter that reads a render target can get another image each frame (/tg/ hologram scan line)
-            if (CachedTexture != null && !_textureDirty && !flickPlaying && !FiltersReadRenderSource())
+            if (CachedTexture != null && !_textureDirty && !flickPlaying && !FiltersReadRenderSource()) {
+                // The icon's maptext, filtered on its own canvas, may have set the offset since
+                TextureRenderOffset = _cachedTextureOffset;
                 return CachedTexture.Texture;
+            }
 
             _textureDirty = false;
 
@@ -459,6 +463,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             }
 
             CachedTexture = FullRenderTexture(viewOverlay, handle, iconMetaData, frame);
+            _cachedTextureOffset = TextureRenderOffset;
         }
 
         return CachedTexture?.Texture;
@@ -1850,6 +1855,11 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             requiredRenderSpace = Vector2.Max(requiredRenderSpace, requiredSpace);
         }
 
+        // Maptext is filtered about the atom's icon (BYOND): the canvas is centred there, not on the text, so an
+        // alpha mask covers the icon (/tg/ status display marquee)
+        var shift = MaptextFilterShift(viewOverlay, iconMetaData, filters, frame.Size);
+        requiredRenderSpace += 2 * Vector2.Abs(shift);
+
         var ping = renderTargetPool.Rent((Vector2i)requiredRenderSpace);
         var pong = renderTargetPool.Rent(ping.Size);
 
@@ -1858,7 +1868,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         // relays bake their color matrix from render-target content.
         DreamViewOverlay.BlitInto(handle, pong,
             DreamViewOverlay.ColorMatrixShader(iconMetaData.ColorMatrixToApply, iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource),
-            DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, (pong.Size/2 - frame.Size/2)), frame,
+            DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, (pong.Size/2 - frame.Size/2 - shift)), frame,
             new Box2(Vector2.Zero, frame.Size), Color.Black.WithAlpha(0));
 
         foreach (DreamFilter filterId in filters) {
@@ -1929,8 +1939,28 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
         DreamViewOverlay.GpuTag(null);
         renderTargetPool.Return(ping);
-        TextureRenderOffset = -(pong.Texture.Size / 2 - frame.Size / 2);
+        TextureRenderOffset = -(pong.Texture.Size / 2 - frame.Size / 2) + shift;
         return pong;
+    }
+
+    /// <summary>
+    /// For maptext with a filter that has a place (alpha mask, displace, layer): the icon's centre from the text's
+    /// centre, in whole pixels (y up). Zero otherwise.
+    /// </summary>
+    private Vector2 MaptextFilterShift(DreamViewOverlay viewOverlay, RendererMetaData iconMetaData, DreamFilter[] filters,
+        Vector2 textSize) {
+        if (iconMetaData.Maptext == null || Appearance == null)
+            return Vector2.Zero;
+
+        var placed = false;
+        foreach (var filter in filters)
+            placed |= filter is DreamFilterAlpha or DreamFilterDisplace or DreamFilterLayer;
+        if (!placed)
+            return Vector2.Zero;
+
+        Vector2 iconSize = DMI?.IconSize ?? new Vector2i(viewOverlay.IconSize, viewOverlay.IconSize);
+        var shift = iconSize / 2 - (Vector2)Appearance.MaptextOffset - textSize / 2;
+        return new Vector2(MathF.Round(shift.X), MathF.Round(shift.Y));
     }
 
     private void CheckSizeChange() {
