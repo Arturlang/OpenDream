@@ -3991,21 +3991,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private void AddGridChildren(EntityUid gridUid, Box2 worldBox) {
         // Only those near the view, in the grid's frame: a big ship has far more than are seen
         var local = BoundsOf(worldBox, _transformSystem.GetInvWorldMatrix(gridUid)).Enlarged(GridChildMargin);
-        if (!_configManager.GetCVar(OpenDreamShared.OpenDreamCVars.GridChildrenAll)) {
-            // The grid's own broadphase, in its frame: only what is near the view is visited
-            _gridLookup.Clear();
-            _lookupSystem.GetLocalEntitiesIntersecting(gridUid, local, _gridLookup, MapLookupFlags);
-            foreach (var uid in _gridLookup) {
-                if (_spriteQuery.HasComponent(uid))
-                    EntitiesInView.Add(uid);
-            }
-
-            return;
-        }
-
+        var all = _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.GridChildrenAll);
+        // By the children's own places: the client's broadphase of a grid that came from another map missed them
         using var children = _xformQuery.GetComponent(gridUid).ChildEnumerator;
         while (children.MoveNext(out var child)) {
-            if (_spriteQuery.HasComponent(child))
+            if (!_spriteQuery.HasComponent(child))
+                continue;
+            if (all || local.Contains(_xformQuery.GetComponent(child).LocalPosition))
                 EntitiesInView.Add(child);
         }
     }
@@ -4013,7 +4005,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// <summary>Tiles round the view box: sprites larger than a tile or drawn off their tile</summary>
     private const float GridChildMargin = 4;
 
-    private readonly HashSet<EntityUid> _gridLookup = new();
 
     private static Box2 BoundsOf(Box2 box, Matrix3x2 matrix) {
         var a = Vector2.Transform(box.BottomLeft, matrix);
