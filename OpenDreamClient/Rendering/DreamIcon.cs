@@ -415,7 +415,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 DirtyTexture(); // Also drops the old texture, which a draw without filters or color does not replace
             }
 
-            if (CachedTexture != null && !_textureDirty && !flickPlaying)
+            // A filter that reads a render target can get another image each frame (/tg/ hologram scan line)
+            if (CachedTexture != null && !_textureDirty && !flickPlaying && !FiltersReadRenderSource())
                 return CachedTexture.Texture;
 
             _textureDirty = false;
@@ -461,6 +462,18 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         }
 
         return CachedTexture?.Texture;
+    }
+
+    private bool FiltersReadRenderSource() {
+        if (Appearance?.Filters is not { Length: > 0 } filters)
+            return false;
+
+        foreach (var filter in filters) {
+            if (DreamViewOverlay.FilterRenderSource(filter) != null)
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>
