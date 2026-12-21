@@ -10295,7 +10295,9 @@ if os.environ.get("ODH_CAP_SELFTEST") == "1":
 
 # --shards: run after the parallel phase, one at a time (films, frame times, wall-clock limits): SOLO and the drift and
 # walk films
-TIMED = SOLO | {"driftfilm", "driftship", "walkhitch", "diagwalk", "restpush", "shuttlewalk"}
+TIMED = SOLO | {"driftfilm", "driftship", "walkhitch", "diagwalk", "restpush", "shuttlewalk",
+                # worst-frame limits of a few ms (HARNESS-65: glideburst 3.37 ms beside two shards)
+                "glideburst", "soundburst"}
 # --shards: kept in one shard. The mobswap cases write and delete the same 16 files in the shared RscCache.
 SHARD_GROUPS = [{"coldrsc", "iconwait", "preload", "preloadbusy", "preloadtotal", "preloadslow", "preloadresume",
                  "mobswap", "bodyswap", "agentswap"}]
