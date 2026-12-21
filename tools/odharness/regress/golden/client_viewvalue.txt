@@ -1,0 +1,14 @@
+world num 7
+client start num 7
+set text 15x15 -> text 15x15 range 227
+set num 7 -> num 7 range 227
+set text 7 -> error invalid view size now num 7
+set text 17x15 -> text 17x15 range 257
+set text 13x13 -> text 13x13 range 171
+set num 0 -> num 0 range 3
+set text 1x1 -> text 1x1 range 3
+set num 15 -> num 15 range 402
+set other  -> error invalid view size now num 15
+set text 15X15 -> error invalid view size now num 15
+set text  15x15 -> text  15x15 range 227
+done

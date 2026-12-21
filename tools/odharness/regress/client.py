@@ -10168,6 +10168,7 @@ CASES["dragclick"] = lambda case, golden: drag_cases.run_dragclick(case, golden,
 import hudgap_cases  # noqa: E402
 CASES["rwhudgap"] = lambda case, golden: hudgap_cases.run_rwhudgap(case, golden, odh, Probe, ProbeError)
 CASES["cursorhot"] = lambda case, golden: hudgap_cases.run_cursorhot(case, golden, odh, Probe, ProbeError)
+CASES["viewvalue"] = lambda case, golden: hudgap_cases.run_viewvalue(case, golden, odh, Probe, ProbeError)
 CASES["sendbuf"] = lambda case, golden: net_cases.run_sendbuf(case, golden, odh, Probe, ProbeError, server_log)
 CASES["pvschurn"] = lambda case, golden: pvs_cases.run_pvschurn(case, golden, odh, Probe, ProbeError, server_log)
 CASES["lossyenter"] = lambda case, golden: pvs_cases.run_lossyenter(case, golden, odh, Probe, ProbeError)

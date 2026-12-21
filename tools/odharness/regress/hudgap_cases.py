@@ -38,6 +38,29 @@ def _same_click(got, want):
     return True
 
 
+def run_viewvalue(case, golden, odh, Probe, ProbeError):
+    """RW sets client.view = "15x15" and reads it back (getviewsize). BYOND gives the text as it was set (a square one
+    too) and a runtime error "invalid view size" for "7", null or "15X15", leaving the view as it was. OD gave 7 for
+    every square text and took null as the world's view. The scene's lines must equal golden/client_viewvalue.txt
+    (BYOND, hidden desktop: E:/ToolData/AI-tools/opendream/rwhud/by_hidden.py)."""
+    want = [l for l in (HERE / "golden" / f"client_{case}.txt").read_text("utf-8").splitlines() if l.strip()]
+    events = HERE.parent / "scenes" / case / "events_od.txt"
+    events.unlink(missing_ok=True)
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    end = time.time() + 15
+    got = []
+    while time.time() < end:
+        got = [l for l in (events.read_text("utf-8", "replace") if events.exists() else "").splitlines() if l.strip()]
+        if got and got[-1] == "done":
+            break
+        time.sleep(0.1)
+    fails = [f"{case}: line {i + 1}: {g!r}, BYOND {w!r}" for i, (g, w) in enumerate(zip(got, want)) if g != w]
+    if len(got) != len(want):
+        fails.append(f"{case}: {len(got)} lines, BYOND {len(want)}")
+    return fails
+
+
 def run_cursorhot(case, golden, odh, Probe, ProbeError):
     """RW's pointers (client.mouse_pointer_icon) are 64x64 with the tip drawn in the middle and no hotspot line. BYOND
     puts the hotspot of such an icon in its middle and takes a DMI hotspot line as pixels from the top left. OD put
@@ -112,6 +135,8 @@ def run_rwhudgap(case, golden, odh, Probe, ProbeError):
                          f"(BYOND covers the monitor: {by_inner})")
         if mapsize is None or view is None:
             return fails + [f"{case}: no map size in {sizes!r}"]
+        if not re.search(r"view-size=\d+x\d+", mappart):
+            fails.append(f"{case}: view-size written {mappart.strip()!r}, BYOND writes WxH ({want['sizes']})")
         mw, mh = mapsize
         share, by_share = mw / FULL[0], by_map[0] / by_inner[0]
         if mh != FULL[1] or abs(share - by_share) > 0.01:

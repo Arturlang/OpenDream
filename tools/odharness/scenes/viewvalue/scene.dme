@@ -1,0 +1,2 @@
+// client.view read back after each kind of set
+#include "scene.dm"
