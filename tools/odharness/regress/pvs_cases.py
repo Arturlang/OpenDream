@@ -6,7 +6,7 @@
     net.pvs_enter_budget), no state over MAX_ENTER entities, all in within MAX_FILL s.
 (c) Level 2's objs are made again and entered again: the client allocates at most MAX_BYTES for each new entity
     (probe states alloc; after the first use, so JIT and first loads are out).
-(d) No icon file was parsed and decoded on the main thread since the client started (a worker does it; client cvar
+(d) No icon file was parsed and decoded on the main thread in this case (a worker does it; client cvar
     opendream.dmi_decode_async false, e.g. ODH_CLIENT_CVARS=opendream.dmi_decode_async=false, gives the old way).
 (e) The client's JIT warm-up (sys.jit_warmup) ran before the level change: done, at least MIN_WARM methods, none
     failed (sys.jit_warmup=false fails). The main thread's JIT in (b) is printed only: 46 methods off, 24 on is too
@@ -58,6 +58,11 @@ def run_pvschurn(case, golden, odh, Probe, ProbeError, server_log):
     # Server cvars are set at start only (a Tools server takes no console commands from the client)
     margin = os.environ.get("PVSCHURN_MARGIN")
     extra = ["--server-cvar", f"net.pvs_leave_margin={margin}"] if margin is not None else []
+    # (d) counts from the client's start: a reused client brings the decodes of earlier cases (HARNESS-65)
+    try:
+        before = Probe("odprobe", timeout=2).send("tilevis", "get")
+    except ProbeError:
+        before = {}
     odh("scene", case, 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar, *extra)
     fails = []
     try:
@@ -142,7 +147,8 @@ def run_pvschurn(case, golden, odh, Probe, ProbeError, server_log):
         fails.append(f"{case}: (e) the JIT warm-up did not run whole before the level change: {warm} (want done, at "
                      f"least {MIN_WARM} methods, 0 failed)")
 
-    main, worker = decodes.get("dmi_decodes_main"), decodes.get("dmi_decodes_worker")
+    main = decodes.get("dmi_decodes_main", 0) - before.get("dmi_decodes_main", 0)
+    worker = decodes.get("dmi_decodes_worker", 0) - before.get("dmi_decodes_worker", 0)
     print(f"  {case}: (d) icon files decoded on the main thread {main}, on workers {worker}")
     if main != 0 or not worker:
         fails.append(f"{case}: (d) {main} icon files decoded on the main thread, {worker} on workers (want 0 and some: "
