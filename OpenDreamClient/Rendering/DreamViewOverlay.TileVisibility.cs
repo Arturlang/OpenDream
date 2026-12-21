@@ -413,7 +413,7 @@ internal partial class DreamViewOverlay {
     private int _nearByondBits;
     private Vector2i _nearByondEye;
 
-    private void NearByondTiles(int eyeIndex, Vector2i origin, int width, int height) {
+    private void NearByondTiles(ViewAlgorithm.Tile?[,] tiles, int eyeIndex, Vector2i origin, int width, int height) {
         var (ex, ey) = _raySight.EyeTile;
         _nearByondEye = new Vector2i(ex, ey);
         _nearByondBits = 0;
@@ -423,12 +423,38 @@ internal partial class DreamViewOverlay {
             for (var dy = -r; dy <= r; dy++) {
                 if (!_raySight.ByondSeen(eyeIndex, ex + dx, ey + dy))
                     continue;
-                _nearByondBits |= 1 << ((dy + r) * (2 * r + 1) + dx + r);
                 int i = ex + dx - origin.X, j = ey + dy - origin.Y;
-                if (i >= 0 && j >= 0 && i < width && j < height)
+                var inside = i >= 0 && j >= 0 && i < width && j < height;
+                // Whole tiles of the eye grid alone: another grid's tiles do not line up with these, so there the
+                // shading's smooth edge
+                if (inside && tiles[i, j] is not { NoTile: false })
+                    continue;
+                if (OtherGridAt(new Vector2(ex + dx, ey + dy)))
+                    continue;
+                _nearByondBits |= 1 << ((dy + r) * (2 * r + 1) + dx + r);
+                if (inside)
                     _rayPartSeen[i, j] = true;
             }
         }
+    }
+
+    /// <summary>Some tile of another grid lies under the eye grid's tile at p (its centre or a corner)</summary>
+    private bool OtherGridAt(Vector2 p) {
+        foreach (var other in _otherGrids) {
+            if (!Matrix3x2.Invert(_otherGridFrames[other.Owner].ToView, out var fromView))
+                continue;
+            for (var k = 0; k < 5; k++) {
+                var q = p;
+                if (k > 0)
+                    q += new Vector2((k & 1) == 0 ? -0.49f : 0.49f, (k & 2) == 0 ? -0.49f : 0.49f);
+                var g = Vector2.Transform(q, fromView);
+                var pos = new Vector2i(RoundTile(g.X), RoundTile(g.Y));
+                if (_mapSystem.TryGetTileRef(other.Owner, other.Comp, pos, out var tileRef) && !tileRef.Tile.IsEmpty)
+                    return true;
+            }
+        }
+
+        return false;
     }
 
     private bool RaySeen(int grid, int x, int y) =>
@@ -521,7 +547,7 @@ internal partial class DreamViewOverlay {
             if (_rayPartSeen.GetLength(0) != width || _rayPartSeen.GetLength(1) != height)
                 _rayPartSeen = new bool[width, height];
             _raySight.PartSeenFill(origin.X, origin.Y, _rayPartSeen);
-            NearByondTiles(eyeIndex, origin, width, height);
+            NearByondTiles(tiles, eyeIndex, origin, width, height);
             for (var i = 0; i < width; i++) {
                 for (var j = 0; j < height; j++) {
                     if (tiles[i, j] is { } tile)
