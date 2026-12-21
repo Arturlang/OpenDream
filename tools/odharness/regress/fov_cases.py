@@ -649,6 +649,148 @@ def run_sightdim(case, golden, odh, Probe, ProbeError):
     return fails
 
 
+SS_OUT = Path(__file__).resolve().parent.parent / "out" / "shipsmooth"
+SS_STEP = 100     # of 255: a hard step across a tile edge
+SS_RUN = 0.8      # share of the edge's length with that step: the edge is a whole-tile cut
+
+
+def tile_kinds(img, t, r):
+    """dx, dy -> "wall" (brown) or "floor" (grey) of each tile within r of the eye on a frame with every tile drawn"""
+    h, w = img.shape[:2]
+    kinds = {}
+    for dx in range(-r, r + 1):
+        for dy in range(-r, r + 1):
+            x, y = w / 2 + dx * t, h / 2 - dy * t
+            c = img[int(y - t / 4):int(y + t / 4), int(x - t / 4):int(x + t / 4)].reshape(-1, 3).mean(axis=0)
+            kinds[(dx, dy)] = "wall" if c[0] - c[2] > 25 else "floor"
+    return kinds
+
+
+def whole_tile_cuts(img, t, kinds, r):
+    """Edges between two floor tiles within r of the eye where the shading steps hard along most of the edge"""
+    h, w = img.shape[:2]
+    g = img.max(axis=2).astype(float)
+    cuts = []
+    for (dx, dy), kind in kinds.items():
+        for ex, ey in ((1, 0), (0, 1)):
+            other = (dx + ex, dy + ey)
+            if kind != "floor" or kinds.get(other) != "floor" or max(abs(other[0]), abs(other[1])) > r:
+                continue
+            cx, cy = w / 2 + (dx + ex / 2) * t, h / 2 - (dy + ey / 2) * t
+            n = int(t * 0.8)
+            steps = []
+            for k in range(-n // 2, n // 2):
+                if ex:
+                    x, y = int(cx), int(cy + k)
+                    if 2 <= x < w - 2 and 0 <= y < h:
+                        steps.append(abs(g[y, x + 2] - g[y, x - 2]))
+                else:
+                    x, y = int(cx + k), int(cy)
+                    if 0 <= x < w and 2 <= y < h - 2:
+                        steps.append(abs(g[y - 2, x] - g[y + 2, x]))
+            if steps and np.mean(np.array(steps) > SS_STEP) >= SS_RUN:
+                cuts.append(((dx, dy), other))
+    return cuts
+
+
+def run_shipsmooth(case, golden, odh, Probe, ProbeError):
+    """Line of sight on and by ships is not blocky: scenes/lightship, the ship held at a dock and flying, at 0 and
+    33 degrees, the viewer on the host by the hole (eye 0) and on board inside it (eye 1). No light, no feather,
+    hidden map black: the frame under the white plate is the shading alone. Tiles told apart on a frame with x-ray.
+    Fails on any edge between two floor tiles within 3 of the eye that the shading cuts as a whole-tile step."""
+    SS_OUT.mkdir(parents=True, exist_ok=True)
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "lightship", 420, 440, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.engine_lighting", "false")
+        p.set_cvar("opendream.sight_feather", "0")
+        p.set_cvar("opendream.sight_hidden_on", "false")
+        p.command("lamps 0 0 0")
+        p.command("rays 1")
+        p.command("held 1")
+        for pose, eye, dock in ((0, 0, 0), (0, 1, 0), (0, 0, 1), (0, 1, 1), (33, 0, 0), (33, 1, 0)):
+            label = f"pose {pose} eye {eye}" + (" held" if dock else " flying")
+            p.command(f"pose {pose}")
+            p.command(f"eye {eye}")
+            if dock:
+                p.command("docked 1")
+            p.command("xray 1")
+            p.command("lightonly 0")
+            time.sleep(0.8)
+            drawn = settled(p)
+            p.command("xray 0")
+            p.command("lightonly 1")
+            time.sleep(0.8)
+            shade = settled(p)
+            if dock:
+                p.command("docked 0")
+            if drawn is None or shade is None:
+                fails.append(f"{case}: {label}: no frame")
+                continue
+            name = label.replace(" ", "_")
+            Image.fromarray(shade.astype(np.uint8)).save(SS_OUT / f"{name}.png")
+            t = min(shade.shape[:2]) / VIEW
+            kinds = tile_kinds(drawn, t, 4)
+            cuts = whole_tile_cuts(shade, t, kinds, 3)
+            print(f"  {case}: {label}: {len(cuts)} whole-tile cuts {cuts}")
+            if cuts:
+                fails.append(f"{case}: {label}: {len(cuts)} edges between floor tiles cut whole {cuts}")
+        p.set_cvar("opendream.sight_feather", "1")
+        p.set_cvar("opendream.sight_hidden_on", "true")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+WG_OUT = Path(__file__).resolve().parent.parent / "out" / "windowgap"
+WG_SPREAD = 40    # of 255: the most a gap tile's light may vary inside it (5th to 95th percentile)
+
+
+def run_windowgap(case, golden, odh, Probe, ProbeError):
+    """1-tile windows and doors in a wall (scenes/sightwalls: window 8,9, glass doors 8,13 and 8,15): in the Cast
+    shadows look the gap tile is lit flat, as the wall faces beside it (no corner shadow cutting it in two). The light
+    alone (white plate), Line of sight off and on, the viewer at 8,11 and 7,11. Frames in out/windowgap."""
+    WG_OUT.mkdir(parents=True, exist_ok=True)
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "sightwalls", 600, 600, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.engine_lighting", "true")
+        p.set_cvar("opendream.light_look", "1")
+        p.command("lamps_on 1")
+        p.command("lightonly 1")
+        for rays in (0, 1):
+            p.command(f"rays {rays}")
+            for ex, ey in ((8, 11), (7, 11)):
+                p.command(f"goto_xy {ex} {ey}")
+                time.sleep(0.5)
+                img = settled(p)
+                if img is None:
+                    fails.append(f"{case}: rays {rays} eye {ex},{ey}: no frame")
+                    continue
+                Image.fromarray(img.astype(np.uint8)).save(WG_OUT / f"r{rays}_{ex}_{ey}.png")
+                h, w = img.shape[:2]
+                t = h / 15
+                g = img.max(axis=2).astype(float)
+                # With Line of sight the far door is in part hidden (its shading, not its light)
+                gaps = ((8, 9), (8, 13), (8, 15)) if rays == 0 else ((8, 9), (8, 13))
+                for gx, gy in gaps:
+                    dx, dy = gx - ex, gy - ey
+                    x, y = w / 2 + dx * t, h / 2 - dy * t
+                    part = g[int(y - 0.3 * t):int(y + 0.3 * t), int(x - 0.3 * t):int(x + 0.3 * t)]
+                    lo, hi = np.percentile(part, 5), np.percentile(part, 95)
+                    print(f"  {case}: rays {rays} eye {ex},{ey}: gap {gx},{gy} light {lo:.0f}..{hi:.0f}")
+                    if hi - lo > WG_SPREAD:
+                        fails.append(f"{case}: rays {rays} eye {ex},{ey}: gap {gx},{gy} light varies {lo:.0f}..{hi:.0f}")
+        p.command("lightonly 0")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 SX_OUT = Path(__file__).resolve().parent.parent / "out" / "sightxray"
 SEE_MOBS, SEE_OBJS, SEE_TURFS = 4, 8, 16
 
