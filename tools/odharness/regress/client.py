@@ -257,6 +257,15 @@ def run_layout(case, golden):
     return fails
 
 
+def run_rscreuse(case, golden):
+    """HARNESS-65: the client joins a second server whose resource ids name other files (zoomnormal's tiles.dmi, then
+    screen_layout's). Icon files sent ahead and decoded on a worker were kept by id over the reconnect: the old
+    tiles.dmi had none of the new states, so screen_layout's boxes were not drawn and visxy's took no clicks."""
+    odh("scene", "zoomnormal", 400, 400, "--od-only", "--wait", 1)
+    fails = run_layout("screen_layout", False)
+    return [f"{case}: after zoomnormal on the same client: {f}" for f in fails]
+
+
 # --- input -------------------------------------------------------------------------------------------------
 
 def run_maptext_hover(case, golden):
@@ -9925,7 +9934,7 @@ CASES = {"ghostedge": run_ghostedge, "tgwalk": run_tgwalk, "fpscap": run_fpscap,
          "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "bigjoin": run_bigjoin, "dblclick": run_dblclick,
          "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "visfar": run_visfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload, "tguiwhite": run_tguiwhite, "slowtick": run_slowtick, "stallfile": run_stallfile, "gclog": run_gclog, "stategap": run_stategap, "healthlog": run_healthlog,
-         "screen_layout": run_layout, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "tabchat": run_tabchat,"loginmob": run_loginmob, "verbusage": run_verbusage, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "lossorder": run_lossorder, "dragmove": run_dragmove, "moverate": run_moverate, "mouseflags": run_mouseflags,"visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "stasispatient": run_stasispatient, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
+         "screen_layout": run_layout, "rscreuse": run_rscreuse, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "tabchat": run_tabchat,"loginmob": run_loginmob, "verbusage": run_verbusage, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "lossorder": run_lossorder, "dragmove": run_dragmove, "moverate": run_moverate, "mouseflags": run_mouseflags,"visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "stasispatient": run_stasispatient, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
          "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "spancrowd": run_spancrowd, "zholes": run_zholes, "zcover": run_zcover, "planehold": run_planehold, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
