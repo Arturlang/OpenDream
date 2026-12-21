@@ -34,6 +34,22 @@ public static class DMIParser {
         /// </summary>
         public Dictionary<string, ParsedDMIState> MovementStates = new();
 
+        /// <summary>
+        /// A state that is only a movement state is drawn at rest as its first frame, still (BYOND). Puts a copy with
+        /// only the first frame of each dir in <see cref="States"/>; the movement state keeps all its frames.
+        /// </summary>
+        public void StillMovementOnlyStates() {
+            foreach (var (name, movement) in MovementStates) {
+                if (!States.TryGetValue(name, out var state) || state != movement)
+                    continue;
+
+                var still = new ParsedDMIState(name) { Loop = movement.Loop, Hotspot = movement.Hotspot };
+                foreach (var (dir, frames) in movement.Directions)
+                    still.Directions[dir] = frames.Length > 1 ? new[] { frames[0] } : frames;
+                States[name] = still;
+            }
+        }
+
         /// <summary>The movement version of a state, or null</summary>
         public ParsedDMIState? GetMovementState(string? stateName) =>
             stateName != null && MovementStates.TryGetValue(stateName, out var state) ? state : null;

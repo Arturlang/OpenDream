@@ -63,6 +63,7 @@ public sealed class DMIResource : DreamResource {
     public static Decoded Decode(byte[] data) {
         using Stream dmiStream = new MemoryStream(data);
         var description = DMIParser.ParseDMI(dmiStream);
+        description.StillMovementOnlyStates();
         dmiStream.Seek(0, SeekOrigin.Begin);
         var image = Image.Load<Rgba32>(dmiStream);
         var (opaque, hard) = FindAlphaFrames(image, description);
