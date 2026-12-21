@@ -14,6 +14,9 @@ public sealed class DreamObjectClient : DreamObject {
     public readonly ClientImagesList Images;
     public readonly ClientVerbsList ClientVerbs;
     public ViewRange View { get; private set; }
+
+    /// <summary>client.view as DM last set it (null: never set)</summary>
+    private DreamValue _viewValue = DreamValue.Null;
     public bool ShowPopupMenus { get; private set; } = true;
     /// <summary>The frame rate the client draws at; 0 = the world's (BYOND). client.tick_lag is 10 / fps.</summary>
     public int Fps => (int)MathF.Round(_fps);
@@ -133,7 +136,12 @@ public sealed class DreamObjectClient : DreamObject {
                 value = new DreamValue(_fps > 0 ? 10f / _fps : 0f);
                 return true;
             case "view":
-                // Number if square & centerable, string representation otherwise
+                if (!_viewValue.IsNull) {
+                    value = _viewValue;
+                    return true;
+                }
+
+                // Never set: number if square & centerable, string representation otherwise
                 if (View is { IsSquare: true, IsCenterable: true }) {
                     value = new DreamValue(View.Range);
                 } else {
@@ -212,13 +220,20 @@ public sealed class DreamObjectClient : DreamObject {
                 break;
             }
             case "view": {
+                // BYOND: a text view reads back as the same text, a square "15x15" too; others are a runtime error
                 if (value.TryGetValueAsInteger(out var viewInt)) {
                     View = new(viewInt);
                 } else if (value.TryGetValueAsString(out var viewStr)) {
-                    View = new(viewStr);
+                    try {
+                        View = new(viewStr);
+                    } catch (Exception) {
+                        throw new DMException("invalid view size");
+                    }
                 } else {
-                    View = DreamManager.WorldInstance.DefaultView;
+                    throw new DMException("invalid view size");
                 }
+
+                _viewValue = value;
 
                 UpdatePvsView();
                 Connection.QueueClientInfoUpdate();
