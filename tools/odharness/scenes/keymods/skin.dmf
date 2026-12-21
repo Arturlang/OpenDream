@@ -1,0 +1,23 @@
+macro "hotkeys"
+	elem "anydown"
+		name = "Any"
+		command = "KeyDown [[*]]"
+	elem "anyup"
+		name = "Any+UP"
+		command = "KeyUp [[*]]"
+
+
+window "mainwindow"
+	elem "mainwindow"
+		type = MAIN
+		pos = 0,0
+		size = 480x480
+		is-default = true
+		macro = "hotkeys"
+	elem "map"
+		type = MAP
+		pos = 0,0
+		size = 480x480
+		anchor1 = 0,0
+		anchor2 = 100,100
+		is-default = true

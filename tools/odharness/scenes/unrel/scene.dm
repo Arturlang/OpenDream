@@ -87,3 +87,13 @@
 // For a hand-made BYOND reference: mark before and after moving the mouse; the lines between give the rate
 /client/verb/mark()
 	note("mark [world.time] [world.timeofday]")
+
+// The same from a world topic (?mark, ?setfps=40): a recording script runs them with no typing
+/world/Topic(T)
+	var/list/q = params2list(T)
+	if("mark" in q)
+		note("mark [world.time] [world.timeofday]")
+	if(q["setfps"])
+		world.fps = text2num(q["setfps"])
+		note("fps [world.fps]")
+	return "ok"
