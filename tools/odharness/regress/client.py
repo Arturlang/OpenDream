@@ -10254,6 +10254,8 @@ import walkhitch_cases  # noqa: E402
 CASES["walkhitch"] = lambda case, golden: walkhitch_cases.run_walkhitch(case, golden, odh, Probe, ProbeError)
 CASES["diagwalk"] = lambda case, golden: walkhitch_cases.run_diagwalk(case, golden, odh, Probe, ProbeError)
 CASES["restpush"] = lambda case, golden: walkhitch_cases.run_restpush(case, golden, odh, Probe, ProbeError)
+import filepick_cases  # noqa: E402
+CASES["filepick"] = lambda case, golden: filepick_cases.run_filepick(case, golden, odh, Probe, ProbeError)
 
 
 def _cap_sleep(case, golden):
