@@ -7554,7 +7554,8 @@ def run_outlinelag(case, golden):
     reliable message (1100 a second), and only 64 can wait for an ack: the outline fell further behind the eye
     with each step. Each frame the probe gives the eye's x and the images' mean x; the gap must stay within 2
     tiles of the gap at rest."""
-    p = Probe("odprobe", timeout=15)
+    # The 8 s track's reply: 15 s ran out once beside two shards starting their clients (HARNESS-65)
+    p = Probe("odprobe", timeout=30)
     odh("scene", case, 352, 352, "--od-only", "--wait", 0, "--cvar", p.cvar,
         "--server-cvar", "net.fakelagmin=0.15")
     try:
@@ -9316,7 +9317,9 @@ def run_bugreport(case, golden):
         place = state["mob"]["place"] or {}
         if (place.get("x"), place.get("y"), place.get("z")) != (5, 8, 1) or state["mob"]["type"] != "/mob/walker":
             fails.append(f"{case}: mob {state['mob']}, want /mob/walker at 5,8,1")
-        if not state["od_commit"] or state["od_commit"] != state["server_od_commit"] or state["title"] != title:
+        # "+": built with local changes; a client built later than the server has it alone (HARNESS-65)
+        same_commit = state["od_commit"].rstrip("+") == (state["server_od_commit"] or "").rstrip("+")
+        if not state["od_commit"] or not same_commit or state["title"] != title:
             fails.append(f"{case}: commit {state['od_commit']} server {state['server_od_commit']} title {state['title']}")
         if state["game"] != "Bug Report Scene: café & #1":
             fails.append(f"{case}: game {state['game']!r}")
@@ -10296,11 +10299,12 @@ if os.environ.get("ODH_CAP_SELFTEST") == "1":
 # --shards: run after the parallel phase, one at a time (films, frame times, wall-clock limits): SOLO and the drift and
 # walk films
 TIMED = SOLO | {"driftfilm", "driftship", "walkhitch", "diagwalk", "restpush", "shuttlewalk",
-                # worst-frame limits of a few ms (HARNESS-65: glideburst 3.37 ms beside two shards)
-                "glideburst", "soundburst"}
-# --shards: kept in one shard. The mobswap cases write and delete the same 16 files in the shared RscCache.
+                # a worst-frame limit of 3 ms (HARNESS-65: 3.37 ms beside two shards)
+                "glideburst"}
+# --shards: kept in one shard. The mobswap cases write and delete the same 16 files in the shared RscCache
+# (screendel loads them there too: iconwait in another shard found them warm, HARNESS-65).
 SHARD_GROUPS = [{"coldrsc", "iconwait", "preload", "preloadbusy", "preloadtotal", "preloadslow", "preloadresume",
-                 "mobswap", "bodyswap", "agentswap"}]
+                 "mobswap", "bodyswap", "agentswap", "screendel"}]
 
 
 def main(a):
