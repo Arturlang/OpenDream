@@ -10259,6 +10259,8 @@ CASES["filepick"] = lambda case, golden: filepick_cases.run_filepick(case, golde
 import anim_cases  # noqa: E402
 CASES["moveonly"] = lambda case, golden: anim_cases.run_moveonly(case, golden, odh, Probe, ProbeError)
 SOLO.add("moveonly")
+CASES["rtanim"] = lambda case, golden: anim_cases.run_rtanim(case, golden, odh, Probe, ProbeError)
+SOLO.add("rtanim")
 
 
 def _cap_sleep(case, golden):

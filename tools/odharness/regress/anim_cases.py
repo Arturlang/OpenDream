@@ -40,3 +40,33 @@ def run_moveonly(case, golden, odh, Probe, ProbeError):
     if not set(mover) - {"R", "."}:
         fails.append(f"{case}: the mover never showed a later frame of the movement state (it must animate)")
     return fails
+
+
+def run_rtanim(case, golden, odh, Probe, ProbeError):
+    """scenes/rtanim: /tg/ hologram (alpha mask filter whose render source is an overlay with an animated scan line
+    state, 4 bands) and /tg/ eyelids (a vis_contents obj in a render target, blinking by a looping animate(), shown by
+    an overlay's render_source; with and without KEEP_TOGETHER). BYOND (film, scenes/rtanim/measure.py): the band
+    moves each 200 ms, red comes and goes each 500 ms. OD kept the hologram's filtered image: one band forever."""
+    measure = scene_module("rtanim", "measure")
+    p = Probe("odprobe")
+    odh("scene", "rtanim", 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        p.framedump(150, 150)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    rows = measure.runs(p.dir / "framedump")
+    bands = "".join(sorted({k[0] for k, _, _ in rows}))
+    kt = "".join(sorted({k[1] for k, _, _ in rows}))
+    flat = "".join(sorted({k[2] for k, _, _ in rows}))
+    kt_bands = "".join(sorted({k[3] for k, _, _ in rows}))
+    print(f"  {case}: hologram bands {bands} (KEEP_TOGETHER {kt_bands}), eyes {kt} (KEEP_TOGETHER) {flat} (plain), "
+          f"{len(rows)} runs")
+    fails = []
+    for name, got in (("plain", bands), ("KEEP_TOGETHER", kt_bands)):
+        if got != "0123":
+            fails.append(f"{case}: the {name} hologram showed bands {got}, want all of 0123 (the scan line animates)")
+    for name, got in (("KEEP_TOGETHER", kt), ("plain", flat)):
+        if got != "BR":
+            fails.append(f"{case}: the {name} eyes showed {got}, want blue and red (the eyelid blinks)")
+    return fails

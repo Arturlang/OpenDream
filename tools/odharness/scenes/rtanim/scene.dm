@@ -1,0 +1,80 @@
+// Render targets whose source changes over time (/tg/ playtest 3).
+// 3,5 holo: /tg/ makeHologram: a white icon, an overlay atom with RESET_TRANSFORM and render_target "*HoloScanline 0"
+//   (r.dmi "scan": 4 frames of 2 ticks, frame k a white band in rows 8k..8k+7 from the top), an alpha mask filter
+//   with that render source. The visible band must move down a quarter each 2 ticks. 3,7: the same, KEEP_TOGETHER.
+// 5,5 eyes (KEEP_TOGETHER, as /tg/ humans) and 7,5 the same without KEEP_TOGETHER: /tg/ eyelids: a blue body; an
+//   eyelid obj (red) in vis_contents with render_target "*lid N", blinking by a looping animate() of its alpha
+//   (0 for 5 ticks, 255 for 5 ticks); an overlay with that render source. Red must come and go.
+
+/world
+	view = 3
+	maxx = 12
+	maxy = 12
+	maxz = 1
+	fps = 20
+	turf = /turf/floor
+
+/client
+	fps = 60
+
+/turf/floor
+	icon = 'r.dmi'
+	icon_state = "floor"
+
+/mob
+	invisibility = 101
+
+/obj/holo
+	icon = 'r.dmi'
+	icon_state = "white"
+
+/obj/holo/New()
+	..()
+	var/atom/movable/scanline = new(null)
+	scanline.icon = 'r.dmi'
+	scanline.icon_state = "scan"
+	scanline.appearance_flags |= RESET_TRANSFORM
+	var/static/uid_scan = 0
+	scanline.render_target = "*HoloScanline [uid_scan]"
+	uid_scan++
+	filters += filter(type = "alpha", render_source = scanline.render_target)
+	overlays += scanline
+	del(scanline)
+
+// A /tg/ holopad hologram copies a human's look: KEEP_TOGETHER, filters on the group
+/obj/holo/kt
+	appearance_flags = KEEP_TOGETHER
+
+/obj/eyes
+	icon = 'r.dmi'
+	icon_state = "body"
+	appearance_flags = KEEP_TOGETHER
+
+/obj/eyes/flat
+	appearance_flags = 0
+
+/obj/lid
+	icon = 'r.dmi'
+	icon_state = "lid"
+	vis_flags = VIS_INHERIT_DIR | VIS_INHERIT_PLANE | VIS_INHERIT_ID
+
+/obj/eyes/New(loc, n)
+	..()
+	var/obj/lid/L = new(null)
+	L.render_target = "*lid [n]"
+	vis_contents += L
+	animate(L, alpha = 0, time = 0, loop = -1)
+	animate(time = 5)
+	animate(alpha = 255, time = 0)
+	animate(time = 5)
+	var/mutable_appearance/O = new()
+	O.render_source = "*lid [n]"
+	overlays += O
+
+/mob/Login()
+	..()
+	loc = locate(5, 5, 1)
+	new /obj/holo(locate(3, 5, 1))
+	new /obj/holo/kt(locate(3, 7, 1))
+	new /obj/eyes(locate(5, 5, 1), 1)
+	new /obj/eyes/flat(locate(7, 5, 1), 2)
