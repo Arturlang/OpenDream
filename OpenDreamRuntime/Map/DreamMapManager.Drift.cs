@@ -61,6 +61,8 @@ public sealed partial class DreamMapManager {
     private readonly List<DreamObjectMovable> _resting = new();
     private IEntityManager? _driftEntities;
     private const float DriftEpsilon = 1e-4f;
+    /// <summary>A probe this close past a tile's centre is still at it (a game velocity that ends at the centre)</summary>
+    private const float AheadSlack = 1e-3f;
     /// <summary>Tiles a second a body at rest slides back to its tile's centre when a block comes beside it</summary>
     private const float SlideSpeed = 2f;
     /// <summary>Resting bodies are checked every this many ticks for a block beside them</summary>
@@ -494,15 +496,19 @@ public sealed partial class DreamMapManager {
         if (speed < DriftEpsilon)
             return true;
 
-        // At least 0.6 tiles: the client may draw on to the last tile let in while a state is late (lag)
-        var probe = body.Pos + body.Vel / speed * Math.Clamp(speed * dt * 3, 0.6f, 2.95f);
+        // At least 0.6 tiles: the client may draw on to the last tile let in while a state is late (lag). A Trail body
+        // is drawn behind the server: only this tick's way, so it bumps at contact and not from up to a tile away.
+        var reach = body.Trail ? speed * dt : Math.Clamp(speed * dt * 3, 0.6f, 2.95f);
+        var probe = body.Pos + body.Vel / speed * reach;
         var movable = body.Movable;
         var onHost = HasMovingGrids && MovingGridOfShipZ(body.Z) == null;
         var way = body.Vel / speed;
         for (var n = 0; n < 3; n++) {
             var open = body.Open;
-            var ax = body.Vel.X > DriftEpsilon && probe.X > open.X ? 1 : body.Vel.X < -DriftEpsilon && probe.X < open.X ? -1 : 0;
-            var ay = body.Vel.Y > DriftEpsilon && probe.Y > open.Y ? 1 : body.Vel.Y < -DriftEpsilon && probe.Y < open.Y ? -1 : 0;
+            var ax = body.Vel.X > DriftEpsilon && probe.X > open.X + AheadSlack ? 1
+                : body.Vel.X < -DriftEpsilon && probe.X < open.X - AheadSlack ? -1 : 0;
+            var ay = body.Vel.Y > DriftEpsilon && probe.Y > open.Y + AheadSlack ? 1
+                : body.Vel.Y < -DriftEpsilon && probe.Y < open.Y - AheadSlack ? -1 : 0;
             if (ax == 0 && ay == 0)
                 return true;
 
