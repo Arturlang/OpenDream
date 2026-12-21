@@ -277,6 +277,25 @@ var/list/held = list()
 	ship.dock_merge = on ? 0 : 1
 	world.log << "held [on] [world.time]"
 
+// Pure green maptext on the ship's crate (a label that must stay on its owner while the ship moves)
+/mob/verb/label(on as num)
+	for(var/obj/crate/C in world)
+		C.maptext = on ? "<span style='color:#00ff00;font-size:14px'>MMMM</span>" : null
+		C.maptext_width = 64
+	// And a client image with magenta maptext on the seat, as /tg/'s chat messages over a speaker
+	var/image/I = image(loc = seat)
+	I.maptext = "<span style='color:#ff00ff;font-size:14px'>MMMM</span>"
+	I.maptext_width = 64
+	I.maptext_y = 20
+	if(on)
+		usr.client.images += I
+	else
+		usr.client.images.Cut()
+
+/mob/verb/vel(vx as num, vy as num, w as num)
+	ship.set_velocity(vx, vy, w)
+	world.log << "vel [vx] [vy] [w] [world.time]"
+
 // The ship's objs in the player's view() (what the client must draw)
 /mob/verb/seen()
 	var/list/names = list()
