@@ -470,6 +470,13 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<string> TestFullscreenSize =
         CVarDef.Create("opendream.test_fullscreen_size", string.Empty, CVar.CLIENTONLY);
 
+    /// <summary>
+    /// Test: the main window keeps its OS size and state on is-fullscreen and is-maximized (the harness sets it on its
+    /// test clients). A player's client with only a probe folder (od-debug's "user") goes fullscreen as on BYOND.
+    /// </summary>
+    public static readonly CVarDef<bool> TestWindowKept =
+        CVarDef.Create("opendream.test_window_kept", false, CVar.CLIENTONLY);
+
     /// <summary>Test: with opendream.test_fullscreen_size, the window takes its new size this many frames later (a
     /// slow mode switch, or a loaded PC)</summary>
     public static readonly CVarDef<int> TestFullscreenDelay =

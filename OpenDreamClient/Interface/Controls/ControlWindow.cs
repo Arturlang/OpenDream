@@ -525,10 +525,9 @@ public sealed partial class ControlWindow : InterfaceControl {
                 clydeWindow.Size = size;
         }
 
-        // A maximized main window with a title bar is a plain OS maximize; a test probe client keeps its window
+        // A maximized main window with a title bar is a plain OS maximize; a harness test client keeps its window
         var maximize = WindowDescriptor.IsDefault.Value && WindowDescriptor.IsMaximized.Value && !MaximizedBorderless;
-        if (maximize && !_maximized && clydeWindow != null &&
-            string.IsNullOrEmpty(_cfg.GetCVar(OpenDreamShared.OpenDreamCVars.TestProbeDir)))
+        if (maximize && !_maximized && clydeWindow != null && !_cfg.GetCVar(OpenDreamShared.OpenDreamCVars.TestWindowKept))
             clydeWindow.Maximize();
         _maximized = maximize;
     }

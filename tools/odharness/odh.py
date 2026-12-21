@@ -180,6 +180,8 @@ def spawn(args, log, cwd, env=None, user_config=False):
     OUT.mkdir(exist_ok=True)
     if Path(args[0]).name == "OpenDreamClient.exe" and not user_config:
         env = {**(env or {}), **test_config_env(log)}
+        # A test client never goes fullscreen or maximized for real (opendream.test_fullscreen_size stands in)
+        args = [*args, "--cvar", "opendream.test_window_kept=true"]
     # ODH_BACKGROUND=1: OD client windows do not take the focus or come to the front (engine env
     # ROBUST_WINDOW_BACKGROUND). For tests that run while the user works; real key or click helpers still
     # bring the window to the front themselves.

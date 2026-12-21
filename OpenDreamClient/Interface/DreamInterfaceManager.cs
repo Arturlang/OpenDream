@@ -501,7 +501,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     /// <summary>The client's own menu (ids opendream, opendream_...)</summary>
     public OpenDreamMenu OpenDreamMenu { get; private set; } = default!;
 
-    /// <summary>The main window's is-fullscreen. A test probe client keeps its window as it is.</summary>
+    /// <summary>The main window's is-fullscreen. A harness test client (opendream.test_window_kept) keeps its window.</summary>
     public bool MainFullscreen { get; private set; }
 
     public void SetMainFullscreen(bool fullscreen) {
@@ -509,7 +509,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             return;
 
         MainFullscreen = fullscreen;
-        if (!string.IsNullOrEmpty(_cfg.GetCVar(OpenDreamCVars.TestProbeDir))) {
+        if (_cfg.GetCVar(OpenDreamCVars.TestWindowKept)) {
             TestFullscreenResize(fullscreen);
             return;
         }
