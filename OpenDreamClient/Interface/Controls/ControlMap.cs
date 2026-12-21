@@ -172,7 +172,7 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
                 // In the units of "size" (UI units): the draw box is in pixels. At a UI scale the tooltip of /tg/ and
                 // TGMC mixed both and went off its button (UI-42).
                 var drawSize = (Vector2)Viewport.GetDrawBox().Size / Viewport.UIScale;
-                value = new DMFPropertyVec2((int)MathF.Round(drawSize.X), (int)MathF.Round(drawSize.Y));
+                value = new DMFPropertySize((int)MathF.Round(drawSize.X), (int)MathF.Round(drawSize.Y));
                 return true;
             case "mouse-pos":
             case "inner-mouse-pos":
