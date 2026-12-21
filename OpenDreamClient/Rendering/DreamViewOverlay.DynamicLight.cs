@@ -251,9 +251,11 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>The walls of up to 4 grids in view, each in its own frame. sides: a wall's pixel takes the light of its
-    /// open sides (the SS14 look and vision shading), else the mix of its corners.</summary>
-    private void SetDynamicWalls(ShaderInstance shader, List<LightLayer>? walls = null, bool sides = false) {
+    /// open sides (the SS14 look and vision shading), else the mix of its corners. gaps: a 1-tile gap in a wall
+    /// (window, door) too.</summary>
+    private void SetDynamicWalls(ShaderInstance shader, List<LightLayer>? walls = null, bool sides = false, bool gaps = false) {
         shader.SetParameter("wallSides", sides ? 1f : 0f);
+        shader.SetParameter("gapSides", gaps ? 1f : 0f);
         var count = 0;
         foreach (var layer in walls ?? _wallLayers) {
             Matrix3x2.Invert(layer.ToView, out var fromView);

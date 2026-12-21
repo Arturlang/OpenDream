@@ -129,7 +129,7 @@ internal sealed partial class DreamViewOverlay {
         foreach (var light in _lights14) {
             // A shader instance a quad: draws with one instance are batched with its last uniforms
             var shader = Light14Shader(light.Negative, light.Negative ? subs++ : adds++);
-            SetDynamicWalls(shader, sides: true);
+            SetDynamicWalls(shader, sides: true, gaps: true);
             shader.SetParameter("softSamples", soft);
             shader.SetParameter("lightSoft", lightSoft);
             shader.SetParameter("center", light.Center);
