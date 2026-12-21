@@ -125,6 +125,17 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             _pendingResourceLookups.Clear();
             _resourcePathToIdCache.Clear();
             _browseRscParts.Clear();
+            _session++;
+            foreach (var decoded in _decodedDmis.Values)
+                decoded.Image.Dispose();
+            _decodedDmis.Clear();
+            foreach (var task in _prefetch.Values) {
+                if (task.IsCompletedSuccessfully)
+                    task.GetAwaiter().GetResult().Decoded?.Image.Dispose();
+            }
+
+            _prefetch.Clear();
+            _prefetchOrder.Clear();
             lock (_browseRscLock) {
                 _activeBrowseRscRequests.Clear();
                 _speculativeBrowseRscRequests.Clear();
@@ -498,12 +509,18 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         var id = message.ResourceId;
         var hash = message.Hash;
         var decode = AsyncDmiDecode;
+        var session = _session;
         System.Threading.Tasks.Task.Run(() => {
             var data = ReadCachedFile(id, hash, false);
             // The load comes a frame or more later anyway (the read): its icon decode too
             var decoded = decode && data != null ? DecodeDmi(data) : null;
             // Not there or bad: the main thread's read deletes a bad file, then asks for a download
             _taskManager.RunOnMainThread(() => {
+                if (session != _session) {
+                    decoded?.Image.Dispose();
+                    return;
+                }
+
                 if (decoded != null && _loadingResources.ContainsKey(id))
                     _decodedDmis[id] = decoded;
                 CachedFileRead(id, data ?? ReadCachedFile(id, hash));
@@ -614,10 +631,11 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         var data = message.ResourceData;
         if (AsyncDmiDecode && _loadingResources[id].ResourceType == typeof(DMIResource) &&
             !_resourceCache.ContainsKey(id) && !_decodedDmis.ContainsKey(id)) {
+            var session = _session;
             System.Threading.Tasks.Task.Run(() => {
                 var decoded = DecodeDmi(data);
                 _taskManager.RunOnMainThread(() => {
-                    if (!_loadingResources.ContainsKey(id) || _resourceCache.ContainsKey(id))
+                    if (session != _session || !_loadingResources.ContainsKey(id) || _resourceCache.ContainsKey(id))
                         return;
                     if (decoded != null)
                         _decodedDmis[id] = decoded;
@@ -799,11 +817,12 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         var entry = new LoadingResourceEntry(type);
         entry.LoadCallbacks.Add(callback);
         _loadingResources[id] = entry;
+        var session = _session;
         System.Threading.Tasks.Task.Run(() => {
             var bytes = data ?? ReadCachedFile(id, hash!, false);
             var decoded = bytes != null ? DecodeDmi(bytes) : null;
             _taskManager.RunOnMainThread(() => {
-                if (!_loadingResources.ContainsKey(id) || _resourceCache.ContainsKey(id))
+                if (session != _session || !_loadingResources.ContainsKey(id) || _resourceCache.ContainsKey(id))
                     return;
                 if (decoded != null)
                     _decodedDmis[id] = decoded;
@@ -812,6 +831,9 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             });
         });
     }
+
+    // Counts disconnects: a worker's result for the last server's resource id is dropped
+    private int _session;
 
     // Icon files decoded on a worker, for the main thread's load (taken by LoadResourceFromData)
     private readonly Dictionary<int, DMIResource.Decoded> _decodedDmis = new();
