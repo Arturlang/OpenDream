@@ -9882,6 +9882,10 @@ def run_ghostedge(case, golden):
     odh("scene", case, 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
     try:
         p.wait_ready()
+        # A client kept from the case before is ready before the mover's first step (1 s after login): the film
+        # then had 0.6 s of a still map and too few frames kept
+        if shuttle_cases.wait_log("ghostedge moving", 0, 10) is None:
+            return [f"{case}: the mover did not start (no 'ghostedge moving' in the server log)"]
         s0 = p.send("status")
         r = p.framedump(120, 120)
         s1 = p.send("status")

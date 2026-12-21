@@ -84,6 +84,7 @@
 /mob/ghost/proc/move_loop()
 	var/list/dirs = list(EAST, NORTH, WEST, SOUTH)
 	var/n = 0
+	world.log << "ghostedge moving"
 	while(client)
 		glide_size = 32
 		step(src, dirs[round(n / 10) % 4 + 1])
