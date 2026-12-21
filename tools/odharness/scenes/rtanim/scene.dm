@@ -1,7 +1,8 @@
 // Render targets whose source changes over time (/tg/ playtest 3).
 // 3,5 holo: /tg/ makeHologram: a white icon, an overlay atom with RESET_TRANSFORM and render_target "*HoloScanline 0"
 //   (r.dmi "scan": 4 frames of 2 ticks, frame k a white band in rows 8k..8k+7 from the top), an alpha mask filter
-//   with that render source. The visible band must move down a quarter each 2 ticks. 3,7: the same, KEEP_TOGETHER.
+//   with that render source. The visible band must move down a quarter each 2 ticks. 3,7: the same, KEEP_TOGETHER,
+//   with a render_target. 7,7: /tg/ holoray: the scan line state itself with a render_target and a glow overlay.
 // 5,5 eyes (KEEP_TOGETHER, as /tg/ humans) and 7,5 the same without KEEP_TOGETHER: /tg/ eyelids: a blue body; an
 //   eyelid obj (red) in vis_contents with render_target "*lid N", blinking by a looping animate() of its alpha
 //   (0 for 5 ticks, 255 for 5 ticks); an overlay with that render source. Red must come and go.
@@ -41,9 +42,24 @@
 	overlays += scanline
 	del(scanline)
 
-// A /tg/ holopad hologram copies a human's look: KEEP_TOGETHER, filters on the group
+// A /tg/ holopad hologram copies a human's look: KEEP_TOGETHER, filters on the group; makeHologram gives it a
+// render_target (no "*": it is drawn too)
 /obj/holo/kt
 	appearance_flags = KEEP_TOGETHER
+	render_target = "HOLOGRAM 0"
+
+// /tg/ holoray: an animated icon with a render_target (no "*") and a glow overlay with that render source
+/obj/ray
+	icon = 'r.dmi'
+	icon_state = "scan"
+	render_target = "holoray#0"
+
+/obj/ray/New()
+	..()
+	var/atom/movable/glow = new(null)
+	glow.render_source = render_target
+	overlays += glow
+	del(glow)
 
 /obj/eyes
 	icon = 'r.dmi'
@@ -76,5 +92,6 @@
 	loc = locate(5, 5, 1)
 	new /obj/holo(locate(3, 5, 1))
 	new /obj/holo/kt(locate(3, 7, 1))
+	new /obj/ray(locate(7, 7, 1))
 	new /obj/eyes(locate(5, 5, 1), 1)
 	new /obj/eyes/flat(locate(7, 5, 1), 2)

@@ -60,12 +60,13 @@ def run_rtanim(case, golden, odh, Probe, ProbeError):
     kt = "".join(sorted({k[1] for k, _, _ in rows}))
     flat = "".join(sorted({k[2] for k, _, _ in rows}))
     kt_bands = "".join(sorted({k[3] for k, _, _ in rows}))
-    print(f"  {case}: hologram bands {bands} (KEEP_TOGETHER {kt_bands}), eyes {kt} (KEEP_TOGETHER) {flat} (plain), "
-          f"{len(rows)} runs")
+    ray = "".join(sorted({k[4] for k, _, _ in rows}))
+    print(f"  {case}: hologram bands {bands} (KEEP_TOGETHER {kt_bands}), holoray {ray}, eyes {kt} (KEEP_TOGETHER) "
+          f"{flat} (plain), {len(rows)} runs")
     fails = []
-    for name, got in (("plain", bands), ("KEEP_TOGETHER", kt_bands)):
+    for name, got in (("plain hologram", bands), ("KEEP_TOGETHER hologram", kt_bands), ("holoray", ray)):
         if got != "0123":
-            fails.append(f"{case}: the {name} hologram showed bands {got}, want all of 0123 (the scan line animates)")
+            fails.append(f"{case}: the {name} showed bands {got}, want all of 0123 (the scan line animates)")
     for name, got in (("KEEP_TOGETHER", kt), ("plain", flat)):
         if got != "BR":
             fails.append(f"{case}: the {name} eyes showed {got}, want blue and red (the eyelid blinks)")

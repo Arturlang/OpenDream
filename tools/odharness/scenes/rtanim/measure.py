@@ -1,5 +1,5 @@
 """Per frame of scenes/rtanim: the holo's visible band (0-3 from the top, A all, . none), the two eyes' colour
-(R red lid shown, B blue body only), the KEEP_TOGETHER holo's band.
+(R red lid shown, B blue body only), the KEEP_TOGETHER holo's band, the holoray's band.
 
   python -I measure.py <folder of PNGs>
 
@@ -25,10 +25,10 @@ def frame_letters(path):
     def tile_px(x, y, fx, fy):  # fx, fy: 0..1 inside the tile from its top left
         return im[int(cy - (y - 5) * t - t / 2 + fy * t), int(cx + (x - 5) * t - t / 2 + fx * t)]
 
-    def holo(y):
+    def holo(y, x=3):
         bands = ""
         for k in range(4):
-            px = tile_px(3, y, 0.5, (k + 0.5) / 4)
+            px = tile_px(x, y, 0.5, (k + 0.5) / 4)
             bands += str(k) if px.min() > 200 else ""
         return "A" if len(bands) == 4 else (bands or ".")
 
@@ -40,11 +40,11 @@ def frame_letters(path):
             return "B"
         return "."
 
-    return holo(5), eye(5), eye(7), holo(7)
+    return holo(5), eye(5), eye(7), holo(7), holo(7, 7)
 
 
 def runs(folder):
-    """[[(holo, eye kt, eye flat, holo kt), first ms, last ms]] in time order"""
+    """[[(holo, eye kt, eye flat, holo kt, ray), first ms, last ms]] in time order"""
     files = sorted(Path(folder).glob("*.png"), key=lambda f: int(f.stem.split("_")[-1]))
     out = []
     for f in files:
@@ -59,4 +59,4 @@ def runs(folder):
 
 if __name__ == "__main__":
     for key, a, b in runs(sys.argv[1]):
-        print(f"{a:6d}-{b:6d} ms  holo={key[0]} eye_kt={key[1]} eye_flat={key[2]} holo_kt={key[3]}")
+        print(f"{a:6d}-{b:6d} ms  holo={key[0]} eye_kt={key[1]} eye_flat={key[2]} holo_kt={key[3]} ray={key[4]}")
