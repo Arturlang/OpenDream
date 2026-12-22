@@ -10311,14 +10311,65 @@ SHARD_GROUPS = [{"coldrsc", "iconwait", "preload", "preloadbusy", "preloadtotal"
                  "mobswap", "bodyswap", "agentswap", "screendel"}]
 
 
-def main(a):
-    golden = "--golden" in a
-    values = {a[i + 1] for i, x in enumerate(a[:-1]) if x in ("--shards", "--slots")}
-    names = [x for x in a if not x.startswith("--") and x not in values] or list(CASES)
+def select_cases(a):
+    """--cat A,B / --changed [BASE] / --cats / --list: (case names in suite order, or None to stop; exit code)"""
+    import case_select
+    import shards
+    times = shards.load_times()
+    if "--cats" in a:
+        print("\n".join(case_select.describe(CASES, times, shards.DEFAULT_SECS)))
+        return None, 0
+    values = {a[i + 1] for i, x in enumerate(a[:-1]) if x in ("--shards", "--slots", "--cat")}
+    i = a.index("--changed") if "--changed" in a else -1
+    base = a[i + 1] if 0 <= i < len(a) - 1 and not a[i + 1].startswith("--") and a[i + 1] not in CASES else None
+    if base:
+        values.add(base)
+    names = [x for x in a if not x.startswith("--") and x not in values]
     unknown = [x for x in names if x not in CASES]
     if unknown:
         print(f"unknown case(s): {' '.join(unknown)}")
-        return 2
+        return None, 2
+    if "--cat" not in a and "--changed" not in a:
+        return names or list(CASES), 0
+    faults = [f for f in case_select.check(CASES) if "matches no file" not in f]
+    if faults:
+        print("category table faults (harness_check categories):\n  " + "\n  ".join(faults))
+        return None, 2
+    picked, why = set(names), [f"named: {' '.join(names)}"] if names else []
+    if "--cat" in a:
+        wanted = set(a[a.index("--cat") + 1].split(","))
+        bad = wanted - set(case_select.categories.CATEGORIES)
+        if bad:
+            print(f"unknown categories: {' '.join(sorted(bad))} (--cats lists them)")
+            return None, 2
+        got = case_select.by_cat(CASES, wanted)
+        picked.update(got)
+        why.append(f"--cat {','.join(sorted(wanted))}: {len(got)} cases")
+    if "--changed" in a:
+        base = base or case_select.default_base()
+        got, report, full = case_select.by_change(CASES, base)
+        picked.update(got)
+        why += report
+        if full:
+            why.append("WARNING: a change has no mapping or touches the engine, compiler or harness core: run the "
+                       "full suite (client.py --shards auto) before a merge")
+    smoke = case_select.by_cat(CASES, {"smoke"})
+    picked.update(smoke)
+    why.append(f"smoke: {' '.join(smoke)}")
+    out = [c for c in CASES if c in picked]
+    cats = sorted({k for c in out for k in case_select.cats_of(c)})
+    secs = sum(times.get(c, shards.DEFAULT_SECS) for c in out)
+    print("\n".join(why))
+    print(f"selected {len(out)} of {len(CASES)} cases (categories touched: {' '.join(cats)}), about {secs / 60:.1f} "
+          f"min on one slot: {' '.join(out)}", flush=True)
+    return (None if "--list" in a else out), 0
+
+
+def main(a):
+    golden = "--golden" in a
+    names, code = select_cases(a)
+    if names is None:
+        return code
     cap = runcap.start("client.py", names, quiet="--shards" in a)
     if "--shards" in a and not golden:
         import shards

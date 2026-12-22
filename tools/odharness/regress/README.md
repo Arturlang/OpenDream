@@ -76,6 +76,25 @@ Output and server logs are in `out/regress/<case>/`.
     python -I client.py a b --timing       # per case: odh scene phases, sleeps, probe waits; totals at the end
     CACHE_VERIFY=1 python -I client.py a b # kept sprite lists and kept sorts checked; a difference fails the case
 
+### Choosing cases
+
+    python -I client.py --changed [BASE]   # the cases the change can break, plus smoke
+    python -I client.py --changed A..B --list   # what a commit range would run, with the reasons; runs nothing
+    python -I client.py --cat light,sight  # the cases of those categories, plus smoke
+    python -I client.py --cats             # the categories, case counts, minutes from the case times
+
+Each case has one or more categories (`categories.CASE_CATS`: light, sight, shuttle, movement, anim, render, text,
+browser, input, sound, window, resources, net, perf, smoke). `--changed` takes the paths changed from BASE (default:
+the merge base with implimentations-master-merge, `HEAD~1` on that branch; the working tree and new files count) and
+maps each: a scene folder to the cases that use the scene; a change in `client.py` or a `*_cases.py` to the cases whose
+functions (or helpers of the same file) changed, or that a changed table line names (all of a `*_cases.py` file's
+cases for its top-level lines); any other path by the first entry of `categories.PATH_CATS` it matches. It prints each
+path with its reason, the categories, the cases and the minutes. A path with no entry, or an entry "full" (engine,
+compiler, odh.py, probe.py, the probe hook), prints a WARNING: run the full suite before a merge. The smoke category
+(about 1 min: join, draw, click, keys, sound, a browser page, a second server) is in every selection. Named cases are
+added. A new case needs its `CASE_CATS` entry: `harness_check.py categories` (no game) fails a case with no category,
+an unknown category, or a `PATH_CATS` pattern that matches no file; `--cat` and `--changed` refuse to run then.
+
 Speed (HARNESS-8): one client for all cases (odh.py scene --reuse: it leaves the old scene server through the probe
 and joins the new one). Scene compiles are skipped when the json's fingerprint (scene.json.fp: compiler
 content hash, defines, the DM files by content; ../fingerprint.py) is the same. While a case runs, the next case's server starts beside it
