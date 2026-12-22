@@ -58,7 +58,7 @@ def run_pvschurn(case, golden, odh, Probe, ProbeError, server_log):
     # Server cvars are set at start only (a Tools server takes no console commands from the client)
     margin = os.environ.get("PVSCHURN_MARGIN")
     extra = ["--server-cvar", f"net.pvs_leave_margin={margin}"] if margin is not None else []
-    # (d) counts from the client's start: a reused client brings the decodes of earlier cases (HARNESS-65)
+    # (d) counts from the client's start: a reused client brings the decodes of earlier cases
     try:
         before = Probe("odprobe", timeout=2).send("tilevis", "get")
     except ProbeError:

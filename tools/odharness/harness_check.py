@@ -617,7 +617,7 @@ def case_resetclient():
         switch_start = {k: p.get_cvar(k) for k in switches}
         for k, v in switches.items():
             p.set_cvar(k, v)
-        # A static switch of a probe verb (HARNESS-65)
+        # A static switch of a probe verb
         looks_start = p.send("keptlooks", "get")["on"]
         p.send("keptlooks", "off")
         p.set_cvar("opendream.perf_display", 1)

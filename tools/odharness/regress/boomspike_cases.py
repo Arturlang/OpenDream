@@ -138,7 +138,7 @@ def run_glideburst(case, golden, odh, Probe, ProbeError, server_log):
             print(f"  {case} {what} {FLY_N}: AtomGlideSystem {g} ({gc} in its worst frame); longest frame "
                   f"{worst['interval']} ms")
             # With every core busy the OS stops the main thread inside an update now and then (a 787 ms frame, 9.6 ms
-            # update, HARNESS-65): loaded, the 95th percentile frame is held to the limit
+            # update): loaded, the 95th percentile frame is held to the limit
             per = sorted(d["c"].get("frame AtomGlideSystem_us", 0) / 1000 for d in dips)
             got = round(per[int(0.95 * (len(per) - 1))], 2) if load and per else g["max_ms"]
             if got > 3:
