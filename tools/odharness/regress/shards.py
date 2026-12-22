@@ -25,6 +25,10 @@ MAX_SHARDS = 3
 GB_PER_SHARD = 1.5
 KEEP_FREE_GB = 1.5
 DEFAULT_SECS = 15.0
+# Cases that leave the reused client unfit for the next case (own cvars, own client, a stop), from --timing runs:
+# the case after each started a new client
+SPENDERS = {"connectaddr", "rejoin", "madeicon", "clientlog", "odmenu", "relaunch", "turfcache", "cefquit",
+            "alerttext"}
 SKIP_TOP = {"out", "__pycache__", "tracy-0.13.1"}
 SKIP_NAME = re.compile(r"^(state(\.slot\d+)?\.json|.*\.tmp|scene\.prestart\d+\.json)$|__pycache__")
 START = re.compile(r"^\[cap\] client\.py: (\S+) starts")
@@ -89,7 +93,9 @@ def plan(names, times, n, timed, groups):
         i = load.index(min(load))
         bins[i] += u
         load[i] += secs(u)
-    return [sorted(b, key=order.get) for b in bins], serial, load
+    # A case after which the next one needs a new client (about 10 s) goes to its shard's end
+    last = lambda c: (c in SPENDERS, order[c])  # noqa: E731
+    return [sorted(b, key=last) for b in bins], serial, load
 
 
 def mirror(dst):
