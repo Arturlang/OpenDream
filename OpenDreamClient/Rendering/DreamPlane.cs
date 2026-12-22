@@ -424,55 +424,73 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         // Shuttles hide the host under them on every plane: the host's world sprites sort first, then erase
         var erase = overlay.HasGridFootprints;
         var hostDrawn = false;
+        _besideHull.Clear();
+        var besideAt = 0;
         foreach (var sprite in Sprites) {
             if (erase) {
                 if (sprite.IsScreen || sprite.GridRank > 0) {
                     if (hostDrawn)
                         overlay.EraseUnderGrids(handle, targetSize, positionOffset, shipFollows: sprite.GridRank > 0);
                     erase = false;
+                } else if (overlay.ReachesOverHull(sprite)) {
+                    // Its own tile is beside the hull: not erased, drawn by layer among the ship's sprites
+                    _besideHull.Add(sprite);
+                    continue;
                 } else {
                     hostDrawn = true;
                 }
             }
 
-            if (sprite.BakedLayer != null) {
-                overlay.DrawBakedChunk(handle, targetSize, positionOffset, sprite);
-                continue;
-            }
-
-            if (sprite.EngineLight) {
-                // Shadow fill and feathering work on the light drawn so far; the sight shading comes after them
-                if (overlay.IsFovSprite(sprite) && (_fillAfter || overlay.FovFeathered)) {
-                    _fovAfter = sprite;
-                    _fovOffset = positionOffset;
-                    _fovSize = targetSize;
-                    continue;
-                }
-
-                _fillAfter |= overlay.FillsAfter(sprite);
-                overlay.DrawEngineLight(handle, targetSize, positionOffset, sprite);
-                continue;
-            }
-
-            if (sprite.Culled) {
-                overlay.SkipCulled(handle, sprite);
-                continue;
-            }
-
-            if (sprite.HasRenderSource) {
-                // A render_source with no render_target to match draws nothing
-                if (!overlay.RenderSourceLookup.TryGetValue(sprite.RenderSource!, out var renderSourceTexture))
-                    continue;
-
-                overlay.NoteRenderSourceRead(sprite.RenderSource!);
-                sprite.TextureOverride = renderSourceTexture.Texture;
-            }
-
-            overlay.DrawIcon(handle, targetSize, sprite, positionOffset);
+            while (!erase && besideAt < _besideHull.Count && (sprite.IsScreen || _besideHull[besideAt].Layer <= sprite.Layer))
+                DrawOne(overlay, handle, targetSize, positionOffset, _besideHull[besideAt++]);
+            DrawOne(overlay, handle, targetSize, positionOffset, sprite);
         }
 
         if (erase && hostDrawn)
             overlay.EraseUnderGrids(handle, targetSize, positionOffset);
+        while (besideAt < _besideHull.Count)
+            DrawOne(overlay, handle, targetSize, positionOffset, _besideHull[besideAt++]);
+        _besideHull.Clear();
+    }
+
+    /// <summary>Host sprites of this plane that reach over a shuttle's hull from a tile beside it</summary>
+    private readonly List<RendererMetaData> _besideHull = new();
+
+    private void DrawOne(DreamViewOverlay overlay, DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset, RendererMetaData sprite) {
+        if (sprite.BakedLayer != null) {
+            overlay.DrawBakedChunk(handle, targetSize, positionOffset, sprite);
+            return;
+        }
+
+        if (sprite.EngineLight) {
+            // Shadow fill and feathering work on the light drawn so far; the sight shading comes after them
+            if (overlay.IsFovSprite(sprite) && (_fillAfter || overlay.FovFeathered)) {
+                _fovAfter = sprite;
+                _fovOffset = positionOffset;
+                _fovSize = targetSize;
+                return;
+            }
+
+            _fillAfter |= overlay.FillsAfter(sprite);
+            overlay.DrawEngineLight(handle, targetSize, positionOffset, sprite);
+            return;
+        }
+
+        if (sprite.Culled) {
+            overlay.SkipCulled(handle, sprite);
+            return;
+        }
+
+        if (sprite.HasRenderSource) {
+            // A render_source with no render_target to match draws nothing
+            if (!overlay.RenderSourceLookup.TryGetValue(sprite.RenderSource!, out var renderSourceTexture))
+                return;
+
+            overlay.NoteRenderSourceRead(sprite.RenderSource!);
+            sprite.TextureOverride = renderSourceTexture.Texture;
+        }
+
+        overlay.DrawIcon(handle, targetSize, sprite, positionOffset);
     }
 
     private void DrawCopy() {

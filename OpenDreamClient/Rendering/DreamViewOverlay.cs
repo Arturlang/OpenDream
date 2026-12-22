@@ -3834,6 +3834,47 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// <summary>If shuttle grids cover the host in this view: their footprints hide the host under them</summary>
     public bool HasGridFootprints => _footprintCount > 0;
 
+    /// <summary>
+    /// A host movable's sprite (or its maptext, or an image on it) whose own tile is beside a shuttle's hull and that
+    /// reaches over the hull: as on one map it is drawn over the ship's lower layers, not erased with the host under
+    /// the hull.
+    /// </summary>
+    public bool ReachesOverHull(RendererMetaData s) {
+        if (_footprintCount == 0 || s.GridRank != 0 || s.IsScreen || s.EngineLight || s.BakedLayer != null || !s.Uid.IsValid())
+            return false;
+
+        var toView = s.GridToView ?? Matrix3x2.Identity;
+        if (UnderFootprint(Vector2.Transform(s.SortPosition + new Vector2(0.5f), toView)))
+            return false;
+
+        Vector2 size;
+        if (s.MaptextSize is { } text)
+            size = (Vector2)text / IconSize;
+        else
+            size = (Vector2)(s.MainIcon?.DMI?.IconSize ?? new Vector2i(IconSize, IconSize)) / IconSize;
+        for (var i = 0; i <= 2; i++) {
+            for (var j = 0; j <= 2; j++) {
+                var point = s.Position + new Vector2(size.X * (0.05f + 0.45f * i), size.Y * (0.05f + 0.45f * j));
+                if (UnderFootprint(Vector2.Transform(point, toView)))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>If a point of the view is on a hull tile of a shuttle footprint</summary>
+    private bool UnderFootprint(Vector2 viewPoint) {
+        for (var i = 0; i < _footprintCount; i++) {
+            var footprint = _footprints[i];
+            var local = Vector2.Transform(viewPoint, footprint.FromView);
+            if (footprint.Tiles.Contains(new Vector2i((int)MathF.Round(local.X), (int)MathF.Round(local.Y))))
+                return true;
+        }
+
+        return false;
+    }
+
     private void AddFootprint(EntityUid uid, MapGridComponent grid, Matrix3x2 toView) {
         if (!Matrix3x2.Invert(toView, out var fromView))
             return;
