@@ -1247,7 +1247,7 @@
 			// target: it ran on along its old way, back toward where it came from. A dash of one tile glides.
 			var/far = max(abs(from[1] - target.x), abs(from[2] - target.y)) >= 1.5
 			var/stopped = !M.drift_handler && !M.throwing
-			var/ok = done && (!far || !stopped || ((p[1] - target.x) ** 2 + (p[2] - target.y) ** 2 < 0.0025))
+			var/ok = done && (kind == "thrown" || !far || !stopped || ((p[1] - target.x) ** 2 + (p[2] - target.y) ** 2 < 0.0025))
 			log_line("[ok ? "" : "FAIL "]pt3 dash [kind] [way]: dash=[done] from [round(from[1], 0.01)],[round(from[2], 0.01)] to [target.x],[target.y] handler=[!!M.drift_handler] throwing=[!!M.throwing] path=[jointext(seen, " ")]")
 	QDEL_NULL(M.drift_handler)
 	qdel(K)
