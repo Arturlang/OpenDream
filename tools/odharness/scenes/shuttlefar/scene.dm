@@ -303,7 +303,7 @@ var/list/held = list()
 var/mob/other/bystander
 var/image/bystander_text
 
-/mob/verb/bystander(x as num, y as num, z as num, px as num)
+/mob/verb/bystander(x as num, y as num, z as num, px as num, py as num)
 	if(!bystander)
 		bystander = new
 		bystander_text = image(loc = bystander)
@@ -313,6 +313,7 @@ var/image/bystander_text
 		usr.client.images += bystander_text
 	bystander.loc = locate(x, y, z)
 	bystander.pixel_x = px
+	bystander.pixel_y = py
 	world.log << "bystander [bystander.x] [bystander.y] [bystander.z] [px]"
 
 /mob/verb/vel(vx as num, vy as num, w as num)

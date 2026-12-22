@@ -206,7 +206,7 @@ def run_shuttleseam(case, golden, odh, Probe, ProbeError):
         # The reference: bystander and text in the open on the host, the player beside
         p.command("pose 33 22 0")
         p.command("put 20 26 1")
-        p.command("bystander 22 26 1 0")
+        p.command("bystander 22 26 1 0 0")
         log_line(p, "where", "where")
         ref = seam_ref(p)
         print(f"  {case}: in the open: bystander and text px {ref}")
@@ -215,7 +215,7 @@ def run_shuttleseam(case, golden, odh, Probe, ProbeError):
         for motion in ("0.3 0 0", "0 0 4"):
             p.command("pose 33 22 0")
             p.command("put 26 22 1")
-            p.command(f"bystander {door} -16")
+            p.command(f"bystander {door} -16 0")
             log_line(p, "where", "where")
             p.command(f"vel {motion}")
             time.sleep(0.3)  # The velocity reaches the client (a tick)
@@ -225,7 +225,7 @@ def run_shuttleseam(case, golden, odh, Probe, ProbeError):
         for motion in ("0.3 0 0", "0 0 4"):
             p.command("pose 33 22 0")
             p.command(f"put {ship_turf(p, 32, 22)}")
-            p.command("bystander 29 22 1 16")
+            p.command("bystander 29 22 1 16 0")
             log_line(p, "where", "where")
             p.command(f"vel {motion}")
             time.sleep(0.3)
@@ -235,16 +235,22 @@ def run_shuttleseam(case, golden, odh, Probe, ProbeError):
         # A speaker on the host just south of the hull: its text above it is over the hull
         p.command("pose 33 22 0")
         p.command("put 27 18 1")
-        p.command("bystander 32 19 1 0")
+        p.command("bystander 32 19 1 0 0")
         log_line(p, "where", "where")
         p.command("vel 0.3 0 0")
         time.sleep(0.3)
         seam_film(case, "speaker on the host south of the hull, its text over the hull, viewer on the host", p, fails, ref)
         p.command("vel 0 0 0")
+        # The same speaker shifted 16 px north (pixel_y), half over the hull's south wall, the ship at rest
+        p.command("pose 33 22 0")
+        p.command("bystander 32 19 1 0 16")
+        log_line(p, "where", "where")
+        time.sleep(0.3)
+        seam_film(case, "speaker shifted 16 px up over the hull's wall, ship at rest, viewer on the host", p, fails, ref)
         # The player walks from the host in through the door while the ship drifts; the bystander stands on board
         # out of the player's way (row 21, east of the door row's end)
         p.command("pose 33 22 0")
-        p.command(f"bystander {ship_turf(p, 34, 21)} 0")
+        p.command(f"bystander {ship_turf(p, 34, 21)} 0 0")
         p.command("put 27 22 1")
         log_line(p, "where", "where")
         p.command("vel 0.2 0 0")
