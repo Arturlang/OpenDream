@@ -446,6 +446,7 @@ internal sealed partial class DreamViewOverlay {
         }
 
         var stageAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        var stageStart = stageAt;
         LightStageCounts[0]++;
         layer.UsedThisFrame = true;
         layer.ToView = toView;
@@ -459,7 +460,9 @@ internal sealed partial class DreamViewOverlay {
         layer.Sources.Clear();
         layer.Candidates.Clear();
         var maxRange = 0;
-        foreach (var (light, xform, uid) in LightCandidates(mapId)) {
+        var ownLights = LightCandidates(mapId);
+        Gather(0, ref stageAt);
+        foreach (var (light, xform, uid) in ownLights) {
             if (light.Dynamic || xform.GridUid is not { } lightGrid)
                 continue;
 
@@ -510,6 +513,8 @@ internal sealed partial class DreamViewOverlay {
                 offset, light.Angle, dirAngle, 0, cross), view));
         }
 
+        Gather(1, ref stageAt);
+
         // Multi-z: a level's light takes the sources of the linked levels above and below (tg's multiz sheet)
         layer.Z = z;
         layer.OpenKey = 0;
@@ -524,13 +529,15 @@ internal sealed partial class DreamViewOverlay {
             }
         }
 
+        Gather(2, ref stageAt);
         layer.Candidates.Sort(static (ca, cb) => {
             var a = ca.Input;
             var b = cb.Input;
             return a.Tile.X != b.Tile.X ? a.Tile.X.CompareTo(b.Tile.X) : a.Tile.Y != b.Tile.Y ? a.Tile.Y.CompareTo(b.Tile.Y) :
                 a.Dz != b.Dz ? a.Dz.CompareTo(b.Dz) : a.Power.CompareTo(b.Power);
         });
-        Stage(0, ref stageAt);
+        Gather(3, ref stageAt);
+        LightStageTicks[0] += stageAt - stageStart;
 
         // Opacity of the tiles a source can see: the field and the reach round it. A tile of this grid keeps its own
         // and takes a wall of a grid drawn over it (a ship over the host); a place with no tile of this grid takes the
@@ -1181,6 +1188,7 @@ internal sealed partial class DreamViewOverlay {
 
     private byte LightLevelTile(int x, int y, int z) {
         var level = LightLevel(z);
+        LevelTileReads++;
         if (level.Grid == null)
             return 0;
         EnsureOpaqueMovables();
@@ -1457,6 +1465,71 @@ internal sealed partial class DreamViewOverlay {
         return (tileAt, reachAt, windowAt);
     }
 
+    /// <summary>A level pair's window bits over a box, each tile read once a build (windows of sources overlap)</summary>
+    private sealed class LevelTileMemo {
+        public TgLightField.TileAt Source = null!;
+        public Box2i Box;
+        public byte[] Bits = Array.Empty<byte>();
+        public readonly TgLightField.TileAt TileAt, WindowAt;
+        public readonly TgLightField.ReachAt ReachAt;
+
+        public LevelTileMemo() {
+            WindowAt = Read;
+            TileAt = (x, y) => (byte)(Read(x, y) & 3);
+            ReachAt = (x, y) => (Read(x, y) & 4) != 0;
+        }
+
+        /// <summary>Unread tiles for a new box</summary>
+        public void Start(TgLightField.TileAt source, Box2i box) {
+            Source = source;
+            Box = box;
+            var count = (box.Width + 1) * (box.Height + 1);
+            if (Bits.Length < count)
+                Bits = new byte[count];
+            Array.Fill(Bits, Unread, 0, count);
+        }
+
+        private const byte Unread = 255;
+
+        private byte Read(int x, int y) {
+            var i = x - Box.Left;
+            var j = y - Box.Bottom;
+            if (i < 0 || j < 0 || i > Box.Width || j > Box.Height)
+                return Source(x, y);
+
+            var at = i * (Box.Height + 1) + j;
+            var v = Bits[at];
+            if (v != Unread)
+                return v;
+            return Bits[at] = Source(x, y);
+        }
+    }
+
+    private readonly Dictionary<int, LevelTileMemo> _levelMemos = new();
+    private readonly Dictionary<int, Box2i> _levelMemoBoxes = new();
+
+    /// <summary>Test probe "levelmemo on|off|get": other levels' window bits read once a build; level tiles read since start</summary>
+    public static bool KeepLevelTiles = true;
+    public static long LevelTileReads;
+
+    /// <summary>The memos of this build: one a source level, over the windows of its sources</summary>
+    private void StartLevelMemos(LightLayer layer) {
+        _levelMemoBoxes.Clear();
+        foreach (var s in layer.Sources) {
+            if (s.Dz == 0)
+                continue;
+            var n = DreamLightComponent.Reach(s.Range, s.Offset);
+            var box = new Box2i(s.Tile.X - n, s.Tile.Y - n, s.Tile.X + n, s.Tile.Y + n);
+            _levelMemoBoxes[s.Dz] = _levelMemoBoxes.TryGetValue(s.Dz, out var had) ? had.Union(box) : box;
+        }
+
+        foreach (var (dz, box) in _levelMemoBoxes) {
+            if (!_levelMemos.TryGetValue(dz, out var memo))
+                _levelMemos[dz] = memo = new LevelTileMemo();
+            memo.Start(LevelReaders(layer.Z - dz, layer.Z).Item3, box);
+        }
+    }
+
     /// <summary>Adds a source's raw corner sums into a field where their corners meet</summary>
     private static void AddInto(TgLightField field, TgLightField source) {
         int dx = source.MinX - field.MinX, dy = source.MinY - field.MinY;
@@ -1510,6 +1583,16 @@ internal sealed partial class DreamViewOverlay {
     public static readonly long[] LightStageTicks = new long[8];
     public static readonly long[] LightStageCounts = new long[8];
 
+    /// <summary>Test probe "lightparts" gather_ms: stage 0 by part (0 this map's lookup, 1 its sources, 2 other
+    /// levels' sources with their lookups, 3 the sort)</summary>
+    public static readonly long[] LightGatherTicks = new long[4];
+
+    private static void Gather(int i, ref long at) {
+        var now = System.Diagnostics.Stopwatch.GetTimestamp();
+        LightGatherTicks[i] += now - at;
+        at = now;
+    }
+
     private static void Stage(int i, ref long at) {
         var now = System.Diagnostics.Stopwatch.GetTimestamp();
         LightStageTicks[i] += now - at;
@@ -1541,6 +1624,9 @@ internal sealed partial class DreamViewOverlay {
         _lightLevelTileAt ??= LightLevelTile;
         _lightOpenAt ??= LightOpenAt;
         _lightLinkedDown ??= LightLinkedDown;
+        var memos = KeepLevelTiles && HasLevelSources(layer);
+        if (memos)
+            StartLevelMemos(layer);
         foreach (var s in layer.Sources) {
             // Another grid's source moves against these tiles each frame: from the kept seen turfs, not kept itself
             if (s.Cross && s.Dz == 0) {
@@ -1558,7 +1644,13 @@ internal sealed partial class DreamViewOverlay {
             if (s.Dz != 0) {
                 // The readers of a pair of levels are kept: three new delegates for each source of another level at
                 // each build were a fifth of a walking /tg/ client's garbage (PERF-47)
-                (sourceTileAt, reachAt, windowAt) = LevelReaders(layer.Z - s.Dz, layer.Z);
+                if (memos) {
+                    var memo = _levelMemos[s.Dz];
+                    (sourceTileAt, reachAt, windowAt) = (memo.TileAt, memo.ReachAt, memo.WindowAt);
+                } else {
+                    (sourceTileAt, reachAt, windowAt) = LevelReaders(layer.Z - s.Dz, layer.Z);
+                }
+
                 changed = levelsChanged;
             }
 

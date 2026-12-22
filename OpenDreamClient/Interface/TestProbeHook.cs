@@ -1167,6 +1167,19 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "levelmemo": {
+                        // levelmemo on|off|get: other levels' window bits read once a light build; level tiles read
+                        // and field builds since start (PERF-47 e)
+                        if (parts.Length > 2 && parts[2] != "get")
+                            SetSwitch("DreamViewOverlay.KeepLevelTiles", DreamViewOverlay.KeepLevelTiles, v => DreamViewOverlay.KeepLevelTiles = v, parts[2] == "on");
+                        Write(resources, root, id, new() {
+                            ["on"] = DreamViewOverlay.KeepLevelTiles, ["level_tile_reads"] = DreamViewOverlay.LevelTileReads,
+                            ["field_builds"] = DreamViewOverlay.LightStageCounts[3],
+                            ["level_builds"] = DreamViewOverlay.LightWhy[5],
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered
+                        });
+                        break;
+                    }
                     case "premultcopies": {
                         // premultcopies on|off|get: premultiplied filter shader copies kept / made since start (PERF-47)
                         if (parts.Length > 2 && parts[2] != "get")
@@ -1680,10 +1693,13 @@ internal static partial class TestProbeHook {
                         var lpStageCounts = new List<object?>();
                         foreach (var c in DreamViewOverlay.LightStageCounts)
                             lpStageCounts.Add(c);
+                        var lpGather = new List<object?>();
+                        foreach (var t in DreamViewOverlay.LightGatherTicks)
+                            lpGather.Add(Math.Round(t / lpFreq, 3));
                         Write(resources, root, id, new() {
                             ["ms"] = lpMs, ["counts"] = lpCounts, ["why"] = lpWhy,
                             ["builds"] = DreamViewOverlay.EngineLightBuilds, ["scans"] = DreamViewOverlay.LightScans,
-                            ["stage_ms"] = lpStages, ["stage_counts"] = lpStageCounts,
+                            ["stage_ms"] = lpStages, ["stage_counts"] = lpStageCounts, ["gather_ms"] = lpGather,
                             ["epoch_by"] = new List<object?> {
                                 DMISpriteSystem.LightEpochBy[0], DMISpriteSystem.LightEpochBy[1],
                                 DMISpriteSystem.LightEpochBy[2], DMISpriteSystem.LightEpochBy[3]
