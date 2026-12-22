@@ -517,7 +517,13 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         if (!_entityManager.TryGetComponent<DMISpriteComponent>(ent, out var sprite))
             return true;
 
+        // A kept step that ran already (from its event, then again in the sprite's state), or of an older sequence
+        if (e.Serial != 0 && (e.Serial < sprite.AnimSerial || (e.Serial == sprite.AnimSerial && e.Index <= sprite.AnimIndex)))
+            return true;
+
         if (e.Stop) {
+            if (e.Serial != 0)
+                (sprite.AnimSerial, sprite.AnimIndex) = (e.Serial, e.Index);
             sprite.Icon.StopAppearanceAnimation(e.Tag);
             return true;
         }
@@ -537,9 +543,20 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
             return false;
         }
 
+        if (e.Serial != 0) {
+            sprite.AnimSerial = e.Serial;
+            sprite.AnimIndex = e.Index;
+        }
+
         sprite.Icon.StartAppearanceAnimation(targetAppearance, e.Duration, e.Easing, e.Loop, e.Flags, e.Delay, e.ChainAnim, e.Tag, e.Command,
             command => _interfaceManager.RunServerCommand(command, e.Entity, e.AtomRef), startAppearance);
         return true;
+    }
+
+    /// <summary>A sprite state's looping animate() steps: those not run yet run now, as if their events came</summary>
+    public void ReplayLoops(SharedAppearanceSystem.AnimationEvent[] steps) {
+        foreach (var e in steps)
+            OnAnimation(e);
     }
 
     /// <summary>A sprite's state came: animations that came before its atom run now</summary>

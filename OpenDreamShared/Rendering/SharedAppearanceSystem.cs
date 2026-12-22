@@ -39,6 +39,9 @@ public abstract class SharedAppearanceSystem : EntitySystem {
         public string? Command = command;
         public string? AtomRef = atomRef;
         public bool Stop = stop;
+        /// <summary>The atom's animate() sequence this is in (0: none kept) and its place there: a client that gets
+        /// a step twice (event and sprite state) runs it once</summary>
+        public int Serial, Index;
     }
 
     /// <summary>A tick's animate() calls for one client, in call order</summary>

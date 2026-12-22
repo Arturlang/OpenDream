@@ -15,6 +15,8 @@ using SharedAppearanceSystem = OpenDreamShared.Rendering.SharedAppearanceSystem;
 namespace OpenDreamRuntime.Rendering;
 
 public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
+    [Dependency] private Robust.Shared.Timing.IGameTiming _gameTiming = default!;
+
     public ImmutableAppearance DefaultAppearance = default!;
 
     /// <summary>
@@ -328,12 +330,14 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     }
 
     public void Animate(EntityUid entity, MutableAppearance targetAppearance, TimeSpan duration, AnimationEasing easing, int loop, AnimationFlags flags, int delay, bool chainAnim, uint? turfId, string? tag, string? command, string? atomRef, uint? startAppearanceId = null, (int X, int Y, int Z)? turfPos = null) {
-        var appearanceId = AddAppearance(targetAppearance).MustGetId();
+        var target = AddAppearance(targetAppearance);
+        var appearanceId = target.MustGetId();
         var netEntity = GetNetEntity(entity);
         var animateEvent = new AnimationEvent(netEntity, appearanceId, duration, easing, loop, flags, delay, chainAnim, turfId, tag, command, atomRef, stop: false, startAppearanceId);
         if (turfPos is { } pos)
             (animateEvent.TurfX, animateEvent.TurfY, animateEvent.TurfZ) = pos;
 
+        KeepStep(entity, animateEvent, target);
         RaiseAnimationEvent(entity, animateEvent);
     }
 
@@ -343,7 +347,63 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
         if (turfPos is { } pos)
             (stopEvent.TurfX, stopEvent.TurfY, stopEvent.TurfZ) = pos;
 
+        // A serial of its own: a client that ran a later sequence from the sprite's state first skips this stop
+        DMISpriteComponent? sprite = null;
+        if (entity.IsValid() && turfPos == null && TryComp(entity, out sprite))
+            stopEvent.Serial = ++_animSerial;
+        if (sprite?.AnimSteps != null) {
+            sprite.AnimSteps = null;
+            sprite.AnimLooks = null;
+            sprite.AnimTick = _gameTiming.CurTick;
+            Dirty(entity, sprite);
+        }
+
         RaiseAnimationEvent(entity, stopEvent);
+    }
+
+    private int _animSerial;
+    private const int MaxKeptSteps = 128;
+
+    /// <summary>
+    /// Keeps the steps of a movable's animate() sequence since the last animate() that ends the running ones. A client
+    /// gets them with the sprite's state when it may not have had the events (the atom came into its sight, or it
+    /// joined, after the animate()): /tg/ eyelids of humans made elsewhere never blinked, status display text
+    /// made before the player joined never scrolled.
+    /// </summary>
+    private void KeepStep(EntityUid entity, AnimationEvent e, ImmutableAppearance target) {
+        if (!entity.IsValid() || e.TurfZ != 0 || !TryComp<DMISpriteComponent>(entity, out var sprite))
+            return;
+
+        var startsSequence = !e.ChainAnim && e.Tag == null && (e.Flags & AnimationFlags.AnimationParallel) == 0;
+        var steps = startsSequence ? null : sprite.AnimSteps;
+        var looks = startsSequence ? null : sprite.AnimLooks;
+        var count = steps?.Length ?? 0;
+        if (count >= MaxKeptSteps) {
+            sprite.AnimSteps = null;
+            sprite.AnimLooks = null;
+            return;
+        }
+
+        e.Serial = steps != null ? steps[0].Serial : ++_animSerial;
+        e.Index = count;
+        var newSteps = new AnimationEvent[count + 1];
+        steps?.CopyTo(newSteps, 0);
+        newSteps[count] = e;
+
+        ImmutableAppearance? start = null;
+        if (e.StartAppearanceId is { } startId)
+            TryGetAppearanceById(startId, out start);
+        var lookCount = looks?.Length ?? 0;
+        var newLooks = new ImmutableAppearance[lookCount + (start != null ? 2 : 1)];
+        looks?.CopyTo(newLooks, 0);
+        newLooks[lookCount] = target;
+        if (start != null)
+            newLooks[lookCount + 1] = start;
+
+        sprite.AnimSteps = newSteps;
+        sprite.AnimLooks = newLooks;
+        sprite.AnimTick = _gameTiming.CurTick;
+        Dirty(entity, sprite);
     }
 
     /// <summary>

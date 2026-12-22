@@ -232,6 +232,8 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
             }
         }
         _appearanceSystem.SpriteArrived(uid); // animations that came before the atom
+        if (state.Loops != null)
+            _appearanceSystem.ReplayLoops(state.Loops);
     }
 
     private void HandleTransformMove(EntityUid uid, TransformComponent component, ref MoveEvent args) {

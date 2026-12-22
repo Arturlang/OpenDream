@@ -16,5 +16,7 @@ public abstract partial class SharedDMISpriteComponent : Component {
         public readonly Vector2i BoundOffset = boundOffset;
         /// <summary>bound_width and bound_height in pixels</summary>
         public readonly Vector2i BoundSize = boundSize;
+        /// <summary>The atom's looping animate() steps, for a client that may not have them (it saw the atom later)</summary>
+        public SharedAppearanceSystem.AnimationEvent[]? Loops;
     }
 }

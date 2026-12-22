@@ -2,6 +2,7 @@
 using System.Collections.Concurrent;
 using OpenDreamShared.Rendering;
 using Robust.Shared.GameStates;
+using Robust.Shared.Timing;
 using OpenDreamRuntime.Procs.Native;
 
 namespace OpenDreamRuntime.Rendering;
@@ -37,7 +38,24 @@ public sealed partial class DMISpriteSystem : EntitySystem {
             }
         }
 
-        args.State = new SharedDMISpriteComponent.DMISpriteComponentState(appearanceId, component.ScreenLocation, component.BoundOffset, component.BoundSize);
+        args.State = new SharedDMISpriteComponent.DMISpriteComponentState(appearanceId, component.ScreenLocation, component.BoundOffset, component.BoundSize) {
+            Loops = LoopsFor(component, args.FromTick)
+        };
+    }
+
+    /// <summary>The kept animate() steps if they loop forever and the client may have missed them (it has the
+    /// sprite from before they changed, or not at all). A finished animation is in the look already.</summary>
+    private static OpenDreamShared.Rendering.SharedAppearanceSystem.AnimationEvent[]? LoopsFor(DMISpriteComponent component, GameTick fromTick) {
+        var steps = component.AnimSteps;
+        if (steps == null || fromTick >= component.AnimTick)
+            return null;
+
+        foreach (var step in steps) {
+            if (step.Loop < 0)
+                return steps;
+        }
+
+        return null;
     }
 
     /// <summary>
