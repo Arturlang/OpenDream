@@ -34,6 +34,8 @@ public sealed class DriftBody(DreamObjectMovable movable) {
     public Vector2 ShiftCarry;
     /// <summary>A stopped body was stepped: it ends this tick unless a drift is given</summary>
     public bool EndNow;
+    /// <summary>DriftClock of its last jump (a loc set farther than a tile away: a teleport)</summary>
+    public long JumpTick = -10;
     /// <summary>The turf of the engine's own step at a crossing, while od_drift_step() runs</summary>
     public DreamObjectTurf? OwnStepTo;
     /// <summary>Stopped while on a step's glide: it halts at the glide's end</summary>
@@ -185,7 +187,10 @@ public sealed partial class DreamMapManager {
         if (movable.Drift is not { } body)
             return;
         Sync(body);
-        if (now && !centre && body.Trail && !body.EndNow) {
+        // Just put far away (a teleport): the client jumps there, so no run-on (it ran on along the old way, back
+        // toward where it came from: the user's "dashed and got pulled back")
+        var jumped = DriftClock - body.JumpTick <= 1;
+        if ((now && body.Trail || jumped) && !centre && !body.EndNow) {
             body.Vel = Vector2.Zero;
             body.CatchUp = 0;
             body.ShiftLeft = body.ShiftCarry = Vector2.Zero;
@@ -829,6 +834,7 @@ public sealed partial class DreamMapManager {
         } else {
             body.Pos = new Vector2(turf.X, turf.Y);
             body.ShiftLeft = Vector2.Zero;
+            body.JumpTick = DriftClock;
             if (body.Stopping) {
                 body.Stopping = false;
                 body.Halted = true;
