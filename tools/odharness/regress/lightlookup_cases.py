@@ -2,7 +2,7 @@
 import os
 import time
 
-from lightcut_cases import _diff, _frame, _run, _start
+from lightcut_cases import _diff, _frame, _run, _start, light_defaults
 
 EVENTS = (("lampmove 3", "LIGHTCUT lampmove done"), ("lampset 3", "LIGHTCUT lampset done"),
           ("lampnew 1", "LIGHTCUT lampnew 1"), ("lampnew 0", "LIGHTCUT lampnew 0"),
@@ -70,9 +70,7 @@ def run_lightlookup(case, golden, odh, Probe, ProbeError, server_log):
         fails.append(f"{case}: probe: {e}")
     finally:
         try:
-            p.send("lightlookup", "keep", "on", "verify", "off", "break", "off")
-            p.send("lightgather", "keep", "on", "verify", "off")
-            p.set_cvar("opendream.light_anim", "false")
+            light_defaults(p)
             p.set_cvar("opendream.engine_lighting", "false")
         except Exception:
             pass
@@ -112,7 +110,7 @@ def run_lookorder(case, golden, odh, Probe, ProbeError, server_log):
         fails.append(f"{case}: probe: {e}")
     finally:
         try:
-            p.send("lightlookup", "keep", "on", "order", "on", "snap", "on")
+            light_defaults(p)
             p.set_cvar("opendream.engine_lighting", "false")
         except Exception:
             pass

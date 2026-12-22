@@ -32,10 +32,19 @@ def _run(p, server_log, verb, text, secs=10):
     return False
 
 
+def light_defaults(p):
+    """Every light switch these cases set back to its default (light_anim is an archived cvar: it outlives the client)"""
+    p.send("lightlookup", "keep", "on", "verify", "off", "order", "on", "snap", "on", "break", "off")
+    p.send("lightgather", "keep", "on", "verify", "off")
+    p.send("levelmemo", "on")
+    p.set_cvar("opendream.light_anim", "true")
+
+
 def _start(scene, odh, Probe):
     p = Probe("odprobe", timeout=20)
     odh("scene", scene, 352, 352, "--od-only", "--wait", 0, "--cvar", p.cvar)
     p.wait_ready()
+    light_defaults(p)
     p.set_cvar("opendream.perf_display", 0)
     p.set_cvar("opendream.engine_lighting", "true")
     p.framewatch(20)
@@ -99,7 +108,7 @@ def run_levelmemo(case, golden, odh, Probe, ProbeError, server_log):
         fails.append(f"{case}: probe: {e}")
     finally:
         try:
-            p.send("levelmemo", "on")
+            light_defaults(p)
             p.set_cvar("opendream.engine_lighting", "false")
         except Exception:
             pass
@@ -166,8 +175,7 @@ def run_lightgather(case, golden, odh, Probe, ProbeError, server_log):
         fails.append(f"{case}: probe: {e}")
     finally:
         try:
-            p.send("lightgather", "keep", "on", "verify", "off")
-            p.set_cvar("opendream.light_anim", "false")
+            light_defaults(p)
             p.set_cvar("opendream.engine_lighting", "false")
         except Exception:
             pass
