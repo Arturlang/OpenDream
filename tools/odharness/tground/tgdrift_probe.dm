@@ -1242,12 +1242,16 @@
 				sleep(world.tick_lag)
 				p = place(M)
 				seen += "[round(p[1], 0.01)],[round(p[2], 0.01)]"
-			// A drift that goes on keeps its way (tg's rule, as on BYOND); a throw homes on its target turf (tg's
-			// thrownthing, as on BYOND): only told. A drift that ended there (something to hold) must stay at the
-			// target: it ran on along its old way, back toward where it came from. A dash of one tile glides.
+			// A drift that goes on keeps its way (tg's rule, as on BYOND). A drift that ended there (something to hold)
+			// must stay at the target: it ran on along its old way, back toward where it came from. A throw ends at the
+			// dash (the user: "end the throw"; tg's thrownthing homed on its target from there): it stays. A dash of
+			// one tile glides.
 			var/far = max(abs(from[1] - target.x), abs(from[2] - target.y)) >= 1.5
 			var/stopped = !M.drift_handler && !M.throwing
-			var/ok = done && (kind == "thrown" || !far || !stopped || ((p[1] - target.x) ** 2 + (p[2] - target.y) ** 2 < 0.0025))
+			var/at_target = (p[1] - target.x) ** 2 + (p[2] - target.y) ** 2 < 0.0025
+			var/ok = done && (!far || !stopped || at_target)
+			if(kind == "thrown")
+				ok = done && !M.throwing && at_target
 			log_line("[ok ? "" : "FAIL "]pt3 dash [kind] [way]: dash=[done] from [round(from[1], 0.01)],[round(from[2], 0.01)] to [target.x],[target.y] handler=[!!M.drift_handler] throwing=[!!M.throwing] path=[jointext(seen, " ")]")
 	QDEL_NULL(M.drift_handler)
 	qdel(K)
