@@ -190,6 +190,12 @@ def spawn(args, log, cwd, env=None, user_config=False):
         env = {**(env or {}), "ROBUST_WINDOW_BACKGROUND": "1", "ROBUST_CVAR_audio__mastervolume": "0"}
     if env:
         env = {**os.environ, **env}
+    # The last client's log is kept: a reused client that broke is replaced, and its log held the cause
+    if Path(args[0]).name == "OpenDreamClient.exe" and Path(log).exists():
+        try:
+            os.replace(log, Path(log).with_suffix(".prev.log"))
+        except OSError:
+            pass
     f = open(log, "w", encoding="utf-8", errors="replace")
     # Fully detached, so a calling shell never waits on the child's inherited handles
     p = subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, close_fds=True,
