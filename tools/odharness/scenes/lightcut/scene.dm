@@ -1,6 +1,7 @@
 // PERF-47 (e): many engine lights on two linked levels (farmarks' hole and light planes), the cost of gathering the
 // light sources each frame and of other levels' windows after a scan. Player at 6,8,2, view 5, 32 px tiles.
-// Lamps every 3 tiles on both levels (2..26, 2..17), a few with the same tile and power (sort ties).
+// Lamps every 3 tiles on both levels (2..26, 2..17), a few with the same tile and power (sort ties), a pulsing lamp
+// at 8,5,2.
 //   blink N:     an opaque obj on screen at 8,11,2 (in the reach of lamps of both levels) comes and goes N times
 //   lampmove N:  the lamp at 14,11,2 steps east and back N times
 //   lampset N:   the lamp at 17,5,1 changes its colour N times
@@ -175,6 +176,10 @@ var/obj/lamp/held
 	od_set_light(mover, 4, 1.5, "#FFE0A0")
 	setter = new(locate(17, 5, 1))
 	od_set_light(setter, 5, 1, "#A0FFA0")
+	// An animated lamp: its power changes each frame (cvar opendream.light_anim)
+	var/obj/lamp/pulse = new(locate(8, 5, 2))
+	od_set_light(pulse, 3, 1, "#FF8040")
+	od_light_anim(pulse, "pulse", 1, 0.8)
 	held = new(locate(5, 8, 2))
 	od_set_light(held, 3, 1, "#FFA0FF")
 

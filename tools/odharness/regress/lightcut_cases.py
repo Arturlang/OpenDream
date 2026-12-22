@@ -104,29 +104,69 @@ def run_levelmemo(case, golden, odh, Probe, ProbeError, server_log):
     return fails
 
 
-def run_lightmeasure(case, golden, odh, Probe, ProbeError, server_log):
-    """Measure only (not in the suite): light stages and gather parts standing and while a blocker blinks"""
-    p = _start(case, odh, Probe)
-    for what, verb in (("stand", None), ("blink", "blink 20")):
-        a = p.send("lightparts")
-        fa = p.send("status")["frames_rendered"]
-        t0 = time.time()
-        if verb:
-            _run(p, server_log, verb, "LIGHTCUT blink done")
-        else:
-            time.sleep(3)
-        b = p.send("lightparts")
-        fb = p.send("status")["frames_rendered"]
-        secs = time.time() - t0
-        st = [round(y - x, 2) for x, y in zip(a["stage_ms"], b["stage_ms"])]
-        sc = [y - x for x, y in zip(a["stage_counts"], b["stage_counts"])]
-        ga = [round(y - x, 2) for x, y in zip(a["gather_ms"], b["gather_ms"])]
-        pc = [y - x for x, y in zip(a["counts"], b["counts"])]
-        pm = [round(y - x, 2) for x, y in zip(a["ms"], b["ms"])]
-        why = [y - x for x, y in zip(a["why"], b["why"])]
-        print(f"  {what}: {secs:.1f} s, drawn {fb - fa}, updates {sc[0]}, field builds {sc[3]}, why {why}")
-        print(f"    stage ms {st}")
-        print(f"    gather ms [lookup, own, levels, sort] {ga}")
-        print(f"    parts ms [check own, check level, rebuild own, rebuild level, finish] {pm} counts {pc}")
-    p.set_cvar("opendream.engine_lighting", "false")
-    return []
+def _gather_rate(p, secs):
+    """Light source gathers made a layer update over secs standing"""
+    a = p.send("lightgather")
+    la = p.send("lightparts")
+    time.sleep(secs)
+    b = p.send("lightgather")
+    lb = p.send("lightparts")
+    updates = max(1, lb["stage_counts"][0] - la["stage_counts"][0])
+    return (b["made"] - a["made"]) / updates, updates
+
+
+def run_lightgather(case, golden, odh, Probe, ProbeError, server_log):
+    """scenes/lightcut (about 120 lamps on two linked levels, one pulsing): a light layer's sources are kept while no
+    light changed, came, went or moved and the lookups, levels and field box are the same: standing, gathers made a
+    layer update under 0.1 (before: one each; LIGHTGATHER_OLD=1, probe "lightgather keep off", fails). With verify on,
+    each kept list is compared with a fresh gather in every frame while lamps move, change, come, go, are carried and
+    the player steps: no difference. The picture is the same, bit for bit, with it off."""
+    fails = []
+    old = os.environ.get("LIGHTGATHER_OLD") == "1"
+    keep = "off" if old else "on"
+    try:
+        p = _start(case, odh, Probe)
+        p.set_cvar("opendream.light_anim", "true")
+        p.send("lightgather", "keep", keep, "verify", "off")
+        p.framewatch(10)
+        made, updates = _gather_rate(p, 2)
+        print(f"  {case}: keep {keep}: {made:.2f} gathers made a layer update ({updates} updates standing)")
+        if made >= 0.1:
+            fails.append(f"{case}: {made:.2f} light source gathers made a layer update standing (want under 0.1)")
+        p.send("lightgather", "keep", "on", "verify", "on")
+        a = p.send("lightgather")
+        for verb, text in (("lampmove 3", "LIGHTCUT lampmove done"), ("lampset 3", "LIGHTCUT lampset done"),
+                           ("lampnew 1", "LIGHTCUT lampnew 1"), ("lampnew 0", "LIGHTCUT lampnew 0"),
+                           ("carry 1", "LIGHTCUT carry 1"), ("step_to east", "LIGHTCUT step east"),
+                           ("step_to west", "LIGHTCUT step west"), ("carry 0", "LIGHTCUT carry 0"),
+                           ("blink 2", "LIGHTCUT blink done")):
+            _run(p, server_log, verb, text)
+            p.framewatch(6)
+        b = p.send("lightgather")
+        d = {k: b[k] - a[k] for k in ("made", "kept", "diffs")}
+        print(f"  {case}: verify while lamps change and the player steps: {d}")
+        if d["diffs"]:
+            fails.append(f"{case}: {d['diffs']} kept source lists differed from a fresh gather")
+        if d["made"] < 9 or d["kept"] < 10:
+            fails.append(f"{case}: the changes made {d['made']} gathers and kept {d['kept']} (want 9 or more and 10 or more)")
+        p.send("lightgather", "keep", "on", "verify", "off")
+        p.set_cvar("opendream.light_anim", "false")
+        p.framewatch(10)
+        on = _frame(p)
+        p.send("lightgather", "keep", "off")
+        p.framewatch(10)
+        off = _frame(p)
+        diff = _diff(on, off)
+        print(f"  {case}: picture kept / gathered: largest difference {diff}")
+        if diff != 0:
+            fails.append(f"{case}: the picture with kept sources differs from gathered ones ({diff})")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            p.send("lightgather", "keep", "on", "verify", "off")
+            p.set_cvar("opendream.light_anim", "false")
+            p.set_cvar("opendream.engine_lighting", "false")
+        except Exception:
+            pass
+    return fails
