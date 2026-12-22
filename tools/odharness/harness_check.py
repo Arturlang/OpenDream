@@ -21,6 +21,8 @@
   smokegame    smoke world junctions follow --game: one left from another game is made again
   stalecheck   a compiled json is stale only when its inputs changed by content; gate.build builds DMCompiler only
                for its own sources and does not touch the dll (PERF-13)
+  categories   every client case has a category, the change table's categories exist and its patterns match files
+               (regress/categories.py; no game)
   gamedefines  play gives CBT to a game whose build.js or build.ts defines it (TG-52: /tg/ consoles drew ERROR)"""
 import json, os, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
@@ -928,7 +930,20 @@ def case_hostchild():
     return "; ".join(errs) or None
 
 
-CASES = {"capcut": case_capcut, "hostchild": case_hostchild, "userconfig": case_userconfig, "resetclient": case_resetclient, "failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots, "badjson": case_badjson,
+def case_categories():
+    """client.py categories (regress/categories.py), no game: every case has known categories, every path entry's
+    categories exist and its pattern matches a file, a smoke set exists; --changed on a range gives cases"""
+    import client
+    import case_select
+    faults = case_select.check(client.CASES)
+    if not faults:
+        got, _, _ = case_select.by_change(client.CASES, "HEAD~1..HEAD")
+        if got is None:
+            faults.append("by_change gave nothing")
+    return "; ".join(faults[:10]) + (f" (+{len(faults) - 10})" if len(faults) > 10 else "") or None
+
+
+CASES = {"capcut": case_capcut, "categories": case_categories, "hostchild": case_hostchild, "userconfig": case_userconfig, "resetclient": case_resetclient, "failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots, "badjson": case_badjson,
          "oldjson": case_oldjson, "zerostate": case_zerostate, "gatecrash": case_gatecrash, "gateknown": case_gateknown,
          "noserver": case_noserver, "blackshot": case_blackshot, "lockedshot": case_lockedshot, "smokegame": case_smokegame, "storedzoom": case_storedzoom,
          "sceneimports": case_sceneimports, "stalecheck": case_stalecheck, "gamedefines": case_gamedefines}
