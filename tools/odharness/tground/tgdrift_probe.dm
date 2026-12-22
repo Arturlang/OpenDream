@@ -1107,7 +1107,7 @@
 	end = path[length(path)]
 	moved = end[1] - (bx + 2)
 	var/jump = 0
-	var/last_x = bx + 2
+	var/last_x = path[1][1] // the first sample can hold two ticks (the key read in its own tick)
 	for(var/list/p in path)
 		jump = max(jump, abs(p[1] - last_x))
 		last_x = p[1]
@@ -1237,16 +1237,17 @@
 			var/turf/target = way == "across" ? locate(M.x, M.y + 3, z0) : locate(min(M.x + 4, x0 + 20), M.y, z0)
 			var/done = pt3_dash(C, M, K, target, "proc")
 			var/list/seen = list()
-			var/back = FALSE
+			var/list/p
 			for(var/k in 1 to 8)
 				sleep(world.tick_lag)
-				var/list/p = place(M)
+				p = place(M)
 				seen += "[round(p[1], 0.01)],[round(p[2], 0.01)]"
-				var/to_from = (p[1] - from[1]) ** 2 + (p[2] - from[2]) ** 2
-				var/to_target = (p[1] - target.x) ** 2 + (p[2] - target.y) ** 2
-				if(to_from < to_target)
-					back = TRUE
-			var/ok = done && !back
+			// A drift that goes on keeps its way (tg's rule, as on BYOND); a throw homes on its target turf (tg's
+			// thrownthing, as on BYOND): only told. A drift that ended there (something to hold) must stay at the
+			// target: it ran on along its old way, back toward where it came from. A dash of one tile glides.
+			var/far = max(abs(from[1] - target.x), abs(from[2] - target.y)) >= 1.5
+			var/stopped = !M.drift_handler && !M.throwing
+			var/ok = done && (!far || !stopped || ((p[1] - target.x) ** 2 + (p[2] - target.y) ** 2 < 0.0025))
 			log_line("[ok ? "" : "FAIL "]pt3 dash [kind] [way]: dash=[done] from [round(from[1], 0.01)],[round(from[2], 0.01)] to [target.x],[target.y] handler=[!!M.drift_handler] throwing=[!!M.throwing] path=[jointext(seen, " ")]")
 	QDEL_NULL(M.drift_handler)
 	qdel(K)
