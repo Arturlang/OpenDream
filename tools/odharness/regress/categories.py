@@ -93,7 +93,7 @@ CASE_CATS = {
     "hiddenlights": "perf light", "statememo": "perf render anim", "parallelcollect": "perf render",
     "loopframes": "perf anim", "keptlooks": "perf render", "keptglide": "perf movement", "shaderboxes": "perf render",
     "alloccuts": "perf render", "lookmarks": "perf render", "farmarks": "light sight perf",
-    "levelmemo": "light perf", "lightgather": "light perf",
+    "levelmemo": "light perf", "lightgather": "light perf", "lightlookup": "light perf", "lookorder": "light",
     # throw, lightpace, pod, boomcost, isbanned, boomspike, reboot, drag, hudgap, net, pvs, zup
     "throwspin": "movement anim", "lightpace": "light perf", "podfall": "anim render", "podhigh": "anim render",
     "bigicons": "perf resources", "lookchurn": "perf resources", "isbanned": "net", "soundburst": "sound perf",

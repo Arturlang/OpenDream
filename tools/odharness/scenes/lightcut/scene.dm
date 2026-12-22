@@ -7,7 +7,8 @@
 //   lampset N:   the lamp at 17,5,1 changes its colour N times
 //   lampnew 1/0: a lamp at 4,4,2 made / deleted
 //   carry 1/0:   the player picks up / drops the lamp at 5,8,2 (a light on a movable)
-//   step dir:    the player steps (north, south, east, west)
+//   takebag 1/0: the player takes / drops a bag with a lamp in it (a light two levels under the mob)
+//   step_to dir: the player steps (north, south, east, west)
 /world
 	view = 5
 	maxx = 40
@@ -127,6 +128,12 @@ var/obj/lamp/mover
 var/obj/lamp/setter
 var/obj/lamp/fresh
 var/obj/lamp/held
+var/obj/bag/bag
+
+/obj/bag
+	icon = 'tiles.dmi'
+	icon_state = "crate"
+	plane = -4
 
 /world/New()
 	..()
@@ -182,6 +189,10 @@ var/obj/lamp/held
 	od_light_anim(pulse, "pulse", 1, 0.8)
 	held = new(locate(5, 8, 2))
 	od_set_light(held, 3, 1, "#FFA0FF")
+	// A lamp in a bag, off screen until the player takes the bag (a light two levels under the mob)
+	bag = new(locate(30, 15, 2))
+	var/obj/lamp/inbag = new(bag)
+	od_set_light(inbag, 4, 1.2, "#A0FFFF")
 
 /mob/verb/blink(n as num)
 	set hidden = 1
@@ -221,6 +232,11 @@ var/obj/lamp/held
 	set hidden = 1
 	held.loc = on ? src : locate(5, 8, 2)
 	world.log << "LIGHTCUT carry [on]"
+
+/mob/verb/takebag(on as num)
+	set hidden = 1
+	bag.loc = on ? src : locate(30, 15, 2)
+	world.log << "LIGHTCUT bag [on]"
 
 /mob/verb/step_to(d as text)
 	set hidden = 1

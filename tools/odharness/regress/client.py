@@ -10157,6 +10157,9 @@ CASES["farmarks"] = lambda case, golden: marks_cases.run_farmarks(case, golden, 
 import lightcut_cases  # noqa: E402
 CASES["levelmemo"] = lambda case, golden: lightcut_cases.run_levelmemo(case, golden, odh, Probe, ProbeError, server_log)
 CASES["lightgather"] = lambda case, golden: lightcut_cases.run_lightgather(case, golden, odh, Probe, ProbeError, server_log)
+import lightlookup_cases  # noqa: E402
+CASES["lightlookup"] = lambda case, golden: lightlookup_cases.run_lightlookup(case, golden, odh, Probe, ProbeError, server_log)
+CASES["lookorder"] = lambda case, golden: lightlookup_cases.run_lookorder(case, golden, odh, Probe, ProbeError, server_log)
 import lightpace_cases  # noqa: E402
 import throw_cases  # noqa: E402
 CASES["throwspin"] = lambda case, golden: throw_cases.run_throwspin(case, golden, odh, Probe, ProbeError,
