@@ -93,7 +93,7 @@
 	log_line("area x0=[x0] y=[y0] z=[z0] floor [x0 + 1]-[x0 + 10] wall [x0 + 21] define=[OD_SPACE_DRIFT_ON]")
 	var/only = fexists("tgdrift_only.txt") ? file2text("tgdrift_only.txt") : ""
 	// tgdrift.py --only-slide: only the slide film (PHYS-3), after tg's spawn freeze
-	if(only == "slide" || only == "diagonal" || only == "gwalk" || only == "pt3")
+	if(only == "slide" || only == "diagonal" || only == "gwalk" || only == "pt3" || only == "pt3dash")
 		M.set_move_intent(MOVE_INTENT_RUN)
 		var/t_wait = world.time
 		while(world.time < t_wait + 200 && (HAS_TRAIT(M, TRAIT_NO_TRANSFORM) || !(M.mobility_flags & MOBILITY_MOVE)))
@@ -101,6 +101,8 @@
 		if(only == "slide")
 			__odround_zg_pick(C, TRUE)
 			run_slidefilm(C, M)
+		else if(only == "pt3dash")
+			run_pt3_dash(C, M)
 		else if(only == "pt3")
 			run_pt3(C, M)
 		else if(only == "gwalk")
@@ -1012,12 +1014,24 @@
 	for(var/obj/item/I as anything in items)
 		qdel(I)
 
-/// MOVE-67 (playtest 3), server checks only, gravity pick on in a powered test room. gap: a NE key a tile below a wall
-/// row closes to the wall, then slides. push: a crate is pushed at contact, not from up to a tile away. thin: a NE key
-/// along thin windows on the north edges of its row slides. door: a walk north at an airlock with an offset across
-/// keeps it till contact, then goes through. ninja: the energy katana's dash in space with the zero-g pick, at rest
-/// and drifting. Lines "ODDRIFT pt3 ..." and "ODDRIFT FAIL pt3 ...".
+/// MOVE-67 (playtest 3), server checks only, both picks on, in a powered test room with gravity, then in one with no
+/// gravity (lattice everywhere to hold). gap: a NE key a tile below a wall row closes to the wall, then slides. push: a
+/// crate is pushed at contact, not from up to a tile away. thin: a NE key along thin windows on the north edges of its
+/// row slides. door: a walk north at an airlock with an offset across keeps it till contact, then goes through. door2:
+/// the same at two airlocks side by side: both open, it goes through off its row. Then (gravity block only) ninja: the
+/// energy katana's dash in space with the zero-g pick. Lines "ODDRIFT pt3 ..." and "ODDRIFT FAIL pt3 ...".
 /datum/odround_extra/drift/proc/run_pt3(client/C, mob/living/carbon/human/M)
+#ifdef OPENDREAM_SPACE_DRIFT
+	__odround_grav_pick(C, TRUE)
+	__odround_zg_pick(C, TRUE)
+	for(var/mode in list("gr", "zg"))
+		run_pt3_block(C, M, mode)
+	__odround_grav_pick(C, FALSE)
+	run_pt3_ninja(C, M)
+	run_pt3_dash(C, M)
+#endif
+
+/datum/odround_extra/drift/proc/run_pt3_block(client/C, mob/living/carbon/human/M, mode)
 #ifdef OPENDREAM_SPACE_DRIFT
 	var/list/b = find_block(z0, 26, 16)
 	if(!b)
@@ -1025,11 +1039,15 @@
 		return
 	var/bx = b[1]
 	var/by = b[2]
+	var/zg = mode == "zg"
 	var/area/room = GLOB.areas_by_type[/area/misc/testroom] || new /area/misc/testroom
 	for(var/turf/T as anything in block(locate(bx, by, z0), locate(bx + 25, by + 15, z0)))
-		T = T.ChangeTurf(/turf/open/floor/plating)
+		if(zg)
+			new /obj/structure/lattice(T)
+		else
+			T = T.ChangeTurf(/turf/open/floor/plating)
 		T.change_area(T.loc, room)
-		T.AddElement(/datum/element/forced_gravity, 1)
+		T.AddElement(/datum/element/forced_gravity, zg ? 0 : 1)
 	for(var/x in bx + 1 to bx + 14)
 		var/turf/T = locate(x, by + 3, z0)
 		T.ChangeTurf(/turf/closed/wall/r_wall)
@@ -1037,17 +1055,20 @@
 	for(var/x in bx + 1 to bx + 14)
 		var/obj/structure/window/reinforced/thin = new(locate(x, by + 9, z0))
 		thin.setDir(NORTH)
-	for(var/x in bx + 1 to bx + 9)
-		if(x != bx + 5)
+	for(var/x in bx + 1 to bx + 15)
+		if(x != bx + 5 && x != bx + 11 && x != bx + 12)
 			var/turf/T = locate(x, by + 13, z0)
 			T.ChangeTurf(/turf/closed/wall/r_wall)
 	var/obj/machinery/door/airlock/public/glass/door = new(locate(bx + 5, by + 13, z0))
-	__odround_grav_pick(C, TRUE)
+	var/obj/machinery/door/airlock/public/glass/door_a = new(locate(bx + 11, by + 13, z0))
+	var/obj/machinery/door/airlock/public/glass/door_b = new(locate(bx + 12, by + 13, z0))
 	var/speed = 10 / M.cached_multiplicative_slowdown
 	// Tiles a tick; the mob's speed differs by round (job, gear): tick counts scale to walk the same tiles
 	var/step = speed * world.tick_lag / 10
 	var/scale = max(1, (1 / 3) / step)
-	log_line("pt3 area bx=[bx] by=[by] speed=[speed] tick=[world.tick_lag] pick=[od_grav_walk(C)] scale=[scale]")
+	if(zg)
+		scale *= 1.5 // zero g eases up to speed
+	log_line("pt3 [mode] area bx=[bx] by=[by] speed=[speed] tick=[world.tick_lag] gravity=[M.has_gravity()] picks=[od_grav_walk(C)],[od_zerog_walk(C)] scale=[scale]")
 
 	// gap: from two tiles below the wall row, NE: in the row below the wall it closes the half tile at the diagonal's
 	// speed, then slides flush
@@ -1060,9 +1081,9 @@
 		last_y = p[2]
 	var/list/end = path[length(path)]
 	var/moved = end[1] - (bx + 2)
-	var/most_late = round(0.5 / (0.7071 * step)) + 2
+	var/most_late = round(0.5 / (0.7071 * step)) + (zg ? 6 : 2)
 	var/ok = late <= most_late && abs(last_y - (by + 2)) < 0.01 && moved >= 3
-	log_line("[ok ? "" : "FAIL "]pt3 gap: ticks off the wall in its row [late] (<= [most_late]), end y [last_y] (want [by + 2]), east [moved] (>= 3) path=[pt3_text(path)]")
+	log_line("[ok ? "" : "FAIL "]pt3 [mode] gap: ticks off the wall in its row [late] (<= [most_late]), end y [last_y] (want [by + 2]), east [moved] (>= 3) path=[pt3_text(path)]")
 
 	// push: the crate moves first when the mob is at contact (x bx+7)
 	to_centre(M, locate(bx + 2, by + 6, z0))
@@ -1078,7 +1099,7 @@
 		prev = place(M)
 	C.intended_direction = NONE
 	ok = pushed_at >= bx + 7 - step - 0.02
-	log_line("[ok ? "" : "FAIL "]pt3 push: a tick before the crate moved the mob was at [pushed_at] (contact [bx + 7], a tick is [step])")
+	log_line("[ok ? "" : "FAIL "]pt3 [mode] push: a tick before the crate moved the mob was at [pushed_at] (contact [bx + 7], a tick is [step])")
 	qdel(crate)
 
 	// thin: thin windows on the north edges of its own row, NE slides east, with no jump
@@ -1091,7 +1112,7 @@
 		jump = max(jump, abs(p[1] - last_x))
 		last_x = p[1]
 	ok = moved >= 2.5 && end[2] <= by + 9.01 && jump <= step * 1.05 + 0.01
-	log_line("[ok ? "" : "FAIL "]pt3 thin: east [moved] (>= 2.5), end y [end[2]], largest step [jump] (a tick is [step]) path=[pt3_text(path)]")
+	log_line("[ok ? "" : "FAIL "]pt3 [mode] thin: east [moved] (>= 2.5), end y [end[2]], largest step [jump] (a tick is [step]) path=[pt3_text(path)]")
 
 	// door: a tap east (offset across about 0.3), then north at the airlock: offset kept till contact, then through
 	to_centre(M, locate(bx + 5, by + 11, z0))
@@ -1109,12 +1130,27 @@
 			at_contact = p[1] - (bx + 5)
 	end = path[length(path)]
 	ok = offset > 0.1 && !isnull(at_contact) && abs(at_contact - offset) < 0.01
-	log_line("[ok ? "" : "FAIL "]pt3 door: offset [offset] at rest, [at_contact] at contact (kept)")
+	log_line("[ok ? "" : "FAIL "]pt3 [mode] door: offset [offset] at rest, [at_contact] at contact (kept)")
 	ok = end[2] >= by + 13.5 && abs(end[1] - (bx + 5)) < 0.01
-	log_line("[ok ? "" : "FAIL "]pt3 door through: end [end[1]],[end[2]] (want x [bx + 5], y >= [by + 13.5]) door density [door.density] path=[pt3_text(path)]")
+	log_line("[ok ? "" : "FAIL "]pt3 [mode] door through: end [end[1]],[end[2]] (want x [bx + 5], y >= [by + 13.5]) door density [door.density] path=[pt3_text(path)]")
 
-	__odround_grav_pick(C, FALSE)
-	run_pt3_ninja(C, M)
+	// door2: the same between two airlocks side by side (x bx+11, bx+12), off its row toward the second: both open,
+	// the offset is kept all the way through
+	to_centre(M, locate(bx + 11, by + 11, z0))
+	sleep(6)
+	C.intended_direction = EAST
+	sleep(world.tick_lag * max(1, round(0.3 / step)))
+	C.intended_direction = NONE
+	sleep(4)
+	rest = place(M)
+	offset = rest[1] - (bx + 11)
+	path = pt3_walk(C, M, null, NORTH, round(50 * scale) + 1)
+	var/most_off = 0
+	for(var/list/p in path)
+		most_off = max(most_off, abs(p[1] - (bx + 11) - offset))
+	end = path[length(path)]
+	ok = offset > 0.1 && most_off < 0.01 && end[2] >= by + 13.5
+	log_line("[ok ? "" : "FAIL "]pt3 [mode] door2: offset [offset] at rest, most off it [most_off], end [end[1]],[end[2]] (want y >= [by + 13.5]) doors density [door_a.density],[door_b.density] path=[pt3_text(path)]")
 #endif
 
 /// The energy katana's dash with the zero-g pick on, in the open space past the strip's wall (x0 + 21): at rest
@@ -1168,6 +1204,52 @@
 		QDEL_NULL(M.drift_handler)
 	qdel(K)
 	__odround_zg_pick(C, FALSE)
+#endif
+
+/// The user: "dashed and got pulled back" while drifting. Dashes with real momentum in space (zero-g pick off, as
+/// tg): a strong drift, a push off the wall (a key step into space), a throw; across the motion and against it.
+/// Pulled back: at a tick after the dash it is nearer where it was than the target.
+/datum/odround_extra/drift/proc/run_pt3_dash(client/C, mob/living/carbon/human/M)
+#ifdef OPENDREAM_SPACE_DRIFT
+	__odround_zg_pick(C, FALSE)
+	M.drop_all_held_items()
+	var/obj/item/energy_katana/K = new(M.loc)
+	M.put_in_active_hand(K)
+	for(var/kind in list("strong drift", "push off", "thrown"))
+		for(var/way in list("across", "against"))
+			QDEL_NULL(M.drift_handler)
+			M.throwing?.finalize(FALSE)
+			// Push off and throw start beside the strip's wall; the strong drift in open space (nothing to hold)
+			to_centre(M, locate(kind == "strong drift" ? x0 + 18 : x0 + 20, y0, z0))
+			sleep(6)
+			switch(kind)
+				if("strong drift")
+					M.newtonian_move(270, instant = TRUE, drift_force = 8, controlled_cap = 8)
+				if("push off")
+					C.intended_direction = WEST
+					sleep(world.tick_lag)
+					C.intended_direction = NONE
+				if("thrown")
+					M.throw_at(locate(x0 + 12, y0, z0), 10, 3)
+			sleep(world.tick_lag * 4)
+			var/list/from = place(M)
+			// All go west: against is east, short of the wall (it hides what is past it from view())
+			var/turf/target = way == "across" ? locate(M.x, M.y + 3, z0) : locate(min(M.x + 4, x0 + 20), M.y, z0)
+			var/done = pt3_dash(C, M, K, target, "proc")
+			var/list/seen = list()
+			var/back = FALSE
+			for(var/k in 1 to 8)
+				sleep(world.tick_lag)
+				var/list/p = place(M)
+				seen += "[round(p[1], 0.01)],[round(p[2], 0.01)]"
+				var/to_from = (p[1] - from[1]) ** 2 + (p[2] - from[2]) ** 2
+				var/to_target = (p[1] - target.x) ** 2 + (p[2] - target.y) ** 2
+				if(to_from < to_target)
+					back = TRUE
+			var/ok = done && !back
+			log_line("[ok ? "" : "FAIL "]pt3 dash [kind] [way]: dash=[done] from [round(from[1], 0.01)],[round(from[2], 0.01)] to [target.x],[target.y] handler=[!!M.drift_handler] throwing=[!!M.throwing] path=[jointext(seen, " ")]")
+	QDEL_NULL(M.drift_handler)
+	qdel(K)
 #endif
 
 /// One dash: by the katana action's proc, or by a right click on the turf as the player does

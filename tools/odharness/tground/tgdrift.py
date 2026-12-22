@@ -617,6 +617,8 @@ def main(a):
         only.write_text("gwalk", "utf-8")
     elif "--only-slide" in a:
         only.write_text("slide", "utf-8")
+    elif "--only-pt3dash" in a:
+        only.write_text("pt3dash", "utf-8")
     elif "--only-pt3" in a:
         only.write_text("pt3", "utf-8")
     elif only.exists():
@@ -776,7 +778,7 @@ def main(a):
     for ln in lines:
         print("  " + ln)
     (OUT / ("metrics_lag.txt" if lag else "metrics.txt")).write_text("\n".join(lines) + "\n", "utf-8")
-    if "no ODDRIFT DONE in time" not in fails and "--only-diag" not in a and "--only-slide" not in a and "--only-diagonal" not in a and "--only-gwalk" not in a and "--only-pt3" not in a:
+    if "no ODDRIFT DONE in time" not in fails and "--only-diag" not in a and "--only-slide" not in a and "--only-diagonal" not in a and "--only-gwalk" not in a and "--only-pt3" not in a and "--only-pt3dash" not in a:
         odh.write_state(run_state, {**rs, "total_s": round(time.time() - t_run, 1)})
     if fails:
         for f in fails:
