@@ -57,6 +57,8 @@ def run_levelmemo(case, golden, odh, Probe, ProbeError, server_log):
     old = os.environ.get("LEVELMEMO_OLD") == "1"
     try:
         p = _start("lightcut", odh, Probe)
+        # The pulsing lamp still: frames taken apart must match
+        p.set_cvar("opendream.light_anim", "false")
         per = {}
         frames = {}
         # The mode under test last: its numbers are the ones judged
