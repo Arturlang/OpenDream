@@ -5415,20 +5415,51 @@ def run_netstorm(case, golden):
             pass
         return 0
 
+    # The server writes @queued once a second: each new write is a sample
+    samples, stamp = [], [None]
+
+    def sample():
+        try:
+            now = stats.stat().st_mtime_ns
+        except OSError:
+            return
+        if now != stamp[0]:
+            stamp[0] = now
+            samples.append(queued())
+
+    # boom.wav loaded first. Scenes on the same port replace that port's cache list, so the client often drops its
+    # disk copy; then its 110 KB download went out on a resource channel in the storm's first second, and @queued
+    # counted the fragments (114) in one sample: not storm messages
+    boom = SCENES / case / "boom.wav"
+    cached = (Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / "OpenDream" / "RscCache" /
+              hashlib.blake2b(boom.read_bytes(), digest_size=32).hexdigest().upper())
+    p.command("beep 1")
+    end = time.time() + 10
+    while time.time() < end and not cached.exists():
+        time.sleep(0.05)
+    # Only writes from the storm on: the one before can still hold boom.wav's download
+    try:
+        stamp[0] = stats.stat().st_mtime_ns
+    except OSError:
+        pass
     p.command("storm 30")
-    t0, most = time.time(), 0
+    t0 = time.time()
     while time.time() - t0 < 3:
-        most = max(most, queued())
-        time.sleep(0.1)
+        sample()
+        time.sleep(0.05)
+    storm_samples = len(samples)
     p.command("storm 0")
     t1 = time.time()
     p.command("mark")
     drawn = None
-    while time.time() - t1 < 10:
-        if any(s.get("name") == "mark1" for s in p.screen()["sprites"]):
+    # The new look, and the queue 1.5 s after the storm
+    while time.time() - t1 < 10 and (drawn is None or time.time() - t1 < 1.5):
+        sample()
+        if drawn is None and any(s.get("name") == "mark1" for s in p.screen()["sprites"]):
             drawn = round((time.time() - t1) * 1000)
-            break
         time.sleep(0.05)
+    most = max(samples, default=0)
+    print(f"  {case}: @queued samples {samples[:storm_samples]} in the storm, {samples[storm_samples:]} after it")
     with open(client_log, "rb") as f:
         f.seek(log_from)
         al_errors = f.read().count(b"Too many simultaneous audio streams")
