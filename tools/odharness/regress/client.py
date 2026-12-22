@@ -10302,7 +10302,9 @@ TIMED = SOLO | {"driftfilm", "driftship", "walkhitch", "diagwalk", "restpush", "
                 # a worst-frame limit of 3 ms (3.37 ms beside two shards)
                 "glideburst",
                 # live tiles a frame, a mean over 1 s of sleeps: the frame rate changes the mix (87.4, limit 87)
-                "turfbakecount"}
+                "turfbakecount",
+                # the display's FPS against a 1 s probe count, frame under 200 ms (a 652 ms frame beside two shards)
+                "perfdisplay"}
 # --shards: kept in one shard. The mobswap cases write and delete the same 16 files in the shared RscCache
 # (screendel loads them there too: iconwait in another shard found them warm).
 SHARD_GROUPS = [{"coldrsc", "iconwait", "preload", "preloadbusy", "preloadtotal", "preloadslow", "preloadresume",
