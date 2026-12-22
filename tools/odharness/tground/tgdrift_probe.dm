@@ -16,6 +16,8 @@
 /datum/odround_extra/drift
 	/// Real client clicks asked of tgdrift.py (--only-pt3)
 	var/pt3_clicks = 0
+	/// The callback of the probe's throw ran (a teleport that ends a throw still runs it)
+	var/pt3_throw_ended = FALSE
 	var/x0
 	var/y0
 	var/z0
@@ -1230,7 +1232,8 @@
 					sleep(world.tick_lag)
 					C.intended_direction = NONE
 				if("thrown")
-					M.throw_at(locate(x0 + 12, y0, z0), 10, 3)
+					pt3_throw_ended = FALSE
+					M.throw_at(locate(x0 + 12, y0, z0), 10, 3, callback = CALLBACK(src, PROC_REF(pt3_throw_end)))
 			sleep(world.tick_lag * 4)
 			var/list/from = place(M)
 			// All go west: against is east, short of the wall (it hides what is past it from view())
@@ -1251,11 +1254,14 @@
 			var/at_target = (p[1] - target.x) ** 2 + (p[2] - target.y) ** 2 < 0.0025
 			var/ok = done && (!far || !stopped || at_target)
 			if(kind == "thrown")
-				ok = done && !M.throwing && at_target
-			log_line("[ok ? "" : "FAIL "]pt3 dash [kind] [way]: dash=[done] from [round(from[1], 0.01)],[round(from[2], 0.01)] to [target.x],[target.y] handler=[!!M.drift_handler] throwing=[!!M.throwing] path=[jointext(seen, " ")]")
+				ok = done && !M.throwing && at_target && pt3_throw_ended
+			log_line("[ok ? "" : "FAIL "]pt3 dash [kind] [way]: dash=[done] from [round(from[1], 0.01)],[round(from[2], 0.01)] to [target.x],[target.y] handler=[!!M.drift_handler] throwing=[!!M.throwing] callback ran=[pt3_throw_ended] path=[jointext(seen, " ")]")
 	QDEL_NULL(M.drift_handler)
 	qdel(K)
 #endif
+
+/datum/odround_extra/drift/proc/pt3_throw_end()
+	pt3_throw_ended = TRUE
 
 /// One dash: by the katana action's proc, or by a right click on the turf as the player does
 /datum/odround_extra/drift/proc/pt3_dash(client/C, mob/living/carbon/human/M, obj/item/energy_katana/K, turf/target, how)
