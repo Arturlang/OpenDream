@@ -128,6 +128,56 @@ def run_driftsight(case, golden, odh, Probe, ProbeError):
     return fails
 
 
+def run_driftdash(case, golden, odh, Probe, ProbeError):
+    """MOVE-67, the user: "dashed and got pulled back, but i think it instantly pulled me back before i could see"
+    (ninja dash while drifting). Scene driftdash: the player's drifting mob is put 5 tiles away across its drift, then
+    5 back against it. Film (track xy): after each jump the drawn mob must not come back toward where it jumped
+    from; server: a tick after each dash it is at the target."""
+    p = Probe("odprobe", timeout=12)
+    odh("scene", "driftdash", 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar, "--cvar", "display.vsync=false")
+    fails = []
+    try:
+        p.wait_ready()
+        mark = len(fly_log(0))
+        reply = p.send("track", "mob", 4000, "xy")
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    pts = []
+    for row in reply["rows"]:
+        ents = row[1:]
+        if len(ents) == 1:
+            _nid, wx, wy, px, py = ents[0]
+            pts.append((row[0], wx + px / 32, wy + py / 32))
+    jumps = backs = 0
+    for i in range(1, len(pts)):
+        t0, x0, y0 = pts[i - 1]
+        t1, x1, y1 = pts[i]
+        if (x1 - x0) ** 2 + (y1 - y0) ** 2 < 1.5 ** 2:
+            continue
+        jumps += 1
+        for t, x, y in pts[i + 1:]:
+            if t - t1 > 250:
+                break
+            if (x - x0) ** 2 + (y - y0) ** 2 < (x - x1) ** 2 + (y - y1) ** 2:
+                backs += 1
+                fails.append(f"{case}: jump at {t1:.0f} ms from {x0:.2f},{y0:.2f} to {x1:.2f},{y1:.2f}: drawn back at "
+                             f"{x:.2f},{y:.2f} after {t - t1:.0f} ms")
+                break
+    print(f"  {case}: {len(pts)} frames, {jumps} jumps, {backs} drawn back")
+    if jumps < 4:
+        fails.append(f"{case}: only {jumps} jumps filmed")
+    for ln in fly_log(mark):
+        if "world.log: dash " not in ln:
+            continue
+        text = ln.split("world.log: ", 1)[1]
+        print(f"  {case}: {text}")
+        to = text.split(" to ", 1)[1].split(":", 1)[0].split(",")
+        one = text.split("a tick ", 1)[1].split(",")[:2]
+        if abs(float(one[1]) - float(to[1])) > 0.01 or abs(float(one[0]) - float(to[0])) > 0.6:
+            fails.append(f"{case}: server: {text}")
+    return fails[:6]
+
+
 STILL_WAIT = 0.4  # s: a ship counts as moving for 0.25 s after its pose last changed (SightMotion.Hold)
 
 

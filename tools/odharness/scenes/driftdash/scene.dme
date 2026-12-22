@@ -1,0 +1,3 @@
+// A drifting mob teleported (tg's ninja dash)
+#include "skin.dmf"
+#include "scene.dm"
