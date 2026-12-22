@@ -32,9 +32,9 @@ def _run(p, server_log, verb, text, secs=10):
     return False
 
 
-def _start(case, odh, Probe):
+def _start(scene, odh, Probe):
     p = Probe("odprobe", timeout=20)
-    odh("scene", "lightcut", 352, 352, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    odh("scene", scene, 352, 352, "--od-only", "--wait", 0, "--cvar", p.cvar)
     p.wait_ready()
     p.set_cvar("opendream.perf_display", 0)
     p.set_cvar("opendream.engine_lighting", "true")
@@ -56,7 +56,7 @@ def run_levelmemo(case, golden, odh, Probe, ProbeError, server_log):
     fails = []
     old = os.environ.get("LEVELMEMO_OLD") == "1"
     try:
-        p = _start(case, odh, Probe)
+        p = _start("lightcut", odh, Probe)
         per = {}
         frames = {}
         # The mode under test last: its numbers are the ones judged
@@ -125,7 +125,7 @@ def run_lightgather(case, golden, odh, Probe, ProbeError, server_log):
     old = os.environ.get("LIGHTGATHER_OLD") == "1"
     keep = "off" if old else "on"
     try:
-        p = _start(case, odh, Probe)
+        p = _start("lightcut", odh, Probe)
         p.set_cvar("opendream.light_anim", "true")
         p.send("lightgather", "keep", keep, "verify", "off")
         p.framewatch(10)
