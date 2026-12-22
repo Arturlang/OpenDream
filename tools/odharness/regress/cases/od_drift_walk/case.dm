@@ -144,6 +144,15 @@
 	regress_log("trail, asked at", W.asked_at)
 	regress_log("trail, stopped at", place(W))
 
+	// The same with momentum (not Trail, drawn ahead): the tiles ahead are looked at with od_drift_ahead (no Bump),
+	// od_drift_blocked (the Bump) only at contact
+	new /obj/body(locate(10, 7, 1))
+	var/obj/body/asker/W2 = new(locate(5, 7, 1))
+	od_drift(W2, 6.67, 0)
+	sleep(world.tick_lag * 20)
+	regress_log("drift, asked at", W2.asked_at)
+	regress_log("drift, stopped at", place(W2))
+
 	// Leaving a tile it shares with a dense obj (a thin window on the tile's edge): past the crossing its back half
 	// is still over that tile, and it is not cut onto the next centre (a half-tile jump)
 	var/obj/body/X = new(locate(5, 25, 1))
@@ -152,6 +161,35 @@
 	sleep(world.tick_lag * 7)
 	regress_log("leaving a shared tile", place(X))
 	od_drift_stop(X, 0, 1)
+
+	// A teleport of a drifting body (tg's dash: forceMove) goes on from the new tile, never back to the old path
+	var/obj/body/Y = new(locate(3, 12, 1))
+	od_drift(Y, 6, 0)
+	sleep(world.tick_lag * 3)
+	Y.loc = locate(Y.x, Y.y + 4, 1)
+	sleep(world.tick_lag)
+	regress_log("dash across, a tick", place(Y))
+	sleep(world.tick_lag * 3)
+	regress_log("dash across, 4 ticks", place(Y))
+	od_drift_stop(Y)
+	var/obj/body/Z = new(locate(12, 20, 1))
+	od_drift(Z, 6, 0)
+	sleep(world.tick_lag * 3)
+	Z.loc = locate(Z.x - 5, Z.y, 1)
+	sleep(world.tick_lag)
+	regress_log("dash back, a tick", place(Z))
+	od_drift_stop(Z)
+	// Teleported in the tick it stepped and started drifting (its drift takes the step's glide)
+	var/obj/body/F = new(locate(30, 5, 1))
+	sleep(world.tick_lag)
+	step(F, EAST)
+	od_drift(F, 4, 0)
+	F.loc = locate(30, 12, 1)
+	sleep(world.tick_lag)
+	regress_log("dash after a step, a tick", place(F))
+	sleep(world.tick_lag * 2)
+	regress_log("dash after a step, 3 ticks", place(F))
+	od_drift_stop(F)
 
 /obj/body/asker
 	var/asked_at
