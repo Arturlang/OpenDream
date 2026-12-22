@@ -21,7 +21,8 @@ OUT = HARNESS / "out"
 SHARDS = OUT / "shards"
 TIMES = OUT / "client_case_times.json"
 SEED = HERE / "case_times.json"
-MAX_SHARDS = 3
+MAX_SHARDS = 4
+FOURTH_SHARD_GB = 8.0
 GB_PER_SHARD = 1.5
 KEEP_FREE_GB = 1.5
 DEFAULT_SECS = 15.0
@@ -49,7 +50,11 @@ def free_gb():
 def auto_count():
     # ODH_SHARD_RESERVE_GB: memory for other runs beside the shards (gate's headless checks)
     reserve = float(os.environ.get("ODH_SHARD_RESERVE_GB") or 0)
-    return max(1, min(MAX_SHARDS, int((free_gb() - KEEP_FREE_GB - reserve) // GB_PER_SHARD)))
+    free = free_gb() - reserve
+    # The 4th shard only with 8 GB free: the user's own server and programs come first
+    if free >= FOURTH_SHARD_GB:
+        return MAX_SHARDS
+    return max(1, min(MAX_SHARDS - 1, int((free - KEEP_FREE_GB) // GB_PER_SHARD)))
 
 
 def load_times():

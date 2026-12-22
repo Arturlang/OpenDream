@@ -62,9 +62,12 @@ For every harness run, by a person or an agent (agent briefs point here):
 
     python -I regress/client.py --shards auto [--slots 6,7,8] [case ...]
 
+The full suite (about 29 min on 3 shards) is for a release and after big merges. For a change, run the cases it can
+break: `client.py --changed` (regress/README.md, "Choosing cases"); it works with `--shards` too.
+
 `--shards N|auto` (regress/shards.py): N harness slots run the suite at once, each a server and a client (1-1.5 GB
-with scene cases). `auto` takes 1 shard per 1.5 GB free over 1.5 GB, at most 3. Slots: `--slots` or env
-`ODH_SHARD_SLOTS`, else this slot and slot+50, slot+100. The first shard runs in this tree; each other shard runs from
+with scene cases). `auto` takes 4 shards with 8 GB free, else 1 shard per 1.5 GB free over 1.5 GB, at most 3. Slots:
+`--slots` or env `ODH_SHARD_SLOTS`, else this slot and slot+50, slot+100, slot+150. The first shard runs in this tree; each other shard runs from
 its own copy of the harness, out/shards/s<slot>/ (files copied again where this tree's file is newer; a json
 compiled in the copy is kept), with OD_ROOT at this build, so scene folders, compiled jsons, logs and state are never
 shared. Shared on purpose: RscCache (never emptied; the mobswap cases, which write and delete their own 16 files,
