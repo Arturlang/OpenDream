@@ -318,7 +318,7 @@ internal sealed partial class DreamViewOverlay {
     /// full draw (no held frame). After the sprites are collected (the levels seen below are known then).
     /// </summary>
     private void UpdateEngineLight(EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, MapId mapId, Box2 lookupBox) {
-        _lightLookupBox = lookupBox.Enlarged(LightLookupMargin);
+        _lightLookupBox = LightLookupBoxOf(lookupBox);
         _fovReady = false;
         if ((!EngineLightOn && !DynamicLightOn && !SightRaysOn) || _tileInfo == null) {
             _lightVisLevels.Clear();
@@ -333,12 +333,19 @@ internal sealed partial class DreamViewOverlay {
         StartLightAnim();
         LightPixelSources = 0;
         _lightLevels.Clear();
-        foreach (var list in _lightCandidatesByMap.Values) {
-            list.Clear();
-            _lightCandidateLists.Push(list);
+        // Lookups of maps not read in the last frame are dropped; the others are checked again when first read
+        foreach (var (map, lookup) in _lightCandidatesByMap) {
+            if (lookup.Read < _lightFrame - 1)
+                _lightLookupsGone.Add(map);
         }
 
-        _lightCandidatesByMap.Clear();
+        foreach (var map in _lightLookupsGone) {
+            _lightCandidatesByMap[map].Lights.Clear();
+            _lightCandidateLists.Push(_lightCandidatesByMap[map]);
+            _lightCandidatesByMap.Remove(map);
+        }
+
+        _lightLookupsGone.Clear();
         _currentLightEyeGrid = gridUid;
         _currentLightEyeMap = mapId;
         foreach (var layer in _lightLayers.Values)
@@ -1308,29 +1315,87 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>World tiles round the view in which lights are looked for (the longest reach of a /tg/ light and more)</summary>
     private const float LightLookupMargin = 12;
 
+    /// <summary>Steps of the light lookup box: a walk keeps the box, and its lookups, for up to 8 tiles</summary>
+    private const float LightLookupStep = 8;
+
     private Box2 _lightLookupBox;
     private readonly HashSet<Entity<DreamLightComponent>> _lightLookup = new();
-    private readonly Dictionary<MapId, List<(DreamLightComponent Light, TransformComponent Xform, EntityUid Uid)>> _lightCandidatesByMap = new();
-    private readonly Stack<List<(DreamLightComponent Light, TransformComponent Xform, EntityUid Uid)>> _lightCandidateLists = new();
+    private readonly Dictionary<MapId, MapLightLookup> _lightCandidatesByMap = new();
+    private readonly Stack<MapLightLookup> _lightCandidateLists = new();
+    private readonly List<MapId> _lightLookupsGone = new();
+    private readonly List<(DreamLightComponent Light, TransformComponent Xform, EntityUid Uid)> _lightLookupScratch = new();
+
+    /// <summary>A map's lights in the lookup box, by entity id, and what they were looked up with</summary>
+    private sealed class MapLightLookup {
+        public readonly List<(DreamLightComponent Light, TransformComponent Xform, EntityUid Uid)> Lights = new();
+        public Box2 Box;
+        public int Version = -1, Read = -1;
+        public bool Valid;
+    }
+
+    /// <summary>Test probe "lightlookup": lookups kept while the box and every light stay (keep), compared with a fresh
+    /// lookup each frame (verify), lists by entity id (order), the box in steps (snap); counts since start</summary>
+    public static bool KeepLookups = true, VerifyLookups, OrderLookups = true, SnapLookupBox = true;
+    public static long LightLookupsMade, LightLookupsKept, LightLookupDiffs;
+
+    /// <summary>Raised when a light comes, goes, changes or moves, or anything holding one moves (ClientEngineLightSystem)</summary>
+    public static int LightLookupVersion;
+
+    private static Box2 LightLookupBoxOf(Box2 lookupBox) {
+        var box = lookupBox.Enlarged(LightLookupMargin);
+        if (!SnapLookupBox)
+            return box;
+        return new Box2(MathF.Floor(box.Left / LightLookupStep) * LightLookupStep,
+            MathF.Floor(box.Bottom / LightLookupStep) * LightLookupStep,
+            MathF.Ceiling(box.Right / LightLookupStep) * LightLookupStep,
+            MathF.Ceiling(box.Top / LightLookupStep) * LightLookupStep);
+    }
 
     /// <summary>
-    /// The lights of a map round the view (a lookup, once a frame a map), not every light the client has. A level seen
-    /// below is on another map at the same place.
+    /// The lights of a map round the view, by entity id (the lookup's own order follows its trees, which any entity's
+    /// move can change), not every light the client has. Looked up again only when the box moved a step or a light
+    /// changed. A level seen below is on another map at the same place.
     /// </summary>
     private List<(DreamLightComponent Light, TransformComponent Xform, EntityUid Uid)> LightCandidates(MapId mapId) {
-        if (_lightCandidatesByMap.TryGetValue(mapId, out var candidates))
-            return candidates;
+        if (!_lightCandidatesByMap.TryGetValue(mapId, out var lookup)) {
+            lookup = _lightCandidateLists.Count > 0 ? _lightCandidateLists.Pop() : new MapLightLookup();
+            lookup.Valid = false;
+            _lightCandidatesByMap[mapId] = lookup;
+        }
 
-        candidates = _lightCandidateLists.Count > 0 ? _lightCandidateLists.Pop() : new();
-        _lightCandidatesByMap[mapId] = candidates;
+        if (lookup.Read == _lightFrame)
+            return lookup.Lights;
+        lookup.Read = _lightFrame;
+        if (KeepLookups && lookup.Valid && lookup.Box == _lightLookupBox && lookup.Version == LightLookupVersion) {
+            LightLookupsKept++;
+            if (VerifyLookups) {
+                LookUpLights(mapId, _lightLookupScratch);
+                if (!SameList(_lightLookupScratch, lookup.Lights))
+                    LightLookupDiffs++;
+            }
+
+            return lookup.Lights;
+        }
+
+        LightLookupsMade++;
+        LookUpLights(mapId, lookup.Lights);
+        lookup.Box = _lightLookupBox;
+        lookup.Version = LightLookupVersion;
+        lookup.Valid = true;
+        return lookup.Lights;
+    }
+
+    private void LookUpLights(MapId mapId, List<(DreamLightComponent Light, TransformComponent Xform, EntityUid Uid)> into) {
+        into.Clear();
         _lightLookup.Clear();
         _lookupSystem.GetEntitiesIntersecting(mapId, _lightLookupBox, _lightLookup, LookupFlags.All);
         foreach (var (uid, light) in _lightLookup) {
             if (_xformQuery.TryGetComponent(uid, out var xform) && xform.MapID == mapId)
-                candidates.Add((light, xform, uid));
+                into.Add((light, xform, uid));
         }
 
-        return candidates;
+        if (OrderLookups)
+            into.Sort(static (a, b) => a.Uid.CompareTo(b.Uid));
     }
 
     /// <summary>Levels up and down that light is followed through (multi-z)</summary>

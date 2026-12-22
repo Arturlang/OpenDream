@@ -1180,6 +1180,32 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "lightlookup": {
+                        // lightlookup [keep|verify|order|snap|break on|off]: the light's lookups of a map kept while the
+                        // box and every light stay; made, kept and differing from a fresh lookup since start (PERF-47 f)
+                        for (var i = 2; i + 1 < parts.Length; i += 2) {
+                            var on = parts[i + 1] == "on";
+                            if (parts[i] == "keep")
+                                SetSwitch("DreamViewOverlay.KeepLookups", DreamViewOverlay.KeepLookups, v => DreamViewOverlay.KeepLookups = v, on);
+                            else if (parts[i] == "verify")
+                                SetSwitch("DreamViewOverlay.VerifyLookups", DreamViewOverlay.VerifyLookups, v => DreamViewOverlay.VerifyLookups = v, on);
+                            else if (parts[i] == "order")
+                                SetSwitch("DreamViewOverlay.OrderLookups", DreamViewOverlay.OrderLookups, v => DreamViewOverlay.OrderLookups = v, on);
+                            else if (parts[i] == "snap")
+                                SetSwitch("DreamViewOverlay.SnapLookupBox", DreamViewOverlay.SnapLookupBox, v => DreamViewOverlay.SnapLookupBox = v, on);
+                            else if (parts[i] == "break")
+                                SetSwitch("ClientEngineLightSystem.BreakHolderMoves", ClientEngineLightSystem.BreakHolderMoves, v => ClientEngineLightSystem.BreakHolderMoves = v, on);
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["keep"] = DreamViewOverlay.KeepLookups, ["verify"] = DreamViewOverlay.VerifyLookups,
+                            ["order"] = DreamViewOverlay.OrderLookups, ["snap"] = DreamViewOverlay.SnapLookupBox,
+                            ["made"] = DreamViewOverlay.LightLookupsMade, ["kept"] = DreamViewOverlay.LightLookupsKept,
+                            ["diffs"] = DreamViewOverlay.LightLookupDiffs,
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered
+                        });
+                        break;
+                    }
                     case "lightgather": {
                         // lightgather [keep on|off] [verify on|off]: a light layer's sources kept while no light
                         // changed; gathers made, kept and differing from a fresh gather since start (PERF-47 e)
