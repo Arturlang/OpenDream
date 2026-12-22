@@ -233,6 +233,16 @@ public sealed partial class DreamMapManager {
             body.Stopping = true;
             body.StopSpeed = speed;
             body.StopAt = body.Pos + body.Vel * StopTicks / TickRate;
+            // Not past the last tile let in: past it may be a block the look-ahead saw (and the client drew no further)
+            var open = new Vector2(body.Open.X, body.Open.Y);
+            if (body.Vel.X > 0)
+                body.StopAt.X = MathF.Max(MathF.Min(body.StopAt.X, open.X), body.Pos.X);
+            else if (body.Vel.X < 0)
+                body.StopAt.X = MathF.Min(MathF.Max(body.StopAt.X, open.X), body.Pos.X);
+            if (body.Vel.Y > 0)
+                body.StopAt.Y = MathF.Max(MathF.Min(body.StopAt.Y, open.Y), body.Pos.Y);
+            else if (body.Vel.Y < 0)
+                body.StopAt.Y = MathF.Min(MathF.Max(body.StopAt.Y, open.Y), body.Pos.Y);
             body.Vel = Vector2.Zero;
             return;
         }
