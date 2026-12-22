@@ -3,6 +3,7 @@
 not on board, and for one who comes on board by a jump (loc set, as a teleport does) instead of a walk. The ship's
 crate, seat and arrow are objs on its turfs; the probe's screen() lists what the client draws."""
 import time
+from pathlib import Path
 
 from shuttle_cases import fly_log, wait_log
 
@@ -116,6 +117,230 @@ def run_shuttlelabel(case, golden, odh, Probe, ProbeError):
                 time.sleep(0.3)  # The velocity reaches the client (a tick)
                 label_film(case, f"{where}, ship moving {motion}", p, fails)
                 p.command("vel 0 0 0")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def is_cyan(c):
+    return c == (0x00, 0xFF, 0xFF)
+
+
+def is_blue_text(c):
+    return c[2] >= 0xE0 and c[0] <= 0x50 and c[1] <= 0x50
+
+
+def film_marks(p, command=None, frames=60):
+    """Per kept frame: centres of the cyan bystander and the blue text over it (None when not drawn)"""
+    from PIL import Image
+    p.framedump(frames, frames, command)
+    out = []
+    for f in sorted((p.dir / "framedump").glob("*.png"), key=lambda f: int(f.stem.split("_")[0])):
+        im = Image.open(f).convert("RGB")
+        px = im.load()
+        w, h = im.size
+        acc = {"mob": [0, 0, 0], "text": [0, 0, 0]}
+        for y in range(h - 32):  # Not the status text at the bottom
+            for x in range(w):
+                c = px[x, y]
+                if is_cyan(c):
+                    a = acc["mob"]
+                elif is_blue_text(c):
+                    a = acc["text"]
+                else:
+                    continue
+                a[0] += 1
+                a[1] += x
+                a[2] += y
+        out.append({n: (a[1] / a[0], a[2] / a[0], a[0]) if a[0] >= 8 else None for n, a in acc.items()})
+    return out
+
+
+def seam_film(case, label, p, fails, ref, command=None):
+    """The bystander and its chat text are drawn whole (ref: their pixel counts away from any ship) in every kept
+    frame, the text steady over it"""
+    rows = film_marks(p, command)
+    mob = [r for r in rows if r["mob"] is not None]
+    no_text = sum(1 for r in mob if r["text"] is None)
+    sizes = [r["mob"][2] for r in mob]
+    texts = [r["text"][2] for r in mob if r["text"] is not None]
+    offs = [(r["text"][0] - r["mob"][0], r["text"][1] - r["mob"][1]) for r in mob if r["text"] is not None]
+    spread = 0.0
+    if offs:
+        spread = max(max(o[0] for o in offs) - min(o[0] for o in offs), max(o[1] for o in offs) - min(o[1] for o in offs))
+    size_txt = f"{min(sizes)}-{max(sizes)}" if sizes else "-"
+    text_txt = f"{min(texts)}-{max(texts)}" if texts else "-"
+    print(f"  {case}: {label}: {len(rows)} frames, bystander in {len(mob)} (px {size_txt} of {ref[0]}), text missing in "
+          f"{no_text} (px {text_txt} of {ref[1]}), text offset spread {spread:.1f} px")
+    if spread > 2:
+        print(f"  {case}: {label}: text offsets " + " ".join(f"{o[0]:.0f},{o[1]:.0f}" for o in offs))
+    if not rows or len(mob) < len(rows):
+        fails.append(f"{case}: {label}: the bystander is drawn in {len(mob)} of {len(rows)} frames")
+    elif no_text or spread > 2:
+        fails.append(f"{case}: {label}: its chat text is missing in {no_text} of {len(mob)} frames, moves {spread:.1f} px")
+    elif min(sizes) < 0.9 * ref[0] or min(texts) < 0.9 * ref[1]:
+        fails.append(f"{case}: {label}: cut: bystander {size_txt} px of {ref[0]}, text {text_txt} px of {ref[1]}")
+
+
+def seam_ref(p):
+    """Pixel counts of the bystander and its text in the open, away from the ship"""
+    rows = film_marks(p, frames=3)
+    r = rows[-1] if rows else None
+    if not r or not r["mob"] or not r["text"]:
+        return None
+    return (r["mob"][2], r["text"][2])
+
+
+def run_shuttleseam(case, golden, odh, Probe, ProbeError):
+    """scenes/shuttlefar, the seam of a ship far from where it was built and the host: a cyan bystander with blue chat
+    maptext (a client image over it) half over the seam on the ship's door tile, seen from the host; the same on the
+    host beside the door, seen from on board; and a player who walks across the seam while the ship drifts. In every
+    frame the bystander is drawn whole and its text over it."""
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "shuttlefar", 624, 647, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        check(case, p, "flying where built", "147 152 1", fails)
+        door = ship_turf(p, 150, 152)  # The ship's west door, while the ship is still where it was built
+        # The reference: bystander and text in the open on the host, the player beside
+        p.command("pose 33 22 0")
+        p.command("put 20 26 1")
+        p.command("bystander 22 26 1 0")
+        log_line(p, "where", "where")
+        ref = seam_ref(p)
+        print(f"  {case}: in the open: bystander and text px {ref}")
+        if not ref:
+            return fails + [f"{case}: the bystander or its text is not drawn in the open"]
+        for motion in ("0.3 0 0", "0 0 4"):
+            p.command("pose 33 22 0")
+            p.command("put 26 22 1")
+            p.command(f"bystander {door} -16")
+            log_line(p, "where", "where")
+            p.command(f"vel {motion}")
+            time.sleep(0.3)  # The velocity reaches the client (a tick)
+            seam_film(case, f"bystander half over the seam on the ship's door, viewer on the host, ship {motion}", p,
+                      fails, ref)
+            p.command("vel 0 0 0")
+        for motion in ("0.3 0 0", "0 0 4"):
+            p.command("pose 33 22 0")
+            p.command(f"put {ship_turf(p, 32, 22)}")
+            p.command("bystander 29 22 1 16")
+            log_line(p, "where", "where")
+            p.command(f"vel {motion}")
+            time.sleep(0.3)
+            seam_film(case, f"bystander half over the seam on the host by the door, viewer on board, ship {motion}", p,
+                      fails, ref)
+            p.command("vel 0 0 0")
+        # A speaker on the host just south of the hull: its text above it is over the hull
+        p.command("pose 33 22 0")
+        p.command("put 27 18 1")
+        p.command("bystander 32 19 1 0")
+        log_line(p, "where", "where")
+        p.command("vel 0.3 0 0")
+        time.sleep(0.3)
+        seam_film(case, "speaker on the host south of the hull, its text over the hull, viewer on the host", p, fails, ref)
+        p.command("vel 0 0 0")
+        # The player walks from the host in through the door while the ship drifts; the bystander stands on board
+        # out of the player's way (row 21, east of the door row's end)
+        p.command("pose 33 22 0")
+        p.command(f"bystander {ship_turf(p, 34, 21)} 0")
+        p.command("put 27 22 1")
+        log_line(p, "where", "where")
+        p.command("vel 0.2 0 0")
+        time.sleep(0.3)
+        seam_film(case, "player walks in across the seam while the ship drifts", p, fails, ref, command="hold 4 6")
+        p.command("vel 0 0 0")
+        w = log_line(p, "where", "where")
+        print(f"  {case}: after the walk the player is at {w[:3] if w else None}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def every_drawn(p):
+    return {s.get("icon_state") for s in p.screen().get("sprites", []) if not s.get("screen")}
+
+
+def wait_drawn(p, want, timeout=3.0):
+    end = time.time() + timeout
+    got = set()
+    while time.time() < end:
+        got = every_drawn(p)
+        if got >= set(want):
+            break
+        time.sleep(0.1)
+    return got
+
+
+def crate_tiles(p, want, timeout=3.0):
+    """The crate's drawn place in tiles from the player (x east, y north), waited for until it is want"""
+    end = time.time() + timeout
+    tiles = None
+    while time.time() < end and tiles != want:  # The ship's move reaches the client in a tick or two
+        sprites = [s for s in p.screen().get("sprites", []) if not s.get("screen")]
+        mob = next((s for s in sprites if s.get("icon_state") == "mob"), None)
+        crate = next((s for s in sprites if s.get("icon_state") == "crate"), None)
+        if mob and crate:
+            # Probe y counts from the top
+            tiles = (round((crate["x"] - mob["x"]) / mob["w"]), round((mob["y"] - crate["y"]) / mob["h"]))
+        time.sleep(0.1)
+    return tiles
+
+
+def run_shuttlez(case, golden, odh, Probe, ProbeError):
+    """scenes/shuttlez: a deck above the dock with a hole of open space (vis_contents of the turf below, as /tg/'s
+    multi-z). From the deck, through the hole: the station below is drawn (the hole works), and the ship below, held
+    at the dock or flying under the hole, with its floor and crate."""
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "shuttlez", 624, 647, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        p.command("held 1")
+        check(case, p, "flying where built", "147 152 1", fails)
+        # The crate's place below in tiles from the viewer at 10,22: held, ship x 16-22 (crate 17,21); flying with the
+        # pivot (the box's centre, 153.5,152.5 from the tiles' corners) at 20.5,22.5: on whole tiles (crate 18,21)
+        steps = (("held at the dock", "dockpose 0", "forcedock 0", (7, -1)),
+                 ("flying under the hole", "undock", "pose 20 22 0", (8, -1)))
+        for label, first, second, crate_at in steps:
+            p.command("put 10 22 1")
+            p.command(first)
+            p.command(second)
+            check(case, p, f"{label}, viewer on the station level", "12 22 1", fails)
+            near = crate_tiles(p, (crate_at[0] - 2, crate_at[1]))
+            print(f"  {case}: {label}: from the station level at 12,22 the crate is drawn {near} tiles away, want "
+                  f"{(crate_at[0] - 2, crate_at[1])}")
+            if near != (crate_at[0] - 2, crate_at[1]):
+                fails.append(f"{case}: {label}: from the station level the crate is drawn {near} tiles away")
+            p.command("put 10 22 2")
+            log_line(p, "where", "where")
+            got = wait_drawn(p, ("stationdoor", "floor", "crate"))
+            print(f"  {case}: {label}, viewer on the deck above at 10,22: drawn {sorted(got)}")
+            if "stationdoor" not in got:
+                fails.append(f"{case}: {label}: the station below is not drawn through the hole: {sorted(got)}")
+            elif not {"floor", "crate"} <= got:
+                fails.append(f"{case}: {label}: the ship below is not drawn through the hole ({sorted(got)})")
+            else:
+                tiles = crate_tiles(p, crate_at)
+                print(f"  {case}: {label}: the crate below drawn {tiles} tiles from the viewer, want {crate_at}")
+                if tiles != crate_at:
+                    fails.append(f"{case}: {label}: the crate below is drawn {tiles} tiles from the viewer, want {crate_at}")
+                    p.framedump(2, 2)
+                    shots = sorted((p.dir / "framedump").glob("*.png"))
+                    if shots:
+                        out = Path(__file__).resolve().parent.parent / "out" / "shuttlez"
+                        out.mkdir(parents=True, exist_ok=True)
+                        (out / f"{label.replace(' ', '_')}.png").write_bytes(shots[-1].read_bytes())
+        # The ship moves while the viewer is on the deck above: the crate below follows (crate 19,21)
+        p.command("pose 21 22 0")
+        tiles = crate_tiles(p, (9, -1))
+        print(f"  {case}: moved while the viewer is above: the crate below drawn {tiles} tiles away, want (9, -1)")
+        if tiles != (9, -1):
+            fails.append(f"{case}: moved while the viewer is above: the crate below is drawn {tiles} tiles away")
+        p.command("put 12 22 1")
+        tiles = crate_tiles(p, (7, -1))
+        print(f"  {case}: back on the station level at 12,22: the crate drawn {tiles} tiles away, want (7, -1)")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails

@@ -292,6 +292,29 @@ var/list/held = list()
 	else
 		usr.client.images.Cut()
 
+// A cyan mob (white icon times its color) at x, y, z, shifted px pixels east, with a client image of blue maptext
+// over it for the player (a chat message over a speaker)
+/mob/other
+	icon = 'tiles.dmi'
+	icon_state = "mob"
+	color = "#00ffff"
+	layer = 4
+
+var/mob/other/bystander
+var/image/bystander_text
+
+/mob/verb/bystander(x as num, y as num, z as num, px as num)
+	if(!bystander)
+		bystander = new
+		bystander_text = image(loc = bystander)
+		bystander_text.maptext = "<span style='color:#0000ff;font-size:14px'>MMMM</span>"
+		bystander_text.maptext_width = 64
+		bystander_text.maptext_y = 24
+		usr.client.images += bystander_text
+	bystander.loc = locate(x, y, z)
+	bystander.pixel_x = px
+	world.log << "bystander [bystander.x] [bystander.y] [bystander.z] [px]"
+
 /mob/verb/vel(vx as num, vy as num, w as num)
 	ship.set_velocity(vx, vy, w)
 	world.log << "vel [vx] [vy] [w] [world.time]"
