@@ -104,6 +104,11 @@ def run_rtanim(case, golden, odh, Probe, ProbeError):
     for name, got in (("KEEP_TOGETHER", kt), ("plain", flat)):
         if got != "BR":
             fails.append(f"{case}: the {name} eyes showed {got}, want blue and red (the eyelid blinks)")
+    for name, i in (("eyelid-in-organ", 6), ("late", 7), ("far, moved into view", 8)):
+        # "." before the late ones come into view
+        got = "".join(sorted({k[i] for k, _, _ in rows} - {"."}))
+        if got != "BR":
+            fails.append(f"{case}: the {name} eyes showed {got}, want blue and red (the eyelid blinks)")
     turned = "".join(sorted({k[5] for k, _, _ in rows}))
     print(f"  {case}: turned eyes showed {turned}")
     if set(turned) - {"B", "Y", "M"} or not set(turned) & {"Y", "M"}:

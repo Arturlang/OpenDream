@@ -47,7 +47,7 @@ def frame_letters(path):
                 return name
         return "."
 
-    return holo(5), eye(5), eye(7), holo(7), holo(7, 7), eye(5, 3)
+    return holo(5), eye(5), eye(7), holo(7), holo(7, 7), eye(5, 3), eye(3, 3), eye(7, 3), eye(5, 7)
 
 
 def runs(folder):
@@ -66,4 +66,4 @@ def runs(folder):
 
 if __name__ == "__main__":
     for key, a, b in runs(sys.argv[1]):
-        print(f"{a:6d}-{b:6d} ms  holo={key[0]} eye_kt={key[1]} eye_flat={key[2]} holo_kt={key[3]} ray={key[4]} eye_turned={key[5]}")
+        print(f"{a:6d}-{b:6d} ms  holo={key[0]} eye_kt={key[1]} eye_flat={key[2]} holo_kt={key[3]} ray={key[4]} eye_turned={key[5]} eye_nested={key[6]} eye_late={key[7]} eye_far={key[8]}")

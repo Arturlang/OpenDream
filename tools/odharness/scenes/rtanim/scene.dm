@@ -3,14 +3,16 @@
 //   (r.dmi "scan": 4 frames of 2 ticks, frame k a white band in rows 8k..8k+7 from the top), an alpha mask filter
 //   with that render source. The visible band must move down a quarter each 2 ticks. 3,7: the same, KEEP_TOGETHER,
 //   with a render_target. 7,7: /tg/ holoray: the scan line state itself with a render_target and a glow overlay.
+// 3,3 eyelid inside an organ obj; 7,3 made after 1 s, its eyelids set again each 1.3 s; 5,7 made far away (90,90),
+// moved here after 1 s.
 // 5,5 eyes (KEEP_TOGETHER, as /tg/ humans) and 7,5 the same without KEEP_TOGETHER: /tg/ eyelids: a blue body; an
 //   eyelid obj (red) in vis_contents with render_target "*lid N", blinking by a looping animate() of its alpha
 //   (0 for 5 ticks, 255 for 5 ticks); an overlay with that render source. Red must come and go.
 
 /world
 	view = 3
-	maxx = 12
-	maxy = 12
+	maxx = 100
+	maxy = 100
 	maxz = 1
 	fps = 20
 	turf = /turf/floor
@@ -78,10 +80,24 @@
 	icon_state = "lid"
 	vis_flags = VIS_INHERIT_DIR | VIS_INHERIT_PLANE | VIS_INHERIT_ID
 
+// /tg/: the eyelid's loc is the eyes organ, inside the mob
+/obj/eyes/nested
+	var/obj/organ
+
 /obj/eyes/New(loc, n, lid_state = "lid")
 	..()
-	var/obj/lid/L = new(null)
+	var/obj/lid/L
+	if(istype(src, /obj/eyes/nested))
+		var/obj/eyes/nested/N = src
+		N.organ = new /obj(src)
+		L = new(N.organ)
+	else
+		L = new(null)
 	L.icon_state = lid_state
+	eyelids(L, n)
+
+/// As /tg/'s get_eyelid_overlays: run at each body update
+/obj/eyes/proc/eyelids(obj/lid/L, n)
 	L.render_target = "*lid [n]"
 	vis_contents += L
 	animate(L, alpha = 0, time = 0, loop = -1)
@@ -90,7 +106,16 @@
 	animate(time = 5)
 	var/mutable_appearance/O = new()
 	O.render_source = "*lid [n]"
+	overlays.Cut()
 	overlays += O
+
+// Made 1 s after login, its body updated each 1.3 s (eyelids set again, as /tg/ update_body)
+/obj/eyes/late/New(loc, n)
+	..()
+	spawn(13)
+		while(src)
+			eyelids(vis_contents[1], n)
+			sleep(13)
 
 /mob/Login()
 	..()
@@ -100,6 +125,14 @@
 	new /obj/ray(locate(7, 7, 1))
 	new /obj/eyes(locate(5, 5, 1), 1)
 	new /obj/eyes/flat(locate(7, 5, 1), 2)
+	new /obj/eyes/nested(locate(3, 3, 1), 4)
 	var/obj/eyes/turned/T = new(locate(5, 3, 1), 3, "lid4")
 	spawn(15)
 		T.dir = WEST
+	spawn(10)
+		new /obj/eyes/late(locate(7, 3, 1), 5)
+	// /tg/ humans made out of the viewer's sight (round start, another room): their eyelids blink there, then come
+	// into view
+	var/obj/eyes/nested/far = new(locate(90, 90, 1), 6)
+	spawn(10)
+		far.loc = locate(5, 7, 1)
