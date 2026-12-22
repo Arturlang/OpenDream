@@ -187,6 +187,28 @@
 	od_drift_stop(G)
 	sleep(world.tick_lag * 3)
 	regress_log("dash then stop", place(G))
+	// A tile a tick (tg's force cap) into a wall: stops at contact, never over the wall
+	new /turf/wall(locate(11, 27, 1))
+	var/obj/body/H = new(locate(5, 27, 1))
+	od_drift(H, 20, 0)
+	var/farthest = 0
+	for(var/k in 1 to 10)
+		sleep(world.tick_lag)
+		var/list/hi = od_drift_info(H)
+		farthest = max(farthest, H.x + (hi ? hi[3] : 0))
+	regress_log("tile a tick into a wall, farthest", farthest)
+	regress_log("tile a tick into a wall, rest", place(H))
+	// The same, stopped by the game at its first step (tg: something to hold): its run-on ends at the last tile let in,
+	// not in the wall the look-ahead saw
+	new /turf/wall(locate(8, 29, 1))
+	var/obj/body/stopper/S2 = new(locate(5, 29, 1))
+	od_drift(S2, 20, 0)
+	farthest = 0
+	for(var/k in 1 to 10)
+		sleep(world.tick_lag)
+		var/list/si = od_drift_info(S2)
+		farthest = max(farthest, S2.x + (si ? si[3] : 0))
+	regress_log("stopped run-on before a wall, farthest", farthest)
 	// Teleported in the tick it stepped and started drifting (its drift takes the step's glide)
 	var/obj/body/F = new(locate(30, 5, 1))
 	sleep(world.tick_lag)

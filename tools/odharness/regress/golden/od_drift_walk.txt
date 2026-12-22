@@ -23,5 +23,8 @@ dash across, a tick	4.3,16 loc 4,16 v 6,0
 dash across, 4 ticks	5.2,16 loc 5,16 v 6,0
 dash back, a tick	8.3,20 loc 8,20 v 6,0
 dash then stop	8,23 still
+tile a tick into a wall, farthest	10
+tile a tick into a wall, rest	10,27 still
+stopped run-on before a wall, farthest	7
 dash after a step, a tick	30,12 loc 30,12 v 4,0
 dash after a step, 3 ticks	30.4,12 loc 30,12 v 4,0
