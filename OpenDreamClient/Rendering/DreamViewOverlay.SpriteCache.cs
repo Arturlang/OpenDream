@@ -278,6 +278,16 @@ internal sealed partial class DreamViewOverlay {
             return true;
         }
 
+        // As ProcessVisTurf: a shuttle's hull over the place shows instead; which tile of which ship is in the tree
+        if (ShipTileAt(gridUid, tile, out var shipUid, out var shipGrid, out var shipTile)) {
+            gridUid = shipUid;
+            grid = shipGrid;
+            tile = shipTile;
+            z = _levelSystem.GetZ(shipUid);
+            tree.Add((holder, null, -10, shipUid.Id));
+            tree.Add((holder, null, -11, shipTile.X * 65536 + shipTile.Y));
+        }
+
         var tileRef = _mapSystem.GetTileRef(gridUid, grid, tile);
         if (tileRef.Tile.IsEmpty) {
             tree.Add((holder, null, -6, 0));

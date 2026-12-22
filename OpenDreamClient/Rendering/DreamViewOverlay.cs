@@ -1579,6 +1579,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (!_levelSystem.TryGetTurfGrid(tile.X, tile.Y, z, out var gridUid, out var grid))
             return;
 
+        // A shuttle's hull over that place: its turf and what is on it, as on the level itself
+        if (ShipTileAt(gridUid, tile, out var shipUid, out var shipGrid, out var shipTile)) {
+            gridUid = shipUid;
+            grid = shipGrid;
+            tile = shipTile;
+            z = _levelSystem.GetZ(shipUid);
+        }
+
         var tileRef = _mapSystem.GetTileRef(gridUid, grid, tile);
         if (tileRef.Tile.IsEmpty)
             return;
@@ -1604,6 +1612,35 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
     }
 
+    /// <summary>The tile of a shuttle on a host level's map over the host's tile, if a hull tile is there</summary>
+    private bool ShipTileAt(EntityUid hostGrid, Vector2i tile, out EntityUid shipUid, [NotNullWhen(true)] out MapGridComponent? shipGrid, out Vector2i shipTile) {
+        shipUid = EntityUid.Invalid;
+        shipGrid = null;
+        shipTile = default;
+        var hostXform = _xformQuery.GetComponent(hostGrid);
+        var world = Vector2.Transform(new Vector2(tile.X, tile.Y), _transformSystem.GetWorldMatrix(hostXform));
+        _visShipGrids.Clear();
+        _mapSystem.FindGridsIntersecting(hostXform.MapID, Box2.CenteredAround(world, new Vector2(0.25f)), ref _visShipGrids, approx: true, includeMap: false);
+        foreach (var (uid, comp) in _visShipGrids) {
+            if (uid == hostGrid || !_levelSystem.IsHosted(uid))
+                continue;
+
+            var local = Vector2.Transform(world, _transformSystem.GetInvWorldMatrix(uid));
+            var at = new Vector2i((int)MathF.Round(local.X), (int)MathF.Round(local.Y));
+            if (_mapSystem.GetTileRef(uid, comp, at).Tile.IsEmpty)
+                continue;
+
+            shipUid = uid;
+            shipGrid = comp;
+            shipTile = at;
+            return true;
+        }
+
+        return false;
+    }
+
+    private List<Entity<MapGridComponent>> _visShipGrids = new();
+
     /// <summary>The movables on a tile of another level (on the level's grid itself, not screen objects); one lookup per level and frame</summary>
     private List<EntityUid> VisTurfContents(EntityUid gridUid, Vector2i tile) {
         var map = _xformQuery.GetComponent(gridUid).MapID;
@@ -1614,8 +1651,15 @@ internal sealed partial class DreamViewOverlay : Overlay {
             }
 
             _visTurfGridsLooked.Add(gridUid);
-            AddVisTurfContents(map, gridUid, _visTurfArea, byTile);
+            // A shuttle's: all its children by their places (the map's lookup misses them, see AddGridChildren)
+            if (_levelSystem.IsHosted(gridUid))
+                AddGridChildrenByTile(gridUid, byTile);
+            else
+                AddVisTurfContents(map, gridUid, _visTurfArea, byTile);
         }
+
+        if (_levelSystem.IsHosted(gridUid))
+            return byTile.TryGetValue(tile, out var onShip) ? onShip : NoEntities;
 
         // A turf far from the eye (/tg/'s camera console, TG-5): look in its chunk too, once a frame.
         // The chunk is in the grid's tiles; a ship's grid may be moved or turned on its map.
@@ -1630,6 +1674,29 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
 
         return byTile.TryGetValue(tile, out var found) ? found : NoEntities;
+    }
+
+    private void AddGridChildrenByTile(EntityUid gridUid, Dictionary<Vector2i, List<EntityUid>> byTile) {
+        using var children = _xformQuery.GetComponent(gridUid).ChildEnumerator;
+        while (children.MoveNext(out var entity)) {
+            if (!_spriteQuery.TryGetComponent(entity, out var sprite) || sprite.ScreenLocation != null)
+                continue;
+            if (!_visTurfAdded.Add(entity))
+                continue;
+
+            var pos = _xformQuery.GetComponent(entity).LocalPosition;
+            var on = new Vector2i((int)MathF.Floor(pos.X + 0.5f), (int)MathF.Floor(pos.Y + 0.5f));
+            if (!byTile.TryGetValue(on, out var list)) {
+                if (!_visTurfListPool.TryPop(out list)) {
+                    list = new();
+                    VisTurfListsMade++;
+                }
+
+                byTile[on] = list;
+            }
+
+            list.Add(entity);
+        }
     }
 
     private void AddVisTurfContents(MapId map, EntityUid gridUid, Box2 area, Dictionary<Vector2i, List<EntityUid>> byTile) {
