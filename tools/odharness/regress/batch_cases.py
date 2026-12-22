@@ -497,7 +497,16 @@ def run_mapgarbage(case, golden, odh, Probe, ProbeError):
         for c in ("bonfire 0", "burn 0", "chat 0"):
             p.command(c)
         p.command("eyewalk 1")
+        # The crowd's looks settle for 1-3 s after the commands above (about 300 KB in the entities part, once):
+        # the window starts after two half seconds in a row of the walk with nothing allocated there (it comes in
+        # bursts), else after 8 s anyway
         time.sleep(1.5)
+        t_settle, quiet = time.time(), 0
+        while time.time() - t_settle < 8 and quiet < 2:
+            p.send("mapsplit", "on")
+            time.sleep(0.5)
+            quiet = 0 if p.send("mapsplit", "get")["alloc_bytes"].get("entities") else quiet + 1
+        print(f"  {case}: busycrowd settled {time.time() - t_settle:.1f} s after the first 1.5 s")
         split("busycrowd walk")
         p.command("tint 1")  # still walking: a held frame draws nothing
         time.sleep(1)
