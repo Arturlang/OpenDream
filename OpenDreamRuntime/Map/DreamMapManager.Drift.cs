@@ -13,8 +13,10 @@ public sealed class DriftBody(DreamObjectMovable movable) {
     /// <summary>Its loc when last seen</summary>
     public Vector2i Tile;
     public int Z;
-    /// <summary>The tile ahead that od_drift_blocked() let it into (its front edge may go in), or Tile</summary>
+    /// <summary>The farthest tile ahead let in (its front edge may go in; past Checked: by the look-ahead), or Tile</summary>
     public Vector2i Open;
+    /// <summary>The farthest tile od_drift_blocked() let it into at contact (Open may be farther: the look-ahead)</summary>
+    public Vector2i Checked;
     /// <summary>Blocked: on to its loc's centre (against the block), then it rests</summary>
     public bool Stopping;
     public float StopSpeed;
@@ -52,8 +54,8 @@ public sealed class DriftBody(DreamObjectMovable movable) {
 // PHYS-2: space drift not tied to tiles. A body has a place between tiles and a velocity; the engine moves it each
 // tick. DM sees whole tiles: loc is the tile the body's centre is in, changed by od_drift_step(T, Dir) (default Move())
 // when the centre crosses a tile edge. Before its front edge goes into the next tile (its centre past its loc's centre,
-// looking up to two ticks ahead) od_drift_blocked(T, Dir) is asked; blocked: the body goes on to its loc's centre
-// (against the block) and stops. So it is never over a tile it may not enter. A stop (od_drift_stop, the user: "stop
+// in that tick) od_drift_blocked(T, Dir) is asked (od_drift_ahead for tiles up to two ticks on); blocked: the body
+// goes on to its loc's centre (against the block) and stops. So it is never over a tile it may not enter. A stop (od_drift_stop, the user: "stop
 // movement on where you are") halts it in place: it rests between tiles (DreamObjectMovable.RestOffset). A loc change by
 // other code puts a drifting body on its new loc's centre, its velocity kept.
 public sealed partial class DreamMapManager {
@@ -124,7 +126,7 @@ public sealed partial class DreamMapManager {
         var sameWay = Vector2.Dot(body.Vel, velocity) >= 0.999f * body.Vel.Length() * velocity.Length() &&
                       body.Vel.LengthSquared() > DriftEpsilon * DriftEpsilon;
         if (body.Vel != velocity && !sameWay)
-            body.Open = body.Tile;
+            body.Open = body.Checked = body.Tile;
         body.Vel = velocity;
         body.Stopping = body.Halted = body.HaltAfterGlide = body.EndNow = false;
         body.HaltedTicks = 0;
@@ -158,6 +160,7 @@ public sealed partial class DreamMapManager {
             Pos = centre + movable.RestOffset,
             Tile = new Vector2i(turf.X, turf.Y),
             Open = new Vector2i(turf.X, turf.Y),
+            Checked = new Vector2i(turf.X, turf.Y),
             Z = turf.Z,
             SentGoal = centre
         };
@@ -487,67 +490,93 @@ public sealed partial class DreamMapManager {
     }
 
     /// <summary>
-    /// Asks od_drift_blocked() for each tile its front edge will go into in this tick and the next two (at most two
-    /// tiles past the last tile let in, Open). False: blocked (it goes on to Open's centre, against the block) or
-    /// ended in DM.
+    /// Contact: each tile its front edge goes into in this tick is asked with od_drift_blocked() (a game's Bump: a door
+    /// opens, a crate is pushed), once (Checked). Blocked: it goes on to the last tile's centre, against the block.
+    /// Look-ahead (not Trail): the client draws a body ahead of the server, up to the last tile let in (Open); tiles
+    /// up to two ticks on are asked with od_drift_ahead(), which must not act. A tile it refuses is not let in yet:
+    /// the body goes on and is asked at contact. False: blocked or ended in DM.
     /// </summary>
     private bool Ahead(DriftBody body, float dt) {
         var speed = body.Vel.Length();
         if (speed < DriftEpsilon)
             return true;
 
-        // At least 0.6 tiles: the client may draw on to the last tile let in while a state is late (lag). A Trail body
-        // is drawn behind the server: only this tick's way, so it bumps at contact and not from up to a tile away.
-        var reach = body.Trail ? speed * dt : Math.Clamp(speed * dt * 3, 0.6f, 2.95f);
-        var probe = body.Pos + body.Vel / speed * reach;
-        var movable = body.Movable;
-        var onHost = HasMovingGrids && MovingGridOfShipZ(body.Z) == null;
         var way = body.Vel / speed;
+        var near = body.Pos + body.Vel * dt;
         for (var n = 0; n < 3; n++) {
-            var open = body.Open;
-            var ax = body.Vel.X > DriftEpsilon && probe.X > open.X + AheadSlack ? 1
-                : body.Vel.X < -DriftEpsilon && probe.X < open.X - AheadSlack ? -1 : 0;
-            var ay = body.Vel.Y > DriftEpsilon && probe.Y > open.Y + AheadSlack ? 1
-                : body.Vel.Y < -DriftEpsilon && probe.Y < open.Y - AheadSlack ? -1 : 0;
-            if (ax == 0 && ay == 0)
+            var from = body.Checked;
+            if (!Past(body, near, from, out var ahead, out var dir))
+                break;
+            var asked = AskAhead(body, ahead, dir, way, "od_drift_blocked");
+            if (asked == AheadAnswer.Ended)
+                return false;
+            if (asked == AheadAnswer.Blocked) {
+                body.Open = from;
+                Block(body);
+                return false;
+            }
+
+            body.Checked = ahead;
+            if (body.Open == from)
+                body.Open = ahead;
+        }
+
+        // At least 0.6 tiles: the client may draw on to the last tile let in while a state is late (lag). A Trail body
+        // is drawn behind the server: no look-ahead.
+        if (body.Trail)
+            return true;
+        var probe = body.Pos + way * Math.Clamp(speed * dt * 3, 0.6f, 2.95f);
+        for (var n = 0; n < 3; n++) {
+            if (!Past(body, probe, body.Open, out var ahead, out var dir))
                 return true;
-
-            var ahead = new Vector2i(open.X + ax, open.Y + ay);
-            if (!TryGetTurfAt(ahead, body.Z, out var next)) {
-                Block(body);
+            var asked = AskAhead(body, ahead, dir, way, "od_drift_ahead");
+            if (asked == AheadAnswer.Ended)
                 return false;
-            }
-
-            // A flying hull where its centre will be in that tile: the hull turf is asked (its walls stop it outside;
-            // the host turf under the hull is no way on). Only a tile its centre goes through: a walk aimed at a door
-            // between two walls has its edge over the walls' tiles, and was stopped there
-            if (onHost) {
-                var centre = new Vector2(ahead.X, ahead.Y);
-                var at = body.Pos + way * Vector2.Dot(centre - body.Pos, way);
-                var through = MathF.Abs(at.X - centre.X) <= 0.5f && MathF.Abs(at.Y - centre.Y) <= 0.5f;
-                if (through && HullAt(body.Z, at, null, out var over) is { } hull && Entering(body, over!, at)) {
-                    if (!CanBoard(body, over!, at)) {
-                        Block(body);
-                        return false;
-                    }
-
-                    next = hull;
-                }
-            }
-
-            var dir = (ax > 0 ? 4 : ax < 0 ? 8 : 0) | (ay > 0 ? 1 : ay < 0 ? 2 : 0);
-            using var blocked = EngineMoveProc(movable, "od_drift_blocked", new DreamValue(next), new DreamValue(dir));
-            if (movable.Deleted || movable.Drift != body)
-                return false;
-            if (blocked.IsTruthy()) {
-                Block(body);
-                return false;
-            }
-
+            if (asked == AheadAnswer.Blocked)
+                return true;
             body.Open = ahead;
         }
 
         return true;
+    }
+
+    private enum AheadAnswer { Open, Blocked, Ended }
+
+    /// <summary>Does a point on its way pass the tile from's centre: the tile its front edge goes into then</summary>
+    private static bool Past(DriftBody body, Vector2 point, Vector2i from, out Vector2i ahead, out int dir) {
+        var ax = body.Vel.X > DriftEpsilon && point.X > from.X + AheadSlack ? 1
+            : body.Vel.X < -DriftEpsilon && point.X < from.X - AheadSlack ? -1 : 0;
+        var ay = body.Vel.Y > DriftEpsilon && point.Y > from.Y + AheadSlack ? 1
+            : body.Vel.Y < -DriftEpsilon && point.Y < from.Y - AheadSlack ? -1 : 0;
+        ahead = new Vector2i(from.X + ax, from.Y + ay);
+        dir = (ax > 0 ? 4 : ax < 0 ? 8 : 0) | (ay > 0 ? 1 : ay < 0 ? 2 : 0);
+        return ax != 0 || ay != 0;
+    }
+
+    /// <summary>Asks the game's proc about the tile (a flying hull's turf where its centre goes over one)</summary>
+    private AheadAnswer AskAhead(DriftBody body, Vector2i ahead, int dir, Vector2 way, string proc) {
+        if (!TryGetTurfAt(ahead, body.Z, out var next))
+            return AheadAnswer.Blocked;
+
+        // A flying hull where its centre will be in that tile: the hull turf is asked (its walls stop it outside;
+        // the host turf under the hull is no way on). Only a tile its centre goes through: a walk aimed at a door
+        // between two walls has its edge over the walls' tiles, and was stopped there
+        if (HasMovingGrids && MovingGridOfShipZ(body.Z) == null) {
+            var centre = new Vector2(ahead.X, ahead.Y);
+            var at = body.Pos + way * Vector2.Dot(centre - body.Pos, way);
+            var through = MathF.Abs(at.X - centre.X) <= 0.5f && MathF.Abs(at.Y - centre.Y) <= 0.5f;
+            if (through && HullAt(body.Z, at, null, out var over) is { } hull && Entering(body, over!, at)) {
+                if (!CanBoard(body, over!, at))
+                    return AheadAnswer.Blocked;
+                next = hull;
+            }
+        }
+
+        var movable = body.Movable;
+        using var blocked = EngineMoveProc(movable, proc, new DreamValue(next), new DreamValue(dir));
+        if (movable.Deleted || movable.Drift != body)
+            return AheadAnswer.Ended;
+        return blocked.IsTruthy() ? AheadAnswer.Blocked : AheadAnswer.Open;
     }
 
     /// <summary>Blocked ahead: on to the last free tile's centre (Open), then it rests there</summary>
@@ -607,7 +636,7 @@ public sealed partial class DreamMapManager {
         }
         body.Carry = Vector2.Zero;
         body.ShiftLeft = body.ShiftCarry = Vector2.Zero;
-        body.Tile = body.Open = new Vector2i(hull.X, hull.Y);
+        body.Tile = body.Open = body.Checked = new Vector2i(hull.X, hull.Y);
         body.Z = hull.Z;
         body.CatchUp = 0;
         return true;
@@ -656,7 +685,7 @@ public sealed partial class DreamMapManager {
                 return false;
             // Going onto a hull it did not board (a wall refused it): it stays off, at its loc
             if (newTile && HullAt(body.Z, at, null, out var refused) != null && Entering(body, refused!, at)) {
-                body.Open = body.Tile;
+                body.Open = body.Checked = body.Tile;
                 Block(body);
                 return false;
             }
@@ -684,6 +713,9 @@ public sealed partial class DreamMapManager {
             var open = body.Open;
             if (Math.Max(Math.Abs(open.X - now.X), Math.Abs(open.Y - now.Y)) > 3 || open == body.Tile)
                 body.Open = new Vector2i(now.X, now.Y);
+            var checkedTile = body.Checked;
+            if (Math.Max(Math.Abs(checkedTile.X - now.X), Math.Abs(checkedTile.Y - now.Y)) > 3 || checkedTile == body.Tile)
+                body.Checked = new Vector2i(now.X, now.Y);
             body.Tile = new Vector2i(now.X, now.Y);
             turf = now;
             return true;
@@ -696,7 +728,7 @@ public sealed partial class DreamMapManager {
         }
 
         // Refused at the edge (something came in after od_drift_blocked): back to its loc's centre
-        body.Open = body.Tile;
+        body.Open = body.Checked = body.Tile;
         Block(body);
         return false;
     }
@@ -731,7 +763,7 @@ public sealed partial class DreamMapManager {
         Sync(body);
         body.Vel += hullVelocity - body.Carry;
         body.Carry = hullVelocity;
-        body.Open = body.Tile;
+        body.Open = body.Checked = body.Tile;
         body.Halted = body.Stopping = body.HaltAfterGlide = false;
     }
 
@@ -745,6 +777,8 @@ public sealed partial class DreamMapManager {
         if (body.OwnStepTo == turf) {
             if (Math.Max(Math.Abs(body.Open.X - turf.X), Math.Abs(body.Open.Y - turf.Y)) > 3 || body.Open == body.Tile)
                 body.Open = new Vector2i(turf.X, turf.Y);
+            if (Math.Max(Math.Abs(body.Checked.X - turf.X), Math.Abs(body.Checked.Y - turf.Y)) > 3 || body.Checked == body.Tile)
+                body.Checked = new Vector2i(turf.X, turf.Y);
             body.Tile = new Vector2i(turf.X, turf.Y);
             return;
         }
@@ -801,7 +835,7 @@ public sealed partial class DreamMapManager {
             }
         }
 
-        body.Tile = body.Open = new Vector2i(turf.X, turf.Y);
+        body.Tile = body.Open = body.Checked = new Vector2i(turf.X, turf.Y);
         body.Z = turf.Z;
         body.CatchUp = 0;
     }

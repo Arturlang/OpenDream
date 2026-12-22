@@ -35,6 +35,11 @@
 		Move(T, Dir)
 		return TRUE
 
+	// OpenDream only: would T block it (asked for the tiles up to two ticks ahead of a drift, before contact)? It
+	// must not act (no Bump); od_drift_blocked() is asked again at contact. Default: T.Enter() (BYOND's acts not).
+	proc/od_drift_ahead(turf/T, Dir)
+		return !T.Enter(src, loc)
+
 	// OpenDream only (PHYS-2): the drift ended (a stop against a block, od_drift_stop, moved off the map or into a
 	// container). Called after it; it may start a new drift.
 	proc/od_drift_ended()

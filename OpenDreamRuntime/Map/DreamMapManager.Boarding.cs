@@ -582,7 +582,7 @@ public sealed partial class DreamMapManager {
         // Its place in the ship's frame, still against the ship
         var body = movable.Drift ?? NewBody(movable, shipTurf);
         body.Pos = local;
-        body.Tile = body.Open = tile;
+        body.Tile = body.Open = body.Checked = tile;
         body.Z = grid.ShipZ;
         body.Vel = body.Carry = body.ShiftLeft = body.ShiftCarry = Vector2.Zero;
         body.CatchUp = 0;
@@ -644,7 +644,7 @@ public sealed partial class DreamMapManager {
         body.CatchUp = 0;
         body.Stopping = body.Fresh = body.HaltAfterGlide = body.EndNow = false;
         body.Halted = body.Vel.LengthSquared() < DriftEpsilon * DriftEpsilon;
-        body.Tile = body.Open = new Vector2i(to.X, to.Y);
+        body.Tile = body.Open = body.Checked = new Vector2i(to.X, to.Y);
         body.Z = to.Z;
     }
 

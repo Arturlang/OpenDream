@@ -224,7 +224,8 @@ proc/od_step_dir(atom/Ref, Dir)
 // second (x east, y north) from its place now; again: a new velocity; 0, 0: as od_drift_stop(). The engine moves it each
 // tick and draws it between tiles; loc is the tile its centre is in (Movable.od_drift_step(T, Dir), default Move(), when
 // the centre crosses an edge: Entered, Exited once a tile). Before its edge goes into the next tile,
-// Movable.od_drift_blocked(T, Dir) is asked (default: T.Enter(), Bump by Move() when refused); blocked: it stops against
+// Movable.od_drift_blocked(T, Dir) is asked at contact (default: T.Enter(), Bump by Move() when refused; tiles further
+// ahead: Movable.od_drift_ahead(T, Dir), which must not act); blocked: it stops against
 // T at its loc's centre. od_drift_stop(): it halts where it is and rests between tiles; a move ends the rest (the client
 // glides from the drawn place). od_drift_info(): list(VelX, VelY, OffsetX, OffsetY) (offset from loc's centre in
 // tiles) while it drifts or rests, else null. A step by other code to a tile beside glides on top of the drift (at
