@@ -335,10 +335,15 @@ var/image/bystander_text
 	ship.set_velocity(vx, vy, w)
 	world.log << "vel [vx] [vy] [w] [world.time]"
 
+// /tg/'s "look up": the eye to the turf above the player (on 1), back to the player (on 0)
+/mob/verb/lookup(on as num)
+	client.eye = on ? locate(x, y, z + 1) : src
+	world.log << "lookup [on] [client.eye]"
+
 // The ship's objs in the player's view() (what the client must draw)
 /mob/verb/seen()
 	var/list/names = list()
-	for(var/obj/O in view(src))
+	for(var/obj/O in view(client.view, client.eye))
 		if(O.icon_state in list("crate", "seat", "arrow"))
 			names += O.icon_state
 	world.log << "seen [jointext(names, " ")] ."

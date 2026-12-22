@@ -365,6 +365,15 @@ def run_shuttlez2(case, golden, odh, Probe, ProbeError):
             fails.append(f"{case}: from on board, the station below is not drawn through the hole: {sorted(got)}")
         # West of the ship's door (23,22), standing on the hole (the scene has no falling)
         seen = check(case, p, "on the hole west of the ship", "19 22 2", fails)
+        # From the level below, /tg/'s "look up": the eye on the turf above (the hole), the ship there
+        p.command("put 19 22 1")
+        log_line(p, "lookup 1", "lookup")
+        want = set(log_line(p, "seen", "seen") or []) - {"."}
+        got = wait_drawn(p, want) & set(SHIP_THINGS)
+        print(f"  {case}: looking up from 19,22,1: server view {sorted(want)}, drawn {sorted(got)}")
+        if not got >= want or not want:
+            fails.append(f"{case}: looking up from below: drawn {sorted(got)}, the server's view() has {sorted(want)}")
+        log_line(p, "lookup 0", "lookup")
         if not seen:
             fails.append(f"{case}: from the hole west of the ship the server's view() has no ship obj: too few to check")
     except ProbeError as e:
