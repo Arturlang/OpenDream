@@ -346,6 +346,32 @@ def run_shuttlez(case, golden, odh, Probe, ProbeError):
     return fails
 
 
+def run_shuttlez2(case, golden, odh, Probe, ProbeError):
+    """scenes/shuttlez2: the ship flies on the deck above, over and beside its hole of open space. From on board the
+    station below is drawn through the hole beside the hull (its door at 15,22); and a viewer on the same deck, west of
+    the hole, gets drawn the ship objs the server's view() has, the ship partly over the hole."""
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "shuttlez2", 624, 647, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        # Ship x 23-29 (pivot 153,152 at 26,22): its west part over the hole's east end
+        p.command("pose 26 22 0")
+        p.command(f"put {ship_turf(p, 24, 22)}")
+        w = log_line(p, "where", "where")
+        got = wait_drawn(p, ("stationdoor", "crate"))
+        print(f"  {case}: on board at {w[:3] if w else None}: drawn {sorted(got)}")
+        if "stationdoor" not in got:
+            fails.append(f"{case}: from on board, the station below is not drawn through the hole: {sorted(got)}")
+        # West of the ship's door (23,22), standing on the hole (the scene has no falling)
+        seen = check(case, p, "on the hole west of the ship", "19 22 2", fails)
+        if not seen:
+            fails.append(f"{case}: from the hole west of the ship the server's view() has no ship obj: too few to check")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def ship_turf(p, x, y):
     got = log_line(p, f"shipat {x} {y}", "shipat")
     return got[0].replace(",", " ") if got else None
