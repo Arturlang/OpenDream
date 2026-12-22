@@ -14,7 +14,8 @@
 
 	// A row of open space across the seam of the first two cells
 	var/row = 0
-	for(var/y in 6 to cell_height - 6)
+	// Away from the level edge: there a mob is carried to the far side of the world
+	for(var/y in 20 to cell_height - 20)
 		var/clear = TRUE
 		for(var/x in cell_width - 12 to cell_width + 13)
 			var/turf/there = locate(x, y, level)
