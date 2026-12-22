@@ -1180,6 +1180,24 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "lightgather": {
+                        // lightgather [keep on|off] [verify on|off]: a light layer's sources kept while no light
+                        // changed; gathers made, kept and differing from a fresh gather since start (PERF-47 e)
+                        for (var i = 2; i + 1 < parts.Length; i += 2) {
+                            if (parts[i] == "keep")
+                                SetSwitch("DreamViewOverlay.KeepGather", DreamViewOverlay.KeepGather, v => DreamViewOverlay.KeepGather = v, parts[i + 1] == "on");
+                            else if (parts[i] == "verify")
+                                SetSwitch("DreamViewOverlay.VerifyGather", DreamViewOverlay.VerifyGather, v => DreamViewOverlay.VerifyGather = v, parts[i + 1] == "on");
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["keep"] = DreamViewOverlay.KeepGather, ["verify"] = DreamViewOverlay.VerifyGather,
+                            ["made"] = DreamViewOverlay.LightGatherMade, ["kept"] = DreamViewOverlay.LightGatherKept,
+                            ["diffs"] = DreamViewOverlay.LightGatherDiffs,
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered
+                        });
+                        break;
+                    }
                     case "premultcopies": {
                         // premultcopies on|off|get: premultiplied filter shader copies kept / made since start (PERF-47)
                         if (parts.Length > 2 && parts[2] != "get")

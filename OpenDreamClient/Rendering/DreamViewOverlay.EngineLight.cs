@@ -108,6 +108,20 @@ internal sealed partial class DreamViewOverlay {
         public readonly HashSet<Vector2i> StaleTiles = new();
         /// <summary>The turfs seen from a tile (another grid's sources, between this grid's tiles, light from there)</summary>
         public readonly Dictionary<(Vector2i Tile, int N, bool Own), SeenTurfs> Seen = new();
+
+        // What the kept Candidates were gathered from (GatherKept)
+        public bool GatherValid, GatherGrids;
+        public int GatherVersion, GatherMaxRange;
+        public Box2i GatherField;
+        public MapId GatherMap, GatherEyeMap;
+        public EntityUid GatherEyeGrid;
+        public Matrix3x2 GatherToView, GatherGridMatrix;
+        /// <summary>The levels whose sources were taken, and the lights of each lookup read, a separator after each</summary>
+        public readonly List<int> GatherLevels = new();
+        public readonly List<EntityUid> GatherUids = new();
+        /// <summary>Candidates before the sort, and those with an animated power (index there, factor)</summary>
+        public readonly List<LightCandidate> GatherUnsorted = new();
+        public readonly List<(int Index, DreamLightComponent Light, EntityUid Uid, float Factor)> GatherAnim = new();
     }
 
     /// <summary>Turfs seen from a tile (TgLightField.SeenTurfs) and the tiles they were worked out from</summary>
@@ -456,13 +470,171 @@ internal sealed partial class DreamViewOverlay {
         Matrix3x2.Invert(toView, out var fromView);
         var z = _levelSystem.GetZ(gridUid);
 
-        // Sources of this map that can reach the field, in this grid's tiles
         layer.Sources.Clear();
-        layer.Candidates.Clear();
+        layer.Z = z;
+        var levelGrid = _levelSystem.TryGetGrid(z, out var levelOfZ) && levelOfZ == gridUid && !_levelSystem.IsHosted(gridUid);
+        _gatherLevels.Clear();
+        if (levelGrid) {
+            for (var above = z + 1; above <= z + MaxLightLevels && LightLinkedDown(above); above++)
+                _gatherLevels.Add(above);
+            for (var below = z - 1; below >= z - MaxLightLevels && LightLinkedDown(below + 1); below--)
+                _gatherLevels.Add(below);
+        }
+
+        var gridMatrix = _transformSystem.GetWorldMatrix(gridUid);
+        int maxRange;
+        if (KeepGather && GatherKept(layer, mapId, toView, gridMatrix, fieldBox, out maxRange)) {
+            LightGatherKept++;
+            if (VerifyGather) {
+                var seen = _animSeen;
+                var fresh = GatherCandidates(_gatherScratch, null, gridUid, mapId, toView, fromView, fieldBox, z, ref stageAt);
+                _animSeen = seen;
+                if (fresh != maxRange || !SameList(_gatherScratch, layer.Candidates))
+                    LightGatherDiffs++;
+            }
+        } else {
+            LightGatherMade++;
+            var record = KeepGather ? layer : null;
+            maxRange = GatherCandidates(layer.Candidates, record, gridUid, mapId, toView, fromView, fieldBox, z, ref stageAt);
+            layer.GatherValid = record != null;
+            layer.GatherVersion = LightGatherVersion;
+            layer.GatherField = fieldBox;
+            layer.GatherMap = mapId;
+            layer.GatherToView = toView;
+            layer.GatherGridMatrix = gridMatrix;
+            layer.GatherGrids = _lightGrids;
+            layer.GatherEyeGrid = _currentLightEyeGrid;
+            layer.GatherEyeMap = _currentLightEyeMap;
+            layer.GatherMaxRange = maxRange;
+        }
+
+        layer.OpenKey = 0;
+        if (levelGrid) {
+            for (var lz = z - MaxLightLevels; lz <= z + MaxLightLevels; lz++) {
+                if (LightLevel(lz).Mask is { } levelMask)
+                    layer.OpenKey = HashCode.Combine(layer.OpenKey, lz, levelMask.OpenVersion, levelMask.LinkedDown);
+            }
+        }
+
+        LightStageTicks[0] += System.Diagnostics.Stopwatch.GetTimestamp() - stageStart;
+        stageAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        ScanAndBuild(layer, gridUid, grid, mapId, toView, rank, fieldBox, z, maxRange, stageAt);
+    }
+
+    /// <summary>Test probe "lightgather keep|verify on|off": a layer's light sources kept while nothing they are made
+    /// from changed; verify: gathered again and compared (differing); gathers made and kept since start</summary>
+    public static bool KeepGather = true, VerifyGather;
+    public static long LightGatherMade, LightGatherKept, LightGatherDiffs;
+
+    /// <summary>Raised by any change of a light (ClientEngineLightSystem): its state, coming, going, its or its
+    /// holder's move</summary>
+    public static int LightGatherVersion;
+
+    private readonly List<int> _gatherLevels = new();
+    private readonly List<LightCandidate> _gatherScratch = new();
+
+    /// <summary>
+    /// The layer's kept sources are what a gather would make now: no light changed or moved, the same lights in each
+    /// lookup in the same order, the same levels, field box and frames; animated powers worked out again
+    /// </summary>
+    private bool GatherKept(LightLayer layer, MapId mapId, in Matrix3x2 toView, in Matrix3x2 gridMatrix, Box2i fieldBox, out int maxRange) {
+        maxRange = layer.GatherMaxRange;
+        // Ships move against the layer each frame
+        if (!layer.GatherValid || layer.GatherVersion != LightGatherVersion || _otherGrids.Count > 0 ||
+            layer.GatherField != fieldBox || layer.GatherMap != mapId || layer.GatherToView != toView ||
+            layer.GatherGridMatrix != gridMatrix || layer.GatherGrids != _lightGrids ||
+            layer.GatherEyeGrid != _currentLightEyeGrid || layer.GatherEyeMap != _currentLightEyeMap ||
+            !SameList(layer.GatherLevels, _gatherLevels))
+            return false;
+
+        var at = 0;
+        if (!SameLookup(LightCandidates(mapId), layer.GatherUids, ref at))
+            return false;
+        foreach (var sourceZ in _gatherLevels) {
+            var level = LightLevel(sourceZ);
+            if (level.Grid != null && !SameLookup(LightCandidates(_xformQuery.GetComponent(level.Uid).MapID), layer.GatherUids, ref at))
+                return false;
+        }
+
+        if (at != layer.GatherUids.Count)
+            return false;
+
+        // Animated powers as the gather works them out (each counted as seen)
+        var changed = false;
+        for (var i = 0; i < layer.GatherAnim.Count; i++) {
+            var (index, light, uid, factor) = layer.GatherAnim[i];
+            var f = AnimFactor(light, uid);
+            if (f.Equals(factor))
+                continue;
+            changed = true;
+            layer.GatherAnim[i] = (index, light, uid, f);
+            var c = layer.GatherUnsorted[index];
+            layer.GatherUnsorted[index] = c with { Input = c.Input with { Power = light.Power * f } };
+        }
+
+        if (changed) {
+            layer.Candidates.Clear();
+            layer.Candidates.AddRange(layer.GatherUnsorted);
+            SortCandidates(layer.Candidates);
+        }
+
+        return true;
+    }
+
+    private static bool SameList<T>(List<T> a, List<T> b) {
+        if (a.Count != b.Count)
+            return false;
+        var eq = EqualityComparer<T>.Default;
+        for (var i = 0; i < a.Count; i++) {
+            if (!eq.Equals(a[i], b[i]))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool SameLookup(List<(DreamLightComponent Light, TransformComponent Xform, EntityUid Uid)> lights,
+        List<EntityUid> uids, ref int at) {
+        foreach (var entry in lights) {
+            if (at >= uids.Count || uids[at] != entry.Uid)
+                return false;
+            at++;
+        }
+
+        if (at >= uids.Count || uids[at] != EntityUid.Invalid)
+            return false;
+        at++;
+        return true;
+    }
+
+    private static void SortCandidates(List<LightCandidate> candidates) {
+        candidates.Sort(static (ca, cb) => {
+            var a = ca.Input;
+            var b = cb.Input;
+            return a.Tile.X != b.Tile.X ? a.Tile.X.CompareTo(b.Tile.X) : a.Tile.Y != b.Tile.Y ? a.Tile.Y.CompareTo(b.Tile.Y) :
+                a.Dz != b.Dz ? a.Dz.CompareTo(b.Dz) : a.Power.CompareTo(b.Power);
+        });
+    }
+
+    /// <summary>
+    /// Sources of this map and of the linked levels (_gatherLevels) that can reach the field, in this grid's tiles,
+    /// sorted. record: the lookups read, the levels and the animated powers are kept in it. The longest reach.
+    /// </summary>
+    private int GatherCandidates(List<LightCandidate> into, LightLayer? record, EntityUid gridUid, MapId mapId,
+        in Matrix3x2 toView, in Matrix3x2 fromView, Box2i fieldBox, int z, ref long stageAt) {
+        into.Clear();
+        if (record != null) {
+            record.GatherUids.Clear();
+            record.GatherAnim.Clear();
+            record.GatherLevels.Clear();
+            record.GatherLevels.AddRange(_gatherLevels);
+        }
+
         var maxRange = 0;
         var ownLights = LightCandidates(mapId);
         Gather(0, ref stageAt);
         foreach (var (light, xform, uid) in ownLights) {
+            record?.GatherUids.Add(uid);
             if (light.Dynamic || xform.GridUid is not { } lightGrid)
                 continue;
 
@@ -509,36 +681,39 @@ internal sealed partial class DreamViewOverlay {
                 continue;
 
             maxRange = Math.Max(maxRange, reach);
-            layer.Candidates.Add(new LightCandidate(new LightInput(tile, light.Range, light.Power * AnimFactor(light, uid), light.Color, light.Height,
+            AddCandidate(into, record, light, uid, new LightCandidate(new LightInput(tile, light.Range, light.Power, light.Color, light.Height,
                 offset, light.Angle, dirAngle, 0, cross), view));
         }
 
+        record?.GatherUids.Add(EntityUid.Invalid);
         Gather(1, ref stageAt);
 
         // Multi-z: a level's light takes the sources of the linked levels above and below (tg's multiz sheet)
-        layer.Z = z;
-        layer.OpenKey = 0;
-        if (_levelSystem.TryGetGrid(z, out var levelOfZ) && levelOfZ == gridUid && !_levelSystem.IsHosted(gridUid)) {
-            for (var above = z + 1; above <= z + MaxLightLevels && LightLinkedDown(above); above++)
-                AddLevelSources(layer, above, fieldBox, ref maxRange);
-            for (var below = z - 1; below >= z - MaxLightLevels && LightLinkedDown(below + 1); below--)
-                AddLevelSources(layer, below, fieldBox, ref maxRange);
-            for (var lz = z - MaxLightLevels; lz <= z + MaxLightLevels; lz++) {
-                if (LightLevel(lz).Mask is { } levelMask)
-                    layer.OpenKey = HashCode.Combine(layer.OpenKey, lz, levelMask.OpenVersion, levelMask.LinkedDown);
-            }
-        }
+        foreach (var sourceZ in _gatherLevels)
+            AddLevelSources(into, record, z, sourceZ, fieldBox, ref maxRange);
 
         Gather(2, ref stageAt);
-        layer.Candidates.Sort(static (ca, cb) => {
-            var a = ca.Input;
-            var b = cb.Input;
-            return a.Tile.X != b.Tile.X ? a.Tile.X.CompareTo(b.Tile.X) : a.Tile.Y != b.Tile.Y ? a.Tile.Y.CompareTo(b.Tile.Y) :
-                a.Dz != b.Dz ? a.Dz.CompareTo(b.Dz) : a.Power.CompareTo(b.Power);
-        });
-        Gather(3, ref stageAt);
-        LightStageTicks[0] += stageAt - stageStart;
+        if (record != null) {
+            record.GatherUnsorted.Clear();
+            record.GatherUnsorted.AddRange(into);
+        }
 
+        SortCandidates(into);
+        Gather(3, ref stageAt);
+        return maxRange;
+    }
+
+    /// <summary>A candidate with its power times its animation now (an animated one is noted in record)</summary>
+    private void AddCandidate(List<LightCandidate> into, LightLayer? record, DreamLightComponent light, EntityUid uid, LightCandidate candidate) {
+        var f = AnimFactor(light, uid);
+        if (record != null && light.AnimKind != LightAnim.None)
+            record.GatherAnim.Add((into.Count, light, uid, f));
+        into.Add(candidate with { Input = candidate.Input with { Power = light.Power * f } });
+    }
+
+    /// <summary>The light of the layer: its tiles scanned and its field built when what they are made from changed</summary>
+    private void ScanAndBuild(LightLayer layer, EntityUid gridUid, MapGridComponent grid, MapId mapId, Matrix3x2 toView,
+        int rank, Box2i fieldBox, int z, int maxRange, long stageAt) {
         // Opacity of the tiles a source can see: the field and the reach round it. A tile of this grid keeps its own
         // and takes a wall of a grid drawn over it (a ship over the host); a place with no tile of this grid takes the
         // tile of another grid at its centre.
@@ -1199,12 +1374,13 @@ internal sealed partial class DreamViewOverlay {
     /// Multi-z: the sources of level sourceZ (its own grid, aligned with the layer's level) that can reach the field,
     /// into the layer's sources with their Dz
     /// </summary>
-    private void AddLevelSources(LightLayer layer, int sourceZ, Box2i fieldBox, ref int maxRange) {
+    private void AddLevelSources(List<LightCandidate> into, LightLayer? record, int layerZ, int sourceZ, Box2i fieldBox, ref int maxRange) {
         var level = LightLevel(sourceZ);
         if (level.Grid == null)
             return;
 
         foreach (var (light, xform, uid) in LightCandidates(_xformQuery.GetComponent(level.Uid).MapID)) {
+            record?.GatherUids.Add(uid);
             if (light.Dynamic || xform.GridUid != level.Uid)
                 continue;
 
@@ -1221,9 +1397,11 @@ internal sealed partial class DreamViewOverlay {
                 continue;
 
             maxRange = Math.Max(maxRange, reach);
-            layer.Candidates.Add(new LightCandidate(new LightInput(tile, light.Range, light.Power * AnimFactor(light, uid), light.Color, light.Height,
-                light.Offset, light.Angle, light.DirAngle, layer.Z - sourceZ), Vector2.Zero));
+            AddCandidate(into, record, light, uid, new LightCandidate(new LightInput(tile, light.Range, light.Power, light.Color, light.Height,
+                light.Offset, light.Angle, light.DirAngle, layerZ - sourceZ), Vector2.Zero));
         }
+
+        record?.GatherUids.Add(EntityUid.Invalid);
     }
 
     /// <summary>Counts opacity changes the client saw (a turf, an opaque movable's move or look)</summary>
