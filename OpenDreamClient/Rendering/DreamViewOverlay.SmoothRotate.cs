@@ -223,6 +223,14 @@ internal sealed partial class DreamViewOverlay {
         handle.DrawTextureRectRegion(frame, quad, color, new UIBox2(-left, -top, frame.Size.X + right, frame.Size.Y + bottom));
     }
 
+    /// <summary>A tile of a turned grid, read a little inside its frame: a pixel on the tile's edge took the texel past
+    /// it (clear, on the icon's sheet), a hole between two tiles</summary>
+    private static void DrawFrameInside(DrawingHandleWorld handle, Texture frame, Vector2 size, Color color) {
+        const float inside = 1 / 64f;
+        handle.DrawTextureRectRegion(frame, Box2.FromDimensions(Vector2.Zero, size), color,
+            new UIBox2(inside, inside, frame.Size.X - inside, frame.Size.Y - inside));
+    }
+
     // Map drawn at screen resolution (option on, main map only). The plane and base images hold MapScale x MapScale
     // pixels for each map pixel. Sprites are placed in map pixels: each matrix into such an image gets a last scale
     // (ToTarget). Icons, filters on icons, keep-together groups, maptext and "*" render targets stay in map pixels:

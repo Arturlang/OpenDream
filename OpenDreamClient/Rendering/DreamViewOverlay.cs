@@ -1989,12 +1989,16 @@ internal sealed partial class DreamViewOverlay : Overlay {
             pivot = frameSize / 2;
         }
 
+        var turnedGrid = !pixelArt.On && gridPixels is { } gridTurn && !IsUpright(gridTurn);
         for (int tileX = 0; tileX < iconMetaData.RepeatX; tileX++) {
             for (int tileY = 0; tileY < iconMetaData.RepeatY; tileY++) {
                 var tilePosition = pixelPosition + new Vector2(tileStep.X * tileX, tileStep.Y * tileY);
 
                 handle.SetTransform(ToTarget(CalculateDrawingMatrix(iconMetaData.TransformToApply, tilePosition, frame.Size, renderTargetSize, pivot, gridPixels)));
-                DrawFrame(handle, frame, frameSize, srgbColor, pixelArt);
+                if (turnedGrid)
+                    DrawFrameInside(handle, frame, frameSize, srgbColor);
+                else
+                    DrawFrame(handle, frame, frameSize, srgbColor, pixelArt);
             }
         }
 
