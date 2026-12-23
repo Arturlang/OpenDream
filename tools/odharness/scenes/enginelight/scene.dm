@@ -501,6 +501,27 @@ var/list/holes = list()
 		L.icon = null
 		lamps += L
 	od_set_light(L, range, power, "#FFFFFF", 1, 360, NORTH, 0, offy)
+
+// Two rooms with a doorway between them (7,8), rooms' inner corners, a window (10,3) in a wall row, all seen
+/mob/viewer/verb/room()
+	sight |= SEE_TURFS
+	for(var/turf/T in world)
+		var/inside = (T.x in 2 to 6) && (T.y in 5 to 11) || (T.x in 8 to 13) && (T.y in 4 to 12) || (T.x in 8 to 13) && T.y == 2
+		if(!inside && !(T.x == 7 && T.y == 8) && !(T.x == 10 && T.y == 3))
+			var/turf/wall/W = new /turf/wall(T)
+			od_light_tile(W)
+
+/mob/viewer/verb/lamp(x as num, y as num, range as num, power as num, offx as num, offy as num)
+	var/obj/lamp/L = new(locate(x, y, 1))
+	L.icon = null
+	lamps += L
+	od_set_light(L, range, power, "#FFFFFF", 1, 360, NORTH, offx, offy)
+
+/mob/viewer/verb/nolamps()
+	for(var/obj/lamp/L in lamps)
+		od_set_light(L, 0, 0)
+		del(L)
+	lamps.Cut()
 #endif
 
 /client

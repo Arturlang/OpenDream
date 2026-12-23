@@ -975,6 +975,69 @@ def run_lightsmall(case, golden, odh, Probe, ProbeError):
     return fails
 
 
+ROOMS_OUT = Path(__file__).resolve().parent.parent / "out" / "lightrooms"
+SOFT_STEP_MAX = 0.16  # largest step from one pixel to the next over a soft shadow edge, of the full light
+CORNER_SHARE = 0.5    # a room's corner wall tile against the wall tile beside it, at least
+
+
+def run_lightrooms(case, golden, odh, Probe, ProbeError):
+    """The Cast shadows look in two rooms with a doorway (scenes/enginelight -D ENGINE -D SMALL, verb room).
+    corner: the wall tile in a room's inner corner is lit as the walls beside it (it was black between lit walls).
+    edge: feathering on, a lamp far behind the doorway: down each pixel column of the next room's floor the light's edge
+    fades in small steps (the light's 3 rows of points gave 3 hard wedges)."""
+    ROOMS_OUT.mkdir(parents=True, exist_ok=True)
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "enginelight", 520, 540, "--od-only", "--wait", 0, "-D", "ENGINE", "-D", "SMALL", "--cvar", p.cvar)
+    fails, lines = [], []
+
+    def shot(name, *lamps):
+        p.command("nolamps")
+        for lamp in lamps:
+            p.command("lamp " + " ".join(str(v) for v in lamp))
+        deadline = time.time() + 5
+        while time.time() < deadline and p.send("status").get("lights14") != len(lamps):
+            time.sleep(0.05)
+        img = settled(p)
+        if img is not None:
+            Image.fromarray(img.astype(np.uint8)).save(ROOMS_OUT / f"{name}.png")
+        return img
+
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.engine_lighting", "true")
+        p.set_cvar("opendream.light_look", "1")
+        p.command("room")
+        img = shot("corner", (4, 9, 8, 1, 0, 0))
+        got = tile_means(img)
+        for x, y, nx, ny in ((1, 12, 2, 12), (7, 12, 6, 12), (1, 4, 2, 4), (7, 4, 6, 4)):
+            corner, beside = got[15 - y, x - 1], got[15 - ny, nx - 1]
+            line = f"corner wall {x},{y}: {corner:.0f}, the wall beside it {beside:.0f}"
+            lines.append(line)
+            print(f"  {case}: {line}")
+            if beside < 20 or corner < CORNER_SHARE * beside:
+                fails.append(f"{case}: a room's corner is dark between lit walls: {line}")
+
+        p.set_cvar("opendream.light_feather", "0.5")
+        img = shot("edge", (2, 8, 14, 1.5, 0, 0))
+        g = img.astype(np.float64).mean(axis=2)
+        t = min(g.shape) / 15
+        # Rooms' floor x 11-12, all rows; full light: the row through the doorway's middle
+        worst = 0.0
+        for x in range(int(10.1 * t), int(11.9 * t)):
+            col = g[int(3.1 * t):int(10.9 * t), x]
+            worst = max(worst, float(np.abs(np.diff(col)).max() / max(g[int(7.5 * t), x], 1)))
+        line = f"soft edge past the doorway: largest step {worst:.2f} of the light there"
+        lines.append(line)
+        print(f"  {case}: {line}")
+        if worst > SOFT_STEP_MAX:
+            fails.append(f"{case}: the soft shadow edge is made of hard wedges: {line}")
+        p.set_cvar("opendream.light_feather", "0")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    (ROOMS_OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
+    return fails
+
+
 WALLS_OUT = Path(__file__).resolve().parent.parent / "out" / "lightwalls"
 WALL_SIDE_SHARE = 0.75   # a lit wall's far quarter against its near quarter, at least
 

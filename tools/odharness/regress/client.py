@@ -10279,6 +10279,7 @@ CASES["lightheld"] = lambda case, golden: light_cases.run_lightheld(case, golden
 CASES["lightlaunch"] = lambda case, golden: light_cases.run_lightlaunch(case, golden, odh, Probe, ProbeError, server_log)
 CASES["lightlook"] = lambda case, golden: light_cases.run_lightlook(case, golden, odh, Probe, ProbeError)
 CASES["lightsmall"] = lambda case, golden: light_cases.run_lightsmall(case, golden, odh, Probe, ProbeError)
+CASES["lightrooms"] = lambda case, golden: light_cases.run_lightrooms(case, golden, odh, Probe, ProbeError)
 CASES["lightwalls"] = lambda case, golden: light_cases.run_lightwalls(case, golden, odh, Probe, ProbeError)
 CASES["driftship"] = lambda case, golden: drift_cases.run_driftship(case, golden, odh, Probe, ProbeError)
 import fov_cases  # noqa: E402
