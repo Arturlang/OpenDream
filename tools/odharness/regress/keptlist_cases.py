@@ -3,7 +3,7 @@ scenes/keptlist.
 
 keptlist, keptlistside (SIDE_MAP): each change of the scene (looks, overlays, turfs, movers over chunk borders, the
   level below through a hole, client images on a turf and an obj, a plane master, planes, see_invisible, sight, walls,
-  an area, animate(), flick, eye steps, a level change) runs with the check mode on: each frame's kept list against a
+  an area, animate(), flick, eye steps, Line of sight with dim turfs, a level change) runs with the check mode on: each frame's kept list against a
   list made in full. 0 frames may differ. Some states are also drawn with the list on and off: the same picture, and
   the same atom under each point. KEPTLIST_BREAK=1 (probe "keptlist break on": changes missed) fails.
 keptlistcount: the still scene, a frame: at most 40 loose sprites, over 300 from the list, over 180 tiles not looked
@@ -35,7 +35,8 @@ ACTS = [
     ("wall", 0, False), ("seeturfs", 0, False), ("seeall", 0, True), ("seeless", 0, False),
     ("area", 0, False), ("areagrow", 0, True), ("del", 0, False), ("new", 0, False),
     ("group", 0, False), ("target", 0, False), ("maptext", 0, False), ("many", 0, True),
-    ("eyeeast", 0.4, True), ("eyewest", 0.4, False), ("down", 0, False), ("up", 0, True),
+    ("eyeeast", 0.4, True), ("eyewest", 0.4, False), ("rays", 0, True), ("dimturf", 0, False), ("dimarea", 0, True), ("dimopen", 0, False), ("dimeast", 0.4, True),
+    ("raysoff", 0, False), ("down", 0, False), ("up", 0, True),
 ]
 
 
@@ -103,6 +104,8 @@ def run_keptlist(case, golden, odh, Probe, ProbeError, server_log, side=False):
             p.framewatch(12)
             now = p.send("keptlist")
             frames = now["verified"] - last["verified"]
+            if name == "dimarea" and not now["dim_turfs"]:
+                fails.append(f"{case}: {name}: no turf drawn dim")
             if now["differ"] > last["differ"]:
                 fails.append(f"{case}: {name}: {now['differ'] - last['differ']} of {frames} frames differ: {now['last']}")
             if frames < 5:

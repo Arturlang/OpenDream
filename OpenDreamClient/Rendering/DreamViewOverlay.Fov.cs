@@ -164,9 +164,13 @@ internal sealed partial class DreamViewOverlay {
         var first = _spriteContainer.Count;
         var tValue = 0;
         ProcessIconComponents(turfIcon, position, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis);
+        var areaSprites = ProbeAreaSprites;
         AddAreaSprites(tilePos, z, position, seeVis);
+        areaSprites = ProbeAreaSprites - areaSprites;
         FinishDimTurf(first);
         TagGrid(first, gridUid, null, _viewGridRank);
+        if (_listOn)
+            ListDimTile(tilePos, (uint)tileRef.Tile.TypeId, turfIcon, first, areaSprites);
     }
 
     private void AddFovSprite(Dictionary<int, DreamPlane> planes, Vector2i viewportSize) {

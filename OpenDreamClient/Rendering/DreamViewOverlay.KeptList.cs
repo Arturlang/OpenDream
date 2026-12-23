@@ -26,6 +26,7 @@ internal sealed partial class DreamViewOverlay {
         public Vector2 DrawPos, SortPos;
         // A turf or movable: the kept sprite list it was made from
         public KeptSprites? Kept;
+        /// <summary>The kept list's version, the area icon's, or a dim turf's count of area sprites</summary>
         public int Version;
         // An area
         public DreamIcon? Icon;
@@ -39,6 +40,8 @@ internal sealed partial class DreamViewOverlay {
         public readonly List<ListEntry> Movables = new();
         // Tiles by bit: with an entry; whose entry fits this frame
         public ulong TurfLive, TurfSeen, AreaLive, AreaSeen;
+        /// <summary>Tiles handled as hidden ones (dim turf, its area in the same entry)</summary>
+        public ulong Dim;
         public int MovablesSeen;
         /// <summary>Tiles whose turf and area change only with Icons, Marks and AreaVersion; those not looked at now</summary>
         public ulong Plain, Skip;
@@ -47,7 +50,7 @@ internal sealed partial class DreamViewOverlay {
     }
 
     private readonly record struct ListKey(EntityUid Grid, int Z, sbyte SeeVis, MapFormat Format, ColorMatrix ClientColor,
-        int IconSize, int KeptEpoch, bool Ring);
+        int IconSize, int KeptEpoch, bool Ring, int DimPlane);
 
     /// <summary>Frames a movable's sprites are the same before they are kept in the list</summary>
     private const int ListStillFrames = 2;
@@ -106,7 +109,7 @@ internal sealed partial class DreamViewOverlay {
         }
 
         var key = new ListKey(gridUid, z, seeVis, _interfaceManager.MapFormat, _interfaceManager.ClientColor, IconSize,
-            _keptEpoch, _multizRing);
+            _keptEpoch, _multizRing, _dimPlane);
         if (key != _listKey) {
             ResetList();
             _listKey = key;
@@ -178,14 +181,21 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>The tile's turf and area are in the list and did not change</summary>
-    private bool ListTileSame(Vector2i tile) {
+    /// <param name="dim">The tile is hidden: its dim turf</param>
+    private bool ListTileSame(Vector2i tile, bool dim) {
         var chunk = ListChunkOf(tile);
-        var bit = 1UL << TileMarks.IndexOf(tile);
-        if ((chunk.Skip & bit) == 0)
+        var at = TileMarks.IndexOf(tile);
+        var bit = 1UL << at;
+        if ((chunk.Skip & bit) == 0 || (chunk.Dim & bit) != 0 != dim)
             return false;
 
         chunk.TurfSeen |= bit;
         chunk.AreaSeen |= chunk.AreaLive & bit;
+        if (dim && chunk.Turfs[at] is { } entry) {
+            DimTurfs++;
+            ProbeAreaSprites += entry.Version;
+        }
+
         TurfCacheHits++;
         ListTilesSkipped++;
         return true;
@@ -204,10 +214,42 @@ internal sealed partial class DreamViewOverlay {
             !ReferenceEquals(turfIcon, _appearanceSystem.GetTurfIcon(typeId)))
             return;
 
+        chunk.Dim &= ~bit;
+        WatchTile(chunk, bit, tile, turfIcon);
+    }
+
+    private void WatchTile(ListChunk chunk, ulong bit, Vector2i tile, DreamIcon turfIcon) {
         chunk.Plain |= bit;
         WatchIcon(chunk, turfIcon);
         if (_areaSystem.TryGetAreaAppearance(tile.X, tile.Y, _listZ, out var areaLook))
             WatchIcon(chunk, _appearanceSystem.GetTurfIcon(areaLook));
+    }
+
+    /// <summary>After a hidden tile was handled: its dim turf and area (sprites from first) go in the list as one entry</summary>
+    private void ListDimTile(Vector2i tile, uint typeId, DreamIcon turfIcon, int first, int areaSprites) {
+        if (turfIcon.Appearance == null || !turfIcon.TreeReadIsPure() || ShowsVisContents(turfIcon) ||
+            !ReferenceEquals(turfIcon, _appearanceSystem.GetTurfIcon(typeId)))
+            return;
+        if (_areaSystem.GetAreaIcon(tile.X, tile.Y, _listZ) is { } areaIcon &&
+            (!areaIcon.TreeReadIsPure() || ShowsVisContents(areaIcon)))
+            return;
+        for (var i = first; i < _spriteContainer.Count; i++) {
+            if (!MayList(_spriteContainer[i]))
+                return;
+        }
+
+        var chunk = ListChunkOf(tile);
+        var at = TileMarks.IndexOf(tile);
+        if (chunk.Areas[at] is { } seenArea)
+            TakeOut(seenArea);
+        var entry = new ListEntry { Kind = ListKind.Turf, Version = areaSprites };
+        var sortFirst = first < _spriteContainer.Count ? _spriteContainer[first].SortIndex : 0;
+        for (var i = first; i < _spriteContainer.Count; i++)
+            PutIn(entry, _spriteContainer[i], Vector2.Zero, Vector2.Zero, -sortFirst);
+        _spriteContainer.RemoveRange(first, _spriteContainer.Count - first);
+        AddEntry(entry, chunk, at);
+        chunk.Dim |= 1UL << at;
+        WatchTile(chunk, 1UL << at, tile, turfIcon);
     }
 
     private static void WatchIcon(ListChunk chunk, DreamIcon icon) {
@@ -478,12 +520,36 @@ internal sealed partial class DreamViewOverlay {
 
         ListSprites += _listAll.Count;
         ListLooseSprites += _spriteContainer.Count;
+        if (ListWhyOn)
+            NoteLoose();
         _listLoose.Clear();
         _listLoose.AddRange(_spriteContainer);
         SortedLists.Merge(_listAll, _listLoose, _spriteContainer);
         _listLoose.Clear();
         if (ListVerifyOn)
             VerifyListOrder();
+    }
+
+    /// <summary>Test probe "keptlist why on": loose sprites by kind since then</summary>
+    public static bool ListWhyOn;
+    public static readonly Dictionary<string, long> ListWhy = new();
+
+    private void NoteLoose() {
+        foreach (var s in _spriteContainer) {
+            string why;
+            if (s.IsScreen || !s.GridUid.IsValid())
+                why = "screen";
+            else if (s.KeepTogetherGroup != null)
+                why = "group";
+            else if (!string.IsNullOrEmpty(s.RenderTarget))
+                why = "render target";
+            else if (s.Particles != null || s.Flick != null)
+                why = "particles, flick";
+            else
+                why = (s.Uid.IsValid() ? "movable " : "turf ") + s.MainIcon?.Appearance?.Name + "|" + s.MainIcon?.IconState +
+                      (s.MainIcon?.Animating == true ? " animates" : "");
+            ListWhy[why] = ListWhy.GetValueOrDefault(why) + 1;
+        }
     }
 
     // Check mode (cvar opendream.kept_list_verify): each frame the map's sprites are made again in full, with no kept

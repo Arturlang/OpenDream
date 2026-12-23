@@ -2663,13 +2663,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
             if (tile.NoTile)
                 continue;
             if (!tile.IsVisible && (sight & SightFlags.SeeTurfs) == 0) {
-                if (_dimPlane != 0)
+                if (_dimPlane != 0 && !(_listOn && ListTileSame(eyeTile.GridIndices + (tile.DeltaX, tile.DeltaY), true)))
                     DrawDimTurf(gridUid, grid, eyeTile.GridIndices + (tile.DeltaX, tile.DeltaY), eyeZ, seeVis);
                 continue;
             }
 
             Vector2i tilePos = eyeTile.GridIndices + (tile.DeltaX, tile.DeltaY);
-            if (_listOn && ListTileSame(tilePos))
+            if (_listOn && ListTileSame(tilePos, false))
                 continue;
 
             _listTurf = tilePos;

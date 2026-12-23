@@ -1301,7 +1301,7 @@ internal static partial class TestProbeHook {
                         break;
                     }
                     case "keptlist": {
-                        // keptlist [reset|break on|off]: the map's kept sprite list (PERF-76; cvars opendream.kept_list,
+                        // keptlist [reset|break on|off|why on|off]: the map's kept sprite list (PERF-76; cvars opendream.kept_list,
                         // opendream.kept_list_verify), counters since start or reset; break: changes are missed
                         if (parts.Length > 3 && parts[2] == "break")
                             SetSwitch("DreamViewOverlay.ListBreak", DreamViewOverlay.ListBreak, v => DreamViewOverlay.ListBreak = v, parts[3] == "on");
@@ -1311,6 +1311,15 @@ internal static partial class TestProbeHook {
                             DreamViewOverlay.ListFallback.Clear();
                         }
 
+                        if (parts.Length > 3 && parts[2] == "why") {
+                            SetSwitch("DreamViewOverlay.ListWhyOn", DreamViewOverlay.ListWhyOn, v => DreamViewOverlay.ListWhyOn = v, parts[3] == "on");
+                            if (parts[3] == "on")
+                                DreamViewOverlay.ListWhy.Clear();
+                        }
+
+                        var loose = new Dictionary<string, object?>();
+                        foreach (var (k, v) in System.Linq.Enumerable.Take(System.Linq.Enumerable.OrderByDescending(DreamViewOverlay.ListWhy, x => x.Value), 40))
+                            loose[k] = v;
                         var fallback = new Dictionary<string, object?>();
                         foreach (var (k, v) in DreamViewOverlay.ListFallback)
                             fallback[k] = v;
@@ -1324,7 +1333,7 @@ internal static partial class TestProbeHook {
                             ["list_sprites"] = DreamViewOverlay.ListSprites, ["loose_sprites"] = DreamViewOverlay.ListLooseSprites,
                             ["put_in"] = DreamViewOverlay.ListPutIn, ["taken_out"] = DreamViewOverlay.ListTakenOut,
                             ["chunks_now"] = listNow.Chunks, ["sprites_now"] = listNow.Sprites, ["movables_now"] = listNow.Movables,
-                            ["fallback"] = fallback, ["collects"] = DreamViewOverlay.CollectCalls,
+                            ["fallback"] = fallback, ["loose_why"] = loose, ["dim_turfs"] = DreamViewOverlay.DimTurfs, ["collects"] = DreamViewOverlay.CollectCalls,
                             ["collect_ms"] = DreamViewOverlay.CollectTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency,
                             ["frames_rendered"] = DreamViewOverlay.FramesRendered
                         });
