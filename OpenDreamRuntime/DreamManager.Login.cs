@@ -90,6 +90,7 @@ public sealed partial class DreamManager {
         }
 
         var done = new TaskCompletionSource<NetLoginResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var awake = KeepAwake();
         var id = ++_lastLoginId;
         _pendingLogins.Add(id, new PendingLogin(request));
         _taskManager.RunOnMainThread(() => RunLogin(id, done));

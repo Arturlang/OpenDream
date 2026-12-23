@@ -166,6 +166,10 @@ namespace OpenDreamRuntime {
         }
 
         public override void Update(ModUpdateLevel level, FrameEventArgs frameEventArgs) {
+            // Runs even while the game is paused
+            if (level == ModUpdateLevel.InputPostEngine)
+                _dreamManager.StayAwake();
+
             // Verbs and clicks run in the engine's tick, before PostEngine: the tick starts here for them (TG-44)
             if (level == ModUpdateLevel.PreEngine)
                 _dreamManager.BeginTick();
